@@ -54,12 +54,12 @@ const previews = [
 			copyLosses: {
 				textFormats: 2,
 				filters: 1,
-				hiddenRanges: 1,
 				conditionalFormats: 1,
 			},
 			sheets: [
 				{
 					name: "Ledger",
+					hiddenRows: [2],
 					rows: [[46024, 0.125]],
 					formulas: [],
 					cellFormats: [
@@ -152,7 +152,9 @@ it.each(previews)(
 				expect(notice).toContain(
 					"2 TEXT formulas with unsupported date or time formats",
 				);
-				expect(notice).toContain("data hidden in Excel");
+				expect(notice).toContain(
+					"keeps hidden rows, columns and sheets hidden",
+				);
 				expect(notice).toContain("Excel filters: Top 10 filters");
 				expect(notice).toContain("conditional formatting");
 			}

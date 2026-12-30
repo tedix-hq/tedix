@@ -70,9 +70,15 @@ function copyNotice(
 		messages.push(
 			"The copy uses one plain footer line for all sections. Extra content, layout and custom numbering may change.",
 		);
-	if (loss.hiddenRanges)
+	if (
+		content.kind === "sheet" &&
+		content.sheets.some(
+			(sheet) =>
+				sheet.hidden || sheet.hiddenRows?.length || sheet.hiddenColumns?.length,
+		)
+	)
 		messages.push(
-			"The copy shows data hidden in Excel. Check hidden rows, columns and sheets before sharing.",
+			"The copy keeps hidden rows, columns and sheets hidden. Editors can show them again, and Excel downloads still contain them.",
 		);
 	if (loss.filters)
 		messages.push(

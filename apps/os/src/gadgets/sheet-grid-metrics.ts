@@ -8,8 +8,10 @@ export const ROW = 24,
 
 export const columnWidth = (s: OsWorkbookSheet, column: number) =>
 	s.columns[column]?.width ?? COLUMN;
+export const shownColumnWidth = (s: OsWorkbookSheet, column: number) =>
+	s.hiddenColumns?.includes(column) ? 0 : columnWidth(s, column);
 export const columnLeft = (s: OsWorkbookSheet, column: number) => {
 	let left = INDEX;
-	for (let i = 0; i < column; i++) left += columnWidth(s, i);
+	for (let i = 0; i < column; i++) left += shownColumnWidth(s, i);
 	return left;
 };

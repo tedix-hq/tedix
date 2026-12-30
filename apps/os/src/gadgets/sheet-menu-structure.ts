@@ -1,4 +1,5 @@
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
+import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import {
 	choicesAt,
 	choicesFitExcel,
@@ -90,7 +91,55 @@ export function createSheetStructureActions(ctx: MenusContext) {
 		}
 		const apply = (change: (w: OsWorkbook) => OsWorkbook) =>
 			ctx.workbook(change);
+		if (action.startsWith("show-sheet:")) {
+			apply((w) =>
+				editSheetVisibility(w, {
+					axis: "sheet",
+					sheetId: action.slice(11),
+					hidden: false,
+				}),
+			);
+			return;
+		}
+		const lastVisible =
+			state.draft!.workbook!.sheets.filter((item) => !item.hidden).length <= 1;
 		switch (action) {
+			case "hide-sheet":
+				if (lastVisible)
+					ctx.note("At least one sheet must stay visible.", true);
+				else
+					apply((w) =>
+						editSheetVisibility(w, {
+							axis: "sheet",
+							sheetId: id,
+							hidden: true,
+						}),
+					);
+				break;
+			case "hide-row":
+			case "show-row":
+				apply((w) =>
+					editSheetVisibility(w, {
+						axis: "row",
+						sheetId: id,
+						hidden: action === "hide-row",
+						start: action === "hide-row" ? b.rowStart : 0,
+						end: action === "hide-row" ? b.rowEnd : MAX_ROWS - 1,
+					}),
+				);
+				break;
+			case "hide-column":
+			case "show-column":
+				apply((w) =>
+					editSheetVisibility(w, {
+						axis: "column",
+						sheetId: id,
+						hidden: action === "hide-column",
+						start: action === "hide-column" ? b.columnStart : 0,
+						end: action === "hide-column" ? b.columnEnd : MAX_COLUMNS - 1,
+					}),
+				);
+				break;
 			case "choice-list":
 			case "choice-list-remove": {
 				const setList = (choices: string[] | null) => {
@@ -174,8 +223,8 @@ export function createSheetStructureActions(ctx: MenusContext) {
 				apply((w) => duplicateSheet(w, id));
 				break;
 			case "delete-sheet":
-				if (state.draft!.workbook!.sheets.length === 1) {
-					ctx.note("A workbook needs at least one sheet.", true);
+				if (lastVisible) {
+					ctx.note("At least one sheet must stay visible.", true);
 					return;
 				}
 				command('Type "delete" to delete ' + s.name, "", (value) => {

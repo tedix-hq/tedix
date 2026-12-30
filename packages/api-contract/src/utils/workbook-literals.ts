@@ -58,7 +58,10 @@ export function evaluateLiteralWorkbook(
 
 export function activeWorkbookSheet(workbook: OsWorkbook): OsWorkbookSheet {
 	return (
-		workbook.sheets.find((sheet) => sheet.id === workbook.activeSheetId) ??
+		workbook.sheets.find(
+			(sheet) => !sheet.hidden && sheet.id === workbook.activeSheetId,
+		) ??
+		workbook.sheets.find((sheet) => !sheet.hidden) ??
 		workbook.sheets[0]!
 	);
 }

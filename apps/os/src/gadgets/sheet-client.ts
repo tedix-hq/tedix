@@ -1,5 +1,5 @@
 import { errorMessage } from "@/lib/orpc-error";
-import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { columnLabel } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
 import {
@@ -90,6 +90,7 @@ const css = [
 	`@keyframes landed{0%,30%{box-shadow:inset 0 0 0 2px var(--primary),inset 0 0 0 99px color-mix(in srgb,var(--primary) 20%,transparent)}to{box-shadow:inset 0 0 0 2px transparent,inset 0 0 0 99px transparent}}td.landed{animation:landed 2.4s var(--ease) both}@media(prefers-reduced-motion:reduce){td.landed{animation:none;box-shadow:inset 0 0 0 99px color-mix(in srgb,var(--primary) 20%,transparent)}}`,
 	`td input.cell-edit{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;padding:0 6px;outline:none;box-shadow:inset 0 0 0 2px var(--primary);background:var(--bg);color:var(--fg);font:inherit;z-index:10}`,
 	`.resize{position:absolute;right:-1px;top:0;width:7px;height:100%;cursor:col-resize;z-index:1}.resize:hover,.resize.on{background:color-mix(in srgb,var(--primary) 55%,transparent)}`,
+	`.visibility-marker{vertical-align:middle;margin-inline-start:2px;padding:0 2px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--fg);font-size:11px;cursor:pointer}.visibility-marker:hover{background:var(--hover)}`,
 	// Notices and prompts float over the grid instead of pushing it down.
 	`.overlay{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:20;display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100% - 24px);pointer-events:none}.overlay>*{pointer-events:auto}`,
 	`[role=tab]{position:relative}[role=tab][data-touched]::after{content:"";position:absolute;top:5px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--primary);animation:tab-touch 1.6s var(--ease) both}@keyframes tab-touch{0%{opacity:0;transform:scale(.4)}15%{opacity:1;transform:none}70%{opacity:1}to{opacity:0}}`,
@@ -284,6 +285,7 @@ export async function mountSheetClient(
 			formatToggles,
 			alignToggles,
 			format: bridge.format,
+			editable: () => editable(),
 		});
 
 	const {
@@ -404,6 +406,9 @@ export async function mountSheetClient(
 								columns: active.columns,
 								rows: active.rows,
 								colorRules: active.colorRules,
+								filter: active.filter,
+								hiddenRows: active.hiddenRows,
+								hiddenColumns: active.hiddenColumns,
 								locale: workbook?.locale,
 								currency: workbook?.currency,
 							}
@@ -415,13 +420,13 @@ export async function mountSheetClient(
 	/** Redraw after the sheet itself changed. Scroll and selection stay put. */
 	function syncGrid() {
 		if (!state.draft) return;
+		const s = sheet();
+		state.hiddenRows = invisibleRows(s);
 		clampSelection();
 		renderTabs();
 		syncHeader();
-		const s = sheet(),
-			d = dimensions();
+		const d = dimensions();
 		table.setAttribute("aria-rowcount", String(d.rows));
-		state.hiddenRows = filteredRows(s);
 		q("#filter-toggle").setAttribute("aria-pressed", String(!!s.filter));
 		layoutRows(s, d.rows);
 		updateWindow(true);
@@ -631,6 +636,14 @@ export async function mountSheetClient(
 		(event.target as Element).closest<HTMLElement>("[data-sheet]")?.dataset
 			.sheet;
 	tabButtons.addEventListener("click", (event) => {
+		const hidden = (event.target as Element).closest<HTMLElement>(
+			"[data-show-sheet]",
+		)?.dataset.showSheet;
+		if (hidden) {
+			structure(`show-sheet:${hidden}`);
+			grid.focus();
+			return;
+		}
 		const id = tabId(event);
 		if (id) switchTab(id);
 	});
@@ -650,6 +663,10 @@ export async function mountSheetClient(
 			act("Duplicate", "duplicate-sheet"),
 			act("Move left", "move-left"),
 			act("Move right", "move-right"),
+			act("Hide sheet", "hide-sheet"),
+			...state
+				.draft!.workbook!.sheets.filter((sheet) => sheet.hidden)
+				.map((sheet) => act(`Show ${sheet.name}`, `show-sheet:${sheet.id}`)),
 			"-",
 			act("Delete", "delete-sheet", { danger: true }),
 		]);

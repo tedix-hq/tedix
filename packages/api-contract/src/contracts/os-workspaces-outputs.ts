@@ -578,7 +578,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/sheet/range",
 			summary: "Write a cell rectangle into a Tedix OS sheet output",
 			description:
-				"Write a cell rectangle, or set or clear a list of choices. For a list-only edit, send the expected revision, cells: [], startRow: 0 and startColumn: 0; choiceList supplies its own range. Cell edits keep existing lists. Rows grow with nulls up to 50,000. Columns for cell edits must already exist.",
+				"Write a cell rectangle, set or clear a list of choices, or hide or show rows, columns or a sheet. For a list-only or visibility-only edit, send the expected revision, cells: [], startRow: 0 and startColumn: 0. Cell edits keep existing lists and visibility. Rows grow with nulls up to 50,000. Columns for cell edits must already exist.",
 		})
 		.input(setSheetRangeInput)
 		.output(editOutputResult),

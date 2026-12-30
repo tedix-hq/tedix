@@ -71,7 +71,7 @@ export const OS_OUTPUT_EXPORT_FORMAT_KINDS = {
 	docx: ["document"],
 	pptx: ["presentation"],
 	markdown: ["document"],
-	html: ["document", "presentation"],
+	html: ["document", "sheet", "presentation"],
 	csv: ["sheet"],
 } as const satisfies Record<
 	z.infer<typeof OsOutputExportFormatSchema>,

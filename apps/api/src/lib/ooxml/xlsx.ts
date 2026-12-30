@@ -78,11 +78,14 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 
 	const workbook =
 		`<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
-		"<workbookPr/><bookViews><workbookView/></bookViews>" +
+		`<workbookPr/><bookViews><workbookView activeTab="${Math.max(
+			0,
+			sheets.findIndex((sheet) => !sheet.hidden),
+		)}"/></bookViews>` +
 		`<sheets>${sheets
 			.map(
 				(sheet, index) =>
-					`<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+					`<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}"${sheet.hidden ? ` state="${sheet.hidden}"` : ""} r:id="rId${index + 1}"/>`,
 			)
 			.join("")}</sheets>` +
 		"</workbook>";

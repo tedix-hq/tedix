@@ -11,6 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-share-links";
 import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
+import { OsWorkbookSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations/records";
 import {
 	getOsGadget,
@@ -27,6 +28,7 @@ import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
 import { appRunsForGuests, effectiveRole } from "./os-share-guest-access";
+import { sharedSheetContent } from "./os-share-sheet";
 import {
 	parseJson,
 	workspaceShareableFiles,
@@ -278,8 +280,15 @@ async function readFolder(db: DbQueryClient, link: OsShareLinkRow) {
 export function omitUnsharedContent(
 	content: unknown,
 	access: OsShareAccess,
+	editable = false,
 ): void {
 	if (!isRecord(content)) return;
+	if (!editable && content.kind === "sheet" && content.workbook !== undefined) {
+		const parsed = OsWorkbookSchema.safeParse(content.workbook);
+		if (!parsed.success)
+			throw new Error("Shared sheet has an invalid workbook");
+		Object.assign(content, sharedSheetContent(parsed.data));
+	}
 	if (content.kind === "document") delete content.suggested;
 	if (content.kind === "presentation" && access === "anyone_with_link") {
 		// Both lists can contain notes, including in older outline-only saves.
@@ -295,9 +304,10 @@ export function omitUnsharedContent(
 export async function readSharedOutputContent(
 	revision: Parameters<typeof parseOutputContentWithImages>[0],
 	access: OsShareAccess,
+	{ editable = false } = {},
 ) {
 	const content = await parseOutputContentWithImages(revision);
-	omitUnsharedContent(content, access);
+	omitUnsharedContent(content, access, editable);
 	return content;
 }
 
@@ -327,9 +337,11 @@ async function readOutput(
 	if (!revision || revision.outputId !== output.id) return null;
 	// An open tab may still have an unfiltered copy of this exact revision.
 	const contentKey =
-		link.access === "anyone_with_link" && output.kind === "presentation"
-			? `public-slides-v1:${revision.id}`
-			: undefined;
+		output.kind === "sheet"
+			? `shared-sheet-v1:${revision.id}`
+			: link.access === "anyone_with_link" && output.kind === "presentation"
+				? `public-slides-v1:${revision.id}`
+				: undefined;
 	return {
 		type: "output" as const,
 		output: {

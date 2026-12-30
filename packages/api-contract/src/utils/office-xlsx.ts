@@ -757,8 +757,7 @@ export async function readXlsx(
 		const target = rels.get(relationshipId(sheet) ?? "")?.target;
 		const xml = target ? await zip.text(target) : null;
 		if (xml === null) continue;
-		if (losses && ["hidden", "veryHidden"].includes(attr(sheet, "state") ?? ""))
-			losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
+		const state = attr(sheet, "state");
 		const { truncated: sheetTruncated, ...read } = readWorksheet(
 			xml,
 			strings,
@@ -782,7 +781,14 @@ export async function readXlsx(
 		);
 		if (losses) losses.charts -= charts.length;
 		truncated ||= sheetTruncated;
-		const imported = { name, ...read, charts };
+		const imported: OfficeSheet = {
+			name,
+			...read,
+			charts,
+			...(state === "hidden" || state === "veryHidden"
+				? { hidden: state }
+				: {}),
+		};
 		if (losses) unsupportedTextFormats += countUnsupportedTextFormats(imported);
 		sheets.push(imported);
 	}
@@ -929,6 +935,7 @@ function readWorksheet(
 	const columnWidths: Record<number, number> = {};
 	const rowHeights: number[] = [];
 	const hiddenRows: number[] = [];
+	const hiddenColumns = new Set<number>();
 	let defaultColumnWidth: number | undefined;
 	let defaultRowHeight = 20; // Excel's usual 15 points at 96 DPI.
 	let autoFilter: XmlElement | undefined;
@@ -1015,8 +1022,6 @@ function readWorksheet(
 					};
 				else if (local === "formula1" && validation)
 					validation.capturing = true;
-				if (local === "col" && /^(1|true)$/i.test(attrs.hidden ?? ""))
-					losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
 			}
 			if (local === "sheetFormatPr") {
 				defaultColumnWidth = pixelSize(attrs.defaultColWidth, 7, 36, 640);
@@ -1026,18 +1031,17 @@ function readWorksheet(
 				const width = pixelSize(attrs.width, 7, 36, 640);
 				const first = Number(attrs.min);
 				const last = Number(attrs.max);
-				if (
-					width !== undefined &&
-					Number.isInteger(first) &&
-					first > 0 &&
-					Number.isInteger(last)
-				) {
+				if (Number.isInteger(first) && first > 0 && Number.isInteger(last)) {
 					for (
 						let index = first;
 						index <= Math.min(last, limits.columns);
 						index++
-					)
-						columnWidths[index - 1] = width;
+					) {
+						if (width !== undefined) columnWidths[index - 1] = width;
+						if (/^(1|true)$/i.test(attrs.hidden ?? ""))
+							hiddenColumns.add(index - 1);
+						else hiddenColumns.delete(index - 1);
+					}
 				}
 			}
 			if (local === "mergeCell" && attrs.ref?.includes(":")) {
@@ -1235,21 +1239,18 @@ function readWorksheet(
 			losses.filters = (losses.filters ?? 0) + 1;
 			unsupportedFilters.add(type);
 		});
-	let rowCount = Math.max(rows.length, rowHeights.length, mergeRowCount);
-	if (filter)
-		for (const row of hiddenRows)
-			if (row > filter.row && row <= filter.endRow)
-				rowCount = Math.max(rowCount, row + 1);
-	if (losses && hiddenRows.length) {
-		const filtered =
-			filter &&
-			hiddenFilterRows(filter, rowCount, (row, column) =>
-				filterToken({ value: rows[row]?.[column] }),
-			);
-		for (const row of hiddenRows)
-			if (!filtered?.has(row))
-				losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
-	}
+	const rowCount = Math.max(
+		rows.length,
+		rowHeights.length,
+		mergeRowCount,
+		hiddenRows.reduce((end, row) => Math.max(end, row + 1), 0),
+	);
+	const filtered =
+		filter &&
+		hiddenFilterRows(filter, rowCount, (row, column) =>
+			filterToken({ value: rows[row]?.[column] }),
+		);
+	const manuallyHidden = hiddenRows.filter((row) => !filtered?.has(row));
 	const dense: OfficeCell[][] = [];
 	for (let index = 0; index < rowCount; index += 1)
 		dense.push(rows[index] ?? []);
@@ -1257,6 +1258,8 @@ function readWorksheet(
 	return {
 		rows: dense,
 		formulas,
+		...(manuallyHidden.length ? { hiddenRows: manuallyHidden } : {}),
+		...(hiddenColumns.size ? { hiddenColumns: [...hiddenColumns] } : {}),
 		...(columnSpans.length ? { columnSpans } : {}),
 		cellFormats,
 		...(Object.keys(columnWidths).length ? { columnWidths } : {}),

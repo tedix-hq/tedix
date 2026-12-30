@@ -2,9 +2,15 @@ import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
+	activeWorkbookSheet,
 	evaluateLiteralWorkbook,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/workbook-literals";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	sheetCsvRows,
+	sheetCsvText,
+} from "@tedix/api-contract/utils/sheet-csv";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content, Saved } from "./sheet-state";
@@ -46,17 +52,7 @@ export interface SheetSave {
 
 /** Loading, saving, and the unsaved copy kept for the next visit. */
 export function createSheetSave(s: SheetSync): SheetSave {
-	const {
-		state,
-		bridge,
-		q,
-		status,
-		formula,
-		pad,
-		paintWindow,
-		syncChrome,
-		syncGrid,
-	} = s.ctx;
+	const { state, bridge, q, status, formula, pad, syncGrid } = s.ctx;
 	let draftQueue: Promise<unknown> = Promise.resolve(),
 		draftWriteVersion = 0;
 	const pace = draftPace(RETAIN_PAUSE);
@@ -411,8 +407,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 				// The saved copy stays as stored: later saves compare against it,
 				// and edits here change cells in place.
 				s.adopt(structuredClone(result.revision.content));
-				paintWindow();
-				syncChrome();
+				syncGrid();
 				syncRetainedDraft();
 			} else {
 				// Changes made while saving stay on top of what the server kept. Its
@@ -485,18 +480,22 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			s.ctx.commitFormula();
 			if (state.dirty) await save();
 			if (!state.loaded) return;
+			if (state.dirty) {
+				s.note("Wait for the sheet to finish saving before downloading.", true);
+				return;
+			}
 			if (kind === "csv") {
-				const result = await s.call<{
-					title: string;
-					revision: number;
-					mimeType: string;
-					text: string;
-				}>("exportCsv");
+				const { output, revision } = state.loaded;
+				const workbook = revision.content.workbook;
+				const current = state.draft?.workbook.activeSheetId;
+				const sheet =
+					workbook.sheets.find((item) => item.id === current && !item.hidden) ??
+					activeWorkbookSheet(workbook);
 				await bridge.call("app.download", {
 					filename:
-						(result.title || "Sheet").replace(/[\\/:*?"<>|]/g, "_") + ".csv",
-					mimeType: result.mimeType,
-					text: result.text,
+						(output.title || "Sheet").replace(/[\\/:*?"<>|]/g, "_") + ".csv",
+					mimeType: "text/csv;charset=utf-8",
+					text: sheetCsvText(sheetCsvRows(sheet, invisibleRows(sheet))),
 				});
 			} else
 				await bridge.call("app.exportOutput", {
@@ -505,7 +504,6 @@ export function createSheetSave(s: SheetSync): SheetSave {
 					...(revisionHeader ? { revisionHeader: true } : {}),
 					expectedRevision: state.loaded.revision.revision,
 				});
-			if (state.dirty) s.note("Downloaded the last saved version.");
 		} catch (error) {
 			if (state.destroyed || !(await s.verifyAccess())) return;
 			s.note("Couldn't download the sheet. " + s.text(error), true);

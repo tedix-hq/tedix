@@ -2,12 +2,21 @@ import type {
 	OsSheetCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-
-export function sheetCsvRows(sheet: OsWorkbookSheet): OsSheetCell[][] {
+export function sheetCsvRows(
+	sheet: OsWorkbookSheet,
+	hiddenRows?: ReadonlySet<number>,
+): OsSheetCell[][] {
+	const columns = sheet.columns
+		.map((column, index) => ({ column, index }))
+		.filter(
+			({ index }) => !hiddenRows || !sheet.hiddenColumns?.includes(index),
+		);
 	return [
-		sheet.columns.map((column) => column.label),
-		...sheet.rows.map((row) =>
-			sheet.columns.map((_, index) => row[index]?.value ?? null),
+		columns.map(({ column }) => column.label),
+		...sheet.rows.flatMap((row, rowIndex) =>
+			hiddenRows?.has(rowIndex)
+				? []
+				: [columns.map(({ index }) => row[index]?.value ?? null)],
 		),
 	];
 }

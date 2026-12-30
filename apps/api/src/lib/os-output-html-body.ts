@@ -24,6 +24,7 @@ import {
 } from "@tedix/api-contract/utils/presentation-style";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 
@@ -51,41 +52,50 @@ function renderWorkbook(
 		return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 	}
 	return content.workbook.sheets
+		.filter((sheet) => !sheet.hidden)
 		.map((sheet) => {
-			const head = workbookColumnHeaders(sheet.columns)
-				.map((label) => `<th>${escapeHtml(label ?? "")}</th>`)
-				.join("");
+			const hiddenRows = invisibleRows(sheet);
+			const columns = sheet.columns
+				.map((_, index) => index)
+				.filter((index) => !sheet.hiddenColumns?.includes(index));
+			const headers = workbookColumnHeaders(sheet.columns);
+			const head = columns.some((index) => headers[index] != null)
+				? columns
+						.map((index) => `<th>${escapeHtml(headers[index] ?? "")}</th>`)
+						.join("")
+				: "";
 			const formatOf = cellFormats(sheet);
 			const rows = sheet.rows
-				.map(
-					(row, rowIndex) =>
-						`<tr>${sheet.columns
-							.map((_, index) => {
-								const cell = row[index];
-								const value = cell?.value ?? null;
-								const format = formatOf(cell, rowIndex, index);
-								const declarations = [
-									format?.fontSize ? `font-size:${format.fontSize}px` : "",
-									format?.bold ? "font-weight:700" : "",
-									format?.italic ? "font-style:italic" : "",
-									format?.underline ? "text-decoration:underline" : "",
-									format?.horizontalAlign
-										? `text-align:${format.horizontalAlign}`
-										: "",
-									safeCssColor(format?.fillColor)
-										? `background:${safeCssColor(format?.fillColor)}`
-										: "",
-									safeCssColor(format?.textColor)
-										? `color:${safeCssColor(format?.textColor)}`
-										: "",
-								]
-									.filter(Boolean)
-									.join(";");
-								const className =
-									typeof value === "number" ? ' class="num"' : "";
-								return `<td${className}${declarations ? ` style="${declarations}"` : ""}>${escapeHtml(formatWorkbookNumber(cell ?? null, content.workbook))}</td>`;
-							})
-							.join("")}</tr>`,
+				.map((row, rowIndex) =>
+					hiddenRows.has(rowIndex)
+						? ""
+						: `<tr>${columns
+								.map((index) => {
+									const cell = row[index];
+									const value = cell?.value ?? null;
+									const format = formatOf(cell, rowIndex, index);
+									const declarations = [
+										format?.fontSize ? `font-size:${format.fontSize}px` : "",
+										format?.bold ? "font-weight:700" : "",
+										format?.italic ? "font-style:italic" : "",
+										format?.underline ? "text-decoration:underline" : "",
+										format?.horizontalAlign
+											? `text-align:${format.horizontalAlign}`
+											: "",
+										safeCssColor(format?.fillColor)
+											? `background:${safeCssColor(format?.fillColor)}`
+											: "",
+										safeCssColor(format?.textColor)
+											? `color:${safeCssColor(format?.textColor)}`
+											: "",
+									]
+										.filter(Boolean)
+										.join(";");
+									const className =
+										typeof value === "number" ? ' class="num"' : "";
+									return `<td${className}${declarations ? ` style="${declarations}"` : ""}>${escapeHtml(formatWorkbookNumber(cell ?? null, content.workbook))}</td>`;
+								})
+								.join("")}</tr>`,
 				)
 				.join("");
 			return `<section class="sheet"><h2>${escapeHtml(sheet.name)}</h2><table>${head ? `<thead><tr>${head}</tr></thead>` : ""}<tbody>${rows}</tbody></table></section>`;

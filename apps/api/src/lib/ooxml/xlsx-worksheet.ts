@@ -309,8 +309,13 @@ export function worksheetXml(
 	}
 	const firstDataRow = 1 + headerCount;
 	const autoFilter = autoFilterXml(sheet, firstDataRow, width);
-	const hiddenRows = autoFilter ? filteredRows(sheet) : new Set<number>();
-	const rowCount = Math.max(sheet.rows.length, sheet.rowHeights?.length ?? 0);
+	const filtered = autoFilter ? filteredRows(sheet) : new Set<number>();
+	const hiddenRows = new Set([...filtered, ...(sheet.hiddenRows ?? [])]);
+	const rowCount = Math.max(
+		sheet.rows.length,
+		sheet.rowHeights?.length ?? 0,
+		...(sheet.hiddenRows ?? []).map((row) => row + 1),
+	);
 	for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
 		const row = sheet.rows[rowIndex] ?? [];
 		const reference = firstDataRow + rowIndex;
@@ -351,7 +356,9 @@ export function worksheetXml(
 						(column, index) =>
 							`<col min="${index + 1}" max="${index + 1}" width="${(
 								column.width / 7
-							).toFixed(2)}" customWidth="1"/>`,
+							).toFixed(
+								2,
+							)}" customWidth="1"${sheet.hiddenColumns?.includes(index) ? ' hidden="1"' : ""}/>`,
 					)
 					.join("")}</cols>`
 			: "";
@@ -364,7 +371,7 @@ export function worksheetXml(
 
 	return (
 		`<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
-		(hiddenRows.size ? '<sheetPr filterMode="1"/>' : "") +
+		(filtered.size ? '<sheetPr filterMode="1"/>' : "") +
 		dimension +
 		`<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
 		'<sheetFormatPr defaultRowHeight="15"/>' +

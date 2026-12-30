@@ -116,10 +116,18 @@ export function createSheetMenuDefinitions(
 	});
 	const rowItems = (): MenuItem[] => [
 		act("Insert rows above", "insert-row"),
+		act("Hide selected rows", "hide-row"),
+		...(sheet().hiddenRows?.length
+			? [act("Show all hidden rows", "show-row")]
+			: []),
 		act("Delete selected rows", "delete-row", { danger: true }),
 	];
 	const columnItems = (): MenuItem[] => [
 		act("Insert columns before", "insert-column"),
+		act("Hide selected columns", "hide-column"),
+		...(sheet().hiddenColumns?.length
+			? [act("Show all hidden columns", "show-column")]
+			: []),
 		act("Delete selected columns", "delete-column", { danger: true }),
 	];
 	const sheetItems = (): MenuItem[] => [
@@ -127,6 +135,11 @@ export function createSheetMenuDefinitions(
 		act("Duplicate sheet", "duplicate-sheet"),
 		act("Move sheet left", "move-left"),
 		act("Move sheet right", "move-right"),
+		act("Hide sheet", "hide-sheet"),
+		...(state.draft?.workbook?.sheets
+			.filter((sheet) => sheet.hidden)
+			.map((sheet) => act(`Show ${sheet.name}`, `show-sheet:${sheet.id}`)) ??
+			[]),
 		act("Delete sheet", "delete-sheet", { danger: true }),
 	];
 	const sortItems = (): MenuItem[] =>

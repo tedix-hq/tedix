@@ -253,7 +253,7 @@ export async function osOutputChangesSince(
 	if (input.sinceRevision >= current.revision)
 		return { ...answer, patch: null };
 	const manifest = sheetBlockManifest(current.content);
-	if (manifest) {
+	if (manifest && !input.projectContent) {
 		const started = await readOutputRevisionRow(db, {
 			organizationId: output.organizationId,
 			outputId: output.id,

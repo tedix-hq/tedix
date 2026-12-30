@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/utils/sheet-csv";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { createZip } from "./ooxml/zip";
 
 /** Formula-injection-safe CSV (CRLF rows), shared by every CSV export. */
@@ -19,12 +20,13 @@ export async function buildOsSheetCsv(
 	extension: "csv" | "zip";
 	contentType: string;
 }> {
-	let sheets = content.workbook.sheets.map((sheet) => ({
-		id: sheet.id,
-		name: sheet.name,
-		rows: sheetCsvRows(sheet),
-	}));
-	if (sheetId) sheets = sheets.filter((sheet) => sheet.id === sheetId);
+	const sheets = content.workbook.sheets
+		.filter((sheet) => !sheet.hidden && (!sheetId || sheet.id === sheetId))
+		.map((sheet) => ({
+			id: sheet.id,
+			name: sheet.name,
+			rows: sheetCsvRows(sheet, invisibleRows(sheet)),
+		}));
 	if (sheets.length === 1)
 		return {
 			bytes: encodeCsv(sheets[0]!.rows),

@@ -27,6 +27,7 @@ interface SheetChromeContext {
 	formatToggles: HTMLButtonElement[];
 	alignToggles: HTMLButtonElement[];
 	format: AppRuntimeFormatters;
+	editable: () => boolean;
 }
 
 export function createSheetChrome({
@@ -44,6 +45,7 @@ export function createSheetChrome({
 	formatToggles,
 	alignToggles,
 	format: display,
+	editable,
 }: SheetChromeContext) {
 	let statsQueued = false;
 	// Tabs someone else changed while this person was on another one.
@@ -61,16 +63,30 @@ export function createSheetChrome({
 
 	function renderTabs() {
 		const list = state.draft!.workbook!.sheets,
+			canShow = editable(),
 			active = sheet().id,
 			shape = JSON.stringify([
 				active,
-				list.map((item) => [item.id, item.name]),
+				canShow,
+				list.map((item) => [item.id, item.name, item.hidden]),
 			]);
 		if (shape === state.tabsShown) return;
 		state.tabsShown = shape;
 		tabs.replaceChildren();
 		tabButtons.replaceChildren();
 		for (const item of list) {
+			if (item.hidden) {
+				if (canShow) {
+					const marker = document.createElement("button");
+					marker.type = "button";
+					marker.textContent = "↔";
+					marker.title = `Show ${item.name}`;
+					marker.setAttribute("aria-label", marker.title);
+					marker.dataset.showSheet = item.id;
+					tabButtons.append(marker);
+				}
+				continue;
+			}
 			const option = document.createElement("option");
 			option.value = item.id;
 			option.textContent = item.name;

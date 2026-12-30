@@ -60,7 +60,12 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	/** Take a newer copy of the sheet without leaving the tab this person is on. */
 	function adopt(content: Content) {
 		const active = state.draft?.workbook?.activeSheetId;
-		if (active && content.workbook?.sheets.some((item) => item.id === active))
+		if (
+			active &&
+			content.workbook?.sheets.some(
+				(item) => item.id === active && !item.hidden,
+			)
+		)
 			content.workbook.activeSheetId = active;
 		state.draft = content;
 	}

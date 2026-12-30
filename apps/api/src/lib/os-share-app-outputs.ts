@@ -38,7 +38,10 @@ import {
  */
 export async function readGuestAppSlot(
 	db: DbQueryClient,
-	scope: Pick<GuestAppScope, "organizationId" | "workspaceId" | "shareAccess">,
+	scope: Pick<
+		GuestAppScope,
+		"organizationId" | "workspaceId" | "shareAccess" | "canEdit"
+	>,
 	grants: ReadonlyArray<{ slot: string; operations: readonly string[] }>,
 	slot: string,
 ) {
@@ -53,7 +56,12 @@ export async function readGuestAppSlot(
 		return null;
 	const shared = await guestSlotFile(db, scope, slot);
 	if (!shared) return null;
-	return guestFileRead(scope, shared.output, shared.revision);
+	return guestFileRead(
+		scope,
+		shared.output,
+		shared.revision,
+		guestMayWrite(scope, grants, slot),
+	);
 }
 
 /**
@@ -105,6 +113,7 @@ async function guestFileRead(
 	scope: Pick<GuestAppScope, "workspaceId" | "shareAccess">,
 	output: { id: string; title: string; kind: string },
 	revision: OsOutputRevisionRow,
+	editable: boolean,
 ) {
 	return {
 		// The Doc, Sheet and Slides editors refuse a file that does not name
@@ -118,9 +127,25 @@ async function guestFileRead(
 		revision: {
 			id: revision.id,
 			revision: revision.revision,
-			content: await readSharedOutputContent(revision, scope.shareAccess),
+			content: await readSharedOutputContent(revision, scope.shareAccess, {
+				editable,
+			}),
 		},
 	};
+}
+
+function guestMayWrite(
+	scope: Pick<GuestAppScope, "canEdit">,
+	grants: ReadonlyArray<{ slot: string; operations: readonly string[] }>,
+	slot: string,
+) {
+	return (
+		scope.canEdit &&
+		(["outputs.patch", "outputs.write"] as const).some(
+			(operation) =>
+				appRuntimePermission({ role: "edit", grants, operation, slot }).allowed,
+		)
+	);
 }
 
 export async function handleGuestAppRead(
@@ -181,10 +206,7 @@ export async function handleGuestAppSave(
 	const call = await guestSlotCall(db, body);
 	if (!call || !call.scope.canEdit) return notFound();
 	const { scope, slot, grants } = call;
-	const mayWrite = (["outputs.patch", "outputs.write"] as const).some(
-		(operation) =>
-			appRuntimePermission({ role: "edit", grants, operation, slot }).allowed,
-	);
+	const mayWrite = guestMayWrite(scope, grants, slot);
 	if (!mayWrite) return notFound();
 	const baseRevision = field(body, "baseRevision");
 	if (!Number.isInteger(baseRevision) || Number(baseRevision) < 1)
@@ -284,7 +306,11 @@ export async function handleGuestAppChanges(
 			sinceRevision: Number(sinceRevision),
 			canReadRevision: async (revision) => sourceless(revision),
 			projectContent: (content) =>
-				omitUnsharedContent(content, call.scope.shareAccess),
+				omitUnsharedContent(
+					content,
+					call.scope.shareAccess,
+					guestMayWrite(call.scope, call.grants, call.slot),
+				),
 		}),
 	);
 }
@@ -322,7 +348,14 @@ export async function handleGuestAppRevision(
 		});
 		if (!revision || !sourceless(revision)) return notFound();
 	}
-	return noStoreJson(await guestFileRead(call.scope, file.output, revision));
+	return noStoreJson(
+		await guestFileRead(
+			call.scope,
+			file.output,
+			revision,
+			guestMayWrite(call.scope, call.grants, call.slot),
+		),
+	);
 }
 
 /** One image stored with a granted file, as a data URL. */

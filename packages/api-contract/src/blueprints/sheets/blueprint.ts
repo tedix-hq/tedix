@@ -10,7 +10,7 @@ import {
 	OsOutputPatchSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { sheetCsvText } from "../../utils/sheet-csv";
+import { sheetCsvRows, sheetCsvText } from "../../utils/sheet-csv";
 import { decodeClientSource } from "../decode-client-source";
 
 export const SHEET_CLIENT_SOURCE = decodeClientSource(
@@ -19,6 +19,7 @@ export const SHEET_CLIENT_SOURCE = decodeClientSource(
 
 export const SHEET_SERVER_SOURCE =
 	`const sheetCsvText = (${sheetCsvText.toString()});\n` +
+	`const sheetCsvRows = (${sheetCsvRows.toString()});\n` +
 	String.raw`
 export class App {
   constructor(ctx,env) { this.env=env; }
@@ -38,8 +39,9 @@ export class App {
   }
   async exportCsv() {
     const {output,revision}=await this.readSheet();const content=revision.content;
-    const sheet=content.workbook?.sheets.find(sheet=>sheet.id===content.workbook.activeSheetId);
-    const rows=sheet ? [sheet.columns.map(column=>column.label),...sheet.rows.map(row=>sheet.columns.map((_,index)=>row[index]?.value??null))] : [content.columns,...content.rows];
+    const sheets=content.workbook?.sheets;
+    const sheet=sheets?.find(sheet=>!sheet.hidden&&sheet.id===content.workbook.activeSheetId)??sheets?.find(sheet=>!sheet.hidden);
+    const rows=sheet ? sheetCsvRows(sheet,new Set(sheet.hiddenRows)) : sheets ? [] : [content.columns,...content.rows];
     return {title:output.title,revision:revision.revision,sheetName:sheet?.name??"Sheet1",mimeType:"text/csv;charset=utf-8",text:sheetCsvText(rows)};
   }
 }

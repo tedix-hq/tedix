@@ -42,10 +42,23 @@ export function createSheetGridSelection({
 	let viewColumns = 8;
 
 	const bounds = () => state.tabBounds ?? selectedBounds(state.selection);
+	function visibleIndex(
+		index: number,
+		hidden: Set<number>,
+		limit: number,
+		step: number,
+	) {
+		while (index >= 0 && index < limit && hidden.has(index)) index += step;
+		return index >= 0 && index < limit ? index : undefined;
+	}
 	const dimensions = () => {
 		const current = sheet();
 		let rows = Math.max(viewRows, current.rows.length);
 		let columns = Math.max(viewColumns, current.columns.length);
+		for (const index of current.hiddenRows ?? [])
+			rows = Math.max(rows, Math.min(MAX_ROWS, index + 2));
+		for (const index of current.hiddenColumns ?? [])
+			columns = Math.max(columns, Math.min(MAX_COLUMNS, index + 2));
 		for (const { range } of current.choiceLists ?? []) {
 			rows = Math.max(rows, range.rowEnd + 1);
 			columns = Math.max(columns, range.columnEnd + 1);
@@ -55,6 +68,20 @@ export function createSheetGridSelection({
 
 	function clampSelection() {
 		const d = dimensions();
+		const columns = new Set(sheet().hiddenColumns);
+		const visible = (point: typeof state.selection.focus) => {
+			const { row, column } = clampCoordinate(point, d.rows, d.columns);
+			return {
+				row:
+					visibleIndex(row, state.hiddenRows, d.rows, 1) ??
+					visibleIndex(row, state.hiddenRows, d.rows, -1) ??
+					row,
+				column:
+					visibleIndex(column, columns, d.columns, 1) ??
+					visibleIndex(column, columns, d.columns, -1) ??
+					column,
+			};
+		};
 		if (state.tabBounds)
 			state.tabBounds = {
 				rowStart: Math.min(state.tabBounds.rowStart, d.rows - 1),
@@ -63,8 +90,8 @@ export function createSheetGridSelection({
 				columnEnd: Math.min(state.tabBounds.columnEnd, d.columns - 1),
 			};
 		state.selection = {
-			anchor: clampCoordinate(state.selection.anchor, d.rows, d.columns),
-			focus: clampCoordinate(state.selection.focus, d.rows, d.columns),
+			anchor: visible(state.selection.anchor),
+			focus: visible(state.selection.focus),
 		};
 	}
 
@@ -115,13 +142,24 @@ export function createSheetGridSelection({
 
 	function choose(row: number, column: number, extend = false) {
 		state.tabBounds = undefined;
-		// Rows the filter hides are stepped over, in the direction of travel.
-		if (state.hiddenRows.has(row)) {
-			const step = row >= state.selection.focus.row ? 1 : -1;
-			let next = row;
-			while (state.hiddenRows.has(next)) next += step;
-			row = next < 0 ? state.selection.focus.row : next;
-		}
+		const focus = state.selection.focus;
+		if (state.hiddenRows.has(row))
+			row =
+				visibleIndex(
+					row,
+					state.hiddenRows,
+					MAX_ROWS,
+					row >= focus.row ? 1 : -1,
+				) ?? focus.row;
+		const columns = new Set(sheet().hiddenColumns);
+		if (columns.has(column))
+			column =
+				visibleIndex(
+					column,
+					columns,
+					MAX_COLUMNS,
+					column >= focus.column ? 1 : -1,
+				) ?? focus.column;
 		// Walking past the last row or column opens more of the sheet.
 		const d = state.draft ? dimensions() : undefined,
 			grow =
@@ -170,6 +208,7 @@ export function createSheetGridSelection({
 				viewRows = Math.max(d.rows, rows);
 				viewColumns = Math.max(d.columns, columns);
 			}
+			clampSelection();
 			selectionChanged(grow);
 			reveal();
 			grid.focus();

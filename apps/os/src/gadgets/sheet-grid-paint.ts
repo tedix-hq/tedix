@@ -6,6 +6,7 @@ import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { columnLabel, filterColumns, type Bounds } from "../lib/sheet-grid";
 import { resizeColumn } from "../lib/workbook-rows-columns";
+import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import { createSheetGridCells } from "./sheet-grid-cells";
 import {
 	COLUMN,
@@ -14,6 +15,7 @@ import {
 	ROW,
 	columnLeft,
 	columnWidth,
+	shownColumnWidth,
 } from "./sheet-grid-metrics";
 import { createSheetGridRanges } from "./sheet-grid-ranges";
 import type { SheetState } from "./sheet-state";
@@ -74,6 +76,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 
 	const rowEls = new Map<number, HTMLTableRowElement>();
 	let offsets: number[] = [0];
+	let rowMarkers = new Map<number, { start: number; end: number }[]>();
 	let headerShown = "";
 	let windowShown = "";
 	let cols: HTMLTableColElement[] = [];
@@ -90,6 +93,74 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	/** A row's height on screen: none while its filter hides it. */
 	const shownHeight = (s: OsWorkbookSheet, row: number) =>
 		state.hiddenRows.has(row) ? 0 : rowHeight(s, row);
+
+	function visibilityMarkers(
+		hidden: readonly number[] | undefined,
+		total: number,
+		invisible = new Set(hidden),
+	) {
+		const markers = new Map<number, { start: number; end: number }[]>();
+		if (!hidden?.length) return markers;
+		const indices = new Set(hidden);
+		let at = 0;
+		while (at < total) {
+			if (!invisible.has(at)) {
+				at++;
+				continue;
+			}
+			const before = at - 1;
+			let start: number | undefined;
+			let end = at;
+			while (at < total && invisible.has(at)) {
+				if (indices.has(at)) {
+					start ??= at;
+					end = at;
+				}
+				at++;
+			}
+			if (start === undefined) continue;
+			const anchor = at < total ? at : before;
+			const ranges = markers.get(anchor) ?? [];
+			ranges.push({ start, end });
+			markers.set(anchor, ranges);
+		}
+		return markers;
+	}
+
+	function addMarkers(
+		header: Element,
+		axis: "row" | "column",
+		ranges: { start: number; end: number }[] | undefined,
+	) {
+		for (const { start, end } of ranges ?? []) {
+			const label =
+				axis === "row" ? (index: number) => String(index + 1) : columnLabel;
+			const button = document.createElement("button");
+			button.type = "button";
+			button.className = "visibility-marker";
+			button.dataset.visibilityAxis = axis;
+			button.textContent = "↔";
+			button.title = `Show ${axis}${start === end ? ` ${label(start)}` : `s ${label(start)}–${label(end)}`}`;
+			button.setAttribute("aria-label", button.title);
+			button.onpointerdown = button.onmousedown = (event) =>
+				event.stopPropagation();
+			button.onclick = (event) => {
+				event.stopPropagation();
+				if (!editable()) return;
+				workbook((w) =>
+					editSheetVisibility(w, {
+						axis,
+						sheetId: sheet().id,
+						hidden: false,
+						start,
+						end,
+					}),
+				);
+				grid.focus();
+			};
+			header.append(button);
+		}
+	}
 
 	const cellAt = (row: number, column: number) => {
 		const slot = state.slots.get(column);
@@ -194,7 +265,8 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			last = columns - 1,
 			found = false;
 		for (let col = 0; col < columns; col++) {
-			const width = columnWidth(s, col);
+			const width = shownColumnWidth(s, col);
+			if (!width) continue;
 			if (!found && x + width > left) {
 				first = col;
 				found = true;
@@ -249,6 +321,8 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			from,
 			to,
 			s.columns.map((item) => [item.label, item.width]),
+			s.hiddenColumns,
+			editable(),
 		]);
 		if (shape === headerShown) return;
 		// Cells carry their frozen position, so a new shape starts the rows afresh.
@@ -270,10 +344,12 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		colFrom = from;
 		colTo = to;
 		const frozen = Math.min(s.frozenColumns, d.columns);
+		const markers = visibilityMarkers(s.hiddenColumns, d.columns);
+		if (editable()) addMarkers(corner, "column", markers.get(-1));
 		/** One empty column as wide as the undrawn columns it stands for. */
 		const gap = (start: number, end: number) => {
 			let width = 0;
-			for (let col = start; col < end; col++) width += columnWidth(s, col);
+			for (let col = start; col < end; col++) width += shownColumnWidth(s, col);
 			if (width <= 0) return;
 			const item = document.createElement("col");
 			item.style.width = width + "px";
@@ -288,6 +364,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			if (col === frozen) gap(frozen, from);
 			if (col >= frozen && col < from) continue;
 			if (col >= to) break;
+			if (!shownColumnWidth(s, col)) continue;
 			state.slots.set(col, tr.children.length);
 			const item = document.createElement("col");
 			item.style.width = columnWidth(s, col) + "px";
@@ -346,6 +423,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				};
 			};
 			th.append(handle);
+			if (editable()) addMarkers(th, "column", markers.get(col));
 			tr.append(th);
 			state.headCells[col] = th;
 		}
@@ -382,10 +460,15 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		if (fresh) {
 			const wanted: number[] = [];
 			for (let row = 0; row < Math.min(s.frozenRows, d.rows); row++)
-				wanted.push(row);
-			for (let row = start; row < end; row++) wanted.push(row);
+				if (!state.hiddenRows.has(row)) wanted.push(row);
+			for (let row = start; row < end; row++)
+				if (!state.hiddenRows.has(row)) wanted.push(row);
 			// The row being typed in stays, however far the view scrolls.
-			if (pinned >= 0 && !wanted.includes(pinned)) {
+			if (
+				pinned >= 0 &&
+				!state.hiddenRows.has(pinned) &&
+				!wanted.includes(pinned)
+			) {
 				wanted.push(pinned);
 				wanted.sort((a, b) => a - b);
 			}
@@ -438,10 +521,22 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		const s = sheet();
 		const top = row < s.frozenRows ? HEAD + offsets[row]! : -1;
 		paintRow(tr, s, row, shownHeight(s, row), top);
+		const head = tr.firstElementChild!;
+		head
+			.querySelectorAll(".visibility-marker")
+			.forEach((button) => button.remove());
+		if (editable()) addMarkers(head, "row", rowMarkers.get(row));
 	}
 	const paintWindow = () => updateWindow(true);
 	/** Work out where each row starts, for the sheet's current row heights. */
 	function layoutRows(s: OsWorkbookSheet, rows: number) {
+		windowShown = "";
+		rowMarkers = visibilityMarkers(s.hiddenRows, rows, state.hiddenRows);
+		const corner = thead.querySelector("th.index");
+		corner
+			?.querySelectorAll('[data-visibility-axis="row"]')
+			.forEach((button) => button.remove());
+		if (corner && editable()) addMarkers(corner, "row", rowMarkers.get(-1));
 		offsets = [0];
 		for (let row = 0; row < rows; row++)
 			offsets.push(offsets[row]! + shownHeight(s, row));
@@ -462,7 +557,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		if (point.column >= s.frozenColumns) {
 			const frozen = columnLeft(s, s.frozenColumns),
 				left = columnLeft(s, point.column),
-				width = columnWidth(s, point.column),
+				width = shownColumnWidth(s, point.column),
 				view = grid.clientWidth || 700;
 			if (left - frozen < grid.scrollLeft) grid.scrollLeft = left - frozen;
 			else if (left + width > grid.scrollLeft + view)

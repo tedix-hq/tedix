@@ -70,6 +70,9 @@ function structure(
 	const endKey = axis === "row" ? "rowEnd" : "columnEnd";
 	const storedSize = axis === "row" ? sheet.rows.length : sheet.columns.length;
 	let size = storedSize;
+	const hiddenField = axis === "row" ? "hiddenRows" : "hiddenColumns";
+	for (const index of sheet[hiddenField] ?? [])
+		size = Math.max(size, index + 1);
 	for (const { range } of sheet.choiceLists ?? [])
 		size = Math.max(size, range[endKey] + 1);
 	if (
@@ -98,6 +101,11 @@ function structure(
 	const freeze = (n: number) =>
 		remove ? n - Math.max(0, Math.min(count, n - at)) : at < n ? n + count : n;
 	const last = (axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS) - 1;
+	const shiftedHidden = sheet[hiddenField]?.flatMap((index) => {
+		if (index < at) return [index];
+		if (remove) return index < at + count ? [] : [index - count];
+		return index + count <= last ? [index + count] : [];
+	});
 	const choiceLists = sheet.choiceLists?.flatMap(({ range, choices }) => {
 		const start = range[startKey];
 		const end = range[endKey];
@@ -192,6 +200,9 @@ function structure(
 			return {
 				...owner,
 				...(owner.id === sheetId && choiceLists ? { choiceLists } : {}),
+				...(owner.id === sheetId && shiftedHidden
+					? { [hiddenField]: shiftedHidden }
+					: {}),
 				...(charts ? { charts } : {}),
 				...(colorRules ? { colorRules } : {}),
 				...(owner.pivot && pivotRange
@@ -300,13 +311,14 @@ export function frozenCellStyle(
 	sheet: OsWorkbookSheet,
 	row: number,
 	column: number,
+	hiddenRows: ReadonlySet<number>,
+	hiddenColumns: ReadonlySet<number>,
 ): { position?: "sticky"; top?: number; left?: number; zIndex?: number } {
 	const top =
 		row < sheet.frozenRows
 			? HEADER_HEIGHT +
-				Array.from(
-					{ length: row },
-					(_, i) => sheet.rowHeights?.[i] ?? DEFAULT_ROW_HEIGHT,
+				Array.from({ length: row }, (_, i) =>
+					hiddenRows.has(i) ? 0 : (sheet.rowHeights?.[i] ?? DEFAULT_ROW_HEIGHT),
 				).reduce((a, b) => a + b, 0)
 			: undefined;
 	const left =
@@ -314,7 +326,11 @@ export function frozenCellStyle(
 			? ROW_HEADER_WIDTH +
 				sheet.columns
 					.slice(0, column)
-					.reduce((sum, item) => sum + item.width, 0)
+					.reduce(
+						(sum, item, index) =>
+							sum + (hiddenColumns.has(index) ? 0 : item.width),
+						0,
+					)
 			: undefined;
 	return top !== undefined || left !== undefined
 		? {

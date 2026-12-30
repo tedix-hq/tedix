@@ -781,6 +781,7 @@
 		"./utils/workbook-formulas": "./src/utils/workbook-formulas.ts",
 		"./utils/workbook-literals": "./src/utils/workbook-literals.ts",
 		"./utils/workbook-filter": "./src/utils/workbook-filter.ts",
+		"./utils/workbook-visibility": "./src/utils/workbook-visibility.ts",
 		"./utils/workbook-number-format": "./src/utils/workbook-number-format.ts",
 		"./utils/presentation-label": "./src/utils/presentation-label.ts",
 		"./utils/presentation-style": "./src/utils/presentation-style.ts",

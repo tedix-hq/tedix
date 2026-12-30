@@ -162,6 +162,12 @@ export function createSheetCommands(ctx: CommandsContext) {
 	function switchTab(id: string) {
 		if (state.busy || !state.draft || !state.available || state.destroyed)
 			return;
+		if (
+			!state.draft.workbook.sheets.some(
+				(item) => item.id === id && !item.hidden,
+			)
+		)
+			return;
 		commitCell();
 		commitFormula();
 		if (id === sheet().id) return;

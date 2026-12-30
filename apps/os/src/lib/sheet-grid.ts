@@ -390,8 +390,10 @@ export function viewRowOrder(
 	const query = options.query?.trim().toLocaleLowerCase() ?? "";
 	if (query) {
 		body = body.filter((row) =>
-			sheet.columns.some((_, column) =>
-				options.display(row, column).toLocaleLowerCase().includes(query),
+			sheet.columns.some(
+				(_, column) =>
+					!sheet.hiddenColumns?.includes(column) &&
+					options.display(row, column).toLocaleLowerCase().includes(query),
 			),
 		);
 	}

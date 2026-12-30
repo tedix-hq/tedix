@@ -56,6 +56,9 @@ export interface OfficeSheet {
 	columnWidths?: Record<number, number>;
 	defaultColumnWidth?: number;
 	rowHeights?: number[];
+	hidden?: OsWorkbookSheet["hidden"];
+	hiddenRows?: number[];
+	hiddenColumns?: number[];
 	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
 	colorRules?: OfficeColorRule[];
@@ -195,7 +198,6 @@ export type OfficeFileContent = {
 			| "textFormats"
 			| "namedFormulas"
 			| "filters"
-			| "hiddenRanges"
 			| "conditionalFormats"
 			| "validationRules"
 			| "tables"

@@ -8,6 +8,8 @@ import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
+import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { SheetChoiceInputError } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
@@ -310,15 +312,18 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 	async ({ input, context }) => {
 		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
-		if (!input.cells.length && !input.choiceList)
+		if (!input.cells.length && !input.choiceList && !input.visibility)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send cells or a list of choices.",
+				"Send cells, a list of choices, or a visibility change.",
 			);
-		if (input.choiceList && input.expectedRevision === undefined)
+		if (
+			(input.choiceList || input.visibility) &&
+			input.expectedRevision === undefined
+		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send the expected revision when changing a list of choices.",
+				"Send the expected revision when changing a list of choices or visibility.",
 			);
 		const { startRow, startColumn } = input;
 		const output = await requireOutput(
@@ -335,6 +340,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		}
 		const blockSave =
 			!input.choiceList &&
+			!input.visibility &&
 			(await saveSheetCellPatch(
 				queryDb(context),
 				{
@@ -410,6 +416,35 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		} catch (error) {
 			if (!(error instanceof SheetChoiceInputError)) throw error;
 			throw createError(ErrorCodes.BAD_REQUEST, error.message);
+		}
+		if (input.visibility) {
+			const { visibility } = input;
+			const sheet = updated.workbook.sheets.find(
+				(item) => item.id === visibility.sheetId,
+			);
+			if (
+				!sheet ||
+				(visibility.axis !== "sheet" && visibility.end < visibility.start)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Name an existing sheet and a valid range to hide or show.",
+				);
+			if (
+				visibility.axis === "sheet" &&
+				visibility.hidden &&
+				!sheet.hidden &&
+				!updated.workbook.sheets.some(
+					(item) => item.id !== sheet.id && !item.hidden,
+				)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"At least one sheet must stay visible.",
+				);
+			updated = projectWorkbook(
+				editSheetVisibility(updated.workbook, visibility),
+			);
 		}
 		const next = OsOutputContentSchema.safeParse(updated);
 		if (!next.success) {

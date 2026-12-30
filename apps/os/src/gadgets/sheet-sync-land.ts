@@ -285,7 +285,11 @@ export function createSheetLand(s: SheetSync): SheetLand {
 			to.push(step());
 			const active = state.draft!.workbook!.activeSheetId;
 			state.draft = replay(entry);
-			if (state.draft.workbook!.sheets.some((item) => item.id === active))
+			if (
+				state.draft.workbook!.sheets.some(
+					(item) => item.id === active && !item.hidden,
+				)
+			)
 				state.draft.workbook!.activeSheetId = active;
 		}
 		mark();
@@ -317,6 +321,7 @@ export function createSheetLand(s: SheetSync): SheetLand {
 				: "";
 		let first: { id: string; row: number; column: number } | undefined;
 		for (const item of state.draft!.workbook!.sheets) {
+			if (item.hidden) continue;
 			const rows = old.get(item.id);
 			const cells = new Set<string>();
 			item.rows.forEach((line, row) =>

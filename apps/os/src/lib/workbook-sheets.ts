@@ -99,7 +99,10 @@ export function moveSheet(
 }
 export function deleteSheet(workbook: OsWorkbook, sheetId: string): OsWorkbook {
 	const sheet = workbook.sheets.find((item) => item.id === sheetId);
-	if (!sheet || workbook.sheets.length <= 1) return workbook;
+	const visible = workbook.sheets.find(
+		(item) => item.id !== sheetId && !item.hidden,
+	);
+	if (!sheet || !visible) return workbook;
 	const sheets = workbook.sheets
 		.filter((item) => item.id !== sheetId)
 		.map((owner) => {
@@ -131,8 +134,6 @@ export function deleteSheet(workbook: OsWorkbook, sheetId: string): OsWorkbook {
 		...workbook,
 		sheets,
 		activeSheetId:
-			workbook.activeSheetId === sheetId
-				? sheets[0]!.id
-				: workbook.activeSheetId,
+			workbook.activeSheetId === sheetId ? visible.id : workbook.activeSheetId,
 	};
 }

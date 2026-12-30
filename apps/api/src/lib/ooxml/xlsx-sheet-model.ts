@@ -41,6 +41,9 @@ export interface NormalizedSheet {
 	frozenColumns: number;
 	charts: OsWorkbookChart[];
 	rowHeights?: OsWorkbookSheet["rowHeights"];
+	hidden?: OsWorkbookSheet["hidden"];
+	hiddenRows?: OsWorkbookSheet["hiddenRows"];
+	hiddenColumns?: OsWorkbookSheet["hiddenColumns"];
 	filter?: OsWorkbookSheet["filter"];
 	colorRules: OsWorkbookColorRule[];
 	choiceLists?: OsWorkbookSheet["choiceLists"];
@@ -55,16 +58,27 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 	if (content.workbook && content.workbook.sheets.length > 0) {
 		return content.workbook.sheets.map((sheet, index) => ({
 			name: sheetName(sheet.name, `Sheet${index + 1}`),
-			columns: sheet.columns.map((column) => ({
-				label: column.label,
-				width: column.width ?? 120,
-			})),
+			columns: Array.from(
+				{
+					length: Math.max(
+						sheet.columns.length,
+						...(sheet.hiddenColumns ?? []).map((index) => index + 1),
+					),
+				},
+				(_, index) => ({
+					label: sheet.columns[index]?.label ?? columnName(index),
+					width: sheet.columns[index]?.width ?? 120,
+				}),
+			),
 			headers: workbookColumnHeaders(sheet.columns),
 			rows: sheet.rows,
 			frozenRows: sheet.frozenRows ?? 0,
 			frozenColumns: sheet.frozenColumns ?? 0,
 			charts: sheet.charts ?? [],
 			rowHeights: sheet.rowHeights,
+			hidden: sheet.hidden,
+			hiddenRows: sheet.hiddenRows,
+			hiddenColumns: sheet.hiddenColumns,
 			filter: sheet.filter,
 			colorRules: sheet.colorRules ?? [],
 			choiceLists: sheet.choiceLists,

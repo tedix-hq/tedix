@@ -15,6 +15,7 @@ import {
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
@@ -34,6 +35,8 @@ import {
 import { WORD_NS } from "./ooxml/docx-package-types";
 import { createZip, xmlPart } from "./ooxml/zip";
 import { renderOsOutputHtml } from "./os-output-html";
+import { buildOsSheetCsv } from "./os-output-csv";
+import { sharedSheetContent } from "./os-share-sheet";
 import { buildOsOutputOfficeExport } from "./os-output-office";
 import { renderSheetChartSnapshot } from "@tedix/api-contract/utils/os-sheet-chart-snapshot";
 import { chartData } from "@tedix/api-contract/utils/os-workbook-charts";
@@ -359,18 +362,19 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 });
 
 describe("xlsx export", () => {
-	it("keeps Excel dimensions and value filters through editable copy and export", async () => {
+	it("keeps Excel dimensions, filters and manual visibility through editable copy and export", async () => {
 		const worksheet = (filter: string) =>
 			'<worksheet><sheetFormatPr defaultColWidth="18" defaultRowHeight="15"/>' +
-			'<cols><col min="1" max="1" width="12"/><col min="2" max="2" width="32"/></cols>' +
-			'<sheetData><row r="1"><c r="C1" t="inlineStr"><is><t>Status</t></is></c></row>' +
-			'<row r="2" ht="36" customHeight="1"><c r="C2" t="inlineStr"><is><t>Open &amp; ready</t></is></c></row>' +
-			'<row r="3" hidden="1"><c r="C3" t="inlineStr"><is><t>Closed</t></is></c></row></sheetData>' +
+			'<cols><col min="1" max="1" width="12"/><col min="2" max="2" width="32" hidden="1"/></cols>' +
+			'<sheetData><row r="1"><c r="A1"><f>SUM(A2:A4)</f><v>30</v></c><c r="C1" t="inlineStr"><is><t>Status</t></is></c></row>' +
+			'<row r="2" ht="36" customHeight="1"><c r="A2"><v>10</v></c><c r="B2" t="inlineStr"><is><t>Private column</t></is></c><c r="C2" t="inlineStr"><is><t>Open &amp; ready</t></is></c></row>' +
+			'<row r="3" hidden="1"><c r="C3" t="inlineStr"><is><t>Closed</t></is></c></row>' +
+			'<row r="4" hidden="1"><c r="A4"><v>20</v></c><c r="C4" t="inlineStr"><is><t>Private row</t></is></c></row></sheetData>' +
 			`<autoFilter ref="B1:C3"><filterColumn colId="1">${filter}</filterColumn></autoFilter></worksheet>`;
 		const source = await createZip([
 			xmlPart(
 				"xl/workbook.xml",
-				'<workbook><sheets><sheet name="Simple" r:id="rId1"/><sheet name="Top" r:id="rId2"/></sheets></workbook>',
+				'<workbook><sheets><sheet name="Simple" r:id="rId1"/><sheet name="Private sheet" state="veryHidden" r:id="rId2"/></sheets></workbook>',
 			),
 			xmlPart(
 				"xl/_rels/workbook.xml.rels",
@@ -390,7 +394,7 @@ describe("xlsx export", () => {
 		});
 		expect(uploaded).toMatchObject({
 			unsupportedFilters: ["Top 10 filters"],
-			copyLosses: { filters: 1, hiddenRanges: 1 },
+			copyLosses: { filters: 1 },
 		});
 		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
 		if (copy.kind !== "sheet" || !copy.workbook)
@@ -402,6 +406,40 @@ describe("xlsx export", () => {
 		expect(sheet!.rowHeights?.[1]).toBe(48);
 		expect([...filteredRows(sheet!)]).toEqual([2]);
 		expect([...filteredRows(unsupported!)]).toEqual([]);
+		expect(sheet).toMatchObject({ hiddenRows: [3], hiddenColumns: [1] });
+		expect(unsupported).toMatchObject({
+			hidden: "veryHidden",
+			hiddenRows: [2, 3],
+		});
+		const calculated = evaluateWorkbook(copy.workbook);
+		expect(calculated.sheets[0]?.rows[0]?.[0]?.value).toBe(30);
+		const visibleCopy = projectWorkbook(calculated);
+		const reader = sharedSheetContent(calculated);
+		expect(JSON.stringify(reader)).not.toMatch(/Private|Closed|SUM/);
+		expect(reader.workbook.sheets[0]?.rows[0]?.[0]?.value).toBe(30);
+		const html = renderOsOutputHtml(
+			{ kind: "sheet", title: "Workbook" },
+			{ revision: 1, createdAt: "2026-12-30T00:00:00Z", content: visibleCopy },
+		);
+		expect(html).not.toMatch(/Private|Closed/);
+		expect(html).toContain(">30</td>");
+		const csv = new TextDecoder().decode(
+			(await buildOsSheetCsv(visibleCopy)).bytes,
+		);
+		expect(csv).toContain("30,Status");
+		expect(csv).not.toMatch(/Private|Closed/);
+		const shown = projectWorkbook(
+			editSheetVisibility(calculated, {
+				axis: "row",
+				sheetId: sheet!.id,
+				hidden: false,
+				start: 3,
+				end: 3,
+			}),
+		);
+		expect(
+			new TextDecoder().decode((await buildOsSheetCsv(shown)).bytes),
+		).toContain("20,Private row");
 
 		// The named column makes the export add a header above the imported rows.
 		sheet!.columns[0] = {
@@ -413,6 +451,14 @@ describe("xlsx export", () => {
 			await buildOsOutputOfficeExport("xlsx", copy, "Filter"),
 		);
 		const exported = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+		expect(exported.cols.col[1]).toMatchObject({ "@hidden": "1" });
+		expect(exported.sheetData.row[4]).toMatchObject({
+			"@r": "5",
+			"@hidden": "1",
+		});
+		expect(
+			readPart(parts, "xl/workbook.xml").workbook.sheets.sheet[1],
+		).toMatchObject({ "@state": "veryHidden" });
 		expect(
 			exported.cols.col.map((col: XmlNode) => Number(col["@width"])),
 		).toEqual([12, 32, 18]);

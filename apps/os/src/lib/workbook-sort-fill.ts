@@ -12,6 +12,21 @@ import type { WorkbookRange } from "./workbook-structure";
 
 export { dragFill, fillRange, fillSeries } from "./workbook-fill";
 
+/** Sorting must not move the contents of a manually hidden row into view. */
+function sortVisibleRows<T extends { row: number }>(
+	entries: T[],
+	hiddenRows: OsWorkbookSheet["hiddenRows"],
+	compare: (left: T, right: T) => number,
+): T[] {
+	if (!hiddenRows?.length) return entries.sort(compare);
+	const hidden = new Set(hiddenRows);
+	const visible = entries.filter(({ row }) => !hidden.has(row)).sort(compare);
+	let index = 0;
+	return entries.map((entry) =>
+		hidden.has(entry.row) ? entry : visible[index++]!,
+	);
+}
+
 /** The sorted part of each list follows the cells; the rest stays in place. */
 function sortedChoiceLists(
 	lists: OsWorkbookChoiceList[] | undefined,
@@ -117,7 +132,7 @@ export function sortRange(
 	return changeSheet(workbook, sheetId, (sheet) => {
 		range = tableSortRange(sheet, range);
 		const start = range.rowStart + (hasHeader ? 1 : 0);
-		const source = sheet.rows
+		const entries = sheet.rows
 			.slice(start, range.rowEnd + 1)
 			.map((row, index) => ({
 				cells: row.slice(range.columnStart, range.columnEnd + 1),
@@ -126,19 +141,23 @@ export function sortRange(
 		const key = column - range.columnStart;
 		const empty = (row: (OsWorkbookCell | null)[]) =>
 			row.every((cell) => !cell?.input.trim());
-		source.sort(({ cells: a }, { cells: b }) => {
-			if (empty(a) !== empty(b)) return empty(a) ? 1 : -1;
-			const av = a[key]?.value ?? a[key]?.input ?? "",
-				bv = b[key]?.value ?? b[key]?.input ?? "";
-			if (av === "" || bv === "") return av === bv ? 0 : av === "" ? 1 : -1;
-			return (
-				(typeof av === "number" && typeof bv === "number"
-					? av - bv
-					: String(av).localeCompare(String(bv), undefined, {
-							numeric: true,
-						})) * (direction === "ascending" ? 1 : -1)
-			);
-		});
+		const source = sortVisibleRows(
+			entries,
+			sheet.hiddenRows,
+			({ cells: a }, { cells: b }) => {
+				if (empty(a) !== empty(b)) return empty(a) ? 1 : -1;
+				const av = a[key]?.value ?? a[key]?.input ?? "",
+					bv = b[key]?.value ?? b[key]?.input ?? "";
+				if (av === "" || bv === "") return av === bv ? 0 : av === "" ? 1 : -1;
+				return (
+					(typeof av === "number" && typeof bv === "number"
+						? av - bv
+						: String(av).localeCompare(String(bv), undefined, {
+								numeric: true,
+							})) * (direction === "ascending" ? 1 : -1)
+				);
+			},
+		);
 		return {
 			...sheet,
 			...(sheet.choiceLists && source.length
@@ -241,7 +260,7 @@ export function sortFilter(
 			filter.rowOrder.length === count
 				? filter.rowOrder
 				: Array.from({ length: count }, (_, index) => filter.row + 1 + index);
-		const entries = Array.from({ length: count }, (_, index) => {
+		const source = Array.from({ length: count }, (_, index) => {
 			const row = filter.row + 1 + index;
 			return {
 				cells: (sheet.rows[row] ?? []).slice(first, last + 1),
@@ -253,7 +272,7 @@ export function sortFilter(
 					"",
 			};
 		});
-		entries.sort((a, b) =>
+		const entries = sortVisibleRows(source, sheet.hiddenRows, (a, b) =>
 			direction === null
 				? a.origin - b.origin
 				: compareSortValues(a.key, b.key, direction === "asc"),

@@ -3,6 +3,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
+import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { columnLabel } from "../lib/sheet-grid";
 import { COLUMN } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
@@ -40,13 +41,7 @@ export function createSheetDraft(
 	state: Pick<SheetState, "draft">,
 	ensure: (row: number, column: number) => void,
 ) {
-	const sheet = () => {
-		const workbook = state.draft!.workbook!;
-		return (
-			workbook.sheets.find((entry) => entry.id === workbook.activeSheetId) ??
-			workbook.sheets[0]!
-		);
-	};
+	const sheet = () => activeWorkbookSheet(state.draft!.workbook);
 
 	function put(
 		row: number,

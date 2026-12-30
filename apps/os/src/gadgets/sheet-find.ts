@@ -1,5 +1,5 @@
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
-import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import {
 	OS_SHEET_CELL_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
@@ -121,11 +121,15 @@ export function createSheetFind(ctx: FindContext) {
 							(item) => item.id === sheet().id,
 						);
 			for (const item of sheets) {
+				if (item.hidden) continue;
 				const hidden =
-					item.id === sheet().id ? state.hiddenRows : filteredRows(item);
+					item.id === sheet().id ? state.hiddenRows : invisibleRows(item);
+				const hiddenColumns = new Set(item.hiddenColumns);
+				const manualRows = new Set(item.hiddenRows);
 				item.rows.forEach((line, row) =>
 					line?.forEach((cell, column) => {
-						if (!cell) return;
+						if (!cell || hiddenColumns.has(column) || manualRows.has(row))
+							return;
 						if (
 							bounds &&
 							(row < bounds.rowStart ||

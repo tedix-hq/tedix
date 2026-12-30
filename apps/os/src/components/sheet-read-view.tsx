@@ -17,6 +17,7 @@ import {
 } from "@/lib/workbook-structure";
 import { osSpreadsheetLocale } from "@/lib/format";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
@@ -79,8 +80,9 @@ export function WorkbookView({
 		Math.floor((matchedColumn ?? 0) / READ_VIEW_COLUMNS),
 	);
 	const activeSheet =
-		workbook.sheets.find((candidate) => candidate.id === activeSheetId) ??
-		activeWorkbookSheet(workbook);
+		workbook.sheets.find(
+			(candidate) => !candidate.hidden && candidate.id === activeSheetId,
+		) ?? activeWorkbookSheet(workbook);
 	const sheet =
 		rowPage || columnPage
 			? {
@@ -101,7 +103,14 @@ export function WorkbookView({
 			context,
 			Boolean(sheet.pivot),
 		);
-	const order = viewRowOrder(activeSheet, { sort, query, display });
+	const hiddenRows = invisibleRows(activeSheet);
+	const hiddenColumns = new Set(sheet.hiddenColumns);
+	const order = viewRowOrder(activeSheet, { sort, query, display }).filter(
+		(row) => !hiddenRows.has(row),
+	);
+	const visibleColumns = sheet.columns
+		.map((column, index) => ({ column, index }))
+		.filter(({ index }) => !hiddenColumns.has(index));
 	const rowLimit = changedCells ? PREVIEW_ROWS : READ_VIEW_ROWS;
 	const columnLimit = changedCells ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
 	const rowStart = Math.min(
@@ -110,17 +119,17 @@ export function WorkbookView({
 	);
 	const columnStart = Math.min(
 		columnPage * columnLimit,
-		Math.max(0, Math.ceil(sheet.columns.length / columnLimit) - 1) *
+		Math.max(0, Math.ceil(visibleColumns.length / columnLimit) - 1) *
 			columnLimit,
 	);
 	const drawnOrder = order.slice(rowStart, rowStart + rowLimit);
-	const drawnColumns = sheet.columns.slice(
+	const drawnColumns = visibleColumns.slice(
 		columnStart,
 		columnStart + columnLimit,
 	);
 	const clipped =
 		drawnOrder.length < order.length ||
-		drawnColumns.length < sheet.columns.length;
+		drawnColumns.length < visibleColumns.length;
 	const empty = !marks?.size && isEmptySheet(sheet);
 	const filterable = sheet.rows.length > FILTER_FROM_ROWS;
 	const filtered = query.trim() !== "";
@@ -193,8 +202,7 @@ export function WorkbookView({
 										>
 											<span className="sr-only">Row</span>
 										</th>
-										{drawnColumns.map((column, index) => {
-											const columnIndex = columnStart + index;
+										{drawnColumns.map(({ column, index: columnIndex }) => {
 											const sorted =
 												sort?.column === columnIndex
 													? sort.direction
@@ -211,6 +219,8 @@ export function WorkbookView({
 															sheet,
 															sheet.rows.length,
 															columnIndex,
+															hiddenRows,
+															hiddenColumns,
 														),
 														width: column.width,
 														minWidth: column.width,
@@ -259,14 +269,15 @@ export function WorkbookView({
 															sheet,
 															rowIndex,
 															sheet.columns.length,
+															hiddenRows,
+															hiddenColumns,
 														).top,
 														zIndex: rowIndex < sheet.frozenRows ? 4 : 3,
 													}}
 												>
 													{rowIndex + 1}
 												</th>
-												{drawnColumns.map((column, index) => {
-													const columnIndex = columnStart + index;
+												{drawnColumns.map(({ column, index: columnIndex }) => {
 													const cell = row[columnIndex] ?? null;
 													const matched =
 														matchedSheet?.id === sheet.id &&
@@ -293,6 +304,8 @@ export function WorkbookView({
 																	sheet,
 																	rowIndex,
 																	columnIndex,
+																	hiddenRows,
+																	hiddenColumns,
 																),
 																width: column.width,
 																minWidth: column.width,
@@ -335,15 +348,17 @@ export function WorkbookView({
 							className="sheet-tab-strip"
 						>
 							<TabsList aria-label="Workbook sheets" variant="filter">
-								{workbook.sheets.map((candidate) => (
-									<TabsTrigger
-										key={candidate.id}
-										value={candidate.id}
-										className="sheet-tab"
-									>
-										{candidate.name}
-									</TabsTrigger>
-								))}
+								{workbook.sheets
+									.filter((candidate) => !candidate.hidden)
+									.map((candidate) => (
+										<TabsTrigger
+											key={candidate.id}
+											value={candidate.id}
+											className="sheet-tab"
+										>
+											{candidate.name}
+										</TabsTrigger>
+									))}
 							</TabsList>
 						</Tabs>
 						<span className="sheet-status type-tedix-label" aria-live="polite">
@@ -392,7 +407,9 @@ export function WorkbookView({
 									<Button
 										size="xs"
 										variant="outline"
-										disabled={columnStart + columnLimit >= sheet.columns.length}
+										disabled={
+											columnStart + columnLimit >= visibleColumns.length
+										}
 										onClick={() => setColumnPage(columnStart / columnLimit + 1)}
 									>
 										Next columns

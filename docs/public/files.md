@@ -121,6 +121,13 @@ Merged Excel cells appear separate in Tedix. Exporting to Excel restores the
 merge if it fits in the copy and the covered cells are still empty. Inserting
 or deleting rows or columns inside a merge removes it.
 
+An editable copy also keeps rows, columns and sheets hidden. Use a row,
+column or sheet tab menu to hide them yourself, and use the marker next to
+the gap or tab list to show them again. Formulas still use hidden cells.
+Read-only links, print, PDF, HTML and CSV leave them out. Excel downloads
+keep the hidden data in the file, where someone can show it again.
+Results in visible cells still appear, even if their formulas use hidden cells.
+
 When an Excel formula uses a name for cells or a fixed value, the editable copy
 puts those cells or that value directly in the formula. If a name points to
 another file or uses a formula of its own, Tedix tells you how many formulas

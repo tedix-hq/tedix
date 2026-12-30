@@ -225,7 +225,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 			selectedSheetIndex =
 				revision.content.kind === "sheet"
 					? revision.content.workbook?.sheets.findIndex(
-							(sheet) => sheet.id === input.sheetId,
+							(sheet) => !sheet.hidden && sheet.id === input.sheetId,
 						)
 					: undefined;
 			if (selectedSheetIndex === undefined || selectedSheetIndex < 0) {
@@ -307,6 +307,15 @@ export const outputsExport = authorOs.outputs.export.handler(
 							{},
 							{ revisionHeader },
 						),
+			);
+		} else if (input.format === "html" && revision.content.kind === "sheet") {
+			bytes = new TextEncoder().encode(
+				renderOsOutputHtml(
+					mapOsOutputRow(output),
+					revision,
+					{},
+					{ revisionHeader },
+				),
 			);
 		} else if (
 			input.format === "html" &&

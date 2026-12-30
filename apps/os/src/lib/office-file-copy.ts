@@ -475,6 +475,7 @@ export function editableCopyContent(
 						(key) => Number(key) + 1,
 					),
 					...(sheet.filter?.columns ?? []).map((column) => column + 1),
+					...(sheet.hiddenColumns ?? []).map((column) => column + 1),
 					rows.reduce((max, row) => Math.max(max, row.length), 0),
 				),
 			);
@@ -493,6 +494,9 @@ export function editableCopyContent(
 			return {
 				id: `sheet-${index + 1}`,
 				name: uniqueSheetName(sheet.name, used, index),
+				...(sheet.hidden ? { hidden: sheet.hidden } : {}),
+				...(sheet.hiddenRows ? { hiddenRows: sheet.hiddenRows } : {}),
+				...(sheet.hiddenColumns ? { hiddenColumns: sheet.hiddenColumns } : {}),
 				columns: Array.from({ length: width }, (_, column) => ({
 					id: `column-${column + 1}`,
 					label: columnLabel(column),
@@ -539,7 +543,12 @@ export function editableCopyContent(
 				...(sheet.filter ? { filter: sheet.filter } : {}),
 			};
 		});
-		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });
+		const active = sheets.find((sheet) => !sheet.hidden);
+		if (!active)
+			throw new Error(
+				"The Excel file has no visible sheet within the copy limits.",
+			);
+		return projectWorkbook({ activeSheetId: active.id, sheets });
 	}
 	if (content.kind === "document") {
 		if (content.wordRevisions)

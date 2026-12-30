@@ -9,6 +9,7 @@ import {
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { isWorkbookGridLabel } from "@tedix/api-contract/utils/workbook-column-labels";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import {
 	Table,
 	TableBody,
@@ -25,6 +26,9 @@ export const sheetPrintContent = OsWorkbookSheetSchema.pick({
 	columns: true,
 	rows: true,
 	colorRules: true,
+	filter: true,
+	hiddenRows: true,
+	hiddenColumns: true,
 })
 	.extend(OsWorkbookSchema.pick({ locale: true, currency: true }).shape)
 	.extend({ outputId: z.string().uuid() });
@@ -37,12 +41,15 @@ const COLUMNS_PER_TABLE = 8;
 
 function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 	const { columns, rows } = content;
+	const hiddenRows = invisibleRows(content);
+	const hiddenColumns = new Set(content.hiddenColumns);
 	const formatOf = cellFormats(content);
 	const bands = new Map<
 		number,
 		{ firstRow: number; endRow: number; endColumn: number }
 	>();
 	function include(column: number, row?: number) {
+		if (hiddenColumns.has(column)) return;
 		const start = Math.floor(column / COLUMNS_PER_TABLE) * COLUMNS_PER_TABLE;
 		const band = bands.get(start) ?? {
 			firstRow: rows.length,
@@ -60,6 +67,7 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 		if (!isWorkbookGridLabel(column, index)) include(index);
 	}
 	rows.forEach((row, rowIndex) => {
+		if (hiddenRows.has(rowIndex)) return;
 		row.forEach((cell, columnIndex) => {
 			if (!cell?.input && cell?.value == null && !cell?.format) return;
 			include(columnIndex, rowIndex);
@@ -71,7 +79,7 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 			const indices = Array.from(
 				{ length: endColumn - start },
 				(_, i) => start + i,
-			);
+			).filter((column) => !hiddenColumns.has(column));
 			return (
 				<Table key={start} containerClassName="sheet-print-table">
 					<TableHeader>
@@ -93,26 +101,28 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{rows.slice(firstRow, endRow).map((row, rowIndex) => (
-							<TableRow key={rowIndex}>
-								<TableHead scope="row">{firstRow + rowIndex + 1}</TableHead>
-								{indices.map((columnIndex) => {
-									const cell = row[columnIndex] ?? null;
-									const { background, ...paint } = sheetCellPaint(
-										cell,
-										formatOf(cell, firstRow + rowIndex, columnIndex),
-									);
-									return (
-										<TableCell
-											key={columnIndex}
-											style={{ ...paint, backgroundColor: background }}
-										>
-											{formatWorkbookNumber(cell, content)}
-										</TableCell>
-									);
-								})}
-							</TableRow>
-						))}
+						{rows.slice(firstRow, endRow).map((row, rowIndex) =>
+							hiddenRows.has(firstRow + rowIndex) ? null : (
+								<TableRow key={rowIndex}>
+									<TableHead scope="row">{firstRow + rowIndex + 1}</TableHead>
+									{indices.map((columnIndex) => {
+										const cell = row[columnIndex] ?? null;
+										const { background, ...paint } = sheetCellPaint(
+											cell,
+											formatOf(cell, firstRow + rowIndex, columnIndex),
+										);
+										return (
+											<TableCell
+												key={columnIndex}
+												style={{ ...paint, backgroundColor: background }}
+											>
+												{formatWorkbookNumber(cell, content)}
+											</TableCell>
+										);
+									})}
+								</TableRow>
+							),
+						)}
 					</TableBody>
 				</Table>
 			);

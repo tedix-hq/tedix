@@ -255,6 +255,26 @@ export const OsWorkbookChoiceEditSchema = OsWorkbookChoiceListSchema.extend({
 	),
 });
 
+export const OsSheetVisibilityEditSchema = z.discriminatedUnion("axis", [
+	z.object({
+		axis: z.literal("sheet"),
+		sheetId: z.string().min(1).max(80),
+		hidden: z.boolean(),
+	}),
+	...(["row", "column"] as const).map((axis) => {
+		const max = (axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS) - 1;
+		return z.object({
+			axis: z.literal(axis),
+			sheetId: z.string().min(1).max(80),
+			hidden: z.boolean(),
+			start: z.number().int().min(0).max(max),
+			end: z.number().int().min(0).max(max),
+		});
+	}),
+]);
+
+export type OsSheetVisibilityEdit = z.infer<typeof OsSheetVisibilityEditSchema>;
+
 export const osSheetRangeEditFields = {
 	startRow: z.number().int().nonnegative(),
 	startColumn: z.number().int().nonnegative(),
@@ -269,6 +289,27 @@ export const osSheetRangeEditFields = {
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
+	hidden: z.enum(["hidden", "veryHidden"]).optional(),
+	hiddenRows: z
+		.array(
+			z
+				.number()
+				.int()
+				.min(0)
+				.max(OS_SHEET_MAX_ROWS - 1),
+		)
+		.max(OS_SHEET_MAX_ROWS)
+		.optional(),
+	hiddenColumns: z
+		.array(
+			z
+				.number()
+				.int()
+				.min(0)
+				.max(OS_SHEET_MAX_COLUMNS - 1),
+		)
+		.max(OS_SHEET_MAX_COLUMNS)
+		.optional(),
 	columns: z.array(OsWorkbookColumnSchema).min(1).max(OS_SHEET_MAX_COLUMNS),
 	rows: z
 		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
@@ -358,7 +399,14 @@ export const OsWorkbookSchema = z.object({
 		.regex(/^[A-Z]{3}$/)
 		.optional(),
 	activeSheetId: z.string().min(1).max(80),
-	sheets: z.array(OsWorkbookSheetSchema).min(1).max(32),
+	sheets: z
+		.array(OsWorkbookSheetSchema)
+		.min(1)
+		.max(32)
+		.refine(
+			(sheets) => sheets.some((sheet) => !sheet.hidden),
+			"At least one sheet must stay visible.",
+		),
 });
 
 export type OsSheetCell = z.infer<typeof OsSheetCellSchema>;

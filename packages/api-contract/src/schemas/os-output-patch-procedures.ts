@@ -11,7 +11,10 @@ import {
 	OsPresentationLayoutWarningSchema,
 	OsPresentationPatchOpSchema,
 } from "./os-output-presentation";
-import { osSheetRangeEditFields } from "./os-output-workbook";
+import {
+	OsSheetVisibilityEditSchema,
+	osSheetRangeEditFields,
+} from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
 
 /** A patch save that touched parts someone else changed since its base. */
@@ -162,6 +165,9 @@ export const patchSlidesInput = outputIdInput.extend({
 
 export const setSheetRangeInput = outputIdInput.extend({
 	...osSheetRangeEditFields,
+	visibility: OsSheetVisibilityEditSchema.optional().describe(
+		"Hide or show a sheet by id, or an inclusive zero-based row or column range on that sheet. The last visible sheet cannot be hidden.",
+	),
 	...editOutputFields,
 });
 

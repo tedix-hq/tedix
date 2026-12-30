@@ -54,3 +54,12 @@ export function filteredRows({
 			)
 		: new Set();
 }
+
+/** Both manually hidden rows and rows omitted by the current filter. */
+export function invisibleRows(
+	sheet: Pick<OsWorkbookSheet, "filter" | "rows" | "hiddenRows">,
+): Set<number> {
+	const hidden = filteredRows(sheet);
+	for (const row of sheet.hiddenRows ?? []) hidden.add(row);
+	return hidden;
+}
