@@ -78,6 +78,20 @@ export interface Place {
 	y: number;
 }
 
+/** Where something was, when, and how fast it moves. */
+export interface Heading extends Place {
+	/** Thousandths in a millisecond. */
+	speed: Place;
+	/** `Date.now()` of the picture that showed it there. */
+	at: number;
+}
+
+/** Where it is at this time, if it goes on like that. */
+export const headingTo = ({ x, y, speed, at }: Heading, time: number) => ({
+	x: Math.round(x + speed.x * (time - at)),
+	y: Math.round(y + speed.y * (time - at)),
+});
+
 const PLACE_WIDTH = 0.08;
 const NEARBY = 30;
 /** A step in brightness that is the outline of something. */

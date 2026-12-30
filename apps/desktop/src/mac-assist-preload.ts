@@ -22,11 +22,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		prepareStep: (input: unknown) =>
 			ipcRenderer.invoke("mac-assist:prepareStep", input),
-		approve: (
-			ticket: string,
-			allowTask: boolean,
-			place?: { x: number; y: number },
-		) => ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask, place }),
+		approve: (ticket: string, allowTask: boolean, place?: object) =>
+			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask, place }),
 		look: (input: unknown) => ipcRenderer.invoke("mac-assist:look", input),
 		drop: (ticket: string) => ipcRenderer.invoke("mac-assist:drop", ticket),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),

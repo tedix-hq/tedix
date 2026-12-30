@@ -12,6 +12,8 @@ import { listenLocally } from "./mac-audio";
 import {
 	glance,
 	type Glance,
+	type Heading,
+	headingTo,
 	keepParts,
 	macGuard,
 	type Place,
@@ -78,7 +80,7 @@ declare const macVoice: {
 	approve: (
 		ticket: string,
 		allowTask: boolean,
-		place?: Place,
+		place?: Heading,
 	) => Promise<string>;
 	drop: (ticket: string) => Promise<void>;
 	handoff: (text: string) => Promise<JobNews | undefined>;
@@ -962,11 +964,11 @@ function motion() {
 	const followed = new Set<Follow>();
 	let frame = 0;
 	let newest = 0;
-	const next = () => {
+	const next: VideoFrameRequestCallback = (now, meta) => {
 		frame = monitor.requestVideoFrameCallback(next);
 		const picture = small();
 		if (!picture) return;
-		const at = (newest = performance.now());
+		const at = (newest = meta.captureTime ?? now);
 		pictures.push({ picture, at });
 		// Longer than any plan takes on a moving screen.
 		if (pictures.length > 240) pictures.shift();
@@ -989,8 +991,18 @@ function motion() {
 			followed.add(one);
 			return one;
 		},
-		/** No new picture for a while: whatever moved has stopped. */
-		still: () => performance.now() - newest > 120,
+		/** Where it is going. No new picture for a while: it has stopped. */
+		heading(one?: Follow): Heading | undefined {
+			const place = one?.place();
+			if (!place) return undefined;
+			const later =
+				performance.now() - newest > 250 ? place : (one?.place(1) ?? place);
+			return {
+				...place,
+				speed: { x: later.x - place.x, y: later.y - place.y },
+				at: performance.timeOrigin + newest,
+			};
+		},
 		forget(one?: Follow) {
 			if (one) followed.delete(one);
 		},
@@ -1155,10 +1167,11 @@ async function execute(task: string, version: number, history: string[]) {
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
-			const aim = target?.place(moving.still() ? 0 : CLICK_MS);
+			const heading = moving.heading(target);
+			const aim = heading && headingTo(heading, Date.now() + CLICK_MS);
 			const moved =
 				aim && point && Math.hypot(aim.x - point.x, aim.y - point.y) > STAYS
-					? { x: Math.round(aim.x), y: Math.round(aim.y) }
+					? heading
 					: undefined;
 			if (decision && current() && !moved) {
 				const now = capturePicture();

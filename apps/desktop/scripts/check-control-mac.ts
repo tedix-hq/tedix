@@ -75,6 +75,8 @@ interface Seen {
 	off: number;
 }
 let places: Record<string, [number, number]> = {};
+const PICTURE_MS = 40;
+const balls: { place: [number, number]; time: number }[] = [];
 let seen: Seen[] = [];
 const has = (type: string, id: string, more: Partial<Seen> = {}) =>
 	seen.find(
@@ -228,13 +230,21 @@ const server = Bun.serve({
 	async fetch(request) {
 		switch (new URL(request.url).pathname) {
 			case "/":
-				return new Response(PAGE, { headers: { "content-type": "text/html" } });
+				return new Response(PAGE, {
+					headers: { "content-type": "text/html", "cache-control": "no-store" },
+				});
 			case "/page": {
 				const { at, event } = (await request.json()) as {
 					at?: typeof places;
 					event?: Seen;
 				};
-				if (at) places = at;
+				if (at) {
+					// The picture that comes with a request is a little older.
+					balls.push({ place: at.ball!, time: Date.now() });
+					while (balls[1] && balls[1].time < Date.now() - PICTURE_MS)
+						balls.shift();
+					places = { ...at, ball: balls[0]!.place };
+				}
 				if (event) seen.push(event);
 				return new Response();
 			}

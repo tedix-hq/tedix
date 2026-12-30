@@ -7,6 +7,7 @@ import {
 	savedHidden,
 } from "./mac-screen";
 import type { Area } from "./mac-show";
+import { headingTo, type Heading } from "./mac-picture";
 import type { ModelOffer } from "./mac-assist-ui";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
@@ -80,6 +81,9 @@ const finderTool = {
 		additionalProperties: false,
 	},
 };
+
+/** From the screen to its picture, and from starting the helper to its click. */
+const HELPER_MS = 115;
 
 export function createMacAssist(
 	root: string,
@@ -1108,8 +1112,8 @@ export function createMacAssist(
 			const { ticket, allowTask, place } = value as {
 				ticket: string;
 				allowTask: boolean;
-				/** Where the target is now, if it moved since the picture. */
-				place?: { x: number; y: number };
+				/** Where the target went since the picture. */
+				place?: Heading;
 			};
 			const request = pending;
 			if (teach || !request || request.ticket !== ticket)
@@ -1124,8 +1128,6 @@ export function createMacAssist(
 				!systemPreferences.isTrustedAccessibilityClient(false)
 			)
 				return "Cancelled. Ask again.";
-			const a = place ? request.shift?.(place) : request.action;
-			if (!a) return "Moved. Check the latest screen.";
 			acting = true;
 			const operation = actionController.signal;
 			const current = await input
@@ -1139,6 +1141,10 @@ export function createMacAssist(
 				current.bounds !== request.bounds
 			)
 				return "Target changed. Check the window and ask again.";
+			const a = place
+				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
+				: request.action;
+			if (!a) return "Moved. Check the latest screen.";
 			job?.progress("acting");
 			const bar = window.getBounds();
 			const hitsBar = (x: number, y: number) => {
