@@ -12,7 +12,14 @@ import {
 import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
 import { ConnectionRequestCard } from "./workspace-chat-connect-card";
 
-const oauth = vi.hoisted(() => ({ start: vi.fn(), personal: true }));
+const oauth = vi.hoisted(() => ({
+	start: vi.fn(),
+	personal: true,
+	canManageApps: false,
+}));
+vi.mock("@/lib/app-permissions", () => ({
+	useCanManageApps: () => oauth.canManageApps,
+}));
 vi.mock("@/lib/connections-actions", () => ({
 	startOauthConnect: oauth.start,
 }));
@@ -22,6 +29,7 @@ vi.mock("@/lib/connections-permissions", () => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		apps: { getGatewayMembership: vi.fn(), setGatewayMembership: vi.fn() },
 		connections: { listProviders: vi.fn(), getConnectionsOverview: vi.fn() },
 	},
 }));
@@ -41,6 +49,7 @@ beforeEach(() => {
 	client = new QueryClient();
 	oauth.start.mockReset();
 	oauth.personal = true;
+	oauth.canManageApps = false;
 });
 
 afterEach(() => {
@@ -100,6 +109,41 @@ import {
 } from "@/lib/query-options/connections";
 
 describe("the Connect card in workspace chat", () => {
+	it("requires a separate decision to expose a confirmed account’s direct app to agents", async () => {
+		oauth.canManageApps = true;
+		oauth.start.mockResolvedValueOnce("external");
+		const mock = (method: unknown) => method as ReturnType<typeof vi.fn>;
+		mock(osApi.connections.getConnectionsOverview).mockResolvedValue({
+			rows: [
+				{
+					provider: { appId: personal.providerId },
+					connection: { status: "connected", tokenScope: "user" },
+					referencesComplete: true,
+					references: [
+						{ source: "aggregate", appId: "gateway" },
+						{ source: "app", appId: "calendar", appSlug: "calendar" },
+					],
+				},
+			],
+		});
+		mock(osApi.apps.getGatewayMembership).mockResolvedValue({
+			gateway: { id: "gateway" },
+			enabled: false,
+		});
+		const card = render(personal);
+		await act(async () => card.querySelector("button")!.click());
+
+		await vi.waitFor(() =>
+			expect(card.textContent).toContain("Enable calendar for agents"),
+		);
+		expect(osApi.apps.setGatewayMembership).not.toHaveBeenCalled();
+		await act(async () => card.querySelector("button")!.click());
+		expect(osApi.apps.setGatewayMembership).toHaveBeenCalledExactlyOnceWith({
+			appId: "calendar",
+			enabled: true,
+		});
+	});
+
 	it.each(["external", "popup"])(
 		"resumes a read once after exact confirmation via %s",
 		async (mode) => {

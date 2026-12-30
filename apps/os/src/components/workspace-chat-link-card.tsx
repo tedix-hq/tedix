@@ -2,7 +2,21 @@ import { Plugs } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
-import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
+import {
+	useCanManageConnections,
+	useCanManagePersonalConnections,
+} from "@/lib/connections-permissions";
+import { startOauthConnect } from "@/lib/connections-actions";
+import {
+	connectionProvidersQueryOptions,
+	connectionsOverviewQueryOptions,
+} from "@/lib/query-options/connections";
+import { AppLogo } from "@/components/app-logo";
+import {
+	buildConnectionCheckUrl,
+	buildConnectionSetupUrl,
+	missingCapabilities,
+} from "@tedix/api-contract/utils/connection-capabilities";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -15,6 +29,129 @@ import { isAuthorizationError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
+function AccountSetup({
+	connection,
+	refresh,
+}: {
+	connection: AvailableWorkspaceConnection;
+	refresh: () => void;
+}) {
+	const {
+		providerId,
+		connectionInstanceId,
+		connectionScope,
+		missingAccess,
+		connectedForYou,
+	} = connection;
+	const personal = connectionScope === "personal";
+	const scope = personal ? "user" : "tenant";
+	const manageShared = useCanManageConnections();
+	const managePersonal = useCanManagePersonalConnections();
+	const allowed = personal ? managePersonal : manageShared;
+	const providers = useQuery({
+		...connectionProvidersQueryOptions(),
+		enabled: allowed,
+	});
+	const provider = providers.data?.data.find((p) => p.appId === providerId);
+	const [pending, setPending] = useState(false);
+	const [message, setMessage] = useState("");
+	const overview = useQuery({
+		...connectionsOverviewQueryOptions({ providerId, scope: connectionScope }),
+		enabled: allowed && !!missingAccess?.length,
+	});
+	const row = overview.data?.rows.find(
+		(r) =>
+			r.provider.appId === providerId &&
+			r.scope === scope &&
+			r.connectionInstanceId === connectionInstanceId,
+	);
+	const grants = missingCapabilities(row?.capabilities).filter(
+		(g) => missingAccess?.includes(g.label) && g.requiredScopes.length,
+	);
+	async function connect(scopes?: string[]) {
+		setPending(true);
+		setMessage("");
+		try {
+			const result = await startOauthConnect({
+				appId: providerId,
+				effectiveScope: scope,
+				connectionInstanceId,
+				registrationMode: provider?.registrationMode,
+				scopes,
+			});
+			if (result === "external")
+				setMessage("Finish signing in in your browser, then return here.");
+			if (!result) {
+				refresh();
+				if (missingAccess?.length) void overview.refetch();
+			}
+		} catch {
+			setMessage("Could not finish connecting. Try again.");
+		} finally {
+			setPending(false);
+		}
+	}
+	if (!allowed)
+		return (
+			<Text role="caption" tone="secondary">
+				{personal
+					? "Workspace access is required."
+					: "An organization admin manages this account."}
+			</Text>
+		);
+	if (connectedForYou === null || (missingAccess?.length && !grants.length))
+		return (
+			<Link
+				href={buildConnectionCheckUrl(providerId, scope, connectionInstanceId)}
+			>
+				Check account access
+			</Link>
+		);
+	if (providers.isPending) return null;
+	if (
+		!provider?.enabled ||
+		provider.connectionType !== "oauth" ||
+		provider.registrationMode === "invalid" ||
+		!provider.supportedScopes.includes(scope)
+	)
+		return (
+			<Link
+				href={buildConnectionSetupUrl({
+					providerId,
+					scope,
+					connectionInstanceId,
+				})}
+			>
+				Open account setup
+			</Link>
+		);
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			{grants.length ? (
+				grants.map((grant) => (
+					<Button
+						key={grant.id}
+						size="sm"
+						disabled={pending}
+						onClick={() => void connect(grant.requiredScopes)}
+					>
+						Grant access · {grant.label}
+					</Button>
+				))
+			) : (
+				<Button size="sm" disabled={pending} onClick={() => void connect()}>
+					Connect {connection.service}
+				</Button>
+			)}
+			{message ? (
+				<Text role="caption" tone="secondary">
+					<span role="status">{message}</span>
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
 type LinkResult = {
 	added: Array<{ id: string; name: string }>;
 	failed: Array<{ id: string; message: string }>;
@@ -26,10 +163,14 @@ export function ConnectionLinkCard({
 	reason,
 	added = [],
 	onAdd,
+	refresh,
+	logos,
 }: {
 	connections: AvailableWorkspaceConnection[];
 	reason: string;
 	added?: Array<{ id: string; name: string }>;
+	refresh: () => void;
+	logos?: Map<string, string | null>;
 	onAdd: (ids: string[]) => Promise<LinkResult>;
 }) {
 	const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
@@ -76,7 +217,7 @@ export function ConnectionLinkCard({
 			icon={<Plugs />}
 			title="Add connections to workspace"
 			actions={
-				remaining.length ? (
+				remaining.some((c) => c.connectedForYou === true) ? (
 					<Button
 						size="sm"
 						disabled={busy || !selected.length}
@@ -91,42 +232,34 @@ export function ConnectionLinkCard({
 			<div className="grid gap-2">
 				{remaining.map((connection) => (
 					<div key={connection.id} className="grid gap-1">
-						<Checkbox
-							label={`${connection.service}${connection.label !== connection.service ? ` · ${connection.label}` : ""} (${connection.connectionScope}${connection.hybrid ? ", hybrid" : ""})`}
-							checked={
-								connection.connectedForYou === true &&
-								!unchecked.has(connection.id)
-							}
-							disabled={busy || connection.connectedForYou !== true}
-							onCheckedChange={(checked) =>
-								setUnchecked((previous) => {
-									const next = new Set(previous);
-									if (checked) next.delete(connection.id);
-									else next.add(connection.id);
-									return next;
-								})
-							}
-						/>
-						{connection.connectedForYou !== true ? (
-							<Text role="caption" tone="secondary">
-								Connect this account first
-							</Text>
-						) : connection.missingAccess?.length ? (
-							<Text role="caption" tone="secondary">
-								Missing permissions: {connection.missingAccess.join(", ")}.{" "}
-								<Link
-									href={buildConnectionSetupUrl({
-										providerId: connection.providerId,
-										scope:
-											connection.connectionScope === "personal"
-												? "user"
-												: "tenant",
-										connectionInstanceId: connection.connectionInstanceId,
-									})}
-								>
-									Reconnect
-								</Link>
-							</Text>
+						<div className="flex items-center gap-2">
+							<AppLogo
+								id={connection.providerId}
+								name={connection.service}
+								providerLogoUrl={logos?.get(connection.providerId)}
+								size="sm"
+								decorative
+							/>
+							<Checkbox
+								label={`${connection.service}${connection.label !== connection.service ? ` · ${connection.label}` : ""} (${connection.connectionScope === "personal" ? "Personal" : "Organization"})`}
+								checked={
+									connection.connectedForYou === true &&
+									!unchecked.has(connection.id)
+								}
+								disabled={busy || connection.connectedForYou !== true}
+								onCheckedChange={(checked) =>
+									setUnchecked((previous) => {
+										const next = new Set(previous);
+										if (checked) next.delete(connection.id);
+										else next.add(connection.id);
+										return next;
+									})
+								}
+							/>
+						</div>
+						{connection.connectedForYou !== true ||
+						connection.missingAccess?.length ? (
+							<AccountSetup connection={connection} refresh={refresh} />
 						) : null}
 					</div>
 				))}
@@ -164,11 +297,16 @@ export function WorkspaceConnectionLinkCard({
 	request: { connections: string[]; reason: string };
 }) {
 	const queryClient = useQueryClient();
-	const inventory = useQuery(
-		osQuery.osWorkspaces.resources.availableConnections.queryOptions({
+	const inventory = useQuery({
+		...osQuery.osWorkspaces.resources.availableConnections.queryOptions({
 			input: { workspaceId },
 		}),
-	);
+		refetchOnWindowFocus: "always",
+	});
+	const providers = useQuery({
+		...connectionProvidersQueryOptions(),
+		enabled: inventory.isSuccess,
+	});
 	const sources = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	if (inventory.isPending || sources.isPending)
 		return (
@@ -218,6 +356,8 @@ export function WorkspaceConnectionLinkCard({
 				ids.has(connection.id),
 			)}
 			reason={request.reason}
+			logos={new Map(providers.data?.data.map((p) => [p.appId, p.logoUrl]))}
+			refresh={() => void inventory.refetch()}
 			added={added}
 			onAdd={async (connections) => {
 				const result = await osApi.osWorkspaces.resources.linkConnections({

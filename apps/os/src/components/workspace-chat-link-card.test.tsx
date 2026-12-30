@@ -1,7 +1,36 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ConnectionLinkCard } from "./workspace-chat-link-card";
+const start = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/lib/connections-actions", () => ({ startOauthConnect: start }));
+vi.mock("@/lib/connections-permissions", () => ({
+	useCanManageConnections: () => false,
+	useCanManagePersonalConnections: () => true,
+}));
+vi.mock("@/lib/query-options/connections", () => ({
+	connectionProvidersQueryOptions: () => ({
+		queryKey: ["providers"],
+		initialData: {
+			data: [
+				{
+					appId: "mail",
+					enabled: true,
+					registrationMode: "pre_registered",
+					connectionType: "oauth",
+					supportedScopes: ["user"],
+				},
+			],
+		},
+		staleTime: Infinity,
+	}),
+	connectionsOverviewQueryOptions: () => ({
+		queryKey: ["overview"],
+		staleTime: Infinity,
+		queryFn: async () => ({ rows: [] }),
+	}),
+}));
 vi.mock("@/lib/api", () => ({ osApi: {} }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {},
@@ -37,6 +66,7 @@ it("adds multiple checked connections only after the person's click and reports 
 				<ConnectionLinkCard
 					connections={connections}
 					reason="To plan the customer follow-up."
+					refresh={vi.fn()}
 					onAdd={add}
 				/>,
 			),
@@ -67,39 +97,82 @@ it("adds multiple checked connections only after the person's click and reports 
 	}
 });
 
-it("shows a connection the person has not connected as unchecked and disabled", () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		act(() =>
-			root.render(
-				<ConnectionLinkCard
-					connections={[
-						{
-							id: "mail",
-							providerId: "mail",
-							service: "mail",
-							label: "mail",
-							connectionScope: "personal" as const,
-							hybrid: false,
-							connectedForYou: false,
-							access: [],
-						},
-					]}
-					reason="To plan the customer follow-up."
-					onAdd={vi.fn()}
-				/>,
-			),
-		);
-		const check = host.querySelector<HTMLInputElement>(
-			'input[type="checkbox"]',
-		)!;
-		expect(check.checked).toBe(false);
-		expect(check.disabled).toBe(true);
-		expect(host.textContent).toContain("Connect this account first");
-	} finally {
-		act(() => root.unmount());
-		host.remove();
-	}
-});
+it.each([false, true])(
+	"keeps sign-in separate from linking the selected account (connected %s)",
+	async (connected) => {
+		start.mockClear();
+		const client = new QueryClient();
+		const row = (id: string) => ({
+			provider: { appId: "mail" },
+			scope: "user",
+			connectionInstanceId: id,
+			capabilities: [
+				{
+					id: "read",
+					label: "Read mail",
+					verified: true,
+					state: "not_configured",
+					requiredScopes: ["read-" + id],
+				},
+			],
+		});
+		client.setQueryData(["overview"], {
+			rows: [row("other"), row("requested")],
+		});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const add = vi.fn();
+		const refresh = vi.fn();
+		try {
+			act(() =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ConnectionLinkCard
+							connections={[
+								{
+									id: "mail",
+									providerId: "mail",
+									service: "mail",
+									label: "mail",
+									connectionScope: "personal" as const,
+									hybrid: false,
+									connectedForYou: connected,
+									connectionInstanceId: "requested",
+									missingAccess: connected ? ["Read mail"] : undefined,
+									access: [],
+								},
+							]}
+							reason="To plan the customer follow-up."
+							refresh={refresh}
+							onAdd={add}
+						/>
+					</QueryClientProvider>,
+				),
+			);
+			const check = host.querySelector<HTMLInputElement>(
+				'input[type="checkbox"]',
+			)!;
+			expect(check.checked).toBe(connected);
+			expect(check.disabled).toBe(!connected);
+			await act(async () =>
+				host
+					.querySelector<HTMLButtonElement>("button:not([role=checkbox])")!
+					.click(),
+			);
+			expect(start).toHaveBeenCalledWith(
+				expect.objectContaining({
+					appId: "mail",
+					effectiveScope: "user",
+					connectionInstanceId: "requested",
+					scopes: connected ? ["read-requested"] : undefined,
+				}),
+			);
+			expect(refresh).toHaveBeenCalledOnce();
+			expect(add).not.toHaveBeenCalled();
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+		}
+	},
+);
