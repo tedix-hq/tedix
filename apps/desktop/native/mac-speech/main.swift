@@ -204,13 +204,16 @@ func listen(_ names: [String]) async {
             if quiet >= 35 {
                 speaking = false
                 loud = 0
-                await sentence.end()
                 await recognizer.finish()
+                await sentence.end()
                 recognizer = await Recognizer.prepare(names, locales, sentence)
             }
         }
     }
-    if speaking { await sentence.end() }
+    if speaking {
+        await recognizer.finish()
+        await sentence.end()
+    }
     exit(0)
 }
 
@@ -221,6 +224,7 @@ struct Recognizer {
     let analyzer: SpeechAnalyzer
     let format: AVAudioFormat
     let feed: AsyncStream<AnalyzerInput>.Continuation
+    let readers: [Task<Void, Never>]
 
     static func prepare(_ names: [String], _ locales: [Locale], _ sentence: Sentence) async -> Recognizer {
         let modules = locales.map(transcriber)
@@ -230,7 +234,7 @@ struct Recognizer {
         else { fail("audio_format") }
         let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         let next = await sentence.number + 1
-        for (name, module) in zip(names, modules) {
+        let readers = zip(names, modules).map { name, module in
             Task {
                 do { for try await result in module.results { await sentence.heard(name, result, in: next) } }
                 catch is CancellationError {}
@@ -242,7 +246,7 @@ struct Recognizer {
             try await analyzer.prepareToAnalyze(in: format)
             try await analyzer.start(inputSequence: input)
         } catch { fail("recognition_failed", error.localizedDescription) }
-        return Recognizer(analyzer: analyzer, format: format, feed: feed)
+        return Recognizer(analyzer: analyzer, format: format, feed: feed, readers: readers)
     }
 
     func push(_ block: [Int16]) {
@@ -256,7 +260,14 @@ struct Recognizer {
 
     func finish() async {
         feed.finish()
-        await analyzer.cancelAndFinishNow()
+        // Apple can revise a volatile word at the end of the audio. Let every
+        // language deliver its last revision before Sentence picks the winner.
+        do { try await analyzer.finalizeAndFinishThroughEndOfInput() }
+        catch {
+            await analyzer.cancelAndFinishNow()
+            send(["type": "error", "code": "recognition_failed", "message": error.localizedDescription])
+        }
+        for reader in readers { await reader.value }
     }
 }
 
