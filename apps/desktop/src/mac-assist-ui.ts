@@ -1644,18 +1644,25 @@ async function share(task?: string) {
 				if (event.type === "session.input_transcript.delta" && event.delta) {
 					// A film that says "open the mail" is not a request.
 					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
+					if (
+						typeof event.delta !== "string" ||
+						transcript.length + event.delta.length > 2000
+					)
+						return finish("Please start again with a shorter request.");
 					if (!transcript) {
+						// A trailing separator can arrive after delegation. It must
+						// not interrupt the action that is still running.
+						if (
+							liveRevision === revision &&
+							/^[\s.,!?;:…。，！？]+$/u.test(event.delta)
+						)
+							return;
 						hearMac(true);
 						if (liveRevision === revision) started();
 						clearCaption();
 						reply = "";
 						sentence++;
 					}
-					if (
-						typeof event.delta !== "string" ||
-						transcript.length + event.delta.length > 2000
-					)
-						return finish("Please start again with a shorter request.");
 					transcript += event.delta;
 					caption.textContent = transcript;
 					if (!teach.checked && early.starts("live " + sentence, transcript)) {
