@@ -1,7 +1,7 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { expect } from "vite-plus/test";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/chat-import";
 import type { WorkspaceScope } from "../src/env";
 import type { WorkspaceDO } from "../src/do";
+import type { WorkspaceDO as WorkspaceFixture } from "./worker";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import { personChatsName } from "../src/person-chats";
 import {
@@ -451,4 +452,12 @@ export async function sharedPrivateWorkspace() {
 	});
 	await seedOutputs(ws, privateScope);
 	return { ws, privateScope };
+}
+
+/** Runs the pending alarm to its end, also when workerd has already started it. */
+export async function finishAlarm(ws: ReturnType<typeof workspace>) {
+	if (await runDurableObjectAlarm(ws)) return;
+	await runInDurableObject(ws, (instance) =>
+		(instance as WorkspaceFixture).alarmFinished(),
+	);
 }

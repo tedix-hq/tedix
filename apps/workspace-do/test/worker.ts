@@ -119,10 +119,19 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.ctx.storage.kv.put("test:manualAlarms", true);
 	}
 
+	private alarmRun: Promise<unknown> | undefined;
+
+	/** Settles with the latest alarm run, which workerd may have started itself. */
+	async alarmFinished() {
+		await this.alarmRun;
+	}
+
 	override async alarm(info?: AlarmInvocationInfo) {
 		// workerd supplies invocation info; runDurableObjectAlarm calls without it.
 		if (info && this.ctx.storage.kv.get("test:manualAlarms")) return;
-		await super.alarm(info);
+		const run = super.alarm(info);
+		this.alarmRun = run.catch(() => undefined);
+		await run;
 	}
 
 	protected override async excludedWorkspaceWorkProject(

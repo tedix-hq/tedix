@@ -1,8 +1,4 @@
-import {
-	evictDurableObject,
-	runDurableObjectAlarm,
-	runInDurableObject,
-} from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import {
 	beforeEach,
 	describe,
@@ -54,7 +50,7 @@ import {
 	coreSql,
 	testEnv,
 } from "./storage-fence-setup";
-import { newWorkspace, toolResults } from "./workspace-do-suite";
+import { finishAlarm, newWorkspace, toolResults } from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -612,7 +608,7 @@ describe("approval modes and computer access", () => {
 				state.storage.kv.put(key, { ...sub, due: 0 });
 				await state.storage.setAlarm(Date.now() + 1000);
 			});
-			await runDurableObjectAlarm(ws);
+			await finishAlarm(ws);
 		};
 		await ws.scriptMachine(own, [
 			{ status: "refused", message: MACHINE_REQUEST_BUSY },
@@ -739,7 +735,7 @@ describe("approval modes and computer access", () => {
 					if (current) state.storage.kv.put(key, { ...current, due: 0 });
 					await state.storage.setAlarm(Date.now() + 1_000);
 				});
-				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				await finishAlarm(ws);
 			};
 			await ws.scriptMachine(own, [answer("claimed")]);
 			await alarm();
@@ -898,7 +894,7 @@ describe("approval modes and computer access", () => {
 					await state.storage.setAlarm(Date.now() + 1_000);
 					return current;
 				});
-				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				await finishAlarm(ws);
 				return saved;
 			};
 			expect((await calls()).map((call) => call.op)).toEqual([
@@ -982,7 +978,7 @@ describe("approval modes and computer access", () => {
 					state.storage.kv.put(key, { ...saved, conversationId, due: 0 });
 					await state.storage.setAlarm(Date.now() + 1_000);
 				});
-				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				await finishAlarm(ws);
 			};
 			await alarm(sibling.conversationId);
 			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
@@ -1288,7 +1284,7 @@ describe("approval modes and computer access", () => {
 					state.storage.kv.put(key, { ...saved, conversationId, due: 0 });
 					await state.storage.setAlarm(Date.now() + 60_000);
 				});
-				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				await finishAlarm(ws);
 			};
 			await alarm(sibling.conversationId);
 			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual(
@@ -1891,7 +1887,7 @@ describe("approval modes and computer access", () => {
 					await state.storage.setAlarm(Date.now() + 60_000);
 					return current;
 				});
-				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				await finishAlarm(ws);
 				return saved;
 			};
 			const chat = async () =>

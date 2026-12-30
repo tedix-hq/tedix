@@ -1,8 +1,4 @@
-import {
-	evictDurableObject,
-	runDurableObjectAlarm,
-	runInDurableObject,
-} from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { WorkspaceDO } from "../src/do";
 import {
@@ -37,7 +33,12 @@ import {
 	seedCore,
 	coreSql,
 } from "./storage-fence-setup";
-import { expectParked, parkedPiTurn, tediRow } from "./workspace-do-suite";
+import {
+	expectParked,
+	finishAlarm,
+	parkedPiTurn,
+	tediRow,
+} from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -174,7 +175,7 @@ test("Workspace Pi stays parked for approval while a reminder fires, then finish
 		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", Date.now());
 		return (instance as WorkspaceDO)["svc"].scheduleAlarm(Date.now());
 	});
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	expect(
 		ofType(await chatEvents(started.conversationId), "reminder.posted"),
 	).toHaveLength(1);
@@ -226,7 +227,7 @@ test.each(["chat", "workspace"] as const)(
 				Date.now(),
 			);
 		});
-		await runDurableObjectAlarm(ws);
+		await finishAlarm(ws);
 		await expect
 			.poll(async () =>
 				ofType(await chatEvents(conversationId), "turn.finished").at(-1),
@@ -300,8 +301,7 @@ test.each([
 			.poll(
 				async () => {
 					const due = await deadline();
-					if (due !== undefined && due <= Date.now())
-						await runDurableObjectAlarm(ws);
+					if (due !== undefined && due <= Date.now()) await finishAlarm(ws);
 					const wait = await registration();
 					return wait?.pending && due !== undefined && due > Date.now() + 5_000;
 				},
@@ -352,7 +352,7 @@ test.each(["a timed recheck", "a decision", "a new message"] as const)(
 			await expect
 				.poll(async () => (await ws.readTurn(own, paused.turnId))?.status)
 				.toBe("failed");
-			await runDurableObjectAlarm(ws);
+			await finishAlarm(ws);
 			const after = (await chatEvents(paused.conversationId)).filter(
 				(event) => event.seq > before,
 			);

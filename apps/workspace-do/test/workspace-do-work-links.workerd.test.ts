@@ -9,7 +9,7 @@ import {
 	addWorkItemComment,
 	editWorkItemComment,
 } from "@tedix/db/queries/work-items/comments";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceScope } from "../src/env";
@@ -48,6 +48,7 @@ import {
 	projectRow,
 	proposedItem,
 	sharedPrivateWorkspace,
+	finishAlarm,
 } from "./workspace-do-suite";
 
 beforeEach(seedCore);
@@ -100,7 +101,7 @@ test("a requested Work comment produces just one notice in its originating chat"
 			],
 			{ conversationId, tediId: "tedi1" },
 		);
-		await runDurableObjectAlarm(ws);
+		await finishAlarm(ws);
 		const link = await runInDurableObject(ws, (_instance, state) =>
 			state.storage.get<ConversationWorkLink>(
 				workSubscriptionKey(started.conversationId, workItemId),
@@ -281,7 +282,7 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 			[{ code: `export default async env => ${code}` }, { text: "Done." }],
 			{ conversationId },
 		);
-		await runDurableObjectAlarm(ws);
+		await finishAlarm(ws);
 		return {
 			conversationId: sent.conversationId,
 			value: await codeReturn(ws, scope, sent.conversationId, sent.turnId),
@@ -477,7 +478,7 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 		tries++
 	) {
 		await lapse(ids.expires, expires.conversationId);
-		await runDurableObjectAlarm(ws);
+		await finishAlarm(ws);
 	}
 	await cancel(ids.expires);
 	await deliver(expires.conversationId, ids.expires);
@@ -517,7 +518,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 		{ tediId: "tedi1" },
 	);
 	const { conversationId } = started;
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	const link = await runInDurableObject(ws, (_instance, state) =>
 		state.storage.get<ConversationWorkLink>(
 			workSubscriptionKey(conversationId, "w1"),
@@ -542,7 +543,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	]);
 	await ws.scriptModel(scope, [{ text: summary }]);
 	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	const firstReport = (await ws.readEvents(scope, { conversationId })).find(
 		(event) => event.type === "turn.started" && event.runReport,
 	);
@@ -570,7 +571,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	await ws.scriptModel(scope, [{ text: "Open one is done." }]);
 	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
 	expect(await deliverWorkChanges(ws, link!)).toBe("linked");
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	const events = await ws.readEvents(scope, { conversationId });
 	const cards = ofType(events, "work.card");
 	expect(cards.map(({ card }) => [card.workItemId, card.disposition])).toEqual([
@@ -1202,7 +1203,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	const runReconciliation = <T>(check: () => Promise<T>) =>
 		vi.waitFor(
 			async () => {
-				await runDurableObjectAlarm(ws);
+				await finishAlarm(ws);
 				return check();
 			},
 			{ timeout: 5_000 },
@@ -1263,7 +1264,7 @@ test("a structured background task starts once and recovers a missed settlement 
 	).run();
 	expect(await deliverWorkChanges(ws, link)).toBe("linked");
 	expect(await deliverWorkChanges(ws, link)).toBe("linked");
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	expect(await reportTurns()).toHaveLength(1);
 	const statuses = ofType(
 		await ws.readEvents(own, { conversationId: turnId }),

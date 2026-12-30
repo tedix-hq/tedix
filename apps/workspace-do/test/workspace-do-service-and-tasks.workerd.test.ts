@@ -4,7 +4,6 @@ import worker, { InternalEntrypoint } from "../src/index";
 import {
 	createExecutionContext,
 	evictDurableObject,
-	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
 import { exports as workerExports } from "cloudflare:workers";
@@ -65,6 +64,7 @@ import {
 	newWorkspace,
 	sharedPrivateWorkspace,
 	toolResults,
+	finishAlarm,
 } from "./workspace-do-suite";
 
 beforeEach(seedCore);
@@ -324,7 +324,7 @@ test.each([
 				Date.now(),
 			);
 		});
-		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		await finishAlarm(ws);
 		expect((await received).at(-1)).toMatchObject({
 			type: "reminder.posted",
 			conversationId,
@@ -432,7 +432,7 @@ test.each([
 				Date.now(),
 			);
 		});
-		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		await finishAlarm(ws);
 		const posted = await ws.readEvents(privateScope, { conversationId });
 		expect(ofType(posted, "reminder.posted")).toMatchObject([
 			{ text: reminder.text },
@@ -560,7 +560,7 @@ test.each([undefined, "tedi1"])(
 		await ws.changePersonSchedule(scope, "u1", created!.id, {
 			action: "run_now",
 		});
-		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		await finishAlarm(ws);
 		expect(
 			await ws.listPersonSchedules(scope, "u1", conversationId),
 		).toMatchObject([
@@ -662,14 +662,14 @@ test("an unavailable tedi pauses a one-time task and notifies the chat once", as
 			"missing-tedi",
 		);
 	});
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
 		{ paused: true },
 	]);
 	await runInDurableObject(ws, async (_, state) => {
 		await state.storage.setAlarm(Date.now() + 1000);
 	});
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	const events = await ws.readEvents(scope, { conversationId });
 	expect(ofType(events, "reminder.posted")).toHaveLength(1);
 	expect(ofType(events, "turn.started")).toHaveLength(1);
@@ -698,7 +698,7 @@ test("a repeating task pauses once when the chat's own model is gone", async () 
 			);
 			await state.storage.setAlarm(Date.now() + 1000);
 		});
-		await runDurableObjectAlarm(ws);
+		await finishAlarm(ws);
 	}
 	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
 		{ paused: true },
@@ -790,7 +790,7 @@ test("a one-time task starts a new turn and leaves no recurring schedule", async
 			task!.id,
 		);
 	});
-	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	await finishAlarm(ws);
 	await expectFinished(
 		ws,
 		scope,
@@ -895,7 +895,7 @@ test("a repeating chat task runs as the workspace service and only its owner can
 			"UPDATE events SET body = json_set(body, '$.requestedModelId', 'faux', '$.ownModel', json('true')) WHERE type = 'turn.started'",
 		);
 	});
-	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	await finishAlarm(ws);
 	const [schedule] = await ws.listPersonSchedules(scope, "u1");
 	expect(schedule).toMatchObject({
 		text: "Summarize workspace changes.",
@@ -976,17 +976,19 @@ test("a task pauses once if the chat became private after scheduling", async () 
 		ws,
 		scope,
 		"Check once.",
-		'export default async ({chat}) => {const task=await chat.scheduleTask({text:"Check once.",delayMinutes:60});return chat.runScheduleNow({id:task.id})}',
+		'export default ({chat}) => chat.scheduleTask({text:"Check once.",delayMinutes:60})',
 	);
 	await runInDurableObject(ws, (_instance, state) => {
 		state.storage.kv.put(privateMemoryKey(conversationId), "u1");
+		// Due only now: its own alarm must not find the chat still open.
+		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", Date.now());
 	});
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	const [row] = await ws.listPersonSchedules(scope, "u1");
 	expect(row?.paused).toBe(true);
-	expect(
-		ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted"),
-	).toHaveLength(1);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(ofType(events, "reminder.posted")).toHaveLength(1);
+	expect(ofType(events, "turn.started")).toHaveLength(1);
 	await expectRpcFailure(
 		() => ws.changePersonSchedule(scope, "u1", row!.id, { action: "resume" }),
 		"new chat",
@@ -1019,7 +1021,7 @@ test.each([undefined, "tedi1"])(
 		const { id } = schedule!;
 		const read = () => ws.listPersonSchedules(own, "u1", conversationId);
 		const runNow = async () => {
-			expect(await runDurableObjectAlarm(ws)).toBe(true);
+			await finishAlarm(ws);
 			return runInDurableObject(
 				ws,
 				(_, state) =>
@@ -1145,7 +1147,7 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 	await ws.scriptModel(scope, [{ text: "Build is green." }]);
 	// The task is due at once, so the object's own alarm may already be running
 	// it, even before this reply is scripted.
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 	await vi.waitFor(async () => {
 		const [ran] = await ws.listPersonSchedules(scope, "u1");
 		expect(ran?.lastResult).not.toBeNull();
@@ -1302,7 +1304,7 @@ test("an agent test chat restarted during its script repeats no action and finis
 		),
 	);
 	// The resume left an alarm. Resetting storage while it fires hangs workerd.
-	await runDurableObjectAlarm(ws);
+	await finishAlarm(ws);
 });
 
 test("agent reads browser revisions from the workspace owner and refuses unverified source content", async () => {
