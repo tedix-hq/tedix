@@ -225,6 +225,75 @@ export function windowAction(
 		...(a.action === "drag" ? { x2: px(a.x2), y2: py(a.y2) } : {}),
 	});
 }
+// A screen label alone must never authorize launching software. Resolve
+// explicit requests to a fixed application, not an arbitrary LaunchServices match.
+const destinations = new Map([
+	["Calculator", "com.apple.calculator"],
+	["TextEdit", "com.apple.TextEdit"],
+	["Notes", "com.apple.Notes"],
+	["Calendar", "com.apple.iCal"],
+	["Reminders", "com.apple.reminders"],
+	["Preview", "com.apple.Preview"],
+	["Safari", "com.apple.Safari"],
+	["Finder", "com.apple.finder"],
+	["Google Chrome", "com.google.Chrome"],
+	["Numbers", "com.apple.iWork.Numbers"],
+	["Pages", "com.apple.iWork.Pages"],
+	["Keynote", "com.apple.iWork.Keynote"],
+]);
+export function requestedDestination(
+	name: string,
+	task: string,
+	direct: boolean,
+) {
+	const bundle = destinations.get(name);
+	if (!bundle) return;
+	const words = task
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.join(" ");
+	if (
+		!direct &&
+		!new RegExp(
+			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
+				name.toLowerCase() +
+				"(?: |$)",
+		).test(words.trim())
+	)
+		return;
+	const folder =
+		name === "Finder"
+			? "/System/Library/CoreServices"
+			: name === "Safari" ||
+				  !bundle.startsWith("com.apple.") ||
+				  bundle.includes("iWork")
+				? "/Applications"
+				: "/System/Applications";
+	return { bundle, path: folder + "/" + name + ".app" };
+}
+
+export function canFollowWindow(
+	scope: { display: boolean; taskId: string; expires: number },
+	taskId: string,
+	now: number,
+	expected:
+		| { pid: number; window: number; bundle: string | undefined }
+		| { bundle: string; path: string }
+		| undefined,
+	actual: { pid: number; window: number; bundle: string | undefined },
+) {
+	return (
+		scope.display &&
+		scope.taskId === taskId &&
+		scope.expires > now &&
+		actual.window > 0 &&
+		!!actual.bundle &&
+		expected?.bundle === actual.bundle &&
+		("path" in expected ||
+			(expected.pid === actual.pid && expected.window === actual.window))
+	);
+}
+
 export function macInput(root: string) {
 	const helper = join(
 		root.replace(/\.asar$/, ".asar.unpacked"),
@@ -286,6 +355,28 @@ export function macInput(root: string) {
 				signal,
 				JSON.stringify({ ...action, pid, display, background, window }),
 			);
+		},
+		destination(
+			action: Action,
+			display: number,
+			signal: AbortSignal,
+			raise?: { id: number; pid: number; window: number; target: string },
+		) {
+			return run(
+				helper,
+				[
+					"destination",
+					String(display),
+					String(action.x),
+					String(action.y),
+					String(raise?.id ?? 0),
+				],
+				signal,
+				raise && JSON.stringify({ ...action, display, ...raise }),
+			);
+		},
+		openDestination(path: string, signal: AbortSignal) {
+			return run("/usr/bin/open", [path], signal);
 		},
 		activate(window: number, signal: AbortSignal) {
 			return run(helper, ["activate", String(window)], signal);

@@ -101,6 +101,7 @@ declare const macVoice: {
 		model: string;
 		teach: boolean;
 		routine: boolean;
+		acrossApps: boolean;
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
 		speak: boolean;
@@ -259,7 +260,7 @@ const background = document.querySelector<HTMLInputElement>("#background")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
-const routine = document.querySelector<HTMLInputElement>("#routine")!;
+const routine = document.querySelector<HTMLSelectElement>("#routine")!;
 const aloud = document.querySelector<HTMLInputElement>("#speak")!;
 const sound = document.querySelector<HTMLInputElement>("#sound")!;
 let hears = false;
@@ -461,7 +462,8 @@ save.onclick = async () => {
 				model: model.value,
 				resource: resource.value.trim(),
 				teach: teach.checked,
-				routine: routine.checked,
+				routine: routine.value !== "ask",
+				acrossApps: routine.value === "display",
 				speak: aloud.checked,
 				sound: sound.checked,
 				display: sharedDisplay(),
@@ -1967,7 +1969,7 @@ async function access(request: boolean) {
 							"Review each action. The window can stay behind other apps.",
 							"Bestätige jede Aktion. Das Fenster kann im Hintergrund bleiben.",
 						)
-					: routine.checked
+					: routine.value !== "ask"
 						? wording(
 								"Auto-approve is on for routine actions. Stop ends sharing.",
 								"Routineaktionen sind automatisch erlaubt. Stopp beendet die Freigabe.",
@@ -2005,7 +2007,11 @@ void macVoice.options().then((options) => {
 	}
 	resource.value = options.resource;
 	teach.checked = options.teach;
-	routine.checked = options.routine;
+	routine.value = options.routine
+		? options.acrossApps
+			? "display"
+			: "window"
+		: "ask";
 	deviceControl = options.deviceControl;
 	aloud.checked = options.speak;
 	sound.checked = options.sound;

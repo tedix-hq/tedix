@@ -5,6 +5,8 @@ import type { Session } from "electron";
 import { expect, test } from "bun:test";
 import {
 	describeAction,
+	requestedDestination,
+	canFollowWindow,
 	heldKeys,
 	wrongControl,
 	overlaps,
@@ -243,4 +245,38 @@ test("a click aimed at the other named checkbox is rejected before approval", ()
 	expect(
 		wrongControl({ ...click, text: "Click the box" }, "Daily digest", task),
 	).toBe(false);
+});
+
+test("a display switch cannot extend a window grant, change task or follow unexpected focus", () => {
+	const target = { pid: 4, window: 7, bundle: "com.apple.TextEdit" },
+		scope = { taskId: "a", expires: 10, display: true };
+	expect(canFollowWindow(scope, "a", 9, target, target)).toBe(true);
+	expect(
+		canFollowWindow({ ...scope, display: false }, "a", 9, target, target),
+	).toBe(false);
+	expect(canFollowWindow(scope, "b", 9, target, target)).toBe(false);
+	expect(canFollowWindow(scope, "a", 10, target, target)).toBe(false);
+	expect(canFollowWindow(scope, "a", 9, target, { ...target, window: 3 })).toBe(
+		false,
+	);
+	expect(canFollowWindow(scope, "a", 9, target, { ...target, pid: 5 })).toBe(
+		false,
+	);
+	expect(
+		requestedDestination("Calculator", "Open Calculator and add", false)?.path,
+	).toBe("/System/Applications/Calculator.app");
+	expect(
+		requestedDestination("Notes", "Do not open Notes", false),
+	).toBeUndefined();
+	const launch = requestedDestination("Calculator", "Open Calculator", false);
+	expect(canFollowWindow(scope, "a", 9, launch, target)).toBe(false);
+	expect(
+		canFollowWindow(scope, "a", 9, launch, {
+			...target,
+			bundle: "com.apple.calculator",
+		}),
+	).toBe(true);
+	expect(
+		requestedDestination("Terminal", "Open Terminal", true),
+	).toBeUndefined();
 });

@@ -735,22 +735,32 @@
 						></label
 					>
 					<div id="routineSettings">
-						<label
-							><input
-								type="checkbox"
-								id="routine"
-								aria-describedby="routineNote"
-							/><span data-de="Routineaktionen automatisch erlauben"
-								>Auto-approve routine actions</span
-							></label
+						<label for="routine" data-de="Routineaktionen"
+							>Routine actions</label
 						>
+						<select id="routine" aria-describedby="routineNote">
+							<option value="ask" data-de="Jede Aktion prüfen">
+								Review each action
+							</option>
+							<option
+								value="window"
+								data-de="Im Startfenster automatisch erlauben"
+							>
+								Auto-approve in starting window
+							</option>
+							<option
+								value="display"
+								data-de="Appübergreifend automatisch erlauben"
+							>
+								Auto-approve across shared display
+							</option>
+						</select>
 						<p
 							id="routineNote"
-							data-de="Tedix darf im Startfenster pro Auftrag bis zu zwei Minuten navigieren, rechnen und einfache Änderungen vornehmen. Bei erkannten Risiken fragt Tedix nach."
+							data-de="Bis zu zwei Minuten pro Auftrag. Bei einem geteilten Fenster bleibt Tedix darin. Erkannte Risiken erfordern deine Bestätigung."
 						>
-							Tedix can navigate, calculate and make simple edits in the
-							starting window for up to two minutes per request. It asks when it
-							detects a risk.
+							Up to two minutes per request. Sharing one window keeps Tedix
+							inside it. Tedix asks about detected risks.
 						</p>
 					</div>
 				</div>

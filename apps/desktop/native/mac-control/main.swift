@@ -485,6 +485,40 @@ guard let app = NSWorkspace.shared.frontmostApplication,
       app.bundleIdentifier != "com.apple.loginwindow",
       let session = CGSessionCopyCurrentDictionary() as? [String:Any],
       session["CGSSessionScreenIsLocked"] as? Bool != true else { fail("No unlocked session") }
+// A display task can bring a visible window forward, never click through it.
+// Check the same point again before raising. A fresh plan chooses the control.
+if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination" {
+    let args = CommandLine.arguments
+    guard let display = UInt32(args[2]), CGDisplayIsActive(display) != 0,
+          let x = Double(args[3]), let y = Double(args[4]),
+          let expected = UInt32(args[5]), AXIsProcessTrusted() else { fail("Missing display") }
+    let area = CGDisplayBounds(display)
+    let point = CGPoint(x: area.minX + x * area.width/1000, y: area.minY + y * area.height/1000)
+    guard area.contains(point), let hit = windows().first(where: {
+        guard let box = $0[kCGWindowBounds as String] as? [String:Any],
+              let frame = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
+        return frame.contains(point)
+    }), let id = hit[kCGWindowNumber as String] as? UInt32,
+        let pid = hit[kCGWindowOwnerPID as String] as? Int32,
+        let owner = NSRunningApplication(processIdentifier: pid), owner.activationPolicy == .regular,
+        let frame = rect(id) else { fail("Missing destination") }
+    if expected == 0 { print(id); exit(0) }
+    guard expected == id, let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          r.pid == app.processIdentifier, r.window == frontWindow(r.pid),
+          r.action == "click", r.x == x, r.y == y, r.display == display else { fail("Window changed") }
+    var name: String?
+    guard identity(r, &name) == r.target else { fail("Control changed") }
+    if frontWindow(pid) != id {
+        let application = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+              let items = value as? [AXUIElement] else { fail("No windows") }
+        let matches = items.filter { axFrame($0) == frame }
+        guard matches.count == 1, AXUIElementPerformAction(matches[0], kAXRaiseAction as CFString) == .success else { fail("Ambiguous window") }
+    }
+    guard owner.activate(options: [.activateIgnoringOtherApps]) else { fail("Window changed") }
+    exit(0)
+}
 // A window capture remains valid when the toolbar is the active app.
 // Never substitute the foreground window for a missing capture target.
 if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLine.arguments[1]) {

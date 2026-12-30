@@ -33,6 +33,8 @@ import { downloadScreenModel, SCREEN_MODEL } from "./local-model-client";
 import { randomUUID } from "node:crypto";
 import {
 	macInput,
+	requestedDestination,
+	canFollowWindow,
 	overlaps,
 	heldKeys,
 	wrongControl,
@@ -522,7 +524,8 @@ export function createMacAssist(
 					.catch(() => undefined);
 		});
 		let initial: typeof targetApp;
-		let autoRoutine = false;
+		let autoRoutine = false,
+			acrossApps = false;
 		let startedTask: string | undefined;
 		const commands = macCommands();
 		const apps = installedMacApps();
@@ -607,7 +610,13 @@ export function createMacAssist(
 		}
 
 		let grant:
-			| { window: number; pid: number; taskId: string; expires: number }
+			| {
+					window: number;
+					pid: number;
+					taskId: string;
+					expires: number;
+					display: boolean;
+			  }
 			| undefined;
 		let pending:
 			| {
@@ -619,6 +628,8 @@ export function createMacAssist(
 						y: number;
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
+					destination?: Awaited<ReturnType<typeof input.snapshot>>;
+					launch?: ReturnType<typeof requestedDestination>;
 					fingerprint: string;
 					frontWindow: number;
 					bounds?: string;
@@ -1070,15 +1081,22 @@ export function createMacAssist(
 			const taskId = command.input.taskId;
 			const repeated =
 				last?.taskId === taskId && repeatsInput(last.action, action);
+			const displayScope =
+				!job && !selected && !background && autoRoutine && acrossApps;
+			const launch =
+				displayScope && action.action === "open_app"
+					? requestedDestination(action.text, command.input.task, !!local)
+					: undefined;
 			const routine =
 				!background &&
 				watching &&
 				fingerprint !== "unknown" &&
 				!repeated &&
-				next.routineEdit &&
+				(action.action === "open_app"
+					? launch && !hiding.has(`app:${launch.bundle}`)
+					: next.routineEdit) &&
 				target > 0 &&
 				eligible(bundle) &&
-				action.action !== "open_app" &&
 				(action.action === "type" ||
 					!usesKeys(action) ||
 					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
@@ -1088,7 +1106,13 @@ export function createMacAssist(
 				initial.pid === pid &&
 				initial.window === target
 			)
-				grant = { pid, window: target, taskId, expires: Date.now() + 120000 };
+				grant = {
+					pid,
+					window: target,
+					taskId,
+					display: displayScope,
+					expires: Date.now() + 120000,
+				};
 			initial = undefined;
 			if (
 				!routine ||
@@ -1098,7 +1122,27 @@ export function createMacAssist(
 				grant.expires < Date.now()
 			)
 				grant = undefined;
+			if (launch && !grant?.display) grant = undefined;
+			let destination;
+			if (grant?.display && action.action === "click" && !heldKeys(action)) {
+				const id = Number(
+					await input.destination(action, display.id, signal).catch(() => 0),
+				);
+				if (id && id !== target) {
+					destination = await input.snapshot(signal, id).catch(() => undefined);
+					if (
+						!destination ||
+						!eligible(destination.bundle) ||
+						hiding.has(`app:${destination.bundle}`) ||
+						hiding.has(`window:${id}`)
+					)
+						return { message: "This window is hidden or unavailable." };
+				}
+				if (signal.aborted || !grant) return;
+			}
 			pending = {
+				destination,
+				launch: grant?.display ? launch : undefined,
 				// Only a click can go to where its target is by now.
 				shift:
 					!background &&
@@ -1131,21 +1175,23 @@ export function createMacAssist(
 			}
 			return {
 				ticket,
-				description: background
-					? action.action === "drag"
-						? describeAction(next.action, name) +
-							" in the shared " +
-							name +
-							" window?"
-						: action.action === "type"
-							? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
-							: `Press “${button}” in the shared ${name} window?`
-					: (repeated ? "Repeat this action? " : "") +
-						describeAction(action, name),
+				description: destination
+					? "Bring " + destination.name + " forward"
+					: background
+						? action.action === "drag"
+							? describeAction(next.action, name) +
+								" in the shared " +
+								name +
+								" window?"
+							: action.action === "type"
+								? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
+								: `Press “${button}” in the shared ${name} window?`
+						: (repeated ? "Repeat this action? " : "") +
+							describeAction(action, name),
 				automatic: Boolean(grant),
 				repeated,
 				prepared: Boolean(ready),
-				app: routine ? name : undefined,
+				app: routine && !launch ? name : undefined,
 				places:
 					background && next.action.action === "type"
 						? [{ x: next.action.x, y: next.action.y }]
@@ -1223,8 +1269,65 @@ export function createMacAssist(
 						window: request.window,
 						pid: request.pid,
 						taskId: request.taskId,
+						display: false,
 						expires: Date.now() + 120000,
 					};
+				if (request.destination || request.launch) {
+					// Never replay the original click after switching. Re-plan on a new frame.
+					const scope = grant;
+					if (!scope?.display || !watching || place || operation.aborted)
+						return "Moved. Check the latest screen.";
+					if (request.destination) {
+						await input.destination(a, display.id, operation, {
+							id: request.destination.window,
+							pid: request.pid,
+							window: request.frontWindow,
+							target: request.fingerprint,
+						});
+					} else if (request.launch) {
+						await input.openDestination(request.launch.path, operation);
+						if (request.localCommand)
+							return "done: Requested " + request.localCommand + ".";
+					}
+					for (
+						let n = 0;
+						n < 12 && !operation.aborted && grant === scope;
+						n++
+					) {
+						await new Promise((resolve) => setTimeout(resolve, 80));
+						if (operation.aborted || grant !== scope) break;
+						const front = await input.snapshot(operation);
+						if (!front.window || !overlaps(front.rect, display.bounds))
+							continue;
+
+						if (
+							!canFollowWindow(
+								scope,
+								request.taskId,
+								Date.now(),
+								request.destination ?? request.launch,
+								front,
+							)
+						)
+							continue;
+						if (
+							operation.aborted ||
+							grant !== scope ||
+							!watching ||
+							hiding.has(`window:${front.window}`) ||
+							hiding.has(`app:${front.bundle}`)
+						)
+							break;
+						grant = { ...scope, pid: front.pid, window: front.window };
+						last = undefined;
+						return (
+							"Action sent. Brought " +
+							front.name +
+							" forward. No control clicked. Check the new screen."
+						);
+					}
+					return "Could not confirm the requested window. Please bring it forward.";
+				}
 				const said = await input.perform(
 					a,
 					request.pid,
@@ -1259,6 +1362,7 @@ export function createMacAssist(
 				resource: string;
 				model: string;
 				routine: boolean;
+				acrossApps: boolean;
 				teach: boolean;
 				speak: boolean;
 				sound: boolean;
@@ -1276,6 +1380,7 @@ export function createMacAssist(
 				typeof config.speak !== "boolean" ||
 				typeof config.sound !== "boolean" ||
 				typeof config.routine !== "boolean" ||
+				typeof config.acrossApps !== "boolean" ||
 				(!cloud &&
 					(config.model
 						? !models.has(config.model)
@@ -1297,10 +1402,14 @@ export function createMacAssist(
 					display: config.display ?? "main",
 					hide: [...hiding].filter(([key]) => key.startsWith("app:")),
 					routine: job ? autoRoutine : config.routine,
+					acrossApps: job ? acrossApps : config.acrossApps,
 				}),
 				{ mode: 0o600 },
 			);
-			if (!job) autoRoutine = config.routine;
+			if (!job) {
+				autoRoutine = config.routine;
+				acrossApps = config.acrossApps;
+			}
 			return true;
 		});
 		/** The models to choose from, or how to get the first one. */
@@ -1387,6 +1496,7 @@ export function createMacAssist(
 						? ""
 						: ([...models.keys()][0] ?? "");
 			autoRoutine = saved?.routine === true;
+			acrossApps = saved?.acrossApps === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
 			const front = targetApp;
 			const displays = screen.getAllDisplays();
@@ -1426,6 +1536,7 @@ export function createMacAssist(
 				speak: saved?.speak === true,
 				sound: saved?.sound === true,
 				routine: autoRoutine,
+				acrossApps,
 				hidden: [...hiding],
 				...found,
 			};
