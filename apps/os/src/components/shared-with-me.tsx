@@ -90,6 +90,9 @@ export function SharedWithMe({
 								<span className="flex min-w-0 items-center gap-2">
 									<Link
 										href={share.path}
+										data-file-open={
+											share.resourceType === "output" ? "" : undefined
+										}
 										variant="record"
 										className="inline-flex min-w-0 items-center wrap-anywhere type-tedix-body max-sm:min-h-0 coarse:min-h-0 after:absolute after:inset-0 after:content-['']"
 									>

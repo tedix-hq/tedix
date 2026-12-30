@@ -58,7 +58,13 @@ import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 
 const OUTPUT_LIBRARY_PAGE_SIZE = 60;
 const GRID_CLASSES =
@@ -79,6 +85,7 @@ export function OutputsPage() {
 	const canEdit = canEditOutputs(permissions);
 	const canDelete = permissions?.includes("os:admin") ?? false;
 	const [query, setQuery] = useState("");
+	const searchInputRef = useRef<HTMLInputElement>(null);
 	const [kind, setKind] = useState<KindFilter>("all");
 	const [scope, setScope] = useState<ScopeFilter>("all");
 	const [sort, setSort] = useState<FileSort>("updated");
@@ -376,6 +383,34 @@ export function OutputsPage() {
 			});
 	};
 
+	const moveSearchFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+		const down = event.key === "ArrowDown";
+		if (
+			!trimmedQuery ||
+			selecting ||
+			event.defaultPrevented ||
+			event.nativeEvent.isComposing ||
+			event.altKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.shiftKey ||
+			(!down && event.key !== "ArrowUp")
+		)
+			return;
+		const links = Array.from(
+			event.currentTarget.querySelectorAll<HTMLAnchorElement>(
+				"a[href][data-file-open]",
+			),
+		);
+		const input = searchInputRef.current;
+		const index = links.findIndex((link) => link === event.target);
+		if (index === -1 && (!down || event.target !== input)) return;
+		const next = down ? links[index + 1] : (links[index - 1] ?? input);
+		if (!next) return;
+		event.preventDefault();
+		next.focus();
+	};
+
 	return (
 		<PageShell
 			className="outputs-library"
@@ -416,6 +451,7 @@ export function OutputsPage() {
 			}
 		>
 			<ListLayout
+				onKeyDown={moveSearchFocus}
 				toolbarProps={{
 					"aria-label": "File library controls",
 					className: "lg:flex-col lg:items-stretch",
@@ -424,6 +460,7 @@ export function OutputsPage() {
 					<>
 						<div className="flex w-full min-w-0 flex-wrap items-center gap-2">
 							<SearchInput
+								ref={searchInputRef}
 								containerClassName="min-w-40 flex-1 sm:max-w-xs"
 								aria-label="Search files"
 								value={query}

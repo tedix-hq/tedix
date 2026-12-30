@@ -1,5 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -22,7 +21,14 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({
+	useNavigate: vi.fn(),
+	useRouter: () => ({
+		buildLocation: ({ params }: { params: { outputId: string } }) => ({
+			href: `/outputs/${params.outputId}`,
+		}),
+	}),
+}));
 vi.mock("@/components/create-document-dialog", () => ({
 	NewResourceMenu: () => <span>New resource</span>,
 }));
@@ -51,12 +57,6 @@ vi.mock("@/components/workspace-app-cards", () => ({
 		<span>{gadget.name}</span>
 	),
 }));
-vi.mock("@/components/output-card", () => ({
-	OutputCard: ({ item }: { item: OsOutputLibraryItem }) => (
-		<li>{item.output.title}</li>
-	),
-}));
-
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,6 +70,7 @@ function file(id: string, title: string) {
 			kind: "document",
 			status: "active",
 			workspaceId: null,
+			updatedAt: "2026-01-01T00:00:00Z",
 		},
 		workspace: null,
 		scope: "mine",
@@ -140,6 +141,104 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 		expect(host.textContent).not.toContain(olderFile.output.title);
 	} finally {
 		act(() => root.unmount());
+		client.clear();
+	}
+});
+
+it("moves search focus to the open file link in list and grid and stays in search otherwise", async () => {
+	library.mockResolvedValue({
+		items: [
+			file("budget", "Quarterly budget"),
+			file("report", "Quarterly report"),
+		],
+		truncated: false,
+	});
+	permissions.push("os:author");
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient();
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		const input = host.querySelector<HTMLInputElement>(
+			"[aria-label='Search files']",
+		)!;
+		await vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(host.querySelector("a[href='/outputs/budget']")).not.toBeNull();
+		});
+		const search = (value: string) => {
+			input.focus();
+			act(() => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)?.set?.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		};
+		const press = (key: string) => {
+			act(() => {
+				document.activeElement?.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key,
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			});
+		};
+		for (const layout of ["List view", "Grid view"]) {
+			const toggle = host.querySelector<HTMLButtonElement>(
+				`[aria-label='${layout}']`,
+			)!;
+			act(() => toggle.click());
+			expect(toggle.getAttribute("aria-pressed")).toBe("true");
+			search("Quarterly");
+			press("ArrowDown");
+			expect(document.activeElement).toBe(
+				host.querySelector("a[href='/outputs/budget']"),
+			);
+			press("ArrowDown");
+			expect(document.activeElement).toBe(
+				host.querySelector("a[href='/outputs/report']"),
+			);
+			press("ArrowUp");
+			press("ArrowUp");
+			expect(document.activeElement).toBe(input);
+		}
+
+		act(() =>
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent === "Select")!
+				.click(),
+		);
+		input.focus();
+		press("ArrowDown");
+		press("Enter");
+		expect(document.activeElement).toBe(input);
+		expect(
+			host
+				.querySelector("[aria-label='Select Quarterly budget']")
+				?.getAttribute("aria-pressed"),
+		).toBe("false");
+
+		search("No such file");
+		expect(host.textContent).toContain("No matching files");
+		press("ArrowDown");
+		press("Enter");
+		expect(document.activeElement).toBe(input);
+	} finally {
+		permissions.splice(1);
+		act(() => root.unmount());
+		host.remove();
 		client.clear();
 	}
 });
