@@ -341,6 +341,16 @@ export function screenPlanner(
 			const instructions = screenInstructions(context, !!local);
 			const ollama = local?.provider === "ollama";
 			const schema = look ? answerSchema : stepSchema;
+			// Small local models sometimes report readiness as completion. Ask for
+			// the initial position while the object is still visible.
+			const locate =
+				local &&
+				!show &&
+				!look &&
+				!history.length &&
+				/\b(?:track|follow) (?:that|this|the|a|an) [^.!?\n]{0,80}\b(?:mov(?:es?|ing)|across|through|around|shuffle|disappears?)\b/i.test(
+					task,
+				);
 			const request = (body: object) =>
 				JSON.stringify(ollama ? ollamaChatRequest(body) : body);
 			const answer = await fetch(
@@ -386,7 +396,10 @@ export function screenPlanner(
 												{
 													type: "text",
 													text: JSON.stringify({
-														request: task,
+														request: locate
+															? task +
+																"\nCurrent step: locate the object to track in this picture. Return action wait, its center x,y in 0-999 and its name as text. No clicks. If hidden or missing, wait at 0,0."
+															: task,
 														previousSteps: history,
 													}),
 												},
