@@ -97,6 +97,7 @@ it("shows the tedi pause in Settings and the side panel until the tedi resumes",
 	const skill = {
 		id: "skill",
 		title: "Daily digest",
+		content: "Write the digest.",
 		tediId: "tedi",
 		lifecycleState: "active",
 	} as SkillEntry;

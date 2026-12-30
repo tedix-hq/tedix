@@ -1,5 +1,6 @@
 import { signInIdentities } from "../test/sign-in-identity";
 import { decisionFeedItems } from "@tedix/api-contract/utils/activity-feed-items";
+import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
@@ -158,6 +159,12 @@ describe("skill stopped notice", () => {
 			needsAction: true,
 			source: `/work/interactions/${notice!.id}`,
 		});
+
+		// Any other route is on no page, so the owner would never be told.
+		expect(
+			interactionDeckRoute(row.request, undefined, undefined, new Date(T0))
+				.route.destination,
+		).toBe("deck");
 
 		await recordRun("run-2", "Error: still 401");
 		expect(

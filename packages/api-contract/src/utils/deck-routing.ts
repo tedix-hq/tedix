@@ -42,6 +42,12 @@ export function deckInteractionKind(
 
 const PERSON_ASK_KINDS = new Set(["question", "input", "handoff"]);
 
+/** Something of the owner's stopped working and stays broken until they act. */
+const OWNER_NOTICES = new Set<unknown>([
+	"tedix.skill-stopped.v1",
+	"tedix.account-refused.v1",
+]);
+
 /**
  * One request's routing inputs, shared by the projection and absence
  * explanations. A question, input or handoff asked of a person never routes to
@@ -113,7 +119,7 @@ export function interactionDeckRoute(
 	);
 	if (
 		r.creatorType === "system" &&
-		m.source === "lane-failure-limit" &&
+		(m.source === "lane-failure-limit" || OWNER_NOTICES.has(m.schema)) &&
 		(r.requestedFromType ?? r.targetType) === "user"
 	)
 		return {
