@@ -20,7 +20,14 @@ import {
 } from "./mac-handoff";
 import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
-import { type HeardBy, macCommand, macCommands } from "./mac-commands";
+import {
+	type HeardBy,
+	macCommand,
+	macCommands,
+	requestedWindow,
+	focusTarget,
+	wantsNewTab,
+} from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
@@ -832,6 +839,8 @@ export function createMacAssist(
 				!connected ||
 				typeof step?.task !== "string" ||
 				handoffRequest(step.task, JOB_AGENTS) ||
+				wantsNewTab(step.task) ||
+				requestedWindow(step.task) ||
 				macCommand(step.task, { apps: await apps }) ||
 				signal.aborted
 			)
@@ -926,8 +935,42 @@ export function createMacAssist(
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
 			}
+			const focus =
+				first &&
+				!selected &&
+				!background &&
+				autoRoutine &&
+				acrossApps &&
+				typeof command.input.task === "string"
+					? requestedWindow(command.input.task)
+					: undefined;
+			let namedWindow;
+			if (focus) {
+				const visible = await pictures.visibleWindows(signal);
+				const found = focusTarget(focus, visible);
+				if (
+					!found ||
+					hiding.has(`app:${found.bundle}`) ||
+					hiding.has(`window:${found.window}`) ||
+					!eligible(found.bundle)
+				)
+					return { message: "I can’t see that app on the shared display." };
+				namedWindow = await input
+					.snapshot(signal, found.window)
+					.catch(() => undefined);
+				if (
+					!namedWindow ||
+					namedWindow.bundle !== found.bundle ||
+					!overlaps(namedWindow.rect, display.bounds)
+				)
+					return {
+						message: "Bring that window onto the shared display first.",
+					};
+				if (namedWindow.window === before.window)
+					return { message: "done: Already in front." };
+			}
 			const heard =
-				first && typeof command.input.task === "string"
+				!namedWindow && first && typeof command.input.task === "string"
 					? commands.hear(
 							command.input.task,
 							{ apps: await apps, bundle: before.bundle },
@@ -938,48 +981,64 @@ export function createMacAssist(
 			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
-			const ready = local
-				? undefined
-				: await usePrepared(command.input.prepared, before);
+			const ready =
+				local || namedWindow
+					? undefined
+					: await usePrepared(command.input.prepared, before);
 			if (signal.aborted) return;
-			const next = local
+			const next = namedWindow
 				? {
-						action: parseAction(local.action),
-						routineEdit: local.action.action === "scroll",
-						message: "Unsupported command.",
+						action: parseAction({
+							action: "open_app",
+							text: namedWindow.name,
+							x: 0,
+							y: 0,
+							x2: 0,
+							y2: 0,
+						}),
+						routineEdit: true,
+						message: "Cannot focus that window.",
 					}
-				: (ready ??
-					(await plan(
-						background
-							? {
-									...command.input,
-									task:
-										"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
-										command.input.task,
-								}
-							: command.input,
-						signal,
-						false,
-						show,
-					).catch((error: unknown) => ({
-						action: undefined,
-						routineEdit: false,
-						message:
-							error instanceof Error && error.name === "TimeoutError"
-								? "Screen analysis timed out. Check the screen before retrying."
-								: cloud
-									? error instanceof OsCallError &&
-										error.code === "TOO_MANY_REQUESTS"
-										? "Screen analysis is busy. Try again shortly."
-										: error instanceof OsCallError &&
-											  error.code === "UNAUTHORIZED"
-											? "Sign in to Tedix and reopen Control Mac."
+				: local
+					? {
+							action: parseAction(local.action),
+							routineEdit:
+								local.action.action === "scroll" ||
+								local.action.text === "cmd+t",
+							message: "Unsupported command.",
+						}
+					: (ready ??
+						(await plan(
+							background
+								? {
+										...command.input,
+										task:
+											"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+											command.input.task,
+									}
+								: command.input,
+							signal,
+							false,
+							show,
+						).catch((error: unknown) => ({
+							action: undefined,
+							routineEdit: false,
+							message:
+								error instanceof Error && error.name === "TimeoutError"
+									? "Screen analysis timed out. Check the screen before retrying."
+									: cloud
+										? error instanceof OsCallError &&
+											error.code === "TOO_MANY_REQUESTS"
+											? "Screen analysis is busy. Try again shortly."
 											: error instanceof OsCallError &&
-												  error.code === "FORBIDDEN"
-												? "Your workspace did not allow screen analysis."
-												: "Tedix Cloud couldn’t read the screen. Try again."
-									: "The model could not read the screen or returned an invalid action.",
-					}))));
+												  error.code === "UNAUTHORIZED"
+												? "Sign in to Tedix and reopen Control Mac."
+												: error instanceof OsCallError &&
+													  error.code === "FORBIDDEN"
+													? "Your workspace did not allow screen analysis."
+													: "Tedix Cloud couldn’t read the screen. Try again."
+										: "The model could not read the screen or returned an invalid action.",
+						}))));
 			if (signal.aborted) return;
 			if (!next.action)
 				return {
@@ -1084,7 +1143,7 @@ export function createMacAssist(
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
 			const launch =
-				displayScope && action.action === "open_app"
+				!namedWindow && displayScope && action.action === "open_app"
 					? requestedDestination(action.text, command.input.task, !!local)
 					: undefined;
 			const routine =
@@ -1093,12 +1152,13 @@ export function createMacAssist(
 				fingerprint !== "unknown" &&
 				!repeated &&
 				(action.action === "open_app"
-					? launch && !hiding.has(`app:${launch.bundle}`)
+					? namedWindow || (launch && !hiding.has(`app:${launch.bundle}`))
 					: next.routineEdit) &&
 				target > 0 &&
 				eligible(bundle) &&
 				(action.action === "type" ||
 					!usesKeys(action) ||
+					(local?.action.text === "cmd+t" && action.action === "press") ||
 					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
 			if (
 				initial &&
@@ -1123,7 +1183,12 @@ export function createMacAssist(
 			)
 				grant = undefined;
 			if (launch && !grant?.display) grant = undefined;
-			let destination;
+			if (namedWindow && !grant?.display)
+				return {
+					message:
+						"Bring the window forward manually. Automatic control is unavailable.",
+				};
+			let destination = namedWindow;
 			if (grant?.display && action.action === "click" && !heldKeys(action)) {
 				const id = Number(
 					await input.destination(action, display.id, signal).catch(() => 0),
@@ -1277,7 +1342,9 @@ export function createMacAssist(
 					const scope = grant;
 					if (!scope?.display || !watching || place || operation.aborted)
 						return "Moved. Check the latest screen.";
-					if (request.destination) {
+					if (request.destination && a.action === "open_app") {
+						await input.activate(request.destination.window, operation);
+					} else if (request.destination) {
 						await input.destination(a, display.id, operation, {
 							id: request.destination.window,
 							pid: request.pid,
@@ -1320,6 +1387,8 @@ export function createMacAssist(
 							break;
 						grant = { ...scope, pid: front.pid, window: front.window };
 						last = undefined;
+						if (request.destination && a.action === "open_app")
+							return "done: Brought " + front.name + " forward.";
 						return (
 							"Action sent. Brought " +
 							front.name +

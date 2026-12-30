@@ -88,14 +88,17 @@ export function macScreen(root: string) {
 			if (!signal.aborted) ended();
 		});
 	}
+	const visibleWindows = (signal: AbortSignal) =>
+		new Promise<OpenWindow[]>((resolve, reject) => {
+			execFile(helper, ["list"], { signal, timeout: 4000 }, (error, out) => {
+				if (error) return reject(error);
+				resolve(JSON.parse(out) as OpenWindow[]);
+			});
+		});
 	return {
-		windows: (signal: AbortSignal) =>
-			new Promise<Hidden>((resolve, reject) => {
-				execFile(helper, ["list"], { signal, timeout: 4000 }, (error, out) => {
-					if (error) return reject(error);
-					resolve(hideable(JSON.parse(out) as OpenWindow[]));
-				});
-			}),
+		visibleWindows,
+		windows: async (signal: AbortSignal) =>
+			hideable(await visibleWindows(signal)),
 		/** Ends with `signal`. `ended` runs if it ends by itself. */
 		stream: (
 			display: number,

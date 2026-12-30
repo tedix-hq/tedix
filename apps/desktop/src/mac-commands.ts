@@ -140,6 +140,43 @@ function openApp(said: string, apps: readonly string[]) {
 		: undefined;
 }
 
+export function wantsNewTab(text: string) {
+	const said = spoken(text);
+	return /^(?:(?:open|create) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/.test(
+		said,
+	);
+}
+
+/** "Click the Notes window" means focus only. Never match a control inside it. */
+export function requestedWindow(text: string) {
+	const said = spoken(text);
+	const app =
+		/^(?:click (?:on )?|select |focus |switch to )(?:the )?([\p{L}\p{N} .()-]+?) window$/u.exec(
+			said,
+		)?.[1] ??
+		/^(?:switch to|focus|bring up) (?:the )?([\p{L}\p{N} .()-]+)$/u.exec(
+			said,
+		)?.[1];
+	if (!app) return;
+	return (Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app)
+		.toLowerCase()
+		.replace(/^([a-z]) (\d)/, "$1$2");
+}
+
+/** A short app name is enough if only one visible app has that prefix. */
+export function focusTarget<T extends { app: string; bundle: string }>(
+	wanted: string,
+	visible: T[],
+) {
+	const exact = visible.filter((w) => w.app.toLowerCase() === wanted);
+	const matches = exact.length
+		? exact
+		: visible.filter((w) => w.app.toLowerCase().startsWith(wanted + " "));
+	return new Set(matches.map((w) => w.bundle)).size === 1
+		? matches[0]
+		: undefined;
+}
+
 /** The command that this whole sentence says, or nothing. */
 export function macCommand(
 	text: string,
@@ -147,6 +184,10 @@ export function macCommand(
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
+	if (wantsNewTab(text))
+		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"
+			? act("open a new tab", "press", "cmd+t")
+			: undefined;
 	if (BACK.test(said))
 		return bundle && HAS_BACK.has(bundle)
 			? act("go back", "press", "cmd+[")

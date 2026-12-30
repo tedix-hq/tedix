@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { earlyCommands, macCommand, macCommands } from "./mac-commands";
+import {
+	earlyCommands,
+	macCommand,
+	macCommands,
+	requestedWindow,
+	focusTarget,
+} from "./mac-commands";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 
 const safari = {
@@ -12,6 +18,25 @@ const name = (text: string, context = safari) => {
 };
 
 describe("short spoken Mac commands", () => {
+	test("new tabs are browser commands and window focus never targets a control", () => {
+		expect(
+			name("Open a new tab.", { ...safari, bundle: "com.google.Chrome" }),
+		).toBe("open a new tab");
+		expect(
+			name("new tab", { ...safari, bundle: "example.writer" }),
+		).toBeUndefined();
+		expect(name("open a new tab and send it")).toBeUndefined();
+		const editor = { app: "R2 Editor (Beta)", bundle: "example.editor" };
+		expect(requestedWindow("Click on the R2 window.")).toBe("r2");
+		expect(focusTarget("r2", [editor])).toBe(editor);
+		expect(
+			focusTarget("r2", [
+				editor,
+				{ app: "R2 Viewer", bundle: "example.viewer" },
+			]),
+		).toBeUndefined();
+		expect(requestedWindow("click on the R2 window and run")).toBeUndefined();
+	});
 	test("whole English and German sentences are known", () => {
 		const said: Array<[string, string]> = [
 			["Scroll down.", "scroll down"],
