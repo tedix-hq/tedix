@@ -413,7 +413,7 @@ it.each([true, false])(
 		);
 		const create = findButton(setup, "Create workspace");
 		expect(setup.textContent).toContain("The new workspace gets a copy");
-		expect(setup.textContent).toContain("No active sheets were found");
+		expect(setup.textContent).toContain("No sheets were found");
 		expect(create.disabled).toBe(!sampleAvailable);
 		act(() => create.click());
 		await flush();

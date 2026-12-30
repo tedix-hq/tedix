@@ -192,10 +192,11 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 					<>
 						{sheetInputs.length > 0 && (
 							<Text role="label" tone="secondary">
-								An existing sheet must be active and in an organization
-								workspace you can access. The new workspace gets a copy of the
-								sheet as it is now. Later edits to the original will not update
-								the copy.
+								Everyone in your organization can open the new workspace. You
+								can choose a sheet from a workspace that is shared with the
+								organization. Sheets kept in Chats or another private workspace
+								are not listed. The new workspace gets a copy of the sheet as it
+								is now. Later edits to the original will not update the copy.
 							</Text>
 						)}
 						{sheetFields.map(({ slot, label, sampleAvailable, source }) => (
@@ -235,8 +236,8 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 							workspaces.isSuccess &&
 							sheetOptions.length === 0 && (
 								<Text role="label" tone="secondary">
-									No active sheets were found in organization workspaces you can
-									access.
+									No sheets were found in workspaces shared with the
+									organization.
 								</Text>
 							)}
 						{missingResources.length > 0 && (

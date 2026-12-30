@@ -203,8 +203,10 @@ export function GalleryExplore({
 							className="shrink-0"
 							aria-live="polite"
 						>
-							{formatCount(visibleItems.length)} of{" "}
-							{formatCount(gallery.data.items.length)} loaded templates
+							{visibleItems.length < gallery.data.items.length &&
+								`${formatCount(visibleItems.length)} of `}
+							{formatCount(gallery.data.items.length)}{" "}
+							{gallery.data.items.length === 1 ? "template" : "templates"}
 						</Text>
 					)}
 				</PageToolbar>
