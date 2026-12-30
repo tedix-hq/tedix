@@ -9,6 +9,7 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
+import { Dialog, DialogContent, DialogTitle } from "@/components/kumo/dialog";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -136,31 +137,10 @@ function DocsChangeItem({
 		onError,
 	});
 	const openPreview = useMutation({
-		mutationFn: async ({ buildId, tab }: { buildId: string; tab: Window }) => {
-			try {
-				const { previewUrl } = await osApi.docs.getPreviewLink({ buildId });
-				if (!tab.closed) tab.location.replace(previewUrl);
-			} catch (error) {
-				tab.close();
-				throw error;
-			}
-		},
+		gcTime: 0,
+		mutationFn: (buildId: string) => osApi.docs.getPreviewLink({ buildId }),
 		onError,
 	});
-	const openPreviewTab = (buildId: string) => {
-		// Open during the click and keep a handle to navigate after the lookup.
-		const tab = window.open("about:blank", "_blank");
-		if (!tab) {
-			toast.error("Allow pop-ups to open the preview.");
-			return;
-		}
-		tab.opener = null;
-		const referrer = tab.document.createElement("meta");
-		referrer.name = "referrer";
-		referrer.content = "no-referrer";
-		tab.document.head.append(referrer);
-		openPreview.mutate({ buildId, tab });
-	};
 	const commit = useMutation({
 		mutationFn: () => osApi.docs.commitChange({ changeId: change.id }),
 		onSuccess: () => {
@@ -199,7 +179,7 @@ function DocsChangeItem({
 							size="sm"
 							variant="outline"
 							disabled={openPreview.isPending}
-							onClick={() => openPreviewTab(change.previewBuildId!)}
+							onClick={() => openPreview.mutate(change.previewBuildId!)}
 						>
 							Open preview
 						</Button>
@@ -215,6 +195,25 @@ function DocsChangeItem({
 					) : null}
 				</div>
 			</div>
+			<Dialog
+				open={
+					!!openPreview.data && openPreview.variables === change.previewBuildId
+				}
+				onOpenChange={(open) => {
+					if (!open) openPreview.reset();
+				}}
+			>
+				<DialogContent size="xl">
+					<DialogTitle className="pe-10 break-all">{change.path}</DialogTitle>
+					<iframe
+						className="h-[70dvh] w-full rounded-md bg-white"
+						title="Documentation preview"
+						sandbox="allow-same-origin"
+						referrerPolicy="no-referrer"
+						src={openPreview.data?.previewUrl}
+					/>
+				</DialogContent>
+			</Dialog>
 			<Collapsible>
 				<CollapsibleTrigger>Show diff</CollapsibleTrigger>
 				<CollapsibleContent>

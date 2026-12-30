@@ -393,11 +393,9 @@ export function useAppRuntimeFrameBridge({
 							},
 						);
 					}
-					if (!speakerWindow) {
-						sendPresentation({ active: false, speaker: "blocked" });
-						return;
-					}
-					setPresenting("windowed");
+					// Keep the audience presentation running even if the private
+					// speaker window could not open. Its updates are ignored above.
+					setPresenting(speakerWindow ? "windowed" : "full");
 				} else setPresenting(active ? "full" : false);
 				return;
 			}

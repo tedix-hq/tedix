@@ -111,14 +111,16 @@ it("closes the blank tab and announces a lookup failure after the list", async (
 	});
 });
 
-it("explains how to retry if the browser blocks the tab", async () => {
+it("opens the authorized file in place when a new tab is unavailable", async () => {
 	vi.spyOn(window, "open").mockReturnValue(null);
+	const url = "/api/workspace-files/test/plan.pdf";
+	getFile.mockResolvedValueOnce({ url });
+	const assign = vi
+		.spyOn(window.location, "assign")
+		.mockImplementation(() => {});
 	await renderSourceCards(async (host) => {
 		await act(async () => button(host, "Open")!.click());
-		expect(getFile).not.toHaveBeenCalled();
-		expect(host.querySelector('[role="alert"]')?.textContent).toMatch(
-			/pop-ups/i,
-		);
+		expect(assign).toHaveBeenCalledExactlyOnceWith(url);
 	});
 });
 

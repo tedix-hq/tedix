@@ -35,19 +35,10 @@ const change: DocsChange = {
 };
 
 it.each(["success", "failure"])(
-	"opens the tab during the click and handles a delayed lookup %s",
+	"keeps the docs preview inside the review after a delayed lookup %s",
 	async (result) => {
 		const lookup = Promise.withResolvers<{ previewUrl: string }>();
-		const tab = {
-			opener: window,
-			document: document.implementation.createHTMLDocument(),
-			location: { replace: vi.fn() },
-			closed: false,
-			close: vi.fn(),
-		};
-		const open = vi
-			.spyOn(window, "open")
-			.mockReturnValue(tab as unknown as Window);
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
 		getPreviewLink.mockReset().mockReturnValue(lookup.promise);
 		showError.mockClear();
 		const client = new QueryClient();
@@ -74,11 +65,10 @@ it.each(["success", "failure"])(
 			)!;
 			await act(async () => {
 				button.click();
-				expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", "_blank");
-				expect(tab.opener).toBeNull();
+				expect(open).not.toHaveBeenCalled();
 			});
 
-			const previewUrl = "https://preview.example.test/";
+			const previewUrl = "about:blank#docs-preview";
 			await act(async () => {
 				if (result === "success") {
 					lookup.resolve({ previewUrl });
@@ -87,13 +77,15 @@ it.each(["success", "failure"])(
 				}
 			});
 			if (result === "success") {
-				expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(
-					previewUrl,
-				);
-				expect(tab.close).not.toHaveBeenCalled();
+				await vi.waitFor(() => {
+					const frame = document.querySelector(
+						"dialog iframe, [role=dialog] iframe",
+					);
+					expect(frame?.getAttribute("src")).toBe(previewUrl);
+					expect(frame?.getAttribute("referrerpolicy")).toBe("no-referrer");
+				});
 			} else {
-				expect(tab.location.replace).not.toHaveBeenCalled();
-				expect(tab.close).toHaveBeenCalledOnce();
+				expect(document.querySelector("iframe")).toBeNull();
 				expect(showError).toHaveBeenCalledExactlyOnceWith(
 					"Preview link unavailable",
 				);

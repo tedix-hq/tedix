@@ -46,13 +46,9 @@ export function WorkspaceSourceCards({
 		source.providerId === "tedix" && source.resourceType === "file";
 	async function openFile(source: WorkspaceSource) {
 		// Open during the click so Safari permits the tab even if the lookup is slow.
-		const tab = window.open("about:blank", "_blank");
-		if (!tab) {
-			setError(`Allow pop-ups to open ${source.name}.`);
-			return;
-		}
-
-		tab.opener = null;
+		const opened = window.open("about:blank", "_blank");
+		const tab = opened?.closed ? null : opened;
+		if (tab) tab.opener = null;
 		setBusy(source.id);
 		setError(null);
 		try {
@@ -60,9 +56,10 @@ export function WorkspaceSourceCards({
 				workspaceId,
 				resourceId: source.id,
 			});
-			if (!tab.closed) tab.location.replace(file.url);
+			if (!tab) window.location.assign(file.url);
+			else if (!tab.closed) tab.location.replace(file.url);
 		} catch {
-			tab.close();
+			tab?.close();
 			setError(`Could not open ${source.name}.`);
 		} finally {
 			setBusy(null);

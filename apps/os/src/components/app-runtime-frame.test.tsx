@@ -120,6 +120,46 @@ describe("runtime app frame", () => {
 		await act(async () => root.unmount());
 		node.remove();
 	});
+	it("keeps presenting slides when the private speaker window cannot open", async () => {
+		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
+			() => {},
+		);
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
+		const node = document.createElement("div");
+		document.body.append(node);
+		const root = createRoot(node);
+		try {
+			await act(async () =>
+				root.render(
+					<AppRuntimeFrame
+						html="<p>slides</p>"
+						title="Slides"
+						speaker={{ slot: "slides" }}
+						onCall={vi.fn()}
+					/>,
+				),
+			);
+			const proxy = node.querySelector("iframe")!.contentWindow!;
+			await act(async () => {
+				window.dispatchEvent(
+					new MessageEvent("message", {
+						source: proxy,
+						origin: window.location.origin,
+						data: {
+							jsonrpc: "2.0",
+							method: "tedix/present",
+							params: { active: true, speaker: "open" },
+						},
+					}),
+				);
+			});
+			expect(open).toHaveBeenCalledOnce();
+			expect(node.querySelector("[data-presenting=true]")).not.toBeNull();
+		} finally {
+			await act(async () => root.unmount());
+			node.remove();
+		}
+	});
 	it("passes on the errors its own app reports and nobody else's", async () => {
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
 			() => {},
