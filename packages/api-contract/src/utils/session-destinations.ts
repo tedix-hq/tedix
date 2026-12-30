@@ -11,14 +11,43 @@ export const nativeThreads = {
 		pattern: threadSession[1],
 	},
 };
+
+const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+/** Sessions that open in the provider's own app on the computer they ran on. */
+export const appSessions = {
+	claude: appSession("Claude", "claude://resume?session=", uuid),
+	chatgpt: appSession("ChatGPT", "codex://threads/", uuid),
+	opencode: appSession("OpenCode", "opencode://session/", "ses[\\w-]+"),
+};
+function appSession(name: string, prefix: string, id: string) {
+	const valid = new RegExp(`^${id}$`);
+	return {
+		name,
+		/** The address for this session ID, or nothing when it is not one. */
+		address: (value: unknown) =>
+			typeof value === "string" && valid.test(value)
+				? prefix + value
+				: undefined,
+		pattern: {
+			test: (url: string) =>
+				url.startsWith(prefix) && valid.test(url.slice(prefix.length)),
+		},
+	};
+}
+
+/** An address that opens a session in an installed app, and nothing else. */
 export function isNativeThread(url: string) {
-	return Object.values(nativeThreads).some(({ pattern }) => pattern.test(url));
+	return [...Object.values(nativeThreads), ...Object.values(appSessions)].some(
+		({ pattern }) => pattern.test(url),
+	);
 }
 const sessions = [
 	threadSession,
 	["Claude", /^https:\/\/claude\.ai\/chat\/[\w-]+$/],
 	["ChatGPT", /^https:\/\/chatgpt\.com\/c\/[\w-]+$/],
-	["OpenCode", /^https:\/\/opncd\.ai\/s\/[\w-]+$/],
+	...Object.values(appSessions).map(
+		({ name, pattern }) => [name, pattern] as const,
+	),
 ] as const;
 
 export function sessionDestination(value: unknown) {

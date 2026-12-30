@@ -290,7 +290,14 @@ it("restricts job handoffs to recognized session addresses in receipts", async (
 		jobDestination("Exit code 0\n" + JSON.stringify({ sessionUrl }));
 	expect(destination("https://chatgpt.com/c/abc")?.name).toBe("ChatGPT");
 	expect(destination("https://claude.ai/chat/a")?.name).toBe("Claude");
-	expect(destination("https://opncd.ai/s/a")?.name).toBe("OpenCode");
+	const id = "00000000-0000-4000-8000-000000000145";
+	for (const [link, name] of [
+		[`claude://resume?session=${id}`, "Claude"],
+		[`codex://threads/${id}`, "ChatGPT"],
+		["opencode://session/ses_abc", "OpenCode"],
+	] as const)
+		expect(destination(link)?.name).toBe(name);
+	expect(destination("codex://threads/new?prompt=run")).toBeUndefined();
 	expect(destination(nativeThreads.t3.address("env", "mcp:abc"))?.name).toBe(
 		nativeThreads.t3.name,
 	);

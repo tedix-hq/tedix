@@ -37,6 +37,7 @@ export function runShellCommand(
 		timeoutMs: number;
 		killGraceMs?: number;
 		signal?: AbortSignal;
+		onStdout?: (chunk: string) => void;
 		onStderr?: (chunk: string) => void;
 		onStart?: (output: () => string) => void;
 		trackCwd?: boolean;
@@ -146,6 +147,7 @@ ${command}`
 		};
 		stdout.setEncoding("utf8").on("data", collect);
 		stderr.setEncoding("utf8").on("data", collect);
+		if (options.onStdout) stdout.on("data", options.onStdout);
 		if (options.onStderr) stderr.on("data", options.onStderr);
 		const output = () => {
 			const omitted = total - head.length - tail.length;

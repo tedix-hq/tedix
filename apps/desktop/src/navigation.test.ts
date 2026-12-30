@@ -1,4 +1,7 @@
-import { nativeThreads } from "@tedix/api-contract/utils/session-destinations";
+import {
+	appSessions,
+	nativeThreads,
+} from "@tedix/api-contract/utils/session-destinations";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -188,10 +191,21 @@ test("a chat's own window returns only its organization's chat", () => {
 test("only OS pages can hand off to a native thread", async () => {
 	const { isSessionHandoff } = await import("./navigation");
 	const origin = "https://example.os.tedix.dev/chat";
+	const id = "00000000-0000-4000-8000-000000000145";
 	const link = nativeThreads.t3.address("env", "mcp:one");
-	assert.ok(isSessionHandoff(link, origin));
-	assert.ok(!isSessionHandoff(link, "https://other.example"));
 	for (const url of [
+		link,
+		appSessions.claude.address(id)!,
+		appSessions.chatgpt.address(id)!,
+		appSessions.opencode.address("ses_abc")!,
+	]) {
+		assert.ok(isSessionHandoff(url, origin), url);
+		assert.ok(!isSessionHandoff(url, "https://other.example"));
+	}
+	for (const url of [
+		appSessions.claude.address(id) + "&prompt=run",
+		"claude://code/new?q=run",
+		"opencode://new-session?directory=/&prompt=run",
 		link + "?prompt=run",
 		new URL(link).protocol + "//new?prompt=run",
 		link + "/extra",

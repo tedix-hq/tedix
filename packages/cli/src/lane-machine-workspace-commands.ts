@@ -15,6 +15,7 @@ import {
 	t3CommandReceipt,
 	watchThreadLaunch,
 } from "./integrations/t3-code/command-receipt";
+import { watchCodingCliSession } from "./integrations/coding-cli-session";
 import type { ChatTurnFile } from "./machine-chat-files";
 import { runShellCommand } from "./lane-shell-command";
 
@@ -33,6 +34,12 @@ export type MachineCommandContext = {
 	attemptIsolation?: boolean;
 	/** Asks Tedix whether the call may still start here; throws when it may not. */
 	recheck?: () => Promise<void>;
+};
+
+type SessionWatch = {
+	stdout?: (chunk: string) => void;
+	stderr?: (chunk: string) => void;
+	finish: (output: string, code: number | null) => Promise<string>;
 };
 
 /** Told after a failed command, so the tedi knows how to reach the owner. */
@@ -177,11 +184,13 @@ export function machineWorkspaceCommands(options: {
 						? rememberedFolder
 						: await realpath(base);
 				await removeOldLogs();
-				const launch =
+				const launch: SessionWatch | undefined =
 					!isolation && input.background === true && context?.onChatText
-						? watchThreadLaunch(command, context.onChatText)
+						? (watchThreadLaunch(command, context.onChatText) ??
+							watchCodingCliSession(command, context.onChatText))
 						: undefined;
 				const ran = await runShellCommand(command, {
+					onStdout: launch?.stdout,
 					onStderr: launch?.stderr,
 					cwd,
 					env,
@@ -215,9 +224,12 @@ export function machineWorkspaceCommands(options: {
 					isolation && ran.cwd === cwd ? `Isolated checkout: ${cwd}\n` : "";
 				const result = isolation
 					? ran.output
-					: launch
-						? await launch.finish(ran.output, ran.exitCode)
-						: await t3CommandReceipt(command, ran.output);
+					: await t3CommandReceipt(
+							command,
+							launch
+								? await launch.finish(ran.output, ran.exitCode)
+								: ran.output,
+						);
 				return `${status}\n${proof}${result || "(no output)"}`;
 			})();
 			if (context)
