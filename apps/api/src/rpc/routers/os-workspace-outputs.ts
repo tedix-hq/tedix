@@ -29,6 +29,7 @@ import {
 	outputsResolveComment,
 } from "./os-output-comments";
 import { outputsExport } from "./os-output-export";
+import { outputsDownloadZip } from "./os-output-zip";
 import { outputsImage, outputsUploadImage } from "./os-output-images";
 import {
 	outputsPin,
@@ -61,6 +62,7 @@ export const osOutputProcedures = {
 	patchSlides: outputsPatchSlides,
 	setSheetRange: outputsSetSheetRange,
 	export: outputsExport,
+	downloadZip: outputsDownloadZip,
 	listComments: outputsListComments,
 	addComment: outputsAddComment,
 	resolveComment: outputsResolveComment,

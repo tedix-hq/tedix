@@ -541,6 +541,16 @@ export function WorkspaceOutputsList({
 				<FileSelectionBar
 					count={selectedItems.length}
 					className="workspace-outputs-selection"
+					download={
+						workspaceId
+							? {
+									workspaceId,
+									outputIds: selectedItems.flatMap(({ outputId }) =>
+										outputId ? [outputId] : [],
+									),
+								}
+							: undefined
+					}
 					actions={[
 						{
 							control: "selectAll",

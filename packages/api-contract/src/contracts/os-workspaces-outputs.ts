@@ -69,6 +69,10 @@ import {
 	OutputMoveSchema,
 	OutputMutationSchema,
 	OutputSelectionSchema,
+	OutputZipLinkSchema,
+	OutputZipSelectionSchema,
+	OS_OUTPUT_ZIP_FILE_LIMIT,
+	OS_OUTPUT_ZIP_MIB_LIMIT,
 } from "../schemas/os-output-bulk";
 import {
 	revisionConflictErrors,
@@ -606,6 +610,20 @@ export const outputsContract = oc.router({
 		})
 		.input(setSheetRangeInput)
 		.output(editOutputResult),
+	downloadZip: oc
+		.route({
+			method: "GET",
+			path: "/outputs/zip-link",
+			summary: "Get a ZIP download link for workspace files",
+			description: `Select files by ID or choose a folder and its subfolders. Give the returned link to the person. Opening it rechecks their access and builds the ZIP, with original uploads, Office exports, and a note naming files that could not be included where their names are visible. Up to ${OS_OUTPUT_ZIP_FILE_LIMIT} files and ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of file content.`,
+			mcp: {
+				tool: "download_os_outputs_zip",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
+		})
+		.input(OutputZipSelectionSchema)
+		.output(OutputZipLinkSchema),
 	export: oc
 		.route({
 			method: "POST",

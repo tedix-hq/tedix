@@ -477,6 +477,21 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	protected override async workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult> {
+		if (input.phase === "apply" && input.action.kind === "outputZip") {
+			const { folderPath, outputIds } = input.action.selection;
+			const query = new URLSearchParams({ workspaceId: input.workspaceId });
+			if (folderPath) query.set("folderPath", folderPath);
+			if (outputIds) query.set("outputIds", outputIds.join(","));
+			return {
+				item: {
+					id: input.workspaceId,
+					workspaceId: input.workspaceId,
+					name: "ZIP download",
+					status: "active",
+				},
+				download: `/api/os-output-zip?${query}`,
+			};
+		}
 		if (
 			input.phase !== "undo" &&
 			input.action.kind === "folder" &&

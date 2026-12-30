@@ -1,11 +1,14 @@
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import { outputZipLimitLabel, useOutputZip } from "@/lib/use-output-zip";
 import { cn } from "@/lib/utils";
+import type { OutputZipSelection } from "@tedix/api-contract/schemas/os-output-bulk";
 import {
 	Archive,
 	ArrowCounterClockwise,
 	ArrowsLeftRight,
 	Checks,
+	DownloadSimple,
 	FolderSimplePlus,
 	X,
 } from "@phosphor-icons/react";
@@ -22,6 +25,7 @@ const controls = {
 export function FileSelectionBar({
 	count,
 	actions,
+	download,
 	busy = false,
 	className,
 }: {
@@ -32,8 +36,11 @@ export function FileSelectionBar({
 		hidden?: boolean;
 	}[];
 	busy?: boolean;
+	download?: OutputZipSelection;
 	className?: string;
 }) {
+	const zip = useOutputZip();
+	busy ||= zip.isPending;
 	return (
 		<div
 			role="toolbar"
@@ -47,6 +54,19 @@ export function FileSelectionBar({
 			<span className="min-w-0 flex-1 truncate type-tedix-label" role="status">
 				{count} selected
 			</span>
+			{download && (
+				<WithTooltip label={`Download ZIP · ${outputZipLimitLabel}`}>
+					<Button
+						aria-label="Download ZIP"
+						size="icon-sm"
+						variant="ghost"
+						disabled={busy || !download.outputIds?.length}
+						onClick={() => zip.mutate(download)}
+					>
+						<DownloadSimple aria-hidden size={16} />
+					</Button>
+				</WithTooltip>
+			)}
 			{actions
 				.filter(({ hidden }) => !hidden)
 				.map(({ control, run }) => {

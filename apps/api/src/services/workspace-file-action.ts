@@ -102,6 +102,33 @@ export async function workspaceFileAction(
 	context.workspaceFileSourceId = sourceId;
 	if (request.phase === "apply") context.workspaceAgentTurnId = request.turnId;
 
+	if (action.kind === "outputZip") {
+		if (request.phase !== "apply")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A ZIP download does not change files",
+			);
+		const { outputsDownloadZip } = await import("../rpc/routers/os-output-zip");
+		const { download } = await call(
+			outputsDownloadZip,
+			{
+				...action.selection,
+				workspaceId: sourceId,
+			},
+			{ context },
+		);
+		const { pathname, search } = new URL(download);
+		return {
+			item: namedState({
+				id: sourceId,
+				workspaceId: sourceId,
+				name: "ZIP download",
+				status: "active",
+			}),
+			download: `/api${pathname}${search}`,
+		};
+	}
+
 	const actor = { actorKind: "user" as const, actorId: userId };
 	async function requireBuild(id: string) {
 		const workspace = await requireWorkspace(context, id);

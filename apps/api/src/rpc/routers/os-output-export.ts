@@ -139,6 +139,70 @@ async function renderExportBytes(
 	return bytes;
 }
 
+async function preparePresentationAppearance(
+	context: BaseContext,
+	output: OsOutputRow,
+	revision: OsOutputRevision,
+): Promise<PresentationAppearance> {
+	if (output.kind !== "presentation") return {};
+	const [profile, appearance] = await Promise.all([
+		getOrganizationProfile(context.db, output.organizationId),
+		getOrganizationOsTheme(context.db, output.organizationId),
+	]);
+	const name = profile?.name;
+	const logoUrl = profile?.logoUrl;
+	if (revision.content.kind === "presentation") {
+		for (const slide of revision.content.deck?.slides ?? []) {
+			for (const element of slide.elements) {
+				if (element.type === "logo") {
+					element.src ??= logoUrl ?? undefined;
+					element.type = element.src ? "image" : "text";
+					element.text = name ?? "";
+				}
+			}
+		}
+	}
+	return { name, logoUrl, appearance };
+}
+
+export async function renderOfficeExport(
+	context: BaseContext,
+	output: OsOutputRow,
+	revision: OsOutputRevision,
+	format: "docx" | "xlsx" | "pptx",
+	organization?: PresentationAppearance,
+) {
+	const { buildOsOutputOfficeExport } =
+		await import("../../lib/os-output-office");
+	const { prepareOsPptxImages, rasterizeOsPptxImage } =
+		await import("../../lib/os-pptx-images");
+	const readAsset = outputAssetReader({
+		organizationId: output.organizationId,
+		outputId: output.id,
+	});
+	organization ??= await preparePresentationAppearance(
+		context,
+		output,
+		revision,
+	);
+	return buildOsOutputOfficeExport(
+		format,
+		format === "pptx"
+			? await prepareOsPptxImages(
+					revision.content,
+					context.env.BROWSER,
+					readAsset,
+				)
+			: await inlineOsOutputAssets(revision.content, readAsset),
+		output.title,
+		organization,
+		format === "pptx" && context.env.BROWSER
+			? (source, width, height) =>
+					rasterizeOsPptxImage(context.env.BROWSER, source, width, height)
+			: undefined,
+	);
+}
+
 export const outputsExport = authorOs.outputs.export.handler(
 	async ({ input, context }) => {
 		const output = await requireSharedOutput(
@@ -251,29 +315,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 				"revisionHeader is valid only for pdf, png and html exports of documents and sheets",
 			);
 		}
-		let organization: PresentationAppearance = {};
-		if (output.kind === "presentation") {
-			const [profile, appearance] = await Promise.all([
-				getOrganizationProfile(context.db, output.organizationId),
-				getOrganizationOsTheme(context.db, output.organizationId),
-			]);
-			organization = {
-				name: profile?.name,
-				logoUrl: profile?.logoUrl,
-				appearance,
-			};
-			if (revision.content.kind === "presentation") {
-				for (const slide of revision.content.deck?.slides ?? []) {
-					for (const element of slide.elements) {
-						if (element.type === "logo") {
-							element.src ??= organization.logoUrl ?? undefined;
-							element.type = element.src ? "image" : "text";
-							element.text = organization.name ?? "";
-						}
-					}
-				}
-			}
-		}
+		const organization = await preparePresentationAppearance(
+			context,
+			output,
+			revision,
+		);
 		const readAsset = outputAssetReader({
 			organizationId: output.organizationId,
 			outputId: output.id,
@@ -365,27 +411,12 @@ export const outputsExport = authorOs.outputs.export.handler(
 			input.format === "docx" ||
 			input.format === "pptx"
 		) {
-			// Deferred so the OOXML writers stay off the router's import graph
-			// until an Office export is actually asked for.
-			const { buildOsOutputOfficeExport } =
-				await import("../../lib/os-output-office");
-			const { prepareOsPptxImages, rasterizeOsPptxImage } =
-				await import("../../lib/os-pptx-images");
-			bytes = await buildOsOutputOfficeExport(
+			bytes = await renderOfficeExport(
+				context,
+				output,
+				revision,
 				input.format,
-				input.format === "pptx"
-					? await prepareOsPptxImages(
-							revision.content,
-							context.env.BROWSER,
-							readAsset,
-						)
-					: await inlineOsOutputAssets(revision.content, readAsset),
-				output.title,
 				organization,
-				input.format === "pptx" && context.env.BROWSER
-					? (source, width, height) =>
-							rasterizeOsPptxImage(context.env.BROWSER, source, width, height)
-					: undefined,
 			);
 		} else {
 			throw createError(

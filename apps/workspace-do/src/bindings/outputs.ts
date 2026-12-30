@@ -165,6 +165,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		pin: fileAction("outputs", "pin"),
 		delete: fileAction("outputs", "delete"),
 		export: fileAction("outputs", "export"),
+		downloadZip: fileAction("outputs", "downloadZip"),
 		history: async (input: { outputId: string; beforeRevision?: number }) => {
 			const versions = await data.listOutputVersions(
 				input.outputId,
@@ -463,6 +464,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				delete: fileActionDestroy,
 				// Makes a download of a saved version; no file in the workspace changes.
 				export: { riskTier: "read", blastRadius: "none" },
+				downloadZip: { riskTier: "read", blastRadius: "none" },
 				history: { riskTier: "read", blastRadius: "none" },
 				readRevision: { riskTier: "read", blastRadius: "none" },
 				list: { riskTier: "read", blastRadius: "none" },

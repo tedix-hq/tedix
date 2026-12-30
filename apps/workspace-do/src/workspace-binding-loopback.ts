@@ -392,6 +392,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("export", args);
 	}
 
+	downloadZip(...args: unknown[]) {
+		return this.#call("downloadZip", args);
+	}
+
 	readRevision(...args: unknown[]) {
 		return this.#call("readRevision", args);
 	}

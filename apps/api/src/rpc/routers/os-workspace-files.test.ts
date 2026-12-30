@@ -1,4 +1,5 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import { OS_OUTPUT_ZIP_MIB_LIMIT } from "@tedix/api-contract/schemas/os-output-bulk";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
@@ -16,6 +17,9 @@ import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { createOsShareLink } from "@tedix/db/queries/os-shares";
 import { describe, it, expect, onTestFinished, vi } from "vite-plus/test";
 import { env as workerEnv } from "cloudflare:workers";
+import { unzipSync } from "fflate";
+import { Hono } from "hono";
+import { registerExportsAndRenders } from "../../http/exports-and-renders";
 import type { BaseContext } from "../orpc";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import { osWorkspaceResourceProcedures } from "./os-workspace-resources";
@@ -611,6 +615,178 @@ describe("workspace file uploads", () => {
 				({ revision }) => revision,
 			),
 		).toEqual([3, 2, 1]);
+	});
+
+	it("downloads five mixed files or a nested folder as one authorized ZIP", async () => {
+		const f = await fixture();
+		const os = createRouterClient(osWorkspacesContractRouter, {
+			context: f.context(),
+			interceptors: [workspaceTestRequest],
+		});
+		const folder = "Reports";
+		const nested = `${folder}/December`;
+		const uploaded = [];
+		for (const text of ["First original", "Second original"]) {
+			const bytes = ascii(text);
+			const { ticket, receipts } = await f.upload(
+				bytes.length,
+				"text/plain",
+				bytes,
+				"notes.txt",
+			);
+			const saved = await f.confirm({
+				workspaceId: W,
+				resourceId: ticket.resourceId,
+				parts: receipts,
+				document: true,
+				folderPath: nested,
+			});
+			uploaded.push(saved.outputId!);
+		}
+		const { output: doc } = await os.outputs.create({
+			workspaceId: W,
+			kind: "document",
+			title: "Summary",
+			content: "Year-end report",
+		});
+		const { output: sheet } = await os.outputs.create({
+			workspaceId: W,
+			kind: "sheet",
+			title: "Totals",
+			content: { kind: "sheet", columns: ["Total"], rows: [[42]] },
+		});
+		const { output: slides } = await os.outputs.create({
+			workspaceId: W,
+			kind: "presentation",
+			title: "Review",
+			content: {
+				kind: "presentation",
+				slides: [{ title: "Review", bullets: [] }],
+			},
+		});
+		const { output: sibling } = await os.outputs.create({
+			workspaceId: W,
+			kind: "document",
+			title: "Other",
+			content: "Not in Reports",
+		});
+		await os.outputs.setFolder({
+			outputIds: [doc.id, sheet.id],
+			folderPath: folder,
+		});
+		await os.outputs.setFolder({ outputId: slides.id, folderPath: nested });
+		await os.outputs.setFolder({
+			outputId: sibling.id,
+			folderPath: "Reports-old",
+		});
+		const api = new Hono<{ Bindings: CloudflareEnv }>();
+		registerExportsAndRenders(api);
+		const fetchZip = (url: string) =>
+			withCoreStore(f.env, () => api.request(url, undefined, f.env));
+		const selection = await os.outputs.downloadZip({
+			outputIds: [...uploaded, doc.id, sheet.id, slides.id],
+		});
+		const tree = await os.outputs.downloadZip({
+			workspaceId: W,
+			folderPath: folder,
+		});
+		await f.engine.exec(`
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+			VALUES ('robin-member', 'fictional-a', 'robin', 'robin@example.test', 'owner', 'active')
+		`);
+		const chat = await withCoreStore(f.env, () =>
+			workspaceFileAction(f.env, {
+				organizationId: "fictional-a",
+				workspaceId: W,
+				userId: "robin",
+				phase: "apply",
+				turnId: "zip-turn",
+				action: {
+					kind: "outputZip",
+					method: "downloadZip",
+					selection: { folderPath: folder },
+				},
+			}),
+		);
+		expect(f.mediaUrl(chat.download!).toString()).toBe(tree.download);
+		for (const { download } of [selection, tree]) {
+			const response = await fetchZip(download);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Content-Type")).toBe("application/zip");
+			expect(response.headers.get("X-Tedix-Zip-Omissions")).toBe("0");
+			const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+			expect(Object.keys(entries).sort()).toEqual([
+				"Reports/December/Review.pptx",
+				"Reports/December/notes (2).txt",
+				"Reports/December/notes.txt",
+				"Reports/Summary.docx",
+				"Reports/Totals.xlsx",
+			]);
+			const decode = (name: string) => new TextDecoder().decode(entries[name]);
+			expect(
+				[
+					decode("Reports/December/notes.txt"),
+					decode("Reports/December/notes (2).txt"),
+				].sort(),
+			).toEqual(["First original", "Second original"]);
+			for (const [outer, inner] of [
+				["Reports/Summary.docx", "word/document.xml"],
+				["Reports/Totals.xlsx", "xl/worksheets/sheet1.xml"],
+				["Reports/December/Review.pptx", "ppt/slides/slide1.xml"],
+			] as const) {
+				expect(unzipSync(entries[outer]!)[inner]?.byteLength).toBeGreaterThan(
+					0,
+				);
+			}
+		}
+		// Reopening the same link under read-only scopes can still fetch originals,
+		// but cannot export Office files. A different tenant cannot read the folder.
+		authentication.context = f.context("fictional-a", ["apps:read"]);
+		const partial = await fetchZip(tree.download);
+		const files = unzipSync(new Uint8Array(await partial.arrayBuffer()));
+		expect(partial.headers.get("X-Tedix-Zip-Omissions")).toBe("3");
+		expect(new TextDecoder().decode(files["Files not included.txt"])).toContain(
+			"Reports/Summary",
+		);
+		expect(files["Reports/Summary.docx"]).toBeUndefined();
+		authentication.context = f.context("fictional-b");
+		expect((await fetchZip(tree.download)).status).toBe(404);
+		const foreign = await fetchZip(selection.download);
+		expect(
+			Object.keys(unzipSync(new Uint8Array(await foreign.arrayBuffer()))),
+		).toEqual(["Files not included.txt"]);
+		authentication.context = {
+			...f.context(),
+			apiKey: undefined,
+			authType: undefined,
+		} as BaseContext;
+		expect((await fetchZip(tree.download)).status).toBe(401);
+		authentication.context = f.context();
+		const originalKey = workspaceFileKey("fictional-a", W, uploaded[0]!);
+		const manifestKey = `${originalKey}.json`;
+		const manifest = JSON.parse(
+			new TextDecoder().decode(f.objects.get(manifestKey)),
+		);
+		f.objects.set(
+			manifestKey,
+			ascii(
+				JSON.stringify({
+					...manifest,
+					size: OS_OUTPUT_ZIP_MIB_LIMIT * 1024 * 1024 + 1,
+				}),
+			),
+		);
+		const readsBefore = f.reads.length;
+		const capped = await fetchZip(selection.download);
+		const cappedFiles = unzipSync(new Uint8Array(await capped.arrayBuffer()));
+		expect(
+			new TextDecoder().decode(cappedFiles["Files not included.txt"]),
+		).toContain(
+			`"Reports/December/notes.txt": would exceed the ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB limit.`,
+		);
+		expect(
+			f.reads.slice(readsBefore).some(({ key }) => key === originalKey),
+		).toBe(false);
 	});
 
 	it("refuses a chat file whose receipt is not the one its upload returned", async () => {

@@ -2614,6 +2614,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		endpointScope: "mcp:apps.write",
 	},
+	"osWorkspaces/outputs/downloadZip": {
+		tool: "download_os_outputs_zip",
+		kind: "read",
+		endpointScope: "mcp:apps.read",
+	},
 	"osWorkspaces/outputs/export": {
 		tool: "export_os_output",
 		kind: "write",

@@ -62,6 +62,8 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 				"Calls the handler only for a live single-organization member grant with the inference audience and scope.",
 			"\\brpcHandler\\.handle\\s*\\(":
 				"The oRPC transport constructs an authenticated request context and every authenticated procedure carries the two-plane authorization middleware.",
+			"\\bcall\\s*\\(\\s*outputZipAttachment\\s*,":
+				"The ZIP attachment procedure runs oRPC authentication and OS read authorization, then rechecks every file and its sources before returning bytes.",
 			"\\bgetOpenApiHandler\\s*\\(\\s*\\)\\.handle\\s*\\(":
 				"The OpenAPI transport uses the same authenticated context and contract-first two-plane procedure middleware as RPC.",
 			"\\bhandleKernel(?:Acp|WsToken|VoiceCall|VoiceTranscription)\\s*\\(":

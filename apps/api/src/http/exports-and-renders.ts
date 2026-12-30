@@ -194,6 +194,42 @@ export function registerExportsAndRenders(
 		}
 	});
 
+	app.get("/os-output-zip", async (c) => {
+		const { call, ORPCError } = await import("@orpc/server");
+		const { createContext } = await import("../rpc/orpc");
+		const { outputZipAttachment } =
+			await import("../rpc/routers/os-output-zip");
+		const { workspaceId, folderPath, outputIds } = c.req.query();
+		c.header("Cache-Control", "private, no-store");
+		try {
+			return await call(
+				outputZipAttachment,
+				{
+					workspaceId,
+					folderPath,
+					outputIds: outputIds?.split(","),
+				},
+				{
+					context: createContext(c.req.raw, c.env),
+				},
+			);
+		} catch (error) {
+			if (!(error instanceof ORPCError)) throw error;
+			switch (error.code) {
+				case "BAD_REQUEST":
+					return c.text(error.message, 400);
+				case "UNAUTHORIZED":
+					return c.text("Sign in to download files.", 401);
+				case "FORBIDDEN":
+					return c.text("You do not have access to this download.", 403);
+				case "NOT_FOUND":
+					return c.text(error.message, 404);
+				default:
+					return c.text("Could not prepare the ZIP.", 500);
+			}
+		}
+	});
+
 	/**
 	 * Tedix OS output exports: stream a governed PDF/PNG produced by
 	 * `osWorkspaces.outputs.export` from R2. Auth mirrors /skill-runs media above:

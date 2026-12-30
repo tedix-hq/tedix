@@ -14,6 +14,7 @@ export function resolveChatMarkdownHref(
 	if (!href) return null;
 	// An exported file is served by the API proxy, not by a screen in the app.
 	if (href.startsWith("/api/os-exports/")) return { href, external: true };
+	if (href.startsWith("/api/os-output-zip?")) return { href, external: true };
 	if (href.startsWith("/") && !href.startsWith("//"))
 		return { href, external: false };
 	const safe = safeMarkdownHref(href);

@@ -113,7 +113,8 @@ export const saveChatFile = author.resources.saveChatFile.handler(
 	},
 );
 
-async function requirePublishedFile(
+/** The caller must first check access to the workspace holding the upload. */
+export async function requirePublishedFile(
 	context: BaseContext,
 	organizationId: string,
 	workspaceId: string,

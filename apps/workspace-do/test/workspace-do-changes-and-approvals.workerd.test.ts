@@ -738,6 +738,31 @@ test("a folder rename consumes its file approval once", async () => {
 	expect(await events()).toHaveLength(1);
 });
 
+test.each([
+	{ agent: "workspace agent", tediId: undefined },
+	{ agent: "named tedi", tediId: "tedi1" },
+])(
+	"returns a folder ZIP link from a read-only $agent turn",
+	async ({ tediId }) => {
+		const { own, ws, run } = await newWorkspace("private");
+		await seedWorkspaceApprovalPreference(ws, "read_only");
+		const turn = await run(
+			"Download the Reports folder",
+			'export default async env => (await env.outputs.downloadZip({folderPath:"Reports"})).download',
+			{ tediId },
+		);
+		expect(await toolResults(ws, own, turn.conversationId)).toContain(
+			`/api/os-output-zip?workspaceId=${own.workspaceId}&folderPath=Reports`,
+		);
+		expect(
+			ofType(
+				await conversationEvents(ws, own, turn.conversationId),
+				"approval.requested",
+			),
+		).toHaveLength(0);
+	},
+);
+
 test("staged Doc edits stand in the Doc as suggestions and apply together", async () => {
 	await fixtureSql(
 		"INSERT INTO organizations (id, name, slug) VALUES (?, 'Blue Harbor', 'blueharbor') ON CONFLICT (id) DO UPDATE SET name = excluded.name, slug = excluded.slug",

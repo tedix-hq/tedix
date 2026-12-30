@@ -559,6 +559,7 @@ export function OutputsPage() {
 						count={selected.length}
 						className="sticky top-0 z-20"
 						busy={fileActionsBusy}
+						download={{ outputIds: selected.map(({ output }) => output.id) }}
 						actions={[
 							{
 								control: "selectAll",

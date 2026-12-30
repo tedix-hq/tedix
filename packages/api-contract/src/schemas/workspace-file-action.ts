@@ -13,6 +13,7 @@ import {
 	FolderArchiveSelectionSchema,
 	OsOutputIdsSchema,
 	OutputRefusalSchema,
+	OutputZipTargetSchema,
 } from "./os-output-bulk";
 import { AcknowledgeDependentsSchema } from "./common";
 
@@ -24,6 +25,11 @@ export const WorkspaceFileActionSchema = z.union([
 		kind: z.literal("folderArchive"),
 		method: z.literal("archive"),
 		folder: FolderArchiveSelectionSchema,
+	}),
+	z.object({
+		kind: z.literal("outputZip"),
+		method: z.literal("downloadZip"),
+		selection: OutputZipTargetSchema,
 	}),
 	z.object({
 		kind: z.literal("outputBatch"),

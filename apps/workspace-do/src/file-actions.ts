@@ -22,6 +22,7 @@ const fileBindings = {
 			"pin",
 			"delete",
 			"export",
+			"downloadZip",
 			"renameFolder",
 			"deleteFolder",
 		],
@@ -100,6 +101,15 @@ export function parseWorkspaceFileAction(
 			method: "save",
 			resourceId: fields.resourceId,
 			versionOfOutputId: fields.versionOfOutputId,
+		});
+	if (method === "downloadZip")
+		return parseInput(WorkspaceFileActionSchema, {
+			kind: "outputZip",
+			method,
+			selection: {
+				outputIds: fields.outputIds,
+				folderPath: fields.folderPath,
+			},
 		});
 	const { title, name, workspaceId, folderPath, pinned, format } = fields;
 	const copy =

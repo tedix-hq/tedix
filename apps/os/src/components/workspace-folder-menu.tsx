@@ -1,6 +1,7 @@
 import {
 	CaretRight,
 	DotsThree,
+	DownloadSimple,
 	Folder,
 	FolderOpen,
 	PencilSimple,
@@ -47,6 +48,7 @@ import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
+import { outputZipLimitLabel, useOutputZip } from "@/lib/use-output-zip";
 import { reportWorkspaceArchives } from "@/lib/workspace-item-archive";
 
 /**
@@ -83,6 +85,7 @@ export function WorkspaceFolderRow({
 	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
+	const zip = useOutputZip();
 	const [dialog, setDialog] = useState<"share" | "rename" | "delete" | null>(
 		null,
 	);
@@ -152,6 +155,14 @@ export function WorkspaceFolderRow({
 		Separator: () => ReactNode,
 	) => (
 		<>
+			<Item
+				disabled={zip.isPending}
+				title={outputZipLimitLabel}
+				onClick={() => zip.mutate({ workspaceId, folderPath: path })}
+			>
+				<DownloadSimple size={14} />{" "}
+				{zip.isPending ? "Preparing ZIP…" : "Download ZIP"}
+			</Item>
 			<Item onClick={() => setDialog("share")}>
 				<ShareNetwork size={14} /> Share folder…
 			</Item>

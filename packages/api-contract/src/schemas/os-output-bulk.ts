@@ -7,6 +7,38 @@ export const OsOutputIdsSchema = z
 	.min(1)
 	.max(OS_OUTPUT_BATCH_LIMIT);
 
+export const OS_OUTPUT_ZIP_FILE_LIMIT = 100;
+export const OS_OUTPUT_ZIP_MIB_LIMIT = 20;
+
+export const OutputZipTargetSchema = z
+	.strictObject({
+		outputIds: z
+			.array(z.uuid())
+			.min(1)
+			.max(OS_OUTPUT_ZIP_FILE_LIMIT)
+			.optional(),
+		folderPath: OsOutputFolderPathSchema.optional().describe(
+			"Folder to download with its subfolders; omit outputIds",
+		),
+	})
+	.refine(
+		({ outputIds, folderPath }) => Boolean(outputIds) !== Boolean(folderPath),
+		"Supply either outputIds or folderPath",
+	);
+
+export const OutputZipSelectionSchema = OutputZipTargetSchema.safeExtend({
+	workspaceId: z.uuid().optional().describe("Required for a folder download"),
+}).refine(
+	({ workspaceId, folderPath }) => !folderPath || Boolean(workspaceId),
+	"A workspaceId is required for a folder download",
+);
+
+export type OutputZipSelection = z.infer<typeof OutputZipSelectionSchema>;
+
+export const OutputZipLinkSchema = z.object({
+	download: z.string(),
+});
+
 // Keep an object at the root for MCP tool discovery.
 export const OutputSelectionSchema = z
 	.strictObject({

@@ -211,6 +211,7 @@ export function stepLabel(
 			pin: "Pinning or unpinning a file",
 			delete: "Permanently deleting a file",
 			export: "Exporting a file",
+			downloadZip: "Preparing a ZIP download",
 			history: "Reading version history",
 			readRevision: "Reading an earlier version",
 			list: "Listing documents and sheets",
@@ -542,7 +543,9 @@ export function stepLabel(
 				"runScheduleNow",
 			].includes(method)) ||
 		(binding === "connections" && isConnectionChange(method)) ||
-		(isWorkspaceFileAction(binding, method) && method !== "export") ||
+		(isWorkspaceFileAction(binding, method) &&
+			method !== "export" &&
+			method !== "downloadZip") ||
 		(binding === "workspaces" &&
 			!["list", "get", "listProjects"].includes(method)) ||
 		(binding === "outputs" &&
