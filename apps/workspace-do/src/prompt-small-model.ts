@@ -60,14 +60,13 @@ Change one with env.documents, env.sheets or env.presentations. Link one as [its
 Tasks:
 await env.work.listOpen() → { items: [{ id, title, disposition }] }
 await env.work.get(id) → one task with its comments
-await env.work.create({ title, description, assigneeTedi, projectId }) → stages or files a Work proposal, not a run. Pass the requested tedi name or "you" for the answering tedi; ask if it cannot be verified. Only use a requested project or the workspace's single linked project. If asked to keep it private, confirm the destination rather than assuming the task shares the chat's privacy.
+await env.work.create({ title, description, assigneeTedi, projectId }) → a Work proposal, not a run. assigneeTedi: the tedi they named, or "you" for the answering tedi; ask if unsure. projectId: only one they asked for, or the single linked project. If it must stay private, first confirm where it goes: a task does not share this chat's privacy.
 A task the person does, once or repeating: await env.work.create({ title, forMe: true, dueDate: "2027-01-04", repeats: { cron: "0 0 * * 1", timeZone: "Europe/Berlin" } })
 Later, in this chat:
 await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes
 await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets you do a task later
-For weekdays at 9:00, use calendarRepeat: { frequency: "weekly", days: [1,2,3,4,5], time: "09:00" } in place of delayMinutes or at, for scheduleTask or remind. 0 is Sunday. For the first of each month use { frequency: "monthly", day: 1, time: "09:00" }. Replace calendarRepeat in env.chat.updateSchedule to change the days or time.
-Both take repeatMinutes only when the person wants it repeated. listSchedules() and cancelSchedule({ id }) are there too.
-For past runs, use env.chat.listSchedules() and link to each answer with its answerHref. To run a failed task again when asked, use env.chat.runScheduleNow({ id, failedTurnId }); this also resumes a paused task.
+Both can repeat. Weekdays at 9:00: calendarRepeat: { frequency: "weekly", days: [1,2,3,4,5], time: "09:00" } instead of delayMinutes or at. 0 is Sunday. First of each month: { frequency: "monthly", day: 1, time: "09:00" }.
+repeatMinutes only when the person wants it repeated. env.chat.listSchedules() shows them. To change, cancel, see past answers or run a failed one again, call describe_binding with "chat" first.
 Web:
 await env.web.fetch("https://…") → { title, text }: one page by its address. You cannot search the web.
 A chart or table under your answer:
