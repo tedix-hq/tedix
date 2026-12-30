@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/billing";
 import { billingPlanFitReasons } from "@tedix/api-contract/utils/billing-plan-fit";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
 import {
 	type AddCredits,
@@ -100,6 +100,17 @@ export function SubscriptionSection({
 	const checkoutError = checkout.isError
 		? errorMessage(checkout.error, "Could not open Stripe Checkout")
 		: null;
+	// On this tab the plans sit below the fold, so "Choose a plan" scrolls there.
+	const plansRef = useRef<HTMLDivElement>(null);
+	const addCredits: AddCredits | undefined =
+		onAddCredits &&
+		((section) => {
+			if (section === "plan" && plansRef.current) {
+				plansRef.current.scrollIntoView({ block: "start" });
+				return;
+			}
+			onAddCredits(section);
+		});
 	const portal = useMutation({
 		mutationFn: () => osApi.billing.createPortal({}),
 		onSuccess: ({ portalUrl }) => {
@@ -117,7 +128,7 @@ export function SubscriptionSection({
 		>
 			<div className="grid min-w-0 content-start gap-tedix-section">
 				<PlanEndedAlert overview={overview} />
-				<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
+				<CreditsPausedAlert overview={overview} onAddCredits={addCredits} />
 				<BillingCard
 					title="Current plan"
 					actions={
@@ -177,7 +188,7 @@ export function SubscriptionSection({
 				)}
 			</div>
 			{!hasContract && (
-				<div className="col-span-full min-w-0">
+				<div ref={plansRef} className="col-span-full min-w-0">
 					<BillingCard title="Plans" bodyClassName="grid gap-3">
 						{plans.isPending ? (
 							<BillingCardSkeleton label="Loading plans" />
