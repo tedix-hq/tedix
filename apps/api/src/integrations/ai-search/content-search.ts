@@ -86,7 +86,6 @@ export async function searchContent(
 			surface: "content_search",
 			model: AI_SEARCH_EMBEDDING_MODEL,
 			inputTokens: retrievalTokenEstimate(query.length),
-			tedixAccountOnly: true,
 		});
 	} catch (error) {
 		const message =

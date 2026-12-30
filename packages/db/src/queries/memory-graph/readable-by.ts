@@ -9,7 +9,7 @@ import {
 } from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbClient } from "../../client";
-import { memoryFacts, memoryFactVectors } from "../../schema-pg/tables/memory";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { tedis } from "../../schema-pg/tables/tedis";
 import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import type { MemoryFact } from "../../schema/memory-facts";
@@ -226,9 +226,6 @@ export async function forgetFact(
 					anyIds(memoryFacts.id, copyIds),
 				),
 			),
-		db
-			.delete(memoryFactVectors)
-			.where(anyIds(memoryFactVectors.factId, [fact.id, ...copyIds])),
 	]);
 	if (!(rows as unknown[]).length) return false;
 	await refreshConsolidatedForFact(

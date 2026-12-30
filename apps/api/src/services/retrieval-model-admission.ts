@@ -1,21 +1,13 @@
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
-import {
-	ProviderExecutionIdentitySchema,
-	WORKERS_AI_KEY_ORIGIN,
-	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
-} from "@tedix/api-contract/schemas/provider-execution";
+import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
 import type { DbClient } from "@tedix/db/client";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
-import {
-	applyKernelProviderCredential,
-	kernelRegionalExecution,
-} from "../rpc/routers/kernel/billing-execution";
+import { kernelRegionalExecution } from "../rpc/routers/kernel/billing-execution";
 import { reserveKernelBilling } from "../rpc/routers/kernel/billing-reservation";
 import { createProviderUsagePricer } from "./provider-model-pricing";
-import { recordProviderKeyUsage } from "./provider-key-usage";
 import { walletRpc } from "../lib/wallet-rpc";
 import { releaseInferenceReservation } from "./workspace-inference-admission";
 
@@ -35,16 +27,13 @@ export type RetrievalAdmissionEnv = Parameters<typeof reserveKernelBilling>[0] &
 		D1_REQUESTS?: Parameters<typeof emitCallCostDataPoints>[0];
 	};
 
-/** One admitted retrieval call: who pays, and the receipt its usage settles. */
+/** One admitted retrieval call, paid by Tedix, and the receipt its usage settles. */
 export interface RetrievalAdmission {
 	organizationId: string;
 	surface: RetrievalSurface;
 	model: string;
-	payer: "tedix" | "tenant";
 	executionId: string | null;
 	billingReservationId: string | null;
-	/** The organization's own Workers AI account and token, when it pays. */
-	ownKey: { accountId: string; headers: Headers } | null;
 }
 
 export class RetrievalAdmissionError extends Error {
@@ -65,18 +54,15 @@ export function retrievalTokenEstimate(characters: number): number {
 
 /**
  * Admit one tenant embedding or search call before it is sent, on the
- * same inference admission as chat: the organization's Providers pick the
- * route (an own Workers AI key or Tedix's account), its data residency is
- * checked on that final route, its caps and credits are reserved, and the
- * execution is recorded against the organization that pays. Workers AI has
- * no verified EU route, so an EU-only organization is refused before any
- * content leaves.
+ * same inference admission as chat: its data residency is checked, its caps
+ * and credits are reserved, and the execution is recorded against the
+ * organization. Workers AI has no verified EU route, so an EU-only
+ * organization is refused before any content leaves.
  *
- * `tedixAccountOnly` marks calls Cloudflare AI Search makes inside Tedix's own
- * account: they cannot use an organization's key, so admission keeps them on
- * Tedix's account and credits (refused when Tedix credits are off). A route
- * that still comes back on an own key is refused rather than billed to the
- * wrong party.
+ * Cloudflare AI Search makes these calls inside Tedix's own account, so they
+ * cannot use an organization's key: admission keeps them on Tedix's account
+ * and credits (refused when Tedix credits are off). A route that still comes
+ * back on an own key is refused rather than billed to the wrong party.
  */
 export async function admitRetrievalCall(
 	env: RetrievalAdmissionEnv,
@@ -87,16 +73,9 @@ export async function admitRetrievalCall(
 		inputTokens: number;
 		/** Tokens the model is expected to write; defaults to one. */
 		outputTokens?: number;
-		tedixAccountOnly: boolean;
-		tedixTransportAvailable?: boolean;
 	},
 ): Promise<RetrievalAdmission> {
-	// Without Tedix's account only an own key can run the call: it names a
-	// placeholder that admission replaces with the key's account, or refuses.
-	const gatewayAccountId =
-		(input.tedixTransportAvailable !== false &&
-			env.AI_GATEWAY_ACCOUNT_ID?.trim()) ||
-		(input.tedixAccountOnly ? null : WORKERS_AI_ORGANIZATION_KEY_ACCOUNT);
+	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	if (!gatewayAccountId)
 		throw new RetrievalAdmissionError(
 			"MODEL_ACCOUNT_UNAVAILABLE",
@@ -121,53 +100,29 @@ export async function admitRetrievalCall(
 			input: Math.max(1, input.inputTokens),
 			output: Math.max(1, input.outputTokens ?? 1),
 		},
-		tedixAccountOnly: input.tedixAccountOnly,
+		tedixAccountOnly: true,
 	});
-	const routed = kernelRegionalExecution(admitted);
-	const admission: RetrievalAdmission = {
-		organizationId: input.organizationId,
-		surface: input.surface,
-		model: input.model,
-		payer: "tedix",
-		executionId: admitted.executionId ?? null,
-		billingReservationId: admitted.billingReservationId ?? null,
-		ownKey: null,
-	};
-	if (!routed) return admission;
-	// Admission moved the call to the organization's own Workers AI key.
-	const headers = new Headers({ "content-type": "application/json" });
-	if (
-		routed.provider !== "workers-ai" ||
-		routed.transportKind !== "direct-https" ||
-		routed.providerOrigin !== WORKERS_AI_KEY_ORIGIN ||
-		!routed.providerResource ||
-		!applyKernelProviderCredential(admitted, headers)
-	)
-		throw new RetrievalAdmissionError(
-			"TEDIX_ACCOUNT_ROUTE_ONLY",
-			"This organization's Providers route this model somewhere Tedix cannot send a retrieval call. No model request was sent.",
-		);
-	if (input.tedixAccountOnly)
+	if (kernelRegionalExecution(admitted))
 		throw new RetrievalAdmissionError(
 			"TEDIX_ACCOUNT_ROUTE_ONLY",
 			"Search runs only on Tedix's Cloudflare account, but admission routed it to this organization's own key. No model request was sent.",
 		);
 	return {
-		...admission,
-		payer: "tenant",
-		billingReservationId: null,
-		ownKey: { accountId: routed.providerResource, headers },
+		organizationId: input.organizationId,
+		surface: input.surface,
+		model: input.model,
+		executionId: admitted.executionId ?? null,
+		billingReservationId: admitted.billingReservationId ?? null,
 	};
 }
 
 /**
- * Record what an admitted retrieval call used, on the organization that paid.
- * Tedix-paid calls write one cost row keyed by the execution, priced at
- * Tedix's Workers AI rate, so billing settles the reserved credits; an own
- * key's usage goes on its Providers spend. A call that was never sent returns
- * its reserved credits. Pass `inputTokens: null` when the provider does not
- * report a measurable amount (native files AI Search reads with OCR): the row
- * is kept for attribution and held as unpriced.
+ * Record what an admitted retrieval call used, as one cost row keyed by the
+ * execution and priced at Tedix's Workers AI rate, so billing settles the
+ * reserved credits. A call that was never sent returns its reserved credits.
+ * Pass `inputTokens: null` when the provider does not report a measurable
+ * amount (native files AI Search reads with OCR): the row is kept for
+ * attribution and held as unpriced.
  */
 export async function recordRetrievalUsage(
 	db: DbClient,
@@ -191,9 +146,7 @@ export async function recordRetrievalUsage(
 		execution.organizationId !== admission.organizationId ||
 		execution.provider !== "workers-ai" ||
 		execution.requestModel !== admission.model ||
-		(admission.payer === "tedix" &&
-			(execution.billingReservationId ?? null) !==
-				admission.billingReservationId)
+		(execution.billingReservationId ?? null) !== admission.billingReservationId
 	)
 		return;
 	if (!usage.sent) {
@@ -206,20 +159,6 @@ export async function recordRetrievalUsage(
 					reason: "provider_request_not_sent",
 				},
 			});
-		return;
-	}
-	if (admission.payer === "tenant") {
-		await recordProviderKeyUsage({
-			db,
-			env,
-			request: {
-				organizationId: admission.organizationId,
-				executionId: admission.executionId,
-				inputTokens: usage.inputTokens ?? 0,
-				outputTokens: usage.outputTokens ?? 0,
-				callDurationMs: usage.callDurationMs,
-			},
-		});
 		return;
 	}
 	const occurredAt = new Date().toISOString();

@@ -251,7 +251,6 @@ export async function indexContentDocument(
 		inputTokens: retrievalTokenEstimate(
 			typeof content === "string" ? content.length : content.size,
 		),
-		tedixAccountOnly: true,
 	});
 	let sent = false;
 	const settle = () =>

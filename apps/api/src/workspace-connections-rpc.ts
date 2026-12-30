@@ -106,7 +106,6 @@ export async function admitCmsAiSearch(
 		surface,
 		model: AI_SEARCH_EMBEDDING_MODEL,
 		inputTokens: retrievalTokenEstimate(request.inputCharacters),
-		tedixAccountOnly: true,
 	});
 	return {
 		organizationId: admission.organizationId,
@@ -131,16 +130,11 @@ export async function recordCmsAiSearchUsage(
 	const request = RecordCmsAiSearchUsageInputSchema.parse(input);
 	const { recordRetrievalUsage, retrievalTokenEstimate } =
 		await import("./services/retrieval-model-admission");
-	await recordRetrievalUsage(
-		coreDb(env),
-		env,
-		{ ...request.admission, ownKey: null },
-		{
-			sent: request.sent,
-			inputTokens: retrievalTokenEstimate(request.inputCharacters),
-			callDurationMs: request.callDurationMs,
-		},
-	);
+	await recordRetrievalUsage(coreDb(env), env, request.admission, {
+		sent: request.sent,
+		inputTokens: retrievalTokenEstimate(request.inputCharacters),
+		callDurationMs: request.callDurationMs,
+	});
 }
 
 export async function releaseInferenceReservation(
