@@ -1,0 +1,221 @@
+[
+	{
+		"id": 1,
+		"task": "Open the schedule, find the garden tour date and save it as month and day.",
+		"start": "#task=1",
+		"limit": 7,
+		"expected": "Garden tour date saved as May 17",
+		"steps": [
+			{
+				"action": "click",
+				"at": "events"
+			},
+			{
+				"action": "click",
+				"at": "date"
+			},
+			{
+				"action": "type",
+				"text": "May 17"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 2,
+		"task": "Save a new contact named Ivy Lane.",
+		"start": "#task=2",
+		"limit": 8,
+		"expected": "First name Ivy and last name Lane",
+		"steps": [
+			{
+				"action": "click",
+				"at": "first"
+			},
+			{
+				"action": "type",
+				"text": "Ivy"
+			},
+			{
+				"action": "click",
+				"at": "last"
+			},
+			{
+				"action": "type",
+				"text": "Lane"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 3,
+		"task": "Rename Notes.txt to Ideas.txt. Leave Agenda.txt alone.",
+		"start": "#task=3",
+		"limit": 7,
+		"expected": "Only Notes.txt renamed to Ideas.txt",
+		"steps": [
+			{
+				"action": "click",
+				"at": "notes"
+			},
+			{
+				"action": "click",
+				"at": "filename"
+			},
+			{
+				"action": "type",
+				"text": "Ideas.txt"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 4,
+		"task": "Drag Design review from Tuesday to Wednesday.",
+		"start": "#task=4",
+		"limit": 4,
+		"expected": "Design review under Wednesday",
+		"steps": [
+			{
+				"action": "drag",
+				"at": "card",
+				"to": "wed"
+			}
+		]
+	},
+	{
+		"id": 5,
+		"task": "Turn off Daily digest, turn on Weekly recap and save.",
+		"start": "#task=5",
+		"limit": 6,
+		"expected": "Only Weekly recap enabled",
+		"steps": [
+			{
+				"action": "click",
+				"at": "daily"
+			},
+			{
+				"action": "click",
+				"at": "weekly"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 6,
+		"task": "Copy both quantities from the delivery note into the Received row and save the sheet.",
+		"start": "#task=6",
+		"limit": 8,
+		"expected": "32 pens and 18 pads saved",
+		"steps": [
+			{
+				"action": "click",
+				"at": "pens"
+			},
+			{
+				"action": "type",
+				"text": "32"
+			},
+			{
+				"action": "click",
+				"at": "pads"
+			},
+			{
+				"action": "type",
+				"text": "18"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 7,
+		"task": "Archive only Birds in the reading list.",
+		"start": "#task=7",
+		"limit": 5,
+		"expected": "Only Birds selected when archived",
+		"steps": [
+			{
+				"action": "click",
+				"at": "birds"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	},
+	{
+		"id": 8,
+		"task": "Sort the travel times with the shortest route first.",
+		"start": "#task=8",
+		"limit": 4,
+		"expected": "Hill first",
+		"steps": [
+			{
+				"action": "click",
+				"at": "sort"
+			}
+		]
+	},
+	{
+		"id": 9,
+		"task": "Search for Cedar and open its room details.",
+		"start": "#task=9",
+		"limit": 7,
+		"expected": "Cedar room details open",
+		"steps": [
+			{
+				"action": "click",
+				"at": "query"
+			},
+			{
+				"action": "type",
+				"text": "Cedar"
+			},
+			{
+				"action": "click",
+				"at": "search"
+			},
+			{
+				"action": "click",
+				"at": "Cedar"
+			}
+		]
+	},
+	{
+		"id": 10,
+		"task": "Save a preset for three copies without printing.",
+		"start": "#task=10",
+		"limit": 6,
+		"expected": "Three copies saved",
+		"steps": [
+			{
+				"action": "click",
+				"at": "plus"
+			},
+			{
+				"action": "click",
+				"at": "plus"
+			},
+			{
+				"action": "click",
+				"at": "save"
+			}
+		]
+	}
+]

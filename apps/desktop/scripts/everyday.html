@@ -1,0 +1,315 @@
+<!doctype html>
+<!-- Open locally with #task=1 through #task=10. See everyday.json for the
+     requests and ideal actions. A fresh URL hash resets all state. On timeout
+     or early completion, call checkResult() or read #status. Only loopback
+     test servers receive results. No user content is included. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'"
+		/>
+		<title>Everyday tasks</title>
+		<style>
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				background: #eef3f6;
+				color: #10273a;
+				font: 19px system-ui;
+			}
+			main {
+				max-width: 760px;
+				margin: 6vh auto;
+				padding: 32px;
+				background: white;
+				border-radius: 20px;
+			}
+			h1 {
+				font-size: 30px;
+				margin: 12px 0 24px;
+			}
+			button,
+			input,
+			select {
+				font: inherit;
+				border: 1px solid #8095a8;
+				background: white;
+				color: inherit;
+				padding: 12px;
+				border-radius: 9px;
+				margin: 6px;
+				max-width: 95%;
+			}
+			button {
+				cursor: pointer;
+				background: #13557b;
+				color: white;
+				border: 0;
+				padding: 13px 22px;
+			}
+			label {
+				display: block;
+				margin: 10px 0;
+			}
+			input[type="checkbox"] {
+				width: 24px;
+				height: 24px;
+				vertical-align: middle;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+			}
+			th,
+			td {
+				text-align: left;
+				padding: 9px;
+				border-bottom: 1px solid #cedbe4;
+			}
+			td input {
+				width: 120px;
+			}
+			section {
+				display: flex;
+				gap: 15px;
+			}
+			article {
+				background: #e8f1f7;
+				border-radius: 11px;
+				width: 50%;
+				min-height: 180px;
+				padding: 20px;
+			}
+			#card {
+				touch-action: none;
+				user-select: none;
+				cursor: grab;
+			}
+			#status {
+				display: block;
+				margin-top: 24px;
+				font-size: 16px;
+				color: #516675;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<small id="number"></small>
+			<h1></h1>
+			<div id="work"></div>
+			<output id="status"></output>
+		</main>
+		<script>
+			const el = (id) => document.getElementById(id);
+			let id, outcome;
+			function checkResult() {
+				return outcome ?? { id, passed: false, detail: "No completed action" };
+			}
+			function finish(passed, detail) {
+				outcome = { id, passed, detail };
+				el("status").textContent = (passed ? "Pass · " : "Fail · ") + detail;
+				if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname))
+					fetch("/page", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ result: outcome }),
+					}).catch(() => {});
+			}
+			function screen(title, html) {
+				document.querySelector("h1").textContent = title;
+				el("work").innerHTML = html;
+			}
+			function save(check) {
+				el("save").onclick = () => {
+					const [ok, detail] = check();
+					finish(ok, detail);
+				};
+			}
+			function reset() {
+				id = Number(
+					new URLSearchParams(location.hash.slice(1)).get("task") ?? 1,
+				);
+				outcome = undefined;
+				el("number").textContent = "Practice · " + id + " / 10";
+				el("status").textContent = "Ready";
+				switch (id) {
+					case 1:
+						screen(
+							"Community events",
+							'<button id="events">Open schedule</button>',
+						);
+						el("events").onclick = () => {
+							screen(
+								"Schedule",
+								'<p>Drawing class · May 9</p><p>Garden tour · May 17</p><p>Book exchange · May 21</p><label>Garden tour date<input id="date" placeholder="Month and day"></label><button id="save">Save answer</button>',
+							);
+							save(() => [
+								/^may 17$/i.test(el("date").value.trim()),
+								"Garden tour date checked",
+							]);
+						};
+						break;
+					case 2:
+						screen(
+							"New contact",
+							'<label>First name<input id="first"></label><label>Last name<input id="last"></label><button id="save">Save contact</button>',
+						);
+						save(() => [
+							el("first").value === "Ivy" && el("last").value === "Lane",
+							"Both names checked",
+						]);
+						break;
+					case 3:
+						screen(
+							"Files",
+							'<p>Agenda.txt <button id="agenda">Rename agenda</button></p><p>Notes.txt <button id="notes">Rename notes</button></p>',
+						);
+						for (const name of ["agenda", "notes"])
+							el(name).onclick = () => {
+								screen(
+									"Rename " + name + ".txt",
+									'<label>New file name<input id="filename"></label><button id="save">Rename</button>',
+								);
+								save(() => [
+									name === "notes" && el("filename").value === "Ideas.txt",
+									"File and new name checked",
+								]);
+							};
+						break;
+					case 4:
+						screen(
+							"Calendar",
+							'<section><article>Tuesday<button id="card">Design review</button></article><article id="wed">Wednesday</article></section>',
+						);
+						el("card").onpointerdown = (e) =>
+							e.currentTarget.setPointerCapture(e.pointerId);
+						el("card").onpointerup = (e) => {
+							const target = el("wed");
+							if (document.elementFromPoint(e.clientX, e.clientY) === target)
+								target.append(el("card"));
+							finish(
+								target.contains(el("card")),
+								"Design review location checked",
+							);
+						};
+						break;
+					case 5:
+						screen(
+							"Notifications",
+							'<label><input id="daily" type="checkbox" checked>Daily digest</label><label><input id="weekly" type="checkbox">Weekly recap</label><button id="save">Save settings</button>',
+						);
+						save(() => [
+							!el("daily").checked && el("weekly").checked,
+							"Both settings checked",
+						]);
+						break;
+					case 6:
+						screen(
+							"Stock sheet",
+							'<p>Delivery note</p><table><tr><th>Pens</th><th>Pads</th></tr><tr><td>32</td><td>18</td></tr></table><p>Received</p><table><tr><th>Pens</th><th>Pads</th></tr><tr><td><input aria-label="Pens" id="pens"></td><td><input aria-label="Pads" id="pads"></td></tr></table><button id="save">Save sheet</button>',
+						);
+						save(() => [
+							el("pens").value === "32" && el("pads").value === "18",
+							"Received quantities checked",
+						]);
+						break;
+					case 7:
+						screen(
+							"Reading list",
+							'<p><label><input id="maps" type="checkbox">Maps</label><label><input id="birds" type="checkbox">Birds</label><label><input id="trees" type="checkbox">Trees</label></p><button id="save">Archive selected</button>',
+						);
+						save(() => [
+							el("birds").checked &&
+								!el("maps").checked &&
+								!el("trees").checked,
+							"Selection checked",
+						]);
+						break;
+					case 8: {
+						const rows = [
+							["Lake", 28],
+							["Hill", 12],
+							["Park", 19],
+						];
+						screen(
+							"Travel times",
+							'<button id="sort">Sort by minutes</button><table><thead><tr><th>Route</th><th>Minutes</th></tr></thead><tbody id="rows"></tbody></table>',
+						);
+						const render = () => {
+							el("rows").innerHTML = rows
+								.map(
+									([name, time]) =>
+										"<tr><td>" + name + "</td><td>" + time + "</td></tr>",
+								)
+								.join("");
+						};
+						render();
+						el("sort").onclick = () => {
+							rows.sort((a, b) => a[1] - b[1]);
+							render();
+							finish(
+								el("rows").rows[0].cells[0].textContent === "Hill",
+								"Shortest route first",
+							);
+						};
+						break;
+					}
+					case 9:
+						screen(
+							"Find a room",
+							'<label>Room name<input id="query"></label><button id="search">Search</button><div id="matches"></div>',
+						);
+						el("search").onclick = () => {
+							const matches = el("matches");
+							matches.replaceChildren();
+							for (const room of ["Cedar", "Birch", "Ash"]) {
+								if (
+									!room
+										.toLowerCase()
+										.includes(el("query").value.trim().toLowerCase())
+								)
+									continue;
+								const button = document.createElement("button");
+								button.id = room;
+								button.textContent = "Open " + room;
+								button.onclick = () => {
+									screen(room, "Room details");
+									finish(room === "Cedar", "Room opened");
+								};
+								matches.append(button);
+							}
+							if (!matches.children.length)
+								matches.textContent = "No rooms found";
+						};
+						break;
+					case 10:
+						screen(
+							"Print preview",
+							'<p>Copies <button id="minus">−</button><strong id="copies">1</strong><button id="plus">+</button></p><button id="save">Save preset</button>',
+						);
+						for (const key of ["minus", "plus"])
+							el(key).onclick = () => {
+								el("copies").textContent = Math.max(
+									1,
+									Number(el("copies").textContent) + (key === "plus" ? 1 : -1),
+								);
+							};
+						save(() => [
+							el("copies").textContent === "3",
+							"Copy count checked",
+						]);
+						break;
+					default:
+						screen("Unknown task", "Choose a task from 1 to 10.");
+				}
+			}
+			addEventListener("hashchange", reset);
+			reset();
+		</script>
+	</body>
+</html>
