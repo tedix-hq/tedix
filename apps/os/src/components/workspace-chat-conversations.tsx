@@ -27,6 +27,9 @@ import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { useChatGroups } from "@/lib/chat-groups";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
 import { errorMessage } from "@/lib/orpc-error";
+import { isLocalSession } from "@/lib/local-inference";
+import { planHasEnded } from "@/lib/plan-ended";
+import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
 import { shortDeadline } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -106,6 +109,13 @@ export function ConversationList({
 		| null;
 }) {
 	const queryClient = useQueryClient();
+	const local = isLocalSession();
+	const plan = useQuery({
+		...runtimeEntitlementsQueryOptions(),
+		staleTime: 60_000,
+		enabled: !local,
+	});
+	const planEnded = !local && planHasEnded(plan.data?.entitlement);
 	const [showArchived, setShowArchived] = useState(false);
 	const [query, setQuery] = useState("");
 	const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -395,7 +405,11 @@ export function ConversationList({
 					/>
 				) : (
 					<ConversationsEmpty
-						description="Send a message to start one."
+						description={
+							planEnded
+								? "Chats start again once a plan is chosen."
+								: "Send a message to start one."
+						}
 						title="No chats in this workspace yet"
 					/>
 				)
