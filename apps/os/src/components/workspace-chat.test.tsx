@@ -3338,6 +3338,7 @@ it("edits from an earlier message only after the warning, and forks from a reply
 		),
 	);
 
+	await press('[aria-label="More reply actions"]');
 	await press('[aria-label="Fork from here"]');
 	expect(fake.calls).toContainEqual(["changeHistory", "fork", "t1"]);
 	expect(opened).toHaveBeenCalledWith("c1");

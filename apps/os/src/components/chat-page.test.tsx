@@ -82,7 +82,9 @@ async function mountChat(queryClient: QueryClient, path: string) {
 		vi.unstubAllGlobals();
 	});
 	const click = async (label: string) => {
-		const button = [...document.querySelectorAll("button")].find(
+		const button = [
+			...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]'),
+		].find(
 			(candidate) =>
 				candidate.textContent?.trim() === label ||
 				candidate.getAttribute("aria-label") === label,
@@ -733,6 +735,7 @@ it("quotes an answer in a new private chat and keeps every draft when the person
 	await open({ conversation: sourceId });
 	await fillDraft(host, "Unsent reply to the source");
 
+	await click("More reply actions");
 	await click("Continue in new chat");
 	const quoted = `From [an earlier chat](/chat?conversation=${encodeURIComponent(sourceId)}):\n\n> Decision: ship plan B.\n>\n> It costs less.\n\n`;
 	expect(text()).toBe(quoted);
@@ -753,6 +756,7 @@ it("quotes an answer in a new private chat and keeps every draft when the person
 	expect(text()).toBe("Unrelated new chat");
 
 	await open({ conversation: sourceId });
+	await click("More reply actions");
 	await click("Continue in new chat");
 	expect(text()).toBe(edited);
 	expect([source, shared, personal].flatMap(sends)).toEqual([]);

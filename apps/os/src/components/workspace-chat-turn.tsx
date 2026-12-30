@@ -1,3 +1,4 @@
+import { appEditRequestFrom } from "@/lib/app-edit-approval";
 import type { OwnPlanModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { ChatPartCard } from "@/components/workspace-chat-part-card";
@@ -59,8 +60,8 @@ import {
 } from "./workspace-chat-linked-work";
 
 import { ChatReplyDisclosure } from "./chat-reply-disclosure";
-import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
-import { ForkFromHereButton } from "./fork-from-here-button";
+import { RowActionsMenu } from "./kumo/row-actions-menu";
+import { DropdownMenuItem } from "./kumo/dropdown-menu";
 import { ForkedFromMarker } from "./workspace-chat-forked-from";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { goalEndText, isSilentGoalClear } from "./workspace-chat-goal";
@@ -331,6 +332,32 @@ export function TurnView({
 		!turn.commandReport
 			? () => onRetry(turn)
 			: null;
+	const carry =
+		turn.status === "done" && (!reviewResult || replyAfterReview)
+			? onCarryAnswer
+			: undefined;
+	const compactActions =
+		held.length > 0 &&
+		held.every(
+			({ execution, input }) =>
+				execution?.status === "applied" &&
+				!execution.output &&
+				!execution.app &&
+				!execution.folderChange &&
+				!appEditRequestFrom(input),
+		);
+	const approvalCards = held.map((approval) => (
+		<ApprovalCard
+			approval={approval}
+			workspaceId={workspaceId}
+			key={approval.approvalId}
+			onDecide={onDecide}
+			approving={approvingAll.includes(approval.approvalId)}
+			canAlwaysAllow={
+				viewerId === turn.authorId && approval.canAlwaysAllowCommand === true
+			}
+		/>
+	));
 	return (
 		<article
 			className="workspace-chat-turn data-chat-search-match:rounded-lg data-chat-search-match:outline-2 data-chat-search-match:outline-kumo-brand"
@@ -384,19 +411,19 @@ export function TurnView({
 						</Text>
 					) : null}
 					<TurnReplyTime turn={turn} />
+					{turn.steps.length > 0 ? (
+						<Activity
+							steps={turn.steps}
+							approvals={turn.approvals}
+							ranOn={ranOn}
+							hideFinished={hideSteps && turn.status === "done"}
+						/>
+					) : null}
 				</div>
 				{turn.answererNote ? (
 					<Text role="caption" tone="secondary">
 						{turn.answererNote}
 					</Text>
-				) : null}
-				{turn.steps.length > 0 ? (
-					<Activity
-						steps={turn.steps}
-						approvals={turn.approvals}
-						ranOn={ranOn}
-						hideFinished={hideSteps && turn.status === "done"}
-					/>
 				) : null}
 				{Array.from(workspaceJobs(turn.steps), ([id, action]) => (
 					<JobProgress key={id} action={action} />
@@ -425,19 +452,18 @@ export function TurnView({
 						}
 					/>
 				) : null}
-				{held.map((approval) => (
-					<ApprovalCard
-						approval={approval}
-						workspaceId={workspaceId}
-						key={approval.approvalId}
-						onDecide={onDecide}
-						approving={approvingAll.includes(approval.approvalId)}
-						canAlwaysAllow={
-							viewerId === turn.authorId &&
-							approval.canAlwaysAllowCommand === true
-						}
-					/>
-				))}
+				{compactActions ? (
+					<details className="text-kumo-subtle text-sm">
+						<summary className="cursor-pointer">
+							{held.length === 1
+								? held[0]!.title + " · Applied"
+								: held.length + " actions applied"}
+						</summary>
+						{approvalCards}
+					</details>
+				) : (
+					approvalCards
+				)}
 				<ReplyApprovalActions
 					workspaceId={workspaceId}
 					approvals={turn.approvals}
@@ -676,20 +702,33 @@ export function TurnView({
 												onClick={() => onStartSideChat(turn.reply)}
 											/>
 										) : null}
-										{onCarryAnswer ? (
-											<ContinueInNewChatButton
+									</>
+								) : null}
+								{carry || onFork ? (
+									<RowActionsMenu label="More reply actions">
+										{carry ? (
+											<DropdownMenuItem
 												onClick={() =>
-													onCarryAnswer({
+													carry({
 														id: turn.turnId,
 														text: turn.reply,
 														tediId: turn.respondingTediId,
 													})
 												}
-											/>
+											>
+												Continue in new chat
+											</DropdownMenuItem>
 										) : null}
-									</>
+										{onFork ? (
+											<DropdownMenuItem
+												aria-label="Fork from here"
+												onClick={onFork}
+											>
+												Fork from here
+											</DropdownMenuItem>
+										) : null}
+									</RowActionsMenu>
 								) : null}
-								{onFork ? <ForkFromHereButton onClick={onFork} /> : null}
 							</>
 						) : null
 					}

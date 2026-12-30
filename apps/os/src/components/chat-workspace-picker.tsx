@@ -1,3 +1,5 @@
+import { EntityAvatar } from "@/shared/entity-avatar";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { useState, lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
@@ -37,6 +39,13 @@ export function ChatWorkspacePicker({
 	canChooseWorkspace: boolean;
 }) {
 	const isNewChat = conversationId === null;
+	const spaces = useQuery({
+		...activeWorkspacesQueryOptions(),
+		enabled: false,
+	});
+	const marks = new Map(
+		spaces.data?.items.map((space) => [space.id, space.iconUrl]),
+	);
 	const [moving, setMoving] = useState(false);
 	const targets = useQuery({
 		...osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
@@ -76,6 +85,18 @@ export function ChatWorkspacePicker({
 							title={`Workspace: ${name}`}
 							aria-label={`Workspace: ${name}`}
 						>
+							{fetched.data?.workspace.iconUrl || marks.get(workspaceId) ? (
+								<EntityAvatar
+									kind="workspace"
+									id={workspaceId}
+									name={name}
+									image={
+										fetched.data?.workspace.iconUrl ?? marks.get(workspaceId)
+									}
+									imageFit="contain"
+									className="hidden sm:flex size-4 rounded-sm"
+								/>
+							) : null}
 							<span className="truncate">{name}</span>
 						</Button>
 					}
@@ -101,6 +122,14 @@ export function ChatWorkspacePicker({
 											value={choice.id}
 											disabled={!canChooseWorkspace}
 										>
+											<EntityAvatar
+												kind="workspace"
+												id={choice.id}
+												name={choice.name}
+												image={marks.get(choice.id)}
+												imageFit="contain"
+												className="size-5 rounded-md"
+											/>
 											{choice.name}
 											{choice.visibilityNotice ? " (shared)" : ""}
 											<DropdownMenuRadioItemIndicator />

@@ -21,7 +21,7 @@ import { ChatSkillPills } from "@/components/chat-skill-picker";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Textarea } from "@/components/kumo/textarea";
 import { Button } from "@/components/kumo/button";
-import { Kbd } from "@/components/kumo/kbd";
+
 import { whenIdle } from "@/lib/when-idle";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
@@ -952,11 +952,11 @@ export function ComposerInput({
 					type="button"
 					size="sm"
 					variant="ghost"
-					className="justify-self-start self-start text-kumo-subtle"
+					className="sr-only focus:not-sr-only coarse:not-sr-only justify-self-start self-start text-kumo-subtle"
 					aria-label={`Use suggested message: ${offered.text}`}
 					onClick={acceptSuggestion}
 				>
-					<Kbd>Tab</Kbd> to use the suggestion
+					Use suggestion
 				</Button>
 			) : null}
 		</>

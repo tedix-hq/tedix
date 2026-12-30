@@ -1,7 +1,10 @@
 import "./workspace-chat.css";
+import { EntityAvatar } from "@/shared/entity-avatar";
+import { WorkActorDirectoryContext } from "./work-actor-avatar";
 import { GearSix, Microphone, PaperPlaneRight } from "@phosphor-icons/react";
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import {
+	useContext,
 	type ComponentProps,
 	type DragEvent,
 	type ReactNode,
@@ -311,6 +314,7 @@ export function ChatRecipientMenu({
 	tedis: readonly { id: string; name: string }[];
 	onPick: (tediId: string | null) => void;
 }) {
+	const directory = useContext(WorkActorDirectoryContext);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -333,6 +337,13 @@ export function ChatRecipientMenu({
 				</DropdownMenuItem>
 				{tedis.map((tedi) => (
 					<DropdownMenuItem key={tedi.id} onClick={() => onPick(tedi.id)}>
+						<EntityAvatar
+							kind="tedi"
+							id={tedi.id}
+							name={tedi.name}
+							image={directory.get("tedi:" + tedi.id)?.image}
+							className="size-5"
+						/>
 						{tedi.name}
 					</DropdownMenuItem>
 				))}

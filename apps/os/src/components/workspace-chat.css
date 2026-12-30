@@ -372,7 +372,21 @@
 	display: none;
 }
 
-.workspace-chat-reply-head > * + *::before {
+.workspace-chat-reply-head > .workspace-chat-activity {
+	display: contents;
+}
+.workspace-chat-reply-head
+	.workspace-chat-activity-summary.workspace-chat-activity-summary {
+	margin-left: 0;
+	font-size: inherit;
+}
+.workspace-chat-reply-head
+	.workspace-chat-activity
+	> :not(.workspace-chat-activity-summary) {
+	flex-basis: 100%;
+	min-width: 0;
+}
+.workspace-chat-reply-head > * + :not(.workspace-chat-activity)::before {
 	content: "· ";
 }
 
@@ -564,8 +578,11 @@
 	transition: opacity var(--duration-tedix-fast) var(--ease-tedix-standard);
 }
 
-.workspace-chat-reply-hover:has([aria-expanded="false"]),
-.workspace-chat-turn[data-latest] .workspace-chat-reply-hover,
+.workspace-chat-reply-hover:has(
+	[aria-expanded="false"]:not([aria-haspopup]),
+	[aria-haspopup][aria-expanded="true"],
+	[aria-pressed="true"]
+),
 .workspace-chat-turn:hover .workspace-chat-reply-hover,
 .workspace-chat-user:hover .workspace-chat-message-actions,
 .workspace-chat-user-actions[data-status],
