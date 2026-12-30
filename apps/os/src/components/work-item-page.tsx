@@ -277,7 +277,7 @@ export function WorkItemPage({
 			)?.text ??
 			runNextStep ??
 			(item.disposition === "proposed"
-				? isLocalSession()
+				? isLocalSession() || mayDecide
 					? "Accept or decline it"
 					: "An organization owner or admin accepts or declines it"
 				: item.disposition !== "accepted" || item.executorType !== "human"
