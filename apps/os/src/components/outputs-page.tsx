@@ -56,11 +56,12 @@ import { useOutputLibraryMutations } from "@/lib/use-output-library-mutations";
 import { useOutputLibrarySelection } from "@/lib/use-output-library-selection";
 import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
-import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
+import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import {
 	type KeyboardEvent,
+	type MouseEvent,
 	type ReactNode,
 	useEffect,
 	useRef,
@@ -68,6 +69,7 @@ import {
 } from "react";
 
 const OUTPUT_LIBRARY_PAGE_SIZE = 60;
+const FILE_OPEN_LINK = "a[href][data-file-open]";
 const GRID_CLASSES =
 	"output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
 // Bounded on phones like every collection, flat hairline rows from `md`.
@@ -92,7 +94,30 @@ function useFileSearch(
 	return result;
 }
 
+type FilesHistoryEntry = {
+	query: string;
+	kind: KindFilter;
+	scope: ScopeFilter;
+	sort: FileSort;
+	layout: Layout;
+	visibleLimit: number;
+	allShared: boolean;
+	fileKey: string;
+	fileOffset: number;
+	scrollTop: number;
+};
+
+// Tab-local snapshots, keyed by router history entry rather than the Files URL.
+const filesHistory = new Map<string, FilesHistoryEntry>();
+
 export function OutputsPage() {
+	const entryKey = useLocation({
+		select: (location) => location.state.__TSR_key,
+	});
+	return <FilesLibrary key={entryKey} entryKey={entryKey} />;
+}
+
+function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	useOsFormattingPreferences();
 	useOutputsWebMcpTools();
 	const surface = getOsSurface("outputs");
@@ -103,13 +128,21 @@ export function OutputsPage() {
 	const permissions = useOsOperationalContext().data?.authority.permissions;
 	const canEdit = canEditOutputs(permissions);
 	const canDelete = permissions?.includes("os:admin") ?? false;
-	const [query, setQuery] = useState("");
+	const [entry] = useState(() =>
+		entryKey ? filesHistory.get(entryKey) : undefined,
+	);
+	const restore = useRef(entry);
+	const pageRef = useRef<HTMLElement>(null);
+	const [query, setQuery] = useState(entry?.query ?? "");
 	const searchInputRef = useRef<HTMLInputElement>(null);
-	const [kind, setKind] = useState<KindFilter>("all");
-	const [scope, setScope] = useState<ScopeFilter>("all");
-	const [sort, setSort] = useState<FileSort>("updated");
-	const [layout, setLayout] = useState(initialLayout);
-	const [visibleLimit, setVisibleLimit] = useState(OUTPUT_LIBRARY_PAGE_SIZE);
+	const [kind, setKind] = useState<KindFilter>(entry?.kind ?? "all");
+	const [scope, setScope] = useState<ScopeFilter>(entry?.scope ?? "all");
+	const [sort, setSort] = useState<FileSort>(entry?.sort ?? "updated");
+	const [layout, setLayout] = useState(() => entry?.layout ?? initialLayout());
+	const [visibleLimit, setVisibleLimit] = useState(
+		entry?.visibleLimit ?? OUTPUT_LIBRARY_PAGE_SIZE,
+	);
+	const [allShared, setAllShared] = useState(entry?.allShared ?? false);
 	const selection = useOutputLibrarySelection();
 	const [move, setMove] = useState<{
 		destination: "folder" | "workspace";
@@ -250,9 +283,6 @@ export function OutputsPage() {
 				Number(hasWords(b.output.title, serverSearch)) -
 				Number(hasWords(a.output.title, serverSearch)),
 		);
-	useEffect(() => {
-		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
-	}, [kind, normalizedQuery, scope, sort]);
 	const displayedOutputs = visibleOutputs.slice(0, visibleLimit);
 	const selecting = canEdit && selection.ids !== null;
 	const selected = selecting
@@ -335,6 +365,36 @@ export function OutputsPage() {
 		listed: listedIds,
 		shown: showShared,
 	});
+	const restoringRows =
+		outputs.isPending ||
+		searchPending ||
+		(showShared && shared.received.isPending);
+	useEffect(() => {
+		if (restoringRows || !restore.current) return;
+		// TanStack restores scroll at route render, which can precede the results.
+		const frame = requestAnimationFrame(() => {
+			const saved = restore.current;
+			const page = pageRef.current;
+			restore.current = undefined;
+			if (!saved || !page || document.activeElement !== document.body) return;
+			const link = Array.from(
+				page.querySelectorAll<HTMLAnchorElement>(FILE_OPEN_LINK),
+			).find((candidate) => candidate.dataset.fileOpen === saved.fileKey);
+			if (!link) {
+				page.scrollTop = saved.scrollTop;
+				return;
+			}
+			// Keep the file at the same spot even if the page has reflowed.
+			const viewportTop = page.getBoundingClientRect().top;
+			page.scrollTop +=
+				link.getBoundingClientRect().top - viewportTop - saved.fileOffset;
+			link.focus({ preventScroll: true });
+			const { top, bottom } = link.getBoundingClientRect();
+			if (top < viewportTop || bottom > viewportTop + page.clientHeight)
+				link.scrollIntoView({ block: "nearest", inline: "nearest" });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [restoringRows]);
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
 	const sharingItems = remoteMaker
 		? (library.data?.items ?? []).filter(matchesKind)
@@ -402,6 +462,47 @@ export function OutputsPage() {
 			});
 	};
 
+	const saveFilesEntry = (event: MouseEvent<HTMLElement>) => {
+		if (
+			!entryKey ||
+			event.button !== 0 ||
+			event.altKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.shiftKey
+		)
+			return;
+		const link =
+			event.target instanceof Element
+				? event.target.closest<HTMLAnchorElement>(FILE_OPEN_LINK)
+				: null;
+		const fileKey = link?.dataset.fileOpen;
+		if (
+			!link ||
+			!fileKey ||
+			link.origin !== window.location.origin ||
+			link.target === "_blank"
+		)
+			return;
+		filesHistory.set(entryKey, {
+			query,
+			kind,
+			scope,
+			sort,
+			layout,
+			visibleLimit,
+			allShared,
+			fileKey,
+			fileOffset:
+				link.getBoundingClientRect().top -
+				event.currentTarget.getBoundingClientRect().top,
+			scrollTop: event.currentTarget.scrollTop,
+		});
+	};
+	const cancelRestore = () => {
+		restore.current = undefined;
+	};
+
 	const moveSearchFocus = (event: KeyboardEvent<HTMLDivElement>) => {
 		const down = event.key === "ArrowDown";
 		if (
@@ -417,9 +518,7 @@ export function OutputsPage() {
 		)
 			return;
 		const links = Array.from(
-			event.currentTarget.querySelectorAll<HTMLAnchorElement>(
-				"a[href][data-file-open]",
-			),
+			event.currentTarget.querySelectorAll<HTMLAnchorElement>(FILE_OPEN_LINK),
 		);
 		const input = searchInputRef.current;
 		const index = links.findIndex((link) => link === event.target);
@@ -432,7 +531,11 @@ export function OutputsPage() {
 
 	return (
 		<PageShell
+			ref={pageRef}
 			className="outputs-library"
+			onClickCapture={saveFilesEntry}
+			onPointerDownCapture={cancelRestore}
+			onKeyDownCapture={cancelRestore}
 			title={surface.label}
 			description={surface.description}
 			actions={
@@ -486,6 +589,11 @@ export function OutputsPage() {
 								value={query}
 								onChange={(event) => {
 									selection.clear();
+									if (
+										event.target.value.trim().toLocaleLowerCase() !==
+										normalizedQuery
+									)
+										setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 									setQuery(event.target.value);
 								}}
 								placeholder="Search files"
@@ -496,6 +604,7 @@ export function OutputsPage() {
 								makers={makers}
 								onChange={(value) => {
 									selection.clear();
+									setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 									setScope(value);
 								}}
 							/>
@@ -504,6 +613,7 @@ export function OutputsPage() {
 								archived={kind === "archived"}
 								onChange={(value) => {
 									selection.clear();
+									setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 									setSort(value);
 								}}
 							/>
@@ -526,6 +636,7 @@ export function OutputsPage() {
 								value={kind}
 								onValueChange={(value) => {
 									selection.clear();
+									setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 									setKind(value as KindFilter);
 								}}
 							>
@@ -607,7 +718,13 @@ export function OutputsPage() {
 						]}
 					/>
 				)}
-				{showShared ? <SharedWithMe {...shared} /> : null}
+				{showShared ? (
+					<SharedWithMe
+						{...shared}
+						all={allShared}
+						onShowAll={() => setAllShared(true)}
+					/>
+				) : null}
 				{showApps && apps.failed && (
 					<LoadError
 						title={
@@ -672,6 +789,7 @@ export function OutputsPage() {
 												variant="outline"
 												size="sm"
 												onClick={() => {
+													setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 													setQuery("");
 													setScope("all");
 												}}

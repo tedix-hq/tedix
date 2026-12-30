@@ -206,7 +206,7 @@ export function OutputCard(
 		contentAvailable && !selection ? (
 			<Link
 				href={href}
-				data-file-open=""
+				data-file-open={item.output.id}
 				variant="record"
 				aria-label={cardLabel}
 				className="output-card-record w-fit max-w-full type-tedix-body aria-[current=page]:font-medium"

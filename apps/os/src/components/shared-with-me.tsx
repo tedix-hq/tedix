@@ -1,7 +1,6 @@
 import { AppWindow, Folder } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { OsShareReceived } from "@tedix/api-contract/schemas/os-share-links";
-import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -62,8 +61,12 @@ export function useSharedWithMe(props: {
 export function SharedWithMe({
 	received,
 	items,
-}: ReturnType<typeof useSharedWithMe>) {
-	const [all, setAll] = useState(false);
+	all,
+	onShowAll,
+}: ReturnType<typeof useSharedWithMe> & {
+	all: boolean;
+	onShowAll: () => void;
+}) {
 	if (received.isLoadingError)
 		return (
 			<LoadError
@@ -91,7 +94,9 @@ export function SharedWithMe({
 									<Link
 										href={share.path}
 										data-file-open={
-											share.resourceType === "output" ? "" : undefined
+											share.resourceType === "output"
+												? `share:${share.id}`
+												: undefined
 										}
 										variant="record"
 										className="inline-flex min-w-0 items-center wrap-anywhere type-tedix-body max-sm:min-h-0 coarse:min-h-0 after:absolute after:inset-0 after:content-['']"
@@ -127,7 +132,7 @@ export function SharedWithMe({
 					className="justify-self-start"
 					size="sm"
 					variant="outline"
-					onClick={() => setAll(true)}
+					onClick={onShowAll}
 				>
 					Show all {items.length}
 				</Button>

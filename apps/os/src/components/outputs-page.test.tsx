@@ -22,6 +22,7 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 vi.mock("@tanstack/react-router", () => ({
+	useLocation: () => undefined,
 	useNavigate: vi.fn(),
 	useRouter: () => ({
 		buildLocation: ({ params }: { params: { outputId: string } }) => ({
