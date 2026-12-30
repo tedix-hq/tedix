@@ -113,6 +113,8 @@ function DashboardApp() {
 
 	const mountedRef = useRef(true);
 	const loadSeqRef = useRef(0);
+	const loadRef = useRef<() => Promise<void>>(async () => {});
+	const lastResumeAtRef = useRef(0);
 
 	useEffect(() => {
 		mountedRef.current = true;
@@ -162,8 +164,25 @@ function DashboardApp() {
 		}
 	};
 
+	loadRef.current = load;
+
 	useEffect(() => {
-		void load();
+		const refreshOnResume = () => {
+			if (document.visibilityState === "hidden") return;
+			const now = Date.now();
+			if (now - lastResumeAtRef.current < 250) return;
+			lastResumeAtRef.current = now;
+			void loadRef.current();
+		};
+		refreshOnResume();
+		document.addEventListener("visibilitychange", refreshOnResume);
+		window.addEventListener("focus", refreshOnResume);
+		window.addEventListener("pageshow", refreshOnResume);
+		return () => {
+			document.removeEventListener("visibilitychange", refreshOnResume);
+			window.removeEventListener("focus", refreshOnResume);
+			window.removeEventListener("pageshow", refreshOnResume);
+		};
 	}, []);
 
 	const copy = settings.copy ?? {};

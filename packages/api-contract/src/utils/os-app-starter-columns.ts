@@ -108,10 +108,9 @@ function catalogColumns(surface: CatalogSurfaceConfig) {
 
 /**
  * The sheet columns a starter reads, per slot. A declarative surface names
- * them in its queries and tables. An app with its own code lists them under
- * `config.settings.columns`, the convention the sheet-reading starters use;
- * the same list then stands for each sheet slot, because settings do not say
- * which sheet a column belongs to. A slot with no known columns is absent.
+ * them in its queries and tables. A coded app may name columns by slot under
+ * `config.settings.slotColumns`; older starters can use the shared
+ * `config.settings.columns` map. A slot with no known columns is absent.
  */
 export function starterSlotColumns(
 	manifest: OsGadgetManifest,
@@ -120,15 +119,26 @@ export function starterSlotColumns(
 	if (surface) return catalogColumns(surface);
 	const settings = isRecord(manifest.config) ? manifest.config.settings : null;
 	const named = isRecord(settings) ? settings.columns : null;
+	const slotColumns =
+		isRecord(settings) && isRecord(settings.slotColumns)
+			? settings.slotColumns
+			: null;
 	const columns = new Map<string, ColumnKind>();
 	if (isRecord(named))
 		for (const header of Object.values(named))
 			if (typeof header === "string") addColumn(columns, header);
+	const shared = [...columns].map(([name, kind]) => ({ name, kind }));
 	const bySlot = new Map<string, StarterColumn[]>();
-	if (columns.size === 0) return bySlot;
-	const list = [...columns].map(([name, kind]) => ({ name, kind }));
 	for (const grant of manifest.resourceGrants ?? [])
-		if (grant.operations.includes("outputs.read")) bySlot.set(grant.slot, list);
+		if (grant.operations.includes("outputs.read")) {
+			const slotHeaders = slotColumns?.[grant.slot];
+			const list = Array.isArray(slotHeaders)
+				? slotHeaders
+						.filter((header): header is string => typeof header === "string")
+						.map((name) => ({ name, kind: kindFromName(name) }))
+				: shared;
+			if (list.length > 0) bySlot.set(grant.slot, list);
+		}
 	return bySlot;
 }
 
@@ -145,11 +155,12 @@ const CATEGORY_PATTERN = [0, 0, 0, 1, 1, 2, 0, 3, 1, 0, 2, 0];
 export function starterSampleRows(
 	columns: readonly StarterColumn[],
 	today: Date,
+	rowCount?: number,
 ): ProjectedSheetRow[] {
 	const dayMs = 86_400_000;
-	return Array.from({ length: SAMPLE_ROWS }, (_, index) => {
-		const daysAgo =
-			SAMPLE_DAYS - 1 - Math.floor((index * SAMPLE_DAYS) / SAMPLE_ROWS);
+	const count = rowCount ?? SAMPLE_ROWS;
+	return Array.from({ length: count }, (_, index) => {
+		const daysAgo = SAMPLE_DAYS - 1 - Math.floor((index * SAMPLE_DAYS) / count);
 		const row: ProjectedSheetRow = {};
 		for (const { name, kind } of columns)
 			row[name] =
@@ -164,8 +175,9 @@ export function starterSampleRows(
 							: /^id$/i.test(name)
 								? `ITEM-${101 + index}`
 								: `${name} ${index + 1}`;
-		// Some days hold more rows than others, so a daily chart is not flat.
-		return index % 5 === 4 ? null : row;
+		// The default activity preview is uneven; an explicit row count is used
+		// for sheets such as daily totals, where every row represents one day.
+		return rowCount === undefined && index % 5 === 4 ? null : row;
 	}).filter((row): row is ProjectedSheetRow => row !== null);
 }
 
@@ -173,12 +185,13 @@ export function starterSampleRows(
 export function starterSampleSheet(
 	columns: readonly StarterColumn[],
 	today: Date,
+	rowCount?: number,
 ): Extract<OsOutputContent, { kind: "sheet" }> {
 	const headers = columns.map(({ name }) => name);
 	const grid = {
 		kind: "sheet" as const,
 		columns: headers,
-		rows: starterSampleRows(columns, today).map((row) =>
+		rows: starterSampleRows(columns, today, rowCount).map((row) =>
 			headers.map((header) => row[header] ?? null),
 		),
 	};

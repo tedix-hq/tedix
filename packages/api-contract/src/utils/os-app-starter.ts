@@ -1,6 +1,7 @@
 import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { starterSlotColumns } from "@tedix/api-contract/utils/os-app-starter-columns";
 
 export type OsAppStarterApp = OsBlueprintDefinition["gadgets"][number];
@@ -9,6 +10,14 @@ export function gallerySheetInputs(definition: OsBlueprintDefinition) {
 	const columnsByApp = definition.gadgets.map(({ manifest }) =>
 		starterSlotColumns(manifest),
 	);
+	const sampleRowsByApp = definition.gadgets.map(({ manifest }) => {
+		const settings = isRecord(manifest.config)
+			? manifest.config.settings
+			: null;
+		return isRecord(settings) && isRecord(settings.sampleRowsBySlot)
+			? settings.sampleRowsBySlot
+			: {};
+	});
 	return (definition.requirements?.resources ?? []).flatMap((requirement) => {
 		if (
 			requirement.providerId !== "tedix" ||
@@ -24,11 +33,21 @@ export function gallerySheetInputs(definition: OsBlueprintDefinition) {
 				),
 			),
 		);
+		const sampleRows = sampleRowsByApp
+			.map((counts) => counts[requirement.slot])
+			.find(
+				(value): value is number =>
+					typeof value === "number" &&
+					Number.isInteger(value) &&
+					value > 0 &&
+					value <= 50000,
+			);
 		return [
 			{
 				slot: requirement.slot,
 				label: requirement.label,
 				columns: [...columns.values()],
+				...(sampleRows === undefined ? {} : { sampleRows }),
 			},
 		];
 	});

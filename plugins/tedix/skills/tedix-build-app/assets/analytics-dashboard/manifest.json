@@ -19,6 +19,13 @@
 			"locale": "en",
 			"activitySlot": "activity_sheet",
 			"snapshotsSlot": "snapshots_sheet",
+			"slotColumns": {
+				"activity_sheet": ["Date", "Channel", "Topic", "Title", "Upvotes"],
+				"snapshots_sheet": ["Date", "Total score", "Contributions"]
+			},
+			"sampleRowsBySlot": {
+				"snapshots_sheet": 12
+			},
 			"columns": {
 				"date": "Date",
 				"channel": "Channel",
@@ -30,8 +37,8 @@
 				"snapshotCount": "Contributions"
 			},
 			"copy": {
-				"title": "Community Signals Dashboard",
-				"subtitle": "Live activity, score trajectory, and channel breakdown",
+				"title": "Sheet Analytics Dashboard",
+				"subtitle": "Activity, score history, and channel breakdown",
 				"reload": "Reload",
 				"tabsLabel": "Dashboard sections",
 				"tabOverview": "Overview",

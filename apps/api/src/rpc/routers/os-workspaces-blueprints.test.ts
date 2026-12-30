@@ -215,7 +215,14 @@ describe("blueprints", () => {
 							entry: "dashboard.ts",
 							capabilities: [],
 							config: {
-								settings: { columns: { date: "Date", count: "Count" } },
+								settings: {
+									columns: { date: "Date", count: "Count" },
+									slotColumns: {
+										activity_sheet: ["Date", "Title", "Upvotes"],
+										snapshots_sheet: ["Date", "Total score", "Contributions"],
+									},
+									sampleRowsBySlot: { snapshots_sheet: 12 },
+								},
 							},
 							resourceGrants: ["activity_sheet", "snapshots_sheet"].map(
 								(slot) => ({
@@ -230,7 +237,7 @@ describe("blueprints", () => {
 					...NO_REQUIREMENTS,
 					resources: [
 						{ slot: "activity_sheet", label: "Activity sheet" },
-						{ slot: "snapshots_sheet", label: "Snapshots sheet" },
+						{ slot: "snapshots_sheet", label: "Daily totals sheet" },
 					].map((resource) => ({
 						...resource,
 						providerId: "tedix",
@@ -253,7 +260,7 @@ describe("blueprints", () => {
 			},
 			{
 				slot: "snapshots_sheet",
-				label: "Snapshots sheet",
+				label: "Daily totals sheet",
 				sampleAvailable: true,
 			},
 		]);
@@ -298,7 +305,7 @@ describe("blueprints", () => {
 		});
 		await expect(install(foreign.output.id)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message: expect.stringContaining("Snapshots sheet"),
+			message: expect.stringContaining("Daily totals sheet"),
 		});
 		await expect(install(source.output.id, "Source")).rejects.toMatchObject({
 			code: "CONFLICT",
@@ -329,7 +336,7 @@ describe("blueprints", () => {
 		});
 		expect(sample.currentRevision.content).toMatchObject({
 			kind: "sheet",
-			columns: ["Date", "Count"],
+			columns: ["Date", "Title", "Upvotes"],
 			rows: expect.arrayContaining([expect.any(Array)]),
 		});
 		expect(copy.output).toMatchObject({
@@ -339,6 +346,38 @@ describe("blueprints", () => {
 		expect(copy.output.id).not.toBe(source.output.id);
 		expect(copy.currentRevision.content).toMatchObject(content);
 		expect(made.revision.definition.requirements?.outputs).toEqual([]);
+
+		const samples = await c.org1.blueprints.instantiateFromGallery({
+			blueprintId: blueprint.id,
+			workspaceName: "Both sample sheets",
+			sheetInputs: [
+				{ slot: "activity_sheet", source: "sample" },
+				{ slot: "snapshots_sheet", source: "sample" },
+			],
+		});
+		const activitySample = await c.org1.outputs.get({
+			outputId: samples.resources.find(({ slot }) => slot === "activity_sheet")!
+				.providerResourceId,
+		});
+		const dailyTotalsSample = await c.org1.outputs.get({
+			outputId: samples.resources.find(
+				({ slot }) => slot === "snapshots_sheet",
+			)!.providerResourceId,
+		});
+		expect(activitySample.output.title).toBe("Activity sheet (sample)");
+		expect(activitySample.currentRevision.content).toMatchObject({
+			kind: "sheet",
+			columns: ["Date", "Title", "Upvotes"],
+		});
+		expect(dailyTotalsSample.output.title).toBe("Daily totals sheet (sample)");
+		expect(dailyTotalsSample.currentRevision.content).toMatchObject({
+			kind: "sheet",
+			columns: ["Date", "Total score", "Contributions"],
+			rows: expect.arrayContaining([expect.any(Array)]),
+		});
+		expect(
+			(dailyTotalsSample.currentRevision.content as { rows: unknown[] }).rows,
+		).toHaveLength(12);
 	});
 
 	it("creates declared outputs and tenant-bound slots when installing from the gallery", async () => {

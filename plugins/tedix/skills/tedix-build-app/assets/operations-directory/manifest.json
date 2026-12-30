@@ -16,7 +16,7 @@
 				"priority": "Priority"
 			},
 			"copy": {
-				"title": "Operations Queue",
+				"title": "Operations Directory",
 				"subtitle": "Shared status tracking over a read-only source sheet",
 				"reload": "Reload",
 				"filterLabel": "Status filter",

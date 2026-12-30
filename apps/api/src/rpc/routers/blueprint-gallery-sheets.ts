@@ -35,7 +35,7 @@ export async function resolveGallerySheets(
 		);
 
 	return Promise.all(
-		requirements.map(async ({ slot, label, columns }) => {
+		requirements.map(async ({ slot, label, columns, sampleRows }) => {
 			const source = choices.get(slot);
 			const unavailable = () =>
 				createError(
@@ -49,7 +49,7 @@ export async function resolveGallerySheets(
 				return {
 					slot,
 					title: `${label} (sample)`,
-					content: starterSampleSheet(columns, new Date()),
+					content: starterSampleSheet(columns, new Date(), sampleRows),
 					accessEnvelope,
 				};
 			}

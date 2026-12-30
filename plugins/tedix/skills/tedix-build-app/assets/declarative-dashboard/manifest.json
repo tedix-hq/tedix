@@ -8,8 +8,8 @@
 	],
 	"config": {
 		"version": 1,
-		"title": "Workspace Analytics",
-		"subtitle": "Live metrics and trends read directly from workspace sheets",
+		"title": "Workspace Metrics Dashboard",
+		"subtitle": "Sheet metrics, trends, and searchable activity rows",
 		"state": {
 			"tab": "overview",
 			"window": { "preset": "all" }
