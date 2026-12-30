@@ -92,6 +92,7 @@ import {
 import { osQuery } from "@/lib/os-query-options";
 import { validateChatSearch } from "@/lib/canvas-search";
 import { WorkspaceChatAutomationRuns } from "./workspace-chat-automation-runs";
+import { ChatPanelContext, type ChatPanel } from "./chat-panel-context";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -218,21 +219,24 @@ function mount(
 	firstUnread?: WorkspaceChatProps["firstUnread"],
 	onStartSideChat?: WorkspaceChatProps["onStartSideChat"],
 	props?: Partial<WorkspaceChatProps>,
+	panel: ChatPanel | null = null,
 ) {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={queryClient}>
-				<WorkspaceChat
-					conversationId="c1"
-					createClient={fake.createClient}
-					firstUnread={firstUnread}
-					listOpen={false}
-					onOpenList={() => {}}
-					onSelectConversation={() => {}}
-					onStartSideChat={onStartSideChat}
-					workspaceId="ws-1"
-					{...props}
-				/>
+				<ChatPanelContext.Provider value={panel}>
+					<WorkspaceChat
+						conversationId="c1"
+						createClient={fake.createClient}
+						firstUnread={firstUnread}
+						listOpen={false}
+						onOpenList={() => {}}
+						onSelectConversation={() => {}}
+						onStartSideChat={onStartSideChat}
+						workspaceId="ws-1"
+						{...props}
+					/>
+				</ChatPanelContext.Provider>
 			</QueryClientProvider>,
 		);
 	});
@@ -240,6 +244,53 @@ function mount(
 
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
+it("opens one compact run row when the same reply also files the task", () => {
+	const fake = fakeClient("c1");
+	const open = vi.fn();
+	const card: ConversationWorkCard = {
+		workItemId: "desktop-task",
+		title: "Review desktop menus",
+		disposition: "accepted",
+		attempt: null,
+		landed: false,
+		check: null,
+		waiting: null,
+	};
+	fake.feed([
+		started,
+		{
+			...started,
+			seq: 2,
+			type: "step.finished",
+			stepId: "launch",
+			tool: "work.startRun",
+			status: "ok",
+			durationMs: 10,
+			result: JSON.stringify({ ...card, kind: "agent_run", executor: "codex" }),
+		},
+		{ ...started, seq: 3, type: "work.card", card },
+		{
+			...started,
+			seq: 4,
+			type: "work.card",
+			card: { ...card, workItemId: "other-task", title: "Keep this task card" },
+		},
+	]);
+	mount(fake, undefined, undefined, {}, { open, publish: vi.fn() });
+	const rows = host.querySelectorAll('[data-slot="chat-agent-run"]');
+	expect(rows).toHaveLength(1);
+	const cards = host.querySelectorAll('[aria-label="Linked task"]');
+	expect(cards).toHaveLength(1);
+	expect(cards[0]?.textContent).toContain("Keep this task card");
+	act(() => rows[0]!.querySelector("a")!.click());
+	expect(open).toHaveBeenCalledExactlyOnceWith({
+		kind: "run",
+		id: card.workItemId,
+		title: card.title,
+		executor: "codex",
+	});
+});
 
 it("offers a draft-only budget in a writable empty workspace chat", () => {
 	const fake = fakeClient(null);

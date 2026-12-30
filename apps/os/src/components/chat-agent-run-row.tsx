@@ -32,9 +32,11 @@ export function ChatAgentRunRow({
 	);
 	const unavailable =
 		failed || isAuthorizationError(runError) || isNotFoundError(runError);
-	const live = !unavailable && Boolean(run?.live && !attempt?.outcome);
 	const launch = run?.steps.findLast((step) => step.kind === "started");
 	const last = run?.steps.at(-1);
+	const finished = last?.kind === "finished" ? last : undefined;
+	const outcome = attempt?.outcome;
+	const live = !unavailable && Boolean(run?.live && !outcome && !finished);
 	const startedAt =
 		attempt?.startedAt ?? (launch && new Date(launch.at).toISOString());
 	const now = useNow(live && Boolean(startedAt));
@@ -45,24 +47,22 @@ export function ChatAgentRunRow({
 				live
 					? new Date(now).toISOString()
 					: (attempt?.finishedAt ??
-							(last?.kind === "finished"
-								? new Date(last.at).toISOString()
-								: null)),
+							(finished ? new Date(finished.at).toISOString() : null)),
 			);
 	let status = "Loading";
 	if (unavailable) status = "Unavailable";
 	else if (runError) status = "Status unavailable";
 	else if (run?.attemptId === null)
 		status = run.usageHold ? "Waiting for allowance" : "Queued";
-	else if (attempt?.runtimeState === "paused" && !attempt.outcome)
-		status = "Paused";
-	else if (attempt?.outcome || (live && attempt?.runtimeState))
+	else if (outcome === "succeeded" || (finished && !outcome)) status = "Done";
+	else if (attempt?.runtimeState === "paused" && !outcome) status = "Paused";
+	else if (outcome || (live && attempt?.runtimeState))
 		status = workRunStateLabel({
-			runtimeState: attempt.runtimeState ?? "running",
-			outcome: attempt.outcome,
+			runtimeState: attempt?.runtimeState ?? "running",
+			outcome,
 		});
 	else if (live) status = "Running";
-	else if (run) status = last?.kind === "finished" ? "Finished" : "Inactive";
+	else if (run) status = "Inactive";
 
 	const actor = resolveWorkActor(
 		workActorReference(

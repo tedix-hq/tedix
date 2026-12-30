@@ -153,9 +153,13 @@ export function AgentRunCardView({
 	const interruptTrigger = useRef<HTMLButtonElement>(null);
 	const fieldId = useId();
 	const attemptId = run?.attemptId;
-	const live = Boolean(run?.live && !attempt?.outcome);
 	const waiting = run?.attemptId === null;
 	const steps = run?.steps;
+	const latestStep = steps?.at(-1);
+	const finished = latestStep?.kind === "finished";
+	const outcome = attempt?.outcome;
+	// The runner can publish its final step before the Attempt is settled.
+	const live = Boolean(run?.live && !outcome && !finished);
 	const messages = run?.messages;
 	const launch = steps?.findLast((step) => step.kind === "started");
 	const progress = steps?.findLast(
@@ -206,10 +210,12 @@ export function AgentRunCardView({
 				: "Waiting for a computer"
 			: agentName;
 	const needsPerson =
-		attempt?.outcome === "waiting_on_user" ||
-		attempt?.runtimeState === "waiting";
+		outcome === "waiting_on_user" ||
+		(live && attempt?.runtimeState === "waiting");
+	const paused = !finished && !outcome && attempt?.runtimeState === "paused";
+	const inactive = !live && !outcome && !finished;
 	const question =
-		steps?.at(-1)?.kind === "question" ? steps.at(-1)?.text : undefined;
+		latestStep?.kind === "question" ? latestStep.text : undefined;
 	const waitReason =
 		(needsPerson ? question : permissionHold)?.trim() ||
 		(usageHold &&
@@ -229,10 +235,10 @@ export function AgentRunCardView({
 					? "Waiting for usage allowance"
 					: "Waiting for an app to start";
 		else if (needsPerson) status = "Waiting on a person";
-		else if (attempt?.runtimeState === "paused") status = "Paused";
+		else if (paused) status = "Paused";
 		else if (live && !hasExecution) status = "Preparing to run";
-		else if (!live && !attempt?.outcome && steps?.at(-1)?.kind !== "finished")
-			status = "Run is inactive";
+		else if (inactive) status = "Run is inactive";
+		else if (outcome === "succeeded" || (finished && !outcome)) status = "Done";
 		else
 			status = workRunStatus(
 				{ ...run, live },
@@ -251,7 +257,6 @@ export function AgentRunCardView({
 	const hidden = showAll ? 0 : Math.max(0, entries.length - COMPACT_STEPS);
 	const visible = hidden ? entries.slice(hidden) : entries;
 	const title = agentRun.title || "Agent run";
-	const outcome = attempt?.outcome;
 	const commits = live
 		? { shas: [], repository: null }
 		: attemptCommits(attempt);
@@ -410,11 +415,9 @@ export function AgentRunCardView({
 				{run &&
 				(waiting ||
 					needsPerson ||
-					attempt?.runtimeState === "paused" ||
+					paused ||
 					(live && !hasExecution) ||
-					(!live &&
-						!attempt?.outcome &&
-						steps?.at(-1)?.kind !== "finished")) ? (
+					inactive) ? (
 					<Text
 						as="p"
 						role="caption"

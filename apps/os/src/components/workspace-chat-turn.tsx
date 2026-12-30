@@ -225,9 +225,11 @@ export function TurnView({
 		wasSettled.current = settled;
 	}, [settled, stopped]);
 	const agentRuns = launchedRuns(turn);
-	for (const id of Object.keys(turn.workCards ?? {})) agentRuns.delete(id);
+	const linkedWork = Object.values(turn.workCards ?? {}).filter(
+		({ card }) => !agentRuns.has(card.workItemId),
+	);
 
-	// A coding run's card says where it runs; only a direct call names the Mac.
+	// A delegated run has its own details; only a direct call names the Mac.
 	const ranOn = agentRuns.size ? null : machineLabel(turn.steps);
 	const [approvingAll, setApprovingAll] = useState<readonly string[]>([]);
 	// Staged changes are decided on the conversation's review card.
@@ -535,7 +537,7 @@ export function TurnView({
 						onStop={onStopPart}
 					/>
 				))}
-				{Object.values(turn.workCards ?? {}).map(({ card }) => (
+				{linkedWork.map(({ card }) => (
 					<LinkedWorkCard
 						key={card.workItemId}
 						card={card}

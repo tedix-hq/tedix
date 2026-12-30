@@ -230,6 +230,59 @@ describe("AgentRunCardView", () => {
 		}
 	});
 
+	it("shows Done and removes Stop as soon as the runner's final step arrives", async () => {
+		const active = run(1);
+		const attempt = {
+			id: active.attemptId!,
+			executorType: "external_agent",
+			executorId: "x",
+			runtimeState: "running",
+			outcome: null,
+		};
+		const onStop = vi.fn();
+		const card = (
+			result: ListWorkAttemptStepsResult,
+			outcome: string | null,
+		) => (
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={result}
+				attempt={{ ...attempt, outcome }}
+				onStop={onStop}
+				LinkComponent={TaskLink}
+			/>
+		);
+		const { host, rerender, unmount } = await mount(card(active, null));
+		try {
+			const status = () =>
+				host.querySelector("[data-slot=agent-run-status]")?.textContent;
+			expect(status()).toMatch(/^Running/);
+			const stop = () =>
+				[...host.querySelectorAll("button")].find(
+					(button) => button.textContent === "Stop run",
+				);
+			await act(async () => stop()!.click());
+			const finished = run(1, {
+				steps: [
+					...active.steps,
+					{ seq: 1, at: START + 1_000, kind: "finished", text: "Run ended" },
+				],
+			});
+			await rerender(card(finished, null));
+			expect(status()).toBe("Done");
+			expect(stop()).toBeUndefined();
+			expect(
+				document.querySelector('[role="alertdialog"][data-open]'),
+			).toBeNull();
+			expect(onStop).not.toHaveBeenCalled();
+			await rerender(card({ ...finished, live: false }, "failed"));
+			expect(status()).toMatch(/^Failed/);
+			expect(stop()).toBeUndefined();
+		} finally {
+			unmount();
+		}
+	});
+
 	it("shows the finished run's model, elapsed time and repository commit", async () => {
 		const sha = "a".repeat(40);
 		const { host, unmount } = await mount(
