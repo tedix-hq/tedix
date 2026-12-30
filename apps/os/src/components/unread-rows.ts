@@ -85,8 +85,14 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return "The agent is waiting for your decision";
 		case "file":
 			return `${who} changed this file`;
-		case "shared":
-			return item.actorName ? `${who} shared this with you` : "Shared with you";
+		case "shared": {
+			const message = item.actorName
+				? `${who} shared this with you`
+				: "Shared with you";
+			return item.note
+				? `${message}: ${sanitizeUntrustedText(item.note)}`
+				: message;
+		}
 		case "access_given":
 			return "You have the access you asked for";
 		case "access_declined":

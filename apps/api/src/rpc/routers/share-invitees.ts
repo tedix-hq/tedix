@@ -97,7 +97,12 @@ async function requireFileRoleFits(
 /** Adds the person and tells them. The caller must be allowed to; see `requireAudienceLink`. */
 export async function inviteToShareLink(
 	context: BaseContext,
-	input: { shareId: string; email: string; fileRole?: OsShareFileRole },
+	input: {
+		shareId: string;
+		email: string;
+		fileRole?: OsShareFileRole;
+		note?: string;
+	},
 ) {
 	const link = await requireActiveShareLink(context, input.shareId);
 	const db = queryDb(context);
@@ -119,6 +124,7 @@ export async function inviteToShareLink(
 		email: input.email.trim().toLowerCase(),
 		userId: person?.userId ?? null,
 		name: person?.name ?? null,
+		note: input.note || null,
 		role,
 		addedByKind: creator.kind,
 		addedById: creator.id,

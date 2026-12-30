@@ -119,6 +119,7 @@ export const osShareLinkInvitees = sqliteTable(
 		name: text("name"),
 		/** What a named colleague may do with a file besides reading it. */
 		role: text("role", { enum: ["comment", "edit"] }),
+		note: text("note"),
 		addedByKind: text("added_by_kind", { enum: createdByKinds }).notNull(),
 		addedById: text("added_by_id").notNull(),
 		addedAt: text("added_at")

@@ -906,12 +906,38 @@ describe("shares.invitees", () => {
 		await rejects(add("mira@elsewhere.test"), "NOT_FOUND");
 		expect((await list(input)).items).toEqual([]);
 
-		const added = await add("kai berg", "edit");
+		const note = "x".repeat(500);
+		await rejects(
+			named.add({ ...input, person: "Kai Berg", note: `${note}!` }),
+			"BAD_REQUEST",
+		);
+		const added = await named.add({
+			...input,
+			person: "kai berg",
+			fileRole: "edit",
+			note,
+		});
 		expect(added).toMatchObject({
 			status: "added",
 			invitee: { userId: "kai.berg@example.test", fileRole: "edit" },
 		});
 		await add("kai.holm@example.test");
+		const { listSharesReceived } =
+			await import("@tedix/db/queries/shares-received");
+		const inbox = (userId: string) =>
+			listSharesReceived(
+				h.db,
+				{
+					organizationId: "org-1",
+					userId,
+					readerIds: [userId],
+				},
+				{ limit: 10, unreadOnly: true },
+			);
+		expect(await inbox("kai.berg@example.test")).toMatchObject([{ note }]);
+		expect(await inbox("kai.holm@example.test")).toMatchObject([
+			{ note: null },
+		]);
 		const { items } = await list(input);
 		expect(items).toMatchObject([{ access: "invited" }]);
 

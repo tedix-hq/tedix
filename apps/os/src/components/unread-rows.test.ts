@@ -13,6 +13,23 @@ const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 });
 
 describe("unreadRows", () => {
+	it("includes a personal note only when the sender supplied one", () => {
+		const item = {
+			...file("share"),
+			kind: "shared" as const,
+			actorName: "Mira",
+		};
+		expect(unreadRowPreview({ item, count: 1 })).toBe(
+			"Mira shared this with you",
+		);
+		expect(
+			unreadRowPreview({
+				item: { ...item, note: "Check the price" },
+				count: 1,
+			}),
+		).toBe("Mira shared this with you: Check the price");
+	});
+
 	it.each([
 		[
 			"file_suggestion_accepted",

@@ -264,6 +264,7 @@ export const osShareLinkInvitees = pgTable(
 		email: text("email"),
 		userId: text("user_id"),
 		name: text("name"),
+		note: text("note"),
 		addedByKind: text("added_by_kind")
 			.$type<
 				NonNullable<(typeof d1OsShareLinkInvitees.$inferSelect)["addedByKind"]>

@@ -210,6 +210,17 @@ describe("ShareControls", () => {
 		});
 		await flush();
 		click(findButton(form, "Kai Berg"));
+		const note = form.querySelector<HTMLInputElement>(
+			'input[aria-label^="Note"]',
+		)!;
+		expect(note.maxLength).toBe(500);
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(note, "Check the price");
+			note.dispatchEvent(new Event("input", { bubbles: true }));
+		});
 		click(findButton(form, "Can view"));
 		await flush();
 		click(
@@ -225,7 +236,9 @@ describe("ShareControls", () => {
 			resourceId: OUTPUT_ID,
 			person: email,
 			fileRole: "comment",
+			note: "Check the price",
 		});
+		expect(note.value).toBe("");
 		expect(sharesApi.create).not.toHaveBeenCalled();
 	});
 

@@ -39,15 +39,22 @@ export function useShareFile(
 			person,
 			fileRole,
 			selected,
+			note,
 		}: {
 			person: string;
 			fileRole: OsShareFileRole;
 			selected: boolean;
+			note: string;
 		}) => {
 			const shares = osApi.osShares.shares;
 			const target = { resourceType: "output" as const, resourceId: outputId };
 			if (selected || !person.includes("@") || fileRole !== "view") {
-				return shares.people.add({ ...target, person, fileRole });
+				return shares.people.add({
+					...target,
+					person,
+					fileRole,
+					...(note && { note }),
+				});
 			}
 			// Outside addresses need an invite-only link. Validate before creating it.
 			if (!z.email().max(320).safeParse(person).success)
@@ -62,7 +69,11 @@ export function useShareFile(
 						revisionMode: "living",
 					})
 				).share.id;
-			await shares.invitees.add({ shareId: id, email: person });
+			await shares.invitees.add({
+				shareId: id,
+				email: person,
+				...(note && { note }),
+			});
 			return { status: "added" as const, shareId: id };
 		},
 		onSettled: async (result) => {

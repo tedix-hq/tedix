@@ -162,6 +162,15 @@ const listShareInput = z.strictObject({
 		),
 });
 
+const invitationNote = z
+	.string()
+	.trim()
+	.max(500)
+	.optional()
+	.describe(
+		"Optional note for this person's Inbox when first invited (up to 500 characters).",
+	);
+
 const sharePersonInput = z.strictObject({
 	resourceType: z
 		.enum(["output", "gadget", "folder"])
@@ -766,6 +775,7 @@ export const osSharesContract = oc
 					.input(
 						sharePersonInput
 							.extend({
+								note: invitationNote,
 								fileRole: OsShareFileRoleSchema.optional().describe(
 									"For a file: view, comment or edit. Leave out to let them view, or to keep what they have.",
 								),
@@ -867,6 +877,7 @@ export const osSharesContract = oc
 						inviteeScopeInput
 							.extend({
 								email: z.string().trim().toLowerCase().email().max(320),
+								note: invitationNote,
 								fileRole: OsShareFileRoleSchema.optional().describe(
 									"For a file: what this person may do. Comment and edit need a member of the same organization. Leave out to keep what they have.",
 								),

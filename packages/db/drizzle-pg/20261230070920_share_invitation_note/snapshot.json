@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "940642c5-a5b2-4444-bfe3-1b43ed1848ed",
+	"prevIds": ["ffa108e3-4d60-43e4-9772-dcd3bd503505"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "os_share_link_invitees", "note"],
+			"writes": [
+				"s|col|public.os_share_link_invitees.note",
+				"n|col|public.os_share_link_invitees.note",
+				"e|col|public.os_share_link_invitees.note"
+			],
+			"reads": ["n|tbl|public.os_share_link_invitees", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_link_invitees",
+				"name": "note",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -79,7 +79,7 @@ interface Sharing {
   /** Who can open it by name, and its links. An empty people list does not mean nobody else can: members of the workspace can too. Read-only. */
   people(input: SharedThing): Promise<{ people: Array<{ name: string | null; email: string | null; level: "view" | "comment" | "edit" }>; links: Array<{ url: string; access: "anyone_with_link" | "organization" | "invited" }> }>;
   /** Give one person access; they are told. level is for a file only: "view" (the default), "comment" or "edit". Call it again to change the level. Say who got which level and give the url. */
-  addPerson(input: SharedThing & { person: string; level?: "view" | "comment" | "edit" }): Promise<{ status: "added"; name: string | null; email: string | null; level: "view" | "comment" | "edit"; url: string } | WhichPerson>;
+  addPerson(input: SharedThing & { person: string; level?: "view" | "comment" | "edit"; note?: string }): Promise<{ status: "added"; name: string | null; email: string | null; level: "view" | "comment" | "edit"; url: string } | WhichPerson>;
   /** Take one person's access away. Always waits for the person on a card. If stillOpensThrough is not empty, say how they can still open it. */
   removePerson(input: SharedThing & { person: string }): Promise<{ status: "removed"; name: string | null; email: string | null; stillOpensThrough: Array<"workspace" | "folder" | "link"> } | WhichPerson>;
 }`.trim(),

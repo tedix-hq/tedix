@@ -212,6 +212,7 @@ async function unreadShares(context: BaseContext) {
 			actorId: share.sharedById,
 			occurredAt: share.sharedAt,
 			title: share.title,
+			...(share.note && { note: share.note }),
 			path: shareLinkPath(share.publicId, share.title),
 		})),
 		...workspaces.flatMap(({ workspaceId, title, sharedAt }, index) =>

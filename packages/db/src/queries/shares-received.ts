@@ -65,6 +65,7 @@ export async function listSharesReceived(
 		.select({
 			id: osShareLinkInvitees.id,
 			sharedAt: osShareLinkInvitees.addedAt,
+			note: osShareLinkInvitees.note,
 			sharedByKind: osShareLinkInvitees.addedByKind,
 			sharedById: osShareLinkInvitees.addedById,
 			unread: osShareLinkInvitees.unread,

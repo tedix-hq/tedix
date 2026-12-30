@@ -34,6 +34,7 @@ export function FileInviteForm({
 	disabled: boolean;
 }) {
 	const [text, setText] = useState("");
+	const [note, setNote] = useState("");
 	const [selected, setSelected] = useState(false);
 	const [fileRole, setRole] = useState<OsShareFileRole>("view");
 	const person = text.trim();
@@ -55,11 +56,12 @@ export function FileInviteForm({
 				event.preventDefault();
 				if (!person || disabled) return;
 				share.mutate(
-					{ person, selected, fileRole },
+					{ person, selected, fileRole, note: note.trim() },
 					{
 						onSuccess(result) {
 							if (result.status === "added") {
 								setText("");
+								setNote("");
 								setSelected(false);
 								setRole("view");
 							}
@@ -93,6 +95,15 @@ export function FileInviteForm({
 					{name ? `${name} · ${email}` : email}
 				</Button>
 			))}
+			<Input
+				aria-label="Note for your colleague (optional)"
+				placeholder="Add a note to your colleague’s Inbox (optional)"
+				maxLength={500}
+				autoComplete="off"
+				disabled={disabled}
+				value={note}
+				onChange={(event) => setNote(event.target.value)}
+			/>
 			<div className="flex flex-wrap gap-2">
 				<KumoSelect
 					aria-label="File access"

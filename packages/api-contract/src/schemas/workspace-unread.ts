@@ -92,6 +92,7 @@ export const WorkspaceUnreadItemSchema = z.object({
 	title: z.string().nullable().optional(),
 	/** The person or tedi behind `actorId`, when it can still be named. */
 	actorName: z.string().optional(),
+	note: z.string().max(500).optional(),
 	/** Set for chat rows once the workspace records them. */
 	conversationId: z.string().optional(),
 	turnId: z.string().optional(),

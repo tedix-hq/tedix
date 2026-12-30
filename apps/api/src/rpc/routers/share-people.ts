@@ -132,7 +132,7 @@ export async function findShareRecipient(context: BaseContext, person: string) {
 
 export const sharePeopleAdd = audienceOs.shares.people.add.handler(
 	async ({ input, context }) => {
-		const { person, fileRole, ...target } = input;
+		const { person, fileRole, note, ...target } = input;
 		const { links } = await requireShared(context, target);
 		const match = await findShareRecipient(context, person);
 		if ("many" in match) return whichPerson(match.many);
@@ -163,6 +163,7 @@ export const sharePeopleAdd = audienceOs.shares.people.add.handler(
 			{
 				shareId: share.id,
 				email: match.one.email,
+				note,
 				...(fileRole && { fileRole }),
 			},
 			{ context },

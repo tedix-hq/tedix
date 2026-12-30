@@ -394,6 +394,7 @@ async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
 			...target,
 			person,
 			fileRole: input.level,
+			note: input.note,
 		});
 		if (added.status !== "added") return added;
 		const { invitee, url, status } = added;
