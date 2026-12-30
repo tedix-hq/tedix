@@ -112,6 +112,12 @@ function button(container: ParentNode, label: string) {
 	);
 }
 
+function choice(container: ParentNode, label: string) {
+	return [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+		(radio) => radio.closest("label")?.textContent?.trim() === label,
+	);
+}
+
 async function flush() {
 	await act(async () => {
 		for (let tick = 0; tick < 6; tick += 1) {
@@ -202,7 +208,12 @@ describe("SettingsPage", () => {
 		cleanups.push(() => vi.unstubAllGlobals());
 
 		const container = await render("notifications");
-		expect(container.querySelectorAll("button")).toHaveLength(1);
+		expect(
+			[...container.querySelectorAll("button")].map(
+				(control) =>
+					control.getAttribute("aria-label") ?? control.textContent?.trim(),
+			),
+		).toEqual(["Muted · 0", "Mute Launch"]);
 		expect(
 			container.querySelector('[role="switch"][aria-label="Mute Launch"]'),
 		).not.toBeNull();
@@ -244,17 +255,34 @@ describe("SettingsPage", () => {
 			container.querySelector<HTMLButtonElement>(
 				`[role="switch"][aria-label="Mute ${name}"]`,
 			);
-		expect(muteSwitch(last.name)).toBeNull();
-
-		await act(async () => button(container, "Show more projects")!.click());
+		await act(async () => button(container, "Load more projects")!.click());
 		await flush();
-		expect(button(container, "Show more projects")).toBeUndefined();
+		expect(button(container, "Load more projects")).toBeUndefined();
+		expect(muteSwitch(last.name)).toBeNull();
+		const search = container.querySelector<HTMLInputElement>(
+			'input[aria-label="Find projects"]',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(search, "Project 1");
+			search.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		// "Project 1" also matches 10 to 19 and 100, so the last one is further down.
+		while (!muteSwitch(last.name))
+			await act(async () =>
+				[...container.querySelectorAll("button")]
+					.find((control) =>
+						control.textContent?.startsWith("Show more projects"),
+					)!
+					.click(),
+			);
 
 		await act(async () => muteSwitch(last.name)!.click());
 		await flush();
 		expect(webPushApi.setPreferences).toHaveBeenCalledWith({
 			mutedProjectIds: [first.id, last.id],
-			mutedWorkspaceIds: [],
 		});
 		expect(muteSwitch(first.name)?.getAttribute("aria-checked")).toBe("true");
 		expect(muteSwitch(last.name)?.getAttribute("aria-checked")).toBe("true");
@@ -486,14 +514,14 @@ describe("SettingsPage", () => {
 			preferences: { ...DEFAULTS, theme: "light" },
 			revision: 4,
 		});
-		await act(async () => button(container, "Compact")!.click());
+		await act(async () => choice(container, "Compact")!.click());
 		await flush();
 
 		expect(container.textContent).toContain("Someone else saved first");
-		expect(button(container, "Light")?.getAttribute("aria-pressed")).toBe(
+		expect(choice(container, "Light")?.getAttribute("aria-checked")).toBe(
 			"true",
 		);
-		expect(button(container, "Compact")?.getAttribute("aria-pressed")).toBe(
+		expect(choice(container, "Compact")?.getAttribute("aria-checked")).toBe(
 			"false",
 		);
 		expect(userSettingsApi.updatePreferences).toHaveBeenCalledTimes(1);
@@ -529,8 +557,8 @@ describe("SettingsPage", () => {
 			.mockResolvedValue({ ...stored, preferences: dark, revision: 5 });
 		const container = await render();
 
-		await act(async () => button(container, "Compact")!.click());
-		await act(async () => button(container, "Dark")!.click());
+		await act(async () => choice(container, "Compact")!.click());
+		await act(async () => choice(container, "Dark")!.click());
 		expect(userSettingsApi.updatePreferences.mock.calls).toEqual([
 			[{ preferences: compact, expectedRevision: 3 }],
 		]);
