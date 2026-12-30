@@ -18,6 +18,7 @@ import { macCloud, type MacAccount } from "./mac-cloud";
 import { OsCallError } from "./os-call";
 import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
+import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
 import { discoverLocalModels } from "./local-model-scan";
 import { randomUUID } from "node:crypto";
 import {
@@ -278,7 +279,7 @@ export function createMacAssist(
 
 		handle("settings", (visible) => {
 			if (!source && !connecting)
-				resize(Math.min(visible === true ? 560 : 448, area.height - 16));
+				resize(Math.min(visible === true ? 600 : 448, area.height - 16));
 		});
 		handle("access", (request) => {
 			if (request === true) {
@@ -1046,6 +1047,7 @@ export function createMacAssist(
 				model: string;
 				routine: boolean;
 				teach: boolean;
+				speak: boolean;
 			};
 			if (
 				source ||
@@ -1053,6 +1055,7 @@ export function createMacAssist(
 				typeof config.resource !== "string" ||
 				typeof config.model !== "string" ||
 				typeof config.teach !== "boolean" ||
+				typeof config.speak !== "boolean" ||
 				typeof config.routine !== "boolean" ||
 				(!cloud &&
 					(config.model
@@ -1065,6 +1068,7 @@ export function createMacAssist(
 				JSON.stringify({
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
+					speak: config.speak,
 					routine: job ? autoRoutine : config.routine,
 				}),
 				{ mode: 0o600 },
@@ -1079,15 +1083,30 @@ export function createMacAssist(
 			if (typeof saved?.resource === "string" && saved.resource)
 				resourceName = saved.resource;
 			const servers = cloud ? [] : await discoverLocalModels().catch(() => []);
-			for (const server of servers)
-				for (const model of server.ids)
-					models.set(server.label + " · " + model, {
-						port: server.port,
-						provider: server.provider,
-						model,
-					});
+			// Only models that can read the picture of the screen.
+			const seeing = await Promise.all(
+				servers.flatMap(({ port, provider, label, ids }) =>
+					ids.map(async (model) => ({
+						name: label + " · " + model,
+						server: { port, provider, model },
+						// Other servers do not say what their models can do.
+						sees:
+							provider === "compatible" ||
+							(await localModelAbilities(`http://127.0.0.1:${port}/v1`, model))
+								.pictures,
+					})),
+				),
+			);
+			for (const { name, server, sees } of seeing)
+				if (sees) models.set(name, server);
+			const chosen =
+				typeof saved?.model === "string"
+					? saved.model
+					: resourceName
+						? ""
+						: ([...models.keys()][0] ?? "");
 			autoRoutine = saved?.routine === true;
-			if (!job && (cloud ? cloud.ready : saved?.model)) void offerSpeech();
+			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
 			const front = targetApp;
 			return {
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
@@ -1095,8 +1114,15 @@ export function createMacAssist(
 				cloud: !!cloud,
 				needsSignIn: cloud?.ready === false,
 				resource: cloud ? "" : resourceName,
-				model: !cloud && typeof saved?.model === "string" ? saved.model : "",
+				model: cloud ? "" : chosen,
+				hears:
+					!cloud &&
+					(await speech.selectLanguages(
+						app.getPreferredSystemLanguages(),
+						controller.signal,
+					)),
 				teach: saved?.teach === true,
+				speak: saved?.speak === true,
 				routine: autoRoutine,
 				models: [...models.keys()],
 			};

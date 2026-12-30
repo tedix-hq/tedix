@@ -63,6 +63,9 @@ declare const macVoice: {
 		model: string;
 		teach: boolean;
 		routine: boolean;
+		/** This Mac recognizes speech without another program. */
+		hears: boolean;
+		speak: boolean;
 		app?: string;
 	}>;
 	connect: (
@@ -168,6 +171,39 @@ const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
 const routine = document.querySelector<HTMLInputElement>("#routine")!;
+const aloud = document.querySelector<HTMLInputElement>("#speak")!;
+let hears = false;
+let spokenLanguage = navigator.language;
+let speaking = false;
+/**
+ * Reads an answer with a voice of this Mac. The microphone would hear it as
+ * the next request, so listening waits until it ends.
+ */
+function sayAloud(text: string) {
+	if (!aloud.checked || connection || stopped || muted || !text) return;
+	const said = new SpeechSynthesisUtterance(text.slice(0, 400));
+	const [language] = spokenLanguage.split("-", 1);
+	const voices = speechSynthesis
+		.getVoices()
+		.filter((voice) => voice.localService && voice.lang.startsWith(language!));
+	// Never a voice from the network.
+	const voice = voices.find((one) => one.default) ?? voices[0];
+	if (!voice) return;
+	said.voice = voice;
+	said.lang = voice.lang;
+	said.onstart = () => {
+		speaking = true;
+	};
+	said.onend = said.onerror = () => {
+		speaking = false;
+	};
+	speechSynthesis.cancel();
+	speechSynthesis.speak(said);
+}
+function hush() {
+	speechSynthesis.cancel();
+	speaking = false;
+}
 const lesson = document.getElementById("lesson")!;
 const draw = document.getElementById("draw")!;
 const handoff = document.querySelector<HTMLTextAreaElement>("#handoff")!;
@@ -192,6 +228,8 @@ const home = document.getElementById("home")!;
 const hint = document.getElementById("hint")!;
 const customize = document.querySelector<HTMLButtonElement>("#customize")!;
 const save = document.querySelector<HTMLButtonElement>("#save")!;
+const NO_MODEL =
+	"No model here can read your screen. Start Ollama or LM Studio with one, such as qwen3-vl:4b-instruct, and reopen Control Mac.";
 function configure() {
 	void macVoice.settings(true);
 	home.hidden =
@@ -216,6 +254,7 @@ save.onclick = async () => {
 				resource: resource.value.trim(),
 				teach: teach.checked,
 				routine: routine.checked,
+				speak: aloud.checked,
 			}))
 		) {
 			hint.textContent = model.value
@@ -303,6 +342,7 @@ function finish(message?: string) {
 		return;
 	}
 	stopped = true;
+	hush();
 	clearCaption();
 	delete document.body.dataset.state;
 	cleanup?.();
@@ -347,6 +387,7 @@ function interrupt(bySpeech = false) {
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech) running = undefined;
 	heardSoFar = prepared = undefined;
+	hush();
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
 	nextStep?.();
@@ -485,6 +526,7 @@ function tell(about: object, news: string) {
 	// Stays until the next words: the person may be looking elsewhere.
 	delete caption.dataset.finished;
 	caption.textContent = news.replace(/^(done|blocked):\s*/, "");
+	sayAloud(caption.textContent);
 }
 macVoice.told((news) => {
 	if (stopped) return;
@@ -882,7 +924,8 @@ async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
 	if (!cloud && !model.value && !resource.value.trim()) {
 		configure();
-		hint.textContent = "Set up Azure once or choose a local model.";
+		hint.textContent = NO_MODEL;
+		hint.scrollIntoView();
 		return;
 	}
 	customize.disabled = true;
@@ -1114,6 +1157,7 @@ async function share(task?: string) {
 						if (conversation.length > 4) conversation.shift();
 						const result = response.replace(/^(done|blocked):\s*/, "");
 						caption.textContent = result;
+						sayAloud(result);
 						// A job stays until the next words, so there is time to open it.
 						if (!shownJob) caption.dataset.finished = "true";
 						state("listening");
@@ -1208,6 +1252,7 @@ async function share(task?: string) {
 								event.utterance === utterance
 							) {
 								utterance = undefined;
+								if (event.language) spokenLanguage = event.language;
 								heardSoFar = undefined;
 								const heard = early.whole(event.utterance, event.text);
 								if (heard === "done") continue;
@@ -1225,7 +1270,7 @@ async function share(task?: string) {
 			};
 			cleanup = await listenLocally(
 				microphone,
-				() => stopped || muted,
+				() => stopped || muted || speaking,
 				localTurn,
 				started,
 				listenFor,
@@ -1256,7 +1301,7 @@ async function access(request: boolean) {
 	start.disabled = false;
 	start.hidden = allowed && agent;
 	document.getElementById("azure")!.hidden = cloud || !!model.value;
-	document.getElementById("local")!.hidden = !model.value;
+	document.getElementById("local")!.hidden = !model.value || hears;
 	const updateRun = () => {
 		run.hidden = !agent && !prompt.value.trim();
 		run.disabled = !allowed || !prompt.value.trim();
@@ -1333,6 +1378,10 @@ void macVoice.options().then((options) => {
 	resource.value = options.resource;
 	teach.checked = options.teach;
 	routine.checked = options.routine;
+	aloud.checked = options.speak;
+	hears = options.hears;
+	// The live voice of Tedix Cloud answers by itself.
+	document.getElementById("aloud")!.hidden = cloud;
 	document.getElementById("routineSettings")!.hidden = !!options.task;
 	customize.disabled = false;
 	for (const id of options.models) model.add(new Option(id, id));
