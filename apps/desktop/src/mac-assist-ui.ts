@@ -1,5 +1,5 @@
 import type { SpeechEvent } from "./mac-listener";
-import { macTurn } from "./mac-turns";
+import { macTurn, stopsWatching } from "./mac-turns";
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
@@ -337,7 +337,12 @@ function finish(message?: string) {
 	} else macVoice.stop();
 }
 
-function interrupt() {
+/** The task on the screen and what was done for it. */
+let running: { task: string; history: string[] } | undefined;
+let tasksRun = 0;
+function interrupt(bySpeech = false) {
+	// Speech may be about something else, and then the task goes on.
+	if (!bySpeech) running = undefined;
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
 	nextStep?.();
@@ -548,6 +553,11 @@ async function watchFor(
 	return "Watching. I'll tell you here.";
 }
 async function drive(task: string, version: number, conversing = false) {
+	if (stopsWatching(task)) {
+		if (!watching) return "Nothing is being watched.";
+		watching.stop();
+		return "Stopped watching.";
+	}
 	const wait = teach.checked ? undefined : watchRequest(task);
 	if (wait) {
 		const answer = await watchFor(wait, conversing);
@@ -576,13 +586,22 @@ async function drive(task: string, version: number, conversing = false) {
 		).catch(() => undefined);
 		if (said?.startsWith("done:")) return said;
 	}
+	return runTask(task, version);
+}
+function runTask(task: string, version: number, done = conversation.slice()) {
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
+		tasksRun++;
 		goal = task;
 		answer = "";
-		const result = await execute(task, version);
-		if (version === revision) answer = result;
+		const own = { task, history: done };
+		running = own;
+		const result = await execute(task, version, done);
+		if (version === revision) {
+			answer = result;
+			if (running === own) running = undefined;
+		}
 		return result;
 	});
 	return previous;
@@ -602,10 +621,9 @@ function capturePicture() {
 		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
 	return canvas;
 }
-async function execute(task: string, version: number) {
+async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
-	const history: string[] = conversation.slice();
 	const guard = macGuard();
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
@@ -957,11 +975,27 @@ async function share(task?: string) {
 			};
 			const started = () => {
 				if (!remote || liveRevision === revision) transcript = reply = "";
-				void interrupt();
+				void interrupt(true);
 				speechRevision = revision;
 				clearCaption();
 				state("listening");
 				label.textContent = cloud ? "Listening" : "Listening locally";
+			};
+			/** The words were not about the task on the screen, so it goes on. */
+			const goOn = (paused: NonNullable<typeof running>, version: number) => {
+				paused.history.push(
+					"The person said something in between. Check in the picture what is already done.",
+				);
+				void runTask(paused.task, version, paused.history).then((result) => {
+					if (stopped || muted || revision !== version) return;
+					tell({ priorQuestion: paused.task }, result);
+					state("listening");
+					label.textContent = remote
+						? "Listening · Live"
+						: cloud
+							? "Listening"
+							: "Listening locally";
+				});
 			};
 			const turn = async (input: Uint8Array | string) => {
 				const v = speechRevision;
@@ -977,6 +1011,8 @@ async function share(task?: string) {
 						typeof input === "string" ? input : await macVoice.listen(input);
 					if (stopped || muted || revision !== v) return;
 					clearCaption();
+					const paused = running;
+					running = undefined;
 					if (words && macTurn(words) === "stop") {
 						state("listening");
 						label.textContent = "Cancelled · Listening";
@@ -988,8 +1024,22 @@ async function share(task?: string) {
 						return;
 					}
 					if (words) {
-						const response = await drive(words, v, true);
-						if (stopped || muted || revision !== v) return;
+						const before = tasksRun;
+						const response = await (paused && macTurn(words) === "after"
+							? runTask(
+									`${paused.task}\nWhen that is finished: ${words}`.slice(
+										0,
+										3000,
+									),
+									v,
+									paused.history,
+								)
+							: drive(words, v, true));
+						if (stopped || muted || revision !== v) {
+							// Newer words came before this answer. The task still waits.
+							if (tasksRun === before) running ??= paused;
+							return;
+						}
 						conversation.push(
 							JSON.stringify({ priorQuestion: words, priorAnswer: response }),
 						);
@@ -1004,7 +1054,12 @@ async function share(task?: string) {
 							: cloud
 								? "Listening"
 								: "Listening locally";
+						if (paused && tasksRun === before) goOn(paused, v);
 						return response;
+					}
+					if (paused) {
+						goOn(paused, v);
+						return;
 					}
 					state("listening");
 					label.textContent = cloud ? "Listening" : "Listening locally";

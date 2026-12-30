@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { earlyCommands, macCommand, macCommands } from "./mac-commands";
-import { macTurn } from "./mac-turns";
+import { macTurn, stopsWatching } from "./mac-turns";
 
 const safari = {
 	apps: ["Safari", "Notes", "Calculator", "Google Chrome", "Terminal"],
@@ -99,6 +99,13 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Und dann speichern")).toBe("after");
 		expect(macTurn("No, the blue one")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");
+	});
+
+	test("only the watching is stopped when the person says so", () => {
+		for (const text of ["Stop watching.", "Hör auf zu warten"])
+			expect(stopsWatching(text)).toBe(true);
+		for (const text of ["Stop", "Stop watching the video and close it"])
+			expect(stopsWatching(text)).toBe(false);
 	});
 
 	test("a little more follows only a recent scroll", () => {

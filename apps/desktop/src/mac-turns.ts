@@ -16,14 +16,23 @@ const AFTER =
 const NO =
 	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
-export function macTurn(text: string): MacTurn {
-	const said = text
+const plain = (text: string) =>
+	text
 		.normalize("NFC")
 		.toLowerCase()
 		.replaceAll("’", "'")
 		.replace(/[.!?…]+$/u, "")
 		.replace(/\s+/g, " ")
 		.trim();
+
+export function macTurn(text: string): MacTurn {
+	const said = plain(text);
 	if (NO.test(said)) return "stop";
 	return AFTER.test(said) ? "after" : "replace";
 }
+
+const STOP_WATCHING =
+	/^(?:please )?(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|hör bitte auf|aufhören) zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
+
+/** Ends only the watching. A task on the screen goes on. */
+export const stopsWatching = (text: string) => STOP_WATCHING.test(plain(text));
