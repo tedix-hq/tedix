@@ -1,3 +1,7 @@
+import { WorkActorDirectoryContext } from "./work-actor-avatar";
+import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
+import { EntityAvatar } from "@/shared/entity-avatar";
+import { HarnessMark } from "@/assets/harness-marks";
 import { CaretRight, Check, Robot, Warning } from "@phosphor-icons/react";
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
@@ -5,6 +9,7 @@ import {
 	type MouseEvent,
 	type ReactNode,
 	useId,
+	useContext,
 	useMemo,
 	useRef,
 	useState,
@@ -171,8 +176,19 @@ export function AgentRunCardView({
 		routed && typeof routed === "object" && "executor" in routed
 			? String((routed as { executor: unknown }).executor)
 			: "";
-	const agentName =
-		executorLabel(routedExecutor) ?? executorLabel(agentRun.executor);
+	const directory = useContext(WorkActorDirectoryContext);
+	const assigned = routedExecutor || agentRun.executor;
+	const actor = attempt
+		? resolveWorkActor(
+				workActorReference(attempt.executorType, attempt.executorId, {
+					host: assigned,
+					...attempt.metadata,
+				}),
+				executorLabel(assigned) ?? "Agent",
+				directory,
+			)
+		: null;
+	const agentName = actor?.name ?? executorLabel(assigned);
 	const machineName =
 		typeof attempt?.metadata?.machineName === "string"
 			? attempt.metadata.machineName.trim()
@@ -355,7 +371,24 @@ export function AgentRunCardView({
 				meta={
 					<>
 						{executor ? (
-							<span data-slot="agent-run-executor">{executor} · </span>
+							<span data-slot="agent-run-executor">
+								{actor?.harness ? (
+									<span className="mr-1 inline-flex size-3.5 align-text-bottom">
+										<HarnessMark harness={actor.harness} />
+									</span>
+								) : attempt &&
+								  actor &&
+								  (actor.image || attempt.executorType === "tedi") ? (
+									<EntityAvatar
+										kind="tedi"
+										id={attempt.executorId}
+										name={actor.name}
+										image={actor.image}
+										className="mr-1 inline-flex size-4 align-text-bottom"
+									/>
+								) : null}
+								{executor} ·{" "}
+							</span>
 						) : null}
 						<span role="status" data-slot="agent-run-status">
 							{status}

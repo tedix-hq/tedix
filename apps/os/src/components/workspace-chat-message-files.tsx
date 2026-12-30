@@ -1,3 +1,4 @@
+import { ChatFileIcon } from "./output-workshop";
 import type {
 	WorkspaceChatAttachment,
 	WorkspaceChatFileLocation,
@@ -9,7 +10,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
-import { CaretLeft, CaretRight, FileText } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import type { PendingChatFile as PendingFile } from "@/lib/workspace-chat-state";
 import { ChatFileDisclosure } from "@/components/chat-file-disclosure";
 import { ChatImagePreview } from "@/components/chat-image-preview";
@@ -245,7 +246,7 @@ function PendingFileItem({
 				/>
 			)}
 			<span className="inline-flex items-center gap-1">
-				<FileText aria-hidden size={14} />
+				<ChatFileIcon title={file.title} />
 				<Text as="span" role="caption">
 					{file.title}
 				</Text>
@@ -285,6 +286,7 @@ function WorkspaceFile({
 				{uploaded || resource.isPending ? (
 					<>
 						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
+							<ChatFileIcon title={file.title} />
 							{file.title}
 						</Link>
 						<Text as="span" role="caption">
@@ -351,6 +353,7 @@ function ChatUpload({
 			/>
 			<div className="flex flex-wrap items-center justify-end gap-2">
 				<Button variant="ghost" size="sm" onClick={onOpen}>
+					<ChatFileIcon title={file.title} />
 					{file.title}
 				</Button>
 				{savedId ? (

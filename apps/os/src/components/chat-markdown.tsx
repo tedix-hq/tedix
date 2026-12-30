@@ -1,4 +1,15 @@
-import { Check, Code, Copy, FlowArrow } from "@phosphor-icons/react";
+import {
+	Check,
+	Code,
+	Copy,
+	FlowArrow,
+	GithubLogo,
+	GoogleLogo,
+	SlackLogo,
+	YoutubeLogo,
+	OpenAiLogo,
+	Globe,
+} from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Children,
@@ -573,21 +584,51 @@ export function ImportedChatMarkdown({
 	);
 }
 
+// Keep chat private: never send link destinations to a favicon service.
+const siteIcons = new Map([
+	["github.com", GithubLogo],
+	["docs.google.com", GoogleLogo],
+	["drive.google.com", GoogleLogo],
+	["mail.google.com", GoogleLogo],
+	["slack.com", SlackLogo],
+	["app.slack.com", SlackLogo],
+	["youtube.com", YoutubeLogo],
+	["www.youtube.com", YoutubeLogo],
+	["youtu.be", YoutubeLogo],
+	["chatgpt.com", OpenAiLogo],
+]);
+
 function ReplyLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
 	const { openOutput } = useContext(ChatOutputLinkContext);
 	const resolved = resolveChatMarkdownHref(href);
 	if (!resolved) return <span>{children}</span>;
-	if (resolved.external)
+	if (resolved.external) {
+		const url = URL.parse(resolved.href);
+		const raw = url && children === href;
+		const Icon = url && (siteIcons.get(url.hostname) ?? (raw ? Globe : null));
 		return (
 			<Link
 				variant="prose"
 				href={resolved.href}
 				target="_blank"
 				rel="noopener noreferrer"
+				title={raw ? resolved.href : undefined}
 			>
-				{children}
+				{Icon && (
+					<Icon
+						aria-hidden
+						size={14}
+						className="mr-1 inline-block align-text-bottom"
+					/>
+				)}
+				{raw
+					? url.host +
+						(url.pathname === "/" ? "" : url.pathname) +
+						(url.search || url.hash ? "…" : "")
+					: children}
 			</Link>
 		);
+	}
 	const outputId = outputIdFromHref(resolved.href);
 	// Another page of the app goes through the router; an output
 	// opens in the host Workspace's pane on a plain click.

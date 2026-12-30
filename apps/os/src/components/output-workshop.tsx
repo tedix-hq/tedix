@@ -65,6 +65,11 @@ export function fileIcon(title: string, kind: OsOutputKind) {
 		: WORKSPACE_UPLOAD_TYPES[upload].icon;
 }
 
+export function ChatFileIcon({ title }: { title: string }) {
+	const Icon = fileIcon(title, "document");
+	return <Icon size={14} className="shrink-0" aria-hidden />;
+}
+
 function outputWorkshopKindLabel(
 	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,
 ) {

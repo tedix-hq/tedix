@@ -1,3 +1,4 @@
+import { ChatFileIcon } from "./output-workshop";
 import { useChatFileDrop } from "./use-chat-file-drop";
 import { formatPercentPoints } from "@/lib/format";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -10,7 +11,7 @@ import {
 	useState,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Paperclip, X } from "@phosphor-icons/react";
+import { Paperclip, X } from "@phosphor-icons/react";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import {
@@ -170,7 +171,7 @@ export function WorkspaceChatComposerFiles({
 								key={`upload-${upload.id}`}
 								data-state={upload.error ? "failed" : "uploading"}
 							>
-								<FileText aria-hidden size={14} />
+								<ChatFileIcon title={upload.name} />
 								{upload.error ? (
 									// Under the name, so a long reason does not crush it.
 									<span className="grid min-w-0 py-1">
@@ -314,7 +315,7 @@ function AttachedFile({
 			)}
 			{localImage && localUrl ? null : (
 				<>
-					<FileText aria-hidden size={14} />
+					<ChatFileIcon title={file.title} />
 					{canPreview ? (
 						<Button
 							type="button"

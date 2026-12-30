@@ -1,3 +1,4 @@
+import { HarnessMark } from "@/assets/harness-marks";
 import { sessionDestination } from "@tedix/api-contract/utils/session-destinations";
 import { useEffect, useState } from "react";
 import { Button, buttonVariants } from "./kumo/button";
@@ -144,9 +145,15 @@ export function JobProgress({
 			?.slice(1)
 			.find(Boolean) ||
 		(action.kind === "command" ? "Background command" : "Background review");
-	const description = [label, action.machine, destination?.name]
-		.filter(Boolean)
-		.join(" · ");
+	const harness =
+		destination?.name === "Claude"
+			? "claude-code"
+			: destination?.name === "ChatGPT"
+				? "codex"
+				: destination?.name === "OpenCode"
+					? "opencode"
+					: null;
+	const description = [label, action.machine].filter(Boolean).join(" · ");
 	const link = destination ? (
 		<a
 			className={buttonVariants({ variant: "link", size: "sm" })}
@@ -154,6 +161,11 @@ export function JobProgress({
 			target="_blank"
 			rel="noopener noreferrer"
 		>
+			{harness && (
+				<span className="inline-flex size-4">
+					<HarnessMark harness={harness} />
+				</span>
+			)}
 			Open in {destination.name}
 		</a>
 	) : null;

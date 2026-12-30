@@ -101,6 +101,17 @@ describe("ChatMarkdown links", () => {
 		expect(html).toContain('target="_blank"');
 	});
 
+	it("retains a raw link destination without fetching remote icons or printing its query", () => {
+		const address = "https://github.com/org/project?filter=recent";
+		const html = render(address);
+		expect(html).toContain('href="' + address + '"');
+		expect(html).toContain("github.com/org/project…");
+		expect(html).not.toContain("<img");
+		expect(render("[release](https://github.com.example.net)")).not.toContain(
+			"<svg",
+		);
+	});
+
 	it("leaves http, javascript, and protocol-relative destinations as text", () => {
 		for (const bad of ["http://x.com", "javascript:alert(1)", "//evil.com/x"]) {
 			const html = render(`[click](${bad})`);

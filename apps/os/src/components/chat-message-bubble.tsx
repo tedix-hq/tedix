@@ -1,4 +1,5 @@
-import { FileText, FolderSimple } from "@phosphor-icons/react";
+import { ChatFileIcon } from "./output-workshop";
+import { FolderSimple } from "@phosphor-icons/react";
 import { BrowserAgentSeatSchema } from "@tedix/api-contract/schemas/browser-agent-seat";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
@@ -289,7 +290,7 @@ function SentFiles({
 						/>
 					) : (
 						<span className="inline-flex items-center gap-1">
-							<FileText aria-hidden size={14} />
+							<ChatFileIcon title={file.fileName} />
 							<Text as="span" role="caption">
 								{file.fileName}
 							</Text>
