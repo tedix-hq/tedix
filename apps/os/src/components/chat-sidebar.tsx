@@ -30,6 +30,10 @@ import {
 } from "@/lib/chat-tedi-conversations";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
+import { isLocalSession } from "@/lib/local-inference";
+import { planHasEnded } from "@/lib/plan-ended";
+import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
+import { useQuery } from "@tanstack/react-query";
 import { DotsThree, Plus } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 
@@ -74,6 +78,13 @@ export function ChatSidebar({
 	listPending: boolean;
 	extraConversations?: readonly TediChatListRow[];
 }) {
+	const local = isLocalSession();
+	const plan = useQuery({
+		...runtimeEntitlementsQueryOptions(),
+		staleTime: 60_000,
+		enabled: !local,
+	});
+	const planEnded = !local && planHasEnded(plan.data?.entitlement);
 	const [showArchived, setShowArchived] = useState(false);
 	// Chats an automation started (checks, lanes, MCP callers) stay out of the
 	// list until asked for; the open one always stays.
@@ -171,6 +182,8 @@ export function ChatSidebar({
 			empty={
 				readOnly ? (
 					<ConversationsEmpty description="Chats shared with you will appear here." />
+				) : planEnded ? (
+					<ConversationsEmpty description="Chats start again once a plan is chosen." />
 				) : undefined
 			}
 			chatGroups={{

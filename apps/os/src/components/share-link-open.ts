@@ -81,7 +81,7 @@ export function opensAsGuestApp(payload: SharePayload): boolean {
 export function subtitle(access: OsShareAccess | undefined): string {
 	if (access === "anyone_with_link")
 		return "Shared with you · no sign-in needed";
-	if (access === "invited") return "Shared with you · invited by email";
+	if (access === "invited") return "Shared with you · by invitation";
 	if (access) return "Shared with you · opened with your Tedix sign-in";
 	return "Shared with you";
 }
