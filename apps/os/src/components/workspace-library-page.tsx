@@ -174,7 +174,12 @@ export function WorkspaceLibraryPage({
 									}
 									action={
 										<Button
-											onClick={() => void navigate({ to: "/blueprints" })}
+											onClick={() =>
+												void navigate({
+													to: "/blueprints",
+													search: { view: "explore" },
+												})
+											}
 											size="sm"
 											variant="outline"
 										>

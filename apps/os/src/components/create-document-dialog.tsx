@@ -150,7 +150,7 @@ export function NewResourceMenu(props: Props) {
 					<DropdownMenuItem onClick={() => setKind("document")}>
 						<FilePlus size={16} aria-hidden /> Document from a template
 					</DropdownMenuItem>
-					<DropdownMenuLinkItem href="/blueprints">
+					<DropdownMenuLinkItem href="/blueprints?view=explore">
 						<Layout size={16} aria-hidden /> Browse templates
 					</DropdownMenuLinkItem>
 				</DropdownMenuContent>

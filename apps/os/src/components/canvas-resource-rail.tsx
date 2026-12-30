@@ -188,7 +188,7 @@ export function CanvasResourceRail({
 									size="sm"
 									variant="outline"
 									nativeButton={false}
-									render={<a href="/blueprints" />}
+									render={<a href="/blueprints?view=explore" />}
 								>
 									Browse templates
 								</Button>
