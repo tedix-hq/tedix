@@ -149,6 +149,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 					setFolder: "Move to folder",
 					renameFolder: "Rename folder",
 					saveChatFile: "Save to Files",
+					setWorkspaceIcon: "Set the icon for",
 				}[call.method] ??
 				(action.kind === "output" && action.method === "pin" && !action.pinned
 					? "Unpin"

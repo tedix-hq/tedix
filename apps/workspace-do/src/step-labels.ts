@@ -458,6 +458,7 @@ export function stepLabel(
 		},
 		tedi: {
 			list: "Looking up the tedi's skills and tools",
+			githubCommit: "Reading a GitHub commit",
 			describe: "Reading a tool's arguments",
 			call: "Using the tedi's tool",
 		},
