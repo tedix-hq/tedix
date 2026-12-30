@@ -60,6 +60,9 @@ test("only verified standalone dictation ends the task", () => {
 		afterTyping('Type exactly "Lea and Sam" once.', "Lea and Sam", ok),
 	).toBe("");
 	expect(afterTyping("Type hello", "hello", ok)).toBe("");
+	expect(
+		afterTyping("Type hello", "hello", ok + " “Name” says “hello” now."),
+	).toBe("");
 	expect(afterTyping("Type hello", "hello", "")).toBeUndefined();
 	expect(afterTyping("Type hello", "Hello", ok)).toBeUndefined();
 	expect(afterTyping('Type "hello" then press Return', "hello", ok)).toBe(
@@ -822,8 +825,14 @@ test.skipIf(process.platform !== "darwin")(
 			expect(check("type", field, "1.AXSubrole=!failed")[0]).toBe(unreadable);
 			// After a click the helper says what a field holds, never a password.
 			expect(check("said", field)[0]).toBe("“Save” says “hello” now.");
-			for (const subrole of [secure, "1.AXSubrole=!failed"])
-				expect(check("said", field, subrole)).toEqual([
+			// A shown password is a plain field: its name keeps it unread.
+			for (const hidden of [
+				secure,
+				"1.AXSubrole=!failed",
+				"1.AXTitle=Password",
+				"1.AXIdentifier=api-key",
+			])
+				expect(check("said", field, hidden), hidden).toEqual([
 					"nothing",
 					"messages=1",
 				]);

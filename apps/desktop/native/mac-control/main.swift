@@ -595,13 +595,18 @@ if r.background == true {
                 // Only wait on the original empty value. Never send the text again.
                 let deadline = ProcessInfo.processInfo.systemUptime + 0.2
                 while cancelled == 0, let value = read(node, kAXValueAttribute) as? String {
-                    if value == r.text { exit(0) }
+                    if value == r.text {
+                        print(["Text inserted.", holds(node)].compactMap { $0 }.joined(separator: " "))
+                        exit(0)
+                    }
                     guard value.isEmpty, ProcessInfo.processInfo.systemUptime < deadline else { break }
                     usleep(10000)
                 }
                 fail("Could not verify text")
             } else if AXUIElementPerformAction(node, kAXPressAction as CFString) != .success {
                 fail("Background button changed or unavailable")
+            } else {
+                print("Clicked the \(quoted(name) ?? name) button.")
             }
             exit(0)
         }
@@ -640,9 +645,9 @@ if let window = r.window {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
-// Only confirm a change in the inspected editor. Never send its contents
-// back to the planner as proof, or retry a possibly partial write.
-func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> Bool)? {
+// Only confirm a change in the inspected editor, and never retry a possibly
+// partial write. Returns whether it happened and where the new text ends.
+func insertionCheck(_ field: AXUIElement, _ r: Request) -> (end: Int, done: () -> Bool)? {
     let app = AXUIElementCreateApplication(r.pid)
     func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
         var result: CFTypeRef?
@@ -669,10 +674,10 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> Bool)? {
     let expected = before.replacingCharacters(in: span, with: r.text)
     guard focused() else { fail("Focus changed") }
     guard !expected.utf8.elementsEqual(before.utf8) else { return nil }
-    return {
+    return (range.location + r.text.utf16.count, {
         guard focused(), let after = read(field, kAXValueAttribute) as? String else { return false }
         return after.utf8.elementsEqual(expected.utf8) && focused()
-    }
+    })
 }
 var typingTarget: AXUIElement?
 var noteEditor: AXUIElement?
@@ -723,6 +728,7 @@ if let timing = r.timing {
     else { fail("Focus changed") }
 }
 guard cancelled == 0 else { fail("Interrupted") }
+let pointed = ["click", "double_click", "right_click"].contains(r.action) ? clicked(r) : nil
 checkDeadline()
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
     fail(error)
@@ -730,8 +736,17 @@ if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: disp
 if let inserted {
     for _ in 0..<8 {
         usleep(30000)
-        if inserted() { print("Text inserted."); exit(0) }
+        if inserted.done() {
+            print(["Text inserted.", typingTarget.flatMap { holds($0, through: inserted.end) }].compactMap { $0 }.joined(separator: " "))
+            exit(0)
+        }
     }
     fail("Could not verify text")
 }
-if let said = outcome(r) { print(said) }
+var now = outcome(r)
+// The clicked control is not named twice.
+if let pointed, let state = now, state.hasPrefix("“"), let close = state.firstIndex(of: "”"), pointed.contains(state[...close]) {
+    now = "It" + state[state.index(after: close)...]
+}
+let said = [pointed, now].compactMap { $0 }.joined(separator: " ")
+if !said.isEmpty { print(said) }

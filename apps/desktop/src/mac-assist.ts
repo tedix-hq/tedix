@@ -2113,7 +2113,7 @@ export function createMacAssist(
 				)
 					grant = request.resume;
 				if (request.transferWrite)
-					return said === "Text inserted."
+					return said.startsWith("Text inserted.")
 						? "done: Text inserted."
 						: "Check the destination. I couldn’t verify the insertion.";
 				last = { taskId: request.taskId, action: a };

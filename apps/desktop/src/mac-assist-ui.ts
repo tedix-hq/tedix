@@ -1435,7 +1435,7 @@ async function execute(task: string, version: number, history: string[]) {
 			if (!outcome.startsWith("Action sent")) return outcome;
 			const said = outcome.slice("Action sent.".length).trim();
 			verifiedChange =
-				said === "Text inserted." || / (?:on|off) now\.$/.test(said)
+				said.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(said)
 					? said
 					: "";
 			refused = 0;

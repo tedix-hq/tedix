@@ -143,7 +143,7 @@ export function wrongControl(
 // Empty means finished. Leave ambiguous requests with the planner unchanged.
 // A quoted payload can itself contain words like "then press Return".
 export function afterTyping(task: string, text: string, result: string) {
-	if (result !== "Text inserted." || !text) return;
+	if (!result.startsWith("Text inserted.") || !text) return;
 	const payload = task
 		.trim()
 		.match(/^(?:please\s+)?type\s+(?:exactly\s+)?(.+)$/i)?.[1];

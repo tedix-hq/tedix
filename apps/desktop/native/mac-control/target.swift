@@ -154,8 +154,9 @@ func isDialog(_ item: Reads) -> Bool {
 }
 
 /// Only an app that answers both questions can have text put into its field.
-func acceptsText(_ field: AXUIElement) -> Bool {
-    let item = Reads(field, [kAXSubroleAttribute, "AXProtectedContent"])
+let textKeys = [kAXSubroleAttribute, "AXProtectedContent"]
+func acceptsText(_ field: AXUIElement) -> Bool { plainText(Reads(field, textKeys)) }
+func plainText(_ item: Reads) -> Bool {
     return item.answered(kAXSubroleAttribute, "AXProtectedContent") &&
         (item[kAXSubroleAttribute] == nil || item.text(kAXSubroleAttribute) == "AXSearchField") &&
         (item["AXProtectedContent"] == nil || item["AXProtectedContent"] as? Bool == false)
@@ -169,43 +170,89 @@ func checkPermissionButton(_ name: String) {
     }
 }
 
+/// One line of what a control shows or is called, quoted and cut short. With
+/// `through`, a long text shows the part that ends there.
+func quoted(_ text: String?, through end: Int? = nil) -> String? {
+    guard var line = text else { return nil }
+    if let end, (line as NSString).length > 80 {
+        let all = line as NSString
+        let from = max(0, min(end, all.length) - 80)
+        line = (from > 0 ? "…" : "") + all.substring(with: all.rangeOfComposedCharacterSequences(for: NSRange(location: from, length: min(80, all.length - from))))
+    }
+    // Spaces stay: a stray one in a field is something to see.
+    line = line.components(separatedBy: .controlCharacters).joined(separator: " ")
+    return line.isEmpty ? nil : "“" + line.prefix(81) + (line.count > 81 ? "…" : "") + "”"
+}
+let secretKeys = [kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXIdentifierAttribute, "AXDOMIdentifier"]
+/// Whether a field may hold a secret, so that its text is never read. A shown
+/// password is a plain field, so its names count too, and so does a failed check.
+func secretField(_ item: Reads) -> Bool {
+    guard plainText(item), let name = try? controlName(item) ?? "" else { return true }
+    return ([name] + secretKeys.compactMap { item.text($0) }).joined(separator: " ").range(
+        of: #"passw|passcode|passphrase|kennwort|contraseña|mot de passe|secret|token|api.?key|one.?time|verification.?code|security.?code|recovery|\bpin\b|\bcv[cv]\b|card.?number"#,
+        options: [.regularExpression, .caseInsensitive]) != nil
+}
 /// What the control says now. The mouse pointer often covers a checkbox that
 /// was just clicked, so the next picture does not show it.
+func holds(_ node: AXUIElement, through end: Int? = nil) -> String? {
+    let item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+    guard let role = item.text(kAXRoleAttribute) else { return nil }
+    func name() -> String { quoted(try? controlName(item)) ?? "It" }
+    // Never part of a batch: a password must not be read at all.
+    func value() -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(node, kAXValueAttribute as CFString, &result) == .success ? result : nil
+    }
+    switch role {
+    case kAXCheckBoxRole, kAXRadioButtonRole:
+        guard let on = value() as? Int else { return nil }
+        return name() + (on == 1 ? " is on now." : on == 0 ? " is off now." : " is partly on now.")
+    case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
+        guard !secretField(item), let text = value() as? String else { return nil }
+        return name() + (quoted(text, through: end).map { " says " + $0 + " now." } ?? " is empty now.")
+    default: return nil
+    }
+}
+func element(_ r: Request, _ pid: Int32) -> AXUIElement? {
+    let bounds = CGDisplayBounds(r.display)
+    var hit: AXUIElement?
+    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + r.x * bounds.width / 1000), Float(bounds.minY + r.y * bounds.height / 1000), &hit)
+    var owner: pid_t = 0
+    guard let node = hit, AXUIElementGetPid(node, &owner) == .success, owner == pid else { return nil }
+    return node
+}
+/// Which control is under a click, asked before it: the click may remove it.
+/// A field is named by its label, never by what it holds.
+func clicked(_ r: Request) -> String? {
+    let kinds = [kAXButtonRole: "button", "AXLink": "link", kAXCheckBoxRole: "checkbox", kAXRadioButtonRole: "radio button",
+                 kAXTextFieldRole: "text field", kAXTextAreaRole: "text area", kAXComboBoxRole: "combo box",
+                 kAXPopUpButtonRole: "pop-up button", kAXMenuButtonRole: "menu button", kAXMenuItemRole: "menu item",
+                 kAXMenuBarItemRole: "menu", "AXTab": "tab", kAXSliderRole: "slider"]
+    let verb = r.action == "right_click" ? "Right-clicked" : r.action == "double_click" ? "Double-clicked" : "Clicked"
+    var current = element(r, r.pid)
+    var words: String?
+    for _ in 0..<4 {
+        guard let node = current else { break }
+        let item = Reads(node, [kAXRoleAttribute, kAXParentAttribute, kAXPlaceholderValueAttribute] + nameKeys)
+        guard let role = item.text(kAXRoleAttribute) else { break }
+        // Only text: the value of a field may be a password.
+        if role == kAXStaticTextRole, words == nil { words = Reads(node, [kAXValueAttribute]).text(kAXValueAttribute) }
+        if let kind = kinds[role] {
+            let field = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role)
+            let text = (try? controlName(item)) ?? (field ? item.text(kAXPlaceholderValueAttribute) : words)
+            return quoted(text).map { "\(verb) the \($0) \(kind)." } ?? "\(verb) a \(kind) without a name."
+        }
+        current = item.element(kAXParentAttribute)
+    }
+    return quoted(words).map { "\(verb) the text \($0)." }
+}
+/// What the clicked or typed-into control says after the step.
 func outcome(_ r: Request) -> String? {
     guard r.action == "click" || r.action == "type" else { return nil }
     usleep(100_000)
-    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
-        var result: CFTypeRef?
-        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
-    }
-    var hit: AXUIElement?
-    if r.action == "click" {
-        let bounds = CGDisplayBounds(r.display)
-        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + r.x * bounds.width / 1000), Float(bounds.minY + r.y * bounds.height / 1000), &hit)
-    } else if let focused = read(AXUIElementCreateApplication(r.pid), kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        hit = (focused as! AXUIElement)
-    }
-    var pid: pid_t = 0
-    guard let node = hit, AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
-          case let item = Reads(node, [kAXRoleAttribute, kAXSubroleAttribute] + nameKeys),
-          let role = item.text(kAXRoleAttribute),
-          item.answered(kAXSubroleAttribute), item.text(kAXSubroleAttribute) != "AXSecureTextField",
-          // Never part of the batch: a password must not be read at all.
-          let value = read(node, kAXValueAttribute) else { return nil }
-    func short(_ text: String?) -> String? {
-        guard let line = text?.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces), !line.isEmpty else { return nil }
-        return "“" + line.prefix(80) + (line.count > 80 ? "…" : "") + "”"
-    }
-    func name() -> String? { short(try? controlName(item)) }
-    switch role {
-    case kAXCheckBoxRole, kAXRadioButtonRole:
-        guard let on = value as? Int else { return nil }
-        return (name() ?? "It") + (on == 1 ? " is on now." : on == 0 ? " is off now." : " is partly on now.")
-    case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
-        guard let text = value as? String else { return nil }
-        return (name() ?? "It") + (short(text).map { " says " + $0 + " now." } ?? " is empty now.")
-    default: return nil
-    }
+    if r.action == "click" { return element(r, r.pid).flatMap { holds($0) } }
+    let focused = Reads(AXUIElementCreateApplication(r.pid), [kAXFocusedUIElementAttribute]).element(kAXFocusedUIElementAttribute)
+    return focused.flatMap { holds($0) }
 }
 /// Which element this is, not what it looks like: a replacement with the same
 /// name in the same place differs, and so does the window it is in. A list may
