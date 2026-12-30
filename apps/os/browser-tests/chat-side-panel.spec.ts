@@ -166,11 +166,23 @@ try {
 		await sideReply.waitFor({ state: "hidden" });
 		assert.deepEqual(depthWarnings, [], "opening a new side chat");
 
-		await saved.click();
+		await saved.click({ button: "middle" });
+		await saved.waitFor({ state: "detached" });
+		await panel
+			.getByRole("tab", { name: "Side chat", selected: true })
+			.waitFor();
+
+		await panel.getByRole("button", { name: "Add a tab" }).click();
+		await page
+			.getByRole("menuitem", { name: `Reopen ${savedSideChat.title}` })
+			.click();
+		await panel
+			.getByRole("tab", { name: savedSideChat.title, selected: true })
+			.waitFor();
 		await sideReply.waitFor();
 		assert.deepEqual(depthWarnings, [], "returning to the saved side tab");
 		console.log(
-			"PASS side panel, new side chat and saved side tab without update-depth warnings",
+			"PASS middle-click closes only the inactive side chat, which can reopen",
 		);
 	} finally {
 		await browser.close();

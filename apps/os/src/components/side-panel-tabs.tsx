@@ -109,6 +109,7 @@ export function SidePanelTabs({
 						closeIcon={<X aria-hidden />}
 						onSelect={() => onShowSideChat(tab.id)}
 						onClose={() => onCloseSideChat(tab.id)}
+						closeOnMiddleClick
 					/>
 				))}
 				{trailingTabs}
@@ -199,6 +200,7 @@ export function PanelTab({
 	closeIcon,
 	onSelect,
 	onClose,
+	closeOnMiddleClick = false,
 }: {
 	active: boolean;
 	icon: ReactNode;
@@ -209,6 +211,7 @@ export function PanelTab({
 	closeIcon: ReactNode;
 	onSelect: () => void;
 	onClose: () => void;
+	closeOnMiddleClick?: boolean;
 }) {
 	const item = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
@@ -229,6 +232,15 @@ export function PanelTab({
 				variant="ghost"
 				className="min-w-0"
 				onClick={onSelect}
+				onMouseDown={(event) => {
+					if (closeOnMiddleClick && event.button === 1) event.preventDefault();
+				}}
+				onAuxClick={(event) => {
+					if (!closeOnMiddleClick || event.button !== 1) return;
+					event.preventDefault();
+					event.stopPropagation();
+					onClose();
+				}}
 			>
 				{icon}
 				{iconOnly ? null : <span className="max-w-32 truncate">{label}</span>}
