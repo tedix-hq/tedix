@@ -360,6 +360,14 @@ test("OpenCode Desktop setup explains what to do when monthly credits are used u
 });
 
 test("OpenCode 2 reads wait for the Tedix plugin on one private server that then ends", async () => {
+	const configHome = process.env.XDG_CONFIG_HOME;
+	process.env.XDG_CONFIG_HOME = join(folder, "opencode-config");
+	const settings = join(folder, "opencode-config", "opencode");
+	mkdirSync(settings, { recursive: true });
+	writeFileSync(
+		join(settings, "opencode.json"),
+		JSON.stringify({ plugin: ["/fixture/tedix/.opencode-plugin"] }),
+	);
 	try {
 		for (const [version, args, reads] of [
 			[
@@ -381,7 +389,17 @@ test("OpenCode 2 reads wait for the Tedix plugin on one private server that then
 			await Bun.sleep(0);
 			expect(openCodeServers).toBe(0);
 		}
+		// Without the plugin there is nothing to wait for: one read.
+		rmSync(settings, { recursive: true });
+		openCodeVersion = "opencode v2.6.7";
+		openCodeLoads = true;
+		openCodeLists.length = 0;
+		await setupTools.readToolFacts();
+		expect(setupTools.toolFacts.opencode?.connection).toBe("unknown");
+		expect(openCodeLists.length).toBe(1);
 	} finally {
+		if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
+		else process.env.XDG_CONFIG_HOME = configHome;
 		openCodeLoads = false;
 		openCodeVersion = "opencode v2.6.7";
 	}

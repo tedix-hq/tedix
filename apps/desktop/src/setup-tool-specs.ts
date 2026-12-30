@@ -29,7 +29,7 @@ function openCodeHasTedix(): boolean {
 	);
 	return ["opencode.jsonc", "opencode.json"].some((file) => {
 		try {
-			return readFileSync(join(folder, file), "utf8").includes("tedix");
+			return /tedix/i.test(readFileSync(join(folder, file), "utf8"));
 		} catch {
 			return false;
 		}
