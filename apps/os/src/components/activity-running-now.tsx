@@ -178,7 +178,7 @@ export function ActivityRunningNow({
 					{/* Runner statistics are for whoever operates the runners; they load on request. */}
 					<Collapsible open={scorecard} onOpenChange={setScorecard}>
 						<CollapsibleDefaultTrigger>
-							Agent scorecard · Last 24 h
+							Agent scorecard
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							{!healthFailed && health.data && (

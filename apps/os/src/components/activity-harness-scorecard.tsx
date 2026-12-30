@@ -5,7 +5,7 @@ import {
 } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { workRefreshOptions } from "@/lib/work-refresh";
@@ -41,6 +41,7 @@ export function ActivityHarnessScorecard({
 }) {
 	useOsFormattingPreferences();
 	const [days, setDays] = useState<7 | 30>(7);
+	const headingId = useId();
 	const query = useQuery({
 		...osQuery.workItems.getAgentScorecard.queryOptions({
 			input: scopes.includes(undefined)
@@ -73,7 +74,10 @@ export function ActivityHarnessScorecard({
 	const missingModelCount =
 		window?.rows.filter((row) => !row.model).length ?? 0;
 	return (
-		<section aria-label="Agent scorecard" className="grid min-w-0 gap-2">
+		<section aria-labelledby={headingId} className="grid min-w-0 gap-2">
+			<Text as="h3" role="section" weight="medium" id={headingId}>
+				Agent scorecard · Last {days} days
+			</Text>
 			<SegmentedControl
 				ariaLabel="Scorecard period"
 				value={String(days) as "7" | "30"}
@@ -85,6 +89,7 @@ export function ActivityHarnessScorecard({
 			/>
 			{window?.rows.length ? (
 				<Table
+					aria-describedby={headingId}
 					scrollLabel={`Agent scorecard for the last ${days} days`}
 					mobileLayout="stacked"
 					className="w-full table-fixed max-sm:flex max-sm:flex-col [&_td]:whitespace-normal [&_td]:break-words [&_th]:whitespace-normal"

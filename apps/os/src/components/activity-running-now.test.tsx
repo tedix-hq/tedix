@@ -58,6 +58,69 @@ it("replaces skeleton rows with the retryable failure when one scope fails befor
 	expect(host.textContent).not.toContain("No work is running here.");
 });
 
+it("keeps the scorecard heading and table description in sync with the selected period", async () => {
+	const config = ActivityFeedConfigSchema.parse({
+		version: 1,
+		scope: "organization",
+		projects: [],
+	});
+	const client = new QueryClient();
+	const response = handleLocalRpc(
+		"/api/rpc/workItems/getAgentScorecard",
+		"POST",
+		{ json: {} },
+	);
+	vi.mocked(useQueries).mockReturnValue([]);
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => Response.json(response?.body)),
+	);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const period = (days: number) =>
+		[
+			...host.querySelectorAll<HTMLButtonElement>(
+				'[aria-label="Scorecard period"] button',
+			),
+		].find((button) => button.textContent === `${days} days`);
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<ActivityRunningNow config={config} />
+				</QueryClientProvider>,
+			);
+		});
+		const trigger = host.querySelector<HTMLButtonElement>(
+			"button[aria-expanded]",
+		);
+		expect(trigger?.textContent).toBe("Agent scorecard");
+		await act(async () => trigger?.click());
+		await vi.waitFor(() => expect(period(7)).toBeDefined());
+
+		const expectPeriod = (days: 7 | 30, runs: number) => {
+			const heading = host.querySelector("h3");
+			const table = host.querySelector("table");
+			expect(period(days)?.getAttribute("aria-pressed")).toBe("true");
+			expect(heading?.textContent).toBe(`Agent scorecard · Last ${days} days`);
+			expect(table?.getAttribute("aria-describedby")).toBe(heading?.id);
+			expect(table?.textContent).toContain(`${runs} runs`);
+			expect(host.textContent).not.toContain("Last 24 h");
+		};
+		expectPeriod(7, 3);
+		await act(async () => period(30)?.click());
+		expectPeriod(30, 8);
+		await act(async () => period(7)?.click());
+		expectPeriod(7, 3);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("keeps the agent scorecard table after a failed refresh and shows only Retry with the error if nothing loaded", async () => {
 	const queryKey = osQuery.workItems.getAgentScorecard.key({
 		type: "query",
