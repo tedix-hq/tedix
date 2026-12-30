@@ -49,12 +49,12 @@ model, the packaged app, microphone hardware or an Arena score. Run
 `probe-mac-control.cjs` separately for interruption races and
 `check-control-mac.ts` for pointer and keyboard accuracy.
 
-## Replay MiniSkydive Arena with the local planner
+## Replay MiniSkydive Arena with the screen planner
 
 Use this optional diagnostic to compare changes to the screen planner. It
 runs the original offline games in headless Chromium and sends screenshots
 and the on-device transcript to a local OpenAI-compatible vision server.
-Use a trusted checkout of MiniSkydive and a local-only server. No microphone
+Use a trusted checkout of MiniSkydive. No microphone
 or host desktop input is used.
 
 From apps/desktop, compile the helpers as above, enable US English on-device
@@ -66,14 +66,27 @@ name and loopback port. Replace the sample paths and model name.
 bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-before model-name 8080 stop that
 ```
 
+To test Azure instead, sign in with Azure CLI using an account that can
+invoke the gpt-6.3-astra deployment. This sends game images, transcripts
+and recent actions to Azure and incurs usage charges. Start with one task.
+The runner writes token counts and the returned model to usage.jsonl.
+It uses your Azure CLI session and does not require an API key.
+
+```sh
+AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure stop
+```
+
 Omit the task names to run all 13. The runner selects English, Agent and
 Continuous Ladder from level one, starts each game and uses its prompt and score
 download. Keep the same Arena revision, model, browser and machine between
 runs. Repeat trials to measure variation. An invalid export or timeout fails
 the command. Only a complete suite gets an average in results.json. Each
 task records elapsed milliseconds, the audio buffer count, input count,
-completion messages before the result appeared and individual planning
+final speech count, malformed responses, early completions and planning
 times in milliseconds. Each game has a fifteen-minute diagnostic limit.
+A malformed JSON reply counts as a missed decision while the game keeps
+running. The planner sees timestamped actions and game speech, including
+partial transcripts marked as provisional.
 The runner requires five valid levels per task and ten rounds for Cups,
 including rounds after a miss. See the continuous-ladder protocol in the
 MiniSkydive technical report, page 16. Never pool Survival scores with these.

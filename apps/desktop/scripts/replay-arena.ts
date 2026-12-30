@@ -1,6 +1,13 @@
-// Diagnostic for the local screen planner. Game decisions come only from
+// Diagnostic for the screen planner. Game decisions come only from
 // screenshots and transcribed sound. Never send input to the host desktop.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { screenRequest } from "@tedix/api-contract/utils/mac-control";
+import { execFileSync } from "node:child_process";
+import {
+	appendFileSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,28 +20,94 @@ const games =
 		" ",
 	);
 const [arena, output, model, port, ...subset] = process.argv.slice(2);
+const azure = port === "azure";
+const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
 if (
 	!arena ||
 	!output ||
 	!model ||
-	!Number.isInteger(Number(port)) ||
-	Number(port) < 1 ||
-	Number(port) > 65535 ||
+	(azure
+		? model !== "gpt-6.3-astra" || !/^[a-z0-9-]+$/i.test(resource)
+		: !Number.isInteger(Number(port)) ||
+			Number(port) < 1 ||
+			Number(port) > 65535) ||
 	tasks.some((id) => !games.includes(id)) ||
 	new Set(tasks).size !== tasks.length
 )
 	throw Error(
-		"Expected Arena directory, new output directory, model, localhost port and optional task names",
+		"Expected Arena directory, new output directory, model, localhost port or azure with AZURE_OPENAI_RESOURCE and optional task names",
 	);
 const url = pathToFileURL(resolve(arena, "index.html")).href + "?lang=en";
 const speech = macSpeech(join(import.meta.dirname, ".."));
 if ((await speech.languages(["en-US"]))["en-US"] !== "ready")
 	throw Error("Build mac-speech and enable on-device US English");
 mkdirSync(output);
-const plan = screenPlanner({
-	local: { provider: "compatible", port: Number(port), model },
-});
+let credential: { accessToken: string; expires_on: number } | undefined;
+function token() {
+	if (!credential || credential.expires_on * 1000 < Date.now() + 60000) {
+		credential = JSON.parse(
+			execFileSync(
+				"az",
+				[
+					"account",
+					"get-access-token",
+					"--resource",
+					"https://cognitiveservices.azure.com/",
+					"-o",
+					"json",
+				],
+				{ encoding: "utf8" },
+			),
+		);
+	}
+	if (!credential?.accessToken || !Number.isFinite(credential.expires_on))
+		throw Error("Azure CLI credential unavailable");
+	return credential.accessToken;
+}
+if (azure) token();
+const plan = screenPlanner(
+	azure
+		? {
+				async cloud(context, signal) {
+					const response = await fetch(
+						"https://" + resource + ".openai.azure.com/openai/v1/responses",
+						{
+							method: "POST",
+							redirect: "error",
+							signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+							headers: {
+								"Content-Type": "application/json",
+								Authorization: "Bearer " + token(),
+							},
+							body: JSON.stringify(screenRequest(context, "gpt-6.3-astra")),
+						},
+					);
+					if (!response.ok)
+						throw Error(
+							"Azure screen analysis failed (" + response.status + ")",
+						);
+					const result = (await response.json()) as {
+						model: string;
+						usage: unknown;
+						output: { content?: { type: string; text: string }[] }[];
+					};
+					appendFileSync(
+						join(output!, "usage.jsonl"),
+						JSON.stringify({ model: result.model, usage: result.usage }) + "\n",
+					);
+					if (result.model !== model) throw Error("Unexpected Azure model");
+					const text = result.output
+						.flatMap((o) => o.content ?? [])
+						.find((c) => c.type === "output_text")?.text;
+					if (!text) throw Error("No next action");
+					return text;
+				},
+			}
+		: {
+				local: { provider: "compatible", port: Number(port), model },
+			},
+);
 const width = 1366,
 	height = 768;
 const browser = await chromium.launch({
@@ -154,12 +227,23 @@ async function apply(
 async function play(page: Page, id: string) {
 	const cups = id === "cups";
 	page.setDefaultTimeout(8000);
-	let words = "",
+	let start = 0,
+		words = "",
+		partial = "",
+		heardAt = 0,
+		sentences = 0,
 		audio = 0,
 		closed = false;
 	const listener = speech.listen(["en-US"], (e) => {
-		if (e.type === "final" && e.text)
-			words = (words + " " + e.text).slice(-600);
+		if (e.type === "speech_started") heardAt = Date.now() - start;
+		if (e.type === "partial") partial = e.text;
+		if (e.type === "final") {
+			partial = "";
+			if (e.text) {
+				words = (words + "\n" + heardAt + "ms: " + e.text).slice(-600);
+				sentences++;
+			}
+		}
 		if (e.type === "closed") closed = true;
 	});
 	try {
@@ -197,11 +281,12 @@ async function play(page: Page, id: string) {
 		const prompt = await ui.locator("#prompt").inputValue();
 		await ui.locator(cups ? "#guideClose" : "#close").click();
 		await ui.locator(cups ? "#btnStart" : "#start").click();
-		const start = Date.now(),
-			history = ["Clicked Start. The timed task is running."],
+		start = Date.now();
+		const history = ["Clicked Start. The timed task is running."],
 			out = ui.locator(cups ? "#rDownload" : "#download");
 		const times: number[] = [];
-		let earlyDone = 0,
+		let invalidResponses = 0,
+			earlyDone = 0,
 			inputs = 0;
 		while (!(await out.isVisible())) {
 			if (closed || Date.now() - start > 15 * 60_000)
@@ -212,26 +297,40 @@ async function play(page: Page, id: string) {
 				"data:image/jpeg;base64," +
 				(await page.screenshot({ type: "jpeg" })).toString("base64");
 			const t = Date.now();
+			const heard =
+				words + (partial ? "\n" + heardAt + "ms (partial): " + partial : "");
 			const step = await plan(
 				{
 					frame,
-					task: prompt + (words ? "\nHeard in game:" + words : ""),
-					history: history.slice(-15),
+					task: prompt,
+					history: [
+						...history.slice(-15),
+						"Screen at " +
+							(t - start) +
+							"ms." +
+							(heard ? " Recent game audio:" + heard.slice(-800) : ""),
+					],
 					width,
 					height,
 				},
 				AbortSignal.timeout(30000),
-			);
+			).catch((error: unknown) => {
+				// A malformed answer costs the time spent on it. Never replay a
+				// stale frame or infer an action from an incomplete response.
+				if (!(error instanceof SyntaxError)) throw error;
+				invalidResponses++;
+				return { message: "invalid: incomplete JSON", action: undefined };
+			});
 			times.push(Date.now() - t);
 			if (await out.isVisible()) break;
 			if (step.action) {
 				await apply(page, step.action);
 				inputs++;
-				history.push(JSON.stringify(step.action));
+				history.push(Date.now() - start + "ms: " + JSON.stringify(step.action));
 			} else {
 				// Arena, not the planner, determines the end of a timed round.
 				if (step.message.startsWith("done:")) earlyDone++;
-				history.push(step.message);
+				history.push(Date.now() - start + "ms: " + step.message);
 				await sleep(200);
 			}
 		}
@@ -263,6 +362,8 @@ async function play(page: Page, id: string) {
 			score,
 			ms: Date.now() - start,
 			audio,
+			sentences,
+			invalidResponses,
 			inputs,
 			earlyDone,
 			times,
