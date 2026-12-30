@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { OsOutputCommentThread } from "@tedix/api-contract/schemas/os-output-comments";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -6,10 +7,11 @@ import { OutputCommentsPanel } from "./output-comments";
 import { toast } from "./kumo/toast";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 
-const { add, addFileComment, shareFile } = vi.hoisted(() => ({
+const { add, addFileComment, shareFile, addCollaborator } = vi.hoisted(() => ({
 	add: vi.fn(),
 	addFileComment: vi.fn(),
 	shareFile: vi.fn(),
+	addCollaborator: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
@@ -51,6 +53,7 @@ vi.mock("@/lib/api", async (original) => ({
 			},
 		},
 		osShares: { shares: { list: vi.fn(), people: { add: shareFile } } },
+		osCollaborators: { add: addCollaborator },
 		tedis: { list: vi.fn().mockResolvedValue({ data: [] }) },
 	},
 }));
@@ -58,6 +61,7 @@ afterEach(() => {
 	add.mockReset();
 	addFileComment.mockReset();
 	shareFile.mockReset();
+	addCollaborator.mockReset();
 	vi.restoreAllMocks();
 	sessionStorage.clear();
 });
@@ -295,6 +299,118 @@ it("orders file mentions by access and offers a file invitation only to a writer
 			person: "ada@example.test",
 			fileRole: "comment",
 		});
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("shows blocked tedis by the posted comment and adds only the selected tedi on request", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const body = "@Nova and @Finch, please check this.";
+	const render = (threads: OsOutputCommentThread[]) =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<OutputCommentsPanel
+					outputId="the-file"
+					threads={threads}
+					canComment
+					kind="document"
+					places={null}
+					lastPlaces={new Map()}
+					active={null}
+					writing={threads.length ? null : {}}
+					resolved={false}
+					setResolved={vi.fn()}
+					focus={vi.fn()}
+					refresh={vi.fn()}
+					close={vi.fn()}
+					begin={vi.fn()}
+					cancelWriting={vi.fn()}
+					posted={vi.fn()}
+				/>
+			</QueryClientProvider>,
+		);
+	try {
+		await act(async () => render([]));
+		addFileComment.mockResolvedValueOnce({
+			threadId: "comment",
+			commentId: "comment",
+			tedisCannotOpen: [
+				{
+					tediId: "nova",
+					name: "Nova",
+					reason: "workspace",
+					addToWorkspaceId: "home",
+				},
+				{ tediId: "finch", name: "Finch", reason: "workspace" },
+			],
+		});
+		const textarea = host.querySelector("textarea")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(textarea, body);
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => host.querySelector("form")!.requestSubmit());
+		await act(async () =>
+			render([
+				{
+					id: "comment",
+					anchor: {
+						kind: "text",
+						passage: { text: "This.", start: 0, before: "", after: "" },
+					},
+					present: true,
+					revision: 1,
+					resolvedAt: null,
+					resolvedByType: null,
+					resolvedById: null,
+					comments: [
+						{
+							id: "comment",
+							authorType: "user",
+							authorId: "owner",
+							authorName: "Owner",
+							body,
+							createdAt: "2026-12-30T00:00:00Z",
+							own: true,
+						},
+					],
+				},
+			]),
+		);
+		const thread = host.querySelector("li")!;
+		expect(thread.textContent).toContain(
+			"Nova cannot open this file and did not run.",
+		);
+		expect(thread.textContent).toContain(
+			"Finch cannot open this file and did not run. Ask someone who can share the workspace to add it.",
+		);
+		const buttons = [...thread.querySelectorAll("button")].filter((button) =>
+			button.textContent?.includes("to workspace"),
+		);
+		expect(buttons.map((button) => button.textContent)).toEqual([
+			"Add Nova to workspace (Can build)",
+		]);
+		expect(addCollaborator).not.toHaveBeenCalled();
+		addCollaborator.mockResolvedValue({});
+		await act(async () => buttons[0]?.click());
+		expect(addCollaborator).toHaveBeenCalledExactlyOnceWith({
+			workspaceId: "home",
+			tediId: "nova",
+			role: "build",
+		});
+		await vi.waitFor(() =>
+			expect(thread.textContent).toContain("Mention it again"),
+		);
+		expect(addFileComment).toHaveBeenCalledTimes(1);
 	} finally {
 		act(() => root.unmount());
 		host.remove();

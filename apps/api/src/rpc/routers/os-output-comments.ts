@@ -55,7 +55,11 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { sharedFileRole } from "../../lib/os-share-guest-access";
-import { requireDerivedRevisionAccess } from "./os-output-access";
+import {
+	canReadDerivedRevision,
+	requireDerivedRevisionAccess,
+} from "./os-output-access";
+import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireAudience, requireResource } from "./share-link-guards";
 import { suggesterOf } from "../../services/suggested-changes";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
@@ -84,7 +88,7 @@ export async function requireReadableOutput(
 				})
 			: undefined;
 	if (revision) await requireDerivedRevisionAccess(context, revision);
-	return { output, revision: revision?.revision ?? 0 };
+	return { output, revision: revision?.revision ?? 0, revisionRow: revision };
 }
 
 type Author = {
@@ -433,6 +437,64 @@ async function canShareCommentedFile(
 	}
 }
 
+async function fileMentionAccess(
+	context: BaseContext,
+	output: OsOutputRow,
+	revision: Awaited<ReturnType<typeof requireReadableOutput>>["revisionRow"],
+	tediId: string,
+): Promise<"readable" | "workspace" | "file"> {
+	const { organizationId, workspaceId } = output;
+	if (!workspaceId || revision?.outputId !== output.id) return "file";
+	// The mention starts an autonomous turn. It inherits neither the writer's
+	// identity nor any of the writer's file or source grants.
+	const [role, sourcesReadable] = await Promise.all([
+		readWorkspaceRuntimeRole(
+			context.db,
+			{ organizationId, workspaceId },
+			{ actorKind: "tedi", actorId: tediId },
+		),
+		canReadDerivedRevision(
+			{
+				db: context.db,
+				env: context.env,
+				authType: "tedi",
+				organizationId,
+				tediId,
+				headers: new Headers(),
+				url: context.url,
+				rateLimiter: context.rateLimiter,
+			},
+			revision,
+		),
+	]);
+	if (!sourcesReadable) return "file";
+	return role === "build" ? "readable" : "workspace";
+}
+
+async function canAddTediToWorkspace(
+	context: BaseContext,
+	workspaceId: string,
+) {
+	if (context.authType !== "user") return false;
+	try {
+		await requireWorkspaceCollaboratorAccess(
+			context,
+			workspaceId,
+			"sharing.write",
+			{ collaborators: false },
+		);
+		return true;
+	} catch (error) {
+		if (
+			error instanceof ORPCError &&
+			(error.code === ErrorCodes.NOT_FOUND ||
+				error.code === ErrorCodes.FORBIDDEN)
+		)
+			return false;
+		throw error;
+	}
+}
+
 /** Best effort: the comment is saved either way. `recordFileMentionOutcome` posts the answer. */
 function wakeTedi(
 	context: BaseContext,
@@ -493,7 +555,7 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
 		const db = queryDb(context);
-		const { output, revision } = await requireReadableOutput(
+		const { output, revision, revisionRow } = await requireReadableOutput(
 			context,
 			input.outputId,
 		);
@@ -546,10 +608,43 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 				thread,
 			),
 		]);
-		const canShareFile =
+		const workspaceId = output.workspaceId;
+		const [tediAccess, canShareFile] = await Promise.all([
+			Promise.all(
+				tedis.map(async (tedi) => ({
+					tedi,
+					access: await fileMentionAccess(
+						context,
+						output,
+						revisionRow,
+						tedi.id,
+					),
+				})),
+			),
 			cannotOpen.length > 0 &&
-			byPerson &&
-			(await canShareCommentedFile(context, output));
+				byPerson &&
+				canShareCommentedFile(context, output),
+		]);
+		const addToWorkspaceId =
+			workspaceId &&
+			tediAccess.some(({ access }) => access === "workspace") &&
+			(await canAddTediToWorkspace(context, workspaceId))
+				? workspaceId
+				: undefined;
+		const tedisCannotOpen = tediAccess.flatMap(({ tedi, access }) =>
+			access === "readable"
+				? []
+				: [
+						{
+							tediId: tedi.id,
+							name: tedi.displayName || tedi.name,
+							reason: access,
+							...(access === "workspace" && addToWorkspaceId
+								? { addToWorkspaceId }
+								: {}),
+						},
+					],
+		);
 		await addOutputComment(
 			db,
 			{
@@ -570,17 +665,19 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 					.filter(Boolean)
 					.join(": ")
 			: "";
-		for (const tedi of tedis)
-			wakeTedi(
-				context,
-				output,
-				{ id, threadId, body: input.body, about: quoted },
-				tedi,
-			);
+		for (const { tedi, access } of tediAccess)
+			if (access === "readable")
+				wakeTedi(
+					context,
+					output,
+					{ id, threadId, body: input.body, about: quoted },
+					tedi,
+				);
 		return {
 			threadId,
 			commentId: id,
 			...(cannotOpen.length ? { cannotOpen, canShareFile } : {}),
+			...(tedisCannotOpen.length ? { tedisCannotOpen } : {}),
 		};
 	},
 );

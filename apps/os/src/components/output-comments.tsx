@@ -25,7 +25,7 @@ import type { EditorCommentsState } from "@/gadgets/editor-comments";
 import { osApi } from "@/lib/api";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { subscribeOutputLive } from "@/lib/output-live-channel";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -299,11 +299,19 @@ export function useOutputComments({
 }
 
 type PanelProps = NonNullable<ReturnType<typeof useOutputComments>["panel"]>;
+type TediMentionWarnings = NonNullable<
+	Awaited<
+		ReturnType<typeof osApi.osWorkspaces.outputs.addComment>
+	>["tedisCannotOpen"]
+>;
 
 /** Beside the file on a wide screen, below it on a phone. */
 export function OutputCommentsPanel(props: PanelProps) {
 	const { threads, kind, places, resolved, writing, outputId } = props;
 	const client = useQueryClient();
+	const [mentionWarnings, setMentionWarnings] = useState<
+		Record<string, TediMentionWarnings>
+	>({});
 	const people = useChatMentionPeople(props.canComment);
 	const accessOptions = osQuery.osWorkspaces.outputs.listComments.queryOptions({
 		input: { outputId, mentionUserIds: people.map(({ id }) => id).sort() },
@@ -337,13 +345,18 @@ export function OutputCommentsPanel(props: PanelProps) {
 		{ text, pickedMentions }: PostedComment,
 		about: { threadId: string } | Pick<Writing, "passage" | "cells" | "slide">,
 	) => {
-		const { threadId, cannotOpen, canShareFile } =
+		const { threadId, commentId, cannotOpen, canShareFile, tedisCannotOpen } =
 			await osApi.osWorkspaces.outputs.addComment({
 				outputId: props.outputId,
 				...about,
 				body: text,
 				...(pickedMentions.length ? { pickedMentions } : {}),
 			});
+		if (tedisCannotOpen?.length)
+			setMentionWarnings((current) => ({
+				...current,
+				[commentId]: tedisCannotOpen,
+			}));
 		for (const id of cannotOpen ?? []) {
 			const person = people.find((candidate) => candidate.id === id);
 			const pick = pickedMentions.find(({ userId }) => userId === id);
@@ -482,6 +495,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 								present={present(thread)}
 								active={thread.id === props.active}
 								panel={props}
+								mentionWarnings={mentionWarnings}
 								mentionPeople={mentionPeople}
 								reply={(comment) => add(comment, { threadId: thread.id })}
 							/>
@@ -551,6 +565,7 @@ function Thread({
 	present,
 	active,
 	panel,
+	mentionWarnings,
 	mentionPeople,
 	reply,
 }: {
@@ -560,6 +575,7 @@ function Thread({
 	present: boolean;
 	active: boolean;
 	panel: PanelProps;
+	mentionWarnings: Record<string, TediMentionWarnings>;
 	mentionPeople: NonNullable<
 		React.ComponentProps<typeof CommentComposer>["mentionPeople"]
 	>;
@@ -612,6 +628,7 @@ function Thread({
 					key={comment.id}
 					comment={comment}
 					outputId={panel.outputId}
+					mentionWarnings={mentionWarnings[comment.id]}
 					canDelete={
 						panel.canComment && !!comment.own && (index > 0 || onlyMine)
 					}
@@ -662,14 +679,71 @@ function Thread({
 	);
 }
 
+function TediMentionWarning({
+	warning,
+}: {
+	warning: TediMentionWarnings[number];
+}) {
+	const { tediId, addToWorkspaceId, reason } = warning;
+	const name = sanitizeUntrustedText(warning.name);
+	const client = useQueryClient();
+	const add = useMutation({
+		mutationFn: (workspaceId: string) =>
+			osApi.osCollaborators.add({ workspaceId, tediId, role: "build" }),
+		onSuccess: () =>
+			client.invalidateQueries({ queryKey: osQueryKeys.collaborators() }),
+	});
+	return (
+		<div className="grid justify-items-start gap-1">
+			<Text
+				as="p"
+				role="caption"
+				tone="secondary"
+				className="m-0"
+				aria-live="polite"
+			>
+				{add.isSuccess
+					? `${name} was added to the workspace. Mention it again to ask for an answer.`
+					: `${name} cannot open this file and did not run.`}
+				{!addToWorkspaceId && reason === "workspace"
+					? " Ask someone who can share the workspace to add it."
+					: ""}
+			</Text>
+			{addToWorkspaceId && !add.isSuccess ? (
+				<Button
+					size="xs"
+					variant="secondary"
+					loading={add.isPending}
+					onClick={() => add.mutate(addToWorkspaceId)}
+				>
+					Add {name} to workspace (Can build)
+				</Button>
+			) : null}
+			{add.isError ? (
+				<Text
+					as="p"
+					role="caption"
+					tone="secondary"
+					className="m-0"
+					aria-live="polite"
+				>
+					{errorMessage(add.error, "Couldn't add the tedi to the workspace.")}
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
 function Comment({
 	comment,
 	outputId,
+	mentionWarnings,
 	canDelete,
 	refresh,
 }: {
 	comment: OsOutputComment;
 	outputId: string;
+	mentionWarnings?: TediMentionWarnings;
 	canDelete: boolean;
 	refresh: () => Promise<unknown>;
 }) {
@@ -711,6 +785,9 @@ function Comment({
 				<Text as="p" className="m-0 whitespace-pre-wrap wrap-anywhere">
 					{sanitizeUntrustedText(comment.body)}
 				</Text>
+				{mentionWarnings?.map((warning) => (
+					<TediMentionWarning key={warning.tediId} warning={warning} />
+				))}
 				{canDelete ? (
 					<div className="-ms-1.5 flex gap-1">
 						{confirming ? (

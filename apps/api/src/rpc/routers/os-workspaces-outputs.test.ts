@@ -25,6 +25,7 @@ import {
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { RPCHandler } from "@orpc/server/fetch";
+import { createRouterClient } from "@orpc/server";
 import {
 	osOutputRevisions,
 	osOutputs,
@@ -45,10 +46,12 @@ import {
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import { fileMentionRequestId } from "../../jobs/tedi-context-wake";
 import { recordFileMentionOutcome } from "./os-output-mention-reply";
+import { osCollaboratorsContractRouter } from "./os-collaborators";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
 
 import { createEnv } from "./__tests__/os-workspaces-env";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
 	workspaceClient,
 	userContext,
@@ -1787,7 +1790,7 @@ describe("outputs", () => {
 
 	// A run's ids are the caller's choice: without the mention check, any run
 	// could write under a tedi's name in someone else's file.
-	it("answers a file mention once in its thread, and only for a comment that names the tedi", async () => {
+	it("starts file mentions only with access and answers once in the right thread", async () => {
 		const { db, engine } = c.env;
 		await engine.exec(signInIdentities({ "user-1": "user-1" }));
 		const tediId = crypto.randomUUID();
@@ -1796,11 +1799,17 @@ describe("outputs", () => {
 			organizationId: "org-1",
 			name: "Nova",
 			slug: "nova",
+			scope: "organization",
 			runtimeProfileId: "fixture-runtime",
 			status: "active",
 		});
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Harbour plans",
+			visibility: "private",
+		});
+		const workspaceId = workspace.id;
 		const { output } = await c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
+			workspaceId,
 			kind: "document",
 			title: "Harbour",
 			content: "The lighthouse has 41 steps.",
@@ -1811,6 +1820,52 @@ describe("outputs", () => {
 			organizationId: "org-1",
 			sub: "user-1",
 		});
+		const fetch = vi
+			.spyOn(c.env.TEDI_SERVICE, "fetch")
+			.mockImplementation(async () =>
+				Response.json({ accepted: true, run_id: "test-run" }, { status: 202 }),
+			);
+		const ownerSharing = createRouterClient(osCollaboratorsContractRouter, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const nova = workspaceClient({
+			context: {
+				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+				authType: "tedi",
+				tediId,
+				tediScopes: ["apps:read"],
+			},
+		}).outputs;
+		await expect(nova.get({ outputId })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		const ask = (body: string) =>
+			c.org1.outputs.addComment({ outputId, passage: "41 steps", body });
+		const blocked = await ask("@Nova can you read this?");
+		expect(blocked.tedisCannotOpen).toEqual([
+			{
+				tediId,
+				name: "Nova",
+				reason: "workspace",
+				addToWorkspaceId: workspaceId,
+			},
+		]);
+		expect(fetch).not.toHaveBeenCalled();
+		await ownerSharing.add({ workspaceId, tediId, role: "build" });
+		expect(fetch).not.toHaveBeenCalled();
+		expect((await nova.get({ outputId })).output.id).toBe(outputId);
+
+		// Workspace access alone cannot authorize a file's protected sources.
+		mocks.authorizeDerivedOutputSources
+			.mockResolvedValueOnce(true)
+			.mockResolvedValueOnce(false);
+		const protectedMention = await ask("@Nova can you read the sources?");
+		expect(protectedMention.tedisCannotOpen).toEqual([
+			{ tediId, name: "Nova", reason: "file" },
+		]);
+		expect(fetch).not.toHaveBeenCalled();
+
 		const report = (
 			commentId: string,
 			kind: "message.completed" | "run.failed",
@@ -1837,11 +1892,23 @@ describe("outputs", () => {
 				),
 			);
 		const reply = { role: "assistant", content: "It has 41 steps." };
-		const ask = (body: string) =>
-			c.org1.outputs.addComment({ outputId, passage: "41 steps", body });
 		const plain = await ask("How many steps?");
 		const asked = await ask("@Nova how many steps?");
 		const failed = await ask("@Nova and how tall?");
+		expect(asked.tedisCannotOpen).toBeUndefined();
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+		const requests = await Promise.all(
+			fetch.mock.calls.map(([request]) => (request as Request).json()),
+		);
+		expect(requests).toEqual(
+			expect.arrayContaining(
+				[asked, failed].map(({ commentId }) =>
+					expect.objectContaining({
+						client_request_id: fileMentionRequestId(commentId, tediId),
+					}),
+				),
+			),
+		);
 
 		await report(plain.commentId, "message.completed", reply);
 		await report(asked.commentId, "message.completed", reply, "other-file");
@@ -1862,6 +1929,9 @@ describe("outputs", () => {
 				.find((thread) => thread.id === id)!
 				.comments.map(({ authorType, body }) => [authorType, body]);
 		expect(bodies(plain.threadId)).toEqual([["user", "How many steps?"]]);
+		expect(bodies(blocked.threadId)).toEqual([
+			["user", "@Nova can you read this?"],
+		]);
 		expect(bodies(asked.threadId)).toEqual([
 			["user", "@Nova how many steps?"],
 			["tedi", "It has 41 steps."],
