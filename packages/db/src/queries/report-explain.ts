@@ -3,10 +3,11 @@
  * run once, to show its plan and where its time goes.
  */
 
-import { desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import { billingAccounts } from "../schema-pg/tables/billing";
+import { workItems } from "../schema-pg/tables/work";
 import { workspaceFeedCursors } from "../schema-pg/tables/workspaces";
 import { buildOrgMeterUsageReads } from "./billing/meters";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
@@ -15,6 +16,7 @@ import { buildMemoryHealthReads } from "./memory-graph/health";
 import { buildAttentionSourceStatements } from "./work-attention";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
+import { buildDeadlineDecisionCandidates } from "./work-items/deadline-decisions";
 import {
 	buildRoutingOutcomesQuery,
 	buildRoutingSpendQuery,
@@ -187,7 +189,32 @@ export async function explainPageReads(
 	for (const [name, query] of usage)
 		if (query)
 			usagePlans.push({ name, plan: await measureReportQuery(db, query) });
+	// Reports run as an agent. Use a recent Work owner's actual scope instead
+	// of explaining an empty lookup for the runner's identity.
+	const [owner] = await db
+		.select({ userId: workItems.accountableOwnerId })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, input.orgId),
+				eq(workItems.accountableOwnerType, "user"),
+				isNotNull(workItems.accountableOwnerId),
+			),
+		)
+		.orderBy(desc(workItems.createdAt))
+		.limit(1);
 	return [
+		{
+			name: "deadline_decision_candidates",
+			plan: await measureReportQuery(
+				db,
+				buildDeadlineDecisionCandidates(
+					db,
+					{ orgId: input.orgId, userId: owner?.userId ?? "report" },
+					input.now,
+				),
+			),
+		},
 		{
 			name: "routing_outcomes_30d",
 			plan: await measureReportQuery(

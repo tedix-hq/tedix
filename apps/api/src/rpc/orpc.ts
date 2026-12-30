@@ -5,6 +5,7 @@
 
 /// <reference path="../../worker-configuration.d.ts" />
 
+import { coreStoreStats } from "@tedix/db/core-store/scope";
 import {
 	D1ReadTimeoutError,
 	isPostgresUnavailable,
@@ -252,6 +253,8 @@ export async function logProcedureCall(options: {
 	const route = path.join(".");
 	const measuresSessionAuth =
 		route === "externalAgentIdentity.resolveSessionAuth";
+	const measuresDecisionRefresh =
+		route === "workInteractions.refreshDecisionSources";
 	// Keep the full-panel latency sample distinct from cheaper projections.
 	const input = options.input;
 	const view =
@@ -292,12 +295,15 @@ export async function logProcedureCall(options: {
 			console.log(`[oRPC] ${route} - Completed in ${Date.now() - start}ms`);
 		else {
 			const current = metrics();
-			if (attentionView || sampled)
+			if (attentionView || sampled || measuresDecisionRefresh)
 				console.log("[oRPC] procedure", {
 					...current,
 					status: "ok",
 					code: "OK",
 					sampleRate: sampled ? 0.01 : 1,
+					...(measuresDecisionRefresh && {
+						dbStatements: coreStoreStats()?.queries,
+					}),
 					...(current.durationMs >= 2_000 ? { heavy: true } : {}),
 				});
 		}

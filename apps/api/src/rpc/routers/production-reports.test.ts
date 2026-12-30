@@ -233,6 +233,10 @@ describe("production reports", () => {
 		expect(
 			result.rows.filter((row) => String(row.statement).startsWith("billing_")),
 		).toHaveLength(7);
+		expect(result.rows).toContainEqual({
+			statement: "deadline_decision_candidates",
+			plan: expect.any(Array),
+		});
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
 		).toBe(true);

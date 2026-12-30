@@ -13,7 +13,6 @@ import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { WorkControlError, requireWorkItem } from "./factory-validation";
 import {
-	getDeadlineDecision,
 	listDueWorkInteractionReviews,
 	listUnreviewableInteractionIds,
 	recordWorkInteractionReviewWake,
@@ -23,7 +22,6 @@ import { getWorkInteraction } from "./interaction-reads";
 
 // Keep the existing interaction-reviews package subpath compatible.
 export {
-	getDeadlineDecision,
 	listDueWorkInteractionReviews,
 	listUnreviewableInteractionIds,
 	recordWorkInteractionReviewWake,
