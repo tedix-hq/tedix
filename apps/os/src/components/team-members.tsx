@@ -366,19 +366,23 @@ function TeamMembersPanelBody({
 		<>
 			<ListLayout
 				toolbarProps={{
-					className: "flex-row flex-wrap items-center justify-between",
+					className: "block lg:block",
 				}}
 				toolbar={
-					<>
-						<TeamMemberFilters
-							search={search}
-							onSearchChange={(value) => {
-								setSearch(value);
-								if (page > 1) onPageChange(1);
-							}}
-							filters={filters}
-							onFiltersChange={onFiltersChange}
-						/>
+					<TeamMemberFilters
+						total={
+							membersQuery.isPlaceholderData || search.trim() !== searched
+								? undefined
+								: total
+						}
+						search={search}
+						onSearchChange={(value) => {
+							setSearch(value);
+							if (page > 1) onPageChange(1);
+						}}
+						filters={filters}
+						onFiltersChange={onFiltersChange}
+					>
 						<div className="flex items-center gap-2">
 							<Tooltip>
 								<TooltipTrigger
@@ -417,7 +421,7 @@ function TeamMembersPanelBody({
 								</PageAction>
 							) : null}
 						</div>
-					</>
+					</TeamMemberFilters>
 				}
 			>
 				<div className="@container">
@@ -453,7 +457,11 @@ function TeamMembersPanelBody({
 					{members.length === 0 ? (
 						filtered ? (
 							<ListNoMatches
-								title="No members match these filters"
+								title={
+									filters.status === "invited" && !filters.role && !searched
+										? "No pending invitations"
+										: "No members match these filters"
+								}
 								description="Try another name, role or status."
 								onClear={() => {
 									setSearch("");

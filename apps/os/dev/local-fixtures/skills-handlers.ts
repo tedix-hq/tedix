@@ -146,6 +146,17 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	}),
 
 	// --- skills + workflows ---
+	"skills/auditLowQuality": (input?: { limit?: number; offset?: number }) => ({
+		applied: false,
+		archivedCount: 0,
+		candidates: [],
+		limit: input?.limit ?? 50,
+		offset: input?.offset ?? 0,
+		ownership: "all",
+		scanned: SKILLS.length,
+		total: 0,
+		warnings: [],
+	}),
 	"skills/listByOrg": (
 		input:
 			| {

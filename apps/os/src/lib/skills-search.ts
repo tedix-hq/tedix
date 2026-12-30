@@ -9,7 +9,7 @@ export const SKILLS_SECTION_IDS = [
 ] as const;
 export const SKILLS_PAGE_SIZE = 20;
 export const SKILL_CATALOG_VIEWS = ["reusable", "lessons", "scripts"] as const;
-export const SKILL_LIST_FILTERS = ["all", "low-quality"] as const;
+export const SKILL_LIST_FILTERS = ["all", "archived", "low-quality"] as const;
 export const SKILL_GROUPINGS = ["none", "folder"] as const;
 export type SkillsSection = (typeof SKILLS_SECTION_IDS)[number];
 
@@ -37,4 +37,10 @@ export function validateSkillsSearch(
 	search: Partial<SkillsSearch> & SearchSchemaInput,
 ): SkillsSearch {
 	return skillsSearchSchema.parse(search);
+}
+
+export function skillArchiveFilter(search: SkillsSearch) {
+	return search.filter === "archived"
+		? { lifecycleState: "archived" as const }
+		: { excludeArchived: !search.showArchived };
 }

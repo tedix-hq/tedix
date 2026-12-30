@@ -14,6 +14,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { NewSkillDialog } from "@/components/new-skill-dialog";
 import { KumoSelect } from "@/components/kumo/select";
+import { FilterButtons } from "./status-filters";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { Collection, PageSection } from "@/components/kumo/page";
@@ -61,6 +62,7 @@ import {
 	SKILL_GROUPINGS,
 	SKILLS_PAGE_SIZE,
 	SKILLS_SECTIONS,
+	skillArchiveFilter,
 	skillsSearchSchema,
 	type SkillsSearch,
 } from "@/lib/skills-search";
@@ -91,9 +93,11 @@ export function SkillsPage({
 		section === "skills" && search.filter === "low-quality" && canManage;
 	const listFilter: SkillListFilter = lowQuality
 		? "low-quality"
-		: search.showArchived
+		: search.filter === "archived"
 			? "archived"
-			: "current";
+			: search.showArchived
+				? "combined"
+				: "current";
 	const queryClient = useQueryClient();
 	const restore = useMutation({
 		mutationFn: (skill: SkillEntry) => osApi.skills.restore({ id: skill.id }),
@@ -114,7 +118,7 @@ export function SkillsPage({
 	const skills = useQuery({
 		...skillCatalogQueryOptions({
 			...input,
-			excludeArchived: !search.showArchived,
+			...skillArchiveFilter(search),
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
@@ -130,7 +134,7 @@ export function SkillsPage({
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
-		enabled: section === "skills" && !lowQuality,
+		enabled: section === "skills" && !lowQuality && listFilter !== "archived",
 	});
 	const linkageDefinitions = useQuery({
 		...workflowDefinitionsQueryOptions({
@@ -232,6 +236,35 @@ export function SkillsPage({
 								search.groupBy !== "none" || search.catalogView !== "reusable"
 							}
 						>
+							{section === "skills" && (
+								<div className="mb-2">
+									<FilterButtons<SkillListFilter>
+										label="Show skills"
+										value={listFilter}
+										options={SKILL_LIST_FILTER_OPTIONS.filter(
+											(filter) => filter !== "low-quality" || canManage,
+										).map((filter) => ({
+											value: filter,
+											label: SKILL_LIST_FILTER_LABELS[filter],
+											count:
+												filter === "archived" && !lowQuality
+													? (listFilter === "archived" ? skills : archived).data
+															?.total
+													: undefined,
+										}))}
+										onChange={(filter) =>
+											onSearchChange({
+												filter:
+													filter === "low-quality" || filter === "archived"
+														? filter
+														: "all",
+												showArchived: filter === "combined",
+												page: 1,
+											})
+										}
+									/>
+								</div>
+							)}
 							<div className="flex flex-wrap items-center gap-2">
 								{lowQuality ? null : (
 									<SearchInput
@@ -255,42 +288,11 @@ export function SkillsPage({
 										}
 									/>
 								)}
-								{section === "skills" ? (
-									<>
-										<KumoSelect
-											aria-label="Show"
-											className="max-w-56"
-											value={listFilter}
-											renderValue={(filter) =>
-												filter === "archived" && archived.data
-													? `${SKILL_LIST_FILTER_LABELS.archived} (${formatCount(archived.data.total)})`
-													: SKILL_LIST_FILTER_LABELS[filter]
-											}
-											onValueChange={(filter) => {
-												if (!filter) return;
-												onSearchChange({
-													filter:
-														filter === "low-quality" ? "low-quality" : "all",
-													showArchived: filter === "archived",
-													page: 1,
-												});
-											}}
-										>
-											{SKILL_LIST_FILTER_OPTIONS.filter(
-												(filter) => filter !== "low-quality" || canManage,
-											).map((filter) => (
-												<KumoSelect.Option key={filter} value={filter}>
-													{SKILL_LIST_FILTER_LABELS[filter]}
-												</KumoSelect.Option>
-											))}
-										</KumoSelect>
-										{!lowQuality ? (
-											<CollapsibleDefaultTrigger>
-												List options
-											</CollapsibleDefaultTrigger>
-										) : null}
-									</>
-								) : null}
+								{section === "skills" && !lowQuality && (
+									<CollapsibleDefaultTrigger>
+										List options
+									</CollapsibleDefaultTrigger>
+								)}
 							</div>
 							{section === "skills" && !lowQuality ? (
 								<CollapsibleDefaultContent>
@@ -361,7 +363,16 @@ export function SkillsPage({
 									label="skills"
 									isEmpty={skillEntries.length === 0}
 									empty={
-										search.q || search.catalogView !== "reusable" ? (
+										listFilter === "archived" ? (
+											<ListEmpty
+												title={
+													search.q
+														? "No matching archived skills"
+														: "No archived skills"
+												}
+												description="Choose Current to see skills in use."
+											/>
+										) : search.q || search.catalogView !== "reusable" ? (
 											<ListEmpty
 												title="No matching skills"
 												description="Try another search, or show every skill."

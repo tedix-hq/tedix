@@ -16,16 +16,22 @@ export const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> =
 		scripts: "One-off scripts",
 	};
 
-export type SkillListFilter = "current" | "archived" | "low-quality";
+export type SkillListFilter =
+	| "current"
+	| "combined"
+	| "archived"
+	| "low-quality";
 export const SKILL_LIST_FILTER_OPTIONS: readonly SkillListFilter[] = [
 	"current",
 	"archived",
+	"combined",
 	"low-quality",
 ];
 export const SKILL_LIST_FILTER_LABELS: Record<SkillListFilter, string> = {
-	current: "Current skills",
-	archived: "Including archived",
-	"low-quality": "Low quality",
+	current: "Current",
+	archived: "Archived",
+	combined: "All skills",
+	"low-quality": "Quality issues",
 };
 export const SKILL_GROUPING_LABELS: Record<SkillsSearch["groupBy"], string> = {
 	none: "No grouping",

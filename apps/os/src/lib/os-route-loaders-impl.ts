@@ -64,7 +64,11 @@ import {
 	workRunningAttemptsQueryOptions,
 } from "@/lib/query-options/work-operations";
 import { sidebarAppQueryOptions } from "@/lib/query-options/workspace-apps";
-import { SKILLS_PAGE_SIZE, type SkillsSearch } from "@/lib/skills-search";
+import {
+	SKILLS_PAGE_SIZE,
+	skillArchiveFilter,
+	type SkillsSearch,
+} from "@/lib/skills-search";
 import type { CatalogRouteSearch } from "@/lib/catalog-search";
 import { catalogListInput } from "@/lib/catalog-search";
 import {
@@ -236,7 +240,7 @@ export async function prefetchSkillsRoute(
 						skillCatalogQueryOptions({
 							...input,
 							query: search.q.trim() || undefined,
-							excludeArchived: !search.showArchived,
+							...skillArchiveFilter(search),
 							excludeImprovements: true,
 							catalogView: search.catalogView,
 						}),
