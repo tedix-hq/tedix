@@ -132,6 +132,27 @@ export interface ModelOffer {
 }
 
 const setup = document.getElementById("setup")!;
+const german = navigator.language.split("-")[0] === "de";
+function wording(en: string, de: string) {
+	return german ? de : en;
+}
+if (german) {
+	setup.lang = "de";
+	document.querySelector<HTMLInputElement>("#resource")!.placeholder =
+		"Name aus Azure AI Foundry";
+	document
+		.getElementById("prompt")!
+		.setAttribute("aria-label", "Aufgabe für den Mac");
+	for (const node of document.querySelectorAll<HTMLElement>("[data-de]")) {
+		node.lang = "de";
+		node.textContent = node.dataset.de!;
+	}
+	document.querySelector<HTMLTextAreaElement>("#prompt")!.placeholder =
+		"Oder tippe eine Aufgabe wie „Öffne den Rechner“";
+	document
+		.getElementById("hide")!
+		.setAttribute("aria-label", "App oder Fenster ausblenden");
+}
 const label = document.getElementById("label")!;
 const caption = document.getElementById("caption")!;
 const openJob = document.querySelector<HTMLButtonElement>("#open-job")!;
@@ -283,12 +304,24 @@ function offerModel(offer?: ModelOffer) {
 	if (!offer) return;
 	const { from, name, size } = offer;
 	offerText.textContent = {
-		ollama: `No model here can read your screen yet. ${name} can. The download is ${size}.`,
-		lmstudio: `No model here can read your screen yet. In LM Studio, search for ${name} and download it, then come back.`,
-		nobody: `To work without internet, Control Mac needs Ollama, a free app that runs models on your Mac. Install and open it, then come back to download ${name} (${size}).`,
+		ollama: wording(
+			`No model here can read your screen yet. ${name} can. The download is ${size}.`,
+			`Lade ${name} herunter, damit das Modell deinen Bildschirm lesen kann (${size}).`,
+		),
+		lmstudio: wording(
+			`No model here can read your screen yet. In LM Studio, search for ${name} and download it, then come back.`,
+			`Suche in LM Studio nach ${name}. Lade das Modell herunter und komm dann zurück.`,
+		),
+		nobody: wording(
+			`To work without internet, Control Mac needs Ollama, a free app that runs models on your Mac. Install and open it, then come back to download ${name} (${size}).`,
+			`Installiere und öffne die kostenlose App Ollama, um offline zu arbeiten. Lade anschließend hier ${name} herunter (${size}).`,
+		),
 	}[from];
 	offerButton.hidden = from === "lmstudio";
-	offerButton.textContent = from === "ollama" ? "Download" : "Get Ollama";
+	offerButton.textContent =
+		from === "ollama"
+			? wording("Download", "Herunterladen")
+			: wording("Get Ollama", "Ollama holen");
 	offerButton.onclick = () =>
 		from === "ollama" ? void download(offer) : void macVoice.getOllama();
 }
@@ -296,8 +329,11 @@ async function download(offer: ModelOffer) {
 	downloading = true;
 	offerBar.value = 0;
 	offerBar.hidden = false;
-	offerText.textContent = `Downloading ${offer.name} · 0 % of ${offer.size}. Keep Control Mac open.`;
-	offerButton.textContent = "Cancel";
+	offerText.textContent = wording(
+		`Downloading ${offer.name} · 0 % of ${offer.size}. Keep Control Mac open.`,
+		`${offer.name} wird geladen · 0 % von ${offer.size}. Lass Control Mac geöffnet.`,
+	);
+	offerButton.textContent = wording("Cancel", "Abbrechen");
 	offerButton.onclick = () => void macVoice.cancelDownload();
 	const result = await macVoice.download().catch(() => "Try again.");
 	downloading = false;
@@ -308,7 +344,9 @@ async function download(offer: ModelOffer) {
 		return;
 	}
 	await findModels();
-	hint.textContent = model.value ? `${offer.name} is ready.` : "";
+	hint.textContent = model.value
+		? wording(`${offer.name} is ready.`, `${offer.name} ist bereit.`)
+		: "";
 }
 macVoice.downloading((part) => {
 	if (!downloading) return;
@@ -340,14 +378,21 @@ function configure() {
 		document.getElementById("scopeChoice")!.hidden =
 			true;
 	settings.hidden = false;
+	if (hide.size)
+		document.querySelector<HTMLDetailsElement>("#hiding")!.open = true;
 	void listHideable();
 	hint.textContent = "";
-	(cloud ? capture : model).focus();
+	capture.focus();
+	setup.scrollTop = 0;
 }
 customize.onclick = configure;
 save.onclick = async () => {
+	setup.scrollTop = 0;
 	if (capture.disabled || capture.value === "pick") {
-		hint.textContent = "Select a window or the main display.";
+		hint.textContent = wording(
+			"Select a window or display.",
+			"Wähle ein Fenster oder einen Bildschirm.",
+		);
 		return;
 	}
 	save.disabled = true;
@@ -364,8 +409,14 @@ save.onclick = async () => {
 			}))
 		) {
 			hint.textContent = model.value
-				? "Start your local model and reopen Control Mac."
-				: "Enter your Azure resource name or select a local model.";
+				? wording(
+						"Start your local model and reopen Control Mac.",
+						"Starte das lokale Modell und öffne Control Mac erneut.",
+					)
+				: wording(
+						"Enter your Azure resource name or select a local model.",
+						"Gib den Azure-Ressourcennamen ein oder wähle ein lokales Modell.",
+					);
 			return;
 		}
 		settings.hidden = true;
@@ -375,7 +426,10 @@ save.onclick = async () => {
 			!document.getElementById("scopeName")!.textContent;
 		await access(false);
 	} catch {
-		hint.textContent = "Could not save your settings.";
+		hint.textContent = wording(
+			"Could not save your settings.",
+			"Die Einstellungen konnten nicht gespeichert werden.",
+		);
 	} finally {
 		save.disabled = false;
 	}
@@ -387,7 +441,13 @@ function showHidden() {
 		...[...hide].map(([key, name]) => {
 			const button = document.createElement("button");
 			button.textContent = `${name} ✕`;
-			button.setAttribute("aria-label", `Show ${name} in the picture again`);
+			button.setAttribute(
+				"aria-label",
+				wording(
+					`Show ${name} in the picture again`,
+					`${name} wieder einblenden`,
+				),
+			);
 			button.onclick = () => {
 				hide.delete(key);
 				showHidden();
@@ -442,13 +502,24 @@ capture.onchange = async () => {
 		for (const option of [...capture.options])
 			if (option.value && !option.value.startsWith(DISPLAY)) option.remove();
 		for (const [id, title] of options) capture.add(new Option(title, id));
-		capture.add(new Option("Refresh window list…", "pick"));
+		capture.add(
+			new Option(
+				wording("Refresh window list…", "Fensterliste aktualisieren…"),
+				"pick",
+			),
+		);
 		capture.value = "pick";
 		hint.textContent = options.length
-			? "Choose a window to share."
-			: "No windows available. Check Screen Recording permission.";
+			? wording("Choose a window to share.", "Wähle ein Fenster zum Teilen.")
+			: wording(
+					"No windows available. Check Screen Recording permission.",
+					"Keine Fenster verfügbar. Prüfe die Berechtigung zur Bildschirmaufnahme.",
+				);
 	} catch {
-		hint.textContent = `Could not list windows. Check Screen & System Audio Recording for ${macVoice.desktopName}, then reopen the app.`;
+		hint.textContent = wording(
+			`Could not list windows. Check Screen & System Audio Recording for ${macVoice.desktopName}, then reopen the app.`,
+			`Prüfe die Berechtigung für Bildschirm- und Systemaudioaufnahme für ${macVoice.desktopName} und öffne die App erneut.`,
+		);
 	} finally {
 		capture.disabled = false;
 	}
@@ -1275,8 +1346,10 @@ async function share(task?: string) {
 	if (!cloud && !model.value && !resource.value.trim()) {
 		configure();
 		if (offerBox.hidden)
-			hint.textContent =
-				"No model here can read your screen. Open Control Mac in Tedix to get one.";
+			hint.textContent = wording(
+				"No model here can read your screen. Open Control Mac in Tedix to get one.",
+				"Öffne Control Mac in Tedix und lade ein Modell herunter, das deinen Bildschirm lesen kann.",
+			);
 		(offerBox.hidden ? hint : offerBox).scrollIntoView({ block: "nearest" });
 		return;
 	}
@@ -1676,45 +1749,59 @@ async function access(request: boolean) {
 	updateBackground();
 	run.onclick = () => void share(prompt.value.trim());
 	start.textContent = allowed
-		? model.value
-			? "Local voice"
-			: "Start voice"
-		: "Enable Accessibility";
+		? wording("Start voice", "Spracheingabe starten")
+		: wording("Enable Accessibility", "Bedienungshilfen aktivieren");
 	const scope =
-		capture.value || capture.options[0]!.text !== "Main display"
-			? capture.selectedOptions[0]?.text
-			: "main display";
+		capture.selectedOptions[0]?.text ??
+		wording("Main display", "Hauptbildschirm");
 	const destination = cloud
 		? "Tedix Cloud"
 		: model.value
-			? "your local model"
+			? wording("your local model", "dein lokales Modell")
 			: "Azure";
 	document.getElementById("info")!.textContent = agent
-		? "Run sends the task and screenshots of " +
-			scope +
-			" to " +
-			destination +
-			"."
+		? wording(
+				`Run sends the task and screenshots of ${scope} to ${destination}.`,
+				`Beim Ausführen erhält ${destination} die Aufgabe und Bildschirmfotos von „${scope}“.`,
+			)
 		: cloud
-			? "Tedix Cloud receives your request and screenshots of " +
-				scope +
-				". Live voice streams your microphone and the shared screen to Azure and uses Tedix credits."
-			: "Voice shares your microphone and " +
-				scope +
-				" with " +
-				destination +
-				". Text sends the task and screenshots.";
+			? wording(
+					`Tedix Cloud receives your request and screenshots of ${scope}. Live voice streams your microphone and the shared screen to Azure and uses Tedix credits.`,
+					`Tedix Cloud erhält deine Anfrage und Bilder von „${scope}“. Live-Sprache überträgt Mikrofon und Bildschirm an Azure und verbraucht Tedix-Guthaben.`,
+				)
+			: wording(
+					`Voice shares your microphone and ${scope} with ${destination}. Text sends the task and screenshots.`,
+					`Bei Sprache erhält ${destination} Mikrofonton und die Ansicht „${scope}“. Bei Text werden Aufgabe und Bildschirmfotos übertragen.`,
+				);
 	statusMessage.textContent = !allowed
-		? "Allow Device Control and Data Access in Privacy & Security, or select Teach me in Settings."
+		? wording(
+				"Allow Device Control and Data Access in Privacy & Security, or choose “Show me where to click” in Settings.",
+				"Erlaube Gerätesteuerung und Datenzugriff unter „Datenschutz & Sicherheit“ oder wähle „Nur zeigen, nicht klicken“ in den Einstellungen.",
+			)
 		: agent
-			? "Only run requests you trust. The caller receives the result."
+			? wording(
+					"Only run requests you trust. The caller receives the result.",
+					"Führe nur vertrauenswürdige Anfragen aus. Das Ergebnis geht an den Auftraggeber.",
+				)
 			: teach.checked
-				? "Follow the highlights, then choose Next step."
+				? wording(
+						"Follow the highlights, then choose Next step.",
+						"Folge den Markierungen und wähle dann „Next step“.",
+					)
 				: background.checked
-					? "Review each action. The window can stay behind other apps."
+					? wording(
+							"Review each action. The window can stay behind other apps.",
+							"Bestätige jede Aktion. Das Fenster kann im Hintergrund bleiben.",
+						)
 					: routine.checked
-						? "Auto-approve is on for routine actions. Stop ends sharing."
-						: "Mute keeps sharing your screen. Stop ends sharing.";
+						? wording(
+								"Auto-approve is on for routine actions. Stop ends sharing.",
+								"Routineaktionen sind automatisch erlaubt. Stopp beendet die Freigabe.",
+							)
+						: wording(
+								"Mute keeps sharing your screen. Stop ends sharing.",
+								"Stummschalten lässt die Bildschirmfreigabe aktiv. Stopp beendet sie.",
+							);
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {
@@ -1737,8 +1824,10 @@ void macVoice.options().then((options) => {
 	cloud = options.cloud;
 	if (cloud) {
 		model.hidden = true;
-		document.getElementById("provider")!.textContent =
-			"Using your Tedix Cloud account.";
+		document.getElementById("provider")!.textContent = wording(
+			"Connected to Tedix Cloud",
+			"Mit Tedix Cloud verbunden",
+		);
 	}
 	resource.value = options.resource;
 	teach.checked = options.teach;
@@ -1783,8 +1872,10 @@ void macVoice.options().then((options) => {
 	}
 	if (options.model && !options.models.includes(options.model)) {
 		configure();
-		hint.textContent =
-			"Your local model is offline. Restart it and reopen Control Mac, or choose another model.";
+		hint.textContent = wording(
+			"Your local model is offline. Restart it and reopen Control Mac, or choose another model.",
+			"Starte das lokale Modell neu und öffne Control Mac erneut oder wähle ein anderes Modell.",
+		);
 	}
 	return access(false);
 });

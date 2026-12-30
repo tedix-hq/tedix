@@ -195,6 +195,91 @@
 			#status {
 				margin-bottom: 0;
 			}
+			#settings,
+			#home {
+				overflow-wrap: anywhere;
+			}
+			#setup:has(#settings:not([hidden])) {
+				padding-block: 0;
+				scroll-padding-top: 62px;
+			}
+			#settings .line {
+				position: sticky;
+				top: 0;
+				z-index: 1;
+				background: var(--surface);
+				padding: 12px 0;
+				gap: 8px;
+			}
+			#save {
+				background: #3058c8;
+				color: white;
+				padding: 8px 16px;
+			}
+			#settings .group {
+				border-top: 1px solid var(--line);
+				padding: 12px 0;
+			}
+			#settings h2,
+			#settings summary {
+				font-size: 14px;
+				font-weight: 600;
+				margin: 0 0 7px;
+			}
+			#settings summary {
+				cursor: pointer;
+				color: var(--subtle);
+				font-size: 13px;
+				font-weight: 500;
+				margin: 5px 0;
+			}
+			#settings label:has(input) {
+				display: flex;
+				align-items: flex-start;
+				gap: 8px;
+				padding: 5px 0;
+				cursor: pointer;
+			}
+			#settings input[type="checkbox"] {
+				flex: none;
+				width: 16px;
+				height: 16px;
+				margin: 2px 0;
+				accent-color: #3058c8;
+			}
+			#settings select {
+				border-color: var(--line);
+				text-overflow: ellipsis;
+			}
+			#settings p {
+				margin: 4px 0;
+			}
+			#settings #hint:not(:empty) {
+				padding: 8px 0;
+			}
+			#kept button {
+				max-width: 100%;
+				overflow-wrap: anywhere;
+			}
+			#settings
+				.group:has(#aloud[hidden]):has(#sound-choice[hidden]):has(
+					#local[hidden]
+				):has(#sound-note[hidden]) {
+				display: none;
+			}
+			#sound-on {
+				display: flex;
+				align-items: center;
+				gap: 4px;
+				font-size: 12px;
+				font-weight: 600;
+				line-height: 1.15;
+				max-width: 112px;
+				color: light-dark(#065f50, #65e4bf);
+			}
+			#sound-on svg {
+				flex: none;
+			}
 			#signal {
 				display: flex;
 				align-items: center;
@@ -412,6 +497,19 @@
 				><i></i><i></i><i></i><i></i><i></i
 			></span>
 			<span id="label" role="status">Control Mac</span>
+			<span id="sound-on" hidden
+				><svg
+					aria-hidden="true"
+					width="16"
+					height="16"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+				>
+					<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14" /></svg
+				><span data-de="Hört Mac-Ton">Hears this Mac</span></span
+			>
 			<button
 				id="revise"
 				hidden
@@ -468,8 +566,10 @@
 		<section id="setup">
 			<div id="home">
 				<div class="line">
-					<h1>Talk to your Mac</h1>
-					<button id="customize" disabled>Settings</button>
+					<h1 data-de="Mit dem Mac sprechen">Talk to your Mac</h1>
+					<button id="customize" data-de="Einstellungen" disabled>
+						Settings
+					</button>
 				</div>
 				<p id="info"></p>
 				<button id="start" disabled>Start voice</button>
@@ -480,75 +580,128 @@
 					aria-label="Mac task"
 					placeholder="Or type a task, like “Open Calculator”"
 				></textarea>
-				<button id="run" hidden disabled>Run text</button>
+				<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
 			</div>
 			<div id="settings" hidden>
-				<h1>Control Mac settings</h1>
-				<p id="provider">Choose where Tedix processes your requests.</p>
-				<select id="model" aria-label="Model">
-					<option value="">Azure · GPT-6.3 Astra</option>
-				</select>
-				<div id="offer" hidden>
-					<p id="offerText" role="status"></p>
-					<progress id="offerBar" aria-label="Download" hidden></progress>
-					<button id="offerGo">Download</button>
-				</div>
-				<div id="azure">
-					<label for="resource">Azure resource name</label>
-					<input
-						type="text"
-						id="resource"
-						placeholder="Name from Azure AI Foundry"
-						maxlength="64"
-					/>
-					<p>
-						Use the resource with your Live and Astra deployments. Tedix uses
-						your Azure CLI sign-in.
-					</p>
-				</div>
-				<p id="local" hidden>
-					For voice, download your language in macOS, or run whisper.cpp on port
-					8081.
-				</p>
-				<label for="capture">Share this session</label>
-				<select id="capture">
-					<option value="">Main display</option>
-					<option value="pick">Choose a window…</option>
-				</select>
-				<label hidden
-					><input type="checkbox" id="background" /> Work in the background.
-					Review each button press, text entry or drag.</label
-				>
-				<div id="hiding">
-					<label for="hide">Keep out of the picture</label>
-					<div id="kept"></div>
-					<select id="hide">
-						<option value="">Choose an app or a window…</option>
-					</select>
-				</div>
-				<div id="aloud">
-					<label
-						><input type="checkbox" id="speak" /> Read answers aloud, then
-						listen again</label
-					>
-				</div>
-				<label
-					><input type="checkbox" id="teach" /> Teach me · Point without
-					clicking</label
-				>
-				<div id="routineSettings">
-					<label
-						><input type="checkbox" id="routine" /> Auto-approve routine
-						actions</label
-					>
-					<p>
-						Remember for voice and text. Allow routine edits, navigation and
-						calculations in the starting window for up to 2 minutes per request.
-						Other actions need review.
-					</p>
+				<div class="line">
+					<h1 data-de="Einstellungen">Settings</h1>
+					<button id="save" data-de="Fertig">Done</button>
 				</div>
 				<p id="hint" role="status"></p>
-				<footer><button id="save">Done</button></footer>
+				<div class="group">
+					<h2>
+						<label for="capture" data-de="Was Tedix sehen darf"
+							>What Tedix can see</label
+						>
+					</h2>
+					<select id="capture">
+						<option value="" data-de="Hauptbildschirm">Main display</option>
+						<option value="pick" data-de="Fenster auswählen…">
+							Choose a window…
+						</option>
+					</select>
+					<details id="hiding">
+						<summary data-de="Apps und Fenster ausblenden">
+							Hide apps and windows
+						</summary>
+						<div id="kept"></div>
+						<select id="hide" aria-label="Hide an app or window">
+							<option value="" data-de="App oder Fenster auswählen…">
+								Choose an app or window…
+							</option>
+						</select>
+					</details>
+					<label hidden
+						><input type="checkbox" id="background" /><span
+							data-de="Mauszeiger an Ort und Stelle lassen. Jeden Klick, jede Eingabe und jede Ziehbewegung bestätigen."
+							>Keep the pointer in place. Review each click, text entry or
+							drag.</span
+						></label
+					>
+				</div>
+				<div class="group">
+					<h2 data-de="Sprache und Ton">Voice and sound</h2>
+					<div id="aloud">
+						<label
+							><input type="checkbox" id="speak" /><span
+								data-de="Antworten vorlesen, dann weiter zuhören"
+								>Read answers aloud, then listen again</span
+							></label
+						>
+					</div>
+					<label id="sound-choice" hidden
+						><input type="checkbox" id="sound" /><span
+							data-de="Tedix darf den Ton dieses Mac hören"
+							>Let it hear this Mac's sound</span
+						></label
+					>
+					<small id="sound-note" hidden></small>
+					<p
+						id="local"
+						hidden
+						data-de="Lade deine Sprache in macOS herunter oder starte whisper.cpp auf Port 8081."
+					>
+						Download your language in macOS or run whisper.cpp on port 8081.
+					</p>
+				</div>
+				<div class="group">
+					<h2 data-de="Was Tedix tun darf">What Tedix can do</h2>
+					<label
+						><input type="checkbox" id="teach" /><span
+							data-de="Nur zeigen, nicht klicken"
+							>Show me where to click</span
+						></label
+					>
+					<div id="routineSettings">
+						<label
+							><input
+								type="checkbox"
+								id="routine"
+								aria-describedby="routineNote"
+							/><span data-de="Routineaktionen automatisch erlauben"
+								>Auto-approve routine actions</span
+							></label
+						>
+						<p
+							id="routineNote"
+							data-de="Gilt für Sprache und Text. Tedix darf im Startfenster pro Auftrag bis zu zwei Minuten navigieren, rechnen und einfache Änderungen vornehmen. Alles andere bestätigst du selbst."
+						>
+							For voice and text, allow navigation, calculations and simple
+							edits in the starting window for up to two minutes per request.
+							Review everything else.
+						</p>
+					</div>
+				</div>
+				<div class="group">
+					<h2 id="provider" data-de="Online oder auf diesem Mac">
+						Online or on this Mac
+					</h2>
+					<select id="model" aria-labelledby="provider">
+						<option value="">Azure · GPT-6.3 Astra</option>
+					</select>
+					<div id="offer" hidden>
+						<p id="offerText" role="status"></p>
+						<progress id="offerBar" aria-label="Download" hidden></progress>
+						<button id="offerGo">Download</button>
+					</div>
+					<div id="azure">
+						<label for="resource" data-de="Azure-Ressourcenname"
+							>Azure resource name</label
+						>
+						<input
+							type="text"
+							id="resource"
+							placeholder="Name from Azure AI Foundry"
+							maxlength="64"
+						/>
+						<p
+							data-de="Verwende die Ressource für Live und Astra. Tedix nutzt deine Azure-CLI-Anmeldung."
+						>
+							Use the resource with your Live and Astra deployments. Tedix uses
+							your Azure CLI sign-in.
+						</p>
+					</div>
+				</div>
 			</div>
 			<div hidden id="transfer">
 				<textarea
