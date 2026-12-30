@@ -249,9 +249,9 @@ export async function processBatch(
 				);
 			}
 			stage = "catalog tools";
-			let baseAppSync: { ok: true } | { ok: false; error: unknown } = {
-				ok: true,
-			};
+			let baseAppSync:
+				| { ok: true; rejected: number }
+				| { ok: false; error: unknown } = { ok: true, rejected: 0 };
 			// A WAF-blocked scan can return a public manifest instead of tools/list.
 			const hasLiveTools =
 				result.status === "healthy" || result.status === "degraded";
@@ -298,11 +298,11 @@ export async function processBatch(
 								)
 							: undefined,
 					).then(
-						() => ({ ok: true }) as const,
+						(rejected) => ({ ok: true, rejected }) as const,
 						(error: unknown) => ({ ok: false, error }) as const,
 					);
 				}
-				toolsRefreshed = baseAppSync.ok;
+				toolsRefreshed = baseAppSync.ok && baseAppSync.rejected === 0;
 			}
 
 			stage = "inventory";
@@ -399,10 +399,7 @@ export async function processBatch(
 			}
 
 			if (!baseAppSync.ok) {
-				stage =
-					baseAppSync.error instanceof ToolSyncRejection
-						? "tool rejection"
-						: "installed tools";
+				stage = "installed tools";
 				throw baseAppSync.error;
 			}
 			checked++;
@@ -458,17 +455,15 @@ export async function processBatch(
 	};
 }
 
-class ToolSyncRejection extends Error {}
-
 async function syncAutoSyncBaseApps(
 	env: CloudflareEnv,
 	db: DbClient,
 	app: AppScanInfo,
 	changedToolNames: Set<string>,
 	firstPartyRelease?: FirstPartyRelease,
-): Promise<void> {
+): Promise<number> {
 	const mcpServerUrl = app.mcpEndpointNormalized || app.baseUrl;
-	if (!mcpServerUrl) return;
+	if (!mcpServerUrl) return 0;
 
 	const baseApps: CatalogBaseAppRow[] = await listBaseAppsForCatalogApp(
 		db,
@@ -520,11 +515,15 @@ async function syncAutoSyncBaseApps(
 			);
 	}
 
-	// Create reviews for valid changes before surfacing partial sync failures.
-	if (rejected > 0) throw new ToolSyncRejection();
-
-	if (synced > 0) {
+	// A tool refused by policy is not a failed scan. The drift report stays open.
+	if (rejected > 0) {
+		console.warn("[MCP Scan] Tools not imported: refused by tool policy", {
+			appId: app.id,
+			rejected,
+		});
+	} else if (synced > 0) {
 		await resolveDriftReport(db, app.id);
 		console.log(`[MCP Scan] Auto-synced ${synced} base app(s) for ${app.name}`);
 	}
+	return rejected;
 }

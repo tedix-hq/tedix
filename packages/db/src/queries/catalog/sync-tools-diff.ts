@@ -5,11 +5,13 @@ import {
 } from "@tedix/api-contract/utils/tool-declared-class";
 import {
 	deriveToolWriteCapability,
+	parseToolPolicyMetadata,
 	TEDIX_TOOL_POLICY_META_KEY,
 	ToolPolicyMetadataSchema,
 	type ToolAnnotations,
 	withoutToolClassDeclaration,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	appTools as schemaAppTools,
 	ToolReviewDiff,
@@ -39,6 +41,36 @@ import {
 	normalizeToolAnnotations,
 	titleFromToolName,
 } from "./tool-metadata";
+
+type ToolMeta = Record<string, JsonValue> | null;
+
+/**
+ * Upstream servers rarely send a Tedix risk tier. When one sends none, a
+ * stored row keeps the tier Tedix already gave it; a stated tier still wins,
+ * and a new tool without one is still refused.
+ */
+function withStoredRiskTier(
+	meta: ToolMeta,
+	storedMetas: (ToolMeta | undefined)[],
+): ToolMeta {
+	const stated = meta?.[TEDIX_TOOL_POLICY_META_KEY] as
+		| Record<string, JsonValue>
+		| undefined;
+	if (stated?.riskTier || stated?.blastRadius) return meta;
+	for (const storedMeta of storedMetas) {
+		const stored = parseToolPolicyMetadata(storedMeta);
+		if (stored?.riskTier && stored.blastRadius)
+			return {
+				...meta,
+				[TEDIX_TOOL_POLICY_META_KEY]: {
+					...stated,
+					riskTier: stored.riskTier,
+					blastRadius: stored.blastRadius,
+				},
+			};
+	}
+	return meta;
+}
 
 export async function diffCatalogTools(
 	db: Database,
@@ -188,10 +220,14 @@ export async function diffCatalogTools(
 			meta,
 		});
 
-		const gap = toolClassDeclarationGap({
-			writeCapability: declaredWriteCapability ?? existing?.writeCapability,
-			meta,
-		});
+		const writeCapability =
+			declaredWriteCapability ?? existing?.writeCapability;
+		// The source hash above covers only what upstream sent.
+		const rowMeta =
+			existing && writeCapability !== "read"
+				? withStoredRiskTier(meta, [existing.meta, liveRow?.meta])
+				: meta;
+		const gap = toolClassDeclarationGap({ writeCapability, meta: rowMeta });
 		if (gap && (declaredWriteCapability !== null || existing)) {
 			reject(`Tool ${ct.toolName} ${gap}.`);
 			continue;
@@ -298,7 +334,7 @@ export async function diffCatalogTools(
 			executionTaskSupport,
 			annotations,
 			declaredWriteCapability,
-			meta,
+			meta: rowMeta,
 			schemaSourceRef,
 			schemaSourceHash,
 			mcpServerUrl,

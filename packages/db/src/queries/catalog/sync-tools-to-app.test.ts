@@ -591,6 +591,25 @@ describe("syncCatalogToolsToApp write capability", () => {
 		expect(await appRows(db)).toHaveLength(0);
 	});
 
+	it("keeps a stored tool on its own risk tier when upstream sends none", async () => {
+		const { db } = await setup();
+		await seed(db);
+		await db.insert(appCatalogMcpTools).values({
+			...catalogTool("ct-1", "update_values", { readOnlyHint: false }),
+			meta: null,
+		});
+		await db.insert(appTools).values({
+			...liveTool("update_values", "catalog-wc"),
+			writeCapability: "write",
+			meta: externalPolicy,
+		});
+		const result = await sync(db);
+		expect(result.errors).toEqual([]);
+		expect((await appRows(db))[0]).toMatchObject({ enabled: true });
+		const [row] = await appRows(db);
+		expect(row?.reviewPending?.meta ?? row?.meta).toEqual(externalPolicy);
+	});
+
 	it("imports valid tools while rejecting destructive tools missing risk metadata", async () => {
 		const { db } = await setup();
 		await seed(db);

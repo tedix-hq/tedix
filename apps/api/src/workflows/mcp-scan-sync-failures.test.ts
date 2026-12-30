@@ -304,7 +304,7 @@ describe("MCP scan sync failures", () => {
 		);
 	});
 
-	it("creates reviews for valid changes before recording a failed scan with policy errors", async () => {
+	it("keeps a healthy scan when policy refuses a tool, after creating reviews", async () => {
 		mocks.sync.mockResolvedValueOnce({
 			errors: ["Tool publish_page has invalid policy"],
 		});
@@ -315,21 +315,16 @@ describe("MCP scan sync failures", () => {
 				{ appId: id, appName: name, organizationId },
 			);
 		}
-		expect(mocks.recordFailure).toHaveBeenCalledExactlyOnceWith(
-			{},
-			app.id,
-			healthyScan.checkedAt,
-			"internal",
-		);
+		expect(mocks.recordFailure).not.toHaveBeenCalled();
 		expect(result).toMatchObject({
-			success: false,
-			errors: 1,
+			success: true,
+			errors: 0,
 			shadowedVariants: { flagged: 1, cleared: 0 },
 		});
 		expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({}, ["catalog"]);
-		// Only the upstream inventory check resolves drift; failed materialization must not.
+		// Only the upstream inventory check resolves drift; a refused tool must not.
 		expect(mocks.resolveDrift).toHaveBeenCalledTimes(1);
-		// A tool sync failure must not skip the rest of the app's inventory sync.
+		// A refused tool must not skip the rest of the app's inventory sync.
 		expect(mocks.inventoryEvents).toHaveBeenCalledTimes(1);
 	});
 
