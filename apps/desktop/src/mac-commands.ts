@@ -249,6 +249,17 @@ export function focusTarget<T extends { app: string; bundle: string }>(
 		: undefined;
 }
 
+/** Recognize both clauses even when speech arrives in a single chunk. */
+export function browserFocus(text: string) {
+	const pair = /^(.+?),? (?:and(?: then)?|then|und(?: dann)?|dann) (.+)$/.exec(
+		spoken(text),
+	);
+	if (!pair) return;
+	const app = requestedWindow(pair[1]!);
+	const navigation = browserCommand(pair[2]!);
+	if (app && navigation) return { app, focus: pair[1]!, navigation };
+}
+
 /** The command that this whole sentence says, or nothing. */
 export function macCommand(
 	text: string,
@@ -256,14 +267,10 @@ export function macCommand(
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
-	// Early speech may have already raised the named browser. Only consume
-	// that clause if it matches the current app and the entire rest is known.
-	const pair =
-		frontApp &&
-		/^(.+?),? (?:and(?: then)?|then|und(?: dann)?|dann) (.+)$/.exec(said);
+	const pair = frontApp && browserFocus(text);
 	const navigation =
-		pair && requestedWindow(pair[1]!) === frontApp?.toLowerCase()
-			? browserCommand(pair[2]!)
+		pair && pair.app === frontApp?.toLowerCase()
+			? pair.navigation
 			: browserCommand(text);
 	if (navigation)
 		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"

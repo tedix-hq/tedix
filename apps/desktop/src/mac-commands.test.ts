@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	browserFocus,
 	earlyCommands,
 	pendingMacCommand,
 	macCommand,
@@ -42,6 +43,10 @@ describe("short spoken Mac commands", () => {
 			frontApp: "Google Chrome",
 		};
 		const task = "Switch to Google Chrome and open a new tab.";
+		expect(browserFocus(task)?.focus).toBe("switch to google chrome");
+		expect(
+			browserFocus("Focus Safari and open a new tab and send it"),
+		).toBeUndefined();
 		expect(name(task, chrome)).toBe("open a new tab");
 		const active = { ...safari, frontApp: "Safari" };
 		expect(name("Focus Safari, then find on this page.", active)).toBe(

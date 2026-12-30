@@ -27,6 +27,7 @@ import {
 	requestedWindow,
 	focusTarget,
 	browserCommand,
+	browserFocus,
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
@@ -636,6 +637,7 @@ export function createMacAssist(
 					taskId: string;
 					expires: number;
 					display: boolean;
+					navigationTask?: string;
 			  }
 			| undefined;
 		let pending:
@@ -648,6 +650,7 @@ export function createMacAssist(
 						y: number;
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
+					navigationTask?: string;
 					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
 					launch?: ReturnType<typeof requestedDestination>;
@@ -1055,8 +1058,21 @@ export function createMacAssist(
 				if (type) action.noteBody = true;
 				noteStep = { action, routineEdit: true };
 			}
+			// A focus transition can finish before or after the final transcript.
+			// Resume only once in the confirmed window and recheck the full command.
+			const resumeNavigation =
+				!first &&
+				grant?.navigationTask !== undefined &&
+				grant.navigationTask === command.input.task &&
+				grant.taskId === command.input.taskId &&
+				grant.window === before.window &&
+				grant.pid === before.pid &&
+				grant.expires > Date.now();
+			if (grant) delete grant.navigationTask;
 			const heard =
-				first && !note && typeof command.input.task === "string"
+				(first || resumeNavigation) &&
+				!note &&
+				typeof command.input.task === "string"
 					? commands.hear(
 							command.input.task,
 							{
@@ -1076,6 +1092,10 @@ export function createMacAssist(
 				["cmd+t", "ctrl+tab", "ctrl+shift+tab", "cmd+l", "cmd+f"].includes(
 					local.action.text,
 				);
+			const pair =
+				first && !localNavigation && typeof command.input.task === "string"
+					? browserFocus(command.input.task)
+					: undefined;
 			const named =
 				!localNavigation &&
 				first &&
@@ -1084,7 +1104,7 @@ export function createMacAssist(
 				autoRoutine &&
 				acrossApps &&
 				typeof command.input.task === "string"
-					? command.input.task
+					? (pair?.focus ?? command.input.task)
 					: undefined;
 			// Opening an app that's already visible only needs to raise its window.
 			const opening =
@@ -1132,6 +1152,15 @@ export function createMacAssist(
 						return {
 							message: "Bring that window onto the shared display first.",
 						};
+					if (
+						pair &&
+						!macCommand(command.input.task, {
+							apps: await apps,
+							bundle: namedWindow.bundle,
+							frontApp: namedWindow.name,
+						})
+					)
+						return { message: "Bring the requested browser forward first." };
 					if (namedWindow.window === before.window)
 						return { message: "done: Already in front." };
 				}
@@ -1508,6 +1537,7 @@ export function createMacAssist(
 							}
 						: undefined,
 				localCommand: local?.name,
+				navigationTask: pair && namedWindow ? command.input.task : undefined,
 				fingerprint,
 				frontWindow: target,
 				bounds,
@@ -1724,9 +1754,18 @@ export function createMacAssist(
 							hiding.has(`app:${front.bundle}`)
 						)
 							break;
-						grant = { ...scope, pid: front.pid, window: front.window };
+						grant = {
+							...scope,
+							pid: front.pid,
+							window: front.window,
+							navigationTask: request.navigationTask,
+						};
 						last = undefined;
-						if (request.destination && a.action === "open_app")
+						if (
+							request.destination &&
+							a.action === "open_app" &&
+							!request.navigationTask
+						)
 							return "done: Brought " + front.name + " forward.";
 						return (
 							"Action sent. Brought " +
