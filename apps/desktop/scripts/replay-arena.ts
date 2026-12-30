@@ -20,7 +20,8 @@ const games =
 		" ",
 	);
 const [arena, output, model, port, ...subset] = process.argv.slice(2);
-const sequence = port === "azure-sequence";
+const recall = port === "azure-history";
+const sequence = recall || port === "azure-sequence";
 const azure = sequence || port === "azure";
 const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
@@ -37,7 +38,7 @@ if (
 	new Set(tasks).size !== tasks.length
 )
 	throw Error(
-		"Expected Arena directory, new output directory, model, localhost port or azure/azure-sequence with AZURE_OPENAI_RESOURCE and optional task names",
+		"Expected Arena directory, new output directory, model, localhost port or azure/azure-sequence/azure-history with AZURE_OPENAI_RESOURCE and optional task names",
 	);
 const url = pathToFileURL(resolve(arena, "index.html")).href + "?lang=en";
 const speech = macSpeech(join(import.meta.dirname, ".."));
@@ -101,6 +102,9 @@ function commands(text: string) {
 		throw new SyntaxError("Invalid line command");
 	});
 }
+// Keep a bounded, per-game history like MiniSkydive. Send every other
+// observation at low detail. Only the current frame supplies coordinates.
+const frames: { time: number; frame: string }[] = [];
 let pending: string[] = [];
 const plan = screenPlanner(
 	azure
@@ -109,6 +113,37 @@ const plan = screenPlanner(
 					const next = pending.shift();
 					if (next) return next;
 					const request = screenRequest(context, "gpt-6.3-astra");
+					if (recall) {
+						const now = Date.now();
+						const content = request.input[0]!.content;
+						const current = content.pop()!;
+						for (let i = 0; i < frames.length; i += 2) {
+							const earlier = frames[i]!;
+							content.push(
+								{
+									type: "input_text",
+									text:
+										"Earlier screen " +
+										Math.round((now - earlier.time) / 1000) +
+										"s ago, for recall only.",
+								},
+								{
+									type: "input_image",
+									image_url: earlier.frame,
+									detail: "low",
+								},
+							);
+						}
+						content.push(
+							{
+								type: "input_text",
+								text: "Current screen, use these coordinates only.",
+							},
+							current,
+						);
+						frames.push({ time: now, frame: context.frame });
+						if (frames.length > 14) frames.shift();
+					}
 					const response = await fetch(
 						"https://" + resource + ".openai.azure.com/openai/v1/responses",
 						{
@@ -280,6 +315,7 @@ async function apply(
 
 async function play(page: Page, id: string) {
 	pending = [];
+	frames.length = 0;
 	const cups = id === "cups";
 	page.setDefaultTimeout(8000);
 	let start = 0,
@@ -457,7 +493,7 @@ const average =
 writeFileSync(
 	join(output, "results.json"),
 	JSON.stringify(
-		{ mode: "ladder", model, sequence, tasks, results, average },
+		{ mode: "ladder", model, sequence, recall, tasks, results, average },
 		null,
 		2,
 	),
