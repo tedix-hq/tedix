@@ -93,7 +93,10 @@ export async function manageSchedules(
 		const parsed = cronToolInput.safeParse({
 			action: update ? (body?.keepGoing === true ? "renew" : "edit") : "add",
 			...(update ? { id } : {}),
-			job: update && session ? { ...job, sessionTarget: session } : job,
+			job:
+				update && session
+					? { ...job, sessionTarget: session }
+					: (job ?? undefined),
 		});
 		if (
 			!parsed.success ||

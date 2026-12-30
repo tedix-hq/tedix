@@ -207,3 +207,20 @@ assert.equal(
 	400,
 );
 assert.equal(calls.length, 0);
+
+// Keep going names only the job; there are no fields to change.
+assert.equal(
+	(
+		await post("/__admin/schedules/update", {
+			id: "wake",
+			keepGoing: true,
+			scheduledBy: "u",
+		})
+	).status,
+	200,
+);
+assert.deepEqual(calls.pop()?.input, {
+	action: "renew",
+	id: "wake",
+	job: undefined,
+});
