@@ -1049,6 +1049,32 @@ describe("workspace file uploads", () => {
 			resourceId: attachment.ticket.resourceId,
 			parts: attachment.receipts,
 		});
+		const note = await f.upload(
+			5,
+			"text/plain",
+			ascii("Hello"),
+			"note.txt",
+			true,
+		);
+		await f.confirmChat({
+			workspaceId: W,
+			resourceId: note.ticket.resourceId,
+			parts: note.receipts,
+		});
+		const prepareIcon = (resourceId: string) =>
+			withCoreStore(f.env, () =>
+				workspaceFileAction(f.env, {
+					...sender,
+					phase: "prepare",
+					action: { kind: "workspace", method: "setIcon", resourceId },
+				}),
+			);
+		await expect(prepareIcon(note.ticket.resourceId)).rejects.toThrow(
+			"Attach a PNG",
+		);
+		await expect(
+			prepareIcon(attachment.ticket.resourceId),
+		).resolves.toMatchObject({ item: { id: W } });
 		await os.workspaces.setIcon({
 			workspaceId: W,
 			contentType: mimeType,

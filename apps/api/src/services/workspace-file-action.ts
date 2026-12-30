@@ -298,7 +298,6 @@ export async function workspaceFileAction(
 			workspaceId: workspace.id,
 			status: "active",
 		});
-		if (request.phase === "prepare") return { item: before };
 		if (request.phase === "undo")
 			throw createError(ErrorCodes.BAD_REQUEST, "The icon change has no undo");
 		const manifest = await readWorkspaceFileManifest(
@@ -322,6 +321,7 @@ export async function workspaceFileAction(
 				ErrorCodes.BAD_REQUEST,
 				"The icon must be 1 MB or less",
 			);
+		if (request.phase === "prepare") return { item: before };
 		const object = await env.SKILL_ARTIFACTS.get(
 			workspaceFileKey(organizationId, sourceId, action.resourceId),
 		);
