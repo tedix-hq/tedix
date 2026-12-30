@@ -406,8 +406,9 @@ export function createSlidesSync(ctx: SlidesContext) {
 			basis = retained?.revision ?? value.revision.revision;
 			dirty = !!retained;
 			texts.clear();
-			// Unsaved edits from an earlier visit open where they were made.
-			if (dirty && editable) setMode(true, false);
+			// Start writing on the first revision, or resume a retained draft.
+			if (editable && (dirty || value.revision.revision === 1))
+				setMode(true, false);
 			// Edits kept from an older revision are merged into the newer saved
 			// copy like any other catch-up, part by part.
 			if (basis < value.revision.revision)

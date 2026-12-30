@@ -97,7 +97,7 @@ export function slidesShellHtml(mac: boolean) {
 <span id="find-count" role="status"></span></section>
 <div class="slides-updates" role="status" aria-live="polite"></div>
 <div class="slides-layout"><aside class="slides-rail"><div class="slides-rail-search"><input type="search" id="slide-search" placeholder="Search slides" aria-label="Search slides" autocomplete="off"><span id="slide-matches" class="slides-sr" role="status" aria-live="polite"></span></div><nav aria-label="Slides"><div class="slides-skeleton"></div><div class="slides-skeleton"></div><div class="slides-skeleton"></div></nav></aside>
-<section class="slides-workspace"><div class="slides-status" role="status" aria-live="polite"></div><div class="slides-canvas"><div class="slides-stage" tabindex="0" aria-label="Slide canvas" aria-describedby="slides-help"></div></div><p class="slides-sr" id="slides-help">Select an element to move or resize it. Double-click text to write. Arrow keys move the selected element; Shift moves by 10 pixels. Press Enter to format the selected element. Drop or paste a picture, Sheet chart or cells onto the canvas.</p><div class="slides-sheet-bar" id="sheet-paste" role="group" aria-label="Paste from Sheet" hidden><span>Paste from Sheet</span><button id="paste-linked" type="button">Linked</button><button id="paste-once" type="button">Just this once</button><button id="cancel-sheet-paste" type="button">Cancel</button></div><div class="slides-sheet-bar" id="sheet-links" hidden><span>Linked to Sheet</span><span id="sheet-link-details" role="status"></span><button id="refresh-sheet-links" type="button">Refresh links</button></div><label class="slides-notes"><span class="slides-sr">Speaker notes</span><textarea id="notes" maxlength="${OS_SLIDE_MAX_TEXT_CHARS}" placeholder="Speaker notes"></textarea></label></section>
+<section class="slides-workspace"><div class="slides-status" role="status" aria-live="polite"></div><div class="slides-canvas"><div class="slides-stage" tabindex="0" aria-label="Slide canvas" aria-describedby="slides-help"></div></div><p class="slides-sr" id="slides-help"></p><div class="slides-sheet-bar" id="sheet-paste" role="group" aria-label="Paste from Sheet" hidden><span>Paste from Sheet</span><button id="paste-linked" type="button">Linked</button><button id="paste-once" type="button">Just this once</button><button id="cancel-sheet-paste" type="button">Cancel</button></div><div class="slides-sheet-bar" id="sheet-links" hidden><span>Linked to Sheet</span><span id="sheet-link-details" role="status"></span><button id="refresh-sheet-links" type="button">Refresh links</button></div><label class="slides-notes"><span class="slides-sr">Speaker notes</span><textarea id="notes" maxlength="${OS_SLIDE_MAX_TEXT_CHARS}" placeholder="Speaker notes"></textarea></label></section>
 <aside class="slides-inspector" id="slides-inspector" aria-label="Slide and element properties" data-open="false"><div class="slides-inspector-body"><div id="properties"></div><h2>Layers</h2><div id="layers"></div></div></aside></div>
 <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
 <dialog id="slide-table" aria-labelledby="slide-table-title"><form>
@@ -110,10 +110,21 @@ export function slidesShellHtml(mac: boolean) {
 <dialog id="sheet-chart-picker" class="slides-shortcuts-card slides-chart-picker" aria-labelledby="sheet-chart-title"><h2 id="sheet-chart-title">Insert a Sheet chart</h2><p>Anyone who can view this slide can see the chart. Inserting it does not share the Sheet.</p><label>Sheet file<select id="sheet-chart-file"></select></label><label>Chart<select id="sheet-chart-choice"></select></label><p id="sheet-chart-status" role="status"></p><div class="slides-chart-actions"><button type="button" id="cancel-sheet-chart">Cancel</button><button type="button" id="add-sheet-chart">Insert chart</button></div></dialog>
 <section class="slides-shortcuts" id="shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" tabindex="-1" hidden><div class="slides-shortcuts-card"><h2 id="shortcuts-title">Keyboard shortcuts</h2><dl>${[
 		["Move between slides", "← → Space Page Up Page Down Home End"],
+		["Present", "F"],
+		["Find text", keys("H", true)],
+		[
+			"Comment on the selected element or the slide",
+			mac ? "⌥⌘M" : "Ctrl+Alt+M",
+		],
+		["Hide or show the slide list", keys("\\")],
+		["Show these shortcuts", keys("/")],
+		["Deselect, close", "Esc"],
+	]
+		.map(([what, key]) => `<dt>${what}</dt><dd>${key}</dd>`)
+		.join("")}</dl><dl id="slides-editing-shortcuts" hidden>${[
 		["New slide", keys("M")],
 		["Select all elements on the canvas", keys("A")],
 		["Insert an element", "/"],
-		["Present", "F"],
 		["Move the selected element", "Arrow keys, Shift for 10 pixels"],
 		["Write in the selected text", "Double-click or F2"],
 		["Indent or outdent a bullet while writing", "Tab / Shift+Tab"],
@@ -125,18 +136,11 @@ export function slidesShellHtml(mac: boolean) {
 		],
 		["Delete the selected element", "Delete"],
 		["Undo, redo", `${keys("Z")} ${keys("Z", true)}`],
-		["Find and replace", keys("H", true)],
+		["Replace text", keys("H", true)],
 		[
 			"Copy and paste selected slides",
 			`${keys("C")} ${keys("V")} · Shift-click for a range`,
 		],
-		[
-			"Comment on the selected element or the slide",
-			mac ? "⌥⌘M" : "Ctrl+Alt+M",
-		],
-		["Hide or show the slide list", keys("\\")],
-		["Show these shortcuts", keys("/")],
-		["Deselect, close", "Esc"],
 	]
 		.map(([what, key]) => `<dt>${what}</dt><dd>${key}</dd>`)
 		.join(

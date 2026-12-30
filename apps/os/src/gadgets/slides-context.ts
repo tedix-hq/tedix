@@ -81,7 +81,7 @@ export function createSlidesState() {
 		viewedId: undefined as string | undefined,
 		// The selected elements on the current slide.
 		selection: new Set<string>(),
-		// A presentation opens for viewing; E or Edit switches to editing.
+		// Loading may enter edit mode after checking the revision and access.
 		editMode: false,
 		loading: true,
 		available: false,

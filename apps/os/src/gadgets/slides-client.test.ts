@@ -62,10 +62,15 @@ function editInspectorText(text: string) {
 	input.dispatchEvent(new Event("change"));
 }
 
-function fixture(withLateSlide = false, slideName = "One", file = output) {
+function fixture(
+	withLateSlide = false,
+	slideName = "One",
+	file = output,
+	{ firstRevision = false, role = "owner" } = {},
+) {
 	let denied = false;
 	let draftGate: Promise<void> | undefined;
-	let revision = 3;
+	let revision = firstRevision ? 1 : 3;
 	let draft: { revision: number; content: PresentationContent } | null = null;
 	let content = projectDeck({
 		width: 1200,
@@ -132,12 +137,15 @@ function fixture(withLateSlide = false, slideName = "One", file = output) {
 			if (method === "context")
 				return {
 					workspaceId: file.workspaceId,
-					role: "owner",
+					role,
 					settings: { slot: "slides" },
 					grants: [
 						{
 							slot: "slides",
-							operations: ["outputs.read", "outputs.write"],
+							operations:
+								role === "view"
+									? ["outputs.read"]
+									: ["outputs.read", "outputs.write"],
 						},
 					],
 				};
@@ -264,6 +272,49 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("lets a member type on the first revision and shows the saved text when reopened in View", async () => {
+		const api = await mount(
+			fixture(false, "One", output, { firstRevision: true, role: "build" }),
+		);
+		const help = () => document.querySelector("#slides-help")?.textContent;
+		expect(button("mode").textContent).toBe("Done");
+		expect(help()).toContain("Double-click text to write");
+
+		stageElement().dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		const input = field("Edit canvas text");
+		expect(document.activeElement).toBe(input);
+		input.value = "First draft";
+		input.dispatchEvent(new Event("input"));
+		await api.app.save();
+		api.close();
+
+		await mount(api);
+		expect(stageElement().textContent).toContain("First draft");
+		expect(button("mode").textContent).toBe("Edit");
+		expect(help()).not.toContain("Double-click");
+		stageElement().dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		expect(field("Edit canvas text")).toBeNull();
+	});
+
+	it("keeps a view-only visitor from writing on the first revision", async () => {
+		const api = await mount(
+			fixture(false, "One", output, { firstRevision: true, role: "view" }),
+		);
+		expect(button("mode").hidden).toBe(true);
+		expect(document.querySelector("#slides-help")?.textContent).not.toContain(
+			"Double-click",
+		);
+		expect(
+			document.querySelector<HTMLElement>("#slides-editing-shortcuts")?.hidden,
+		).toBe(true);
+		stageElement().dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		expect(field("Edit canvas text")).toBeNull();
+		await api.app.save();
+		expect(
+			api.call.mock.calls.some(([method]) => method === "outputs.patch"),
+		).toBe(false);
+	});
+
 	it("saves and clears a link from Format and opens it through the presenter", async () => {
 		const api = await edit();
 		openTitleInspector();

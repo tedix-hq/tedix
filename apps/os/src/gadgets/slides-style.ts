@@ -62,7 +62,7 @@ body{padding:0!important;min-height:560px;overflow:hidden}
 .slides-app[data-mode=view] .slides-stage .slides-element:not(.selected):hover{outline:none}
 .slides-menu-search{display:block;width:calc(100% - 8px);margin:4px 4px 6px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
 .slides-shortcuts{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:#0006}
-.slides-shortcuts[hidden]{display:none}
+.slides-shortcuts[hidden],.slides-shortcuts dl[hidden]{display:none}
 .slides-shortcuts-card{max-width:min(520px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:20px;border-radius:12px;background:var(--bg);color:var(--fg);box-shadow:0 12px 40px #0004}
 .slides-shortcuts-card h2{margin:0 0 12px;font-size:16px}
 .slides-shortcuts-card dl{display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin:0 0 16px;font-size:13px}

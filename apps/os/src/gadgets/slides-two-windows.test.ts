@@ -147,7 +147,9 @@ function workspace(text: string, more = false) {
 			app.destroy();
 			root.remove();
 		});
-		root.querySelector<HTMLButtonElement>("#mode")!.click();
+		root
+			.querySelector<HTMLButtonElement>('#mode[aria-pressed="false"]')
+			?.click();
 		const box = () =>
 			root.querySelector<HTMLElement>(
 				'.slides-stage [data-element-id="title-1"]',
