@@ -2,7 +2,7 @@ import "./canvas-page.css";
 import "./output-views.css";
 import { lazy, Suspense, type CSSProperties } from "react";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
-import { KeepAliveProvider } from "@/components/keep-alive";
+import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { Progress } from "@/components/kumo/progress";
@@ -98,7 +98,8 @@ export function CanvasPage({
 	return (
 		<AppRuntimeDraftProvider scope={workspaceId ?? "none"}>
 			<WorkspaceChatFocusProvider scope={workspaceId} activeAppId={activeAppId}>
-				<KeepAliveProvider>
+				{/* Kept app previews render through portals and need these links too. */}
+				<ChatOutputLinkContext.Provider value={chat.chatOutputLinks}>
 					<UnreadFilesContext.Provider value={unreadFiles}>
 						<Page
 							fullHeight
@@ -210,7 +211,7 @@ export function CanvasPage({
 							) : null}
 						</Page>
 					</UnreadFilesContext.Provider>
-				</KeepAliveProvider>
+				</ChatOutputLinkContext.Provider>
 			</WorkspaceChatFocusProvider>
 			{palette ? (
 				<Suspense fallback={null}>

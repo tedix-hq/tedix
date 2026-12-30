@@ -90,7 +90,6 @@ export function useCanvasPageChat({
 		openEditor: (gadgetId: string, mode?: CanvasWorkpieceMode) =>
 			void selectGadget(gadgetId, mode),
 	};
-	const stageOutputLinks = chatOutputLinks;
 	/** A run in the Agents view: its conversation opens in the chat. */
 	const openAgentRun = (conversationId: string) => {
 		setTransitionEnabled(true);
@@ -146,7 +145,6 @@ export function useCanvasPageChat({
 		unread,
 		unreadFiles,
 		pushVisibilityRef,
-		stageOutputLinks,
 		openAgentRun,
 		chat: {
 			canvasSearch,

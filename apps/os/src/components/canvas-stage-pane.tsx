@@ -5,7 +5,6 @@ import {
 	type SetStateAction,
 	type Dispatch,
 	type RefObject,
-	type ContextType,
 	type ReactNode,
 	lazy,
 	Suspense,
@@ -19,7 +18,7 @@ import {
 	CanvasWorkpieceTabs,
 	canvasWorkpieceTabId,
 } from "@/components/canvas-workpiece-tabs";
-import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
+import { KeepAliveProvider } from "@/components/keep-alive";
 import {
 	Empty,
 	EmptyContent,
@@ -149,7 +148,6 @@ export function CanvasStagePane({
 	removeUnavailableDocs,
 	selectGadget,
 	selectOutput,
-	stageOutputLinks,
 	showCanvasResources,
 	openNewOfficeEditor,
 	openAgentRun,
@@ -231,7 +229,6 @@ export function CanvasStagePane({
 	) => boolean;
 	selectGadget: (gadgetId: string) => Promise<void>;
 	selectOutput: (outputId: string) => void;
-	stageOutputLinks: ContextType<typeof ChatOutputLinkContext>;
 	showCanvasResources: () => void;
 	openNewOfficeEditor: (gadgetId: string) => void;
 	openAgentRun: (conversationId: string) => void;
@@ -304,7 +301,7 @@ export function CanvasStagePane({
 				hidden={!closeStagedPreview}
 				ref={setStagedPreviewTarget}
 			/>
-			<ChatOutputLinkContext.Provider value={stageOutputLinks}>
+			<KeepAliveProvider>
 				{stageOpen && canvasView === null && !closeStagedPreview ? (
 					<CanvasStagePending />
 				) : null}
@@ -628,7 +625,7 @@ export function CanvasStagePane({
 					) : /* A document-less workspace has nothing to show yet: the
 		       stage stays blank (and, in simpleMode, collapsed). */ null}
 				</div>
-			</ChatOutputLinkContext.Provider>
+			</KeepAliveProvider>
 		</section>
 	);
 }

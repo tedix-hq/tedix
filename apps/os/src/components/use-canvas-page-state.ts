@@ -302,7 +302,6 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 			removeUnavailableDocs: docs.removeUnavailableDocs,
 			selectGadget: docs.selectGadget,
 			selectOutput: docs.selectOutput,
-			stageOutputLinks: chatPanel.stageOutputLinks,
 			showCanvasResources: stageLayout.showCanvasResources,
 			openNewOfficeEditor: docs.openNewOfficeEditor,
 			openAgentRun: chatPanel.openAgentRun,

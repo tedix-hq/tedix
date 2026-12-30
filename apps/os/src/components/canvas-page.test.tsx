@@ -195,7 +195,18 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 
 vi.mock("@/components/app-runtime-panel", () => ({
-	AppRuntimePreview: () => <div data-app-runtime-preview />,
+	AppRuntimePreview: ({ gadget }: { gadget: OsGadget }) => {
+		const { openEditor } = useContext(ChatOutputLinkContext);
+		return (
+			<div data-app-runtime-preview>
+				{gadget.name === "Uploaded file preview" && (
+					<button type="button" onClick={() => openEditor?.(COPY_EDITOR_ID)}>
+						Open editable copy
+					</button>
+				)}
+			</div>
+		);
+	},
 }));
 vi.mock("@/lib/use-collab-doc", () => ({
 	useCollabDoc: collab.useCollabDoc,
@@ -298,6 +309,7 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 
 const WORKSPACE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const GADGET_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const COPY_EDITOR_ID = "b042c6cd-58dc-4b60-bcc5-04b28f1589da";
 const GADGET_REVISION_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const OUTPUT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const OUTPUT_REVISION_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -844,6 +856,46 @@ it("keeps the newer document selected when the chat output refetch resolves", as
 	refresh.resolve({ items: [newerDoc, outputFixture()], truncated: false });
 	await flush();
 	expect(selectedTab()?.textContent).toContain(newerDoc.title);
+});
+
+it("opens the editable copy from a kept file preview in the workspace pane", async () => {
+	Object.defineProperty(Element.prototype, "moveBefore", {
+		configurable: true,
+		value: Element.prototype.insertBefore,
+	});
+	cleanups.unshift(() =>
+		Reflect.deleteProperty(Element.prototype, "moveBefore"),
+	);
+	const original = gadgetFixture({ name: "Uploaded file preview" });
+	const copy = gadgetFixture({ id: COPY_EDITOR_ID, name: "Editable copy" });
+	const { gadgets } = osWorkspacesApi;
+	gadgets.list.mockResolvedValue({ ...emptyList, items: [original, copy] });
+	gadgets.get.mockImplementation(async ({ gadgetId }) => ({
+		gadget: gadgetId === copy.id ? copy : original,
+		currentRevision: gadgetRevisionFixture({
+			gadgetId,
+			manifest: {
+				...gadgetRevisionFixture().manifest,
+				entry: APP_RUNTIME_ENTRY,
+			},
+		}),
+	}));
+	routing.search = { workpiece: `gadget:${original.id}`, pane: "workpiece" };
+	routing.navigate.mockImplementation(({ search }) => {
+		if (search) routing.search = search;
+	});
+	const container = renderPage();
+	const preview = await vi.waitFor(() => {
+		const kept = container.querySelector("[data-keep-alive]");
+		expect(kept).not.toBeNull();
+		return kept!;
+	});
+	click(findButton(preview, "Open editable copy"));
+	await flush();
+	expect(routing.search).toMatchObject({
+		workpiece: `gadget:${copy.id}`,
+		pane: "workpiece",
+	});
 });
 
 it("keeps a docked live browser loaded behind a file and in a closed panel", async () => {
