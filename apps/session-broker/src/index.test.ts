@@ -984,6 +984,32 @@ describe("public Worker isolation", () => {
 		},
 	);
 
+	it("requests verification for a new organization after a rejected selection clears the shared session", async () => {
+		const fetchMock = stubFetch(
+			async () => new Response(null, { status: 403 }),
+		);
+		const denied = await pendingIntent({ tenantId: "former" });
+		const response = await authorizeIntent(denied.intentId, {
+			Cookie: "TEDIX_DSR=previous-refresh",
+		});
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(response.headers.get("Location")).toContain("/login?intent=");
+		expect(response.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^TEDIX_DSR=;.*Max-Age=0/),
+		);
+
+		const next = await pendingIntent({ redirectPath: "/usage" });
+		const login = new URL(
+			(await authorizeIntent(next.intentId)).headers.get("Location")!,
+		);
+		expect(login.searchParams.get("organization")).toBe("1");
+		expect(login.searchParams.get("intent")).toBe(next.intentId);
+		await expect(next.owner.readPending()).resolves.toMatchObject({
+			redirectPath: "/usage",
+			tenantId: next.intent.tenantId,
+		});
+	});
+
 	it("sends one refresh recovery to central login, expires ambiguous cookies, and then fails closed", async () => {
 		const { intentId, intent } = await pendingIntent();
 
@@ -993,7 +1019,7 @@ describe("public Worker isolation", () => {
 
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toBe(
-			`https://os.tedix.dev/login?intent=${intentId}&expires=${intent.expiresAt}`,
+			`https://os.tedix.dev/login?intent=${intentId}&expires=${intent.expiresAt}&organization=1`,
 		);
 		expect(response.headers.getSetCookie()).toContainEqual(
 			expect.stringMatching(/^DSR=;.*Max-Age=0/),

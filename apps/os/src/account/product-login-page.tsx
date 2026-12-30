@@ -181,7 +181,12 @@ export function ProductLoginPage() {
 		<AccountAuthProvider>
 			<CredentialPostLoginScreen
 				title="Sign in"
-				description="Sign in to continue to Tedix. Tedix Cloud is in private beta: you need an approved waitlist signup or an invitation from a team."
+				description={
+					new URLSearchParams(window.location.search).get("organization") ===
+					"1"
+						? "Tedix couldn’t verify access with your current session. Even if you can still see your organization list, sign in with an account that has access to this organization."
+						: "Sign in to continue to Tedix. Tedix Cloud is in private beta: you need an approved waitlist signup or an invitation from a team."
+				}
 				redirectUrl={emailedLinkTarget(
 					window.location.href,
 					navigator.userAgent,
