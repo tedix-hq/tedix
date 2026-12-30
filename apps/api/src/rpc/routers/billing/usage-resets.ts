@@ -2,13 +2,18 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { UsageResets } from "@tedix/api-contract/schemas/billing-credits";
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import { resetOrganizationCreditUsage } from "@tedix/db/queries/billing/organization-credit-usage-resets";
 import {
 	insertUsageResetGrant,
 	listUsageResetGrants,
 } from "@tedix/db/queries/billing/usage-reset-grants";
 import { deterministicUuid } from "../../../services/provisional-outcome-promotion";
-import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import {
+	answersCanBeShared,
+	AUTHZ,
+	withAuthorization,
+} from "../../orpc-authorization";
 import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
@@ -162,6 +167,11 @@ export const useUsageResetContract = os.useUsageReset
 		await refreshCreditWallet(context, organizationId, {
 			capReset: { periodStart: snapshot.periodStart, throughMs: now.getTime() },
 		});
+		if (answersCanBeShared(context)) {
+			return {
+				message: `Usage reset used. People with billing access can see the updated figures at ${BILLING_FIGURES_PATH}.`,
+			};
+		}
 		const [resets, credits] = await Promise.all([
 			readUsageResets(context, organizationId, now),
 			requireCreditPool(context, organizationId, nowIso).then((pool) =>

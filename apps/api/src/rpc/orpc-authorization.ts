@@ -223,7 +223,7 @@ function isPersonAtTerminal(context: BaseContext): boolean {
  * figures, whatever scope the agent or the person holds. That leaves a person
  * signed in to Tedix OS, and one running `tedix usage` themselves.
  */
-function answersCanBeShared(context: BaseContext): boolean {
+export function answersCanBeShared(context: BaseContext): boolean {
 	return (
 		isAgent(context) ||
 		(Boolean(context.headers?.has("X-Tedix-Mcp-Tool-Id")) &&

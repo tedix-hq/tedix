@@ -57,6 +57,7 @@ export function BillingLimitResets({
 	const use = useMutation({
 		mutationFn: () => osApi.billing.useUsageReset({}),
 		onSuccess: async (result) => {
+			if (!("resets" in result)) return;
 			queryClient.setQueryData(
 				billingUsageResetsQueryOptions().queryKey,
 				result.resets,

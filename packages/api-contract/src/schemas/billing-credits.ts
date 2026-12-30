@@ -328,10 +328,15 @@ export const UsageResetsSchema = z.object({
 });
 export type UsageResets = z.infer<typeof UsageResetsSchema>;
 
-export const UseUsageResetResponseSchema = z.object({
-	resets: UsageResetsSchema,
-	credits: BillingCreditsSchema,
-});
+export const UseUsageResetResponseSchema = z.union([
+	z.strictObject({
+		resets: UsageResetsSchema,
+		credits: BillingCreditsSchema,
+	}),
+	z.strictObject({
+		message: z.string(),
+	}),
+]);
 
 export const SetPayAsYouGoInputSchema = z
 	.object({

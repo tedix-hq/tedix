@@ -1011,6 +1011,83 @@ describe("usage resets", () => {
 			}),
 		);
 	});
+	it.each(["owner-host agent", "MCP tool"])(
+		"confirms a reset to an %s without reading or returning updated credits",
+		async (caller) => {
+			const ctx = context(["billing:manage"], true);
+			if (caller === "owner-host agent") {
+				ctx.ownerHostSessionId = "synthetic-session";
+			} else {
+				ctx.headers.set("X-Tedix-Mcp-Tool-Id", "use_usage_reset");
+			}
+			creditStorage.resetOrganizationCreditUsage.mockResolvedValue({
+				id: "reset-1",
+			});
+			const wallet = vi.fn(async () => ({ refreshed: true }));
+			ctx.env.MCP_SERVICE = { wallet } as never;
+
+			const result = await rpc("useUsageReset", {}, ctx);
+			expect(result.status).toBe(200);
+			expect(JSON.parse(result.body)).toEqual({
+				json: {
+					message:
+						"Usage reset used. People with billing access can see the updated figures at /usage.",
+				},
+			});
+			expect(creditStorage.resetOrganizationCreditUsage).toHaveBeenCalledOnce();
+			expect(wallet).toHaveBeenCalledExactlyOnceWith(
+				organizationId,
+				"refresh",
+				{
+					capReset: {
+						periodStart: "2026-12-01T00:00:00.000Z",
+						throughMs: expect.any(Number),
+					},
+				},
+			);
+			expect(creditStorage.getCreditPoolSnapshot).toHaveBeenCalledOnce();
+		},
+	);
+	it("returns resets and full credits to the OS", async () => {
+		const { core } = await postgresAdmin();
+		const ctx = context(["billing:manage"], true);
+		ctx.db = core.db;
+		creditStorage.resetOrganizationCreditUsage.mockResolvedValue({
+			id: "reset-1",
+		});
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
+			includedCredits: 500,
+			usedCredits: 0,
+			remainingIncludedCredits: 500,
+			topUpCredits: 0,
+			heldCredits: 0,
+			breakdown: { ai: 0, toolRuns: 0, services: 0 },
+			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
+			defaultMemberCapCredits: null,
+		});
+		creditStorage.listCreditSubjectUsage.mockResolvedValue([]);
+		rosterStorage.members.mockResolvedValue([]);
+		rosterStorage.tedis.mockResolvedValue([]);
+
+		const result = await rpc("useUsageReset", {}, ctx);
+		expect(result.status).toBe(200);
+		expect(JSON.parse(result.body)).toMatchObject({
+			json: {
+				resets: { available: [], history: [] },
+				credits: {
+					includedCredits: 500,
+					remainingIncludedCredits: 500,
+					usedCredits: 0,
+					meters: expect.any(Array),
+					payAsYouGo: { enabled: false },
+					tedis: [],
+					members: [],
+				},
+			},
+		});
+	});
 });
 
 describe("pay-as-you-go and credit cap authority", () => {
