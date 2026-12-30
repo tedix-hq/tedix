@@ -7,7 +7,14 @@ import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-wo
 
 type QueuedMessageChange = { messageId: string } & (
 	| { action: "edit" | "save_edit"; text: string }
-	| { action: "remove" | "send_next" | "begin_edit" | "cancel_edit" }
+	| {
+			action:
+				| "remove"
+				| "move_next"
+				| "send_next"
+				| "begin_edit"
+				| "cancel_edit";
+	  }
 );
 
 export type ClientFrame =

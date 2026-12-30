@@ -1,10 +1,19 @@
 import { useEffect, useRef } from "react";
+import { Text } from "@/components/kumo/text";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 
 import { UserBubble } from "./chat-user-message";
+
+export function SteerLabel() {
+	return (
+		<Text role="caption" tone="secondary">
+			Steer
+		</Text>
+	);
+}
 
 /** Written by the person reading, so it carries no name. */
 export function ownMessage(
@@ -48,6 +57,7 @@ export function AddedMessages({
 					)}
 					<UserBubble
 						text={message.text}
+						header={<SteerLabel />}
 						sentAt={
 							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
 						}

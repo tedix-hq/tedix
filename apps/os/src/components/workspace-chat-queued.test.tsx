@@ -460,7 +460,7 @@ describe("messages sent while the agent works", () => {
 		);
 	});
 
-	it("reorders, edits and removes follow-ups above the composer, once per press", () => {
+	it("shows follow-ups at the end of the transcript and handles their actions once per press", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		const file = {
@@ -473,6 +473,7 @@ describe("messages sent while the agent works", () => {
 		const rates = {
 			...message("message.queued", 3, "m2", "Use these rates"),
 			attachments: [file],
+			delivery: "queue" as const,
 		};
 		const cents = message("message.queued", 4, "m3", "Round to cents");
 		act(() => {
@@ -494,31 +495,36 @@ describe("messages sent while the agent works", () => {
 				.filter(([call]) => call === "changeQueuedMessage")
 				.map(([, change]) => change);
 
-		// Outside the scrolling thread, with the next one and the total.
-		expect(tray().closest(".workspace-chat-thread")).toBeNull();
-		expect(tray().textContent).toContain("3 follow-ups waiting");
-		expect(rows()).toHaveLength(1);
-		expect(rows()[0]).toContain("NextUse euros");
-		act(() =>
-			tray().querySelector<HTMLButtonElement>("[aria-expanded]")!.click(),
+		expect(tray().parentElement).toBe(
+			host.querySelector(".workspace-chat-thread"),
 		);
 		expect(rows()).toHaveLength(3);
+		expect(rows()[0]).toContain("Use euros");
+		expect(rows()[0]).toContain("Steer");
+		expect(rows()[1]).not.toContain("Steer");
 
 		// A second press before the workspace answers sends nothing.
-		press("Send next: Use these rates");
-		press("Send next: Use these rates");
+		press("Move to front: Use these rates");
+		press("Move to front: Use these rates");
 		press("Remove follow-up: Use these rates");
-		expect(changes()).toEqual([{ action: "send_next", messageId: "m2" }]);
+		expect(changes()).toEqual([{ action: "move_next", messageId: "m2" }]);
 		act(() => fake.feed([updated(rates, 5, { next: true })]));
-		expect(rows()[0]).toContain("NextUse these rates");
-		expect(rows()[1]).toContain("WaitingUse euros");
+		expect(rows()[0]).toContain("Use these rates");
+		expect(rows()[0]).not.toContain("Steer");
+		expect(rows()[1]).toContain("Use euros");
+
+		press("Send now: Use these rates");
+		const steeredRates = { ...rates, delivery: undefined };
+		act(() => fake.feed([updated(steeredRates, 6, { next: true })]));
+		expect(rows()[0]).toContain("Steer");
 
 		press("Edit follow-up: Use these rates");
-		act(() => fake.feed([updated(rates, 6, { editing: true })]));
-		// The agent passes over it, so the one behind it is next meanwhile.
-		expect(rows()[0]).toContain("NextUse euros");
+		act(() => fake.feed([updated(steeredRates, 7, { editing: true })]));
+		expect(rows()[0]).toContain("Use euros");
 		expect(rows()[1]).toContain("Editing");
-		act(() => fake.feed([updated(rates, 7, { text: "Use today's rates" })]));
+		act(() =>
+			fake.feed([updated(steeredRates, 8, { text: "Use today's rates" })]),
+		);
 		expect(rows()[1]).toContain("Use today's rates");
 		expect(rows()[1]).toContain("Rates.csv");
 
@@ -527,17 +533,18 @@ describe("messages sent while the agent works", () => {
 			fake.feed([
 				{
 					type: "message.queue_removed",
-					seq: 8,
-					at: at(8),
+					seq: 9,
+					at: at(9),
 					conversationId: "c1",
 					turnId: "t1",
 					messageId: "m1",
 				},
 			]),
 		);
-		expect(tray().textContent).toContain("2 follow-ups waiting");
+		expect(rows()).toHaveLength(2);
 		expect(tray().textContent).not.toContain("Use euros");
 		expect(changes()).toEqual([
+			{ action: "move_next", messageId: "m2" },
 			{ action: "send_next", messageId: "m2" },
 			{ action: "begin_edit", messageId: "m2" },
 			{ action: "remove", messageId: "m1" },

@@ -249,11 +249,13 @@ export function createWorkspaceMessageQueue(host: Host) {
 						messageId: message.message_id,
 					});
 					return false;
+				case "move_next":
 				case "send_next": {
 					const request = readQueuedRequest(message);
-					const waits = request.input.delivery === "queue";
-					if (message.status === "next" && !waits) return false;
-					if (waits) {
+					const sendNow =
+						frame.action === "send_next" && request.input.delivery === "queue";
+					if (message.status === "next" && !sendNow) return false;
+					if (sendNow) {
 						delete request.input.delivery;
 						delete request.shown.delivery;
 						host.store.run(
@@ -283,7 +285,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 					);
 					publishQueuedChange(message, request, "next");
 					// Sent into the working turn, it may be waiting on an approval.
-					const working = waits
+					const working = sendNow
 						? host.runningTurnIn(message.conversation_id)
 						: undefined;
 					if (working) wakeIfParked(working);

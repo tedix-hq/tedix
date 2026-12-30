@@ -46,7 +46,7 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { useChatHistoryActions } from "./use-chat-history-actions";
-import { FollowUps } from "./workspace-chat-follow-ups";
+import { FollowUps, type FollowUpShortcuts } from "./workspace-chat-follow-ups";
 import { ReadAloudBar } from "./workspace-chat-read-aloud";
 import {
 	WorkspaceChatDropZone,
@@ -284,6 +284,8 @@ export function WorkspaceChat({
 	const restoreComposer = useRef<
 		((messages: RestoredMessage[]) => void) | null
 	>(null);
+	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
+	const [waitingToSend, setWaitingToSend] = useState(0);
 	const tediNames = useTediNames();
 	const pinnedTediId = useWorkspaceAgent ? WORKSPACE_AGENT : tediId;
 
@@ -778,6 +780,37 @@ export function WorkspaceChat({
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}
 				remembered={remembered}
+				followUps={
+					<FollowUps
+						shortcutsRef={followUpShortcuts}
+						key={conversationId ?? "new"}
+						messages={state.queued}
+						turns={state.turns}
+						waitingToSend={
+							waitingToSend +
+							(running && state.pendingSend && !connected ? 1 : 0)
+						}
+						workspaceId={workspaceId}
+						canSaveFiles={!viewOnly}
+						tediNames={tediNames}
+						viewerId={state.viewerId}
+						online={connected}
+						catchingUp={catchingUp}
+						lastError={state.lastError}
+						onChangeMessage={
+							!viewOnly && client && !chatOff
+								? (change) => {
+										const sent = client.changeQueuedMessage(change);
+										if (!sent)
+											toast.error(
+												"The follow-up couldn't be changed. Try again when chat reconnects.",
+											);
+										return sent;
+									}
+								: undefined
+						}
+					/>
+				}
 				renderAfterMessages={
 					conversationId && !viewOnly && !isLocalSession()
 						? (ready) => (
@@ -968,37 +1001,8 @@ export function WorkspaceChat({
 				disabledReason={disabledReason}
 				autoFocus={!chatApproval && (!embedded || autoFocusComposer)}
 				busy={running !== null || state.pendingSend !== null}
-				renderFollowUps={(waitingToSend, shortcutsRef) => (
-					<FollowUps
-						shortcutsRef={shortcutsRef}
-						key={conversationId ?? "new"}
-						messages={state.queued}
-						turns={state.turns}
-						waitingToSend={
-							waitingToSend +
-							(running && state.pendingSend && !connected ? 1 : 0)
-						}
-						workspaceId={workspaceId}
-						canSaveFiles={!viewOnly}
-						tediNames={tediNames}
-						viewerId={state.viewerId}
-						online={connected}
-						catchingUp={catchingUp}
-						lastError={state.lastError}
-						onChangeMessage={
-							!viewOnly && client && !chatOff
-								? (change) => {
-										const sent = client.changeQueuedMessage(change);
-										if (!sent)
-											toast.error(
-												"The follow-up couldn't be changed. Try again when chat reconnects.",
-											);
-										return sent;
-									}
-								: undefined
-						}
-					/>
-				)}
+				followUpShortcuts={followUpShortcuts}
+				onWaitingToSendChange={setWaitingToSend}
 				onStop={
 					running && client && !viewOnly
 						? () => client.cancelTurn(running.turnId)

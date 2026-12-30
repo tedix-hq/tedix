@@ -1,6 +1,5 @@
 import {
-	CaretDown,
-	CaretUp,
+	ArrowLineUp,
 	PaperPlaneRight,
 	PencilSimple,
 	X,
@@ -24,10 +23,10 @@ import type {
 	WorkspaceChatState,
 } from "@/lib/workspace-chat-state";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
-import { ChatCard } from "./workspace-chat-card";
+import { UserBubble } from "./chat-user-message";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
-import { ownMessage } from "./workspace-chat-queued";
+import { ownMessage, SteerLabel } from "./workspace-chat-queued";
 
 type ChangeMessage = (change: QueuedMessageChange) => boolean;
 
@@ -47,10 +46,6 @@ function snippet(message: ChatQueuedMessage): string {
 	const letters = Array.from(line);
 	return letters.length > 60 ? `${letters.slice(0, 59).join("")}…` : line;
 }
-
-/** Long enough that two lines cannot show all of it. */
-const isLong = (text: string) =>
-	text.length > 120 || text.trim().split("\n").length > 2;
 
 /** Focus goes back to the message box when a row's own control goes away. */
 function focusComposer() {
@@ -101,12 +96,7 @@ function usePickedUp(
 	return note?.text ?? null;
 }
 
-/**
- * Messages sent while the agent works that it has not read yet, above the
- * composer so they stay in view however far the thread is scrolled. It shows
- * the next one and the total; the rest open on request, which keeps the
- * thread readable on a phone.
- */
+/** Messages sent while the agent works, at the end of the transcript until read. */
 export function FollowUps({
 	messages,
 	turns,
@@ -138,7 +128,6 @@ export function FollowUps({
 	onChangeMessage?: ChangeMessage;
 	shortcutsRef: Ref<FollowUpShortcuts>;
 }) {
-	const [expanded, setExpanded] = useState(false);
 	// Until the first replay is complete, a message may look unread that the
 	// agent read long ago.
 	const [loaded, setLoaded] = useState(!catchingUp);
@@ -199,7 +188,7 @@ export function FollowUps({
 		sendOldest: () => {
 			if (!change) return false;
 			// The list can promote a message to the front; "oldest" still
-			// means when it was sent. An already promoted steer needs no change.
+			// means when it was sent. A steer already at the front needs no change.
 			const oldest = messages
 				.filter(
 					(message) =>
@@ -213,11 +202,6 @@ export function FollowUps({
 			return true;
 		},
 	}));
-	const rows = expanded
-		? messages
-		: messages.filter((message) => message === next || message.editing);
-	const canExpand =
-		messages.length > rows.length || rows.some(({ text }) => isLong(text));
 	const unsent =
 		waitingToSend > 0 && online ? `Sending ${count(waitingToSend)}…` : null;
 	const offline = online
@@ -227,72 +211,42 @@ export function FollowUps({
 			: messages.length
 				? "Offline. You can change follow-ups when chat reconnects."
 				: null;
-	const shown =
-		loaded && (messages.length > 0 || offline || unsent || pickedUp);
+	const notice = loaded
+		? [offline, unsent, pickedUp].filter(Boolean).join(" ")
+		: "";
 
 	return (
 		<>
 			{/* Always mounted, so a screen reader hears what changes in it. */}
 			<div className="sr-only" role="status">
-				{shown ? [offline, unsent, pickedUp].filter(Boolean).join(" ") : null}
+				{notice}
 			</div>
-			{shown ? (
-				<ChatCard
-					aria-label="Follow-ups"
-					className="workspace-chat-tray workspace-chat-follow-ups"
+			{loaded && messages.length ? (
+				<ol
+					aria-label="Follow-ups not read yet"
+					className="workspace-chat-follow-ups"
 					data-testid="workspace-chat-follow-ups"
-					title={
-						messages.length ? `${count(messages.length)} waiting` : "Follow-ups"
-					}
-					meta={
-						<span aria-hidden={Boolean(offline || unsent || pickedUp)}>
-							{[offline, unsent, pickedUp].filter(Boolean).join(" ")}
-						</span>
-					}
-					status={
-						canExpand || expanded ? (
-							<Button
-								aria-expanded={expanded}
-								icon={
-									expanded ? <CaretUp aria-hidden /> : <CaretDown aria-hidden />
-								}
-								onClick={() => setExpanded(!expanded)}
-								size="xs"
-								type="button"
-								variant="ghost"
-							>
-								{expanded
-									? "Show less"
-									: messages.length > 1
-										? `Show all ${messages.length}`
-										: "Show all"}
-							</Button>
-						) : null
-					}
 				>
-					{rows.length ? (
-						<ol
-							aria-label="Follow-ups not read yet"
-							className="workspace-chat-tray-list"
-						>
-							{rows.map((message) => (
-								<FollowUp
-									key={message.messageId}
-									message={message}
-									isNext={message === next}
-									expanded={expanded}
-									busy={isSent(message)}
-									connected={connected}
-									workspaceId={workspaceId}
-									canSaveFiles={canSaveFiles}
-									tediNames={tediNames}
-									viewerId={viewerId}
-									onChangeMessage={canChange(message) ? change : undefined}
-								/>
-							))}
-						</ol>
-					) : null}
-				</ChatCard>
+					{messages.map((message) => (
+						<FollowUp
+							key={message.messageId}
+							message={message}
+							isNext={message === next}
+							busy={isSent(message)}
+							connected={connected}
+							workspaceId={workspaceId}
+							canSaveFiles={canSaveFiles}
+							tediNames={tediNames}
+							viewerId={viewerId}
+							onChangeMessage={canChange(message) ? change : undefined}
+						/>
+					))}
+				</ol>
+			) : null}
+			{notice ? (
+				<Text as="p" role="caption" tone="secondary" aria-hidden>
+					{notice}
+				</Text>
 			) : null}
 		</>
 	);
@@ -301,7 +255,6 @@ export function FollowUps({
 function FollowUp({
 	message,
 	isNext,
-	expanded,
 	busy,
 	connected,
 	workspaceId,
@@ -312,7 +265,6 @@ function FollowUp({
 }: {
 	message: ChatQueuedMessage;
 	isNext: boolean;
-	expanded: boolean;
 	busy: boolean;
 	connected: boolean;
 	workspaceId: string;
@@ -328,106 +280,113 @@ function FollowUp({
 	return (
 		<li
 			aria-busy={busy || undefined}
-			className="workspace-chat-follow-up"
+			data-editing={editing ? true : undefined}
 			data-testid="workspace-chat-queued-message"
 		>
-			{editing ? null : (
-				<div className="workspace-chat-follow-up-tag">
-					<Badge variant={isNext ? "secondary" : "outline"}>
-						{message.editing
-							? "Editing"
-							: message.delivery
-								? "After this reply"
-								: isNext
-									? "Next"
-									: "Waiting"}
-					</Badge>
-					{ownMessage(message, viewerId) ? null : (
-						<WorkspaceChatAuthor
-							id={message.authorId}
-							kind={message.authorKind}
-							tediNames={tediNames}
-						/>
-					)}
-				</div>
-			)}
-			{editing ? (
-				<FollowUpEditor
-					message={message}
-					onChangeMessage={onChangeMessage}
-					disabled={disabled}
+			{ownMessage(message, viewerId) ? null : (
+				<WorkspaceChatAuthor
+					id={message.authorId}
+					kind={message.authorKind}
+					tediNames={tediNames}
 				/>
-			) : message.text ? (
-				<Text
-					as="p"
-					role="body"
-					className="workspace-chat-follow-up-text"
-					data-clamped={!expanded || undefined}
-				>
-					{message.text}
-				</Text>
-			) : null}
-			{onChangeMessage && !editing ? (
-				<div className="workspace-chat-follow-up-actions">
-					{isNext && !message.delivery ? null : (
-						<WithTooltip label={message.delivery ? "Send now" : "Send next"}>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="ghost"
-								icon={<PaperPlaneRight aria-hidden />}
-								aria-label={`${message.delivery ? "Send now" : "Send next"}: ${name}`}
-								disabled={disabled}
-								onClick={() => {
-									if (onChangeMessage({ action: "send_next", messageId }))
-										focusComposer();
-								}}
-							/>
-						</WithTooltip>
-					)}
-					<WithTooltip label="Edit">
-						<Button
-							type="button"
-							size="icon-sm"
-							variant="ghost"
-							icon={<PencilSimple aria-hidden />}
-							aria-label={`Edit follow-up: ${name}`}
-							disabled={disabled}
-							onClick={() =>
-								onChangeMessage({ action: "begin_edit", messageId })
-							}
-						/>
-					</WithTooltip>
-					<WithTooltip label="Remove">
-						<Button
-							type="button"
-							size="icon-sm"
-							variant="ghost"
-							icon={<X aria-hidden />}
-							aria-label={`Remove follow-up: ${name}`}
-							disabled={disabled}
-							onClick={() => {
-								if (onChangeMessage({ action: "remove", messageId }))
-									focusComposer();
-							}}
-						/>
-					</WithTooltip>
-				</div>
-			) : null}
-			<WorkspaceChatFocusChip focus={message.focus} />
-			<WorkspaceChatMessageFiles
-				workspaceId={workspaceId}
-				files={message.attachments}
-				chat={
-					message.conversationId && message.attachmentSeq
-						? {
-								conversationId: message.conversationId,
-								seq: message.attachmentSeq,
-							}
-						: undefined
+			)}
+			<UserBubble
+				queued
+				text={editing ? "" : message.text}
+				header={
+					!editing && message.editing ? (
+						<Badge variant="outline">Editing</Badge>
+					) : !message.delivery ? (
+						<SteerLabel />
+					) : null
 				}
-				canSave={canSaveFiles}
-			/>
+				actions={
+					onChangeMessage && !editing ? (
+						<>
+							{isNext ? null : (
+								<WithTooltip label="Move to front">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										icon={<ArrowLineUp aria-hidden />}
+										aria-label={`Move to front: ${name}`}
+										disabled={disabled}
+										onClick={() =>
+											onChangeMessage({ action: "move_next", messageId })
+										}
+									/>
+								</WithTooltip>
+							)}
+							{message.delivery ? (
+								<WithTooltip label="Send now">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										icon={<PaperPlaneRight aria-hidden />}
+										aria-label={`Send now: ${name}`}
+										disabled={disabled}
+										onClick={() => {
+											if (onChangeMessage({ action: "send_next", messageId }))
+												focusComposer();
+										}}
+									/>
+								</WithTooltip>
+							) : null}
+							<WithTooltip label="Edit">
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="ghost"
+									icon={<PencilSimple aria-hidden />}
+									aria-label={`Edit follow-up: ${name}`}
+									disabled={disabled}
+									onClick={() =>
+										onChangeMessage({ action: "begin_edit", messageId })
+									}
+								/>
+							</WithTooltip>
+							<WithTooltip label="Remove">
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="ghost"
+									icon={<X aria-hidden />}
+									aria-label={`Remove follow-up: ${name}`}
+									disabled={disabled}
+									onClick={() => {
+										if (onChangeMessage({ action: "remove", messageId }))
+											focusComposer();
+									}}
+								/>
+							</WithTooltip>
+						</>
+					) : null
+				}
+			>
+				{editing ? (
+					<FollowUpEditor
+						message={message}
+						onChangeMessage={onChangeMessage}
+						disabled={disabled}
+					/>
+				) : null}
+				<WorkspaceChatFocusChip focus={message.focus} />
+				<WorkspaceChatMessageFiles
+					workspaceId={workspaceId}
+					files={message.attachments}
+					chat={
+						message.conversationId && message.attachmentSeq
+							? {
+									conversationId: message.conversationId,
+									seq: message.attachmentSeq,
+								}
+							: undefined
+					}
+					canSave={canSaveFiles}
+				/>
+			</UserBubble>
 		</li>
 	);
 }
@@ -445,7 +404,7 @@ function FollowUpEditor({
 	const [text, setText] = useState(message.text);
 	const { messageId } = message;
 	const form = useRef<HTMLFormElement>(null);
-	// The list scrolls on its own; show the whole editor, not just the cursor.
+	// Show the whole editor in the transcript, not just the cursor.
 	useEffect(() => {
 		form.current?.scrollIntoView?.({ block: "nearest" });
 	}, []);

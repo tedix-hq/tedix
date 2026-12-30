@@ -294,7 +294,14 @@ type QueuedMessage = Stamped & {
 
 export type QueuedMessageChange = { messageId: string } & (
 	| { action: "edit" | "save_edit"; text: string }
-	| { action: "remove" | "send_next" | "begin_edit" | "cancel_edit" }
+	| {
+			action:
+				| "remove"
+				| "move_next"
+				| "send_next"
+				| "begin_edit"
+				| "cancel_edit";
+	  }
 );
 
 /** Events the object writes to its ledger; each one carries a `seq`. */

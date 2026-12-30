@@ -93,6 +93,7 @@ export function Thread({
 	sendConnectionOpen,
 	catchingUp,
 	remembered,
+	followUps,
 	renderAfterMessages,
 	hasEarlier,
 	onLoadEarlier,
@@ -140,6 +141,7 @@ export function Thread({
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
 	remembered: boolean;
+	followUps?: ReactNode;
 	renderAfterMessages?: (ready: boolean) => ReactNode;
 	hasEarlier: boolean;
 	onLoadEarlier: () => void;
@@ -420,6 +422,7 @@ export function Thread({
 							/>
 						</div>
 					) : null}
+					{followUps}
 				</div>
 				{!loading && marks.length >= 3 ? (
 					<WorkspaceChatMessageRail

@@ -25,6 +25,7 @@ export function UserBubble({
 	children,
 	files,
 	status,
+	queued = false,
 }: {
 	text: string;
 	sentAt?: number;
@@ -39,6 +40,8 @@ export function UserBubble({
 	files?: ReactNode;
 	/** Sending, failed or canceled: it keeps the time row on screen. */
 	status?: ReactNode;
+	/** The agent has not read this message yet. */
+	queued?: boolean;
 }) {
 	const time =
 		sentAt !== undefined && Number.isFinite(sentAt)
@@ -64,13 +67,19 @@ export function UserBubble({
 		const observer = new ResizeObserver(measure);
 		observer.observe(node);
 		return () => observer.disconnect();
-	}, [text]);
+	}, [text, queued]);
 	const bubble = Boolean(text || header || children);
 	if (!bubble && !files && !status) return null;
 	return (
 		<div className="workspace-chat-user">
 			{bubble ? (
-				<div className="chat-user-bubble bg-kumo-fill">
+				<div
+					className={
+						queued
+							? "chat-user-bubble workspace-chat-queued-bubble"
+							: "chat-user-bubble bg-kumo-fill"
+					}
+				>
 					{header}
 					<div
 						id={bodyId}
@@ -100,7 +109,7 @@ export function UserBubble({
 				</div>
 			) : null}
 			{files}
-			{sentAt !== undefined || status ? (
+			{sentAt !== undefined || status || actions ? (
 				<div
 					className="workspace-chat-message-actions workspace-chat-user-actions"
 					data-status={status ? true : undefined}

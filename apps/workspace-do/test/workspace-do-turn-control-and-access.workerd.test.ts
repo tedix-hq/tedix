@@ -1329,20 +1329,21 @@ describe("a message sent while the agent works", () => {
 			"Ready.",
 		);
 		const turn = await sendUserTurn(ws, midTurnScope, "Start work");
-		const queued = async (text: string, actorId = "u1") => {
+		const queued = async (text: string, actorId = "u1", delivery?: "queue") => {
 			const input = {
 				turnId: crypto.randomUUID(),
 				conversationId: turn.conversationId,
 				actorId,
 				actorKind: "user" as const,
 				text,
+				delivery,
 			};
 			expect((await ws.sendTurn(midTurnScope, input)).queued).toBe(true);
 			return input;
 		};
 		const kept = await queued("Keep this", "another-user");
 		const removed = await queued("Remove this");
-		const next = await queued("Old text");
+		const next = await queued("Old text", "u1", "queue");
 		const held = await queued("Do not read this version");
 		const url = `https://workspace.test/subscribe?after=0&conversation=${turn.conversationId}`;
 		const socket = await openWorkspaceSocket(ws, midTurnScope, "u1", url);
@@ -1369,12 +1370,14 @@ describe("a message sent while the agent works", () => {
 		await got({ type: "message.queue_removed", messageId: removed.turnId });
 		// A send replay after removal must not create another queued copy.
 		await ws.sendTurn(midTurnScope, removed);
-		change(next.turnId, "send_next");
+		change(next.turnId, "move_next");
 		await got({
 			type: "message.queue_updated",
 			messageId: next.turnId,
 			next: true,
+			delivery: "queue",
 		});
+		change(next.turnId, "send_next");
 		change(held.turnId, "begin_edit");
 		await got({
 			type: "message.queue_updated",
@@ -1397,6 +1400,11 @@ describe("a message sent while the agent works", () => {
 			["Start work"],
 			["Start work", "Edited text", "Keep this"],
 		]);
+		expectMatch(await events(ws, turn.conversationId), {
+			type: "message.read",
+			messageId: next.turnId,
+			turnId: turn.turnId,
+		});
 		change(next.turnId, "save_edit", "Too late");
 		await got({
 			type: "error",

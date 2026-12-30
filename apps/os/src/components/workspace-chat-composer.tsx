@@ -119,7 +119,8 @@ export function Composer({
 	autoFocus,
 	busy,
 	onStop,
-	renderFollowUps,
+	followUpShortcuts,
+	onWaitingToSendChange,
 	modelControl,
 	effort,
 	usage,
@@ -186,20 +187,14 @@ export function Composer({
 	busy: boolean;
 	/** Stops the running turn; `null` when nothing is running. */
 	onStop: (() => void) | null;
-	/**
-	 * What waits for the agent, above the message box. It is told how many
-	 * messages this box still holds until the one before them is confirmed.
-	 */
-	renderFollowUps?: (
-		waitingToSend: number,
-		shortcutsRef: RefObject<FollowUpShortcuts | null>,
-	) => ReactNode;
+	followUpShortcuts?: RefObject<FollowUpShortcuts | null>;
+	/** Messages this box still holds until the one before them is confirmed. */
+	onWaitingToSendChange?: (count: number) => void;
 	modelControl: ReactNode;
 	effort?: ChatEffortSetting;
 }) {
 	const appSelection = useWorkspaceChatFocus();
 	const formatting = composerFormattingSetting.use() === "on";
-	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
 	const [draftApproval, setDraftApproval] = useState<{
 		scope: string;
 		mode: ApprovalMode;
@@ -239,6 +234,9 @@ export function Composer({
 	const waitingToSend = useRef<Submission[]>([]);
 	const [waitingCount, setWaitingCount] = useState(0);
 	const [waitingFor, setWaitingFor] = useState<"recipient" | "mention">();
+	useLayoutEffect(() => {
+		onWaitingToSendChange?.(waitingFor ? 0 : waitingCount);
+	}, [onWaitingToSendChange, waitingFor, waitingCount]);
 	const [submitted, setSubmitted] = useState<
 		| (Submission & {
 				id: string;
@@ -703,7 +701,6 @@ export function Composer({
 	}, [heldReady]);
 	return (
 		<>
-			{renderFollowUps?.(waitingFor ? 0 : waitingCount, followUpShortcuts)}
 			<ConfirmDialog
 				open={Boolean(shareCheck?.privateWorkspaceIds?.length)}
 				onOpenChange={(open) => {
@@ -731,8 +728,8 @@ export function Composer({
 				setDraft={setDraft}
 				suggestion={suggestion}
 				onStash={stash.shortcut}
-				onEditFollowUp={() => followUpShortcuts.current?.editLatest() ?? false}
-				onSendFollowUp={() => followUpShortcuts.current?.sendOldest() ?? false}
+				onEditFollowUp={() => followUpShortcuts?.current?.editLatest() ?? false}
+				onSendFollowUp={() => followUpShortcuts?.current?.sendOldest() ?? false}
 				commands={WORKSPACE_CHAT_COMMANDS}
 				promptHistory={() => composerPromptHistory(state, draftConversationId)}
 				textarea={textarea}
