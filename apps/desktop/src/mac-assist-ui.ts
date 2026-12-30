@@ -1625,6 +1625,7 @@ async function share(task?: string) {
 			);
 			let sentence = 0;
 			let begun: Promise<string | undefined> | undefined;
+			let endSentence: (() => void) | undefined;
 			const disconnect = () => {
 				remote = false;
 				connection?.close();
@@ -1659,12 +1660,18 @@ async function share(task?: string) {
 					caption.textContent = transcript;
 					if (!teach.checked && early.starts("live " + sentence, transcript)) {
 						liveRevision = revision;
-						begun = turn(transcript.trim());
+						// Switch apps immediately, but don't announce completion while
+						// more words may still extend this request.
+						const sentenceDone = new Promise<void>((resolve) => {
+							endSentence = resolve;
+						});
+						begun = turn(transcript.trim(), sentenceDone);
 					}
 					return;
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
 					transcript = "";
+					endSentence?.();
 					// Once Desktop owns this turn, keep its progress and verified result visible.
 					if (liveRevision === revision) return;
 					reply = (reply + event.delta).slice(-2000);
@@ -1686,6 +1693,7 @@ async function share(task?: string) {
 						});
 					return;
 				}
+				endSentence?.();
 				const heard = early.whole("live " + sentence, words);
 				if (heard === "more") started();
 				const v = revision;
@@ -1743,7 +1751,10 @@ async function share(task?: string) {
 							: "Listening locally";
 				});
 			};
-			const turn = async (input: Uint8Array | string) => {
+			const turn = async (
+				input: Uint8Array | string,
+				sentenceDone?: Promise<void>,
+			) => {
 				const v = speechRevision;
 				await advancing;
 				if (stopped || muted || revision !== v) return;
@@ -1791,6 +1802,10 @@ async function share(task?: string) {
 									paused.history,
 								)
 							: drive(words, v, true));
+						if (sentenceDone) {
+							await sentenceDone;
+							if (!remote) return;
+						}
 						if (stopped || muted || revision !== v) {
 							// Newer words came before this answer. The task still waits.
 							if (tasksRun === before) running ??= paused;
@@ -1858,6 +1873,7 @@ async function share(task?: string) {
 			let generation = 0;
 			let utterance: number | undefined;
 			resetSpeech = () => {
+				endSentence?.();
 				generation++;
 				transcript = reply = "";
 				utterance = undefined;
