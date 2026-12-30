@@ -10,14 +10,24 @@ test("voice waits for fresh display context, then mute cancels review and discar
 		<p id="input-permission"></p><p id="status"></p><audio></audio>
 		<section id="review" hidden><img id="review-image"/><span id="review-marker"></span>
 		<p id="review-description"></p></section>`;
-	Object.defineProperties(window.HTMLVideoElement.prototype, {
-		videoWidth: { value: 960 },
-		videoHeight: { value: 540 },
-		play: { value: async () => {} },
-	});
-	Object.assign(window.HTMLCanvasElement.prototype, {
-		getContext: () => ({ drawImage: () => {} }),
-		toDataURL: () => "data:image/jpeg;base64,AA==",
+	// Happy DOM shares media prototypes across windows. Keep this fixture local.
+	const create = document.createElement.bind(document);
+	Object.defineProperty(document, "createElement", {
+		value(tag: string, options?: { is?: string }) {
+			const element = create(tag, options);
+			if (tag === "video")
+				Object.defineProperties(element, {
+					videoWidth: { value: 960 },
+					videoHeight: { value: 540 },
+					play: { value: async () => {} },
+				});
+			if (tag === "canvas")
+				Object.assign(element, {
+					getContext: () => ({ drawImage: () => {} }),
+					toDataURL: () => "data:image/jpeg;base64,AA==",
+				});
+			return element;
+		},
 	});
 	const previousDocument = Object.getOwnPropertyDescriptor(
 		globalThis,

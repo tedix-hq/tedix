@@ -235,23 +235,35 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		}
 	}
 	replace(globalThis, "OffscreenCanvas", SyntheticCanvas);
-	Object.assign(browser.HTMLCanvasElement.prototype, {
-		getContext: () => ({ drawImage: noop }),
-		toDataURL: () => frame,
-	});
 	const callbacks = new Map<number, VideoFrameRequestCallback>();
 	let callbackId = 0;
-	Object.defineProperties(browser.HTMLVideoElement.prototype, {
-		videoWidth: { value: 64 },
-		videoHeight: { value: 48 },
-		play: { value: async () => {} },
-		requestVideoFrameCallback: {
-			value: (fn: VideoFrameRequestCallback) => {
-				callbacks.set(++callbackId, fn);
-				return callbackId;
-			},
+	// Happy DOM shares media prototypes across windows. Keep this fixture local.
+	const create = browser.document.createElement.bind(browser.document);
+	Object.defineProperty(browser.document, "createElement", {
+		value(tag: string, options?: { is?: string }) {
+			const element = create(tag, options);
+			if (tag === "canvas")
+				Object.assign(element, {
+					getContext: () => ({ drawImage: noop }),
+					toDataURL: () => frame,
+				});
+			if (tag === "video")
+				Object.defineProperties(element, {
+					videoWidth: { value: 64 },
+					videoHeight: { value: 48 },
+					play: { value: async () => {} },
+					requestVideoFrameCallback: {
+						value: (fn: VideoFrameRequestCallback) => {
+							callbacks.set(++callbackId, fn);
+							return callbackId;
+						},
+					},
+					cancelVideoFrameCallback: {
+						value: (id: number) => callbacks.delete(id),
+					},
+				});
+			return element;
 		},
-		cancelVideoFrameCallback: { value: (id: number) => callbacks.delete(id) },
 	});
 	const tick = setInterval(() => {
 		const ready = [...callbacks.values()];
