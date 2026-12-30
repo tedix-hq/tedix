@@ -92,16 +92,24 @@ export function JobProgress({
 		if (!id) return;
 		let cancelled = false;
 		let timer: ReturnType<typeof setTimeout>;
+		let misses = 0;
 		async function refresh(callId: string) {
 			try {
 				const next = await load(callId);
 				if (cancelled) return;
 				setReceipt(next);
 				setFailed(false);
+				misses = 0;
 				if (next.status === "claimed" || next.status === "pending")
 					timer = setTimeout(() => void refresh(callId), 5000);
 			} catch {
-				if (!cancelled) setFailed(true);
+				if (cancelled) return;
+				setFailed(true);
+				// One failed read must not freeze the card: 5 s, 10 s, up to a minute.
+				timer = setTimeout(
+					() => void refresh(callId),
+					Math.min(5000 * 2 ** misses++, 60_000),
+				);
 			}
 		}
 		void refresh(id);

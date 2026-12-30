@@ -331,3 +331,40 @@ it("keeps a single progress card for repeated workspace receipts", async () => {
 		{ callId: "job", title: "Export" },
 	]);
 });
+
+it("shows the finished job and its link after one failed status read", async () => {
+	const { JobProgress } = await import("./job-progress");
+	vi.useFakeTimers();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const load = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("503"))
+		.mockResolvedValue({
+			status: "done",
+			result: 'Exit code 0\n{"sessionUrl":"opencode://session/ses_abc"}',
+		});
+	const action = {
+		callId: "job",
+		kind: "command" as const,
+		machine: "Mac",
+		target: "",
+		error: null,
+		text: "",
+		status: "claimed",
+	};
+	try {
+		await act(async () =>
+			root.render(<JobProgress action={action} load={load} />),
+		);
+		expect(host.textContent).toContain("Status unavailable");
+		await act(async () => vi.advanceTimersByTimeAsync(5000));
+		expect(host.textContent).toContain("Completed");
+		expect(host.querySelector("a")?.getAttribute("href")).toBe(
+			"opencode://session/ses_abc",
+		);
+	} finally {
+		await act(async () => root.unmount());
+		vi.useRealTimers();
+	}
+});
