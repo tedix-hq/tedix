@@ -16,6 +16,7 @@ const storage = vi.hoisted(() => ({
 	builders: vi.fn(),
 	agents: vi.fn(),
 	agentPrice: vi.fn(),
+	meters: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/billing/dashboard", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/dashboard")>()),
@@ -41,7 +42,7 @@ vi.mock("@tedix/db/queries/billing/entitlements", () => ({
 	getBillingEntitlement: async () => null,
 }));
 vi.mock("@tedix/db/queries/billing/meters", () => ({
-	getOrgMeterRollup: async () => ({ meters: [] }),
+	getOrgMeterRollup: storage.meters,
 }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/credit-pool")>()),
@@ -148,6 +149,7 @@ function client(ctx = context()) {
 describe("credits and workstation coverage in the billing overview", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		storage.meters.mockResolvedValue({ meters: [] });
 		storage.builders.mockResolvedValue(2);
 		storage.coverage.mockResolvedValue(coverage);
 		storage.snapshot.mockResolvedValue({
@@ -310,6 +312,33 @@ describe("credits and workstation coverage in the billing overview", () => {
 			blockingReason: "billing_period_inactive",
 			unblockAction: "none",
 		});
+	});
+	it("keeps the tool-run count but shows the remaining tool-run credits after a reset", async () => {
+		const snapshot = await storage.snapshot();
+		storage.snapshot.mockResolvedValue({
+			...snapshot,
+			breakdown: { ai: 0, toolRuns: 3, services: 0 },
+			usedCredits: 3,
+		});
+		storage.meters.mockResolvedValue({
+			meters: [
+				{
+					id: "tool_runs",
+					used: 11_000,
+					included: 1_000,
+					chargedCredits: 1_000,
+				},
+			],
+		});
+		const { credits } = await client().getOverview();
+		expect(credits.meters).toMatchObject([
+			{
+				id: "tool_runs",
+				used: 11_000,
+				included: 1_000,
+				chargedCredits: credits.breakdown.toolRuns,
+			},
+		]);
 	});
 	it("shares sealed log ranges so a new isolate wakes no out-of-period shard", async () => {
 		const shared = new Map<string, string>();

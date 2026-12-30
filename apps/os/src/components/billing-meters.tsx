@@ -55,7 +55,8 @@ export function BillingMetersCard({ meters }: { meters: BillingMeter[] }) {
 		<BillingCard title="Included allowances">
 			<Text tone="secondary">
 				Included tool runs use no credits, even when your credit balance is
-				zero.
+				zero. A credit reset does not reset your monthly tool-run count or renew
+				the tool-run allowance.
 			</Text>
 			<DataTable
 				data={meters as Row[]}

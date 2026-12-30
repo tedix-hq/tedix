@@ -145,7 +145,7 @@ export function BillingLimitResets({
 							open={confirming}
 							onOpenChange={setConfirming}
 							title="Use a limit reset?"
-							description={`This uses your oldest reset, which expires ${formatResetDate(confirmExpiresAt, true)}. It gives back this month's included credits and sets every tedi's and member's usage to 0. Credit packs already used stay used. This cannot be undone.`}
+							description={`This uses your oldest reset, which expires ${formatResetDate(confirmExpiresAt, true)}. It gives back this month's included credits and sets every tedi's and member's credit usage to 0. The monthly tool-run count and allowance stay the same. Credit packs already used stay used. This cannot be undone.`}
 							confirmLabel="Use reset"
 							pendingLabel="Using reset…"
 							retryLabel="Try again"

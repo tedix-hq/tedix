@@ -171,7 +171,11 @@ export async function readBillingCredits(
 			unit: BILLING_METER_UNITS[meter.id],
 			included: meter.included,
 			used: meter.used,
-			chargedCredits: meter.chargedCredits,
+			// The meter ledger keeps settled charges after a credit reset.
+			chargedCredits:
+				meter.id === "tool_runs"
+					? current.breakdown.toolRuns
+					: meter.chargedCredits,
 		})),
 		notices,
 		payAsYouGo: {
