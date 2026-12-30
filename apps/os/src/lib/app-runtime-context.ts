@@ -109,7 +109,12 @@ export function openAppLink(
 		url.protocol === "http:" &&
 		(!isLoopbackHostname(url.hostname) ||
 			isLoopbackHostname(location.hostname));
-	if ((url.protocol !== "https:" && !http) || url.username || url.password)
+	const mail = url.protocol === "mailto:" && !!url.pathname;
+	if (
+		(url.protocol !== "https:" && !http && !mail) ||
+		url.username ||
+		url.password
+	)
 		return { ok: false, error: "bad_arguments" };
 	// The click activates ancestor frames. Check before either navigation,
 	// while the browser can still open a tab from that interaction.
@@ -119,7 +124,12 @@ export function openAppLink(
 			error: "not_permitted",
 			detail: "user_activation_required",
 		};
-	if (url.origin === location.origin && url.pathname.startsWith("/s/"))
+	if (
+		mail ||
+		(args.newTab !== true &&
+			url.origin === location.origin &&
+			url.pathname.startsWith("/s/"))
+	)
 		location.assign(url.href);
 	else window.open(url.href, "_blank", "noopener,noreferrer");
 	return { ok: true, value: null };

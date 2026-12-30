@@ -95,6 +95,7 @@ function sumifs([sumRange, ...pairs]: unknown[]): number | Error {
 }
 
 export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
+	HYPERLINK: ([address, label = address]) => label,
 	VLOOKUP: (args) => lookup(args, false),
 	HLOOKUP: (args) => lookup(args, true),
 	INDEX: ([raw, row, column]) => {

@@ -108,6 +108,8 @@ export function createSheetMenus(ctx: MenusContext) {
 	table.addEventListener("contextmenu", (event) => {
 		if (event.target === state.editing) return;
 		event.preventDefault();
+		if (event.ctrlKey && (event.target as Element).closest("td.cell-link"))
+			return;
 		gridMenu(event.target as Element, { x: event.clientX, y: event.clientY });
 	});
 	// Toolbar buttons act on the selection, so pressing one must not move focus

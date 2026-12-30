@@ -89,22 +89,29 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 			)
 			.join("")}</sheets>` +
 		"</workbook>";
-	const worksheetDrawingRels = drawings.flatMap((drawing) =>
-		drawing
+	const worksheetRels = worksheets.flatMap(({ linkRelationships }, index) => {
+		const drawing = drawings[index];
+		const entries = [
+			...linkRelationships,
+			...(drawing
+				? [
+						{
+							id: "rId1",
+							type: `${REL_NS}/drawing`,
+							target: `../drawings/drawing${drawing.index}.xml`,
+						},
+					]
+				: []),
+		];
+		return entries.length
 			? [
 					xmlPart(
-						`xl/worksheets/_rels/sheet${drawing.sheetIndex + 1}.xml.rels`,
-						relationships([
-							{
-								id: "rId1",
-								type: `${REL_NS}/drawing`,
-								target: `../drawings/drawing${drawing.index}.xml`,
-							},
-						]),
+						`xl/worksheets/_rels/sheet${index + 1}.xml.rels`,
+						relationships(entries),
 					),
 				]
-			: [],
-	);
+			: [];
+	});
 	const drawingEntries = drawings.flatMap((drawing) => {
 		if (!drawing) return [];
 		const parts = drawing.parts;
@@ -158,10 +165,10 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 		xmlPart("xl/workbook.xml", workbook),
 		xmlPart("xl/_rels/workbook.xml.rels", workbookRels),
 		xmlPart("xl/styles.xml", styles.render()),
-		...worksheets.map((xml, index) =>
+		...worksheets.map(({ xml }, index) =>
 			xmlPart(`xl/worksheets/sheet${index + 1}.xml`, xml),
 		),
-		...worksheetDrawingRels,
+		...worksheetRels,
 		...drawingEntries,
 	]);
 }

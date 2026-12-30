@@ -19,6 +19,10 @@ import { osSpreadsheetLocale } from "@/lib/format";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
+import {
+	workbookCellLink,
+	workbookLinkLocation,
+} from "@tedix/api-contract/utils/workbook-links";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	sheetCellKind,
@@ -41,7 +45,9 @@ const PREVIEW_ROWS = 100;
 const PREVIEW_COLUMNS = 32;
 
 function isEmptySheet(sheet: OsWorkbookSheet) {
-	return sheet.rows.every((row) => row.every((cell) => !cell?.input));
+	return sheet.rows.every((row) =>
+		row.every((cell) => !cell?.input && !workbookCellLink(cell)),
+	);
 }
 
 /**
@@ -61,8 +67,9 @@ export function WorkbookView({
 }) {
 	// Evaluate formulas once per content, not on every tab click.
 	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
+	const [jump, setJump] = useState<string>();
 	const [tab, matchedRow, matchedColumn] =
-		cellLocation?.split(":").map(Number) ?? [];
+		(jump ?? cellLocation)?.split(":").map(Number) ?? [];
 	const matchedSheet = tab === undefined ? undefined : workbook.sheets[tab];
 	const [activeSheetId, setActiveSheetId] = useState(
 		matchedSheet?.id ?? workbook.activeSheetId,
@@ -70,7 +77,7 @@ export function WorkbookView({
 	const matchedCell = useRef<HTMLTableCellElement>(null);
 	useEffect(() => {
 		matchedCell.current?.focus();
-	}, [cellLocation]);
+	}, [cellLocation, jump, activeSheetId]);
 	const [sort, setSort] = useState<ViewSort | null>(null);
 	const [query, setQuery] = useState("");
 	const [rowPage, setRowPage] = useState(
@@ -143,6 +150,38 @@ export function WorkbookView({
 		setQuery("");
 		setRowPage(0);
 		setColumnPage(0);
+	};
+	const linkVisibility = new Map<string, Set<number>>([
+		[activeSheet.id, hiddenRows],
+	]);
+	const linkedCell = (target: string) => {
+		const location = workbookLinkLocation(target);
+		if (!location) return;
+		const index = location.name
+			? workbook.sheets.findIndex(
+					(entry) => entry.name.toLowerCase() === location.name?.toLowerCase(),
+				)
+			: workbook.sheets.indexOf(activeSheet);
+		const destination = workbook.sheets[index];
+		if (
+			!destination ||
+			destination.hidden ||
+			destination.hiddenColumns?.includes(location.column) ||
+			location.row >= destination.rows.length ||
+			location.column >= destination.columns.length
+		)
+			return;
+		const hidden =
+			linkVisibility.get(destination.id) ?? invisibleRows(destination);
+		linkVisibility.set(destination.id, hidden);
+		if (hidden.has(location.row)) return;
+		return {
+			...location,
+			index,
+			sheetId: destination.id,
+			hidden,
+			hiddenColumns: destination.hiddenColumns ?? [],
+		};
 	};
 	const cycleSort = (column: number) =>
 		setSort((current) =>
@@ -279,6 +318,10 @@ export function WorkbookView({
 												</th>
 												{drawnColumns.map(({ column, index: columnIndex }) => {
 													const cell = row[columnIndex] ?? null;
+													const target = workbookCellLink(cell);
+													const internal = target && linkedCell(target);
+													const value =
+														display(rowIndex, columnIndex) || target;
 													const matched =
 														matchedSheet?.id === sheet.id &&
 														rowIndex === matchedRow &&
@@ -319,10 +362,55 @@ export function WorkbookView({
 															{changed ? (
 																<span className="sr-only">Changed cell: </span>
 															) : null}
-															{formatWorkbookNumber(
-																cell,
-																context,
-																Boolean(sheet.pivot),
+															{internal ? (
+																<Button
+																	variant="ghost"
+																	className="h-auto p-0 text-inherit underline"
+																	title={target}
+																	onClick={() => {
+																		openSheet(internal.sheetId);
+																		setRowPage(
+																			Math.floor(
+																				(internal.row -
+																					[...internal.hidden].filter(
+																						(row) => row < internal.row,
+																					).length) /
+																					rowLimit,
+																			),
+																		);
+																		setColumnPage(
+																			Math.floor(
+																				(internal.column -
+																					internal.hiddenColumns.filter(
+																						(column) =>
+																							column < internal.column,
+																					).length) /
+																					columnLimit,
+																			),
+																		);
+																		setJump(
+																			`${internal.index}:${internal.row}:${internal.column}`,
+																		);
+																	}}
+																>
+																	{value}
+																</Button>
+															) : target && !workbookLinkLocation(target) ? (
+																<a
+																	className="text-kumo-link underline"
+																	href={target}
+																	title={target}
+																	target={
+																		/^mailto:/i.test(target)
+																			? undefined
+																			: "_blank"
+																	}
+																	rel="noopener noreferrer"
+																>
+																	{value}
+																</a>
+															) : (
+																value
 															)}
 														</td>
 													);
@@ -367,12 +455,12 @@ export function WorkbookView({
 								: filtered
 									? `${shownRows} of ${bodyRows} rows`
 									: `${sheet.rows.length} ${sheet.rows.length === 1 ? "row" : "rows"} · ${sheet.columns.length} ${sheet.columns.length === 1 ? "column" : "columns"}`}
-							{clipped && !changedCells && !cellLocation
+							{clipped && !changedCells && !cellLocation && !jump
 								? ` · showing the first ${drawnOrder.length} rows and ${drawnColumns.length} columns; filter to find the rest`
 								: ""}
 						</span>
 					</div>
-					{(changedCells || cellLocation) && !empty && clipped ? (
+					{(changedCells || cellLocation || jump) && !empty && clipped ? (
 						<div className="flex flex-wrap gap-2 p-2">
 							{order.length > rowLimit ? (
 								<>

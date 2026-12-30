@@ -485,6 +485,12 @@ export function editableCopyContent(
 					entry.formula,
 				]),
 			);
+			const links = new Map(
+				sheet.links?.map(({ row, column, target }) => [
+					`${row}:${column}`,
+					target,
+				]),
+			);
 			const formats = new Map(
 				sheet.cellFormats?.map(({ row, column, format }) => [
 					`${row}:${column}`,
@@ -512,6 +518,8 @@ export function editableCopyContent(
 							formulas.get(address),
 							formats.get(address),
 						);
+						const link = links.get(address);
+						if (link !== undefined) cell.link = link;
 						const span = spans.get(address);
 						if (span && span.span > 1) cell.exportColumnSpan = span.span;
 						if (span?.rowSpan !== undefined) cell.exportRowSpan = span.rowSpan;

@@ -38,8 +38,8 @@ export const FUNCTION_GROUPS: Readonly<Record<string, readonly string[]>> = {
 		"TRIM",
 		"SUBSTITUTE",
 		"TEXT",
-		"HYPERLINK",
 	],
+	Links: ["HYPERLINK"],
 	Lookup: ["VLOOKUP", "HLOOKUP", "INDEX", "MATCH", "CHOOSE", "LOOKUP"],
 	Date: [
 		"TODAY",

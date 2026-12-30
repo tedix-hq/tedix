@@ -779,6 +779,7 @@
 		"./utils/os-document-pages": "./src/utils/os-document-pages.ts",
 		"./utils/os-output-markdown": "./src/utils/os-output-markdown.ts",
 		"./utils/workbook-formulas": "./src/utils/workbook-formulas.ts",
+		"./utils/workbook-links": "./src/utils/workbook-links.ts",
 		"./utils/workbook-literals": "./src/utils/workbook-literals.ts",
 		"./utils/workbook-filter": "./src/utils/workbook-filter.ts",
 		"./utils/workbook-visibility": "./src/utils/workbook-visibility.ts",

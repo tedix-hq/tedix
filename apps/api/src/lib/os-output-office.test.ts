@@ -32,6 +32,8 @@ import {
 	deleteRows,
 	insertRows,
 } from "../../../os/src/lib/workbook-rows-columns";
+import { sortRange } from "../../../os/src/lib/workbook-sort-fill";
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { WORD_NS } from "./ooxml/docx-package-types";
 import { createZip, xmlPart } from "./ooxml/zip";
 import { renderOsOutputHtml } from "./os-output-html";
@@ -362,6 +364,79 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 });
 
 describe("xlsx export", () => {
+	it("keeps safe Excel cell links with their labels through sorting and export", async () => {
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				'<workbook><sheets><sheet name="Offers" r:id="rId1"/></sheets></workbook>',
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/worksheets/sheet1.xml",
+				"<worksheet><sheetData>" +
+					'<row r="1"><c r="A1" t="inlineStr"><is><t>Zulu</t></is></c><c r="B1" t="inlineStr"><is><t>Jump</t></is></c></row>' +
+					'<row r="2"><c r="A2" t="str"><f>HYPERLINK("https://example.com/offer","Offer")</f><v>Old cache</v></c></row>' +
+					'<row r="3"><c r="A3" t="inlineStr"><is><t>javascript:alert(1)</t></is></c></row>' +
+					'</sheetData><hyperlinks><hyperlink ref="A1" r:id="rId2"/><hyperlink ref="B1" location="Offers!A2"/><hyperlink ref="A3" r:id="rId3"/></hyperlinks></worksheet>',
+			),
+			xmlPart(
+				"xl/worksheets/_rels/sheet1.xml.rels",
+				'<Relationships><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>' +
+					'<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="javascript:alert(1)" TargetMode="External"/></Relationships>',
+			),
+		]);
+		const copy = editableCopyContent(
+			await readOfficeFile(source, "xlsx", { forEditableCopy: true }),
+		);
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected workbook");
+		const evaluated = evaluateWorkbook(copy.workbook);
+		const sheet = evaluated.sheets[0]!;
+		expect(
+			sheet.rows.map((row) => [row[0]?.value, workbookCellLink(row[0])]),
+		).toEqual([
+			["Zulu", "https://example.com"],
+			["Offer", "https://example.com/offer"],
+			["javascript:alert(1)", undefined],
+		]);
+		const sorted = sortRange(
+			evaluated,
+			sheet.id,
+			{ rowStart: 0, rowEnd: 1, columnStart: 0, columnEnd: 1 },
+			0,
+			"ascending",
+		);
+		const inserted = insertRows(sorted, sheet.id, 0);
+		expect(inserted.sheets[0]!.rows[2]![0]).toMatchObject({
+			value: "Zulu",
+			link: "https://example.com",
+		});
+
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport(
+				"xlsx",
+				projectWorkbook(inserted),
+				"Links",
+			),
+		);
+		const xml = strFromU8(parts["xl/worksheets/sheet1.xml"]!);
+		expect(xml).toContain('<hyperlink ref="A3" r:id="rId2"/>');
+		expect(xml).toContain(
+			'<hyperlink ref="B3" location="&apos;Offers&apos;!A2"/>',
+		);
+		expect(xml).toContain(
+			"HYPERLINK(&quot;https://example.com/offer&quot;,&quot;Offer&quot;)",
+		);
+		const rels = strFromU8(parts["xl/worksheets/_rels/sheet1.xml.rels"]!);
+		expect(rels).toContain(
+			'Target="https://example.com" TargetMode="External"',
+		);
+		expect(rels).not.toContain("javascript:");
+	});
+
 	it("keeps Excel dimensions, filters and manual visibility through editable copy and export", async () => {
 		const worksheet = (filter: string) =>
 			'<worksheet><sheetFormatPr defaultColWidth="18" defaultRowHeight="15"/>' +

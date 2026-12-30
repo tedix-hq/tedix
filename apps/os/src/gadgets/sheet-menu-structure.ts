@@ -1,3 +1,7 @@
+import {
+	validWorkbookLink,
+	workbookCellLink,
+} from "@tedix/api-contract/utils/workbook-links";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import {
@@ -140,6 +144,40 @@ export function createSheetStructureActions(ctx: MenusContext) {
 					}),
 				);
 				break;
+			case "set-link":
+			case "remove-link": {
+				const { row, column } = state.selection.focus;
+				const setLink = (link: string | null) => {
+					if (sheet().id !== id) return;
+					ctx.edit(() => {
+						ctx.ensure(row, column);
+						const cells = sheet().rows[row]!;
+						const cell = cells[column];
+						cells[column] = {
+							...cell,
+							input: cell?.input || link || "",
+							value: cell?.value ?? link,
+							link,
+						};
+					});
+				};
+				if (action === "remove-link") setLink(null);
+				else
+					command(
+						"Link address",
+						workbookCellLink(s.rows[row]?.[column]) ?? "",
+						(value) => {
+							const link = validWorkbookLink(value.trim());
+							if (link) setLink(link);
+							else
+								ctx.note(
+									"Enter an http, https or mailto address, or a cell location like #A1.",
+									true,
+								);
+						},
+					);
+				break;
+			}
 			case "choice-list":
 			case "choice-list-remove": {
 				const setList = (choices: string[] | null) => {

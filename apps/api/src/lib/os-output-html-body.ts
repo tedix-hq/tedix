@@ -22,6 +22,12 @@ import {
 	slideElementMarkup,
 	slideElementStyle,
 } from "@tedix/api-contract/utils/presentation-style";
+import {
+	externalWorkbookLink,
+	workbookCellLink,
+	workbookLinkLocation,
+} from "@tedix/api-contract/utils/workbook-links";
+import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
@@ -33,7 +39,12 @@ function renderSheetCell(cell: OsSheetCell): string {
 	if (typeof cell === "number") {
 		return `<td class="num">${escapeHtml(String(cell))}</td>`;
 	}
-	return `<td>${escapeHtml(String(cell))}</td>`;
+	return `<td>${sheetLinkText(String(cell), externalWorkbookLink(cell))}</td>`;
+}
+
+function sheetLinkText(text: string, href?: string) {
+	const label = escapeHtml(text || href || "");
+	return href ? `<a href="${escapeHtml(href)}">${label}</a>` : label;
 }
 
 function renderWorkbook(
@@ -51,10 +62,40 @@ function renderWorkbook(
 			.join("");
 		return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 	}
-	return content.workbook.sheets
-		.filter((sheet) => !sheet.hidden)
-		.map((sheet) => {
-			const hiddenRows = invisibleRows(sheet);
+	const workbook = refreshWorkbookTextCaches(content.workbook);
+	const sheetIndices = new Map(
+		workbook.sheets.map((sheet, index) => [sheet.name.toLowerCase(), index]),
+	);
+	const hiddenBySheet = workbook.sheets.map(invisibleRows);
+	const linkHref = (link: string | undefined, sheetIndex: number) => {
+		const location = link ? workbookLinkLocation(link) : undefined;
+		if (!location) return link;
+		const index = location.name
+			? sheetIndices.get(location.name.toLowerCase())
+			: sheetIndex;
+		if (index === undefined) return;
+		const sheet = workbook.sheets[index]!;
+		if (
+			!sheet.hidden &&
+			!hiddenBySheet[index]!.has(location.row) &&
+			!sheet.hiddenColumns?.includes(location.column) &&
+			location.row < sheet.rows.length &&
+			location.column < sheet.columns.length
+		)
+			return `#cell-${index}-${location.row}-${location.column}`;
+	};
+	const anchors = new Set<string>();
+	for (const [index, sheet] of workbook.sheets.entries())
+		for (const row of sheet.rows)
+			for (const cell of row) {
+				const link = workbookCellLink(cell);
+				const href = link?.startsWith("#") ? linkHref(link, index) : undefined;
+				if (href) anchors.add(href);
+			}
+	return workbook.sheets
+		.map((sheet, sheetIndex) => {
+			if (sheet.hidden) return "";
+			const hiddenRows = hiddenBySheet[sheetIndex]!;
 			const columns = sheet.columns
 				.map((_, index) => index)
 				.filter((index) => !sheet.hiddenColumns?.includes(index));
@@ -93,7 +134,11 @@ function renderWorkbook(
 										.join(";");
 									const className =
 										typeof value === "number" ? ' class="num"' : "";
-									return `<td${className}${declarations ? ` style="${declarations}"` : ""}>${escapeHtml(formatWorkbookNumber(cell ?? null, content.workbook))}</td>`;
+									const href = linkHref(workbookCellLink(cell), sheetIndex);
+									const label = formatWorkbookNumber(cell ?? null, workbook);
+									const cellId = `cell-${sheetIndex}-${rowIndex}-${index}`;
+									const id = anchors.has(`#${cellId}`) ? ` id="${cellId}"` : "";
+									return `<td${id}${className}${declarations ? ` style="${declarations}"` : ""}>${sheetLinkText(label, href)}</td>`;
 								})
 								.join("")}</tr>`,
 				)

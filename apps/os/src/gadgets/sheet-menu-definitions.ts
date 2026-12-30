@@ -1,3 +1,4 @@
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { sortRange } from "../lib/workbook-sort-fill";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
@@ -97,6 +98,12 @@ export function createSheetMenuDefinitions(
 			? [act("Remove list of choices", "choice-list-remove")]
 			: []),
 	];
+	const linkItems = (): MenuItem[] => {
+		const { row, column } = state.selection.focus;
+		return workbookCellLink(sheet().rows[row]?.[column])
+			? [act("Change link…", "set-link"), act("Remove link", "remove-link")]
+			: [act("Add link…", "set-link")];
+	};
 	const commentItems = (): MenuItem[] => {
 		const show = ctx.comments.here();
 		return [
@@ -189,6 +196,7 @@ export function createSheetMenuDefinitions(
 				]
 			: []),
 		...overflowItems(),
+		...linkItems(),
 		"-",
 		{
 			label: "Find and replace",
@@ -250,6 +258,7 @@ export function createSheetMenuDefinitions(
 	];
 	const cell = (): MenuItem[] => [
 		...clipboardItems(),
+		...linkItems(),
 		...commentItems(),
 		"-",
 		...rowItems(),

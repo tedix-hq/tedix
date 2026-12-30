@@ -14,6 +14,7 @@ import {
 } from "./workbook-number-format";
 import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
+import { isWorkbookLinkFormula, validWorkbookLink } from "./workbook-links";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -126,6 +127,7 @@ function evaluateWorkbookPass(
 	refreshTextCaches = false,
 ): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
+	const destinations = new Map<string, string>();
 	const evaluating = new Set<string>();
 
 	const evaluateCell = (
@@ -154,6 +156,14 @@ function evaluateWorkbookPass(
 
 		const parser = new Parser();
 		registerWorkbookFunctions(parser);
+		if (isWorkbookLinkFormula(input)) {
+			parser.on("callFunction", (name, args) => {
+				if (name.toUpperCase() !== "HYPERLINK") return;
+				const target = validWorkbookLink(args[0]);
+				if (target) destinations.set(key, target);
+				else destinations.delete(key);
+			});
+		}
 		parser.on("callCellValue", (coordinate, done) => {
 			done(
 				coordinateValue(coordinate, (row, column) =>
@@ -239,27 +249,38 @@ function evaluateWorkbookPass(
 			rows: sheet.rows.map((row, rowIndex) =>
 				row.map((current, columnIndex_) => {
 					if (!current) return null;
+					const linkFormula =
+						isFormulaCell(current) && isWorkbookLinkFormula(current.input);
+					const withValue = (value: FormulaValue) => {
+						const { formulaLink: _cached, ...cell } = current;
+						const target =
+							linkFormula && !(value instanceof Error)
+								? destinations.get(`${sheet.id}:${rowIndex}:${columnIndex_}`)
+								: undefined;
+						return {
+							...cell,
+							value: scalarResult(value),
+							...(target ? { formulaLink: target } : {}),
+						};
+					};
 					if (refreshTextCaches) {
 						if (
 							current.format?.numberFormat === "text" ||
 							!current.input.startsWith("=") ||
-							!TEXT_FORMULA.test(current.input.slice(1))
+							!(linkFormula || TEXT_FORMULA.test(current.input.slice(1)))
 						)
 							return current;
 						const result = evaluateCell(sheet, rowIndex, columnIndex_);
-						return result instanceof Error
+						return result instanceof Error && !linkFormula
 							? current
-							: { ...current, value: result };
+							: withValue(result);
 					}
 					const value = isFormulaCell(current)
 						? evaluateCell(sheet, rowIndex, columnIndex_)
 						: choicesAt(sheet, rowIndex, columnIndex_)?.includes(current.input)
 							? current.input
 							: literalCellValue(current);
-					return {
-						...current,
-						value: scalarResult(value),
-					};
+					return withValue(value);
 				}),
 			),
 		})),

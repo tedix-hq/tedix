@@ -39,6 +39,7 @@ export interface OfficeSheet {
 	rows: OfficeCell[][];
 	/** Formulas without the leading `=`. For an editable copy, names are resolved. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
+	links?: Array<{ row: number; column: number; target: string | null }>;
 	/** Merges addressed by their top-left cell; span is the width. */
 	columnSpans?: Array<{
 		row: number;

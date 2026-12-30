@@ -1,5 +1,9 @@
 import { errorMessage } from "@/lib/orpc-error";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	workbookCellLink,
+	workbookLinkLocation,
+} from "@tedix/api-contract/utils/workbook-links";
 import { columnLabel } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
 import {
@@ -85,6 +89,7 @@ const css = [
 	`th.index{width:${INDEX}px;min-width:${INDEX}px;position:sticky;left:0;z-index:3;font-variant-numeric:tabular-nums;padding:0}thead th.index{z-index:8}`,
 	`th.sel{color:var(--fg);background:color-mix(in srgb,var(--primary) 16%,var(--muted))}th.all{color:var(--on-primary);background:var(--primary)}`,
 	`td{background-color:var(--bg);user-select:none;cursor:cell}:is(td,th).gap{border:0;background:none;cursor:default}td output{display:block;padding:0 6px;height:var(--h,${ROW - 1}px);line-height:var(--h,${ROW - 1}px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}td.wrap output{white-space:pre-wrap;line-height:1.35;padding-block:2px}`,
+	`td.cell-link output,#cell-link{color:var(--primary)}td.cell-link output{text-decoration:underline}#cell-link{display:flex;align-items:center;gap:8px;padding:3px 6px;font-size:12px;background:var(--surface)}#cell-link[hidden]{display:none}#cell-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cell-link button{margin-left:auto}`,
 	`td.error{color:var(--danger)}td.selected{background-image:linear-gradient(color-mix(in srgb,var(--primary) 12%,transparent),color-mix(in srgb,var(--primary) 12%,transparent))}`,
 	`td.active{background-image:none;box-shadow:inset 0 0 0 2px var(--primary)}`,
 	`@keyframes landed{0%,30%{box-shadow:inset 0 0 0 2px var(--primary),inset 0 0 0 99px color-mix(in srgb,var(--primary) 20%,transparent)}to{box-shadow:inset 0 0 0 2px transparent,inset 0 0 0 99px transparent}}td.landed{animation:landed 2.4s var(--ease) both}@media(prefers-reduced-motion:reduce){td.landed{animation:none;box-shadow:inset 0 0 0 99px color-mix(in srgb,var(--primary) 20%,transparent)}}`,
@@ -177,6 +182,7 @@ export async function mountSheetClient(
 	root.innerHTML = `<h1 class="sr">Sheet</h1>
 <div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
+<div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
 <dialog id="pivot-dialog" aria-labelledby="pivot-title" aria-describedby="pivot-source">
 	<form id="pivot-form">
@@ -676,6 +682,42 @@ export async function mountSheetClient(
 	sheetEditor.bindFormulaBar();
 	q("#filter-toggle").onclick = () => toggleFilter();
 	bindNamebox();
+	function openLink(url: string) {
+		const location = workbookLinkLocation(url);
+		if (!location) {
+			void bridge
+				.call("app.openLink", { url, newTab: true })
+				.catch(() => note("This link could not be opened.", true));
+			return;
+		}
+		const target = location.name
+			? state.draft?.workbook.sheets.find(
+					(entry) => entry.name.toLowerCase() === location.name?.toLowerCase(),
+				)
+			: sheet();
+		if (
+			!target ||
+			target.hidden ||
+			target.hiddenColumns?.includes(location.column) ||
+			invisibleRows(target).has(location.row)
+		) {
+			note(
+				"This sheet link points to a cell that is hidden or could not be found.",
+				true,
+			);
+			return;
+		}
+		switchTab(target.id);
+		if (sheet().id !== target.id) return;
+		choose(location.row, location.column);
+		reveal();
+		grid.focus();
+	}
+	q("#open-cell-link").onclick = () => {
+		const { row, column } = state.selection.focus;
+		const url = state.draft && workbookCellLink(sheet().rows[row]?.[column]);
+		if (url) openLink(url);
+	};
 	const mouseup = bindSheetGridEvents({
 		state,
 		grid,
@@ -685,6 +727,7 @@ export async function mountSheetClient(
 		choose,
 		selectRow,
 		selectionChanged,
+		openLink,
 		openFilter,
 		sheet,
 		editable,

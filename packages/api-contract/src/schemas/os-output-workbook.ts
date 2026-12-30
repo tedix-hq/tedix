@@ -8,6 +8,7 @@ import {
 	choicesFitExcel,
 	SHEET_CHOICE_PATTERN,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
+import { WORKBOOK_LINK_MAX_LENGTH } from "../utils/workbook-links";
 import { OsLocaleSchema } from "./user-settings";
 
 export const OsSheetCellSchema = z.union([
@@ -85,6 +86,19 @@ export const OsWorkbookCellSchema = z.object({
 	input: z.string().max(OS_SHEET_CELL_MAX_LENGTH).default(""),
 	/** Deterministic cached display value; recalculated by editors after writes. */
 	value: OsSheetCellSchema.default(null),
+	link: z
+		.string()
+		.max(WORKBOOK_LINK_MAX_LENGTH)
+		.nullable()
+		.optional()
+		.describe(
+			"Explicit cell link. A null value removes automatic linking for this cell.",
+		),
+	formulaLink: z
+		.string()
+		.max(WORKBOOK_LINK_MAX_LENGTH)
+		.optional()
+		.describe("Cached destination of a HYPERLINK formula."),
 	format: OsWorkbookCellFormatSchema.optional().describe(
 		"Cell-local visual formatting; omitted when the workbook defaults apply",
 	),

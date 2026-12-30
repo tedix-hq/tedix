@@ -1,5 +1,6 @@
 import type { createSheetFormulaEditor } from "./sheet-formula-editor";
 import type { SheetState } from "./sheet-state";
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import type { MenusContext } from "./sheet-menu-context";
 import type { createSheetMenuPopover } from "./sheet-menu-popover";
@@ -24,6 +25,7 @@ interface GridEventContext {
 	choose: (row: number, column: number, extend?: boolean) => void;
 	selectRow: (row: number, extend?: boolean) => void;
 	selectionChanged: () => void;
+	openLink: (url: string) => void;
 	openFilter: (button: HTMLButtonElement, column: number) => void;
 	sheet: MenusContext["sheet"];
 	editable: MenusContext["editable"];
@@ -41,6 +43,7 @@ export function bindSheetGridEvents({
 	choose,
 	selectRow,
 	selectionChanged,
+	openLink,
 	openFilter,
 	sheet,
 	editable,
@@ -119,8 +122,17 @@ export function bindSheetGridEvents({
 		}
 		editor.commitCell();
 		event.preventDefault();
+		const row = Number(td.dataset.row),
+			column = Number(td.dataset.column);
+		if (event.metaKey || event.ctrlKey) {
+			const link = workbookCellLink(sheet().rows[row]?.[column]);
+			if (link) {
+				openLink(link);
+				return;
+			}
+		}
 		dragging = true;
-		choose(Number(td.dataset.row), Number(td.dataset.column), event.shiftKey);
+		choose(row, column, event.shiftKey);
 		grid.focus();
 	});
 	table.addEventListener("mouseover", (event) => {

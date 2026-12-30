@@ -13,6 +13,7 @@ import type {
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
 import { OS_SHEET_CELL_MAX_LENGTH } from "./os-output-limits";
 import { offsetFormula, parseWorkbookRange } from "./os-workbook-pivot";
+import { validWorkbookLink } from "./workbook-links";
 import { filterToken, hiddenFilterRows } from "./workbook-filter";
 import {
 	TEXT_FORMULA,
@@ -766,6 +767,7 @@ export async function readXlsx(
 			limits,
 			losses,
 			unsupportedFilters,
+			await zip.text(relsPath(target!)),
 			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
@@ -925,6 +927,7 @@ function readWorksheet(
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 	losses: OfficeFileContent["copyLosses"],
 	unsupportedFilters: Set<string>,
+	linkRelationships: string | null,
 	rewriteNames?: (formula: string) => string | null,
 ) {
 	const rows: OfficeCell[][] = [];
@@ -932,6 +935,29 @@ function readWorksheet(
 	const sharedFormulas = new Map<string, OfficeSheet["formulas"][number]>();
 	const columnSpans: NonNullable<OfficeSheet["columnSpans"]> = [];
 	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
+	const links: NonNullable<OfficeSheet["links"]> = [];
+	const linkTargets = new Map<string, string>();
+	if (linkRelationships) {
+		for (const rel of descendants(
+			parseXml(linkRelationships),
+			"Relationship",
+		)) {
+			const id = attr(rel, "Id");
+			const target = attr(rel, "Target");
+			if (
+				id &&
+				target &&
+				attr(rel, "TargetMode") === "External" &&
+				attr(rel, "Type")?.endsWith("/hyperlink")
+			)
+				linkTargets.set(id, target);
+		}
+	}
+	const linkRanges: Array<{
+		range: ChartCellRange;
+		target: string | null;
+		label?: string;
+	}> = [];
 	const columnWidths: Record<number, number> = {};
 	const rowHeights: number[] = [];
 	const hiddenRows: number[] = [];
@@ -1022,6 +1048,21 @@ function readWorksheet(
 					};
 				else if (local === "formula1" && validation)
 					validation.capturing = true;
+			}
+			if (local === "hyperlink" && !inSheetData) {
+				const range = chartCellRange(attrs.ref, "");
+				const id = relationshipId({ name, attrs, children: [] });
+				const address = id ? linkTargets.get(id) : undefined;
+				const location = attrs.location;
+				const raw = id
+					? address && (location ? `${address}#${location}` : address)
+					: location && `#${location}`;
+				if (range)
+					linkRanges.push({
+						range,
+						target: validWorkbookLink(raw) ?? null,
+						label: attrs.display ?? raw,
+					});
 			}
 			if (local === "sheetFormatPr") {
 				defaultColumnWidth = pixelSize(attrs.defaultColWidth, 7, 36, 640);
@@ -1232,6 +1273,43 @@ function readWorksheet(
 			else cell.inline += text;
 		},
 	});
+	// Range links cover existing cells as well as an empty top-left anchor.
+	// Bound expansion because overlapping ranges can repeat the entire grid.
+	let rangeCellsLeft = 100_000;
+	for (const { range, target, label } of linkRanges) {
+		const lastRow = Math.min(range.lastRow, limits.rows);
+		const lastColumn = Math.min(range.lastColumn, limits.columns - 1);
+		if (range.firstRow > lastRow || range.firstColumn > lastColumn) continue;
+		const add = (row: number, column: number) =>
+			links.push({ row, column, target });
+		const firstRow = range.firstRow - 1;
+		const anchor = (rows[firstRow] ??= []);
+		anchor[range.firstColumn] ??=
+			label?.slice(0, OS_SHEET_CELL_MAX_LENGTH) ?? null;
+		add(firstRow, range.firstColumn);
+		const area = (lastRow - firstRow) * (lastColumn - range.firstColumn + 1);
+		if (area === 1) continue;
+		if (area > rangeCellsLeft) {
+			truncated = true;
+			continue;
+		}
+		rangeCellsLeft -= area;
+		for (let row = firstRow; row < Math.min(lastRow, rows.length); row++) {
+			const values = rows[row];
+			if (!values) continue;
+			for (
+				let column = range.firstColumn;
+				column <= Math.min(lastColumn, values.length - 1);
+				column++
+			) {
+				if (
+					values[column] != null &&
+					(row !== firstRow || column !== range.firstColumn)
+				)
+					add(row, column);
+			}
+		}
+	}
 	const filter =
 		autoFilter &&
 		readAutoFilter(autoFilter, rows, limits, (type) => {
@@ -1262,6 +1340,7 @@ function readWorksheet(
 		...(hiddenColumns.size ? { hiddenColumns: [...hiddenColumns] } : {}),
 		...(columnSpans.length ? { columnSpans } : {}),
 		cellFormats,
+		...(links.length ? { links } : {}),
 		...(Object.keys(columnWidths).length ? { columnWidths } : {}),
 		...(defaultColumnWidth !== undefined ? { defaultColumnWidth } : {}),
 		...(rowHeights.length

@@ -157,6 +157,17 @@ other sites. The copy uses the whole file, even when the preview shows only
 the start. If the file is too large for one document, split it and upload the
 smaller files.
 
+## Open links in a sheet
+
+Select a linked cell to see its address and choose **Open**. You can also
+hold Command on Mac or Ctrl on Windows and click the cell. Right-click a
+cell to add, change or remove its link.
+
+A cell containing only a web or email address becomes a link. To use your
+own label, enter `=HYPERLINK("https://example.com","Offer")`. You can open
+links in a read-only sheet too. Excel copies and downloads keep links,
+including links that jump to another cell in the same workbook.
+
 ## Give sheet cells a list of choices
 
 Select the cells, then choose **More → List of choices…**. Enter choices

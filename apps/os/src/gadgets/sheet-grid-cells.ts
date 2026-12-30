@@ -1,4 +1,5 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -75,7 +76,9 @@ export function createSheetGridCells(
 					Boolean(s.pivot),
 				),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
-			if (output.textContent !== shown) output.textContent = shown;
+			const link = workbookCellLink(cell);
+			const text = shown || link || "";
+			if (output.textContent !== text) output.textContent = text;
 			// Numbers line up on the right unless the cell says otherwise.
 			const align =
 				f?.horizontalAlign ?? (typeof cell?.value === "number" ? "right" : "");
@@ -98,6 +101,7 @@ export function createSheetGridCells(
 				if (f?.textColor) td.style.color = f.textColor;
 				if (f?.fillColor) td.style.backgroundColor = f.fillColor;
 			}
+			td.classList.toggle("cell-link", !!link);
 			td.classList.toggle("wrap", !!f?.wrap);
 			td.classList.toggle("error", isErrorValue(cell?.value));
 			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));

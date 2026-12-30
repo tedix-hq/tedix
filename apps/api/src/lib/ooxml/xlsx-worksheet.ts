@@ -7,6 +7,12 @@ import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { colorRuleValue } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	externalWorkbookLink,
+	isWorkbookLinkFormula,
+	workbookCellLink,
+	workbookLinkLocation,
+} from "@tedix/api-contract/utils/workbook-links";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
@@ -76,6 +82,11 @@ function cellXml(
 	const input = cell.input ?? "";
 	if (choices?.includes(input)) return literalCellXml(reference, style, input);
 	if (input.startsWith("=") && cell.format?.numberFormat !== "text") {
+		if (
+			isWorkbookLinkFormula(input) &&
+			(cell.link !== undefined || !externalWorkbookLink(cell.formulaLink))
+		)
+			return literalCellXml(reference, style, cell.value);
 		const formula = xmlEscape(shiftFormula(input.slice(1)));
 		// The cached value is what a reader shows before it recalculates; a
 		// string result needs `t="str"` or Excel reads it as a number.
@@ -262,6 +273,7 @@ function mergeCellsXml(
 						other &&
 						(other.input ||
 							(other.value != null && other.value !== "") ||
+							other.link ||
 							other.exportRowSpan ||
 							other.exportColumnSpan)
 					) {
@@ -287,7 +299,7 @@ export function worksheetXml(
 	styles: StyleTable,
 	headerRows: ReadonlyMap<string, number>,
 	hasDrawing: boolean,
-): string {
+) {
 	const shiftFormula = (formula: string) =>
 		shiftFormulaForHeader(formula, sheet.name, headerRows);
 	const width = Math.max(
@@ -296,6 +308,13 @@ export function worksheetXml(
 		1,
 	);
 	const rowsXml: string[] = [];
+	const hyperlinks: string[] = [];
+	const linkRelationships: Array<{
+		id: string;
+		type: string;
+		target: string;
+		mode: "External";
+	}> = [];
 	const headerCount = sheet.headers.length > 0 ? 1 : 0;
 	if (headerCount) {
 		const header = sheet.headers
@@ -320,15 +339,47 @@ export function worksheetXml(
 		const row = sheet.rows[rowIndex] ?? [];
 		const reference = firstDataRow + rowIndex;
 		const cells = row
-			.map((cell, columnIndex) =>
-				cellXml(
-					`${columnName(columnIndex)}${reference}`,
+			.map((cell, columnIndex) => {
+				const ref = `${columnName(columnIndex)}${reference}`;
+				const target = workbookCellLink(cell);
+				if (target) {
+					const location = workbookLinkLocation(target);
+					if (location) {
+						const name = location.name
+							? sheetName(location.name, "")
+							: sheet.name;
+						const offset = headerRows.get(name.toLowerCase());
+						if (offset !== undefined) {
+							const qualifier = location.name
+								? `'${name.replaceAll("'", "''")}'!`
+								: "";
+							const address = `${qualifier}${location.letters}${location.row + 1 + offset}`;
+							hyperlinks.push(
+								`<hyperlink ref="${ref}" location="${xmlEscape(address)}"/>`,
+							);
+						}
+					} else if (
+						cell?.link !== undefined ||
+						!isWorkbookLinkFormula(cell?.input ?? "")
+					) {
+						const id = `rId${linkRelationships.length + 2}`;
+						linkRelationships.push({
+							id,
+							type: `${REL_NS}/hyperlink`,
+							target,
+							mode: "External",
+						});
+						hyperlinks.push(`<hyperlink ref="${ref}" r:id="${id}"/>`);
+					}
+				}
+				return cellXml(
+					ref,
 					styles.indexFor(cell?.format),
 					cell ?? null,
 					shiftFormula,
 					choicesAt(sheet, rowIndex, columnIndex),
-				),
-			)
+				);
+			})
 			.join("");
 		const height = sheet.rowHeights?.[rowIndex];
 		const size =
@@ -369,7 +420,7 @@ export function worksheetXml(
 		return `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${ref}"><formula1>${xmlEscape(`"${choices.join(",")}"`)}</formula1></dataValidation>`;
 	});
 
-	return (
+	const xml =
 		`<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
 		(filtered.size ? '<sheetPr filterMode="1"/>' : "") +
 		dimension +
@@ -383,7 +434,10 @@ export function worksheetXml(
 		(validations?.length
 			? `<dataValidations count="${validations.length}">${validations.join("")}</dataValidations>`
 			: "") +
+		(hyperlinks.length
+			? `<hyperlinks>${hyperlinks.join("")}</hyperlinks>`
+			: "") +
 		(hasDrawing ? '<drawing r:id="rId1"/>' : "") +
-		"</worksheet>"
-	);
+		"</worksheet>";
+	return { xml, linkRelationships };
 }

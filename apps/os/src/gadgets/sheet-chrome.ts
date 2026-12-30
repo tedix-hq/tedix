@@ -1,3 +1,4 @@
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { AppRuntimeFormatters } from "../lib/app-runtime-formatting";
 import { rangeLabel, selectionStats, type Bounds } from "../lib/sheet-grid";
@@ -124,6 +125,10 @@ export function createSheetChrome({
 			s.rows[state.selection.focus.row]?.[state.selection.focus.column];
 		if (!state.formulaDirty && !state.editing)
 			formula.value = cell?.input ?? "";
+		const link = workbookCellLink(cell);
+		q("#cell-link").hidden = !link;
+		q("#cell-link span").textContent = link ?? "";
+		q("#cell-link span").title = link ?? "";
 		const format = cell?.format ?? {};
 		for (const button of formatToggles)
 			button.setAttribute(
