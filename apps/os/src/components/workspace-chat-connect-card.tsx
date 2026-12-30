@@ -1,4 +1,4 @@
-import { Plugs } from "@phosphor-icons/react";
+import { AppLogo } from "@/components/app-logo";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -86,8 +86,8 @@ export function ConnectionRequestCard({
 				effectiveScope: scope,
 				connectionInstanceId: request.connectionInstanceId,
 				registrationMode: provider?.registrationMode,
-				stayOnPage: true,
 			});
+			if (result === "redirect") return;
 			if (result === "external" || resumeRead) setVerifySince(Date.now());
 			else setPopupCompleted(true);
 		} catch (error) {
@@ -116,7 +116,8 @@ export function ConnectionRequestCard({
 			inventory.data?.rows.some(
 				(row) =>
 					row.provider.appId === request.providerId &&
-					row.connectionInstanceId === request.connectionInstanceId &&
+					(row.connectionInstanceId ?? null) ===
+						(request.connectionInstanceId ?? null) &&
 					row.connection?.status === "connected" &&
 					row.connection.tokenScope === scope,
 			));
@@ -128,16 +129,34 @@ export function ConnectionRequestCard({
 	return (
 		<ChatCard
 			data-testid="workspace-chat-connect"
+			className="[&_.workspace-chat-card-head]:flex-wrap [&_.workspace-chat-card-title]:min-w-28"
 			data-scope={request.connectionScope}
-			icon={<Plugs />}
-			title={connected ? request.service : `${verb} ${request.service}`}
-			status={
-				<Badge variant={connected ? "success" : "secondary"} aria-live="polite">
-					{connected ? "Connected" : request.resourceName}
-				</Badge>
+			icon={
+				<AppLogo
+					id={request.providerId}
+					name={request.service}
+					providerLogoUrl={provider?.logoUrl}
+					size="sm"
+					decorative
+				/>
 			}
-			actions={
-				connected ? null : canConnect ? (
+			title={request.service}
+			meta={[
+				personal
+					? "Personal account"
+					: canManage
+						? "Shared organization account"
+						: "An organization admin must connect this account",
+				request.resourceName !== request.service ? request.resourceName : null,
+			]
+				.filter(Boolean)
+				.join(" · ")}
+			status={
+				connected ? (
+					<Badge variant="success" aria-live="polite">
+						Connected
+					</Badge>
+				) : canConnect ? (
 					<Button size="sm" disabled={opening} onClick={connect}>
 						{opening ? "Waiting for sign-in…" : `${verb} account`}
 					</Button>
@@ -157,16 +176,16 @@ export function ConnectionRequestCard({
 					After you reconnect, chat will retry the read only.
 				</Text>
 			) : null}
-			{request.reason ? <Text role="body">{request.reason}</Text> : null}
-			<Text role="caption" tone="secondary">
-				{connected
-					? resumed
-						? "Requested the read again."
-						: `You can try ${request.resourceName} again.`
-					: personal
-						? `${request.resourceName} is read through each person's own ${request.service} account. ${verb} yours to use it here.`
-						: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin ${request.reconnect ? "can reconnect" : "connects"} it.`}
-			</Text>
+			{!connected &&
+			request.reason &&
+			request.resourceName !== request.service ? (
+				<Text role="body">{request.reason}</Text>
+			) : null}
+			{connected && resumed ? (
+				<Text role="caption" tone="secondary">
+					Requested the read again.
+				</Text>
+			) : null}
 			{!connected && verifySince ? (
 				<Text role="caption" tone="secondary">
 					Finish signing in in your browser, then return here.

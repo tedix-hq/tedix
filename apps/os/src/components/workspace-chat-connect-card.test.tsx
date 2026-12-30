@@ -162,7 +162,7 @@ describe("the Connect card in workspace chat", () => {
 			reconnect: true,
 			connectionInstanceId: "expired-account",
 		});
-		expect(card.textContent).toContain("Reconnect Example Calendar");
+		expect(card.textContent).toContain("Example Calendar");
 		const button = card.querySelector("button")!;
 		expect(button.textContent).toBe("Reconnect account");
 		act(() => button.click());
@@ -171,7 +171,6 @@ describe("the Connect card in workspace chat", () => {
 			effectiveScope: "user",
 			registrationMode: "pre_registered",
 			connectionInstanceId: "expired-account",
-			stayOnPage: true,
 		});
 		expect(button.disabled).toBe(true);
 		expect(card.textContent).not.toContain("Connected");

@@ -43,6 +43,7 @@ export function continueDesktopOauth(target: Window): boolean {
 	const nonce = parameters.get("nonce");
 	const scopes = parameters.get("scopes")?.split(" ");
 	const ticket = parameters.get("ticket");
+	const effectiveScope = parameters.get("scope") ?? "user";
 	const returnPath = parameters.get("returnTo") ?? "";
 	const returnTo = URL.parse(returnPath, target.location.origin);
 	try {
@@ -58,6 +59,7 @@ export function continueDesktopOauth(target: Window): boolean {
 			connectionInstanceId === "" ||
 			!nonce ||
 			!ticket ||
+			(effectiveScope !== "user" && effectiveScope !== "tenant") ||
 			!returnPath.startsWith("/") ||
 			returnTo?.origin !== target.location.origin ||
 			returnTo.pathname.startsWith("//")
@@ -73,7 +75,7 @@ export function continueDesktopOauth(target: Window): boolean {
 				...(connectionInstanceId ? { connectionInstanceId } : {}),
 				nonce,
 				ticket,
-				effectiveScope: "user",
+				effectiveScope,
 				...(scopes ? { scopes } : {}),
 			})
 		) {
@@ -92,7 +94,7 @@ function rememberConnectReturnTo(): void {
 	try {
 		window.sessionStorage.setItem(
 			CONNECT_RETURN_TO_KEY,
-			`${window.location.pathname}${window.location.search}`,
+			`${window.location.pathname}${window.location.search}${window.location.hash}`,
 		);
 	} catch {
 		// Private-mode storage denial only costs the return trip.
@@ -175,11 +177,9 @@ function awaitConnectionComplete(
  * This keeps the product broker as the sole session owner while using
  * Descope's native user/tenant ownership semantics.
  *
- * Consent runs in a popup so the caller keeps the page — and the conversation —
- * it started from, and resolves only once `/oauth/callback` posts back. When
- * the browser blocks the popup, callers that can leave their page may fall
- * back to top-level navigation. Desktop opens personal consent in the system
- * browser; callers can verify the result when the OS window regains focus.
+ * Desktop hands broker consent to the system browser. Web uses a popup
+ * when available, otherwise returns to the current page after consent.
+ * Only a confirmed popup completes here. Navigation is not confirmation.
  */
 export async function startOauthConnect(input: {
 	appId: string;
@@ -187,8 +187,7 @@ export async function startOauthConnect(input: {
 	registrationMode?: ConnectionProvider["registrationMode"];
 	connectionInstanceId?: string;
 	scopes?: string[];
-	stayOnPage?: boolean;
-}): Promise<"external" | void> {
+}): Promise<"external" | "redirect" | void> {
 	const flow: ConnectionFlow = {
 		appId: input.appId,
 		effectiveScope: input.effectiveScope,
@@ -202,7 +201,6 @@ export async function startOauthConnect(input: {
 			: {}),
 	};
 	if (
-		input.effectiveScope === "user" &&
 		input.registrationMode !== "cimd" &&
 		navigator.userAgent.split(" ").includes("TedixDesktopOAuth/1")
 	) {
@@ -215,6 +213,7 @@ export async function startOauthConnect(input: {
 		const parameters = new URLSearchParams({
 			authorize,
 			appId: flow.appId,
+			scope: flow.effectiveScope,
 			...(flow.connectionInstanceId
 				? { connectionInstanceId: flow.connectionInstanceId }
 				: {}),
@@ -227,31 +226,29 @@ export async function startOauthConnect(input: {
 		return "external";
 	}
 	let popup = openConnectPopup(flow);
+	if (popup?.closed) popup = null;
 	try {
-		if (input.stayOnPage && (!popup || popup.closed))
-			throw new Error("Allow popups for Tedix, then try again.");
 		await stageConnectTicket(flow);
 		if (popup && !popup.closed && !keepConnectionFlow(popup, flow)) {
 			popup.close();
 			popup = null;
 		}
 		const authorizeUrl = await resolveAuthorizeUrl(input);
-		if (!popup || popup.closed) {
-			if (input.stayOnPage) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
-			rememberConnectReturnTo();
-			keepConnectionFlow(window, flow);
-			window.location.href = authorizeUrl;
-			return;
+		if (popup?.closed) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
+		if (popup) {
+			try {
+				popup.location.href = authorizeUrl;
+			} catch {
+				popup.close();
+				popup = null;
+			}
 		}
-		try {
-			popup.location.href = authorizeUrl;
-		} catch {
-			popup.close();
-			if (input.stayOnPage) throw new Error(CONNECT_POPUP_ABANDONED_REASON);
+		if (!popup) {
+			if (!keepConnectionFlow(window, flow))
+				throw new Error("Could not save your sign-in progress.");
 			rememberConnectReturnTo();
-			keepConnectionFlow(window, flow);
 			window.location.href = authorizeUrl;
-			return;
+			return "redirect";
 		}
 		await awaitConnectionComplete(popup, flow);
 	} catch (error) {

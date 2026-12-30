@@ -6,7 +6,11 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { startOauthConnect } from "./connections-actions";
+import {
+	SESSION_BROKER_ORIGIN,
+	SESSION_BROKER_AUTHORIZE_PATH,
+} from "@tedix/auth/session-broker";
+import { continueDesktopOauth, startOauthConnect } from "./connections-actions";
 import { takeConnectionFlow } from "./connections-flow";
 import {
 	CONNECT_POPUP_ABANDONED_REASON,
@@ -94,6 +98,58 @@ describe("startOauthConnect", () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
+	});
+
+	it("keeps a shared account scoped to the organization through Desktop browser consent", async () => {
+		vi.stubGlobal("navigator", { userAgent: "TedixDesktopOAuth/1" });
+		const authorize =
+			SESSION_BROKER_ORIGIN + SESSION_BROKER_AUTHORIZE_PATH + "?intent=example";
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(
+				Response.json({ authenticated: true, tenantId: "T-acme" }),
+			)
+			.mockResolvedValueOnce(Response.json({ url: authorize }));
+		expect(
+			await startOauthConnect({
+				appId: "acme",
+				effectiveScope: "tenant",
+				connectionInstanceId: "shared",
+			}),
+		).toBe("external");
+		expect(open).not.toHaveBeenCalled();
+		const location = new URL(window.location.href, ORIGIN);
+		const replace = vi.fn();
+		expect(
+			continueDesktopOauth({
+				location: {
+					hash: location.hash,
+					origin: ORIGIN,
+					pathname: location.pathname,
+					replace,
+				},
+				sessionStorage: window.sessionStorage,
+				history: { replaceState: vi.fn() },
+			} as unknown as Window),
+		).toBe(true);
+		expect(replace).toHaveBeenCalledWith(authorize);
+		expect(takeConnectionFlow()).toMatchObject({
+			effectiveScope: "tenant",
+			appId: "acme",
+			connectionInstanceId: "shared",
+			ticket: "raw-ticket",
+		});
+	});
+
+	it("uses the current tab when popups are blocked without reporting success", async () => {
+		open.mockReturnValue(null);
+		expect(
+			await startOauthConnect({ appId: "acme", effectiveScope: "tenant" }),
+		).toBe("redirect");
+		expect(window.location.href).toBe(CONSENT_URL);
+		expect(takeConnectionFlow()).toMatchObject({
+			effectiveScope: "tenant",
+			ticket: "raw-ticket",
+		});
 	});
 
 	it("isolates the ticket and treats closing after a foreign completion as abandonment", async () => {
