@@ -200,9 +200,22 @@ describe("ShareControls", () => {
 				{ principalKind: "user", userId: "kai", name: "Kai Berg", email },
 			],
 		});
-		sharesApi.people.add.mockResolvedValue({
-			status: "added",
-			shareId: SHARE_ID,
+		sharesApi.people.add.mockImplementation(async () => {
+			sharesApi.list.mockResolvedValue({
+				items: [shareFixture({ access: "invited" })],
+			});
+			sharesApi.invitees.list.mockResolvedValue({
+				items: [
+					{
+						id: "invitee",
+						userId: "kai",
+						name: "Kai Berg",
+						email,
+						fileRole: "comment",
+					},
+				],
+			});
+			return { status: "added", shareId: SHARE_ID };
 		});
 		const form = await enterRecipient("Ka");
 		await act(async () => {
@@ -210,6 +223,10 @@ describe("ShareControls", () => {
 		});
 		await flush();
 		click(findButton(form, "Kai Berg"));
+		const recipient = form.querySelector<HTMLInputElement>(
+			'input[aria-label="Name or email address"]',
+		)!;
+		expect(recipient.value).toBe("Kai Berg");
 		const note = form.querySelector<HTMLInputElement>(
 			'input[aria-label^="Note"]',
 		)!;
@@ -238,8 +255,19 @@ describe("ShareControls", () => {
 			fileRole: "comment",
 			note: "Check the price",
 		});
+		expect(recipient.value).toBe("");
 		expect(note.value).toBe("");
 		expect(sharesApi.create).not.toHaveBeenCalled();
+		const summary = [...document.querySelectorAll("h3")].find(
+			(node) => node.textContent === "Current link access",
+		);
+		expect(summary?.nextElementSibling?.textContent).toBe(
+			"Only people you invite",
+		);
+		expect(
+			document.querySelector('[aria-label="What Kai Berg can do"]')
+				?.textContent,
+		).toBe("Can comment");
 	});
 
 	it("uses an invite-only link for an outside email", async () => {

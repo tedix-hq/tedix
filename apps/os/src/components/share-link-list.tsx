@@ -6,6 +6,7 @@ import {
 	ROLE_LABEL,
 } from "./share-limit-access";
 import { PermanentUrl, ShareRow } from "./share-link-form";
+import { hasPerPersonFileRoles } from "./share-link-labels";
 import type { useShareLinkSettings } from "./share-link-settings";
 import { shareStatus } from "./share-status";
 import { Button } from "@/components/kumo/button";
@@ -153,8 +154,9 @@ export function CurrentShareLink({
 					<DialogHeader>
 						<DialogTitle>What people with this link see</DialogTitle>
 						<Text as="p" role="label" tone="secondary" className="m-0">
-							Opened with the link's access (
-							{ROLE_LABEL[effectiveShareRole(link)]}), not your own.
+							{hasPerPersonFileRoles(link)
+								? "What each person can do depends on their invitation."
+								: `Opened with the link's access (${ROLE_LABEL[effectiveShareRole(link)]}), not your own.`}
 						</Text>
 					</DialogHeader>
 					{previewing ? (

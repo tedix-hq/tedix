@@ -1,4 +1,5 @@
 import { ShareField } from "./share-field";
+import { hasPerPersonFileRoles } from "./share-link-labels";
 import {
 	effectiveShareRole,
 	LimitAccessForm,
@@ -114,7 +115,9 @@ export function ShareRow(props: {
 						className="m-0 truncate"
 						title={`Created ${absoluteTime(props.share.createdAt)}`}
 					>
-						{ROLE_LABEL[effectiveShareRole(props.share)]} ·{" "}
+						{hasPerPersonFileRoles(props.share)
+							? "Only people you invite · "
+							: `${ROLE_LABEL[effectiveShareRole(props.share)]} · `}
 						{revisionModeLabel(props.share.revisionMode).toLowerCase()} ·{" "}
 						{shareExpiryLabel(props.share)} · created{" "}
 						{relativeTime(props.share.createdAt)}

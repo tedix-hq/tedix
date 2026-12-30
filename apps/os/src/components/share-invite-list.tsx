@@ -35,18 +35,19 @@ export function FileInviteForm({
 }) {
 	const [text, setText] = useState("");
 	const [note, setNote] = useState("");
-	const [selected, setSelected] = useState(false);
+	const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
 	const [fileRole, setRole] = useState<OsShareFileRole>("view");
-	const person = text.trim();
+	const person = selectedEmail ?? text.trim();
+	const selected = selectedEmail !== null;
 	const suggestions = useInviteSuggestions(selected ? "" : text, new Set());
 	const choices =
 		share.data?.status === "which_person"
 			? share.data.people
 			: suggestions.people.filter((p) => p.principalKind === "user");
-	function change(value: string, picked = false) {
+	function change(value: string, email: string | null = null) {
 		share.reset();
 		setText(value);
-		setSelected(picked);
+		setSelectedEmail(email);
 	}
 	return (
 		<form
@@ -62,7 +63,7 @@ export function FileInviteForm({
 							if (result.status === "added") {
 								setText("");
 								setNote("");
-								setSelected(false);
+								setSelectedEmail(null);
 								setRole("view");
 							}
 						},
@@ -90,7 +91,7 @@ export function FileInviteForm({
 					variant="ghost"
 					className="justify-start truncate"
 					disabled={disabled}
-					onClick={() => change(email, true)}
+					onClick={() => change(name || email, email)}
 				>
 					{name ? `${name} · ${email}` : email}
 				</Button>

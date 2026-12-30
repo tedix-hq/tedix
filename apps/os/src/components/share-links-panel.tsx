@@ -16,6 +16,7 @@ import { InvitedRole, ReviewEntry, revisionModeLabel } from "./share-link-form";
 import {
 	accessHint,
 	accessLabel,
+	hasPerPersonFileRoles,
 	normalizeResource,
 	RESOURCE_NOUN,
 	type ShareResource,
@@ -90,6 +91,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	);
 	const link = listedLinks[0] ?? null;
 	const linkIsOff = link && shareStatus(link) === "off";
+	const perPersonFileRoles = link !== null && hasPerPersonFileRoles(link);
 	const recipientAccounts = shares.data?.recipientAccounts;
 	const guestRefusal = shares.data?.guestRefusal;
 	const appRefusal =
@@ -137,11 +139,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const shareFile = useShareFile(resourceId, link?.id, invalidate);
 	const busy = createLink.isPending || settings.busy || shareFile.isPending;
 	const directInvite =
-		resourceType === "output" &&
-		(!link ||
-			(link.access === "invited" &&
-				link.revisionMode === "living" &&
-				!linkIsOff));
+		resourceType === "output" && (!link || (perPersonFileRoles && !linkIsOff));
 	const localEvaluation =
 		typeof window !== "undefined" &&
 		__LOCAL_DEMO_ENABLED__ &&
@@ -177,8 +175,9 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					{link && !linkIsOff && (
 						<>
 							<Text as="p" role="body" className="m-0 wrap-anywhere">
-								{accessLabel(link.access, organization)} ·{" "}
-								{ROLE_LABEL[effectiveShareRole(link)]}
+								{accessLabel(link.access, organization)}
+								{!perPersonFileRoles &&
+									` · ${ROLE_LABEL[effectiveShareRole(link)]}`}
 							</Text>
 							<Text as="p" role="caption" tone="secondary" className="m-0">
 								{revisionModeLabel(link.revisionMode)}
@@ -302,9 +301,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					shareId={link.id}
 					noun={noun}
 					organization={organization}
-					fileRoles={
-						resourceType === "output" && link.revisionMode === "living"
-					}
+					fileRoles={perPersonFileRoles}
 				/>
 			) : null}
 			{link?.access === "invited" &&

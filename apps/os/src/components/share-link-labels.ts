@@ -1,6 +1,7 @@
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import type {
 	OsShareAccess,
+	OsShareLink,
 	OsShareResourceType,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsShareGuestRefusal } from "@tedix/api-contract/schemas/os-share-open";
@@ -97,6 +98,14 @@ export function accessLabel(
 	if (access === "anyone_with_link") return "Anyone with the link";
 	if (access === "organization") return `People in ${organization}`;
 	return "Only people you invite";
+}
+
+export function hasPerPersonFileRoles(share: OsShareLink): boolean {
+	return (
+		share.resourceType === "output" &&
+		share.access === "invited" &&
+		share.revisionMode === "living"
+	);
 }
 
 export function publicShareAttribution(
