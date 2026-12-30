@@ -2817,7 +2817,7 @@ describe("document rich formatting and images", () => {
 			expect(result).toContain(
 				landscape
 					? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
-					: '<w:pgSz w:w="12240" w:h="15840"/>',
+					: '<w:pgSz w:w="11906" w:h="16838"/>',
 			);
 		},
 	);

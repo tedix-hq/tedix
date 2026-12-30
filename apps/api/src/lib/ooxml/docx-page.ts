@@ -12,19 +12,22 @@ import { relationships, xmlPart, type ZipEntry } from "./zip";
 
 const twips = (millimeters: number) => Math.round((millimeters * 1440) / 25.4);
 
-/** The paper and its margins, in twips: A4 with a company's look. */
+/** The paper, always A4 as in the PDF, and its margins, in twips. */
 export function pageSize(appearance: OsDocumentAppearance | undefined) {
 	const look = appearance?.look;
 	// Older Word exports used Full width for landscape before it had its own setting.
 	const landscape = look?.orientation
 		? look.orientation === "landscape"
 		: appearance?.wide === true;
+	const paper = a4PageSize(landscape);
+	const width = twips(paper.width);
+	const height = twips(paper.height);
 	if (!look) {
 		const side = landscape ? 540 : 810;
 		return {
 			landscape,
-			width: landscape ? 15840 : 12240,
-			height: landscape ? 12240 : 15840,
+			width,
+			height,
 			top: 810,
 			right: side,
 			bottom: 810,
@@ -32,11 +35,10 @@ export function pageSize(appearance: OsDocumentAppearance | undefined) {
 		};
 	}
 	const margins = lookMargins(look);
-	const { width, height } = a4PageSize(landscape);
 	return {
 		landscape,
-		width: twips(width),
-		height: twips(height),
+		width,
+		height,
 		top: twips(margins.top),
 		right: twips(margins.right),
 		bottom: twips(margins.bottom),
