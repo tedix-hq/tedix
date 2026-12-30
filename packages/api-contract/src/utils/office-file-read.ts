@@ -81,6 +81,8 @@ export type OfficeWordMark =
 	| "strike"
 	| "superscript"
 	| "subscript"
+	| `color:#${string}`
+	| `highlight:#${string}`
 	/** In pixels, where it differs from the size of the line's style. */
 	| `size:${number}`;
 
@@ -129,8 +131,9 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			| {
 					type: "paragraph";
 					text: string;
-					/** Native decimal list item. The label is in text, but not in parts. */
-					ordered?: { id: string; number: number };
+					/** A native list item. Its preview label is not part of its text runs. */
+					list?: { id: string; level: number; label: string; number?: number };
+					quote?: true;
 			  }
 	  ))
 	/** Word's table of contents, which lists the headings by itself. */

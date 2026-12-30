@@ -1,5 +1,6 @@
 import { WORD_FIELD_TAG } from "@tedix/api-contract/utils/office-file-format";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import type {
 	BlockSuggestions,
 	Suggester,
@@ -64,7 +65,12 @@ export function runXml(
 	return `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}${body}</w:r>`;
 }
 
-function hexColor(value: unknown): string | undefined {
+function hexColor(
+	value: unknown,
+	kind: "text" | "highlight",
+): string | undefined {
+	if (typeof value === "string" && value.startsWith("palette:"))
+		value = documentColorCss(value, kind, "light");
 	if (
 		typeof value !== "string" ||
 		!/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)
@@ -104,9 +110,10 @@ function runFormat(list: OsRichTextNode["marks"] = []): RunFormat {
 			typeof style?.fontFamily === "string"
 				? wordFont(style.fontFamily)
 				: undefined,
-		color: hexColor(style?.color),
+		color: hexColor(style?.color, "text"),
 		highlight: hexColor(
 			list.find((mark) => mark.type === "highlight")?.attrs?.color,
+			"highlight",
 		),
 		bold: marks.has("bold") || marks.has("strong"),
 		italic: marks.has("italic") || marks.has("em"),

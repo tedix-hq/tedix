@@ -136,41 +136,51 @@ export function SheetPreview({
 	);
 }
 
-function wordText(text: string, parts?: OfficeWordPart[]) {
+function wordText(text: string, parts?: OfficeWordPart[], label?: string) {
 	if (!parts) return text;
 	const runs = parts.filter((part) => part.type === "text");
-	// Keep the original label on numbered paragraphs and preserve page breaks.
+	const prefix = label ? `${label} ` : "";
 	if (
-		runs
-			.map((run) => run.text)
-			.join("")
-			.trim() !== text
+		(
+			prefix +
+			runs
+				.map((run) => run.text)
+				.join("")
+				.trim()
+		).trimEnd() !== text
 	)
 		return text;
-	return runs.map(({ text, marks }, index) => (
-		<span
-			key={index}
-			style={{
-				fontWeight: marks?.includes("bold") ? "bold" : undefined,
-				fontStyle: marks?.includes("italic") ? "italic" : undefined,
-				textDecoration:
-					[
-						marks?.includes("underline") && "underline",
-						marks?.includes("strike") && "line-through",
-					]
-						.filter(Boolean)
-						.join(" ") || undefined,
-			}}
-		>
-			{marks?.includes("superscript") ? (
-				<sup>{text}</sup>
-			) : marks?.includes("subscript") ? (
-				<sub>{text}</sub>
-			) : (
-				text
-			)}
-		</span>
-	));
+	return [
+		prefix,
+		...runs.map(({ text, marks }, index) => (
+			<span
+				key={index}
+				style={{
+					fontWeight: marks?.includes("bold") ? "bold" : undefined,
+					fontStyle: marks?.includes("italic") ? "italic" : undefined,
+					color: marks?.find((mark) => mark.startsWith("color:"))?.slice(6),
+					backgroundColor: marks
+						?.find((mark) => mark.startsWith("highlight:"))
+						?.slice(10),
+					textDecoration:
+						[
+							marks?.includes("underline") && "underline",
+							marks?.includes("strike") && "line-through",
+						]
+							.filter(Boolean)
+							.join(" ") || undefined,
+				}}
+			>
+				{marks?.includes("superscript") ? (
+					<sup>{text}</sup>
+				) : marks?.includes("subscript") ? (
+					<sub>{text}</sub>
+				) : (
+					text
+				)}
+			</span>
+		)),
+	];
 }
 
 export function DocumentPreview({
@@ -208,7 +218,7 @@ export function DocumentPreview({
 					</Text>
 				) : block.type === "paragraph" ? (
 					<Text key={index} as="p" role="body" className="whitespace-pre-wrap">
-						{wordText(block.text, block.parts)}
+						{wordText(block.text, block.parts, block.list?.label)}
 					</Text>
 				) : (
 					<Table

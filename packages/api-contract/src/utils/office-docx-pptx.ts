@@ -33,6 +33,7 @@ import {
 import { emptyWordField } from "./office-word-field";
 import { wordFooter } from "./office-word-footer";
 import { wordNumbering } from "./office-word-numbering";
+import { wordColors } from "./office-word-colors";
 import {
 	inspectWordRevisions,
 	markedChange,
@@ -147,7 +148,11 @@ function halfPoints(properties: XmlElement) {
 	return value && value > 0 && value <= 768 ? value : undefined;
 }
 
-function wordMarks(run: XmlElement, lineSize: number) {
+function wordMarks(
+	run: XmlElement,
+	lineSize: number,
+	colors: ReturnType<typeof wordColors>,
+) {
 	const properties = firstChild(run, "rPr");
 	const marks: OfficeWordMark[] = [];
 	if (!properties) return marks;
@@ -167,6 +172,9 @@ function wordMarks(run: XmlElement, lineSize: number) {
 	const size = halfPoints(properties);
 	if (size && size !== lineSize)
 		marks.push(`size:${Math.round((size / 1.5) * 100) / 100}`);
+	const { color, highlight } = colors(properties);
+	if (color) marks.push(`color:#${color}`);
+	if (highlight) marks.push(`highlight:#${highlight}`);
 	return marks;
 }
 
@@ -203,12 +211,13 @@ function runChange(
 	run: XmlElement,
 	marks: OfficeWordMark[],
 	lineSize: number,
+	colors: ReturnType<typeof wordColors>,
 	around?: OfficeWordChange,
 ): OfficeWordChange | undefined {
 	const properties = firstChild(run, "rPr");
 	const change = properties && firstChild(properties, "rPrChange");
 	if (!change) return around;
-	const was = wordMarks(change, lineSize);
+	const was = wordMarks(change, lineSize, colors);
 	return was.join() === marks.join()
 		? around
 		: { ...around, format: { ...wordAuthor(change), marks: was } };
@@ -293,6 +302,7 @@ async function wordParts(
 	rels: ReturnType<typeof relationships>,
 	footnotes: ReadonlyMap<string, string>,
 	sizes: ReturnType<typeof styleSizes>,
+	colors: ReturnType<typeof wordColors>,
 	targets: ReadonlyMap<string, string>,
 	link: WordLink,
 ) {
@@ -354,11 +364,11 @@ async function wordParts(
 				case "sdtPr":
 					break;
 				case "r": {
-					const own = wordMarks(child, lineSize);
+					const own = wordMarks(child, lineSize, colors);
 					await walk(
 						child,
 						own,
-						runChange(child, own, lineSize, change),
+						runChange(child, own, lineSize, colors, change),
 						hyperlink,
 					);
 					break;
@@ -536,6 +546,19 @@ function captionStyles(styles: XmlElement) {
 	return ids;
 }
 
+const isQuoteStyle = (style?: string) =>
+	/^(intense\s*)?quote$/i.test(style ?? "");
+
+function quoteStyles(styles: XmlElement) {
+	const ids = new Set<string>();
+	for (const style of descendants(styles, "style")) {
+		const id = attr(style, "styleId");
+		if (id && isQuoteStyle(attr(firstChild(style, "name") ?? style, "val")))
+			ids.add(id);
+	}
+	return ids;
+}
+
 function headingStyles(styles: XmlElement) {
 	const levels = new Map<string, number>();
 	for (const style of descendants(styles, "style")) {
@@ -654,8 +677,18 @@ export async function readDocx(
 		shown && reviewWordChanges ? plainMoves(shown.visible) : shown?.visible;
 	const headings = headingStyles(styles);
 	const captions = captionStyles(styles);
+	const quotes = quoteStyles(styles);
 	const sizes = styleSizes(styles);
 	const numbering = parseXml((await zip.text(part("numbering"))) ?? "");
+	const themePart =
+		[...rels.values()].find((rel) => rel.type.endsWith("/theme"))?.target ??
+		"word/theme/theme1.xml";
+	const theme = includeFormatting ? await zip.text(themePart) : null;
+	const colors = wordColors(
+		parseXml(theme ?? ""),
+		parseXml(theme ? ((await zip.text(part("settings"))) ?? "") : ""),
+	);
+	const formatting = { headings, captions, quotes, sizes, colors };
 	const wordComments = forEditableCopy
 		? await readWordComments(zip, rels)
 		: undefined;
@@ -672,8 +705,7 @@ export async function readDocx(
 	);
 	const { listItems, linkLosses, ...proposed } = await wordBlocks(
 		body && projectWordRevisions(body),
-		headings,
-		captions,
+		formatting,
 		wordNumbering(styles, numbering),
 		includeFormatting,
 		proposedPictures,
@@ -681,7 +713,6 @@ export async function readDocx(
 		limits.blocks,
 		wordComments,
 		footnotes,
-		sizes,
 		targets,
 	);
 	const previousPictures =
@@ -692,8 +723,7 @@ export async function readDocx(
 		body && revisions === "text" && !proposed.truncated
 			? await wordBlocks(
 					projectWordRevisions(body, true),
-					headings,
-					captions,
+					formatting,
 					wordNumbering(styles, numbering),
 					includeFormatting,
 					previousPictures,
@@ -701,7 +731,6 @@ export async function readDocx(
 					limits.blocks,
 					wordComments,
 					footnotes,
-					sizes,
 					targets,
 				)
 			: undefined;
@@ -709,8 +738,7 @@ export async function readDocx(
 		body && previous && forEditableCopy
 			? await wordBlocks(
 					body,
-					headings,
-					captions,
+					formatting,
 					wordNumbering(styles, numbering),
 					true,
 					officePictureReader(zip),
@@ -718,7 +746,6 @@ export async function readDocx(
 					limits.blocks,
 					undefined,
 					footnotes,
-					sizes,
 					targets,
 				)
 			: undefined;
@@ -768,8 +795,19 @@ function startsContents(paragraph: XmlElement): boolean {
 
 async function wordBlocks(
 	body: XmlElement | undefined,
-	headings: ReturnType<typeof headingStyles>,
-	captions: ReadonlySet<string>,
+	{
+		headings,
+		captions,
+		quotes,
+		sizes,
+		colors,
+	}: {
+		headings: ReturnType<typeof headingStyles>;
+		captions: ReadonlySet<string>;
+		quotes: ReadonlySet<string>;
+		sizes: ReturnType<typeof styleSizes>;
+		colors: ReturnType<typeof wordColors>;
+	},
 	numbering: ReturnType<typeof wordNumbering>,
 	includeFormatting: boolean,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
@@ -777,7 +815,6 @@ async function wordBlocks(
 	maxBlocks: number,
 	commentsById: Awaited<ReturnType<typeof readWordComments>> | undefined,
 	footnotes: ReturnType<typeof wordFootnotes>,
-	sizes: ReturnType<typeof styleSizes>,
 	targets: ReadonlyMap<string, string>,
 ) {
 	const wordComments = commentsById && new Map(commentsById);
@@ -845,6 +882,7 @@ async function wordBlocks(
 							rels,
 							footnotes,
 							sizes,
+							colors,
 							targets,
 							link,
 						)
@@ -862,6 +900,8 @@ async function wordBlocks(
 				}
 				const level = headingLevel(child, headings);
 				const properties = firstChild(child, "pPr");
+				const style = properties && firstChild(properties, "pStyle");
+				const styleId = (style && attr(style, "val")) ?? "";
 				const formatted = properties && firstChild(properties, "pPrChange");
 				if (formatted) {
 					const was = headingLevel(formatted, headings);
@@ -870,11 +910,11 @@ async function wordBlocks(
 				}
 				const rich = parts?.some(isRichPart);
 				if (!text && !rich) continue;
-				const ordered =
+				const nativeList =
 					!level && !parts?.some((part) => part.type === "pageBreak")
-						? list?.ordered
+						? list?.native
 						: undefined;
-				const prefix = ordered ? "" : label;
+				const prefix = nativeList ? "" : label;
 				if (prefix) listItems++;
 				if (parts && rich && prefix) {
 					const firstContent = parts.findIndex(
@@ -923,7 +963,7 @@ async function wordBlocks(
 								})
 								.join("")
 						: undefined
-					: ordered
+					: nativeList
 						? raw.trim().replaceAll("\n", "\uFFFC")
 						: text;
 				if (sourceText !== undefined) {
@@ -959,7 +999,11 @@ async function wordBlocks(
 						: {
 								type: "paragraph" as const,
 								text,
-								...(ordered ? { ordered } : {}),
+								...(nativeList
+									? { list: nativeList }
+									: quotes.has(styleId) || isQuoteStyle(styleId)
+										? { quote: true as const }
+										: {}),
 							}),
 					...(rich ? { parts } : {}),
 					...(includeFormatting ? lineLayout(child, captions) : {}),
@@ -981,14 +1025,6 @@ async function wordBlocks(
 					}
 					return found;
 				};
-				if (
-					pictures &&
-					(firstDescendant(child, "drawing") || firstDescendant(child, "pict"))
-				)
-					pictures.skip(
-						[...descendants(child, "drawing"), ...descendants(child, "pict")]
-							.length,
-					);
 				const rows: string[][] = [];
 				const columnSpans: number[][] = [];
 				const richCells: NonNullable<
@@ -1026,6 +1062,9 @@ async function wordBlocks(
 								"fldSimple",
 								"fldChar",
 							].some((tag) => firstDescendant(cell, tag)) ||
+								(pictures &&
+									(firstDescendant(cell, "drawing") ||
+										firstDescendant(cell, "pict"))) ||
 								(footnotes.size && firstDescendant(cell, "footnoteReference")))
 						) {
 							const parts: OfficeWordPart[] = [];
@@ -1034,10 +1073,11 @@ async function wordBlocks(
 								const inline = (
 									await wordParts(
 										paragraph,
-										undefined,
+										pictures,
 										rels,
 										footnotes,
 										sizes,
+										colors,
 										targets,
 										link,
 									)

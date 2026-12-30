@@ -8,6 +8,7 @@ import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import { passageTextOf } from "@tedix/api-contract/utils/text-passage";
 import {
 	documentFields,
 	fillDocumentFields,
@@ -1491,7 +1492,7 @@ describe("document rich formatting and images", () => {
 			),
 		]);
 		const input = await readOfficeFile(word, "docx", { forEditableCopy: true });
-		expect(input.copyLosses).toMatchObject({ listItems: 1, comments: 1 });
+		expect(input.copyLosses).toMatchObject({ listItems: 0, comments: 1 });
 		const comments: NonNullable<Parameters<typeof editableCopyContent>[1]> = [];
 		const copy = normalizeOsOutputInput(editableCopyContent(input, comments));
 		expect(comments).toEqual([
@@ -1523,8 +1524,25 @@ describe("document rich formatting and images", () => {
 			},
 			{ type: "paragraph", content: [{ text: "Wait for clearance" }] },
 			{ type: "orderedList", attrs: { start: 3 } },
-			{ type: "orderedList", attrs: { start: 5 } },
-			{ type: "paragraph", content: [{ text: "6.a) Check knots" }] },
+			{
+				type: "orderedList",
+				attrs: { start: 5 },
+				content: [
+					{ type: "listItem", content: [{ type: "paragraph" }] },
+					{
+						type: "listItem",
+						content: [
+							{ type: "paragraph" },
+							{
+								type: "orderedList",
+								content: [
+									{ content: [{ content: [{ text: "Check knots" }] }] },
+								],
+							},
+						],
+					},
+				],
+			},
 		]);
 
 		const exported = await buildOsOutputOfficeExport("docx", copy, "Harbor");
@@ -1543,8 +1561,10 @@ describe("document rich formatting and images", () => {
 			ids[4],
 			ids[5],
 			ids[5],
-			undefined,
+			ids[7],
 		]);
+		expect(ids[7]).not.toBe(ids[6]);
+		expect(paragraphs[7]["w:pPr"]["w:numPr"]["w:ilvl"]["@w:val"]).toBe("1");
 		const instances = readPart(parts, "word/numbering.xml")["w:numbering"][
 			"w:num"
 		];
@@ -1570,8 +1590,157 @@ describe("document rich formatting and images", () => {
 			"3. Depart",
 			"5. Dock",
 			"6. Secure lines",
-			"6.a) Check knots",
+			"a. Check knots",
 		]);
+	});
+
+	it("round-trips nested bullets, reviewed words, colors, a quote and a cell picture", async () => {
+		const picture = { src: PNG, alt: "Example", width: 24, height: 24 };
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				blocks: [],
+				includeTitleInWordExport: false,
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "table",
+							content: [
+								{
+									type: "tableRow",
+									content: [
+										{
+											type: "tableHeader",
+											content: [
+												{
+													type: "paragraph",
+													content: [{ type: "inlineImage", attrs: picture }],
+												},
+											],
+										},
+									],
+								},
+							],
+						},
+					],
+				},
+			},
+			"Review",
+		);
+		const parts = unzipSync(word);
+		const put = (path: string, xml: string) => {
+			parts[path] = strToU8(xml);
+		};
+		const bullet = (level: number, runs: string) =>
+			`<w:p><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="1"/></w:numPr></w:pPr>${runs}</w:p>`;
+		put(
+			"word/document.xml",
+			strFromU8(parts["word/document.xml"]!).replace(
+				"<w:body>",
+				`<w:body>
+				${bullet(0, '<w:r><w:rPr><w:sz w:val="30"/><w:color w:val="FF0000"/></w:rPr><w:t>Check</w:t></w:r>')}
+				${bullet(
+					1,
+					`<w:ins w:id="2" w:author="Ada"><w:r><w:t xml:space="preserve">Now </w:t></w:r></w:ins>
+					<w:commentRangeStart w:id="1"/>
+					<w:r><w:rPr><w:highlight w:val="yellow"/><w:color w:val="auto"/></w:rPr><w:t>Check</w:t></w:r>
+					<w:commentRangeEnd w:id="1"/>
+					<w:del w:id="3" w:author="Ada"><w:r><w:delText xml:space="preserve"> later</w:delText></w:r></w:del>`,
+				)}
+				${bullet(0, "<w:r><w:t>Done</w:t></w:r>")}
+				<w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr>
+					<w:r><w:rPr><w:color w:val="auto" w:themeColor="text1"/><w:shd w:val="clear" w:fill="auto" w:themeFill="accent2" w:themeFillTint="80"/></w:rPr><w:t>Keep going</w:t></w:r>
+				</w:p>`,
+			),
+		);
+		const rel =
+			"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+		put(
+			"word/_rels/document.xml.rels",
+			strFromU8(parts["word/_rels/document.xml.rels"]!).replace(
+				"</Relationships>",
+				`<Relationship Id="rIdComments" Type="${rel}/comments" Target="comments.xml"/><Relationship Id="rIdTheme" Type="${rel}/theme" Target="theme/theme1.xml"/></Relationships>`,
+			),
+		);
+		put(
+			"word/comments.xml",
+			`<w:comments xmlns:w="${WORD_NS}"><w:comment w:id="1" w:author="Reviewer"><w:p><w:r><w:t>Check this word.</w:t></w:r></w:p></w:comment></w:comments>`,
+		);
+		put(
+			"word/theme/theme1.xml",
+			'<a:theme><a:themeElements><a:clrScheme><a:accent1><a:srgbClr val="123456"/></a:accent1><a:accent2><a:srgbClr val="000000"/></a:accent2></a:clrScheme></a:themeElements></a:theme>',
+		);
+		put(
+			"word/settings.xml",
+			'<w:settings><w:clrSchemeMapping w:t1="accent1"/></w:settings>',
+		);
+		const read = (bytes: Uint8Array) =>
+			readOfficeFile(bytes, "docx", {
+				forEditableCopy: true,
+				reviewWordChanges: true,
+			});
+		const input = await read(zipSync(parts));
+		if (input.kind !== "document") throw new Error("Expected a document");
+		expect(input.copyLosses).toMatchObject({
+			listItems: 0,
+			pictures: 0,
+			comments: 1,
+		});
+		const copy = trackedWordCopy(input);
+		expect(copy?.comments).toEqual([
+			{
+				authorName: "Reviewer",
+				body: "Check this word.",
+				start: "Check\n".length,
+				text: "Check",
+			},
+		]);
+		if (!copy) throw new Error("Expected the copy to keep tracked changes");
+		expect(passageTextOf(copy.body.richText)).toBe(
+			"Check\nCheck later\nDone\nKeep going\n\uFFFC",
+		);
+		const [list, quote, table] = copy.body.richText!.content;
+		expect(list?.type).toBe("bulletList");
+		expect(list?.content).toHaveLength(2);
+		const [line, sublist] = list!.content![0]!.content!;
+		expect(line?.content?.[0]).toMatchObject({
+			text: "Check",
+			marks: [
+				{ type: "textStyle", attrs: { color: "#ff0000", fontSize: "20px" } },
+			],
+		});
+		expect(sublist?.type).toBe("bulletList");
+		expect(sublist?.content?.[0]?.content?.[0]?.content?.[0]).toMatchObject({
+			text: "Check",
+			marks: [{ type: "highlight", attrs: { color: "#ffff00" } }],
+		});
+		expect(quote?.type).toBe("blockquote");
+		expect(
+			table?.content?.[0]?.content?.[0]?.content?.[0]?.content,
+		).toMatchObject([{ type: "inlineImage", attrs: picture }]);
+
+		const exported = await buildOsOutputOfficeExport(
+			"docx",
+			copy.body,
+			"Review",
+		);
+		const xml = strFromU8(unzipSync(exported)["word/document.xml"]!);
+		expect(xml).toContain('<w:color w:val="ff0000"/>');
+		expect(xml).toContain('<w:shd w:val="clear" w:fill="ffff00"/>');
+		expect(xml).toContain('<w:color w:val="123456"/>');
+		expect(xml).toContain('<w:shd w:val="clear" w:fill="7f7f7f"/>');
+		expect(xml).toMatch(/<w:ins [^>]+><w:r><w:t[^>]*>Now <\/w:t>/);
+		expect(xml).toMatch(
+			/<w:del [^>]+><w:r><w:delText[^>]*> later<\/w:delText>/,
+		);
+		const reopened = await read(exported);
+		if (reopened.kind !== "document") throw new Error("Expected a document");
+		const roundTrip = trackedWordCopy(reopened);
+		expect(roundTrip?.body.richText?.content).toEqual(
+			copy.body.richText?.content,
+		);
 	});
 
 	it("imports real Word footnotes at their references and ignores separator notes", async () => {
@@ -2494,7 +2663,13 @@ describe("document rich formatting and images", () => {
 								{
 									type: "text",
 									text: "big",
-									marks: [{ type: "textStyle", attrs: { fontSize: "24px" } }],
+									marks: [
+										{
+											type: "textStyle",
+											attrs: { fontSize: "24px", color: "palette:red" },
+										},
+										{ type: "highlight", attrs: { color: "palette:yellow" } },
+									],
 								},
 								{
 									type: "text",
@@ -2521,7 +2696,11 @@ describe("document rich formatting and images", () => {
 						{ type: "picture", picture: { src: PNG, alt: "Example" } },
 						{ type: "text", text: "after" },
 						{ type: "text", text: "2", marks: ["superscript"] },
-						{ type: "text", text: "big", marks: ["size:24"] },
+						{
+							type: "text",
+							text: "big",
+							marks: ["size:24", "color:#962e2e", "highlight:#fbefc4"],
+						},
 						{ type: "text", text: "usual" },
 					],
 				},

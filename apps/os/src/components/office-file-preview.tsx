@@ -147,7 +147,7 @@ function copyNotice(
 		);
 	if (loss.listItems)
 		messages.push(
-			`Numbering or bullets may change or become text for ${count(loss.listItems, "list item")}.`,
+			`The copy keeps ${count(loss.listItems, "list item")} as text, including the original labels.`,
 		);
 	if (
 		content.kind === "slides" &&

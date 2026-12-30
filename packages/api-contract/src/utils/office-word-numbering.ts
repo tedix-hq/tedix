@@ -193,7 +193,8 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 		for (let next = index + 1; next < list.levels.length; next++)
 			if (list.levels[next]?.restart === index) list.counts[next] = undefined;
 		if (level.format === "none" || !level.text) return;
-		if (level.format === "bullet") return { label: "•" };
+		if (level.format === "bullet")
+			return { label: "•", native: { id, level: index, label: "•" } };
 		const label = level.text
 			.replace(/%([1-9])/g, (_, digit: string) => {
 				const referenced = Number(digit) - 1;
@@ -207,12 +208,10 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 			.slice(0, 255);
 		return {
 			label,
-			...(index === 0 &&
-			level.format === "decimal" &&
-			level.text === "%1." &&
+			...(level.text.includes(`%${index + 1}`) &&
 			number > 0 &&
 			number <= 2_147_483_647
-				? { ordered: { id, number } }
+				? { native: { id, level: index, label, number } }
 				: {}),
 		};
 	};

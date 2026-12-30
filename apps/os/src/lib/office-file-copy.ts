@@ -171,10 +171,20 @@ function documentTable(
 	return nodes;
 }
 
-const wordMark = (mark: OfficeWordMark) =>
-	mark.startsWith("size:")
-		? { type: "textStyle", attrs: { fontSize: `${mark.slice(5)}px` } }
-		: { type: mark };
+function wordMarks(marks: OfficeWordMark[] = []) {
+	const inline: NonNullable<OsRichTextNode["marks"]> = [];
+	const style: Record<string, string> = {};
+	for (const mark of marks) {
+		if (mark.startsWith("size:")) style.fontSize = `${mark.slice(5)}px`;
+		else if (mark.startsWith("color:")) style.color = mark.slice(6);
+		else if (mark.startsWith("highlight:"))
+			inline.push({ type: "highlight", attrs: { color: mark.slice(10) } });
+		else inline.push({ type: mark });
+	}
+	if (Object.keys(style).length)
+		inline.push({ type: "textStyle", attrs: style });
+	return inline;
+}
 
 /** Word's tracked changes as suggestions by the people named in the file. */
 function suggested(
@@ -208,7 +218,7 @@ function suggested(
 								...format,
 								was: JSON.stringify([
 									...linkMarks,
-									...(change.format?.marks ?? []).map(wordMark),
+									...wordMarks(change.format?.marks),
 								]),
 							},
 						},
@@ -247,13 +257,20 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 					...(caption && node.type === "paragraph" ? { caption } : {}),
 				};
 	}
-	if (!block.change) return nodes;
-	const { block: suggest } = suggested(block.change);
-	for (const node of nodes) {
-		if (node.type === "pageBreak") continue;
-		node.attrs = { ...node.attrs, suggest };
-		if (node.type !== "table") break;
+	if (block.change) {
+		const { block: suggest } = suggested(block.change);
+		for (const node of nodes) {
+			if (node.type === "pageBreak") continue;
+			node.attrs = { ...node.attrs, suggest };
+			if (node.type !== "table") break;
+		}
 	}
+	if (block.type === "paragraph" && block.quote)
+		return nodes.map((node) =>
+			node.type === "paragraph"
+				? { type: "blockquote", content: [node] }
+				: node,
+		);
 	return nodes;
 }
 
@@ -262,9 +279,11 @@ function blockNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	if (block.type === "tableOfContents") return [{ type: "tableOfContents" }];
 	const max = block.type === "heading" ? 2_000 : 20_000;
 	if (!block.parts) {
-		if (block.type === "paragraph" && block.ordered) {
+		if (block.type === "paragraph" && (block.list || block.quote)) {
 			// Word text is literal, including any inline Markdown punctuation.
-			const text = block.text.slice(`${block.ordered.number}. `.length);
+			const text = block.list
+				? block.text.slice(block.list.label.length + 1)
+				: block.text;
 			const inline = clip(text, max)
 				.split("\n")
 				.flatMap((line, index) => [
@@ -308,7 +327,7 @@ function wordParagraphNodes(
 		const marks = [
 			// The editor puts link marks first when resolving tracked changes.
 			...linkMarks,
-			...(part.type === "text" ? (part.marks ?? []) : []).map(wordMark),
+			...wordMarks(part.type === "text" ? part.marks : undefined),
 			...change.marks,
 		];
 		const marked = marks.length ? { marks } : {};
@@ -374,48 +393,62 @@ export function wordCopyContent(
 		type: "doc" as const,
 		content: [] as OsRichTextNode[],
 	};
-	let active: { id: string; next: number; items: OsRichTextNode[] } | undefined;
+	const lists: {
+		id: string;
+		level: number;
+		next?: number;
+		items: OsRichTextNode[];
+	}[] = [];
 	let offset = 0;
 	let hasLines = false;
 	for (const block of blocks) {
 		const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
-		const ordered = block.type === "paragraph" ? block.ordered : undefined;
+		const list = block.type === "paragraph" ? block.list : undefined;
 		const nodes = documentNodes(block);
-		if (ordered) {
-			const { id, number } = ordered;
+		if (list) {
+			const { id, level, number } = list;
+			while (lists.length && lists.at(-1)!.level > level) lists.pop();
+			let active = lists.at(-1);
 			if (
 				!active ||
+				active.level !== level ||
 				active.id !== id ||
 				active.next !== number ||
 				active.items.length >= 200
 			) {
-				if (remaining <= 0) break;
-				active = { id, next: number, items: [] };
-				richText.content.push({
-					type: "orderedList",
-					attrs: { start: number },
+				if (active?.level === level) lists.pop();
+				// Exports can assign a different Word numbering ID to a sub-list.
+				// Its level, rather than that ID, determines where it nests.
+				const parent = lists.at(-1)?.items.at(-1)?.content;
+				if (!parent && remaining <= 0) break;
+				active = { id, level, next: number, items: [] };
+				lists.push(active);
+				(parent ?? richText.content).push({
+					type: number === undefined ? "bulletList" : "orderedList",
+					...(number === undefined ? {} : { attrs: { start: number } }),
 					content: active.items,
 				});
 			}
 			active.items.push({ type: "listItem", content: nodes });
-			active.next++;
+			active.next = number === undefined ? undefined : number + 1;
 		} else {
 			if (remaining <= 0) break;
-			active = undefined;
+			lists.length = 0;
 			richText.content.push(...nodes.slice(0, remaining));
 		}
 		if (!collectComments || !importedWordComments) continue;
 		// The create route expands Markdown-like paragraphs. Measure
 		// offsets against that same text, including preceding blocks.
-		const lines = ordered
-			? passageLinesOf({ type: "listItem", content: nodes })
-			: passageLinesOf(
-					normalizeOsDocumentInput({
-						kind: "document",
-						blocks: [],
-						richText: { type: "doc", content: nodes.slice(0, remaining) },
-					}).richText,
-				);
+		const lines = passageLinesOf(
+			normalizeOsDocumentInput({
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: list ? nodes : nodes.slice(0, remaining),
+				},
+			}).richText,
+		);
 		if (!lines.length) continue;
 		if (hasLines) offset++;
 		const text = lines.join("\n");

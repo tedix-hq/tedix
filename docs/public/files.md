@@ -323,6 +323,11 @@ H₂O, and **Clear formatting**, which gives the text the look of its style agai
 and keeps links. Word files keep sizes and raised or lowered text in both
 directions.
 
+Word text colors, highlights, quotes, nested bullets, numbered sub-lists
+and supported inline pictures in table cells stay in the copy and in Word
+exports. Numbered lists use Tedix’s numbering style; some custom list labels
+and lists inside table cells are kept as text.
+
 ## Suggest changes to a document
 
 Choose **Suggest** in the toolbar of a document. While it says **Suggesting**,
