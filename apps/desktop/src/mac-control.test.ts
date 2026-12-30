@@ -51,6 +51,18 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 	};
 	const display = { x: 0, y: 0, width: 1000, height: 1000 };
 	const rect = { x: 100, y: 200, width: 600, height: 400 };
+	const field = {
+		...drag,
+		action: "type" as const,
+		text: "Example",
+		x: 500,
+		y: 500,
+	};
+	expect(windowAction(field, rect, display, true)).toMatchObject({
+		x: 400,
+		y: 400,
+	});
+	expect(windowAction(field, rect, display)).toEqual(field);
 	expect(windowAction(drag, rect, display)).toMatchObject({
 		x: 100,
 		y: 200,
@@ -80,7 +92,7 @@ test("background requests cannot fall back to global input without a window or f
 	};
 	await expect(
 		input.perform(click, 1, 1, signal, "target", undefined, true),
-	).rejects.toThrow("Background control requires a window button");
+	).rejects.toThrow("Unsupported background action or missing window");
 	await expect(
 		input.perform(
 			{ ...click, action: "press", text: "enter" },
@@ -91,7 +103,7 @@ test("background requests cannot fall back to global input without a window or f
 			2,
 			true,
 		),
-	).rejects.toThrow("Background control requires a window button");
+	).rejects.toThrow("Unsupported background action or missing window");
 });
 
 test("Cloud uses the OS session for dictation and screen steps and stops on a workspace switch", async () => {

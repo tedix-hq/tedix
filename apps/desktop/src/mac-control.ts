@@ -126,9 +126,14 @@ export function describeAction(a: Action, front: string) {
 	}
 }
 type Rect = { x: number; y: number; width: number; height: number };
-export function windowAction(a: Action, rect: Rect, display: Rect) {
+export function windowAction(
+	a: Action,
+	rect: Rect,
+	display: Rect,
+	background = false,
+) {
 	if (a.action === "open_app") return;
-	if (a.action === "type" || a.action === "press") return a;
+	if ((!background && a.action === "type") || a.action === "press") return a;
 	const px = (v: number) =>
 		Math.round(((rect.x - display.x) * 1000 + v * rect.width) / display.width);
 	const py = (v: number) =>
@@ -187,8 +192,11 @@ export function macInput(root: string) {
 			window?: number,
 			background = false,
 		) {
-			if (background && (!window || action.action !== "click"))
-				throw Error("Background control requires a window button");
+			if (
+				background &&
+				(!window || !["click", "type", "drag"].includes(action.action))
+			)
+				throw Error("Unsupported background action or missing window");
 			return run(
 				helper,
 				["inspect"],
@@ -230,8 +238,11 @@ export function macInput(root: string) {
 			window?: number,
 			background = false,
 		) {
-			if (background && (!window || action.action !== "click"))
-				throw Error("Background control requires a window button");
+			if (
+				background &&
+				(!window || !["click", "type", "drag"].includes(action.action))
+			)
+				throw Error("Unsupported background action or missing window");
 			if (action.action === "open_app")
 				await run("/usr/bin/open", ["-a", action.text], signal);
 			else

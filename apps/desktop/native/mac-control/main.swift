@@ -345,10 +345,11 @@ guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardI
 // Let an in-flight key or button release finish when the session stops.
 var cancelled: sig_atomic_t = 0
 signal(SIGTERM) { _ in cancelled = 1 }
-// Adapted from Freefall Executor.axClick (97f98bf, MIT). Only an explicit
-// button press is allowed. Never focus a field or fall through to Quartz.
+// Adapted from Freefall Executor.axClick and replaceSelection (97f98bf, MIT).
+// Never focus a field or fall through to global input.
 if r.background == true {
-    guard r.action == "click", let id = r.window, id != 0, r.pid > 0,
+    let typing = r.action == "type"
+    guard typing || r.action == "click" || r.action == "drag", let id = r.window, id != 0, r.pid > 0,
           (0..<1000).contains(r.x), (0..<1000).contains(r.y),
           let frame = rect(id) else { fail("Select a window and a button") }
     let display = CGDisplayBounds(r.display)
@@ -372,6 +373,58 @@ if r.background == true {
           let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
     let candidates = owned.filter { axFrame($0) == frame }
     guard candidates.count == 1, let window = candidates.first else { fail("Ambiguous window") }
+    if r.action == "drag" {
+        // Freefall EventPoster.deliver and mouse dispatch (MIT). Route every
+        // event to one process and one window, including the final release.
+        let end = CGPoint(x: display.minX + r.x2 * display.width / 1000,
+                          y: display.minY + r.y2 * display.height / 1000)
+        let interior = frame.insetBy(dx: 4, dy: 4)
+        guard interior.contains(point), interior.contains(end), min(point.y, end.y) >= frame.minY + 36,
+              point != end, display.contains(end),
+              let underPointer = CGEventField(rawValue: 91),
+              let canHandle = CGEventField(rawValue: 92) else { fail("Drag outside content") }
+        var parts = [String(r.pid), String(id), String(describing: frame),
+                     read(window, kAXTitleAttribute) as? String ?? ""]
+        for location in [point, end] {
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(root, Float(location.x), Float(location.y), &hit) == .success,
+                  let node = hit, let owner = read(node, kAXWindowAttribute), CFEqual(owner, window),
+                  let role = read(node, kAXRoleAttribute) as? String,
+                  ["AXGroup","AXImage","AXScrollArea","AXLayoutArea","AXSlider","AXSplitGroup","AXSplitter","AXCanvas"].contains(role),
+                  let bounds = axFrame(node), bounds.contains(location) else { fail("Not a draggable surface") }
+            parts += [String(describing: location), role, String(describing: bounds),
+                      read(node, kAXIdentifierAttribute) as? String ?? "", read(node, kAXTitleAttribute) as? String ?? ""]
+        }
+        guard let encoded = try? JSONEncoder().encode(parts) else { fail("Missing drag target") }
+        let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
+        if CommandLine.arguments.last == "inspect" { print(hash + "\ndrag"); exit(0) }
+        func event(_ type: CGEventType, _ at: CGPoint) -> CGEvent? {
+            guard let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left) else { return nil }
+            ev.flags = []
+            ev.setIntegerValueField(underPointer, value: Int64(id))
+            ev.setIntegerValueField(canHandle, value: Int64(id))
+            ev.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
+            ev.setIntegerValueField(.mouseEventClickState, value: 1)
+            return ev
+        }
+        func drag() -> Bool {
+            guard r.target == hash, let down = event(.leftMouseDown, point),
+                  let up = event(.leftMouseUp, point), rect(id) == frame, cancelled == 0 else { return false }
+            down.postToPid(r.pid)
+            defer { up.postToPid(r.pid) }
+            for i in 1...20 {
+                let t = CGFloat(i) / 20
+                let pos = CGPoint(x: point.x + (end.x - point.x) * t, y: point.y + (end.y - point.y) * t)
+                guard rect(id) == frame, cancelled == 0, let move = event(.leftMouseDragged, pos) else { return false }
+                up.location = pos
+                move.postToPid(r.pid)
+                usleep(10000)
+            }
+            return true
+        }
+        guard drag() else { fail("Drag interrupted") }
+        exit(0)
+    }
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit) == .success else {
         fail("No accessible button")
@@ -382,22 +435,48 @@ if r.background == true {
         guard AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
               let owner = read(node, kAXWindowAttribute), CFEqual(owner, window) else { break }
         let role = read(node, kAXRoleAttribute) as? String
-        if role == kAXButtonRole {
-            var names: CFArray?
+        if role == (typing ? kAXTextFieldRole : kAXButtonRole) {
+            func emptyWritableField() -> Bool {
+                // Refuse unknown subroles and failed security reads before inspecting the value.
+                var subrole: CFTypeRef?
+                let status = AXUIElementCopyAttributeValue(node, kAXSubroleAttribute as CFString, &subrole)
+                guard status == .attributeUnsupported || status == .noValue ||
+                      (status == .success && subrole as? String == "AXSearchField") else { return false }
+                var protected: CFTypeRef?
+                let privacy = AXUIElementCopyAttributeValue(node, "AXProtectedContent" as CFString, &protected)
+                guard privacy == .attributeUnsupported || privacy == .noValue ||
+                      (privacy == .success && protected as? Bool == false) else { return false }
+                var writable = DarwinBoolean(false)
+                return AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &writable) == .success &&
+                    writable.boolValue && read(node, kAXValueAttribute) as? String == ""
+            }
             guard read(node, kAXEnabledAttribute) as? Bool == true,
-                  let name = read(node, kAXTitleAttribute) as? String, !name.isEmpty, name.count <= 80,
+                  let name = (read(node, kAXTitleAttribute) as? String) ?? (read(node, kAXDescriptionAttribute) as? String),
+                  !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
                   name.rangeOfCharacter(from: .controlCharacters) == nil,
-                  let bounds = axFrame(node), bounds.contains(point),
-                  AXUIElementCopyActionNames(node, &names) == .success,
-                  (names as? [String])?.contains(kAXPressAction) == true else { break }
-            let parts = [String(pid), String(id), String(describing: frame),
+                  let bounds = axFrame(node), bounds.contains(point) else { break }
+            if typing {
+                guard !r.text.isEmpty, r.text.count <= 400, r.text.rangeOfCharacter(from: .controlCharacters) == nil,
+                      name.range(of: "password|passwort|passcode|secret|one.time.code|pin code", options: [.regularExpression, .caseInsensitive]) == nil,
+                      emptyWritableField() else { break }
+            } else {
+                var names: CFArray?
+                guard AXUIElementCopyActionNames(node, &names) == .success,
+                      (names as? [String])?.contains(kAXPressAction) == true else { break }
+            }
+            let parts = [r.action, r.text, String(pid), String(id), String(describing: frame),
                          read(window, kAXTitleAttribute) as? String ?? "",
                          String(describing: bounds), read(node, kAXIdentifierAttribute) as? String ?? "", name]
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
             if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name); exit(0) }
-            guard r.target == hash, cancelled == 0, rect(id) == frame,
-                  AXUIElementPerformAction(node, kAXPressAction as CFString) == .success else {
+            guard r.target == hash, cancelled == 0, rect(id) == frame else { fail("Background control changed") }
+            if typing {
+                // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
+                guard emptyWritableField(), cancelled == 0,
+                      AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, r.text as CFString) == .success,
+                      read(node, kAXValueAttribute) as? String == r.text else { fail("Could not verify text") }
+            } else if AXUIElementPerformAction(node, kAXPressAction as CFString) != .success {
                 fail("Background button changed or unavailable")
             }
             exit(0)
@@ -406,7 +485,7 @@ if r.background == true {
               let parent = read(node, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
         hit = (parent as! AXUIElement)
     }
-    fail("No supported background button")
+    fail("No supported background control")
 }
 let action: WireGUIAction
 switch r.action {

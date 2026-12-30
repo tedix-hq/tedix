@@ -684,6 +684,7 @@ export function createMacAssist(
 			const signal = AbortSignal.any([actionController.signal, replace.signal]);
 			if (
 				job ||
+				background ||
 				teach ||
 				!plan ||
 				!connected ||
@@ -778,7 +779,17 @@ export function createMacAssist(
 						message: "Unsupported command.",
 					}
 				: (ready ??
-					(await plan(command.input, signal).catch((error: unknown) => ({
+					(await plan(
+						background
+							? {
+									...command.input,
+									task:
+										"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+										command.input.task,
+								}
+							: command.input,
+						signal,
+					).catch((error: unknown) => ({
 						action: undefined,
 						routineEdit: false,
 						message:
@@ -800,7 +811,7 @@ export function createMacAssist(
 			if (signal.aborted) return;
 			if (!next.action) return { message: next.message };
 			const action = selected
-				? windowAction(next.action, before.rect, display.bounds)
+				? windowAction(next.action, before.rect, display.bounds, background)
 				: next.action;
 			if (!action)
 				return { message: "The action is outside the shared window." };
@@ -826,7 +837,8 @@ export function createMacAssist(
 			if (teach) {
 				if (!["open_app", "press", "type"].includes(action.action)) {
 					mark(action.x, action.y, "#037dff", action.text);
-					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
+					if (!background && action.action === "drag")
+						mark(action.x2, action.y2, "#e6487e");
 				}
 				resize(245);
 				return {
@@ -839,10 +851,10 @@ export function createMacAssist(
 							: describeAction(action, name),
 				};
 			}
-			if (background && action.action !== "click")
+			if (background && !["click", "type", "drag"].includes(action.action))
 				return {
 					message:
-						"Background control can only press buttons. Bring the window forward for other actions.",
+						"Background control supports buttons, empty text fields and drags within one window.",
 				};
 			const inspected =
 				action.action === "open_app"
@@ -860,13 +872,15 @@ export function createMacAssist(
 			const [fingerprint, button] = inspected?.split("\n") ?? [];
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
 				return {
-					message: "Choose a named button or bring the window forward.",
+					message:
+						"Choose an accessible button, empty text field or draggable area.",
 				};
 			if (!fingerprint || signal.aborted)
 				return { message: "The target changed or is protected." };
 			if (!background && !["open_app", "press", "type"].includes(action.action))
 				mark(action.x, action.y, "#037dff");
-			if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
+			if (!background && action.action === "drag")
+				mark(action.x2, action.y2, "#e6487e");
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
 			const repeated =
@@ -919,13 +933,23 @@ export function createMacAssist(
 			return {
 				ticket,
 				description: background
-					? `Press “${button}” in the shared ${name} window?`
+					? action.action === "drag"
+						? describeAction(next.action, name) +
+							" in the shared " +
+							name +
+							" window?"
+						: action.action === "type"
+							? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
+							: `Press “${button}” in the shared ${name} window?`
 					: (repeated ? "Repeat this action? " : "") +
 						describeAction(action, name),
 				automatic: Boolean(grant),
 				prepared: Boolean(ready),
 				app: routine ? name : undefined,
-				places: actionPlaces(next.action),
+				places:
+					background && next.action.action === "type"
+						? [{ x: next.action.x, y: next.action.y }]
+						: actionPlaces(next.action),
 			};
 		});
 		// The page saw something else where this action would click.

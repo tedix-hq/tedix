@@ -1301,7 +1301,7 @@ async function access(request: boolean) {
 			: teach.checked
 				? "Follow the highlights, then choose Next step."
 				: background.checked
-					? "Review each button press. The window can stay behind other apps."
+					? "Review each action. The window can stay behind other apps."
 					: routine.checked
 						? "Auto-approve is on for routine actions. Stop ends sharing."
 						: "Mute keeps sharing your screen. Stop ends sharing.";

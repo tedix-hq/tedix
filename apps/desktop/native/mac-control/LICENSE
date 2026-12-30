@@ -200,8 +200,9 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 
-Input monitor and background button press adapted from Freefall (97f98bf),
-src/freefall/act/interrupt.py and app/Sources/FreefallClient/Executor.swift.
+Input monitor, background presses, text and drags adapted from Freefall (97f98bf),
+src/freefall/act/interrupt.py, app/Sources/FreefallClient/Executor.swift and
+app/Sources/FreefallClient/EventPoster.swift.
 MIT License
 
 Copyright (c) 2026 Freefall contributors
