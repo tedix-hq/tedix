@@ -50,6 +50,7 @@ export async function bindHumanToAppTedi({
 		if (resolvedTediId) {
 			const headers = new Headers(request.headers);
 			headers.set("x-tedix-auth-tedi-id", resolvedTediId);
+			headers.set("x-tedix-auth-routing-tedi-id", resolvedTediId);
 			request = new Request(request, { headers, signal: request.signal });
 			log.info("Resolved user to tedi", {
 				event: "router.user_tedi_resolved",

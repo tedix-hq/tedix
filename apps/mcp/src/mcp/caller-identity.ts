@@ -92,10 +92,11 @@ export interface CallerIdentity {
 	 * internal worker. Set only from the trusted service-binding auth path
 	 * (apps/api kernel sends X-Tedix-Kernel; apps/mcp re-emits it as
 	 * x-tedix-auth-kernel after validateAuth). `userId` stays the
-	 * initiating human (acting user); `tediId` stays absent — no fake tedi
-	 * identity.
+	 * initiating human (acting user) even when the gateway binds a routing tedi.
 	 */
 	kernel?: boolean;
+	/** Primary tedi added by the gateway when the caller supplied none. */
+	routingTediId?: string;
 	/** Human authority restricted to an approved Work interaction response. */
 	approvedWorkResponderUserId?: string;
 	approvedFactoryRequestId?: string;

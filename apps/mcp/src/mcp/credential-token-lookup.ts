@@ -204,13 +204,19 @@ export async function fetchOrgConnectionToken(
 			const caller = ctx.callerIdentity;
 			if (
 				caller?.verifiedHomeConnection?.startedByPerson &&
-				!caller.tediId &&
+				caller.kernel &&
+				caller.authType === "service" &&
+				(!caller.tediId || caller.tediId === caller.routingTediId) &&
 				!caller.externalAgentPrincipalId &&
 				!caller.approvedHomeAgentPrincipalId &&
 				!caller.skillRunId &&
-				!caller.requestRunId
-			)
+				!orgHeaders["X-Tedix-Request-Run-Id"]
+			) {
+				// Keep the routing tedi on the dispatch, but send only the
+				// member as the consumer of this approved connection.
+				delete orgHeaders["X-Tedix-Tedi-Id"];
 				orgHeaders["X-Tedix-Caller-Type"] = "mcp-edge-personal-owner";
+			}
 		}
 		if (
 			ctx.requestedConnectionInstanceId &&

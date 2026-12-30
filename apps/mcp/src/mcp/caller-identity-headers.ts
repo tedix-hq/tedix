@@ -86,6 +86,8 @@ export function extractCallerIdentity(
 		organizationId: request.headers.get("x-tedix-auth-org-id") ?? undefined,
 		email: request.headers.get("x-tedix-auth-email") ?? undefined,
 		tediId: request.headers.get("x-tedix-auth-tedi-id") ?? undefined,
+		routingTediId:
+			request.headers.get("x-tedix-auth-routing-tedi-id") ?? undefined,
 		...(authType === "tedi"
 			? { selfSkillTediSlug: decodeHeader("x-tedix-auth-self-skill-tedi-slug") }
 			: {}),

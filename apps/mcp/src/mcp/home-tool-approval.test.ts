@@ -16,6 +16,9 @@ import { fetchConnectionToken } from "./handler-connection-credentials";
 import { homeApprovedToolScopes } from "./handler-egress";
 import type { ToolExecutionContext } from "./handler-types";
 import { prepareToolExecution } from "./tool-execution-policy";
+import { bindHumanToAppTedi } from "../human-tedi-binding";
+import * as tedis from "../mcp-request-tedis";
+import { extractCallerIdentity } from "./caller-identity-headers";
 
 const args = {
 	kind: "sheet",
@@ -92,11 +95,12 @@ describe("Home approval at MCP dispatch", () => {
 });
 
 it.each([
-	["the person asked for the write", { startedByPerson: true }, true],
-	["an agent carried the person's id", {}, false],
+	["the person asked for the write", { startedByPerson: true }, true, false],
+	["an agent carried the person's id", {}, false, false],
+	["a tedi was explicitly supplied", { startedByPerson: true }, false, true],
 ])(
 	"delegates the claimed app connection only to its credential lookup when %s",
-	async (_name, origin, ownUse) => {
+	async (_name, origin, ownUse, explicitTedi) => {
 		const config = {
 			transport: "external",
 			baseUrl: "https://provider.example",
@@ -123,7 +127,34 @@ it.each([
 				connectionAuthorized: true,
 				...origin,
 			});
-		const agent = context(resolve);
+		const base = context(resolve);
+		const primary = vi
+			.spyOn(tedis, "resolvePrimaryTedi")
+			.mockResolvedValue("primary");
+		const request = await bindHumanToAppTedi({
+			request: new Request("https://gateway.example/mcp", {
+				headers: {
+					"x-tedix-auth-type": "service",
+					"x-tedix-auth-kernel": "true",
+					"x-tedix-auth-user-id": "user-1",
+					"x-tedix-auth-org-id": "org-1",
+					...(explicitTedi ? { "x-tedix-auth-tedi-id": "primary" } : {}),
+				},
+			}),
+			app: {
+				id: "app-1",
+				name: "Example",
+				slug: base.appSlug,
+				domain: null,
+				organizationId: base.app.organizationId,
+			},
+			env: base.env,
+			multiOrgSelection: null,
+			logAuthAccessTiming: vi.fn(),
+		});
+		primary.mockRestore();
+		const agent = { ...base, callerIdentity: extractCallerIdentity(request) };
+		expect(agent.callerIdentity?.tediId).toBe("primary");
 		const gates = {
 			agent,
 			tool,
@@ -146,6 +177,9 @@ it.each([
 				"connections.execute",
 			);
 			expect(request.headers.get("X-Tedix-End-User-Id")).toBe("user-1");
+			expect(request.headers.get("X-Tedix-Tedi-Id")).toBe(
+				ownUse ? null : "primary",
+			);
 			expect(request.headers.get("X-Tedix-Caller-Type")).toBe(
 				ownUse ? "mcp-edge-personal-owner" : null,
 			);
