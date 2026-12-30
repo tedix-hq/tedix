@@ -53,13 +53,12 @@ function newTurn(
 /** A turn referenced before its `turn.started` (out-of-order page edge). */
 function placeholderTurn(
 	turnId: string,
-	conversationId: string,
-	at: string,
+	event: Pick<WorkspaceChatLedgerEvent, "conversationId" | "at" | "type">,
 ): ChatTurn {
 	return {
 		turnId,
-		conversationId,
-		startedAt: at,
+		conversationId: event.conversationId,
+		startedAt: event.at,
 		authorId: "",
 		authorKind: "person",
 		text: "",
@@ -68,7 +67,12 @@ function placeholderTurn(
 		replyDone: false,
 		steps: [],
 		approvals: [],
-		status: "running",
+		// Linked tasks and delegated work can update long after the parent reply.
+		// Its start and finish may both be outside the loaded history.
+		status:
+			event.type === "work.card" || event.type === "chat_part.updated"
+				? "partial"
+				: "running",
 		finishedAt: null,
 		replyKey: `reply-${turnId}`,
 	};
@@ -102,6 +106,7 @@ export function startChatTurn(
 		() => newTurn(event),
 		(turn) => ({
 			...turn,
+			status: turn.status === "partial" ? "running" : turn.status,
 			startedAt: event.at,
 			retryOfTurnId: event.retryOfTurnId,
 			text: chatCaption(event),
@@ -129,13 +134,8 @@ export function startChatTurn(
 
 export function turnPlacement(
 	turns: ChatTurn[],
-	event: Pick<WorkspaceChatLedgerEvent, "conversationId" | "at">,
+	event: Pick<WorkspaceChatLedgerEvent, "conversationId" | "at" | "type">,
 ) {
 	return (turnId: string) => (patch: (turn: ChatTurn) => ChatTurn) =>
-		upsertTurn(
-			turns,
-			turnId,
-			() => placeholderTurn(turnId, event.conversationId, event.at),
-			patch,
-		);
+		upsertTurn(turns, turnId, () => placeholderTurn(turnId, event), patch);
 }

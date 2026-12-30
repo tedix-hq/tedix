@@ -212,6 +212,7 @@ export function useWorkspaceChatSend({
 	// An ask sent while a turn worked is answered by that turn.
 	useEffect(() => {
 		for (const turn of turns) {
+			if (turn.status === "partial") continue;
 			const status = {
 				status:
 					turn.status === "cancelled"

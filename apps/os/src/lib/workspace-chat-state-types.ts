@@ -274,7 +274,7 @@ export type ChatTurn = {
 	cleared?: boolean;
 	/** A goal ended on this turn. */
 	goalEnd?: { ended: WorkspaceChatGoalEnd; reason?: string };
-	status: "running" | "retrying" | TurnStatus;
+	status: "running" | "retrying" | "partial" | TurnStatus;
 	/** Tedix credits are off and the sender's own computer answers this turn. */
 	runner?: { machine: string; state: "waiting" | "answering" | "away" };
 	/** The reply moved from the organization's own key to Tedix credits. */

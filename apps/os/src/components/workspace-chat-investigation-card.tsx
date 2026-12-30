@@ -35,7 +35,9 @@ export function InvestigationBlockCard({
 	const [error, setError] = useState<string | null>(null);
 	const { offer, selection } = block;
 	const searchStatus =
-		replyStatus ?? selection?.status ?? (sent ? "starting" : undefined);
+		(replyStatus === "partial" ? undefined : replyStatus) ??
+		selection?.status ??
+		(sent ? "starting" : undefined);
 	if (searchStatus) {
 		return (
 			<ChatCard

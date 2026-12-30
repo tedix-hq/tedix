@@ -2526,16 +2526,25 @@ describe("WorkspaceChat", () => {
 				text: prose.textContent!,
 			};
 		};
+		// A later task update can be on the newest page without its original turn.
+		act(() => fake.feed([card(2)]));
+		expect(host.textContent).toContain("Paging");
+		expect(
+			host.querySelector('[data-testid="workspace-chat-working"]'),
+		).toBeNull();
+		expect(host.querySelector('[aria-label="Stop"]')).toBeNull();
 		act(() =>
 			fake.feed([
 				started,
-				card(2),
 				notice(3, "work-follow:f1"),
 				// A comment reminder and another task's question are not this notice.
 				notice(4, "work-comment:m1"),
 				notice(5, "work-follow:f2", "w2"),
 			]),
 		);
+		expect(
+			host.querySelector('[data-testid="workspace-chat-working"]'),
+		).not.toBeNull();
 		const open = shown("work-follow:f1");
 		expect(open.links).toEqual(["/work/interactions/q1", "/work/items/w1"]);
 		expect(open.text).not.toContain("Earlier update");
