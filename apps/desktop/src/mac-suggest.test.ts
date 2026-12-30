@@ -1,3 +1,4 @@
+import { transferRequest, transferTarget, verifiedLine } from "./mac-transfer";
 import { expect, test } from "bun:test";
 import { noteRequest, screenQuestion, suggestQuestion } from "./mac-suggest";
 
@@ -59,4 +60,41 @@ test("a question is read off the picture, a request is not", () => {
 		"Zeig mir die Rechnungen",
 	])
 		expect(screenQuestion(text)).toBeUndefined();
+});
+
+test("a transfer requires a unique source and an exact independent reading", () => {
+	const task =
+		"Read the sentence about Lea on this page. Open TextEdit, then type that sentence once into the empty River.txt document.";
+	const line = "Lea will bring eight chairs on Thursday.";
+	const evidence: [string, number][] = [
+		["River project", 1],
+		[line, 1],
+	];
+	expect(transferRequest(task)).toBe(true);
+	expect(transferTarget(task, ["TextEdit", "Mail"])).toEqual({
+		app: "TextEdit",
+		file: "River.txt",
+	});
+	expect(verifiedLine(task, "done: " + line, evidence)).toBe(line);
+	expect(
+		verifiedLine(
+			task,
+			"done: Lea will bring nine chairs on Thursday.",
+			evidence,
+		),
+	).toBeUndefined();
+	expect(verifiedLine(task, "done: " + line, [])).toBeUndefined();
+	expect(
+		verifiedLine(task, "done: " + line, [
+			...evidence,
+			["Lea will bring ten chairs.", 1],
+		]),
+	).toBeUndefined();
+	expect(transferRequest("Write a sentence in Pages")).toBe(false);
+	expect(transferRequest("Copy this text into Pages")).toBe(true);
+	expect(
+		transferTarget("Copy this line into Pages or into Mail", ["Pages", "Mail"]),
+	).toBeUndefined();
+	expect(transferRequest("Copy the visible sentence into Pages")).toBe(true);
+	expect(transferRequest('Type "a sentence in a document"')).toBe(false);
 });
