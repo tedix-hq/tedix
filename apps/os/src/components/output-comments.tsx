@@ -296,8 +296,24 @@ type PanelProps = NonNullable<ReturnType<typeof useOutputComments>["panel"]>;
 
 /** Beside the file on a wide screen, below it on a phone. */
 export function OutputCommentsPanel(props: PanelProps) {
-	const { threads, kind, places, resolved, writing } = props;
-	const people = useChatMentionPeople(true);
+	const { threads, kind, places, resolved, writing, outputId } = props;
+	const client = useQueryClient();
+	const people = useChatMentionPeople(props.canComment);
+	const accessOptions = osQuery.osWorkspaces.outputs.listComments.queryOptions({
+		input: { outputId, mentionUserIds: people.map(({ id }) => id).sort() },
+	});
+	const access = useQuery({
+		...accessOptions,
+		enabled: props.canComment && people.length > 0,
+	});
+	const withAccess = new Set(access.data?.mentionUserIdsWithAccess);
+	const mentionPeople = people.map((person) => ({
+		...person,
+		preferred: withAccess.has(person.id),
+	}));
+	const shareOptions = osQuery.osShares.shares.list.queryOptions({
+		input: { resourceType: "output", resourceId: outputId },
+	});
 	const place = new Map(
 		places?.map((row, index) => [row.id, { ...row, index }]),
 	);
@@ -315,20 +331,63 @@ export function OutputCommentsPanel(props: PanelProps) {
 		{ text, pickedMentions }: PostedComment,
 		about: { threadId: string } | Pick<Writing, "passage" | "cells" | "slide">,
 	) => {
-		const { threadId, cannotOpen } =
+		const { threadId, cannotOpen, canShareFile } =
 			await osApi.osWorkspaces.outputs.addComment({
 				outputId: props.outputId,
 				...about,
 				body: text,
 				...(pickedMentions.length ? { pickedMentions } : {}),
 			});
-		if (cannotOpen?.length) {
-			const names = cannotOpen.map(
-				(id) => people.find((person) => person.id === id)?.name ?? "Someone",
+		for (const id of cannotOpen ?? []) {
+			const person = people.find((candidate) => candidate.id === id);
+			const pick = pickedMentions.find(({ userId }) => userId === id);
+			const name = sanitizeUntrustedText(
+				person?.name ??
+					(pick ? text.slice(pick.start + 1, pick.end) : "Someone"),
 			);
-			toast.warning(
-				`${names.join(", ")} cannot open this workspace and was not notified. Share the workspace first.`,
-			);
+			const message = `${name} cannot open this file and was not notified.`;
+			const email = person?.email;
+			if (!canShareFile || !email) {
+				toast.warning(message, {
+					description: "Ask the person who shared the file to invite them.",
+				});
+				continue;
+			}
+			const toastId = toast.warning(message, {
+				actions: [
+					{
+						children: "Share file (can comment)",
+						onClick: async () => {
+							toast.dismiss(toastId);
+							try {
+								const result = await osApi.osShares.shares.people.add({
+									resourceType: "output",
+									resourceId: outputId,
+									person: email,
+									fileRole: "comment",
+								});
+								if (result.status !== "added") {
+									toast.error(
+										`Use the file’s Share dialog to confirm who to invite.`,
+									);
+									return;
+								}
+								toast.success(`${name} can now comment on this file.`);
+								void client.invalidateQueries({
+									queryKey: shareOptions.queryKey,
+								});
+								void client.invalidateQueries({
+									queryKey: accessOptions.queryKey,
+								});
+							} catch (error) {
+								toast.error(
+									errorMessage(error, "The file couldn't be shared."),
+								);
+							}
+						},
+					},
+				],
+			});
 		}
 		await props.posted(threadId);
 	};
@@ -389,6 +448,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 							label="Your comment"
 							placeholder="Comment, or type @ to name someone"
 							submitLabel="Comment"
+							mentionPeople={mentionPeople}
 							autoFocus
 							refocus={false}
 							onCancel={props.cancelWriting}
@@ -416,6 +476,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 								present={present(thread)}
 								active={thread.id === props.active}
 								panel={props}
+								mentionPeople={mentionPeople}
 								reply={(comment) => add(comment, { threadId: thread.id })}
 							/>
 						))}
@@ -484,6 +545,7 @@ function Thread({
 	present,
 	active,
 	panel,
+	mentionPeople,
 	reply,
 }: {
 	thread: OsOutputCommentThread;
@@ -492,6 +554,9 @@ function Thread({
 	present: boolean;
 	active: boolean;
 	panel: PanelProps;
+	mentionPeople: NonNullable<
+		React.ComponentProps<typeof CommentComposer>["mentionPeople"]
+	>;
 	reply: (comment: PostedComment) => Promise<unknown>;
 }) {
 	const row = useRef<HTMLLIElement>(null);
@@ -561,6 +626,7 @@ function Thread({
 							label="Answer"
 							placeholder="Answer…"
 							submitLabel="Answer"
+							mentionPeople={mentionPeople}
 							reply
 							post={reply}
 						/>

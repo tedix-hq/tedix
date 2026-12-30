@@ -126,6 +126,11 @@ export const includeWordComments = z
 
 export const ListOsOutputCommentsInputSchema = z.strictObject({
 	outputId,
+	mentionUserIds: z
+		.array(z.string().min(1).max(200))
+		.max(100)
+		.optional()
+		.describe("Check which of these mention candidates can open the file."),
 	resolved: z
 		.boolean()
 		.optional()
@@ -135,6 +140,8 @@ export const ListOsOutputCommentsResultSchema = z.object({
 	threads: z.array(OsOutputCommentThreadSchema),
 	/** Whether the caller may comment, answer and resolve. */
 	canComment: z.boolean(),
+	/** Requested mention candidates who can open the file. */
+	mentionUserIdsWithAccess: z.array(z.string()).optional(),
 	/** Who the caller is on a change they suggest, when they may suggest one. */
 	you: z.object({ by: z.string(), name: z.string() }).optional(),
 	/** The caller's unread notices that someone suggested changes in this file. */

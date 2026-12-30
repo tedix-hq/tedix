@@ -684,6 +684,8 @@ export const outputsContract = oc.router({
 				commentId: z.string(),
 				/** Mentioned people who cannot open the file and were not told. */
 				cannotOpen: z.array(z.string()).optional(),
+				/** Whether the writer can invite a person to this file. */
+				canShareFile: z.boolean().optional(),
 			}),
 		),
 	resolveComment: oc

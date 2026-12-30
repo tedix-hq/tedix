@@ -1144,6 +1144,45 @@ describe("shares.invitees", () => {
 		});
 		expect(edited.revision.revision).toBe(6);
 		expect(await fileNews()).toContain("file");
+
+		await h.db.insert(organizationMembers).values({
+			id: "m-jo",
+			organizationId: "org-1",
+			userId: "jo-user",
+			email: "jo@example.test",
+			name: "Jo",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const mentionUserIds = ["jo-user", "kai-user"];
+		expect(await kai.listComments({ outputId, mentionUserIds })).toMatchObject({
+			mentionUserIdsWithAccess: ["kai-user"],
+		});
+		const mention = {
+			outputId,
+			passage: "Changed",
+			body: "@Jo please take a look.",
+			pickedMentions: [{ start: 0, end: 3, userId: "jo-user" }],
+		};
+		expect(await kai.addComment(mention)).toMatchObject({
+			cannotOpen: ["jo-user"],
+			canShareFile: false,
+		});
+		expect(await mira.addComment(mention)).toMatchObject({
+			cannotOpen: ["jo-user"],
+			canShareFile: true,
+		});
+		expect(
+			await h.org1.shares.people.add({
+				...input,
+				person: "jo@example.test",
+				fileRole: "comment",
+			}),
+		).toMatchObject({ status: "added", invitee: { fileRole: "comment" } });
+		expect(await kai.listComments({ outputId, mentionUserIds })).toMatchObject({
+			mentionUserIdsWithAccess: expect.arrayContaining(mentionUserIds),
+		});
 		await rejects(kai.get({ outputId: other.id }), "NOT_FOUND");
 		await rejects(save(other.id), "NOT_FOUND");
 		await rejects(kai.archive({ outputId }), "NOT_FOUND");

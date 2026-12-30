@@ -1,5 +1,5 @@
 import { authorNames } from "../../services/author-names";
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
 	OS_OUTPUT_COMMENT_THREADS_MAX,
@@ -55,6 +55,7 @@ import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { sharedFileRole } from "../../lib/os-share-guest-access";
 import { requireDerivedRevisionAccess } from "./os-output-access";
+import { requireAudience, requireResource } from "./share-link-guards";
 import { suggesterOf } from "../../services/suggested-changes";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
 import { mentionedTedisIn } from "./work-items/comment-helpers";
@@ -158,22 +159,29 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			!context.externalAgentPrincipalId
 				? context.userId
 				: undefined;
-		const [listed, you, me, suggestionNotices] = await Promise.all([
-			listOutputComments(db, scope),
-			canComment && output.kind === "document"
-				? suggesterOf(context, scope.organizationId)
-				: undefined,
-			canComment
-				? author(context, output.organizationId).catch(() => null)
-				: null,
-			person
-				? unreadSuggestionNotices(
-						db,
-						{ organizationId: output.organizationId, userId: person },
-						output.id,
-					)
-				: [],
-		]);
+		const [listed, you, me, suggestionNotices, mentionUserIdsWithAccess] =
+			await Promise.all([
+				listOutputComments(db, scope),
+				canComment && output.kind === "document"
+					? suggesterOf(context, scope.organizationId)
+					: undefined,
+				canComment
+					? author(context, output.organizationId).catch(() => null)
+					: null,
+				person
+					? unreadSuggestionNotices(
+							db,
+							{ organizationId: output.organizationId, userId: person },
+							output.id,
+						)
+					: [],
+				canComment && input.mentionUserIds
+					? mentionAccess(context, output, input.mentionUserIds).then(
+							(people) =>
+								people.filter(({ mayOpen }) => mayOpen).map(({ id }) => id),
+						)
+					: undefined,
+			]);
 		let rows = listed;
 		// Cells are told apart by comparing the sheet with the one before, so
 		// their places are only right for the revision they were matched with.
@@ -237,6 +245,7 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 		return {
 			threads: [...threads.values()],
 			canComment,
+			...(mentionUserIdsWithAccess ? { mentionUserIdsWithAccess } : {}),
 			...(you ? { you } : {}),
 			...(suggestionNotices.length ? { suggestionNotices } : {}),
 		};
@@ -320,45 +329,30 @@ async function newAnchor(
 	);
 }
 
-/**
- * Who hears of a comment: people it names, those already in its thread, and
- * for a new comment the person who made the file.
- */
-async function peopleToTell(
+async function mentionAccess(
 	context: BaseContext,
 	output: OsOutputRow,
-	from: Author,
 	named: string[],
-	thread: OutputCommentRow[],
 ) {
 	const { organizationId, workspaceId } = output;
-	const makerId =
-		thread.length === 0 && output.createdByKind === "user"
-			? output.createdById
-			: null;
-	const [members, makers, workspace] = await Promise.all([
+	const [members, workspace] = await Promise.all([
 		getMembersByAnyUserId(context.db, organizationId, [...new Set(named)]),
-		getMembersByAnyUserId(context.db, organizationId, makerId ? [makerId] : []),
 		named.length && workspaceId
 			? getOsWorkspace(context.db, { organizationId, workspaceId })
 			: undefined,
 	]);
-	const people = new Map(
-		[...members.values()].flatMap((member) =>
+	return Promise.all(
+		[...members].flatMap(([id, member]) =>
 			member.status === "active" && member.kind === "human" && member.userId
-				? [[member.userId, member] as const]
+				? [canOpen(id, member.userId, member.descopeUserId)]
 				: [],
 		),
 	);
-	const notices = new Map<string, { userId: string; mentioned: boolean }>();
-	const cannotOpen: string[] = [];
-	for (const row of thread)
-		if (row.authorType === "user")
-			notices.set(row.authorId, { userId: row.authorId, mentioned: false });
-	for (const { userId, status, kind } of makers.values())
-		if (userId && status === "active" && kind === "human")
-			notices.set(userId, { userId, mentioned: false });
-	for (const [userId, { descopeUserId }] of people) {
+	async function canOpen(
+		id: string,
+		userId: string,
+		descopeUserId: string | null,
+	) {
 		const mayOpen =
 			!workspace ||
 			workspace.visibility !== "private" ||
@@ -373,11 +367,69 @@ async function peopleToTell(
 				outputId: output.id,
 				userId: descopeUserId ?? userId,
 			})) !== null;
+		return { id, userId, mayOpen };
+	}
+}
+
+/**
+ * Who hears of a comment: people it names, those already in its thread, and
+ * for a new comment the person who made the file.
+ */
+async function peopleToTell(
+	context: BaseContext,
+	output: OsOutputRow,
+	from: Author,
+	named: string[],
+	thread: OutputCommentRow[],
+) {
+	const makerId =
+		thread.length === 0 && output.createdByKind === "user"
+			? output.createdById
+			: null;
+	const [people, makers] = await Promise.all([
+		mentionAccess(context, output, named),
+		getMembersByAnyUserId(
+			context.db,
+			output.organizationId,
+			makerId ? [makerId] : [],
+		),
+	]);
+	const notices = new Map<string, { userId: string; mentioned: boolean }>();
+	const cannotOpen: string[] = [];
+	for (const row of thread)
+		if (row.authorType === "user")
+			notices.set(row.authorId, { userId: row.authorId, mentioned: false });
+	for (const { userId, status, kind } of makers.values())
+		if (userId && status === "active" && kind === "human")
+			notices.set(userId, { userId, mentioned: false });
+	for (const { userId, mayOpen } of new Map(
+		people.map((person) => [person.userId, person]),
+	).values()) {
 		if (mayOpen) notices.set(userId, { userId, mentioned: true });
 		else cannotOpen.push(userId);
 	}
 	if (from.authorType === "user") notices.delete(from.authorId);
 	return { notices: [...notices.values()], cannotOpen };
+}
+
+async function canShareCommentedFile(
+	context: BaseContext,
+	output: OsOutputRow,
+) {
+	if (context.authType !== "user") return false;
+	try {
+		const { isPrivate } = await requireResource(context, "output", output.id);
+		await requireAudience(context, isPrivate, async () => output.workspaceId);
+		return true;
+	} catch (error) {
+		if (
+			error instanceof ORPCError &&
+			(error.code === ErrorCodes.NOT_FOUND ||
+				error.code === ErrorCodes.FORBIDDEN)
+		)
+			return false;
+		throw error;
+	}
 }
 
 /** Best effort: the comment is saved either way and the tedi can read it. */
@@ -493,6 +545,10 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 				thread,
 			),
 		]);
+		const canShareFile =
+			cannotOpen.length > 0 &&
+			byPerson &&
+			(await canShareCommentedFile(context, output));
 		await addOutputComment(
 			db,
 			{
@@ -523,7 +579,7 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 		return {
 			threadId,
 			commentId: id,
-			...(cannotOpen.length ? { cannotOpen } : {}),
+			...(cannotOpen.length ? { cannotOpen, canShareFile } : {}),
 		};
 	},
 );

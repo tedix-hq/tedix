@@ -59,14 +59,21 @@ function matchingFiles(files: readonly ChatMentionFile[], text: string) {
 export function chatMentionMatches(
 	query: string,
 	tedis: readonly { id: string; name: string }[],
-	people: readonly { id: string; name: string; email?: string }[],
+	people: readonly {
+		id: string;
+		name: string;
+		email?: string;
+		preferred?: boolean;
+	}[],
 	chats: readonly ChatMentionChoice[] = [],
 	projects: readonly { id: string; name: string }[] = [],
 	models: readonly { id: string; name: string }[] = [],
 	files: readonly ChatMentionFile[] = [],
 ) {
 	const prefix = query.toLowerCase();
-	const named = <T extends { name: string; email?: string }>(
+	const named = <
+		T extends { name: string; email?: string; preferred?: boolean },
+	>(
 		recipients: readonly T[],
 	) =>
 		recipients
@@ -83,6 +90,10 @@ export function chatMentionMatches(
 				};
 			})
 			.filter(({ rank }) => rank >= 0)
+			.map(({ recipient, rank }) => ({
+				recipient,
+				rank: recipient.preferred ? rank - 3 : rank,
+			}))
 			.sort((a, b) => a.rank - b.rank)
 			.slice(0, 6);
 	const namedTedis = named(tedis);

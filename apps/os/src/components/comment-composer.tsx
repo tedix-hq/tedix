@@ -81,6 +81,7 @@ export function CommentComposer({
 	autoFocus = false,
 	refocus = true,
 	onCancel,
+	mentionPeople,
 }: {
 	/** Where an unsent comment is kept. */
 	draftKey: string;
@@ -93,6 +94,12 @@ export function CommentComposer({
 	/** Return to the empty field after posting. */
 	refocus?: boolean;
 	onCancel?: () => void;
+	mentionPeople?: readonly {
+		id: string;
+		name: string;
+		email?: string;
+		preferred?: boolean;
+	}[];
 }) {
 	const [draft, setDraft] = useState(() => readDraft(draftKey));
 	const { body, mentions } = draft;
@@ -112,9 +119,11 @@ export function CommentComposer({
 	const tedis = usePickableTedis();
 	const found = caret === null ? null : workspaceChatCommand(body, caret);
 	const trigger = found?.kind === "mention" ? found : null;
-	const people = useChatMentionPeople(trigger !== null && !dismissed);
+	const people = useChatMentionPeople(
+		!mentionPeople && trigger !== null && !dismissed,
+	);
 	const matches = trigger
-		? chatMentionMatches(trigger.query, tedis, people)
+		? chatMentionMatches(trigger.query, tedis, mentionPeople ?? people)
 		: [];
 	const open = trigger !== null && !dismissed && matches.length > 0;
 	const active = Math.min(index, matches.length - 1);

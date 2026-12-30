@@ -2,9 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { OutputCommentsPanel } from "./output-comments";
+import { toast } from "./kumo/toast";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 
-const { add } = vi.hoisted(() => ({ add: vi.fn() }));
+const { add, addFileComment, shareFile } = vi.hoisted(() => ({
+	add: vi.fn(),
+	addFileComment: vi.fn(),
+	shareFile: vi.fn(),
+}));
 vi.mock("@/lib/api", async (original) => ({
 	...(await original<typeof import("@/lib/api")>()),
 	osApi: {
@@ -15,22 +21,44 @@ vi.mock("@/lib/api", async (original) => ({
 		members: {
 			listMembers: vi.fn().mockResolvedValue({
 				data: [
-					{ userId: "member-2", name: "Ada", status: "active", kind: "human" },
+					{
+						userId: "member-2",
+						name: "Ada",
+						email: "ada@example.test",
+						status: "active",
+						kind: "human",
+					},
+					{
+						userId: "member-3",
+						name: "Beatrice",
+						status: "active",
+						kind: "human",
+					},
 				],
 			}),
 		},
 		osWorkspaces: {
+			outputs: {
+				addComment: addFileComment,
+				listComments: vi
+					.fn()
+					.mockResolvedValue({ mentionUserIdsWithAccess: ["member-3"] }),
+			},
 			workspaces: {
 				personal: vi
 					.fn()
 					.mockResolvedValue({ workspace: { ownerUserId: "owner" } }),
 			},
 		},
+		osShares: { shares: { list: vi.fn(), people: { add: shareFile } } },
 		tedis: { list: vi.fn().mockResolvedValue({ data: [] }) },
 	},
 }));
 afterEach(() => {
 	add.mockReset();
+	addFileComment.mockReset();
+	shareFile.mockReset();
+	vi.restoreAllMocks();
 	sessionStorage.clear();
 });
 
@@ -172,6 +200,100 @@ it("posts the identity of the person selected from the mention menu", async () =
 			body: "@Ada",
 			requestOwnerUpdate: true,
 			pickedMentions: [{ userId: "member-2", start: 0, end: 4 }],
+		});
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("orders file mentions by access and offers a file invitation only to a writer who can share", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const warning = vi.spyOn(toast, "warning").mockReturnValue("mention");
+	vi.spyOn(toast, "success").mockReturnValue("shared");
+	shareFile.mockResolvedValue({ status: "added" });
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputCommentsPanel
+						outputId="the-file"
+						threads={[]}
+						canComment
+						kind="document"
+						places={null}
+						lastPlaces={new Map()}
+						active={null}
+						writing={{}}
+						resolved={false}
+						setResolved={vi.fn()}
+						focus={vi.fn()}
+						refresh={vi.fn()}
+						close={vi.fn()}
+						begin={vi.fn()}
+						cancelWriting={vi.fn()}
+						posted={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		const textarea = host.querySelector("textarea")!;
+		const type = (value: string) =>
+			act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLTextAreaElement.prototype,
+					"value",
+				)!.set!.call(textarea, value);
+				textarea.setSelectionRange(value.length, value.length);
+				textarea.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		await type("@");
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="option"]')?.textContent).toContain(
+				"Beatrice",
+			),
+		);
+
+		for (const canShareFile of [false, true]) {
+			addFileComment.mockResolvedValueOnce({
+				threadId: "thread",
+				cannotOpen: ["member-2"],
+				canShareFile,
+			});
+			await type("@Ada");
+			await act(async () =>
+				textarea.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						key: "Enter",
+						bubbles: true,
+						cancelable: true,
+					}),
+				),
+			);
+			await act(async () => host.querySelector("form")!.requestSubmit());
+			await vi.waitFor(() => expect(textarea.value).toBe(""));
+		}
+		expect(warning).toHaveBeenNthCalledWith(
+			1,
+			"Ada cannot open this file and was not notified.",
+			{ description: "Ask the person who shared the file to invite them." },
+		);
+		expect(warning.mock.calls[1]?.[0]).toBe(
+			"Ada cannot open this file and was not notified.",
+		);
+		expect(shareFile).not.toHaveBeenCalled();
+		const [action] = warning.mock.calls[1]![1]!.actions!;
+		expect(action?.children).toBe("Share file (can comment)");
+		await act(async () => Reflect.apply(action!.onClick!, undefined, []));
+		expect(shareFile).toHaveBeenCalledExactlyOnceWith({
+			resourceType: "output",
+			resourceId: "the-file",
+			person: "ada@example.test",
+			fileRole: "comment",
 		});
 	} finally {
 		act(() => root.unmount());
