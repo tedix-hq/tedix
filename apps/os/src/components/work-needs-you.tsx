@@ -309,7 +309,7 @@ export function WorkNeedsYou({
 							<div className="min-w-0 overflow-x-auto">{toolbarLead}</div>
 							<div
 								ref={setSearchSlot}
-								className="ms-auto w-28 shrink-0 sm:w-36"
+								className="ms-auto w-32 shrink-0 sm:w-36"
 							/>
 							<PopoverRoot>
 								<PopoverTrigger render={<Button variant="outline" />}>
