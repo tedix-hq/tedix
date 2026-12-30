@@ -91,8 +91,14 @@ export function buildSheetBinding(deps: BindingDeps) {
 					startColumn: input.startColumn,
 					cells: input.cells,
 				});
-				if (patch.kind !== "sheet")
-					throw new CallNotApplied("Expected sheet edits");
+				if (
+					patch.kind !== "sheet" ||
+					patch.startRow === undefined ||
+					patch.startColumn === undefined
+				)
+					throw new CallNotApplied(
+						"Expected sheet edits with a start row and column",
+					);
 				const width = Math.max(...patch.cells.map((row) => row.length));
 				if (patch.startColumn + width > output.content.columns.length)
 					throw new CallNotApplied(

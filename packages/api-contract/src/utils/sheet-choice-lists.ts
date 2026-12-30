@@ -30,13 +30,16 @@ export function choicesAt(
 	row: number,
 	column: number,
 ) {
-	return sheet.choiceLists?.findLast(
-		({ range }) =>
-			row >= range.rowStart &&
-			row <= range.rowEnd &&
-			column >= range.columnStart &&
-			column <= range.columnEnd,
-	)?.choices;
+	return sheet.choiceLists
+		?.slice()
+		.reverse()
+		.find(
+			({ range }) =>
+				row >= range.rowStart &&
+				row <= range.rowEnd &&
+				column >= range.columnStart &&
+				column <= range.columnEnd,
+		)?.choices;
 }
 
 export function allowsSheetInput(
