@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, type BrowserWindow } from "electron";
+import { app, type BrowserWindow, Notification } from "electron";
 import {
 	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
@@ -31,13 +31,13 @@ import {
 	openPersonBrowser,
 } from "./person-browser-window";
 import { openBrowserWindow } from "./browser-window";
-import { isOsPage } from "./navigation";
+import { browserChatDestination, isOsPage } from "./navigation";
 import { sharedBrowserConnection } from "./shared-browser-connection";
-import { desktopChannel } from "./channel";
-import { computer } from "./computer";
+import { desktopChannel, desktopName } from "./channel";
+import { macNotifications } from "./mac-notifications";
 import type { WorkspaceFiles } from "./workspace-files";
 
-const OPEN_CHAT = `Open this Tedi’s chat in Tedix Desktop on this ${computer} so you can see and stop its browser tab.`;
+const OPEN_CHAT = `No tab opened in ${desktopName}. Open the chat that requested the tab in Chat, then retry there. If that chat is missing, start a chat with the same agent in ${desktopName} and ask it to open the site.`;
 const TAB_LIMIT = 4;
 
 export function startDesktopBrowser(
@@ -47,7 +47,15 @@ export function startDesktopBrowser(
 		settingsView?: Electron.WebContentsView;
 	},
 	log: (message: string) => void,
-	{ enableAgentSocket = true, allowsPage = isOsPage } = {},
+	{
+		enableAgentSocket = true,
+		allowsPage = isOsPage,
+		openOsPage,
+	}: {
+		enableAgentSocket?: boolean;
+		allowsPage?: typeof isOsPage;
+		openOsPage?: (path: string) => Promise<void>;
+	} = {},
 ) {
 	const path = join(homedir(), browserSocketNames[desktopChannel]);
 	const tabs = new Map<
@@ -203,13 +211,20 @@ export function startDesktopBrowser(
 			return null;
 		}
 	}
-	function offerChat(marker: string | null) {
+	// Keep only destinations observed in this signed-in view. Socket callers
+	// cannot supply a destination for a notification click.
+	const destinations = new Map<string, URL>();
+	function offerChat(marker: string | null, url?: string) {
 		const chat = parseChat(marker);
 		for (const tab of personTabs.values()) {
 			if (marker === "none") tab.leaveChat();
 			tab.setChat(chat, server?.listening ? "ready" : "unavailable");
 		}
 		openChat = chat?.chat ?? null;
+		if (openChat && url && !chat?.sharedOnly && !destinations.has(openChat)) {
+			const destination = browserChatDestination(url);
+			if (destination) destinations.set(openChat, destination);
+		}
 		for (const tab of tabs.values())
 			if (!matchesAgentBrowserChat(chat, tab.organization, tab.chat, tab.tedi))
 				tab.browser.close();
@@ -279,6 +294,7 @@ export function startDesktopBrowser(
 		if (origin === osOrigin) return;
 		osOrigin = origin;
 		workspaces.clear();
+		destinations.clear();
 		for (const tab of personTabs.values()) tab.leaveChat();
 		for (const tab of tabs.values()) tab.browser.close();
 	}
@@ -376,7 +392,7 @@ export function startDesktopBrowser(
 				zoom === contents.getZoomFactor()
 			) {
 				for (const action of data.actions) personAction(parent, action);
-				offerChat(data.chat);
+				offerChat(data.chat, url);
 				offerWorkspace(data.workspace, data.chat);
 				// A docked tab is a view of this window, placed inside its content.
 				const area = view.getBounds();
@@ -572,20 +588,61 @@ export function startDesktopBrowser(
 			return tab.run(request, call.largePicture);
 		}
 		const refusal = browserNetworkRefusal(request.url);
-		if (refusal) return refusal;
+		if (refusal) return { error: refusal };
 		const parent = state.mainWindow;
-		if (!parent || parent.isDestroyed() || !parent.isVisible())
-			return OPEN_CHAT;
 		const binding = await readOpenChat();
+		if (signal.aborted) return { error: "Browser request cancelled." };
 		if (
+			!parent ||
+			parent.isDestroyed() ||
+			!parent.isVisible() ||
+			parent.isMinimized() ||
+			state.settingsView?.getVisible() ||
 			!binding ||
-			!sameChat(binding) ||
-			signal.aborted ||
-			parent.isDestroyed()
-		)
-			return OPEN_CHAT;
+			!sameChat(binding)
+		) {
+			// The socket carries an opaque key. Never navigate to an unverified
+			// chat or reveal its site, identity or contents on the lock screen.
+			if (
+				parent &&
+				!parent.isDestroyed() &&
+				macNotifications() === "on" &&
+				Notification.isSupported()
+			) {
+				const destination = destinations.get(chat);
+				const notice = new Notification({
+					title: `${desktopName} couldn’t open a browser tab`,
+					body: destination
+						? "Click to return to the requesting chat. Retry there to open the tab."
+						: "Click to show Desktop. Ask the agent to open the site from a visible chat.",
+				});
+				notice.once("click", () => {
+					if (parent.isDestroyed()) return;
+					const contents = state.os?.webContents;
+					if (
+						destination &&
+						destinations.get(chat) === destination &&
+						openOsPage &&
+						contents &&
+						!contents.isDestroyed() &&
+						URL.parse(contents.getURL())?.origin === destination.origin &&
+						openChat !== chat
+					) {
+						void openOsPage(destination.pathname + destination.search);
+						return;
+					}
+					if (parent.isMinimized()) parent.restore();
+					parent.show();
+				});
+				notice.show();
+			}
+			return { error: OPEN_CHAT };
+		}
 		if (tabs.size + pendingTabs >= TAB_LIMIT)
-			return "Tedix keeps up to four Tedi tabs open so you can keep track of them. Stop an unused tab, then ask the Tedi to try again.";
+			return {
+				error:
+					"Tedix keeps up to four Tedi tabs open so you can keep track of them. Stop an unused tab, then ask the Tedi to try again.",
+			};
 		pendingTabs++;
 		const tab = randomUUID();
 		let browser: Awaited<ReturnType<typeof openBrowserWindow>>;
@@ -600,7 +657,10 @@ export function startDesktopBrowser(
 			);
 			if (!(await chatIsOpen()) || signal.aborted || parent.isDestroyed()) {
 				browser.close();
-				return OPEN_CHAT;
+				return {
+					error:
+						"The tab closed while opening. Check the requesting chat before retrying.",
+				};
 			}
 			tabs.set(tab, {
 				organization,
@@ -611,14 +671,21 @@ export function startDesktopBrowser(
 				browser,
 			});
 		} catch {
-			return "Tedix could not protect this tab’s network connection. Ask the Tedi to try opening the site again.";
+			return {
+				error:
+					"Tedix could not protect this tab’s network connection. Ask the Tedi to try opening the site again.",
+			};
 		} finally {
 			pendingTabs--;
 		}
 		signal.addEventListener("abort", browser.close, { once: true });
 		try {
 			const notice = await browser.load();
-			if (!tabs.has(tab)) return OPEN_CHAT;
+			if (!tabs.has(tab))
+				return {
+					error:
+						"The tab closed while opening. Check the requesting chat before retrying.",
+				};
 			return JSON.stringify({
 				tab,
 				origin: browser.origin,
@@ -670,7 +737,8 @@ export function startDesktopBrowser(
 					}
 					const call = BrowserCallSchema.safeParse(input);
 					if (!call.success) return { error: BROWSER_REQUEST_UNKNOWN };
-					return { result: await handle(call.data, abort) };
+					const result = await handle(call.data, abort);
+					return typeof result === "string" ? { result } : result;
 				})
 				.catch(() => ({ error: "Browser tab unavailable" }))
 				.then((answer) => socket.end(JSON.stringify(answer)));

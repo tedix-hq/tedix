@@ -11,6 +11,20 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+/** Return to the chat without replaying a file, panel, or sign-in action. */
+export function browserChatDestination(url: string): URL | undefined {
+	const safe = reopenableOsPage(url);
+	if (!safe) return;
+	const page = new URL(safe);
+	const conversation = page.searchParams.get("conversation");
+	if (!conversation) return;
+	const workspace = page.searchParams.get("workspace");
+	page.search = "";
+	page.searchParams.set("conversation", conversation);
+	if (workspace) page.searchParams.set("workspace", workspace);
+	return page;
+}
+
 /** A main-window destination to keep across launches, without sign-in data. */
 export function reopenableOsPage(url: string): string | undefined {
 	const page = URL.parse(url);
