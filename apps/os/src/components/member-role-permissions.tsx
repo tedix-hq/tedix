@@ -14,7 +14,7 @@ import { Text } from "@/components/kumo/text";
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",
 	tedis: "Tedis",
-	os: "OS",
+	os: "Workspaces",
 	team: "Organization",
 	billing: "Billing",
 	platform: "Platform",

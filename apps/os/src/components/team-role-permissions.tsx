@@ -49,7 +49,7 @@ import { isLocalSession } from "@/lib/local-inference";
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",
 	tedis: "Tedis",
-	os: "OS",
+	os: "Workspaces",
 	team: "Organization",
 	billing: "Billing",
 	platform: "Platform",
@@ -137,17 +137,17 @@ export function RolePermissionsMatrix() {
 		<>
 			<div className="max-lg:hidden">
 				<Table
-					className="min-w-[920px]"
+					className="min-w-[640px]"
 					scrollLabel="What each role can do"
 					aria-label="What each role can do"
 				>
 					<TableHeader>
 						<TableRow>
-							<TableHead sticky="left" className="min-w-48">
+							<TableHead sticky="left" className="min-w-40">
 								Role
 							</TableHead>
-							<TableHead className="min-w-44">Responsibility</TableHead>
-							<TableHead className="min-w-96">What they can do</TableHead>
+							<TableHead className="min-w-36">Responsibility</TableHead>
+							<TableHead className="min-w-80">What they can do</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>

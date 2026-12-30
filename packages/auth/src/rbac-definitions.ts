@@ -310,33 +310,33 @@ export const PERMISSION_METADATA: Record<Permission, PermissionMetadata> = {
 		group: "platform",
 	},
 	"os:read": {
-		label: "View OS",
-		description: "Open Tedix OS and view workspaces, apps, and activity.",
+		label: "View workspaces",
+		description: "Open Tedix and view workspaces, apps, and activity.",
 		group: "os",
 	},
 	"os:author": {
-		label: "Create in OS",
-		description: "Create and edit OS apps and workspaces.",
+		label: "Create workspaces and apps",
+		description: "Create and edit workspaces and the apps in them.",
 		group: "os",
 	},
 	"os:run": {
-		label: "Run in OS",
-		description: "Run OS apps and skills.",
+		label: "Run apps and skills",
+		description: "Run workspace apps and skills.",
 		group: "os",
 	},
 	"os:publish": {
-		label: "Publish in OS",
-		description: "Publish an OS app or workspace for others to use.",
+		label: "Publish for others",
+		description: "Publish an app or workspace for others to use.",
 		group: "os",
 	},
 	"os:approve": {
-		label: "Approve in OS",
+		label: "Answer approvals",
 		description: "Answer when a tedi asks for approval.",
 		group: "os",
 	},
 	"os:admin": {
-		label: "Manage OS",
-		description: "Change OS settings and sharing, and delete things.",
+		label: "Manage sharing and deletion",
+		description: "Change workspace settings and sharing, and delete things.",
 		group: "os",
 	},
 };
@@ -376,7 +376,7 @@ export const ROLE_METADATA: Record<Role, RoleMetadata> = {
 	member: {
 		label: "Member",
 		description:
-			"Does daily work in OS and with apps, but cannot change organization settings.",
+			"Does daily work in workspaces and with apps, but cannot change organization settings.",
 		responsibility: "Does the daily work",
 		assignable: true,
 	},
