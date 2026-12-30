@@ -245,3 +245,63 @@ test("the local planner can reuse the tracked point without scaling it twice", (
 		"x 683, y 393",
 	);
 });
+
+test("follows a small low-contrast target and rejects its old background", () => {
+	let seed = 202;
+	const random = () =>
+		(seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+	const x0 = 97 + Math.round(random() * 22);
+	const y0 = 122 + Math.round(random() * 36);
+	const ground = new Uint8Array(480 * 270).fill(146);
+	for (let n = 0; n < 330; n++) {
+		const x = random() * 480;
+		const y = random() * 270;
+		const radius = 3 + random() * 34;
+		const shade = 150 + (random() - 0.5) * 106;
+		for (
+			let j = Math.max(0, Math.ceil(y - radius));
+			j < Math.min(270, y + radius);
+			j++
+		)
+			for (
+				let i = Math.max(0, Math.ceil(x - radius));
+				i < Math.min(480, x + radius);
+				i++
+			)
+				if (Math.hypot(i - x, j - y) <= radius) ground[j * 480 + i] = shade;
+	}
+	for (let i = 0; i < ground.length; i++)
+		ground[i] = Math.round(ground[i]! + (random() - 0.5) * 23);
+
+	const picture = (x: number): Glance => {
+		const light = ground.slice();
+		for (let j = y0 - 6; j <= y0 + 6; j++)
+			for (let i = Math.ceil(x - 6); i <= x + 6; i++) {
+				const coverage = Math.max(
+					0,
+					Math.min(1, 6.4 - Math.hypot(x - i, y0 - j)),
+				);
+				const at = j * 480 + i;
+				light[at] = Math.round(150 * coverage + light[at]! * (1 - coverage));
+			}
+		return { width: 480, height: 270, light };
+	};
+
+	const target = follow(picture(x0), place(x0, y0), 0)!;
+	let seen = 0;
+	for (let frame = 1; frame <= 20; frame++) {
+		const x = x0 + frame * 6.6;
+		target.next(picture(x), frame * 33);
+		const found = target.place();
+		if (!found) continue;
+		expect(
+			Math.hypot((found.x * 480) / 1000 - x, (found.y * 270) / 1000 - y0),
+		).toBeLessThan(3);
+		seen++;
+	}
+	expect(seen).toBeGreaterThanOrEqual(17);
+	for (let frame = 21; frame <= 23; frame++) {
+		target.next({ width: 480, height: 270, light: ground }, frame * 33);
+		expect(target.place()).toBeUndefined();
+	}
+});

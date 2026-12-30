@@ -1,3 +1,4 @@
+import { smallTarget } from "./mac-follow-small";
 import { type Course, courseTo, type Glance, type Place } from "./mac-picture";
 
 /**
@@ -239,7 +240,9 @@ export function follow(
 	const first = piece(picture, spot);
 	if (!first) return undefined;
 	const detail = contrast(first);
-	if (detail < PLAIN) return undefined;
+	const small = smallTarget(picture, spot);
+	const plain = detail < PLAIN;
+	if (plain && !small) return undefined;
 	/** More than this, and it is something else. */
 	const other = Math.max(10, detail * 0.55);
 	let latest = first;
@@ -305,49 +308,67 @@ export function follow(
 				const away = Math.hypot(best.x - expected.x, best.y - expected.y);
 				return { ...best, alike: best.cost - away * 0.25 };
 			};
-			let best = look(gap ? spot : onward);
-			if (gap && (speed.x || speed.y)) {
+			const compact = small?.next(now, time, onward, other);
+			if (compact?.earlier) {
+				// Start the motion estimate with the two confirmed places.
+				const elapsed = time - compact.earlier.at;
+				spot = compact.earlier;
+				seen = [{ ...spot, at: compact.earlier.at }];
+				said = [];
+				speed = {
+					x: (compact.found.x - spot.x) / elapsed,
+					y: (compact.found.y - spot.y) / elapsed,
+				};
+				push = { x: 0, y: 0 };
+			}
+			let best = small?.active ? compact?.found : look(gap ? spot : onward);
+			if (best && !small?.active && gap && (speed.x || speed.y)) {
 				const moved = look(onward);
 				if (moved.alike < best.alike) best = moved;
 			}
-			if (best.alike > other) {
+			if (!best || best.alike > other) {
 				missing++;
 				push = { x: 0, y: 0 };
 				if (!gap) spot = onward;
 				return;
 			}
 			missing = 0;
-			// Between the points, and back onto the first picture of it when
-			// that still fits, so that small errors do not add up.
-			const fine = (wanted: Float32Array, { x, y }: Spot): Spot => ({
-				x:
-					x +
-					between(
-						near(wanted, x - 1, y),
-						near(wanted, x, y),
-						near(wanted, x + 1, y),
-					),
-				y:
-					y +
-					between(
-						near(wanted, x, y - 1),
-						near(wanted, x, y),
-						near(wanted, x, y + 1),
-					),
-			});
-			let same = { x: best.x, y: best.y, cost: Infinity };
-			for (let dy = -2; dy <= 2; dy++)
-				for (let dx = -2; dx <= 2; dx++) {
-					const found = near(first, best.x + dx, best.y + dy);
-					if (found < same.cost)
-						same = { x: best.x + dx, y: best.y + dy, cost: found };
+			let found: Spot = best;
+			if (!small?.active) {
+				// Between the points, and back onto the first picture of it when
+				// that still fits, so that small errors do not add up.
+				const fine = (wanted: Float32Array, { x, y }: Spot): Spot => ({
+					x:
+						x +
+						between(
+							near(wanted, x - 1, y),
+							near(wanted, x, y),
+							near(wanted, x + 1, y),
+						),
+					y:
+						y +
+						between(
+							near(wanted, x, y - 1),
+							near(wanted, x, y),
+							near(wanted, x, y + 1),
+						),
+				});
+				let same = { x: best.x, y: best.y, cost: Infinity };
+				for (let dy = -2; dy <= 2; dy++)
+					for (let dx = -2; dx <= 2; dx++) {
+						const found = near(first, best.x + dx, best.y + dy);
+						if (found < same.cost)
+							same = { x: best.x + dx, y: best.y + dy, cost: found };
+					}
+				found = fine(first, same);
+				if (same.cost > other / 2) {
+					found = fine(latest, best);
+					found = { x: found.x + slip.x, y: found.y + slip.y };
 				}
-			let found = fine(first, same);
-			if (same.cost > other / 2) {
-				found = fine(latest, best);
-				found = { x: found.x + slip.x, y: found.y + slip.y };
 			}
-			const off = { x: found.x - onward.x, y: found.y - onward.y };
+			const off = compact?.earlier
+				? { x: 0, y: 0 }
+				: { x: found.x - onward.x, y: found.y - onward.y };
 			const jolt = Math.hypot(off.x, off.y) > JOLT;
 			// Off its path and not quite like it: something is in front of it,
 			// for a moment.
@@ -394,14 +415,15 @@ export function follow(
 			fitted = hidden ? undefined : course(seen);
 			said.push({ at: time, fitted, plain: { ...spot, speed, push } });
 			const cut = { x: Math.round(spot.x), y: Math.round(spot.y) };
-			const taken = piece(now, cut);
+			const taken = small?.active ? undefined : piece(now, cut);
 			if (taken) {
 				latest = taken;
 				slip = { x: spot.x - cut.x, y: spot.y - cut.y };
 			}
 		},
 		course() {
-			if (missing) return undefined;
+			if (missing || (!small?.active && (plain || small?.tentative)))
+				return undefined;
 			const here =
 				fitted && seen.at(-1)?.at === before && missed.fitted <= missed.plain
 					? // Where it was seen, not where the path puts it.
