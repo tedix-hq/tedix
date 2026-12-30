@@ -2,6 +2,7 @@
 // Optional ARENA points at MiniSkydive/skydive-arena. This checks renderer
 // interruptions, not recognition quality, physical input or an Arena score.
 const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { execFileSync } = require("node:child_process");
 const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { homedir, tmpdir } = require("node:os");
 const { join } = require("node:path");
@@ -81,6 +82,50 @@ function setupMedia() {
 	};
 	document.getElementById("start").click();
 }
+// Exercise the checkout's real controller with the selected app's preload
+// and page. Opening signed out avoids credentials, capture and model calls.
+async function checkStartup() {
+	if (process.platform !== "darwin") return;
+	const entry = join(profile, "controller.cjs");
+	execFileSync(
+		"bun",
+		[
+			"build",
+			"src/mac-assist.ts",
+			"--target=node",
+			"--format=cjs",
+			"--external=electron",
+			"--define",
+			'DESKTOP_CHANNEL="local"',
+			"--outfile",
+			entry,
+		],
+		{ cwd: join(__dirname, "..") },
+	);
+	const { createMacAssist } = require(entry);
+	const controller = createMacAssist(root, undefined, () => "signed-out");
+	let panel;
+	app.once("browser-window-created", (_, win) => {
+		panel = win;
+		win.setOpacity(0);
+		win.setIgnoreMouseEvents(true);
+	});
+	try {
+		controller.open();
+		if (!panel) throw Error("Control Mac did not create its window");
+		await until(
+			() =>
+				panel.isVisible() &&
+				panel.webContents.executeJavaScript(
+					"document.getElementById('run')?.disabled === false && document.getElementById('start')?.hidden === true",
+				),
+		);
+		console.log("Control Mac startup passed");
+	} finally {
+		panel?.destroy();
+	}
+}
+
 async function run() {
 	session.defaultSession.setPermissionRequestHandler((_, __, reply) =>
 		reply(false),
@@ -89,6 +134,7 @@ async function run() {
 		{ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
 		(_, reply) => reply({ cancel: true }),
 	);
+	await checkStartup();
 	const clips = cases();
 	let passed = true;
 	for (const [i, clip] of clips.entries()) {
