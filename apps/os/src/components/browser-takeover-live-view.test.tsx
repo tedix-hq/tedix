@@ -283,6 +283,48 @@ it("opens the cloud browser over a narrow screen, which has no side panel", asyn
 	expect(document.querySelector('[role="dialog"][data-open]')).toBeNull();
 });
 
+it("moves focus between available choices in the empty chat panel", async () => {
+	const sideChat = vi.fn();
+	const browser = vi.fn();
+	const picker = document.body.appendChild(document.createElement("div"));
+	const pickerRoot = createRoot(picker);
+	try {
+		const render = (withBrowser: boolean) =>
+			act(async () =>
+				pickerRoot.render(
+					<ChatSurfacePicker
+						personal={false}
+						panel={null}
+						sideChat={sideChat}
+						browser={withBrowser ? browser : undefined}
+					/>,
+				),
+			);
+		const press = (key: string) =>
+			document.activeElement!.dispatchEvent(
+				new KeyboardEvent("keydown", { key, bubbles: true }),
+			);
+		await render(false);
+		const group = picker.querySelector<HTMLElement>('[role="group"]')!;
+		const sideChatButton = picker.querySelector('[aria-label="Side chat"]');
+		group.focus();
+		press("ArrowDown");
+		expect(document.activeElement).toBe(sideChatButton);
+
+		await render(true);
+		const browserButton = picker.querySelector('[aria-label="Browser"]');
+		press("ArrowDown");
+		expect(document.activeElement).toBe(browserButton);
+		press("ArrowUp");
+		expect(document.activeElement).toBe(sideChatButton);
+		expect(sideChat).not.toHaveBeenCalled();
+		expect(browser).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => pickerRoot.unmount());
+		picker.remove();
+	}
+});
+
 it("opens the selected subagent from the current chat with the panel shortcut", async () => {
 	const open = vi.fn();
 	root = createRoot(host);

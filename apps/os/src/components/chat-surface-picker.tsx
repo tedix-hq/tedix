@@ -166,6 +166,30 @@ export function ChatSurfacePicker({
 		row.focus();
 		row.click();
 	}
+	function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+		const { key, currentTarget, target } = event;
+		if (
+			(key !== "ArrowDown" && key !== "ArrowUp") ||
+			event.altKey ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.nativeEvent.isComposing
+		)
+			return;
+		const rows = Array.from(
+			currentTarget.querySelectorAll<HTMLButtonElement>("button[data-choice]"),
+		).filter((row) => !row.disabled);
+		const index = rows.findIndex((row) => row === target);
+		if (!rows.length || (target !== currentTarget && index === -1)) return;
+		const next =
+			key === "ArrowDown"
+				? (index + 1) % rows.length
+				: (index <= 0 ? rows.length : index) - 1;
+		event.preventDefault();
+		event.stopPropagation();
+		rows[next]?.focus();
+	}
 	const targets: ChatPanelTab[] = [];
 	if (expanded === "T" || expanded === "M") {
 		const kind = expanded === "T" ? "terminal" : "device";
@@ -349,6 +373,7 @@ export function ChatSurfacePicker({
 				aria-label="Open beside this chat"
 				tabIndex={0}
 				onKeyDownCapture={shortcut}
+				onKeyDown={moveFocus}
 				className="m-auto w-full max-w-80"
 			>
 				<div className="mb-3 text-center">
