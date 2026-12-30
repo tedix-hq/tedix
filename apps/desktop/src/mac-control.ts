@@ -750,15 +750,16 @@ export function screenPlanner(
 		for (const item of context.steps && Array.isArray(step.then)
 			? (step.then as Record<string, unknown>[])
 			: []) {
-			const click = item?.action === "click";
+			const drag = item?.action === "drag";
+			const placed = drag || item?.action === "click";
 			const follow =
 				followUpActions.includes(item?.action as "click") &&
 				parseAction({
 					action: item.action,
-					x: click ? scale(item.x as number, width) : 0,
-					y: click ? scale(item.y as number, height) : 0,
-					x2: 0,
-					y2: 0,
+					x: placed ? scale(item.x as number, width) : 0,
+					y: placed ? scale(item.y as number, height) : 0,
+					x2: drag ? scale(item.x2 as number, width) : 0,
+					y2: drag ? scale(item.y2 as number, height) : 0,
 					text: item.text,
 				});
 			if (!follow) break;

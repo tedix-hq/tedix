@@ -8,6 +8,7 @@ import {
 	nextInSequence,
 	patch,
 	sameTarget,
+	sameTargets,
 	type Sequence,
 } from "./mac-sequence";
 
@@ -64,6 +65,20 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		true,
 		false,
 	]);
+});
+
+test("only one independent plain drag can follow another", () => {
+	const drag = (x: number, y: number, x2: number, y2: number, text = "") => ({
+		action: parseAction({ action: "drag", x, y, x2, y2, text })!,
+		routineEdit: true,
+	});
+	const first = drag(100, 120, 400, 390).action;
+	const next = drag(200, 510, 800, 550);
+	expect(followUps(first, [next, next])).toEqual([next]);
+	expect(followUps(first, [drag(200, 510, 200, 510)])).toEqual([]);
+	expect(followUps(first, [drag(402, 395, 800, 550)])).toEqual([]);
+	expect(followUps(first, [drag(200, 510, 800, 550, "cmd")])).toEqual([]);
+	expect(followUps(first, [act("press", "tab")])).toEqual([]);
 });
 
 test("follow-ups stay short and end at anything but a plain click, text or key", () => {
@@ -165,6 +180,14 @@ test("a waiting click is dropped when other content is drawn at its place", () =
 		return pixels;
 	};
 	const middle = { x: 500, y: 500 };
+	const bitmap = (frame: string) => ({
+		...size,
+		pixels: picture(Number(frame)),
+	});
+	const drag = { ...act("drag", "", 100, 100).action, x2: 500, y2: 500 };
+	expect(sameTargets(drag, "0", "0", bitmap)).toBe(true);
+	// The source stays fixed but the destination changed.
+	expect(sameTargets(drag, "0", "4", bitmap)).toBe(false);
 	const planned = patch(picture(0), size, middle);
 	expect(planned).toMatchObject({ width: 32, height: 16 });
 	expect(sameTarget(planned, patch(picture(0), size, middle))).toBe(true);

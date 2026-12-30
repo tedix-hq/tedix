@@ -7,7 +7,7 @@ import {
 	savedHidden,
 } from "./mac-screen";
 import type { Area } from "./mac-show";
-import { headingTo, type Heading, type Place } from "./mac-picture";
+import { headingTo, type Heading } from "./mac-picture";
 import type { ModelOffer } from "./mac-assist-ui";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
@@ -62,8 +62,7 @@ import {
 	acceptsControl,
 	followUps,
 	nextInSequence,
-	patch,
-	sameTarget,
+	sameTargets,
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
@@ -673,17 +672,9 @@ export function createMacAssist(
 			| undefined;
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
-		/** What both pictures show where a waiting click would go. */
-		const sameAt = (planned: string, now: string, place: Place) => {
-			try {
-				const [a, b] = [planned, now].map((frame) => {
-					const image = nativeImage.createFromDataURL(frame);
-					return patch(image.toBitmap(), image.getSize(), place);
-				});
-				return sameTarget(a, b);
-			} catch {
-				return false;
-			}
+		const bitmap = (frame: string) => {
+			const image = nativeImage.createFromDataURL(frame);
+			return { pixels: image.toBitmap(), ...image.getSize() };
 		};
 		let actionController = new AbortController();
 		const cancel = () => {
@@ -1213,15 +1204,14 @@ export function createMacAssist(
 						})
 					: undefined;
 			if (waiting && turn) {
-				// A new look at the target: the same picture where it clicks, and a
+				// Require unchanged targets in the new picture and a
 				// control the helper can name that is not part of a dialog.
 				const placed = selected
 					? windowAction(turn.action, before.rect, display.bounds)
 					: turn.action;
 				const inspected =
 					placed &&
-					(turn.action.action !== "click" ||
-						sameAt(waiting.frame, seen.frame as string, turn.action))
+					sameTargets(turn.action, waiting.frame, seen.frame as string, bitmap)
 						? await input
 								.inspect(
 									placed,

@@ -25,7 +25,7 @@ export const stepSchema = {
 	additionalProperties: false,
 };
 /** What may follow an action without another look at the screen. */
-export const followUpActions = ["click", "type", "press"] as const;
+export const followUpActions = ["click", "type", "press", "drag"] as const;
 /** At most this many follow-ups count. The Mac drops the rest. */
 export const FOLLOW_UPS = 3;
 /** One action and the few that may follow it. Only asked for with `steps`. */
@@ -36,16 +36,11 @@ export const sequenceSchema = {
 		then: {
 			type: "array",
 			items: {
-				type: "object",
+				...stepSchema,
 				properties: {
-					routineEdit: { type: "boolean" },
+					...stepSchema.properties,
 					action: { type: "string", enum: [...followUpActions] },
-					x: { type: "integer" },
-					y: { type: "integer" },
-					text: { type: "string" },
 				},
-				required: ["routineEdit", "action", "x", "y", "text"],
-				additionalProperties: false,
 			},
 		},
 	},
@@ -82,7 +77,7 @@ export function screenInstructions(
 		(steps && !teach
 			? ' Return compact JSON. For a single action end the object with ,"then":[]}. Otherwise list up to ' +
 				FOLLOW_UPS +
-				" follow-up steps that are certain without seeing the result of the step before: only click, type or press, each with its own routineEdit. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Type and press go to the field the step before chose and use x,y 0. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or moves things, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs."
+				" follow-up steps that are certain without seeing the result of the step before: click, type or press, each with its own routineEdit. After a drag you may instead include one independent drag with its own routineEdit when both its source and destination are already visible and will stay fixed. Never chain dependent drags or drags with modifiers. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Type and press go to the field the step before chose and use x,y 0. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or shifts the next target, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs."
 			: "")
 	);
 }

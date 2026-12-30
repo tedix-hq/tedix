@@ -4,8 +4,7 @@ import { decode } from "jpeg-js";
 import {
 	followUps,
 	nextInSequence,
-	patch,
-	sameTarget,
+	sameTargets,
 	type Sequence,
 } from "../src/mac-sequence";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
@@ -87,7 +86,7 @@ function token() {
 if (azure) token();
 // The guest page has no native Accessibility tree. Compare only screenshot
 // pixels and never claim that a click focused a text field.
-function target(frame: string, place: { x: number; y: number }) {
+function bitmap(frame: string) {
 	const image = decode(
 		Buffer.from(frame.slice(frame.indexOf(",") + 1), "base64"),
 	);
@@ -98,7 +97,7 @@ function target(frame: string, place: { x: number; y: number }) {
 		pixels[i] = pixels[i + 2]!;
 		pixels[i + 2] = red;
 	}
-	return patch(pixels, image, place);
+	return { pixels, width: image.width, height: image.height };
 }
 const plan = screenPlanner(
 	deployment
@@ -364,11 +363,7 @@ async function play(page: Page, id: string) {
 				waiting &&
 				heard === previousAudio &&
 				frame !== previousFrame &&
-				(candidate.action.action !== "click" ||
-					sameTarget(
-						target(waiting.frame, candidate.action),
-						target(frame, candidate.action),
-					))
+				sameTargets(candidate.action, waiting.frame, frame, bitmap)
 					? candidate
 					: undefined;
 			const step =

@@ -2,12 +2,12 @@
  * A few actions from one look at the screen. The first is planned and checked
  * like any single step. Each later one waits here until the step before it was
  * delivered, and is given out only while the task, the window and the picture
- * where it would click are as the model saw them. Otherwise the rest is dropped
+ * at each endpoint are as the model saw them. Otherwise the rest is dropped
  * and the next step is planned from a new picture. Nothing here sends input or
  * decides whether the person has to review a step.
  */
 import { FOLLOW_UPS } from "@tedix/api-contract/utils/mac-control";
-import { heldKeys, type parseAction } from "./mac-control";
+import { actionPlaces, heldKeys, type parseAction } from "./mac-control";
 import { otherContent, type Glance, type Place } from "./mac-picture";
 
 type Action = NonNullable<ReturnType<typeof parseAction>>;
@@ -21,6 +21,21 @@ const simple = (a: Action) =>
 /** The follow-ups that may wait for their turn. Ends at the first that may not. */
 export function followUps(first: Action, then: SequenceStep[]) {
 	const kept: SequenceStep[] = [];
+	if (first.action === "drag") {
+		const next = then[0]?.action;
+		if (next?.action !== "drag" || heldKeys(first) || heldKeys(next)) return [];
+		// A zero-length drag could act like a click.
+		if ([first, next].some((a) => a.x === a.x2 && a.y === a.y2)) return [];
+		// Sharing either endpoint can make the second drag depend on the first.
+		const prior = actionPlaces(first);
+		if (
+			actionPlaces(next).some((point) =>
+				prior.some((p) => Math.hypot(p.x - point.x, p.y - point.y) <= 30),
+			)
+		)
+			return [];
+		return then.slice(0, 1);
+	}
 	if (!simple(first)) return kept;
 	let previous = first;
 	for (const step of then.slice(0, FOLLOW_UPS)) {
@@ -168,4 +183,32 @@ export function sameTarget(
 	now: Glance | undefined,
 ) {
 	return !!planned && !!now && !otherContent(planned, now);
+}
+
+/** Decode each picture once, even when both ends of a drag need checking. */
+export function sameTargets(
+	action: Action,
+	planned: string,
+	current: string,
+	decode: (frame: string) => {
+		pixels: Uint8Array;
+		width: number;
+		height: number;
+	},
+) {
+	const places = actionPlaces(action);
+	if (!places.length) return true;
+	try {
+		const a = decode(planned);
+		const b = decode(current);
+		return (
+			a.width === b.width &&
+			a.height === b.height &&
+			places.every((place) =>
+				sameTarget(patch(a.pixels, a, place), patch(b.pixels, b, place)),
+			)
+		);
+	} catch {
+		return false;
+	}
 }
