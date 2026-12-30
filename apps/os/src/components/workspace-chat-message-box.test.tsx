@@ -270,22 +270,25 @@ describe.each([
 	});
 
 	it.each(["an app up to 0.1.147", "a newer app"])(
-		"sends the message handed over by the quick chat bar of %s",
+		"sends the message handed over by the quick chat bar of %s and keeps the draft",
 		async (app) => {
 			const agent = vi
 				.spyOn(navigator, "userAgent", "get")
 				.mockReturnValue("Mozilla/5.0 TedixDesktop/0.1.146");
 			const fake = fakeWorkspaceChatClient("c1");
 			await mount(fake, true);
+			type("Not sent yet");
 			if (app === "a newer app") {
 				const detail: { text: string; draftOnly: boolean; outcome?: unknown } =
 					{ text: "Plan my week", draftOnly: false };
-				await act(async () => {
+				act(() => {
 					window.dispatchEvent(
 						new CustomEvent("tedix:new-chat", { detail, cancelable: true }),
 					);
-					expect(await detail.outcome).toBe("sent");
 				});
+				for (let wait = 0; wait < 3; wait++)
+					await act(() => new Promise((done) => setTimeout(done, 210)));
+				expect(await detail.outcome).toBe("sent");
 			} else {
 				// The lookup these installed apps run in the page.
 				const field = document.querySelector<HTMLTextAreaElement>(
@@ -309,6 +312,9 @@ describe.each([
 				"sendTurn",
 				expect.objectContaining({ text: "Plan my week" }),
 			]);
+			expect(
+				host.querySelector('[aria-label="Stashed drafts: 1"]'),
+			).not.toBeNull();
 			agent.mockRestore();
 		},
 	);

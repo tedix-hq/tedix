@@ -211,6 +211,8 @@ export function ChatMessageBox({
 					<DesktopNewChat
 						draft={input.draft}
 						setDraft={input.setDraft}
+						empty={empty}
+						onStash={input.onStash}
 						blocked={
 							readOnly || disabledReason !== null || dictation.phase !== "idle"
 						}

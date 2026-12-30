@@ -30,21 +30,28 @@ export const inDesktopApp = () => navigator.userAgent.includes("TedixDesktop/");
  * a `tedix:new-chat` event until a message box accepts it. Apps up to 0.1.147
  * look for a text field labelled "Message…" and fill that in instead: the
  * hidden field is theirs, whatever editor the person sees.
+ *
+ * What the person had not sent yet goes to the stash, with its files.
  */
 export function DesktopNewChat({
 	draft,
 	setDraft,
+	empty,
+	onStash,
 	blocked,
 }: {
 	draft: string;
 	setDraft: SetDraft;
+	/** Neither text nor files wait in the box. */
+	empty: boolean;
+	onStash?: () => void;
 	/** The box cannot take text now; the app tries again. */
 	blocked: boolean;
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
-	const latest = useRef({ draft, setDraft, blocked });
+	const latest = useRef({ setDraft, empty, onStash, blocked });
 	useLayoutEffect(() => {
-		latest.current = { draft, setDraft, blocked };
+		latest.current = { setDraft, empty, onStash, blocked };
 	});
 	useEffect(() => {
 		const take = (event: Event) => {
@@ -52,12 +59,26 @@ export function DesktopNewChat({
 			if (event.defaultPrevented || box.blocked) return;
 			event.preventDefault();
 			const { detail } = event as CustomEvent<NewChatMessage>;
-			if (detail.draftOnly && box.draft.trim()) {
+			if (detail.draftOnly && !box.empty) {
 				detail.outcome = "no message field";
 				return;
 			}
-			box.setDraft(detail.text);
-			detail.outcome = detail.draftOnly ? "filled" : send(field.current?.form);
+			if (box.empty || !box.onStash) {
+				box.setDraft(detail.text);
+				detail.outcome = detail.draftOnly
+					? "filled"
+					: send(field.current?.form);
+				return;
+			}
+			box.onStash();
+			detail.outcome = new Promise((resolve) => {
+				// The stash says itself why it could not take the draft.
+				setTimeout(() => {
+					if (!latest.current.empty) return resolve("no message field");
+					latest.current.setDraft(detail.text);
+					resolve(send(field.current?.form));
+				}, 200);
+			});
 		};
 		window.addEventListener("tedix:new-chat", take);
 		return () => window.removeEventListener("tedix:new-chat", take);
@@ -69,7 +90,11 @@ export function DesktopNewChat({
 			aria-label="Message from the quick chat bar"
 			readOnly={blocked}
 			value={draft}
-			onChange={(event) => setDraft(event.currentTarget.value)}
+			onChange={(event) => {
+				const { value } = event.currentTarget;
+				if (!empty) onStash?.();
+				setDraft(value);
+			}}
 		/>
 	);
 }
