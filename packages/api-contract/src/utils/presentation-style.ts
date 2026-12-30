@@ -11,6 +11,7 @@ import {
 	type OrganizationOsTheme,
 } from "../schemas/os-theme";
 import { escapeHtml } from "./escape-html";
+import { fontFallback } from "./os-document-look";
 import {
 	OS_SLIDE_MAX_X,
 	OS_SLIDE_MAX_Y,
@@ -206,6 +207,8 @@ export function slideElementStyle(
 	theme?: OsPresentationTheme,
 ) {
 	const { style } = element;
+	const font = slideThemeFontFamily(element, theme) || "Arial";
+	const fallback = fontFallback(font);
 	const box = slideElementBox(element);
 	const shape = element.type === "shape";
 	const verticalAlign = style.verticalAlign ?? (shape ? "middle" : undefined);
@@ -237,7 +240,7 @@ export function slideElementStyle(
 			: sizing === "pixels"
 				? length(box.height)
 				: `${(box.height / 675) * 100}%`,
-		fontFamily: slideThemeFontFamily(element, theme) ?? "Arial, sans-serif",
+		fontFamily: fallback ? `${font}, ${fallback}` : font,
 		fontSize: length(fontSize),
 		lineHeight: style.lineHeight ?? (fontSize >= 40 ? 1.1 : 1.3),
 		fontWeight:

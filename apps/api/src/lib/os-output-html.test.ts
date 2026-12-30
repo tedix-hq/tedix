@@ -19,6 +19,10 @@ describe("export resource loading", () => {
 		expect(allowed("https://fonts.gstatic.com/s/dmsans/v1/font.woff2")).toBe(
 			true,
 		);
+		// Calibri and other Office fonts.
+		expect(
+			allowed("https://fonts.gstatic.com/l/font?kit=J7afnp-V_B&skey=a1&v=v15"),
+		).toBe(true);
 		for (const url of [
 			"http://127.0.0.1/a.png",
 			"https://tedix.dev.evil.test/_emdash/api/media/file/a.png",

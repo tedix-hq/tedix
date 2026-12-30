@@ -9,6 +9,8 @@ const OS_EXPORT_REQUEST_PATTERNS = [
 	OS_EXPORT_IMAGE_PATTERN,
 	"^https://fonts\\.googleapis\\.com/css2\\?",
 	"^https://fonts\\.gstatic\\.com/s/[A-Za-z0-9/_.-]+$",
+	// Stand-ins for Office fonts such as Calibri come from this address.
+	"^https://fonts\\.gstatic\\.com/l/font\\?[A-Za-z0-9=&_.-]+$",
 	"^data:image/(?:png|jpeg|gif|webp|svg\\+xml);",
 ];
 

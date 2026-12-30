@@ -15,22 +15,32 @@ const A4 = { width: 210, height: 297 };
 const FOOTER_STYLE = "font-size:7.5pt;line-height:1.35";
 const FOOTER_LINE_MM = 3.6;
 
+const GENERIC_FONT = /^(?:ui-)?(?:sans-serif|serif|monospace)$|^system-ui$/;
+
+/** The kind of font to show when a named one is not installed, if it names none. */
+export function fontFallback(font: string): string | undefined {
+	const names = font.split(",").map((name) => name.trim());
+	if (names.some((name) => GENERIC_FONT.test(name))) return undefined;
+	const first = names[0] ?? "";
+	if (/courier|consolas|mono/i.test(first)) return "monospace";
+	return /georgia|times|garamond|cambria|palatino|antiqua|baskerville|serif|merriweather|playfair|lora/i.test(
+		first,
+	)
+		? "serif"
+		: "sans-serif";
+}
+
 /** A font's name as a CSS value, with a fallback of the same kind. */
 export function lookFontCss(font: string): string {
 	const names = font
 		.split(",")
 		.map((name) => name.trim().replace(/["']/g, ""))
 		.filter(Boolean);
-	const generic = /^(?:ui-)?(?:sans-serif|serif|monospace)$|^system-ui$/;
-	const css = names.map((name) => (generic.test(name) ? name : `"${name}"`));
-	if (!names.some((name) => generic.test(name)))
-		css.push(
-			/georgia|times|garamond|serif|merriweather|playfair|lora/i.test(
-				names[0] ?? "",
-			)
-				? "serif"
-				: "sans-serif",
-		);
+	const css = names.map((name) =>
+		GENERIC_FONT.test(name) ? name : `"${name}"`,
+	);
+	const fallback = fontFallback(names.join(","));
+	if (fallback) css.push(fallback);
 	return css.join(",");
 }
 
