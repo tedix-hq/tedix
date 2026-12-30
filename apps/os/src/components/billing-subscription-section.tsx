@@ -272,6 +272,7 @@ export function SubscriptionSection({
 									<PlanAiLimitDialog
 										tier={choosing.tier}
 										plan={choosing.plan}
+										trial={account.status === "trial"}
 										pending={checkout.isPending}
 										error={checkoutError}
 										onContinue={(payAsYouGoMonthlyCapMicros) =>

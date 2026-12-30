@@ -63,12 +63,10 @@ export function CreditsPausedAlert({
 			: null;
 	// Without an active plan, buying credits is refused and would not help.
 	if (noneIncluded && !trial && account.status !== "active") return null;
-	const alternative = trial
-		? "choose a plan"
-		: credits.payAsYouGo.enabled
-			? "raise your pay-as-you-go limit"
-			: "turn on pay-as-you-go";
-	const ways = `buy a credit pack, ${alternative} or use your organization's own API key`;
+	const alternative = enabled
+		? "raise your pay-as-you-go limit"
+		: "turn on pay-as-you-go";
+	const ways = `buy a credit pack${trial ? "" : `, ${alternative}`} or use your organization's own API key`;
 	return (
 		<Alert
 			variant="destructive"
@@ -84,7 +82,7 @@ export function CreditsPausedAlert({
 							variant="outline"
 							onClick={() => onAddCredits(trial ? "plan" : "limits")}
 						>
-							{trial ? "Choose a plan" : "Pay-as-you-go"}
+							{trial ? "Compare plans" : "Pay-as-you-go"}
 						</Button>
 						<Button
 							size="sm"
@@ -113,7 +111,7 @@ export function CreditsPausedAlert({
 			</AlertTitle>
 			<AlertDescription>
 				{tooLow
-					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. A new chat can need fewer than a long one. To continue, ${ways}.`
+					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. To continue, ${ways}.`
 					: noneIncluded && limit
 						? `The monthly pay-as-you-go limit of ${limit} is reached, so AI chat and other work that uses credits is stopped. The limit starts again on ${formatResetDate(credits.periodEnd, true)}. To continue now, ${ways}.`
 						: noneIncluded
@@ -121,6 +119,8 @@ export function CreditsPausedAlert({
 							: trial
 								? `New work that uses credits has stopped. Trial credits do not renew. To continue, ${ways}.`
 								: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, ${ways}.`}
+				{trial &&
+					" Unused trial credits end when a paid plan starts. A plan with no included AI credits still needs enough pack credits, pay-as-you-go with room under its limit, or your organization's own API key."}
 			</AlertDescription>
 		</Alert>
 	);
@@ -389,8 +389,10 @@ export function BillingCreditUsage({
 						) : (
 							"ask an owner to choose a plan"
 						)}{" "}
-						to keep using AI chat and tool runs, even with pack credits left.
-						The trial ends without a charge. Your files and past chats stay.
+						to keep using AI chat and tool runs, even with pack credits left. AI
+						replies still need a source of credits or your organization's own
+						API key. The trial ends without a charge. Your files and past chats
+						stay.
 					</p>
 				</div>
 			)}

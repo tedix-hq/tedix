@@ -181,8 +181,23 @@ describe("a plan out of credits", () => {
 			expect(alert).toMatch(/until your included credits renew on \w+ \d+/);
 		for (const { alert } of outOfCredits("trial", 100)) {
 			expect(alert).toContain("Trial credits do not renew");
-			expect(alert).toContain("Choose a plan");
-			expect(alert).not.toMatch(/pay-as-you-go/i);
+			expect(alert).toContain("Compare plans");
+		}
+	});
+
+	it("shows the last reply's threshold without suggesting a new chat or a plan alone", () => {
+		for (const { alert } of outOfCredits("trial", 100, {
+			remainingIncludedCredits: 6,
+			replyCredits: 10,
+		})) {
+			expect(alert).toContain(
+				"needed at least 10 credits to start, and 6 credits are left",
+			);
+			expect(alert).not.toMatch(/new chat|to continue, choose a plan/i);
+			expect(alert).toContain(
+				"Unused trial credits end when a paid plan starts",
+			);
+			expect(alert).toContain("pay-as-you-go with room under its limit");
 		}
 	});
 });
@@ -479,6 +494,7 @@ describe("the current billing plan", () => {
 						<PlanAiLimitDialog
 							tier="solo"
 							plan={CREDIT_PLANS[0]!}
+							trial
 							pending={false}
 							error={null}
 							onContinue={onContinue}
@@ -491,6 +507,16 @@ describe("the current billing plan", () => {
 			const choices = dialog.querySelectorAll<HTMLElement>('[role="radio"]');
 			await act(async () => choices[1]!.click());
 			expect(dialog.querySelector("#plan-ai-limit")).toBeNull();
+			expect(dialog.textContent).toContain("This plan includes no AI credits");
+			expect(dialog.textContent).toContain(
+				"Unused trial credits end when your plan starts",
+			);
+			expect(dialog.textContent).toContain(
+				"paying for this plan won’t restart AI replies by itself",
+			);
+			expect(dialog.textContent).toContain(
+				"enough credit pack credits or your own AI provider",
+			);
 			await vi.waitFor(async () => {
 				await act(async () => {});
 				expect(dialog.textContent).toContain(

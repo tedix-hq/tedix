@@ -2692,43 +2692,52 @@ describe("WorkspaceChat", () => {
 			"/team?tab=members&role=owner",
 		]);
 	});
-	it("gives someone who manages billing a direct link for each way on when a trial runs out", () => {
-		queryClient.setQueryData<unknown>(
-			operationalContextQueryOptions().queryKey,
-			{ authority: { role: "admin", permissions: ["billing:manage"] } },
-		);
-		const fake = fakeClient("c1");
-		mount(fake);
-		act(() =>
-			fake.feed([
-				started,
-				{
-					seq: 2,
-					at,
-					conversationId: "c1",
-					type: "turn.finished",
-					turnId: "t1",
-					status: "error",
-					error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} Only 2 credits are left, and this needs at least 6. An organization owner can buy a credit pack in Billing. Trial credits do not renew.`,
-					errorKind: "other",
-					durationMs: 1000,
-				},
-			]),
-		);
-		const stopped = host.querySelector(
-			'[data-testid="workspace-chat-turn-stopped"]',
-		)!;
-		expect(stopped.textContent).toContain(
-			"Only 2 credits are left, and this needs at least 6. Trial credits do not renew.",
-		);
-		expect(
-			[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-		).toEqual([
-			"/admin/billing?tab=credit-packs",
-			"/admin/billing?tab=plan",
-			"/account/settings/models#own-ai",
-		]);
-	});
+	it.each([false, true])(
+		"shows ways to fund a blocked trial reply (new chat would fit: %s)",
+		(newChatWouldFit) => {
+			queryClient.setQueryData<unknown>(
+				operationalContextQueryOptions().queryKey,
+				{ authority: { role: "admin", permissions: ["billing:manage"] } },
+			);
+			const fake = fakeClient("c1");
+			mount(fake);
+			act(() =>
+				fake.feed([
+					started,
+					{
+						seq: 2,
+						at,
+						conversationId: "c1",
+						type: "turn.finished",
+						turnId: "t1",
+						status: "error",
+						error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} ${newChatWouldFit ? "This conversation is long, and a longer conversation needs more credits for each reply. Start a new chat to continue with the credits left. " : ""}Only 6 credits are left, and this needs at least 10. An organization owner can buy a credit pack in Billing. Trial credits do not renew.`,
+						errorKind: "other",
+						durationMs: 1000,
+					},
+				]),
+			);
+			const stopped = host.querySelector(
+				'[data-testid="workspace-chat-turn-stopped"]',
+			)!;
+			expect(stopped.textContent).toContain(
+				"Only 6 credits are left, and this needs at least 10. Trial credits do not renew.",
+			);
+			expect(stopped.textContent?.includes("Start a new chat")).toBe(
+				newChatWouldFit,
+			);
+			expect(stopped.textContent).toContain(
+				"A plan with no included AI credits still needs enough pack credits",
+			);
+			expect(
+				[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+			).toEqual([
+				"/admin/billing?tab=credit-packs",
+				"/admin/billing?tab=plan",
+				"/account/settings/models#own-ai",
+			]);
+		},
+	);
 
 	it.each([
 		[

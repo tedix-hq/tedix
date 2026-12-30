@@ -64,6 +64,7 @@ function dueTodayText(preview: CheckoutPreview): string {
 export function PlanAiLimitDialog({
 	tier,
 	plan,
+	trial,
 	pending,
 	error,
 	onContinue,
@@ -71,6 +72,7 @@ export function PlanAiLimitDialog({
 }: {
 	tier: (typeof SelfServeCheckoutPlanSchema.options)[number];
 	plan: Pick<CreditPlan, "name" | "includedCredits">;
+	trial: boolean;
 	pending: boolean;
 	error: string | null;
 	/** The monthly limit in EUR micros, or null not to charge AI use. */
@@ -102,6 +104,7 @@ export function PlanAiLimitDialog({
 						{plan.includedCredits === 0
 							? "This plan includes no AI credits. Choose how you want to pay for AI."
 							: "Choose what happens when the plan's included credits are used up."}
+						{trial && " Unused trial credits end when your plan starts."}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -126,7 +129,7 @@ export function PlanAiLimitDialog({
 						/>
 						<Radio.Item
 							value="none"
-							label="Do not charge AI use to this plan; I will buy credit packs or use my own keys"
+							label="Keep pay-as-you-go off"
 							description="The payment page still lists pay-as-you-go credits. Nothing is charged for them unless you turn pay-as-you-go on later."
 						/>
 					</Radio.Group>
@@ -141,6 +144,14 @@ export function PlanAiLimitDialog({
 								`Up to ${credits} credits a month, for AI and other work that uses credits. You can change this in Billing > Limits.`
 							}
 						/>
+					)}
+					{choice === "none" && plan.includedCredits === 0 && (
+						<Text>
+							With pay-as-you-go off, paying for this plan won’t restart AI
+							replies by itself. You’ll need enough credit pack credits or your
+							own AI provider set up for chat. You can also turn on
+							pay-as-you-go later in Billing &gt; Limits.
+						</Text>
 					)}
 					{preview.isSuccess ? (
 						<Text weight="medium">

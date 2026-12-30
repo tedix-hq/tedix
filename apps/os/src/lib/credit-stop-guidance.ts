@@ -39,7 +39,7 @@ export function planStopGuidance(
 			canManage
 				? payment
 					? "Check it in Billing to continue."
-					: "Choose a plan to continue."
+					: "Choose a plan and check how AI replies will be funded in Billing."
 				: `Ask an organization owner to ${payment ? "check it in Billing" : "choose a plan"}.`
 		} Your files and past chats stay.`,
 		link: canManage
@@ -75,5 +75,11 @@ export function outOfCreditsText(
 				]
 			: []),
 		...facts,
+		...(canManage &&
+		facts.some((sentence) => sentence.startsWith("Trial credits do not renew"))
+			? [
+					"A plan with no included AI credits still needs enough pack credits, pay-as-you-go, or your organization's own API key.",
+				]
+			: []),
 	].join(" ");
 }

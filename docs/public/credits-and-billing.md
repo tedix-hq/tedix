@@ -98,11 +98,13 @@ payment page opens:
 - **Charge AI use up to a monthly limit.** Enter the limit in euros; €50 is
   filled in. AI is charged as you use it, at €0.01 per credit, and never above
   the limit. [Pay-as-you-go](#pay-as-you-go-with-a-monthly-cap) turns on with
-  this limit when the plan starts, so AI keeps working.
-- **Do not charge AI use to this plan.** Pay-as-you-go stays off. Until you
-  [buy a credit pack](#buy-credit-packs), turn on pay-as-you-go or add your
-  [own API key](./providers.md#add-your-own-key), AI chat and other work that
-  uses credits is stopped, and **Billing** shows how to continue.
+  this limit when the plan starts. A reply still needs enough room under
+  that limit if you have no credits left.
+- **Keep pay-as-you-go off.** Paying for a plan with no included AI credits
+  does not restore a reply by itself. You need enough
+  [credit pack credits](#buy-credit-packs), your
+  [own API key](./providers.md#add-your-own-key) set up for chat, or to turn on
+  pay-as-you-go later in **Billing → Limits**.
 
 If you have a promotion code, choose **Add promotion code** on the payment page.
 When the code covers the whole amount due, you do not need to enter a card. AI
@@ -184,7 +186,7 @@ left than the longest answer could cost, Tedix sets aside what is left and
 limits the length of the answer to that. A long answer can then stop early.
 
 When credits may be too low for a reply, the message box and **Usage** say so
-before you send. You can still send: a short new chat may fit. Owners and
+before you send. You can still send. Owners and
 admins get the ways to continue; members see who can help, without the
 organization's figures. Add credits and the notice goes away.
 
@@ -192,9 +194,10 @@ A reply starts only when the credits left cover your message and a short
 answer. When they do not, chat says so under your message, which stays in the
 chat so you can choose **Try again** later. Owners and admins get a link to each
 way to continue. Members are told who can help. **Billing** shows **Too few
-credits left to start a reply** with the same ways to continue. Long chats need more
-credits to start, so a new chat can still work when a long one does not. The
-chat tells you when that is the case.
+credits left to start a reply** with the same ways to continue. Chat suggests
+starting over when the earlier messages are what makes the reply too
+expensive. If the first reply in a new chat already needs more credits than
+you have, starting another chat does not solve that shortfall.
 
 ## What happens when credits run out
 
@@ -206,8 +209,9 @@ credits stops. Work starts again when:
 - the next billing month starts, if your plan includes monthly credits or
   pay-as-you-go is on. The message gives the date.
 
-During a trial, buy a credit pack or choose a plan to continue. Pay-as-you-go needs a plan, and
-trial credits do not renew.
+During a trial, buy a credit pack or use a supported AI provider of your own.
+To use pay-as-you-go, choose a paid plan and turn it on with a monthly limit
+that can cover your replies. Unused trial credits end when the paid plan starts.
 
 If you have your own Claude or ChatGPT plan, connected in Tedix Desktop on your
 computer, choose **Answer on my computer** under the stopped reply. Your message

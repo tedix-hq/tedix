@@ -30,7 +30,7 @@ export function outOfCreditsLinks({
 			? []
 			: [
 					trial
-						? { label: "Choose a plan", href: "/admin/billing?tab=plan" }
+						? { label: "Compare plans", href: "/admin/billing?tab=plan" }
 						: { label: "Pay-as-you-go", href: "/admin/billing?tab=limits" },
 				]),
 		forTask
