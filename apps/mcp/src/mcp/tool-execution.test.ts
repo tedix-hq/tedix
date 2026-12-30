@@ -1,3 +1,6 @@
+import type { z } from "zod";
+import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
+import { ListDispatcherHealthResultSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -6,6 +9,7 @@ import { createExecutionRefs } from "./codemode-credit-admission";
 import { buildNamespaceGroups } from "./codemode-namespace-groups";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { ToolHandler } from "./handler";
+import { buildTextContent } from "./handler-content";
 import type { RpcToolResult } from "./handler-types";
 import { withReadDetail } from "./read-detail";
 import type { AppTool, ServerContext } from "./server-context";
@@ -324,6 +328,174 @@ ${"more text ".repeat(100)}`;
 	},
 );
 
+it("keeps health and output reads compatible with their native schemas", async () => {
+	const now = "2026-12-01T00:00:00Z";
+	const models = Array.from({ length: 20 }, (_, index) => ({
+		id: `garden-model-${index}`,
+		label: `Gardening Model ${index}`,
+		efforts: ["low", "medium", "high"],
+		contextLength: 100_000,
+	}));
+	const health = {
+		reportedAt: now,
+		currentRoutingRevision: 3,
+		data: [
+			{
+				reporterId: "garden-runner",
+				executor: "supervisor",
+				lane: "garden",
+				running: true,
+				observedAt: now,
+				reportedAt: now,
+				lastAdmissionAt: null,
+				topReason: null,
+				ageSeconds: 0,
+				staleAfterSeconds: 180,
+				stale: false,
+				duty: {
+					id: "garden-service",
+					kind: "service",
+					state: "running",
+					observedAt: now,
+					lastRunAt: now,
+					lastExitAt: null,
+					lastExitCode: null,
+					lastExecutor: null,
+					restartsLastHour: 0,
+					retryAt: null,
+					lastProblem: null,
+					machineEvents: {
+						observedAt: now,
+						windowStartedAt: now,
+						counts: {
+							watchdog_kill: 0,
+							runner_exit: 0,
+							supervisor_start: 1,
+							supervisor_stop: 0,
+							health_report_failed: 0,
+							cli_update: 0,
+						},
+						recent: [],
+						pushQueues: [],
+					},
+					providers: [
+						{ id: "garden-ai", name: "Garden AI", connected: true, models },
+					],
+				},
+			},
+		],
+	};
+	const outputId = "11111111-1111-4111-8111-111111111111";
+	const revisionId = "22222222-2222-4222-8222-222222222222";
+	const output = {
+		output: {
+			id: outputId,
+			organizationId: "garden-org",
+			workspaceId: null,
+			kind: "video",
+			title: "Seedling timelapse",
+			status: "active",
+			currentRevisionId: revisionId,
+			createdByKind: "user",
+			createdById: "fictional-gardener",
+			createdAt: now,
+			updatedAt: now,
+		},
+		currentRevision: {
+			id: revisionId,
+			organizationId: "garden-org",
+			outputId,
+			revision: 1,
+			content: {
+				kind: "video",
+				renderId: "33333333-3333-4333-8333-333333333333",
+				mimeType: "video/mp4",
+				caption: "Seedlings in the greenhouse",
+			},
+			note: null,
+			producedBy: null,
+			accessEnvelope: null,
+			createdByKind: "user",
+			createdById: "fictional-gardener",
+			createdAt: now,
+		},
+		authoringHomeRun: null,
+	};
+	const outputSchema = outputsContract.get["~orpc"]
+		.outputSchemas![0] as unknown as z.ZodType;
+	for (const fixture of [
+		{
+			toolId: "tedix__list_dispatcher_health",
+			endpoint: "dispatcherHealth/list",
+			args: {},
+			payload: ListDispatcherHealthResultSchema.parse(health),
+			schema: zodToStructuredOutputJsonSchema(ListDispatcherHealthResultSchema),
+		},
+		{
+			toolId: "tedix__get_os_output",
+			endpoint: "osWorkspaces/outputs/get",
+			args: { outputId },
+			payload: outputSchema.parse(output),
+			schema: zodToStructuredOutputJsonSchema(outputSchema),
+		},
+	]) {
+		const agent = makeAgent({ status: 200, data: fixture.payload });
+		agent.toolHandler.buildTextContent = buildTextContent;
+		const tool = withReadDetail({
+			...makeTool(fixture.toolId, fixture.endpoint),
+			outputSchema: fixture.schema,
+		});
+		const compact = await executeTool(
+			agent,
+			tool,
+			fixture.args,
+			primaryOptions,
+		);
+		const full = await executeTool(
+			agent,
+			tool,
+			{ ...fixture.args, detail: "full" },
+			primaryOptions,
+		);
+		expect(full.structuredContent).toEqual(fixture.payload);
+		expect(compact.structuredContent).not.toEqual(fixture.payload);
+		if (fixture.endpoint === "dispatcherHealth/list") {
+			expect(compact.structuredContent).toMatchObject({
+				currentRoutingRevision: 3,
+				data: [
+					{
+						stale: false,
+						duty: {
+							machineEvents: health.data[0]!.duty.machineEvents,
+							providers: [{ id: "garden-ai", connected: true }],
+						},
+					},
+				],
+			});
+			expect(compact.structuredContent).not.toHaveProperty(
+				"data.0.duty.providers.0.models",
+			);
+			expect(
+				ListDispatcherHealthResultSchema.safeParse(compact.structuredContent)
+					.success,
+			).toBe(true);
+		} else {
+			expect(compact.structuredContent).toMatchObject({
+				output: { id: outputId, currentRevisionId: revisionId },
+				currentRevision: {
+					outputId,
+					revision: 1,
+					content: output.currentRevision.content,
+				},
+				authoringHomeRun: null,
+			});
+			expect(compact.structuredContent).not.toHaveProperty(
+				"currentRevision.accessEnvelope",
+			);
+		}
+	}
+});
+
 describe("Work tools in Code Mode", () => {
 	const options = {
 		adapterScope: "all",
@@ -396,7 +568,7 @@ describe("Work tools in Code Mode", () => {
 			};
 
 		const [short] = (await read({})).data;
-		expect(short!.description.length).toBeLessThanOrEqual(301);
+		expect(short!.description.length).toBeLessThanOrEqual(160);
 		expect(short!.descriptionTruncated).toBe(true);
 		expect((await read({ _fields: ["data.description"] })).data).toEqual([
 			{ description },

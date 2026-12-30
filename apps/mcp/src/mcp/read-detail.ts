@@ -69,9 +69,35 @@ const reads: Readonly<Record<string, ReadProjection | undefined>> = {
 			"data.blockers",
 			"data.epics",
 			"data.firstAttemptStartedAt",
+			"data.attemptGrantCount",
+			"data.readiness",
 			"pagination",
 		],
 		required: ["data", "pagination"],
+	},
+	"dispatcherHealth/list": {
+		fields: ["reportedAt", "currentRoutingRevision", "data"],
+		required: ["reportedAt", "data"],
+	},
+	"osWorkspaces/outputs/get": {
+		fields: [
+			"output",
+			...paths("currentRevision", [
+				"id",
+				"outputId",
+				"revision",
+				"content",
+				"note",
+				"producedBy",
+				"createdAt",
+			]),
+			"suggestionAuthorName",
+			"sheetLinkProof",
+			"sheetValues",
+			"sheetChart",
+			"authoringHomeRun",
+		],
+		required: ["output", "currentRevision"],
 	},
 	"workItems/getById": {
 		fields: [
@@ -146,7 +172,7 @@ export function compactReadFields(
 		: projection.fields;
 }
 
-const LIST_DESCRIPTION_CHARS = 300;
+const LIST_DESCRIPTION_CHARS = 160;
 
 /**
  * Full descriptions were 84% of a 50-row Work list (207,000 characters), more
@@ -161,6 +187,34 @@ export function shapeCompactList(
 	const projection = readProjection(tool);
 	if (!projection || projection.fields !== fields || !isRecord(content))
 		return content;
+
+	if (
+		tool.config?.endpoint === "dispatcherHealth/list" &&
+		Array.isArray(content.data)
+	) {
+		return {
+			...content,
+			data: content.data.map((row: unknown) => {
+				if (
+					!isRecord(row) ||
+					!isRecord(row.duty) ||
+					!Array.isArray(row.duty.providers)
+				)
+					return row;
+				return {
+					...row,
+					duty: {
+						...row.duty,
+						providers: row.duty.providers.map((provider: unknown) => {
+							if (!isRecord(provider)) return provider;
+							const { models: _models, ...status } = provider;
+							return status;
+						}),
+					},
+				};
+			}),
+		};
+	}
 
 	if (projection.list) {
 		const { key, description } = projection.list;
@@ -222,6 +276,18 @@ const directoryDetailSchema = {
 		'Defaults to "compact": ID, names, status, a one-line description and pagination. Archived rows appear after other rows on each page. Pass "full" for original records or use _fields to select exact fields from them.',
 };
 
+const outputDetailSchema = {
+	...detailSchema,
+	description:
+		'Defaults to the output, current content and any requested sheet values or link proof. Pass detail: "full" for revision access and author metadata.',
+};
+
+const healthDetailSchema = {
+	...detailSchema,
+	description:
+		'Defaults to lane and provider health. Pass detail: "full" for provider model lists.',
+};
+
 export function readSourceOutputSchema(tool: AppTool) {
 	const schema = tool.outputSchema;
 	return schema && (sourceOutputSchemas.get(schema) ?? schema);
@@ -236,7 +302,13 @@ export function readDetail(detail: unknown): "compact" | "full" | undefined {
 export function withReadDetail(tool: AppTool): AppTool {
 	const projection = readProjection(tool);
 	if (!projection || tool.config?._discoveryShard === true) return tool;
-	const detail = projection.list ? directoryDetailSchema : detailSchema;
+	const detail = projection.list
+		? directoryDetailSchema
+		: tool.config?.endpoint === "osWorkspaces/outputs/get"
+			? outputDetailSchema
+			: tool.config?.endpoint === "dispatcherHealth/list"
+				? healthDetailSchema
+				: detailSchema;
 	if (tool.inputSchema.properties.detail === detail) return tool;
 	const cached = projectedTools.get(tool);
 	if (cached) return cached;
@@ -251,7 +323,14 @@ export function withReadDetail(tool: AppTool): AppTool {
 					? full.properties[key]
 					: key === "events" || key === "data" || key === "items"
 						? { type: "array", items: { type: "object" } }
-						: { type: key === "truncated" ? "boolean" : "object" },
+						: {
+								type:
+									key === "truncated"
+										? "boolean"
+										: key === "reportedAt"
+											? "string"
+											: "object",
+							},
 			]),
 		),
 	};

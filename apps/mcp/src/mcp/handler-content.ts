@@ -20,7 +20,7 @@ const CHAR_COUNT_FORMAT = new Intl.NumberFormat("en-US");
  * hint that teaches the caller how to get a smaller result on the next call.
  * Display text only — structuredContent is never truncated here.
  */
-function truncateTextContent(text: string): string {
+export function truncateTextContent(text: string): string {
 	if (text.length <= MAX_TEXT_LENGTH) return text;
 	return `${text.slice(0, MAX_TEXT_LENGTH)}\n[Truncated: showing first ${CHAR_COUNT_FORMAT.format(MAX_TEXT_LENGTH)} of ${CHAR_COUNT_FORMAT.format(text.length)} chars. Narrow the query with this tool's pagination/filter parameters, or call it via Code Mode and select only the fields you need.]`;
 }
@@ -211,10 +211,11 @@ export function buildTextContent(
 	}
 	const { endpoint, transport } = ctx.config;
 	const compactWorkspaceResult =
-		transport === "rpc" &&
-		/^osWorkspaces\/(?:workspaces|workspacePreferences|resources|outputs)\//.test(
-			endpoint ?? "",
-		);
+		transport === "catalog" ||
+		(transport === "rpc" &&
+			/^osWorkspaces\/(?:workspaces|workspacePreferences|resources|outputs)\//.test(
+				endpoint ?? "",
+			));
 	return truncateTextContent(
 		JSON.stringify(result.data, null, compactWorkspaceResult ? undefined : 2) ??
 			"null",

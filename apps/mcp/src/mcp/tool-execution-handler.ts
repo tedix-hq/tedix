@@ -290,17 +290,23 @@ function prepareHandlerArguments(
 	// Released CLI operator views and the SessionStart hook consume full records.
 	const cliFullRead =
 		agent.callerIdentity?.cliVersion &&
-		(!executionId ||
+		((!executionId &&
+			!(
+				toolConfig.endpoint === "dispatcherHealth/list" &&
+				agent.callerIdentity.clientComponent === "dispatcher"
+			)) ||
+			toolConfig.endpoint === "osWorkspaces/outputs/get" ||
 			(toolConfig.endpoint === "hooks/readWorkBoundary" &&
 				agent.callerIdentity.clientComponent === "hook:session-start"));
-	// Older embedded Work clients filter visibility using metadata from the full list.
-	const embeddedWorkList =
-		toolConfig.endpoint === "workItems/list" &&
+	// Embedded clients consume existing API shapes.
+	const embeddedFullRead =
+		(toolConfig.endpoint === "workItems/list" ||
+			toolConfig.endpoint === "osWorkspaces/outputs/get") &&
 		typeof agent.requestMeta?.["tedix/embedded-session"] === "string";
 	const responseFields =
 		readResponseFields(effectiveArgs, projection !== undefined) ??
 		(detail === "full" ||
-		(detail === undefined && (cliFullRead || embeddedWorkList))
+		(detail === undefined && (cliFullRead || embeddedFullRead))
 			? undefined
 			: projection &&
 				compactReadFields(projection, toolConfig.endpoint, effectiveArgs));

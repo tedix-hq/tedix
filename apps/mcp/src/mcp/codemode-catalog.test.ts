@@ -1,6 +1,11 @@
 import { resolveProvider, type ResolvedProvider } from "@cloudflare/codemode";
+import {
+	CatalogueDescribeInputSchema,
+	CatalogueSearchInputSchema,
+} from "@tedix/api-contract/schemas/tools";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
+import { executeCatalogOperation } from "./codemode-catalog";
 import { createExecutionRefs } from "./codemode-credit-admission";
 import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import * as catalogHints from "./codemode-catalog-hints";
@@ -616,6 +621,100 @@ it("loads schemas from a compact gateway row only when search requests them", as
 		outputSchema: full.outputSchema,
 	});
 	expect(loadDiscoveryTool).toHaveBeenCalledTimes(1);
+});
+
+it("keeps native routing and requested schemas in compact catalog replies", async () => {
+	const entry = tool({
+		toolId: "garden__list_plants",
+		config: {
+			transport: "rpc",
+			endpoint: "garden/listPlants",
+			_aggregateNamespace: "garden",
+		},
+		schemaSource: "orpc",
+		schemaSourceRef: "garden/listPlants",
+		schemaSourceHash: "fixture-schema-hash",
+		schemaSyncedAt: "2026-12-01T00:00:00Z",
+		inputSchema: { type: "object", properties: { count: { type: "number" } } },
+		outputSchema: {
+			type: "object",
+			properties: {
+				plants: {
+					type: "array",
+					items: {
+						type: "object",
+						properties: {
+							name: { type: "string" },
+							waterEveryDays: { type: "number" },
+						},
+					},
+				},
+			},
+		},
+	});
+	const agent = contextFor([entry]);
+	const searchConfig = {
+		transport: "catalog",
+		endpoint: "catalog/search",
+	} as const;
+	const describeConfig = {
+		transport: "catalog",
+		endpoint: "catalog/describe",
+	} as const;
+	const searchInput = { query: "list plants", includeOutputSchema: true };
+	const lookup = { callable: "garden.list_plants" };
+	const page = await executeCatalogOperation(agent, searchConfig, searchInput);
+	const descriptor = await executeCatalogOperation(
+		agent,
+		describeConfig,
+		lookup,
+	);
+	const fullPage = (await executeCatalogOperation(
+		agent,
+		searchConfig,
+		CatalogueSearchInputSchema.parse({
+			...searchInput,
+			detail: "full",
+		}),
+	)) as Record<string, unknown>;
+	const fullDescriptor = (await executeCatalogOperation(
+		agent,
+		describeConfig,
+		CatalogueDescribeInputSchema.parse({
+			...lookup,
+			detail: "full",
+		}),
+	)) as Record<string, unknown>;
+	const { resultType, ...schemas } = fullDescriptor;
+	expect(fullPage.namespaces).toHaveProperty("garden.list_plants");
+	expect(fullPage.results).toContainEqual(
+		expect.objectContaining({
+			callable: lookup.callable,
+			outputSchema: entry.outputSchema,
+		}),
+	);
+	expect(page).toMatchObject({
+		results: fullPage.results,
+		meta: { pagination: (fullPage.meta as Record<string, unknown>).pagination },
+	});
+	expect(page).not.toHaveProperty("namespaces");
+	expect(resultType).toContain("waterEveryDays");
+	expect(descriptor).toEqual(schemas);
+	expect(descriptor).toMatchObject({
+		callable: lookup.callable,
+		schemaFreshness: { sourceRef: entry.schemaSourceRef },
+		outputSchema: entry.outputSchema,
+	});
+	expect(
+		await executeCatalogOperation(
+			agent,
+			describeConfig,
+			CatalogueDescribeInputSchema.parse({
+				...lookup,
+				includeOutputSchema: false,
+			}),
+		),
+	).toMatchObject({ resultType });
 });
 
 it("verifies both discovery roles without exposing staff rows to the executor", async () => {

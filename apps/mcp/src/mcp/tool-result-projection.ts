@@ -10,11 +10,12 @@ import {
 	selectResponseFields,
 } from "./field-selection";
 import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
+import { truncateTextContent } from "./handler-content";
 import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
 } from "./os-gadget-task-identity";
-import { shapeCompactList } from "./read-detail";
+import { readProjection, shapeCompactList } from "./read-detail";
 import type { AppTool, ServerContext } from "./server-context";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { maskResultText, maskResultValue } from "./tool-result-masking";
@@ -238,10 +239,13 @@ export function projectToolResultContent(
 				responseBytesAfter: getJsonSize(selected),
 			};
 		}
-		if (fieldSelection || selected !== fullContent)
+		if (fieldSelection || selected !== fullContent) {
 			textContent = JSON.stringify(
 				themeSource === undefined ? selected : sanitizeUntrustedValue(selected),
 			);
+			if (responseFields === readProjection(tool)?.fields && responseFields)
+				textContent = truncateTextContent(textContent);
+		}
 	}
 	return {
 		selectedContent,

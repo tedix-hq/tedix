@@ -76,9 +76,11 @@ TypeScript declaration with the description as JSDoc, `interface Input` with
 field docs, and `type Output` (marked advisory when inferred). It comes from
 `buildToolDeclaration` in `packages/mcp-shared/src/compact-types.ts`, the same
 bounded walker that renders `resultType`.
-The native `catalog/describe` transport retains its full descriptor
-for existing clients; the CLI explicitly fetches output schemas through
-`catalog/search` with `includeOutputSchema: true` for result validation.
+Native `catalog/describe` includes both JSON schemas by default. Use
+`includeOutputSchema: false` to read the compact result type instead of the
+output schema, or `detail: "full"` to get both. Native `catalog/search`
+returns ranked `results` and pagination; `detail: "full"` restores the
+namespace index.
 
 The 6am tool test samples successful MCP results before truncation, using the
 same result unwrapping as Code Mode. Installed catalog tool rows without a

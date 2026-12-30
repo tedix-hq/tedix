@@ -57,6 +57,7 @@ export const CatalogueSearchInputSchema = z
 		includeParameters: z.boolean().optional(),
 		includeOutputSchema: z.boolean().optional(),
 		includeMetadata: z.boolean().optional(),
+		detail: z.enum(["compact", "full"]).optional(),
 	})
 	.strict();
 export const CatalogueDescribeInputSchema = z
@@ -64,6 +65,8 @@ export const CatalogueDescribeInputSchema = z
 		callable: z
 			.string()
 			.regex(/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/),
+		detail: z.enum(["compact", "full"]).optional(),
+		includeOutputSchema: z.boolean().optional(),
 	})
 	.strict();
 export const CatalogueSearchInputJsonSchema = z.toJSONSchema(

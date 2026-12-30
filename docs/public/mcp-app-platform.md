@@ -437,7 +437,9 @@ Every Code Mode organization gateway offers two built-in tools:
 one call. Only these built-ins use the `catalog` transport; the gateway ignores
 stored tools with `transport: "catalog"`. Search accepts query, namespace,
 bounded paging, and schema inclusion options; describe accepts an exact
-`namespace.tool` callable. These operations use the same request-local tool
+`namespace.tool` callable. Read search matches from `results` and page using
+`meta.pagination`. Pass `detail: "full"` for the additional namespace index.
+These operations use the same request-local tool
 discovery as Code Mode without creating a separate isolated tool runner.
 Discovery reports whether a tool is authorized to run; it does not grant
 permission.
@@ -447,9 +449,11 @@ schema, description and annotations. Output schemas are omitted by default to
 keep the result small. Use
 `discover.describe({ callable: "namespace.tool", includeOutputSchema: true })`
 when you need the output schema. Add `format: "ts"` to get the tool as one
-TypeScript declaration (its inputs and result type) instead of JSON. The native `catalog/describe` transport retains
-its full descriptor for existing clients. Native CLI Work commands explicitly
-request output schemas through catalog search and validate results against them.
+TypeScript declaration (its inputs and result type) instead of JSON. Native
+`catalog/describe` includes the input and output schemas by default. Pass
+`includeOutputSchema: false` for the input schema and a compact result type,
+or `detail: "full"` for the schemas and the rendered result type together.
+Native CLI Work commands validate results against the output schema.
 
 Both tools need `mcp:catalog.read`, which organization members get with app
 read access. Gateway `toolScopes` cannot change that. Search only reveals tool
