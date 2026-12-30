@@ -203,6 +203,18 @@ function libraryConditions(
 		"workspaceId" | "kind" | "status"
 	>,
 ) {
+	const inArchivedWorkspace = exists(
+		db
+			.select({ id: osWorkspaces.id })
+			.from(osWorkspaces)
+			.where(
+				and(
+					eq(osWorkspaces.organizationId, params.organizationId),
+					eq(osWorkspaces.id, workspaceOutputIndex.workspaceId),
+					eq(osWorkspaces.status, "archived"),
+				),
+			),
+	);
 	return [
 		eq(workspaceOutputIndex.organizationId, params.organizationId),
 		eq(workspaceOutputIndex.isCurrent, 1),
@@ -222,9 +234,16 @@ function libraryConditions(
 		options.kind
 			? eq(workspaceOutputIndex.outputKind, options.kind)
 			: undefined,
-		options.status
-			? eq(workspaceOutputIndex.status, options.status)
-			: undefined,
+		options.status === "active" && !options.workspaceId
+			? and(
+					eq(workspaceOutputIndex.status, "active"),
+					sql`not ${inArchivedWorkspace}`,
+				)
+			: options.status === "archived" && !options.workspaceId
+				? or(eq(workspaceOutputIndex.status, "archived"), inArchivedWorkspace)
+				: options.status
+					? eq(workspaceOutputIndex.status, options.status)
+					: undefined,
 	];
 }
 
@@ -345,8 +364,9 @@ export async function listWorkspaceOutputMakers(
 
 /**
  * Current-revision rows for the output library and search, newest archive
- * first in the Archived view and newest change first otherwise. An output whose
- * workspace is archived stays listed.
+ * first in the Archived view and newest change first otherwise. Org-wide active
+ * and archived views follow the workspace lifecycle; workspace-scoped reads
+ * keep listing their outputs by output status.
  */
 export async function listWorkspaceOutputLibrary(
 	db: DbQueryClient,

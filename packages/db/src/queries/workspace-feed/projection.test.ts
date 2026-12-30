@@ -254,6 +254,56 @@ describe("workspace feed", () => {
 			).toEqual([]);
 		});
 
+		it("moves files of archived workspaces from the org-wide active list to Archived", async () => {
+			const db = await fixture();
+			await applyWorkspaceChangeEvents(db, [
+				event(1, {
+					summary: { title: "Archived workspace file", outputKind: "document" },
+				}),
+			]);
+			const access = { organizationId: ORG, viewer };
+
+			await db
+				.update(osWorkspaces)
+				.set({ status: "archived" })
+				.where(
+					and(eq(osWorkspaces.organizationId, ORG), eq(osWorkspaces.id, WS)),
+				);
+
+			expect(
+				await listWorkspaceOutputLibrary(db, access, { status: "active" }),
+			).toEqual([]);
+			expect(
+				await listWorkspaceOutputLibrary(db, access, { status: "archived" }),
+			).toMatchObject([
+				{
+					index: { outputId: OUTPUT, status: "active" },
+					workspace: { id: WS, status: "archived" },
+				},
+			]);
+			// The archived workspace can still show its active files when opened.
+			expect(
+				await listWorkspaceOutputLibrary(db, access, {
+					workspaceId: WS,
+					status: "active",
+				}),
+			).toHaveLength(1);
+
+			await db
+				.update(osWorkspaces)
+				.set({ status: "active" })
+				.where(
+					and(eq(osWorkspaces.organizationId, ORG), eq(osWorkspaces.id, WS)),
+				);
+
+			expect(
+				await listWorkspaceOutputLibrary(db, access, { status: "active" }),
+			).toHaveLength(1);
+			expect(
+				await listWorkspaceOutputLibrary(db, access, { status: "archived" }),
+			).toEqual([]);
+		});
+
 		it("projects an output through create, revise and rename", async () => {
 			const db = await fixture();
 			const first = await applyWorkspaceChangeEvents(db, [
