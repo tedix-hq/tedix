@@ -69,6 +69,32 @@ describe("buildOutputsWebMcpTools", () => {
 		expect(outputsApi.patchDocument).not.toHaveBeenCalled();
 		expect(outputsApi.setSheetRange).not.toHaveBeenCalled();
 	});
+
+	it("lets an agent change only page orientation through patch_document", async () => {
+		outputsApi.patchDocument.mockResolvedValueOnce({
+			revision: {
+				revision: 2,
+				content: {
+					kind: "document",
+					blocks: [],
+					appearance: { look: { orientation: "landscape" } },
+				},
+			},
+		});
+		const { byName } = tools();
+		const result = await byName.get("patch_document")!.execute({
+			outputId: OUTPUT_ID,
+			expectedRevision: 1,
+			orientation: "landscape",
+		});
+		expect(result.isError).not.toBe(true);
+		expect(outputsApi.patchDocument).toHaveBeenCalledWith({
+			outputId: OUTPUT_ID,
+			expectedRevision: 1,
+			orientation: "landscape",
+			ops: [],
+		});
+	});
 });
 
 describe("markdown round trip", () => {

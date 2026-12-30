@@ -546,7 +546,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/document/patch",
 			summary: "Patch a Tedix OS document output block-by-block",
 			description:
-				"Patch ordered document blocks. Indices follow earlier operations. Rebuilds rich text, keeps file previews and stores embedded images.",
+				"Patch ordered document blocks or set the page orientation for the whole document. To change only orientation, omit ops. Indices follow earlier operations. Keeps file previews and stores embedded images.",
 		})
 		.input(patchDocumentInput)
 		.output(editOutputResult),

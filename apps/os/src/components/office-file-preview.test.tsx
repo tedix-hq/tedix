@@ -326,6 +326,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			endnotes: 1,
 			pictures: 0,
 			mergedRanges: 1,
+			mixedPageOrientation: 1,
 			bookmarkLinks: 1,
 			unsupportedLinks: 2,
 		},
@@ -410,6 +411,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		);
 		expect(notice?.textContent).toContain("total page count");
 		expect(notice?.textContent).toContain("first page changes");
+		expect(notice?.textContent).toContain(
+			"The copy uses portrait for every page.",
+		);
 		expect(notice?.textContent).toContain("fonts and table styles");
 		expect(notice?.textContent).toContain(
 			"Comments aren’t included in Word exports.",

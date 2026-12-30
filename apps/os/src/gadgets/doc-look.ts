@@ -41,6 +41,7 @@ const INK = "#1a1a1a";
 // A letterhead is made for white paper, also in the dark theme.
 const css = `${DOCUMENT_LETTER_CSS}
 .doc-page[data-look]{--bg:#fff;--fg:${INK};--mut:#6b6b6b;--card:#fff;--line:#1a1a1a14;--edge:#1a1a1a26;--hov:#1a1a1a0e;--act:#1a1a1a16;background:#fff;color:var(--fg);color-scheme:light;padding-top:44px;box-shadow:0 0 0 1px #0000000f}
+.doc-page[data-landscape]{max-width:calc(980px + 2*clamp(20px,5.5vw,52px))}
 .doc-page[data-look][data-look-editable] :is(.doc-letterhead,.doc-letterfoot){cursor:pointer}
 .doc-page .doc-letterhead img{max-width:60%}
 .doc-field{background:color-mix(in srgb,#f5c400 26%,transparent);border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,#b98900 45%,transparent);padding:0 2px;cursor:pointer}.doc-field-code{font-size:0}
@@ -287,6 +288,10 @@ export function mountDocLook(options: {
 		if (drawn === text) return;
 		drawn = text;
 		page.toggleAttribute("data-look", !!current);
+		page.toggleAttribute(
+			"data-landscape",
+			current?.orientation === "landscape",
+		);
 		page.toggleAttribute("data-look-editable", editable && workspace);
 		lookStyle.textContent = documentLookCss(
 			current,
@@ -741,7 +746,22 @@ export function mountDocLook(options: {
 			}
 		}
 
-		heading("Page margins", "In millimeters, in print, PDF and Word.");
+		heading("Page", "For the whole document in print, PDF and Word.");
+		const orientation = choose(
+			panel,
+			"Orientation",
+			[
+				["portrait", "Portrait"],
+				["landscape", "Landscape"],
+			],
+			current?.orientation ?? "portrait",
+		);
+		orientation.onchange = () =>
+			change({
+				orientation:
+					orientation.value === "landscape" ? "landscape" : "portrait",
+			});
+		heading("Page margins", "In millimeters.");
 		const margins = row();
 		for (const side of ["top", "right", "bottom", "left"] as const)
 			number(

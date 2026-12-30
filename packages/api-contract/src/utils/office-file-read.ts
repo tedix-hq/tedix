@@ -209,6 +209,7 @@ export type OfficeFileContent = {
 			| "firstPageFooter"
 			| "pageTotals"
 			| "footerLayout"
+			| "mixedPageOrientation"
 			| "mergedRanges"
 			| "pictures"
 			| "charts"

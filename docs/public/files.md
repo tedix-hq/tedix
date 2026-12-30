@@ -165,6 +165,10 @@ copy’s letterhead. The letterhead appears in the Tedix document, in PDF and
 in Word exports. Header page numbers and hidden text stay out. Tedix tells
 you if it leaves out other headers, watermarks or part of the letterhead.
 
+A Word file with only landscape pages keeps landscape in its editable copy,
+PDF and Word exports. If the file mixes portrait and landscape, Tedix tells
+you before copying that all pages in the copy will be portrait.
+
 A PowerPoint copy keeps web and email links on text boxes, shapes and
 pictures. If a box has several links, the first supported address applies to
 the whole box. Tedix lists omitted links, comments, SmartArt drawings, video
@@ -286,6 +290,8 @@ offers you already sent stay as they were; choose the look again to update one.
 The look shows on screen, in print, in a PDF and in Word. In Word the letterhead
 and the foot are Word's own header and footer, and the headings are its styles.
 A document with a letterhead is always shown on white paper.
+In **Company look → Page**, choose **Portrait** or **Landscape** for the
+whole document. You can also ask an agent to change the page orientation.
 
 ## Write from a template
 
@@ -335,8 +341,10 @@ directions.
 
 Word text colors, highlights, quotes, nested bullets, numbered sub-lists
 and supported inline pictures in table cells stay in the copy and in Word
-exports. Numbered lists use Tedix’s numbering style; some custom list labels
-and lists inside table cells are kept as text.
+exports. Built-in Word styles such as **List Bullet 2** and **List Number 2**
+nest under the preceding list item, including styles based on them. Numbered
+lists use Tedix’s numbering style; some custom list labels and lists inside
+table cells are kept as text.
 
 ## Suggest changes to a document
 

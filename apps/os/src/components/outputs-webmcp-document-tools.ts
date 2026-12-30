@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-output-document";
+import {
+	OsDocumentBlockSchema,
+	OsDocumentLookSchema,
+} from "@tedix/api-contract/schemas/os-output-document";
 import {
 	blocksFromRichText,
 	markdownDocument,
@@ -92,8 +95,8 @@ const PATCH_DOCUMENT_SCHEMA = deriveToolSchema(
 	{
 		// `ops` is remapped: the tool accepts the simplified block vocabulary
 		// ({ kind, text/items }) and converts via simplifiedBlockToDocumentBlock.
-		pick: ["outputId", "expectedRevision", "note"],
-		require: ["ops", "expectedRevision"],
+		pick: ["outputId", "expectedRevision", "note", "orientation"],
+		require: ["expectedRevision"],
 		override: {
 			outputId: { description: "Document output id." },
 			expectedRevision: { description: EXPECTED_REVISION_DESCRIPTION },
@@ -102,10 +105,9 @@ const PATCH_DOCUMENT_SCHEMA = deriveToolSchema(
 		extra: {
 			ops: {
 				type: "array",
-				minItems: 1,
 				maxItems: MAX_PATCH_OPS,
 				description:
-					"Ordered edits to the evolving block list: insert at 0..length; replace or delete at existing indices, for example index 0 for the first block.",
+					"Ordered edits to the evolving block list: insert at 0..length; replace or delete at existing indices. Omit when only changing orientation.",
 				items: {
 					oneOf: [
 						{
@@ -239,7 +241,7 @@ export function buildDocumentTools(deps: OutputsWebMcpDeps): WebMcpToolDef[] {
 			untrustedContentHint: false,
 			consequentialHint: true,
 		},
-		description: `Edit selected document blocks with ordered insert/replace/delete operations in one saved revision; read_output first for block indices and expectedRevision. ${WORKSPACE_DRAFT_GUIDANCE}`,
+		description: `Edit selected document blocks or change the whole document’s page orientation in one saved revision; read_output first for expectedRevision and any block indices. ${WORKSPACE_DRAFT_GUIDANCE}`,
 		inputSchema: PATCH_DOCUMENT_SCHEMA,
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
@@ -249,7 +251,17 @@ export function buildDocumentTools(deps: OutputsWebMcpDeps): WebMcpToolDef[] {
 				if (expectedRevision === null) {
 					return webMcpError(MISSING_EXPECTED_REVISION);
 				}
-				const ops = parseDocumentOps(args["ops"]);
+				const orientation = OsDocumentLookSchema.shape.orientation.safeParse(
+					args["orientation"],
+				);
+				if (!orientation.success)
+					return webMcpError("orientation must be portrait or landscape");
+				const rawOps = args["ops"];
+				const ops =
+					orientation.data &&
+					(rawOps === undefined || (Array.isArray(rawOps) && !rawOps.length))
+						? []
+						: parseDocumentOps(rawOps);
 				if (typeof ops === "string") return webMcpError(ops);
 				const note = optionalString(args["note"])?.trim();
 				const runtime = await loadRuntime();
@@ -258,6 +270,7 @@ export function buildDocumentTools(deps: OutputsWebMcpDeps): WebMcpToolDef[] {
 						outputId,
 						ops,
 						expectedRevision,
+						...(orientation.data ? { orientation: orientation.data } : {}),
 						...(note ? { note } : {}),
 					},
 					...clientOptions(executeOptions),
@@ -275,7 +288,12 @@ export function buildDocumentTools(deps: OutputsWebMcpDeps): WebMcpToolDef[] {
 						...refreshStatus,
 						opsApplied: ops.length,
 						...(content.kind === "document"
-							? { blockCount: content.blocks.length }
+							? {
+									blockCount: content.blocks.length,
+									...(orientation.data && {
+										orientation: content.appearance?.look?.orientation,
+									}),
+								}
 							: {}),
 					},
 					outputDeepLink(outputId),

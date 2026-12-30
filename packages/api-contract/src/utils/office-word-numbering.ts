@@ -73,6 +73,8 @@ interface Level {
 	legal: boolean;
 }
 
+type BuiltinListStyle = { format: "bullet" | "number"; level: number };
+
 function levelDefinition(
 	level: XmlElement | undefined,
 	override: XmlElement | undefined,
@@ -115,6 +117,7 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 		string,
 		{ id: string; style: string } | undefined
 	>();
+	const listStyles = new Map<string, BuiltinListStyle | undefined>();
 	const abstracts = indexBy(
 		childElements(numberingRoot, "abstractNum"),
 		"abstractNumId",
@@ -164,6 +167,32 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 		return result;
 	}
 
+	function builtinListStyle(styleId: string) {
+		const visited = new Set<string>();
+		let current: string | undefined = styleId;
+		let result: BuiltinListStyle | undefined;
+		while (current && !visited.has(current)) {
+			if (listStyles.has(current)) {
+				result = listStyles.get(current);
+				break;
+			}
+			visited.add(current);
+			const style = stylesById.get(current);
+			const name = value(style, "name") ?? current;
+			const match = /^list\s*(bullet|number)(?:\s*([2-5]))?$/i.exec(name);
+			if (match) {
+				result = {
+					format: match[1]?.toLowerCase() === "bullet" ? "bullet" : "number",
+					level: Number(match[2] ?? 1) - 1,
+				};
+				break;
+			}
+			current = value(style, "basedOn");
+		}
+		for (const id of visited) listStyles.set(id, result);
+		return result;
+	}
+
 	return (paragraph: XmlElement) => {
 		const properties = firstChild(paragraph, "pPr");
 		const styleId =
@@ -193,8 +222,17 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 		for (let next = index + 1; next < list.levels.length; next++)
 			if (list.levels[next]?.restart === index) list.counts[next] = undefined;
 		if (level.format === "none" || !level.text) return;
+		// Word's built-in sub-list styles can use separate numbering instances
+		// at level zero. Keep that instance for labels and counters, and use the
+		// style's level for the editable list structure.
+		const builtIn =
+			index === 0 && styleId ? builtinListStyle(styleId) : undefined;
+		const nativeLevel =
+			builtIn?.format === (level.format === "bullet" ? "bullet" : "number")
+				? builtIn.level
+				: index;
 		if (level.format === "bullet")
-			return { label: "•", native: { id, level: index, label: "•" } };
+			return { label: "•", native: { id, level: nativeLevel, label: "•" } };
 		const label = level.text
 			.replace(/%([1-9])/g, (_, digit: string) => {
 				const referenced = Number(digit) - 1;
@@ -211,7 +249,7 @@ export function wordNumbering(styles: XmlElement, numbering: XmlElement) {
 			...(level.text.includes(`%${index + 1}`) &&
 			number > 0 &&
 			number <= 2_147_483_647
-				? { native: { id, level: index, label, number } }
+				? { native: { id, level: nativeLevel, label, number } }
 				: {}),
 		};
 	};

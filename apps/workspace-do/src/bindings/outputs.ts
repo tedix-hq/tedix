@@ -12,6 +12,7 @@ import {
 	OsOutputContentInputSchema,
 	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { OsDocumentLookSchema } from "@tedix/api-contract/schemas/os-output-document";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
@@ -391,19 +392,29 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			expectedRevision: number;
 			ops?: unknown;
 			lookOutputId?: string;
+			orientation?: "portrait" | "landscape";
 		}) => {
 			const output = await readDocument(input);
+			const orientation = parseInput(
+				OsDocumentLookSchema.shape.orientation,
+				input.orientation,
+			);
 			const look = input.lookOutputId
 				? await savedLook(input.lookOutputId)
 				: undefined;
 			const edited =
-				look && (!input.ops || (input.ops as unknown[]).length === 0)
+				(look || orientation) &&
+				(input.ops === undefined ||
+					(Array.isArray(input.ops) && input.ops.length === 0))
 					? output.content
 					: applyDocumentBlockPatch(output.content, input.ops);
+			const next = look ? withDocumentLook(edited, look) : edited;
 			return data.reviseOutput({
 				outputId: input.outputId,
 				expectedRevision: input.expectedRevision,
-				content: look ? withDocumentLook(edited, look) : edited,
+				content: orientation
+					? withDocumentLook(next, { ...next.appearance?.look, orientation })
+					: next,
 				actorId: deps.actor.id,
 			});
 		},

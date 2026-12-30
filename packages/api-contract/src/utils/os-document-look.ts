@@ -66,12 +66,18 @@ export function lookMargins(look: OsDocumentLook | undefined) {
 	};
 }
 
+/** A4 paper dimensions in millimeters. */
+export function a4PageSize(landscape: boolean) {
+	return landscape ? { width: A4.height, height: A4.width } : A4;
+}
+
 /** The part of the paper that text can use. */
 export function documentTextArea(look: OsDocumentLook | undefined) {
 	const { top, right, bottom, left } = lookMargins(look);
+	const { width, height } = a4PageSize(look?.orientation === "landscape");
 	return {
-		width: `${A4.width - left - right}mm`,
-		height: `${A4.height - top - bottom}mm`,
+		width: `${width - left - right}mm`,
+		height: `${height - top - bottom}mm`,
 	};
 }
 
@@ -127,7 +133,7 @@ export function documentPageCss(
 	const number = columns.length ? "@bottom-right-corner" : "@bottom-right";
 	return [
 		look
-			? `@page{size:A4;margin:${top}mm ${right}mm ${bottom}mm ${left}mm}`
+			? `@page{size:A4${look.orientation === "landscape" ? " landscape" : ""};margin:${top}mm ${right}mm ${bottom}mm ${left}mm}`
 			: "",
 		columns.length
 			? `@page{${["left", "center", "right"]

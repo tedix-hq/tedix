@@ -271,9 +271,15 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 				"Document output carries a non-document current revision body",
 			);
 		}
-		let next: Extract<OsOutputContent, { kind: "document" }>;
+		const { ops, orientation } = input;
+		if (!ops.length && !input.lookOutputId && !orientation)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Send ops, lookOutputId or orientation",
+			);
+		let next = content;
 		try {
-			next = applyDocumentBlockPatch(content, input.ops);
+			if (ops.length) next = applyDocumentBlockPatch(content, ops);
 		} catch (error) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -289,8 +295,9 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 			);
 			next = withDocumentLook(next, saved.look);
 			lookAccess = saved.accessEnvelope;
-		} else if (!input.ops.length)
-			throw createError(ErrorCodes.BAD_REQUEST, "Send ops or lookOutputId");
+		}
+		if (orientation)
+			next = withDocumentLook(next, { ...next.appearance?.look, orientation });
 		lap("editMs");
 		const saved = await persistEditedOutputRevision(
 			context,

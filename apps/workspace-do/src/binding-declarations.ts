@@ -35,8 +35,8 @@ type DocumentBlock = { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "tableOfContents" }
   | { type: "table"; headers:string[]; rows: string[][]; align?:Array<"left" | "center" | "right" | null>; widths?:number[] }
   | { type: "code"; language?: string; text: string };
-/** Preserve richText/file fields when replacing a body; edit() rebuilds rich text from semantic blocks. */
-interface DocumentContent { kind:"document"; blocks:DocumentBlock[]; richText?:{type:"doc";content:unknown[]}; file?:{workspaceId:string;resourceId:string} }
+/** Preserve richText, file and appearance when replacing a body. Use edit() to change orientation on its own. */
+interface DocumentContent { kind:"document"; blocks:DocumentBlock[]; richText?:{type:"doc";content:unknown[]}; file?:{workspaceId:string;resourceId:string}; appearance?:{look?:{orientation?:"portrait"|"landscape"}} }
 interface DocumentDetail extends OutputSummary {content:DocumentContent; fileText?: UploadedFileText}
 type SheetCell = string | number | boolean | null;
 type OutputContent =

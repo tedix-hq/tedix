@@ -2749,6 +2749,36 @@ describe("output patch verbs", () => {
 		});
 	});
 
+	it("changes just a document's page orientation through the document patch operation", async () => {
+		const { output, revision } = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "document",
+			title: "Wide tables",
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "**Keep this text**" }],
+				appearance: {
+					typeface: "sans",
+					wide: false,
+					look: { letterhead: "7 Dock Road" },
+				},
+			},
+		});
+		await c.org1.outputs.patchDocument({
+			outputId: output.id,
+			expectedRevision: revision.revision,
+			orientation: "landscape",
+		});
+		expect((await current(c.org1, output.id)).content).toMatchObject({
+			...revision.content,
+			appearance: {
+				typeface: "sans",
+				wide: false,
+				look: { letterhead: "7 Dock Road", orientation: "landscape" },
+			},
+		});
+	});
+
 	it("keeps a large sheet's cell saves, history, restore and CSV export", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const content = {

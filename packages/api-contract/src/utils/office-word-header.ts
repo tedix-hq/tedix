@@ -91,23 +91,28 @@ function logoPosition(
 	return align === "center" || align === "right" ? align : "left";
 }
 
+export function wordSections(body: XmlElement) {
+	// A paragraph's sectPr ends a section. The body-level one ends the last.
+	const sections: XmlElement[] = [];
+	for (const paragraph of descendants(body, "p")) {
+		const properties = firstChild(paragraph, "pPr");
+		const section = properties && firstChild(properties, "sectPr");
+		if (section) sections.push(section);
+	}
+	const last = firstChild(body, "sectPr");
+	if (last) sections.push(last);
+	return sections;
+}
+
 /** Only the header visible on page one can become the document's letterhead. */
 export async function wordHeader(
-	body: XmlElement,
+	sections: XmlElement[],
 	zip: ZipReader,
 	rels: ReturnType<typeof relationships>,
 	styles: XmlElement,
 	pictures: ReturnType<typeof officePictureReader>,
 	recoveredHeader?: string,
 ) {
-	// A paragraph's sectPr ends a section. The body-level one ends the last.
-	const sections = childElements(body).flatMap((node) => {
-		const properties = firstChild(node, "pPr");
-		const section = properties && firstChild(properties, "sectPr");
-		return section ? [section] : [];
-	});
-	const last = firstChild(body, "sectPr");
-	if (last) sections.push(last);
 	const [first] = sections;
 	if (!first) return;
 	const refs = sections.flatMap((section) =>

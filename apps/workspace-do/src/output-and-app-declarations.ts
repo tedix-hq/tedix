@@ -17,8 +17,8 @@ interface Documents {
   read(input: { outputId: string }): Promise<DocumentDetail>;
   /** Replaces content. Applied at once in Auto (the person can undo it); in the asking modes it is staged and returns the staged document with a "staged" note. */
   replace(input: { outputId: string; expectedRevision: number; content: DocumentContent }): Promise<DocumentDetail>;
-  /** Applies ordered block edits. Applied at once in Auto, staged in the asking modes; an edit with a delete op waits for the person's approval. Pass lookOutputId from listSaved to change the document's look; its text stays, and ops may be empty. */
-  edit(input: { outputId: string; expectedRevision: number; lookOutputId?: string; ops: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
+  /** Applies ordered block edits. Applied at once in Auto, staged in the asking modes; an edit with a delete op waits for the person's approval. Pass lookOutputId from listSaved to change the document's look, or orientation for the whole document in print, PDF and Word. Omit ops to change only the look or orientation. */
+  edit(input: { outputId: string; expectedRevision: number; lookOutputId?: string; orientation?: "portrait" | "landscape"; ops?: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
 }`.trim(),
 	outputs: `
 /** Documents, sheets and presentations that belong to this workspace. */

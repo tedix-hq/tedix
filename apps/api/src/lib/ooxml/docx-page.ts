@@ -1,6 +1,7 @@
 import type { OsDocumentAppearance } from "@tedix/api-contract/schemas/os-output-document";
 import { WORD_FOOTER_BOOKMARK } from "@tedix/api-contract/utils/office-file-format";
 import {
+	a4PageSize,
 	lookFooter,
 	lookMargins,
 } from "@tedix/api-contract/utils/os-document-look";
@@ -13,23 +14,29 @@ const twips = (millimeters: number) => Math.round((millimeters * 1440) / 25.4);
 
 /** The paper and its margins, in twips: A4 with a company's look. */
 export function pageSize(appearance: OsDocumentAppearance | undefined) {
-	const wide = appearance?.wide === true;
-	const side = wide ? 540 : 810;
-	if (!appearance?.look)
+	const look = appearance?.look;
+	// Older Word exports used Full width for landscape before it had its own setting.
+	const landscape = look?.orientation
+		? look.orientation === "landscape"
+		: appearance?.wide === true;
+	if (!look) {
+		const side = landscape ? 540 : 810;
 		return {
-			wide,
-			width: wide ? 15840 : 12240,
-			height: wide ? 12240 : 15840,
+			landscape,
+			width: landscape ? 15840 : 12240,
+			height: landscape ? 12240 : 15840,
 			top: 810,
 			right: side,
 			bottom: 810,
 			left: side,
 		};
-	const margins = lookMargins(appearance.look);
+	}
+	const margins = lookMargins(look);
+	const { width, height } = a4PageSize(landscape);
 	return {
-		wide,
-		width: wide ? 16838 : 11906,
-		height: wide ? 11906 : 16838,
+		landscape,
+		width: twips(width),
+		height: twips(height),
 		top: twips(margins.top),
 		right: twips(margins.right),
 		bottom: twips(margins.bottom),
@@ -170,7 +177,7 @@ export function pageParts(
 	}
 	const hasFooter = company.length > 0 || Boolean(footerRuns || pageNumbers);
 	const sectionXml =
-		`<w:sectPr>${references.join("")}<w:pgSz w:w="${size.width}" w:h="${size.height}"${size.wide ? ' w:orient="landscape"' : ""}/>` +
+		`<w:sectPr>${references.join("")}<w:pgSz w:w="${size.width}" w:h="${size.height}"${size.landscape ? ' w:orient="landscape"' : ""}/>` +
 		`<w:pgMar w:top="${size.top}" w:right="${size.right}" w:bottom="${size.bottom}" w:left="${size.left}" w:header="${letterhead ? Math.min(size.top, 720) : 720}" w:footer="${hasFooter ? 360 : 720}" w:gutter="0"/>${references.length ? "<w:titlePg/>" : ""}</w:sectPr>`;
 	return { sectionXml, parts, links, contentTypes };
 }

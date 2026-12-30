@@ -34,7 +34,7 @@ import {
 } from "../schemas/os-output-presentation";
 import { emptyWordField } from "./office-word-field";
 import { wordFooter } from "./office-word-footer";
-import { wordHeader } from "./office-word-header";
+import { wordHeader, wordSections } from "./office-word-header";
 import { wordNumbering } from "./office-word-numbering";
 import { wordColors } from "./office-word-colors";
 import {
@@ -653,6 +653,15 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 	};
 }
 
+function landscapeSection(section: XmlElement) {
+	const size = firstChild(section, "pgSz");
+	if (!size) return false;
+	const orientation = attr(size, "orient");
+	return orientation
+		? orientation === "landscape"
+		: Number(attr(size, "w")) > Number(attr(size, "h"));
+}
+
 export async function readDocx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "blocks">,
@@ -697,17 +706,24 @@ export async function readDocx(
 	const footer =
 		forEditableCopy && body ? await wordFooter(body, zip, rels) : undefined;
 	const proposedBody = body && projectWordRevisions(body);
-	const header =
-		forEditableCopy && proposedBody
-			? await wordHeader(
-					proposedBody,
-					zip,
-					rels,
-					styles,
-					officePictureReader(zip),
-					footer?.recoveredHeader,
-				)
-			: undefined;
+	const sections =
+		forEditableCopy && proposedBody ? wordSections(proposedBody) : [];
+	const landscapeSections = sections.filter(landscapeSection).length;
+	const landscape =
+		landscapeSections > 0 &&
+		landscapeSections === sections.length &&
+		// A section break without a final sectPr leaves a default last section.
+		Boolean(proposedBody && firstChild(proposedBody, "sectPr"));
+	const header = sections.length
+		? await wordHeader(
+				sections,
+				zip,
+				rels,
+				styles,
+				officePictureReader(zip),
+				footer?.recoveredHeader,
+			)
+		: undefined;
 	const logoBytes = header?.look?.logo?.src.length ?? 0;
 	const proposedPictures = forEditableCopy
 		? officePictureReader(zip, logoBytes)
@@ -762,9 +778,16 @@ export async function readDocx(
 					targets,
 				)
 			: undefined;
-	const wordAppearance = header?.look
-		? { ...footer?.appearance, look: header.look }
-		: footer?.appearance;
+	const wordAppearance =
+		header?.look || landscape
+			? {
+					...footer?.appearance,
+					look: {
+						...header?.look,
+						...(landscape ? { orientation: "landscape" as const } : {}),
+					},
+				}
+			: footer?.appearance;
 	const copyLosses =
 		forEditableCopy && body
 			? {
@@ -772,6 +795,9 @@ export async function readDocx(
 					...footer?.losses,
 					...header?.losses,
 					...(tracked?.linkLosses ?? linkLosses),
+					...(!landscape && landscapeSections
+						? { mixedPageOrientation: landscapeSections }
+						: {}),
 					hidden: shown?.hidden ?? 0,
 					textBoxes: shown?.textBoxes ?? 0,
 					listItems: Math.max(listItems, previous?.listItems ?? 0),

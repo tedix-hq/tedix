@@ -91,6 +91,10 @@ function copyNotice(
 		messages.push(
 			"The copy uses one plain footer line for all sections. Extra content, layout and custom numbering may change.",
 		);
+	if (loss.mixedPageOrientation)
+		messages.push(
+			"The Word file mixes portrait and landscape pages. The copy uses portrait for every page.",
+		);
 	if (
 		content.kind === "sheet" &&
 		content.sheets.some(

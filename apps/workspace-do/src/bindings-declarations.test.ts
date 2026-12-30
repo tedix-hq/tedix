@@ -508,7 +508,7 @@ test("document edits honor approval and revision checks and record an undo targe
 				...current,
 				revision: 4,
 				revisionId: "r4",
-				content: { kind: "document", blocks: input.content.blocks },
+				content: { ...input.content, blocks: input.content.blocks },
 			};
 			return current;
 		},
@@ -550,6 +550,15 @@ test("document edits honor approval and revision checks and record an undo targe
 	await expect(
 		documents.read({ outputId: "another-workspace" }),
 	).rejects.toThrow("Document not found");
+	await documents.edit({
+		outputId: "doc",
+		expectedRevision: 4,
+		orientation: "landscape",
+	});
+	expect((await documents.read({ outputId: "doc" })).content).toMatchObject({
+		blocks: [block],
+		appearance: { look: { orientation: "landscape" } },
+	});
 });
 
 test("runner health forwards the project and is recorded as a read", async () => {

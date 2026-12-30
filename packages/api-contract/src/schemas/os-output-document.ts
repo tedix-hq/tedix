@@ -198,13 +198,19 @@ export const OsDocumentLookSchema = z
 			.strict()
 			.optional()
 			.describe("Page margins in millimeters; omitted for 20 on every side"),
+		orientation: z
+			.enum(["portrait", "landscape"])
+			.optional()
+			.describe(
+				"Page orientation for the whole document in print, PDF and Word",
+			),
 	})
 	.strict();
 
 export const OsDocumentAppearanceSchema = z
 	.object({
 		look: OsDocumentLookSchema.optional().describe(
-			"The company's look: letterhead, footer, fonts, colors and margins",
+			"The company's look: letterhead, footer, fonts, colors, margins and page orientation",
 		),
 		typeface: z.enum(["sans", "serif", "mono"]).default("sans"),
 		wide: z.boolean().default(false),

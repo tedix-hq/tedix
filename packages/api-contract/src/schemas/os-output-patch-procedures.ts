@@ -5,7 +5,10 @@ import {
 	OsOutputRevisionSchema,
 	OsOutputSchema,
 } from "./os-output-content";
-import { OsDocumentPatchOpSchema } from "./os-output-document";
+import {
+	OsDocumentLookSchema,
+	OsDocumentPatchOpSchema,
+} from "./os-output-document";
 import { OsOutputContentPatchSchema } from "./os-output-patch";
 import {
 	OsPresentationLayoutWarningSchema,
@@ -147,8 +150,9 @@ export const patchDocumentInput = outputIdInput.extend({
 		.uuid()
 		.optional()
 		.describe(
-			"Saved look from list_os_outputs with savedAs=look in this workspace. Replaces letterhead, footer, fonts, colors and margins; the text stays.",
+			"Saved look from list_os_outputs with savedAs=look in this workspace. Replaces letterhead, footer, fonts, colors, margins and page orientation; the text stays.",
 		),
+	orientation: OsDocumentLookSchema.shape.orientation,
 	...editOutputFields,
 });
 

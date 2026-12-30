@@ -1598,6 +1598,79 @@ describe("document rich formatting and images", () => {
 		]);
 	});
 
+	it.each([
+		{ name: "Bullet", format: "bullet", type: "bulletList" },
+		{ name: "Number", format: "decimal", type: "orderedList" },
+	])(
+		"nests Word List $name styles with separate level-zero numbering",
+		async ({ name, format, type }) => {
+			const text = (value: string) => `<w:r><w:t>${value}</w:t></w:r>`;
+			const paragraph = (style: string, runs: string) =>
+				`<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr>${runs}</w:p>`;
+			const style = (id: string, display: string, number: number) =>
+				`<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${display}"/><w:pPr><w:numPr><w:numId w:val="${number}"/></w:numPr></w:pPr></w:style>`;
+			const word = zipSync({
+				"word/document.xml": strToU8(
+					`<w:document><w:body>${paragraph("top", text("Parent"))}${paragraph(
+						"custom",
+						`<w:commentRangeStart w:id="1"/>${text("Child")}<w:commentRangeEnd w:id="1"/><w:ins w:id="2" w:author="Reviewer"><w:r><w:t xml:space="preserve"> today</w:t></w:r></w:ins>`,
+					)}${paragraph("top", text("Sibling"))}</w:body></w:document>`,
+				),
+				"word/styles.xml": strToU8(
+					`<w:styles>${style("top", `List ${name}`, 1)}${style("sub", `List ${name} 2`, 2)}<w:style w:type="paragraph" w:styleId="custom"><w:name w:val="Harbor details"/><w:basedOn w:val="sub"/></w:style></w:styles>`,
+				),
+				"word/numbering.xml": strToU8(
+					`<w:numbering>${[1, 2]
+						.map(
+							(id) =>
+								`<w:abstractNum w:abstractNumId="${id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${format === "bullet" ? "•" : "%1."}"/></w:lvl></w:abstractNum><w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`,
+						)
+						.join("")}</w:numbering>`,
+				),
+				"word/_rels/document.xml.rels": strToU8(
+					'<Relationships><Relationship Id="comments" Type="word/comments" Target="comments.xml"/></Relationships>',
+				),
+				"word/comments.xml": strToU8(
+					`<w:comments><w:comment w:id="1" w:author="Reviewer"><w:p>${text("Check the detail.")}</w:p></w:comment></w:comments>`,
+				),
+			});
+			const input = await readOfficeFile(word, "docx", {
+				forEditableCopy: true,
+				reviewWordChanges: true,
+			});
+			if (input.kind !== "document")
+				throw new Error("Expected a Word document");
+			const copy = trackedWordCopy(input);
+			if (!copy?.body.richText) throw new Error("Expected a reviewable copy");
+			expect(copy.body.richText.content).toMatchObject([
+				{
+					type,
+					content: [
+						{ content: [{ content: [{ text: "Parent" }] }, { type }] },
+						{ content: [{ content: [{ text: "Sibling" }] }] },
+					],
+				},
+			]);
+			expect(copy.comments).toEqual([
+				{
+					authorName: "Reviewer",
+					body: "Check the detail.",
+					start: 7,
+					text: "Child",
+				},
+			]);
+			const exported = await buildOsOutputOfficeExport(
+				"docx",
+				copy.body,
+				"List",
+			);
+			const xml = strFromU8(unzipSync(exported)["word/document.xml"]!);
+			expect(xml).toMatch(
+				/<w:ilvl w:val="1"\/>.*?<w:t[^>]*>Child<\/w:t>.*?<w:ins [^>]*><w:r><w:t[^>]*> today<\/w:t>/,
+			);
+		},
+	);
+
 	it("round-trips nested bullets, reviewed words, colors, a quote and a cell picture", async () => {
 		const picture = { src: PNG, alt: "Example", width: 24, height: 24 };
 		const word = await buildOsOutputOfficeExport(
@@ -2543,6 +2616,72 @@ describe("document rich formatting and images", () => {
 		expect(text("word/footer1.xml")).toContain("Offer &amp; terms");
 		expect(text("word/footer2.xml")).toContain(" PAGE ");
 	});
+
+	it.each([
+		{
+			pages: "single landscape",
+			sections: ["explicit"],
+			landscape: true,
+			mixed: false,
+		},
+		{
+			pages: "all landscape",
+			sections: ["wide", "wide"],
+			landscape: true,
+			mixed: false,
+		},
+		{
+			pages: "mixed",
+			sections: ["wide", "tall"],
+			landscape: false,
+			mixed: true,
+		},
+		{ pages: "portrait", sections: ["tall"], landscape: false, mixed: false },
+	])(
+		"exports an editable copy of $pages Word pages in the expected orientation",
+		async ({ sections, landscape, mixed }) => {
+			const section = (page: string) =>
+				`<w:sectPr><w:pgSz ${page === "tall" ? 'w:w="12240" w:h="15840"' : 'w:w="15840" w:h="12240"'}${page === "explicit" ? ' w:orient="landscape"' : ""}/></w:sectPr>`;
+			const xml = wordBody(
+				sections
+					.slice(0, -1)
+					.map(
+						(page) =>
+							`<w:p><w:pPr>${section(page)}</w:pPr><w:r><w:t>First section</w:t></w:r></w:p>`,
+					)
+					.join("") +
+					"<w:p><w:r><w:t>Last section</w:t></w:r></w:p>" +
+					section(sections.at(-1)!),
+			);
+			const source = await readOfficeFile(
+				zipSync({ [documentPart]: strToU8(xml) }),
+				"docx",
+				{ forEditableCopy: true },
+			);
+			expect(Boolean(source.copyLosses?.mixedPageOrientation)).toBe(mixed);
+			const copy = normalizeOsOutputInput(editableCopyContent(source));
+			if (copy.kind !== "document") throw new Error("Expected a Word copy");
+			expect(copy.appearance?.look?.orientation).toBe(
+				landscape ? "landscape" : undefined,
+			);
+			const html = renderOsOutputHtml(
+				{ kind: "document", title: "Copy" },
+				{ revision: 1, content: copy, createdAt: "" },
+			);
+			expect(html.includes("@page{size:A4 landscape;")).toBe(landscape);
+			if (landscape)
+				expect(html).toContain(
+					'data-text-width="257mm" data-text-height="170mm"',
+				);
+			const exported = await buildOsOutputOfficeExport("docx", copy, "Copy");
+			const result = strFromU8(unzipSync(exported)[documentPart]!);
+			expect(result).toContain(
+				landscape
+					? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+					: '<w:pgSz w:w="12240" w:h="15840"/>',
+			);
+		},
+	);
 
 	it("copies the visible first Word header into the letterhead and round-trips it once", async () => {
 		const paragraph = (text: string) =>
