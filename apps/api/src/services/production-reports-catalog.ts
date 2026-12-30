@@ -154,4 +154,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	unsearchable_uploads: {
+		title: "Uploads that cannot be found by their text yet",
+		description:
+			"For Work 02888f0c: the caller's organization only. Active uploads whose text search does not know, by type: how many and their total bytes. `eligible` could be read; left out are files over the size limit (`too_large`), files moved to another workspace (`moved`), and PDFs that would use the organization's own provider key (`pdf_own_key`) or have no allowed route (`pdf_no_route`). `emptyText` counts files with an empty text on record, which may hold no words. Reads stored records and settings; opens no file. Counts only, never names or text.",
+		scope: "organization",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });

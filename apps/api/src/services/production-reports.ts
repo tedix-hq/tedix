@@ -32,6 +32,7 @@ import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
 } from "./production-reports-types";
+import { runUnsearchableUploads } from "./production-reports-uploads";
 import { productionWriteGrant } from "./production-reports-write-grants";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
@@ -102,6 +103,7 @@ const RUNNERS: Record<
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	catalog_link_health: runCatalogLinkHealth,
 	older_home_chats: runOlderHomeChats,
+	unsearchable_uploads: runUnsearchableUploads,
 };
 
 export async function runProductionReport(
