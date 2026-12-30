@@ -187,8 +187,6 @@ export function RunnerPolicyPanel({
 
 	const expectedRevision = currentRevision?.revision ?? 0;
 	const reports = healthQuery.data?.data ?? [];
-	const providers = resolveProviderSummaries(activePolicy, reports);
-	const gridProviders = providers.filter((p) => p.kind === "t3");
 	const commitPolicy = (
 		nextPolicy: OrganizationRunnerPolicy,
 		options?: { reason?: string; summary?: string },
@@ -211,7 +209,7 @@ export function RunnerPolicyPanel({
 				canEdit={canEdit}
 				policy={activePolicy}
 				revision={expectedRevision}
-				pace={providers.find(({ id }) => id === "codex")?.pace}
+				reports={reports}
 				busy={saveMutation.isPending}
 				conflict={isRevisionConflict(saveMutation.error)}
 				failed={saveMutation.isError}
@@ -222,6 +220,9 @@ export function RunnerPolicyPanel({
 			/>
 		);
 	}
+
+	const providers = resolveProviderSummaries(activePolicy, reports);
+	const gridProviders = providers.filter((p) => p.kind === "t3");
 
 	return (
 		<ListLayout

@@ -1,3 +1,8 @@
+import {
+	DEFAULT_TAPER_HOURS,
+	paceLine,
+	reserveNow,
+} from "@tedix/api-contract/utils/weekly-pacing";
 import type {
 	AllowanceWindowForecast,
 	SubscriptionAllowanceState,
@@ -5,12 +10,9 @@ import type {
 import { agentTraits } from "./agent-traits";
 import type { AttemptQuotaSample, BudgetSnapshot } from "./scheduler-budget";
 import {
-	DEFAULT_TAPER_HOURS,
 	nearLimitFor,
-	paceLine,
 	type PacePolicy,
 	paceReserve,
-	reserveNow,
 	weeklyWindows,
 } from "./scheduler-pacing";
 

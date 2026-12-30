@@ -9,25 +9,45 @@ try {
 		viewport: { width: 1280, height: 920 },
 		hasTouch: true,
 	});
+	const now = Date.now();
+	const resetAt = now + 84 * 3600000;
+	await page.clock.setFixedTime(now);
 	let owner = true;
 	await page.route("**/api/rpc/dispatcherHealth/list", async (route) => {
 		const response = await route.fetch();
 		const body = await response.json();
-		if (owner)
-			body.json.data[0].duty.providers = [
-				{
-					id: "codex",
-					name: "Codex",
-					connected: true,
-					pace: {
-						usedPercent: 40,
-						allowedPercent: 45,
-						reservePercent: 18,
-						ahead: false,
-						resetsAt: new Date(Date.now() + 84 * 3600000).toISOString(),
-					},
+		body.json.data[0].duty.providers = [
+			{
+				id: "codex",
+				name: "Codex",
+				connected: true,
+				pace: {
+					usedPercent: 55,
+					allowedPercent: 45,
+					reservePercent: 18,
+					ahead: true,
+					resetsAt: new Date(resetAt).toISOString(),
 				},
-			];
+			},
+			{
+				id: "claudeAgent",
+				name: "Claude",
+				connected: true,
+				planUsage: {
+					source: "fixture",
+					observedAt: now,
+					windows: [
+						{ name: "Session", usedPercent: 90, durationMinutes: 300, resetAt },
+						{
+							name: "Weekly",
+							usedPercent: 55.04,
+							durationMinutes: 10080,
+							resetAt,
+						},
+					],
+				},
+			},
+		];
 		await route.fulfill({ response, json: body });
 	});
 	await page.route("**/api/rpc/routingMode/get", async (route) => {
@@ -36,22 +56,14 @@ try {
 		body.json.canEdit = owner;
 		await route.fulfill({ response, json: body });
 	});
-	const open = async () => {
-		await page.goto(`${server.origin}/account/settings/routing`);
-		await page.getByRole("tab", { name: "Preferences" }).click();
-		await section.waitFor();
-		await section
-			.getByText(
-				owner
-					? /Even pace: 50% left/
-					: /Weekly usage and even pace unavailable/,
-			)
-			.waitFor();
-		if (owner)
-			assert.match(
-				await section.innerText(),
-				/60% left.*Resets in.*50% left\s+Clef allows up to 45%/,
-			);
+
+	const section = page.getByRole("region", { name: "Subscription pacing" });
+	const chatgpt = section.getByRole("group", { name: "ChatGPT" });
+	const claude = section.getByRole("group", { name: "Claude", exact: true });
+	const slider = section.getByRole("slider");
+	const save = section.getByRole("button", { name: "Save" });
+	const cancel = section.getByRole("button", { name: "Cancel" });
+	const checkWidth = async () => {
 		assert.ok(
 			await section.evaluate(
 				(el) =>
@@ -61,7 +73,6 @@ try {
 			),
 		);
 	};
-	const section = page.locator('[aria-label="Subscription pacing"]');
 	const checkJump = async () => {
 		await page.waitForURL("**/account/settings/routing#subscription-pacing");
 		await section.waitFor();
@@ -75,11 +86,15 @@ try {
 			}),
 		);
 	};
-	const field = section.getByRole("spinbutton", {
-		name: "Weekly starting reserve (%)",
-	});
-	const save = section.getByRole("button", { name: "Save" });
-	const cancel = section.getByRole("button", { name: "Cancel" });
+	const open = async () => {
+		await page.goto(`${server.origin}/account/settings/routing`);
+		await page.getByRole("tab", { name: "Preferences" }).click();
+		await chatgpt.getByText("On pace", { exact: true }).waitFor();
+		await claude.getByText("Ahead of pace", { exact: true }).waitFor();
+		await chatgpt.getByText("Even pace 50% left", { exact: true }).waitFor();
+		await chatgpt.getByText(/Resets in/).waitFor();
+		await checkWidth();
+	};
 	const read = async () =>
 		(
 			await (
@@ -93,6 +108,7 @@ try {
 	const policy = initial.current?.policy ?? initial.inherited;
 	policy.routing.nearLimitPercentByExecutor = { codex: 7 };
 	policy.routing.paceReservePercent = { codex: 18, claudeAgent: 22 };
+	policy.routing.paceReservePercentByOwner = { "fixture-owner": { codex: 25 } };
 	const write = async (expectedRevision: number) => {
 		const response = await page.request.post(
 			`${server.origin}/api/rpc/dispatcherHealth/setRunnerPolicy`,
@@ -104,6 +120,7 @@ try {
 		);
 		assert.ok(response.ok());
 	};
+
 	await write(initial.current?.revision ?? 0);
 	await page.goto(`${server.origin}/account/settings/routing`);
 	const rules = page.getByRole("tab", { name: "Rules", selected: true });
@@ -125,29 +142,79 @@ try {
 	await rules.waitFor();
 	assert.equal(new URL(page.url()).hash, "");
 	await open();
-	assert.equal(await field.inputValue(), "18");
-	await field.fill("101");
-	assert.ok(await save.isDisabled());
+	assert.equal(await slider.count(), 0);
+	await chatgpt
+		.getByRole("button", { name: "Edit ChatGPT reserve" })
+		.press("Enter");
+	await checkWidth();
+	assert.equal(
+		await slider.getAttribute("aria-label"),
+		"ChatGPT weekly starting reserve (%)",
+	);
+	assert.equal(await slider.inputValue(), "18");
+	await chatgpt.getByText("Clef currently allows 45% used by now.").waitFor();
+	await chatgpt.getByText(/Preview.*51% used by now/).waitFor();
+	await slider.press("End");
+	assert.equal(await slider.inputValue(), "100");
+	await slider.press("Home");
+	await chatgpt.getByText(/Preview.*Weekly pacing off.*93%/).waitFor();
+	assert.equal(await slider.inputValue(), "0");
+	assert.deepEqual((await read()).current.policy, policy);
 	await cancel.click();
-	assert.equal(await field.inputValue(), "18");
-	await field.fill("12.5");
+	assert.equal(await slider.inputValue(), "18");
+
+	await claude.getByRole("button", { name: "Edit Claude reserve" }).click();
+	assert.equal(await slider.count(), 1);
+	assert.equal(await slider.inputValue(), "22");
+	await claude.getByText(/Preview.*49% used by now/).waitFor();
+	await slider.press("ArrowRight");
+	assert.equal(await slider.inputValue(), "22.1");
+	await claude.getByText("45% left this week").waitFor();
+	assert.deepEqual((await read()).current.policy, policy);
 	await save.click();
-	await section.getByText(/Saved ChatGPT/).waitFor();
-	policy.routing.paceReservePercent.codex = 12.5;
+	await claude.getByText(/Saved Claude reserve/).waitFor();
+	policy.routing.paceReservePercent.claudeAgent = 22.1;
 	const saved = (await read()).current;
 	assert.deepEqual(saved.policy, policy);
+
 	await page.setViewportSize({ width: 375, height: 812 });
 	await open();
-	assert.equal(await field.inputValue(), "12.5");
-	await field.fill("10");
+	await chatgpt.getByRole("button", { name: "Edit ChatGPT reserve" }).tap();
+	await checkWidth();
+	assert.equal(await slider.inputValue(), "18");
+	const track = chatgpt.locator('[data-slot="slider-track"]');
+	await track.scrollIntoViewIfNeeded();
+	const bounds = await track.boundingBox();
+	assert.ok(bounds);
+	const touch = await page.context().newCDPSession(page);
+	const y = bounds.y + bounds.height / 2;
+	await touch.send("Input.dispatchTouchEvent", {
+		type: "touchStart",
+		touchPoints: [{ x: bounds.x + bounds.width * 0.18, y }],
+	});
+	await touch.send("Input.dispatchTouchEvent", {
+		type: "touchMove",
+		touchPoints: [{ x: bounds.x + bounds.width * 0.3, y }],
+	});
+	await touch.send("Input.dispatchTouchEvent", {
+		type: "touchEnd",
+		touchPoints: [],
+	});
+	await touch.detach();
+	assert.ok(Number(await slider.inputValue()) >= 28);
+	await chatgpt.getByText(/Preview.*4[45]% used by now/).waitFor();
+	await chatgpt.getByText("45% left this week").waitFor();
+	assert.equal((await read()).current.revision, saved.revision);
+
 	policy.routing.paceReservePercent.codex = 14;
 	await write(saved.revision);
 	await save.click();
-	await section.getByText(/changed elsewhere/).waitFor();
-	await section.getByText(/Starting reserve: 14%/).waitFor();
+	await chatgpt.getByText(/changed elsewhere/).waitFor();
+	await chatgpt.getByText("Reserve 14%", { exact: true }).waitFor();
 	assert.ok(await save.isDisabled());
 	await cancel.click();
-	assert.equal(await field.inputValue(), "14");
+	assert.equal(await slider.inputValue(), "14");
+
 	owner = false;
 	await page.goto(`${server.origin}/account/settings/routing`);
 	await rules.waitFor();
@@ -162,6 +229,7 @@ try {
 	await section.getByText(/Only an organization owner/).waitFor();
 	assert.equal(await section.locator("input,button").count(), 0);
 	assert.deepEqual((await read()).current.policy, policy);
+	console.log("Subscription pacing passed at 1280px and 375px.");
 } finally {
 	await browser.close();
 	await server.stop();

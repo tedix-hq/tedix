@@ -1,8 +1,11 @@
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import {
 	defaultPaceReservePercent,
-	defaultRoutingPolicy,
-} from "./lane-routing-defaults";
+	paceLine,
+	reserveNow,
+	startingPaceReserve,
+} from "@tedix/api-contract/utils/weekly-pacing";
+import { defaultRoutingPolicy } from "./lane-routing-defaults";
 import type {
 	BudgetSnapshot,
 	UsageWindow,
@@ -13,7 +16,6 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
-export const DEFAULT_TAPER_HOURS = 30;
 
 const subscriptionUseMaxAgeMs = 45 * 60_000;
 
@@ -70,30 +72,6 @@ export function nearLimitFor(policy: PacePolicy, id: string, executor = id) {
 		policy.nearLimitPercent ??
 		defaultRoutingPolicy.nearLimitPercent
 	);
-}
-
-/** The reserve in points: whole until the taper starts, then down to the near-limit floor at reset. */
-export function reserveNow(
-	policy: PacePolicy,
-	reserve: number,
-	floor: number,
-	hoursLeft: number,
-) {
-	const taperHours = policy.paceTaperHours ?? DEFAULT_TAPER_HOURS;
-	return reserve > floor && taperHours > 0
-		? floor + (reserve - floor) * Math.min(1, hoursLeft / taperHours)
-		: Math.max(reserve, floor);
-}
-
-/** The pace line: the most of a weekly window that may be used by now. */
-export function paceLine(
-	policy: PacePolicy,
-	reservePercent: number,
-	hoursLeft: number,
-) {
-	const usable = 100 - reservePercent;
-	const elapsed = Math.max(0, 1 - hoursLeft / (WEEK_MS / HOUR_MS));
-	return Math.min(usable, usable * elapsed + (policy.paceLeadPercent ?? 10));
 }
 
 export function weeklyPace(
@@ -280,15 +258,12 @@ export function paceReserve(
 	now: number,
 ) {
 	const configured = policy.paceReservePercent?.[id];
-	const baseline = configured ?? defaultPaceReservePercent[id] ?? 0;
 	const subscriptionUse = freshWeeklySubscriptionUse(budget, now);
-	const reserve =
-		baseline > 0 && subscriptionUse
-			? Math.max(
-					configured ?? 0,
-					Math.min(15, Math.max(10, subscriptionUse.interactivePercent)),
-				)
-			: baseline;
+	const reserve = startingPaceReserve(
+		id,
+		configured,
+		subscriptionUse?.interactivePercent,
+	);
 	return { reserve, subscriptionUse };
 }
 

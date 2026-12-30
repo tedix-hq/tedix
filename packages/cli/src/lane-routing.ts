@@ -2,7 +2,7 @@ import type * as z from "zod";
 import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
 import type { BudgetSnapshot } from "./scheduler-budget";
-import { defaultPaceReservePercent } from "./lane-routing-defaults";
+import { defaultPaceReservePercent } from "@tedix/api-contract/utils/weekly-pacing";
 import { agentTraits } from "./agent-traits";
 import { credentialExpired } from "./agent-failure";
 import type {

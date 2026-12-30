@@ -16,10 +16,8 @@ import {
 	weeklyPace,
 } from "./scheduler-pacing";
 import { startupCreditKey } from "./scheduler-startup-credits";
-import {
-	defaultPaceReservePercent,
-	defaultRoutingPolicy,
-} from "./lane-routing-defaults";
+import { defaultPaceReservePercent } from "@tedix/api-contract/utils/weekly-pacing";
+import { defaultRoutingPolicy } from "./lane-routing-defaults";
 
 const HOUR = 3_600_000;
 const now = Date.parse("2026-12-17T00:00:00Z");
