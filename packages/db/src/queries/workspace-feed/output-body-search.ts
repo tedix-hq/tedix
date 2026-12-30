@@ -14,14 +14,15 @@ import {
 	workspaceOutputIndex as index,
 } from "../../schema-pg/tables/workspaces";
 
+/** Keeps the text of a saved revision for search; false while its entry is not listed yet. */
 export async function indexCurrentOutputBody(
 	db: DbQueryClient,
 	revision: { organizationId: string; outputId: string; id: string },
 	text: string,
 	uploadWorkspaceId?: string,
-) {
+): Promise<boolean> {
 	const empty = isNull(index.bodySearchText);
-	await db
+	const updated = await db
 		.update(index)
 		.set({ bodySearchText: text })
 		.where(
@@ -56,7 +57,9 @@ export async function indexCurrentOutputBody(
 							),
 						),
 			),
-		);
+		)
+		.returning({ outputId: index.outputId });
+	return updated.length > 0;
 }
 
 /** A bounded page of the saved revisions not yet projected into body search. */

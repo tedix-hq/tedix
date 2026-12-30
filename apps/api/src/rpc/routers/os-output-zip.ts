@@ -123,7 +123,11 @@ async function zipEntry(
 			resourceId,
 		);
 		if (file.size > remaining) return null;
-		name = file.filename;
+		// A renamed file keeps its new name, and its type if the name dropped it.
+		const type = /\.[^./\\]+$/.exec(file.filename)?.[0] ?? "";
+		name = output.title.toLowerCase().endsWith(type.toLowerCase())
+			? output.title
+			: `${output.title}${type}`;
 		object = await context.env.SKILL_ARTIFACTS.get(
 			workspaceFileKey(orgId, workspaceId, resourceId),
 		);

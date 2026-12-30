@@ -101,6 +101,8 @@ async function readSearchText(env: CloudflareEnv, file: WorkspaceFileManifest) {
 	return text?.status === "text" ? text.text : undefined;
 }
 
+const LISTING_WAITS_MS = [0, 500, 1_000, 2_000, 4_000, 8_000];
+
 /** Index only the saved revision of the upload's own preview, never another file reference. */
 export async function indexWorkspaceFileRevision(
 	env: CloudflareEnv,
@@ -129,8 +131,15 @@ export async function indexWorkspaceFileRevision(
 			.replaceAll("\u0000", "")
 			.replace(/\r\n?/g, "\n")
 			.trim();
-		if (searchable)
-			await indexCurrentOutputBody(db, revision, searchable, workspaceId);
+		if (!searchable) return;
+		// The workspace lists a new upload shortly after it is saved, often later
+		// than the text of an Office file is ready.
+		for (const wait of LISTING_WAITS_MS) {
+			if (wait) await scheduler.wait(wait);
+			if (await indexCurrentOutputBody(db, revision, searchable, workspaceId))
+				return;
+		}
+		console.warn("workspace_file_search_index_missed", { outputId });
 	} catch (error) {
 		console.warn("workspace_file_search_index_failed", {
 			outputId,
