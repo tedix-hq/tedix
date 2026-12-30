@@ -13,6 +13,7 @@ import {
 } from "@/components/person-browser-tabs";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
+import { SAMPLE_BUDGET_STARTER } from "@/components/workspace-chat-thread";
 import { openChatImport } from "@/lib/chat-import-store";
 import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import {
@@ -43,7 +44,7 @@ import type { StartSideChat } from "./start-side-chat-button";
 const CHAT_STARTERS = [
 	{ label: "Plan my week", text: "Plan my week: " },
 	{ label: "Draft an email…", text: "Draft an email to " },
-	{ label: "Make a sheet to track…", text: "Make a sheet to track " },
+	SAMPLE_BUDGET_STARTER,
 	{ label: "Import from ChatGPT or Claude", text: "", run: openChatImport },
 ];
 

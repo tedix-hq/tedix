@@ -586,6 +586,29 @@ it.each([
 	},
 );
 
+it("keeps budget edits until Send and sends them to the selected tedi", async () => {
+	const { host, desktopDraft } = await mountTopics(
+		`/chat?workspace=${desktop.id}`,
+		helper.id,
+	);
+	const starter = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === "Try a sample budget",
+	)!;
+	await act(async () => starter.click());
+	const input = host.querySelector("textarea")!;
+	expect(input.value).toContain("SUM");
+	const text = input.value.replace("$30", "$40");
+	expect(text).not.toBe(input.value);
+	await fillDraft(host, text);
+	await act(async () => starter.click());
+	expect(input.value).toBe(text);
+	const sends = () =>
+		desktopDraft.calls.filter(([name]) => name === "sendTurn");
+	expect(sends()).toEqual([]);
+	await act(async () => sendButton(host).click());
+	expect(sends()).toEqual([["sendTurn", { text, tediId: helper.id }]]);
+});
+
 it("starts a skill request in chat and sends it only when the person chooses to", async () => {
 	const { host, router, recipient, desktopDraft } = await mountTopics(
 		`/chat?workspace=${desktop.id}`,

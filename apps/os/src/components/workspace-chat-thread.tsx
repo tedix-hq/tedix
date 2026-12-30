@@ -44,10 +44,17 @@ import {
 
 export interface Starter {
 	label: string;
-	text: string;
+	text: string | ((draft: string) => string);
 	/** Does something else than fill the message box. */
 	run?: () => void;
 }
+
+export const SAMPLE_BUDGET_STARTER: Starter = {
+	label: "Try a sample budget",
+	text: (draft) =>
+		draft ||
+		"Create and save an editable Sheet called “Picnic budget” using only these fictional costs: sandwiches $30, drinks $12, plates $5. Total the costs with a SUM formula and link the Sheet here. Don’t use external data, share the Sheet or send messages.",
+};
 
 /** Starter prompts an empty conversation offers; a pick fills the message box. */
 const STARTER_PROMPTS: readonly Starter[] = [
@@ -55,7 +62,7 @@ const STARTER_PROMPTS: readonly Starter[] = [
 		label: "Summarise the files in this workspace",
 		text: "Summarise the files in this workspace.",
 	},
-	{ label: "Make a sheet to track…", text: "Make a sheet to track " },
+	SAMPLE_BUDGET_STARTER,
 	{
 		label: "What changed here this week?",
 		text: "What changed here this week?",
@@ -153,7 +160,7 @@ export function Thread({
 	onOpenChat?: (conversationId: string) => void;
 	onStopPart?: (turnId: string) => void;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
-	onStarter: ((text: string) => void) | null;
+	onStarter: ((text: Starter["text"]) => void) | null;
 	onInput: (text: string) => boolean;
 	/** Puts a selected passage in the message box; absent when nobody can type. */
 	onQuote?: (text: string, comment?: string) => void;

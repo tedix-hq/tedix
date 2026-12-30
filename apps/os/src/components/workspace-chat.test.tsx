@@ -241,6 +241,20 @@ function mount(
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
+it("offers a draft-only budget in a writable empty workspace chat", () => {
+	const fake = fakeClient(null);
+	const starter = () =>
+		[...host.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Try a sample budget",
+		);
+	mount(fake, undefined, undefined, { conversationId: null, viewOnly: true });
+	expect(starter()).toBeUndefined();
+	mount(fake, undefined, undefined, { conversationId: null });
+	act(() => starter()!.click());
+	expect(host.querySelector("textarea")!.value).toContain("SUM");
+	expect(sendTurns(fake)).toEqual([]);
+});
+
 it.each([
 	{ working: true, legacy: false },
 	{ working: false, legacy: false },
