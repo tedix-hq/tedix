@@ -345,7 +345,7 @@ export function screenPlanner(
 											role: "system",
 											content:
 												instructions +
-												` Follow the current request literally. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
+												` Follow the current request literally. Use move, not click, if it only asks to move the pointer. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
 										},
 										{
 											role: "user",
