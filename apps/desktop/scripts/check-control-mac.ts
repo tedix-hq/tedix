@@ -190,6 +190,27 @@ const steps: {
 		wrong: () =>
 			!has("keydown", "field", { key: "a", meta: true }) && "not pressed",
 	},
+	{
+		name: "type over it",
+		step: { action: "type", text: "Neu" },
+		wrong: () => {
+			const value = seen.findLast((e) => e.type === "input")?.value;
+			return value !== "Neu" && `the field says ${value}`;
+		},
+	},
+	{
+		name: "leave the field",
+		step: click("alpha"),
+		wrong: () => !has("click", "alpha") && "no click",
+	},
+	{
+		name: "type into a field without a click",
+		step: { action: "type", at: "field", text: "da" },
+		wrong: () => {
+			const value = seen.findLast((e) => e.type === "input")?.value;
+			return !value?.includes("da") && `the field says ${value}`;
+		},
+	},
 ];
 
 let at = -1;

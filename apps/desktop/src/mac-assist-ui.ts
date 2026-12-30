@@ -3,6 +3,7 @@ import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 import {
 	asksToBeShown,
 	waitForStep,
+	without,
 	wantsNextStep,
 	type Area,
 } from "./mac-show";
@@ -11,6 +12,7 @@ import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
+	changedPoints,
 	glance,
 	type Glance,
 	type Heading,
@@ -1083,6 +1085,24 @@ function motion() {
 		stop: () => monitor.cancelVideoFrameCallback(frame),
 	};
 }
+/**
+ * An app needs a moment to show what a click did, and the next step must not be
+ * planned before. Goes on at once when the picture is calm, or after a while.
+ */
+async function reaction(own: Area[]) {
+	const look = () => {
+		const picture = glance(monitor);
+		return picture && without(picture, own);
+	};
+	await new Promise((go) => setTimeout(go, 150));
+	let last = look();
+	for (let i = 0; i < 6; i++) {
+		await new Promise((go) => setTimeout(go, 100));
+		const next = look();
+		if (last && next && changedPoints(last, next) < 2) return;
+		last = next;
+	}
+}
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
@@ -1095,6 +1115,8 @@ async function execute(task: string, version: number, history: string[]) {
 	const moving = motion();
 	/** What the model asked to keep an eye on. */
 	let kept: { what: string; follow: Follow } | undefined;
+	/** Something was done, and what in the picture is ours. */
+	let acted: Area[] | undefined;
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -1116,6 +1138,8 @@ async function execute(task: string, version: number, history: string[]) {
 						reject(Error("No fresh frame"));
 					}, 2500);
 				});
+			if (acted) await reaction(acted);
+			acted = undefined;
 			if (!current()) break;
 			let canvas = capturePicture();
 			const before = glance(monitor);
@@ -1288,6 +1312,7 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
 			history.push(request.description);
+			acted = request.own ?? [];
 		}
 		return current()
 			? "Step limit reached. Ask to continue."

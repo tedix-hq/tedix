@@ -44,7 +44,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
     private static let modifiers: [String: (CGKeyCode, CGEventFlags)] = {
         let command = (CGKeyCode(55), CGEventFlags.maskCommand), shift = (CGKeyCode(56), CGEventFlags.maskShift)
         let option = (CGKeyCode(58), CGEventFlags.maskAlternate), control = (CGKeyCode(59), CGEventFlags.maskControl)
-        return ["cmd": command, "command": command, "shift": shift, "alt": option, "option": option,
+        return ["cmd": command, "command": command, "meta": command, "super": command, "shift": shift, "alt": option, "opt": option, "option": option,
                 "ctrl": control, "control": control]
     }()
     private func postKey(_ code: CGKeyCode, down: Bool, again: Bool = false) {
@@ -189,6 +189,9 @@ public final class QuartzActionExecutor: @unchecked Sendable {
                    let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
                     down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                     up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                    // Whatever was down before, this is plain text.
+                    down.flags = []
+                    up.flags = []
                     down.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                     up.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                     down.post(tap: .cghidEventTap)
@@ -226,32 +229,18 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             }
 
         case .press(let keys):
-            var flags: CGEventFlags = []
-            var mainKey: String?
-            for k in keys {
-                switch k {
-                case "cmd", "command", "meta", "super": flags.insert(.maskCommand)
-                case "ctrl", "control": flags.insert(.maskControl)
-                case "alt", "opt", "option": flags.insert(.maskAlternate)
-                case "shift": flags.insert(.maskShift)
-                default: mainKey = k
-                }
-            }
-            guard let keyName = mainKey, let code = Self.keycodeMap[keyName] else {
+            let main = keys.filter { Self.modifiers[$0] == nil }
+            guard main.count == 1, let code = Self.keycodeMap[main[0]] else {
                 return "unknown_key: \(keys.joined(separator: "+"))"
             }
-            if let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) {
-                down.flags = flags
-                up.flags = flags
-                down.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
-                up.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
-                down.post(tap: .cghidEventTap)
-                usleep(20_000)
-                up.post(tap: .cghidEventTap)
+            // Real presses of Command and the like. With only a flag on the other
+            // key macOS takes them as still down, and text typed next is lost.
+            return holding(keys) {
+                postKey(code, down: true)
+                usleep(12_000)
+                postKey(code, down: false)
+                return nil
             }
-            return nil
-
         }
     }
 
@@ -344,6 +333,43 @@ func rect(_ window: UInt32) -> CGRect? {
 }
 // Bind approval to the destination and its container. Never read field values.
 func usesKeys(_ r: Request) -> Bool { r.action == "press" || r.action == "type" || (r.action == "hold" && !r.text.isEmpty) }
+/// A model often names the field it wants to type into by its place, without a
+/// click before. Only a field counts, so nothing else can be pressed by this.
+func pointedField(_ r: Request) -> AXUIElement? {
+    guard r.action == "type", r.background != true, r.x > 0 || r.y > 0 else { return nil }
+    let bounds = CGDisplayBounds(r.display)
+    let point = CGPoint(x: bounds.minX + r.x * bounds.width / 1000, y: bounds.minY + r.y * bounds.height / 1000)
+    if let window = r.window, rect(window)?.contains(point) != true { return nil }
+    var hit: AXUIElement?
+    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+    // The text in a field can be an element of its own.
+    for _ in 0..<3 {
+        var pid: pid_t = 0
+        guard let node = hit, AXUIElementGetPid(node, &pid) == .success, pid == r.pid else { return nil }
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &role)
+        if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role as? String ?? "") {
+            var settable = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(node, kAXFocusedAttribute as CFString, &settable) == .success && settable.boolValue ? node : nil
+        }
+        var parent: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent) == .success,
+              let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+        hit = (parent as! AXUIElement)
+    }
+    return nil
+}
+func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
+    let app = AXUIElementCreateApplication(pid)
+    for attempt in 0..<10 {
+        var now: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &now) == .success,
+           let now, CFEqual(now, field) { return true }
+        if attempt == 0 { AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
+        usleep(50_000)
+    }
+    return false
+}
 func identity(_ request: Request) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
@@ -352,8 +378,10 @@ func identity(_ request: Request) -> String {
         var result: CFTypeRef?
         return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
     }
-    var element: AXUIElement?
-    if keyboard {
+    var element = pointedField(request)
+    if element != nil {
+        // Typing goes there.
+    } else if keyboard {
         // An Electron app needs about 2.5 seconds after it was asked, once.
         let wakes = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
         for attempt in 0..<(wakes ? 30 : 1) where element == nil {
@@ -613,6 +641,7 @@ if let window = r.window {
 let fingerprint = identity(r)
 if CommandLine.arguments.last == "inspect" { print(fingerprint);exit(0) }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
+if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)
