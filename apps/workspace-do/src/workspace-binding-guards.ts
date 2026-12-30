@@ -10,6 +10,10 @@ import { parseConnectionCall } from "./bindings/connections";
 import { callFailureText } from "./call-failure";
 import { chatActionGate } from "./chat-actions";
 import { boundedEventInput } from "./event-ledger";
+import {
+	isWorkspaceFileAction,
+	parseWorkspaceFileAction,
+} from "./file-actions";
 import { prioritiesInput } from "./person-priorities";
 import { settingsInput } from "./person-settings";
 import { parseWorkspaceManagement } from "./workspace-management";
@@ -148,6 +152,23 @@ export function prepareBindingArguments(
 	args: unknown[],
 ): { ok: true; args: unknown[] } | { ok: false; error: string } {
 	// Checked before the approval card, which must show the whole change.
+	if (isWorkspaceFileAction(binding, method)) {
+		try {
+			parseWorkspaceFileAction(binding, method, args[0]);
+		} catch (error) {
+			return { ok: false, error: callFailureText(error) };
+		}
+	}
+	if (
+		binding === "work" &&
+		!isReadCall(binding, method) &&
+		(args[0] == null ||
+			(typeof args[0] === "object" && Object.keys(args[0]).length === 0))
+	)
+		return {
+			ok: false,
+			error: `Missing arguments for work.${method}. Check the method's required fields before requesting approval.`,
+		};
 	if (binding === "connections" && isConnectionChange(method)) {
 		try {
 			const { action: _, ...input } = parseConnectionCall(method, args[0]);
