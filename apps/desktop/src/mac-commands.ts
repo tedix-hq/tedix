@@ -99,17 +99,20 @@ const OPEN = [
 
 /** Lower case, without the greeting, the "please" and the last full stop. */
 function spoken(text: string): string {
-	return text
-		.normalize("NFC")
-		.toLowerCase()
-		.replace(/\s+/g, " ")
-		.trim()
-		.replace(/[.!…]+$/u, "")
-		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /, "")
-		.replace(/^(?:please|bitte),? /, "")
-		.replace(/,? (?:please|bitte)$/, "")
-		.replace(/ bitte /, " ")
-		.trim();
+	return (
+		text
+			.normalize("NFC")
+			.toLowerCase()
+			.replace(/\s+/g, " ")
+			.trim()
+			.replace(/[.!…]+$/u, "")
+			// Only accept sound-alikes as part of an explicit greeting.
+			.replace(/^(?:tedix|(?:hey|ok|okay),? (?:tedix|teddics|tedx))[,.!]? /, "")
+			.replace(/^(?:please|bitte)[,.!]? /, "")
+			.replace(/[,.!]? (?:please|bitte)$/, "")
+			.replace(/ bitte /, " ")
+			.trim()
+	);
 }
 
 /** Somebody in a hurry says it more than once: "Stop, stop, stop!" */
@@ -138,6 +141,32 @@ function openApp(said: string, apps: readonly string[]) {
 	return app && !NEVER_OPEN.test(app)
 		? act(`open ${app}`, "open_app", app)
 		: undefined;
+}
+
+/** Partial speech can end mid-word ("Open Ch"). Only delay speculative
+ * planning. Never use a prefix to authorize or execute an action. */
+export function pendingMacCommand(text: string) {
+	const said = spoken(text);
+	if (!said || wantsNewTab(text) || requestedWindow(text)) return true;
+	if (/^(?:hey|ok|okay),?(?: te[a-z]*)?$/.test(said)) return true;
+	// Early transcripts can repeat syllables even for a known app name.
+	if (/^(?:open|launch|start|öffne|starte)(?: [^ ]+){0,2}$/u.test(said))
+		return true;
+	return (
+		[
+			"please",
+			"bitte",
+			"open a new tab",
+			"create a new tab",
+			"new tab",
+			"switch to the",
+			"bring up",
+			"click on the",
+			"select the",
+			"focus the",
+		].some((command) => command.startsWith(said)) ||
+		/^(?:click(?: on)?|select) (?:the )?[^ ]+(?: w[a-z]*)?$/.test(said)
+	);
 }
 
 export function wantsNewTab(text: string) {
@@ -219,6 +248,7 @@ export function macCommand(
 export function earlyCommands(apps: () => readonly string[]) {
 	let sentence: string | number | undefined;
 	let early: string | undefined;
+	let first = "";
 	const known = (text: string) => {
 		const command = macCommand(text, { apps: apps() });
 		return command?.type === "action" && command.action.action !== "press"
@@ -234,6 +264,7 @@ export function earlyCommands(apps: () => readonly string[]) {
 			}
 			if (early) return false;
 			early = known(text);
+			if (early) first = spoken(text);
 			return Boolean(early);
 		},
 		/** What the whole sentence adds to the words carried out already. */
@@ -242,7 +273,16 @@ export function earlyCommands(apps: () => readonly string[]) {
 			text: string,
 		): "done" | "more" | "nothing_yet" {
 			if (sentence !== utterance || !early) return "nothing_yet";
-			return early === known(text) ? "done" : "more";
+			if (early === known(text)) return "done";
+			// A recognizer sometimes appends the last syllables again. Only
+			// suppress a duplicate after a command already started.
+			const final = spoken(text);
+			const tail = final.slice(first.length);
+			return final.startsWith(first) &&
+				/^\p{L}{3,}$/u.test(tail) &&
+				first.endsWith(tail)
+				? "done"
+				: "more";
 		},
 	};
 }

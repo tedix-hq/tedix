@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	earlyCommands,
+	pendingMacCommand,
 	macCommand,
 	macCommands,
 	requestedWindow,
@@ -18,6 +19,22 @@ const name = (text: string, context = safari) => {
 };
 
 describe("short spoken Mac commands", () => {
+	test("an unfinished voice command waits without authorizing the fragment", () => {
+		for (const words of [
+			"Please",
+			"Hey TedED",
+			"Open Ch",
+			"Open calculatorculator",
+			"Open a new",
+			"Switch to",
+			"Click on the R2",
+		]) {
+			expect(pendingMacCommand(words)).toBe(true);
+			expect(name(words)).toBeUndefined();
+			expect(requestedWindow(words)).toBeUndefined();
+		}
+		expect(pendingMacCommand("Click the blue button")).toBe(false);
+	});
 	test("new tabs are browser commands and window focus never targets a control", () => {
 		expect(
 			name("Open a new tab.", { ...safari, bundle: "com.google.Chrome" }),
@@ -26,6 +43,12 @@ describe("short spoken Mac commands", () => {
 			name("new tab", { ...safari, bundle: "example.writer" }),
 		).toBeUndefined();
 		expect(name("open a new tab and send it")).toBeUndefined();
+		expect(name("Hey, Teddics. Open a new tab.")).toBe("open a new tab");
+		expect(name("TEDX. Open a new tab.")).toBeUndefined();
+		expect(name("Open a new tab. Please.")).toBe("open a new tab");
+		expect(name("Please. Open a new tab.")).toBe("open a new tab");
+		expect(name("Open a new tab. Please send it.")).toBeUndefined();
+		expect(requestedWindow("Click on the R2 window. Please.")).toBe("r2");
 		const editor = { app: "R2 Editor (Beta)", bundle: "example.editor" };
 		expect(requestedWindow("Click on the R2 window.")).toBe("r2");
 		expect(focusTarget("r2", [editor])).toBe(editor);
@@ -93,6 +116,9 @@ describe("short spoken Mac commands", () => {
 		for (const text of ["undo", "stop", "go back"])
 			expect(early.starts(3, text)).toBe(false);
 		expect(early.whole(3, "Stop.")).toBe("nothing_yet");
+		expect(early.starts(4, "Please. Open Calculator")).toBe(true);
+		expect(early.whole(4, "Please. Open calculatorculator")).toBe("done");
+		expect(early.whole(4, "Open Calculator and calculate")).toBe("more");
 	});
 
 	test("what this Mac or the live session did is not done again by the other", () => {

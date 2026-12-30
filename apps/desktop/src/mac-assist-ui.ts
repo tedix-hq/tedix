@@ -8,7 +8,7 @@ import {
 	type Area,
 } from "./mac-show";
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
-import { earlyCommands, macCommand } from "./mac-commands";
+import { earlyCommands, macCommand, pendingMacCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
@@ -1002,6 +1002,7 @@ function prepare() {
 		teach.checked ||
 		revision !== version ||
 		!words ||
+		pendingMacCommand(text) ||
 		prepared?.words === words ||
 		macTurn(text) !== "replace" ||
 		stopsWatching(text) ||
