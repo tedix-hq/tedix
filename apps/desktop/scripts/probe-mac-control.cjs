@@ -94,10 +94,21 @@ async function run() {
 	for (const [i, clip] of clips.entries()) {
 		if (!(await check(clip, false, i === 0 ? 3 : 0))) passed = false;
 	}
+	// The planning cases hold the reply until speech has interrupted it.
+	// Also race the reply against speech before an automatic approval.
+	for (const clip of clips.filter(
+		(c) => c.name === "box_5" || c.name === "box_swap",
+	))
+		if (!(await check(clip, false, 0, true))) passed = false;
 	if (!(await check(clips[0], true, 0))) passed = false;
 	return passed ? 0 : 1;
 }
-async function check({ name, pcm, words }, running, initial) {
+async function check(
+	{ name, pcm, words },
+	running,
+	initial,
+	approving = false,
+) {
 	const heard = [],
 		plans = [],
 		approved = [],
@@ -186,6 +197,7 @@ async function check({ name, pcm, words }, running, initial) {
 	if (running) await until(() => approved.length === 1);
 	const before = cancelled.length;
 	const onset = Date.now();
+	if (approving) release();
 	await js("speak(" + JSON.stringify(pcm) + ")");
 	const interruptedDuringSpeech = cancelled.length > before;
 	release();
@@ -212,7 +224,7 @@ async function check({ name, pcm, words }, running, initial) {
 	console.log(
 		JSON.stringify({
 			input: name,
-			phase: running ? "acting" : "planning",
+			phase: running ? "acting" : approving ? "approving" : "planning",
 			passed,
 			cancelMs: interruptedDuringSpeech ? cancelled[before] - onset : null,
 			delays,

@@ -801,7 +801,9 @@ async function execute(task: string, version: number, history: string[]) {
 			label.textContent = request.automatic
 				? request.description
 				: "Review action · Sharing";
-			if (request.automatic) await new Promise((r) => setTimeout(r, 150));
+			// A correction can start as the plan arrives. Leave room for the
+			// microphone buffer and speech detection before checking current().
+			if (request.automatic) await new Promise((r) => setTimeout(r, 450));
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
