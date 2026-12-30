@@ -2,10 +2,11 @@ import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-bluepr
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { BlueprintsPage } from "./blueprints-page";
+import { WorkspaceTemplateStarters } from "./workspace-template-starters";
 
 const blueprintsApi = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -19,6 +20,12 @@ const blueprintsApi = vi.hoisted(() => ({
 	revise: vi.fn(),
 }));
 const getContext = vi.hoisted(() => vi.fn());
+const navigate = vi.hoisted(() => vi.fn());
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tanstack/react-router")>()),
+	useNavigate: () => navigate,
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -111,6 +118,10 @@ const cleanups: Array<() => void> = [];
 function renderPage(
 	props: Parameters<typeof BlueprintsPage>[0] = {},
 ): HTMLElement {
+	return render(<BlueprintsPage {...props} />);
+}
+
+function render(page: ReactNode): HTMLElement {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
@@ -122,9 +133,7 @@ function renderPage(
 	const root = createRoot(container);
 	act(() => {
 		root.render(
-			<QueryClientProvider client={client}>
-				<BlueprintsPage {...props} />
-			</QueryClientProvider>,
+			<QueryClientProvider client={client}>{page}</QueryClientProvider>,
 		);
 	});
 	cleanups.push(() => {
@@ -343,4 +352,83 @@ it("keeps the workspace form available to a user with publish permission", async
 	expect(
 		container.querySelector('a[href="/workspace/new-workspace"]')?.textContent,
 	).toBe("Open workspace");
+});
+
+it.each([true, false])(
+	"opens sheet setup before installing a workspace starter (sample available: %s)",
+	async (sampleAvailable) => {
+		blueprintsApi.galleryPage.mockResolvedValue({
+			blueprint: {
+				apps: galleryItem.previewApps,
+				needs: {
+					outputs: [],
+					skills: [],
+					resources: [{ label: "Data sheet", providerId: "tedix" }],
+				},
+				sheetInputs: [{ slot: "sheet", label: "Data sheet", sampleAvailable }],
+			},
+		});
+		blueprintsApi.instantiateFromGallery.mockResolvedValue({
+			workspace: { id: "new-workspace", name: "Weekly report" },
+			gadgets: [{}],
+		});
+		const list = render(<WorkspaceTemplateStarters onCreated={vi.fn()} />);
+		await flush();
+		act(() => findButton(list, "Use this template").click());
+		await flush();
+
+		expect(blueprintsApi.instantiateFromGallery).not.toHaveBeenCalled();
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/blueprints",
+			search: { view: "explore", install: BLUEPRINT_ID },
+		});
+
+		const setup = renderPage({ install: BLUEPRINT_ID });
+		await flush();
+		setFieldValue(
+			setup,
+			`Workspace name for ${galleryItem.name}`,
+			"Weekly report",
+		);
+		const create = findButton(setup, "Create workspace");
+		expect(setup.textContent).toContain("The new workspace gets a copy");
+		expect(setup.textContent).toContain("No active sheets were found");
+		expect(create.disabled).toBe(!sampleAvailable);
+		act(() => create.click());
+		await flush();
+
+		if (sampleAvailable) {
+			expect(setup.textContent).toContain("Open workspace");
+			expect(
+				blueprintsApi.instantiateFromGallery,
+			).toHaveBeenCalledExactlyOnceWith({
+				blueprintId: BLUEPRINT_ID,
+				workspaceName: "Weekly report",
+				sheetInputs: [{ slot: "sheet", source: "sample" }],
+			});
+		} else {
+			expect(blueprintsApi.instantiateFromGallery).not.toHaveBeenCalled();
+		}
+	},
+);
+
+it("creates and opens a starter workspace in one click when no inputs are required", async () => {
+	blueprintsApi.galleryPage.mockResolvedValue({
+		blueprint: { needs: { resources: [] }, sheetInputs: [] },
+	});
+	blueprintsApi.instantiateFromGallery.mockResolvedValue({
+		workspace: { id: "new-workspace", name: galleryItem.name },
+	});
+	const onCreated = vi.fn();
+	const list = render(<WorkspaceTemplateStarters onCreated={onCreated} />);
+	await flush();
+	act(() => findButton(list, "Use this template").click());
+	await flush();
+
+	expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledExactlyOnceWith({
+		blueprintId: BLUEPRINT_ID,
+		workspaceName: galleryItem.name,
+	});
+	expect(onCreated).toHaveBeenCalledWith("new-workspace");
+	expect(navigate).not.toHaveBeenCalled();
 });

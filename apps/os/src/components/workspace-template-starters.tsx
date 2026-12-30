@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import type { OsBlueprintGalleryItem } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import {
 	Alert,
@@ -17,7 +18,7 @@ import {
 	BLUEPRINT_GALLERY_LIMIT,
 	blueprintGalleryQueryOptions,
 } from "@/lib/query-options/workspaces";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 
 /** How many templates the empty workspace list offers. */
@@ -39,34 +40,50 @@ function isNameTaken(error: unknown): boolean {
 }
 
 /**
- * Template cards for a person with no workspace yet. One click creates a
- * workspace named after the template and opens it. An empty gallery leaves
- * the workspace list's empty state visible.
+ * Template cards for a person with no workspace yet. Templates that need
+ * inputs open gallery setup; simple templates create and open a workspace.
  */
 export function WorkspaceTemplateStarters({
 	onCreated,
 }: {
 	onCreated: (workspaceId: string) => void;
 }) {
+	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const gallery = useQuery({
 		...blueprintGalleryQueryOptions(BLUEPRINT_GALLERY_LIMIT),
 		retry: false,
 	});
 	const create = useMutation({
-		mutationFn: (item: OsBlueprintGalleryItem) =>
-			osApi.osWorkspaces.blueprints.instantiateFromGallery({
+		mutationFn: async (item: OsBlueprintGalleryItem) => {
+			const { blueprint } = await queryClient.fetchQuery({
+				...osQuery.osWorkspaces.blueprints.galleryPage.queryOptions({
+					input: { blueprintId: item.id },
+				}),
+				retry: false,
+				staleTime: 0,
+			});
+			if (blueprint.sheetInputs.length || blueprint.needs.resources.length)
+				return null;
+			return osApi.osWorkspaces.blueprints.instantiateFromGallery({
 				blueprintId: item.id,
 				workspaceName: item.name,
-			}),
-		onSuccess: ({ workspace }) => {
+			});
+		},
+		onSuccess: (result, item) => {
+			if (!result) {
+				return navigate({
+					to: "/blueprints",
+					search: { view: "explore", install: item.id },
+				});
+			}
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.workspaces(),
 			});
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.blueprints(),
 			});
-			onCreated(workspace.id);
+			onCreated(result.workspace.id);
 		},
 	});
 	const starters = pickTemplateStarters(gallery.data?.items ?? []);
@@ -159,7 +176,7 @@ export function WorkspaceTemplateStarters({
 			</ul>
 			{create.isError ? (
 				<Alert variant="destructive">
-					<AlertTitle>Couldn't create the workspace</AlertTitle>
+					<AlertTitle>Couldn't start from this template</AlertTitle>
 					<AlertDescription className="break-words">
 						{isNameTaken(create.error)
 							? `A workspace named “${create.variables.name}” already exists.`

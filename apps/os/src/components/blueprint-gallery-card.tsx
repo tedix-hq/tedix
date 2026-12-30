@@ -192,8 +192,10 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 					<>
 						{sheetInputs.length > 0 && (
 							<Text role="label" tone="secondary">
-								Use sample data or copy an existing sheet into the new
-								workspace. Changes to the original will not update the copy.
+								An existing sheet must be active and in an organization
+								workspace you can access. The new workspace gets a copy of the
+								sheet as it is now. Later edits to the original will not update
+								the copy.
 							</Text>
 						)}
 						{sheetFields.map(({ slot, label, sampleAvailable, source }) => (
