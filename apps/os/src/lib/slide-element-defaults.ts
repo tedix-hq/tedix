@@ -39,12 +39,12 @@ const ELEMENT_DEFAULTS: Record<OsPresentationElementType, ElementDefault> = {
 	},
 	text: {
 		props: { autoHeight: true },
-		x: 100,
+		x: 72,
 		y: 200,
-		width: 400,
+		width: 850,
 		height: 120,
 		text: "Text",
-		style: { fontSize: 19, color: "#000000", lineHeight: 1.6 },
+		style: { fontSize: 28, color: "#000000", lineHeight: 1.5 },
 	},
 	bullet: {
 		props: { autoHeight: true },

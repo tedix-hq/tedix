@@ -202,6 +202,10 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		const slide = state.deck?.slides[index];
 		if (!slide) return;
 		state.viewedId = slide.id;
+		if (ctx.editable && state.deck!.activeSlideId !== slide.id) {
+			state.deck = { ...state.deck!, activeSlideId: slide.id };
+			ctx.changed();
+		}
 		ctx.selectOnly();
 		state.lastNav = Date.now();
 		ctx.render();

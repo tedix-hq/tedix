@@ -97,6 +97,33 @@ const draftContent = {
 };
 
 describe("app runtime host", () => {
+	it("passes a requested PDF download name to the authorized output export", async () => {
+		const exportOutput = vi.fn(async () => ({
+			filename: "Launch canvas (rev 2).pdf",
+			revision: 2,
+			format: "pdf" as const,
+		}));
+		const result = await handleAppRuntimeCall(
+			{ ...deps("owner"), exportOutput },
+			"app.exportOutput",
+			{
+				slot: "opportunities",
+				format: "pdf",
+				expectedRevision: 2,
+				downloadName: "Launch canvas",
+			},
+		);
+
+		expect(result.ok).toBe(true);
+		expect(exportOutput).toHaveBeenCalledWith(
+			expect.objectContaining({
+				outputId,
+				format: "pdf",
+				downloadName: "Launch canvas",
+			}),
+		);
+	});
+
 	it("rejects sheets over the UTF-8 output size limit before evaluation", async () => {
 		const cell = "界".repeat(OS_SHEET_CELL_MAX_LENGTH);
 		const cellBytes = new TextEncoder().encode(cell).length;

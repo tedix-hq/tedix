@@ -43,6 +43,7 @@ export async function exportSlides(
 	format: SlidesExportFormat,
 	expectedRevision: number,
 	linkedSheetView?: OsSlideSheetView,
+	downloadName?: string,
 ) {
 	if (format === "outline") {
 		const result = await bridge.call<{
@@ -61,6 +62,7 @@ export async function exportSlides(
 			format,
 			expectedRevision,
 			...(linkedSheetView?.length ? { linkedSheetView } : {}),
+			...(format === "pdf" && downloadName ? { downloadName } : {}),
 		});
 	}
 }

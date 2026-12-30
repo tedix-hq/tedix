@@ -59,7 +59,11 @@ const request = (
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.validate.mockRejectedValue(new Error("invalid token"));
-	mocks.output.mockResolvedValue({ id: "output-1", title: "" });
+	mocks.output.mockResolvedValue({
+		id: "output-1",
+		title: "",
+		kind: "document",
+	});
 	mocks.revision.mockResolvedValue({
 		id: "revision-2",
 		content: '{"kind":"document","blocks":[]}',
@@ -94,6 +98,32 @@ describe("authenticated output exports", () => {
 			expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		},
 	);
+	it("suggests the presentation title without a revision for PDF downloads", async () => {
+		mocks.output.mockResolvedValue({
+			id: "output-1",
+			title: "Launch canvas",
+			kind: "presentation",
+		});
+		const response = await request({}, undefined, "rev-2.pdf");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Disposition")).toContain(
+			`filename*=UTF-8''Launch%20canvas.pdf`,
+		);
+		expect(response.headers.get("Content-Disposition")).not.toContain(
+			"(rev 2)",
+		);
+	});
+	it("keeps revision details in document PDF filenames", async () => {
+		mocks.output.mockResolvedValue({
+			id: "output-1",
+			title: "Meeting notes",
+			kind: "document",
+		});
+		const response = await request({}, undefined, "rev-2.pdf");
+		expect(response.headers.get("Content-Disposition")).toContain(
+			`filename*=UTF-8''Meeting%20notes%20%28rev%202%29.pdf`,
+		);
+	});
 	it("checks comment access before serving a comment-bearing Word download", async () => {
 		const file = "rev-2-comments-10000000-0000-4000-8000-000000000001.docx";
 		expect((await request({}, {}, file)).status).toBe(401);

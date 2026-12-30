@@ -4,7 +4,7 @@ import * as slideImageUpload from "@/lib/slide-image-upload";
 import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
-import { updateSlideBrand } from "./slides-brand";
+import { slideFromLayout, updateSlideBrand } from "./slides-brand";
 import type { SlidesClientBridge } from "./slides-context";
 import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
 import {
@@ -494,6 +494,75 @@ describe("portable Slides canvas", () => {
 				},
 			],
 		});
+	});
+
+	it("adds readable text boxes and grows their editor without a scrollbar", async () => {
+		const api = await edit();
+		button("insert").click();
+		document.querySelector<HTMLButtonElement>('[data-insert="text"]')!.click();
+		await api.app.save();
+		const added = api.content().deck!.slides[0]!.elements.at(-1)!;
+		expect(added).toMatchObject({
+			type: "text",
+			width: 850,
+			height: 120,
+			props: { autoHeight: true },
+			style: { fontSize: 28 },
+		});
+		const box = document.querySelector<HTMLElement>(
+			`.slides-stage [data-element-id="${added.id}"]`,
+		)!;
+		box.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		const input = field("Edit canvas text");
+		input.value =
+			"A readable sentence fits in a wide text box and grows as it wraps.";
+		input.dispatchEvent(new Event("input"));
+		expect(input.style.overflowY).toBe("hidden");
+	});
+
+	it("matches new slide text sizes to the first slide and uses short placeholders", () => {
+		const deck = fixture().content().deck!;
+		const first = deck.slides[0]!;
+		deck.slides = [
+			{
+				...first,
+				elements: [
+					{ ...first.elements[0]!, style: { fontSize: 46 } },
+					{
+						...first.elements[0]!,
+						id: "body-1",
+						type: "text",
+						text: "Text",
+						style: { fontSize: 22 },
+					},
+				],
+			},
+		];
+		const added = slideFromLayout(deck);
+		expect(
+			added.elements.map(({ type, text, style }) => ({
+				type,
+				text,
+				fontSize: style.fontSize,
+			})),
+		).toEqual([
+			{ type: "title", text: "Headline", fontSize: 46 },
+			{ type: "text", text: "Text", fontSize: 22 },
+		]);
+	});
+
+	it("reopens on the last slide selected by an editor", async () => {
+		const api = await edit();
+		button("add-slide").click();
+		document
+			.querySelectorAll<HTMLButtonElement>(".slides-thumbnail")[0]!
+			.click();
+		await api.app.save();
+		expect(api.content().deck?.activeSlideId).toBe("slide-1");
+		api.close();
+
+		await mount(api);
+		expect(button("slide-count").textContent).toBe("1 / 2");
 	});
 
 	it("saves layout edits across slides without replacing a slide's own position or text", async () => {
@@ -1385,6 +1454,19 @@ describe("portable Slides canvas", () => {
 		document.querySelector<HTMLButtonElement>('[data-export="pptx"]')!.click();
 		await vi.waitFor(() =>
 			expect(status()).toBe("Could not export this presentation."),
+		);
+	});
+	it("uses the presentation title for a PDF download name", async () => {
+		const api = await mount();
+		document.querySelector<HTMLButtonElement>('[data-export="pdf"]')!.click();
+		await vi.waitFor(() =>
+			expect(api.call).toHaveBeenCalledWith(
+				"app.exportOutput",
+				expect.objectContaining({
+					format: "pdf",
+					downloadName: "Launch canvas",
+				}),
+			),
 		);
 	});
 	it("refreshes the selected title and inspector only for the trusted parent and bound output", async () => {

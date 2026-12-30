@@ -306,6 +306,6 @@ export function registerExportsAndRenders(
 			`os-exports/${orgId}/${outputId}/${file.name}`,
 		);
 		if (!object) return c.text("Export not found", 404);
-		return exportResponse(object, file, output.title);
+		return exportResponse(object, file, output.title, output.kind);
 	});
 }

@@ -592,7 +592,14 @@ export function createSlidesSync(ctx: SlidesContext) {
 				!editable && loaded && state.deck
 					? shownSheetValues(loaded.revision.content.deck, state.deck)
 					: undefined;
-			await exportSlides(bridge, slot, format, basis, linkedSheetView);
+			await exportSlides(
+				bridge,
+				slot,
+				format,
+				basis,
+				linkedSheetView,
+				find("h1").textContent ?? "",
+			);
 			message(`${name} is ready`, false, 2400);
 		} catch (error) {
 			message(

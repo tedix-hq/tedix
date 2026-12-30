@@ -143,6 +143,10 @@ export async function exportOutput(
 			typeof args.revisionHeader !== "boolean") ||
 		(args.includeComments !== undefined &&
 			typeof args.includeComments !== "boolean") ||
+		(args.downloadName !== undefined &&
+			(typeof args.downloadName !== "string" ||
+				!args.downloadName.trim() ||
+				args.downloadName.length > 200)) ||
 		!Number.isInteger(args.expectedRevision) ||
 		Number(args.expectedRevision) < 1 ||
 		(args.sheetId !== undefined &&
@@ -170,6 +174,9 @@ export async function exportOutput(
 			format: format.data,
 			...(args.revisionHeader === true ? { revisionHeader: true } : {}),
 			...(args.includeComments === true ? { includeComments: true } : {}),
+			...(typeof args.downloadName === "string"
+				? { downloadName: args.downloadName }
+				: {}),
 			expectedRevision: Number(args.expectedRevision),
 			...(typeof args.sheetId === "string" ? { sheetId: args.sheetId } : {}),
 			...(linkedSheetView?.success

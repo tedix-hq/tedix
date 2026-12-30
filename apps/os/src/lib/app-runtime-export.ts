@@ -9,10 +9,18 @@ export async function exportAppRuntimeOutput(input: {
 	sheetId?: string;
 	revisionHeader?: boolean;
 	includeComments?: boolean;
+	downloadName?: string;
 	linkedSheetView?: OsSlideSheetView;
 }) {
 	const { osApi, OS_API_URL } = await import("./api");
-	const { workspaceId, ...request } = input;
+	const { workspaceId, downloadName: requestedName, ...request } = input;
+	const title = requestedName
+		?.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 120);
+	const downloadName =
+		input.format === "pdf" && title ? `${title}.pdf` : undefined;
 	const result = await osApi.osWorkspaces.outputs.export({
 		...request,
 		expectedWorkspaceId: workspaceId,
@@ -27,15 +35,20 @@ export async function exportAppRuntimeOutput(input: {
 		const href = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
 		const download = document.createElement("a");
 		download.href = href;
-		download.download = filename;
+		download.download = downloadName ?? filename;
 		download.click();
 		setTimeout(() => URL.revokeObjectURL(href), 30_000);
-		return { filename, revision: result.revision, format: result.format };
+		return {
+			filename: download.download,
+			revision: result.revision,
+			format: result.format,
+		};
 	}
 	const url = new URL(result.url);
 	if (!url.pathname.startsWith("/os-exports/"))
 		throw new Error("The export download is unavailable.");
-	const filename = url.pathname.split("/").pop() ?? `export.${input.format}`;
+	const filename =
+		downloadName ?? url.pathname.split("/").pop() ?? `export.${input.format}`;
 	const download = document.createElement("a");
 	download.href = `${OS_API_URL}${url.pathname}${url.search}`;
 	download.download = filename;

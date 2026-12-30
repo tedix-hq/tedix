@@ -97,6 +97,7 @@ export function createSlidesTextEdit(ctx: SlidesContext) {
 		// Auto-height text grows with what is typed.
 		const grow = () => {
 			if (!element.props?.autoHeight) return;
+			input.style.overflowY = "hidden";
 			input.style.height = "auto";
 			input.style.height = `${input.scrollHeight}px`;
 		};

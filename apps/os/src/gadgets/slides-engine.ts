@@ -42,15 +42,15 @@ function block(
 }
 const heading = (text: string) =>
 	block("title", { x: 35, y: 76, width: 984, height: 80 }, text, {
-		fontSize: 28,
+		fontSize: 46,
 		fontWeight: "semibold",
 		lineHeight: 1.2,
-		letterSpacing: -0.8,
+		letterSpacing: -1.2,
 	});
 const body = (
 	box: Pick<OsPresentationElement, "x" | "y" | "width" | "height">,
 	text: string,
-	size = 19,
+	size = 24,
 	weight?: "semibold",
 ) =>
 	block("text", box, text, {
@@ -121,12 +121,8 @@ export function newCanvasSlide(
 							]),
 						]
 					: [
-							section,
-							heading("Write the headline as a specific assertion"),
-							body(
-								{ x: 36, y: 204, width: 760, height: 200 },
-								"Replace this with one or two short paragraphs of supporting evidence. Keep body copy to roughly 40–60 words and leave generous white space on the right.",
-							),
+							heading("Headline"),
+							body({ x: 36, y: 204, width: 760, height: 200 }, "Text"),
 						];
 	return {
 		id: `slide-${crypto.randomUUID()}`,

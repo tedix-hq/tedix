@@ -37,6 +37,16 @@ export function slideFromLayout(
 	const slide = newCanvasSlide(
 		layout?.id === "title" ? "title" : "title-content",
 	);
+	const firstSlide = deck.slides[0];
+	const sourceFor = (
+		type: OsPresentationCanvasSlide["elements"][number]["type"],
+	) =>
+		firstSlide?.elements.find((element) => element.type === type) ??
+		(type === "text"
+			? firstSlide?.elements.find((element) =>
+					["subtitle", "bullet"].includes(element.type),
+				)
+			: undefined);
 	return {
 		...slide,
 		layout:
@@ -44,11 +54,17 @@ export function slideFromLayout(
 		layoutId: layout?.id,
 		background: deck.theme?.background ?? "#ffffff",
 		elements:
-			layout?.placeholders.map(({ id, ...element }) => ({
-				...element,
-				id: `${element.type}-${crypto.randomUUID()}`,
-				placeholderId: id,
-			})) ?? [],
+			layout?.placeholders.map(({ id, ...element }) => {
+				const fontSize = sourceFor(element.type)?.style.fontSize;
+				return {
+					...element,
+					...(typeof fontSize === "number"
+						? { style: { ...element.style, fontSize } }
+						: {}),
+					id: `${element.type}-${crypto.randomUUID()}`,
+					placeholderId: id,
+				};
+			}) ?? [],
 	};
 }
 

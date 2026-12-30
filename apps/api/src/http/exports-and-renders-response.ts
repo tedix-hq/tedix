@@ -75,6 +75,7 @@ export function exportResponse(
 	object: R2ObjectBody,
 	file: ExportFilename,
 	outputTitle: string,
+	outputKind: string,
 ) {
 	const { name, revision, extension } = file;
 	// Attachments stay inert on the trusted origin. See isAgentAuthoredBytePath
@@ -85,11 +86,14 @@ export function exportResponse(
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 120);
-	// RFC 5987 encoding lets "rev-6.xlsx" be saved as "Budget (rev 6).xlsx".
+	// Keep revision details in filenames except a presentation PDF, which is
+	// named after the deck for people who download it.
+	const suggestedName =
+		extension === "pdf" && outputKind === "presentation"
+			? `${title}.pdf`
+			: `${title} (rev ${revision})${file.withComments ? " with comments.docx" : name.slice(`rev-${revision}`.length)}`;
 	const named = title
-		? `; filename*=UTF-8''${encodeURIComponent(
-				`${title} (rev ${revision})${file.withComments ? " with comments.docx" : name.slice(`rev-${revision}`.length)}`,
-			).replace(
+		? `; filename*=UTF-8''${encodeURIComponent(suggestedName).replace(
 				/['()*]/g,
 				(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
 			)}`
