@@ -41,7 +41,26 @@ const host = {
 		if (input.action === "remove") return { removed: true };
 		return { ok: true, job: { id: "wake" } };
 	},
-	ctx: { storage: { list: async () => new Map() } },
+	ctx: {
+		storage: {
+			list: async () =>
+				new Map([
+					[
+						"editable-cron:saved",
+						{
+							id: "saved",
+							schedule: {
+								kind: "cron",
+								expr: "0 9 * * 1",
+								tz: "Europe/Berlin",
+							},
+							payload: { name: "weekly", message: "check", sessionKey: "main" },
+							paused: true,
+						},
+					],
+				]),
+		},
+	},
 };
 
 async function post(path: string, body: unknown) {
@@ -78,6 +97,13 @@ assert.deepEqual(
 	{ status: 200, body: { removed: true } },
 );
 assert.deepEqual(calls.pop()?.input, { action: "remove", id: "guest" });
+
+// A job lives in the editable store, not in the object's own alarm list.
+assert.deepEqual(
+	await post(cancel, { id: "saved", userId: "u", ownsTedi: true }),
+	{ status: 200, body: { removed: true } },
+);
+assert.deepEqual(calls.pop()?.input, { action: "remove", id: "saved" });
 
 const job = {
 	name: "supervise",

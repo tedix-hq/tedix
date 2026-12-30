@@ -15,7 +15,8 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
-import { scheduleText } from "@/lib/skill-schedule-words";
+import { repeatPhrase } from "@tedix/api-contract/utils/chat-schedule-time";
+import { scheduleInWords, scheduleText } from "@/lib/skill-schedule-words";
 import { repeatText } from "@tedix/api-contract/utils/task-repeat";
 import { formatDateTime } from "@/lib/time";
 import { plainWorkText, workDate } from "@/lib/work-detail";
@@ -120,6 +121,29 @@ function taskRepeatText(row: Extract<OsScheduleRow, { kind: "task" }>) {
 	);
 }
 
+function runsText(row: OsScheduleRow, viewerZone: string) {
+	if (row.kind === "task") return taskRepeatText(row);
+	if (eventDriven(row)) return "When an event arrives";
+	if (!row.cron?.trim()) {
+		if (row.kind !== "chat" && row.kind !== "tedi") return "—";
+		const next = row.nextRunAt ? Date.parse(row.nextRunAt) : null;
+		return repeatPhrase(row.repeatMinutes, next, viewerZone) ?? "Once";
+	}
+	if (row.kind === "tedi" && row.timeZone) {
+		// The expression already holds the local time of its own zone.
+		const { text, zone } = scheduleInWords(row.cron, "UTC");
+		if (!text) return "Custom schedule";
+		const place = row.timeZone === viewerZone || zone === "none";
+		return place ? text : `${text} (${row.timeZone})`;
+	}
+	return scheduleText(
+		row.cron,
+		row.nextRunAt,
+		viewerZone,
+		row.kind === "skill" ? row.runsAt : undefined,
+	);
+}
+
 function rowKey(row: OsScheduleRow) {
 	if (row.kind === "app") return `${row.kind}:${row.gadgetId}:${row.id}`;
 	if (row.kind === "tedi") return `${row.kind}:${row.tediId}:${row.id}`;
@@ -191,18 +215,7 @@ export function SchedulesTable({
 							</div>
 						</TableCell>
 						<TableCell label="Runs" className="whitespace-normal">
-							{row.kind === "task"
-								? taskRepeatText(row)
-								: eventDriven(row)
-									? "When an event arrives"
-									: row.cron?.trim()
-										? scheduleText(
-												row.cron,
-												row.nextRunAt,
-												timeZone,
-												row.kind === "skill" ? row.runsAt : undefined,
-											)
-										: "—"}
+							{runsText(row, timeZone)}
 						</TableCell>
 						<TableCell label="Last result">
 							{row.kind === "task" ? "—" : <LastResult row={row} />}

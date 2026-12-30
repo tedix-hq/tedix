@@ -35,6 +35,9 @@ export interface ScheduleLike {
 	time?: number;
 	cron?: string;
 	intervalSeconds?: number;
+	/** Where a cron job's time was named. Without it the time is UTC. */
+	timeZone?: string;
+	paused?: boolean;
 }
 
 /**
@@ -119,6 +122,8 @@ export interface AdminScheduleSnapshot {
 	expiresAtMs: number | null;
 	expiresAt: string | null;
 	source: "tool" | "template" | null;
+	timeZone?: string;
+	paused?: true;
 	guestReminder?: CronFirePayload["guestReminder"];
 }
 
@@ -160,6 +165,8 @@ export function scheduleToAdminSchedule(
 			payload.source === "tool" || payload.source === "template"
 				? payload.source
 				: null,
+		...(s.timeZone ? { timeZone: s.timeZone } : {}),
+		...(s.paused ? { paused: true as const } : {}),
 		...(payload.guestReminder ? { guestReminder: payload.guestReminder } : {}),
 	};
 }

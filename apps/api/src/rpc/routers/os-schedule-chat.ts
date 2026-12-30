@@ -55,6 +55,7 @@ export async function readChatSchedules(
 		source: osWorkspaceDisplayName(workspace.name),
 		enabled: !row.paused,
 		cron: null,
+		repeatMinutes: row.repeatMinutes,
 		nextRunAt: row.paused ? null : row.nextRunAt,
 		lastResult: row.lastResult,
 		canManage: true,

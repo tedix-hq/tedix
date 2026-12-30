@@ -93,7 +93,15 @@ const scheduleRow = {
 };
 
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
-	z.strictObject({ ...scheduleRow, kind: z.literal("tedi"), tediId: z.uuid() }),
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("tedi"),
+		tediId: z.uuid(),
+		// Where `cron` was named; without it the time is UTC.
+		timeZone: z.string().optional(),
+		// Set for a job that runs at a fixed gap; it has no `cron`.
+		repeatMinutes: z.number().positive().optional(),
+	}),
 	z.strictObject({
 		...scheduleRow,
 		kind: z.literal("skill"),
@@ -112,6 +120,8 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		...scheduleRow,
 		kind: z.literal("chat"),
 		workspaceId: z.uuid(),
+		// Null runs once.
+		repeatMinutes: z.number().positive().nullable(),
 	}),
 	z.strictObject({
 		...scheduleRow,

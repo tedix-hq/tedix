@@ -31,10 +31,9 @@ export async function manageSchedules(
 				{ error: "Invalid schedule request" },
 				{ status: 400 },
 			);
-		const row = (await host.listSchedules()).find(
+		const schedule = (await readAdminSchedules(host)).find(
 			(item) => item.id === input.id,
 		);
-		const schedule = row ? scheduleToAdminSchedule(row) : null;
 		if (
 			!schedule ||
 			schedule.callback !== "onCronFire" ||
@@ -81,12 +80,9 @@ export async function manageSchedules(
 				{ status: 400 },
 			);
 		if (update) {
-			const current =
-				[...(await listEditableCrons(host.ctx.storage)).values()]
-					.map(editableScheduleRow)
-					.find((row) => row.id === id) ??
-				(await host.listSchedules()).find((row) => row.id === id);
-			const schedule = current ? scheduleToAdminSchedule(current) : null;
+			const schedule = (await readAdminSchedules(host)).find(
+				(item) => item.id === id,
+			);
 			if (
 				!schedule ||
 				schedule.callback !== "onCronFire" ||

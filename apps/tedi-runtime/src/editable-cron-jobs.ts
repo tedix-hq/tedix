@@ -70,7 +70,10 @@ export function editableScheduleRow(job: EditableCronJob): ScheduleLike {
 		...(schedule.kind === "every"
 			? { intervalSeconds: schedule.everyMs / 1000 }
 			: {}),
-		...(schedule.kind === "cron" ? { cron: schedule.expr } : {}),
+		...(schedule.kind === "cron"
+			? { cron: schedule.expr, timeZone: schedule.tz }
+			: {}),
+		paused: job.paused,
 	};
 }
 

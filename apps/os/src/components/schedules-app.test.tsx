@@ -129,6 +129,23 @@ describe("Schedules empty state", () => {
 		}
 	});
 
+	it("shows a tedi's job at the time of the zone it was set in", async () => {
+		const { lastResult: _, ...job } = row;
+		const view = await mount([
+			{
+				...job,
+				kind: "tedi",
+				tediId: "11111111-1111-4111-8111-111111111111",
+				cron: "0 9 * * 1",
+				timeZone: "Asia/Kathmandu",
+			},
+		]);
+		expect(view.node.textContent).toContain(
+			"Every Monday at 9:00 AM (Asia/Kathmandu)",
+		);
+		await view.close();
+	});
+
 	it("points to Skills when there are no schedules", async () => {
 		const view = await mount([]);
 		expect(view.node.textContent).toContain("No schedules yet");

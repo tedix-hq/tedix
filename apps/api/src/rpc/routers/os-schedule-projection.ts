@@ -30,8 +30,12 @@ export function projectTediSchedule(
 		tediId: tedi.id,
 		name: typeof name === "string" && name ? name : "Scheduled task",
 		source: tedi.displayName ?? tedi.name,
-		enabled: true,
+		enabled: raw.paused !== true,
 		cron: typeof raw.expr === "string" ? raw.expr : null,
+		...(typeof raw.timeZone === "string" ? { timeZone: raw.timeZone } : {}),
+		...(typeof raw.everyMs === "number"
+			? { repeatMinutes: raw.everyMs / 60_000 }
+			: {}),
 		nextRunAt:
 			tedi.status !== "paused" && typeof raw.nextRunAt === "string"
 				? raw.nextRunAt
