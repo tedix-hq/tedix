@@ -576,9 +576,16 @@ if r.background == true {
         guard let encoded = try? JSONEncoder().encode(parts) else { fail("Missing drag target") }
         let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
         if CommandLine.arguments.last == "inspect" { print(hash + "\ndrag"); exit(0) }
-        func event(_ type: CGEventType, _ at: CGPoint) -> CGEvent? {
-            guard let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left) else { return nil }
-            ev.flags = []
+        // A Quartz mouse event with only the window-under-pointer fields
+        // still arrives in AppKit with windowNumber 0. For a foreign window
+        // NSEvent flips y against the main display, then the receiver flips it
+        // against its own frame. Supply the offset from the window's top left.
+        let mainHeight = CGDisplayBounds(CGMainDisplayID()).height
+        func event(_ type: NSEvent.EventType, _ at: CGPoint) -> CGEvent? {
+            let location = CGPoint(x: at.x - frame.minX, y: mainHeight - (at.y - frame.minY))
+            guard let ev = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(id), context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)?.cgEvent else { return nil }
             ev.setIntegerValueField(underPointer, value: Int64(id))
             ev.setIntegerValueField(canHandle, value: Int64(id))
             ev.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
@@ -587,14 +594,15 @@ if r.background == true {
         }
         func drag() -> Bool {
             guard r.target == hash, let down = event(.leftMouseDown, point),
-                  let up = event(.leftMouseUp, point), rect(id) == frame, cancelled == 0 else { return false }
+                  var up = event(.leftMouseUp, point), rect(id) == frame, cancelled == 0 else { return false }
             down.postToPid(r.pid)
             defer { up.postToPid(r.pid) }
             for i in 1...20 {
                 let t = CGFloat(i) / 20
                 let pos = CGPoint(x: point.x + (end.x - point.x) * t, y: point.y + (end.y - point.y) * t)
-                guard rect(id) == frame, cancelled == 0, let move = event(.leftMouseDragged, pos) else { return false }
-                up.location = pos
+                guard rect(id) == frame, cancelled == 0, let move = event(.leftMouseDragged, pos),
+                      let release = event(.leftMouseUp, pos) else { return false }
+                up = release
                 move.postToPid(r.pid)
                 usleep(10000)
             }
