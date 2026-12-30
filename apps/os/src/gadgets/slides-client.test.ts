@@ -264,6 +264,35 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("saves and clears a link from Format and opens it through the presenter", async () => {
+		const api = await edit();
+		openTitleInspector();
+		const input = field("Link address");
+		const url = "https://example.test/outline";
+		input.value = url;
+		input.dispatchEvent(new Event("change"));
+		await api.app.save();
+		expect(api.content().deck.slides[0]?.elements[0]?.link).toBe(url);
+		expect(stageElement().querySelector("a")).toBeNull();
+		button("present").click();
+		const anchor = document.querySelector<HTMLAnchorElement>(
+			".slides-present-stage a",
+		)!;
+		expect(anchor.href).toBe(url);
+		anchor.click();
+		expect(api.call).toHaveBeenCalledWith("app.openLink", {
+			url,
+			newTab: true,
+		});
+		button("exit").click();
+		openTitleInspector();
+		const link = field("Link address");
+		link.value = "";
+		link.dispatchEvent(new Event("change"));
+		await api.app.save();
+		expect(api.content().deck.slides[0]?.elements[0]?.link).toBeUndefined();
+	});
+
 	it("rebinds an authored slide when the person loads another saved look", () => {
 		const slot = {
 			id: "headline",

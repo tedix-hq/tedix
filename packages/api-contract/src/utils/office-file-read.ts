@@ -174,12 +174,14 @@ export interface OfficeWordComment {
 
 export interface OfficeSlide {
 	title: string;
+	titleLink?: string;
 	text: string[];
+	linkedText?: { text: string; link: string }[];
 	skipped?: boolean;
 	background?: string;
 	tables?: string[][][];
 	notes?: string;
-	pictures?: OfficePicture[];
+	pictures?: (OfficePicture & { link?: string })[];
 	charts?: OsSlideChart[];
 	/** Only populated for editable copies with usable slide coordinates. */
 	elements?: OsPresentationElement[];
@@ -217,6 +219,10 @@ export type OfficeFileContent = {
 			| "listItems"
 			| "bookmarkLinks"
 			| "unsupportedLinks"
+			| "links"
+			| "smartArtDrawings"
+			| "videos"
+			| "sounds"
 			| "animations"
 			| "slideLayouts"
 			| "slideContent",

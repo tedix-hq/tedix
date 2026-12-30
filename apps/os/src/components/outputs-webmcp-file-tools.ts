@@ -292,7 +292,7 @@ export function buildFileTools(deps: OutputsWebMcpDeps): {
 			consequentialHint: true,
 		},
 		description:
-			"Edit a presentation output slide-by-slide with ordered insert/replace/delete/move operations over the slide indexes read_output returns, as one saved compare-and-swap revision (this does not merge a live shared draft); pass read_output's `revision` as `expectedRevision`.",
+			"Edit a presentation output slide-by-slide with ordered insert/replace/delete/move operations over the slide indexes read_output returns, as one saved compare-and-swap revision (this does not merge a live shared draft); pass read_output's `revision` as `expectedRevision`. Set canvas.elements[].link to an http, https or mailto address to link an entire text box, shape or picture.",
 		inputSchema: PATCH_SLIDES_SCHEMA,
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {

@@ -1,4 +1,8 @@
-import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	supportsSlideLink,
+	type OsPresentationElement,
+} from "@tedix/api-contract/schemas/os-output-presentation";
+import { externalWorkbookLink as externalLink } from "@tedix/api-contract/utils/workbook-links";
 import {
 	OS_SLIDE_MAX_X,
 	OS_SLIDE_MAX_Y,
@@ -49,6 +53,22 @@ export function buildElementFields(
 	} = createElementFieldBuilders(type, selected, edit, fields, basics, extras);
 
 	buildContentFields();
+	if (supportsSlideLink(type))
+		field(
+			basics,
+			"Link address",
+			() => selected()?.link ?? "",
+			(value) => {
+				const address = value.trim();
+				const link = externalLink(address);
+				if (address && !link) {
+					message("Use an http, https or mailto address.", true, 5000);
+					return;
+				}
+				edit((current) => ({ ...current, link }));
+			},
+			{ wide: true },
+		);
 	if (snapshot) {
 		const description = document.createElement("p");
 		description.textContent = "Sheet chart snapshot · Last saved values";

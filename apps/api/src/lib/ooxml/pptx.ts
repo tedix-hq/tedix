@@ -10,6 +10,7 @@
  */
 
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { externalWorkbookLink as externalLink } from "@tedix/api-contract/utils/workbook-links";
 import { pptxChartFrame, pptxChartParts } from "./pptx-charts";
 import type {
 	OsPresentationCanvasSlide,
@@ -339,6 +340,7 @@ function shapeXml(
 	id: number,
 	organization: PresentationAppearance,
 	placeholder?: { index: number; inheritPosition?: boolean },
+	hyperlink = "",
 ): string {
 	if (element.type === "table") {
 		const rows = element.props?.rows;
@@ -346,7 +348,8 @@ function shapeXml(
 	}
 	if (element.type === "image" || element.type === "svg") return "";
 	const hasText = (element.text ?? "").length > 0;
-	if (!hasText && !placeholder && TEXT_TYPES.has(element.type)) return "";
+	if (!hasText && !placeholder && !hyperlink && TEXT_TYPES.has(element.type))
+		return "";
 	const inset = Math.round((element.style.padding ?? 0) * EMU_PER_PX);
 	const anchor =
 		element.style.verticalAlign === "middle"
@@ -361,7 +364,7 @@ function shapeXml(
 			)}</p:txBody>`
 		: '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>';
 	return (
-		`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(element.type)} ${id}"/>` +
+		`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(element.type)} ${id}">${hyperlink}</p:cNvPr>` +
 		`${element.type === "shape" || placeholder ? "<p:cNvSpPr/>" : '<p:cNvSpPr txBox="1"/>'}<p:nvPr>${placeholder ? `<p:ph type="${element.type === "title" ? "title" : element.type === "subtitle" ? "subTitle" : "body"}" idx="${placeholder.index}"/>` : ""}</p:nvPr></p:nvSpPr>` +
 		shapeProperties(element, placeholder?.inheritPosition) +
 		body +
@@ -400,6 +403,7 @@ function slideXml(
 	layout: OsPresentationLayout,
 	hideMaster: boolean,
 	inheritBackground: boolean,
+	hyperlinks: ReadonlyMap<number, string>,
 ): string {
 	const background = inheritBackground
 		? ""
@@ -431,9 +435,11 @@ function slideXml(
 								),
 						};
 			if (placeholder) used.add(element.placeholderId!);
+			const linkId = hyperlinks.get(index);
+			const hyperlink = linkId ? `<a:hlinkClick r:id="${linkId}"/>` : "";
 			return image
-				? pptxPicture(element, index + 2, `image${index}`, image)
-				: shapeXml(element, index + 2, organization, placeholder);
+				? pptxPicture(element, index + 2, `image${index}`, image, hyperlink)
+				: shapeXml(element, index + 2, organization, placeholder, hyperlink);
 		})
 		.join("");
 	return (
@@ -720,14 +726,26 @@ export async function buildPptx(
 			0,
 			layouts.findIndex(({ id }) => id === (slide.layoutId ?? slide.layout)),
 		);
-		const slideRels: Array<{ id: string; type: string; target: string }> = [
+		const slideRels: Parameters<typeof relationships>[0] = [
 			{
 				id: "rId1",
 				type: `${REL_NS}/slideLayout`,
 				target: `../slideLayouts/slideLayout${layoutIndex + 1}.xml`,
 			},
 		];
+		const hyperlinks = new Map<number, string>();
 		for (const [elementIndex, element] of slide.elements.entries()) {
+			const link = externalLink(element.link);
+			if (link) {
+				const id = `link${elementIndex}`;
+				hyperlinks.set(elementIndex, id);
+				slideRels.push({
+					id,
+					type: `${REL_NS}/hyperlink`,
+					target: link,
+					mode: "External",
+				});
+			}
 			if (element.type === "chart" && element.props?.chart) {
 				const name = `chart${number}-${elementIndex}`;
 				slideRels.push({
@@ -767,6 +785,7 @@ export async function buildPptx(
 					!!theme?.background &&
 						!slide.backgroundOverride &&
 						slide.background === theme.background,
+					hyperlinks,
 				),
 			),
 		);

@@ -164,14 +164,20 @@ function renderDeckElement(
 	const source = element.src;
 	const safe =
 		source && !isExportImage(source) ? { ...element, src: undefined } : element;
+	const link = externalWorkbookLink(element.link);
 	const declarations = slideCss({
 		position: "absolute",
 		...slideElementStyle(element, "pixels", organization, theme),
 		whiteSpace: "pre-wrap",
 		overflowWrap: "break-word",
 		overflow: "hidden",
+		textDecoration: link ? "none" : undefined,
 	});
-	return `<div style="${declarations}">${slideElementMarkup(safe, "pixels", organization)}</div>`;
+	const tag = link ? "a" : "div";
+	const href = link
+		? ` href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(element.text || link)}"`
+		: "";
+	return `<${tag}${href} style="${declarations}">${slideElementMarkup(safe, "pixels", organization)}</${tag}>`;
 }
 
 function renderDeck(

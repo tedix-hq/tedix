@@ -59,6 +59,10 @@ export class ZipReader {
 		return this.#entries.has(name);
 	}
 
+	names() {
+		return this.#entries.keys();
+	}
+
 	async text(name: string): Promise<string | null> {
 		const bytes = await this.bytes(name);
 		return bytes && new TextDecoder().decode(bytes);

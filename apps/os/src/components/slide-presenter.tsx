@@ -208,6 +208,7 @@ export function SlidePresenter({
 									key={element.id}
 									element={element}
 									theme={deck.theme}
+									links
 								/>
 							))}
 						</div>

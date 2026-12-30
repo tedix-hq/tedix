@@ -4,6 +4,7 @@ import type {
 	OsPresentationElement,
 	OsPresentationLogo,
 } from "@tedix/api-contract/schemas/os-output-presentation";
+import { externalWorkbookLink as externalLink } from "@tedix/api-contract/utils/workbook-links";
 import {
 	slideArrowEndpoints,
 	slideConnectorElements,
@@ -96,11 +97,27 @@ export function createSlidesStage(ctx: SlidesContext) {
 		);
 		container.append(background);
 		for (const element of slideConnectorElements(slide.elements)) {
+			const link = container === ctx.presentStage && externalLink(element.link);
 			const node = document.createElement("div");
 			node.className = "slides-element";
 			node.dataset.elementId = element.id;
 			cssBox(node, element);
 			linked.element(node, element, appearance());
+			if (link) {
+				const anchor = document.createElement("a");
+				anchor.className = "slides-element-link";
+				anchor.href = link;
+				anchor.title = link;
+				anchor.setAttribute("aria-label", element.text || link);
+				anchor.onclick = (event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					void ctx.bridge
+						.call("app.openLink", { url: link, newTab: true })
+						.catch(() => ctx.message("This link could not be opened.", true));
+				};
+				node.append(anchor);
+			}
 			container.append(node);
 		}
 	}

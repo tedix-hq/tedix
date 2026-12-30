@@ -161,8 +161,18 @@ it("identifies your file and replaces its contents with restore instructions whe
 it("keeps speaker notes out of a public deck reader and presenter after updates and reload", async () => {
 	await import("./shared-resource-page");
 	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	const url = "https://example.test/slide";
 	const deck = (revision: number, title: string, notes: string) => {
 		const base = opened();
+		const content = canonicalizeOutputContent({
+			kind: "presentation",
+			slides: [
+				{ title: "Intro", bullets: [] },
+				{ title, bullets: [], notes },
+			],
+		});
+		if (content.kind !== "presentation") throw new Error("Expected slides");
+		content.deck.slides[1]!.elements[0]!.link = url;
 		return opened({
 			share: {
 				...base.share,
@@ -176,13 +186,7 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 					id: `rev-${revision}`,
 					contentKey: `public-slides-v1:rev-${revision}`,
 					revision,
-					content: canonicalizeOutputContent({
-						kind: "presentation",
-						slides: [
-							{ title: "Intro", bullets: [] },
-							{ title, bullets: [], notes },
-						],
-					}),
+					content,
 				},
 			},
 		});
@@ -203,6 +207,10 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	);
 	expect(first.textContent).toContain("Visible slide");
 	expect(first.textContent).not.toContain("Synthetic orchid note");
+	expect(first.querySelector(".deck-read-canvas a")?.getAttribute("href")).toBe(
+		url,
+	);
+	expect(first.querySelector(".deck-read-rail a")).toBeNull();
 
 	await act(async () => vi.advanceTimersByTimeAsync(3000));
 	expect(fetch).toHaveBeenLastCalledWith(
@@ -220,6 +228,7 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	const presenter = document.querySelector('[aria-label="Presentation mode"]');
 	expect(presenter?.textContent).toContain("Updated slide");
 	expect(presenter?.textContent).not.toContain("Notes");
+	expect(presenter?.querySelector("a")?.getAttribute("href")).toBe(url);
 	cleanups.pop()?.();
 
 	const reloaded = await renderPage();

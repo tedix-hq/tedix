@@ -5,6 +5,7 @@ import type {
 	OsPresentationTheme,
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { useEffect } from "react";
+import { externalWorkbookLink as externalLink } from "@tedix/api-contract/utils/workbook-links";
 import { ensureSlideFontLoaded } from "@/lib/slide-fonts";
 import {
 	slideBackgroundMarkup,
@@ -88,25 +89,39 @@ export function useSlideElementFont(fontFamily: string | undefined) {
 export function ReadOnlyElement({
 	element,
 	theme,
+	links,
 }: {
 	element: OsPresentationElement;
 	theme?: OsPresentationTheme;
+	links?: boolean;
 }) {
 	const organization = usePresentationAppearance();
 	useSlideElementFont(slideThemeFontFamily(element, theme));
+	const link = links ? externalLink(element.link) : undefined;
+	const Tag = link ? "a" : "div";
+	const style = slideElementStyle(
+		element,
+		"canvas",
+		{ ...organization, slideColors: theme },
+		theme,
+	);
 	return (
-		<div
-			className={SLIDE_ELEMENT_CLASS}
+		<Tag
+			className={
+				link
+					? `${SLIDE_ELEMENT_CLASS} no-underline hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2`
+					: SLIDE_ELEMENT_CLASS
+			}
+			href={link}
+			target={link ? "_blank" : undefined}
+			rel={link ? "noopener noreferrer" : undefined}
+			title={link}
+			aria-label={link ? element.text || link : undefined}
 			data-slide-element={element.id}
-			style={slideElementStyle(
-				element,
-				"canvas",
-				{ ...organization, slideColors: theme },
-				theme,
-			)}
+			style={link ? { ...style, color: style.color ?? "inherit" } : style}
 		>
 			<SlideElementContent element={element} theme={theme} />
-		</div>
+		</Tag>
 	);
 }
 
@@ -116,12 +131,14 @@ export function ReadOnlySlide({
 	theme,
 	logo,
 	index,
+	links,
 }: {
 	slide: OsPresentationCanvasSlide;
 	className: string;
 	theme?: OsPresentationTheme;
 	logo?: OsPresentationLogo;
 	index?: number;
+	links?: boolean;
 }) {
 	const color = useSlideTextColor();
 	return (
@@ -135,7 +152,12 @@ export function ReadOnlySlide({
 		>
 			<SlideBackground slide={slide} logo={logo} theme={theme} index={index} />
 			{slideConnectorElements(slide.elements).map((element) => (
-				<ReadOnlyElement key={element.id} element={element} theme={theme} />
+				<ReadOnlyElement
+					key={element.id}
+					element={element}
+					theme={theme}
+					links={links}
+				/>
 			))}
 		</div>
 	);

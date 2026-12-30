@@ -160,6 +160,11 @@ Before you make a copy, Tedix lists what it leaves out, such as some charts
 or Word table merges. Open comments from a Word review come along where
 Tedix can match them to the text.
 
+A PowerPoint copy keeps web and email links on text boxes, shapes and
+pictures. If a box has several links, the first supported address applies to
+the whole box. Tedix lists omitted links, comments, SmartArt drawings, video
+and sound before you copy. SmartArt text comes along as slide text.
+
 ## Edit a Markdown or text file
 
 Open an uploaded `.md`, `.markdown` or `.txt` file and choose **Make an
@@ -449,6 +454,11 @@ to put them back in the presentation. If you start presenting from a skipped
 slide, that slide opens first, then the controls pass over skipped slides.
 Print and PDF leave skipped slides out. PowerPoint keeps them as hidden slides,
 and making an editable Tedix copy of a PowerPoint file keeps that setting.
+
+Select a text box, shape or picture and enter an `http`, `https` or `mailto`
+address in **Link address** in the element panel. Clear the field to remove
+the link. The whole element opens the address when presenting, in a
+read-only link and in exported PDF or PowerPoint files.
 
 ## Export a file
 

@@ -150,6 +150,7 @@ export function pptxPicture(
 	id: number,
 	relationshipId: string,
 	image: PptxImage,
+	hyperlink = "",
 ): string {
 	const frame = pptxImageFrame(element, image);
 	const { x, y, width, height } = frame.element;
@@ -159,5 +160,5 @@ export function pptxPicture(
 	const blip = image.svg
 		? `<a:blip r:embed="${relationshipId}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${relationshipId}Svg"/></a:ext></a:extLst></a:blip>`
 		: `<a:blip r:embed="${relationshipId}"/>`;
-	return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${xmlEscape(element.id)}" descr="${xmlEscape(element.text ?? "")}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>${blip}${frame.crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm${rotation}><a:off x="${Math.round(x * 10160)}" y="${Math.round(y * 10160)}"/><a:ext cx="${Math.max(1, Math.round(width * 10160))}" cy="${Math.max(1, Math.round(height * 10160))}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+	return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${xmlEscape(element.id)}" descr="${xmlEscape(element.text ?? "")}">${hyperlink}</p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>${blip}${frame.crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm${rotation}><a:off x="${Math.round(x * 10160)}" y="${Math.round(y * 10160)}"/><a:ext cx="${Math.max(1, Math.round(width * 10160))}" cy="${Math.max(1, Math.round(height * 10160))}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
 }

@@ -59,6 +59,7 @@ export function PresentationPrint({
 						<ReadOnlySlide
 							key={slide.id}
 							slide={slide}
+							links
 							className="presentation-print-slide"
 							theme={deck.theme}
 							logo={slideDeckLogo(printable.deck, index)}

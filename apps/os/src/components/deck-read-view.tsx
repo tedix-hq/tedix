@@ -172,6 +172,7 @@ export function DeckReadView({
 				>
 					<ReadOnlySlide
 						slide={slide}
+						links
 						className="deck-read-canvas relative overflow-hidden rounded-md"
 						theme={deck.theme}
 						logo={slideDeckLogo(deck, index)}

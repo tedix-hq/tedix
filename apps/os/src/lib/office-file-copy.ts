@@ -613,7 +613,9 @@ export function editableCopyContent(
 		kind: "presentation" as const,
 		slides: content.slides.slice(0, OS_DECK_MAX_SLIDES).map((slide, index) => ({
 			title: clip(slide.title || `Slide ${index + 1}`, 300),
-			bullets: slide.text.slice(0, 30).map((line) => clip(line, 2_000)),
+			bullets: slide.text
+				.slice(0, 30 - (slide.linkedText?.length ?? 0))
+				.map((line) => clip(line, 2_000)),
 			...(slide.notes
 				? { notes: clip(slide.notes, OS_SLIDE_MAX_TEXT_CHARS) }
 				: {}),
@@ -627,6 +629,8 @@ export function editableCopyContent(
 		slide.name = clip(slide.name, 200);
 		const {
 			background,
+			titleLink,
+			linkedText = [],
 			pictures = [],
 			tables = [],
 			charts = [],
@@ -644,11 +648,61 @@ export function editableCopyContent(
 			continue;
 		}
 		const visuals = [...charts, ...pictures];
+		if (titleLink) slide.elements[0]!.link = titleLink;
 		const body = slide.elements.find((element) => element.type === "bullet");
-		if (body && visuals.length) body.width = 520;
+		const bodyWidth = visuals.length ? 520 : 1008;
+		const bodyHeight = tables.length ? 180 : 360;
+		const lines = (text: string) =>
+			text
+				.split("\n")
+				.reduce(
+					(total, line) =>
+						total + Math.max(1, Math.ceil(line.length / (bodyWidth / 14))),
+					0,
+				);
+		const boxes = linkedText.map(({ text, link }) => ({
+			text: clip(text, 2_000),
+			link,
+		}));
+		const linkedLines = boxes.reduce(
+			(total, box) => total + lines(box.text),
+			0,
+		);
+		const minimumBoxHeight = 4;
+		const rowHeight = Math.min(
+			36,
+			(bodyHeight - minimumBoxHeight * (boxes.length + Number(!!body))) /
+				(linkedLines + (body ? lines(body.text ?? "") : 0) || 1),
+		);
+		let y = 190;
+		for (const [boxIndex, box] of boxes.entries()) {
+			const height = minimumBoxHeight + lines(box.text) * rowHeight;
+			slide.elements.push({
+				id: `${slide.id}-link-${boxIndex + 1}`,
+				type: box.text ? "text" : "shape",
+				x: 96,
+				y,
+				width: bodyWidth,
+				height,
+				text: box.text || undefined,
+				link: box.link,
+				style: {
+					fontSize: Math.max(8, Math.min(28, rowHeight * 0.75)),
+					color: slide.elements[0]?.style.color,
+					...(!box.text ? { borderColor: "#737373", borderWidth: 1 } : {}),
+				},
+			});
+			y += height;
+		}
+		if (body) {
+			body.width = bodyWidth;
+			body.y = y;
+			body.height = 190 + bodyHeight - y;
+			if (boxes.length)
+				body.style.fontSize = Math.max(8, Math.min(28, rowHeight * 0.65));
+		}
 		if (tables.length) {
-			if (body) body.height = 180;
-			const top = body ? body.y + body.height + 16 : 180;
+			const top = body || boxes.length ? 190 + bodyHeight + 16 : 180;
 			const columns = Math.ceil(Math.sqrt(tables.length));
 			const rows = Math.ceil(tables.length / columns);
 			const cellWidth = (visuals.length ? 560 : 1056) / columns;
@@ -667,7 +721,7 @@ export function editableCopyContent(
 			}
 		}
 		if (!visuals.length) continue;
-		const left = body || tables.length ? 648 : 72;
+		const left = body || boxes.length || tables.length ? 648 : 72;
 		const areaWidth = 1128 - left;
 		const columns = Math.ceil(Math.sqrt(visuals.length));
 		const rows = Math.ceil(visuals.length / columns);
@@ -687,7 +741,12 @@ export function editableCopyContent(
 			slide.elements.push({
 				id: `${slide.id}-visual-${visualIndex + 1}`,
 				...("src" in visual
-					? { type: "image" as const, src: visual.src, text: visual.alt }
+					? {
+							type: "image" as const,
+							src: visual.src,
+							text: visual.alt,
+							link: visual.link,
+						}
 					: { type: "chart" as const, props: { chart: visual } }),
 				x: left + (visualIndex % columns) * cellWidth + (cellWidth - width) / 2,
 				y:

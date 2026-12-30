@@ -1,5 +1,8 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	OsPresentationPatchOpSchema,
+	type OsPresentationElement,
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	OsWorkbookChartSchema,
 	OsWorkbookPivotSchema,
@@ -9,6 +12,7 @@ import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patc
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { passageTextOf } from "@tedix/api-contract/utils/text-passage";
+import { applyPresentationPatch } from "@tedix/api-contract/utils/presentation-patch";
 import {
 	documentFields,
 	fillDocumentFields,
@@ -3143,6 +3147,144 @@ describe("document rich formatting and images", () => {
 					}),
 				]),
 			},
+		});
+	});
+
+	it("keeps distinct text box and picture links through a PowerPoint copy and reports unsupported features", async () => {
+		const web = "https://example.test/?a=1&b=2";
+		const mail = "mailto:crew@example.test";
+		const geometry = { x: 100, y: 160, width: 250, height: 60 };
+		const insert = {
+			op: "insert",
+			index: 0,
+			slide: {
+				title: "Trip",
+				canvas: {
+					elements: [
+						{
+							...geometry,
+							id: "route",
+							type: "text",
+							text: "Route",
+							link: web,
+						},
+						{
+							...geometry,
+							y: 260,
+							id: "photo",
+							type: "image",
+							src: PNG,
+							link: mail,
+						},
+					],
+				},
+			},
+		};
+		expect(
+			OsPresentationPatchOpSchema.safeParse({
+				...insert,
+				slide: {
+					title: "Invalid",
+					canvas: {
+						elements: [
+							{
+								...insert.slide.canvas.elements[0],
+								link: "javascript:alert(1)",
+							},
+						],
+					},
+				},
+			}).success,
+		).toBe(false);
+		const { content } = applyPresentationPatch(
+			normalizeOsOutputInput({ kind: "presentation", slides: [] }),
+			[OsPresentationPatchOpSchema.parse(insert)],
+		);
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("pptx", content, "Trip"),
+		);
+		const slidePart = "ppt/slides/slide1.xml";
+		const relsPart = "ppt/slides/_rels/slide1.xml.rels";
+		const source = strFromU8(parts[slidePart]!);
+		const runLink = source.match(/<a:hlinkClick r:id="link\d+"\/>/)?.[0];
+		expect(runLink).toBeDefined();
+		const slideXml = source
+			.replace(runLink!, "")
+			.replace("</a:rPr><a:t>Route", `${runLink}</a:rPr><a:t>Route`)
+			.replace(
+				"<a:t>Route</a:t></a:r>",
+				'<a:t>Route</a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="extra"/></a:rPr><a:t xml:space="preserve"> Details</a:t></a:r>',
+			)
+			.replace(
+				"</p:spTree>",
+				'<p:graphicFrame><p:xfrm><a:off x="4064000" y="4064000"/><a:ext cx="3048000" cy="1016000"/></p:xfrm><a:graphic><a:graphicData><dgm:relIds r:dm="data"/></a:graphicData></a:graphic></p:graphicFrame><p:pic><p:nvPicPr><p:nvPr><a:videoFile r:link="video"/></p:nvPr></p:nvPicPr></p:pic><p:pic><p:nvPicPr><p:nvPr><a:audioFile r:link="audio"/></p:nvPr></p:nvPicPr></p:pic></p:spTree>',
+			);
+		const relsXml = strFromU8(parts[relsPart]!).replace(
+			"</Relationships>",
+			'<Relationship Id="extra" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://extra.example.test" TargetMode="External"/><Relationship Id="data" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" Target="../diagrams/data1.xml"/></Relationships>',
+		);
+		const input = zipSync({
+			...parts,
+			[slidePart]: strToU8(slideXml),
+			[relsPart]: strToU8(relsXml),
+			"ppt/diagrams/data1.xml": strToU8(
+				'<dgm:dataModel><dgm:ptLst><dgm:pt><dgm:t><a:p><a:r><a:t>SmartArt label</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt type="pres"><dgm:t><a:p><a:r><a:t>Layout duplicate</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>',
+			),
+			"ppt/comments/comment1.xml": strToU8("<p:cmLst><p:cm/></p:cmLst>"),
+			"ppt/comments/modernComment_abc.xml": strToU8(
+				"<p188:cmLst><p188:cm/><p188:cm/></p188:cmLst>",
+			),
+		});
+		const read = await readOfficeFile(input, "pptx", { forEditableCopy: true });
+		expect(read).toMatchObject({
+			copyLosses: {
+				links: 1,
+				comments: 3,
+				smartArtDrawings: 1,
+				videos: 1,
+				sounds: 1,
+			},
+			slides: [
+				{
+					text: ["SmartArt label"],
+					linkedText: [{ text: "Route Details", link: web }],
+					pictures: [{ link: mail }],
+					elements: expect.arrayContaining([
+						expect.objectContaining({
+							type: "text",
+							x: 100,
+							y: 160,
+							link: web,
+						}),
+						expect.objectContaining({
+							type: "image",
+							x: 195,
+							y: 260,
+							link: mail,
+						}),
+						expect.objectContaining({ text: "SmartArt label", x: 400, y: 400 }),
+					]),
+				},
+			],
+		});
+		const copy = normalizeOsOutputInput(editableCopyContent(read));
+		const html = renderOsOutputHtml(
+			{ title: "Trip", kind: "presentation" },
+			{ revision: 1, createdAt: "2026-01-01T00:00:00Z", content: copy },
+		);
+		expect(html).toContain('<a href="https://example.test/?a=1&amp;b=2"');
+		expect(html).toContain(`<a href="${mail}"`);
+		const exported = await buildOsOutputOfficeExport("pptx", copy, "Trip");
+		expect(
+			await readOfficeFile(exported, "pptx", { forEditableCopy: true }),
+		).toMatchObject({
+			copyLosses: { links: 0 },
+			slides: [
+				{
+					linkedText: [{ text: "Route Details", link: web }],
+					pictures: [{ link: mail }],
+				},
+			],
 		});
 	});
 

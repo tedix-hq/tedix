@@ -549,10 +549,18 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 		kind: "slides",
 		format: "pptx",
 		truncated: false,
-		copyLosses: { slideLayouts: 1, slideContent: 1 },
 		chartWarnings: [
 			"Slide 1: Chart “Distribution” was left out: doughnut charts aren’t supported.",
 		],
+		copyLosses: {
+			slideLayouts: 1,
+			slideContent: 1,
+			comments: 2,
+			smartArtDrawings: 1,
+			videos: 1,
+			sounds: 1,
+			links: 1,
+		},
 		slides: [
 			{ title: "First", text: ["Body"], background: "#cdebe4" },
 			{
@@ -593,6 +601,12 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 		expect(warning?.textContent).toContain("kept in the slide notes");
 		expect(warning?.textContent).not.toMatch(/pictures/i);
 		expect(warning?.textContent).not.toContain("into text");
+		expect(warning?.textContent).toMatch(
+			/2 comments, 1 slide link, 1 SmartArt drawing, 1 video, and 1 sound/,
+		);
+		expect(warning?.textContent).toContain(
+			"Text from SmartArt is copied as slide text.",
+		);
 		const previewSlides = host.querySelectorAll<HTMLElement>("ol > li");
 		expect(
 			Array.from(previewSlides, ({ style }) => [

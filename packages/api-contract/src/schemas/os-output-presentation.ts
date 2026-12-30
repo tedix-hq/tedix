@@ -2,6 +2,10 @@ import * as z from "zod";
 import { OsChartOptionsSchema } from "./os-output-workbook";
 import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
 import {
+	WORKBOOK_LINK_MAX_LENGTH,
+	externalWorkbookLink,
+} from "../utils/workbook-links";
+import {
 	OS_DECK_MAX_SLIDES,
 	OS_SLIDE_MAX_ELEMENTS,
 	OS_SLIDE_MAX_TEXT_CHARS,
@@ -35,6 +39,12 @@ export const OsPresentationElementTypeSchema = z.enum([
 	"table",
 	"chart",
 ]);
+
+export function supportsSlideLink(
+	type: z.infer<typeof OsPresentationElementTypeSchema>,
+) {
+	return type !== "table" && type !== "chart" && type !== "arrow";
+}
 
 const tableRowsSchema = z
 	.array(
@@ -238,6 +248,17 @@ const presentationElementObject = z.object({
 		.describe(
 			"Image source: an https link, a `tedix-asset:<sha256>` reference to an image stored with the file, or an embedded data:image URL, which a save stores with the file and replaces with its reference. Omitted for non-image elements",
 		),
+	link: z
+		.string()
+		.max(WORKBOOK_LINK_MAX_LENGTH)
+		.refine(
+			(value) => !!externalWorkbookLink(value),
+			"Use an http, https or mailto address",
+		)
+		.optional()
+		.describe(
+			"Optional http, https or mailto address for the entire text box, shape or picture.",
+		),
 	props: OsPresentationElementPropsSchema.optional(),
 	placeholderId: z.string().min(1).max(80).optional(),
 	layoutOverrides: z
@@ -343,6 +364,10 @@ const presentationElementObject = z.object({
 });
 
 export const OsPresentationElementSchema = presentationElementObject
+	.refine((element) => !element.link || supportsSlideLink(element.type), {
+		path: ["link"],
+		message: "Links are supported on text boxes, shapes and pictures",
+	})
 	.refine((element) => (element.type === "table") === !!element.props?.rows, {
 		path: ["props", "rows"],
 		message: "Rows are required for a table and only supported on tables",

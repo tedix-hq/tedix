@@ -58,6 +58,10 @@ function copyNotice(
 		count(loss.charts, "chart"),
 		count(loss.pictures, "picture"),
 		count(loss.backgrounds, "slide background"),
+		count(loss.links, "slide link"),
+		count(loss.smartArtDrawings, "SmartArt drawing"),
+		count(loss.videos, "video"),
+		count(loss.sounds, "sound"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
 	if (loss.hidden)
@@ -70,6 +74,8 @@ function copyNotice(
 		messages.push(
 			`Text from ${loss.textBoxes === 1 ? "1 text box" : `${formatCount(loss.textBoxes)} text boxes`} follows the paragraph next to it.`,
 		);
+	if (loss.smartArtDrawings)
+		messages.push("Text from SmartArt is copied as slide text.");
 	if (loss.pageTotals)
 		messages.push("The copy leaves out the total page count.");
 	if (loss.firstPageFooter)

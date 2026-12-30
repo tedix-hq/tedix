@@ -263,6 +263,12 @@ export function SlidesPreview({
 	return (
 		<ol className="m-0 grid list-none gap-2 p-0" aria-label="Slides">
 			{content.slides.map((slide, index) => {
+				const text = [
+					...slide.text,
+					...(slide.linkedText ?? []).flatMap((box) =>
+						box.text.split("\n").filter(Boolean),
+					),
+				];
 				const color = slide.background
 					? getContrastColor(slide.background)
 					: undefined;
@@ -279,9 +285,9 @@ export function SlidesPreview({
 						<Text as="h3" role="section" weight="semibold">
 							{slide.title || "Untitled slide"}
 						</Text>
-						{slide.text.length > 0 && (
+						{text.length > 0 && (
 							<ul className="m-0 grid gap-0.5 pl-5">
-								{slide.text.map((line, lineIndex) => (
+								{text.map((line, lineIndex) => (
 									<li key={lineIndex}>
 										<Text as="span" role="body">
 											{line}

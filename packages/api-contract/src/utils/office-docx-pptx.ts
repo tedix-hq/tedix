@@ -16,6 +16,7 @@ import type {
 import { writtenField } from "./os-document-template";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
+import { externalWorkbookLink as externalLink } from "./workbook-links";
 import { officeChart, slideChartData } from "./office-charts";
 import {
 	attachSlideConnectors,
@@ -28,6 +29,7 @@ import {
 } from "./office-pptx-layout";
 import {
 	presentationSlideTextLength,
+	supportsSlideLink,
 	type OsPresentationElement,
 } from "../schemas/os-output-presentation";
 import { emptyWordField } from "./office-word-field";
@@ -1357,9 +1359,22 @@ export async function readPptx(
 		animations: 0,
 		slideLayouts: 0,
 		slideContent: 0,
+		comments: 0,
+		links: 0,
+		smartArtDrawings: 0,
+		videos: 0,
+		sounds: 0,
 	};
 	const chartWarnings = new Set<string>();
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
+	if (forEditableCopy) {
+		for (const path of zip.names()) {
+			if (!/^ppt\/comments\/[^/]+\.xml$/i.test(path)) continue;
+			const tree = parseXml((await zip.text(path)) ?? "");
+			for (const tag of ["cm", "comment", "reply"])
+				losses.comments += [...descendants(tree, tag)].length;
+		}
+	}
 	let truncated = false;
 	const presentation = parseXml(presentationXml);
 	const scale = presentationCanvasScale(presentation);
@@ -1377,9 +1392,42 @@ export async function readPptx(
 		const xml = part ? await zip.text(part) : null;
 		if (!part || xml === null) continue;
 		let title = "";
+		let titleLink: string | undefined;
 		const text: string[] = [];
+		const linkedText: NonNullable<OfficeSlide["linkedText"]> = [];
 		const { visible: tree, hidden } = visibleSlide(parseXml(xml));
 		losses.hidden += hidden;
+		const slideRelsXml = await zip.text(relsPath(part));
+		const slideRels = relationships(slideRelsXml, folder(part));
+		const targets = new Map<string, string>();
+		if (forEditableCopy && slideRelsXml)
+			for (const rel of descendants(parseXml(slideRelsXml), "Relationship")) {
+				const id = attr(rel, "Id");
+				if (
+					id &&
+					attr(rel, "TargetMode") === "External" &&
+					attr(rel, "Type")?.endsWith("/hyperlink")
+				) {
+					const target = externalLink(attr(rel, "Target"));
+					if (target) targets.set(id, target);
+				}
+			}
+		const retainedClicks = new Set<XmlElement>();
+		const findLink = (shape: XmlElement) => {
+			if (!forEditableCopy) return undefined;
+			const destinations = new Set<string>();
+			let link: string | undefined;
+			for (const click of descendants(shape, "hlinkClick")) {
+				const id = relationshipId(click);
+				const target = id && targets.get(id);
+				if (!target) continue;
+				if (!link) link = target;
+				if (target === link || destinations.has(target))
+					retainedClicks.add(click);
+				destinations.add(target);
+			}
+			return link;
+		};
 		const slideNode = firstChild(tree, "sld");
 		const shapes = [
 			...slideShapes(slideTree(slideNode), forEditableCopy ? scale : undefined),
@@ -1389,10 +1437,6 @@ export async function readPptx(
 				.map(({ shape }) => shape)
 				.filter((shape) => localName(shape.name) === kind);
 		const frames = byKind("graphicFrame");
-		const slideRels = relationships(
-			await zip.text(relsPath(part)),
-			folder(part),
-		);
 		const layout =
 			forEditableCopy && slideNode
 				? await readLayout(slideNode, slideRels)
@@ -1408,6 +1452,10 @@ export async function readPptx(
 			).length;
 			if (layout?.unsupportedBackground) losses.backgrounds++;
 			if (firstDescendant(tree, "timing")) losses.animations++;
+			for (const tag of ["videoFile", "quickTimeFile"])
+				losses.videos += [...descendants(tree, tag)].length;
+			for (const tag of ["audioFile", "wavAudioFile", "snd"])
+				losses.sounds += [...descendants(tree, tag)].length;
 		}
 		const extracts = new Map<XmlElement, string[]>();
 		for (const shape of byKind("sp")) {
@@ -1415,12 +1463,35 @@ export async function readPptx(
 			if (type === "sldNum" || type === "dt" || type === "ftr") continue;
 			const lines = shapeParagraphs(shape);
 			if (lines.length) extracts.set(shape, lines);
-			if (!title && (type === "title" || type === "ctrTitle"))
+			if (!title && lines.length && (type === "title" || type === "ctrTitle")) {
 				title = lines.join(" ");
-			else text.push(...lines);
+				titleLink = findLink(shape);
+			} else {
+				const link = linkedText.length < 30 ? findLink(shape) : undefined;
+				if (link) linkedText.push({ text: lines.join("\n"), link });
+				else text.push(...lines);
+			}
 		}
 		const charts: NonNullable<OfficeSlide["charts"]> = [];
 		const frameCharts = new Map<XmlElement, (typeof charts)[number]>();
+		const smartArt = new Map<XmlElement, string[]>();
+		for (const frame of frames) {
+			const ids = firstDescendant(frame, "relIds");
+			if (!ids) continue;
+			const data = slideRels.get(attr(ids, "dm") ?? "");
+			if (!data?.type.endsWith("/diagramData")) continue;
+			losses.smartArtDrawings++;
+			const diagramXml = await zip.text(data.target);
+			if (!diagramXml) continue;
+			const lines: string[] = [];
+			for (const point of descendants(parseXml(diagramXml), "pt")) {
+				if (attr(point, "type") === "pres") continue;
+				const body = firstChild(point, "t");
+				if (body) lines.push(...shapeParagraphs(body));
+			}
+			if (lines.length) smartArt.set(frame, lines);
+		}
+		text.unshift(...[...smartArt.values()].flat());
 		for (const frame of frames) {
 			const ref = firstDescendant(frame, "chart");
 			if (!ref) continue;
@@ -1428,7 +1499,7 @@ export async function readPptx(
 				if (chartWarnings.size < 20)
 					chartWarnings.add(`Slide ${slides.length + 1}: ${message}`);
 			};
-			if (charts.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
+			if (charts.length + linkedText.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
 				warn("This slide has more charts than the copy can hold.");
 				break;
 			}
@@ -1478,7 +1549,10 @@ export async function readPptx(
 		>();
 		if (pictures) {
 			for (const shape of byKind("pic")) {
-				if (slidePictures.length + charts.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
+				if (
+					slidePictures.length + charts.length + linkedText.length >=
+					OS_SLIDE_MAX_ELEMENTS - 2
+				) {
 					pictures.skip();
 					continue;
 				}
@@ -1488,8 +1562,10 @@ export async function readPptx(
 					firstDescendant(shape, "cNvPr"),
 				);
 				if (picture) {
-					slidePictures.push(picture);
-					placedPictures.set(shape, picture);
+					const link = findLink(shape);
+					const linkedPicture = link ? { ...picture, link } : picture;
+					slidePictures.push(linkedPicture);
+					placedPictures.set(shape, linkedPicture);
 				}
 			}
 		}
@@ -1502,7 +1578,11 @@ export async function readPptx(
 			text,
 			// Reserve elements for the title and bullets.
 			forEditableCopy
-				? OS_SLIDE_MAX_ELEMENTS - 2 - slidePictures.length - charts.length
+				? OS_SLIDE_MAX_ELEMENTS -
+						2 -
+						slidePictures.length -
+						charts.length -
+						linkedText.length
 				: 0,
 			// Reserve text for the copied title, bullets and notes.
 			OS_SLIDE_MAX_TEXT_CHARS - 65_000 - pictureTextLength,
@@ -1512,6 +1592,8 @@ export async function readPptx(
 		let elements: OsPresentationElement[] | undefined;
 		let copyNotes = notes;
 		if (layout) {
+			const fallbackClicks = new Set(retainedClicks);
+			retainedClicks.clear();
 			const positioned: OsPresentationElement[] = [];
 			const behind: OsPresentationElement[] = [];
 			const placedShapes = new Map<string, OsPresentationElement>();
@@ -1521,25 +1603,40 @@ export async function readPptx(
 			let hasPosition = false;
 			const keptNotes = notes.slice(0, OS_SLIDE_MAX_TEXT_CHARS);
 			let room = OS_SLIDE_MAX_TEXT_CHARS - keptNotes.length;
+			let fallbackDiagram = 0;
 			for (const [index, located] of shapes.entries()) {
 				const { shape } = located;
 				const role = placeholderType(shape);
 				if (role === "sldNum" || role === "dt" || role === "ftr") continue;
-				const candidates = layout.elements(located, `shape-${index + 1}`);
+				const id = `shape-${index + 1}`;
+				const candidates = layout.elements(located, id);
 				const picture = placedPictures.get(shape);
 				const chart = frameCharts.get(shape);
 				const rows = placed.get(shape);
+				const diagram = smartArt.get(shape);
 				const lines =
 					extracts.get(shape) ??
 					plain.get(shape) ??
 					rows?.map((row) => row.join(" | "));
-				const element = candidates?.[0];
+				const element =
+					candidates?.[0] ??
+					(diagram
+						? {
+								id,
+								type: "text" as const,
+								x: 72,
+								y: 180 + 36 * Math.min(10, fallbackDiagram++),
+								width: 1056,
+								height: 120,
+								style: { fontSize: 20 },
+							}
+						: undefined);
 				if (!element) {
 					if (lines) unplaced.push(...lines);
 					if (picture || chart || lines) omitted = true;
 					continue;
 				}
-				let incoming = candidates!;
+				let incoming = candidates ?? [element];
 				let backdrop = false;
 				if (picture) {
 					incoming = [
@@ -1560,6 +1657,7 @@ export async function readPptx(
 					incoming = [{ ...element, type: "chart", props: { chart } }];
 				else if (rows)
 					incoming = [{ ...element, type: "table", props: { rows } }];
+				else if (diagram) incoming = [{ ...element, text: diagram.join("\n") }];
 				else if (plain.has(shape))
 					incoming = [{ ...element, text: lines?.join("\n") }];
 				else if (
@@ -1579,6 +1677,12 @@ export async function readPptx(
 					continue;
 				}
 				room -= length;
+				if (incoming.some(({ type }) => supportsSlideLink(type))) {
+					const link = findLink(shape);
+					if (link)
+						for (const part of incoming)
+							if (supportsSlideLink(part.type)) part.link = link;
+				}
 				(backdrop ? behind : positioned).push(...incoming);
 				const sourceId = slideShapeId(shape);
 				if (element.type === "arrow") connectors.set(element, shape);
@@ -1596,10 +1700,13 @@ export async function readPptx(
 				if (omitted || notes.length > OS_SLIDE_MAX_TEXT_CHARS)
 					losses.slideContent++;
 			} else {
+				for (const click of fallbackClicks) retainedClicks.add(click);
 				losses.slideLayouts++;
 				const extra = [
 					title.length > 300 ? title.slice(300) : "",
-					...text.map((line, index) => (index < 30 ? line.slice(2_000) : line)),
+					...text.map((line, index) =>
+						index < 30 - linkedText.length ? line.slice(2_000) : line,
+					),
 				].filter(Boolean);
 				const fallbackText = [notes, ...extra].filter(Boolean).join("\n");
 				const tableChars = tables
@@ -1613,9 +1720,14 @@ export async function readPptx(
 					losses.slideContent++;
 			}
 		}
+		if (forEditableCopy)
+			for (const click of descendants(tree, "hlinkClick"))
+				if (!retainedClicks.has(click)) losses.links++;
 		slides.push({
 			title,
 			text,
+			...(titleLink ? { titleLink } : {}),
+			...(linkedText.length ? { linkedText } : {}),
 			...(slideNode && /^(0|false)$/.test(attr(slideNode, "show") ?? "")
 				? { skipped: true }
 				: {}),
