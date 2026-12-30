@@ -125,6 +125,17 @@ export function MemoryBrowser({
 		onSearch({ detail: fact.id });
 	};
 	const closeDetail = () => onSearch({ detail: "" });
+	const openLinkedRule = search.tab === "rules" && !!search.detail;
+	const linkedRule = useQuery({
+		...osQuery.rules.get.queryOptions({ input: { ruleId: search.detail } }),
+		enabled:
+			openLinkedRule &&
+			!rules.isPending &&
+			!rules.data?.pages.some((page) =>
+				page.rules.some((rule) => rule.id === search.detail),
+			),
+	});
+	let linkedRuleRow: MemoryBrowserRow | null = null;
 	let rows: MemoryBrowserRow[] = [];
 	if (factView)
 		rows = (facts.data?.facts ?? []).map((fact) =>
@@ -146,6 +157,13 @@ export function MemoryBrowser({
 				Loading supporting records…
 			</Text>
 		) : null;
+		if (openLinkedRule && linkedRule.data) {
+			linkedRuleRow = ruleRow(
+				linkedRule.data,
+				evidence.get(search.detail),
+				evidenceStatus,
+			);
+		}
 		// A rule that changes between two reads can appear on both pages.
 		const listedRules = new Map(
 			(rules.data?.pages ?? []).flatMap((page) =>
@@ -198,6 +216,7 @@ export function MemoryBrowser({
 		: undefined;
 	const selected =
 		listed ??
+		linkedRuleRow ??
 		(linkedFactRecord
 			? factRow(linkedFactRecord, walkToFact, closeDetail)
 			: null) ??
@@ -206,7 +225,9 @@ export function MemoryBrowser({
 		? linkedFact
 		: openLinkedDecision
 			? linkedDecision
-			: null;
+			: openLinkedRule
+				? linkedRule
+				: null;
 	// Rules keep the server's order: what waits for approval comes first.
 	const filtered = factView
 		? rows

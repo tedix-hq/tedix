@@ -9,7 +9,8 @@ import { MemoryBrowser } from "./memory-browser";
 import { decisionRow } from "./memory-browser-rows";
 import { MemoryRuleActions } from "./memory-rule-editor";
 
-const { listRules, listLessons, listMembers } = vi.hoisted(() => ({
+const { getRule, listRules, listLessons, listMembers } = vi.hoisted(() => ({
+	getRule: vi.fn(),
 	listRules: vi.fn(),
 	listLessons: vi.fn(),
 	listMembers: vi.fn(),
@@ -17,6 +18,7 @@ const { listRules, listLessons, listMembers } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		rules: {
+			get: getRule,
 			list: listRules,
 			create: vi.fn(),
 			update: vi.fn(),
@@ -83,7 +85,19 @@ it("shows a waiting rule's unnamed author by email, even if the evidence lookup 
 		revision: 1,
 		createdAt: "2026-01-01T00:00:00Z",
 	};
-	listRules.mockResolvedValue({ rules: [rule], nextOffset: null });
+	listRules.mockResolvedValue({
+		rules: [
+			{
+				...rule,
+				id: "another-rule",
+				state: "active",
+				text: "Save receipts",
+				proposal: { text: "Save all receipts" },
+			},
+		],
+		nextOffset: 100,
+	});
+	getRule.mockResolvedValue(rule);
 	listMembers.mockResolvedValue({
 		data: [
 			{
@@ -126,6 +140,11 @@ it("shows a waiting rule's unnamed author by email, even if the evidence lookup 
 			return dialog!;
 		});
 		expect(dialog.textContent).toContain(rule.text);
+		expect(dialog.textContent).toContain("Approve");
+		expect(
+			host.querySelector('button[aria-label^="Review change"]')?.textContent,
+		).toContain("Review change");
+		expect(getRule.mock.calls[0]?.[0]).toEqual({ ruleId: rule.id });
 		await vi.waitFor(() => {
 			expect(dialog.textContent).toContain("written by member@example.test");
 		});

@@ -76,6 +76,7 @@ export function MemoryBrowserPanel({
 	> | null;
 }) {
 	useOsFormattingPreferences();
+	const isRules = search.tab === "rules";
 	const sourceLabel = memorySourceLabel(search.tab);
 	const sourceText = (value: string) => memorySourceText(search.tab, value);
 	return (
@@ -125,13 +126,21 @@ export function MemoryBrowserPanel({
 				<Table className="w-full table-fixed" aria-label={label}>
 					<TableHeader>
 						<TableRow>
-							<TableHead className="w-full sm:w-1/2">Memory</TableHead>
+							<TableHead className={isRules ? "sm:w-1/2" : "w-full sm:w-1/2"}>
+								{isRules ? "Rule" : "Memory"}
+							</TableHead>
 							<TableHead className="hidden sm:table-cell">
 								{sourceLabel}
 							</TableHead>
 							<TableHead className="hidden sm:table-cell">Updated</TableHead>
-							<TableHead className="hidden text-right sm:table-cell">
-								Confidence
+							<TableHead
+								className={
+									isRules
+										? "w-36 text-right"
+										: "hidden text-right sm:table-cell"
+								}
+							>
+								{isRules ? "Actions" : "Confidence"}
 							</TableHead>
 						</TableRow>
 					</TableHeader>
@@ -157,10 +166,15 @@ export function MemoryBrowserPanel({
 													{row.updated
 														? relativeTime(row.updated)
 														: "Date unknown"}{" "}
-													·{" "}
-													{row.confidence === null
-														? "Confidence not recorded"
-														: formatPercent(row.confidence)}
+													{!isRules && (
+														<>
+															{" "}
+															·{" "}
+															{row.confidence === null
+																? "Confidence not recorded"
+																: formatPercent(row.confidence)}
+														</>
+													)}
 												</span>
 											</span>
 										</Button>
@@ -180,11 +194,27 @@ export function MemoryBrowserPanel({
 											"—"
 										)}
 									</TableCell>
-									<TableCell className="hidden text-right tabular-nums sm:table-cell">
-										{row.confidence === null
-											? "—"
-											: formatPercent(row.confidence)}
-									</TableCell>
+									{row.ruleAction ? (
+										<TableCell className="text-right">
+											<Button
+												variant={
+													row.ruleAction === "Manage rule"
+														? "outline"
+														: "default"
+												}
+												aria-label={`${row.ruleAction}: ${line}`}
+												onClick={() => onSearch({ detail: row.id })}
+											>
+												{row.ruleAction}
+											</Button>
+										</TableCell>
+									) : (
+										<TableCell className="hidden text-right tabular-nums sm:table-cell">
+											{row.confidence === null
+												? "—"
+												: formatPercent(row.confidence)}
+										</TableCell>
+									)}
 								</TableRow>
 							);
 						})}
@@ -217,9 +247,17 @@ export function MemoryBrowserPanel({
 			>
 				<SheetContent size="lg">
 					<SheetHeader>
-						<SheetTitle>Memory details</SheetTitle>
+						<SheetTitle>
+							{isRules
+								? (selected?.ruleAction ?? "Rule details")
+								: "Memory details"}
+						</SheetTitle>
 						<SheetDescription className="pr-8 wrap-anywhere">
-							{selected ? detailHeading(selected.title, selected.body) : ""}
+							{isRules
+								? "Actions appear below the rule text. Only owners and admins can approve or retire team rules."
+								: selected
+									? detailHeading(selected.title, selected.body)
+									: ""}
 						</SheetDescription>
 					</SheetHeader>
 					<div className="grid gap-4 px-4 pb-6 sm:px-6">
@@ -236,13 +274,22 @@ export function MemoryBrowserPanel({
 						)}
 						{selected?.details}
 						{!selected && linkedDetail?.isPending && (
-							<div role="status" aria-label="Loading memory details">
+							<div
+								role="status"
+								aria-label={
+									isRules ? "Loading rule details" : "Loading memory details"
+								}
+							>
 								<ListSkeleton rows={2} />
 							</div>
 						)}
 						{!selected && linkedDetail?.isError && (
 							<LoadError
-								title="Memory details are unavailable"
+								title={
+									isRules
+										? "Rule details are unavailable"
+										: "Memory details are unavailable"
+								}
 								error={linkedDetail.error}
 								onRetry={() => void linkedDetail.refetch()}
 							/>

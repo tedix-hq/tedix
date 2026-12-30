@@ -31,7 +31,10 @@ import { usePersonNames } from "./memory-revision-details";
 import { MemoryRuleActions } from "./memory-rule-editor";
 import { MemorySimilarDecisions } from "./memory-similar-decisions";
 
-export type MemoryBrowserRow = MemoryTableRow & { details: ReactNode };
+export type MemoryBrowserRow = MemoryTableRow & {
+	details: ReactNode;
+	ruleAction?: "Review change" | "Review rule" | "Manage rule";
+};
 
 const CURIOSITY_STATUS_LABELS: Record<CuriosityStatus, string> = {
 	queued: "Queued",
@@ -257,6 +260,11 @@ export function ruleRow(
 	return {
 		id: rule.id,
 		body: rule.text,
+		ruleAction: rule.proposal
+			? "Review change"
+			: rule.state === "pending" || rule.held
+				? "Review rule"
+				: "Manage rule",
 		source: `${rule.held && rule.state === "active" ? "held" : rule.state} · ${rule.origin}${rule.proposal ? " · change waiting" : ""}`,
 		updated: rule.updatedAt ?? rule.createdAt,
 		confidence: null,
