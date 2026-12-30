@@ -105,6 +105,8 @@ export type OfficeWordPart = { change?: OfficeWordChange } & (
 			type: "text";
 			text: string;
 			marks?: OfficeWordMark[];
+			/** null keeps the label of a link whose destination was left out. */
+			href?: string | null;
 			/** The text is the name of an empty template field of this kind. */
 			field?: DocumentField["kind"];
 	  }
@@ -204,6 +206,8 @@ export type OfficeFileContent = {
 			| "tables"
 			| "backgrounds"
 			| "listItems"
+			| "bookmarkLinks"
+			| "unsupportedLinks"
 			| "animations",
 			number
 		>

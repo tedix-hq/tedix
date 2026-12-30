@@ -161,6 +161,7 @@ function isRichPart(part: OfficeWordPart) {
 		part.type !== "text" ||
 		!!part.marks?.length ||
 		!!part.change ||
+		part.href !== undefined ||
 		!!part.field
 	);
 }
@@ -216,12 +217,70 @@ const sameChange = (a: OfficeWordChange = {}, b: OfficeWordChange = {}) =>
 		(kind) => JSON.stringify(a[kind]) === JSON.stringify(b[kind]),
 	);
 
+function wordLinkTargets(xml: string | null) {
+	const targets = new Map<string, string>();
+	if (xml)
+		for (const rel of descendants(parseXml(xml), "Relationship")) {
+			const id = attr(rel, "Id");
+			const target = attr(rel, "Target");
+			if (
+				id &&
+				target &&
+				attr(rel, "TargetMode") === "External" &&
+				attr(rel, "Type")?.endsWith("/hyperlink")
+			)
+				targets.set(id, target);
+		}
+	return targets;
+}
+
+function webOrMailLink(target: string) {
+	if (
+		/^(?:https?:\/\/|mailto:)[^\s]+$/i.test(target) &&
+		!/[\u0000-\u001f\u007f]/.test(target) &&
+		URL.canParse(target)
+	)
+		return target;
+}
+
+/** A HYPERLINK field has one optional address and switches such as \l (bookmark). */
+function wordFieldLink(code: string, link: WordLink) {
+	const start = /^\s*HYPERLINK(?=\s|$)/i.exec(code);
+	if (!start) return;
+	const tokens =
+		code.slice(start[0].length).match(/"(?:\\.|[^"\\])*"|[^\s"]+/g) ?? [];
+	let target: string | undefined;
+	let bookmark: string | undefined;
+	for (let i = 0; i < tokens.length; i++) {
+		const token = tokens[i]!;
+		switch (token.toLowerCase()) {
+			case "\\l":
+				bookmark = tokens[++i]?.replace(/^"|"$/g, "");
+				break;
+			case "\\o":
+			case "\\t":
+				i++;
+				break;
+			case "\\m":
+			case "\\n":
+				break;
+			default:
+				target ??= token.replace(/^"|"$/g, "");
+		}
+	}
+	return link(target, bookmark);
+}
+
+type WordLink = (target?: string, bookmark?: string) => string | null;
+
 async function wordParts(
 	paragraph: XmlElement,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
 	rels: ReturnType<typeof relationships>,
 	footnotes: ReadonlyMap<string, string>,
 	sizes: ReturnType<typeof styleSizes>,
+	targets: ReadonlyMap<string, string>,
+	link: WordLink,
 ) {
 	const parts: OfficeWordPart[] = [];
 	const properties = firstChild(paragraph, "pPr");
@@ -230,16 +289,51 @@ async function wordParts(
 	const style = properties && firstChild(properties, "pStyle");
 	const lineSize = sizes((style && attr(style, "val")) ?? undefined);
 	let field: ReturnType<typeof emptyWordField>;
+	const complexFields: { code?: string[]; href?: string | null }[] = [];
 	const walk = async (
 		element: XmlElement,
 		marks: OfficeWordMark[] = [],
 		change?: OfficeWordChange,
+		hyperlink?: string | null,
 	) => {
 		for (const child of childElements(element)) {
+			const complex = complexFields.at(-1);
 			switch (localName(child.name)) {
+				case "hyperlink": {
+					const id = relationshipId(child);
+					const href = id
+						? link(targets.get(id))
+						: link(undefined, attr(child, "anchor"));
+					await walk(child, marks, change, href);
+					break;
+				}
+				case "fldSimple": {
+					const href = wordFieldLink(attr(child, "instr") ?? "", link);
+					await walk(
+						child,
+						marks,
+						change,
+						href === undefined ? hyperlink : href,
+					);
+					break;
+				}
+				case "fldChar": {
+					const kind = attr(child, "fldCharType");
+					if (kind === "begin")
+						complexFields.push({ code: [], href: complex?.href });
+					else if (kind === "separate" && complex?.code) {
+						const href = wordFieldLink(complex.code.join(""), link);
+						if (href !== undefined) complex.href = href;
+						delete complex.code;
+					} else if (kind === "end") complexFields.pop();
+					break;
+				}
+				case "instrText":
+					complex?.code?.push(xmlText(child));
+					break;
 				case "sdt": {
 					field = emptyWordField(child);
-					await walk(child, marks, change);
+					await walk(child, marks, change, hyperlink);
 					field = undefined;
 					break;
 				}
@@ -247,7 +341,12 @@ async function wordParts(
 					break;
 				case "r": {
 					const own = wordMarks(child, lineSize);
-					await walk(child, own, runChange(child, own, lineSize, change));
+					await walk(
+						child,
+						own,
+						runChange(child, own, lineSize, change),
+						hyperlink,
+					);
 					break;
 				}
 				case "ins":
@@ -260,6 +359,7 @@ async function wordParts(
 							child,
 							change,
 						),
+						hyperlink,
 					);
 					break;
 				case "t":
@@ -268,6 +368,8 @@ async function wordParts(
 				case "br":
 				case "cr": {
 					const name = localName(child.name);
+					const href = hyperlink === undefined ? complex?.href : hyperlink;
+					const linked = href === undefined ? {} : { href };
 					// Word can split the name over several runs; the first one is it.
 					if (field) {
 						if (field.name)
@@ -276,6 +378,7 @@ async function wordParts(
 								text: field.name,
 								field: field.kind,
 								...(marks.length ? { marks } : {}),
+								...linked,
 								...changed(change),
 							});
 						field.name = "";
@@ -294,6 +397,7 @@ async function wordParts(
 						if (
 							last?.type === "text" &&
 							!last.field &&
+							last.href === href &&
 							sameChange(last.change, change) &&
 							(last.marks?.length ?? 0) === marks.length &&
 							marks.every((mark, index) => last.marks?.[index] === mark)
@@ -304,6 +408,7 @@ async function wordParts(
 								type: "text",
 								text,
 								...(marks.length ? { marks } : {}),
+								...linked,
 								...changed(change),
 							});
 					}
@@ -346,12 +451,11 @@ async function wordParts(
 						parts.push({ type: "footnote", text, ...changed(change) });
 					break;
 				}
-				case "instrText":
 				case "pPr":
 				case "rPr":
 					break;
 				default:
-					await walk(child, marks, change);
+					await walk(child, marks, change, hyperlink);
 			}
 		}
 	};
@@ -522,10 +626,9 @@ export async function readDocx(
 	if (!xml) throw new Error("This file is not a readable Word document.");
 	const source = firstDescendant(parseXml(xml), "body");
 	const body = source && reviewWordChanges ? plainMoves(source) : source;
-	const rels = relationships(
-		await zip.text("word/_rels/document.xml.rels"),
-		"word/",
-	);
+	const relationsXml = await zip.text("word/_rels/document.xml.rels");
+	const rels = relationships(relationsXml, "word/");
+	const targets = wordLinkTargets(includeFormatting ? relationsXml : null);
 	const part = (type: string) =>
 		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target ??
 		`word/${type}.xml`;
@@ -547,7 +650,7 @@ export async function readDocx(
 	const footnotes = wordFootnotes(
 		forEditableCopy ? await zip.text(part("footnotes")) : null,
 	);
-	const { listItems, ...proposed } = await wordBlocks(
+	const { listItems, linkLosses, ...proposed } = await wordBlocks(
 		body && projectWordRevisions(body),
 		headings,
 		captions,
@@ -559,6 +662,7 @@ export async function readDocx(
 		wordComments,
 		footnotes,
 		sizes,
+		targets,
 	);
 	const previousPictures =
 		forEditableCopy && revisions === "text" && !proposed.truncated
@@ -578,6 +682,7 @@ export async function readDocx(
 					wordComments,
 					footnotes,
 					sizes,
+					targets,
 				)
 			: undefined;
 	const tracked =
@@ -594,6 +699,7 @@ export async function readDocx(
 					undefined,
 					footnotes,
 					sizes,
+					targets,
 				)
 			: undefined;
 	const footer =
@@ -603,6 +709,7 @@ export async function readDocx(
 			? {
 					...wordLosses(body, footer?.recoveredHeader),
 					...footer?.losses,
+					...(tracked?.linkLosses ?? linkLosses),
 					listItems: Math.max(listItems, previous?.listItems ?? 0),
 					pictures: Math.max(
 						proposedPictures?.omitted ?? 0,
@@ -649,10 +756,24 @@ async function wordBlocks(
 	commentsById: Awaited<ReturnType<typeof readWordComments>> | undefined,
 	footnotes: ReturnType<typeof wordFootnotes>,
 	sizes: ReturnType<typeof styleSizes>,
+	targets: ReadonlyMap<string, string>,
 ) {
 	const wordComments = commentsById && new Map(commentsById);
 	let commentCount = 0;
 	let listItems = 0;
+	const linkLosses = { bookmarkLinks: 0, unsupportedLinks: 0 };
+	const link: WordLink = (target, bookmark) => {
+		if ((!target && bookmark) || target?.startsWith("#")) {
+			linkLosses.bookmarkLinks++;
+			return null;
+		}
+		const address =
+			target && bookmark ? `${target.split("#", 1)[0]}#${bookmark}` : target;
+		const href = address && webOrMailLink(address);
+		if (href) return href;
+		linkLosses.unsupportedLinks++;
+		return null;
+	};
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
 	// What the end of one paragraph says about the start of the next.
@@ -696,7 +817,15 @@ async function wordBlocks(
 				const label = list?.label ? `${list.label} ` : "";
 				const text = (label + raw.trim()).trimEnd();
 				const parts = includeFormatting
-					? await wordParts(child, pictures, rels, footnotes, sizes)
+					? await wordParts(
+							child,
+							pictures,
+							rels,
+							footnotes,
+							sizes,
+							targets,
+							link,
+						)
 					: undefined;
 				const change = before;
 				before = {};
@@ -866,16 +995,30 @@ async function wordBlocks(
 						});
 						if (
 							includeFormatting &&
-							(["rPr", "ins", "del", "sdt"].some((tag) =>
-								firstDescendant(cell, tag),
-							) ||
+							([
+								"rPr",
+								"ins",
+								"del",
+								"sdt",
+								"hyperlink",
+								"fldSimple",
+								"fldChar",
+							].some((tag) => firstDescendant(cell, tag)) ||
 								(footnotes.size && firstDescendant(cell, "footnoteReference")))
 						) {
 							const parts: OfficeWordPart[] = [];
 							let end: OfficeWordChange = {};
 							for (const [index, paragraph] of paragraphs.entries()) {
 								const inline = (
-									await wordParts(paragraph, undefined, rels, footnotes, sizes)
+									await wordParts(
+										paragraph,
+										undefined,
+										rels,
+										footnotes,
+										sizes,
+										targets,
+										link,
+									)
 								).filter((part) => part.type !== "pageBreak");
 								const label = labels[index];
 								if (!inline.length && !label) continue;
@@ -938,7 +1081,7 @@ async function wordBlocks(
 		}
 	};
 	if (body) await walk(body);
-	return { truncated, blocks, listItems };
+	return { truncated, blocks, listItems, linkLosses };
 }
 
 // ---------------------------------------------------------------------------

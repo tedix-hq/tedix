@@ -140,6 +140,11 @@ as tracked changes. Tedix tells you when a file has changes it cannot keep, such
 as merged cells; decide on those in Word first. Word cannot track that a checkbox
 was ticked, so an export shows it as it was.
 
+Web and email links in a Word file stay clickable in the editable copy and
+in the next Word download, including links in tables and lists. Links to
+places in the file or to unsupported addresses, such as local files, come
+across as plain text. Tedix tells you how many of these links it leaves out.
+
 Before you make a copy, Tedix lists what it leaves out, such as some charts
 or Word table merges. Open comments from a Word review come along where
 Tedix can match them to the text.

@@ -176,7 +176,10 @@ const wordMark = (mark: OfficeWordMark) =>
 		: { type: mark };
 
 /** Word's tracked changes as suggestions by the people named in the file. */
-function suggested(change: OfficeWordChange) {
+function suggested(
+	change: OfficeWordChange,
+	linkMarks: NonNullable<OsRichTextNode["marks"]> = [],
+) {
 	const who = (kind: "insert" | "delete" | "format") => {
 		const by = change[kind];
 		return (
@@ -202,7 +205,10 @@ function suggested(change: OfficeWordChange) {
 							type: "suggestFormat",
 							attrs: {
 								...format,
-								was: JSON.stringify((change.format?.marks ?? []).map(wordMark)),
+								was: JSON.stringify([
+									...linkMarks,
+									...(change.format?.marks ?? []).map(wordMark),
+								]),
 							},
 						},
 					]
@@ -293,8 +299,14 @@ function wordParagraphNodes(
 		}
 	};
 	for (const part of parts) {
-		const change = suggested(part.change ?? {});
+		const linkMarks =
+			part.type === "text" && part.href
+				? [{ type: "link", attrs: { href: part.href } }]
+				: [];
+		const change = suggested(part.change ?? {}, linkMarks);
 		const marks = [
+			// The editor puts link marks first when resolving tracked changes.
+			...linkMarks,
 			...(part.type === "text" ? (part.marks ?? []) : []).map(wordMark),
 			...change.marks,
 		];

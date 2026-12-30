@@ -149,6 +149,16 @@ function copyNotice(
 	if (loss.animations)
 		messages.push(`Animations are lost on ${count(loss.animations, "slide")}.`);
 	if (content.format === "docx") {
+		const links = list(
+			loss.bookmarkLinks
+				? `${count(loss.bookmarkLinks, "link")} within this file`
+				: "",
+			loss.unsupportedLinks
+				? `${count(loss.unsupportedLinks, "link")} with unsupported or missing addresses`
+				: "",
+		);
+		if (links)
+			messages.push(`The copy keeps the text but leaves out ${links}.`);
 		if (importedComments)
 			messages.push(
 				`The copy imports ${count(importedComments, "open comment")}.`,

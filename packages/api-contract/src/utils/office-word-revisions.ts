@@ -10,7 +10,15 @@ import {
 import type { ZipReader } from "./office-zip";
 
 /** What an insertion or deletion may hold for the reader to keep it. */
-const runContainers = new Set(["r", "sdt", "sdtContent", "ins", "del"]);
+const runContainers = new Set([
+	"r",
+	"sdt",
+	"sdtContent",
+	"ins",
+	"del",
+	"hyperlink",
+	"fldSimple",
+]);
 const runParts = new Set([
 	"rPr",
 	"sdtPr",
@@ -116,7 +124,8 @@ export async function inspectWordRevisions(
 						parent === "trPr" ||
 						parent === "tcPr" ||
 						(parent === "rPr" && around === "pPr") ||
-						(/^(p|hyperlink|ins|del)$/.test(parent) && onlyRuns(child))
+						(/^(p|hyperlink|fldSimple|ins|del)$/.test(parent) &&
+							onlyRuns(child))
 					)
 				)
 					return true;

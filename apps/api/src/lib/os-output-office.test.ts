@@ -1653,6 +1653,196 @@ describe("document rich formatting and images", () => {
 	const replacement = (before: string, after: string) =>
 		`<w:del w:id="1"><w:r><w:delText>${before}</w:delText></w:r></w:del><w:ins w:id="2"><w:r><w:t>${after}</w:t></w:r></w:ins>`;
 
+	it("keeps web and email addresses through a Word copy, export and second copy", async () => {
+		const paragraph = (body: string, properties = "") =>
+			`<w:p>${properties}${body}</w:p>`;
+		const run = (text: string) =>
+			`<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+		const link = (id: string, body: string) =>
+			`<w:hyperlink r:id="${id}">${body}</w:hyperlink>`;
+		const field = (kind: string) =>
+			`<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`;
+		const simple = (code: string, text: string) =>
+			`<w:fldSimple w:instr="${code}">${run(text)}</w:fldSimple>`;
+		const terms = "https://example.com/terms?a=1&b=2";
+		const email = "mailto:desk@example.com?subject=Harbor";
+		const schedule = "http://example.com/schedule#times";
+		const original = zipSync({
+			[documentPart]: strToU8(
+				wordBody(
+					paragraph(
+						run("See ") +
+							link(
+								"terms",
+								'<w:commentRangeStart w:id="4"/>' +
+									run("terms") +
+									'<w:commentRangeEnd w:id="4"/>',
+							) +
+							run(" for details."),
+					) +
+						`<w:tbl><w:tr><w:tc>${paragraph(simple("HYPERLINK &quot;" + email + "&quot;", "Email the desk"))}</w:tc></w:tr></w:tbl>` +
+						paragraph(
+							field("begin") +
+								"<w:r><w:instrText> HYPER</w:instrText></w:r>" +
+								'<w:r><w:instrText>LINK "http://example.com/schedule" \\l "times" </w:instrText></w:r>' +
+								field("separate") +
+								run("Check schedule") +
+								field("end") +
+								run("."),
+							'<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>',
+						) +
+						paragraph(
+							link("script", run("Script")) +
+								run(" / ") +
+								simple(
+									"HYPERLINK &quot;file:///local.txt&quot;",
+									"Local file",
+								) +
+								run(" / ") +
+								'<w:hyperlink w:anchor="Dock">' +
+								run("Dock") +
+								"</w:hyperlink>" +
+								run(" / ") +
+								simple("HYPERLINK \\l &quot;Dock&quot;", "Go to dock") +
+								run(" / ") +
+								link("missing", run("Missing")),
+						),
+				).replace(
+					"<w:document ",
+					'<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ',
+				),
+			),
+			"word/numbering.xml": strToU8(
+				'<w:numbering><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>',
+			),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships>
+					<Relationship Id="terms" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="${terms.replace("&", "&amp;")}"/>
+					<Relationship Id="script" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="javascript:void(0)"/>
+					<Relationship Id="review" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>
+				</Relationships>`,
+			),
+			"word/comments.xml": strToU8(
+				`<w:comments><w:comment w:id="4" w:author="Alex Reed">${paragraph(run("Check the terms."))}</w:comment></w:comments>`,
+			),
+		});
+		const options = { forEditableCopy: true };
+		const input = await readOfficeFile(original, "docx", options);
+		expect(input.copyLosses).toMatchObject({
+			bookmarkLinks: 2,
+			unsupportedLinks: 3,
+		});
+		const comments: NonNullable<Parameters<typeof editableCopyContent>[1]> = [];
+		const copy = editableCopyContent(input, comments);
+		if (copy.kind !== "document") throw new Error("Expected a document copy.");
+		expect(comments).toEqual([
+			{
+				authorName: "Alex Reed",
+				body: "Check the terms.",
+				start: 4,
+				text: "terms",
+			},
+		]);
+		const linksIn = (node: OsRichTextNode): [string | undefined, unknown][] =>
+			node.marks?.some((mark) => mark.type === "link")
+				? [
+						[
+							node.text,
+							node.marks.find((mark) => mark.type === "link")?.attrs?.href,
+						],
+					]
+				: (node.content ?? []).flatMap(linksIn);
+		const expected = [
+			["terms", terms],
+			["Email the desk", email],
+			["Check schedule", schedule],
+		];
+		const check = (body: typeof copy) => {
+			expect(linksIn(body.richText)).toEqual(expected);
+			expect(body.richText.content.map((node) => node.type)).toEqual([
+				"paragraph",
+				"table",
+				"orderedList",
+				"paragraph",
+			]);
+			expect(body.blocks.at(-1)).toEqual({
+				type: "paragraph",
+				text: "Script / Local file / Dock / Go to dock / Missing",
+			});
+		};
+		check(copy);
+		const exported = await buildOsOutputOfficeExport("docx", copy, "Harbor");
+		const back = editableCopyContent(
+			await readOfficeFile(exported, "docx", options),
+		);
+		if (back.kind !== "document") throw new Error("Expected a document copy.");
+		check(back);
+	});
+
+	it("keeps the address when linked text is inserted, deleted or reformatted", async () => {
+		const href = "https://example.com/terms";
+		const original = zipSync({
+			[documentPart]: strToU8(
+				wordBody(
+					`<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:hyperlink r:id="terms">` +
+						replacement("old", "new") +
+						'<w:r><w:rPr><w:b/><w:rPrChange w:id="3"><w:rPr/></w:rPrChange></w:rPr><w:t xml:space="preserve"> terms</w:t></w:r>' +
+						"</w:hyperlink></w:p>",
+				),
+			),
+			"word/_rels/document.xml.rels": strToU8(
+				`<Relationships><Relationship Id="terms" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="${href}"/></Relationships>`,
+			),
+		});
+		const options = { forEditableCopy: true, reviewWordChanges: true };
+		const review = async (bytes: Uint8Array) => {
+			const content = await readOfficeFile(bytes, "docx", options);
+			return content.kind === "document" ? trackedWordCopy(content) : null;
+		};
+		const copy = await review(original);
+		const mark = expect.objectContaining({
+			type: "link",
+			attrs: expect.objectContaining({ href }),
+		});
+		expect(copy?.body.richText.content[0]?.content).toContainEqual(
+			expect.objectContaining({
+				text: "old terms",
+				marks: expect.arrayContaining([mark]),
+			}),
+		);
+		expect(copy?.body.suggested?.content[0]?.content).toEqual([
+			expect.objectContaining({ text: "See " }),
+			expect.objectContaining({
+				text: "old",
+				marks: expect.arrayContaining([
+					mark,
+					expect.objectContaining({ type: "suggestDelete" }),
+				]),
+			}),
+			expect.objectContaining({
+				text: "new",
+				marks: expect.arrayContaining([
+					mark,
+					expect.objectContaining({ type: "suggestInsert" }),
+				]),
+			}),
+			expect.objectContaining({
+				text: " terms",
+				marks: expect.arrayContaining([
+					mark,
+					expect.objectContaining({ type: "suggestFormat" }),
+				]),
+			}),
+		]);
+		if (!copy) throw new Error("Expected a reviewable copy.");
+		const exported = await buildOsOutputOfficeExport(
+			"docx",
+			copy.body,
+			"Terms",
+		);
+		expect((await review(exported))?.body.richText).toEqual(copy.body.richText);
+	});
+
 	it("copies tracked changes as suggestions and leaves them out of what agents read", async () => {
 		const xml = wordBody(
 			`<w:p><w:r><w:t xml:space="preserve">Release limit: </w:t></w:r><w:commentRangeStart w:id="4"/>${replacement("$9000", "$3000")}<w:commentRangeEnd w:id="4"/><w:r><w:commentReference w:id="4"/></w:r></w:p>` +

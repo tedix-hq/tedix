@@ -320,6 +320,8 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			endnotes: 1,
 			pictures: 0,
 			mergedRanges: 1,
+			bookmarkLinks: 1,
+			unsupportedLinks: 2,
 		},
 		blocks: [
 			{
@@ -401,6 +403,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(notice?.textContent).toContain("fonts and table styles");
 		expect(notice?.textContent).toContain(
 			"Comments aren’t included in Word exports.",
+		);
+		expect(notice?.textContent).toContain(
+			"The copy keeps the text but leaves out 1 link within this file and 2 links with unsupported or missing addresses.",
 		);
 		expect(notice?.textContent).toContain(
 			"vertical and other unsupported merges",
