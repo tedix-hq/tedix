@@ -101,12 +101,15 @@ async function authorizeThroughCentralLogin(
 			osOrigin,
 		);
 	}
-	const headers = noStoreHeaders({
-		Location: buildSessionBrokerLoginUrl(intent.intentId, {
+	const login = new URL(
+		buildSessionBrokerLoginUrl(intent.intentId, {
 			skipOrganizationPreparation: intent.operation === "outbound_connect",
 			osOrigin,
 		}),
-	});
+	);
+	// Presentation hint only. The intent owner enforces the actual deadline.
+	login.searchParams.set("expires", String(intent.expiresAt));
+	const headers = noStoreHeaders({ Location: login.href });
 	headers.append(
 		"Set-Cookie",
 		serializeCookie(SIGN_IN_BROWSER_COOKIE, browser, {

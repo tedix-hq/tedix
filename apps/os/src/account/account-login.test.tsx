@@ -161,3 +161,49 @@ it("reopens the emailed link when sign-in does not start, and still shows a late
 		window.history.replaceState({}, "", "/");
 	}
 });
+
+it("retires an open sign-in form before it can request a link for an expired intent", () => {
+	vi.useFakeTimers();
+	try {
+		const expires = Math.floor(Date.now() / 1000) + 5;
+		window.history.replaceState(
+			{},
+			"",
+			`/login?intent=request-1&expires=${expires}`,
+		);
+		act(() => root.render(loginForm()));
+		expect(container.querySelector("[data-descope-flow]")).not.toBeNull();
+		act(() => vi.advanceTimersByTime(5000));
+		expect(container.querySelector("[data-descope-flow]")).toBeNull();
+		expect(container.textContent).toContain("Start sign-in again");
+	} finally {
+		vi.useRealTimers();
+		window.history.replaceState({}, "", "/");
+	}
+});
+
+it("replaces provider success in the requesting tab only for its own email link", () => {
+	let channel:
+		| { name: string; onmessage?: (event: { data: string }) => void }
+		| undefined;
+	vi.stubGlobal(
+		"BroadcastChannel",
+		class {
+			constructor(public name: string) {
+				channel = this;
+			}
+			close() {}
+		},
+	);
+	try {
+		window.history.replaceState({}, "", "/login?intent=request-1");
+		act(() => root.render(loginForm()));
+		expect(channel?.name).toBe("tedix-sign-in:request-1");
+		act(() => channel?.onmessage?.({ data: "checking" }));
+		expect(container.querySelector("[data-descope-flow]")).toBeNull();
+		expect(container.textContent).toContain("Continue in the tab");
+	} finally {
+		vi.unstubAllGlobals();
+		window.history.replaceState({}, "", "/");
+	}
+});

@@ -688,11 +688,11 @@ describe("public Worker isolation", () => {
 	});
 
 	it("sends a refresh-less outbound intent to the login page without workspace preparation", async () => {
-		const { intentId } = await pendingIntent(outboundIntent);
+		const { intentId, intent } = await pendingIntent(outboundIntent);
 		const response = await authorizeIntent(intentId);
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toBe(
-			`https://os.tedix.dev/login?intent=${intentId}&outbound=1`,
+			`https://os.tedix.dev/login?intent=${intentId}&outbound=1&expires=${intent.expiresAt}`,
 		);
 	});
 
@@ -993,7 +993,7 @@ describe("public Worker isolation", () => {
 
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toBe(
-			`https://os.tedix.dev/login?intent=${intentId}`,
+			`https://os.tedix.dev/login?intent=${intentId}&expires=${intent.expiresAt}`,
 		);
 		expect(response.headers.getSetCookie()).toContainEqual(
 			expect.stringMatching(/^DSR=;.*Max-Age=0/),

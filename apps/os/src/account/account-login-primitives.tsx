@@ -170,6 +170,33 @@ export function CredentialPostLoginScreen({
 		}, SIGN_IN_RETRY_DELAY_MS);
 		return () => window.clearTimeout(timer);
 	}, [failed, flowReady, openedUrl, retries, stalled, verified]);
+	const params = new URL(openedUrl).searchParams;
+	const deadline = Number(params.get("expires")) * 1000;
+	const intent = params.get("intent");
+	const [expired, setExpired] = useState(
+		() => deadline > 0 && deadline <= Date.now(),
+	);
+	const [otherTab, setOtherTab] = useState(false);
+	useEffect(() => {
+		if (!deadline || expired || deadline - Date.now() > 2147483647) return;
+		const timer = window.setTimeout(
+			() => setExpired(true),
+			deadline - Date.now(),
+		);
+		return () => window.clearTimeout(timer);
+	}, [deadline, expired]);
+	useEffect(() => {
+		if (!intent || typeof BroadcastChannel === "undefined") return;
+		// The provider can show success in the requesting tab before Tedix
+		// has a session. Only the tab checking the link can show the result.
+		const channel = new BroadcastChannel(`tedix-sign-in:${intent}`);
+		if (isDescopeFlowContinuation(openedUrl)) channel.postMessage("checking");
+		else
+			channel.onmessage = (event) => {
+				if (event.data === "checking") setOtherTab(true);
+			};
+		return () => channel.close();
+	}, [intent, openedUrl]);
 	const continueJourney = useCallback(
 		(sessionJwt: string) => {
 			postSessionTokenForm(buildAction(), sessionJwt);
@@ -182,6 +209,23 @@ export function CredentialPostLoginScreen({
 			errorMessage,
 			prepareOrganization,
 		});
+	if (expired || otherTab) {
+		return (
+			<AccountLoginFrame
+				title="Sign in"
+				flowReady
+				description={
+					otherTab
+						? "Continue in the tab where you opened the email link. Check that Tedix opens there."
+						: "This sign-in request expired. Start again to get a new link."
+				}
+			>
+				<Button type="button" onClick={() => window.location.replace("/")}>
+					{otherTab ? "Return to Tedix" : "Start sign-in again"}
+				</Button>
+			</AccountLoginFrame>
+		);
+	}
 	return (
 		<AccountLoginFrame
 			title={title}
