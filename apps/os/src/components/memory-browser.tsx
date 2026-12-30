@@ -12,6 +12,11 @@ import { osQuery } from "@/lib/os-query-options";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import { LoadError } from "./kumo/alert";
 import { Button } from "./kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "./kumo/collapsible";
 import { KumoTabs } from "./kumo/tabs";
 import { Text } from "./kumo/text";
 import { LessonEffectiveness } from "./lesson-effectiveness";
@@ -310,7 +315,7 @@ export function MemoryBrowser({
 					: factView
 						? "What Tedix remembers and you can read: what the whole organization shares, and what was learned in chats you can open. Open a memory to see where it came from, or to correct or delete it."
 						: search.tab === "rules"
-							? "Team and personal rules. Those waiting for approval come first. Open a rule to see who approved it, or to edit, approve or retire it."
+							? "Owners and admins can review new team rules and proposed changes. To retire a rule, open it and choose Retire."
 							: search.tab === "decisions"
 								? `Search every decision; the newest ${MEMORY_RECENT_LIMIT} matches are listed. Open one for the reason and supporting records.`
 								: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
@@ -337,7 +342,32 @@ export function MemoryBrowser({
 						<Text tone="secondary" className="m-0">
 							{description}
 						</Text>
-						{search.tab === "rules" && <MemoryRuleWriter />}
+						{search.tab === "rules" && (
+							<Collapsible>
+								<div className="flex flex-wrap items-center gap-4">
+									<Button
+										onClick={() =>
+											change({
+												q: "",
+												ruleScope: "all",
+												ruleState:
+													search.ruleState === "pending" ? "all" : "pending",
+											})
+										}
+									>
+										{search.ruleState === "pending"
+											? "Show all rules"
+											: "Waiting for approval"}
+									</Button>
+									<CollapsibleDefaultTrigger>
+										Write a rule
+									</CollapsibleDefaultTrigger>
+								</div>
+								<CollapsibleDefaultContent keepMounted>
+									<MemoryRuleWriter />
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						)}
 						<MemoryBrowserFilters
 							search={search}
 							label={label}
@@ -347,7 +377,6 @@ export function MemoryBrowser({
 							onChange={change}
 						/>
 					</div>
-					{search.tab === "rules" && <LessonEffectiveness />}
 					<MemoryBrowserPanel
 						search={search}
 						label={label}
@@ -376,6 +405,7 @@ export function MemoryBrowser({
 							</Button>
 						</div>
 					)}
+					{search.tab === "rules" && <LessonEffectiveness />}
 				</>
 			)}
 		</section>

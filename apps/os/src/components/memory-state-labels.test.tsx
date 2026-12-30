@@ -174,6 +174,47 @@ it("shows a waiting rule's unnamed author by email, even if the evidence lookup 
 	}
 });
 
+it("opens the full approval queue even from a filtered page of personal rules", async () => {
+	listRules.mockResolvedValue({ rules: [], nextOffset: null });
+	listLessons.mockResolvedValue({ lessons: [] });
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const onSearch = vi.fn();
+	const search = memorySearchSchema.parse({
+		tab: "rules",
+		q: "unrelated",
+		ruleScope: "personal",
+		ruleState: "active",
+		page: 2,
+	});
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryBrowser search={search} onSearch={onSearch} />
+				</QueryClientProvider>,
+			);
+		});
+		const review = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Waiting for approval",
+		);
+		await act(async () => review?.click());
+		expect(onSearch).toHaveBeenCalledWith({
+			q: "",
+			ruleScope: "all",
+			ruleState: "pending",
+			page: 0,
+			detail: "",
+		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("opens the rule editor with the latest text after a prop update", async () => {
 	const rule: Rule = {
 		id: "rule-1",
