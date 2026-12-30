@@ -146,14 +146,21 @@ export async function createSkillRunFailedWorkItem(
 			});
 		}
 	}
-	if (
-		await hasSkillFailureNotice(context.db, {
-			organizationId: input.orgId,
-			skillId: input.run.skillId,
-			runId: input.run.id,
-		})
-	)
-		return;
+	try {
+		if (
+			await hasSkillFailureNotice(context.db, {
+				organizationId: input.orgId,
+				skillId: input.run.skillId,
+				runId: input.run.id,
+			})
+		)
+			return;
+	} catch (error) {
+		// Two items are better than a failure nobody hears about.
+		console.warn("[skill-runs] failure notice not checked", {
+			error: error instanceof Error ? error.name : "unknown",
+		});
+	}
 
 	// Dedup key is per skill, not per run or error class: a skill that fails on a
 	// cron cadence (or with shifting error text) would otherwise mint many
