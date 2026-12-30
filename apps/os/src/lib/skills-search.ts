@@ -18,7 +18,7 @@ export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
 		{ id: "skills", label: "Skills" },
 		{ id: "schedules", label: "Schedules" },
 		{ id: "workflows", label: "Workflows" },
-		{ id: "coverage", label: "Tool coverage" },
+		{ id: "coverage", label: "Apps in skills" },
 	];
 
 export const skillsSearchSchema = z.object({

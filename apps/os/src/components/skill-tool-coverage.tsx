@@ -1,14 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
+import type { McpHealthToolInventory } from "@tedix/api-contract/schemas/mcp-health";
 import { useState, type ReactNode } from "react";
+import {
+	liveToolLabel,
+	signInFreeCatalogMcpAddress,
+} from "@/components/app-live-tools";
 import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Collection, PageSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { SkillChip } from "@/components/skill-chip";
+import type { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
-import { appListQueryOptions } from "@/lib/query-options/apps";
+import {
+	appDetailQueryOptions,
+	appListQueryOptions,
+	appLiveToolHealthQueryOptions,
+} from "@/lib/query-options/apps";
 import { skillToolCoverageQueryOptions } from "@/lib/query-options/skills";
+
+type SkillToolCoverageReport = Awaited<
+	ReturnType<typeof osApi.skills.auditToolCoverage>
+>;
 
 type CoverageRow = {
 	key: string;
@@ -98,24 +112,109 @@ function GapSection({
 	);
 }
 
+type CoverageReport = SkillToolCoverageReport & { liveTools?: boolean };
+
+const NO_STORED_TOOLS_WARNING = "The selected app has no active tools.";
+
 /**
- * Read-only report for owners and admins: which skills name no tool, which
- * app tools no skill uses, and which read-only tools have no output schema.
+ * A sign-in-free app lists what it can do from a live check, not stored
+ * tools. Count those, as its app page does, and match them to the tool
+ * names skills give.
+ */
+export function withLiveTools(
+	report: SkillToolCoverageReport,
+	inventory: McpHealthToolInventory | undefined,
+): CoverageReport {
+	const tools = inventory?.tools ?? [];
+	if (!tools.length) return report;
+	const liveNames = new Set(tools.map((tool) => tool.name));
+	const named = new Set(
+		report.skillsWithUnresolvedToolMetadata.flatMap((skill) => skill.toolNames),
+	);
+	const linkedSkillIds = new Set(
+		report.skillsWithUnresolvedToolMetadata
+			.filter((skill) => skill.toolNames.some((name) => liveNames.has(name)))
+			.map((skill) => skill.id),
+	);
+	const uncovered = tools.filter((tool) => !named.has(tool.name));
+	return {
+		...report,
+		liveTools: true,
+		toolCount: tools.length,
+		coveredToolCount: tools.length - uncovered.length,
+		uncoveredToolCount: uncovered.length,
+		skillsWithoutToolCoverage: report.skillsWithoutToolCoverage.filter(
+			(skill) => !linkedSkillIds.has(skill.id),
+		),
+		skillsWithUnresolvedToolMetadata: report.skillsWithUnresolvedToolMetadata
+			.map((skill) => ({
+				...skill,
+				toolNames: skill.toolNames.filter((name) => !liveNames.has(name)),
+			}))
+			.filter((skill) => skill.toolNames.length > 0),
+		toolsWithoutSkillCoverage: uncovered.map((tool) => ({
+			id: tool.name,
+			toolId: tool.name,
+			title: liveToolLabel(tool),
+			readOnly: tool.readOnly,
+			hasOutputSchema: true,
+		})),
+		readOnlyToolsMissingOutputSchema: [],
+		warnings: [
+			...report.warnings.filter(
+				(warning) => !warning.startsWith(NO_STORED_TOOLS_WARNING),
+			),
+			...(inventory?.truncated
+				? [
+						"This app offers more than Tedix lists at once, so it may do more than counted here.",
+					]
+				: []),
+		],
+	};
+}
+
+function things(count: number) {
+	return `${formatCount(count)} ${count === 1 ? "thing" : "things"}`;
+}
+
+/**
+ * Read-only check for owners and admins: which of an app's actions skills
+ * use, which skills name no action or an unknown one, and which look-ups
+ * don't describe what they return.
  */
 export function SkillToolCoverage() {
 	useOsFormattingPreferences();
 	const apps = useQuery({ ...appListQueryOptions(100), staleTime: 60_000 });
 	const appRows = apps.data?.data ?? [];
 	const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-	const appId =
-		appRows.find((app) => app.id === selectedAppId)?.id ?? appRows[0]?.id;
+	const app = appRows.find((row) => row.id === selectedAppId) ?? appRows[0];
+	const appId = app?.id;
 	const report = useQuery({
 		...skillToolCoverageQueryOptions(appId),
 		enabled: apps.isSuccess,
 		staleTime: 60_000,
 	});
-	const data = report.data;
-	const appName = appRows.find((app) => app.id === appId)?.name;
+	const detail = useQuery({
+		...appDetailQueryOptions(appId ?? ""),
+		enabled: Boolean(appId),
+	});
+	const liveSlug =
+		app &&
+		detail.data &&
+		signInFreeCatalogMcpAddress(detail.data) &&
+		report.data?.toolCount === 0 &&
+		report.data.excludedToolCount === 0
+			? app.slug
+			: undefined;
+	const live = useQuery({
+		...appLiveToolHealthQueryOptions(liveSlug ?? ""),
+		enabled: Boolean(liveSlug),
+	});
+	const data: CoverageReport | undefined =
+		report.data && liveSlug
+			? withLiveTools(report.data, live.data?.inventory)
+			: report.data;
+	const appName = app?.name ?? "this app";
 
 	return (
 		<PageSection>
@@ -126,8 +225,8 @@ export function SkillToolCoverage() {
 					tone="secondary"
 					className="m-0 min-w-0 flex-1"
 				>
-					Shows where skills and the tools they use are missing links or
-					metadata. Nothing here changes any skill or tool.
+					Shows which things an app can do are used by your skills, and which
+					skills need a closer look. Nothing here changes a skill or an app.
 				</Text>
 				{appRows.length > 0 ? (
 					<KumoSelect
@@ -135,44 +234,53 @@ export function SkillToolCoverage() {
 						className="max-w-64"
 						value={appId ?? null}
 						renderValue={(value) =>
-							appRows.find((app) => app.id === value)?.name ?? "Choose an app"
+							appRows.find((row) => row.id === value)?.name ?? "Choose an app"
 						}
 						onValueChange={(value) => {
 							if (value) setSelectedAppId(value);
 						}}
 					>
-						{appRows.map((app) => (
-							<KumoSelect.Option key={app.id} value={app.id}>
-								{app.name}
+						{appRows.map((row) => (
+							<KumoSelect.Option key={row.id} value={row.id}>
+								{row.name}
 							</KumoSelect.Option>
 						))}
 					</KumoSelect>
 				) : null}
 			</div>
 			<ListState
-				query={apps.isSuccess ? report : apps}
-				label="tool coverage"
+				query={
+					!apps.isSuccess
+						? apps
+						: appId && detail.isPending
+							? detail
+							: liveSlug && live.isPending
+								? live
+								: report
+				}
+				label="this check"
 				isEmpty={!data}
 				empty={
 					<ListEmpty
-						title="No coverage report"
-						description="Pick an app to check its tools."
+						title="Nothing to show"
+						description="Choose an app to see which of its actions your skills use."
 					/>
 				}
 			>
 				{data ? (
 					<>
 						<Text as="p" role="body" className="m-0" aria-live="polite">
-							{appId
-								? `${formatCount(data.coveredToolCount)} of ${formatCount(
-										data.toolCount,
-									)} ${appName ?? "app"} tools are used by a skill`
-								: "No app selected, so only skills are checked"}
+							{!appId
+								? "No app chosen, so only skills are checked"
+								: data.toolCount === 0
+									? `Tedix doesn't know of anything ${appName} can do`
+									: `Your skills use ${formatCount(data.coveredToolCount)} of the ${things(data.toolCount)} ${appName} can do`}
 							{" · "}
-							{formatCount(data.skillCount)}{" "}
-							{data.skillCount === 1 ? "skill" : "skills"} checked
+							{data.skillCount === 0
+								? "You have no skills yet"
+								: `${formatCount(data.skillCount)} ${data.skillCount === 1 ? "skill" : "skills"} checked`}
 							{data.excludedToolCount > 0
-								? ` · ${formatCount(data.excludedToolCount)} tools left out on purpose`
+								? ` · ${things(data.excludedToolCount)} left out on purpose`
 								: ""}
 						</Text>
 						{data.warnings.map((warning) => (
@@ -188,8 +296,8 @@ export function SkillToolCoverage() {
 						))}
 						<GapSection
 							id="coverage-skills-without-tools"
-							title="Skills with no tools"
-							description="These skills list no tool, so nothing links them to what they use."
+							title="Skills that name no app action"
+							description="These skills don't say which app actions they use, so they can't be matched to an app."
 							rows={data.skillsWithoutToolCoverage.map((skill) => ({
 								key: skill.id,
 								title: skill.title,
@@ -200,8 +308,8 @@ export function SkillToolCoverage() {
 						/>
 						<GapSection
 							id="coverage-unresolved-metadata"
-							title="Skills naming unknown tools"
-							description="These skills name tools that don't exist in the selected app."
+							title="Skills naming actions the app doesn't have"
+							description="These skills name actions the chosen app doesn't offer."
 							rows={data.skillsWithUnresolvedToolMetadata.map((skill) => ({
 								key: skill.id,
 								title: skill.title,
@@ -211,30 +319,32 @@ export function SkillToolCoverage() {
 						/>
 						<GapSection
 							id="coverage-tools-without-skills"
-							title="Tools no skill uses"
-							description="No skill lists these tools."
+							title="Actions no skill uses"
+							description="No skill names these actions yet."
 							rows={data.toolsWithoutSkillCoverage.map((tool) => ({
 								key: tool.id,
 								title: tool.title,
 								detail: tool.readOnly
-									? `${tool.toolId} · read-only`
+									? `${tool.toolId} · only looks things up`
 									: tool.toolId,
 								chips: tool.hasOutputSchema
 									? undefined
-									: ["Doesn't describe what it returns"],
+									: ["Doesn't say what it returns"],
 							}))}
 						/>
-						<GapSection
-							id="coverage-missing-output-schema"
-							title="Read-only tools that don't describe what they return"
-							description="Without this description, it's harder to know what to expect from a tool."
-							rows={data.readOnlyToolsMissingOutputSchema.map((tool) => ({
-								key: tool.id,
-								title: tool.title,
-								detail: tool.toolId,
-								chips: ["Doesn't describe what it returns"],
-							}))}
-						/>
+						{data.liveTools ? null : (
+							<GapSection
+								id="coverage-missing-output-schema"
+								title="Look-ups that don't say what they return"
+								description="Without this, it's harder to know what a look-up gives back."
+								rows={data.readOnlyToolsMissingOutputSchema.map((tool) => ({
+									key: tool.id,
+									title: tool.title,
+									detail: tool.toolId,
+									chips: ["Doesn't say what it returns"],
+								}))}
+							/>
+						)}
 					</>
 				) : null}
 			</ListState>

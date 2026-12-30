@@ -56,9 +56,11 @@ Each row shows the skill's **Status**, such as **Active**, **Proven** or
 script or instructions and which tedi it belongs to. The list shows 20 skills
 per page.
 
-The other tabs at the top are **Schedules**, **Workflows** and **Tool
-coverage**. **Workflows** lists the skills that include a script. Only owners
-and admins see **Tool coverage**.
+The other tabs at the top are **Schedules**, **Workflows** and **Apps in
+skills**. **Workflows** lists the skills that include a script. Only owners
+and admins see **Apps in skills**: choose an app to see how many of the things
+it can do your skills use, and which skills name no app action or one the app
+doesn't have.
 
 ## See everything that runs on its own
 
