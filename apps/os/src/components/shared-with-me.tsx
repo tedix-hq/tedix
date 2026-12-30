@@ -40,7 +40,7 @@ export function useSharedWithMe(props: {
 	shown: boolean;
 }) {
 	const received = useQuery({
-		...sharesReceivedQueryOptions(),
+		...sharesReceivedQueryOptions({ excludeArchivedWorkspaceFiles: true }),
 		meta: LIVE_QUERY_META,
 		enabled: props.shown,
 	});

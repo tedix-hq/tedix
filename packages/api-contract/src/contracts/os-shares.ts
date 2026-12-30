@@ -460,7 +460,14 @@ export const osSharesContract = oc
 						scope: "mcp:apps.read",
 					},
 				})
-				.input(z.strictObject({}))
+				.input(
+					z.strictObject({
+						excludeArchivedWorkspaceFiles: z
+							.boolean()
+							.optional()
+							.describe("Skip files from archived workspaces in active Files."),
+					}),
+				)
 				.output(z.object({ items: z.array(OsShareReceivedSchema) })),
 			list: oc
 				.route({

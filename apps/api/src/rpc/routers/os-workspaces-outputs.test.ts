@@ -1431,8 +1431,19 @@ describe("outputs", () => {
 		});
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
 
+		await expect(
+			c.org1.outputs.library({
+				status: "active",
+				includeMakers: true,
+			}),
+		).resolves.toEqual({
+			items: [],
+			makers: [],
+			truncated: false,
+		});
+
 		const library = await c.org1.outputs.library({
-			status: "active",
+			status: "archived",
 			includeMakers: true,
 		});
 		expect(
@@ -1441,23 +1452,33 @@ describe("outputs", () => {
 			["document", "mine"],
 			["sheet", "organization"],
 		]);
-		expect(
-			library.items.every((item) => item.workspace?.status === "archived"),
-		).toBe(true);
-		expect(
-			library.items.find((item) => item.scope === "mine")?.creatorName,
-		).toBe("Member");
+		for (const item of library.items) {
+			expect(item.workspace).toMatchObject({
+				id: workspace.id,
+				status: "archived",
+			});
+			expect(item.output.status).toBe("active");
+			expect(item.preview).toEqual({ kind: "metadata" });
+		}
+		expect(library.items.find((item) => item.scope === "mine")).toMatchObject({
+			creatorName: "Member",
+			currentRevision: { id: document.revision.id },
+		});
 		expect(library.makers).toEqual([
 			{ kind: "user", id: "user-1", name: "Member" },
 		]);
 		const maker = { kind: "user", id: "user-1" } as const;
-		const filtered = await c.org1.outputs.library({ maker, limit: 1 });
+		const filtered = await c.org1.outputs.library({
+			status: "archived",
+			maker,
+			limit: 1,
+		});
 		expect(filtered.items.map((item) => item.output.id)).toEqual([
 			document.output.id,
 		]);
 		expect(filtered.truncated).toBe(false);
 		expect(
-			await c.org2.outputs.library({ maker, includeMakers: true }),
+			await c.org2.outputs.library({ status: "archived", includeMakers: true }),
 		).toEqual({
 			items: [],
 			makers: [],

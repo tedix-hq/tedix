@@ -141,7 +141,7 @@ export const outputsContract = oc.router({
 			path: "/output-library",
 			summary: "List Tedix OS outputs with compact previews and provenance",
 			description:
-				"Returns bounded, inert previews plus canonical workspace and creator provenance. Archived workspaces do not hide their durable outputs.",
+				"Returns bounded, inert previews plus canonical workspace and creator provenance.",
 		})
 		.route({
 			mcp: {
@@ -161,7 +161,7 @@ export const outputsContract = oc.router({
 					"Optional format filter; omitted returns every output kind",
 				),
 				status: OsOutputStatusSchema.optional().describe(
-					"Optional output lifecycle filter; omitted returns active and archived outputs",
+					"With no workspaceId, active excludes files in archived workspaces and archived includes them. With a workspaceId, filters by the file's own status. Omit to return both.",
 				),
 				maker: OsOutputMakerFilterSchema.optional().describe(
 					"Only files made by this person, tedi, or agent. Use includeMakers to find their kind and id.",

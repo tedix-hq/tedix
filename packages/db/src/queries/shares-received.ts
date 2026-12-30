@@ -59,7 +59,11 @@ function invitedPerson(db: DbQueryClient, person: ShareRecipient) {
 export async function listSharesReceived(
 	db: DbQueryClient,
 	person: ShareRecipient,
-	options: { limit: number; unreadOnly?: boolean },
+	options: {
+		limit: number;
+		unreadOnly?: boolean;
+		excludeArchivedWorkspaceFiles?: boolean;
+	},
 ) {
 	const rows = await db
 		.select({
@@ -128,6 +132,9 @@ export async function listSharesReceived(
 			and(
 				invitedPerson(db, person),
 				options.unreadOnly ? eq(osShareLinkInvitees.unread, true) : undefined,
+				options.excludeArchivedWorkspaceFiles
+					? sql`(${osShareLinks.resourceType} <> 'output' or ${osWorkspaces.status} is distinct from 'archived')`
+					: undefined,
 				sql`case ${osShareLinks.resourceType}
 					when 'folder' then ${osWorkspaces.status} = 'active'
 					else coalesce(${workspaceOutputIndex.title}, ${osGadgets.name}) is not null

@@ -1480,13 +1480,25 @@ describe("shares.invitees", () => {
 					userId,
 					permissions: ["os:read"],
 				}),
-			}).shares.received({});
+			}).shares.received;
 
-		expect((await as("kai-user")).items).toMatchObject([
+		const received = as("kai-user");
+		const activeFiles = { excludeArchivedWorkspaceFiles: true };
+		expect((await received(activeFiles)).items).toMatchObject([
 			{ title: "Launch brief", unread: true, resourceId: input.resourceId },
 		]);
-		expect((await as("someone-else")).items).toEqual([]);
-		expect((await as("kai-user", "org-2")).items).toEqual([]);
+		expect((await as("someone-else")({})).items).toEqual([]);
+		expect((await as("kai-user", "org-2")({})).items).toEqual([]);
+
+		const { output } = await h.outputs.outputs.get({
+			outputId: input.resourceId,
+		});
+		const workspaceId = output.workspaceId!;
+		await h.outputs.workspaces.archive({ workspaceId });
+		expect((await received(activeFiles)).items).toEqual([]);
+		expect((await received({})).items).toMatchObject([
+			{ resourceId: input.resourceId },
+		]);
 
 		await handleOsShareOpen(
 			h.db,
@@ -1495,9 +1507,13 @@ describe("shares.invitees", () => {
 			undefined,
 			async () => ({ userId: "kai-user", email: null }),
 		);
-		expect((await as("kai-user")).items).toMatchObject([{ unread: false }]);
+		expect((await received({})).items).toMatchObject([{ unread: false }]);
+		await h.outputs.workspaces.restore({ workspaceId });
+		expect((await received(activeFiles)).items).toMatchObject([
+			{ resourceId: input.resourceId },
+		]);
 
 		await h.org1.shares.setDisabled({ shareId, disabled: true });
-		expect((await as("kai-user")).items).toEqual([]);
+		expect((await received({})).items).toEqual([]);
 	});
 });

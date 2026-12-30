@@ -67,12 +67,15 @@ async function appRecipientAccounts(
 const RECEIVED_LIMIT = 200;
 
 export const sharesReceived = readOs.shares.received.handler(
-	async ({ context }) => {
+	async ({ input, context }) => {
 		const { scope, readerIds } = reader(context);
 		const rows = await listSharesReceived(
 			queryDb(context),
 			{ ...scope, readerIds },
-			{ limit: RECEIVED_LIMIT },
+			{
+				limit: RECEIVED_LIMIT,
+				excludeArchivedWorkspaceFiles: input.excludeArchivedWorkspaceFiles,
+			},
 		);
 		const names = await shareSenderNames(context, scope.organizationId, rows);
 		return {
