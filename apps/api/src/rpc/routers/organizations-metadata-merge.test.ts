@@ -583,10 +583,16 @@ describe("self-service organization creation", () => {
 		mocks.getOrganizationHoldingTenantId.mockImplementation(
 			async (_db, tenantId) => reserved.get(tenantId),
 		);
+		let release = () => {};
 		mocks.createDescopeTenant.mockImplementation(
 			async (tenantId: string, name: string) => {
-				// Let both concurrent requests see the refusal before either renames.
-				await new Promise((resolve) => setTimeout(resolve));
+				// Hold each of the first four calls until its concurrent twin arrives.
+				const call = mocks.createDescopeTenant.mock.calls.length;
+				if (call <= 4) {
+					if (call % 2)
+						await new Promise<void>((resolve) => (release = resolve));
+					else release();
+				}
 				if (tenants.has(tenantId) || [...tenants.values()].includes(name))
 					return duplicateTenant;
 				tenants.set(tenantId, name);
