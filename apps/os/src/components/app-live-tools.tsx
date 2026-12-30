@@ -43,13 +43,18 @@ const OVERVIEW_TOOL_LIMIT = 5;
 
 type LiveTool = NonNullable<McpHealthToolInventory["tools"]>[number];
 
+/** Some servers repeat the app prefix in the title: "shop__Get Offers". */
+function withoutAppPrefix(value: string): string {
+	const separator = value.lastIndexOf("__");
+	return separator < 0 ? value : value.slice(separator + 2);
+}
+
 /** "shop__search_products" → "Search products"; a server title wins. */
 export function liveToolLabel(tool: Pick<LiveTool, "name" | "title">): string {
-	if (tool.title?.trim()) return tool.title.trim();
-	const separator = tool.name.lastIndexOf("__");
-	const base = separator < 0 ? tool.name : tool.name.slice(separator + 2);
+	const title = withoutAppPrefix(tool.title?.trim() ?? "").trim();
+	if (title) return title;
 	return sentenceCase(
-		base
+		withoutAppPrefix(tool.name)
 			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
 			.replace(/[_.-]+/g, " ")
 			.trim()
@@ -68,7 +73,7 @@ function TryInChatButton({ app, tool }: { app: App; tool: LiveTool }) {
 				<RouterLink
 					to="/chat"
 					search={{
-						prompt: `Show me a small example with ${app.name} (${tool.name}). Only look things up and change nothing. Ask me for anything you need to know first.`,
+						prompt: `Show me a small example of "${liveToolLabel(tool)}" with ${app.name}. Only look things up and change nothing. Ask me for anything you need to know first.`,
 					}}
 				/>
 			}
