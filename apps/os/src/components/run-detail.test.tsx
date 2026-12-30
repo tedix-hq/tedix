@@ -215,7 +215,7 @@ describe("run recovery actions", () => {
 
 	it("retries a failed run only through the engine-verified token", async () => {
 		await mountRun("failed", { restartId: "restart-7" });
-		await click("Try again");
+		await click("Run again");
 		await click("Retry run");
 		expect(
 			calls.find((call) => call.path === "skills.restartWorkflow")?.input,

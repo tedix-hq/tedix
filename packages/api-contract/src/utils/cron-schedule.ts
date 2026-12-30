@@ -82,6 +82,21 @@ function matchesCronDay(date: Date, parsed: ParsedCron): boolean {
 	return dayMatches && parsed.month.has(date.getUTCMonth() + 1);
 }
 
+/** Whether the schedule has at most one slot on any calendar day. */
+export function skillScheduleRunsAtMostOnceDaily(
+	cron: string,
+	runsAt?: WorkspaceSkillRunsAt | null,
+): boolean {
+	if (runsAt) return new Set(runsAt.times).size === 1;
+	try {
+		const { minute, hour } = parseCron(cron);
+		return minute.size === 1 && hour.size === 1;
+	} catch {
+		// A legacy invalid schedule should not get the earlier notice.
+		return false;
+	}
+}
+
 export function skillScheduleFiresDaily(
 	cron: string,
 	firstDay: number = Date.UTC(2026, 0, 5),

@@ -261,5 +261,37 @@ export async function recordSkillRunOutcome(
 		},
 		true,
 	);
+	// Notice timing is independent of lifecycle review and demotion. A retry of
+	// the same scheduled run is not another scheduled fire.
+	if (
+		result.recorded &&
+		!success &&
+		run.createdBy === "schedule" &&
+		executionEpoch === 0
+	) {
+		try {
+			const { raiseSkillStoppedNotice } = await import("./skill-stop-notice");
+			const notice = await raiseSkillStoppedNotice(db, {
+				organizationId: run.organizationId,
+				skillId: run.skillId,
+				cause: { kind: "failed_runs" },
+				now: new Date().toISOString(),
+			});
+			if (
+				!notice.raised &&
+				(notice.reason === "no_owner" || notice.reason === "no_work_context")
+			) {
+				console.warn("[skill-usage] scheduled failure has nobody to tell", {
+					skillId: run.skillId,
+					reason: notice.reason,
+				});
+			}
+		} catch (error) {
+			console.warn("[skill-usage] scheduled failure notice not filed", {
+				skillId: run.skillId,
+				error: error instanceof Error ? error.name : "unknown",
+			});
+		}
+	}
 	return { ...result, status };
 }

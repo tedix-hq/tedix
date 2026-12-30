@@ -1,7 +1,7 @@
 /**
- * Tell the owner when a scheduled skill stops by itself.
+ * Tell the owner when a scheduled skill fails or its schedule is paused.
  *
- * Repeated failures need the owner's attention without turning the skill off.
+ * Failures need the owner's attention without turning the skill off.
  * The scheduler also pauses a schedule whose skill is not turned on. Each puts
  * one item in the owner's inbox so Activity and Decisions explain what happened.
  *
@@ -12,8 +12,11 @@
  */
 
 import { isMember } from "./member-subject";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
+import { skillScheduleRunsAtMostOnceDaily } from "@tedix/api-contract/utils/cron-schedule";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
+import { readSkillRunsAt } from "@tedix/api-contract/utils/skill-schedule";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "../query-client";
 import { createWorkInteraction } from "./work-items/interaction-creation";
 import { jsonRead } from "../core-store/pg-sql";
@@ -22,6 +25,7 @@ import {
 	skillEntries,
 	skillRuns,
 	skillSchedules,
+	skillUsageEvents,
 } from "../schema-pg/tables/skills";
 import { tedis } from "../schema-pg/tables/tedis";
 import { projects, workItems } from "../schema-pg/tables/work";
@@ -30,20 +34,20 @@ import { workInteractions } from "../schema-pg/tables/work-interactions";
 /** `metadata.schema` of the "skill stopped" inbox item. */
 export const SKILL_STOPPED_SCHEMA = "tedix.skill-stopped.v1";
 
-export type SkillStopCause =
-	/** Runs failed in a row; the skill remains on and needs review. */
-	| { kind: "failed_runs"; failedRuns: number; lastError: string | null }
-	/** The scheduler found the skill not turned on and paused its schedule. */
-	| { kind: "inactive" };
-
 export interface RaiseSkillStoppedNoticeInput {
 	organizationId: string;
 	skillId: string;
-	cause: SkillStopCause;
-	/** The run whose failure stopped the skill, when there is one. */
-	runId?: string | null;
+	cause: { kind: "failed_runs" | "inactive" };
 	now: string;
 }
+
+type ScheduledFailureStreak = {
+	failedRuns: number;
+	runId: string;
+	lastError: string | null;
+	successId: string | null;
+	successAt: string | null;
+};
 
 export type SkillStoppedNoticeResult =
 	| { raised: true; interactionId: string; recipientUserId: string }
@@ -52,6 +56,7 @@ export type SkillStoppedNoticeResult =
 			reason:
 				| "not_scheduled"
 				| "schedule_already_off"
+				| "below_threshold"
 				| "already_told"
 				| "no_owner"
 				| "no_work_context";
@@ -67,23 +72,93 @@ export function plainSkillStopReason(error: string | null | undefined): string {
 function skillStoppedNoticeText(input: {
 	skillId: string;
 	title: string;
-	cause: SkillStopCause;
+	streak: ScheduledFailureStreak | null;
 }): { subject: string; prompt: string } {
 	const name = `“${input.title.trim().slice(0, 120)}”`;
-	// A Markdown link survives the card's text cleaning; a bare id would not.
-	const next = `What to do next: [open the skill](/skills/${input.skillId}), fix what stopped it, and run it once to test. After a successful run, open its Schedule page and turn the schedule back on if it is still off.`;
-	if (input.cause.kind === "failed_runs") {
-		const runs = `${input.cause.failedRuns} failed run${input.cause.failedRuns === 1 ? "" : "s"} in a row`;
+	if (input.streak) {
+		const { failedRuns, lastError, runId } = input.streak;
+		const runs =
+			failedRuns === 1 ? "a failed run" : `${failedRuns} failed runs in a row`;
 		return {
 			subject: `${name} needs review after ${runs}`,
-			// The error is a list item so the card shows it whole.
-			prompt: `${name} remains on after ${runs}.\n\n- Last error: ${plainSkillStopReason(input.cause.lastError)}\n\nWhat to do next: [open the skill](/skills/${input.skillId}), investigate the failures, and test the fix.`,
+			prompt: `${name} remains on after ${runs}.\n\n- Reason: ${plainSkillStopReason(lastError)}\n\n[Open the failed run](/work/runs/${encodeURIComponent(runId)}) to review it and run it again.`,
 		};
 	}
+	// A Markdown link survives the card's text cleaning; a bare id would not.
+	const next = `What to do next: [open the skill](/skills/${input.skillId}), fix what stopped it, and run it once to test. After a successful run, open its Schedule page and turn the schedule back on if it is still off.`;
 	return {
 		subject: `The schedule of ${name} was paused because the skill is not turned on`,
 		prompt: `Tedix paused the schedule of ${name} because the skill is a draft or was switched off. Its scheduled runs have stopped.\n\n${next}`,
 	};
+}
+
+/** Count only scheduled executions; a successful rerun also ends the streak. */
+async function readScheduledFailureStreak(
+	db: DbQueryClient,
+	input: RaiseSkillStoppedNoticeInput,
+	threshold: number,
+): Promise<ScheduledFailureStreak | null> {
+	const scope = and(
+		eq(skillUsageEvents.organizationId, input.organizationId),
+		eq(skillUsageEvents.skillId, input.skillId),
+		eq(skillUsageEvents.source, "workflow_run"),
+	);
+	const newestFirst = [
+		desc(skillUsageEvents.createdAt),
+		desc(skillUsageEvents.id),
+	];
+	const success = db.$with("last_success").as(
+		db
+			.select({
+				id: skillUsageEvents.id,
+				createdAt: skillUsageEvents.createdAt,
+			})
+			.from(skillUsageEvents)
+			.where(and(scope, eq(skillUsageEvents.outcome, "success")))
+			.orderBy(...newestFirst)
+			.limit(1),
+	);
+	const failures = await db
+		.with(success)
+		.select({
+			runId: skillUsageEvents.runId,
+			lastError: skillUsageEvents.error,
+			successId: sql<string | null>`${success.id}`.as("success_id"),
+			successAt: sql<string | null>`${success.createdAt}`.as("success_at"),
+		})
+		.from(skillUsageEvents)
+		.innerJoin(
+			skillRuns,
+			and(
+				eq(skillRuns.id, skillUsageEvents.runId),
+				eq(skillRuns.organizationId, skillUsageEvents.organizationId),
+				eq(skillRuns.skillId, skillUsageEvents.skillId),
+				eq(skillRuns.createdBy, "schedule"),
+			),
+		)
+		.leftJoin(success, sql`true`)
+		.where(
+			and(
+				scope,
+				eq(skillUsageEvents.outcome, "failure"),
+				eq(skillUsageEvents.executionEpoch, 0),
+				sql`(${success.id} IS NULL OR (${skillUsageEvents.createdAt}, ${skillUsageEvents.id}) > (${success.createdAt}, ${success.id}))`,
+			),
+		)
+		.orderBy(...newestFirst)
+		.limit(threshold);
+	const latest = failures[0];
+	return latest && failures.length === threshold
+		? { ...latest, failedRuns: threshold }
+		: null;
+}
+
+async function failureNoticeId(skillId: string, successId: string | null) {
+	// A stable primary key also deduplicates concurrent recorders in one streak.
+	const hash = await sha256Hex(
+		JSON.stringify([SKILL_STOPPED_SCHEMA, skillId, successId]),
+	);
+	return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
 /** The tedi's owner when there is one, else the organization owner. */
@@ -166,9 +241,7 @@ export async function resolveWorkContext(
 }
 
 /**
- * Put one "skill stopped" item in the owner's inbox. Safe to call again for
- * the same stop: an open item for the skill, or one raised since the
- * schedule last fired, is not repeated.
+ * Put one item in the owner's inbox per failure streak or scheduler pause.
  */
 export async function raiseSkillStoppedNotice(
 	db: DbQueryClient,
@@ -178,8 +251,10 @@ export async function raiseSkillStoppedNotice(
 		.select({
 			scheduleEnabled: skillSchedules.enabled,
 			scheduleLastFireAt: skillSchedules.lastFireAt,
+			cron: skillSchedules.cron,
 			skillTitle: skillEntries.title,
 			skillSlug: skillEntries.slug,
+			skillContent: skillEntries.content,
 			tediId: skillSchedules.tediId,
 			tediOwnerSubject: tedis.ownerUserId,
 		})
@@ -210,6 +285,24 @@ export async function raiseSkillStoppedNotice(
 	if (input.cause.kind === "failed_runs" && !row.scheduleEnabled)
 		return { raised: false, reason: "schedule_already_off" };
 
+	const streak =
+		input.cause.kind === "failed_runs"
+			? await readScheduledFailureStreak(
+					db,
+					input,
+					skillScheduleRunsAtMostOnceDaily(
+						row.cron,
+						readSkillRunsAt(row.skillContent ?? ""),
+					)
+						? 1
+						: 3,
+				)
+			: null;
+	if (input.cause.kind === "failed_runs" && !streak)
+		return { raised: false, reason: "below_threshold" };
+	const id = streak
+		? await failureNoticeId(input.skillId, streak.successId)
+		: crypto.randomUUID();
 	const [previous] = await db
 		.select({
 			status: workInteractions.status,
@@ -223,17 +316,28 @@ export async function raiseSkillStoppedNotice(
 				eq(workInteractions.targetType, "user"),
 				sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${SKILL_STOPPED_SCHEMA}`,
 				sql`${jsonRead(workInteractions.metadata, ["skillId"])} = ${input.skillId}`,
+				streak
+					? or(
+							eq(workInteractions.id, id),
+							// Keep notices issued by the previous implementation for this streak.
+							and(
+								sql`${jsonRead(workInteractions.metadata, ["stopCause"])} = 'failed_runs'`,
+								sql`${jsonRead(workInteractions.metadata, ["failureStreak"])} IS NULL`,
+								streak.successAt
+									? gte(workInteractions.createdAt, streak.successAt)
+									: undefined,
+							),
+						)
+					: undefined,
 			),
 		)
 		.orderBy(desc(workInteractions.createdAt))
 		.limit(1);
 	if (
 		previous &&
-		(previous.status === "open" ||
-			// The scheduler pauses at the next fire after the failures that
-			// already told the owner; that is the same stop, not a new one.
-			(input.cause.kind === "inactive" &&
-				previous.createdAt >= (row.scheduleLastFireAt ?? "")))
+		(streak ||
+			previous.status === "open" ||
+			previous.createdAt >= (row.scheduleLastFireAt ?? ""))
 	)
 		return { raised: false, reason: "already_told" };
 
@@ -246,17 +350,17 @@ export async function raiseSkillStoppedNotice(
 	const context = await resolveWorkContext(db, {
 		organizationId: input.organizationId,
 		tediId: row.tediId,
-		runId: input.runId,
+		runId: streak?.runId,
 	});
 	if (!context) return { raised: false, reason: "no_work_context" };
 
 	const text = skillStoppedNoticeText({
 		skillId: input.skillId,
 		title: row.skillTitle,
-		cause: input.cause,
+		streak,
 	});
 	const created = await createWorkInteraction(db, {
-		id: crypto.randomUUID(),
+		id,
 		orgId: input.organizationId,
 		...context,
 		kind: "coordination",
@@ -271,10 +375,13 @@ export async function raiseSkillStoppedNotice(
 			skillSlug: row.skillSlug,
 			tediId: row.tediId,
 			stopCause: input.cause.kind,
-			...(input.cause.kind === "failed_runs"
-				? { failedRuns: input.cause.failedRuns }
+			...(streak
+				? {
+						failedRuns: streak.failedRuns,
+						runId: streak.runId,
+						failureStreak: true,
+					}
 				: {}),
-			...(input.runId ? { runId: input.runId } : {}),
 			triage: { status: "ok", urgency: "now" },
 		},
 		now: input.now,

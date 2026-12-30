@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vite-plus/test";
-import { nextSkillScheduleFireAt } from "./cron-schedule";
+import {
+	nextSkillScheduleFireAt,
+	skillScheduleRunsAtMostOnceDaily,
+} from "./cron-schedule";
+
+it("counts the actual daily slots, preferring local schedules over their UTC fallback", () => {
+	expect(skillScheduleRunsAtMostOnceDaily("0 8 * * *")).toBe(true);
+	expect(skillScheduleRunsAtMostOnceDaily("0 8 * * 1")).toBe(true);
+	expect(skillScheduleRunsAtMostOnceDaily("0 8,18 * * 1")).toBe(false);
+	expect(skillScheduleRunsAtMostOnceDaily("*/15 * * * *")).toBe(false);
+	expect(
+		skillScheduleRunsAtMostOnceDaily("0 * * * *", {
+			timeZone: "America/New_York",
+			times: ["08:00"],
+		}),
+	).toBe(true);
+	expect(
+		skillScheduleRunsAtMostOnceDaily("0 8 * * *", {
+			timeZone: "America/New_York",
+			times: ["08:00", "18:00"],
+		}),
+	).toBe(false);
+});
 
 describe("nextSkillScheduleFireAt local slots", () => {
 	const runsAt = { timeZone: "America/New_York", times: ["01:30"] };

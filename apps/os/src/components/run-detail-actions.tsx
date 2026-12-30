@@ -37,7 +37,7 @@ export function RunRetryDialog({
 					/>
 				}
 			>
-				Try again
+				Run again
 			</AlertDialogTrigger>
 			<AlertDialogContent>
 				<AlertDialogHeader>
