@@ -14,7 +14,7 @@
 			body {
 				margin: 8px 10px;
 				color-scheme: light dark;
-				--surface: light-dark(#fff, #202124);
+				--surface: light-dark(#fff, #222129);
 				--subtle: light-dark(#51545b, #c2c4cd);
 				--line: light-dark(#0002, #fff3);
 				color: light-dark(#202124, #f8f8fa);
@@ -37,7 +37,7 @@
 				display: flex;
 				align-items: center;
 				gap: 6px;
-				padding: 6px 7px 6px 17px;
+				padding: 6px 7px 6px 9px;
 				justify-content: center;
 				-webkit-app-region: drag;
 			}
@@ -76,10 +76,11 @@
 			header button:hover:enabled {
 				background: var(--line);
 			}
-			#run,
 			#start,
+			#next,
+			#draft,
 			#allow {
-				background: #6444c3;
+				background: linear-gradient(110deg, #7251ce, #5936b7);
 				color: white;
 			}
 			#mute[aria-pressed="true"] {
@@ -90,7 +91,7 @@
 				display: none;
 			}
 			section {
-				padding: 16px 19px;
+				padding: 14px 16px;
 				max-height: calc(100vh - 92px);
 				box-sizing: border-box;
 				overflow: auto;
@@ -109,9 +110,9 @@
 				width: 100%;
 				box-sizing: border-box;
 				font: inherit;
-				border: 1px solid #aac2d9;
-				border-radius: 10px;
-				padding: 8px;
+				border: 1px solid var(--line);
+				border-radius: 14px;
+				padding: 9px 11px;
 				margin: 0 0 8px;
 				resize: none;
 				background: var(--surface);
@@ -123,7 +124,7 @@
 				overflow-wrap: anywhere;
 				user-select: text;
 				font-size: 13px;
-				color: #37536c;
+				color: var(--subtle);
 			}
 			#description {
 				white-space: pre-wrap;
@@ -200,17 +201,17 @@
 				top: 0;
 				z-index: 1;
 				background: var(--surface);
-				padding: 12px 0;
+				padding: 9px 0;
 				gap: 8px;
 			}
 			#save {
-				background: #6444c3;
+				background: linear-gradient(110deg, #7251ce, #5936b7);
 				color: white;
 				padding: 8px 16px;
 			}
 			#settings .group {
 				border-top: 1px solid var(--line);
-				padding: 12px 0;
+				padding: 9px 0;
 			}
 			#settings h2,
 			#settings summary {
@@ -368,28 +369,116 @@
 				color: var(--subtle);
 				font-size: 13px;
 			}
+			#customize {
+				width: auto;
+				padding-inline: 10px;
+				color: var(--subtle);
+			}
+			body:has(#setup[hidden], #home[hidden]) #customize {
+				display: none;
+			}
+			#info {
+				margin-top: 0;
+			}
+			#prompt {
+				display: block;
+				margin-bottom: 0;
+			}
+			#run {
+				margin-top: 8px;
+			}
+			#review footer,
+			#lesson footer {
+				position: sticky;
+				bottom: -12px;
+				background: var(--surface);
+				padding-block: 6px;
+				flex-wrap: wrap;
+			}
+			:focus-visible {
+				outline: 2px solid light-dark(#6444c3, #c6acff);
+				outline-offset: 1px;
+			}
+			body[data-state] {
+				padding-top: 22px;
+			}
 			body[data-state] header {
+				position: relative;
 				width: fit-content;
 				max-width: 100%;
 				margin-inline: auto;
-				height: 42px;
-				padding: 4px;
+				height: 32px;
+				padding: 2px 3px 2px 9px;
 				gap: 2px;
 				background: light-dark(#f8fbfffa, #1d2027fa);
 				-webkit-app-region: no-drag;
 			}
 			body[data-state] header button {
-				width: 32px;
-				height: 32px;
+				width: 26px;
+				height: 26px;
 				flex: none;
+			}
+			body[data-state] #signal {
+				position: absolute;
+				bottom: calc(100% - 6px);
+				left: 50%;
+				translate: -50% 0;
+				filter: drop-shadow(0 1px 3px #44256844);
+				-webkit-app-region: drag;
+			}
+			body[data-state="listening"] #revise,
+			body:has(#mute[aria-pressed="true"]) #revise {
+				display: none;
 			}
 			body[data-state] #label {
 				flex: 0 1 auto;
-				padding: 6px;
-				font-size: 13px;
+				padding: 3px 4px;
+				font-size: 12px;
 			}
-			body[data-state] #signal {
-				-webkit-app-region: drag;
+			body[data-state] #stop::after {
+				width: 9px;
+				height: 9px;
+			}
+			body[data-state] #mute svg,
+			body[data-state] #revise svg {
+				width: 16px;
+				height: 16px;
+			}
+			body[data-state] header:has(#mute[aria-pressed="true"]) #signal::before {
+				content: "";
+				width: 11px;
+				height: 2px;
+				background: #e6dfff;
+				border-radius: 4px;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				@keyframes reveal {
+					from {
+						opacity: 0;
+						transform: translateY(-3px);
+					}
+				}
+				#home,
+				#settings,
+				#transfer,
+				#lesson,
+				#review,
+				#watch,
+				#caption:not(:empty):not([data-finished="true"]) {
+					animation: reveal 150ms ease-out;
+				}
+				button {
+					transition:
+						background-color 120ms,
+						filter 120ms,
+						scale 120ms;
+				}
+				button:active:enabled {
+					scale: 0.97;
+				}
+				body[data-state] #signal {
+					transition: filter 160ms;
+				}
 			}
 			@keyframes dismissCaption {
 				to {
@@ -547,6 +636,7 @@
 					<path class="slash" d="M3 3l18 18" />
 				</svg>
 			</button>
+			<button id="customize" data-de="Einstellungen" disabled>Settings</button>
 			<button
 				id="stop"
 				title="Stop sharing (⌥⇧Space)"
@@ -562,12 +652,7 @@
 		<button id="open-job" hidden>Open in Tedix</button>
 		<section id="setup">
 			<div id="home">
-				<div class="line">
-					<h1 data-de="Mit dem Mac sprechen">Talk to your Mac</h1>
-					<button id="customize" data-de="Einstellungen" disabled>
-						Settings
-					</button>
-				</div>
+				<h1 id="agent-title" hidden>Agent request</h1>
 				<p id="info"></p>
 				<button id="start" disabled>Start voice</button>
 				<textarea

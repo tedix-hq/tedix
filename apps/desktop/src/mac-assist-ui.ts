@@ -1128,7 +1128,7 @@ async function execute(task: string, version: number, history: string[]) {
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
-			label.textContent = "Checking screen · Step " + (i + 1);
+			label.textContent = "Working…";
 			if (i)
 				await new Promise<void>((resolve, reject) => {
 					const after = performance.now();
@@ -2043,7 +2043,7 @@ void macVoice.options().then((options) => {
 		}
 		prompt.value = options.task;
 		prompt.readOnly = true;
-		document.querySelector("h1")!.textContent = "Agent request";
+		document.getElementById("agent-title")!.hidden = false;
 		document.getElementById("info")!.textContent =
 			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";
 		run.textContent = "Run request";
