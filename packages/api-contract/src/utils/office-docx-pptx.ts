@@ -1735,7 +1735,12 @@ export async function readPptx(
 		}
 		if (forEditableCopy)
 			for (const click of descendants(tree, "hlinkClick"))
-				if (!retainedClicks.has(click)) losses.links++;
+				if (
+					!retainedClicks.has(click) &&
+					// Playing a video or sound is not a link.
+					attr(click, "action") !== "ppaction://media"
+				)
+					losses.links++;
 		slides.push({
 			title,
 			text,
