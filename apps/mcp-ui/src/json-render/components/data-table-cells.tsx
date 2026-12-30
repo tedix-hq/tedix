@@ -94,8 +94,12 @@ function renderBadge(value: unknown): ReactNode {
 	);
 }
 
+// Saved widget rows can quote whole or clipped model-facing factory run values.
+const FACTORY_RUN_FENCE =
+	/<<<external_factory_run_(?:error|step)>>>[ \t]*(?:\r?\n)?|(?:\r?\n)?[ \t]*<<<end_external_factory_run_(?:error|step)>>>/g;
+
 function renderTextCell(value: unknown): ReactNode {
-	const text = formatTextValue(value);
+	const text = formatTextValue(value).replace(FACTORY_RUN_FENCE, "");
 	const { content, label } = renderInlineFormatting(text);
 	return (
 		<span className="block max-w-[24rem] truncate" title={label}>

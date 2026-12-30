@@ -98,6 +98,54 @@ it("sorts nested numbers before paginating and formats the visible cell", async 
 	expect(visibleCell()).toBe("$10.00");
 });
 
+it("hides factory run fences in saved widget cells and their tooltips", async () => {
+	await render(
+		{
+			type: "DataTable",
+			props: {
+				columns: [
+					{ field: "status", header: "Status", format: "badge" },
+					{ field: "failedStep", header: "Step", format: "text" },
+					{ field: "error", header: "Error", format: "text" },
+				],
+				data: { $state: "/runs" },
+			},
+		},
+		{
+			runs: [
+				{
+					status: "failed",
+					failedStep:
+						"<<<external_factory_run_step>>>\ncapture\n<<<end_external_factory_run_step>>>",
+					error: "<<<external_factory_run_error>>> Atlas capture is incom...",
+				},
+				{
+					status: "failed",
+					failedStep: null,
+					error:
+						"<<<external_factory_run_error>>>\nCapture is incomplete: 2 < 3\nRetry timed out.\n<<<end_external_factory_run_error>>>",
+				},
+			],
+		},
+	);
+
+	const cells = [...node.querySelectorAll("tbody td")];
+	expect(cells.map((cell) => cell.textContent)).toEqual([
+		"Failed",
+		"capture",
+		"Atlas capture is incom...",
+		"Failed",
+		"—",
+		"Capture is incomplete: 2 < 3\nRetry timed out.",
+	]);
+	expect(cells[2]?.querySelector("[title]")?.getAttribute("title")).toBe(
+		"Atlas capture is incom...",
+	);
+	expect(cells[5]?.querySelector("[title]")?.getAttribute("title")).toBe(
+		"Capture is incomplete: 2 < 3\nRetry timed out.",
+	);
+});
+
 it("keeps a ContentCard readable when its date is invalid", async () => {
 	await render({
 		type: "ContentCard",
