@@ -102,6 +102,8 @@ export interface WalletPendingCreditsInput {
 export interface WalletPendingCredits {
 	/** Used by ended model calls, not posted yet. */
 	aiCredits: number;
+	/** Included in aiCredits, awaiting the provider's final cost. */
+	estimatedAiCredits?: number;
 	/** Used by ended tool runs, not posted yet. */
 	toolRunCredits: number;
 	/** Set aside for replies and tool runs in progress. */

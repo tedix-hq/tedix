@@ -83,6 +83,7 @@ export function pendingWalletCredits(
 		periodStart?: string;
 		kind?: WalletEvent["kind"];
 		usedOnly?: boolean;
+		awaitingSettlement?: boolean;
 	},
 ): number {
 	return (
@@ -91,7 +92,11 @@ export function pendingWalletCredits(
 			.from(walletEvents)
 			.where(
 				and(
-					p.usedOnly ? used : live(p.nowMs),
+					p.awaitingSettlement
+						? and(used, eq(walletEvents.settled, false))
+						: p.usedOnly
+							? used
+							: live(p.nowMs),
 					p.tediId === undefined
 						? undefined
 						: eq(walletEvents.tediId, p.tediId),

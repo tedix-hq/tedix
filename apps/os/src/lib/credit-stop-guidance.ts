@@ -69,6 +69,11 @@ export function outOfCreditsText(
 		canManage
 			? `There aren’t enough Tedix credits left for this ${subject}.`
 			: `Your organization doesn’t have enough Tedix credits left for this ${subject}. Ask an organization owner to add credits, then try again.`,
+		...(subject === "reply"
+			? [
+					"The blocked step costs nothing. Earlier AI calls may still affect your balance.",
+				]
+			: []),
 		...facts,
 	].join(" ");
 }

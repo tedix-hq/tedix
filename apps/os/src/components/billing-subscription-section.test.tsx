@@ -112,6 +112,17 @@ function outOfCredits(
 }
 
 describe("a plan out of credits", () => {
+	it("identifies the part of recent usage that can still change", () => {
+		const [usage] = outOfCredits("trial", 100, {
+			usedCredits: 95,
+			remainingIncludedCredits: 5,
+			estimatedAiCredits: 10,
+		});
+		expect(usage!.text).toContain("estimate of 10 credits");
+		expect(
+			outOfCredits("trial", 100, { estimatedAiCredits: 0 })[0]!.text,
+		).not.toContain("estimate of");
+	});
 	it("shows how to continue on a paid plan without included credits, and promises no renewal", () => {
 		for (const { alert } of outOfCredits("active", 0)) {
 			expect(alert).toContain("Startup plan includes no AI credits");

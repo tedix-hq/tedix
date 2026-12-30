@@ -345,6 +345,14 @@ export function BillingCreditUsage({
 				Credit value used {trial ? "during this trial" : "this billing period"}:{" "}
 				{creditValue} (EUR), at {creditRate} per credit. This counts every
 				credit used, also the ones your {trial ? "trial" : "plan"} includes.
+				{!!credits.estimatedAiCredits && (
+					<>
+						{" "}
+						This includes an estimate of{" "}
+						{formatCredits(credits.estimatedAiCredits)} for recent AI calls.
+						Your balance may change when the provider confirms the cost.
+					</>
+				)}
 			</p>
 			{account.status === "trial" && account.billingMode === "trial" && (
 				<div className="space-y-1 type-tedix-body">

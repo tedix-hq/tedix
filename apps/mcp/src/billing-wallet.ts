@@ -522,6 +522,13 @@ export class BillingWallet {
 		const toolRunCredits = used("code_run");
 		return {
 			aiCredits,
+			estimatedAiCredits: aiCredits
+				? pendingWalletCredits(this.#db, {
+						...subject,
+						kind: "ai",
+						awaitingSettlement: true,
+					})
+				: 0,
 			toolRunCredits,
 			setAsideCredits:
 				pendingWalletCredits(this.#db, subject) - aiCredits - toolRunCredits,

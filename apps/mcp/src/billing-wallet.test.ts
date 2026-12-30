@@ -276,6 +276,7 @@ describe("billing wallet", () => {
 		]);
 		expect(pending()).toEqual({
 			aiCredits: 0,
+			estimatedAiCredits: 0,
 			toolRunCredits: 0,
 			setAsideCredits: 60,
 			replyCredits: null,
@@ -287,7 +288,11 @@ describe("billing wallet", () => {
 		expect(wallet.reportHold({ ...cost, providerCostMicros: 1 })).toEqual({
 			reported: false,
 		});
-		expect(pending()).toMatchObject({ aiCredits: 10, setAsideCredits: 30 });
+		expect(pending()).toMatchObject({
+			aiCredits: 10,
+			estimatedAiCredits: 10,
+			setAsideCredits: 30,
+		});
 		expect(await hold("new", 28)).toMatchObject({ allowed: true });
 		expect(await hold("newer", 1)).toEqual(setAside);
 
@@ -300,7 +305,11 @@ describe("billing wallet", () => {
 		expect(await wallet.settleHold(cost)).toMatchObject({ credits: 10 });
 		expect(await wallet.settleHold(cost)).toMatchObject({ credits: 10 });
 		expect(wallet.reportHold(cost)).toEqual({ reported: false });
-		expect(pending()).toMatchObject({ aiCredits: 10, setAsideCredits: 0 });
+		expect(pending()).toMatchObject({
+			aiCredits: 10,
+			estimatedAiCredits: 0,
+			setAsideCredits: 0,
+		});
 		await wallet.alarm();
 		expect(postWalletFlush).toHaveBeenCalledOnce();
 		expect(postWalletFlush.mock.calls[0]![1]).toMatchObject({
@@ -315,6 +324,52 @@ describe("billing wallet", () => {
 			{ allowed: false, code: "monthly_credit_limit_reached" },
 			{ allowed: false, code: "monthly_credit_limit_reached" },
 		]);
+	});
+
+	it("attributes a late five-credit adjustment to the earlier call, never to a refused reply", async () => {
+		getCreditPoolSnapshot.mockResolvedValue({ ...snapshot, ...left(15) });
+		const call = (key: string) =>
+			wallet.hold({
+				organizationId: "org-1",
+				holdId: key,
+				idempotencyKey: key,
+				tediId: null,
+				userId: "member-1",
+				credits: 15,
+				minCredits: 7,
+				reply: true,
+				runId: key,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+		const pending = () =>
+			wallet.pendingCredits({
+				organizationId: "org-1",
+				periodStart: snapshot.periodStart,
+			});
+		expect(await call("previous")).toMatchObject({ allowed: true });
+		wallet.reportHold({ holdId: "previous", providerCostMicros: 54_000 });
+		for (const key of ["long", "fresh"]) {
+			expect(await call(key)).toMatchObject({
+				allowed: false,
+				code: "monthly_credit_limit_reached",
+				limit: { leftCredits: 5 },
+			});
+			expect(pending()).toMatchObject({
+				aiCredits: 10,
+				estimatedAiCredits: 10,
+				setAsideCredits: 0,
+			});
+			expect(
+				await wallet.settleHold({ holdId: key, providerCostMicros: 27_000 }),
+			).toEqual({ found: false });
+		}
+		await wallet.settleHold({ holdId: "previous", providerCostMicros: 81_000 });
+		expect(pending()).toMatchObject({
+			aiCredits: 15,
+			estimatedAiCredits: 0,
+			setAsideCredits: 0,
+		});
+		getCreditPoolSnapshot.mockResolvedValue(snapshot);
 	});
 
 	// Production, 27 Dec 2026: 18 of 100 trial credits were left and every

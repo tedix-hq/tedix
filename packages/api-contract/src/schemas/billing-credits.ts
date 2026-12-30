@@ -88,6 +88,8 @@ export const BillingCreditsSchema = z.object({
 	includedCredits: CreditCountSchema,
 	/** This period, all sources. */
 	usedCredits: CreditCountSchema,
+	/** Portion of usedCredits still awaiting provider settlement. */
+	estimatedAiCredits: CreditCountSchema.optional(),
 	remainingIncludedCredits: CreditCountSchema,
 	setAsideCredits: CreditCountSchema.default(0).describe(
 		"Credits set aside for replies and other work in progress. They are still counted in remainingIncludedCredits, topUpCredits or pay-as-you-go room; what the work does not use comes back when it ends.",

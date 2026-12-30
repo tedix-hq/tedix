@@ -159,6 +159,7 @@ export async function readBillingCredits(
 		periodEnd: snapshot.periodEnd,
 		includedCredits: snapshot.includedCredits,
 		...current,
+		estimatedAiCredits: pending.estimatedAiCredits ?? 0,
 		setAsideCredits: pending.setAsideCredits + snapshot.heldCredits,
 		replyCredits: pending.replyCredits ?? null,
 		meters: meterRollup.meters.map((meter) => ({
