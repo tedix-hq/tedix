@@ -26,6 +26,7 @@ import { listMemberCreditTopUps } from "@tedix/db/queries/billing/member-credit-
 import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
+import { listManagedExecutionWorkReferences } from "@tedix/db/queries/provider-executions";
 import { type BaseContext } from "../../orpc";
 import { boundWalletRpc } from "../../../lib/wallet-rpc";
 import { requireManagedSettlement } from "./authority";
@@ -41,6 +42,7 @@ export async function readPendingCredits(
 	context: BaseContext,
 	organizationId: string,
 	periodStart: string,
+	includeEstimateDetails = false,
 ): Promise<WalletPendingCredits> {
 	const none = {
 		aiCredits: 0,
@@ -52,7 +54,11 @@ export async function readPendingCredits(
 		const pending = await boundWalletRpc(context.env)?.wallet(
 			organizationId,
 			"pending-credits",
-			{ organizationId, periodStart },
+			{
+				organizationId,
+				periodStart,
+				...(includeEstimateDetails && { includeEstimateDetails }),
+			},
 		);
 		return (pending as WalletPendingCredits | undefined) ?? none;
 	} catch (error) {
@@ -61,6 +67,40 @@ export async function readPendingCredits(
 		});
 		return none;
 	}
+}
+
+async function pendingAiEstimates(
+	context: BaseContext,
+	organizationId: string,
+	details: WalletPendingCredits["estimateDetails"],
+): Promise<BillingCredits["pendingAiEstimates"]> {
+	if (!details) return null;
+	const references = await listManagedExecutionWorkReferences(
+		context.db,
+		organizationId,
+		details.items.flatMap(({ idempotencyKey }) =>
+			idempotencyKey ? [idempotencyKey] : [],
+		),
+	).catch((error: unknown) => {
+		console.error("[billing] estimate Work references unavailable", {
+			exception: error instanceof Error ? error.name : typeof error,
+		});
+		return [];
+	});
+	const byKey = new Map(references.map((row) => [row.idempotencyKey, row]));
+	return {
+		hasMore: details.hasMore,
+		items: details.items.map(
+			({ idempotencyKey, holdId, credits, reportedAt }) => {
+				const receipt = idempotencyKey ? byKey.get(idempotencyKey) : undefined;
+				return {
+					credits,
+					reportedAt: new Date(reportedAt).toISOString(),
+					workItemId: receipt?.holdId === holdId ? receipt.workItemId : null,
+				};
+			},
+		),
+	};
 }
 
 /** Draw credits used but not posted yet as settlement will: plan, packs, then pay-as-you-go. */
@@ -94,6 +134,7 @@ export async function readBillingCredits(
 	context: BaseContext,
 	organizationId: string,
 	snapshot: CreditPoolSnapshot,
+	includeEstimateDetails = false,
 ): Promise<BillingCredits> {
 	const [
 		notices,
@@ -131,7 +172,12 @@ export async function readBillingCredits(
 			limit: Number.MAX_SAFE_INTEGER,
 		}),
 		getBillingEntitlement(context.db, organizationId),
-		readPendingCredits(context, organizationId, snapshot.periodStart),
+		readPendingCredits(
+			context,
+			organizationId,
+			snapshot.periodStart,
+			includeEstimateDetails,
+		),
 	]);
 	const { spentMicros, ...current } = withPendingUse(snapshot, pending);
 	const meterRollup = await getOrgMeterRollup(context.db, {
@@ -163,6 +209,13 @@ export async function readBillingCredits(
 		includedCredits: snapshot.includedCredits,
 		...current,
 		estimatedAiCredits: pending.estimatedAiCredits ?? 0,
+		...(includeEstimateDetails && {
+			pendingAiEstimates: await pendingAiEstimates(
+				context,
+				organizationId,
+				pending.estimateDetails,
+			),
+		}),
 		setAsideCredits: pending.setAsideCredits + snapshot.heldCredits,
 		replyCredits: pending.replyCredits ?? null,
 		meters: meterRollup.meters.map((meter) => ({

@@ -36,6 +36,7 @@ import {
 	findWalletEventCredits,
 	insertMemberKeyAdmission,
 	insertWalletEvent,
+	listWalletAiEstimates,
 	pendingWalletCredits,
 	pendingWalletToolRuns,
 	listUndeliveredWalletBudgetAlerts,
@@ -556,8 +557,18 @@ export class BillingWallet {
 			pendingWalletCredits(this.#db, { ...subject, kind, usedOnly: true });
 		const aiCredits = used("ai");
 		const toolRunCredits = used("code_run");
+		const detailLimit = 10;
+		const estimates = input.includeEstimateDetails
+			? listWalletAiEstimates(this.#db, input.periodStart, detailLimit + 1)
+			: undefined;
 		return {
 			aiCredits,
+			...(estimates && {
+				estimateDetails: {
+					items: estimates.slice(0, detailLimit),
+					hasMore: estimates.length > detailLimit,
+				},
+			}),
 			estimatedAiCredits: aiCredits
 				? pendingWalletCredits(this.#db, {
 						...subject,

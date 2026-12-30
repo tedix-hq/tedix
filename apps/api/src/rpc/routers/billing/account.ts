@@ -25,11 +25,13 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 import { adoptSharedSealedLogPartitions } from "../../../services/shared-sealed-log-partitions";
 import {
+	callerReceivesBillingFigures,
 	withAuthorization,
 	withPrivateBillingFigures,
 } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
+import { getRequestOrganizationMembership } from "../../org-membership";
 import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
 import {
 	getStripeBillingCustomer,
@@ -143,10 +145,20 @@ export const getOverviewContract = os.getOverview
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
 		const now = new Date().toISOString();
-		const [snapshot, shareSealedLogPartitions] = await Promise.all([
+		const subject = context.user?.sub;
+		const [snapshot, shareSealedLogPartitions, member] = await Promise.all([
 			requireCreditPool(context, organizationId, now),
 			adoptSharedSealedLogPartitions(env),
+			subject &&
+			!context.crossTenantOverrideActive &&
+			callerReceivesBillingFigures(context)
+				? getRequestOrganizationMembership(context, organizationId, subject)
+				: null,
 		]);
+		const includeEstimateDetails =
+			member?.status === "active" &&
+			member.kind === "human" &&
+			member.role === "owner";
 		const [
 			credits,
 			workstationCostCoverage,
@@ -154,7 +166,12 @@ export const getOverviewContract = os.getOverview
 			agentPricing,
 			builderCount,
 		] = await Promise.all([
-			readBillingCredits(context, organizationId, snapshot),
+			readBillingCredits(
+				context,
+				organizationId,
+				snapshot,
+				includeEstimateDetails,
+			),
 			getWorkstationCostCoverage(context.db, {
 				organizationId,
 				periodStart: snapshot.periodStart,

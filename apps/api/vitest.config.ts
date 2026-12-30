@@ -64,6 +64,7 @@ const postgresTests = [
 	"src/rpc/routers/attention.db.test.ts",
 	"src/rpc/routers/attention.owner-check.test.ts",
 	"src/rpc/routers/audit-export.test.ts",
+	"src/rpc/routers/billing-provider-unit-overview.test.ts",
 	"src/rpc/routers/billing-service-credit-controls.test.ts",
 	"src/rpc/routers/billing.authz.test.ts",
 	"src/rpc/routers/card-revisions.test.ts",

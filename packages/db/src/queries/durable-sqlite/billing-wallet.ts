@@ -37,6 +37,12 @@ const used = and(
 	or(eq(walletEvents.settled, true), isNotNull(walletEvents.reportedAt)),
 );
 
+const awaitingSettlement = and(
+	isNull(walletEvents.flushedAt),
+	eq(walletEvents.settled, false),
+	isNotNull(walletEvents.reportedAt),
+);
+
 /** Charges and holds that still count: used, or set aside for work in progress. */
 function live(nowMs: number) {
 	return and(
@@ -116,7 +122,7 @@ export function pendingWalletCredits(
 			.where(
 				and(
 					p.awaitingSettlement
-						? and(used, eq(walletEvents.settled, false))
+						? awaitingSettlement
 						: or(
 								p.usedOnly ? used : live(p.nowMs),
 								p.includeFlushedToolRuns
@@ -143,6 +149,33 @@ export function pendingWalletCredits(
 			)
 			.get()?.total ?? 0
 	);
+}
+
+/** Oldest positive estimates in the same wallet set counted by Overview. */
+export function listWalletAiEstimates(
+	db: WalletStoreDb,
+	periodStart: string,
+	limit: number,
+) {
+	return db
+		.select({
+			holdId: walletEvents.eventId,
+			idempotencyKey: walletEvents.idempotencyKey,
+			credits: walletEvents.credits,
+			reportedAt: sql<number>`${walletEvents.reportedAt}`.mapWith(Number),
+		})
+		.from(walletEvents)
+		.where(
+			and(
+				awaitingSettlement,
+				eq(walletEvents.periodStart, periodStart),
+				eq(walletEvents.kind, "ai"),
+				gt(walletEvents.credits, 0),
+			),
+		)
+		.orderBy(asc(walletEvents.reportedAt), asc(walletEvents.eventId))
+		.limit(limit)
+		.all();
 }
 
 /** A credit usage reset clears actor spend while keeping the run and its price. */

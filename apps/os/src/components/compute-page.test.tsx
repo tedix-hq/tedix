@@ -282,6 +282,65 @@ describe("Usage costs", () => {
 		expect(body.textContent).not.toMatch(/test-model|Tokens|Estimated cost/);
 	});
 
+	it("shows the estimate age, missing Work evidence, and cleared state only to owners", () => {
+		const client = new QueryClient();
+		const { json: billing } = handleLocalRpc(
+			"/api/rpc/billing/getOverview",
+			"POST",
+			{ json: {} },
+		)!.body as { json: BillingOverview };
+		const reportedAt = new Date(Date.now() - 4 * 60_000).toISOString();
+		const pending = {
+			items: [
+				{ credits: 1, reportedAt, workItemId: "work-1234" },
+				{ credits: 2, reportedAt, workItemId: null },
+			],
+			hasMore: false,
+		};
+		const render = (
+			details: BillingOverview["credits"]["pendingAiEstimates"],
+		) => {
+			client.setQueryData(billingOverviewQueryOptions().queryKey, {
+				...billing,
+				credits: { ...billing.credits, pendingAiEstimates: details },
+			});
+			const html = renderToStaticMarkup(
+				<QueryClientProvider client={client}>
+					<ComputePage />
+				</QueryClientProvider>,
+			);
+			return new DOMParser().parseFromString(html, "text/html").body;
+		};
+		const previous = { ...authority };
+		try {
+			authority.permissions = ["billing:read", "billing:manage"];
+			authority.role = "owner";
+			const body = render(pending);
+			const estimates = body.querySelector(
+				'[aria-label="Pending AI estimates"]',
+			);
+			expect(estimates?.textContent).toContain(
+				"1 credit estimated · Reported 4m ago",
+			);
+			expect(estimates?.textContent).toContain("No verified Work reference");
+			expect(estimates?.querySelector("a")?.getAttribute("href")).toBe(
+				"/work/items/work-1234",
+			);
+			expect(estimates?.textContent).toContain("An unpriced entry");
+			expect(render(null).textContent).toContain(
+				"Pending estimate details are unavailable",
+			);
+			expect(render({ items: [], hasMore: false }).textContent).toContain(
+				"No pending AI estimates for this billing period.",
+			);
+			authority.role = "admin";
+			expect(render(pending).textContent).not.toContain("Pending AI estimates");
+		} finally {
+			Object.assign(authority, previous);
+			client.clear();
+		}
+	});
+
 	it.each([
 		["trial", "Trial ends February 1"],
 		["active", "Renews February 1, 2099"],

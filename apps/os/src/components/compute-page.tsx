@@ -75,6 +75,10 @@ export function ComputePage({
 	const canReadBudgets =
 		!agent && permissions?.includes("billing:read") === true;
 	const canRead = agent || canReadBudgets;
+	const canReviewEstimates =
+		!agent &&
+		context.data?.authority.role === "owner" &&
+		!context.data.authority.crossTenantOverrideActive;
 	const selectedPanel = navigation?.panel ?? panel;
 	const activePanel =
 		(selectedPanel === "Details" && !canRead) ||
@@ -131,6 +135,7 @@ export function ComputePage({
 					) : canRead ? (
 						<OrganizationCreditSummary
 							agent={agent}
+							canReviewEstimates={canReviewEstimates}
 							canManageBilling={
 								permissions?.includes("billing:manage") === true
 							}
@@ -171,9 +176,11 @@ export function ComputePage({
 function OrganizationCreditSummary({
 	agent,
 	canManageBilling,
+	canReviewEstimates,
 }: {
 	agent: boolean;
 	canManageBilling: boolean;
+	canReviewEstimates: boolean;
 }) {
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
@@ -199,6 +206,10 @@ function OrganizationCreditSummary({
 	return (
 		<BillingCreditUsage
 			overview={overview.data}
+			onRefreshEstimates={
+				canReviewEstimates ? () => void overview.refetch() : undefined
+			}
+			refreshingEstimates={overview.isFetching}
 			onAddCredits={
 				canManageBilling
 					? (section) => window.location.assign(`/admin/billing?tab=${section}`)

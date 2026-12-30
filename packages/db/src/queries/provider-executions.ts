@@ -34,6 +34,7 @@ import {
 } from "./provider-execution-admission";
 import { anyIds } from "../core-store/pg-sql";
 import { providerExecutionAttempts } from "../schema-pg/tables/routing";
+import { workItems } from "../schema-pg/tables/work";
 
 export function buildProviderExecutionInsertStatement(
 	db: DbQueryClient,
@@ -76,6 +77,37 @@ export function assertProviderExecutionMatches(
 	expected: NewProviderExecutionAttemptRow,
 ) {
 	assertAdmissionMatch(row, expected);
+}
+
+/** Project only same-organization Work references from managed admission receipts. */
+export async function listManagedExecutionWorkReferences(
+	db: DbQueryClient,
+	organizationId: string,
+	idempotencyKeys: string[],
+) {
+	if (!idempotencyKeys.length) return [];
+	const attempts = providerExecutionAttempts;
+	return db
+		.select({
+			idempotencyKey: attempts.idempotencyKey,
+			holdId: attempts.billingReservationId,
+			workItemId: workItems.id,
+		})
+		.from(attempts)
+		.innerJoin(
+			workItems,
+			and(
+				eq(workItems.id, attempts.workItemId),
+				eq(workItems.orgId, organizationId),
+			),
+		)
+		.where(
+			and(
+				eq(attempts.organizationId, organizationId),
+				eq(attempts.settlementMode, "managed"),
+				anyIds(attempts.idempotencyKey, idempotencyKeys),
+			),
+		);
 }
 
 export async function getProviderExecutionsByIds(

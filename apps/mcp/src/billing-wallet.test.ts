@@ -522,6 +522,7 @@ describe("billing wallet", () => {
 			wallet.pendingCredits({
 				organizationId: "org-1",
 				periodStart: snapshot.periodStart,
+				includeEstimateDetails: true,
 			});
 		const setAside = { allowed: false, code: "credits_set_aside" };
 		await Promise.all([hold("ended"), hold("crashed")]);
@@ -532,6 +533,7 @@ describe("billing wallet", () => {
 		expect(pending()).toEqual({
 			aiCredits: 0,
 			estimatedAiCredits: 0,
+			estimateDetails: { items: [], hasMore: false },
 			toolRunCredits: 0,
 			setAsideCredits: 60,
 			replyCredits: null,
@@ -539,6 +541,7 @@ describe("billing wallet", () => {
 
 		// USD 0.054 is 10 credits. A repeated report changes nothing.
 		const cost = { holdId: "hold-ended", providerCostMicros: 54_000 };
+		const reportedAt = Date.now();
 		expect(wallet.reportHold(cost)).toEqual({ reported: true });
 		expect(wallet.reportHold({ ...cost, providerCostMicros: 1 })).toEqual({
 			reported: false,
@@ -546,8 +549,26 @@ describe("billing wallet", () => {
 		expect(pending()).toMatchObject({
 			aiCredits: 10,
 			estimatedAiCredits: 10,
+			estimateDetails: {
+				items: [
+					{
+						holdId: "hold-ended",
+						idempotencyKey: "ended",
+						credits: 10,
+						reportedAt,
+					},
+				],
+				hasMore: false,
+			},
 			setAsideCredits: 30,
 		});
+		expect(
+			wallet.pendingCredits({
+				organizationId: "org-1",
+				periodStart: snapshot.periodEnd,
+				includeEstimateDetails: true,
+			}).estimateDetails,
+		).toEqual({ items: [], hasMore: false });
 		expect(await hold("new", 28)).toMatchObject({ allowed: true });
 		expect(await hold("newer", 1)).toEqual(setAside);
 
@@ -563,6 +584,7 @@ describe("billing wallet", () => {
 		expect(pending()).toMatchObject({
 			aiCredits: 10,
 			estimatedAiCredits: 0,
+			estimateDetails: { items: [], hasMore: false },
 			setAsideCredits: 0,
 		});
 		await wallet.alarm();

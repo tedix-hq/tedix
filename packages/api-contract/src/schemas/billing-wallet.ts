@@ -96,6 +96,7 @@ export interface WalletReportHoldResult {
 export interface WalletPendingCreditsInput {
 	organizationId: string;
 	periodStart: string;
+	includeEstimateDetails?: boolean;
 }
 
 /** Credits the wallet knows about that the billing records do not show yet. */
@@ -104,6 +105,15 @@ export interface WalletPendingCredits {
 	aiCredits: number;
 	/** Included in aiCredits, awaiting the provider's final cost. */
 	estimatedAiCredits?: number;
+	estimateDetails?: {
+		items: {
+			holdId: string;
+			idempotencyKey: string | null;
+			credits: number;
+			reportedAt: number;
+		}[];
+		hasMore: boolean;
+	};
 	/** Used by ended tool runs, not posted yet. */
 	toolRunCredits: number;
 	/** Set aside for replies and tool runs in progress. */

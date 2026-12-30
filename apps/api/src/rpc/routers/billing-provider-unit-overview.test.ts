@@ -2,9 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { BillingOverviewSchema } from "@tedix/api-contract/schemas/billing";
+import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import type { WalletPendingCreditsInput } from "@tedix/api-contract/schemas/billing-wallet";
 import { createDbQueryClient } from "@tedix/db/query-client";
+import { buildProviderExecutionInsertStatement } from "@tedix/db/queries/provider-executions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { overlappingLogPartitions } from "@tedix/db/utils/log-store";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 const storage = vi.hoisted(() => ({
 	coverage: vi.fn(),
@@ -313,6 +320,7 @@ describe("credits and workstation coverage in the billing overview", () => {
 			unblockAction: "none",
 		});
 	});
+
 	it("keeps the tool-run count but shows the remaining tool-run credits after a reset", async () => {
 		const snapshot = await storage.snapshot();
 		storage.snapshot.mockResolvedValue({
@@ -340,6 +348,155 @@ describe("credits and workstation coverage in the billing overview", () => {
 			},
 		]);
 	});
+
+	it("reconciles wallet estimates only for the signed-in organization owner", async () => {
+		const { db, engine } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, org, "other-org");
+		await engine.query(
+			`INSERT INTO work_items (id, org_id, title, admission_spec_revision, created_at)
+			 VALUES ('local-work', $1, 'Private title', 'test', $2),
+			        ('foreign-work', 'other-org', 'Private title', 'test', $2)`,
+			[org, coverage.observedAt],
+		);
+		const identity = {
+			provider: "azure-openai",
+			requestModel: "test-model",
+			gatewayAccountId: "account",
+			gatewayId: "gateway",
+			transportKind: "gateway-https",
+			apiKind: "azure-responses",
+			providerResource: "resource",
+			providerOrigin: "https://resource.openai.azure.com",
+			deployment: "test-model",
+		} as const;
+		for (const [id, organizationId, workItemId, holdId] of [
+			["matched", org, "local-work", "hold-1"],
+			["wrong-hold", org, "local-work", "different-hold"],
+			["foreign-work", org, "foreign-work", "hold-3"],
+			["foreign-org", "other-org", "foreign-work", "hold-4"],
+		] as const) {
+			await buildProviderExecutionInsertStatement(db, {
+				...identity,
+				id,
+				organizationId,
+				workItemId,
+				billingReservationId: holdId,
+				settlementMode: "managed",
+				idempotencyKey: id,
+				source: "kernel",
+				deploymentScope: providerDeploymentScope(identity),
+				authorizedAt: coverage.periodStart,
+				sendBefore: coverage.observedAt,
+			});
+		}
+		const reportedAt = coverage.observedAt;
+		const items = [
+			"matched",
+			"wrong-hold",
+			"foreign-work",
+			"foreign-org",
+			"missing",
+		].map((idempotencyKey, index) => ({
+			idempotencyKey,
+			holdId: `hold-${index + 1}`,
+			credits: 1,
+			reportedAt: Date.parse(reportedAt),
+		}));
+		const ctx = context();
+		ctx.db = db;
+		const owner: BaseContext = {
+			...ctx,
+			authType: "user",
+			apiKey: undefined,
+			user: { sub: "user-1", roles: [], permissions: ["billing:read"] },
+			organizationMembership: {
+				organizationId: org,
+				id: "member-1",
+				userId: "canonical-1",
+				descopeUserId: "user-1",
+				subject: "user-1",
+				status: "active",
+				role: "owner",
+				kind: "human",
+				customPermissions: null,
+			},
+		};
+		const wallet = vi.fn(
+			async (
+				_org: string,
+				_route: string,
+				input: WalletPendingCreditsInput,
+			) => ({
+				aiCredits: 5,
+				estimatedAiCredits: 5,
+				setAsideCredits: 0,
+				toolRunCredits: 0,
+				replyCredits: null,
+				...(input.includeEstimateDetails && {
+					estimateDetails: { items, hasMore: false },
+				}),
+			}),
+		);
+		ctx.env.MCP_SERVICE = {
+			wallet,
+		} as unknown as BaseContext["env"]["MCP_SERVICE"];
+		const outstanding = (await client(owner).getOverview()).credits;
+		expect(outstanding).toMatchObject({
+			usedCredits: 12_005,
+			estimatedAiCredits: 5,
+		});
+		expect(outstanding.pendingAiEstimates).toEqual({
+			items: items.map((_, index) => ({
+				credits: 1,
+				reportedAt,
+				workItemId: index === 0 ? "local-work" : null,
+			})),
+			hasMore: false,
+		});
+		await expect(
+			client({ ...owner, ownerHostSessionId: "agent" }).getOverview(),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(wallet).toHaveBeenCalledTimes(1);
+		for (const caller of [
+			ctx,
+			{ ...owner, crossTenantOverrideActive: true },
+			{
+				...owner,
+				userRole: "admin",
+				organizationMembership: {
+					...owner.organizationMembership!,
+					role: "admin",
+				},
+			},
+		]) {
+			expect(
+				(await client(caller).getOverview()).credits.pendingAiEstimates,
+			).toBeUndefined();
+			expect(wallet.mock.lastCall).toEqual([
+				org,
+				"pending-credits",
+				{ organizationId: org, periodStart: coverage.periodStart },
+			]);
+		}
+		wallet.mockRejectedValueOnce(new Error("wallet unavailable"));
+		expect(
+			(await client(owner).getOverview()).credits.pendingAiEstimates,
+		).toBeNull();
+		wallet.mockResolvedValueOnce({
+			aiCredits: 5,
+			estimatedAiCredits: 0,
+			setAsideCredits: 0,
+			toolRunCredits: 0,
+			replyCredits: null,
+			estimateDetails: { items: [], hasMore: false },
+		});
+		expect((await client(owner).getOverview()).credits).toMatchObject({
+			usedCredits: 12_005,
+			estimatedAiCredits: 0,
+			pendingAiEstimates: { items: [], hasMore: false },
+		});
+	});
+
 	it("shares sealed log ranges so a new isolate wakes no out-of-period shard", async () => {
 		const shared = new Map<string, string>();
 		const kv = {

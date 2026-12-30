@@ -90,6 +90,20 @@ export const BillingCreditsSchema = z.object({
 	usedCredits: CreditCountSchema,
 	/** Portion of usedCredits still awaiting provider settlement. */
 	estimatedAiCredits: CreditCountSchema.optional(),
+	/** Omitted for other callers; null when the wallet detail could not be read. */
+	pendingAiEstimates: z
+		.object({
+			items: z.array(
+				z.object({
+					credits: CreditCountSchema,
+					reportedAt: z.iso.datetime(),
+					workItemId: z.string().nullable(),
+				}),
+			),
+			hasMore: z.boolean(),
+		})
+		.nullable()
+		.optional(),
 	remainingIncludedCredits: CreditCountSchema,
 	setAsideCredits: CreditCountSchema.default(0).describe(
 		"Credits set aside for replies and other work in progress. They are still counted in remainingIncludedCredits, topUpCredits or pay-as-you-go room; what the work does not use comes back when it ends.",
