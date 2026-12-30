@@ -2,7 +2,7 @@ import { daysPhrase, ordinal } from "@tedix/api-contract/utils/task-repeat";
 import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { osLocale } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
-import { dateTimeParts, formatDateTime } from "@/lib/time";
+import { dateTimeParts, formatClockTime } from "@/lib/time";
 /*
  * Describe local slots in their saved zone. Older UTC schedules can be read
  * in the viewer's zone and converted when the viewer saves a local time.
@@ -23,15 +23,19 @@ const DAY_ALIASES: Record<string, number> = {
 /** Minutes a time zone is ahead of UTC at one instant. */
 function zoneOffsetMinutes(instant: Date, timeZone: string): number {
 	try {
-		const parts = dateTimeParts(instant, {
-			timeZone,
-			hourCycle: "h23",
-			year: "numeric",
-			month: "numeric",
-			day: "numeric",
-			hour: "numeric",
-			minute: "numeric",
-		});
+		const parts = dateTimeParts(
+			instant,
+			{
+				timeZone,
+				hourCycle: "h23",
+				year: "numeric",
+				month: "numeric",
+				day: "numeric",
+				hour: "numeric",
+				minute: "numeric",
+			},
+			"en",
+		);
 		const part = (type: string) =>
 			Number(parts.find((item) => item.type === type)?.value ?? Number.NaN);
 		const local = Date.UTC(
@@ -121,15 +125,7 @@ function toLocal(utcMinutes: number, offset: number) {
 }
 
 function clockLabel(minutes: number, locale: string): string {
-	return formatDateTime(
-		new Date(Date.UTC(2000, 0, 1, 0, minutes)),
-		{
-			hour: "numeric",
-			minute: "2-digit",
-			timeZone: "UTC",
-		},
-		locale,
-	);
+	return formatClockTime(Date.UTC(2000, 0, 1, 0, minutes), "UTC", locale);
 }
 
 export type ScheduleWords = {

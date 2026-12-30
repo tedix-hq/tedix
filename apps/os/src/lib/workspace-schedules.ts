@@ -6,6 +6,7 @@ import type {
 import { osLocale, osTimeZone } from "@/lib/format";
 import {
 	normalizeD1Timestamp,
+	formatClockTime,
 	formatDateTime,
 	dateTimeParts,
 	dayKey,
@@ -31,30 +32,24 @@ function clockParts(options: ClockOptions) {
 
 /** "8:17" or "8:17 AM", following the viewer's locale and time zone. */
 export function clockTime(iso: string, options: ClockOptions = {}): string {
-	const { locale, zone } = clockParts(options);
-	return formatDateTime(
+	return formatClockTime(
 		new Date(normalizeD1Timestamp(iso)),
-		{
-			hour: "numeric",
-			minute: "2-digit",
-			...zone,
-		},
-		locale,
+		options.timeZone,
+		options.locale,
 	);
 }
 
 /** Minutes past local midnight, to order daily times by the viewer's clock. */
 function minuteOfDay(iso: string, options: ClockOptions): number {
-	const { locale, zone } = clockParts(options);
 	const parts = dateTimeParts(
 		new Date(iso),
 		{
 			hour: "2-digit",
 			minute: "2-digit",
 			hourCycle: "h23",
-			...zone,
+			timeZone: options.timeZone ?? osTimeZone(),
 		},
-		locale,
+		"en",
 	);
 	const value = (type: string) =>
 		Number(parts.find((part) => part.type === type)?.value ?? 0);

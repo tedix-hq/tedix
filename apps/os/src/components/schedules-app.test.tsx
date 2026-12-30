@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { setOsFormattingPreferences } from "@/lib/format";
 
 const mocks = vi.hoisted(() => ({
 	listAll: vi.fn(),
@@ -243,6 +244,40 @@ const chatJob = {
 	nextRunAt: row.nextRunAt,
 	canManage: true,
 } satisfies OsScheduleRow;
+
+it("uses the same clock format for a monthly automation and its next run", async () => {
+	const nextRunAt = "2099-01-01T06:30:00Z";
+	const timeZone = "Europe/Berlin";
+	const view = await mount([
+		{
+			...chatJob,
+			repeatMinutes: null,
+			calendarRepeat: { frequency: "monthly", day: 1, time: "07:30" },
+			nextRunAt,
+			timeZone,
+		},
+	]);
+	try {
+		for (const [locale, clock] of [
+			["en-US", "7:30 AM"],
+			["de-DE", "07:30"],
+		] as const) {
+			act(() =>
+				setOsFormattingPreferences({ locale, timezone: "America/Los_Angeles" }),
+			);
+			expect(view.node.textContent).toContain(
+				`On the 1st of each month at ${clock}`,
+			);
+			expect(
+				view.node.querySelector(`time[datetime="${nextRunAt}"]`)?.textContent,
+			).toContain(clock);
+		}
+	} finally {
+		await view.close();
+		setOsFormattingPreferences({ locale: null, timezone: null });
+	}
+});
+
 const tediJob = {
 	kind: "tedi",
 	id: jobId,

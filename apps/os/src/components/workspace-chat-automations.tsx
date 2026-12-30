@@ -25,8 +25,10 @@ import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { NewChatAutomationDialog } from "@/components/new-chat-automation-dialog";
 import { osApi } from "@/lib/api";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { formatClockTime, formatWallClockTime } from "@/lib/time";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { nextRunLine } from "@/lib/workspace-schedules";
 import { WorkspaceChatAutomationRuns } from "./workspace-chat-automation-runs";
@@ -141,6 +143,7 @@ function Automation({
 	busy: boolean;
 	onChange: (change: Change) => Promise<boolean>;
 }) {
+	useOsFormattingPreferences();
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	if (editing)
@@ -182,11 +185,12 @@ function Automation({
 				>
 					{[
 						item.calendarRepeat
-							? `${calendarRepeatPhrase(item.calendarRepeat)} (${timeZone})`
+							? `${calendarRepeatPhrase(item.calendarRepeat, formatWallClockTime)} (${timeZone})`
 							: (repeatPhrase(
 									item.repeatMinutes,
 									item.nextRunAt === null ? null : Date.parse(item.nextRunAt),
 									timeZone,
+									formatClockTime,
 								) ?? "Once"),
 						item.paused
 							? "Paused"

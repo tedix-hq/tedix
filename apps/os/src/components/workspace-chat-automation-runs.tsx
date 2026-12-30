@@ -9,7 +9,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { formatDateTime } from "@/lib/time";
+import { formatScheduleTimestamp } from "@/lib/time";
 
 const results = {
 	running: "Running",
@@ -49,10 +49,7 @@ export function WorkspaceChatAutomationRuns({
 							<li key={run.turnId} className="grid min-w-0 gap-0.5">
 								<Text role="caption" tone="secondary">
 									<time dateTime={run.startedAt}>
-										{formatDateTime(new Date(run.startedAt), {
-											dateStyle: "medium",
-											timeStyle: "short",
-										})}
+										{formatScheduleTimestamp(run.startedAt)}
 									</time>
 									{" · "}
 									{results[run.status]}

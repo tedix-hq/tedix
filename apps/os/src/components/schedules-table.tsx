@@ -21,7 +21,11 @@ import {
 } from "@tedix/api-contract/utils/chat-schedule-time";
 import { scheduleInWords, scheduleText } from "@/lib/skill-schedule-words";
 import { repeatText } from "@tedix/api-contract/utils/task-repeat";
-import { formatDateTime } from "@/lib/time";
+import {
+	formatClockTime,
+	formatScheduleTimestamp,
+	formatWallClockTime,
+} from "@/lib/time";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import type {
 	ScheduledJob,
@@ -83,15 +87,7 @@ function eventDriven(row: OsScheduleRow) {
 }
 
 function ScheduleTime({ at, timeZone }: { at: string; timeZone?: string }) {
-	return (
-		<time dateTime={at}>
-			{formatDateTime(new Date(at), {
-				dateStyle: "medium",
-				timeStyle: "short",
-				...(timeZone && { timeZone }),
-			})}
-		</time>
-	);
+	return <time dateTime={at}>{formatScheduleTimestamp(at, timeZone)}</time>;
 }
 
 function LastResult({ row }: { row: OsScheduleRow }) {
@@ -141,13 +137,15 @@ function runsText(row: OsScheduleRow, viewerZone: string) {
 	if (row.kind === "task") return taskRepeatText(row);
 	if (eventDriven(row)) return "When an event arrives";
 	if (row.kind === "chat" && row.calendarRepeat)
-		return calendarRepeatPhrase(row.calendarRepeat);
+		return calendarRepeatPhrase(row.calendarRepeat, formatWallClockTime);
 	if (!row.cron?.trim()) {
 		if (row.kind !== "chat" && row.kind !== "tedi") return "—";
 		const next = row.nextRunAt ? Date.parse(row.nextRunAt) : null;
 		const timeZone =
 			row.kind === "chat" ? (row.timeZone ?? viewerZone) : viewerZone;
-		return repeatPhrase(row.repeatMinutes, next, timeZone) ?? "Once";
+		return (
+			repeatPhrase(row.repeatMinutes, next, timeZone, formatClockTime) ?? "Once"
+		);
 	}
 	if (row.kind === "tedi" && row.timeZone) {
 		// The expression already holds the local time of its own zone.

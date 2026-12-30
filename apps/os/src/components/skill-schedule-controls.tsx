@@ -43,7 +43,7 @@ import {
 	scheduleInWords,
 	scheduleText,
 } from "@/lib/skill-schedule-words";
-import { absoluteTime, formatDateTime } from "@/lib/time";
+import { formatDateTime, formatScheduleTimestamp } from "@/lib/time";
 
 export type SkillScheduleUpdateResult = {
 	runsAt?: WorkspaceSkillRunsAt;
@@ -112,7 +112,7 @@ export function scheduleUpdateConfirmation(
 		return `${result.changed ? "Schedule saved" : "Already set"}. Paused with ${pausedTediName}.`;
 	}
 	const next = result.nextFireAt
-		? ` Next run ${absoluteTime(result.nextFireAt)}.`
+		? ` Next run ${formatScheduleTimestamp(result.nextFireAt)}.`
 		: "";
 	return `${result.changed ? "On" : "Already set"}. ${scheduleText(result.cron, result.nextFireAt, timezone, result.runsAt)}.${next}`;
 }

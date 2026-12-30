@@ -41,7 +41,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
 import { scheduleText } from "@/lib/skill-schedule-words";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { formatScheduleTimestamp, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useTediNames } from "@/lib/use-tedi-names";
 
@@ -193,7 +193,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 									) : !schedule.enabled ? (
 										"No runs planned"
 									) : hasNext ? (
-										`Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
+										`Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${formatScheduleTimestamp(schedule.nextFireAt)}`
 									) : (
 										"Next run unavailable"
 									)}
@@ -279,7 +279,7 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 											variant="navigation"
 											title={
 												schedule.lastFireAt
-													? absoluteTime(schedule.lastFireAt)
+													? formatScheduleTimestamp(schedule.lastFireAt)
 													: undefined
 											}
 										>

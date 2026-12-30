@@ -23,7 +23,7 @@ import {
 	type SkillDraftReason,
 } from "@/lib/skill-draft-reason";
 import { skillStatus } from "@/lib/skill-status";
-import { absoluteTime } from "@/lib/time";
+import { formatScheduleTimestamp } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -169,7 +169,7 @@ export function SkillDetailSummary({
 			) : null}
 			{nextRun ? (
 				<DetailFact label="Next run">
-					<time dateTime={nextRun}>{absoluteTime(nextRun)}</time>
+					<time dateTime={nextRun}>{formatScheduleTimestamp(nextRun)}</time>
 				</DetailFact>
 			) : null}
 		</DetailFacts>

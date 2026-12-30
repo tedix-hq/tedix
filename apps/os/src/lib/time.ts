@@ -64,6 +64,36 @@ export function createDateFormatter(
 export const { format: formatDateTime, parts: dateTimeParts } =
 	createDateFormatter(osLocale, osTimeZone);
 
+/** Clock time in the person's format, in the given zone or their own zone. */
+export function formatClockTime(
+	at: Date | number,
+	timeZone = osTimeZone(),
+	locale = osLocale(),
+): string {
+	return formatDateTime(at, { timeStyle: "short", timeZone }, locale);
+}
+
+/** Format a saved wall time without shifting it into the person's time zone. */
+export function formatWallClockTime(time: string): string {
+	return formatClockTime(new Date(`2000-01-01T${time}:00Z`), "UTC");
+}
+
+/** A schedule instant with a month-name date and the same clock as its recurrence. */
+export function formatScheduleTimestamp(
+	iso: string,
+	timeZone = osTimeZone(),
+): string {
+	const at = new Date(normalizeD1Timestamp(iso));
+	if (Number.isNaN(at.getTime())) return iso;
+	const date = formatDateTime(at, {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+		timeZone,
+	});
+	return `${date}, ${formatClockTime(at, timeZone)}`;
+}
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;

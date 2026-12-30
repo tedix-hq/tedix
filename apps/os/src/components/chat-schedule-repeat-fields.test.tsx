@@ -45,6 +45,12 @@ it("loads the saved local time and submits the selected days and edited time", (
 	}
 	try {
 		act(() => root.render(<Form />));
+		expect(host.querySelector('button[aria-label="Repeat"]')?.textContent).toBe(
+			"Weekly",
+		);
+		expect(host.textContent?.match(/On these days/g)).toEqual([
+			"On these days",
+		]);
 		const time = host.querySelector<HTMLInputElement>('input[type="time"]')!;
 		expect(time.value).toBe("09:00");
 		expect(host.querySelector("output")?.textContent).toBe("{}");

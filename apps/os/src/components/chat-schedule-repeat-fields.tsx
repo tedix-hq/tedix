@@ -20,7 +20,7 @@ const units = { minute: 1, hour: 60, day: 1_440 } as const;
 const unitsLabels = { minute: "minutes", hour: "hours", day: "days" };
 const modes = {
 	interval: "Every N minutes, hours or days",
-	weekly: "Days of the week",
+	weekly: "Weekly",
 	monthly: "Day of the month",
 };
 type RepeatDraft = {
@@ -152,7 +152,7 @@ export function ChatScheduleRepeatFields({
 			/>
 			{value.mode === "weekly" && (
 				<Checkbox.Group
-					legend="Days of the week"
+					legend="On these days"
 					disabled={disabled}
 					className="gap-1"
 					value={value.days.map(String)}

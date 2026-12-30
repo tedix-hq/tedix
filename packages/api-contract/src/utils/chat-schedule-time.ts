@@ -30,8 +30,11 @@ export function nextCalendarRun(
 	});
 }
 
-export function calendarRepeatPhrase(repeat: ChatCalendarRepeat): string {
-	const time = repeat.time.replace(/^0/, "");
+export function calendarRepeatPhrase(
+	repeat: ChatCalendarRepeat,
+	formatTime: (time: string) => string = (time) => time.replace(/^0/, ""),
+): string {
+	const time = formatTime(repeat.time);
 	if (repeat.frequency === "monthly") {
 		const day = repeat.day;
 		const suffix = ["th", "st", "nd", "rd"][day % 10] ?? "th";
@@ -109,6 +112,7 @@ export function repeatPhrase(
 	repeatMinutes: number | null | undefined,
 	at: number | null,
 	timeZone: string,
+	formatTime: (at: number, timeZone: string) => string = clockTime,
 ): string | null {
 	if (!repeatMinutes) return null;
 	const every = (count: number, unit: string) =>
@@ -122,7 +126,7 @@ export function repeatPhrase(
 	const count = repeatMs / (weekly ? WEEK : DAY);
 	const often = every(count, weekly ? "week" : "day");
 	if (at === null) return often;
-	const time = clockTime(at, timeZone);
+	const time = formatTime(at, timeZone);
 	if (!weekly) return `${often} at ${time}`;
 	const day = new Intl.DateTimeFormat("en-GB", {
 		timeZone,
