@@ -1,12 +1,15 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-const { schemaIssue, grant, session } = vi.hoisted(() => ({
+const { schemaIssue, pending, preconnect, grant, session } = vi.hoisted(() => ({
+	pending: vi.fn(() => false),
+	preconnect: vi.fn(),
 	schemaIssue: vi.fn(),
 	grant: vi.fn(),
 	session: vi.fn(),
 }));
 
 vi.mock("@tedix/db/core-store/scope", () => ({
+	preconnectCoreStore: preconnect,
 	withCoreStore: (_env: unknown, run: () => unknown) => run(),
 	trackedExecutionContext: (ctx: unknown) => ctx,
 }));
@@ -14,6 +17,7 @@ vi.mock("@tedix/db/d1-ledger", () => ({
 	withD1Ledger: (_label: string, run: () => unknown) => run(),
 }));
 vi.mock("../../api/src/core-schema", () => ({
+	schemaCheckPending: pending,
 	postgresSchemaIssue: schemaIssue,
 }));
 vi.mock("../../api/src/http/mcp-grant-app", () => ({
@@ -36,6 +40,7 @@ const ask = (value: Request) =>
 	new GatewayAuthEntrypoint(ctx, env).fetch(value);
 
 beforeEach(() => {
+	preconnect.mockClear();
 	schemaIssue.mockReset().mockResolvedValue(null);
 	for (const check of [grant, session])
 		check
@@ -71,6 +76,20 @@ it.each([
 	schemaIssue.mockResolvedValue({ error: "schema_behind" });
 	expect((await ask(request(path))).status).toBe(503);
 	expect(check).not.toHaveBeenCalled();
+});
+
+it("connects during a cold schema lookup but withholds the grant until it passes", async () => {
+	const schema = Promise.withResolvers<null>();
+	schemaIssue.mockReturnValueOnce(schema.promise);
+	pending.mockReturnValueOnce(true);
+	const response = ask(request(GRANT));
+	expect(preconnect).toHaveBeenCalledOnce();
+	expect(grant).not.toHaveBeenCalled();
+	schema.resolve(null);
+	expect((await response).status).toBe(200);
+	await ask(request(GRANT));
+	expect(preconnect).toHaveBeenCalledOnce();
+	expect(grant).toHaveBeenCalledTimes(2);
 });
 
 it("wakes for the gateway without running a check, and only on the bound entrypoint", async () => {

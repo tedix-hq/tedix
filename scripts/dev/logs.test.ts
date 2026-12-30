@@ -82,6 +82,17 @@ test("keeps the method, path, and status on API warnings without response metada
 	);
 });
 
+test("filters slow events before the telemetry result limit", () => {
+	const { query } = buildQuery(["--min-duration-ms", "3000", "--limit", "1"]);
+	expect(query.parameters.filters).toContainEqual({
+		key: "durationMs",
+		value: 3000,
+		operation: "gte",
+		type: "number",
+	});
+	expect(() => buildQuery(["--min-duration-ms", "NaN"])).toThrow(/positive/);
+});
+
 test("keeps the MCP failure route and grant path on console events", () => {
 	const source = {
 		event: "tedix.mcp.error",

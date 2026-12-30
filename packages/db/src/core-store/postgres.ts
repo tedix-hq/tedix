@@ -306,6 +306,7 @@ export function createPostgresStore(
 	};
 	return {
 		db: adaptPostgresClient(native, run),
+		preconnect: () => client.preconnect(),
 		close: () => client.drainAndEnd(),
 		stats,
 	};

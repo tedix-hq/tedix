@@ -59,6 +59,7 @@ export async function createCoreStore(
 	relational = true,
 ): Promise<{
 	db: DbClient;
+	preconnect?(): void;
 	close(): Promise<void>;
 	/** Statement count and optional request-relative timings, Postgres only. */
 	stats?: CoreStoreStats;

@@ -4,11 +4,12 @@
  * the core store for them stays here, with the procedures it serves.
  */
 import {
+	preconnectCoreStore,
 	trackedExecutionContext,
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
 import { withD1Ledger } from "@tedix/db/d1-ledger";
-import { postgresSchemaIssue } from "./core-schema";
+import { postgresSchemaIssue, schemaCheckPending } from "./core-schema";
 import { bindMcpServicePrincipal } from "./service-principal";
 
 type Check = {
@@ -53,21 +54,10 @@ const CHECKS: Readonly<Record<string, Check>> = {
  * code for the rarer session check would hold up a waiting grant check.
  */
 async function wake(env: CloudflareEnv, ctx: ExecutionContext) {
-	await withCoreStore(
-		env,
-		() =>
-			Promise.all([
-				postgresSchemaIssue(env, ctx),
-				import("./http/mcp-grant-app"),
-			]),
-		(promise) => ctx.waitUntil(promise),
-		0,
-		"POST /wake",
-		false,
-		undefined,
-		undefined,
-		false,
-	);
+	await Promise.all([
+		postgresSchemaIssue(env, ctx),
+		import("./http/mcp-grant-app"),
+	]);
 	return new Response(null, { status: 204 });
 }
 
@@ -85,6 +75,8 @@ export async function serveGatewayCheck(
 			: undefined;
 	if (!check) return new Response("Not Found", { status: 404 });
 	bindMcpServicePrincipal(request);
+	const early = check.loadEarly ? check.load() : undefined;
+	early?.catch(() => {});
 	const label = `POST ${pathname}`;
 	return withD1Ledger(
 		label,
@@ -95,8 +87,9 @@ export async function serveGatewayCheck(
 					// Dispatch only after the schema check: a missing migration
 					// refuses the request.
 					const schemaReady = postgresSchemaIssue(env, ctx);
-					const early = check.loadEarly ? check.load() : undefined;
-					early?.catch(() => {});
+					// A wake can own the pending ledger read. Its socket cannot
+					// serve this request. Connect now, but send no grant SQL yet.
+					if (early && schemaCheckPending()) preconnectCoreStore();
 					const issue = await schemaReady;
 					if (issue) return Response.json(issue, { status: 503 });
 					const { default: app } = await (early ?? check.load());

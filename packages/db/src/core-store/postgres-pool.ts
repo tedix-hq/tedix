@@ -141,6 +141,16 @@ export class ScopePool extends pg.Pool {
 		return this.track(run.apply(this, args) as Promise<unknown>) as never;
 	}
 
+	/** Open a socket without issuing SQL. A failed warm-up leaves the first
+	 * query free to connect normally. Drain also covers an unused socket. */
+	preconnect(): void {
+		if (this.totalCount || this.ending) return;
+		void this.track(this.connect()).then(
+			(client) => client.release(),
+			() => undefined,
+		);
+	}
+
 	#busy() {
 		return (
 			this.#active > 0 ||

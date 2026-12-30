@@ -20,6 +20,7 @@ import { collectWorkItemChanges } from "./work-change";
 
 export interface CoreStoreScope {
 	db: DbClient;
+	preconnect?(): void;
 	close(): Promise<void>;
 	/** Background work (waitUntil) that may still query this client. */
 	background?: Promise<unknown>[];
@@ -29,6 +30,10 @@ export interface CoreStoreScope {
 /** Database calls of the current scope so far, or undefined outside one. */
 export function coreStoreStats(): CoreStoreStats | undefined {
 	return storage.getStore()?.stats;
+}
+
+export function preconnectCoreStore(): void {
+	storage.getStore()?.preconnect?.();
 }
 
 /**
@@ -110,10 +115,7 @@ export async function withCoreStore<T>(
 	// Writes announce their Work Items once they have settled: after `fn`, and
 	// again after background work that wrote later.
 	const notes = collectWorkItemChanges(() =>
-		storage.run(
-			{ db: store.db, close: store.close, background, stats: store.stats },
-			fn,
-		),
+		storage.run({ ...store, background }, fn),
 	);
 	try {
 		return await notes.result;

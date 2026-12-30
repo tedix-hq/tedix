@@ -105,6 +105,20 @@ function fakePool(
 	return { pool, connections };
 }
 
+it("reuses a speculative connection and drains it even when the check refuses", async () => {
+	const { pool, connections } = fakePool();
+	pool.preconnect();
+	expect(connections).toHaveLength(1);
+	await pool.query("select 1");
+	expect(connections).toHaveLength(1);
+	await pool.drainAndEnd();
+
+	const refused = fakePool();
+	refused.pool.preconnect();
+	await refused.pool.drainAndEnd();
+	expect(refused.connections[0]?._ending).toBe(true);
+});
+
 it("runs overlapping short queries on the open connection", async () => {
 	const { pool, connections } = fakePool();
 	await Promise.all([pool.query("select 1"), pool.query("select 2")]);

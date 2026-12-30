@@ -4,7 +4,7 @@ const gatewayNeedle =
 	"mcp_grant_timing|resolveSessionAuth|recordVerifiedMcpExecution|recordPolicyToolApproval|/audit/createEvent|/audit/createTelemetryBatch";
 
 export const usage =
-	"Usage: bun run logs -- [--service <name>] [--needle <text>] [--gateway] [--trace <id>] [--since <20m|ISO>] [--until <ISO>] [--limit <1-1000>]";
+	"Usage: bun run logs -- [--service <name>] [--needle <text>] [--min-duration-ms <ms>] [--gateway] [--trace <id>] [--since <20m|ISO>] [--until <ISO>] [--limit <1-1000>]";
 
 // Operators use the short Worker names; Cloudflare records the deployed ones.
 const deployedServices: Record<string, string> = {
@@ -19,6 +19,7 @@ const deployedServices: Record<string, string> = {
 const valueOptions = new Set([
 	"--service",
 	"--needle",
+	"--min-duration-ms",
 	"--trace",
 	"--since",
 	"--until",
@@ -53,6 +54,7 @@ export function buildQuery(args: string[], now = Date.now()) {
 		options: {
 			service: { type: "string" },
 			needle: { type: "string" },
+			"min-duration-ms": { type: "string" },
 			trace: { type: "string" },
 			since: { type: "string", default: "20m" },
 			until: { type: "string" },
@@ -78,6 +80,17 @@ export function buildQuery(args: string[], now = Date.now()) {
 		? (deployedServices[values.service] ?? values.service)
 		: undefined;
 	const filters = [];
+	if (values["min-duration-ms"] !== undefined) {
+		const value = Number(values["min-duration-ms"]);
+		if (!Number.isSafeInteger(value) || value < 1)
+			throw new Error("--min-duration-ms must be a positive integer.");
+		filters.push({
+			key: "durationMs",
+			value,
+			operation: "gte",
+			type: "number",
+		});
+	}
 	for (const [key, value] of [
 		["$metadata.service", service],
 		["$metadata.traceId", values.trace],

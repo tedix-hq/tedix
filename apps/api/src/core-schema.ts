@@ -15,6 +15,10 @@ type SchemaIssue = {
 // the schema unknown, so the next request checks again.
 let schemaCheck: Promise<SchemaIssue | null> | SchemaIssue | null | undefined;
 
+export function schemaCheckPending(): boolean {
+	return schemaCheck instanceof Promise;
+}
+
 export async function postgresSchemaIssue(
 	env: CoreStoreEnv,
 	ctx: Pick<ExecutionContext, "waitUntil">,
@@ -69,8 +73,8 @@ async function cachedSchemaOk(
 	}
 }
 
-// Run inside the request's `withCoreStore` scope, the ledger read uses that
-// scope's connection, so a new isolate opens one Postgres connection, not two.
+// Reuse the request's connection when present. A standalone wake only
+// needs a query builder on a cache miss, never the relational schema.
 async function checkSchema(
 	env: CoreStoreEnv,
 	ctx: Pick<ExecutionContext, "waitUntil">,
@@ -94,8 +98,16 @@ async function checkSchema(
 			]);
 		// The pool already resends this SELECT once on a new connection.
 		const applied = new Set(
-			await withCoreStore(env, () =>
-				readAppliedPostgresMigrations(coreQueryDb(env)),
+			await withCoreStore(
+				env,
+				() => readAppliedPostgresMigrations(coreQueryDb(env)),
+				(promise) => ctx.waitUntil(promise),
+				0,
+				"core schema check",
+				false,
+				undefined,
+				undefined,
+				false,
 			),
 		);
 		const missing = REQUIRED_CORE_MIGRATIONS.findLast(
