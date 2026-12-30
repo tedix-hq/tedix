@@ -1,4 +1,5 @@
 import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { billingAccounts } from "@tedix/db/schema-pg/tables/billing";
 import {
 	kernelConversations,
 	kernelRuntimeEvents,
@@ -218,10 +219,20 @@ describe("production reports", () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	it("runs a catalog report for the runner's admitted Attempt and posts its receipt", async () => {
-		const { clientFor, db } = await fixture();
+		const { clientFor, db, engine } = await fixture();
+		await unchecked(engine, () =>
+			db.insert(billingAccounts).values({
+				organizationId: ORG_ID,
+				planVersionId: "report-plan",
+				periodStart: "2026-12-01T00:00:00.000Z",
+				periodEnd: "2027-01-01T00:00:00.000Z",
+			}),
+		);
 		const result = await clientFor().run(reportInput("page_read_plans"));
 		expect(result).toMatchObject({ store: "postgres", complete: true });
-		expect(result.rows.length).toBeGreaterThan(0);
+		expect(
+			result.rows.filter((row) => String(row.statement).startsWith("billing_")),
+		).toHaveLength(7);
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
 		).toBe(true);

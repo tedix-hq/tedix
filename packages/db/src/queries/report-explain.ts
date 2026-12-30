@@ -6,7 +6,9 @@
 import { desc, eq, sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
+import { billingAccounts } from "../schema-pg/tables/billing";
 import { workspaceFeedCursors } from "../schema-pg/tables/workspaces";
+import { buildOrgMeterUsageReads } from "./billing/meters";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
 import { buildProducerQualityRead } from "./flywheel/producer-quality";
 import { buildMemoryHealthReads } from "./memory-graph/health";
@@ -22,17 +24,19 @@ import { listWorkOverEstimate } from "./work-items/work-cost-variance";
 import { buildWorkspaceChatFollowsStatement } from "./workspace-chat-follow";
 import { buildWorkspaceUnreadFeedsStatement } from "./workspace-unread";
 
-/** Runs a report read the way the page does, without JIT, and returns its plan with row counts, timings and buffers. */
+/** Match the page's JIT setting when measuring its read. */
 async function measureReportQuery(
 	db: DbQueryClient,
 	query: { getSQL(): SQL },
+	jit: "disabled" | "default" = "disabled",
 ): Promise<string[]> {
-	const [, rows] = await db.batch([
-		withoutJit(db),
-		db.all<Record<string, unknown>>(
-			sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query.getSQL()}`,
-		),
-	]);
+	const explain = db.all<Record<string, unknown>>(
+		sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${query.getSQL()}`,
+	);
+	const rows =
+		jit === "default"
+			? await explain
+			: (await db.batch([withoutJit(db), explain]))[1];
 	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
 }
 
@@ -49,6 +53,24 @@ export async function explainPageReads(
 ): Promise<Array<{ name: string; plan: string[] }>> {
 	const from = new Date(input.now.getTime() - 7 * 86_400_000).toISOString();
 	const scope = { organizationId: input.orgId };
+	const [period] = await db
+		.select({
+			periodStart: billingAccounts.periodStart,
+			periodEnd: billingAccounts.periodEnd,
+		})
+		.from(billingAccounts)
+		.where(eq(billingAccounts.organizationId, input.orgId));
+	const billing: Array<{ name: string; plan: string[] }> = [];
+	if (period) {
+		for (const [name, query] of Object.entries(
+			buildOrgMeterUsageReads(db, { ...scope, ...period }),
+		)) {
+			billing.push({
+				name: `billing_${name}`,
+				plan: await measureReportQuery(db, query, "default"),
+			});
+		}
+	}
 	const [facts, edges] = buildMemoryHealthReads(db, scope);
 	const brain: Array<{ name: string; plan: string[] }> = [];
 	for (const [name, query] of [
@@ -178,6 +200,7 @@ export async function explainPageReads(
 			),
 		},
 		...brain,
+		...billing,
 		...attention,
 		...workMap,
 		...unread,

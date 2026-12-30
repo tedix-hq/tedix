@@ -33,6 +33,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
 import {
 	billingAccounts,
 	billingProviderUsage as usage,
@@ -74,7 +75,7 @@ interface MeterPeriod {
 	periodEnd: string;
 }
 
-function toolRunsQuery(db: DbClient, input: MeterPeriod) {
+function toolRunsQuery(db: DbQueryClient, input: MeterPeriod) {
 	// One flush group writes a `runs` count on each of its anonymous/named
 	// rows; group on the shared provider usage id prefix so it counts once.
 	const groupRef = sql`replace(replace(${usage.providerUsageId}, ':anonymous', ''), ':named', '')`;
@@ -103,7 +104,7 @@ function toolRunsQuery(db: DbClient, input: MeterPeriod) {
 		.from(toolRunGroups);
 }
 
-function liveAgentsQuery(db: DbClient, organizationId: string) {
+function liveAgentsQuery(db: DbQueryClient, organizationId: string) {
 	return db
 		.select({ total: sql<number>`COUNT(*)` })
 		.from(tedis)
@@ -132,22 +133,10 @@ export async function getToolRunOverage(
 	};
 }
 
-/** Used units this period for every meter, plus the live agent count. */
-export async function getOrgMeterUsage(
-	db: DbClient,
-	input: MeterPeriod,
-): Promise<OrgMeterUsage> {
-	const [
-		toolRuns,
-		backgroundWork,
-		artifactBytes,
-		toolResultBytes,
-		runArtifactBytes,
-		outputBytes,
-		agents,
-	] = await db.batch([
-		toolRunsQuery(db, input),
-		db
+export function buildOrgMeterUsageReads(db: DbQueryClient, input: MeterPeriod) {
+	return {
+		tool_runs: toolRunsQuery(db, input),
+		background_work: db
 			.select({ total: sql<number>`COUNT(*)` })
 			.from(submissions)
 			.where(
@@ -158,13 +147,13 @@ export async function getOrgMeterUsage(
 					lt(submissions.createdAt, input.periodEnd),
 				),
 			),
-		db
+		artifact_bytes: db
 			.select({
 				total: sql<number>`COALESCE(SUM(${artifacts.sizeBytes}), 0)`,
 			})
 			.from(artifacts)
 			.where(eq(artifacts.organizationId, input.organizationId)),
-		db
+		tool_result_bytes: db
 			.select({
 				total: sql<number>`COALESCE(SUM(${toolResults.byteSize}), 0)`,
 			})
@@ -175,20 +164,45 @@ export async function getOrgMeterUsage(
 					isNull(toolResults.evictedAt),
 				),
 			),
-		db
+		run_artifact_bytes: db
 			.select({
 				total: sql<number>`COALESCE(SUM(${runArtifacts.sizeBytes}), 0)`,
 			})
 			.from(runArtifacts)
 			.innerJoin(runs, eq(runArtifacts.runId, runs.id))
 			.where(eq(runs.organizationId, input.organizationId)),
-		db
+		output_bytes: db
 			.select({
 				total: sql<number>`COALESCE(SUM(${outputs.contentBytes}), 0)`,
 			})
 			.from(outputs)
 			.where(eq(outputs.organizationId, input.organizationId)),
-		liveAgentsQuery(db, input.organizationId),
+		active_agents: liveAgentsQuery(db, input.organizationId),
+	};
+}
+
+/** Used units this period for every meter, plus the live agent count. */
+export async function getOrgMeterUsage(
+	db: DbClient,
+	input: MeterPeriod,
+): Promise<OrgMeterUsage> {
+	const reads = buildOrgMeterUsageReads(db, input);
+	const [
+		toolRuns,
+		backgroundWork,
+		artifactBytes,
+		toolResultBytes,
+		runArtifactBytes,
+		outputBytes,
+		agents,
+	] = await db.batch([
+		reads.tool_runs,
+		reads.background_work,
+		reads.artifact_bytes,
+		reads.tool_result_bytes,
+		reads.run_artifact_bytes,
+		reads.output_bytes,
+		reads.active_agents,
 	]);
 
 	const n = (rows: { total: number | null }[]) => Number(rows[0]?.total ?? 0);
