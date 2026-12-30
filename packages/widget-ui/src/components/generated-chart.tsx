@@ -12,6 +12,8 @@ import {
 	LineChart,
 	Pie,
 	PieChart,
+	Text,
+	usePlotArea,
 	XAxis,
 	YAxis,
 } from "recharts";
@@ -80,6 +82,62 @@ const valueAxisProps = {
 	width: "auto",
 	tickFormatter: (value: number) => axisNumberFormat.format(value),
 } as const;
+
+const weekday = /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i;
+// Allow room for the longest full weekday and the normal 16px tick gap.
+const fullWeekdaySlotWidth = 84;
+// Three letters at 12px fit in this slot, with room between labels.
+const shortWeekdaySlotWidth = 30;
+
+function shortWeekday(value: string): string {
+	return value.slice(0, 3);
+}
+
+function BarCategoryAxis({
+	rows,
+	dataKey,
+}: {
+	rows: Record<string, unknown>[];
+	dataKey: string;
+}) {
+	const plot = usePlotArea();
+	const slotWidth = plot ? plot.width / rows.length : Infinity;
+	const compact =
+		slotWidth < fullWeekdaySlotWidth &&
+		rows.every((row) => {
+			const label = row[dataKey];
+			return typeof label === "string" && weekday.test(label);
+		});
+
+	return (
+		<XAxis
+			dataKey={dataKey}
+			{...axisProps}
+			interval={compact && slotWidth >= shortWeekdaySlotWidth ? 0 : undefined}
+			minTickGap={compact ? 4 : 16}
+			tickFormatter={compact ? shortWeekday : undefined}
+			tick={
+				compact
+					? ({ x, y, className, payload }) => (
+							<Text
+								x={x}
+								y={y}
+								className={className}
+								{...axisProps.tick}
+								fontSize={12}
+								textAnchor="middle"
+								verticalAnchor="start"
+								role="img"
+								aria-label={payload.value}
+							>
+								{shortWeekday(payload.value)}
+							</Text>
+						)
+					: axisProps.tick
+			}
+		/>
+	);
+}
 
 export function GeneratedChart({
 	title,
@@ -174,7 +232,7 @@ export function GeneratedChart({
 				) : resolvedVariant === "bar" ? (
 					<BarChart data={rows} margin={{ left: 0, right: 12, top: 8 }}>
 						<CartesianGrid vertical={false} />
-						<XAxis dataKey={resolvedXKey} {...axisProps} minTickGap={16} />
+						<BarCategoryAxis rows={rows} dataKey={resolvedXKey} />
 						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
