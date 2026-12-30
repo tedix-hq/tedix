@@ -338,6 +338,53 @@ async function key(key: string) {
 	);
 }
 
+it("offers one history action for an unmatched search on an empty queue", async () => {
+	await mount();
+	writes.listInbox.mockResolvedValue({
+		data: [],
+		hasMore: false,
+		nextCursor: null,
+		observedAt: "2026-12-01T00:00:00.000Z",
+	});
+	const search = host.querySelector<HTMLInputElement>(
+		'input[aria-label="Find decisions"]',
+	)!;
+	const changeSearch = (value: string) =>
+		act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(search, value);
+			search.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const historyActions = () =>
+		[...host.querySelectorAll("a, button")]
+			.map((control) => control.textContent?.trim())
+			.filter(
+				(label) =>
+					label === "Search decision history" ||
+					label === OS_COPY.feedDeckVisual.decisionHistory,
+			);
+
+	expect(host.textContent).toContain(OS_COPY.feedDeckVisual.clear);
+	await changeSearch("unmatched purchase");
+	expect(host.textContent).toContain(OS_COPY.decisionDeck.noMatches);
+	expect(host.textContent).not.toContain(OS_COPY.feedDeckVisual.clear);
+	expect(historyActions()).toEqual(["Search decision history"]);
+
+	await changeSearch("");
+	expect(host.textContent).toContain(OS_COPY.feedDeckVisual.nothingWaiting);
+	expect(historyActions()).toEqual([OS_COPY.feedDeckVisual.decisionHistory]);
+
+	await changeSearch("unmatched purchase");
+	await click("Search decision history");
+	await vi.waitFor(() => {
+		expect(host.textContent).toContain(OS_COPY.decisionDeck.noMatches);
+	});
+	expect(search.value).toBe("unmatched purchase");
+	expect(historyActions()).toEqual([]);
+});
+
 it("shows a history read failure and reloads history on Retry", async () => {
 	await mount();
 	const emptyInbox = {

@@ -49,6 +49,7 @@ export function DecisionDeckList({
 		decisions,
 		learningQuery,
 		filtered,
+		search,
 		detailsOnly,
 		filtersActive,
 		saving,
@@ -80,6 +81,22 @@ export function DecisionDeckList({
 		metrics,
 	} = deck;
 	const historyRead = mode === "history" ? history : undefined;
+	const canShowEmptyState =
+		practiceMode ||
+		(!(decisions.failed || learningQuery.isError) &&
+			(historyRead
+				? !historyRead.isPending && !historyRead.isError
+				: !decisions.pending && !learningQuery.isPending));
+	const noSearchMatches =
+		canShowEmptyState &&
+		Boolean(search.trim()) &&
+		filtered.length === 0 &&
+		!(mode === "decide" && focusCard);
+	const openHistory = () => {
+		clearFocusCard();
+		setMode("history");
+		setIndex(0);
+	};
 	return (
 		<>
 			{mode === "decide" && (
@@ -149,6 +166,17 @@ export function DecisionDeckList({
 				: decisions.pending || learningQuery.isPending) &&
 			!(decisions.failed || learningQuery.isError) ? (
 				<DeckCardSkeleton />
+			) : noSearchMatches ? (
+				<section className="fd-closure">
+					<Text as="h2" role="section">
+						{OS_COPY.decisionDeck.noMatches}
+					</Text>
+					{mode !== "history" && (
+						<Button variant="ghost" onClick={openHistory}>
+							{decisionText("Search decision history")}
+						</Button>
+					)}
+				</section>
 			) : waitingMode ? (
 				<DeckWaitingList
 					rows={filtered}
@@ -202,11 +230,7 @@ export function DecisionDeckList({
 			) : selected ? (
 				<>{children}</>
 			) : (
-				(practiceMode ||
-					(mode === "history"
-						? !history.isPending && !history.isError
-						: !decisions.pending && !learningQuery.isPending)) &&
-				(practiceMode || !(decisions.failed || learningQuery.isError)) &&
+				canShowEmptyState &&
 				(mode === "decide" &&
 				progress.total > 0 &&
 				progress.completed === progress.total ? (
@@ -229,10 +253,7 @@ export function DecisionDeckList({
 					<Text>{OS_COPY.decisionDeck.noMatches}</Text>
 				) : (
 					<DeckClosure
-						onHistory={() => {
-							setMode("history");
-							setIndex(0);
-						}}
+						onHistory={openHistory}
 						summary={
 							practiceMode
 								? practice.length > 0

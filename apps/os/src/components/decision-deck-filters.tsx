@@ -1,6 +1,5 @@
 import { cardSourceOptions } from "@/lib/card-source-filter";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
-import { Button } from "@/components/kumo/button";
 import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionDeckToolbar } from "./decision-deck-toolbar";
@@ -34,7 +33,6 @@ export function DecisionDeckFilters({
 		setUrgency,
 		setSearch,
 		setIndex,
-		clearFocusCard,
 		decisions,
 		rows,
 		projectLabel,
@@ -43,7 +41,6 @@ export function DecisionDeckFilters({
 		band,
 		now,
 		timeZone,
-		filtered,
 	} = deck;
 	return (
 		<>
@@ -103,18 +100,6 @@ export function DecisionDeckFilters({
 			/>
 			{mode === "decide" && (
 				<DeckReminders reminders={decisions.reminders} now={now} />
-			)}
-			{search.trim() && mode !== "history" && !filtered.length && (
-				<Button
-					variant="ghost"
-					onClick={() => {
-						clearFocusCard();
-						setMode("history");
-						setIndex(0);
-					}}
-				>
-					{decisionText("Search decision history")}
-				</Button>
 			)}
 		</>
 	);
