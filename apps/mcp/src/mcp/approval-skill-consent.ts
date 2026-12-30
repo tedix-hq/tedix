@@ -1,3 +1,4 @@
+import { isExternalSkillWrite } from "@tedix/api-contract/utils/skill-tool-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
@@ -45,6 +46,7 @@ export async function checkSkillToolConsent(
 	const organizationId = agent.app?.organizationId;
 	const resolve = agent.apiClient?.mcpGovernance?.resolveSkillToolConsent;
 	const toolId = tool.toolId.split("__").at(-1);
+	const external = isExternalSkillWrite(tool);
 	const asserted = readExpectedAnnotationsFromMeta(options?.extra?._meta);
 	if (
 		caller?.authType !== "service" ||
@@ -60,14 +62,24 @@ export async function checkSkillToolConsent(
 		!env ||
 		!resolve ||
 		typeof toolId !== "string" ||
-		tool.config?.transport !== "mcp" ||
+		(!external && tool.config?.transport !== "mcp") ||
+		(external &&
+			(classification.risk === "high_impact_write" ||
+				classification.annotations?.destructiveHint === true ||
+				classification.annotations?.readOnlyHint === true ||
+				tool.publicEgress === true)) ||
 		(classification.annotations?.destructiveHint !== true &&
 			(asserted === null ||
 				asserted === "malformed" ||
 				asserted.destructive !== true)) ||
 		options?.tenantPolicyCandidate?.effect.disposition === "ask" ||
 		options?.nativePolicyCandidate?.effect.disposition === "ask" ||
-		requiresSeparatePlatformApproval(agent, tool, "tenant", "always")
+		requiresSeparatePlatformApproval(
+			agent,
+			tool,
+			"tenant",
+			external ? undefined : "always",
+		)
 	)
 		return undefined;
 
@@ -83,7 +95,7 @@ export async function checkSkillToolConsent(
 		);
 	try {
 		const mount =
-			classification.annotations?.destructiveHint === true
+			external || classification.annotations?.destructiveHint === true
 				? await skillToolConsentMount(
 						tool as AppTool,
 						appId,
@@ -113,6 +125,8 @@ export async function checkSkillToolConsent(
 			!accountRevisionDigest ||
 			!options?.onSkillConsentVerified
 		) {
+			// HTTP calls require standing consent. A one-off replay cannot pin their account.
+			if (external) return consent ? noConsent() : undefined;
 			const approval = skillCallApproval(
 				agent,
 				tool,

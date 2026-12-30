@@ -47,6 +47,39 @@ function ctx(
 }
 
 describe("external gateway retries", () => {
+	it("sends a consented skill write once and stops on account replacement or consent withdrawal", async () => {
+		const provider = vi.fn(async () => Response.json({ ok: true }));
+		vi.stubGlobal("fetch", provider);
+		const context = ctx({
+			method: "POST",
+			auth: { type: "connection", connectionId: "provider", scope: "tenant" },
+		});
+		const account = {
+			organizationId: "org_1",
+			providerId: "provider",
+			scope: "tenant" as const,
+			accountRevisionDigest: "a".repeat(64),
+		};
+		const revalidateSkillConsent = vi.fn(async () => true);
+		context.expectedPolicyCredential = { ...account, revalidateSkillConsent };
+		const send = (selectedCredential = account) =>
+			executeExternalTransport({}, context, context.config, "messages", {
+				fetchConnectionToken: async () => ({
+					token: "example",
+					selectedCredential,
+				}),
+				fetchOrgConnectionToken: vi.fn(),
+			});
+		expect(
+			(await send({ ...account, accountRevisionDigest: "b".repeat(64) }))
+				.status,
+		).toBe(403);
+		revalidateSkillConsent.mockResolvedValueOnce(false);
+		expect((await send()).status).toBe(403);
+		expect(provider).not.toHaveBeenCalled();
+		expect((await send()).status).toBe(200);
+		expect(provider).toHaveBeenCalledOnce();
+	});
 	it("does not let a caller mark an undeclared POST safe to replay", async () => {
 		const providerFetch = vi.fn(async () =>
 			Response.json({ error: "upstream timeout" }, { status: 524 }),

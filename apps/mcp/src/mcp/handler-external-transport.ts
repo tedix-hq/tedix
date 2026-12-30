@@ -1,3 +1,7 @@
+import {
+	hasSkillConsentCredential,
+	matchesTenantPolicyCredential,
+} from "./tenant-policy-credential";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 
@@ -57,6 +61,26 @@ export async function executeExternalTransport(
 		const requestParams = prepareExternalTransportRequest(target, ctx, config);
 		if ("status" in requestParams) return requestParams;
 		const { credentialReceipt } = requestParams;
+		const expected = ctx.expectedPolicyCredential;
+		if (
+			expected &&
+			(!hasSkillConsentCredential(expected) ||
+				delegation ||
+				!credentialReceipt ||
+				config.bodyEncoding !== undefined ||
+				!matchesTenantPolicyCredential(
+					expected,
+					selectedCredential,
+					expected.accountRevisionDigest,
+				))
+		)
+			return {
+				status: 403,
+				data: {
+					error:
+						"The account differs from the one approved for this skill. Nothing was sent.",
+				},
+			};
 
 		if (config.bodyEncoding === "gmail-rfc2822") {
 			return await answered(
@@ -90,6 +114,17 @@ export async function executeExternalTransport(
 			method,
 			signal,
 		);
+		if (
+			hasSkillConsentCredential(expected) &&
+			!(await expected.revalidateSkillConsent())
+		)
+			return {
+				status: 403,
+				data: {
+					error:
+						"The skill or its connection approval changed. Nothing was sent.",
+				},
+			};
 		const response = await sendExternalTransportRequest(request, ctx, isDev);
 		return await answered(
 			await mapExternalTransportResponse(

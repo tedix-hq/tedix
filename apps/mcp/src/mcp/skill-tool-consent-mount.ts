@@ -1,3 +1,4 @@
+import { isExternalSkillWrite } from "@tedix/api-contract/utils/skill-tool-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { SkillToolConsentMountSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -10,7 +11,7 @@ import {
 } from "./tenant-policy-digest";
 import { resolvePolicyMountPath } from "./tenant-policy-mount-resolution";
 
-/** Both the mount and the upstream operation must be provider-owned MCP. */
+/** Bind consent to the reviewed operation, source row and effective configuration. */
 export async function skillToolConsentMount(
 	tool: AppTool,
 	rootAppId: string,
@@ -24,10 +25,17 @@ export async function skillToolConsentMount(
 	if (
 		!tool.id ||
 		tool.enabled === false ||
-		tool.annotations?.destructiveHint !== true ||
-		tool.annotations.readOnlyHint === true ||
-		thirdPartyTransport(tool) !== "mcp" ||
-		config?.mcpToolName !== sourceToolId ||
+		(isExternalSkillWrite(tool)
+			? typeof config?.baseUrl !== "string" ||
+				!config.baseUrl.startsWith("https://") ||
+				!config.endpoint ||
+				config._sourceEmbeddedHostDelegation ||
+				auth?.credentialPreference ||
+				config.bodyEncoding !== undefined
+			: tool.annotations?.destructiveHint !== true ||
+				tool.annotations.readOnlyHint === true ||
+				thirdPartyTransport(tool) !== "mcp" ||
+				config?.mcpToolName !== sourceToolId) ||
 		auth?.type !== "connection" ||
 		(auth.credentialScope ?? auth.scope ?? "tenant") !== "tenant" ||
 		auth.clientCredentials ||
@@ -63,7 +71,9 @@ export async function resolveSkillToolConsentMount(input: {
 	if (
 		!mount ||
 		!["app-tool", "foreign-source"].includes(mount.sourceKind) ||
-		mount.tool.config?.mcpToolName !== input.sourceToolId ||
+		(isExternalSkillWrite(mount.tool)
+			? mount.tool.toolId.split("__").at(-1) !== input.sourceToolId
+			: mount.tool.config?.mcpToolName !== input.sourceToolId) ||
 		(mount.sourceKind === "app-tool" &&
 			mount.sourceToolId !== input.sourceToolId)
 	)

@@ -1,3 +1,19 @@
+/** Only explicitly classified, non-destructive provider writes can use HTTP skill consent. */
+export function isExternalSkillWrite(tool: {
+	config?: { transport?: unknown; method?: unknown } | null;
+	writeCapability?: string | null;
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null;
+}) {
+	return (
+		tool.config?.transport === "external" &&
+		tool.writeCapability === "write" &&
+		tool.annotations?.readOnlyHint === false &&
+		tool.annotations.destructiveHint === false &&
+		typeof tool.config.method === "string" &&
+		["POST", "PUT", "PATCH"].includes(tool.config.method)
+	);
+}
+
 export type RationaleMode = "off" | "important" | "all";
 
 /**

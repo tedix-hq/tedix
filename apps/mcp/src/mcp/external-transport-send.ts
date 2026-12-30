@@ -27,12 +27,13 @@ export async function sendExternalTransportRequest(
 			: ORIGIN_UNREACHABLE_STATUSES;
 	// A run's public egress (including approval replay) gets one attempt.
 	const singleFetch =
-		ctx.publicEgress === true &&
-		Boolean(
-			ctx.callerIdentity?.skillRunId ||
-			ctx.callerIdentity?.requestRunId ||
-			ctx.requestMeta?.["com.tedix/approvalRequestId"],
-		);
+		Boolean(ctx.expectedPolicyCredential) ||
+		(ctx.publicEgress === true &&
+			Boolean(
+				ctx.callerIdentity?.skillRunId ||
+				ctx.callerIdentity?.requestRunId ||
+				ctx.requestMeta?.["com.tedix/approvalRequestId"],
+			));
 	let response = await globalThis.fetch(url, {
 		...fetchInit,
 		redirect: "manual",

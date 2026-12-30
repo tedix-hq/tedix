@@ -1,3 +1,4 @@
+import { isExternalSkillWrite } from "@tedix/api-contract/utils/skill-tool-policy";
 import { ORPCError } from "@orpc/server";
 import { SkillToolConsentMountSchema } from "@tedix/api-contract/schemas/mcp-governance";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
@@ -107,8 +108,9 @@ export async function skillConsentRows(
 		const declared = new Map<string, PreviewTool>();
 		for (const tool of catalog.tools) {
 			if (
-				tool.annotations?.destructiveHint !== true ||
-				tool.annotations.readOnlyHint === true
+				(!isExternalSkillWrite(tool) &&
+					tool.annotations?.destructiveHint !== true) ||
+				tool.annotations?.readOnlyHint === true
 			)
 				continue;
 			const id = tool.prefix
@@ -122,8 +124,9 @@ export async function skillConsentRows(
 			const target = consentCatalogTarget(catalog.tools, toolId);
 			if (
 				target &&
-				(target.annotations?.destructiveHint !== true ||
-					target.annotations.readOnlyHint === true)
+				((!isExternalSkillWrite(target) &&
+					target.annotations?.destructiveHint !== true) ||
+					target.annotations?.readOnlyHint === true)
 			)
 				continue;
 			const { title, sourceAppId } = target ?? declaredTool;

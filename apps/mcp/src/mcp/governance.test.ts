@@ -84,6 +84,46 @@ describe("destructive tool approval", () => {
 		const onSkillConsentVerified = vi.fn();
 		const onApprovalEvidence = vi.fn();
 		const options = { onSkillConsentVerified, onApprovalEvidence };
+		const httpTool = {
+			...graphTool,
+			writeCapability: "write" as const,
+			config: {
+				transport: "external",
+				method: "POST",
+				endpoint: "records",
+				baseUrl: "https://provider.example",
+				auth: graphTool.config.auth,
+			},
+			annotations: { readOnlyHint: false, destructiveHint: false },
+		};
+		const verified = vi.fn();
+		const httpOptions = {
+			onSkillConsentVerified: verified,
+			extra: {
+				_meta: { "com.tedix/expectedAnnotations": { destructive: true } },
+			},
+		};
+		await expect(
+			requireDestructiveToolApproval(
+				agent,
+				httpTool,
+				httpTool.annotations,
+				httpOptions,
+			),
+		).resolves.toBeNull();
+		expect(verified).toHaveBeenCalledOnce();
+		const denied = {
+			...httpTool,
+			config: { ...httpTool.config, approvalPolicy: "always" },
+		};
+		await requireDestructiveToolApproval(
+			agent,
+			denied,
+			denied.annotations,
+			httpOptions,
+		);
+		expect(verified).toHaveBeenCalledOnce();
+		resolve.mockClear();
 		await expect(
 			requireDestructiveToolApproval(
 				agent,

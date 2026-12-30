@@ -1,3 +1,4 @@
+import { hasSkillConsentCredential } from "./tenant-policy-credential";
 import {
 	GMAIL_PRIVATE_READ_ENDPOINT,
 	reviewedPersonalResourceReadScopes,
@@ -156,7 +157,12 @@ export class ToolHandler {
 		const transport = config.transport ?? "rpc";
 		if (
 			(ctx.expectedPolicyCredential || ctx.expectedPolicyProbe) &&
-			transport !== "mcp"
+			transport !== "mcp" &&
+			!(
+				transport === "external" &&
+				!ctx.expectedPolicyProbe &&
+				hasSkillConsentCredential(ctx.expectedPolicyCredential)
+			)
 		)
 			return {
 				status: 403,
