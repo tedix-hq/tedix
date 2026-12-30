@@ -36,6 +36,9 @@ export function buildTediContextWakeRequest(
 export const workMentionRequestId = (commentId: string, tediId: string) =>
 	`work-comment-mention:${commentId}:${tediId}`;
 
+export const fileMentionRequestId = (commentId: string, tediId: string) =>
+	`output-comment-mention:${commentId}:${tediId}`;
+
 export function buildWorkMentionRequest(
 	workItem: { id: string; title: string },
 	comment: { id: string; body: string },

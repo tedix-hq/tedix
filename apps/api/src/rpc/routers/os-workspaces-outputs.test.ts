@@ -42,6 +42,9 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
+import { fileMentionRequestId } from "../../jobs/tedi-context-wake";
+import { recordFileMentionOutcome } from "./os-output-mention-reply";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
 
@@ -1764,6 +1767,103 @@ describe("outputs", () => {
 			body: "Which hall?",
 		});
 		expect(await forMaker()).toMatchObject([{ mentioned: false, outputId }]);
+	});
+
+	// A run's ids are the caller's choice: without the mention check, any run
+	// could write under a tedi's name in someone else's file.
+	it("answers a file mention once in its thread, and only for a comment that names the tedi", async () => {
+		const { db, engine } = c.env;
+		await engine.exec(signInIdentities({ "user-1": "user-1" }));
+		const tediId = crypto.randomUUID();
+		await db.insert(tedis).values({
+			id: tediId,
+			organizationId: "org-1",
+			name: "Nova",
+			slug: "nova",
+			runtimeProfileId: "fixture-runtime",
+			status: "active",
+		});
+		const { output } = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "document",
+			title: "Harbour",
+			content: "The lighthouse has 41 steps.",
+		});
+		const outputId = output.id;
+		const context = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "user-1",
+		});
+		const report = (
+			commentId: string,
+			kind: "message.completed" | "run.failed",
+			payload: Record<string, string>,
+			file = outputId,
+		) =>
+			withCoreStore(c.env, () =>
+				recordFileMentionOutcome(
+					context,
+					{ id: tediId, organizationId: "org-1", slug: "nova", name: "Nova" },
+					{
+						id: crypto.randomUUID(),
+						tediId,
+						kind,
+						runId: buildRuntimeRunId({
+							tediId,
+							turnKey: fileMentionRequestId(commentId, tediId),
+							surface: "mcp",
+						}),
+						conversationId: `nova:output-comments:${file}`,
+						payload,
+						createdAt: new Date().toISOString(),
+					} as Parameters<typeof recordFileMentionOutcome>[2],
+				),
+			);
+		const reply = { role: "assistant", content: "It has 41 steps." };
+		const ask = (body: string) =>
+			c.org1.outputs.addComment({ outputId, passage: "41 steps", body });
+		const plain = await ask("How many steps?");
+		const asked = await ask("@Nova how many steps?");
+		const failed = await ask("@Nova and how tall?");
+
+		await report(plain.commentId, "message.completed", reply);
+		await report(asked.commentId, "message.completed", reply, "other-file");
+		await report(asked.commentId, "message.completed", reply);
+		await report(asked.commentId, "message.completed", reply);
+		await report(failed.commentId, "message.completed", {
+			...reply,
+			status: "failed",
+		});
+		await report(failed.commentId, "run.failed", {
+			reason: "llm_error",
+			error: "private diagnostic",
+		});
+
+		const { threads } = await c.org1.outputs.listComments({ outputId });
+		const bodies = (id: string) =>
+			threads
+				.find((thread) => thread.id === id)!
+				.comments.map(({ authorType, body }) => [authorType, body]);
+		expect(bodies(plain.threadId)).toEqual([["user", "How many steps?"]]);
+		expect(bodies(asked.threadId)).toEqual([
+			["user", "@Nova how many steps?"],
+			["tedi", "It has 41 steps."],
+		]);
+		expect(bodies(failed.threadId)).toEqual([
+			["user", "@Nova and how tall?"],
+			[
+				"tedi",
+				"Nova couldn’t answer because the model request failed. Mention the tedi again to retry.",
+			],
+		]);
+		expect(
+			await listUnreadOutputCommentNotices(
+				db,
+				{ organizationId: "org-1", userId: "user-1" },
+				10,
+			),
+		).toMatchObject([{ outputId }, { outputId }]);
 	});
 
 	it("reopens an imported Word review on its original occurrence without impersonation or notices", async () => {

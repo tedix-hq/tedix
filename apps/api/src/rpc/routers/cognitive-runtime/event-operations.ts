@@ -34,6 +34,7 @@ import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-r
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditActor } from "../../audit-helpers";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
+import { recordFileMentionOutcome } from "../os-output-mention-reply";
 import { recordWorkMentionOutcome } from "../work-items/comment-helpers";
 import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
 import { isWorkstationEgressEventKind } from "./event-kinds";
@@ -186,6 +187,7 @@ export async function recordRuntimeEvent({
 		if (input.kind === "message.completed" && trustedRuntime) {
 			// Retry the comment write even when the event is already in the ledger.
 			await recordWorkMentionOutcome(context, tedi, event);
+			await recordFileMentionOutcome(context, tedi, event);
 		}
 		const handlerMs = Date.now() - startedAt;
 		if (handlerMs >= 150) {
@@ -377,6 +379,7 @@ export async function recordRuntimeEvent({
 			);
 	if (event.kind === "run.failed" && trustedRuntime) {
 		await recordWorkMentionOutcome(context, tedi, event);
+		await recordFileMentionOutcome(context, tedi, event);
 	}
 	const eventPayload = nonNullRecord(event.payload);
 	const contribution = nonNullRecord(eventPayload?.artifactContributionReceipt);

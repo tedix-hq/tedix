@@ -158,9 +158,11 @@ export function wakeMentionedTedi(
 	if (context.waitUntil) context.waitUntil(wake);
 }
 
-function mentionFailureExplanation(payload: TediRuntimeEvent["payload"]) {
+export function mentionFailureExplanation(
+	payload: TediRuntimeEvent["payload"],
+) {
 	// Runtime diagnostics can include provider data or billing figures. Only
-	// publish known explanations on Work, where a wider audience can read them.
+	// publish known explanations on Work and files, where a wider audience can read them.
 	const error = typeof payload?.error === "string" ? payload.error : "";
 	if (/\bmonthly_credit_limit_reached\b/.test(error))
 		return "the organization doesn’t have enough Tedix credits. Ask an owner to add credits in Billing, then mention the tedi again.";
@@ -180,6 +182,19 @@ function mentionFailureExplanation(payload: TediRuntimeEvent["payload"]) {
 	return "its run stopped early. Mention the tedi again to retry.";
 }
 
+/** The turn's answer, or its failure. */
+export function isMentionOutcome({ kind, payload }: TediRuntimeEvent) {
+	if (kind === "run.failed") return true;
+	return (
+		kind === "message.completed" &&
+		payload?.role === "assistant" &&
+		// A failed turn also completes a message; its failure is posted instead.
+		payload.status !== "failed" &&
+		typeof payload.content === "string" &&
+		Boolean(payload.content.trim())
+	);
+}
+
 /** Post the reply of a mentioned or stewarding tedi, or why there is none. */
 export async function recordWorkMentionOutcome(
 	context: BaseContext,
@@ -194,16 +209,7 @@ export async function recordWorkMentionOutcome(
 ) {
 	const reply = event.kind === "message.completed";
 	const body = event.payload?.content;
-	if (
-		reply &&
-		(event.payload?.role !== "assistant" ||
-			// A failed turn also completes a message; its failure is posted instead.
-			event.payload.status === "failed" ||
-			typeof body !== "string" ||
-			!body.trim())
-	)
-		return;
-	if (!reply && event.kind !== "run.failed") return;
+	if (!isMentionOutcome(event)) return;
 	const { runId, conversationId } = event;
 	if (!runId) return;
 	const isRun = (turnKey: string) =>
