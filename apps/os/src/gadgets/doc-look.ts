@@ -10,7 +10,12 @@ import {
 	withDocumentLook,
 } from "@tedix/api-contract/utils/os-document-template";
 import type { Editor } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import {
+	type EditorState,
+	Plugin,
+	PluginKey,
+	TextSelection,
+} from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { loadEditorFont } from "./editor-font";
@@ -38,7 +43,7 @@ const css = `${DOCUMENT_LETTER_CSS}
 .doc-page[data-look]{--bg:#fff;--fg:${INK};--mut:#6b6b6b;--card:#fff;--line:#1a1a1a14;--edge:#1a1a1a26;--hov:#1a1a1a0e;--act:#1a1a1a16;background:#fff;color:var(--fg);color-scheme:light;padding-top:44px;box-shadow:0 0 0 1px #0000000f}
 .doc-page[data-look][data-look-editable] :is(.doc-letterhead,.doc-letterfoot){cursor:pointer}
 .doc-page .doc-letterhead img{max-width:60%}
-.doc-field{background:color-mix(in srgb,#f5c400 26%,transparent);border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,#b98900 45%,transparent)}
+.doc-field{background:color-mix(in srgb,#f5c400 26%,transparent);border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,#b98900 45%,transparent);padding:0 2px;cursor:pointer}.doc-field-code{font-size:0}
 .doc-look{position:fixed;z-index:8;inset:0 0 0 auto;width:min(330px,100vw);margin:0;height:100%;max-height:none;padding:0 14px 28px;border:0;border-left:1px solid var(--line);background:var(--card);color:var(--fg);overflow:auto;box-shadow:-8px 0 26px #00000014}
 .doc-look header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:0 -14px;padding:11px 14px;background:var(--card);border-bottom:1px solid var(--line)}
 .doc-look :is(h2,h3){margin:0;font-size:14px;font-weight:600}.doc-look h3{margin:20px 0 8px}
@@ -52,37 +57,151 @@ const css = `${DOCUMENT_LETTER_CSS}
 @media(min-width:1000px){main:has(>.doc-look[open]){padding-right:330px}}
 @media(pointer:coarse){.doc-look :is(button,input,select){min-height:44px}}`;
 
-/** Marks `{{Customer}}` in the text, so an open field is never sent by mistake. */
+interface Field {
+	from: number;
+	to: number;
+	/** Where its name starts and ends; the rest is how it is written. */
+	name: [from: number, to: number];
+}
+
+/**
+ * Shows an empty field as its marked name. How it is written, `{{Total}}`,
+ * stays in the text for agents and is never seen or edited: a click takes the
+ * whole field, so typing replaces it.
+ */
 function fieldPlugin() {
-	const key = new PluginKey<DecorationSet>("doc-fields");
+	const key = new PluginKey<{ fields: Field[]; shown: DecorationSet }>(
+		"doc-fields",
+	);
 	const draw = (doc: Editor["state"]["doc"]) => {
-		const found: Decoration[] = [];
+		const fields: Field[] = [];
 		doc.descendants((node, pos) => {
 			if (!node.isTextblock) return !node.isAtom;
 			const text = node.textBetween(0, node.content.size, "\ufffc", "\ufffc");
 			if (text.includes("{{") && text.length === node.content.size)
-				for (const match of text.matchAll(DOCUMENT_FIELD))
-					found.push(
-						Decoration.inline(
-							pos + 1 + match.index,
-							pos + 1 + match.index + match[0].length,
-							{ class: "doc-field" },
-						),
-					);
+				for (const match of text.matchAll(DOCUMENT_FIELD)) {
+					const from = pos + 1 + match.index;
+					const start = from + match[0].indexOf(match[1]!, 2);
+					fields.push({
+						from,
+						to: from + match[0].length,
+						name: [start, start + match[1]!.length],
+					});
+				}
 			return false;
 		});
-		return DecorationSet.create(doc, found);
+		return {
+			fields,
+			shown: DecorationSet.create(
+				doc,
+				fields.flatMap(({ from, to, name: [start, end] }) => [
+					Decoration.inline(from, start, { class: "doc-field-code" }),
+					Decoration.inline(start, end, {
+						class: "doc-field",
+						title: "Empty field. Click it and type.",
+					}),
+					Decoration.inline(end, to, { class: "doc-field-code" }),
+				]),
+			),
+		};
 	};
-	return new Plugin<DecorationSet>({
+	const within = (state: EditorState, pos: number) =>
+		key.getState(state)?.fields.find(({ from, to }) => from < pos && pos < to);
+	const select = (state: EditorState, from: number, to = from) =>
+		state.tr.setSelection(TextSelection.create(state.doc, from, to));
+	return new Plugin({
 		key,
 		state: {
 			init: (_config, state) => draw(state.doc),
-			apply: (transaction, shown) =>
-				transaction.docChanged ? draw(transaction.doc) : shown,
+			apply: (transaction, value) =>
+				transaction.docChanged ? draw(transaction.doc) : value,
+		},
+		appendTransaction(transactions, _before, state) {
+			const { selection } = state;
+			// While a new field gets its name, each letter changes the text.
+			if (
+				!(selection instanceof TextSelection) ||
+				transactions.some(({ docChanged }) => docChanged) ||
+				!transactions.some(({ selectionSet }) => selectionSet)
+			)
+				return null;
+			const first = within(state, selection.from);
+			const last = within(state, selection.to);
+			if (!first && !last) return null;
+			const from = first?.from ?? selection.from;
+			const to = last?.to ?? selection.to;
+			return selection.anchor <= selection.head
+				? select(state, from, to)
+				: select(state, to, from);
 		},
 		props: {
-			decorations(state) {
-				return key.getState(state);
+			decorations: (state) => key.getState(state)?.shown,
+			handleKeyDown(view, event) {
+				const { state } = view;
+				const { from, to, empty } = state.selection;
+				const field = key
+					.getState(state)
+					?.fields.find((each) => each.from <= from && to <= each.to);
+				if (!field || event.isComposing) return false;
+				const [start, end] = field.name;
+				const whole = from <= start && to >= end;
+				if (
+					event.key === "Enter" &&
+					(whole || (from > field.from && to < field.to))
+				) {
+					view.dispatch(select(state, field.to));
+					return true;
+				}
+				const left = event.key === "ArrowLeft";
+				if (
+					(left || event.key === "ArrowRight") &&
+					!(event.shiftKey || event.metaKey || event.ctrlKey) &&
+					(!empty || from === (left ? start : end))
+				) {
+					view.dispatch(select(state, left ? field.from : field.to));
+					return true;
+				}
+				const back = event.key === "Backspace";
+				if (!back && event.key !== "Delete") return false;
+				// Taking one half of how it is written would leave the other behind.
+				if (
+					empty
+						? back
+							? from > field.from && (from >= field.to || end - start === 1)
+							: from < field.to && (from <= field.from || end - start === 1)
+						: whole
+				) {
+					view.dispatch(state.tr.delete(field.from, field.to).scrollIntoView());
+					return true;
+				}
+				return false;
+			},
+			handleDOMEvents: {
+				// Beside hidden text a browser can put a letter on its wrong side.
+				beforeinput(view, event) {
+					const { data, inputType, isComposing } = event as InputEvent;
+					const { from, to } = view.state.selection;
+					if (
+						inputType !== "insertText" ||
+						!data ||
+						isComposing ||
+						!view.editable ||
+						!key
+							.getState(view.state)
+							?.fields.some((each) => each.from <= to && from <= each.to)
+					)
+						return false;
+					event.preventDefault();
+					const insert = () =>
+						view.state.tr.insertText(data, from, to).scrollIntoView();
+					if (
+						!view.someProp("handleTextInput", (handle) =>
+							handle(view, from, to, data, insert),
+						)
+					)
+						view.dispatch(insert());
+					return true;
+				},
 			},
 		},
 	});
@@ -157,7 +276,11 @@ export function mountDocLook(options: {
 		const { editor } = options;
 		if (editor && marked !== editor) {
 			marked = editor;
-			editor.registerPlugin(fieldPlugin());
+			// First, so that Enter and Backspace reach a field before the lists.
+			editor.registerPlugin(fieldPlugin(), (plugin, others) => [
+				plugin,
+				...others,
+			]);
 		}
 		const current = look();
 		const text = JSON.stringify(current);

@@ -11,6 +11,7 @@ import {
 	documentPageCss,
 	documentTextArea,
 } from "@tedix/api-contract/utils/os-document-look";
+import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
 import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
 import {
 	CONTENTS_PAGE,
@@ -32,14 +33,21 @@ import { outputImageQueryOptions } from "@/lib/query-options/workspaces";
 export function DocumentPrint({
 	workspaceId,
 	outputId,
-	richText,
-	appearance,
+	...saved
 }: {
 	workspaceId: string;
 	outputId: string;
 	richText: OsRichTextDocument;
 	appearance?: OsDocumentAppearance;
 }) {
+	const { richText, appearance } = useMemo(
+		() =>
+			readableDocument({
+				richText: saved.richText,
+				appearance: saved.appearance,
+			}),
+		[saved.richText, saved.appearance],
+	);
 	const urls = useMemo(
 		() =>
 			listOutputImageSources(

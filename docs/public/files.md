@@ -189,15 +189,20 @@ A document with a letterhead is always shown on white paper.
 
 ## Write from a template
 
-A template is a document with fields to fill in. Write a field as `{{Customer}}`
-or type `/field`. The part after a line sets what is asked for:
-`{{Offer date|date}}`, `{{Total|number}}`, or `{{Address|lines}}` for several
-lines. Use the same name twice and it is asked for once.
+A template is a document with fields to fill in. Type `/field`, choose **Field**
+or **Date field**, and write its name. You can also type a field in full:
+`{{Total}}`. The part after a line sets what is asked for: `{{Offer date|date}}`,
+`{{Total|number}}`, or `{{Address|lines}}` for several lines. Use the same name
+twice and it is asked for once.
+
+You then see only the field's name, marked. Click it and type to fill it in.
+Agents read the full form.
 
 Choose **Aa**, then **Company look and templates…**. Give the template a name
 and choose **Save template**. To use it, choose **New**, **Document from a
 template**, and pick it from the list. It asks for each field and for the look.
-A field you leave empty stays marked in the document.
+A field you leave empty stays marked in the document. Print, PDF and Word show
+its name, and the export tells you which fields are still empty.
 
 Looks and templates are files of the workspace, marked **Look** and
 **Template** in its **Files** panel. Open one to change it, or archive it to

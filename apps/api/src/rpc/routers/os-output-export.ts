@@ -5,6 +5,7 @@ import {
 import { Buffer } from "node:buffer";
 import { presentationSlideTextLength } from "@tedix/api-contract/schemas/os-output-presentation";
 import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
+import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
 import { withSlideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { implement } from "@orpc/server";
@@ -167,6 +168,8 @@ export const outputsExport = authorOs.outputs.export.handler(
 				ErrorCodes.CONFLICT,
 				"The saved revision changed. Reload before exporting.",
 			);
+		if (revision.content.kind === "document")
+			revision.content = readableDocument(revision.content);
 		if (input.linkedSheetView) {
 			if (
 				revision.content.kind !== "presentation" ||

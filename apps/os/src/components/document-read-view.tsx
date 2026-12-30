@@ -4,6 +4,7 @@ import {
 	DOCUMENT_LETTER_CSS,
 	documentLookCss,
 } from "@tedix/api-contract/utils/os-document-look";
+import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
 import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
@@ -40,7 +41,10 @@ export function RichDocumentView({
 	changedBlocks?: ReadonlySet<number>;
 	passageIndex?: number;
 }) {
-	const document = content.richText;
+	const { richText: document } = useMemo(
+		() => readableDocument(content, { highlight: true }),
+		[content],
+	);
 	const look = content.appearance?.look;
 	useDocumentLookFonts(look);
 	const [article, setArticle] = useState<HTMLElement | null>(null);

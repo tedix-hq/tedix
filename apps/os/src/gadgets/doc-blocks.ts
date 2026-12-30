@@ -1,3 +1,4 @@
+import { withFieldNames } from "@tedix/api-contract/utils/os-document-template";
 import type { Editor } from "@tiptap/core";
 import { copyDocumentNode } from "@tedix/document-model/formatting";
 import type { Node as DocNode } from "@tiptap/pm/model";
@@ -32,7 +33,7 @@ export function documentHeadings(
 	editor.state.doc.descendants((node, pos) => {
 		if (node.type.name !== "heading") return;
 		const level = Number(node.attrs.level);
-		const label = node.textContent.trim();
+		const label = withFieldNames(node.textContent.trim());
 		if (label && (level === 1 || level === 2 || level === 3))
 			headings.push({ pos, level, label });
 	});

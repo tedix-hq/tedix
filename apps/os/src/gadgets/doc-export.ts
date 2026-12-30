@@ -1,3 +1,7 @@
+import {
+	documentFields,
+	readableDocument,
+} from "@tedix/api-contract/utils/os-document-template";
 import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
 import { savedText } from "@tedix/document-model/saved";
 import { hasSuggestions } from "@tedix/document-model/suggestion-marks";
@@ -27,12 +31,21 @@ export function createDocExport(context: {
 		revisionHeader = false,
 	) {
 		if (!context.loaded || !context.available) return;
+		const emptyFields = () => {
+			if (!context.editor) return "";
+			const names = documentFields(savedText(context.editor.state.doc, {}));
+			return names.length
+				? ` Still empty: ${names.map(({ name }) => name).join(", ")}.`
+				: "";
+		};
 		try {
 			await save(false);
 			if (context.destroyed) return;
 			if (format === "md") {
 				// The text itself: Markdown has no way to show suggestions.
-				const { richText } = savedText(context.editor!.state.doc, {});
+				const { richText } = readableDocument(
+					savedText(context.editor!.state.doc, {}),
+				);
 				// Fetch each stored picture once, even if it appears more than once.
 				const stored = new Map<string, string>();
 				for (const src of listOutputImageSources(
@@ -73,7 +86,7 @@ export function createDocExport(context: {
 							? ` ${unembeddedPictures} pictures couldn't be embedded; their original links were kept.`
 							: "";
 				say(
-					`Exported as ${name}.${pictureNotice} Colours, sizes and alignment are not part of Markdown.`,
+					`Exported as ${name}.${emptyFields()}${pictureNotice} Colours, sizes and alignment are not part of Markdown.`,
 				);
 				return;
 			}
@@ -84,7 +97,7 @@ export function createDocExport(context: {
 				expectedRevision: context.loaded.revision.revision,
 			});
 			say(
-				`Exported as ${name}.${context.dirty ? " Your newest changes are not in it yet." : ""}${
+				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${
 					format === "docx" &&
 					context.editor &&
 					hasSuggestions(context.editor.state.doc)

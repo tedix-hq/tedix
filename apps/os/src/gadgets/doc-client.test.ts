@@ -764,6 +764,23 @@ describe("portable rich Doc client", () => {
 			[null, null, "After"],
 		]);
 	});
+	it("shows an empty field by its name, takes it whole, and never exports how it is written", async () => {
+		const test = fixture({ nodes: [paragraph("Total: {{Total|number}} EUR")] });
+		const { root, editor } = await test.mount();
+		expect(root.querySelector(".doc-field")!.textContent).toBe("Total");
+		find(root, "More")!.click();
+		find(root, "Export as Markdown")!.click();
+		await vi.waitFor(() =>
+			expect(statusText(root)).toContain("Still empty: Total."),
+		);
+		expect(
+			test.calls.mock.calls.find(([method]) => method === "app.download")![1],
+		).toMatchObject({ text: expect.stringContaining("Total: Total EUR") });
+		editor.commands.setTextSelection(12);
+		editor.view.dispatch(editor.state.tr.insertText("1,250"));
+		expect(editor.getText()).toBe("Total: 1,250 EUR");
+	});
+
 	it("sets the size of chosen text only, and clears it without settling a suggestion", async () => {
 		const who = { by: "mira", name: "Mira", at: "2026-01-01T00:00:00.000Z" };
 		const test = fixture({

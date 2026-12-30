@@ -41,7 +41,9 @@ function visitLines(
 }
 
 /** The fields of a document in the order they appear, each name once. */
-export function documentFields(content: DocumentContent): DocumentField[] {
+export function documentFields(
+	content: Partial<Pick<DocumentContent, "richText" | "appearance">>,
+): DocumentField[] {
 	const found = new Map<string, DocumentField>();
 	const read = (text: string) => {
 		for (const [, name, kind] of text.matchAll(DOCUMENT_FIELD)) {
@@ -71,7 +73,11 @@ export function unknownDocumentFields(
 	return Object.keys(fields).filter((name) => !known.has(key(name)));
 }
 
-function fillLine(line: OsRichTextNode, values: Map<string, string>) {
+function fillLine(
+	line: OsRichTextNode,
+	values: Map<string, string>,
+	mark?: NonNullable<OsRichTextNode["marks"]>[number],
+) {
 	const matches = [...lineText(line.content!).matchAll(DOCUMENT_FIELD)].filter(
 		([, name]) => values.has(key(name!)),
 	);
@@ -89,12 +95,29 @@ function fillLine(line: OsRichTextNode, values: Map<string, string>) {
 			const add = (text: string) => {
 				if (text) parts.push({ ...node, text });
 			};
+			const addValue = (text: string) => {
+				if (text)
+					parts.push({
+						...node,
+						text,
+						...(mark
+							? {
+									marks: [
+										...(node.marks ?? []).filter(
+											({ type }) => type !== mark.type,
+										),
+										mark,
+									],
+								}
+							: {}),
+					});
+			};
 			add(node.text.slice(0, Math.max(0, from - start)));
 			// A field can run over several formats; the value takes the first.
 			if (!written)
 				value.split("\n").forEach((part, index) => {
 					if (index) parts.push({ type: "hardBreak" });
-					add(part);
+					addValue(part);
 				});
 			written = true;
 			add(node.text.slice(to - start));
@@ -124,6 +147,35 @@ export function fillDocumentFields(
 				(values.get(key(name)) ?? field).replace(/\s*\n\s*/g, ", "),
 			)
 			.slice(0, 200);
+	return next;
+}
+
+/** Text with the names of its empty fields, as a person reads it. */
+export const withFieldNames = (text: string) =>
+	text.replace(DOCUMENT_FIELD, "$1");
+
+/**
+ * The document as a person reads it: an empty field shows its name, never how
+ * it is written. `highlight` marks those names on a screen.
+ */
+export function readableDocument<
+	T extends Partial<
+		Pick<DocumentContent, "richText" | "suggested" | "appearance" | "blocks">
+	>,
+>(content: T, { highlight = false } = {}): T {
+	const names = new Map(
+		documentFields(content).map(({ name }) => [key(name), name]),
+	);
+	if (!names.size) return content;
+	const next = structuredClone(content);
+	for (const text of [next.richText, next.suggested])
+		visitLines(text?.content ?? [], (line) =>
+			fillLine(line, names, highlight ? { type: "highlight" } : undefined),
+		);
+	if (next.richText && next.blocks)
+		next.blocks = blocksFromRichText(next.richText);
+	if (next.appearance?.footer)
+		next.appearance.footer = withFieldNames(next.appearance.footer);
 	return next;
 }
 
