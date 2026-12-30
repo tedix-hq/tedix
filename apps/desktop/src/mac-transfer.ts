@@ -16,12 +16,10 @@ export function transferRequest(task: string) {
 	);
 }
 
-export function transferTarget(task: string, apps: string[]) {
-	const names = apps.filter((name) => {
-		const key = name.toLowerCase();
-		return [
-			...task.toLowerCase().matchAll(/\b(?:open|switch to|into|to|in)\s+/g),
-		].some((match) => {
+function destination(task: string, app: string) {
+	const key = app.toLowerCase();
+	return [...task.matchAll(/\b(?:open|switch to|into|to|in)\s+/gi)].find(
+		(match) => {
 			const rest = task.slice(match.index + match[0].length).toLowerCase();
 			return (
 				rest.startsWith(key) &&
@@ -29,8 +27,12 @@ export function transferTarget(task: string, apps: string[]) {
 					rest.slice(key.length),
 				)
 			);
-		});
-	});
+		},
+	);
+}
+
+export function transferTarget(task: string, apps: string[]) {
+	const names = apps.filter((name) => destination(task, name));
 	if (
 		/\bor\b/i.test(task) ||
 		names.length !== 1 ||
@@ -44,6 +46,23 @@ export function transferTarget(task: string, apps: string[]) {
 		/\b(?:into|in|to) (?:the )?(?:empty )?([\w-]+\.[\w-]+)\b/i,
 	)?.[1];
 	return { app: names[0], file };
+}
+
+// A small vision model may echo a multi-step command. Ask it only about
+// the source, without naming the destination or suggesting the answer.
+export function sourceQuestion(task: string, app: string) {
+	const source = task
+		.slice(0, destination(task, app)?.index)
+		.trim()
+		.replace(
+			/^(?:please )?(?:read|copy|transfer|transcribe) (?:the |this |that )?(?:exact )?/i,
+			"",
+		)
+		.replace(/(?:\s+(?:and|then))*[.,;]?$/i, "")
+		.replace(/ (?:on this page|on (?:this|the) screen)$/i, "")
+		.trim();
+	if (!source) return;
+	return `What is the exact ${source} in this picture? Return only the ${/\bsentence\b/i.test(source) ? "sentence" : "text"}, including punctuation. Do not act.`;
 }
 
 // A complete, independently recognized line must agree byte for byte with

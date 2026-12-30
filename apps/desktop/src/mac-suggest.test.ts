@@ -1,4 +1,9 @@
-import { transferRequest, transferTarget, verifiedLine } from "./mac-transfer";
+import {
+	sourceQuestion,
+	transferRequest,
+	transferTarget,
+	verifiedLine,
+} from "./mac-transfer";
 import { expect, test } from "bun:test";
 import { noteRequest, screenQuestion, suggestQuestion } from "./mac-suggest";
 
@@ -71,6 +76,10 @@ test("a transfer requires a unique source and an exact independent reading", () 
 		[line, 1],
 	];
 	expect(transferRequest(task)).toBe(true);
+	const question = sourceQuestion(task, "TextEdit");
+	expect(question).toContain("sentence about Lea");
+	expect(question).not.toMatch(/TextEdit|River|type that/i);
+	expect(verifiedLine(task, "done: " + task, evidence)).toBeUndefined();
 	expect(transferTarget(task, ["TextEdit", "Mail"])).toEqual({
 		app: "TextEdit",
 		file: "River.txt",
