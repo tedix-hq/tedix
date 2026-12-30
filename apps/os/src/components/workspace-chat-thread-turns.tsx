@@ -111,7 +111,7 @@ type TurnListProps = Pick<
 	| "onPreview"
 	| "tediNames"
 	| "onRetry"
-	| "onAnswer"
+	| "questionAtComposer"
 	| "onOpenChat"
 	| "onStopPart"
 > & {

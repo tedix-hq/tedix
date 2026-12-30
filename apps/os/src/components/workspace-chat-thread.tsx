@@ -102,7 +102,7 @@ export function Thread({
 	onPreview,
 	onContinue,
 	onRetry,
-	onAnswer,
+	questionAtComposer,
 	onEdit,
 	onFork,
 	onOpenChat,
@@ -153,7 +153,7 @@ export function Thread({
 	/** Sends a failed or stopped turn's own message again; `null` while busy. */
 	onRetry: RetryTurn | null;
 	/** Answers a question card; `null` while busy or for a reader. */
-	onAnswer: ((turn: ChatTurn, choice: string) => void) | null;
+	questionAtComposer: boolean;
 	/** "Edit from here" on a message the person sent; `null` while busy. */
 	onEdit: ((turn: ChatTurn) => void) | null;
 	/** "Fork from here" on a reply; `null` when nobody can write. */
@@ -386,7 +386,7 @@ export function Thread({
 								models,
 								onContinue,
 								onRetry,
-								onAnswer,
+								questionAtComposer,
 								onEdit,
 								onFork,
 								onOpenChat,

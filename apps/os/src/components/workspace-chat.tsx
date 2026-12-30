@@ -27,6 +27,7 @@ import {
 import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { Text } from "@/components/kumo/text";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
+import { ComposerQuestion } from "./chat-question";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { refusedForCredits } from "@/lib/credit-stop-guidance";
 import { isLocalSession } from "@/lib/local-inference";
@@ -487,8 +488,40 @@ export function WorkspaceChat({
 		!isOwnComputerModelId(sentModelId ?? shownModelId) &&
 		// A refused reply says it itself.
 		(listOpen || !refusedForCredits(state.turns.at(-1)));
+	const canAnswer = Boolean(client) && !chatOff && disabledReason === null;
+	const asked = state.turns.findLast((turn) => turn.question);
+	const openQuestion =
+		canAnswer &&
+		asked?.question &&
+		!state.turns
+			.slice(state.turns.indexOf(asked) + 1)
+			.some((later) => later.text && !later.runReport)
+			? asked
+			: undefined;
 	/** The same words above the message box, in a chat and beside the list. */
-	const composerNotice = (files: readonly WorkspaceChatComposerFile[]) =>
+	const composerNotice = (files: readonly WorkspaceChatComposerFile[]) => (
+		<>
+			{openQuestion?.question ? (
+				<ComposerQuestion
+					question={openQuestion.question}
+					onAnswer={
+						running || state.pendingSend
+							? null
+							: (choice) =>
+									void send(
+										choice,
+										undefined,
+										openQuestion.respondingTediId === null
+											? WORKSPACE_AGENT
+											: openQuestion.respondingTediId,
+									)
+					}
+				/>
+			) : null}
+			{modelNotice(files)}
+		</>
+	);
+	const modelNotice = (files: readonly WorkspaceChatComposerFile[]) =>
 		replacedModelId && shownModel && !modelGone ? (
 			<ReplacedModelNote
 				replacedId={replacedModelId}
@@ -878,18 +911,7 @@ export function WorkspaceChat({
 								);
 							}
 				}
-				onAnswer={
-					!client || chatOff || viewOnly || running || state.pendingSend
-						? null
-						: (turn, choice) =>
-								void send(
-									choice,
-									undefined,
-									turn.respondingTediId === null
-										? WORKSPACE_AGENT
-										: turn.respondingTediId,
-								)
-				}
+				questionAtComposer={canAnswer}
 				onEdit={
 					!client || chatOff || viewOnly || running || state.pendingSend
 						? null

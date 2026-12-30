@@ -137,7 +137,7 @@ export function TurnView({
 	onSelectInvestigationOffer,
 	investigationReplyStatus,
 	questionAnswered,
-	onAnswer,
+	questionAtComposer,
 	reports,
 	repeatedReports,
 	unreadDivider,
@@ -176,8 +176,8 @@ export function TurnView({
 	investigationReplyStatus?: ChatTurn["status"];
 	/** A message after this reply answered its question. */
 	questionAnswered: boolean;
-	/** Sends an answer to this reply's question; `null` while busy. */
-	onAnswer: ((turn: ChatTurn, choice: string) => void) | null;
+	/** The open question is asked above the message box, not here. */
+	questionAtComposer: boolean;
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	repeatedReports: ReadonlyMap<string, ChatTurn[]>;
 	unreadDivider: ReactNode;
@@ -591,11 +591,10 @@ export function TurnView({
 						}
 					/>
 				) : null}
-				{turn.question ? (
+				{turn.question && (questionAnswered || !questionAtComposer) ? (
 					<ChatQuestionCard
 						question={turn.question}
 						answered={questionAnswered}
-						onAnswer={onAnswer && ((choice) => onAnswer(turn, choice))}
 					/>
 				) : null}
 				{turn.agentRunAsk ? (
