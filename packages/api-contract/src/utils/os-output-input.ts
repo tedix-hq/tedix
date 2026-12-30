@@ -25,7 +25,11 @@ export function normalizeOsOutputInput(
 	}
 	const parsed = OsOutputContentInputSchema.parse(input);
 	if (parsed.kind !== "document") return canonicalizeOutputContent(parsed);
-	return normalizeOsDocumentInput(parsed);
+	const { parseMarkdown, ...document } = parsed;
+	const { richText } = document;
+	if (parseMarkdown === false && richText)
+		return { ...document, richText, blocks: blocksFromRichText(richText) };
+	return normalizeOsDocumentInput(document);
 }
 
 /**

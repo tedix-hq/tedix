@@ -312,6 +312,8 @@ type MarkdownNode = {
 	url?: string;
 	alt?: string | null;
 	title?: string | null;
+	identifier?: string;
+	label?: string | null;
 	ordered?: boolean | null;
 	start?: number | null;
 	checked?: boolean | null;
@@ -455,10 +457,17 @@ function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
 						attrs: type === "orderedList" ? { start: node.start ?? 1 } : {},
 						content: [],
 					});
+				const content = blockNodes(
+					(item.children ?? []).flatMap(convertMarkdown),
+				);
+				// The editor schema requires a paragraph first, even when an item
+				// starts with a quote or contains only a nested list.
+				if (content[0]?.type !== "paragraph")
+					content.unshift({ type: "paragraph" });
 				groups.at(-1)!.content!.push({
 					type: task ? "taskItem" : "listItem",
 					...(task ? { attrs: { checked: item.checked! } } : {}),
-					content: blockNodes((item.children ?? []).flatMap(convertMarkdown)),
+					content,
 				});
 			}
 			return groups;
@@ -491,16 +500,55 @@ function convertMarkdown(node: MarkdownNode): OsRichTextNode[] {
 			return children();
 	}
 }
-export function markdownDocument(markdown: string): OsRichTextDocument {
+/** Uploaded notes carry image references as text. Never embed or fetch them. */
+function markdownFileTree(root: MarkdownNode): MarkdownNode {
+	const definitions = new Map<string, MarkdownNode>();
+	const collect = (node: MarkdownNode) => {
+		if (
+			node.type === "definition" &&
+			node.identifier &&
+			!definitions.has(node.identifier)
+		)
+			definitions.set(node.identifier, node);
+		node.children?.forEach(collect);
+	};
+	collect(root);
+	const convert = (node: MarkdownNode): MarkdownNode[] => {
+		const definition =
+			node.identifier === undefined
+				? undefined
+				: definitions.get(node.identifier);
+		if (node.type === "image" || node.type === "imageReference")
+			return [
+				{
+					type: "text",
+					value: `${node.alt || "Image"} (${node.url ?? definition?.url ?? node.label ?? ""})`,
+				},
+			];
+		const children = node.children?.flatMap(convert);
+		if (node.type === "link" || node.type === "linkReference") {
+			const url = node.url ?? definition?.url ?? "";
+			return /^(https?:\/\/|mailto:)/i.test(url)
+				? [{ ...node, type: "link", url, children }]
+				: (children ?? []);
+		}
+		return [{ ...node, children }];
+	};
+	return { ...root, children: root.children?.flatMap(convert) };
+}
+
+export function markdownDocument(
+	markdown: string,
+	options?: { forFileCopy: true },
+): OsRichTextDocument {
+	const tree = fromMarkdown(markdown, {
+		extensions: [gfm()],
+		mdastExtensions: [gfmFromMarkdown()],
+	});
 	return {
 		type: "doc",
 		content: blockNodes(
-			convertMarkdown(
-				fromMarkdown(markdown, {
-					extensions: [gfm()],
-					mdastExtensions: [gfmFromMarkdown()],
-				}),
-			),
+			convertMarkdown(options?.forFileCopy ? markdownFileTree(tree) : tree),
 		),
 	};
 }

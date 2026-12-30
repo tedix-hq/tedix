@@ -131,6 +131,19 @@ Some things cannot be copied, such as certain charts or merged cells. Tedix
 lists what the copy leaves out before you make it. Open comments from a Word
 review come along where Tedix can match them to the text.
 
+## Edit a Markdown or text file
+
+Open an uploaded `.md`, `.markdown` or `.txt` file and choose **Make an
+editable copy**. The copy opens in the same pane, and the upload stays as it
+is. Markdown headings, lists, checkboxes, tables, quotes, code, links and bold
+become document formatting. In a `.txt` file, every line stays as written,
+including a line that starts with `#`.
+
+Picture references stay as text in the copy. Tedix doesn’t load pictures from
+other sites. The copy uses the whole file, even when the preview shows only
+the start. If the file is too large for one document, split it and upload the
+smaller files.
+
 ## Comment on a file
 
 Choose what the comment is about:

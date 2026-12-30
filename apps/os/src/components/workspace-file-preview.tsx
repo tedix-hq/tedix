@@ -89,6 +89,15 @@ export function WorkspaceFilePreview({
 			resourceId={resourceId}
 			file={query.data}
 			allowEditableCopy={!chat && !embedded}
+			getCopyUrl={async () => {
+				if (!query.isStale) return query.data.url;
+				const { data } = await query.refetch({
+					cancelRefetch: false,
+					throwOnError: true,
+				});
+				if (!data) throw new Error("The file could not be loaded.");
+				return data.url;
+			}}
 			onUse={renewLink}
 		/>
 	);
@@ -141,6 +150,7 @@ function FilePreviewContent({
 	resourceId,
 	file,
 	allowEditableCopy,
+	getCopyUrl,
 	onUse,
 }: {
 	workspaceId: string;
@@ -153,6 +163,7 @@ function FilePreviewContent({
 		source?: WorkspaceFileSource;
 	};
 	allowEditableCopy: boolean;
+	getCopyUrl?: () => Promise<string>;
 	/** The person points at the file, focuses it, or it needs more data. */
 	onUse?: () => void;
 }) {
@@ -250,10 +261,16 @@ function FilePreviewContent({
 			) : !officeFileFormat(file.filename, file.mimeType) &&
 			  isTextFile(file.filename, file.mimeType) ? (
 				<TextFilePreview
+					key={fileKey}
 					partial={file.size > TEXT_PREVIEW_MAX_BYTES}
 					workspaceId={workspaceId}
 					resourceId={resourceId}
 					url={src}
+					copy={
+						allowEditableCopy && getCopyUrl
+							? { filename: file.filename, size: file.size, getUrl: getCopyUrl }
+							: undefined
+					}
 				/>
 			) : (
 				<Text as="p" role="body">

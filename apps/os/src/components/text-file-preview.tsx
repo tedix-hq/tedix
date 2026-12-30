@@ -2,9 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { EditableFileCopy } from "@/components/editable-file-copy";
 
 /** Read only the start of larger files; one long block would stall the page. */
 export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
+const TEXT_COPY_MAX_BYTES = 1024 * 1024;
+
+type TextCopySource = {
+	filename: string;
+	size: number;
+	getUrl: () => Promise<string>;
+};
 
 type Loaded =
 	| { status: "loading" }
@@ -20,11 +28,13 @@ export function TextFilePreview({
 	resourceId,
 	partial,
 	url,
+	copy,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	partial: boolean;
 	url: string;
+	copy?: TextCopySource;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
 	// The signed link rotates while the file stays the same; read it once.
@@ -80,31 +90,85 @@ export function TextFilePreview({
 				{loaded.message} Download it to open it.
 			</Text>
 		);
-	if (!partial && !loaded.text.trim())
-		return (
-			<Text as="p" role="body" tone="secondary">
-				This file is empty.
-			</Text>
-		);
 	return (
 		<>
+			{copy && (
+				<TextFileCopy
+					key={`${workspaceId}/${resourceId}`}
+					workspaceId={workspaceId}
+					source={copy}
+				/>
+			)}
 			{partial && (
 				<Text as="p" role="body" tone="secondary">
 					Showing the first 512 KiB. Download the file to read the rest.
 				</Text>
 			)}
-			<Surface
-				render={
-					<pre
-						data-text-preview
-						// A scrolling block must be reachable by keyboard.
-						tabIndex={0}
-					/>
-				}
-				className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
-			>
-				{loaded.text}
-			</Surface>
+			{!partial && !loaded.text.trim() ? (
+				<Text as="p" role="body" tone="secondary">
+					This file is empty.
+				</Text>
+			) : (
+				<Surface
+					render={
+						<pre
+							data-text-preview
+							// A scrolling block must be reachable by keyboard.
+							tabIndex={0}
+						/>
+					}
+					className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
+				>
+					{loaded.text}
+				</Surface>
+			)}
 		</>
+	);
+}
+
+function TextFileCopy({
+	workspaceId,
+	source,
+}: {
+	workspaceId: string;
+	source: TextCopySource;
+}) {
+	const extension = /\.(md|markdown|txt)$/i.exec(source.filename);
+	if (!extension) return null;
+	if (source.size > TEXT_COPY_MAX_BYTES)
+		return (
+			<Text as="p" role="body" tone="warning">
+				This file is larger than 1 MiB. Split it into smaller files and upload
+				them to make editable copies.
+			</Text>
+		);
+	const format = extension[1]?.toLowerCase() === "txt" ? "plain" : "markdown";
+	const title = source.filename
+		.slice(0, extension.index)
+		.trim()
+		.slice(0, 120)
+		.toWellFormed()
+		.trimEnd();
+	return (
+		<EditableFileCopy
+			workspaceId={workspaceId}
+			title={title || "Untitled"}
+			kind="document"
+			notice={
+				format === "markdown"
+					? "Picture references stay as text in the copy. Tedix doesn’t load pictures from other sites."
+					: undefined
+			}
+			prepare={async () => {
+				const { readTextFileCopy } = await import("@/lib/text-file-copy");
+				return {
+					content: await readTextFileCopy(
+						await source.getUrl(),
+						format,
+						TEXT_COPY_MAX_BYTES,
+					),
+				};
+			}}
+		/>
 	);
 }

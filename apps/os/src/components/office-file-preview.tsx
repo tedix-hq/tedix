@@ -1,23 +1,19 @@
 import { errorMessage } from "../lib/orpc-error";
 import { formatCount, formatNameList } from "../lib/format";
 import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	readOfficeFile,
 	type OfficeFileContent,
 } from "@tedix/api-contract/utils/office-file-read";
 import type { OfficeFileFormat } from "@tedix/api-contract/utils/office-file-format";
-import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
-import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import {
 	editableCopyContent,
 	editableCopyKind,
 	editableCopyTitle,
 } from "@/lib/office-file-copy";
-import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+import { EditableFileCopy } from "./editable-file-copy";
 import {
 	DocumentPreview,
 	SheetPreview,
@@ -31,12 +27,6 @@ type Loaded =
 type TrackedCopy = ReturnType<
 	typeof import("@/lib/office-word-suggestions").trackedWordCopy
 >;
-
-const KIND_LABEL = {
-	sheet: "sheet",
-	document: "doc",
-	presentation: "presentation",
-} as const;
 
 function copyNotice(
 	content: OfficeFileContent,
@@ -329,17 +319,6 @@ function EditableCopy({
 	content: OfficeFileContent;
 	tracked: TrackedCopy | undefined;
 }) {
-	const queryClient = useQueryClient();
-	const links = useContext(ChatOutputLinkContext);
-	const kind = editableCopyKind(content);
-	const copyNoticeId = useId();
-	const create = useMutation(
-		osQuery.osWorkspaces.outputs.create.mutationOptions(),
-	);
-	const install = useMutation(
-		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
-	);
-	const [createdId, setCreatedId] = useState<string | null>(null);
 	const wordCopy = useMemo(() => {
 		if (content.format !== "docx") return undefined;
 		if (tracked) return tracked;
@@ -351,62 +330,16 @@ function EditableCopy({
 		wordCopy?.comments.length ?? 0,
 		!!tracked?.body.suggested,
 	);
-	const pending = create.isPending || install.isPending;
-	const makeCopy = async () => {
-		const importedWordComments = wordCopy?.comments;
-		const { output } = await create.mutateAsync({
-			kind,
-			title: editableCopyTitle(filename),
-			workspaceId,
-			content: wordCopy?.body ?? editableCopyContent(content),
-			...(importedWordComments?.length ? { importedWordComments } : {}),
-		});
-		setCreatedId(output.id);
-		const { gadget } = await install.mutateAsync({
-			workspaceId,
-			outputId: output.id,
-			kind,
-		});
-		await Promise.all([
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
-			queryClient.invalidateQueries({
-				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
-			}),
-		]);
-		if (links.openEditor) links.openEditor(gadget.id);
-		else links.openOutput?.(output.id);
-	};
-	const error = create.error ?? install.error;
 	return (
-		<div className="flex flex-wrap items-center gap-2">
-			{notice && (
-				<Text
-					as="p"
-					id={copyNoticeId}
-					className="basis-full"
-					role="body"
-					tone="warning"
-				>
-					{notice}
-				</Text>
-			)}
-			<Button
-				size="sm"
-				variant="secondary"
-				disabled={pending}
-				aria-describedby={notice ? copyNoticeId : undefined}
-				onClick={() => void makeCopy().catch(() => undefined)}
-			>
-				{pending ? "Making a copy…" : "Make an editable copy"}
-			</Button>
-			<Text as="span" role="caption" tone={error ? "error" : "secondary"}>
-				{error
-					? `The copy could not be made. ${errorMessage(error, "Try again.")}`
-					: createdId && !pending
-						? `Saved as a Tedix ${KIND_LABEL[kind]} in this workspace.`
-						: `Saves a Tedix ${KIND_LABEL[kind]} you can edit. The upload stays as it is.`}
-			</Text>
-		</div>
+		<EditableFileCopy
+			workspaceId={workspaceId}
+			title={editableCopyTitle(filename)}
+			kind={editableCopyKind(content)}
+			notice={notice}
+			prepare={() => ({
+				content: wordCopy?.body ?? editableCopyContent(content),
+				comments: wordCopy?.comments,
+			})}
+		/>
 	);
 }

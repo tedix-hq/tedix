@@ -310,6 +310,12 @@ export const OsOutputContentInputSchema = z.discriminatedUnion("kind", [
 			.describe(
 				"Rich interactive document body; blocks remain its semantic/headless projection",
 			),
+		parseMarkdown: z
+			.literal(false)
+			.optional()
+			.describe(
+				"Keep supplied rich text verbatim instead of interpreting Markdown in its paragraphs.",
+			),
 	}),
 	OsSheetContentSchema.extend({
 		workbook: OsWorkbookSchema.optional().describe(
