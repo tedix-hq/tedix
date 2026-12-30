@@ -268,4 +268,48 @@ describe.each([
 		expect(box().value).toBe("Show the details");
 		expect(fake.calls.filter(([name]) => name === "sendTurn")).toEqual([]);
 	});
+
+	it.each(["an app up to 0.1.147", "a newer app"])(
+		"sends the message handed over by the quick chat bar of %s",
+		async (app) => {
+			const agent = vi
+				.spyOn(navigator, "userAgent", "get")
+				.mockReturnValue("Mozilla/5.0 TedixDesktop/0.1.146");
+			const fake = fakeWorkspaceChatClient("c1");
+			await mount(fake, true);
+			if (app === "a newer app") {
+				const detail: { text: string; draftOnly: boolean; outcome?: unknown } =
+					{ text: "Plan my week", draftOnly: false };
+				await act(async () => {
+					window.dispatchEvent(
+						new CustomEvent("tedix:new-chat", { detail, cancelable: true }),
+					);
+					expect(await detail.outcome).toBe("sent");
+				});
+			} else {
+				// The lookup these installed apps run in the page.
+				const field = document.querySelector<HTMLTextAreaElement>(
+					'textarea[aria-label^="Message"]',
+				)!;
+				act(() => {
+					Object.getOwnPropertyDescriptor(
+						HTMLTextAreaElement.prototype,
+						"value",
+					)!.set!.call(field, "Plan my week");
+					field.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+				act(() =>
+					field
+						.closest("form")!
+						.querySelector<HTMLButtonElement>('button[type="submit"]')!
+						.click(),
+				);
+			}
+			expect(fake.calls).toContainEqual([
+				"sendTurn",
+				expect.objectContaining({ text: "Plan my week" }),
+			]);
+			agent.mockRestore();
+		},
+	);
 });

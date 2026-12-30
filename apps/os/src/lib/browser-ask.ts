@@ -36,7 +36,7 @@ export function askInChat(files: AskFile[]): AskAnswer {
 	if (target.room() < files.length) return "full";
 	target.onAsk(files.map(toFile));
 	box.element
-		.querySelector<HTMLElement>('[data-slot="chat-message-box"] textarea')
+		.querySelector<HTMLElement>("[data-workspace-chat-input]")
 		?.focus({ preventScroll: true });
 	return "added";
 }

@@ -36,6 +36,7 @@ import { hasOpenShortcutOverlay, isTypingEvent } from "@/lib/keyboard";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
 import { ComposerInput } from "./composer-input";
+import { DesktopNewChat, inDesktopApp } from "./desktop-new-chat";
 import { ComposerStopButton } from "./composer-stop-button";
 import {
 	carriesChats,
@@ -206,6 +207,15 @@ export function ChatMessageBox({
 					addChats.current?.(draggedChats(event.dataTransfer));
 				}}
 			>
+				{inDesktopApp() ? (
+					<DesktopNewChat
+						draft={input.draft}
+						setDraft={input.setDraft}
+						blocked={
+							readOnly || disabledReason !== null || dictation.phase !== "idle"
+						}
+					/>
+				) : null}
 				<ComposerInput {...input} addChatsRef={addChats} submit={submit} />
 				<div className="workspace-chat-composer-row">
 					{tools}
