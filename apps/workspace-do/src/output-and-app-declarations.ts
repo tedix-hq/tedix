@@ -55,9 +55,10 @@ interface Outputs {
   delete(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
   /**
    * Export the saved file. Formats: pdf, png, html; markdown or docx for documents; csv or xlsx for sheets; pptx for presentations.
+   * Include internal open comments only if the person asks, with format "docx" and includeComments true. Report the included and skipped thread counts.
    * Give the person the returned download path as a Markdown link, for example [Report.pdf](<download>).
    */
-  export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx" }): Promise<WorkspaceFileActionResult & { download?: string }>;
+  export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx"; includeComments?: boolean }): Promise<WorkspaceFileActionResult & { download?: string; commentCounts?: { included: number; skipped: number } }>;
   /** Saved versions of one file, newest first, up to 50 a call; pass beforeRevision for older ones. Read-only. */
   history(input: { outputId: string; beforeRevision?: number }): Promise<Array<{ revision: number; revisionId: string; savedAt: string; savedBy: string; note: string | null; current: boolean }>>;
   /** The content of one saved version. To restore it, revise the file with that content and the current expectedRevision. Read-only. */

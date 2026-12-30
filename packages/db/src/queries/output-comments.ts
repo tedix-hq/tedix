@@ -22,6 +22,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
+import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 
 export type OutputCommentRow = typeof outputComments.$inferSelect;
 export type NewOutputCommentRow = typeof outputComments.$inferInsert;
@@ -146,7 +147,16 @@ export async function addImportedOutputComments(
 	db: DbQueryClient,
 	comments: NewOutputCommentRow[],
 ): Promise<void> {
-	if (comments.length) await db.insert(outputComments).values(comments);
+	if (!comments.length) return;
+	// A review with replies can contain thousands of rows. Keep one atomic
+	// insert batch while staying below Postgres's per-statement parameter limit.
+	await db.batch(
+		batchNonEmpty(
+			chunkForBoundParams(comments, 500).map((rows) =>
+				db.insert(outputComments).values(rows),
+			),
+		),
+	);
 }
 
 /** Resolves or reopens a thread; false when it is gone. */

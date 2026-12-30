@@ -9,12 +9,13 @@ import type {
 	OfficeFileContent,
 	OfficeSlide,
 	OfficeWordChange,
-	OfficeWordComment,
 	OfficeWordMark,
 	OfficeWordPart,
 } from "./office-file-read";
-import { writtenField } from "./os-document-template";
-import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
+import {
+	OS_OUTPUT_COMMENTS_PER_THREAD_MAX,
+	type WordCommentReview,
+} from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { externalWorkbookLink as externalLink } from "./workbook-links";
 import { writeSlideLink } from "./presentation-links";
@@ -66,24 +67,16 @@ import {
 import { visibleSlide, visibleWord } from "./office-visible";
 import type { ZipReader } from "./office-zip";
 
-function paragraphText(
-	paragraph: XmlElement,
-	marker?: (id: string, start: boolean, offset: number) => void,
-): string {
+function paragraphText(paragraph: XmlElement): string {
 	let text = "";
 	const walk = (element: XmlElement) => {
-		for (const child of element.children) {
-			if (typeof child === "string") continue;
+		for (const child of childElements(element)) {
 			const local = localName(child.name);
 			if (local === "t") text += xmlText(child);
 			else if (local === "tab") text += "\t";
 			else if (local === "br" || local === "cr") text += "\n";
-			else if (local === "commentRangeStart" || local === "commentRangeEnd") {
-				const id = attr(child, "id");
-				if (id) marker?.(id, local === "commentRangeStart", text.length);
-			} else if (local === "del" || local === "instrText" || local === "pPr")
-				continue;
-			else walk(child);
+			else if (local !== "del" && local !== "instrText" && local !== "pPr")
+				walk(child);
 		}
 	};
 	walk(paragraph);
@@ -98,25 +91,23 @@ async function readWordComments(
 		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target;
 	const target = part("comments");
 	const xml = target && (await zip.text(target));
-	const comments = new Map<
-		string,
-		Pick<OfficeWordComment, "authorName" | "body">
-	>();
+	const comments = new Map<string, WordCommentReview>();
 	if (!xml) return comments;
 
 	const extendedPart = part("commentsExtended");
 	const extendedXml = extendedPart && (await zip.text(extendedPart));
-	const closedOrReply = new Set<string>();
+	const status = new Map<string, { parent?: string; done: boolean }>();
 	if (extendedXml)
 		for (const entry of descendants(parseXml(extendedXml), "commentEx")) {
-			const id = attr(entry, "paraId");
-			if (
-				id &&
-				(attr(entry, "paraIdParent") ||
-					/^(1|true|on)$/i.test(attr(entry, "done") ?? ""))
-			)
-				closedOrReply.add(id.toLowerCase());
+			const id = attr(entry, "paraId")?.toLowerCase();
+			if (id)
+				status.set(id, {
+					parent: attr(entry, "paraIdParent")?.toLowerCase(),
+					done: /^(1|true|on)$/i.test(attr(entry, "done") ?? ""),
+				});
 		}
+	const byParagraph = new Map<string, WordCommentReview>();
+	const replies: { parent: string; message: WordCommentReview }[] = [];
 	for (const comment of descendants(
 		projectWordRevisions(parseXml(xml)),
 		"comment",
@@ -124,19 +115,34 @@ async function readWordComments(
 		const id = attr(comment, "id");
 		if (!id || comments.has(id)) continue;
 		const paragraphs = [...descendants(comment, "p")];
-		if (
-			paragraphs.some((p) =>
-				closedOrReply.has(attr(p, "paraId")?.toLowerCase() ?? ""),
-			)
-		)
-			continue;
-		const body = paragraphs
-			.map((p) => paragraphText(p))
-			.join("\n")
-			.trim();
+		const last = paragraphs.at(-1);
+		const paraId = last && attr(last, "paraId")?.toLowerCase();
+		const info = paraId && status.get(paraId);
+		if (info && info.done) continue;
+		const body = paragraphs.map(paragraphText).join("\n").trim();
 		const authorName = attr(comment, "author")?.trim() || "Unknown Word author";
-		if (body && body.length <= 10_000 && authorName.length <= 200)
-			comments.set(id, { authorName, body });
+		if (!body || body.length > 10_000 || authorName.length > 200) continue;
+		const date = Date.parse(attr(comment, "date") ?? "");
+		const message = {
+			authorName,
+			body,
+			...(Number.isFinite(date)
+				? { createdAt: new Date(date).toISOString() }
+				: {}),
+		};
+		if (info && info.parent) replies.push({ parent: info.parent, message });
+		else {
+			comments.set(id, message);
+			if (paraId) byParagraph.set(paraId, message);
+		}
+	}
+	for (const { parent, message } of replies) {
+		const root = byParagraph.get(parent);
+		if (
+			root &&
+			(root.replies?.length ?? 0) < OS_OUTPUT_COMMENTS_PER_THREAD_MAX - 1
+		)
+			(root.replies ??= []).push(message);
 	}
 	return comments;
 }
@@ -309,6 +315,7 @@ async function wordParts(
 	colors: ReturnType<typeof wordColors>,
 	targets: ReadonlyMap<string, string>,
 	link: WordLink,
+	comments?: ReadonlyMap<string, WordCommentReview>,
 ) {
 	const parts: OfficeWordPart[] = [];
 	const properties = firstChild(paragraph, "pPr");
@@ -327,6 +334,20 @@ async function wordParts(
 		for (const child of childElements(element)) {
 			const complex = complexFields.at(-1);
 			switch (localName(child.name)) {
+				case "commentRangeStart":
+				case "commentRangeEnd": {
+					const id = attr(child, "id");
+					const review = id && comments?.get(id);
+					if (id && review)
+						parts.push({
+							type: "commentBoundary",
+							id,
+							...(localName(child.name) === "commentRangeStart"
+								? { review }
+								: {}),
+						});
+					break;
+				}
 				case "hyperlink": {
 					const id = relationshipId(child);
 					const href = id
@@ -859,8 +880,6 @@ async function wordBlocks(
 	footnotes: ReturnType<typeof wordFootnotes>,
 	targets: ReadonlyMap<string, string>,
 ) {
-	const wordComments = commentsById && new Map(commentsById);
-	let commentCount = 0;
 	let listItems = 0;
 	const linkLosses = { bookmarkLinks: 0, unsupportedLinks: 0 };
 	const link: WordLink = (target, bookmark) => {
@@ -897,23 +916,7 @@ async function wordBlocks(
 				}
 				before = {};
 			} else if (local === "p") {
-				const starts = new Map<string, number>();
-				const ranges: { id: string; from: number; to: number }[] = [];
-				const raw = paragraphText(
-					child,
-					wordComments?.size
-						? (id, start, offset) => {
-								if (!wordComments.has(id)) return;
-								if (start) starts.set(id, offset);
-								else {
-									const from = starts.get(id);
-									if (from !== undefined && from < offset)
-										ranges.push({ id, from, to: offset });
-									starts.delete(id);
-								}
-							}
-						: undefined,
-				);
+				const raw = paragraphText(child);
 				const list = numbering(child);
 				const label = list?.label ? `${list.label} ` : "";
 				const text = (label + raw.trim()).trimEnd();
@@ -927,6 +930,7 @@ async function wordBlocks(
 							colors,
 							targets,
 							link,
+							commentsById,
 						)
 					: undefined;
 				const change = before;
@@ -968,69 +972,6 @@ async function wordBlocks(
 						...changed(change),
 					});
 				}
-				const comments: OfficeWordComment[] = [];
-				// Where the document has more text than Word shows.
-				const added: { at: number; length: number }[] = [];
-				let textOffset = 0;
-				// Unformatted paragraphs are trimmed by the converter. Rich
-				// text keeps its spacing; a footnote occupies one inline position.
-				const sourceText = rich
-					? parts?.every(
-							(part) => part.type === "text" || part.type === "footnote",
-						)
-						? parts
-								.map((part) => {
-									if (part.type === "text") {
-										const start = textOffset;
-										textOffset += part.text.length;
-										if (part.field) {
-											const written = writtenField({
-												name: part.text,
-												kind: part.field,
-											});
-											// A comment on the name is on the whole field.
-											added.push(
-												{ at: start + 0.5, length: 2 },
-												{
-													at: textOffset - 0.5,
-													length: written.length - part.text.length - 2,
-												},
-											);
-											return written;
-										}
-										return part.text.replaceAll("\n", "\uFFFC");
-									}
-									added.push({ at: textOffset, length: 1 });
-									return "\uFFFC";
-								})
-								.join("")
-						: undefined
-					: nativeList
-						? raw.trim().replaceAll("\n", "\uFFFC")
-						: text;
-				if (sourceText !== undefined) {
-					const trim = rich ? 0 : raw.length - raw.trimStart().length;
-					for (const range of ranges) {
-						if (commentCount >= OS_OUTPUT_COMMENT_THREADS_MAX) break;
-						const review = wordComments?.get(range.id);
-						const start = Math.max(0, range.from - trim) + prefix.length;
-						const end = range.to - trim + prefix.length;
-						const more = (test: (at: number) => boolean) =>
-							added.reduce(
-								(sum, { at, length }) => sum + (test(at) ? length : 0),
-								0,
-							);
-						const from = start + more((at) => at <= start);
-						const to = Math.min(
-							sourceText.length,
-							end + more((at) => at < end),
-						);
-						if (!review || from >= to) continue;
-						comments.push({ ...review, from, to, sourceText });
-						wordComments?.delete(range.id);
-						commentCount++;
-					}
-				}
 				blocks.push({
 					...(level
 						? {
@@ -1050,7 +991,6 @@ async function wordBlocks(
 					...(rich ? { parts } : {}),
 					...(includeFormatting ? lineLayout(child, captions) : {}),
 					...changed(change),
-					...(comments.length ? { comments } : {}),
 				});
 			} else if (local === "tbl") {
 				before = {};
@@ -1095,15 +1035,19 @@ async function wordBlocks(
 						});
 						if (
 							includeFormatting &&
-							([
-								"rPr",
-								"ins",
-								"del",
-								"sdt",
-								"hyperlink",
-								"fldSimple",
-								"fldChar",
-							].some((tag) => firstDescendant(cell, tag)) ||
+							((commentsById?.size &&
+								!!firstDescendant(cell, "commentRangeStart")) ||
+								(commentsById?.size &&
+									!!firstDescendant(cell, "commentRangeEnd")) ||
+								[
+									"rPr",
+									"ins",
+									"del",
+									"sdt",
+									"hyperlink",
+									"fldSimple",
+									"fldChar",
+								].some((tag) => firstDescendant(cell, tag)) ||
 								(pictures &&
 									(firstDescendant(cell, "drawing") ||
 										firstDescendant(cell, "pict"))) ||
@@ -1122,6 +1066,7 @@ async function wordBlocks(
 										colors,
 										targets,
 										link,
+										commentsById,
 									)
 								).filter((part) => part.type !== "pageBreak");
 								const label = labels[index];

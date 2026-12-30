@@ -91,13 +91,38 @@ export const OS_OUTPUT_COMMENTS_PER_THREAD_MAX = 200;
 const outputId = z.uuid();
 const body = z.string().trim().min(1).max(10_000);
 
-export const ImportedWordCommentSchema = z.strictObject({
+const WordCommentMessageSchema = z.strictObject({
 	authorName: z.string().trim().min(1).max(200),
 	body,
+	createdAt: z.iso.datetime().optional(),
+});
+export type WordCommentMessage = z.infer<typeof WordCommentMessageSchema>;
+export const ImportedWordCommentSchema = WordCommentMessageSchema.extend({
 	start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 	text: TextPassageSchema.shape.text,
+	replies: z
+		.array(WordCommentMessageSchema)
+		.max(OS_OUTPUT_COMMENTS_PER_THREAD_MAX - 1)
+		.optional(),
 });
 export type ImportedWordComment = z.infer<typeof ImportedWordCommentSchema>;
+export type WordCommentReview = WordCommentMessage &
+	Pick<ImportedWordComment, "replies">;
+
+export const WordExportCommentCountsSchema = z.object({
+	included: z.number().int().nonnegative(),
+	skipped: z.number().int().nonnegative(),
+});
+export type WordExportCommentCounts = z.infer<
+	typeof WordExportCommentCountsSchema
+>;
+
+export const includeWordComments = z
+	.boolean()
+	.optional()
+	.describe(
+		"Word only. Include internal open comments and their replies. Defaults to false. Set true only when the person asks to include comments.",
+	);
 
 export const ListOsOutputCommentsInputSchema = z.strictObject({
 	outputId,

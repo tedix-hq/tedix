@@ -15,6 +15,9 @@ const TEXTBLOCKS = new Set([
 	"detailsSummary",
 ]);
 
+export const isPassageLine = (node: OsRichTextNode) =>
+	TEXTBLOCKS.has(node.type);
+
 /**
  * The text of a document, one line per block of text. The editor numbers its
  * text the same way, so a place in one is the same place in the other.
@@ -26,7 +29,7 @@ export function passageTextOf(node: OsRichTextNode): string {
 export function passageLinesOf(node: OsRichTextNode): string[] {
 	const lines: string[] = [];
 	const visit = (item: OsRichTextNode) => {
-		if (TEXTBLOCKS.has(item.type))
+		if (isPassageLine(item))
 			lines.push(
 				(item.content ?? []).map((child) => child.text ?? OBJECT).join(""),
 			);

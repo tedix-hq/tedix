@@ -140,11 +140,13 @@ export interface AppRuntimeHostDeps {
 		expectedRevision: number;
 		sheetId?: string;
 		revisionHeader?: boolean;
+		includeComments?: boolean;
 		linkedSheetView?: import("@tedix/api-contract/schemas/os-output-presentation").OsSlideSheetView;
 	}) => Promise<{
 		filename: string;
 		revision: number;
 		format: OsOutputExportFormat;
+		commentCounts?: import("@tedix/api-contract/schemas/os-output-comments").WordExportCommentCounts;
 	}>;
 	/**
 	 * One image of the bound Output as a data URL: an image stored with the

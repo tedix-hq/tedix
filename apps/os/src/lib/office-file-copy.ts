@@ -1,5 +1,9 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
+import {
+	OS_OUTPUT_COMMENT_THREADS_MAX,
+	type ImportedWordComment,
+	type WordCommentReview,
+} from "@tedix/api-contract/schemas/os-output-comments";
 import type {
 	OsDocumentBlock,
 	OsRichTextNode,
@@ -37,8 +41,11 @@ import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { columnLabel } from "./workbook-references";
 import {
+	findPassage,
+	isPassageLine,
 	PASSAGE_MAX,
-	passageLinesOf,
+	passageAt,
+	passageTextOf,
 } from "@tedix/api-contract/utils/text-passage";
 
 export type EditableCopyKind = "document" | "sheet" | "presentation";
@@ -320,6 +327,16 @@ function wordParagraphNodes(
 		}
 	};
 	for (const part of parts) {
+		if (part.type === "commentBoundary") {
+			inline.push({
+				type: "wordCommentBoundary",
+				attrs: {
+					id: part.id,
+					...(part.review ? { review: { ...part.review } } : {}),
+				},
+			});
+			continue;
+		}
 		const linkMarks =
 			part.type === "text" && part.href
 				? [{ type: "link", attrs: { href: part.href } }]
@@ -378,6 +395,79 @@ function wordParagraphNodes(
 	return nodes;
 }
 
+/**
+ * Remove the Word range markers once they have been mapped through the same
+ * paragraphs, table cells and inline objects as the editable copy.
+ */
+function copyWordComments(
+	richText: Extract<OsOutputContent, { kind: "document" }>["richText"],
+) {
+	const starts = new Map<string, { at: number; review: WordCommentReview }>();
+	const ranges = new Map<
+		string,
+		{ from: number; to: number; review: WordCommentReview }
+	>();
+	const lines: string[] = [];
+	let offset = 0;
+	const walk = (node: OsRichTextNode) => {
+		if (!isPassageLine(node)) {
+			node.content?.forEach(walk);
+			return;
+		}
+		if (lines.length) offset++;
+		let line = "";
+		node.content = node.content?.filter((item) => {
+			if (item.type !== "wordCommentBoundary") {
+				line += item.text ?? "\uFFFC";
+				return true;
+			}
+			const { id, review } = item.attrs as {
+				id: string;
+				review?: WordCommentReview;
+			};
+			if (review) {
+				if (!starts.has(id))
+					starts.set(id, { at: offset + line.length, review });
+			} else {
+				const start = starts.get(id);
+				if (start && !ranges.has(id))
+					ranges.set(id, {
+						from: start.at,
+						to: offset + line.length,
+						review: start.review,
+					});
+				starts.delete(id);
+			}
+			return false;
+		});
+		lines.push(line);
+		offset += line.length;
+	};
+	walk(richText);
+	if (!ranges.size) return [];
+	const original = lines.join("\n");
+	const normalized = passageTextOf(
+		normalizeOsDocumentInput({
+			kind: "document",
+			blocks: [],
+			richText,
+		}).richText,
+	);
+	const comments: ImportedWordComment[] = [];
+	for (const { from, to, review } of ranges.values()) {
+		const text = original.slice(from, to);
+		if (!text.trim() || text.length > PASSAGE_MAX) continue;
+		const range =
+			normalized === original
+				? { from, to }
+				: findPassage(normalized, passageAt(original, from, to));
+		if (range && normalized.slice(range.from, range.to) === text)
+			comments.push({ ...review, start: range.from, text });
+		if (comments.length === OS_OUTPUT_COMMENT_THREADS_MAX) break;
+	}
+	return comments;
+}
+
 /** A document with these paragraphs and tables of a Word file. */
 export function wordCopyContent(
 	content: Pick<
@@ -387,9 +477,6 @@ export function wordCopyContent(
 	blocks: OfficeDocumentBlock[],
 	importedWordComments?: ImportedWordComment[],
 ): Extract<OsOutputContent, { kind: "document" }> {
-	const collectComments =
-		importedWordComments &&
-		blocks.some((block) => block.type !== "table" && block.comments?.length);
 	const richText = {
 		type: "doc" as const,
 		content: [] as OsRichTextNode[],
@@ -400,8 +487,6 @@ export function wordCopyContent(
 		next?: number;
 		items: OsRichTextNode[];
 	}[] = [];
-	let offset = 0;
-	let hasLines = false;
 	for (const block of blocks) {
 		const remaining = OS_DOCUMENT_MAX_BLOCKS - richText.content.length;
 		const list = block.type === "paragraph" ? block.list : undefined;
@@ -437,42 +522,9 @@ export function wordCopyContent(
 			lists.length = 0;
 			richText.content.push(...nodes.slice(0, remaining));
 		}
-		if (!collectComments || !importedWordComments) continue;
-		// The create route expands Markdown-like paragraphs. Measure
-		// offsets against that same text, including preceding blocks.
-		const lines = passageLinesOf(
-			normalizeOsDocumentInput({
-				kind: "document",
-				blocks: [],
-				richText: {
-					type: "doc",
-					content: list ? nodes : nodes.slice(0, remaining),
-				},
-			}).richText,
-		);
-		if (!lines.length) continue;
-		if (hasLines) offset++;
-		const text = lines.join("\n");
-		if (block.type !== "table" && lines.length === 1)
-			for (const review of block.comments ?? []) {
-				const { authorName, body, from, to, sourceText } = review;
-				const quote = text.slice(from, to);
-				if (
-					to <= text.length &&
-					sourceText.startsWith(text) &&
-					quote.trim() &&
-					quote.length <= PASSAGE_MAX
-				)
-					importedWordComments.push({
-						authorName,
-						body,
-						start: offset + from,
-						text: quote,
-					});
-			}
-		offset += text.length;
-		hasLines = true;
 	}
+	const comments = copyWordComments(richText);
+	importedWordComments?.push(...comments);
 	return {
 		kind: "document",
 		includeTitleInWordExport: false,

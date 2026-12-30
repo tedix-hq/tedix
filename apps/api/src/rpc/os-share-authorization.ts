@@ -175,6 +175,7 @@ export async function authorizeOsOutputExportRecipient(
 	input: {
 		organizationId: string;
 		accessEnvelope: OsDerivedAccessEnvelope;
+		commentOutputId?: string;
 	},
 ): Promise<boolean> {
 	const context = createContext(request, env);
@@ -188,6 +189,21 @@ export async function authorizeOsOutputExportRecipient(
 		context.organizationId !== input.organizationId
 	) {
 		return false;
+	}
+	if (input.commentOutputId) {
+		if (
+			!userHoldsPermission(context, "os:read") ||
+			!hasRequiredScope(context, "apps:read")
+		)
+			return false;
+		const { requireReadableOutput } =
+			await import("./routers/os-output-comments");
+		try {
+			await requireReadableOutput(context, input.commentOutputId);
+		} catch (error) {
+			if (error instanceof ORPCError) return false;
+			throw error;
+		}
 	}
 	const { authorizeDerivedOutputSources } =
 		await import("../services/os-derived-resource-access");

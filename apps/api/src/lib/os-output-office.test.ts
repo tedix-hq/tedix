@@ -11,7 +11,10 @@ import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
-import { passageTextOf } from "@tedix/api-contract/utils/text-passage";
+import {
+	passageAt,
+	passageTextOf,
+} from "@tedix/api-contract/utils/text-passage";
 import { applyPresentationPatch } from "@tedix/api-contract/utils/presentation-patch";
 import {
 	documentFields,
@@ -40,6 +43,8 @@ import {
 } from "../../../os/src/lib/workbook-rows-columns";
 import { sortRange } from "../../../os/src/lib/workbook-sort-fill";
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
+import type { OsOutputCommentThread } from "@tedix/api-contract/schemas/os-output-comments";
+import { buildDocx } from "./ooxml/docx";
 import { WORD_NS } from "./ooxml/docx-package-types";
 import { createZip, xmlPart } from "./ooxml/zip";
 import { renderOsOutputHtml } from "./os-output-html";
@@ -1445,6 +1450,140 @@ describe("document rich formatting and images", () => {
 			if (forEditableCopy)
 				expect(read.copyLosses).toMatchObject({ hidden: 4, textBoxes: 1 });
 		}
+	});
+
+	it("copies Word review ranges and replies back once, including across paragraphs and inside tables", async () => {
+		const content = normalizeOsOutputInput({
+			kind: "document",
+			includeTitleInWordExport: false,
+			blocks: [],
+			richText: {
+				type: "doc",
+				content: [
+					{
+						type: "paragraph",
+						content: [{ type: "text", text: "Check berth" }],
+					},
+					{
+						type: "paragraph",
+						content: [
+							{ type: "text", text: "Check " },
+							{ type: "text", text: "berth", marks: [{ type: "bold" }] },
+						],
+					},
+					{
+						type: "paragraph",
+						content: [{ type: "text", text: "and report." }],
+					},
+					{
+						type: "table",
+						content: [
+							{
+								type: "tableRow",
+								content: [
+									{
+										type: "tableCell",
+										content: [
+											{
+												type: "paragraph",
+												content: [{ type: "text", text: "Dock two" }],
+											},
+										],
+									},
+								],
+							},
+						],
+					},
+				],
+			},
+		});
+		if (content.kind !== "document") throw new Error("Expected document");
+		const text = passageTextOf(content.richText);
+		const createdAt = "2026-03-01T10:00:00.000Z";
+		const thread = (
+			id: string,
+			start: number,
+			quote: string,
+		): OsOutputCommentThread => ({
+			id,
+			anchor: {
+				kind: "text",
+				passage: passageAt(text, start, start + quote.length),
+			},
+			present: true,
+			revision: 1,
+			resolvedAt: null,
+			resolvedByType: null,
+			resolvedById: null,
+			comments: [
+				{
+					id,
+					authorId: "a",
+					authorName: "Ada & Co",
+					authorType: "user",
+					body: id,
+					createdAt,
+				},
+			],
+		});
+		const crossing = thread(
+			"Confirm the berth",
+			text.lastIndexOf("berth"),
+			"berth\nand",
+		);
+		crossing.comments.push({
+			id: "reply",
+			authorId: "b",
+			authorName: "Ben",
+			authorType: "tedi",
+			body: "Confirmed <today>",
+			createdAt,
+		});
+		const table = thread("Use this dock", text.indexOf("two"), "two");
+		const resolved = {
+			...thread("Resolved note", 0, "Check"),
+			resolvedAt: createdAt,
+		};
+		const deleted = { ...thread("Deleted note", 0, "Check"), present: false };
+		const { bytes, commentCounts } = await buildDocx(content, "Berths", [
+			crossing,
+			table,
+			resolved,
+			deleted,
+		]);
+		expect(commentCounts).toEqual({ included: 2, skipped: 1 });
+		const parts = unzipSync(bytes);
+		expect(strFromU8(parts["word/document.xml"]!)).toContain(
+			'<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>',
+		);
+		expect(strFromU8(parts["word/comments.xml"]!)).not.toMatch(
+			/Resolved note|Deleted note/,
+		);
+		expect(strFromU8(parts["word/commentsExtended.xml"]!)).toContain(
+			'w15:paraIdParent="00000001"',
+		);
+		const copied: NonNullable<Parameters<typeof editableCopyContent>[1]> = [];
+		editableCopyContent(
+			await readOfficeFile(bytes, "docx", { forEditableCopy: true }),
+			copied,
+		);
+		expect(copied).toEqual([
+			{
+				authorName: "Ada & Co",
+				body: "Confirm the berth",
+				createdAt,
+				start: text.lastIndexOf("berth"),
+				text: "berth\nand",
+				replies: [{ authorName: "Ben", body: "Confirmed <today>", createdAt }],
+			},
+			{
+				authorName: "Ada & Co",
+				body: "Use this dock",
+				createdAt,
+				start: text.indexOf("two"),
+				text: "two",
+			},
+		]);
 	});
 
 	it("keeps Word List Number styles editable and preserves numbering across Word export", async () => {
@@ -2959,9 +3098,8 @@ describe("document rich formatting and images", () => {
 			strFromU8(unzipSync(word)["word/document.xml"]!).match(/<w:keepNext\/>/g),
 		).toHaveLength(1);
 		const file = await readOfficeFile(word, "docx", { forEditableCopy: true });
-		const copy = editableCopyContent(file as never, "Offer") as unknown as {
-			richText: { content: OsRichTextNode[] };
-		};
+		const copy = editableCopyContent(file);
+		if (copy.kind !== "document") throw new Error("Expected document");
 		expect(copy.richText.content.slice(-2)).toMatchObject([
 			{ attrs: { textAlign: "center" }, content: [{ type: "inlineImage" }] },
 			{

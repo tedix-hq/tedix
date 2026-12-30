@@ -7,7 +7,7 @@ import {
 	inlineChange,
 } from "./docx-changes";
 import { imageRunXml } from "./docx-images";
-import { checkboxXml, inlineRuns, runXml } from "./docx-inline";
+import { checkboxXml, commentedRun, inlineRuns, runXml } from "./docx-inline";
 import type { DocumentAssets } from "./docx-package-types";
 import {
 	BULLET_NUM_ID,
@@ -287,6 +287,7 @@ export function richTextParagraphs(
 		case "tableOfContents":
 			return contentsXml(assets);
 		case "heading":
+		case "detailsSummary":
 		case "paragraph":
 			return [
 				paragraphXml(bookmarked(node, assets), {
@@ -302,16 +303,25 @@ export function richTextParagraphs(
 			const lines = [{ runs: "", end: "" }];
 			for (const child of node.content ?? []) {
 				const change = { ...around(node, assets), ...inlineChange(child) };
+				let at = 0;
 				for (const [index, text] of (child.text ?? "").split("\n").entries()) {
 					if (index > 0) {
 						lines.at(-1)!.end = changedEnd(change, assets);
 						lines.push({ runs: "", end: "" });
 					}
-					lines.at(-1)!.runs += changedRuns(
-						runXml(text, { code: true }),
-						change,
+					lines.at(-1)!.runs += commentedRun(
 						assets,
+						child,
+						(from, to) =>
+							changedRuns(
+								runXml(text.slice(from - at, to - at), { code: true }),
+								change,
+								assets,
+							),
+						at,
+						at + text.length,
 					);
+					at += text.length + 1;
 				}
 			}
 			if (!node.content?.length) return [];

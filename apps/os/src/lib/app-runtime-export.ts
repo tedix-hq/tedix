@@ -8,6 +8,7 @@ export async function exportAppRuntimeOutput(input: {
 	expectedRevision: number;
 	sheetId?: string;
 	revisionHeader?: boolean;
+	includeComments?: boolean;
 	linkedSheetView?: OsSlideSheetView;
 }) {
 	const { osApi, OS_API_URL } = await import("./api");
@@ -39,5 +40,10 @@ export async function exportAppRuntimeOutput(input: {
 	download.href = `${OS_API_URL}${url.pathname}${url.search}`;
 	download.download = filename;
 	download.click();
-	return { filename, revision: result.revision, format: result.format };
+	return {
+		filename,
+		revision: result.revision,
+		format: result.format,
+		commentCounts: result.commentCounts,
+	};
 }

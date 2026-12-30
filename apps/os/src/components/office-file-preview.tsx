@@ -189,7 +189,7 @@ function copyNotice(
 				`The copy imports ${count(importedComments, "open comment")}.`,
 			);
 		messages.push(
-			"Comments aren’t included in Word exports. Layout, fonts and table styles may change.",
+			"Choose Word with comments to include open comments in a Word export. Layout, fonts and table styles may change.",
 		);
 	}
 	if (loss.slideLayouts)

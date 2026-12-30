@@ -55,6 +55,8 @@ import {
 	AddOsOutputCommentInputSchema,
 	DeleteOsOutputCommentInputSchema,
 	ImportedWordCommentSchema,
+	includeWordComments,
+	WordExportCommentCountsSchema,
 	ListOsOutputCommentsInputSchema,
 	ListOsOutputCommentsResultSchema,
 	OS_OUTPUT_COMMENT_THREADS_MAX,
@@ -620,6 +622,7 @@ export const outputsContract = oc.router({
 					.describe(
 						"Add title, revision and save time to document or sheet PDF, PNG or HTML.",
 					),
+				includeComments: includeWordComments,
 				linkedSheetView: OsSlideSheetViewSchema.optional().describe(
 					"Download the linked values shown in an unsaved presentation view. Requires expectedRevision and returns a private inline download instead of a saved export.",
 				),
@@ -633,6 +636,7 @@ export const outputsContract = oc.router({
 				/** The output revision the export rendered. */
 				revision: z.number().int().positive(),
 				sizeBytes: z.number().int().nonnegative(),
+				commentCounts: WordExportCommentCountsSchema.optional(),
 				url: z.string().describe("Download with an organization bearer token"),
 				inline: z
 					.object({

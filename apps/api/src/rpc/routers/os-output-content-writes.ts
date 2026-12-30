@@ -145,7 +145,7 @@ function initialWordComments(
 	if (content.kind !== "document")
 		throw createError(ErrorCodes.BAD_REQUEST, "Word comments need a document.");
 	const text = passageTextOf(content.richText);
-	return imports.map((review) => {
+	return imports.flatMap((review) => {
 		const end = review.start + review.text.length;
 		if (!text.startsWith(review.text, review.start))
 			throw createError(
@@ -153,16 +153,32 @@ function initialWordComments(
 				"A Word comment does not match the text at its imported position.",
 			);
 		const id = crypto.randomUUID();
-		return {
-			...scope,
-			id,
-			threadId: id,
-			authorType: "imported_word",
-			authorId: review.authorName,
-			body: review.body,
-			anchor: { kind: "text", passage: passageAt(text, review.start, end) },
-			anchorRevision: 1,
-		};
+		const rows: NewOutputCommentRow[] = [
+			{
+				...scope,
+				id,
+				threadId: id,
+				authorType: "imported_word",
+				authorId: review.authorName,
+				body: review.body,
+				createdAt: review.createdAt ?? scope.createdAt,
+				anchor: { kind: "text", passage: passageAt(text, review.start, end) },
+				anchorRevision: 1,
+			},
+		];
+		for (const reply of review.replies ?? [])
+			rows.push({
+				...scope,
+				id: crypto.randomUUID(),
+				threadId: id,
+				authorType: "imported_word",
+				authorId: reply.authorName,
+				body: reply.body,
+				createdAt: reply.createdAt ?? scope.createdAt,
+				anchor: null,
+				anchorRevision: 1,
+			});
+		return rows;
 	});
 }
 

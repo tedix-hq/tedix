@@ -115,6 +115,7 @@ export function parseWorkspaceFileAction(
 		folderPath,
 		pinned,
 		format,
+		includeComments: fields.includeComments,
 		...copy,
 	});
 }

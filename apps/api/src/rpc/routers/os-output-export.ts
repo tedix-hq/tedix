@@ -8,7 +8,7 @@ import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-lim
 import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
 import { withSlideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
-import { implement } from "@orpc/server";
+import { call, implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
 	type OsOutputExportFormat,
@@ -38,6 +38,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { outputsListComments } from "./os-output-comments";
 import { requireSharedOutput } from "./workspace-guards";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 
@@ -164,6 +165,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 				`${input.format} export applies to ${applicableKinds.join(", ")} outputs; this output is a ${output.kind}`,
 			);
 		}
+		if (input.includeComments && input.format !== "docx")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Comments can only be included in Word exports.",
+			);
 		const revisionRow = await requireCurrentOutputRevision(context, output);
 		const revision = mapOsOutputRevisionRow(revisionRow);
 		if (
@@ -275,7 +281,30 @@ export const outputsExport = authorOs.outputs.export.handler(
 		let bytes: Uint8Array;
 		let extension: string = input.format === "markdown" ? "md" : input.format;
 		let contentType: string = EXPORT_CONTENT_TYPES[input.format];
-		if (input.format === "pdf" || input.format === "png") {
+		let commentCounts: { included: number; skipped: number } | undefined;
+		if (input.includeComments && revision.content.kind === "document") {
+			const { threads } = await call(
+				outputsListComments,
+				{ outputId: output.id, resolved: false },
+				{ context },
+			);
+			const current = await requireSharedOutput(context, output.id, "comment");
+			if (
+				current.currentRevisionId !== revisionRow.id ||
+				current.workspaceId !== output.workspaceId
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"The saved revision changed. Reload before exporting.",
+				);
+			const content = await inlineOsOutputAssets(revision.content, readAsset);
+			const { buildDocx } = await import("../../lib/ooxml/docx");
+			({ bytes, commentCounts } = await buildDocx(
+				content,
+				output.title,
+				threads,
+			));
+		} else if (input.format === "pdf" || input.format === "png") {
 			bytes = await renderExportBytes(
 				context,
 				output,
@@ -369,7 +398,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 		// A copy with the header is a different file from the plain export of
 		// the same revision, so neither replaces the other.
 		const headerSuffix = revisionHeader ? "-header" : "";
-		const file = `rev-${revision.revision}${tabSuffix}${headerSuffix}.${extension}`;
+		// Comments can change independently of the saved revision.
+		const suffix = commentCounts
+			? `-comments-${crypto.randomUUID()}`
+			: headerSuffix;
+		const file = `rev-${revision.revision}${tabSuffix}${suffix}.${extension}`;
 		// An open view can contain values visible only to this caller. Never
 		// replace the shared export for a saved revision with those values.
 		if (input.linkedSheetView)
@@ -397,6 +430,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 		});
 		return {
 			key,
+			...(commentCounts ? { commentCounts } : {}),
 			format: input.format,
 			revision: revision.revision,
 			sizeBytes: bytes.byteLength,

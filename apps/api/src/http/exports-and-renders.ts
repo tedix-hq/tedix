@@ -260,6 +260,7 @@ export function registerExportsAndRenders(
 			!(await authorizeOsOutputExportRecipient(c.req.raw, c.env, {
 				organizationId: orgId,
 				accessEnvelope,
+				...(file.withComments ? { commentOutputId: outputId } : {}),
 			}))
 		) {
 			return c.text("Forbidden", 403);

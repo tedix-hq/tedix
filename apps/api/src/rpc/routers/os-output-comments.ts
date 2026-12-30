@@ -68,7 +68,10 @@ const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
 
 /** Comments quote the file, so reading them needs what reading the file does. */
-async function requireReadableOutput(context: BaseContext, outputId: string) {
+export async function requireReadableOutput(
+	context: BaseContext,
+	outputId: string,
+) {
 	const output = await requireSharedOutput(context, outputId, "comment");
 	const revision =
 		output.currentRevisionId && output.workspaceId
@@ -210,9 +213,13 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 					resolvedById: row.resolvedById,
 					comments: [],
 				});
+		}
+		for (const row of rows) {
+			const thread = threads.get(row.threadId);
+			if (!thread) continue;
 			const { authorType } = row;
 			const imported = authorType === "imported_word";
-			threads.get(row.threadId)?.comments.push({
+			const comment = {
 				id: row.id,
 				authorType,
 				authorId: imported ? row.id : row.authorId,
@@ -223,7 +230,9 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 				body: row.body,
 				createdAt: row.createdAt,
 				...(me && wrote(row, me) ? { own: true as const } : {}),
-			});
+			};
+			if (row.id === row.threadId) thread.comments.unshift(comment);
+			else thread.comments.push(comment);
 		}
 		return {
 			threads: [...threads.values()],

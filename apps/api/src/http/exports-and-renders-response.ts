@@ -47,9 +47,18 @@ type ExportFilename = {
 	name: string;
 	revision: string;
 	extension: keyof typeof exportContentTypes;
+	withComments?: true;
 };
 
 export function parseExportFilename(name: string): ExportFilename | null {
+	const review = /^rev-(\d+)-comments-[a-f0-9-]{36}\.docx$/.exec(name);
+	if (review)
+		return {
+			name,
+			revision: review[1]!,
+			extension: "docx",
+			withComments: true,
+		};
 	const match =
 		/^rev-(\d+)(?:-tab-\d+)?(?:-header)?\.(pdf|png|xlsx|docx|pptx|md|html|csv|zip)$/.exec(
 			name,
@@ -79,7 +88,7 @@ export function exportResponse(
 	// RFC 5987 encoding lets "rev-6.xlsx" be saved as "Budget (rev 6).xlsx".
 	const named = title
 		? `; filename*=UTF-8''${encodeURIComponent(
-				`${title} (rev ${revision})${name.slice(`rev-${revision}`.length)}`,
+				`${title} (rev ${revision})${file.withComments ? " with comments.docx" : name.slice(`rev-${revision}`.length)}`,
 			).replace(
 				/['()*]/g,
 				(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,

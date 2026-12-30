@@ -23,6 +23,7 @@ import {
 } from "@/components/save-to-drive";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { osApi, OS_API_URL } from "@/lib/api";
+import { wordExportCommentNotice } from "@/lib/word-export-comment-notice";
 import { errorMessage } from "@/lib/orpc-error";
 
 /**
@@ -43,6 +44,7 @@ type ExportRequest = {
 	format: OsOutputExportFormat;
 	sheetId?: string;
 	revisionHeader?: boolean;
+	includeComments?: boolean;
 };
 
 /** The format a file opens in on a drive: its office format. */
@@ -106,12 +108,18 @@ export function OutputExportButtons({
 	phoneActions?: ReactNode;
 }) {
 	const exportOutput = useMutation({
-		mutationFn: ({ format, sheetId, revisionHeader }: ExportRequest) =>
+		mutationFn: ({
+			format,
+			sheetId,
+			revisionHeader,
+			includeComments,
+		}: ExportRequest) =>
 			osApi.osWorkspaces.outputs.export({
 				outputId,
 				format,
 				...(sheetId ? { sheetId } : {}),
 				...(revisionHeader ? { revisionHeader } : {}),
+				...(includeComments ? { includeComments } : {}),
 			}),
 		onSuccess: (result) => {
 			const exportUrl = new URL(result.url);
@@ -182,6 +190,16 @@ export function OutputExportButtons({
 							{FORMAT_LABELS[format] ?? format.toUpperCase()}
 						</DropdownMenuItem>
 					))}
+					{kind === "document" && (
+						<DropdownMenuItem
+							disabled={exportOutput.isPending}
+							onClick={() =>
+								exportOutput.mutate({ format: "docx", includeComments: true })
+							}
+						>
+							Word with comments (.docx)
+						</DropdownMenuItem>
+					)}
 					{kind === "document" || kind === "sheet" ? (
 						<DropdownMenuItem
 							disabled={exportOutput.isPending}
@@ -229,6 +247,11 @@ export function OutputExportButtons({
 					Exporting {activeFormat.toUpperCase()}
 				</span>
 			) : null}
+			{exportOutput.data?.commentCounts && (
+				<span role="status">
+					{wordExportCommentNotice(exportOutput.data.commentCounts)}
+				</span>
+			)}
 			{exportOutput.isError ? (
 				<span
 					className={

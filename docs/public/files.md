@@ -249,8 +249,8 @@ several equal rows is deleted.
 Everyone who can open the file in its workspace sees its comments, and so do
 people you share the file with as **Can comment** or **Can edit**. People
 with an organization role that can only read cannot write or resolve them.
-Comments are not part of the file: they never appear in read-only links,
-exports or print.
+Comments stay out of read-only links, print and standard exports. To include
+open comments in a Word download, choose **Word with comments**.
 
 ## Color cells by their value
 
@@ -487,6 +487,12 @@ a format. In a sheet, choose **Download**. The formats depend on the type:
 | Sheet     | PDF, PNG, Excel (.xlsx), CSV (all sheets), one CSV per sheet when there are several, and PDF with title and revision |
 | Slides    | PDF, PNG, PowerPoint (.pptx), HTML                                                                                   |
 | Video     | PDF, PNG                                                                                                             |
+
+Choose **Word with comments** only when you want the reader to see your open
+comments and replies. The download reports how many threads it included and
+how many it skipped because it could not place them on the text. If you upload
+the Word file and make an editable copy, its open comments come with it.
+A standard Word download leaves comments out.
 
 When a drive is connected to your account, the Export menu also lists it.
 Choosing it saves a copy of a document, sheet or slide to that drive in its

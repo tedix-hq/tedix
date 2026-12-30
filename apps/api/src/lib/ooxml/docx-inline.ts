@@ -170,58 +170,65 @@ export function inlineRuns(
 					{ ...within, ...inlineChange(node) },
 					assets,
 				);
-			if (node.type === "hardBreak") return tracked("<w:r><w:br/></w:r>");
-			if (node.type === "inlineImage")
-				return tracked(imageRunXml(node, assets));
-			if (node.type === "footnoteReference") {
-				const text = node.attrs?.text;
-				if (typeof text !== "string") return "";
-				const id = assets.footnotes.push(text);
-				return tracked(
-					`<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`,
-				);
-			}
-			if (typeof node.text === "string") {
-				const format = node.marks?.find(({ type }) => type === "suggestFormat")
-					?.attrs as (Suggester & { was: string }) | undefined;
-				const words = tracked(
-					runXml(
-						node.text,
-						runFormat(node.marks),
-						changedFormat(
-							"rPr",
-							format,
-							format ? runProperties(runFormat(JSON.parse(format.was))) : "",
-							assets,
-						),
-					),
-				);
-				const field = node.marks?.find(({ type }) => type === FIELD_MARK);
-				const run = field
-					? fieldXml(
-							node.text,
-							field.attrs?.kind,
-							runProperties(runFormat(node.marks)),
-							words,
-							assets,
-						)
-					: words;
-				const href = node.marks?.find((mark) => mark.type === "link")?.attrs
-					?.href;
-				if (typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href)) {
-					const id = `link${assets.links.length + 1}`;
-					assets.links.push({
-						id,
-						type: `${REL_NS}/hyperlink`,
-						target: href,
-						mode: "External",
-					});
-					return `<w:hyperlink r:id="${id}">${run}</w:hyperlink>`;
+			return commentedRun(assets, node, (from, to) => {
+				if (node.type === "hardBreak") return tracked("<w:r><w:br/></w:r>");
+				if (node.type === "inlineImage")
+					return tracked(imageRunXml(node, assets));
+				if (node.type === "footnoteReference") {
+					const text = node.attrs?.text;
+					if (typeof text !== "string") return "";
+					const id = assets.footnotes.push(text);
+					return tracked(
+						`<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`,
+					);
 				}
-				return run;
-			}
-			// An unexpected inline wrapper still contributes its text.
-			return inlineRuns(node.content, assets, within);
+				if (typeof node.text === "string") {
+					const format = node.marks?.find(
+						({ type }) => type === "suggestFormat",
+					)?.attrs as (Suggester & { was: string }) | undefined;
+					const text = node.text.slice(from, to);
+					const words = tracked(
+						runXml(
+							text,
+							runFormat(node.marks),
+							changedFormat(
+								"rPr",
+								format,
+								format ? runProperties(runFormat(JSON.parse(format.was))) : "",
+								assets,
+							),
+						),
+					);
+					const field = node.marks?.find(({ type }) => type === FIELD_MARK);
+					const run = field
+						? fieldXml(
+								node.text,
+								field.attrs?.kind,
+								runProperties(runFormat(node.marks)),
+								words,
+								assets,
+							)
+						: words;
+					const href = node.marks?.find((mark) => mark.type === "link")?.attrs
+						?.href;
+					if (
+						typeof href === "string" &&
+						/^(https?:\/\/|mailto:)/i.test(href)
+					) {
+						const id = `link${assets.links.length + 1}`;
+						assets.links.push({
+							id,
+							type: `${REL_NS}/hyperlink`,
+							target: href,
+							mode: "External",
+						});
+						return `<w:hyperlink r:id="${id}">${run}</w:hyperlink>`;
+					}
+					return run;
+				}
+				// An unexpected inline wrapper still contributes its text.
+				return inlineRuns(node.content, assets, within);
+			});
 		})
 		.join("");
 }
@@ -234,4 +241,22 @@ export function checkboxXml(id: number, checked: boolean): string {
 		`</w14:checkbox></w:sdtPr><w:sdtContent>${runXml(checked ? "☑" : "☐", { fontFamily: "Segoe UI Symbol" })}</w:sdtContent></w:sdt>` +
 		runXml(" ")
 	);
+}
+
+export function commentedRun(
+	assets: DocumentAssets,
+	node: OsRichTextNode,
+	render: (from: number, to: number) => string,
+	from = 0,
+	to = node.text?.length ?? 1,
+): string {
+	let xml = "";
+	let at = from;
+	for (const boundary of assets.commentBoundaries?.get(node) ?? []) {
+		if (boundary.offset < from || boundary.offset > to) continue;
+		if (at < boundary.offset) xml += render(at, boundary.offset);
+		xml += boundary.xml;
+		at = boundary.offset;
+	}
+	return xml + (at < to ? render(at, to) : "");
 }

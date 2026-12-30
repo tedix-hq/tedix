@@ -49,7 +49,7 @@ export async function buildOsOutputOfficeExport(
 		if (content.kind !== "document") {
 			throw new Error(`docx export needs a document body, got ${content.kind}`);
 		}
-		return buildDocx(content, title);
+		return (await buildDocx(content, title)).bytes;
 	}
 	if (content.kind !== "presentation") {
 		throw new Error(

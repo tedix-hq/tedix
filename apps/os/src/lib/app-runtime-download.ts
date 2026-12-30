@@ -141,6 +141,8 @@ export async function exportOutput(
 		linkedSheetView?.success === false ||
 		(args.revisionHeader !== undefined &&
 			typeof args.revisionHeader !== "boolean") ||
+		(args.includeComments !== undefined &&
+			typeof args.includeComments !== "boolean") ||
 		!Number.isInteger(args.expectedRevision) ||
 		Number(args.expectedRevision) < 1 ||
 		(args.sheetId !== undefined &&
@@ -167,6 +169,7 @@ export async function exportOutput(
 			outputId,
 			format: format.data,
 			...(args.revisionHeader === true ? { revisionHeader: true } : {}),
+			...(args.includeComments === true ? { includeComments: true } : {}),
 			expectedRevision: Number(args.expectedRevision),
 			...(typeof args.sheetId === "string" ? { sheetId: args.sheetId } : {}),
 			...(linkedSheetView?.success

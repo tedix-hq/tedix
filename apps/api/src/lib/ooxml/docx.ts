@@ -9,10 +9,12 @@
  * fallback for headless and agent-authored documents that never grew one.
  */
 
+import type { OsOutputCommentThread } from "@tedix/api-contract/schemas/os-output-comments";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
 import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
+import { commentParts } from "./docx-comments";
 import { wordChanges } from "./docx-changes";
 import { paragraphXml, richTextParagraphs } from "./docx-blocks";
 import { FIELD_MARK, inlineRuns, runXml } from "./docx-inline";
@@ -30,14 +32,20 @@ import { createZip, relationships, xmlPart } from "./zip";
 const withWordFields = (content: OsRichTextNode[]) =>
 	readableDocument(
 		{ richText: { type: "doc", content } },
-		{ mark: ({ kind }) => ({ type: FIELD_MARK, attrs: { kind } }) },
+		{
+			mark: ({ kind }, source) => ({
+				type: FIELD_MARK,
+				attrs: { kind, source },
+			}),
+		},
 	).richText.content;
 
 /** Build the `.docx` bytes for a document output's current revision. */
 export async function buildDocx(
 	content: DocumentContent,
 	title: string,
-): Promise<Uint8Array> {
+	threads?: readonly OsOutputCommentThread[],
+) {
 	const size = pageSize(content.appearance);
 	const assets: DocumentAssets = {
 		checkboxCount: 0,
@@ -50,9 +58,8 @@ export async function buildDocx(
 		changes: new Map(),
 		changeCount: 0,
 	};
-	const text = withWordFields(
-		(content.richText ?? richTextFromBlocks(content.blocks)).content,
-	);
+	const source = content.richText ?? richTextFromBlocks(content.blocks);
+	const text = withWordFields(source.content);
 	let rich = text;
 	if (content.suggested) {
 		// Loaded when needed: most documents have no open suggestions.
@@ -60,6 +67,8 @@ export async function buildDocx(
 		rich = withWordFields(withOpenSuggestions(content).content);
 		assets.changes = wordChanges(rich);
 	}
+	const comments = threads && commentParts(source, rich, threads, assets);
+	assets.commentBoundaries = comments?.boundaries;
 	assets.contents = documentContents(rich);
 	const body = rich.flatMap((node, index) =>
 		richTextParagraphs(
@@ -121,7 +130,7 @@ export async function buildDocx(
 			)
 		: undefined;
 
-	return createZip([
+	const bytes = await createZip([
 		xmlPart(
 			"[Content_Types].xml",
 			'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -138,6 +147,7 @@ export async function buildDocx(
 				(footnotes
 					? '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>'
 					: "") +
+				(comments?.contentTypes ?? "") +
 				contentTypes +
 				"</Types>",
 		),
@@ -166,6 +176,7 @@ export async function buildDocx(
 							},
 						]
 					: []),
+				...(comments?.links ?? []),
 				...links,
 				...assets.links,
 			]),
@@ -173,7 +184,9 @@ export async function buildDocx(
 		xmlPart("word/styles.xml", stylesXml(content)),
 		xmlPart("word/numbering.xml", numberingXml(assets.orderedLists)),
 		...(footnotes ? [footnotes] : []),
+		...(comments?.parts ?? []),
 		...parts,
 		...assets.images,
 	]);
+	return { bytes, commentCounts: comments?.counts };
 }

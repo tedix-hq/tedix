@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+	includeWordComments,
+	type WordExportCommentCounts,
+} from "./os-output-comments";
+import {
 	OsOutputExportFormatSchema,
 	OsOutputFolderPathSchema,
 } from "./os-output-content";
@@ -72,6 +76,7 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("export"),
 		id,
 		format: OsOutputExportFormatSchema,
+		includeComments: includeWordComments,
 	}),
 	// Folders belong to the workspace the chat is in.
 	z.object({
@@ -146,6 +151,7 @@ export interface WorkspaceFileActionResult {
 	undo?: WorkspaceFileUndo;
 	/** Same-origin link to an exported file. */
 	download?: string;
+	commentCounts?: WordExportCommentCounts;
 	/** Fields of the template that got no value and still stand in the copy. */
 	openFields?: string[];
 	/** How many files a folder change moved. */

@@ -78,7 +78,7 @@ type Mark = NonNullable<OsRichTextNode["marks"]>[number];
 function fillLine(
 	line: OsRichTextNode,
 	values: Map<string, string>,
-	markOf?: (name: string) => Mark | undefined,
+	markOf?: (name: string, source: string) => Mark | undefined,
 ) {
 	const matches = [...lineText(line.content!).matchAll(DOCUMENT_FIELD)].filter(
 		([, name]) => values.has(key(name!)),
@@ -87,7 +87,7 @@ function fillLine(
 		const from = match.index;
 		const to = from + match[0].length;
 		const value = values.get(key(match[1]!))!;
-		const mark = markOf?.(match[1]!);
+		const mark = markOf?.(match[1]!, match[0]);
 		let at = 0;
 		let written = false;
 		line.content = line.content!.flatMap((node) => {
@@ -169,7 +169,10 @@ export function readableDocument<
 	T extends Partial<
 		Pick<DocumentContent, "richText" | "suggested" | "appearance" | "blocks">
 	>,
->(content: T, { mark }: { mark?: (field: DocumentField) => Mark } = {}): T {
+>(
+	content: T,
+	{ mark }: { mark?: (field: DocumentField, source: string) => Mark } = {},
+): T {
 	const fields = new Map(
 		[
 			...(content.suggested
@@ -183,7 +186,11 @@ export function readableDocument<
 	const next = structuredClone(content);
 	for (const text of [next.richText, next.suggested])
 		visitLines(text?.content ?? [], (line) =>
-			fillLine(line, names, mark && ((name) => mark(fields.get(key(name))!))),
+			fillLine(
+				line,
+				names,
+				mark && ((name, source) => mark(fields.get(key(name))!, source)),
+			),
 		);
 	if (next.richText && next.blocks)
 		next.blocks = blocksFromRichText(next.richText);

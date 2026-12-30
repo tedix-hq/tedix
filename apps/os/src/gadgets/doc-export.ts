@@ -3,6 +3,8 @@ import {
 	readableDocument,
 } from "@tedix/api-contract/utils/os-document-template";
 import { listOutputImageSources } from "@tedix/api-contract/utils/os-output-assets";
+import { wordExportCommentNotice } from "../lib/word-export-comment-notice";
+import type { WordExportCommentCounts } from "@tedix/api-contract/schemas/os-output-comments";
 import { savedText } from "@tedix/document-model/saved";
 import { hasSuggestions } from "@tedix/document-model/suggestion-marks";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
@@ -28,7 +30,7 @@ export function createDocExport(context: {
 	async function exportAs(
 		format: string,
 		name: string,
-		revisionHeader = false,
+		options: { revisionHeader?: boolean; includeComments?: boolean } = {},
 	) {
 		if (!context.loaded || !context.available) return;
 		const emptyFields = () => {
@@ -90,14 +92,16 @@ export function createDocExport(context: {
 				);
 				return;
 			}
-			await bridge.call("app.exportOutput", {
+			const result = await bridge.call<
+				{ commentCounts?: WordExportCommentCounts } | undefined
+			>("app.exportOutput", {
 				slot,
 				format,
-				...(revisionHeader ? { revisionHeader: true } : {}),
+				...options,
 				expectedRevision: context.loaded.revision.revision,
 			});
 			say(
-				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${
+				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${result?.commentCounts ? ` ${wordExportCommentNotice(result.commentCounts)}` : ""}${
 					format === "docx" &&
 					context.editor &&
 					hasSuggestions(context.editor.state.doc)
@@ -113,8 +117,9 @@ export function createDocExport(context: {
 		[
 			["md", "Markdown"],
 			["docx", "Word"],
+			["docx", "Word with comments", { includeComments: true }],
 			["pdf", "PDF"],
-			["pdf", "PDF with title and revision", true],
+			["pdf", "PDF with title and revision", { revisionHeader: true }],
 			["html", "HTML"],
 			["png", "PNG"],
 		] as const

@@ -1604,16 +1604,16 @@ describe("outputs", () => {
 		});
 		if (imported.kind !== "document") throw new Error("Expected a document");
 		const [first, second, third] = imported.blocks;
-		expect(first).not.toHaveProperty("comments");
-		expect(third).not.toHaveProperty("comments");
-		expect(second).toHaveProperty("comments", [
+		expect(first).not.toHaveProperty("parts");
+		expect(third).not.toHaveProperty("parts");
+		expect(second).toHaveProperty("parts", [
 			{
-				authorName: "Alex Reed",
-				body: question,
-				from: 0,
-				to: passage.length,
-				sourceText: passage,
+				type: "commentBoundary",
+				id: "2",
+				review: { authorName: "Alex Reed", body: question },
 			},
+			{ type: "text", text: passage },
+			{ type: "commentBoundary", id: "2" },
 		]);
 
 		const { db, engine } = c.env;
@@ -1677,6 +1677,44 @@ describe("outputs", () => {
 				},
 			],
 		});
+		c.env.R2_BUCKET = workerEnv.R2_BUCKET;
+		const plain = await c.org1.outputs.export({ outputId, format: "docx" });
+		const review = await c.org1.outputs.export({
+			outputId,
+			format: "docx",
+			includeComments: true,
+		});
+		expect(review.key).not.toBe(plain.key);
+		expect(review.commentCounts).toEqual({ included: 2, skipped: 0 });
+		const partsOf = async (key: string) =>
+			unzipSync(
+				new Uint8Array(
+					await (await workerEnv.R2_BUCKET.get(key))!.arrayBuffer(),
+				),
+			);
+		expect(await partsOf(plain.key)).not.toHaveProperty("word/comments.xml");
+		expect((await partsOf(review.key))["word/comments.xml"]).toBeDefined();
+		await expect(
+			c.org1.outputs.export({
+				outputId,
+				format: "html",
+				includeComments: true,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const writeOnly = workspaceClient({
+			context: apiKeyContext({
+				env: c.env,
+				organizationId: "org-1",
+				scopes: ["apps:write"],
+			}),
+		});
+		await expect(
+			writeOnly.outputs.export({
+				outputId,
+				format: "docx",
+				includeComments: true,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			c.org1.outputs.deleteComment({ outputId, commentId: thread!.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });

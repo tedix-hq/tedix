@@ -302,6 +302,7 @@ export async function workspaceFileAction(
 	let item: WorkspaceFileState;
 	let openFields: string[] | undefined;
 	let download: string | undefined;
+	let commentCounts: WorkspaceFileActionResult["commentCounts"];
 	switch (action.kind) {
 		case "output": {
 			const args = { outputId: id };
@@ -385,11 +386,17 @@ export async function workspaceFileAction(
 						await import("../rpc/routers/os-output-export");
 					const file = await call(
 						outputsExport,
-						{ ...args, format: action.format },
+						{
+							...args,
+							format: action.format,
+							includeComments: action.includeComments,
+							expectedWorkspaceId: sourceId,
+						},
 						rpc,
 					);
 					// The OS origin proxies `/api/*` with the person's session.
 					download = `/api${new URL(file.url).pathname}`;
+					commentCounts = file.commentCounts;
 					item = before;
 					break;
 				}
@@ -470,6 +477,7 @@ export async function workspaceFileAction(
 		item,
 		...(openFields && { openFields }),
 		...(download ? { download } : {}),
+		...(commentCounts ? { commentCounts } : {}),
 		...(undo ? { undo: { action: undo, expected: item } } : {}),
 	};
 }

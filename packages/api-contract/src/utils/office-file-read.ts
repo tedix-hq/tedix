@@ -13,6 +13,7 @@
  */
 
 import type { OfficeColorRule } from "./office-xlsx-color-rules";
+import type { WordCommentReview } from "../schemas/os-output-comments";
 import type { OsDocumentAppearance } from "../schemas/os-output-document";
 import type {
 	OsWorkbookCellFormat,
@@ -114,6 +115,7 @@ export type OfficeWordPart = { change?: OfficeWordChange } & (
 			/** The text is the name of an empty template field of this kind. */
 			field?: DocumentField["kind"];
 	  }
+	| { type: "commentBoundary"; id: string; review?: WordCommentReview }
 	| { type: "footnote"; text: string }
 	| { type: "pageBreak" }
 	| { type: "picture"; picture: OfficePicture }
@@ -123,7 +125,6 @@ export type OfficeWordPart = { change?: OfficeWordChange } & (
 export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 	| ({
 			parts?: OfficeWordPart[];
-			comments?: OfficeWordComment[];
 			align?: "center" | "right" | "justify";
 			/** Word's "Caption" style. */
 			caption?: true;
@@ -142,7 +143,6 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			type: "tableOfContents";
 			text: string;
 			parts?: undefined;
-			comments?: undefined;
 	  }
 	| {
 			type: "table";
@@ -163,15 +163,6 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			}>;
 	  }
 );
-
-export interface OfficeWordComment {
-	authorName: string;
-	body: string;
-	from: number;
-	to: number;
-	/** Paragraph text in which the range was read. */
-	sourceText: string;
-}
 
 export interface OfficeSlide {
 	title: string;

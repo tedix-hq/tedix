@@ -175,14 +175,15 @@ it("shows both versions of tracked changes and copies them as open suggestions",
 	const reviewedLimit = (limit: string) => ({
 		type: "paragraph" as const,
 		text: `Release limit: ${limit}`,
-		comments: [
+		parts: [
+			{ type: "text" as const, text: "Release limit: " },
 			{
-				authorName: "Alex Reed",
-				body: "Check this amount.",
-				from: 15,
-				to: 20,
-				sourceText: `Release limit: ${limit}`,
+				type: "commentBoundary" as const,
+				id: "1",
+				review: { authorName: "Alex Reed", body: "Check this amount." },
 			},
+			{ type: "text" as const, text: limit },
+			{ type: "commentBoundary" as const, id: "1" },
 		],
 	});
 	const swap = (before: string, after: string) => [
@@ -359,14 +360,17 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			{
 				type: "paragraph",
 				text: "Meeting notes",
-				comments: [
+				parts: [
 					{
-						authorName: "Alex Reed",
-						body: "Can Mia verify the north dock?",
-						from: 0,
-						to: 13,
-						sourceText: "Meeting notes",
+						type: "commentBoundary",
+						id: "1",
+						review: {
+							authorName: "Alex Reed",
+							body: "Can Mia verify the north dock?",
+						},
 					},
+					{ type: "text", text: "Meeting notes" },
+					{ type: "commentBoundary", id: "1" },
 				],
 			},
 		],
@@ -416,7 +420,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		);
 		expect(notice?.textContent).toContain("fonts and table styles");
 		expect(notice?.textContent).toContain(
-			"Comments aren’t included in Word exports.",
+			"Choose Word with comments to include open comments in a Word export.",
 		);
 		expect(notice?.textContent).toContain(
 			"The copy keeps the text but leaves out 1 link within this file and 2 links with unsupported or missing addresses.",

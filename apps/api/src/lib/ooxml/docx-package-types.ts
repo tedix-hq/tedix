@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import type { documentContents } from "@tedix/api-contract/utils/os-document-contents";
+import type { CommentBoundaries } from "./docx-comments";
 import type { WordChanges } from "./docx-changes";
 import type { relationships, ZipEntry } from "./zip";
 
@@ -20,6 +21,7 @@ export interface DocumentAssets {
 	/** Tracked changes, and how many are written so far: each has an id. */
 	changes: Map<OsRichTextNode, WordChanges>;
 	changeCount: number;
+	commentBoundaries?: CommentBoundaries;
 }
 
 export const WORD_NS =

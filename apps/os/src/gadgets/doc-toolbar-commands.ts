@@ -355,9 +355,9 @@ export function buildDocToolbarCommands(
 		note.textContent = "Read only";
 		toolbar.append(note);
 	}
-	for (const [format, name, revisionHeader] of exports)
+	for (const [format, name, options] of exports)
 		button(menu, `Export as ${name}`, undefined, () =>
-			exportAs(format, name, revisionHeader),
+			exportAs(format, name, options),
 		);
 	// Exporting and the menu itself also work for someone who can only read.
 	buttons.splice(-exports.length);

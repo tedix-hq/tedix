@@ -49,9 +49,10 @@ const request = (
 	headers: Record<string, string> = {
 		Authorization: "Bearer tedix-local-demo",
 	},
+	file = "rev-2.docx",
 ) =>
 	worker.fetch(
-		new Request("http://api/os-exports/output-1/rev-2.docx", { headers }),
+		new Request(`http://api/os-exports/output-1/${file}`, { headers }),
 		{ ...env, ...overrides } as unknown as CloudflareEnv,
 		{} as ExecutionContext,
 	);
@@ -93,6 +94,24 @@ describe("authenticated output exports", () => {
 			expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		},
 	);
+	it("checks comment access before serving a comment-bearing Word download", async () => {
+		const file = "rev-2-comments-10000000-0000-4000-8000-000000000001.docx";
+		expect((await request({}, {}, file)).status).toBe(401);
+		mocks.authorize.mockResolvedValueOnce(false);
+		expect((await request({}, undefined, file)).status).toBe(403);
+		expect(mocks.authorize).toHaveBeenLastCalledWith(
+			expect.any(Request),
+			expect.anything(),
+			expect.objectContaining({ commentOutputId: "output-1" }),
+		);
+		expect(mocks.object).not.toHaveBeenCalled();
+		expect(await (await request({}, undefined, file)).text()).toBe(
+			"docx-bytes",
+		);
+		expect(mocks.object).toHaveBeenCalledWith(
+			`os-exports/local-org/output-1/${file}`,
+		);
+	});
 	it("denies retained export bytes after source access is revoked", async () => {
 		mocks.authorize.mockResolvedValue(false);
 		expect((await request()).status).toBe(403);
