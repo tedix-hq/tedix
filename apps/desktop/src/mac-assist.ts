@@ -61,11 +61,11 @@ import {
 } from "./mac-control";
 import {
 	acceptsControl,
+	arrived,
 	followUps,
 	nextInSequence,
 	sameTargets,
 	type Sequence,
-	type SequenceStep,
 } from "./mac-sequence";
 import {
 	readLines,
@@ -1364,9 +1364,14 @@ export function createMacAssist(
 						inspected: string;
 				  }
 				| undefined;
+			// Follow-ups can arrive from Tedix Cloud after the step before them
+			// was reviewed and sent. They still belong to that ticket only.
+			const due =
+				waiting && stepwise && !first ? await arrived(waiting) : undefined;
+			if (signal.aborted || command.revision !== revision) return;
 			const turn =
-				waiting && stepwise && !first
-					? nextInSequence(waiting, {
+				due && listed
+					? nextInSequence(due, {
 							taskId: command.input.taskId,
 							revision,
 							time: Date.now(),
@@ -1378,7 +1383,7 @@ export function createMacAssist(
 							height: seen.height,
 						})
 					: undefined;
-			if (waiting && turn) {
+			if (due && turn) {
 				// Require unchanged targets in the new picture and a
 				// control the helper can name that is not part of a dialog.
 				const placed = selected
@@ -1386,7 +1391,7 @@ export function createMacAssist(
 					: turn.action;
 				const inspected =
 					placed &&
-					sameTargets(turn.action, waiting.frame, seen.frame as string, bitmap)
+					sameTargets(turn.action, due.frame, seen.frame as string, bitmap)
 						? await input
 								.inspect(
 									placed,
@@ -1399,16 +1404,13 @@ export function createMacAssist(
 						: undefined;
 				if (signal.aborted) return;
 				const identity = inspected?.split("\n")[0];
-				if (
-					inspected &&
-					acceptsControl(turn, identity, waiting.sent?.fingerprint)
-				)
+				if (inspected && acceptsControl(turn, identity, due.sent?.fingerprint))
 					queued = {
 						step: turn,
 						inspected,
 						rest: {
-							...waiting,
-							steps: waiting.steps.slice(1),
+							...due,
+							steps: due.steps.slice(1),
 							sent: undefined,
 						},
 					};
@@ -1734,16 +1736,19 @@ export function createMacAssist(
 			};
 			// What follows waits for this step. Not after a repeat, a dialog, an
 			// unnamed target or a switch to another window, where a new look is due.
-			const rest = queued
-				? queued.rest.steps
-				: stepwise &&
-					  (!ready || ready.preview.task === command.input.task.trim()) &&
-					  "then" in next &&
-					  Array.isArray(next.then)
-					? followUps(next.action, next.then as SequenceStep[])
-					: [];
+			// A new plan's follow-ups may still be arriving. They are bound to
+			// this ticket, picture and task now, whenever they come.
+			const planned = next.action;
+			const tail =
+				!queued &&
+				stepwise &&
+				(!ready || ready.preview.task === command.input.task.trim()) &&
+				"then" in next &&
+				next.then instanceof Promise
+					? next.then.then((then) => followUps(planned, then))
+					: undefined;
 			if (
-				rest.length &&
+				(queued?.rest.steps.length || tail) &&
 				!repeated &&
 				!destination &&
 				!launch &&
@@ -1761,7 +1766,8 @@ export function createMacAssist(
 					}),
 					ticket,
 					history: listed!.length,
-					steps: rest,
+					steps: queued?.rest.steps ?? [],
+					tail,
 				};
 			if (!grant) {
 				acting = false;

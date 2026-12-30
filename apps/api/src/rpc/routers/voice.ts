@@ -1,10 +1,14 @@
 import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
 import { fetchLedgerGatewayCompletion } from "../../services/ledger-gateway-completion";
+import { macStepRecords } from "../../services/mac-step-stream";
 import { createVoiceBilling } from "../../services/voice-billing";
 import { VoiceCreditRefusal } from "../../services/voice-credit-pricing";
 import { implement } from "@orpc/server";
 import { voiceContract } from "@tedix/api-contract/contracts/voice";
-import type { ScreenModel } from "@tedix/api-contract/utils/mac-control";
+import type {
+	ScreenContext,
+	ScreenModel,
+} from "@tedix/api-contract/utils/mac-control";
 import {
 	getTediById,
 	getTediByIdForOrganization,
@@ -55,66 +59,84 @@ async function authorizeSpokenReplySubject(
 	return { organizationId: tedi.organizationId, tediId: tedi.id };
 }
 
+/** Admits and starts one screen analysis for the signed-in person. */
+async function startMacPlan(
+	context: BaseContext & { organizationId: string },
+	screen: ScreenContext,
+	options: { stream?: boolean; signal?: AbortSignal } = {},
+): Promise<Response> {
+	if (context.authType !== "user" || !context.user?.sub)
+		throw createError(ErrorCodes.FORBIDDEN, "Sign in to Tedix on this Mac.");
+	const { organizationId, user } = context;
+	await requireUnrestrictedModelEgress(
+		context.db,
+		organizationId,
+		"Control Mac",
+		{ admitted: true },
+	);
+	const plan = (screenModel: ScreenModel) =>
+		fetchLedgerGatewayCompletion(context.env, {
+			screenModel,
+			organizationId,
+			userId: user.sub,
+			source: "control-mac",
+			billingSource: "kernel",
+			screen,
+			...options,
+		});
+	// Terra answers in less than half the time of Astra and found the same
+	// targets in a comparison of invented screens (29 Dec 2026).
+	let response = await plan("gpt-6.1-terra");
+	// A rate limit rejects the inference before any Mac action is proposed.
+	// Admit the second deployment separately against the same workspace policy.
+	if (response?.status === 429) {
+		await response.body?.cancel();
+		response = await plan("gpt-6.3-astra");
+	}
+	if (!response?.ok) {
+		await response?.body?.cancel();
+		if (response?.status === 429)
+			throw createError(
+				ErrorCodes.TOO_MANY_REQUESTS,
+				"Screen analysis is busy. Try again shortly.",
+			);
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Tedix Cloud could not read the screen.",
+		);
+	}
+	return response;
+}
+const noAction = () =>
+	createError(ErrorCodes.SERVICE_UNAVAILABLE, "No screen action returned.");
+
 export const voiceContractRouter = voiceOs.router({
+	// Desktop apps from before streamMacStep ask here.
 	planMacStep: authed.planMacStep
 		.use(AUTHZ.homeUse)
 		.use(withOrg)
 		.handler(async ({ context, input }) => {
-			if (context.authType !== "user" || !context.user?.sub)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Sign in to Tedix on this Mac.",
-				);
-			const { organizationId, user } = context;
-			await requireUnrestrictedModelEgress(
-				context.db,
-				organizationId,
-				"Control Mac",
-				{ admitted: true },
-			);
-			const plan = (screenModel: ScreenModel) =>
-				fetchLedgerGatewayCompletion(context.env, {
-					screenModel,
-					organizationId,
-					userId: user.sub,
-					source: "control-mac",
-					billingSource: "kernel",
-					screen: input,
-				});
-			// Terra answers in less than half the time of Astra and found the same
-			// targets in a comparison of invented screens (29 Dec 2026).
-			let response = await plan("gpt-6.1-terra");
-			// A rate limit rejects the inference before any Mac action is proposed.
-			// Admit the second deployment separately against the same workspace policy.
-			if (response?.status === 429) {
-				await response.body?.cancel();
-				response = await plan("gpt-6.3-astra");
-			}
-			if (!response?.ok) {
-				await response?.body?.cancel();
-				if (response?.status === 429)
-					throw createError(
-						ErrorCodes.TOO_MANY_REQUESTS,
-						"Screen analysis is busy. Try again shortly.",
-					);
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Tedix Cloud could not read the screen.",
-				);
-			}
+			const response = await startMacPlan(context, input);
 			const result = (await response.json()) as {
 				output?: { content?: { type: string; text: string }[] }[];
 			};
 			const step = result.output
 				?.flatMap((o) => o.content ?? [])
 				.find((c) => c.type === "output_text")?.text;
-			if (!step)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"No screen action returned.",
-				);
+			if (!step) throw noAction();
 			return { step };
 		}),
+	streamMacStep: authed.streamMacStep
+		.use(AUTHZ.homeUse)
+		.use(withOrg)
+		// Refusals and a busy model are answered before the stream opens.
+		.handler(async ({ context, input, signal }) =>
+			macStepRecords(
+				await startMacPlan(context, input, { stream: true, signal }),
+				Boolean(input.steps && !input.teach),
+				noAction,
+			),
+		),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {

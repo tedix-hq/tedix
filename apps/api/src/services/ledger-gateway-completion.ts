@@ -55,7 +55,14 @@ export async function fetchLedgerGatewayCompletion(
 		/** `<harness>:<session key>` of that session. */
 		sessionKey?: string;
 	} & (
-		| { screen: ScreenContext; screenModel: ScreenModel }
+		| {
+				screen: ScreenContext;
+				screenModel: ScreenModel;
+				/** Ask for the reply as server-sent events. */
+				stream?: boolean;
+				/** Ends the call when the person's request ends. */
+				signal?: AbortSignal;
+		  }
 		| { model: string; system: string; prompt: string }
 	),
 ): Promise<Response | null> {
@@ -68,7 +75,7 @@ export async function fetchLedgerGatewayCompletion(
 			: null;
 	const request =
 		"screen" in input
-			? screenRequest(input.screen, input.screenModel)
+			? screenRequest(input.screen, input.screenModel, input.stream)
 			: {
 					model: input.model,
 					instructions: input.system,
@@ -77,6 +84,11 @@ export async function fetchLedgerGatewayCompletion(
 					reasoning: { effort: "low" },
 				};
 	const body = JSON.stringify(request);
+	const timeout = AbortSignal.timeout(24_000);
+	const signal =
+		"screen" in input && input.signal
+			? AbortSignal.any([timeout, input.signal])
+			: timeout;
 	const admitted = await reserveKernelBilling(env, {
 		context: {
 			organizationId: input.organizationId,
@@ -99,13 +111,7 @@ export async function fetchLedgerGatewayCompletion(
 	});
 	const routed = kernelRegionalExecution(admitted);
 	if (routed && isDirectAzure(routed))
-		return fetchKernelDirectAzure(
-			env,
-			admitted,
-			routed,
-			body,
-			AbortSignal.timeout(24_000),
-		);
+		return fetchKernelDirectAzure(env, admitted, routed, body, signal);
 	if (!transport || !url) return null;
 	if (
 		routed &&
@@ -133,7 +139,7 @@ export async function fetchLedgerGatewayCompletion(
 			method: "POST",
 			headers,
 			body,
-			signal: AbortSignal.timeout(24_000),
+			signal,
 			// A redirect would carry the organization's key elsewhere.
 			...(routed ? { redirect: "manual" as const } : {}),
 		},

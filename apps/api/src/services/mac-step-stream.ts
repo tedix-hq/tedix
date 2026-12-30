@@ -1,0 +1,160 @@
+import { ScreenRecordSchema } from "@tedix/api-contract/schemas/mac-control";
+import { FOLLOW_UPS } from "@tedix/api-contract/utils/mac-control";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
+import type { z } from "zod";
+
+type ScreenRecord = z.infer<typeof ScreenRecordSchema>;
+
+/**
+ * Finds each closed record in a plan while its text still arrives. `framed`
+ * text is `{"step":{…},"then":[{…},…]}`, otherwise it is one action. Text that
+ * has any other shape ends the search: no later record is given out.
+ */
+export function closedRecords(framed: boolean) {
+	// What has to come next outside a record, without spaces.
+	let expected = framed ? '{"step":' : "";
+	let stage: "step" | "first" | "more" | "item" | "end" | "bad" = "step";
+	let record = "";
+	let depth = 0;
+	let quoted = false;
+	let escaped = false;
+	return {
+		/** The text ended where a whole plan ends. */
+		complete: () => stage === "end" && !expected,
+		push(text: string) {
+			const found: { type: ScreenRecord["type"]; json: string }[] = [];
+			for (const c of text) {
+				if (stage === "bad") break;
+				if (depth) {
+					record += c;
+					if (quoted) {
+						if (escaped) escaped = false;
+						else if (c === "\\") escaped = true;
+						else if (c === '"') quoted = false;
+					} else if (c === '"') quoted = true;
+					else if (c === "{" || c === "[") depth++;
+					else if ((c === "}" || c === "]") && --depth === 0) {
+						found.push({
+							type: stage === "step" ? "step" : "then",
+							json: record,
+						});
+						if (stage !== "step") stage = "more";
+						else if (framed) {
+							expected = ',"then":[';
+							stage = "first";
+						} else stage = "end";
+					}
+				} else if (/\s/.test(c)) continue;
+				else if (expected) {
+					if (expected[0] === c) expected = expected.slice(1);
+					else stage = "bad";
+				} else if (c === "{" && stage !== "more" && stage !== "end") {
+					record = c;
+					depth = 1;
+				} else if (c === "," && stage === "more") stage = "item";
+				else if (c === "]" && (stage === "first" || stage === "more")) {
+					expected = "}";
+					stage = "end";
+				} else stage = "bad";
+			}
+			return found;
+		},
+	};
+}
+
+/**
+ * The records of a plan that the model streams, each given out once it is
+ * closed and has the shape of an action. Ends normally only after the model
+ * finished a whole plan; anything else throws `incomplete` after the records
+ * that were already whole.
+ *
+ * Reading starts here, inside the request, so that the usage report at the end
+ * of the model's reply still finds the request's store open. Stopping the
+ * returned records stops the model call.
+ */
+export function macStepRecords(
+	response: Response,
+	framed: boolean,
+	incomplete: () => Error,
+): AsyncGenerator<ScreenRecord, void, void> {
+	const queue: ScreenRecord[] = [];
+	let ended: { error?: unknown } | undefined;
+	let wake: (() => void) | undefined;
+	const reader = response.body?.getReader();
+	const read = (async () => {
+		if (!reader) throw incomplete();
+		const records = closedRecords(framed);
+		const decoder = new TextDecoder();
+		let buffer = "";
+		let completed = false;
+		let valid = true;
+		let followUps = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			buffer += decoder.decode(value, { stream: true });
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
+			for (const line of lines) {
+				const data = /^data:\s*(.*)$/.exec(line.trim())?.[1];
+				if (!data || data === "[DONE]") continue;
+				let event: { type?: unknown; delta?: unknown };
+				try {
+					event = JSON.parse(data);
+				} catch {
+					continue;
+				}
+				if (event?.type === "response.completed") completed = true;
+				if (
+					!valid ||
+					event?.type !== "response.output_text.delta" ||
+					typeof event.delta !== "string"
+				)
+					continue;
+				for (const { type, json } of records.push(event.delta)) {
+					let step: unknown;
+					try {
+						step = JSON.parse(json);
+					} catch {}
+					const checked = ScreenRecordSchema.safeParse({ type, step });
+					// Read on without it: the usage of the call is still to come.
+					if (!checked.success) {
+						valid = false;
+						break;
+					}
+					// The Mac drops the rest anyway.
+					if (type === "then" && ++followUps > FOLLOW_UPS) continue;
+					queue.push(checked.data);
+					wake?.();
+				}
+			}
+		}
+		if (!completed || !valid || !records.complete()) throw incomplete();
+	})().then(
+		() => {
+			ended = {};
+		},
+		(error: unknown) => {
+			ended = { error };
+		},
+	);
+	trackCoreStoreWork(read);
+	void read.then(() => wake?.());
+	return (async function* () {
+		try {
+			for (;;) {
+				while (queue.length) yield queue.shift()!;
+				if (ended) {
+					if ("error" in ended) throw ended.error;
+					return;
+				}
+				await new Promise<void>((resolve) => {
+					wake = resolve;
+				});
+			}
+		} finally {
+			// A reply that is still arriving is no longer wanted.
+			await reader?.cancel().catch(() => {});
+		}
+	})();
+}

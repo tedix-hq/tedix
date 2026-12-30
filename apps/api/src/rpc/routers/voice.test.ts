@@ -3,6 +3,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -120,4 +121,87 @@ it("binds screen planning to the signed-in member and refuses API keys and remot
 			screen: input,
 		}),
 	);
+});
+
+it("streams a screen plan for the signed-in member only, answers a busy model before the stream and ends the model call with the request", async () => {
+	completion.mockReset();
+	const input = {
+		task: "fill the form",
+		history: [],
+		frame: "data:image/jpeg;base64,/9j/AA==",
+		width: 200,
+		height: 100,
+		teach: false,
+		steps: true,
+	};
+	const step = {
+		routineEdit: true,
+		text: "Name",
+		action: "click",
+		x: 40,
+		y: 20,
+		x2: 0,
+		y2: 0,
+	};
+	const then = { routineEdit: true, text: "Ada", action: "type" };
+	const event = (body: object) => `data: ${JSON.stringify(body)}\n\n`;
+	const reply = () =>
+		new Response(
+			event({
+				type: "response.output_text.delta",
+				delta: JSON.stringify({ step, then: [then] }),
+			}) + event({ type: "response.completed" }),
+			{ headers: { "content-type": "text/event-stream" } },
+		);
+	const context = {
+		...makeContext(),
+		apiKey: undefined,
+		authType: "user",
+		user: { sub: "member-1" },
+		userRole: "owner",
+	} as BaseContext;
+	const handler = new RPCHandler({ voice: voiceContractRouter });
+	const call = (context: BaseContext, signal?: AbortSignal) =>
+		handler.handle(
+			new Request("https://api.test/rpc/voice/streamMacStep", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ json: input }),
+				signal,
+			}),
+			{ prefix: "/rpc", context },
+		);
+	const key = makeContext();
+	key.apiKey!.scopes = ["tedis:write"];
+	expect((await call(key)).response?.status).toBe(403);
+	completion.mockResolvedValue(new Response(null, { status: 429 }));
+	const busy = (await call(context)).response!;
+	expect(busy.status).toBe(429);
+	expect(await busy.json()).toMatchObject({
+		json: { code: "TOO_MANY_REQUESTS" },
+	});
+	completion
+		.mockReset()
+		.mockResolvedValueOnce(new Response(null, { status: 429 }))
+		.mockResolvedValue(reply());
+	const stop = new AbortController();
+	const { response } = await call(context, stop.signal);
+	expect(response?.headers.get("content-type")).toBe("text/event-stream");
+	// What an installed Desktop app reads: `os-call.test.ts` parses this text.
+	expect(await response?.text()).toBe(
+		": \n\n" +
+			`data: ${JSON.stringify({ json: { type: "step", step } })}\n\n` +
+			`data: ${JSON.stringify({ json: { type: "then", step: then } })}\n\n` +
+			"event: close\n\n",
+	);
+	expect(
+		completion.mock.calls.map(([, sent]) => [sent.screenModel, sent.stream]),
+	).toEqual([
+		["gpt-6.1-terra", true],
+		["gpt-6.3-astra", true],
+	]);
+	const sent = completion.mock.calls[1]![1] as { signal: AbortSignal };
+	expect(sent.signal.aborted).toBe(false);
+	stop.abort();
+	expect(sent.signal.aborted).toBe(true);
 });

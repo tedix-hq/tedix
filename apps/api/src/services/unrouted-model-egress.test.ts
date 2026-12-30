@@ -352,4 +352,68 @@ describe("admitted provider routes for learning and ledger models", () => {
 		await expect(ledgerCall()).rejects.toThrow("billing denied");
 		expect(wire).toHaveBeenCalledOnce();
 	});
+
+	it("streams a screen plan without payload logs on either route and ends it with the person's request", async () => {
+		const wire = vi.fn(
+			async (_url: string, _init: RequestInit) => new Response("{}"),
+		);
+		vi.stubGlobal("fetch", wire);
+		const stop = new AbortController();
+		const screenCall = () =>
+			fetchLedgerGatewayCompletion(ledgerEnv, {
+				organizationId: "org_lark",
+				userId: "member-1",
+				source: "control-mac",
+				billingSource: "kernel",
+				screenModel: "gpt-6.1-terra",
+				screen: {
+					task: "fixture",
+					frame: "data:image/jpeg;base64,/9j/AA==",
+					history: [],
+					width: 200,
+					height: 100,
+					teach: false,
+					steps: true,
+				},
+				stream: true,
+				signal: stop.signal,
+			});
+		credential.mockReturnValue(false);
+		await screenCall();
+		routed.mockReturnValue(
+			azureDirectExecutionIdentity(
+				"gpt-6.1-terra",
+				"azure-responses",
+				"tenant-resource",
+			),
+		);
+		credential.mockImplementation((_context, headers: Headers) => {
+			headers.set("api-key", "fictional-tenant-key");
+			return true;
+		});
+		await screenCall();
+		const [[gatewayUrl, gateway], [directUrl, direct]] = wire.mock.calls as [
+			[string, RequestInit],
+			[string, RequestInit],
+		];
+		expect(gatewayUrl).toContain("gateway.ai.cloudflare.com");
+		const headers = new Headers(gateway.headers);
+		expect(headers.get("cf-aig-collect-log-payload")).toBe("false");
+		expect(headers.get("cf-aig-skip-cache")).toBe("true");
+		// The organization's own resource gets the call directly: no Gateway log.
+		expect(directUrl).toBe(
+			"https://tenant-resource.openai.azure.com/openai/v1/responses",
+		);
+		for (const init of [gateway, direct]) {
+			const body = JSON.parse(String(init.body));
+			expect(body.stream).toBe(true);
+			expect(body.store).toBe(false);
+			expect(body.text.format.schema.required).toEqual(["step", "then"]);
+			expect(init.signal?.aborted).toBe(false);
+		}
+		expect(reserve).toHaveBeenCalledTimes(2);
+		stop.abort();
+		expect(gateway.signal?.aborted).toBe(true);
+		expect(direct.signal?.aborted).toBe(true);
+	});
 });

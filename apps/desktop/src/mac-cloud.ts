@@ -1,7 +1,10 @@
 import type { Session } from "electron";
-import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
+import type {
+	ScreenContext,
+	ScreenRecord,
+} from "@tedix/api-contract/utils/mac-control";
 import { isOsPage } from "./navigation";
-import { osCall } from "./os-call";
+import { OsCallError, osStream } from "./os-call";
 
 export type MacAccount =
 	| { session: Session; page: string; email: string }
@@ -28,17 +31,48 @@ export function macCloud(account: () => MacAccount) {
 	return {
 		ready: typeof initial !== "string" && isOsPage(initial.page),
 		current,
+		/**
+		 * The first action as soon as Tedix Cloud has all of it, and the
+		 * follow-ups once the whole reply arrived for the same sign-in. A reply
+		 * that broke off, was stopped or is not a plan has no follow-ups.
+		 */
 		async plan(input: ScreenContext, signal: AbortSignal) {
 			const { session, origin } = current();
-			const result = await osCall<{ step: string }>(
+			const records = osStream<ScreenRecord>(
 				session,
 				origin,
-				"voice/planMacStep",
+				"voice/streamMacStep",
 				input,
 				signal,
 			);
-			current();
-			return result.step;
+			const first = await records.next();
+			if (first.done || first.value.type !== "step") {
+				await records.return();
+				throw new OsCallError(
+					"BAD_RESPONSE",
+					"Tedix sent a reply that couldn’t be read. Try again.",
+				);
+			}
+			try {
+				current();
+			} catch (error) {
+				await records.return();
+				throw error;
+			}
+			const then = (async () => {
+				const steps: unknown[] = [];
+				try {
+					for await (const record of records) {
+						if (record.type !== "then") return [];
+						steps.push(record.step);
+					}
+					current();
+					return steps;
+				} catch {
+					return [];
+				}
+			})();
+			return { step: first.value.step, then };
 		},
 		async transcribe(body: FormData, signal: AbortSignal) {
 			const { session, origin } = current();

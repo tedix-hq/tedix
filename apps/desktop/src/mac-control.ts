@@ -644,7 +644,11 @@ export function recentScreens() {
 export function screenPlanner(
 	backend:
 		| {
-				cloud: (context: ScreenContext, signal: AbortSignal) => Promise<string>;
+				/** The follow-ups arrive after the step, or not at all. */
+				cloud: (
+					context: ScreenContext,
+					signal: AbortSignal,
+				) => Promise<{ step: unknown; then: Promise<unknown[]> }>;
 		  }
 		| { resource: string; key: string }
 		| { local: LocalScreenModel },
@@ -707,8 +711,9 @@ export function screenPlanner(
 			}
 		}
 		let json: string | undefined;
+		let reply: { step: unknown; then: Promise<unknown[]> } | undefined;
 		if ("cloud" in backend) {
-			json = await backend.cloud(context, signal);
+			reply = await backend.cloud(context, signal);
 		} else {
 			const instructions = screenInstructions(context, !!local);
 			const ollama = local?.provider === "ollama";
@@ -814,8 +819,8 @@ export function screenPlanner(
 						?.flatMap((o) => o.content ?? [])
 						.find((c) => c.type === "output_text")?.text;
 		}
-		if (!json) throw Error("No next action");
-		const step = JSON.parse(json);
+		const step = reply ? reply.step : json && JSON.parse(json);
+		if (!step || typeof step !== "object") throw Error("No next action");
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.
 		if (
@@ -865,25 +870,37 @@ export function screenPlanner(
 		const stuck = checked && unsupportedStep(history, action);
 		if (stuck) return { message: "invalid: " + stuck };
 		// Only what was asked for. Ends at the first follow-up that is not valid.
-		const then: { action: Action; routineEdit: boolean }[] = [];
-		for (const item of context.steps && Array.isArray(step.then)
-			? (step.then as Record<string, unknown>[])
-			: []) {
-			const drag = item?.action === "drag";
-			const placed = drag || item?.action === "click";
-			const follow =
-				followUpActions.includes(item?.action as "click") &&
-				parseAction({
-					action: item.action,
-					x: placed ? scale(item.x as number, width) : 0,
-					y: placed ? scale(item.y as number, height) : 0,
-					x2: drag ? scale(item.x2 as number, width) : 0,
-					y2: drag ? scale(item.y2 as number, height) : 0,
-					text: item.text,
-				});
-			if (!follow) break;
-			then.push({ action: follow, routineEdit: item.routineEdit === true });
-		}
-		return { action, routineEdit: step.routineEdit === true, then };
+		const followUps = (items: unknown) => {
+			const then: { action: Action; routineEdit: boolean }[] = [];
+			for (const item of context.steps && Array.isArray(items)
+				? (items as Record<string, unknown>[])
+				: []) {
+				if (!item || typeof item !== "object") break;
+				const drag = item.action === "drag";
+				const placed = drag || item.action === "click";
+				const follow =
+					followUpActions.includes(item.action as "click") &&
+					parseAction({
+						action: item.action,
+						x: placed ? scale(item.x as number, width) : 0,
+						y: placed ? scale(item.y as number, height) : 0,
+						x2: drag ? scale(item.x2 as number, width) : 0,
+						y2: drag ? scale(item.y2 as number, height) : 0,
+						text: item.text,
+					});
+				if (!follow) break;
+				then.push({ action: follow, routineEdit: item.routineEdit === true });
+			}
+			return then;
+		};
+		return {
+			action,
+			routineEdit: step.routineEdit === true,
+			// Tedix Cloud sends them after the action: it can be checked and
+			// reviewed meanwhile. Never rejects.
+			then: reply
+				? reply.then.then(followUps).catch(() => [])
+				: Promise.resolve(followUps(step.then)),
+		};
 	};
 }

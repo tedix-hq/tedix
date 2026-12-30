@@ -1,0 +1,152 @@
+import { reportEndedCallUsage } from "@tedix/workers-ai/ended-call-usage";
+import { expect, it, vi } from "vite-plus/test";
+import { closedRecords, macStepRecords } from "./mac-step-stream";
+
+const click = {
+	routineEdit: true,
+	action: "click",
+	x: 40,
+	y: 20,
+	x2: 0,
+	y2: 0,
+	// Text may look like the end of a record.
+	text: 'Save "} ] \\',
+};
+const key = { action: "press", routineEdit: true, text: "tab" };
+const delta = (text: string) =>
+	`event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", delta: text })}\n\n`;
+const completed = `event: response.completed\ndata: ${JSON.stringify({
+	type: "response.completed",
+	response: { usage: { input_tokens: 900, output_tokens: 40 } },
+})}\n\n`;
+
+/** A model reply whose parts the test sends one at a time. */
+function model() {
+	let controller!: ReadableStreamDefaultController<Uint8Array>;
+	const cancelled = vi.fn();
+	const report = vi.fn(async () => {});
+	const response = reportEndedCallUsage(
+		new Response(
+			new ReadableStream<Uint8Array>({
+				start: (c) => {
+					controller = c;
+				},
+				cancel: cancelled,
+			}),
+			{ headers: { "content-type": "text/event-stream" } },
+		),
+		{ organizationId: "org_lark", executionId: "execution-1" },
+		report,
+	);
+	return {
+		response,
+		cancelled,
+		report,
+		send: (text: string) => controller.enqueue(new TextEncoder().encode(text)),
+		end: () => controller.close(),
+	};
+}
+const incomplete = () => Error("incomplete");
+async function all(text: string, framed = true, finish = completed) {
+	const { response, send, end, report } = model();
+	const records = macStepRecords(response, framed, incomplete);
+	// Parts that split inside a record, a string and an event.
+	const wire = delta(text.slice(0, 9)) + delta(text.slice(9)) + finish;
+	send(wire.slice(0, 70));
+	send(wire.slice(70));
+	end();
+	const seen: unknown[] = [];
+	let error: unknown;
+	try {
+		for await (const record of records) seen.push(record);
+	} catch (cause) {
+		error = cause;
+	}
+	return { seen, error, report };
+}
+
+it("gives out the first action while the follow-ups still arrive, and reports the usage at the end", async () => {
+	const { response, send, end, report, cancelled } = model();
+	const records = macStepRecords(response, true, incomplete);
+	const plan = JSON.stringify({ step: click, then: [key, key] });
+	const split = plan.indexOf(',"then"') + 12;
+	send(delta(plan.slice(0, 20)) + delta(plan.slice(20, split)));
+	// The first follow-up has started and is not closed yet.
+	expect(await records.next()).toEqual({
+		done: false,
+		value: { type: "step", step: click },
+	});
+	const second = records.next();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(report).not.toHaveBeenCalled();
+	send(delta(plan.slice(split)) + completed);
+	end();
+	expect(await second).toEqual({
+		done: false,
+		value: { type: "then", step: key },
+	});
+	expect(await records.next()).toEqual({
+		done: false,
+		value: { type: "then", step: key },
+	});
+	expect(await records.next()).toEqual({ done: true, value: undefined });
+	expect(report).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			executionId: "execution-1",
+			inputTokens: 900,
+			outputTokens: 40,
+		}),
+	);
+	expect(cancelled).not.toHaveBeenCalled();
+});
+
+it("gives out no part of a record that is malformed or not closed, and nothing after it", async () => {
+	const step = { type: "step", step: click };
+	const then = { type: "then", step: key };
+	const plan = (first: object, ...later: object[]) =>
+		JSON.stringify({ step: first, then: later });
+	for (const [text, seen, failed] of [
+		[plan(click), [step], false],
+		[plan(click, key, key, key, key), [step, then, then, then], false],
+		// An action the Mac does not have, and a field too many.
+		[plan({ ...click, action: "run" }), [], true],
+		[plan({ ...click, command: "rm" }), [], true],
+		// Only a click, words, a key or a drag may follow without a new look.
+		[plan(click, key, { ...key, action: "scroll" }, key), [step, then], true],
+		// Cut off inside the first action, and inside a follow-up.
+		[plan(click).slice(0, 60), [], true],
+		[plan(click, key).slice(0, -8), [step], true],
+		// Another shape than a plan.
+		[JSON.stringify({ then: [key], step: click }), [], true],
+		[plan(click) + "{}", [step], true],
+		[JSON.stringify(click), [], true],
+	] as const) {
+		const result = await all(text);
+		expect([text, result.seen]).toEqual([text, seen]);
+		expect([text, Boolean(result.error)]).toEqual([text, failed]);
+		// The model was paid for either way.
+		expect(result.report).toHaveBeenCalledOnce();
+	}
+	// A reply that ended without the model saying so counts for nothing more.
+	const cut = await all(plan(click, key), true, "");
+	expect(cut.seen).toEqual([step, then]);
+	expect(cut.error).toBeTruthy();
+	// Without follow-ups asked for, the plan is the one action.
+	expect((await all(JSON.stringify(click), false)).seen).toEqual([step]);
+	expect((await all(plan(click), false)).error).toBeTruthy();
+	const records = closedRecords(true);
+	expect(records.push('{"step":{"a":"\\"}"}').length).toBe(1);
+	expect(records.complete()).toBe(false);
+	records.push(' , "then" : [ ] } ');
+	expect(records.complete()).toBe(true);
+});
+
+it("ends the model call when the records are no longer read, and leaves its hold for the provider's log", async () => {
+	const { response, send, report, cancelled } = model();
+	const records = macStepRecords(response, true, incomplete);
+	send(delta(JSON.stringify({ step: click, then: [key] }).slice(0, -6)));
+	expect((await records.next()).value).toEqual({ type: "step", step: click });
+	await records.return();
+	expect(cancelled).toHaveBeenCalledOnce();
+	expect(report).not.toHaveBeenCalled();
+});

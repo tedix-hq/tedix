@@ -1,4 +1,8 @@
-import { ScreenContextSchema, ScreenReplySchema } from "../schemas/mac-control";
+import {
+	ScreenContextSchema,
+	ScreenRecordSchema,
+	ScreenReplySchema,
+} from "../schemas/mac-control";
 import "@orpc/openapi/extensions/route";
 /**
  * Voice Contract
@@ -7,7 +11,7 @@ import "@orpc/openapi/extensions/route";
  * own product-level voice behavior above the concrete runtime body.
  */
 
-import { oc } from "@orpc/contract";
+import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 
@@ -47,6 +51,18 @@ export const voiceContract = oc
 			})
 			.input(ScreenContextSchema)
 			.output(ScreenReplySchema),
+		streamMacStep: oc
+			.route({
+				method: "POST",
+				path: "/mac-step-stream",
+				// Only the Desktop session can supply the locally approved screen.
+				mcp: { hidden: true },
+				summary: "Suggest an action and its follow-ups as each is complete",
+				description:
+					"The same suggestion as planMacStep, sent as closed records: the first action, then each follow-up. The follow-ups count only when the stream closes normally.",
+			})
+			.input(ScreenContextSchema)
+			.output(eventIterator(ScreenRecordSchema)),
 		synthesizeSpokenReply: oc
 			.route({
 				method: "POST",

@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { parseAction, screenPlanner } from "./mac-control";
 import {
 	acceptsControl,
+	arrived,
 	followUps,
 	nextInSequence,
 	patch,
@@ -22,21 +23,23 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 	const plan = screenPlanner({
 		cloud: async (input) => {
 			inputs.push(ScreenContextSchema.parse(input));
-			return JSON.stringify({
-				routineEdit: true,
-				action: "click",
-				x: 120,
-				y: 80,
-				x2: 0,
-				y2: 0,
-				text: "Name",
-				then: [
+			return {
+				step: {
+					routineEdit: true,
+					action: "click",
+					x: 120,
+					y: 80,
+					x2: 0,
+					y2: 0,
+					text: "Name",
+				},
+				then: Promise.resolve([
 					{ routineEdit: true, action: "type", x: 9, y: 9, text: "Ada" },
 					{ routineEdit: false, action: "click", x: 60, y: 40, text: "Save" },
 					{ routineEdit: true, action: "click", x: 60, y: 40, text: "Allow" },
 					{ routineEdit: true, action: "press", x: 0, y: 0, text: "tab" },
-				],
-			});
+				]),
+			};
 		},
 	});
 	const signal = new AbortController().signal;
@@ -48,9 +51,9 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		frame: "data:image/jpeg;base64,/9j/AQ==",
 	};
 	const single = await plan(input, signal);
-	expect("then" in single && single.then).toEqual([]);
+	expect("then" in single && (await single.then)).toEqual([]);
 	const several = await plan(input, signal, false, false, undefined, true);
-	expect("then" in several && several.then).toEqual([
+	expect("then" in several && (await several.then)).toEqual([
 		{ action: act("type", "Ada").action, routineEdit: true },
 		{ action: act("click", "Save", 250, 250).action, routineEdit: false },
 	]);
@@ -65,6 +68,16 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		true,
 		false,
 	]);
+	// In parts, the first action has to close before the follow-ups start.
+	const framed = screenRequest(inputs[1]!, undefined, true);
+	expect(framed.stream).toBe(true);
+	expect(Object.keys(framed.text.format.schema.properties)).toEqual([
+		"step",
+		"then",
+	]);
+	expect(screenRequest(inputs[0]!, undefined, true).text.format.schema).toBe(
+		screenRequest(inputs[0]!).text.format.schema,
+	);
 });
 
 test("only one independent plain drag can follow another", () => {
@@ -163,6 +176,69 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 	const key = act("press", "tab");
 	expect(acceptsControl(key, "dialog:permission", "name")).toBe(false);
 	expect(nextInSequence(waiting("", key), now)).toEqual(key);
+});
+
+test("follow-ups that arrive after their first action was reviewed and sent get a turn only for that delivery, in time and in the unchanged window", async () => {
+	const type = act("type", "Ada");
+	let deliver!: (steps: (typeof type)[]) => void;
+	const sent = {
+		pid: 7,
+		window: 9,
+		bounds: "0,0,10,10",
+		at: Date.now(),
+		action: act("click", "Name", 5, 5).action,
+		said: "“Name” is empty now.",
+	};
+	// As bound to the reviewed ticket before the model listed any follow-up.
+	const bound: Sequence = {
+		ticket: "reviewed",
+		taskId: "task",
+		revision: 3,
+		frame: "",
+		width: 240,
+		height: 160,
+		history: 1,
+		steps: [],
+		tail: new Promise((resolve) => {
+			deliver = resolve;
+		}),
+	};
+	const now = () => ({
+		taskId: "task",
+		revision: 3,
+		time: Date.now(),
+		pid: 7,
+		window: 9,
+		bounds: "0,0,10,10",
+		history: ["Opened the form", "click at 1% across"],
+		width: 240,
+		height: 160,
+	});
+	// Not delivered: there is nothing to wait for and nothing to run.
+	expect((await arrived(bound)).steps).toEqual([]);
+	const waiting = arrived({ ...bound, sent });
+	setTimeout(deliver, 30, [type]);
+	const late = await waiting;
+	expect(late).toMatchObject({ ticket: "reviewed", steps: [type] });
+	expect(late.tail).toBeUndefined();
+	expect(nextInSequence(late, now())).toEqual(type);
+	// The same checks as for steps that were there from the start.
+	for (const change of [
+		{ taskId: "other" },
+		{ revision: 4 },
+		{ pid: 8 },
+		{ window: 10 },
+		{ bounds: "5,0,10,10" },
+		{ history: ["Opened the form"] },
+	])
+		expect(nextInSequence(late, { ...now(), ...change })).toBeUndefined();
+	// Follow-ups that come too late to get their turn are not waited for.
+	const never = arrived({
+		...bound,
+		tail: new Promise(() => {}),
+		sent: { ...sent, at: Date.now() - 7990 },
+	});
+	expect((await never).steps).toEqual([]);
 });
 
 test("a waiting click is dropped when other content is drawn at its place", () => {

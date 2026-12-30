@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { actions, followUpActions } from "../utils/mac-control";
 
 const jpeg = z
 	.string()
@@ -25,3 +26,33 @@ export const ScreenContextSchema = z.strictObject({
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
 });
+
+const record = {
+	routineEdit: z.boolean(),
+	text: z.string().max(8192),
+};
+/** One closed record of a plan that arrives in parts. */
+export const ScreenRecordSchema = z.discriminatedUnion("type", [
+	z.strictObject({
+		type: z.literal("step"),
+		step: z.strictObject({
+			...record,
+			action: z.enum([...actions, "done", "blocked", "wait"]),
+			x: z.int(),
+			y: z.int(),
+			x2: z.int(),
+			y2: z.int(),
+		}),
+	}),
+	z.strictObject({
+		type: z.literal("then"),
+		step: z.strictObject({
+			...record,
+			action: z.enum(followUpActions),
+			x: z.int().optional(),
+			y: z.int().optional(),
+			x2: z.int().optional(),
+			y2: z.int().optional(),
+		}),
+	}),
+]);

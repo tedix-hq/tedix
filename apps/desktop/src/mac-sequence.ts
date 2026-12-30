@@ -66,6 +66,11 @@ export type Sequence = {
 	/** How many steps the page had listed when that step was planned. */
 	history: number;
 	steps: SequenceStep[];
+	/**
+	 * The steps are still on their way from the model while the first action
+	 * is reviewed and sent: `arrived` puts them in `steps`. Never rejects.
+	 */
+	tail?: Promise<SequenceStep[]>;
 	/** The step before was delivered there. Missing: not yet. */
 	sent?: {
 		pid: number;
@@ -78,6 +83,31 @@ export type Sequence = {
 		said: string;
 	};
 };
+
+/**
+ * The sequence with the steps that arrived after its first action was
+ * planned. Waits for them only while they could still get their turn, and
+ * only after exactly that action was delivered: otherwise there are none.
+ */
+export async function arrived(sequence: Sequence): Promise<Sequence> {
+	const { tail, sent } = sequence;
+	if (!tail) return sequence;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const steps = sent
+		? await Promise.race([
+				tail,
+				new Promise<SequenceStep[]>((resolve) => {
+					timer = setTimeout(
+						resolve,
+						Math.max(0, sent.at + NEXT_WITHIN_MS - Date.now()),
+						[],
+					);
+				}),
+			])
+		: [];
+	clearTimeout(timer);
+	return { ...sequence, steps, tail: undefined };
+}
 
 /**
  * The step whose turn it is, or nothing when the rest has to be dropped. The

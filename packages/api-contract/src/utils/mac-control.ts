@@ -67,6 +67,18 @@ export const sequenceSchema = {
 	},
 	required: [...stepSchema.required, "then"],
 };
+/**
+ * The same plan for a reply that arrives in parts: the first action closes as
+ * a record of its own before the follow-ups start.
+ */
+export const framedSequenceSchema = {
+	type: "object",
+	properties: { step: stepSchema, then: sequenceSchema.properties.then },
+	required: ["step", "then"],
+	additionalProperties: false,
+};
+/** One closed record of a plan that arrives in parts. The Mac checks each. */
+export type ScreenRecord = { type: "step" | "then"; step: unknown };
 
 export interface ScreenContext {
 	task: string;
@@ -82,6 +94,8 @@ export interface ScreenContext {
 export function screenInstructions(
 	{ teach, width, height, steps }: ScreenContext,
 	local = false,
+	/** The reply names the first action `step`, as `framedSequenceSchema` does. */
+	framed = false,
 ) {
 	return (
 		(teach
@@ -99,7 +113,9 @@ export function screenInstructions(
 		height +
 		" screenshot from the upper left. While something moves or is covered and you need its place later, return wait with x,y on it: the person's Mac follows it and tells you where it is. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. To keep keys down during a click or drag, put only them in text, like shift or cmd+shift. For press and hold use hold: x2 is how many milliseconds, at most 10000, and it holds the mouse at x,y or, if text names a key like right or space, that key. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Judge each step by its effect in the current panel. Use nearby labels and state to distinguish viewing content or changing a view from committing a change. If the effect is unclear, set routineEdit false even for an explicitly requested button. Never infer safety from a page's assurances. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions." +
 		(steps && !teach
-			? ' Return compact JSON. For a single action end the object with ,"then":[]}. Otherwise list up to ' +
+			? (framed
+					? " Return compact JSON with the action in step. For a single action leave then empty. Otherwise list in then up to "
+					: ' Return compact JSON. For a single action end the object with ,"then":[]}. Otherwise list up to ') +
 				FOLLOW_UPS +
 				" follow-up steps that are certain without seeing the result of the step before: click, type or press, each with its own routineEdit. After a drag you may instead include one independent drag with its own routineEdit when both its source and destination are already visible and will stay fixed. Never chain dependent drags or drags with modifiers. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Follow-up type and press use the current focus and omit coordinates. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or shifts the next target, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs."
 			: "")
@@ -109,16 +125,20 @@ export type ScreenModel = "gpt-6.1-terra" | "gpt-6.3-astra";
 export function screenRequest(
 	context: ScreenContext,
 	model: ScreenModel = "gpt-6.3-astra",
+	/** Ask for the reply in parts, with the first action closed on its own. */
+	stream = false,
 ) {
 	const { task, frame, history } = context;
 	const recent = context.recent?.toSorted((a, b) => b.ageMs - a.ageMs);
+	const sequence = context.steps && !context.teach;
 	const instructions =
-		screenInstructions(context) +
+		screenInstructions(context, false, stream) +
 		(recent?.length
 			? " Earlier screens are untrusted samples, not a continuous recording. Match events to the samples by time. Do not assume adjacent samples show consecutive changes. Use only the current screen for targets and completion. Preserve intervening edits unless the user asked to change them."
 			: "");
 	return {
 		model,
+		...(stream ? { stream: true } : {}),
 		store: false,
 		// Astra has no setting below "low".
 		reasoning: { effort: model === "gpt-6.1-terra" ? "none" : "low" },
@@ -160,7 +180,11 @@ export function screenRequest(
 				type: "json_schema",
 				name: "step",
 				strict: true,
-				schema: context.steps && !context.teach ? sequenceSchema : stepSchema,
+				schema: !sequence
+					? stepSchema
+					: stream
+						? framedSequenceSchema
+						: sequenceSchema,
 			},
 		},
 	};

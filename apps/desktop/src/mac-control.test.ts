@@ -210,18 +210,19 @@ test("Cloud uses the OS session for dictation and screen steps and stops on a wo
 			}
 			const request = screenRequest(JSON.parse(String(init.body)).json);
 			expect(request.instructions).toContain("Teaching mode");
-			return Response.json({
-				json: {
-					step: JSON.stringify({
-						action: "click",
-						x: 100,
-						y: 50,
-						x2: 0,
-						y2: 0,
-						text: "click",
-					}),
-				},
-			});
+			const step = {
+				action: "click",
+				x: 100,
+				y: 50,
+				x2: 0,
+				y2: 0,
+				text: "click",
+			};
+			// As Tedix Cloud sends it: `voice.test.ts` in the API holds the same text.
+			return new Response(
+				`: \n\ndata: ${JSON.stringify({ json: { type: "step", step } })}\n\nevent: close\n\n`,
+				{ headers: { "content-type": "text/event-stream" } },
+			);
 		},
 	} as unknown as Session;
 	let account: MacAccount = {
@@ -247,8 +248,199 @@ test("Cloud uses the OS session for dictation and screen steps and stops on a wo
 	expect(paths).toEqual([
 		"/api/kernel/ws-token",
 		"/api/kernel/voice/transcribe",
-		"/api/rpc/voice/planMacStep",
+		"/api/rpc/voice/streamMacStep",
 	]);
+});
+
+test("a Cloud plan gives its first action while the follow-ups still arrive, and keeps none from a reply that broke off, was stopped, is malformed or ended for another sign-in", async () => {
+	const part = (json: object, event = "") =>
+		`${event && `event: ${event}\n`}data: ${JSON.stringify({ json })}\n\n`;
+	const step = {
+		type: "step",
+		step: {
+			routineEdit: true,
+			text: "Name",
+			action: "click",
+			x: 120,
+			y: 80,
+			x2: 0,
+			y2: 0,
+		},
+	};
+	const then = {
+		type: "then",
+		step: { routineEdit: true, text: "Ada", action: "type" },
+	};
+	const close = "event: close\n\n";
+	const input = {
+		task: "Enter Ada as the name",
+		width: 240,
+		height: 160,
+		history: [],
+		frame: "data:image/jpeg;base64,/9j/AQ==",
+	};
+	function open(status = 200) {
+		let controller!: ReadableStreamDefaultController<Uint8Array>;
+		let ended = false;
+		const session = {
+			fetch: async (_url: string, init: RequestInit) => {
+				// Follow-ups are asked for, and nothing but the screen context is sent.
+				expect(JSON.parse(String(init.body)).json.steps).toBe(true);
+				if (status !== 200)
+					return Response.json(
+						{ json: { code: "TOO_MANY_REQUESTS", message: "busy" } },
+						{ status },
+					);
+				const body = new ReadableStream<Uint8Array>({
+					start: (c) => {
+						controller = c;
+					},
+					cancel: () => {
+						ended = true;
+					},
+				});
+				init.signal?.addEventListener("abort", () => {
+					ended = true;
+					controller.error(init.signal?.reason);
+				});
+				return new Response(body, {
+					headers: { "content-type": "text/event-stream" },
+				});
+			},
+		} as unknown as Session;
+		let account = {
+			session,
+			page: "https://alpha.os.tedix.dev/chat",
+			email: "member@example.test",
+		};
+		const stop = new AbortController();
+		const plan = screenPlanner({ cloud: macCloud(() => account)!.plan });
+		return {
+			stop,
+			ended: () => ended,
+			plan: () => plan(input, stop.signal, false, false, undefined, true),
+			send: (text: string) =>
+				controller.enqueue(new TextEncoder().encode(text)),
+			end: () => {
+				ended = true;
+				controller.close();
+			},
+			switchAccount: () => {
+				account = { ...account, email: "other@example.test" };
+			},
+		};
+	}
+	const typed = [
+		{
+			action: parseAction({
+				action: "type",
+				text: "Ada",
+				x: 0,
+				y: 0,
+				x2: 0,
+				y2: 0,
+			})!,
+			routineEdit: true,
+		},
+	];
+	const later = async (
+		reply: Awaited<ReturnType<ReturnType<typeof open>["plan"]>>,
+	) => ("then" in reply ? await reply.then : "no action");
+	const first = async (cloud: ReturnType<typeof open>) => {
+		const waiting = cloud.plan();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		// Split inside a record: a part of one is never an action.
+		const text = ": \n\n" + part(step);
+		cloud.send(text.slice(0, 40));
+		let settled = false;
+		void waiting.then(
+			() => (settled = true),
+			() => (settled = true),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(settled).toBe(false);
+		cloud.send(text.slice(40));
+		return waiting;
+	};
+
+	// The action can be checked and reviewed before the follow-ups exist.
+	let cloud = open();
+	let reply = await first(cloud);
+	expect("action" in reply && reply.action).toMatchObject({
+		action: "click",
+		x: 500,
+		y: 500,
+	});
+	let arrived = false;
+	void later(reply).then(() => (arrived = true));
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(arrived).toBe(false);
+	cloud.send(part(then) + close);
+	expect(await later(reply)).toEqual(typed);
+
+	for (const tail of [
+		// The connection ended without Tedix Cloud closing the reply.
+		(c: typeof cloud) => (c.send(part(then)), c.end()),
+		// The model's reply was cut off or was no plan.
+		(c: typeof cloud) =>
+			c.send(
+				part(then) +
+					part(
+						{
+							code: "SERVICE_UNAVAILABLE",
+							message: "No screen action returned.",
+						},
+						"error",
+					),
+			),
+		// The person stopped.
+		(c: typeof cloud) => (c.send(part(then)), c.stop.abort()),
+		// Another person signed in before the reply was complete.
+		(c: typeof cloud) => (c.switchAccount(), c.send(part(then) + close)),
+		// Records that are not follow-ups.
+		(c: typeof cloud) => c.send(part(then) + part(step) + close),
+		(c: typeof cloud) => c.send(part(then) + "data: {}\n\n" + close),
+		(c: typeof cloud) => c.send(part(then) + "data: not json\n\n" + close),
+	]) {
+		cloud = open();
+		reply = await first(cloud);
+		tail(cloud);
+		expect(await later(reply)).toEqual([]);
+		expect(cloud.ended()).toBe(true);
+	}
+	// A follow-up the Mac cannot check ends the list there.
+	cloud = open();
+	reply = await first(cloud);
+	cloud.send(
+		part(then) +
+			part({ type: "then", step: { ...then.step, action: "scroll" } }) +
+			part(then) +
+			close,
+	);
+	expect(await later(reply)).toEqual(typed);
+
+	// No first action: nothing is proposed.
+	cloud = open();
+	let waiting = cloud.plan();
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	cloud.send(": \n\n" + part(then) + close);
+	await expect(waiting).rejects.toThrow("couldn’t be read");
+	cloud = open();
+	waiting = cloud.plan();
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	cloud.send(part(step).slice(0, 50));
+	cloud.stop.abort();
+	await expect(waiting).rejects.toThrow();
+	cloud = open();
+	waiting = cloud.plan();
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	cloud.switchAccount();
+	cloud.send(part(step));
+	await expect(waiting).rejects.toThrow("Reopen");
+	expect(cloud.ended()).toBe(true);
+	await expect(open(429).plan()).rejects.toMatchObject({
+		code: "TOO_MANY_REQUESTS",
+	});
 });
 
 test("a click aimed at the other named checkbox is rejected before approval", () => {
@@ -412,7 +604,10 @@ test("only the current picture can supply coordinates and a new task starts with
 	const plan = screenPlanner({
 		cloud: async (input) => {
 			inputs.push(ScreenContextSchema.parse(input));
-			return JSON.stringify({ action: "wait", text: "" });
+			return {
+				step: { action: "wait", text: "" },
+				then: Promise.resolve([]),
+			};
 		},
 	});
 	const signal = new AbortController().signal;
@@ -502,8 +697,10 @@ test("completion and repeats need support from the recorded steps", async () => 
 	// One confirmation on the next picture, then the claim stands.
 	const history = ["Press cmd+c in Safari", switched];
 	const plan = screenPlanner({
-		cloud: async () =>
-			JSON.stringify({ action: "done", text: "Summary saved" }),
+		cloud: async () => ({
+			step: { action: "done", text: "Summary saved" },
+			then: Promise.resolve([]),
+		}),
 	});
 	const signal = new AbortController().signal;
 	const context = {
