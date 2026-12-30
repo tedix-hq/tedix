@@ -823,6 +823,17 @@ describe("run a linked skill now", () => {
 		).toBeUndefined();
 	});
 
+	it("identifies an instruction-only skill before dispatch", async () => {
+		const { workspaceId, owner } = await setupWorkspace();
+		mocks.skills.set(FACTORY, { ...skill(FACTORY, []), files: {} });
+		await expect(
+			owner.schedules.runNow(runRequest(workspaceId, FACTORY)),
+		).rejects.toMatchObject({
+			cause: { reason: "workspace_skill_no_workflow" },
+		});
+		expect(mocks.runtime).not.toHaveBeenCalled();
+	});
+
 	it("refuses a skill that exists but is not linked", async () => {
 		const { workspaceId, owner } = await setupWorkspace();
 		mocks.skills.set("elsewhere", skill("elsewhere", []));

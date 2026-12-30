@@ -77,6 +77,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 			throw createError(
 				ErrorCodes.NOT_FOUND,
 				"This Workspace does not run that skill",
+				{ reason: "workspace_skill_unavailable" },
 			);
 		const { skillDoc, capabilityManifest, workflowSource } =
 			resolveSkillWorkflowExecution(skill);
@@ -84,6 +85,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"SKILL_NOT_EXECUTABLE: the skill has no scripts/workflow.ts",
+				{ reason: "workspace_skill_no_workflow" },
 			);
 		const grants = await ownerSkillGrants(context, {
 			organizationId,

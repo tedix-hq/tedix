@@ -84,7 +84,16 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			type,
 		});
 		await runPort().checkWorkAction(action);
-		return deps.workAction(action);
+		const result = await deps.workAction(action);
+		if (
+			type === "skill.run" &&
+			result &&
+			typeof result === "object" &&
+			"notApplied" in result &&
+			typeof result.notApplied === "string"
+		)
+			throw new CallNotApplied(result.notApplied);
+		return result;
 	};
 	const work = {
 		listInteractions: async (page?: unknown) => {

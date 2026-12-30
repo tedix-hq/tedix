@@ -1,4 +1,4 @@
-import { call } from "@orpc/server";
+import { call, ORPCError } from "@orpc/server";
 import {
 	type WorkspaceWorkActionRequest,
 	WorkspaceWorkActionRequestSchema,
@@ -227,11 +227,33 @@ async function run(
 			const skill = { workspaceId, skillId: action.skillId };
 			if (action.type === "skill.link") return call(link, skill, rpc);
 			if (action.type === "skill.unlink") return call(unlink, skill, rpc);
-			return call(
-				runNow,
-				{ ...skill, idempotencyKey: await runKey(turnId, action.skillId) },
-				rpc,
-			);
+			try {
+				return await call(
+					runNow,
+					{ ...skill, idempotencyKey: await runKey(turnId, action.skillId) },
+					rpc,
+				);
+			} catch (error) {
+				// Only these checks precede dispatch. A lost runtime response is still unknown.
+				if (
+					error instanceof ORPCError &&
+					error.cause &&
+					typeof error.cause === "object" &&
+					"reason" in error.cause
+				) {
+					if (error.cause.reason === "workspace_skill_unavailable")
+						return {
+							notApplied:
+								"This workspace cannot run that skill. Check that it is linked and has an assigned tedi.",
+						};
+					if (error.cause.reason === "workspace_skill_no_workflow")
+						return {
+							notApplied:
+								"This skill has no executable workflow. Choose a workflow or configure the schedule to follow the skill instructions.",
+						};
+				}
+				throw error;
+			}
 		}
 		case "calendar.list":
 		case "calendar.calendars":
