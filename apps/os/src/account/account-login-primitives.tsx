@@ -210,18 +210,22 @@ export function CredentialPostLoginScreen({
 			prepareOrganization,
 		});
 	if (expired || otherTab) {
+		// The Mac app checks the link itself; the person has nothing to do there.
+		const inApp = otherTab && navigator.userAgent.includes("TedixDesktop/");
 		return (
 			<AccountLoginFrame
 				title="Sign in"
 				flowReady
 				description={
-					otherTab
-						? "Continue in the tab where you opened the email link. Check that Tedix opens there."
-						: "This sign-in request expired. Start again to get a new link."
+					inApp
+						? "Checking your email link. Tedix opens with your account in a moment."
+						: otherTab
+							? "Continue in the tab where you opened the email link. Check that Tedix opens there."
+							: "This sign-in request expired. Start again to get a new link."
 				}
 			>
 				<Button type="button" onClick={() => window.location.replace("/")}>
-					{otherTab ? "Return to Tedix" : "Start sign-in again"}
+					{otherTab && !inApp ? "Return to Tedix" : "Start sign-in again"}
 				</Button>
 			</AccountLoginFrame>
 		);
