@@ -599,6 +599,7 @@ export const outputsResolveComment = authorOs.outputs.resolveComment.handler(
 			db,
 			scope,
 			input.resolved ? { ...by, at: new Date().toISOString() } : null,
+			context.authType === "user" ? context.userId : undefined,
 		);
 		if (!changed && !(await listOutputCommentThread(db, scope)).length)
 			throw createError(ErrorCodes.NOT_FOUND, THREAD_GONE);

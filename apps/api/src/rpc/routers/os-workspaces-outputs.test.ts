@@ -1555,8 +1555,29 @@ describe("outputs", () => {
 		await markOutputCommentNoticesRead(db, adaReads, { threadOf: threadId });
 		expect(await unread()).toEqual([]);
 
+		const adaWrites = workspaceClient({ context: reader });
+		const maker = { organizationId: "org-1", userId: "user-1" };
+		const forMaker = () => listUnreadOutputCommentNotices(db, maker, 10);
+		await adaWrites.outputs.addComment({ outputId, threadId, body: "Yes" });
+		await markOutputCommentNoticesRead(db, maker);
 		await c.org1.outputs.resolveComment({ outputId, threadId, resolved: true });
-		expect(await list()).toMatchObject([{ resolvedAt: expect.any(String) }]);
+		await c.org1.outputs.resolveComment({ outputId, threadId, resolved: true });
+		expect(await unread()).toMatchObject([
+			{ resolution: true, outputId, threadId },
+		]);
+		expect(await forMaker()).toEqual([]);
+		expect(await list()).toMatchObject([
+			{
+				resolvedAt: expect.any(String),
+				comments: [
+					{ body: "@Ada is this approved?" },
+					{ body: "Ping" },
+					{ body: "Yes" },
+				],
+			},
+		]);
+		await markOutputCommentNoticesRead(db, adaReads, { threadOf: threadId });
+		expect(await unread()).toEqual([]);
 		await c.org1.outputs.resolveComment({
 			outputId,
 			threadId,
@@ -1565,10 +1586,6 @@ describe("outputs", () => {
 		expect(await list()).toMatchObject([{ resolvedAt: null }]);
 
 		// Whoever made a file hears of a new comment by someone else on it.
-		const adaWrites = workspaceClient({ context: reader });
-		const maker = { organizationId: "org-1", userId: "user-1" };
-		const forMaker = () => listUnreadOutputCommentNotices(db, maker, 10);
-		await markOutputCommentNoticesRead(db, maker);
 		await adaWrites.outputs.addComment({
 			outputId,
 			passage: "Berlin",

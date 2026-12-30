@@ -38,18 +38,20 @@ const inOutput = (scope: OutputScope) =>
 		eq(outputComments.outputId, scope.outputId),
 	);
 
-/**
- * That someone suggested changes to a document is kept like a comment about
- * nothing in particular: it only carries the notice and is never listed.
- */
+// These rows carry Inbox notices, not messages in the comment panel.
 const isSuggestionNote = sql<boolean>`(${outputComments.anchor} is null and ${outputComments.threadId} = ${outputComments.id})`;
+const isResolutionNote = sql<boolean>`(${outputComments.anchor} is null and ${outputComments.resolvedAt} is not null)`;
+const decisionKind = sql`split_part(${outputComments.body}, ':', 1)`;
+const suggestionDecision = sql<
+	"accepted" | "refused" | null
+>`case when ${isSuggestionNote} and ${decisionKind} in ('accepted', 'refused') then ${decisionKind} end`;
 
 /** Every comment of one file, oldest first. */
 export function listOutputComments(db: DbQueryClient, scope: OutputScope) {
 	return db
 		.select()
 		.from(outputComments)
-		.where(and(inOutput(scope), not(isSuggestionNote)))
+		.where(and(inOutput(scope), not(isSuggestionNote), not(isResolutionNote)))
 		.orderBy(asc(outputComments.createdAt), asc(outputComments.id))
 		.limit(10_000);
 }
@@ -62,7 +64,13 @@ export function listOutputCommentThread(
 	return db
 		.select()
 		.from(outputComments)
-		.where(and(inOutput(scope), eq(outputComments.threadId, scope.threadId)))
+		.where(
+			and(
+				inOutput(scope),
+				eq(outputComments.threadId, scope.threadId),
+				not(isResolutionNote),
+			),
+		)
 		.orderBy(asc(outputComments.createdAt), asc(outputComments.id));
 }
 
@@ -119,6 +127,7 @@ export async function noteOutputSuggestions(
 			and(
 				inOutput(scope),
 				isSuggestionNote,
+				sql`${suggestionDecision} is null`,
 				eq(outputComments.authorId, from.authorId),
 				eq(outputCommentNotices.userId, userId),
 				isNull(outputCommentNotices.readAt),
@@ -140,6 +149,52 @@ export async function noteOutputSuggestions(
 		},
 		[{ userId, mentioned: false }],
 	);
+}
+
+/** One unread decision per person and file until they open it. */
+export async function noteOutputSuggestionDecision(
+	db: DbQueryClient,
+	scope: OutputScope,
+	from: Actor,
+	userId: string,
+	decision: "accepted" | "refused",
+	place: { revision: number; index: number },
+): Promise<void> {
+	const id = crypto.randomUUID();
+	const at = new Date().toISOString();
+	const lockKey = JSON.stringify([
+		"output-suggestion-decision",
+		scope.organizationId,
+		scope.outputId,
+		userId,
+	]);
+	const [, added] = await db.batch([
+		db.run(sql`select pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`),
+		db.all<{ user_id: string }>(sql`
+			with note as (
+				insert into ${outputComments}
+					(id, organization_id, output_id, thread_id, author_type, author_id,
+					 body, created_at, anchor_revision)
+				select ${id}, ${scope.organizationId}, ${scope.outputId}, ${id},
+					${from.authorType}, ${from.authorId}, ${`${decision}:${place.index}`},
+					${at}, ${place.revision}
+				where not exists (
+					select 1 from ${outputComments}
+					join ${outputCommentNotices}
+						on ${outputCommentNotices.commentId} = ${outputComments.id}
+					where ${inOutput(scope)} and ${suggestionDecision} is not null
+						and ${outputCommentNotices.userId} = ${userId}
+						and ${outputCommentNotices.readAt} is null
+				)
+				returning id
+			)
+			insert into ${outputCommentNotices}
+				(comment_id, organization_id, user_id, mentioned, created_at)
+			select note.id, ${scope.organizationId}, ${userId}, false, ${at} from note
+			returning user_id
+		`),
+	]);
+	if (added.length) announceUnreadChange(scope.organizationId, { userId });
 }
 
 /** First-revision imports are recorded together, without creating any notices. */
@@ -164,23 +219,65 @@ export async function resolveOutputComment(
 	db: DbQueryClient,
 	scope: OutputScope & { threadId: string },
 	resolved: (Actor & { at: string }) | null,
+	readerId?: string,
 ): Promise<boolean> {
+	const root = and(
+		inOutput(scope),
+		eq(outputComments.id, scope.threadId),
+		isNotNull(outputComments.anchor),
+	);
+	if (resolved) {
+		const id = crypto.randomUUID();
+		const rows = await db.all<{ user_id: string | null }>(sql`
+			with changed as (
+				update ${outputComments}
+				set resolved_at = ${resolved.at}, resolved_by_type = ${resolved.authorType},
+					resolved_by_id = ${resolved.authorId}
+				where ${root} and ${outputComments.resolvedAt} is null
+				returning id
+			), participants as (
+				select distinct ${outputComments.authorId} as user_id
+				from ${outputComments}
+				join ${organizationMembers} on
+					${organizationMembers.organizationId} = ${scope.organizationId}
+					and ${organizationMembers.userId} = ${outputComments.authorId}
+					and ${organizationMembers.kind} = 'human'
+					and ${organizationMembers.status} = 'active'
+				where ${inOutput(scope)} and ${outputComments.threadId} = ${scope.threadId}
+					and ${outputComments.authorType} = 'user' and not ${isResolutionNote}
+					and ${outputComments.authorId} is distinct from ${readerId ?? null}
+					and (${resolved.authorType} <> 'user' or ${outputComments.authorId} <> ${resolved.authorId})
+			), note as (
+				insert into ${outputComments}
+					(id, organization_id, output_id, thread_id, author_type, author_id,
+					 body, created_at, resolved_at)
+				select ${id}, ${scope.organizationId}, ${scope.outputId}, changed.id,
+					${resolved.authorType}, ${resolved.authorId}, 'Thread resolved',
+					${resolved.at}, ${resolved.at}
+				from changed where exists (select 1 from participants)
+				returning id
+			), notices as (
+				insert into ${outputCommentNotices}
+					(comment_id, organization_id, user_id, mentioned, created_at)
+				select note.id, ${scope.organizationId}, participants.user_id, false, ${resolved.at}
+				from note cross join participants
+				returning user_id
+			)
+			select notices.user_id from changed left join notices on true
+		`);
+		for (const { user_id } of rows)
+			if (user_id)
+				announceUnreadChange(scope.organizationId, { userId: user_id });
+		return rows.length > 0;
+	}
 	const rows = await db
 		.update(outputComments)
 		.set({
-			resolvedAt: resolved?.at ?? null,
-			resolvedByType: resolved?.authorType ?? null,
-			resolvedById: resolved?.authorId ?? null,
+			resolvedAt: null,
+			resolvedByType: null,
+			resolvedById: null,
 		})
-		.where(
-			and(
-				inOutput(scope),
-				eq(outputComments.id, scope.threadId),
-				isNotNull(outputComments.anchor),
-				// Two people resolving at once: the first one stays named.
-				resolved ? isNull(outputComments.resolvedAt) : undefined,
-			),
-		)
+		.where(root)
 		.returning({ id: outputComments.id });
 	return rows.length > 0;
 }
@@ -293,6 +390,13 @@ export function listUnreadOutputCommentNotices(
 			id: notice.commentId,
 			mentioned: notice.mentioned,
 			suggestion: isSuggestionNote.as("is_suggestion"),
+			decision: suggestionDecision.as("suggestion_decision"),
+			decisionIndex: sql<string>`split_part(${outputComments.body}, ':', 2)`.as(
+				"decision_index",
+			),
+			anchorRevision: outputComments.anchorRevision,
+			resolution: isResolutionNote.as("is_resolution"),
+			threadId: outputComments.threadId,
 			occurredAt: notice.createdAt,
 			outputId: outputComments.outputId,
 			actorType: outputComments.authorType,

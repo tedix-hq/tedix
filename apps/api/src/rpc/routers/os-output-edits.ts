@@ -104,13 +104,18 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 							);
 					}
 				: undefined,
-			async saved(before, after) {
-				const told = announceSuggestions(context, output, before, after).catch(
-					(error: unknown) =>
-						console.warn("suggested changes notice failed", {
-							outputId: output.id,
-							error: error instanceof Error ? error.name : "unknown",
-						}),
+			async saved(before, after, revision) {
+				const told = announceSuggestions(
+					context,
+					output,
+					before,
+					after,
+					me ? undefined : revision,
+				).catch((error: unknown) =>
+					console.warn("suggested changes notice failed", {
+						outputId: output.id,
+						error: error instanceof Error ? error.name : "unknown",
+					}),
 				);
 				if (context.waitUntil) context.waitUntil(told);
 				else await told;

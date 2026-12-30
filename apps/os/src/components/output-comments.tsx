@@ -173,10 +173,16 @@ export function useOutputComments({
 		onSuccess: () =>
 			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),
 	});
-	const seen = open && newest && !newest.own ? newest.id : undefined;
+	const resolvedAt = open && listed ? activeThread.resolvedAt : undefined;
+	const viewedThread = open && listed && (resolvedAt || active === linked);
+	const seen = viewedThread
+		? activeThread?.id
+		: open && newest && !newest.own
+			? newest.id
+			: undefined;
 	useEffect(() => {
 		if (seen) markRead({ commentId: seen });
-	}, [seen, markRead]);
+	}, [seen, resolvedAt, markRead]);
 
 	// A notice of suggested changes names no comment; the file itself shows them.
 	const suggested = list.data?.suggestionNotices?.join(" ");

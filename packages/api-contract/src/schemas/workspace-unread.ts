@@ -36,6 +36,9 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file_comment",
 	/** Someone suggested changes to the reader's document. */
 	"file_suggestion",
+	"file_suggestion_accepted",
+	"file_suggestion_refused",
+	"file_thread_resolved",
 	"task_comment",
 	"task_completed",
 	"task_cancelled",
@@ -77,6 +80,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	occurredAt: z.string(),
 	/** Set for a file and for comments on it. */
 	outputId: z.string().optional(),
+	/** A link to the place in the file where the activity happened. */
+	passage: z.string().optional(),
 	/** Set for task news and mentions. */
 	workItemId: z.string().optional(),
 	/** Set for a due task: the date it is due. */

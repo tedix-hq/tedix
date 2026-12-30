@@ -89,17 +89,29 @@ const SHARE_LIMIT = 50;
 function commentItem(
 	comment: Awaited<ReturnType<typeof listUnreadOutputCommentNotices>>[number],
 ): WorkspaceUnreadItem {
+	const { decision, resolution, outputId } = comment;
 	return {
 		id: comment.id,
-		kind: comment.mentioned
-			? "file_mention"
-			: comment.suggestion
-				? "file_suggestion"
-				: "file_comment",
+		kind: decision
+			? `file_suggestion_${decision}`
+			: resolution
+				? "file_thread_resolved"
+				: comment.mentioned
+					? "file_mention"
+					: comment.suggestion
+						? "file_suggestion"
+						: "file_comment",
 		byAgent: comment.actorType !== "user",
 		actorId: comment.actorId,
 		occurredAt: comment.occurredAt,
-		outputId: comment.outputId,
+		outputId,
+		...(resolution
+			? { passage: `comment:${comment.threadId}` }
+			: decision
+				? {
+						passage: `${outputId}:${comment.anchorRevision}:${comment.decisionIndex}`,
+					}
+				: {}),
 		title: comment.title,
 	};
 }
@@ -146,14 +158,14 @@ async function unreadFileComments(context: BaseContext) {
 		const file = shared.find(
 			({ resourceId }) => resourceId === comment.outputId,
 		);
-		return file
-			? [
-					{
-						...commentItem(comment),
-						path: `${shareLinkPath(file.publicId, file.title)}?passage=comment:${comment.id}`,
-					},
-				]
-			: [];
+		if (!file) return [];
+		const item = commentItem(comment);
+		return [
+			{
+				...item,
+				path: `${shareLinkPath(file.publicId, file.title)}?${new URLSearchParams({ passage: item.passage ?? `comment:${item.id}` })}`,
+			},
+		];
 	});
 	return {
 		groups: groups.filter((group) => group !== null),

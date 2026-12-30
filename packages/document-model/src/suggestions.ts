@@ -318,11 +318,11 @@ const chosen = (accept: boolean, list?: readonly Place[]): Decide => {
 };
 
 /** Accept or refuse these suggestions, or all of them. */
-export function decideSuggestions(
-	tr: Transaction,
+export function decideSuggestions<T extends Transform>(
+	tr: T,
 	accept: boolean,
 	list?: readonly Place[],
-): Transaction {
+): T {
 	const { doc } = tr;
 	const those = accept || !list ? list : refusable(doc, list);
 	settle(tr, chosen(accept, those));

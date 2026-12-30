@@ -7,7 +7,10 @@ import {
 	getMembersByAnyUserId,
 	listActiveMemberSubjects,
 } from "@tedix/db/queries/member-reads";
-import { noteOutputSuggestions } from "@tedix/db/queries/output-comments";
+import {
+	noteOutputSuggestionDecision,
+	noteOutputSuggestions,
+} from "@tedix/db/queries/output-comments";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -127,17 +130,31 @@ export async function announceSuggestions(
 	output: OsOutputRow,
 	before: OsOutputContent,
 	after: OsOutputContent,
+	reviewRevision?: number,
 ): Promise<void> {
 	const { organizationId, createdById } = output;
 	const tenantId = tenantOf(context);
+	if (!tenantId || before.kind !== "document" || after.kind !== "document")
+		return;
 	const known = suggesters(before);
 	const started = [...suggesters(after).keys()].filter((by) => !known.has(by));
-	if (!started.length || output.createdByKind !== "user" || !tenantId) return;
-	const maker = (
-		await getMembersByAnyUserId(context.db, organizationId, [createdById])
-	).get(createdById);
-	if (maker?.status !== "active" || maker.kind !== "human" || !maker.userId)
-		return;
+	const readerId = context.authType === "user" ? context.userId : undefined;
+	const decisions =
+		reviewRevision !== undefined && readerId && before.suggested
+			? (await import("@tedix/document-model/saved")).savedSuggestionDecisions(
+					before,
+					after,
+				)
+			: [];
+	const maker =
+		started.length && output.createdByKind === "user"
+			? (
+					await getMembersByAnyUserId(context.db, organizationId, [createdById])
+				).get(createdById)
+			: undefined;
+	const makerId =
+		maker?.status === "active" && maker.kind === "human" ? maker.userId : null;
+	if (!makerId && !decisions.length) return;
 	// In a live document one person's save also holds what others suggested.
 	const members = await listActiveMemberSubjects(context.db, organizationId);
 	const people = new Map(
@@ -151,14 +168,31 @@ export async function announceSuggestions(
 			),
 		),
 	);
+	const scope = { organizationId, outputId: output.id };
 	for (const by of started) {
 		const userId = people.get(by);
-		if (userId && userId !== maker.userId)
+		if (makerId && userId && userId !== makerId)
 			await noteOutputSuggestions(
 				context.db,
-				{ organizationId, outputId: output.id },
+				scope,
 				{ authorType: "user", authorId: userId },
-				maker.userId,
+				makerId,
 			);
+	}
+	if (readerId && reviewRevision !== undefined) {
+		const told = new Set([readerId]);
+		for (const { by, decision, index } of decisions) {
+			const userId = people.get(by);
+			if (!userId || told.has(userId)) continue;
+			told.add(userId);
+			await noteOutputSuggestionDecision(
+				context.db,
+				scope,
+				{ authorType: "user", authorId: readerId },
+				userId,
+				decision,
+				{ revision: reviewRevision, index },
+			);
+		}
 	}
 }

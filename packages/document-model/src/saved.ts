@@ -14,7 +14,13 @@ import {
 	withoutSuggestions,
 	withoutThoseOf,
 } from "./suggestion-marks";
-import { carrySuggestions, suggestBetween } from "./suggestions";
+import {
+	carrySuggestions,
+	decideSuggestions,
+	type Suggestion,
+	suggestBetween,
+	suggestionsIn,
+} from "./suggestions";
 
 type SavedDocument = Extract<OsOutputContent, { kind: "document" }>;
 
@@ -132,4 +138,43 @@ export function withThoseDecided(
 	return hasThoseOf(doc, by)
 		? withText(content, decided(doc, by, accept))
 		: null;
+}
+
+/**
+ * Identify a saved decision by replaying the same operation the editor uses.
+ * A missing mark alone could be an edit or a suggestion being taken back.
+ */
+export function savedSuggestionDecisions(
+	before: SavedDocument,
+	after: SavedDocument,
+): { by: string; decision: "accepted" | "refused"; index: number }[] {
+	if (!before.suggested) return [];
+	const was = opened(before);
+	const now = opened(after);
+	const key = ({ by, at, added, removed, formatted, styles }: Suggestion) =>
+		JSON.stringify([by, at, added, removed, formatted, styles]);
+	const remaining = new Map<string, number>();
+	for (const item of suggestionsIn(now)) {
+		const id = key(item);
+		remaining.set(id, (remaining.get(id) ?? 0) + 1);
+	}
+	const gone = suggestionsIn(was).filter((item) => {
+		const id = key(item);
+		const count = remaining.get(id) ?? 0;
+		if (count === 0) return true;
+		remaining.set(id, count - 1);
+		return false;
+	});
+	if (!gone.length) return [];
+	const accepted = decideSuggestions(new Transform(was), true, gone);
+	const refused = decideSuggestions(new Transform(was), false, gone);
+	const accepts = accepted.doc.eq(now);
+	const refuses = refused.doc.eq(now);
+	if (accepts === refuses) return [];
+	const { mapping } = accepts ? accepted : refused;
+	return gone.map(({ by, from }) => {
+		const pos = Math.min(mapping.map(from), now.content.size);
+		const index = Math.min(now.resolve(pos).index(0), now.childCount - 1);
+		return { by, decision: accepts ? "accepted" : "refused", index };
+	});
 }

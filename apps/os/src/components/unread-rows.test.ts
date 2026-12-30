@@ -1,6 +1,6 @@
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { describe, expect, it } from "vite-plus/test";
-import { unreadRows } from "./unread-rows";
+import { unreadRowPreview, unreadRows } from "./unread-rows";
 import { unreadItemHref } from "./unread-item-href";
 
 const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
@@ -13,6 +13,36 @@ const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 });
 
 describe("unreadRows", () => {
+	it.each([
+		[
+			"file_suggestion_accepted",
+			"file-id:2:1",
+			"Mira accepted your suggestion",
+		],
+		["file_suggestion_refused", "file-id:3:2", "Mira refused your suggestion"],
+		[
+			"file_thread_resolved",
+			"comment:thread-id",
+			"Mira resolved a comment thread you took part in",
+		],
+	] as const)(
+		"opens the place named by a %s notice",
+		(kind, passage, preview) => {
+			const item = {
+				...file("notice-id", "file-id"),
+				kind,
+				passage,
+				actorName: "Mira",
+			};
+			expect(unreadRowPreview({ item, count: 1 })).toBe(preview);
+			const href = new URL(
+				unreadItemHref("work", item),
+				"https://example.test",
+			);
+			expect(href.searchParams.get("workpiece")).toBe("output:file-id");
+			expect(href.searchParams.get("passage")).toBe(passage);
+		},
+	);
 	it("groups file items with the same outputId into one row", () => {
 		const rows = unreadRows([file("2", "out-1"), file("1", "out-1")]);
 		expect(rows).toHaveLength(1);

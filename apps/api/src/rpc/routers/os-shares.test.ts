@@ -21,7 +21,10 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
-import { listUnreadOutputCommentNotices } from "@tedix/db/queries/output-comments";
+import {
+	listUnreadOutputCommentNotices,
+	markOutputCommentNoticesRead,
+} from "@tedix/db/queries/output-comments";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	handleOsShareOpen,
@@ -1113,7 +1116,11 @@ describe("shares.invitees", () => {
 		expect(await mira.listComments({ outputId })).toMatchObject({
 			suggestionNotices: [expect.any(String)],
 		});
-		await kai.addComment({ outputId, passage: "Ship", body: "When?" });
+		const { threadId } = await kai.addComment({
+			outputId,
+			passage: "Ship",
+			body: "When?",
+		});
 		expect(await kai.listComments({ outputId })).toMatchObject({
 			you: { name: "Kai Berg" },
 			threads: [{ comments: [{ authorName: "Kai Berg" }] }],
@@ -1122,14 +1129,64 @@ describe("shares.invitees", () => {
 			.update(organizationMembers)
 			.set({ name: "kai@example.test" })
 			.where(eq(organizationMembers.id, "m-kai"));
-		expect((await kai.listComments({ outputId })).you?.name).toBe("Teammate");
+		const { you: currentSuggester } = await kai.listComments({ outputId });
+		expect(currentSuggester?.name).toBe("Teammate");
+
+		const reviewer = { organizationId: "org-1", userId: "kai-user" };
+		const decisions = () => listUnreadOutputCommentNotices(h.db, reviewer, 10);
+		const reviewed = { ...plain, text: "Ship soon!" };
+		const decide = (baseRevision: number, accept: boolean) =>
+			mira.patch({
+				outputId,
+				baseRevision,
+				patch: {
+					kind: "document",
+					ops: [
+						{ op: "set", path: ["suggested"], value: null },
+						...(accept
+							? [{ op: "set", path: ["richText"], value: line(reviewed) }]
+							: []),
+					],
+				} as never,
+			});
+		await decide(4, true);
+		await vi.waitFor(async () =>
+			expect(await decisions()).toMatchObject([
+				{
+					decision: "accepted",
+					outputId,
+					anchorRevision: 5,
+					decisionIndex: "0",
+				},
+			]),
+		);
+		const again = line(reviewed, added(" Today.", currentSuggester!));
+		await suggest(again, 5);
+		await decide(6, false);
+		expect(await decisions()).toHaveLength(1);
+		await markOutputCommentNoticesRead(h.db, reviewer);
+		await suggest(again, 7);
+		await decide(8, false);
+		await vi.waitFor(async () =>
+			expect(await decisions()).toMatchObject([
+				{ decision: "refused", outputId, anchorRevision: 9 },
+			]),
+		);
+		expect(await kai.listComments({ outputId })).toMatchObject({
+			threads: [{ id: threadId, comments: [{ body: "When?" }] }],
+			suggestionNotices: [(await decisions())[0]!.id],
+		});
+		expect((await notices()).every(({ decision }) => decision === null)).toBe(
+			true,
+		);
 
 		await allow("edit");
-		expect((await suggest(null, 4, false)).revision.revision).toBe(5);
+		await suggest(again, 9);
+		expect((await suggest(null, 10, false)).revision.revision).toBe(11);
 		expect(await fileNews()).not.toContain("file");
 		const edited = await kai.patch({
 			outputId,
-			baseRevision: 5,
+			baseRevision: 11,
 			autosave: true,
 			patch: {
 				kind: "document",
@@ -1142,7 +1199,7 @@ describe("shares.invitees", () => {
 				],
 			} as never,
 		});
-		expect(edited.revision.revision).toBe(6);
+		expect(edited.revision.revision).toBe(12);
 		expect(await fileNews()).toContain("file");
 
 		await h.db.insert(organizationMembers).values({

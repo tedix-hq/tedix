@@ -20,7 +20,8 @@ export function unreadItemHref(
 	if (item.outputId) {
 		search.set("workpiece", `output:${item.outputId}`);
 		search.set("pane", "workpiece");
-		if (item.kind !== "file") search.set("passage", `comment:${item.id}`);
+		if (item.kind !== "file")
+			search.set("passage", item.passage ?? `comment:${item.id}`);
 	} else {
 		if (item.conversationId) search.set("conversation", item.conversationId);
 		search.set("pane", "chat");
