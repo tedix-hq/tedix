@@ -210,7 +210,7 @@ function DailyUsageChart({
 				>
 					{days.map((day, index) => {
 						const use = uses[index]!;
-						const label = `${dayLabel(day.day)}: ${format(total(use))}${unit === "Percent" ? " of allowance" : ""} (${describe(use)})`;
+						const label = `${dayLabel(day.day)}: ${format(total(use))}${unit === "Percent" ? ` of ${allowance}` : ""} (${describe(use)})`;
 						return (
 							<div
 								key={day.day}
