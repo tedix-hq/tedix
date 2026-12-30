@@ -77,10 +77,29 @@ test("a sudden jump and then a still screen do not send it away", () => {
 	const cup = follow(scene(100), place(200, 100), 0)!;
 	cup.next(scene(125), 16);
 	for (const at of [520, 1020, 1520]) cup.next(scene(125), at);
-	expect(cup.place(100)).toEqual({
-		x: place(200, 125).x,
-		y: place(200, 125).y,
-	});
+	// Now to a part of a point, so not exactly the same number.
+	const found = cup.place(100)!;
+	expect(found.x).toBeCloseTo(place(200, 125).x, 0);
+	expect(found.y).toBeCloseTo(place(200, 125).y, 0);
+});
+
+test("keeps following through missed pictures and a dimmed screen", () => {
+	// A busy Mac misses pictures for 200 ms while it moves, then the screen dims.
+	const scene = (ms: number) => {
+		const picture = table([{ x: 60 + ms * 0.22, y: 140 }]);
+		if (ms > 1000) picture.light = picture.light.map((shade) => shade * 0.7);
+		return picture;
+	};
+	const cup = follow(scene(0), place(60, 140), 0)!;
+	for (let ms = 33; ms <= 1400; ms += 33) {
+		if (ms > 500 && ms < 700) continue;
+		cup.next(scene(ms), ms);
+		if (ms < 200) continue;
+		const found = cup.place(100)!;
+		expect(
+			Math.abs((found.x * 480) / 1000 - (60 + (ms + 100) * 0.22)),
+		).toBeLessThan(3);
+	}
 });
 
 test("the local planner can reuse the tracked point without scaling it twice", () => {
