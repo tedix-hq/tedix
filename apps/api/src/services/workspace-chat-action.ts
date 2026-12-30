@@ -497,6 +497,20 @@ async function describeAction(
 				: blueprintRouter.get,
 			{ blueprintId: input.blueprintId },
 		);
+		if (name === "blueprints.installFromGallery") {
+			// Gallery pages expose resource labels, not the publisher's slot IDs.
+			// The install procedure still validates each selection and its access.
+			const required: { label: string }[] = blueprint.needs.resources;
+			const supplied = Array.isArray(input.resourceBindings)
+				? input.resourceBindings.length
+				: 0;
+			if (supplied < required.length) {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					`Choose the required resources before installing this template. It needs ${required.map(({ label }) => label).join(", ")}.`,
+				);
+			}
+		}
 		if (name === "blueprints.setVisibility" && blueprint.status !== "published")
 			throw createError(
 				ErrorCodes.CONFLICT,

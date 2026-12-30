@@ -1172,6 +1172,20 @@ describe("blueprint gallery", () => {
 			blueprintId,
 			visibility: "catalog",
 		});
+		expect(
+			await chat(
+				"blueprints.installFromGallery",
+				{
+					blueprintId,
+					workspaceName: "Unbound",
+					resourceBindings: [],
+				},
+				{ phase: "describe" },
+			),
+		).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("Orders sheet"),
+		});
 		// A sheet of another workspace never becomes readable through a template.
 		expect(await add({ rows: foreign })).toMatchObject({
 			status: "refused",
