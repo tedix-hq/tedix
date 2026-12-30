@@ -9,6 +9,8 @@ import type { DbQueryClient } from "../../query-client";
 import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
 import { tedis } from "../../schema-pg/tables/tedis";
 import {
+	osShareLinkInvitees,
+	osShareLinks,
 	osWorkspaces,
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
@@ -42,6 +44,48 @@ function indexRow(revision: number, workspaceId: string, isCurrent = 0) {
 		updatedAt: "2026-11-07",
 	};
 }
+
+it("marks files shared with an invitee and clears the mark when that invitee is removed", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	await db.insert(workspaceOutputIndex).values(indexRow(1, "org:org-1", 1));
+	await db.insert(osShareLinks).values({
+		id: "share-1",
+		organizationId: "org-1",
+		resourceType: "output",
+		resourceId: "out-1",
+		tokenHash: "token-hash",
+		access: "invited",
+		createdByKind: "user",
+		createdById: "user-1",
+	});
+	await db.insert(osShareLinkInvitees).values({
+		id: "invitee-1",
+		organizationId: "org-1",
+		shareLinkId: "share-1",
+		email: "colleague@example.test",
+		userId: "colleague",
+		addedByKind: "user",
+		addedById: "user-1",
+	});
+	const list = () =>
+		listWorkspaceOutputLibrary(
+			db,
+			{ organizationId: "org-1", viewer: { userIds: ["user-1"] } },
+			{ status: "active" },
+		);
+
+	expect((await list())[0]).toMatchObject({ shared: true });
+
+	await engine.exec(
+		"DELETE FROM os_share_link_invitees WHERE id = 'invitee-1'",
+	);
+
+	expect((await list())[0]).toMatchObject({ shared: false });
+});
 
 describe("getWorkspaceOutputLocation", () => {
 	let db: DbQueryClient;

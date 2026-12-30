@@ -328,7 +328,43 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	const hasMoreOutputs = displayedCount < visibleCount;
 	const loading = outputs.isPending || (searchPending && visibleCount === 0);
 	const hasFilters = Boolean(trimmedQuery) || scope !== "all";
-	// Archived shows a count only once its list has loaded.
+	/** The list holds the newest 200 files, so a count from it can be too low. */
+	const truncated = serverSearch
+		? searchReady && remoteSearch.hasNextPage
+		: outputs.data?.truncated;
+	const changeKind = (value: KindFilter) => {
+		selection.clear();
+		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
+		setKind(value);
+	};
+	const listedIds = new Set([
+		...(serverSearch ? activeMatches : (activeOutputs.data?.items ?? [])).map(
+			({ output }) => output.id,
+		),
+		...appsInScope.map(({ gadget }) => gadget.id),
+	]);
+	const showShared =
+		kind !== "archived" && scope !== "mine" && !maker && !selecting;
+	const shared = useSharedWithMe({
+		kind,
+		search: normalizedQuery,
+		listed: listedIds,
+		shown: showShared,
+	});
+	const sharedOutputCount = (filter: KindFilter) =>
+		new Set(
+			shared.matchingItems
+				.filter(
+					(share) =>
+						share.resourceType === "output" &&
+						share.outputKind !== null &&
+						(filter === "all" || share.outputKind === filter),
+				)
+				.map((share) => share.resourceId),
+		).size;
+	const sharedScopeCount = sharedOutputCount(kind);
+	// Archived shows a count only once its list has loaded. Received outputs
+	// belong in the same type totals as files in the library list.
 	const kindCounts = Object.fromEntries(
 		KIND_FILTERS.map((filter) => [
 			filter,
@@ -337,16 +373,15 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 						matchesScope,
 					).length
 				: filter === "all"
-					? activeInScope.length + appsInScope.length
+					? activeInScope.length +
+						appsInScope.length +
+						sharedOutputCount(filter)
 					: filter === "app"
 						? appsInScope.length
-						: activeInScope.filter((item) => fileTab(item) === filter).length,
+						: activeInScope.filter((item) => fileTab(item) === filter).length +
+							sharedOutputCount(filter),
 		]),
 	) as Record<KindFilter, number | undefined>;
-	/** The list holds the newest 200 files, so a count from it can be too low. */
-	const truncated = serverSearch
-		? searchReady && remoteSearch.hasNextPage
-		: outputs.data?.truncated;
 	const moreThanCounted = (filter: KindFilter) => {
 		if (filter === "app" || !kindCounts[filter]) return false;
 		const archived = filter === "archived";
@@ -357,24 +392,6 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	};
 	const typeCount = (filter: KindFilter) =>
 		`${kindCounts[filter] ?? ""}${moreThanCounted(filter) ? "+" : ""}`;
-	const changeKind = (value: KindFilter) => {
-		selection.clear();
-		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
-		setKind(value);
-	};
-	const listedIds = new Set([
-		...(activeOutputs.data?.items ?? []).map(({ output }) => output.id),
-		...activeMatches.map(({ output }) => output.id),
-		...apps.items.map(({ gadget }) => gadget.id),
-	]);
-	const showShared =
-		kind !== "archived" && scope !== "mine" && !maker && !selecting;
-	const shared = useSharedWithMe({
-		kind,
-		search: normalizedQuery,
-		listed: listedIds,
-		shown: showShared,
-	});
 	const restoringRows =
 		outputs.isPending ||
 		searchPending ||
@@ -410,13 +427,14 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 		? (library.data?.items ?? []).filter(matchesKind)
 		: inKind;
 	const scopeCounts = {
-		all: sharingItems.length + appsInKind.length,
+		all: sharingItems.length + appsInKind.length + sharedScopeCount,
 		mine:
 			sharingItems.filter((item) => item.scope === "mine").length +
 			appsInKind.filter((item) => item.scope === "mine").length,
 		organization:
 			sharingItems.filter((item) => item.scope === "organization").length +
-			appsInKind.filter((item) => item.scope === "organization").length,
+			appsInKind.filter((item) => item.scope === "organization").length +
+			sharedScopeCount,
 	};
 	const makers = [...(library.data?.makers ?? [])].sort((a, b) =>
 		a.name.localeCompare(b.name),

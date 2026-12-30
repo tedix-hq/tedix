@@ -37,6 +37,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { osQuery } from "@/lib/os-query-options";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -77,8 +78,13 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const showLoadError =
 		shares.isError ||
 		(shares.isPending && shares.isFetching && shares.errorUpdatedAt > 0);
-	const invalidate = () =>
-		queryClient.invalidateQueries({ queryKey: sharesQuery.queryKey });
+	const invalidate = async () => {
+		await queryClient.invalidateQueries({ queryKey: sharesQuery.queryKey });
+		if (resourceType === "output")
+			await queryClient.invalidateQueries({
+				queryKey: osQuery.osWorkspaces.outputs.library.key(),
+			});
+	};
 	const organization =
 		useOsOperationalContext().data?.organization?.name ?? "your organization";
 	const canEditSettings = useCanEditLinkSettings();

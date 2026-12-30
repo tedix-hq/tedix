@@ -282,6 +282,7 @@ export async function buildOsOutputLibrary(
 						? ("mine" as const)
 						: ("organization" as const),
 				...(row.publicLink ? { publicLink: true as const } : {}),
+				...(row.shared ? { shared: true as const } : {}),
 				preview: !canRead
 					? ({
 							kind: "unavailable",

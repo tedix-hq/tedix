@@ -49,7 +49,7 @@ function indexRow(patch: Record<string, unknown> = {}) {
 
 describe("buildOsOutputLibrary", () => {
 	it("returns openable metadata cards from the projection, never a body", async () => {
-		mocks.list.mockResolvedValue([indexRow()]);
+		mocks.list.mockResolvedValue([{ ...indexRow(), shared: true }]);
 		const result = await buildOsOutputLibrary({} as never, {
 			organizationId: "org-1",
 			viewer: { userIds: [] },
@@ -62,6 +62,7 @@ describe("buildOsOutputLibrary", () => {
 			output: { id: "out-1", workspaceId: null, currentRevisionId: "rev-1" },
 			preview: { kind: "metadata" },
 			scope: "mine",
+			shared: true,
 			currentRevision: { id: "rev-1", revision: 1 },
 		});
 		expect(mocks.list).toHaveBeenCalledWith(

@@ -362,6 +362,10 @@ export const OsOutputLibraryItemSchema = z.object({
 		.literal(true)
 		.optional()
 		.describe("Anyone with the file's link can open it right now"),
+	shared: z
+		.literal(true)
+		.optional()
+		.describe("Someone else can open this file through a current share link"),
 });
 
 export type OsOutputLibraryItem = z.infer<typeof OsOutputLibraryItemSchema>;

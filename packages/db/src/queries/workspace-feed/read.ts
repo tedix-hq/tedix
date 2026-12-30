@@ -27,6 +27,7 @@ import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents"
 import { users } from "../../schema-pg/tables/organizations";
 import { tedis } from "../../schema-pg/tables/tedis";
 import {
+	osShareLinkInvitees,
 	osShareLinks,
 	osWorkspaces,
 	osWorkspaceResources as uploadedFile,
@@ -165,6 +166,8 @@ export interface WorkspaceOutputLibraryRow {
 	match?: { index: number; snippet: string };
 	/** Anyone with the file's link can open it right now. */
 	publicLink?: boolean;
+	/** A current share link gives someone else access to the file. */
+	shared?: boolean;
 	creatorName?: string;
 	archivedAt?: string;
 	archivedByName?: string;
@@ -530,6 +533,46 @@ export async function listWorkspaceOutputLibrary(
 						),
 					),
 			)}`.as("has_public_link"),
+			shared: sql<boolean>`${exists(
+				db
+					.select({ id: osShareLinks.id })
+					.from(osShareLinks)
+					.where(
+						and(
+							eq(osShareLinks.organizationId, params.organizationId),
+							eq(osShareLinks.resourceId, workspaceOutputIndex.outputId),
+							eq(osShareLinks.resourceType, "output"),
+							isNull(osShareLinks.revokedAt),
+							isNull(osShareLinks.disabledAt),
+							or(
+								isNull(osShareLinks.expiresAt),
+								gt(osShareLinks.expiresAt, new Date().toISOString()),
+							),
+							or(
+								eq(osShareLinks.access, "anyone_with_link"),
+								eq(osShareLinks.access, "organization"),
+								and(
+									eq(osShareLinks.access, "invited"),
+									exists(
+										db
+											.select({ id: osShareLinkInvitees.id })
+											.from(osShareLinkInvitees)
+											.where(
+												and(
+													eq(
+														osShareLinkInvitees.organizationId,
+														params.organizationId,
+													),
+													eq(osShareLinkInvitees.shareLinkId, osShareLinks.id),
+												),
+											),
+									),
+								),
+							),
+							sql`(${osWorkspaces.visibility} is distinct from 'private' or ${osShareLinks.standalone} is true)`,
+						),
+					),
+			)}`.as("has_active_share"),
 			location: location.as("cell_location"),
 			needsCellIndex: needsCellIndex.as("needs_cell_index"),
 			fileName: sql<
@@ -575,6 +618,7 @@ export async function listWorkspaceOutputLibrary(
 		...(row.archivedByName ? { archivedByName: row.archivedByName } : {}),
 		...(row.match ? { match: row.match } : {}),
 		publicLink: row.publicLink,
+		shared: row.shared,
 		cellLocation: row.location ?? undefined,
 		needsCellIndex: row.needsCellIndex,
 		uploadedFile:

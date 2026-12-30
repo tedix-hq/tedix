@@ -6,11 +6,12 @@ import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-he
 import { installLiveQueryUpdates } from "@/lib/live-changes";
 import { OutputsPage } from "./outputs-page";
 
-const { library, workspaces, apps, stream } = vi.hoisted(() => ({
+const { library, workspaces, apps, stream, received } = vi.hoisted(() => ({
 	stream: vi.fn(),
 	library: vi.fn(),
 	workspaces: vi.fn().mockResolvedValue({ items: [] }),
 	apps: vi.fn(),
+	received: vi.fn().mockResolvedValue({ items: [] }),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -28,7 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 		osSupervisorStream: stream,
 		osApi: override(api.osApi, {
 			userProfile: { getMine: async () => ({ id: "me" }) },
-			osShares: { shares: { received: async () => ({ items: [] }) } },
+			osShares: { shares: { received } },
 			osWorkspaces: override(api.osApi.osWorkspaces, {
 				outputs: { library, restore: vi.fn() },
 				workspaces: override(api.osApi.osWorkspaces.workspaces, {
@@ -96,6 +97,120 @@ function file(id: string, title: string) {
 		preview: { kind: "metadata" },
 	};
 }
+
+it("counts matching files shared with you in the All and Documents tabs", async () => {
+	library.mockResolvedValue({ items: [], truncated: false });
+	workspaces.mockResolvedValue({ items: [] });
+	apps.mockResolvedValue({ items: [] });
+	received.mockResolvedValue({
+		items: [
+			{
+				id: "share-1",
+				resourceType: "output",
+				resourceId: "shared-doc",
+				title: "Quarterly plan",
+				outputKind: "document",
+				role: "viewer",
+				path: "/s/shared-doc",
+				sharedByName: "Colleague",
+				sharedAt: "2026-01-01T00:00:00Z",
+				unread: false,
+			},
+		],
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const waitFor = async (assertion: () => void) =>
+		vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			assertion();
+		});
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		await waitFor(() => expect(host.textContent).toContain("Quarterly plan"));
+		const tab = (label: string) =>
+			[...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+				(candidate) => candidate.textContent?.startsWith(label),
+			)!;
+		expect(tab("All").textContent).toBe("All 1");
+		expect(tab("Documents").textContent).toBe("Documents 1");
+		act(() => tab("Documents").click());
+		expect(host.textContent).toContain("Quarterly plan");
+
+		const input = host.querySelector<HTMLInputElement>(
+			"input[aria-label='Search files']",
+		)!;
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, "Quarterly plan");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await waitFor(() =>
+			expect(tab("Documents").textContent).toBe("Documents 1"),
+		);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+		received.mockResolvedValue({ items: [] });
+	}
+});
+
+it("shows the shared mark on an owner's file and removes it after the list refreshes", async () => {
+	let isShared = true;
+	library.mockImplementation(async () => ({
+		items: [
+			{
+				...file("owner-doc", "Owner's plan"),
+				...(isShared ? { shared: true } : {}),
+			},
+		],
+		truncated: false,
+	}));
+	workspaces.mockResolvedValue({ items: [] });
+	apps.mockResolvedValue({ items: [] });
+	received.mockResolvedValue({ items: [] });
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('[aria-label="Shared with other people"]'),
+			).not.toBeNull(),
+		);
+
+		isShared = false;
+		await act(async () => {
+			await client.invalidateQueries();
+		});
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('[aria-label="Shared with other people"]'),
+			).toBeNull(),
+		);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+	}
+});
 
 it("finds a file outside the initial 200 and restores the recent list when search is cleared", async () => {
 	const recentFiles = Array.from({ length: 200 }, (_, index) =>

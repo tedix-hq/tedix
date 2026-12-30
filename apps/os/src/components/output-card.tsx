@@ -1,3 +1,4 @@
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -152,6 +153,21 @@ function PublicLinkNote({ item }: { item: OsOutputLibraryItem }) {
 	) : null;
 }
 
+function SharedNote({ item }: { item: OsOutputLibraryItem }) {
+	return item.shared ? (
+		<>
+			{" "}
+			<Badge
+				variant="outline"
+				title="Other people can open this file"
+				aria-label="Shared with other people"
+			>
+				Shared
+			</Badge>
+		</>
+	) : null;
+}
+
 export function OutputCard(
 	props: OutputActions & {
 		item: OsOutputLibraryItem;
@@ -261,6 +277,7 @@ export function OutputCard(
 					>
 						{type.label} · {provenance} ·{" "}
 						{archived ? <OutputArchiveLabel item={item} /> : creatorLabel(item)}
+						<SharedNote item={item} />
 						<PublicLinkNote item={item} />
 						{!archived && (
 							<span className="md:hidden">
@@ -323,6 +340,7 @@ export function OutputCard(
 					>
 						{provenance} ·{" "}
 						{archived ? <OutputArchiveLabel item={item} /> : creatorLabel(item)}
+						<SharedNote item={item} />
 						<PublicLinkNote item={item} />
 						{!archived && (
 							<>

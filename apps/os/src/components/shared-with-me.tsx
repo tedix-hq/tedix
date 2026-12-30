@@ -44,20 +44,22 @@ export function useSharedWithMe(props: {
 		meta: LIVE_QUERY_META,
 		enabled: props.shown,
 	});
-	const items = props.shown
+	const matchingItems = props.shown
 		? (received.data?.items ?? []).filter(
 				(share) =>
 					!props.listed.has(share.resourceId) &&
-					(props.kind === "all" ||
-						props.kind ===
-							(share.outputKind ??
-								(share.resourceType === "gadget" ? "app" : null))) &&
 					`${share.title} ${share.sharedByName ?? ""}`
 						.toLocaleLowerCase()
 						.includes(props.search),
 			)
 		: [];
-	return { received, items };
+	const items = matchingItems.filter(
+		(share) =>
+			props.kind === "all" ||
+			props.kind ===
+				(share.outputKind ?? (share.resourceType === "gadget" ? "app" : null)),
+	);
+	return { received, items, matchingItems };
 }
 
 export function SharedWithMe({
