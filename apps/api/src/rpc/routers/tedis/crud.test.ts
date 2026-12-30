@@ -21,6 +21,17 @@ import {
 import { deleteTediProcedure } from "./delete";
 import { materializeManagedAppAssignments } from "./identity-provisioning";
 
+const access = vi.hoisted(() => ({
+	validate: vi.fn(),
+	sync: vi.fn(),
+}));
+vi.mock("../../../lib/tedi-aih-client-sync", async (original) => ({
+	...(await original<typeof import("../../../lib/tedi-aih-client-sync")>()),
+	attestTediDescopeSubject: async () => ({ verified: true }),
+	validateTediAihClientForApp: access.validate,
+	ensureTediAihClientForApp: access.sync,
+}));
+
 vi.mock("./identity-provisioning", async (original) => ({
 	...(await original<typeof import("./identity-provisioning")>()),
 	materializeManagedAppAssignments: vi.fn(),
@@ -33,6 +44,7 @@ vi.mock("@tedix/auth/client", async (original) => ({
 vi.mock("@tedix/auth/fga", async (original) => ({
 	...(await original<typeof import("@tedix/auth/fga")>()),
 	getAssignedAppRoles: async () => ({}),
+	getAssignedAppRolesOrThrow: async () => ({ gateway: "operator" }),
 }));
 vi.mock("@tedix/auth/tedi-identity", async (original) => ({
 	...(await original<typeof import("@tedix/auth/tedi-identity")>()),
@@ -168,6 +180,100 @@ it.each([
 	},
 ])("assigns $expected to a new tedi (%j)", ({ expected, ...params }) => {
 	expect(resolveNewTediCapabilityProfile(params)).toBe(expected);
+});
+
+it("reports stale gateway permissions and verifies a same-profile retry after repair", async () => {
+	const db = await tediDb();
+	await db
+		.insert(tedis)
+		.values({
+			...tedi,
+			descopeUserId: "fictional-user",
+			mcpCapabilityProfile: "standard",
+		});
+	const context = apiKeyContext({ db, organizationId, scopes: ["apps:write"] });
+	Object.assign(context.env, {
+		DESCOPE_PROJECT_ID: "fictional",
+		DESCOPE_MANAGEMENT_KEY: "fictional",
+		SECRETS_MASTER_KEY: "fictional",
+	});
+	const gateway = {
+		id: "gateway",
+		slug: "fictional-unified",
+		organizationId,
+		metadata: {
+			mcpConfig: {
+				descopeResourceId: "fictional-server",
+				toolScopes: { work: ["mcp:work.read", "mcp:work.write"] },
+				aggregateTedis: [{ slug: tedi.slug }],
+			},
+		},
+	};
+	vi.mocked(materializeManagedAppAssignments).mockResolvedValue([
+		gateway as never,
+	]);
+	const stale = {
+		status: "invalid",
+		ok: false,
+		role: "operator",
+		missingScopes: ["connections.admin"],
+	};
+	access.sync.mockResolvedValue({ status: "updated" });
+	access.validate
+		.mockResolvedValueOnce(stale)
+		.mockResolvedValueOnce(stale)
+		.mockResolvedValueOnce(stale)
+		.mockResolvedValueOnce({
+			status: "valid",
+			ok: true,
+			role: "operator",
+			clientScopes: [
+				"connections.read",
+				"connections.execute",
+				"connections.admin",
+				"mcp:work.read",
+				"mcp:work.write",
+			],
+		});
+	const update = () =>
+		call(
+			updateTediProcedure,
+			{ tediId, mcpCapabilityProfile: "org_admin" },
+			{ context },
+		);
+	await expect(update()).rejects.toThrow(
+		/permission sync is incomplete.*repairMcpAccessBatch/,
+	);
+	expect((await getTediById(db, tediId))?.mcpCapabilityProfile).toBe(
+		"org_admin",
+	);
+	await expect(update()).resolves.toMatchObject({
+		mcpCapabilityProfile: "org_admin",
+	});
+	expect(access.sync).toHaveBeenCalledWith(
+		expect.objectContaining({
+			tedi: expect.objectContaining({
+				id: tediId,
+				mcpCapabilityProfile: "org_admin",
+			}),
+			app: gateway,
+			role: "operator",
+		}),
+	);
+	access.validate.mockResolvedValueOnce({
+		status: "valid",
+		ok: true,
+		role: "operator",
+		clientScopes: [
+			"connections.read",
+			"connections.execute",
+			"mcp:work.read",
+			"mcp:work.write",
+		],
+	});
+	await expect(update()).rejects.toThrow(/permission sync is incomplete/);
+	vi.mocked(materializeManagedAppAssignments).mockResolvedValueOnce([]);
+	await expect(update()).rejects.toThrow(/permission sync is incomplete/);
 });
 
 it("rejects a capability downgrade when reduced scopes cannot be propagated", async () => {

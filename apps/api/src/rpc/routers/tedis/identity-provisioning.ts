@@ -12,7 +12,7 @@ import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";
 import { updateTedi } from "@tedix/db/queries/tedis";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { invalidateConfig } from "@tedix/provisioning";
-import { ensureTediAihClientForApp } from "../../../lib/tedi-aih-client-sync";
+import { syncTediAihClientForAssignment } from "../../../services/tedi-mcp-access";
 import {
 	type BaseContext,
 	getPlatformDomain,
@@ -53,8 +53,8 @@ export async function materializeManagedAppAssignments(
 		mcpCapabilityProfile?: string | null;
 		tags?: string[] | null;
 	},
-): Promise<void> {
-	if (!tedi.descopeUserId || !context.env.DESCOPE_MANAGEMENT_KEY) return;
+) {
+	if (!tedi.descopeUserId || !context.env.DESCOPE_MANAGEMENT_KEY) return [];
 
 	const orgApps = await getAppsByOrganization(context.db, tedi.organizationId);
 	const managedAssignments = computeManagedAssignmentsForTedi(
@@ -72,7 +72,7 @@ export async function materializeManagedAppAssignments(
 		},
 	);
 
-	if (managedAssignments.length === 0) return;
+	if (managedAssignments.length === 0) return orgApps;
 
 	const descopeClient = getManagementClient(context.env);
 	const appById = new Map(orgApps.map((app) => [app.id, app]));
@@ -98,13 +98,9 @@ export async function materializeManagedAppAssignments(
 			context.env.DESCOPE_PROJECT_ID &&
 			context.env.DESCOPE_MANAGEMENT_KEY
 		) {
-			const result = await ensureTediAihClientForApp({
-				env: {
-					DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
-					DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,
-				},
+			const result = await syncTediAihClientForAssignment({
+				env: context.env,
 				db: context.db,
-				masterKey: context.env.SECRETS_MASTER_KEY,
 				tedi,
 				app,
 				role: assignment.role,
@@ -119,6 +115,7 @@ export async function materializeManagedAppAssignments(
 	console.log(
 		`[Tedis] Materialized ${managedAssignments.length} managed app assignment(s) for ${tedi.slug}`,
 	);
+	return orgApps;
 }
 
 export async function registerTediAihMcpServer(

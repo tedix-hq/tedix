@@ -168,9 +168,7 @@ function isTediMcpBridgeApp(app: { metadata?: unknown }): boolean {
  *
  * A downgrade is the security-critical direction: the tedi's managed AIH M2M
  * clients must shed the removed scopes, so this must propagate reliably rather
- * than best-effort. An upgrade or lateral/no-op change returns false — those
- * only add scope (or none) and the live D1 profile already governs the edge, so
- * their re-sync can stay best-effort.
+ * than best-effort. An upgrade or lateral/no-op change returns false.
  */
 export function isTediCapabilityDowngrade(
 	previousProfile: string | null | undefined,

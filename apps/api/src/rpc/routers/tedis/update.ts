@@ -11,7 +11,11 @@ import { updateTedi } from "@tedix/db/queries/tedis";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { invalidateConfig } from "@tedix/provisioning";
-import { isTediCapabilityDowngrade } from "../../../lib/tedi-aih-scopes";
+import {
+	isTediCapabilityDowngrade,
+	resolveTediAihClientScopesForApp,
+} from "../../../lib/tedi-aih-scopes";
+import { runTediMcpAccessBatchOnTargets } from "../../../services/tedi-mcp-access";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { agentUnreachableCapabilityFieldsTouched } from "./capability-fields";
 import {
@@ -250,24 +254,8 @@ export const updateTediProcedure = authedTedisOs.update
 			if (context.waitUntil) context.waitUntil(p);
 		}
 
-		// A capability-profile change alters the scopes each managed AIH M2M
-		// client should hold, but client scopes are only re-derived on
-		// assignment create/updateRole — not on a bare profile edit. Without
-		// this, existing clients keep the old profile's scopes until an
-		// unrelated assignment mutation. Re-materialize managed assignments so
-		// the change propagates.
-		//
-		// The propagation guarantee is directional (audit CC-2):
-		//  - Downgrade (fewer scopes) is security-critical — the client must shed
-		//    the removed scopes. Run the re-sync synchronously and fail closed:
-		//    if it fails, surface the error rather than reporting a clean success
-		//    that leaves the client holding the old, broader scopes.
-		//  - Upgrade / lateral / no-op only adds scope (or none), and the live D1
-		//    profile already governs the MCP edge, so its re-sync stays
-		//    best-effort + non-blocking and never gates the response.
-		// Tags pick the managed assignment role too (an app rule can require
-		// `gateway:operator`), so a tag change re-syncs the same way; removing
-		// a tag may remove access and counts as a downgrade.
+		// Tags can change the managed assignment role. An explicit profile
+		// write also retries a previous sync, even when the saved value matches.
 		const nextTags = new Set(tedi.tags ?? []);
 		const removedTag = (existingTedi.tags ?? []).some(
 			(tag) => !nextTags.has(tag),
@@ -282,28 +270,63 @@ export const updateTediProcedure = authedTedisOs.update
 					existingTedi.mcpCapabilityProfile,
 					tedi.mcpCapabilityProfile,
 				);
-			if (isDowngrade) {
-				try {
-					await materializeManagedAppAssignments(context, tedi);
-				} catch (err) {
-					console.error(
-						`[Tedis] Fail-closed AIH client re-sync after capability DOWNGRADE failed for ${tedi.slug}`,
-						{ exception: safeExceptionTopology(err) },
-					);
-					throw createError(
-						ErrorCodes.INTERNAL_SERVER_ERROR,
-						`The capability profile was reduced in D1, but propagating the reduced scopes to this tedi's Descope AIH client(s) failed — a managed client may still hold the previous, broader scopes. Retry the update to re-sync. (${err instanceof Error ? err.message : String(err)})`,
-					);
+			try {
+				const apps = await materializeManagedAppAssignments(context, tedi);
+				if (data.mcpCapabilityProfile !== undefined) {
+					// Existing gateway assignments can be manual. Read the actual
+					// role and repair only this tedi's assigned gateway clients.
+					const gateways = apps.filter((app) => app.slug.endsWith("-unified"));
+					const result = await runTediMcpAccessBatchOnTargets({
+						db: context.db,
+						env: context.env,
+						orgId: tedi.organizationId,
+						tedis: [tedi],
+						apps: gateways,
+						input: { tediId, includeValid: true, includeNonAih: true },
+						repairInvalid: true,
+						createdBy: context.user?.sub,
+					});
+					const admin = tedi.mcpCapabilityProfile === "org_admin";
+					if (result.failed || (admin && !result.items.length)) {
+						throw new Error("Unified gateway access unavailable");
+					}
+					for (const item of result.items) {
+						if (!("validation" in item))
+							throw new Error("Gateway check failed");
+						const check = item.afterValidation ?? item.validation;
+						if (check.status !== "valid")
+							throw new Error("Gateway sync incomplete");
+						if (!admin) continue;
+						// Validation compares against server-approved scopes. A narrow
+						// approval can still omit permissions required by the profile.
+						const app = gateways.find(
+							(gateway) => gateway.id === item.assignment.appId,
+						);
+						if (
+							!app ||
+							check.role !== "operator" ||
+							resolveTediAihClientScopesForApp({
+								app,
+								tedi,
+								role: check.role,
+							}).some((scope) => !check.clientScopes.includes(scope))
+						) {
+							throw new Error("Gateway lacks organization admin permissions");
+						}
+					}
 				}
-			} else {
-				const resync = materializeManagedAppAssignments(context, tedi).catch(
-					(err) =>
-						console.warn(
-							`[Tedis] AIH client re-sync after profile change failed for ${tedi.slug}`,
-							{ exception: safeExceptionTopology(err) },
-						),
+			} catch (err) {
+				console.error("[Tedis] Permission sync failed", {
+					tediId,
+					exception: safeExceptionTopology(err),
+				});
+				const warning = isDowngrade
+					? "Failed while propagating the reduced scopes. Previous permissions may still be active."
+					: "New permissions may be unavailable.";
+				throw createError(
+					ErrorCodes.INTERNAL_SERVER_ERROR,
+					`Tedi settings were saved, but permission sync is incomplete. ${warning} Check this tedi's unified gateway assignment and retry the profile update. If needed, run tediAppAssignments.repairMcpAccessBatch with tediId ${tediId}, the gateway appSlug and dryRun false, then validateMcpAccessBatch with the same filters.`,
 				);
-				if (context.waitUntil) context.waitUntil(resync);
 			}
 		}
 

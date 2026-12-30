@@ -10,6 +10,7 @@ import { getAssignedAppRolesOrThrow } from "@tedix/auth/fga";
 import type { DbClient } from "@tedix/db/client";
 import type { App } from "@tedix/db/schema/apps";
 import type { Tedi } from "@tedix/db/schema/tedis";
+import type { TediAihClientIdentity } from "../lib/tedi-aih-client-lookup";
 import { clearAihTokenCacheForTediServer } from "../lib/aih-token-cache";
 import { unifiedGatewayWorkBaselineIssues } from "../lib/unified-gateway-work-baseline";
 import {
@@ -64,7 +65,7 @@ export type TediMcpAccessHealthResult = TediMcpAccessBatchRunResult & {
 type SyncAssignmentParams = {
 	db: DbClient;
 	env: CloudflareEnv;
-	tedi: Tedi;
+	tedi: TediAihClientIdentity;
 	app: App;
 	role: TediAppAssignmentRole;
 	createdBy?: string | null;
