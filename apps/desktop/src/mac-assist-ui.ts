@@ -23,7 +23,8 @@ declare const macVoice: {
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
-	share: (config: object) => Promise<boolean>;
+	/** The names of hidden windows if the pictures come through `picture`. */
+	share: (config: object) => Promise<boolean | string[]>;
 	settings: (visible: boolean) => Promise<void>;
 	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string][]>;
@@ -31,6 +32,9 @@ declare const macVoice: {
 	done: () => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
+	hideable: () => Promise<[string, string][]>;
+	/** Empty if nothing changed, missing if the pictures ended. */
+	picture: (cb: (picture?: Uint8Array) => void) => void;
 	findModels: () => Promise<{ models: string[]; offer?: ModelOffer }>;
 	getOllama: () => Promise<void>;
 	/** "done", "cancelled" or what went wrong. */
@@ -81,6 +85,8 @@ declare const macVoice: {
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
 		speak: boolean;
+		/** Keys and names of what stays out of the picture. */
+		hidden?: [string, string][];
 		app?: string;
 	}>;
 	connect: (
@@ -319,6 +325,7 @@ function configure() {
 		document.getElementById("scopeChoice")!.hidden =
 			true;
 	settings.hidden = false;
+	void listHideable();
 	hint.textContent = "";
 	(cloud ? capture : model).focus();
 }
@@ -337,6 +344,7 @@ save.onclick = async () => {
 				teach: teach.checked,
 				routine: routine.checked,
 				speak: aloud.checked,
+				hide: [...hide.keys()],
 			}))
 		) {
 			hint.textContent = model.value
@@ -356,7 +364,39 @@ save.onclick = async () => {
 		save.disabled = false;
 	}
 };
+const hide = new Map<string, string>();
+const hidePicker = document.querySelector<HTMLSelectElement>("#hide")!;
+function showHidden() {
+	document.getElementById("kept")!.replaceChildren(
+		...[...hide].map(([key, name]) => {
+			const button = document.createElement("button");
+			button.textContent = `${name} ✕`;
+			button.setAttribute("aria-label", `Show ${name} in the picture again`);
+			button.onclick = () => {
+				hide.delete(key);
+				showHidden();
+			};
+			return button;
+		}),
+	);
+	for (const option of [...hidePicker.options].slice(1))
+		option.hidden = hide.has(option.value);
+}
+hidePicker.onchange = () => {
+	const [chosen] = hidePicker.selectedOptions;
+	if (chosen?.value) hide.set(chosen.value, chosen.textContent!);
+	hidePicker.value = "";
+	showHidden();
+};
+async function listHideable() {
+	const found = await macVoice.hideable().catch(() => []);
+	hidePicker.length = 1;
+	for (const [key, name] of found) hidePicker.add(new Option(name, key));
+	showHidden();
+}
 function updateBackground() {
+	// A single shared window shows nothing else anyway.
+	document.getElementById("hiding")!.hidden = !!capture.value;
 	const available =
 		!!capture.value && capture.value !== "pick" && !teach.checked;
 	background.parentElement!.hidden = !available;
@@ -1039,6 +1079,60 @@ async function openPeer(
 			finish("Azure did not start the voice session.");
 	}, 15_000);
 }
+let drawPicture: ((picture?: Uint8Array) => void) | undefined;
+/** The first picture can come before anything can draw it. */
+let early: Uint8Array | undefined;
+macVoice.picture((picture) => {
+	if (drawPicture) drawPicture(picture);
+	else if (picture?.length) early = picture;
+});
+/** The display as a video, from pictures that leave out some windows. */
+async function pictureStream(names: string[]): Promise<MediaStream> {
+	const canvas = document.createElement("canvas");
+	const context = canvas.getContext("2d")!;
+	const failed = () =>
+		Error(
+			`Could not keep ${names.join(", ")} out of the picture. Nothing is shared.`,
+		);
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => reject(failed()), 8000);
+		let last: ImageBitmap | undefined;
+		let order = Promise.resolve();
+		drawPicture = (picture) => {
+			if (!picture) {
+				clearTimeout(timer);
+				reject(failed());
+				if (last && !stopped) finish(failed().message);
+				return;
+			}
+			order = order
+				.then(async () => {
+					if (picture.length) {
+						const next = await createImageBitmap(
+							new Blob([new Uint8Array(picture)], { type: "image/jpeg" }),
+						);
+						last?.close();
+						last = next;
+						if (canvas.width !== next.width || canvas.height !== next.height) {
+							canvas.width = next.width;
+							canvas.height = next.height;
+						}
+					}
+					if (!last) return;
+					// Also when nothing changed: the picture is still true now.
+					context.drawImage(last, 0, 0);
+					clearTimeout(timer);
+					resolve();
+				})
+				.catch(reject);
+		};
+		if (early) drawPicture(early);
+	});
+	const line = document.getElementById("hiddenLine")!;
+	line.textContent = `Hidden: ${names.join(", ")}`;
+	line.hidden = false;
+	return canvas.captureStream(15);
+}
 async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
 	if (!cloud && !model.value && !resource.value.trim()) {
@@ -1063,21 +1157,22 @@ async function share(task?: string) {
 	start.disabled = true;
 
 	try {
-		if (
-			!(await macVoice.share({
-				windowId: capture.value,
-				background: background.checked,
-				teach: teach.checked,
-				resource: resource.value.trim(),
-			}))
-		)
+		const shared = await macVoice.share({
+			windowId: capture.value,
+			background: background.checked,
+			teach: teach.checked,
+			resource: resource.value.trim(),
+		});
+		if (!shared)
 			throw new Error(
 				"Allow Screen Recording for Tedix in System Settings, then reopen.",
 			);
-		const screen = await navigator.mediaDevices.getDisplayMedia({
-			video: { frameRate: { max: 10 } },
-			audio: false,
-		});
+		const screen = Array.isArray(shared)
+			? await pictureStream(shared)
+			: await navigator.mediaDevices.getDisplayMedia({
+					video: { frameRate: { max: 10 } },
+					audio: false,
+				});
 		streams.push(screen);
 		if (stopped) return finish();
 		monitor.srcObject = screen;
@@ -1511,6 +1606,7 @@ void macVoice.options().then((options) => {
 	routine.checked = options.routine;
 	aloud.checked = options.speak;
 	hears = options.hears;
+	for (const [key, name] of options.hidden ?? []) hide.set(key, name);
 	// The live voice of Tedix Cloud answers by itself.
 	document.getElementById("aloud")!.hidden = cloud;
 	document.getElementById("routineSettings")!.hidden = !!options.task;

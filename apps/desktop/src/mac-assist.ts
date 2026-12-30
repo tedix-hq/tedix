@@ -1,5 +1,11 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
+import {
+	type Hidden,
+	type HiddenKey,
+	macScreen,
+	savedHidden,
+} from "./mac-screen";
 import type { Area } from "./mac-show";
 import type { ModelOffer } from "./mac-assist-ui";
 import { watchQuestion, watchRequest } from "./mac-watch";
@@ -193,6 +199,14 @@ export function createMacAssist(
 		const cloud = macCloud(account);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
+		/** Never in a picture of the display. The person picks these. */
+		let hiding: Hidden = new Map();
+		let hideableNow: Hidden = new Map();
+		const pictures = macScreen(root);
+		handle("hideable", async () => {
+			hideableNow = await pictures.windows(controller.signal);
+			return [...hideableNow];
+		});
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
 		let teach = false,
@@ -264,6 +278,8 @@ export function createMacAssist(
 		isolation.setDisplayMediaRequestHandler((request, callback) =>
 			callback(
 				source &&
+					// Otherwise the pictures come from `macScreen`, without them.
+					(selected || !hiding.size) &&
 					trustedPage() &&
 					request.frame === contents.mainFrame &&
 					!request.audioRequested
@@ -384,7 +400,21 @@ export function createMacAssist(
 					const rev = cancel();
 					contents.send("mac-assist:takeover", rev);
 				});
-			return Boolean(source);
+			if (!source || selected || !hiding.size) return Boolean(source);
+			pictures.stream(
+				display.id,
+				hiding,
+				(picture) => {
+					if (!contents.isDestroyed())
+						contents.send("mac-assist:picture", picture);
+				},
+				// Ends the session: nothing is shared without them hidden.
+				() => {
+					if (!contents.isDestroyed()) contents.send("mac-assist:picture");
+				},
+				controller.signal,
+			);
+			return [...hiding.values()];
 		});
 		let ink: BrowserWindow | undefined;
 		function clearInk() {
@@ -780,6 +810,16 @@ export function createMacAssist(
 						!before.rect.height))
 			)
 				return { message: "Keep the shared window visible and try again." };
+			// Words and keys would go to a window that nobody can see here.
+			if (
+				!selected &&
+				(hiding.has(`app:${before.bundle}`) ||
+					hiding.has(`window:${before.window}`))
+			)
+				return {
+					message:
+						"The window in front is hidden from me. Bring another one to the front.",
+				};
 			// Pin the first plan to the foreground window before model latency.
 			// Never renew an expired or interrupted grant on a later step.
 			const first = !job && !show && command.input.taskId !== startedTask;
@@ -1081,9 +1121,11 @@ export function createMacAssist(
 				routine: boolean;
 				teach: boolean;
 				speak: boolean;
+				hide: HiddenKey[];
 			};
 			if (
 				source ||
+				!Array.isArray(config.hide) ||
 				connecting ||
 				typeof config.resource !== "string" ||
 				typeof config.model !== "string" ||
@@ -1096,12 +1138,18 @@ export function createMacAssist(
 						: !/^[a-z0-9-]{1,64}$/.test(config.resource)))
 			)
 				return false;
+			hiding = new Map(
+				[...hiding, ...hideableNow].filter(([key]) =>
+					config.hide.includes(key),
+				),
+			);
 			await writeFile(
 				preferences,
 				JSON.stringify({
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
 					speak: config.speak,
+					hide: [...hiding].filter(([key]) => key.startsWith("app:")),
 					routine: job ? autoRoutine : config.routine,
 				}),
 				{ mode: 0o600 },
@@ -1184,6 +1232,7 @@ export function createMacAssist(
 				.catch(() => null);
 			if (typeof saved?.resource === "string" && saved.resource)
 				resourceName = saved.resource;
+			hiding = savedHidden(saved?.hide);
 			const found = await findModels();
 			const chosen =
 				typeof saved?.model === "string"
@@ -1210,6 +1259,7 @@ export function createMacAssist(
 				teach: saved?.teach === true,
 				speak: saved?.speak === true,
 				routine: autoRoutine,
+				hidden: [...hiding],
 				...found,
 			};
 		});

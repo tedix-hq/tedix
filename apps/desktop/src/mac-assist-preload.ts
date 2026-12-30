@@ -48,6 +48,9 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			),
 		acted: (callback: () => void) =>
 			ipcRenderer.on("mac-assist:acted", () => callback()),
+		hideable: () => ipcRenderer.invoke("mac-assist:hideable"),
+		picture: (callback: (picture: Uint8Array) => void) =>
+			ipcRenderer.on("mac-assist:picture", (_, picture) => callback(picture)),
 		findModels: () => ipcRenderer.invoke("mac-assist:findModels"),
 		getOllama: () => ipcRenderer.invoke("mac-assist:getOllama"),
 		download: () => ipcRenderer.invoke("mac-assist:download"),

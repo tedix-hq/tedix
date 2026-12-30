@@ -7,7 +7,7 @@ if (process.platform === "darwin") {
 	for (const arch of process.env.DESKTOP_SOURCE_SHA
 		? ["arm64", "x64"]
 		: [process.arch]) {
-		for (const helper of ["mac-control", "mac-speech"]) {
+		for (const helper of ["mac-control", "mac-speech", "mac-screen"]) {
 			mkdirSync(join(appRoot, "out", helper), { recursive: true });
 			const build = Bun.spawnSync(
 				[

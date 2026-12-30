@@ -105,6 +105,14 @@ resource and teaching preference on this Mac. Sharing defaults to the main
 display. To limit sharing this session, open **Settings**, choose a window
 from the list and select **Done**. Keep it visible. Stop ends sharing.
 Mute leaves video on.
+
+To share the display but not everything on it, open **Settings** and choose an
+app or a window under **Keep out of the picture**. Its place is black in every
+picture, also when you move it, and Control Mac shows what is hidden. Hidden
+apps stay hidden in later sessions until you remove them. A hidden window counts
+for this session only, and new windows of its app stay hidden too. If macOS
+cannot leave them out, nothing is shared.
+
 Allow Screen Recording, Microphone for voice, and Accessibility for control.
 With Input Monitoring available, moving the mouse or typing during a task
 interrupts it. You can always stop with **Option + Shift + Space**.

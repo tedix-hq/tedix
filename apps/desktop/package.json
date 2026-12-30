@@ -68,7 +68,8 @@
 		"asarUnpack": [
 			"out/keyring/**",
 			"out/mac-control/**",
-			"out/mac-speech/**"
+			"out/mac-speech/**",
+			"out/mac-screen/**"
 		],
 		"extraResources": [
 			{

@@ -175,6 +175,16 @@
 				font-size: 13px;
 				color: var(--subtle);
 			}
+			#kept:not(:empty) {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 7px;
+				margin-bottom: 7px;
+			}
+			#hiddenLine {
+				font-size: 12px;
+				color: var(--subtle);
+			}
 			#offer {
 				margin-bottom: 12px;
 			}
@@ -452,6 +462,7 @@
 			<span role="status" dir="auto"></span>
 			<button>Stop watching</button>
 		</div>
+		<div id="hiddenLine" hidden></div>
 		<div id="caption" role="status" dir="auto"></div>
 		<button id="open-job" hidden>Open in Tedix</button>
 		<section id="setup">
@@ -508,6 +519,13 @@
 					><input type="checkbox" id="background" /> Work in the background.
 					Review each button press, text entry or drag.</label
 				>
+				<div id="hiding">
+					<label for="hide">Keep out of the picture</label>
+					<div id="kept"></div>
+					<select id="hide">
+						<option value="">Choose an app or a window…</option>
+					</select>
+				</div>
 				<div id="aloud">
 					<label
 						><input type="checkbox" id="speak" /> Read answers aloud, then
