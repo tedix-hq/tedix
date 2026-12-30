@@ -22,6 +22,7 @@ import {
 	slideElementMarkup,
 	slideElementStyle,
 } from "@tedix/api-contract/utils/presentation-style";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
@@ -54,14 +55,15 @@ function renderWorkbook(
 			const head = workbookColumnHeaders(sheet.columns)
 				.map((label) => `<th>${escapeHtml(label ?? "")}</th>`)
 				.join("");
+			const formatOf = cellFormats(sheet);
 			const rows = sheet.rows
 				.map(
-					(row) =>
+					(row, rowIndex) =>
 						`<tr>${sheet.columns
 							.map((_, index) => {
 								const cell = row[index];
 								const value = cell?.value ?? null;
-								const format = cell?.format;
+								const format = formatOf(cell, rowIndex, index);
 								const declarations = [
 									format?.fontSize ? `font-size:${format.fontSize}px` : "",
 									format?.bold ? "font-weight:700" : "",

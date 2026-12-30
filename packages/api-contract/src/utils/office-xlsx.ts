@@ -29,6 +29,11 @@ import {
 	type XmlElement,
 	xmlText,
 } from "./office-xml";
+import {
+	differentialLooks,
+	officeColorRule,
+	type OfficeColorRule,
+} from "./office-xlsx-color-rules";
 import type { ZipReader } from "./office-zip";
 
 const BUILT_IN_DATE_FORMATS = new Set([
@@ -131,8 +136,9 @@ function fontStyle(font: XmlElement) {
 async function workbookStyles(zip: ZipReader) {
 	const xml = await zip.text("xl/styles.xml");
 	const formats = new Map<number, OsWorkbookCellFormat>();
-	if (!xml) return formats;
+	if (!xml) return { formats, looks: [] };
 	const root = parseXml(xml);
+	const looks = differentialLooks(root);
 	const custom = new Map<number, string>();
 	for (const format of descendants(root, "numFmt"))
 		custom.set(
@@ -142,7 +148,7 @@ async function workbookStyles(zip: ZipReader) {
 	const fonts = firstDescendant(root, "fonts");
 	const styles = fonts ? childElements(fonts, "font").map(fontStyle) : [];
 	const cellXfs = firstDescendant(root, "cellXfs");
-	if (!cellXfs) return formats;
+	if (!cellXfs) return { formats, looks };
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
@@ -169,7 +175,7 @@ async function workbookStyles(zip: ZipReader) {
 		}
 		if (Object.keys(format).length) formats.set(index, format);
 	});
-	return formats;
+	return { formats, looks };
 }
 
 function columnIndex(reference: string) {
@@ -874,6 +880,45 @@ function readWorksheet(
 	let capture: "v" | "t" | "f" | null = null;
 	let inSheetData = false;
 	let stopped = false;
+	const colorRules: Array<{ priority: number; rule: OfficeColorRule }> = [];
+	let colored = "";
+	let rule: { attrs: Record<string, string>; formulas: string[] } | null = null;
+	function addColorRule(
+		{ attrs, formulas }: NonNullable<typeof rule>,
+		ranges: string,
+	) {
+		const cells = ranges.split(/\s+/).flatMap((text) => {
+			const range = chartCellRange(text, "");
+			return range &&
+				range.firstRow <= limits.rows &&
+				range.firstColumn < limits.columns
+				? [range]
+				: [];
+		});
+		// Excel writes a rule's formulas for the top left cell of all its ranges.
+		const found = cells.length
+			? officeColorRule(
+					attrs,
+					formulas,
+					officeColumnName(Math.min(...cells.map((c) => c.firstColumn))) +
+						Math.min(...cells.map((c) => c.firstRow)),
+					styles.looks,
+				)
+			: undefined;
+		if (!found || colorRules.length + cells.length > 100) {
+			if (losses)
+				losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
+			return;
+		}
+		for (const c of cells)
+			colorRules.push({
+				priority: Number(attrs.priority) || 0,
+				rule: {
+					range: `${officeColumnName(c.firstColumn)}${c.firstRow}:${officeColumnName(Math.min(c.lastColumn, limits.columns - 1))}${Math.min(c.lastRow, limits.rows)}`,
+					...found,
+				},
+			});
+	}
 	scanXml(xml, {
 		open(name, attrs) {
 			const local = localName(name);
@@ -886,8 +931,6 @@ function readWorksheet(
 				return;
 			}
 			if (losses) {
-				if (local === "conditionalFormatting")
-					losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
 				if (local === "col" && /^(1|true)$/i.test(attrs.hidden ?? ""))
 					losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
 			}
@@ -928,6 +971,11 @@ function readWorksheet(
 						span: range.lastColumn - range.firstColumn + 1,
 					});
 			}
+			// Newer rules, such as data bars, sit in Excel's extension list.
+			if (local === "conditionalFormatting" && !inSheetData)
+				colored = name === local ? (attrs.sqref ?? "") : "";
+			if (local === "cfRule") rule = { attrs, formulas: [] };
+			if (rule && local === "formula") rule.formulas.push("");
 			if (stopped) return;
 			if (local === "sheetView") inSheetView = attrs.workbookViewId === "0";
 			if (
@@ -977,8 +1025,12 @@ function readWorksheet(
 				filterStack.pop();
 				return;
 			}
-			if (stopped) return;
 			const local = localName(name);
+			if (local === "cfRule" && rule) {
+				addColorRule(rule, colored);
+				rule = null;
+			}
+			if (stopped) return;
 			if (local === "sheetView") inSheetView = false;
 			if (local === "sheetData") inSheetData = false;
 			if (local === "v" || local === "f" || local === "t") capture = null;
@@ -1016,7 +1068,7 @@ function readWorksheet(
 				losses.namedFormulas = (losses.namedFormulas ?? 0) + 1;
 			let value = cellValue(current, strings);
 			if (value === null && !formula) return;
-			const format = styles.get(current.style);
+			const format = styles.formats.get(current.style);
 			// Sheets use Excel's 1900 system. Clock times are fractions of a day
 			// independent of the workbook epoch, so only shift calendar dates.
 			if (
@@ -1038,6 +1090,8 @@ function readWorksheet(
 				cellFormats.push({ row: rowIndex, column: current.column, format });
 		},
 		text(text) {
+			if (rule?.formulas.length)
+				rule.formulas[rule.formulas.length - 1] += text;
 			if (!cell || !capture) return;
 			if (capture === "v") cell.value += text;
 			else if (capture === "f") cell.formula += text;
@@ -1086,6 +1140,13 @@ function readWorksheet(
 				}
 			: {}),
 		...(filter ? { filter } : {}),
+		...(colorRules.length
+			? {
+					colorRules: colorRules
+						.sort((a, b) => a.priority - b.priority)
+						.map((entry) => entry.rule),
+				}
+			: {}),
 		frozenRows,
 		frozenColumns,
 		truncated,

@@ -1,5 +1,5 @@
 export const SHEETS_DECLARATION = `
-/** Canonical Sheet outputs. Formula strings start with '='; preserve workbook fields on replacement. */
+/** Canonical Sheet outputs. Formula strings start with '='; preserve workbook fields on replacement. Color cells by value with a sheet's colorRules in the workbook, e.g. {id:'late',range:'C2:C40',when:'beforeToday',textColor:'#9c0006',fillColor:'#ffc7ce'}; when: greaterThan|greaterOrEqual|lessThan|lessOrEqual|between|equal|notEqual|contains (with value, value2 as strings), beforeToday|empty|notEmpty. */
 interface SheetContent {
   kind:"sheet"; columns:string[]; rows:Array<Array<string|number|boolean|null>>;
   workbook?:Record<string,unknown>;

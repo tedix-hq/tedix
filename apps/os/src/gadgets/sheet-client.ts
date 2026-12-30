@@ -114,6 +114,7 @@ const css = [
 	`@keyframes menu{from{opacity:0;transform:scale(.96)}}.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .1s var(--ease)}`,
 	`.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--hover);outline:none}.menu button:disabled{opacity:.4;cursor:default}.menu button.danger{color:var(--danger)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}`,
 	`.menu.keys{padding:10px 12px;font-size:12px;line-height:1.5}.keys h2{margin:0 0 6px;font-size:12px;font-weight:600}.keys dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}.keys dt{color:var(--muted-fg);white-space:nowrap}.keys dd{margin:0}`,
+	`.color-rules{width:300px;padding:12px}.color-rules h2{margin:0 0 8px;font-size:13px;font-weight:600}.color-rules ul{display:grid;gap:4px;margin:0 0 10px;padding:0;list-style:none}.color-rules li{display:flex;gap:4px}.color-rules li button:first-child{flex:1;min-width:0}.menu.color-rules li .icon{flex:none;width:28px;padding:0;text-align:center}.menu.color-rules .filter-actions button{width:auto;border:1px solid var(--line)}.menu.color-rules .filter-actions .primary{border-color:transparent;background:var(--primary);color:var(--on-primary)}.color-rules form{display:grid;gap:8px}.color-rules label{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:6px}.color-rules label[hidden]{display:none}.color-rules :is(input,select){min-width:0;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.color-rules .sample{padding:3px 8px;border-radius:4px}.color-rules .problem{margin:0;color:var(--danger)}.color-rules .problem:empty{display:none}`,
 	`@media(pointer:coarse){
 		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:0 4px;height:auto;padding-block:2px}
 		.toolbar{flex-wrap:wrap;overflow:visible}
@@ -401,6 +402,7 @@ export async function mountSheetClient(
 								name: active.name,
 								columns: active.columns,
 								rows: active.rows,
+								colorRules: active.colorRules,
 								locale: workbook?.locale,
 								currency: workbook?.currency,
 							}

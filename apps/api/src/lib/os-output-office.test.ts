@@ -2414,3 +2414,69 @@ describe("document rich formatting and images", () => {
 		).rejects.toThrow("Reinsert this image");
 	});
 });
+
+it("keeps color rules through Excel and reads the ones Excel writes", async () => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Balance", "Status", "Due"],
+		rows: [
+			[-5, 'Say "late"?', "2020-01-01"],
+			[null, "ok", "2999-01-01"],
+		],
+	});
+	const red = { textColor: "#9c0006", fillColor: "#ffc7ce" };
+	const rules = [
+		{ range: "A1:A9", when: "lessThan", value: "0", ...red },
+		{ range: "A1:A9", when: "between", value: "1", value2: "2.5", bold: true },
+		{ range: "B1:B9", when: "contains", value: '"late"?', ...red },
+		{ range: "B1:B9", when: "equal", value: "A1", ...red },
+		{ range: "B1:B9", when: "notEqual", value: "ok", bold: true },
+		{ range: "B1:B9", when: "empty", ...red },
+		{ range: "C1:C9", when: "beforeToday", ...red },
+	] as const;
+	const sheet = workbook.sheets[0]!;
+	sheet.colorRules = rules.map((rule, index) => ({ id: `r${index}`, ...rule }));
+	const content = projectWorkbook(workbook);
+	const html = renderOsOutputHtml(
+		{ title: "Rules" } as never,
+		{ content } as never,
+	);
+	expect(html.match(/background:#ffc7ce/g)).toHaveLength(3);
+
+	const bytes = await buildOsOutputOfficeExport("xlsx", content, "Rules");
+	const read = async (file: Uint8Array) => {
+		const copy = editableCopyContent(await readOfficeFile(file, "xlsx"));
+		return (copy as typeof content).workbook!.sheets[0]!.colorRules?.map(
+			({ id: _id, ...rule }) => rule,
+		);
+	};
+	// The file spends its first row on the column names.
+	expect(await read(bytes)).toEqual(
+		rules.map((rule) => ({
+			...rule,
+			range: rule.range.replace("1:", "2:").replace("9", "10"),
+		})),
+	);
+
+	const parts = unzipSync(bytes);
+	const path = "xl/worksheets/sheet1.xml";
+	parts[path] = strToU8(
+		strFromU8(parts[path]!).replace(
+			/<conditionalFormatting.*<\/conditionalFormatting>/s,
+			'<conditionalFormatting sqref="A2:A1048576 C3"><cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>-1.5</formula></cfRule>' +
+				'<cfRule type="containsText" dxfId="0" priority="1" operator="containsText" text="x"><formula>NOT(ISERROR(SEARCH("x",A2)))</formula></cfRule>' +
+				'<cfRule type="dataBar" priority="3"><dataBar/></cfRule><cfRule type="expression" dxfId="0" priority="4"><formula>A2&gt;$B$1</formula></cfRule></conditionalFormatting>',
+		),
+	);
+	const edited = zipSync(parts);
+	expect(await read(edited)).toEqual([
+		{ range: "A2:A50000", when: "contains", value: "x", ...red },
+		{ range: "C3:C3", when: "contains", value: "x", ...red },
+		{ range: "A2:A50000", when: "lessThan", value: "-1.5", ...red },
+		{ range: "C3:C3", when: "lessThan", value: "-1.5", ...red },
+	]);
+	expect(
+		(await readOfficeFile(edited, "xlsx", { forEditableCopy: true })).copyLosses
+			?.conditionalFormats,
+	).toBe(2);
+});

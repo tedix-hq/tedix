@@ -3,6 +3,7 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookChart,
 	OsWorkbookSheet,
+	OsWorkbookColorRule,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 
@@ -41,6 +42,7 @@ export interface NormalizedSheet {
 	charts: OsWorkbookChart[];
 	rowHeights?: OsWorkbookSheet["rowHeights"];
 	filter?: OsWorkbookSheet["filter"];
+	colorRules: OsWorkbookColorRule[];
 }
 
 /**
@@ -63,6 +65,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 			charts: sheet.charts ?? [],
 			rowHeights: sheet.rowHeights,
 			filter: sheet.filter,
+			colorRules: sheet.colorRules ?? [],
 		}));
 	}
 	return [
@@ -79,6 +82,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 			frozenRows: 0,
 			frozenColumns: 0,
 			charts: [],
+			colorRules: [],
 		},
 	];
 }

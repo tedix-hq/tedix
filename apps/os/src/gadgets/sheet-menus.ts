@@ -1,4 +1,5 @@
 import { bindSheetClipboard } from "./sheet-menu-clipboard";
+import { createSheetColorRules } from "./sheet-color-rules";
 import type { MenusContext } from "./sheet-menu-context";
 import {
 	createSheetMenuDefinitions,
@@ -12,7 +13,12 @@ export function createSheetMenus(ctx: MenusContext) {
 	const { command, structure } = createSheetStructureActions(ctx);
 	const clipboard = bindSheetClipboard(ctx);
 	const { popover, openMenu } = createSheetMenuPopover(ctx);
-	const items = createSheetMenuDefinitions(ctx, structure, clipboard);
+	const items = createSheetMenuDefinitions(
+		ctx,
+		structure,
+		clipboard,
+		createSheetColorRules(ctx, popover),
+	);
 
 	const more = q("#more");
 	const shortcuts = (anchor: HTMLElement) =>

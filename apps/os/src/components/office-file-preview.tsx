@@ -82,7 +82,7 @@ function copyNotice(
 		);
 	if (loss.conditionalFormats)
 		messages.push(
-			"The copy leaves out conditional formatting, including colors based on cell values.",
+			"The copy leaves out some conditional formatting, such as color scales, data bars or rules with their own formulas.",
 		);
 	if (loss.textFormats)
 		messages.push(

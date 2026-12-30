@@ -510,6 +510,14 @@ export function editableCopyContent(
 						return cell;
 					}),
 				),
+				...(sheet.colorRules
+					? {
+							colorRules: sheet.colorRules.map((rule, ruleIndex) => ({
+								...rule,
+								id: `rule-${ruleIndex + 1}`,
+							})),
+						}
+					: {}),
 				...(sheet.charts?.length
 					? {
 							charts: sheet.charts.map((chart, chartIndex) => ({

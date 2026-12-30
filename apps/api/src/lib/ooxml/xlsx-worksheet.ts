@@ -1,8 +1,11 @@
 import type {
 	OsSheetCell,
 	OsWorkbookCell,
+	OsWorkbookColorRule,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { colorRuleValue } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
@@ -163,6 +166,67 @@ function autoFilterXml(
 	return `<autoFilter ref="${range}">${rules.join("")}</autoFilter>`;
 }
 
+const COMPARE = {
+	greaterThan: ">",
+	greaterOrEqual: ">=",
+	lessThan: "<",
+	lessOrEqual: "<=",
+	equal: "=",
+	notEqual: "<>",
+} as const;
+
+/** The rule as an Excel formula about the first cell of its range. */
+function colorRuleFormula(rule: OsWorkbookColorRule, cell: string) {
+	const value = colorRuleValue(rule.value),
+		until = colorRuleValue(rule.value2);
+	const quote = (text: string | number) =>
+		typeof text === "number" ? text : `"${text.replaceAll('"', '""')}"`;
+	switch (rule.when) {
+		case "empty":
+			return `${cell}=""`;
+		case "notEmpty":
+			return `${cell}<>""`;
+		case "beforeToday":
+			return `AND(ISNUMBER(${cell}),${cell}<TODAY())`;
+		case "contains": {
+			const text = rule.value?.trim().replace(/[?*~]/g, "~$&");
+			return text
+				? `ISNUMBER(SEARCH("${text.replaceAll('"', '""')}",${cell}))`
+				: null;
+		}
+		case "between":
+			return typeof value === "number" && typeof until === "number"
+				? `AND(ISNUMBER(${cell}),${cell}>=${Math.min(value, until)},${cell}<=${Math.max(value, until)})`
+				: null;
+		case "notEqual":
+			return `AND(${cell}<>"",${cell}<>${quote(value)})`;
+		case "equal":
+			if (typeof value === "string") return `${cell}=${quote(value)}`;
+	}
+	return typeof value === "number"
+		? `AND(ISNUMBER(${cell}),${cell}${COMPARE[rule.when]}${value})`
+		: null;
+}
+
+function colorRulesXml(
+	sheet: NormalizedSheet,
+	styles: StyleTable,
+	headerCount: number,
+): string {
+	return sheet.colorRules
+		.map((rule, index) => {
+			const range = parseWorkbookRange(rule.range);
+			if (!range) return "";
+			const first = `${columnName(range.columnStart)}${range.rowStart + 1 + headerCount}`;
+			const last = `${columnName(range.columnEnd)}${range.rowEnd + 1 + headerCount}`;
+			const formula = colorRuleFormula(rule, first);
+			return formula === null
+				? ""
+				: `<conditionalFormatting sqref="${first}:${last}"><cfRule type="expression" dxfId="${styles.lookFor(rule)}" priority="${index + 1}"><formula>${xmlEscape(formula)}</formula></cfRule></conditionalFormatting>`;
+		})
+		.join("");
+}
+
 export function worksheetXml(
 	sheet: NormalizedSheet,
 	styles: StyleTable,
@@ -266,6 +330,7 @@ export function worksheetXml(
 		(merges.length
 			? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
 			: "") +
+		colorRulesXml(sheet, styles, headerCount) +
 		(hasDrawing ? '<drawing r:id="rId1"/>' : "") +
 		"</worksheet>"
 	);

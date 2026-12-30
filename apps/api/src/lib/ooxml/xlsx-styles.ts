@@ -1,4 +1,7 @@
-import type { OsWorkbookCellFormat } from "@tedix/api-contract/schemas/os-output-workbook";
+import type {
+	OsWorkbookCellFormat,
+	OsWorkbookColorRule,
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	workbookExcelNumberFormat,
 	type WorkbookNumberContext,
@@ -117,6 +120,25 @@ export class StyleTable {
 		return index;
 	}
 
+	private looks: string[] = [];
+
+	/** Place of a color rule's look in the table of differential styles. */
+	lookFor(rule: OsWorkbookColorRule): number {
+		const text = argb(rule.textColor),
+			fill = argb(rule.fillColor);
+		const xml =
+			"<dxf>" +
+			(rule.bold || text
+				? `<font>${rule.bold ? "<b/>" : ""}${text ? `<color rgb="${text}"/>` : ""}</font>`
+				: "") +
+			(fill
+				? `<fill><patternFill patternType="solid"><fgColor rgb="${fill}"/><bgColor rgb="${fill}"/></patternFill></fill>`
+				: "") +
+			"</dxf>";
+		const existing = this.looks.indexOf(xml);
+		return existing < 0 ? this.looks.push(xml) - 1 : existing;
+	}
+
 	render(): string {
 		return (
 			`<styleSheet xmlns="${MAIN_NS}">` +
@@ -127,6 +149,7 @@ export class StyleTable {
 			'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
 			`<cellXfs count="${this.xfs.length}">${this.xfs.join("")}</cellXfs>` +
 			'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+			`<dxfs count="${this.looks.length}">${this.looks.join("")}</dxfs>` +
 			"</styleSheet>"
 		);
 	}

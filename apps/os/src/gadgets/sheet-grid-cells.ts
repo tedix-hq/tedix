@@ -1,4 +1,5 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { cellLabel, columnLabel, filterColumns } from "../lib/sheet-grid";
@@ -49,6 +50,7 @@ export function createSheetGridCells(
 		top: number,
 	) {
 		const line = s.rows[row];
+		const formatOf = cellFormats(s);
 		tr.hidden = height === 0;
 		if (tr.style.height !== height + "px") {
 			tr.style.height = height + "px";
@@ -65,7 +67,7 @@ export function createSheetGridCells(
 			const td = tr.children[slot] as HTMLTableCellElement,
 				output = td.firstElementChild as HTMLElement,
 				cell = line?.[col] ?? null,
-				f = cell?.format,
+				f = formatOf(cell, row, col),
 				shown = formatWorkbookNumber(
 					cell,
 					state.draft!.workbook,

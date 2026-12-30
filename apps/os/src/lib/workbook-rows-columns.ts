@@ -6,6 +6,10 @@ import type {
 	OsWorkbook,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	parseWorkbookRange,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 import { isWorkbookGridLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import {
 	changeSheet,
@@ -19,6 +23,37 @@ import {
 	HEADER_HEIGHT,
 	ROW_HEADER_WIDTH,
 } from "./workbook-structure";
+
+/** A range that already reaches the last row or column a sheet can have stays there. */
+function rewriteRuleRange(
+	input: string,
+	axis: "row" | "column",
+	at: number,
+	count: number,
+	remove: boolean,
+): string | null {
+	const range = parseWorkbookRange(input);
+	if (!range) return input;
+	const last = (axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS) - 1;
+	const [start, end] =
+		axis === "row"
+			? (["rowStart", "rowEnd"] as const)
+			: (["columnStart", "columnEnd"] as const);
+	const whole = range[end] === last;
+	if (!remove) {
+		range[end] = Math.min(range[end], last - count);
+		range[start] = Math.min(range[start], range[end]);
+	}
+	const next = rewriteWorkbookRange(
+		workbookRangeText(range),
+		axis,
+		at,
+		count,
+		remove,
+	);
+	if (!whole || !next) return next;
+	return workbookRangeText({ ...parseWorkbookRange(next)!, [end]: last });
+}
 
 function structure(
 	workbook: OsWorkbook,
@@ -112,6 +147,11 @@ function structure(
 				);
 				return range ? [{ ...chart, range }] : [];
 			});
+			const colorRules = owner.colorRules?.flatMap((rule) => {
+				if (owner.id !== sheetId) return [rule];
+				const range = rewriteRuleRange(rule.range, axis, at, count, remove);
+				return range ? [{ ...rule, range }] : [];
+			});
 			const pivotRange =
 				owner.pivot?.sourceSheetId === sheetId
 					? rewriteWorkbookRange(
@@ -125,6 +165,7 @@ function structure(
 			return {
 				...owner,
 				...(charts ? { charts } : {}),
+				...(colorRules ? { colorRules } : {}),
 				...(owner.pivot && pivotRange
 					? { pivot: { ...owner.pivot, sourceRange: pivotRange } }
 					: owner.pivot

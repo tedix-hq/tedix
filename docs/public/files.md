@@ -181,6 +181,19 @@ with an organization role that can only read cannot write or resolve them.
 Comments are not part of the file: they never appear in read-only links,
 exports or print.
 
+## Color cells by their value
+
+In a sheet, select the cells, choose **More actions** in the toolbar and then
+**Color cells by value…**. Choose when a cell gets a color, for example when it
+is less than 0, contains a word, or is a date before today, and which color.
+With only one cell selected, the rule covers its whole column. The colors follow
+the values as they change, and the rules move along when you insert or delete
+rows and columns. Where two rules match, the first in the list wins.
+
+The colors show in print, PDF and Excel. Rules from an Excel file stay in the
+editable copy when they compare with a fixed value; Tedix tells you when a file
+has others, such as color scales or data bars. Agents can add rules too.
+
 ## Add a table of contents
 
 Type `/table of contents` in a document, or choose **Table of contents** from

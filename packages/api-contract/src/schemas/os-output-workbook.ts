@@ -152,6 +152,45 @@ export const OsWorkbookPivotSchema = z.object({
 	filterValues: z.array(z.string().max(200)).max(500).default([]),
 });
 
+export const OsWorkbookColorRuleSchema = z.object({
+	id: z.string().min(1).max(80),
+	range: z
+		.string()
+		.min(1)
+		.max(40)
+		.describe("The cells it covers, such as C2:C40"),
+	when: z.enum([
+		"greaterThan",
+		"greaterOrEqual",
+		"lessThan",
+		"lessOrEqual",
+		"between",
+		"equal",
+		"notEqual",
+		"contains",
+		"beforeToday",
+		"empty",
+		"notEmpty",
+	]),
+	value: z
+		.string()
+		.max(200)
+		.optional()
+		.describe(
+			"What a cell is compared with: a number such as 0.5, a date such as 2026-12-31, or text. Omitted for beforeToday, empty and notEmpty",
+		),
+	value2: z.string().max(200).optional().describe("The upper end for between"),
+	textColor: z
+		.string()
+		.regex(/^#[0-9a-f]{6}$/i)
+		.optional(),
+	fillColor: z
+		.string()
+		.regex(/^#[0-9a-f]{6}$/i)
+		.optional(),
+	bold: z.boolean().optional(),
+});
+
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
@@ -165,6 +204,13 @@ export const OsWorkbookSheetSchema = z.object({
 		.array(z.number().int().min(20).max(600))
 		.max(OS_SHEET_MAX_ROWS)
 		.optional(),
+	colorRules: z
+		.array(OsWorkbookColorRuleSchema)
+		.max(100)
+		.optional()
+		.describe(
+			"Rules that color cells by their value, on top of the cells' own format. Where two match, the first wins",
+		),
 	frozenRows: z.number().int().min(0).max(OS_SHEET_MAX_ROWS).default(0),
 	frozenColumns: z.number().int().min(0).max(OS_SHEET_MAX_COLUMNS).default(0),
 	filter: z
@@ -238,6 +284,7 @@ export type OsSheetCell = z.infer<typeof OsSheetCellSchema>;
 export type OsWorkbookCellFormat = z.infer<typeof OsWorkbookCellFormatSchema>;
 export type OsWorkbookCell = z.infer<typeof OsWorkbookCellSchema>;
 export type OsWorkbookChart = z.infer<typeof OsWorkbookChartSchema>;
+export type OsWorkbookColorRule = z.infer<typeof OsWorkbookColorRuleSchema>;
 export type OsWorkbookPivot = z.infer<typeof OsWorkbookPivotSchema>;
 export type OsWorkbookSheet = z.infer<typeof OsWorkbookSheetSchema>;
 export type OsWorkbook = z.infer<typeof OsWorkbookSchema>;

@@ -17,6 +17,7 @@ import {
 } from "@/lib/workbook-structure";
 import { osSpreadsheetLocale } from "@/lib/format";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	sheetCellKind,
@@ -89,6 +90,7 @@ export function WorkbookView({
 				}
 			: activeSheet;
 	const marks = changedCells?.get(sheet.id);
+	const formatOf = cellFormats(sheet);
 	const context = {
 		locale: workbook.locale ?? osSpreadsheetLocale(),
 		currency: workbook.currency,
@@ -295,7 +297,10 @@ export function WorkbookView({
 																width: column.width,
 																minWidth: column.width,
 																maxWidth: column.width,
-																...sheetCellPaint(cell),
+																...sheetCellPaint(
+																	cell,
+																	formatOf(cell, rowIndex, columnIndex),
+																),
 															}}
 														>
 															{changed ? (

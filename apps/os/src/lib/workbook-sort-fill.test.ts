@@ -1,5 +1,6 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { describe, expect, it } from "vite-plus/test";
+import { deleteRows, insertRows } from "./workbook-rows-columns";
 import {
 	autoSum,
 	dragFill,
@@ -81,4 +82,25 @@ describe("workbook sort and fill", () => {
 			workbook.sheets[0],
 		);
 	});
+});
+
+it("moves color rules with inserted and deleted rows, also for a whole column", () => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Amount"],
+		rows: [[1], [2], [3], [4]],
+	});
+	const { id } = workbook.sheets[0]!;
+	const rule = { when: "lessThan", value: "0", bold: true } as const;
+	workbook.sheets[0]!.colorRules = [
+		{ id: "some", range: "A2:A3", ...rule },
+		{ id: "column", range: "A1:A50000", ...rule },
+	];
+	const ranges = (changed: typeof workbook) =>
+		changed.sheets[0]!.colorRules!.map(({ range }) => range);
+	expect(ranges(insertRows(workbook, id, 1, 2))).toEqual([
+		"A4:A5",
+		"A1:A50000",
+	]);
+	expect(ranges(deleteRows(workbook, id, 1, 2))).toEqual(["A1:A50000"]);
 });

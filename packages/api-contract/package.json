@@ -91,6 +91,7 @@
 		"./utils/os-collaborator-graph": "./src/utils/os-collaborator-graph.ts",
 		"./assets/sheet-blueprint": "./src/blueprints/sheets/blueprint.ts",
 		"./utils/sheet-csv": "./src/utils/sheet-csv.ts",
+		"./utils/workbook-color-rules": "./src/utils/workbook-color-rules.ts",
 		"./utils/workbook-column-labels": "./src/utils/workbook-column-labels.ts",
 		"./utils/office-file-format": "./src/utils/office-file-format.ts",
 		"./utils/office-file-read": "./src/utils/office-file-read.ts",

@@ -12,6 +12,7 @@
  * do not inflate picture parts.
  */
 
+import type { OfficeColorRule } from "./office-xlsx-color-rules";
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookChart,
@@ -52,6 +53,7 @@ export interface OfficeSheet {
 	rowHeights?: number[];
 	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
+	colorRules?: OfficeColorRule[];
 }
 
 export interface OfficePicture {

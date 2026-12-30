@@ -55,6 +55,7 @@ export function createSheetMenuDefinitions(
 	ctx: MenusContext,
 	structure: (action: string) => void,
 	{ menuCopy, menuPaste }: ReturnType<typeof bindSheetClipboard>,
+	openColorRules: () => void,
 ) {
 	const { state, toolbar, sheet, bounds, clear } = ctx;
 	const act = (
@@ -100,6 +101,12 @@ export function createSheetMenuDefinitions(
 				: []),
 		];
 	};
+	const colorRulesItem = (): MenuItem => ({
+		label: "Color cells by value…",
+		action: "color-rules",
+		run: openColorRules,
+		disabled: !ctx.editable(),
+	});
 	const rowItems = (): MenuItem[] => [
 		act("Insert rows above", "insert-row"),
 		act("Delete selected rows", "delete-row", { danger: true }),
@@ -183,6 +190,7 @@ export function createSheetMenuDefinitions(
 		sheet().filter
 			? act("Remove filter", "filter-remove")
 			: act("Create a filter", "filter-create"),
+		colorRulesItem(),
 		"-",
 		act("Add sheet", "add-sheet"),
 		...sheetItems(),
@@ -226,6 +234,7 @@ export function createSheetMenuDefinitions(
 		...rowItems(),
 		...columnItems(),
 		"-",
+		colorRulesItem(),
 		clearItem(),
 	];
 	const row = (): MenuItem[] => [

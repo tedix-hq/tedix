@@ -6,6 +6,7 @@ import {
 	OsWorkbookSchema,
 	OsWorkbookSheetSchema,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { isWorkbookGridLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import {
@@ -23,6 +24,7 @@ export const sheetPrintContent = OsWorkbookSheetSchema.pick({
 	name: true,
 	columns: true,
 	rows: true,
+	colorRules: true,
 })
 	.extend(OsWorkbookSchema.pick({ locale: true, currency: true }).shape)
 	.extend({ outputId: z.string().uuid() });
@@ -35,6 +37,7 @@ const COLUMNS_PER_TABLE = 8;
 
 function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 	const { columns, rows } = content;
+	const formatOf = cellFormats(content);
 	const bands = new Map<
 		number,
 		{ firstRow: number; endRow: number; endColumn: number }
@@ -95,7 +98,10 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 								<TableHead scope="row">{firstRow + rowIndex + 1}</TableHead>
 								{indices.map((columnIndex) => {
 									const cell = row[columnIndex] ?? null;
-									const { background, ...paint } = sheetCellPaint(cell);
+									const { background, ...paint } = sheetCellPaint(
+										cell,
+										formatOf(cell, firstRow + rowIndex, columnIndex),
+									);
 									return (
 										<TableCell
 											key={columnIndex}
