@@ -23,6 +23,105 @@ import { formatDateTime } from "@/lib/time";
 import { Prohibit } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useInviteSuggestions } from "./workspace-invite-people";
+import type { useShareFile } from "./share-link-create";
+
+export function FileInviteForm({
+	share,
+	disabled,
+}: {
+	share: ReturnType<typeof useShareFile>;
+	disabled: boolean;
+}) {
+	const [text, setText] = useState("");
+	const [selected, setSelected] = useState(false);
+	const [fileRole, setRole] = useState<OsShareFileRole>("view");
+	const person = text.trim();
+	const suggestions = useInviteSuggestions(selected ? "" : text, new Set());
+	const choices =
+		share.data?.status === "which_person"
+			? share.data.people
+			: suggestions.people.filter((p) => p.principalKind === "user");
+	function change(value: string, picked = false) {
+		share.reset();
+		setText(value);
+		setSelected(picked);
+	}
+	return (
+		<form
+			className="grid gap-2"
+			aria-label="Share with a person"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (!person || disabled) return;
+				share.mutate(
+					{ person, selected, fileRole },
+					{
+						onSuccess(result) {
+							if (result.status === "added") {
+								setText("");
+								setSelected(false);
+								setRole("view");
+							}
+						},
+					},
+				);
+			}}
+		>
+			<Input
+				aria-label="Name or email address"
+				placeholder="Name or email address"
+				autoComplete="off"
+				disabled={disabled}
+				value={text}
+				onChange={(event) => change(event.target.value)}
+			/>
+			{share.data?.status === "which_person" && (
+				<Text role="label" aria-live="polite">
+					Which person do you mean?
+				</Text>
+			)}
+			{choices.map(({ name, email }) => (
+				<Button
+					key={email}
+					type="button"
+					variant="ghost"
+					className="justify-start truncate"
+					disabled={disabled}
+					onClick={() => change(email, true)}
+				>
+					{name ? `${name} · ${email}` : email}
+				</Button>
+			))}
+			<div className="flex flex-wrap gap-2">
+				<KumoSelect
+					aria-label="File access"
+					items={FILE_ROLE_LABEL}
+					value={fileRole}
+					disabled={disabled}
+					onValueChange={(role) => {
+						if (role) setRole(role);
+					}}
+				/>
+				<Button
+					type="submit"
+					disabled={!person || disabled}
+					loading={share.isPending}
+				>
+					Share
+				</Button>
+			</div>
+			<Text role="caption" tone="secondary">
+				Colleagues sign in. Outside guests can only view with an email code.
+			</Text>
+			{share.error && (
+				<Text role="label" tone="error" aria-live="polite">
+					{shareErrorText(share.error, "Couldn't share this file.")}
+				</Text>
+			)}
+		</form>
+	);
+}
 
 /** One invited person about to be removed, with what that does. */
 type InviteeRemoval = {
@@ -40,6 +139,7 @@ export function InviteList(props: {
 	organization: string;
 	/** Each colleague may also comment on or edit the file. */
 	fileRoles?: boolean;
+	hideForm?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const inviteesQuery = shareInviteesQueryOptions(props.shareId);
@@ -114,41 +214,45 @@ export function InviteList(props: {
 			<Text as="h3" role="label" tone="strong" className="m-0">
 				Invited people
 			</Text>
-			<Text as="p" tone="secondary" className="m-0">
-				{props.fileRoles
-					? "Invitees don’t need a Tedix account to view. People in your organization can also comment or edit, in this file only."
-					: "Invitees don’t need a Tedix account."}
-			</Text>
-			<form
-				className="flex gap-2"
-				onSubmit={(event) => {
-					event.preventDefault();
-					if (email.trim()) add.mutate();
-				}}
-			>
-				<Input
-					aria-label="Email address to invite"
-					type="email"
-					autoComplete="off"
-					placeholder="name@company.com"
-					value={email}
-					onChange={(event) => setEmail(event.target.value)}
-					className="min-w-0 flex-1"
-				/>
-				<Button
-					type="submit"
-					variant="secondary"
-					loading={add.isPending}
-					disabled={!email.trim() || add.isPending}
-				>
-					Add
-				</Button>
-			</form>
-			{add.isError ? (
-				<Text role="label" tone="error" className="m-0" aria-live="polite">
-					{shareErrorText(add.error, "Couldn't add that person.")}
-				</Text>
-			) : null}
+			{!props.hideForm && (
+				<>
+					<Text as="p" tone="secondary" className="m-0">
+						{props.fileRoles
+							? "Invitees don’t need a Tedix account to view. People in your organization can also comment or edit, in this file only."
+							: "Invitees don’t need a Tedix account."}
+					</Text>
+					<form
+						className="flex gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (email.trim()) add.mutate();
+						}}
+					>
+						<Input
+							aria-label="Email address to invite"
+							type="email"
+							autoComplete="off"
+							placeholder="name@company.com"
+							value={email}
+							onChange={(event) => setEmail(event.target.value)}
+							className="min-w-0 flex-1"
+						/>
+						<Button
+							type="submit"
+							variant="secondary"
+							loading={add.isPending}
+							disabled={!email.trim() || add.isPending}
+						>
+							Add
+						</Button>
+					</form>
+					{add.isError ? (
+						<Text role="label" tone="error" className="m-0" aria-live="polite">
+							{shareErrorText(add.error, "Couldn't add that person.")}
+						</Text>
+					) : null}
+				</>
+			)}
 			{setRole.isError ? (
 				<Text role="label" tone="error" className="m-0" aria-live="polite">
 					{shareErrorText(setRole.error, "Couldn't change that.")}

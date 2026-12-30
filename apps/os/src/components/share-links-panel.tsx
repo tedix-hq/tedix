@@ -1,5 +1,5 @@
 import { UndoNotice } from "./share-change-feedback";
-import { InviteList } from "./share-invite-list";
+import { FileInviteForm, InviteList } from "./share-invite-list";
 import {
 	effectiveShareRole,
 	ROLE_LABEL,
@@ -10,6 +10,7 @@ import {
 	ShareLinkCreateActions,
 	ShareLinkOptionsForm,
 	useCreateShareLink,
+	useShareFile,
 } from "./share-link-create";
 import { InvitedRole, ReviewEntry, revisionModeLabel } from "./share-link-form";
 import {
@@ -133,7 +134,14 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			closeForm();
 		},
 	});
-	const busy = createLink.isPending || settings.busy;
+	const shareFile = useShareFile(resourceId, link?.id, invalidate);
+	const busy = createLink.isPending || settings.busy || shareFile.isPending;
+	const directInvite =
+		resourceType === "output" &&
+		(!link ||
+			(link.access === "invited" &&
+				link.revisionMode === "living" &&
+				!linkIsOff));
 	const localEvaluation =
 		typeof window !== "undefined" &&
 		__LOCAL_DEMO_ENABLED__ &&
@@ -150,6 +158,13 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		previewRevoke.error;
 	return (
 		<div className="grid gap-4" data-share-links>
+			{shares.isSuccess && directInvite && formMode.kind === "closed" && (
+				<FileInviteForm
+					key={resourceId}
+					share={shareFile}
+					disabled={busy || !!pending}
+				/>
+			)}
 			{shares.isSuccess && (
 				<div className="grid gap-1" aria-live="polite">
 					<Text as="h3" role="label" tone="strong" className="m-0">
@@ -283,6 +298,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			<UndoNotice undo={settings.undo} />
 			{link?.access === "invited" ? (
 				<InviteList
+					hideForm={directInvite}
 					shareId={link.id}
 					noun={noun}
 					organization={organization}

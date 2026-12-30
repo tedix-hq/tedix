@@ -9,9 +9,12 @@ import { Radio } from "@/components/kumo/radio";
 import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
 import { Buildings, Globe, LinkSimple, Lock } from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
+import { z } from "zod";
 import {
 	type OsShareAccess,
+	type OsShareFileRole,
 	OsShareAccessSchema,
 	type OsShareLink,
 	type OsShareResourceType,
@@ -24,6 +27,56 @@ const ACCESS_ICON: Record<OsShareAccess, typeof Globe> = {
 	organization: Buildings,
 	invited: Lock,
 };
+
+export function useShareFile(
+	outputId: string,
+	shareId: string | undefined,
+	invalidate: () => Promise<void>,
+) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: async ({
+			person,
+			fileRole,
+			selected,
+		}: {
+			person: string;
+			fileRole: OsShareFileRole;
+			selected: boolean;
+		}) => {
+			const shares = osApi.osShares.shares;
+			const target = { resourceType: "output" as const, resourceId: outputId };
+			if (selected || !person.includes("@") || fileRole !== "view") {
+				return shares.people.add({ ...target, person, fileRole });
+			}
+			// Outside addresses need an invite-only link. Validate before creating it.
+			if (!z.email().max(320).safeParse(person).success)
+				throw new Error("Enter a complete email address.");
+			const id =
+				shareId ??
+				(
+					await shares.create({
+						...target,
+						access: "invited",
+						role: "viewer",
+						revisionMode: "living",
+					})
+				).share.id;
+			await shares.invitees.add({ shareId: id, email: person });
+			return { status: "added" as const, shareId: id };
+		},
+		onSettled: async (result) => {
+			if (result?.status === "which_person") return;
+			await Promise.all([
+				invalidate(),
+				result &&
+					client.invalidateQueries({
+						queryKey: shareInviteesQueryOptions(result.shareId).queryKey,
+					}),
+			]);
+		},
+	});
+}
 
 export function useCreateShareLink({
 	resourceType,

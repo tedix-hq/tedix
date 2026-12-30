@@ -22,6 +22,7 @@ const sharesApi = vi.hoisted(() => ({
 	update: vi.fn(),
 	restrict: vi.fn(),
 	invitees: { list: vi.fn(), add: vi.fn(), remove: vi.fn() },
+	people: { add: vi.fn() },
 }));
 
 const getContext = vi.hoisted(() => vi.fn());
@@ -29,6 +30,7 @@ const getContext = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osShares: { shares: sharesApi },
+		osCollaborators: { suggestPeople: vi.fn() },
 		userSettings: { getContext },
 	},
 }));
@@ -174,6 +176,75 @@ afterEach(() => {
 });
 
 describe("ShareControls", () => {
+	async function enterRecipient(value: string) {
+		const container = await openDialog();
+		const form = container.querySelector(
+			"form[aria-label='Share with a person']",
+		)!;
+		const input = form.querySelector("input")!;
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		return form;
+	}
+
+	it("shares with the chosen colleague as a commenter without creating a wider link", async () => {
+		const email = "kai@example.test";
+		const { osApi } = await import("@/lib/api");
+		vi.mocked(osApi.osCollaborators.suggestPeople).mockResolvedValue({
+			people: [
+				{ principalKind: "user", userId: "kai", name: "Kai Berg", email },
+			],
+		});
+		sharesApi.people.add.mockResolvedValue({
+			status: "added",
+			shareId: SHARE_ID,
+		});
+		const form = await enterRecipient("Ka");
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		});
+		await flush();
+		click(findButton(form, "Kai Berg"));
+		click(findButton(form, "Can view"));
+		await flush();
+		click(
+			[...document.querySelectorAll('[role="option"]')].find(
+				(node) => node.textContent === "Can comment",
+			)!,
+		);
+		await flush();
+		click(findButton(form, "Share"));
+		await flush();
+		expect(sharesApi.people.add).toHaveBeenCalledWith({
+			resourceType: "output",
+			resourceId: OUTPUT_ID,
+			person: email,
+			fileRole: "comment",
+		});
+		expect(sharesApi.create).not.toHaveBeenCalled();
+	});
+
+	it("uses an invite-only link for an outside email", async () => {
+		sharesApi.create.mockResolvedValue({
+			share: shareFixture({ access: "invited" }),
+		});
+		const form = await enterRecipient("guest@example.test");
+		click(findButton(form, "Share"));
+		await flush();
+		expect(sharesApi.create).toHaveBeenCalledWith(
+			expect.objectContaining({ access: "invited", role: "viewer" }),
+		);
+		expect(sharesApi.invitees.add).toHaveBeenCalledWith({
+			shareId: SHARE_ID,
+			email: "guest@example.test",
+		});
+	});
+
 	it.each([
 		["Maya", "Shared by Maya"],
 		[null, "Shared from Acme Fictional"],
