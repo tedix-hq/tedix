@@ -99,8 +99,11 @@ interface Sites {
   list(): Promise<Site[]>;
   pages(input: { siteId: string; limit?: number; cursor?: string }): Promise<{ items: WebsitePage[]; nextCursor?: string | null }>;
   pageDraft(input: { siteId: string; id: string }): Promise<{ item: WebsitePage; _rev: string }>;
-  /** Edit an unpublished draft. Pass the page id and _rev from pageDraft, and only the fields to change. A stale revision or editor lock refuses the edit. */
+  /** Save draft changes to a published or unpublished page in a collection with revisions. Pass the page id and _rev from pageDraft, and only the fields to change. A stale revision, scheduled publish or editor lock refuses the edit. */
   editPageDraft(input: { siteId: string; id: string; _rev: string; data: Record<string, unknown> }): Promise<{ item: WebsitePage; _rev: string }>;
+  /** Get a short-lived signed URL for the saved draft. When asked to show it in the browser panel, use env.tedi.describe for browser_execute, then open the URL with that tool and keep its browser session open. Omit path unless the page uses a different public route (such as "/" for a homepage). Keep the signed URL in this private chat. */
+  previewPageDraft(input: { siteId: string; id: string; path?: string }): Promise<{ url: string; expiresAt: number }>;
+  /** Publish the exact saved revision. Always waits for the sender to confirm on a card. */
   publishPage(input: { siteId: string; id: string; _rev: string }): Promise<{ item: WebsitePage; _rev: string }>;
   /** Set up a docs site with a repository. For private GitHub repositories use an already connected organization account. */
   upsertDocsSite(input: { siteId?: string; slug: string; title: string; description: string; locale?: string; canonicalUrl?: string; sourceProvider: "artifacts" | "github" | "gitlab" | "generic"; sourceAuthMode?: "public" | "connection"; githubConnection?: "github" | "github-pat-key"; repositoryUrl?: string; artifactsRepository?: string; branch?: string; contentRoot?: string; accessMode?: "public" | "organization" }): Promise<{ site: DocsRepositorySite }>;

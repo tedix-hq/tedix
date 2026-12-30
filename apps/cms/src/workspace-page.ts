@@ -8,6 +8,7 @@ import {
 	resolveCmsEditorialSubject,
 } from "./agent/cms-human-auth";
 import { buildCmsAuthHeaderCandidates } from "./agent/cms-proxy-auth";
+import { CMS_PROXY_CONTENT_SCHEMAS } from "./agent/cms-proxy-content-schemas";
 import { CONTENT_REST_ROUTES } from "./agent/cms-proxy-content-rest-routes";
 import { executeCmsRestRequest } from "./agent/cms-proxy-rest-request";
 import { cmsApiBaseUrl } from "./agent/cms-proxy-runtime";
@@ -82,24 +83,66 @@ export async function workspacePage(
 		"sites.pages": "content_list",
 		"sites.pageDraft": "content_get",
 		"sites.editPageDraft": "content_update",
+		"sites.previewPageDraft": "content_preview_url",
 		"sites.publishPage": "content_publish",
 	} as const;
 	const route = CONTENT_REST_ROUTES[tools[request.action]]!;
-	const args = { ...request.input, collection: "pages" };
+	const args = {
+		...request.input,
+		collection: "pages",
+		...(request.action === "sites.previewPageDraft" && {
+			expiresIn: "15m",
+			pathPattern: request.input.path,
+		}),
+	};
 	const url = new URL(cmsApiBaseUrl(ctx) + route.path(args));
 	url.search = new URLSearchParams(route.query?.(args)).toString();
 	const dispatch = env.CMS_DISPATCH;
+	// Older tenant bundles don't implement draft-only PATCH. Never send a PUT fallback.
+	const editing = request.action === "sites.editPageDraft";
 	const result = await executeCmsRestRequest(
 		buildCmsAuthHeaderCandidates(ctx),
 		(url, init) => dispatch.fetch(url, init),
-		route.method,
+		editing ? "PATCH" : route.method,
 		url.href,
 		route.body?.(args),
 	);
-	if (!result.ok)
+	if (!result.ok) {
+		if (editing && result.status === 405)
+			return Response.json(
+				{ error: "This website does not support draft-only editing from chat" },
+				{ status: 409 },
+			);
 		return new Response(result.text, {
 			status: result.status || 502,
 			headers: { "Content-Type": "application/json" },
 		});
+	}
+	if (request.action === "sites.previewPageDraft") {
+		const preview =
+			CMS_PROXY_CONTENT_SCHEMAS.content_preview_url.output.safeParse(
+				result.json,
+			);
+		if (!preview.success)
+			return Response.json(
+				{ error: "Invalid CMS preview URL" },
+				{ status: 502 },
+			);
+		const siteUrl = new URL(site.canonicalUrl);
+		const target = URL.parse(preview.data.data.url, siteUrl);
+		if (
+			!target ||
+			target.origin !== siteUrl.origin ||
+			!target.searchParams.get("_preview")
+		)
+			return Response.json(
+				{ error: "Invalid CMS preview URL" },
+				{ status: 502 },
+			);
+		return Response.json({
+			success: true,
+			data: { url: target.href, expiresAt: preview.data.data.expiresAt },
+		});
+	}
 	return Response.json(result.json);
 }

@@ -791,6 +791,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	editPageDraft(...args: unknown[]) {
 		return this.#call("editPageDraft", args);
 	}
+	previewPageDraft(...args: unknown[]) {
+		return this.#call("previewPageDraft", args);
+	}
 	publishPage(...args: unknown[]) {
 		return this.#call("publishPage", args);
 	}

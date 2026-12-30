@@ -21,7 +21,7 @@ vi.mock("../rpc/routers/sites-shared", () => ({
 	}),
 }));
 
-it("pins the sender, page and revision and never writes through a protected site or live entry", async () => {
+it("pins the sender, page and revision before passing a draft edit to the CMS", async () => {
 	const input = {
 		siteId,
 		id: "home",
@@ -29,7 +29,6 @@ it("pins the sender, page and revision and never writes through a protected site
 		data: { title: "Welcome" },
 	};
 	const request = { action: "sites.editPageDraft", input };
-	let status = "draft";
 	const fetch = vi.fn(async (_url: string, init: RequestInit) => {
 		const body = JSON.parse(String(init.body));
 		expect(body).toMatchObject({
@@ -40,7 +39,11 @@ it("pins the sender, page and revision and never writes through a protected site
 		return Response.json({
 			success: true,
 			data: {
-				item: { id: "home", status, data: write ? input.data : {} },
+				item: {
+					id: "home",
+					status: "published",
+					data: write ? input.data : {},
+				},
 				_rev: write ? "rev2" : "rev1",
 			},
 		});
@@ -66,24 +69,18 @@ it("pins the sender, page and revision and never writes through a protected site
 		}),
 	).rejects.toThrow();
 	expect(fetch).not.toHaveBeenCalled();
-	status = "published";
-	await expect(workspaceWebsitePage(context, request)).rejects.toThrow(
-		"unpublished page",
-	);
-	expect(fetch).toHaveBeenCalledTimes(1);
-	status = "draft";
 	await expect(
 		workspaceWebsitePage(context, {
 			...request,
 			input: { ...input, _rev: "stale" },
 		}),
 	).rejects.toThrow("current draft");
-	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(fetch).toHaveBeenCalledTimes(1);
 	await expect(workspaceWebsitePage(context, request)).resolves.toMatchObject({
-		item: { data: input.data, status: "draft" },
+		item: { data: input.data, status: "published" },
 		_rev: "rev2",
 	});
-	expect(fetch).toHaveBeenCalledTimes(4);
+	expect(fetch).toHaveBeenCalledTimes(3);
 	expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1].body)).request).toEqual(
 		request,
 	);

@@ -2120,7 +2120,7 @@ describe("approval modes and computer access", () => {
 		expect(next.held).toHaveLength(1);
 	});
 
-	test("a private website chat edits a draft, holds its exact publish, and refuses changes in Read only", async () => {
+	test("a private website chat edits and previews a draft and holds its exact publish", async () => {
 		const { own, ws } = await setup("private");
 		const draft = {
 			siteId: "site-1",
@@ -2129,6 +2129,8 @@ describe("approval modes and computer access", () => {
 			data: { title: "Welcome" },
 		};
 		const edit = `export default async (env) => env.sites.editPageDraft(${JSON.stringify(draft)}).catch(e => e.message)`;
+		const page = { siteId: draft.siteId, id: draft.id };
+		const preview = `export default async (env) => env.sites.previewPageDraft(${JSON.stringify(page)})`;
 		const publish = `export default async (env) => env.sites.publishPage({ siteId: "site-1", id: "page-1", _rev: "draft-2" }).catch(e => e.message)`;
 		const runs = async () =>
 			(await ws.readChatActions(own)).filter(({ phase }) => phase === "run");
@@ -2140,6 +2142,7 @@ describe("approval modes and computer access", () => {
 
 		await seedWorkspaceApprovalPreference(ws, "auto");
 		expect((await run(ws, own, edit)).held).toHaveLength(0);
+		expect((await run(ws, own, preview)).held).toHaveLength(0);
 		const { held } = await run(ws, own, publish);
 		expect(held).toHaveLength(1);
 		expect(held[0]).toMatchObject({
@@ -2150,6 +2153,7 @@ describe("approval modes and computer access", () => {
 		expect(held[0]).not.toHaveProperty("approveAllInTurn");
 		expect(await runs()).toMatchObject([
 			{ userId: "u1", action: "sites.editPageDraft", input: draft },
+			{ userId: "u1", action: "sites.previewPageDraft", input: page },
 		]);
 
 		await ws.scriptModel(own, [{ text: "Published." }]);
@@ -2157,6 +2161,7 @@ describe("approval modes and computer access", () => {
 		await vi.waitFor(async () => {
 			expect(await runs()).toMatchObject([
 				{ action: "sites.editPageDraft", input: draft },
+				{ action: "sites.previewPageDraft", input: page },
 				{
 					userId: "u1",
 					action: "sites.publishPage",

@@ -42,6 +42,7 @@ export const WORKSPACE_CHAT_ACTIONS = [
 	"sites.pages",
 	"sites.pageDraft",
 	"sites.editPageDraft",
+	"sites.previewPageDraft",
 	"sites.publishPage",
 	"sites.upsertDocsSite",
 	"sites.importRepository",

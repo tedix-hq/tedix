@@ -1,18 +1,26 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SchemaRegistry } from "emdash";
 import { createDialect } from "emdash/db/sqlite";
 import { POST as mcpPost } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/mcp.mjs";
+import { onRequest as previewMiddleware } from "../templates/tedix/node_modules/emdash/dist/astro/middleware/request-context.mjs";
 import { GET as restListGet } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/index.mjs";
 import {
 	GET as readPage,
-	PUT as editPage,
+	PATCH as editPage,
 } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/_id_.mjs";
+import { POST as createPreview } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/_id_/preview-url.mjs";
+import { POST as publishPage } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/_id_/publish.mjs";
+import { getRequestContext } from "../templates/tedix/node_modules/emdash/dist/request-context.mjs";
 import { workspacePage } from "./workspace-page";
 import type { AppBindings } from "./types";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("virtual:emdash/build", () => ({ devServer: false }));
+vi.mock("astro:middleware", () => ({
+	defineMiddleware: (handler: unknown) => handler,
+}));
 const siteId = "3407c332-a15f-49b6-8c67-5614b34c320b";
 vi.mock("@tedix/db/core-store/scope", () => ({ coreQueryDb: () => ({}) }));
 vi.mock("@tedix/db/queries/cms-sites/records", () => ({
@@ -262,7 +270,7 @@ describe("Emdash draft visibility", () => {
 		expect(restDrafts.data.items.map((item) => item.id)).toEqual([
 			draftOnly.data.item.id,
 		]);
-		const id = draftOnly.data.item.id;
+		const id = ids[0]!;
 		const editor = { id: "editor", role: 40 };
 		await runtime.db
 			.insertInto("users")
@@ -270,12 +278,23 @@ describe("Emdash draft visibility", () => {
 			.execute();
 		const dispatch = async (url: string, init: RequestInit) => {
 			const request = new Request(url, init);
-			expect(new URL(url).pathname).toBe(`/_emdash/api/content/pages/${id}`);
+			const pathname = new URL(url).pathname;
+			const path = `/_emdash/api/content/pages/${id}`;
+			expect(pathname).toMatch(
+				new RegExp(`^${path}(?:/(preview-url|publish))?$`),
+			);
 			expect(
 				JSON.parse(atob(request.headers.get("X-Tedix-CMS-Human-Identity")!)),
 			).toMatchObject({ subject: editor.id, siteId });
 			expect(request.headers.has("Authorization")).toBe(false);
-			const route = request.method === "PUT" ? editPage : readPage;
+			const route =
+				pathname === `${path}/preview-url`
+					? createPreview
+					: pathname === `${path}/publish`
+						? publishPage
+						: request.method === "PATCH"
+							? editPage
+							: readPage;
 			return route({
 				request,
 				url: new URL(url),
@@ -302,11 +321,67 @@ describe("Emdash draft visibility", () => {
 			};
 		const { _rev } = (await read()).data;
 		const edit = { _rev, data: { title: "Workspace edit" } };
-		expect((await send("sites.editPageDraft", edit)).status).toBe(200);
+		const saved = await send("sites.editPageDraft", edit);
+		expect(saved.status).toBe(200);
+		const { data: savedDraft } = (await saved.json()) as {
+			data: { _rev: string };
+		};
 		expect((await read()).data.item).toMatchObject({
-			status: "draft",
+			status: "published",
 			data: edit.data,
 		});
 		expect((await send("sites.editPageDraft", edit)).status).toBe(409);
+
+		const preview = await send("sites.previewPageDraft", { path: "/" });
+		expect(preview.status).toBe(200);
+		const {
+			data: { url: signedUrl },
+		} = (await preview.json()) as { data: { url: string } };
+		const publicUrl = new URL("https://example.org/");
+		expect(new URL(signedUrl).pathname).toBe("/");
+		expect(new URL(signedUrl).origin).toBe(publicUrl.origin);
+		const render = async (url: URL) => {
+			const response = await previewMiddleware(
+				{
+					url,
+					locals: { emdash: runtime },
+					cookies: { get: () => undefined },
+				} as unknown as Parameters<typeof previewMiddleware>[0],
+				async () => {
+					const includeDrafts = getRequestContext()?.preview?.id === id;
+					const result = await runtime.handleContentGet(
+						"pages",
+						id,
+						undefined,
+						{
+							includeDrafts,
+						},
+					);
+					return new Response(result.data.item.data.title);
+				},
+			);
+			if (!response) throw new Error("Preview middleware did not render");
+			return response;
+		};
+		expect(await (await render(publicUrl)).text()).toBe("First live");
+		const previewPage = await render(new URL(signedUrl));
+		expect(previewPage.headers.get("Cache-Control")).toBe("private, no-store");
+		expect(await previewPage.text()).toBe("Workspace edit");
+		expect((await send("sites.publishPage", { _rev })).status).toBe(409);
+		expect(
+			(await send("sites.publishPage", { _rev: savedDraft._rev })).status,
+		).toBe(200);
+		expect(await (await render(publicUrl)).text()).toBe("Workspace edit");
+
+		await new SchemaRegistry(runtime.db).updateCollection("pages", {
+			supports: ["drafts"],
+		});
+		const refused = await send("sites.editPageDraft", {
+			_rev: (await read()).data._rev,
+			data: { title: "Must not write through" },
+		});
+		expect(refused.status).toBe(409);
+		expect(await refused.text()).toContain("does not keep revisions");
+		expect(await (await render(publicUrl)).text()).toBe("Workspace edit");
 	});
 });

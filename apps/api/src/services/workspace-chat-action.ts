@@ -197,6 +197,7 @@ async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 		case "sites.pages":
 		case "sites.pageDraft":
 		case "sites.editPageDraft":
+		case "sites.previewPageDraft":
 		case "sites.publishPage": {
 			const { workspaceWebsitePage } = await import("./workspace-website-page");
 			return workspaceWebsitePage(call.context, { action: name, input });

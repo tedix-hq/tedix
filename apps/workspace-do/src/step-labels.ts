@@ -305,6 +305,7 @@ export function stepLabel(
 			pages: "Listing website pages",
 			pageDraft: "Reading a website draft",
 			editPageDraft: "Editing a website draft",
+			previewPageDraft: "Preparing a website draft preview",
 			publishPage: "Publishing a website page",
 			upsertDocsSite: "Setting up a documentation site",
 			importRepository: "Importing a documentation repository",

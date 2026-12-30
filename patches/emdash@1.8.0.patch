@@ -316,6 +316,77 @@ index a38ca68..0c126f7 100644
    /**
     * Run install → activate once for each loaded plugin registered in the
     * integration config that has no `_plugin_state` row.
+diff --git a/dist/astro/routes/api/content/_collection_/_id_.d.mts b/dist/astro/routes/api/content/_collection_/_id_.d.mts
+--- a/dist/astro/routes/api/content/_collection_/_id_.d.mts
++++ b/dist/astro/routes/api/content/_collection_/_id_.d.mts
+@@ -5,5 +5,5 @@
+ declare const GET: APIRoute;
+ declare const PUT: APIRoute;
+ declare const DELETE: APIRoute;
+ //#endregion
+-export { DELETE, GET, PUT, prerender };
++export { DELETE, GET, PUT, PUT as PATCH, prerender };
+diff --git a/dist/astro/routes/api/content/_collection_/_id_.mjs b/dist/astro/routes/api/content/_collection_/_id_.mjs
+--- a/dist/astro/routes/api/content/_collection_/_id_.mjs
++++ b/dist/astro/routes/api/content/_collection_/_id_.mjs
+@@ -44,7 +44,13 @@
+ 	const body = await parseBody(request, contentUpdateBody);
+ 	if (isParseError(body)) return body;
+ 	if (!emdash?.handleContentUpdate || !emdash?.handleContentGetForWrite) return apiError("NOT_CONFIGURED", "EmDash is not initialized", 500);
+-	const { overrideLock, status, ...saveBody } = body;
++	const requireDraftRevision = request.method === "PATCH";
++	if (requireDraftRevision && (!body._rev || !body.data)) {
++		return apiError("VALIDATION_ERROR", "A revision and draft fields are required", 400);
++	}
++	const { overrideLock, status, ...saveBody } = requireDraftRevision
++		? { _rev: body._rev, data: body.data }
++		: body;
+ 	let unpublishing = false;
+ 	if (status === "draft") {
+ 		const existing = await emdash.handleContentGet(collection, id, locale);
+@@ -72,8 +78,13 @@
+ 				details: { ...refusal.details }
+ 			};
+ 		}
+-	});
++	}, requireDraftRevision ? { requireDraftRevision, exactId: true } : void 0);
+ 	if (!result.success) return unwrapResult(result);
++	if (requireDraftRevision && result.saved) return apiSuccess({
++		...result.data,
++		_rev: result.saved.rev,
++		item: { ...result.data.item, data: result.saved.data }
++	});
+ 	if (unpublishing) {
+ 		const saved = result.data;
+ 		const savedRev = result.saved?.rev ?? (saved && typeof saved === "object" && "_rev" in saved && typeof saved._rev === "string" ? saved._rev : void 0);
+@@ -125,4 +136,5 @@
+ };
+ 
+ //#endregion
+-export { DELETE, GET, PUT, prerender };
++// An older tenant must refuse this method rather than run a regular update.
++export { DELETE, GET, PUT, PUT as PATCH, prerender };
+diff --git a/dist/content-save-D5iQwAk6.mjs b/dist/content-save-D5iQwAk6.mjs
+--- a/dist/content-save-D5iQwAk6.mjs
++++ b/dist/content-save-D5iQwAk6.mjs
+@@ -36,7 +36,7 @@
+ * - Nothing here purges route caches. `liveContentChanged: false` means the
+ *   save changed no live content.
+ */
+-async function saveContent(site, input) {
++async function saveContent(site, input, updateOptions) {
+ 	const { collection, locale, body } = input;
+ 	const grant = await checkEditAccess(site, input);
+ 	if ("code" in grant) return failure(grant.code, grant.message);
+@@ -69,7 +69,7 @@
+ 			role: user.role
+ 		},
+ 		editedBy: input.editedBy
+-	});
++	}, updateOptions);
+ 	if (result.success) await recordWrite?.();
+ 	return result;
+ }
 diff --git a/dist/emdash-runtime-DIoG4i59.mjs b/dist/emdash-runtime-DIoG4i59.mjs
 index bf32330..e0b7436 100644
 --- a/dist/emdash-runtime-DIoG4i59.mjs
@@ -439,7 +510,31 @@ index bf32330..e0b7436 100644
  		return this.hydrateDraftData(result, draftOptions);
  	}
  	async handleContentGetById(collection, id) {
-@@ -4440,10 +4490,8 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -3835,6 +3885,23 @@ var EmDashRuntime = class EmDashRuntime {
+ 				}
+ 			};
+ 		}
++		if (options.requireDraftRevision) {
++			if (!collectionInfo?.supports?.includes("revisions")) return {
++				success: false,
++				error: {
++					code: "CONFLICT",
++					message: "This page collection does not keep revisions. Chat cannot save a draft."
++				}
++			};
++			if (resolvedItem?.scheduledAt || !["draft", "published"].includes(resolvedItem?.status)) return {
++				success: false,
++				error: {
++					code: "CONFLICT",
++					message: "Chat cannot edit a scheduled or inactive page draft."
++				}
++			};
++		}
++
+ 		const knownFieldSlugs = new Set((collectionInfo?.fields ?? []).map((f) => f.slug));
+ 		if (checksLists && collectionInfo?.supports?.includes("revisions") && Object.entries(bodyWithoutRev).some(([key, value]) => value !== void 0 && !DRAFT_ONLY_UPDATE_KEYS.has(key))) return {
+ 			success: false,
+@@ -4440,10 +4507,8 @@ var EmDashRuntime = class EmDashRuntime {
  				message: "Content is no longer scheduled to publish"
  			}
  		};

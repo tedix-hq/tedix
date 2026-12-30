@@ -63,9 +63,6 @@ const pageRevision = z.object({
 	item: z.object({
 		id: z.string(),
 		slug: z.string().nullish(),
-		status: z.string(),
-		liveRevisionId: z.string().nullish(),
-		scheduledAt: z.string().nullish(),
 	}),
 	_rev: z.string(),
 });
@@ -140,17 +137,6 @@ export async function workspaceWebsitePage(
 				"Read the current draft and use its page id and revision",
 			);
 		if (describe) return `${site.name}: ${current.data.item.slug ?? id}`;
-		// Collections without revisions write through on live entries. Only edit an
-		// unpublished draft; the native update checks the same revision at write time.
-		const { item } = current.data;
-		if (
-			request.action === "sites.editPageDraft" &&
-			(item.status !== "draft" || item.liveRevisionId || item.scheduledAt)
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Only unpublished page drafts can be edited from chat",
-			);
 	}
 	return send(request);
 }

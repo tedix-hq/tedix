@@ -19,5 +19,15 @@ export const WorkspacePageRequestSchema = z.discriminatedUnion("action", [
 		action: z.literal("sites.editPageDraft"),
 		input: revision.extend({ data: z.record(z.string(), JsonValueSchema) }),
 	}),
+	z.strictObject({
+		action: z.literal("sites.previewPageDraft"),
+		input: page.extend({
+			path: z
+				.string()
+				.max(256)
+				.regex(/^\/(?!\/)[^\\?#{}\s]*$/)
+				.optional(),
+		}),
+	}),
 	z.strictObject({ action: z.literal("sites.publishPage"), input: revision }),
 ]);

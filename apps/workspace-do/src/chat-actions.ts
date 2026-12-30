@@ -56,6 +56,7 @@ const CHAT_ACTIONS: Record<
 	"sites.pages": { gate: "read", privateOnly: true },
 	"sites.pageDraft": { gate: "read", privateOnly: true },
 	"sites.editPageDraft": { gate: "change", privateOnly: true },
+	"sites.previewPageDraft": { gate: "read", privateOnly: true },
 	"sites.publishPage": { gate: "ask", privateOnly: true },
 	"sites.upsertDocsSite": { gate: "ask", privateOnly: true },
 	"sites.importRepository": { gate: "ask", privateOnly: true },
