@@ -1,3 +1,4 @@
+import { latestPictures, screenFrames } from "./mac-frames";
 import { expect, test } from "bun:test";
 import { type Glance, macGuard } from "./mac-picture";
 import { macWatch, watchRequest, watchResult } from "./mac-watch";
@@ -165,4 +166,66 @@ test("drops a click when its place changed, and asks when it keeps changing", ()
 	expect(check(blank)).toBe("moving");
 	expect(check(blank, blank, [])).toBe("same");
 	expect(check(blank)).toBe("changed");
+});
+
+test("uses a settled response, ignores earlier frames and cancels a pending check", async () => {
+	const frames = screenFrames();
+	const action = {
+		before: blank,
+		own: [{ x: 0, y: 0, width: 1000, height: 100 }],
+	};
+	const response = frames.after(1000, action);
+	frames.observe(dialog, 900);
+	frames.observe(dialog, 1010);
+	frames.observe(blank, 1050);
+	frames.observe(dialog, 1090);
+	frames.observe(dialog, 1150);
+	expect(await Promise.race([response, "waiting"])).toBe("waiting");
+	frames.observe(dialog, 1190);
+	expect(await response).toBe(false);
+	const still = frames.after(2000, action);
+	frames.observe(picture(0, 100), 2010);
+	frames.observe(blank, 2150);
+	expect(await Promise.race([still, "waiting"])).toBe("waiting");
+	frames.observe(blank, 2250);
+	expect(await still).toBe(true);
+	expect(frames.isFresh(2600)).toBe(false);
+	const pending = frames.after(2600);
+	frames.observe(blank, 2599);
+	frames.stop();
+	await expect(pending).rejects.toThrow("Interrupted");
+});
+
+test("only decodes the newest queued JPEG and closes late images on stop", async () => {
+	const decoded: number[] = [],
+		shown: number[] = [],
+		closed: number[] = [];
+	const stream = latestPictures(
+		async (bytes) => {
+			const width = bytes[0]!;
+			decoded.push(width);
+			return {
+				width,
+				height: 1,
+				close: () => {
+					closed.push(width);
+				},
+			};
+		},
+		(image) => shown.push(image.width),
+		() => {
+			throw Error("unexpected failure");
+		},
+	);
+	for (const n of [1, 2, 3]) stream.push(Uint8Array.of(n));
+	stream.push(new Uint8Array());
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(decoded).toEqual([1, 3]);
+	expect(shown).toEqual([3]);
+	stream.push(Uint8Array.of(4));
+	stream.stop();
+	await Promise.resolve();
+	expect(shown).toEqual([3]);
+	expect(closed).toEqual([1, 3, 4]);
 });

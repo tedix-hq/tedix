@@ -1,9 +1,9 @@
+import { latestPictures, screenFrames, type Reaction } from "./mac-frames";
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 import {
 	asksToBeShown,
 	waitForStep,
-	without,
 	wantsNextStep,
 	type Area,
 } from "./mac-show";
@@ -17,7 +17,6 @@ import { earlyCommands, macCommand, pendingMacCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
-	changedPoints,
 	glance,
 	type Glance,
 	type Heading,
@@ -590,8 +589,11 @@ capture.onchange = async () => {
 		capture.disabled = false;
 	}
 };
+let activeFrames: ReturnType<typeof screenFrames> | undefined;
 macVoice.takeover((v) => {
 	revision = Math.max(v, revision);
+	activeFrames?.stop();
+	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
 	state("needs-you");
@@ -632,6 +634,9 @@ function finish(message?: string) {
 		return;
 	}
 	stopped = true;
+	activeFrames?.stop();
+	stopPictures?.();
+	early = undefined;
 	hush();
 	clearCaption();
 	delete document.body.dataset.state;
@@ -682,6 +687,7 @@ function interrupt(bySpeech = false) {
 	hush();
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
+	activeFrames?.stop();
 	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
@@ -1057,7 +1063,7 @@ const STAYS = 4;
  * Keeps small pictures from the moment a step is planned, and follows its
  * target through them. A still screen gives no new pictures, so no work.
  */
-function motion() {
+function motion(frames: ReturnType<typeof screenFrames>) {
 	const small = () => glance(monitor, 0, 480);
 	const pictures: { picture: Glance; at: number }[] = [];
 	const followed = new Set<Follow>();
@@ -1068,6 +1074,7 @@ function motion() {
 		const picture = small();
 		if (!picture) return;
 		const at = (newest = meta.captureTime ?? now);
+		frames.observe(picture, meta.captureTime ?? meta.presentationTime);
 		pictures.push({ picture, at });
 		// Longer than any plan takes on a moving screen.
 		if (pictures.length > 240) pictures.shift();
@@ -1108,24 +1115,6 @@ function motion() {
 		stop: () => monitor.cancelVideoFrameCallback(frame),
 	};
 }
-/**
- * An app needs a moment to show what a click did, and the next step must not be
- * planned before. Goes on at once when the picture is calm, or after a while.
- */
-async function reaction(own: Area[]) {
-	const look = () => {
-		const picture = glance(monitor);
-		return picture && without(picture, own);
-	};
-	await new Promise((go) => setTimeout(go, 150));
-	let last = look();
-	for (let i = 0; i < 6; i++) {
-		await new Promise((go) => setTimeout(go, 100));
-		const next = look();
-		if (last && next && changedPoints(last, next) < 2) return;
-		last = next;
-	}
-}
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
@@ -1141,42 +1130,20 @@ async function execute(task: string, version: number, history: string[]) {
 	/** What a checkbox says since it was clicked in the last step. */
 	let switched = "";
 	let refused = 0;
-	const moving = motion();
+	const frames = (activeFrames = screenFrames());
+	const moving = motion(frames);
 	/** What the model asked to keep an eye on. */
 	let kept: { what: string; follow: Follow } | undefined;
 	/** Something was done, and what in the picture is ours. */
-	let acted: { own: Area[]; before?: Glance } | undefined;
+	let acted: Reaction | undefined;
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
 			label.textContent = "Working…";
-			if (i)
-				await new Promise<void>((resolve, reject) => {
-					const after = performance.now();
-					const frame: VideoFrameRequestCallback = (_, meta) => {
-						if (meta.presentationTime < after) {
-							id = monitor.requestVideoFrameCallback(frame);
-							return;
-						}
-						clearTimeout(timer);
-						resolve();
-					};
-					let id = monitor.requestVideoFrameCallback(frame);
-					const timer = setTimeout(() => {
-						monitor.cancelVideoFrameCallback(id);
-						reject(Error("No fresh frame"));
-					}, 2500);
-				});
+			const unchanged = i && (await frames.after(performance.now(), acted));
 			if (acted) {
-				const { own, before } = acted;
-				await reaction(own);
-				const now = glance(monitor, 0, 480);
-				useless =
-					// The pointer can cover the mark of a checkbox that did change.
-					!switched &&
-					!!before &&
-					!!now &&
-					!changedPoints(without(before, own), without(now, own));
+				// The pointer can cover the mark of a checkbox that did change.
+				useless = !switched && !!unchanged;
 				if (useless)
 					history.push(history.pop() + "\nNothing changed in the picture.");
 			}
@@ -1330,6 +1297,8 @@ async function execute(task: string, version: number, history: string[]) {
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
+			if (decision && current() && !frames.isFresh(performance.now()))
+				await frames.after(performance.now());
 			const heading = moving.heading(target);
 			const aim = heading && headingTo(heading, Date.now() + CLICK_MS);
 			const moved =
@@ -1342,6 +1311,7 @@ async function execute(task: string, version: number, history: string[]) {
 				keepParts(now, canvas, request.own);
 				const place = guard.check(canvas, now, request.places ?? []);
 				if (place === "changed") {
+					moving.forget(target);
 					await macVoice.drop(request.ticket);
 					history.push(
 						"Not done, the screen changed first: " + request.description,
@@ -1353,6 +1323,22 @@ async function execute(task: string, version: number, history: string[]) {
 					state("needs-you");
 					label.textContent = "Review action · Sharing";
 					decision = await ask(request.description, task, request.app);
+					if (decision && current()) {
+						if (!frames.isFresh(performance.now()))
+							await frames.after(performance.now());
+						if (!current()) break;
+						const reviewed = capturePicture();
+						keepParts(reviewed, now, request.own);
+						if (guard.check(now, reviewed, request.places ?? []) !== "same") {
+							moving.forget(target);
+							await macVoice.drop(request.ticket);
+							history.push(
+								"Not done, the screen changed during review: " +
+									request.description,
+							);
+							continue;
+						}
+					}
 				}
 			}
 			if (!decision) {
@@ -1392,6 +1378,7 @@ async function execute(task: string, version: number, history: string[]) {
 			? "Could not check the screen. Try again."
 			: "Task cancelled.";
 	} finally {
+		activeFrames = undefined;
 		moving.stop();
 		await macVoice.done().catch(() => {});
 	}
@@ -1469,12 +1456,15 @@ async function openPeer(
 			finish("Azure did not start the voice session.");
 	}, 15_000);
 }
+let stopPictures: (() => void) | undefined;
 let drawPicture: ((picture?: Uint8Array) => void) | undefined;
 /** The first picture can come before anything can draw it. */
 let early: Uint8Array | undefined;
 macVoice.picture((picture) => {
+	if (stopped) return;
 	if (drawPicture) drawPicture(picture);
-	else if (picture?.length) early = picture;
+	else if (!picture) finish("Screen sharing ended.");
+	else if (picture.length) early = picture;
 });
 /** The display as a video, from pictures that leave out some windows. */
 async function pictureStream(names: string[]): Promise<MediaStream> {
@@ -1485,38 +1475,37 @@ async function pictureStream(names: string[]): Promise<MediaStream> {
 			`Could not keep ${names.join(", ")} out of the picture. Nothing is shared.`,
 		);
 	await new Promise<void>((resolve, reject) => {
-		const timer = setTimeout(() => reject(failed()), 8000);
-		let last: ImageBitmap | undefined;
-		let order = Promise.resolve();
-		drawPicture = (picture) => {
-			if (!picture) {
+		const timer = setTimeout(() => pictures.push(), 8000);
+		let started = false;
+		const pictures = latestPictures(
+			(bytes) =>
+				createImageBitmap(
+					new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }),
+				),
+			(image) => {
+				if (canvas.width !== image.width || canvas.height !== image.height) {
+					canvas.width = image.width;
+					canvas.height = image.height;
+				}
+				context.drawImage(image, 0, 0);
+				started = true;
 				clearTimeout(timer);
-				reject(failed());
-				if (last && !stopped) finish(failed().message);
-				return;
-			}
-			order = order
-				.then(async () => {
-					if (picture.length) {
-						const next = await createImageBitmap(
-							new Blob([new Uint8Array(picture)], { type: "image/jpeg" }),
-						);
-						last?.close();
-						last = next;
-						if (canvas.width !== next.width || canvas.height !== next.height) {
-							canvas.width = next.width;
-							canvas.height = next.height;
-						}
-					}
-					if (!last) return;
-					// Also when nothing changed: the picture is still true now.
-					context.drawImage(last, 0, 0);
-					clearTimeout(timer);
-					resolve();
-				})
-				.catch(reject);
+				resolve();
+			},
+			() => {
+				clearTimeout(timer);
+				if (started) finish(failed().message);
+				else reject(failed());
+			},
+		);
+		stopPictures = () => {
+			clearTimeout(timer);
+			pictures.stop();
+			if (!started) reject(failed());
 		};
+		drawPicture = pictures.push;
 		if (early) drawPicture(early);
+		early = undefined;
 	});
 	const line = document.getElementById("hiddenLine")!;
 	line.textContent = `Hidden: ${names.join(", ")}`;
