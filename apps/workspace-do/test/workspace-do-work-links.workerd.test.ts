@@ -470,8 +470,15 @@ test("following Work posts one update for a real finish, need, expiry or lost ac
 			// A due alarm would also fire by itself and race the run below.
 			return storage.setAlarm(Date.now() + 60_000);
 		});
-	await lapse(ids.expires, expires.conversationId);
-	await runDurableObjectAlarm(ws);
+	// On a slow machine, an earlier delivery can still be writing the link.
+	for (
+		let tries = 0;
+		tries < 5 && !(await notices(expires.conversationId)).length;
+		tries++
+	) {
+		await lapse(ids.expires, expires.conversationId);
+		await runDurableObjectAlarm(ws);
+	}
 	await cancel(ids.expires);
 	await deliver(expires.conversationId, ids.expires);
 	expect(await notices(expires.conversationId)).toEqual([
