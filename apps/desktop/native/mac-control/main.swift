@@ -585,6 +585,24 @@ if r.background == true {
           let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
     let candidates = owned.filter { axFrame($0) == frame }
     guard candidates.count == 1, let window = candidates.first else { fail("Ambiguous window") }
+    // Safari can send AXValue to a different, focused field and discard a drag.
+    // A read after the write is too late. Keep these actions in the foreground
+    // for Safari and unverified web views. AXPress still targets the button.
+    func supportsDirectInput(_ node: AXUIElement) -> Bool {
+        if NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier?.hasPrefix("com.apple.Safari") == true {
+            return false
+        }
+        var current = node
+        for _ in 0..<32 {
+            if CFEqual(current, window) { return true }
+            guard let role = read(current, kAXRoleAttribute) as? String else { return false }
+            if role == "AXWebArea" { return read(current, "ChromeAXNodeId") != nil }
+            guard let parent = read(current, kAXParentAttribute),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
+            current = parent as! AXUIElement
+        }
+        return false
+    }
     if r.action == "drag" {
         // Freefall EventPoster.deliver and mouse dispatch (MIT). Route every
         // event to one process and one window, including the final release.
@@ -603,7 +621,8 @@ if r.background == true {
                   let node = hit, let owner = read(node, kAXWindowAttribute), CFEqual(owner, window),
                   let role = read(node, kAXRoleAttribute) as? String,
                   ["AXGroup","AXImage","AXScrollArea","AXLayoutArea","AXSlider","AXSplitGroup","AXSplitter","AXCanvas"].contains(role),
-                  let bounds = axFrame(node), bounds.contains(location) else { fail("Not a draggable surface") }
+                  let bounds = axFrame(node), bounds.contains(location),
+                  supportsDirectInput(node) else { fail("Not a draggable surface") }
             parts += [String(describing: location), role, String(describing: bounds),
                       read(node, kAXIdentifierAttribute) as? String ?? "", read(node, kAXTitleAttribute) as? String ?? ""]
         }
@@ -657,6 +676,7 @@ if r.background == true {
         let role = read(node, kAXRoleAttribute) as? String
         if role == (typing ? kAXTextFieldRole : kAXButtonRole) {
             func emptyWritableField() -> Bool {
+                guard supportsDirectInput(node) else { return false }
                 // Refuse unknown subroles and failed security reads before inspecting the value.
                 var subrole: CFTypeRef?
                 let status = AXUIElementCopyAttributeValue(node, kAXSubroleAttribute as CFString, &subrole)

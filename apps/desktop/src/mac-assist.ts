@@ -1122,7 +1122,7 @@ export function createMacAssist(
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
 				return {
 					message:
-						"Choose an accessible button, empty text field or draggable area.",
+						"Can't use this control in the background. Turn off “Keep the pointer in place” and try again.",
 				};
 			if (!fingerprint || signal.aborted)
 				return { message: "The target changed or is protected." };
