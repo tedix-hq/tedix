@@ -22,6 +22,11 @@ function reconnectFor(account?: AvailableWorkspaceConnection) {
 		: {};
 }
 
+function connectionGuidance(personal: boolean) {
+	const actor = personal ? "the person" : "an organization admin";
+	return `The connection card is visible. Only ${actor} can sign in and give consent. In one short sentence, say what can proceed after connection. Do not repeat the card, link to settings or ask for credentials.`;
+}
+
 export function buildResourcesBinding(deps: BindingDeps) {
 	const common = bindingCommon(deps);
 	const data = deps.data;
@@ -174,8 +179,9 @@ export function buildResourcesBinding(deps: BindingDeps) {
 				});
 				return {
 					requested: true,
-					message:
-						"The chat shows a Connect card. Sign-in and consent belong to the person.",
+					message: connectionGuidance(
+						connection.connectionScope === "personal",
+					),
 				};
 			}
 			const resource = (await data.listResources()).find(
@@ -224,10 +230,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 			});
 			return {
 				requested: true as const,
-				message:
-					resource.connectionScope === "personal"
-						? `The chat now shows a "Connect ${resource.service}" card. Say in one sentence that the person can connect their own ${resource.service} account there. Do not ask again in this answer.`
-						: `The chat now shows a "Connect ${resource.service}" card. Say in one sentence that an organization admin connects the shared ${resource.service} account there. Do not ask again in this answer.`,
+				message: connectionGuidance(resource.connectionScope === "personal"),
 			};
 		},
 	};

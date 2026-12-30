@@ -253,7 +253,7 @@ export function ConnectionRequestCard({
 			) : null}
 			{!connected && verifySince ? (
 				<Text role="caption" tone="secondary">
-					Finish signing in in your browser, then return here.
+					Return here after signing in through your browser.
 				</Text>
 			) : null}
 			{failure ? (
