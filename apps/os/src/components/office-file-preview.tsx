@@ -98,6 +98,10 @@ function copyNotice(
 		messages.push(
 			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,
 		);
+	if (loss.namedFormulas)
+		messages.push(
+			`The copy keeps any saved values for ${count(loss.namedFormulas, "formula")} using Excel names that can’t be copied, such as links to another file.`,
+		);
 	if (
 		content.format === "xlsx" &&
 		content.sheets.some((sheet) =>

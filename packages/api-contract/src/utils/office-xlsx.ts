@@ -7,8 +7,8 @@ import type {
 	OfficeSheet,
 } from "./office-file-read";
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
-import { offsetFormula } from "./os-workbook-pivot";
 import { OS_SHEET_CELL_MAX_LENGTH } from "./os-output-limits";
+import { offsetFormula, parseWorkbookRange } from "./os-workbook-pivot";
 import { filterToken, hiddenFilterRows } from "./workbook-filter";
 import {
 	TEXT_FORMULA,
@@ -497,6 +497,132 @@ async function readSheetCharts(
 	return charts;
 }
 
+const FORMULA_NUMBER = /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i;
+const DEFINED_NAME_NUMBER = new RegExp(`^[+-]?${FORMULA_NUMBER.source}$`, "i");
+const SHEET_LABEL = /'(?:[^']|'')+'|[\p{L}\p{N}_.]+/u;
+const NAME_IDENTIFIER = /[\p{L}_\\][\p{L}\p{N}\p{M}_.\\]*/u;
+const NAME_END = String.raw`(?![\p{L}\p{N}\p{M}_.\\$])`;
+// Consume literals, bracketed references and sheet qualifiers before looking
+// for names. A qualifier can also select a name defined on another sheet.
+const DEFINED_NAME_TOKEN = new RegExp(
+	[
+		String.raw`"(?:[^"]|"")*(?:"|$)|\[[^\]]*\]|#[A-Z][A-Z0-9/_.]*[!?]?`,
+		String.raw`(?<sheet>${SHEET_LABEL.source})(?<sheetEnd>:(?:${SHEET_LABEL.source}))?!(?:(?<scoped>${NAME_IDENTIFIER.source})${NAME_END})?`,
+		String.raw`(?:\$[A-Z]{1,3}\$?|[A-Z]{1,3}\$)[1-9]\d*${NAME_END}`,
+		String.raw`\$?[A-Z]{1,3}:\$?[A-Z]{1,3}${NAME_END}`,
+		String.raw`(?<name>${NAME_IDENTIFIER.source})|${FORMULA_NUMBER.source}|'(?:[^']|'')+'`,
+	].join("|"),
+	"giu",
+);
+
+function unquoteSheet(name: string) {
+	return name.startsWith("'") ? name.slice(1, -1).replaceAll("''", "'") : name;
+}
+
+function formulaNumber(value: number): string {
+	// The sheet calculator accepts decimal literals but not exponent notation.
+	const [coefficient, exponent] = String(Math.abs(value)).split("e");
+	let decimal = coefficient!;
+	if (exponent !== undefined) {
+		const digits = decimal.replace(".", "");
+		const point = Number(exponent) + 1;
+		decimal =
+			point <= 0
+				? `0.${"0".repeat(-point)}${digits}`
+				: point >= digits.length
+					? digits.padEnd(point, "0")
+					: `${digits.slice(0, point)}.${digits.slice(point)}`;
+	}
+	return value < 0 ? `(-${decimal})` : decimal;
+}
+
+function definedNameReplacement(
+	source: string,
+	sheetNames: ReadonlyMap<string, { name: string; index: number }>,
+	owner: string | undefined,
+): string | null {
+	if (DEFINED_NAME_NUMBER.test(source)) {
+		const value = Number(source);
+		return Number.isFinite(value) ? formulaNumber(value) : null;
+	}
+	if (/^(TRUE|FALSE)$/i.test(source)) return source.toUpperCase();
+	if (/^"(?:[^"]|"")*"$/.test(source)) return source;
+	const separator = source.lastIndexOf("!");
+	const qualifier = separator < 0 ? owner : source.slice(0, separator);
+	const sheet =
+		qualifier === undefined
+			? undefined
+			: sheetNames.get(unquoteSheet(qualifier).toLowerCase())?.name;
+	const range = source.slice(separator + 1);
+	if (!sheet || !parseWorkbookRange(range)) return null;
+	const label = /^[A-Za-z_][A-Za-z0-9_]*$/.test(sheet)
+		? sheet
+		: `'${sheet.replaceAll("'", "''")}'`;
+	return `${label}!${range.toUpperCase()}`;
+}
+
+function readDefinedNames(
+	workbook: XmlElement,
+	sheetNames: ReadonlyMap<string, { name: string; index: number }>,
+	declared: XmlElement[],
+) {
+	const global = new Map<string, string | null>();
+	const locals = new Map<number, typeof global>();
+	for (const definition of descendants(workbook, "definedName")) {
+		const name = attr(definition, "name")?.toLowerCase();
+		if (!name) continue;
+		const localSheetId = attr(definition, "localSheetId");
+		let scope = global;
+		let owner: string | undefined;
+		if (localSheetId !== undefined) {
+			if (!/^\d+$/.test(localSheetId)) continue;
+			const index = Number(localSheetId);
+			const sheet = declared[index];
+			if (!sheet) continue;
+			owner = attr(sheet, "name");
+			scope = locals.get(index) ?? new Map();
+			locals.set(index, scope);
+		}
+		const target = xmlText(definition).trim().replace(/^=\s*/, "");
+		scope.set(
+			name,
+			name.startsWith("_xlnm.")
+				? null
+				: definedNameReplacement(target, sheetNames, owner),
+		);
+	}
+	if (!global.size && !locals.size) return undefined;
+
+	return (sheetIndex: number, formula: string): string | null => {
+		let result = "";
+		let start = 0;
+		for (const match of formula.matchAll(DEFINED_NAME_TOKEN)) {
+			const { name, sheet, sheetEnd, scoped } = match.groups!;
+			const identifier = scoped ?? name;
+			const end = match.index + match[0].length;
+			if (!identifier || /^\s*[(\[]/.test(formula.slice(end))) continue;
+			// An external book or a 3-D reference doesn't select a local name.
+			if (sheetEnd || (sheet && formula[match.index - 1] === "]")) continue;
+			const index = sheet
+				? sheetNames.get(unquoteSheet(sheet).toLowerCase())?.index
+				: sheetIndex;
+			if (index === undefined) continue;
+			const key = identifier.toLowerCase();
+			const local = locals.get(index)?.get(key);
+			const replacement =
+				local !== undefined ? local : sheet ? undefined : global.get(key);
+			if (replacement === undefined) continue;
+			if (replacement === null) return null;
+			result += formula.slice(start, match.index) + replacement;
+			start = end;
+			if (result.length >= OS_SHEET_CELL_MAX_LENGTH) return null;
+		}
+		if (!start) return formula;
+		const rewritten = result + formula.slice(start);
+		return rewritten.length < OS_SHEET_CELL_MAX_LENGTH ? rewritten : null;
+	};
+}
+
 export async function readXlsx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns" | "sheets">,
@@ -532,7 +658,21 @@ export async function readXlsx(
 	let unsupportedTextFormats = 0;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
-	for (const sheet of declared) {
+	const sheetNames = new Map<string, { name: string; index: number }>();
+	if (forEditableCopy) {
+		let count = 0;
+		for (const [index, sheet] of declared.entries()) {
+			const target = rels.get(relationshipId(sheet) ?? "")?.target;
+			if (!target || !zip.has(target)) continue;
+			const name = attr(sheet, "name") || `Sheet${count + 1}`;
+			sheetNames.set(name.toLowerCase(), { name: name.trim(), index });
+			if (++count >= limits.sheets) break;
+		}
+	}
+	const rewriteNames = forEditableCopy
+		? readDefinedNames(workbook, sheetNames, declared)
+		: undefined;
+	for (const [index, sheet] of declared.entries()) {
 		if (sheets.length >= limits.sheets) {
 			truncated = true;
 			break;
@@ -550,6 +690,7 @@ export async function readXlsx(
 			limits,
 			losses,
 			unsupportedFilters,
+			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
 		const charts = await readSheetCharts(
@@ -701,10 +842,11 @@ function readWorksheet(
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 	losses: OfficeFileContent["copyLosses"],
 	unsupportedFilters: Set<string>,
+	rewriteNames?: (formula: string) => string | null,
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
-	const sharedTextFormulas = new Map<string, OfficeSheet["formulas"][number]>();
+	const sharedFormulas = new Map<string, OfficeSheet["formulas"][number]>();
 	const columnSpans: NonNullable<OfficeSheet["columnSpans"]> = [];
 	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
 	const columnWidths: Record<number, number> = {};
@@ -848,26 +990,32 @@ function readWorksheet(
 				truncated = true;
 				return;
 			}
-			if (current.sharedFormulaId !== undefined) {
-				const id = current.sharedFormulaId;
-				if (TEXT_FORMULA.test(current.formula)) {
-					sharedTextFormulas.set(id, {
-						row: rowIndex,
-						column: current.column,
-						formula: current.formula,
-					});
-				} else if (!current.formula) {
-					const master = sharedTextFormulas.get(id);
-					if (master)
-						current.formula = offsetFormula(
-							`=${master.formula}`,
-							rowIndex - master.row,
-							current.column - master.column,
-						).slice(1);
-				}
-			}
+			const id = current.sharedFormulaId;
+			const master =
+				id !== undefined && !current.formula && sharedFormulas.get(id);
+			const original = master
+				? offsetFormula(
+						`=${master.formula}`,
+						rowIndex - master.row,
+						current.column - master.column,
+					).slice(1)
+				: current.formula;
+			const formula =
+				rewriteNames && original ? rewriteNames(original) : original;
+			if (
+				id !== undefined &&
+				current.formula &&
+				(formula !== original || TEXT_FORMULA.test(original))
+			)
+				sharedFormulas.set(id, {
+					row: rowIndex,
+					column: current.column,
+					formula: original,
+				});
+			if (formula === null && losses)
+				losses.namedFormulas = (losses.namedFormulas ?? 0) + 1;
 			let value = cellValue(current, strings);
-			if (value === null && !current.formula) return;
+			if (value === null && !formula) return;
 			const format = styles.get(current.style);
 			// Sheets use Excel's 1900 system. Clock times are fractions of a day
 			// independent of the workbook epoch, so only shift calendar dates.
@@ -880,11 +1028,11 @@ function readWorksheet(
 			const row = (rows[rowIndex] ??= []);
 			while (row.length < current.column) row.push(null);
 			row[current.column] = value;
-			if (current.formula)
+			if (formula)
 				formulas.push({
 					row: rowIndex,
 					column: current.column,
-					formula: current.formula,
+					formula,
 				});
 			if (format)
 				cellFormats.push({ row: rowIndex, column: current.column, format });

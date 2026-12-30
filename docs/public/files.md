@@ -115,6 +115,11 @@ and filters that let you choose which values to show. Export the sheet to Excel
 to keep those settings and the rows hidden by the filter. Tedix tells you before
 copying if it cannot keep a filter, such as a Top 10 or color filter.
 
+When an Excel formula uses a name for cells or a fixed value, the editable copy
+puts those cells or that value directly in the formula. If a name points to
+another file or uses a formula of its own, Tedix tells you how many formulas
+will keep their last saved values instead of recalculating.
+
 If the Word file has tracked changes, the copy keeps them as suggested changes
 that you accept or refuse, each under the name it has in the file. This also
 works the other way: a Word export of a document with open suggestions has them

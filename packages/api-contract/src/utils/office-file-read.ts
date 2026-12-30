@@ -36,7 +36,7 @@ export interface OfficeSheet {
 	name: string;
 	/** Row-major values from A1. Numeric dates use Excel's 1900 date system. */
 	rows: OfficeCell[][];
-	/** Formulas as written in the file, without the leading `=`. */
+	/** Formulas without the leading `=`. For an editable copy, names are resolved. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
 	/** Horizontal merges, addressed by their top-left cell. */
 	columnSpans?: Array<{ row: number; column: number; span: number }>;
@@ -185,6 +185,7 @@ export type OfficeFileContent = {
 			| "pictures"
 			| "charts"
 			| "textFormats"
+			| "namedFormulas"
 			| "filters"
 			| "hiddenRanges"
 			| "conditionalFormats"

@@ -105,7 +105,7 @@ function rangeValue(
 }
 
 const FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE =
-	/("(?:[^"]|"")*(?:"|$))|(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?/g;
+	/("(?:[^"]|"")*(?:"|$))|(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?/g;
 
 function columnIndex(label: string): number {
 	let result = 0;
@@ -188,7 +188,10 @@ function evaluateWorkbookPass(
 					endRow: string | undefined,
 				) => {
 					if (text !== undefined) return match;
-					const target = sheetByName(workbook, quotedName ?? plainName ?? "");
+					const target = sheetByName(
+						workbook,
+						quotedName?.replaceAll("''", "'") ?? plainName ?? "",
+					);
 					if (endColumn === undefined || endRow === undefined) {
 						const variable = `TEDIX_CELL_${variableIndex++}`;
 						parser.setVariable(

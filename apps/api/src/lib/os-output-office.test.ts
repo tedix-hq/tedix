@@ -431,6 +431,95 @@ describe("xlsx export", () => {
 		});
 	});
 
+	it("recalculates copied Excel names and keeps saved values for unsupported names", async () => {
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				`<workbook><sheets><sheet name="Data" r:id="data"/><sheet name="Year's Budget" r:id="budget"/></sheets>
+				<definedNames>
+					<definedName name="Sales">Data!$B$2:$B$4</definedName>
+					<definedName name="VAT">1.9E-1</definedName>
+					<definedName name="VAT" localSheetId="0">0.25</definedName>
+					<definedName name="Budget">'Year''s Budget'!$G$1</definedName>
+					<definedName name="Data">99</definedName>
+					<definedName name="B">99</definedName>
+					<definedName name="SUM">99</definedName>
+					<definedName name="External">'[1]Data'!$B$2</definedName>
+					<definedName name="Computed">SUM(Data!$B$2:$B$4)</definedName>
+					<definedName name="_xlnm.Print_Area" localSheetId="1">'Year''s Budget'!$A$1:$G$2</definedName>
+				</definedNames></workbook>`,
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="data" Target="worksheets/data.xml"/><Relationship Id="budget" Target="worksheets/budget.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/worksheets/data.xml",
+				`<worksheet><sheetData><row r="1"><c r="A1"><f>100*VAT</f></c></row>${[
+					10, 20, 30,
+				]
+					.map(
+						(value, index) =>
+							`<row r="${index + 2}"><c r="B${index + 2}"><v>${value}</v></c></row>`,
+					)
+					.join("")}</sheetData></worksheet>`,
+			),
+			xmlPart(
+				"xl/worksheets/budget.xml",
+				`<worksheet><sheetData>
+				<row r="1">
+					<c r="A1"><f>SUM(Sales)</f><v>60</v></c>
+					<c r="B1"><f>SUM(sales)*VAT</f><v>11.4</v></c>
+					<c r="C1"><f>IF("Sales"="Sales",Budget+Data!$B$2+Data!VAT,0)</f></c>
+					<c r="D1"><f t="shared" si="0" ref="D1:D2">External+Computed</f><v>7</v></c>
+					<c r="E1" t="str"><f>Computed</f><v>=Saved text</v></c>
+					<c r="F1"><f>SUM(_xlnm.Print_Area)</f></c>
+					<c r="G1"><v>5</v></c>
+				</row><row r="2"><c r="D2"><f t="shared" si="0"/><v>8</v></c></row>
+				</sheetData></worksheet>`,
+			),
+		]);
+		const uploaded = await readOfficeFile(source, "xlsx", {
+			forEditableCopy: true,
+		});
+		expect(uploaded.copyLosses).toMatchObject({ namedFormulas: 4 });
+		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected an editable workbook");
+		const workbook = evaluateWorkbook(copy.workbook);
+		const [data, budget] = workbook.sheets;
+		expect(data!.rows[0]?.[0]?.value).toBe(25);
+		expect(budget!.rows[0]!.map((cell) => cell?.value)).toEqual([
+			60,
+			11.4,
+			15.25,
+			7,
+			"=Saved text",
+			null,
+			5,
+		]);
+		expect(budget!.rows[1]?.[3]).toMatchObject({ input: "8", value: 8 });
+
+		data!.rows[1]![1]!.input = "50";
+		const recalculated = evaluateWorkbook(workbook);
+		expect(recalculated.sheets[1]?.rows[0]?.[0]?.value).toBe(100);
+		expect(recalculated.sheets[1]?.rows[0]?.[1]?.value).toBe(19);
+		expect(recalculated.sheets[1]?.rows[0]?.[3]?.value).toBe(7);
+
+		const exported = await buildOsOutputOfficeExport(
+			"xlsx",
+			projectWorkbook(recalculated),
+			"Budget",
+		);
+		const reopened = await readOfficeFile(exported, "xlsx");
+		if (reopened.kind !== "sheet") throw new Error("Expected a workbook");
+		expect(reopened.sheets[1]?.formulas.map(({ formula }) => formula)).toEqual([
+			"SUM(Data!$B$2:$B$4)",
+			"SUM(Data!$B$2:$B$4)*0.19",
+			`IF("Sales"="Sales",'Year''s Budget'!$G$1+Data!$B$2+0.25,0)`,
+		]);
+	});
+
 	it("recalculates imported TEXT year fields and writes fresh string caches", async () => {
 		const cases = [
 			["d-m-y", "11-10-52", "11-10-y"],
