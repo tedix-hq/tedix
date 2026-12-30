@@ -273,6 +273,7 @@ export const outputsContract = oc.router({
 				sheetTabId: OsSheetChartSourceSchema.shape.sheetId.optional(),
 				sheetChartId: OsSheetChartSourceSchema.shape.chartId.optional(),
 				sheetSelection: OsSlideSheetSourceSchema.optional(),
+				includeSuggestionAuthorName: z.boolean().optional(),
 				sheetLink: z
 					.object({
 						presentationId: z.uuid(),
@@ -285,6 +286,7 @@ export const outputsContract = oc.router({
 			z.object({
 				output: OsOutputSchema,
 				currentRevision: OsOutputRevisionSchema,
+				suggestionAuthorName: z.string().optional(),
 				sheetLinkProof: OsSlideSheetLinkProofSchema.optional(),
 				sheetValues: OsSlideSheetValuesSchema.nullable()
 					.optional()

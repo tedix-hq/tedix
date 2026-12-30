@@ -1001,10 +1001,16 @@ describe("shares.invitees", () => {
 		await rejects(save(), "NOT_FOUND");
 
 		await allow("comment");
-		expect((await kai.get({ outputId })).output.title).toBe("Launch brief");
+		expect(
+			await kai.get({ outputId, includeSuggestionAuthorName: true }),
+		).toMatchObject({
+			output: { title: "Launch brief" },
+			suggestionAuthorName: "Kai",
+		});
 		await rejects(save(), "NOT_FOUND");
 		// Commenting includes suggesting: their own suggestions and nothing else.
 		const { you } = await kai.listComments({ outputId });
+		expect(you?.name).toBe("Kai");
 		const line = (...content: object[]) => ({
 			type: "doc",
 			content: [{ type: "paragraph", content }],
@@ -1059,11 +1065,20 @@ describe("shares.invitees", () => {
 		const notices = () => listUnreadOutputCommentNotices(h.db, maker, 10);
 		expect(await notices()).toEqual([]);
 		expect((await suggest(soon, 2)).revision.revision).toBe(3);
-		await suggest(line(plain, added(" soon!", you!)), 3);
+		await h.db
+			.update(organizationMembers)
+			.set({ name: "Kai Berg" })
+			.where(eq(organizationMembers.id, "m-kai"));
+		const revised = line(
+			plain,
+			added(" soon", you!),
+			added("!", { ...you, name: "Kai Berg" }),
+		);
+		await suggest(revised, 3);
 		const { currentRevision } = await kai.get({ outputId });
 		expect(currentRevision.content).toMatchObject({
 			richText: line(plain),
-			suggested: line(plain, added(" soon!", you!)),
+			suggested: revised,
 		});
 		await vi.waitFor(
 			async () =>
@@ -1077,6 +1092,16 @@ describe("shares.invitees", () => {
 		expect(await mira.listComments({ outputId })).toMatchObject({
 			suggestionNotices: [expect.any(String)],
 		});
+		await kai.addComment({ outputId, passage: "Ship", body: "When?" });
+		expect(await kai.listComments({ outputId })).toMatchObject({
+			you: { name: "Kai Berg" },
+			threads: [{ comments: [{ authorName: "Kai Berg" }] }],
+		});
+		await h.db
+			.update(organizationMembers)
+			.set({ name: "kai@example.test" })
+			.where(eq(organizationMembers.id, "m-kai"));
+		expect((await kai.listComments({ outputId })).you?.name).toBe("Teammate");
 
 		await allow("edit");
 		expect((await save()).revision.revision).toBe(5);

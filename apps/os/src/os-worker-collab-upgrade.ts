@@ -31,7 +31,18 @@ import type { OsRouterEnv } from "./worker";
 
 type CollabGadgetDetail = { gadget: { workspaceId: string } };
 
-type CollabOutputDetail = { output: { workspaceId: string | null } };
+type CollabOutputDetail = {
+	output: { workspaceId: string | null };
+	suggestionAuthorName?: string;
+};
+
+/** HTTP header values need an ASCII representation of names from JSON. */
+function headerJson(value: object): string {
+	return JSON.stringify(value).replace(
+		/[^\u0020-\u007e]/g,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+}
 
 /**
  * Longer than the API's own 5 s identity read, so the last-known identity it
@@ -118,6 +129,7 @@ export async function handleCollabUpgrade(
 		timeoutMs: COLLAB_AUTHORIZATION_TIMEOUT_MS,
 	};
 	let workspacePresence: WorkspacePresenceIdentity | null = null;
+	let suggestionAuthorName: string | undefined;
 	let repositoryCandidate: RepositoryCandidateDescriptor | undefined;
 	let appDraft:
 		| { gadgetId: string; proposalId: string; baseRevisionId: string }
@@ -202,12 +214,13 @@ export async function handleCollabUpgrade(
 		} else if (kind === "output") {
 			const detail = await callRpc<CollabOutputDetail>(
 				"osWorkspaces/outputs/get",
-				{ outputId: documentId },
+				{ outputId: documentId, includeSuggestionAuthorName: true },
 				rpcOptions,
 			);
 			if (detail.output.workspaceId !== workspaceId) {
 				throw new CollabAccessDenied("Output workspace mismatch");
 			}
+			suggestionAuthorName = detail.suggestionAuthorName;
 		} else {
 			throw new CollabAccessDenied("Unsupported collaboration document kind");
 		}
@@ -311,7 +324,7 @@ export async function handleCollabUpgrade(
 	// browser ingress) so no forged identity/authority header reaches the room.
 	applyInboundTrustHeaderHygiene(headers, false);
 	headers.delete(COLLAB_PRESENCE_HEADER);
-	headers.set(COLLAB_PRESENCE_HEADER, JSON.stringify(presence));
+	headers.set(COLLAB_PRESENCE_HEADER, headerJson(presence));
 	headers.delete("X-Tedix-Collab-Access");
 	headers.delete("X-Tedix-Repository-Candidate-Access");
 	if (repositoryCandidate && collabUserId) {
@@ -322,9 +335,10 @@ export async function handleCollabUpgrade(
 	} else if (collabUserId) {
 		headers.set(
 			"X-Tedix-Collab-Access",
-			JSON.stringify({
+			headerJson({
 				workspaceId,
 				userId: collabUserId,
+				...(suggestionAuthorName ? { suggestionAuthorName } : {}),
 				...(appDraft ? { appDraft } : {}),
 				role: workspacePresence?.role === "use" ? "use" : "build",
 			}),

@@ -1125,6 +1125,36 @@ describe("collaboration socket routing", () => {
 		expect(env.roomNames).toEqual([`acme:ws-1:app:${gadgetId}`]);
 	});
 
+	it("forwards the document's suggestion name from the authorized output read", async () => {
+		mockSession("member", "T-host-org");
+		const env = collabEnv((request) =>
+			new URL(request.url).pathname.endsWith("/osWorkspaces/outputs/get")
+				? Response.json({
+						json: {
+							output: { workspaceId: "ws-1" },
+							suggestionAuthorName: "李 Kai",
+						},
+					})
+				: new Response(null, { status: 403 }),
+		);
+		const response = await upgrade(
+			{ ...env, DESCOPE_PROJECT_ID: "project" },
+			"ws-1",
+			`output:${gadgetId}`,
+			{
+				Authorization: "Bearer session",
+				"X-Tedix-Collab-Access": '{"suggestionAuthorName":"Spoofed"}',
+			},
+		);
+		await expect(response.text()).resolves.toBe("room-upgrade");
+		expect(await env.seen[0]!.json()).toMatchObject({
+			json: { outputId: gadgetId, includeSuggestionAuthorName: true },
+		});
+		expect(
+			JSON.parse(env.roomRequests[0]!.headers.get("X-Tedix-Collab-Access")!),
+		).toMatchObject({ userId: "member", suggestionAuthorName: "李 Kai" });
+	});
+
 	it.each([
 		"allowed",
 		"denied",

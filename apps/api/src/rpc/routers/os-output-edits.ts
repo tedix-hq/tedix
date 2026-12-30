@@ -86,7 +86,9 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 				ErrorCodes.BAD_REQUEST,
 				`The patch is for a ${input.patch.kind} but the output is a ${output.kind}`,
 			);
-		const me = input.suggesting ? await suggesterOf(context) : undefined;
+		const me = input.suggesting
+			? await suggesterOf(context, output.organizationId)
+			: undefined;
 		if (input.suggesting && !me)
 			throw createError(
 				ErrorCodes.FORBIDDEN,

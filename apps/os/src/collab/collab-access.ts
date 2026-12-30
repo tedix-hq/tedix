@@ -54,6 +54,7 @@ export interface SocketAttachment {
 		workspaceId: string;
 		userId: string;
 		role?: "use" | "build";
+		suggestionAuthorName?: string;
 		appDraft?: { gadgetId: string; proposalId: string; baseRevisionId: string };
 	};
 	/** Files this socket follows live; see `CollabRoomContext.live`. */
@@ -71,6 +72,10 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 	)
 		return undefined;
 	const appDraft = scope.appDraft as Record<string, unknown> | undefined;
+	const name =
+		typeof scope.suggestionAuthorName === "string"
+			? scope.suggestionAuthorName.trim()
+			: "";
 	if (
 		appDraft &&
 		(typeof appDraft.gadgetId !== "string" ||
@@ -86,6 +91,7 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 				workspaceId: scope.workspaceId,
 				userId: scope.userId,
 				role: scope.role === "use" ? "use" : "build",
+				...(name && !name.includes("@") ? { suggestionAuthorName: name } : {}),
 				...(appDraft
 					? {
 							appDraft: {

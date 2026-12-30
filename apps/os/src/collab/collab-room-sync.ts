@@ -228,7 +228,13 @@ export async function liveFrame(
 				t: "live.state",
 				id: frame.id,
 				outputId: frame.outputId,
-				view: { ...view, you: { by: author, name: identity.displayName } },
+				view: {
+					...view,
+					you: {
+						by: author,
+						name: access.suggestionAuthorName ?? identity.displayName,
+					},
+				},
 			});
 		} catch (error) {
 			if (

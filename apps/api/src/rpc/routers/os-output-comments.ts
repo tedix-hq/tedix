@@ -161,7 +161,7 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 		const [listed, you, me, suggestionNotices] = await Promise.all([
 			listOutputComments(db, scope),
 			canComment && output.kind === "document"
-				? suggesterOf(context)
+				? suggesterOf(context, scope.organizationId)
 				: undefined,
 			canComment
 				? author(context, output.organizationId).catch(() => null)

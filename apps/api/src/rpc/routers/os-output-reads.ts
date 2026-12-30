@@ -8,6 +8,7 @@ import {
 	listOsOutputs,
 } from "../../services/workspace-output-storage-reads";
 import { readFullOutputRevision } from "../../services/workspace-output-revisions";
+import { suggestionAuthorName } from "../../services/suggested-changes";
 import {
 	buildOsOutputLibrary,
 	mapOsOutputRevisionRow,
@@ -386,9 +387,14 @@ export const outputsGet = skipOutputValidation(
 				})
 			: null;
 		lap("output-authoring-run");
+		const authorName =
+			input.includeSuggestionAuthorName && output.kind === "document"
+				? await suggestionAuthorName(context, output.organizationId)
+				: undefined;
 		return {
 			output: OsOutputSchema.parse(mapOsOutputRow(output)),
 			currentRevision,
+			...(authorName ? { suggestionAuthorName: authorName } : {}),
 			...(input.sheetSelection ? { sheetValues } : {}),
 			...(sheetValues && sheetLinkProof ? { sheetLinkProof } : {}),
 			...(input.sheetTabId && input.sheetChartId

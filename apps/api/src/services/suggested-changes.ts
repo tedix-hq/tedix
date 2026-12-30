@@ -2,13 +2,11 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-cont
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { personKey } from "@tedix/api-contract/utils/person-key";
 import {
+	getMemberByCanonicalUserId,
+	getMemberByUserId,
 	getMembersByAnyUserId,
 	listActiveMemberSubjects,
 } from "@tedix/db/queries/member-reads";
-import {
-	listTedixPeople,
-	nameForEveryone,
-} from "@tedix/db/queries/os-collaborators/people";
 import { noteOutputSuggestions } from "@tedix/db/queries/output-comments";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import type { BaseContext } from "../rpc/orpc";
@@ -19,18 +17,35 @@ type Person = { by: string; name: string };
 const tenantOf = (context: BaseContext) =>
 	context.headers.get("X-Tedix-Tenant-Id") ?? context.user?.dct;
 
+/** The same organization member whose name appears on the person's comments. */
+export async function suggestionAuthorName(
+	context: BaseContext,
+	organizationId: string,
+): Promise<string | undefined> {
+	const subject = context.authType === "user" ? context.user?.sub : undefined;
+	if (!subject) return undefined;
+	const { db, userId } = context;
+	const member =
+		(userId &&
+			(await getMemberByCanonicalUserId(db, organizationId, userId))) ||
+		(await getMemberByUserId(db, organizationId, subject));
+	const name = member?.name?.trim();
+	return name && !name.includes("@") ? name : "Teammate";
+}
+
 /** Who a signed-in person is on the changes they suggest, as in the live room. */
 export async function suggesterOf(
 	context: BaseContext,
+	organizationId: string,
 ): Promise<Person | undefined> {
 	const id = context.authType === "user" ? context.user?.sub : undefined;
 	const tenantId = tenantOf(context);
 	if (!id || !tenantId) return undefined;
-	const [by, [person]] = await Promise.all([
+	const [by, name] = await Promise.all([
 		personKey(tenantId, "human", id),
-		listTedixPeople(context.db, [id]),
+		suggestionAuthorName(context, organizationId),
 	]);
-	return { by, name: nameForEveryone(person) || "Teammate" };
+	return name === undefined ? undefined : { by, name };
 }
 
 /** Everyone with an open suggestion in a document, and the names they carry. */

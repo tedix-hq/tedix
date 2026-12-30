@@ -356,6 +356,31 @@ describe("CollabRoom messages", () => {
 });
 
 describe("live workspace access", () => {
+	it("uses the document's suggestion name after socket hibernation", async () => {
+		const socket = hibernated({
+			access: {
+				workspaceId: "workspace-1",
+				userId: "guest",
+				suggestionAuthorName: "Kai Berg",
+			},
+		});
+		const { env } = roles(() => Response.json({ roles: { guest: "build" } }));
+		const room = new CollabRoom(state([socket]), env);
+		await room.webSocketMessage(
+			socket,
+			encodeFrame({
+				t: "live.join",
+				id: 2,
+				outputId: "00000000-0000-0000-0000-000000000001",
+				offer: { revision: 0, revisionId: null, nodes: [] },
+			}),
+		);
+		expect(socket.of("live.state")[0]?.view.you).toEqual({
+			by: identity.key,
+			name: "Kai Berg",
+		});
+	});
+
 	it("arms a durable check on open and keeps a reconnected use session until removal", async () => {
 		let role: string | null = "use";
 		const { env } = roles(() => Response.json({ roles: { guest: role } }));
