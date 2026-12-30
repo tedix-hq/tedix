@@ -33,6 +33,7 @@ import {
 import { bindTestContexts } from "../test-context";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
+import { workspaceUnreadRouter } from "./workspace-unread";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-shares",
@@ -1034,11 +1035,16 @@ describe("shares.invitees", () => {
 				richText: line(plain),
 			} as never,
 		});
-		const suggest = (value: object, baseRevision: number, suggesting = true) =>
+		const suggest = (
+			value: object | null,
+			baseRevision: number,
+			suggesting = true,
+		) =>
 			kai.patch({
 				outputId,
 				baseRevision,
 				suggesting,
+				autosave: true,
 				patch: {
 					kind: "document",
 					ops: [{ op: "set", path: ["suggested"], value }],
@@ -1063,8 +1069,23 @@ describe("shares.invitees", () => {
 			kind: "human",
 		});
 		const notices = () => listUnreadOutputCommentNotices(h.db, maker, 10);
+		const inbox = createRouterClient(workspaceUnreadRouter, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({ ...h, ...maker, sub: "user-1" }),
+		});
+		const workspaceId = output.workspaceId!;
+		const fileNews = async () =>
+			(await inbox.list({})).groups
+				.flatMap((group) => group.items)
+				.filter((item) => item.outputId === outputId)
+				.map((item) => item.kind);
+		await inbox.markRead({ workspaceId, target: { type: "visit" } });
 		expect(await notices()).toEqual([]);
 		expect((await suggest(soon, 2)).revision.revision).toBe(3);
+		await vi.waitFor(
+			async () => expect(await fileNews()).toEqual(["file_suggestion"]),
+			{ timeout: 10_000 },
+		);
 		await h.db
 			.update(organizationMembers)
 			.set({ name: "Kai Berg" })
@@ -1104,7 +1125,25 @@ describe("shares.invitees", () => {
 		expect((await kai.listComments({ outputId })).you?.name).toBe("Teammate");
 
 		await allow("edit");
-		expect((await save()).revision.revision).toBe(5);
+		expect((await suggest(null, 4, false)).revision.revision).toBe(5);
+		expect(await fileNews()).not.toContain("file");
+		const edited = await kai.patch({
+			outputId,
+			baseRevision: 5,
+			autosave: true,
+			patch: {
+				kind: "document",
+				ops: [
+					{
+						op: "set",
+						path: ["richText"],
+						value: line({ type: "text", text: "Changed" }),
+					},
+				],
+			} as never,
+		});
+		expect(edited.revision.revision).toBe(6);
+		expect(await fileNews()).toContain("file");
 		await rejects(kai.get({ outputId: other.id }), "NOT_FOUND");
 		await rejects(save(other.id), "NOT_FOUND");
 		await rejects(kai.archive({ outputId }), "NOT_FOUND");

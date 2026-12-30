@@ -63,4 +63,6 @@ export const tenantStoreMigrations: Record<string, string> = {
 		"DROP INDEX `os_workspace_skill_draft_proposals_target_idx`;--> statement-breakpoint\nDROP INDEX `os_share_skill_read_grants_slot_unique`;--> statement-breakpoint\nDROP TABLE `os_workspace_skill_draft_grants`;--> statement-breakpoint\nDROP TABLE `os_workspace_skill_draft_proposals`;--> statement-breakpoint\nDROP TABLE `os_share_skill_read_grants`;",
 	"20261229204741_absent_ezekiel_stane":
 		"ALTER TABLE `os_outputs` ADD `saved_as` text;",
+	"20261230064759_output_suggestions_only":
+		"ALTER TABLE `os_output_revisions` ADD `suggestions_only` integer;",
 };

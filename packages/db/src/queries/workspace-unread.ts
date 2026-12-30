@@ -318,9 +318,8 @@ function buildWorkspaceUnreadFeedStatement(
 			occurredAt: sql<string>`${workspaceActivity.occurredAt}`.as(
 				"unread_occurred_at",
 			),
-			runSummary: sql<string | null>`${workspaceFeedLedger.summary}`.as(
-				"unread_run_summary",
-			),
+			runSummary: sql<string | null>`CASE WHEN ${workspaceActivity.kind} = 'run'
+				THEN ${workspaceFeedLedger.summary} END`.as("unread_run_summary"),
 		})
 		.from(workspaceActivity)
 		.leftJoin(
@@ -334,7 +333,6 @@ function buildWorkspaceUnreadFeedStatement(
 				eq(workspaceFeedLedger.workspaceId, workspaceActivity.workspaceId),
 				eq(workspaceFeedLedger.entityId, workspaceActivity.entityId),
 				eq(workspaceFeedLedger.kind, workspaceActivity.kind),
-				eq(workspaceActivity.kind, "run"),
 			),
 		)
 		.where(
@@ -346,6 +344,9 @@ function buildWorkspaceUnreadFeedStatement(
 					? eq(workspaceActivity.kind, "run")
 					: // bound-params: the two feed kinds that can be unread
 						inArray(workspaceActivity.kind, ["output", "run"]),
+				// Filter before the unread limit, so suggestions cannot hide an edit.
+				sql`(${workspaceActivity.kind} <> 'output' OR
+					${workspaceFeedLedger.summary}::jsonb -> 'suggestionsOnly' IS DISTINCT FROM 'true'::jsonb)`,
 				params.own
 					? // bound-params: at most four ids of one person
 						inArray(workspaceActivity.actorId, readerIds)

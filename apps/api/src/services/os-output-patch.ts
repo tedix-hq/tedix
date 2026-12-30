@@ -18,6 +18,7 @@ import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
 	applyOutputPatch,
 	diffOutputContent,
+	isSuggestionOnlyChange,
 	OutputPatchError,
 } from "@tedix/api-contract/utils/output-patch";
 import { projectPresentationDeck } from "@tedix/api-contract/utils/presentation-patch";
@@ -162,6 +163,7 @@ export async function saveOsOutputPatch(
 			);
 		}
 		await input.check?.(theirs, checked.data);
+		const suggestionsOnly = isSuggestionOnlyChange(theirs, checked.data);
 		// An editor's own save a moment after an edit. It continues a burst
 		// when the revision it builds on is the same person's auto-save from
 		// a few minutes ago at most; anything else starts a new entry.
@@ -171,6 +173,7 @@ export async function saveOsOutputPatch(
 			autosave &&
 			continuesOutputAutosaveBurst(current, {
 				note,
+				suggestionsOnly,
 				createdByKind: creator.kind,
 				createdById: creator.id,
 				skillRunId: producer.skillRunId ?? null,
@@ -190,6 +193,7 @@ export async function saveOsOutputPatch(
 			createdById: creator.id,
 			...producer,
 			accessEnvelope,
+			suggestionsOnly: suggestionsOnly || undefined,
 			expectedRevision: current.revision,
 			liveSeq: input.liveSeq,
 		});

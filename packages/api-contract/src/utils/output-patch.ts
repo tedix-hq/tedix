@@ -82,7 +82,7 @@ const idOf = (value: Json): string | undefined =>
 	isRecord(value) && typeof value.id === "string" ? value.id : undefined;
 
 /** Deep equality of JSON values; a property set to `undefined` counts as absent. */
-function equal(a: Json, b: Json): boolean {
+function equal(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
 	if (Array.isArray(a)) {
 		if (!Array.isArray(b) || a.length !== b.length) return false;
@@ -102,6 +102,20 @@ function equal(a: Json, b: Json): boolean {
 		return count === 0;
 	}
 	return false;
+}
+
+/** Whether the canonical document stayed the same and only suggestions changed. */
+export function isSuggestionOnlyChange(
+	before: OsOutputContent,
+	after: OsOutputContent,
+): boolean {
+	if (before.kind !== "document" || after.kind !== "document") return false;
+	const { suggested: oldSuggestions, blocks: _oldBlocks, ...oldBody } = before;
+	const { suggested: newSuggestions, blocks: _newBlocks, ...newBody } = after;
+	return (
+		!equal(oldSuggestions ?? null, newSuggestions ?? null) &&
+		equal(oldBody, newBody)
+	);
 }
 
 /** The copies rebuilt from the body `content` carries, so never sent. */

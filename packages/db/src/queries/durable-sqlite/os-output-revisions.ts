@@ -27,6 +27,7 @@ export interface CreateOsOutputRevisionParams {
 	/** Byte size of the R2 object. */
 	contentBytes: number;
 	note?: string | null;
+	suggestionsOnly?: boolean;
 	createdByKind: OsOutputRevisionRow["createdByKind"];
 	createdById: string;
 	/** Producer lineage forwarded by the workflow bridge; null for human edits. */
@@ -313,6 +314,9 @@ export async function createOsOutputRevision(
 						bodyR2Key: sql<string | null>`${params.bodyR2Key}`.as(
 							"body_r2_key",
 						),
+						suggestionsOnly: sql<
+							number | null
+						>`${params.suggestionsOnly ? 1 : null}`.as("suggestions_only"),
 					})
 					.from(osOutputs)
 					.where(and(...sourceConditions)),

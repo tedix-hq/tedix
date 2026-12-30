@@ -141,6 +141,8 @@ export const osOutputRevisions = sqliteTable(
 		contentSha256: text("content_sha256"),
 		contentBytes: integer("content_bytes"),
 		bodyR2Key: text("body_r2_key"),
+		/** This revision changed only the document's open suggestions. */
+		suggestionsOnly: integer("suggestions_only", { mode: "boolean" }),
 	},
 	(table) => [
 		uniqueIndex("os_output_revisions_output_revision_unique").on(

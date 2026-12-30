@@ -1,0 +1,1 @@
+ALTER TABLE `os_output_revisions` ADD `suggestions_only` integer;

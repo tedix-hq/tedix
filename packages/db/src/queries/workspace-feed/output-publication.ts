@@ -84,6 +84,11 @@ export async function publishOutputProjection(
 			createdAt: output.createdAt,
 			note: revision.note,
 			continuesBurst: options.continuesBurst,
+			// A later rename or other update can publish the same revision again.
+			...(revision.suggestionsOnly &&
+				(current?.revisionId !== revision.id || options.historical) && {
+					suggestionsOnly: true,
+				}),
 			skillRunId: revision.skillRunId,
 			skillId: revision.skillId,
 			accessEnvelope: revision.accessEnvelope,

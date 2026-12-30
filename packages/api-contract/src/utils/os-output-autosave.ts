@@ -9,6 +9,7 @@ interface AutosaveRevision {
 	createdById: string;
 	skillRunId: string | null;
 	createdAt: string;
+	suggestionsOnly?: boolean | null;
 }
 
 /** Whether two consecutive stored revisions belong to one person's editing burst. */
@@ -21,6 +22,8 @@ export function continuesOutputAutosaveBurst(
 		: NaN;
 	return Boolean(
 		previous &&
+		// An edit needs its own unread entry after a suggestion-only save.
+		(!previous.suggestionsOnly || current.suggestionsOnly) &&
 		current.createdByKind === "user" &&
 		previous.createdByKind === current.createdByKind &&
 		previous.createdById === current.createdById &&

@@ -80,6 +80,8 @@ export const WorkspaceChangeSummarySchema = z
 		note: z.string().max(2_000).nullable().optional(),
 		/** Index this save without adding another activity entry. */
 		continuesBurst: z.boolean().optional(),
+		/** A suggestion-only save stays in activity but is not unread file news. */
+		suggestionsOnly: z.literal(true).optional(),
 		createdBy: WorkspaceChangeActorSchema.optional(),
 		createdAt: z.string().optional(),
 		skillRunId: z.string().nullable().optional(),

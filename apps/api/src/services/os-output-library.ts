@@ -118,6 +118,7 @@ export function outputLibraryRowsFromIndex(row: WorkspaceOutputLibraryRow): {
 			contentSha256: index.contentSha256,
 			contentBytes: index.contentBytes,
 			bodyR2Key: index.bodyR2Key,
+			suggestionsOnly: null,
 		},
 	};
 }

@@ -153,6 +153,7 @@ describe("workspace feed", () => {
 			contentBytes: null,
 			contentSha256: null,
 			bodyR2Key: null,
+			suggestionsOnly: null,
 		};
 		const search = (phrase: string) =>
 			listWorkspaceOutputLibrary(

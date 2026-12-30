@@ -340,6 +340,7 @@ export async function mergeOsCollaborationProposalUnannounced(
 			contentSha256: params.outputBody?.contentSha256 ?? null,
 			contentBytes: params.outputBody?.contentBytes ?? null,
 			bodyR2Key: params.outputBody?.bodyR2Key ?? null,
+			suggestionsOnly: null,
 		},
 	});
 	if (!committed.ok) return committed;
