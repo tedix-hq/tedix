@@ -984,7 +984,7 @@ describe("public Worker isolation", () => {
 		},
 	);
 
-	it("requests verification for a new organization after a rejected selection clears the shared session", async () => {
+	it("shows the organization sign-in hint only when clearing the rejected session", async () => {
 		const fetchMock = stubFetch(
 			async () => new Response(null, { status: 403 }),
 		);
@@ -993,7 +993,10 @@ describe("public Worker isolation", () => {
 			Cookie: "TEDIX_DSR=previous-refresh",
 		});
 		expect(fetchMock).toHaveBeenCalledOnce();
-		expect(response.headers.get("Location")).toContain("/login?intent=");
+		const recovery = new URL(response.headers.get("Location")!);
+		expect(recovery.pathname).toBe("/login");
+		expect(recovery.searchParams.get("intent")).toBe(denied.intentId);
+		expect(recovery.searchParams.get("organization")).toBe("1");
 		expect(response.headers.getSetCookie()).toContainEqual(
 			expect.stringMatching(/^TEDIX_DSR=;.*Max-Age=0/),
 		);
@@ -1002,7 +1005,8 @@ describe("public Worker isolation", () => {
 		const login = new URL(
 			(await authorizeIntent(next.intentId)).headers.get("Location")!,
 		);
-		expect(login.searchParams.get("organization")).toBe("1");
+		expect(login.pathname).toBe("/login");
+		expect(login.searchParams.has("organization")).toBe(false);
 		expect(login.searchParams.get("intent")).toBe(next.intentId);
 		await expect(next.owner.readPending()).resolves.toMatchObject({
 			redirectPath: "/usage",

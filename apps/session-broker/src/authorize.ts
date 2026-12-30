@@ -109,7 +109,11 @@ async function authorizeThroughCentralLogin(
 	);
 	// Presentation hint only. The intent owner enforces the actual deadline.
 	login.searchParams.set("expires", String(intent.expiresAt));
-	if (intent.surface === "os" && intent.operation === "issue_session")
+	if (
+		clearRefresh &&
+		intent.surface === "os" &&
+		intent.operation === "issue_session"
+	)
 		login.searchParams.set("organization", "1");
 	const headers = noStoreHeaders({ Location: login.href });
 	headers.append(
