@@ -14,6 +14,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	file_suggestion_refused: "Your suggestion was refused",
 	file_thread_resolved: "A comment thread was resolved",
 	task_comment: "New task comment",
+	task_failed: "Task run failed",
 	task_completed: "Task completed",
 	task_cancelled: "Task cancelled",
 	task_assigned: "You have a new task",
@@ -112,6 +113,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return `${who} resolved a comment thread you took part in`;
 		case "task_comment":
 			return more("comments") ?? `${who} commented`;
+		case "task_failed":
+			return "Tedi couldn’t finish this task";
 		case "task_completed":
 			return `${who} completed this task`;
 		case "task_cancelled":

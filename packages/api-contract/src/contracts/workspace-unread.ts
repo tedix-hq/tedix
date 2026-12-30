@@ -188,10 +188,16 @@ export const workspaceUnreadContract = oc
 		markTaskNewsRead: oc
 			.route({ mcp: { hidden: true } })
 			.input(
-				z.strictObject({
-					workItemId: z.string().uuid(),
-					eventId: z.string().min(1).max(200),
-				}),
+				z.union([
+					z.strictObject({
+						workItemId: z.string().uuid(),
+						eventId: z.string().min(1).max(200),
+					}),
+					z.strictObject({
+						workItemId: z.string().uuid(),
+						commentIds: z.array(z.string().min(1).max(200)).min(1).max(100),
+					}),
+				]),
 			)
 			.output(z.object({ ok: z.literal(true) })),
 		markAllRead: oc

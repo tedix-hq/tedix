@@ -238,7 +238,7 @@ export function useMarkAllRead() {
 	});
 }
 
-function lookingAtTab(): boolean {
+export function lookingAtTab(): boolean {
 	return document.visibilityState === "visible" && document.hasFocus();
 }
 

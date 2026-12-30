@@ -1034,6 +1034,9 @@ test("a run the API started opens one chat with its Work, only for a person who 
 	});
 	expect(await ws.openStartedRun(own, run)).toEqual({ conversationId: chatId });
 	expect(await ws.openStartedRun(own, run)).toEqual({ conversationId: chatId });
+	expect(await ws.conversationTitles(own, [chatId])).toEqual([
+		{ id: chatId, title: run.title, taskLaunchTurnId: chatId },
+	]);
 	const events = await ws.readEvents(own, { conversationId: chatId });
 	expect(ofType(events, "turn.started")).toEqual([
 		expect.objectContaining({ text: run.text, authorId: "u1" }),

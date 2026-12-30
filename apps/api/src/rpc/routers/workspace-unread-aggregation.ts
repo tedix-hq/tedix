@@ -63,13 +63,13 @@ async function existingChats(
 	const ids = [...new Set(chat.flatMap((item) => item.conversationId ?? []))];
 	const runtime = workspaceRuntime(env);
 	if (ids.length === 0 || !runtime) return chat;
-	let titles: Map<string, string | null>;
+	let conversations;
 	try {
 		const chats = await runtime.conversationTitles(
 			{ organizationId, workspaceId },
 			ids,
 		);
-		titles = new Map(chats.map((row) => [row.id, row.title]));
+		conversations = new Map(chats.map((row) => [row.id, row]));
 	} catch (error) {
 		log.warn("Unread chats could not be checked against the workspace", {
 			event: "workspace.unread_chat_check_failed",
@@ -80,8 +80,17 @@ async function existingChats(
 	}
 	return chat.flatMap((item) => {
 		if (!item.conversationId) return [item];
-		const title = titles.get(item.conversationId);
-		return title === undefined ? [] : [{ ...item, title }];
+		const conversation = conversations.get(item.conversationId);
+		if (!conversation) return [];
+		// The task launch writes a synthetic turn to give the run a chat link.
+		// Its start and receipt are not messages. Later chat turns still notify.
+		if (
+			conversation.taskLaunchTurnId &&
+			item.turnId === conversation.taskLaunchTurnId &&
+			item.kind !== "needs_decision"
+		)
+			return [];
+		return [{ ...item, title: conversation.title }];
 	});
 }
 

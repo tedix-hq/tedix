@@ -346,7 +346,7 @@ describe("workspace unread API", () => {
 		});
 	});
 
-	it("stops counting a chat the workspace no longer has", async () => {
+	it("counts later chat replies but not the synthetic task launch or a deleted chat", async () => {
 		const { client, event, seedMarker } = await setup();
 		await seedMarker();
 		for (const conversationId of ["chat-1", "chat-gone"]) {
@@ -363,13 +363,25 @@ describe("workspace unread API", () => {
 				conversationId,
 			});
 		}
+		for (const operation of ["turn.started", "turn.finished"]) {
+			await event(WS, {
+				kind: "run",
+				actorId: "tedi-1",
+				actorKind: "tedi",
+				conversationId: "chat-1",
+				entityId: "task-launch",
+				operation,
+			});
+		}
 		const workerBindings = env as unknown as { WORKSPACE_RUNTIME?: unknown };
 		const previous = workerBindings.WORKSPACE_RUNTIME;
 		onTestFinished(() => {
 			workerBindings.WORKSPACE_RUNTIME = previous;
 		});
 		workerBindings.WORKSPACE_RUNTIME = {
-			conversationTitles: async () => [{ id: "chat-1", title: "Launch day" }],
+			conversationTitles: async () => [
+				{ id: "chat-1", title: "Launch day", taskLaunchTurnId: "task-launch" },
+			],
 		};
 		const caller = client();
 		expect((await caller.summary({})).total).toBe(1);

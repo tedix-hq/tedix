@@ -41,6 +41,8 @@ export const TASK_NEWS_LIMIT = 50;
 
 function handoffKind(eventType: string, ownerChanged: boolean) {
 	switch (eventType) {
+		case "attempt.settled":
+			return "task_failed" as const;
 		case "work.hand_in_sent_back":
 			return "task_sent_back" as const;
 		case "work.completed":

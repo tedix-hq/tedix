@@ -13,14 +13,16 @@ import {
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { jsonRead } from "../core-store/pg-sql";
+import { anyIds, jsonRead } from "../core-store/pg-sql";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
 import { userConfigs } from "../schema-pg/tables/organizations";
 import {
+	workAttempts,
 	workCommentMentions,
 	workEvents,
+	workItemComments,
 	workItems,
 } from "../schema-pg/tables/work";
 import {
@@ -46,6 +48,7 @@ const assignedType = "work.assigned";
 const sentBackType = "work.hand_in_sent_back";
 const editedType = "work.specification_updated";
 const acceptedType = "work.accepted";
+const settledType = "attempt.settled";
 const endedTypes = ["work.completed", "work.cancelled"];
 const handoffTypes = [
 	assignedType,
@@ -184,6 +187,8 @@ export async function listUnreadTaskNews(
 				sql`${event.sequence} > greatest(
 					(${jsonRead(userConfigs.value, ["after"])})::bigint,
 					(${jsonRead(read.value, ["after"])})::bigint,
+					CASE WHEN ${event.eventType} = 'comment'
+						THEN (${jsonRead(read.value, ["commentsAfter"])})::bigint END,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
 				// A mention owns its comment's notice even after it has been read.
@@ -288,7 +293,7 @@ function doneByReader(scope: Scope) {
 
 /**
  * Tasks the reader has to do that someone else gave them, sent back, changed or
- * ended, newest first: at most one notice for each task. No follow choice is
+ * ended, plus failed tedi runs on tasks they own: one notice per task. No follow choice is
  * needed; muting the task still hides it. Changes and endings count only when a
  * person made them, and an ending reaches a follower as followed-task news.
  */
@@ -311,6 +316,13 @@ export async function listUnreadTaskHandoffs(
 		requestFields.map((field) => sql`${field}`),
 		sql`, `,
 	)}]::text[]`;
+	const failedTediTask = and(
+		eq(workItems.disposition, "accepted"),
+		eq(workItems.executorType, "tedi"),
+		isNull(workItems.sourceSessionKey),
+		eq(workItems.accountableOwnerType, "user"),
+		eq(workItems.accountableOwnerId, scope.userId),
+	);
 	const latest = pg
 		.select({
 			id: event.id,
@@ -330,29 +342,42 @@ export async function listUnreadTaskHandoffs(
 				gt(event.occurredAt, since),
 				or(
 					and(
-						eq(workItems.disposition, "accepted"),
-						or(
-							inArray(event.eventType, [
-								assignedType,
-								acceptedType,
-								sentBackType,
-							]),
-							and(
-								eq(event.eventType, editedType),
-								or(
-									ownerChanged,
-									and(eq(event.actorType, "user"), requestChanged),
-								),
-							),
-						),
+						failedTediTask,
+						eq(event.eventType, settledType),
+						eq(event.actorType, "tedi"),
+						eq(jsonRead(event.payload, ["outcome"]), "failed"),
 					),
 					and(
-						inArray(event.eventType, endedTypes),
-						eq(event.actorType, "user"),
+						doneByReader(scope),
+						or(
+							and(
+								eq(workItems.disposition, "accepted"),
+								or(
+									inArray(event.eventType, [
+										assignedType,
+										acceptedType,
+										sentBackType,
+									]),
+									and(
+										eq(event.eventType, editedType),
+										or(
+											ownerChanged,
+											and(eq(event.actorType, "user"), requestChanged),
+										),
+									),
+								),
+							),
+							and(
+								inArray(event.eventType, endedTypes),
+								eq(event.actorType, "user"),
+							),
+						),
 					),
 				),
 				sql`${event.sequence} > greatest(
 					(${jsonRead(read.value, ["after"])})::bigint,
+					CASE WHEN ${event.eventType} = ${settledType}
+						THEN (${jsonRead(read.value, ["failuresAfter"])})::bigint END,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
 				// The next copy of a repeating task is told on its due day.
@@ -392,7 +417,7 @@ export async function listUnreadTaskHandoffs(
 			and(
 				eq(workItems.orgId, scope.organizationId),
 				inArray(workItems.disposition, ["accepted", "completed", "cancelled"]),
-				doneByReader(scope),
+				or(doneByReader(scope), failedTediTask),
 				or(
 					and(
 						eq(workItems.disposition, "accepted"),
@@ -619,6 +644,75 @@ export async function listDueTasks(
 	}));
 }
 
+export async function markTaskCommentsRead(
+	db: DbQueryClient,
+	scope: Scope,
+	{ workItemId, commentIds }: { workItemId: string; commentIds: string[] },
+) {
+	const commentRuns = db
+		.select({ id: workAttempts.id })
+		.from(workItemComments)
+		.innerJoin(
+			workAttempts,
+			and(
+				eq(workAttempts.orgId, workItemComments.orgId),
+				eq(workAttempts.workItemId, workItemComments.workItemId),
+				eq(
+					workAttempts.runId,
+					jsonRead(workItemComments.metadata, ["childRunId"]),
+				),
+				eq(workAttempts.executorId, workItemComments.authorId),
+				eq(workAttempts.executorType, "tedi"),
+			),
+		)
+		.where(
+			and(
+				eq(workAttempts.id, workEvents.attemptId),
+				eq(workItemComments.orgId, scope.organizationId),
+				eq(workItemComments.workItemId, workItemId),
+				eq(workItemComments.authorType, "tedi"),
+				eq(
+					jsonRead(workItemComments.metadata, ["source"]),
+					"kernelRuntime.directDelegation",
+				),
+				anyIds(workItemComments.id, commentIds),
+			),
+		)
+		.limit(1);
+	const comment = and(
+		eq(workEvents.eventType, "comment"),
+		anyIds(workEvents.id, commentIds),
+	);
+	const failedRun = and(
+		eq(workEvents.eventType, settledType),
+		eq(jsonRead(workEvents.payload, ["outcome"]), "failed"),
+		sql`(${commentRuns}) is not null`,
+	);
+	const [seen] = await db
+		.select({
+			// The settlement and its Activity comment commit separately. An
+			// unrelated comment must not clear a failure that has not appeared yet.
+			commentsAfter:
+				sql<number>`coalesce(max(${workEvents.sequence}) filter (where ${workEvents.eventType} = 'comment'), 0)`
+					.mapWith(Number)
+					.as("comments_after"),
+			failuresAfter:
+				sql<number>`coalesce(max(${workEvents.sequence}) filter (where ${workEvents.eventType} = ${settledType}), 0)`
+					.mapWith(Number)
+					.as("failures_after"),
+		})
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, scope.organizationId),
+				eq(workEvents.workItemId, workItemId),
+				or(comment, failedRun),
+			),
+		);
+	if (seen && (seen.commentsAfter || seen.failuresAfter))
+		await saveTaskNewsRead(db, scope, workItemId, seen);
+}
+
 export async function markTaskNewsRead(
 	db: DbQueryClient,
 	scope: Scope,
@@ -635,24 +729,59 @@ export async function markTaskNewsRead(
 						eq(workEvents.workItemId, target.workItemId),
 						// A due date has no event: the reader has seen all there is.
 						isDue ? undefined : eq(workEvents.id, target.eventId),
-						inArray(workEvents.eventType, [...newsTypes, ...handoffTypes]),
+						inArray(workEvents.eventType, [
+							...newsTypes,
+							...handoffTypes,
+							settledType,
+						]),
 					),
 				)
 				.orderBy(sql`${workEvents.sequence} desc`)
 				.limit(1)
 		: [{ sequence: await latestTaskNewsPosition(db) }];
-	if (!latest) return;
-	await buildUpsertUserConfigStatement(
+	if (latest)
+		await saveTaskNewsRead(db, scope, target?.workItemId ?? allTasks, {
+			after: latest.sequence,
+		});
+}
+
+async function saveTaskNewsRead(
+	db: DbQueryClient,
+	scope: Scope,
+	workItemId: string,
+	positions:
+		| { after: number }
+		| { commentsAfter: number; failuresAfter: number },
+) {
+	const fields = Object.entries(positions).map(([key, sequence]) => ({
+		key,
+		sequence,
+		previous: sql`coalesce((${jsonRead(userConfigs.value, [key])})::bigint, 0)`,
+	}));
+	const [updated] = await buildUpsertUserConfigStatement(
 		db,
 		{
 			userId: scope.userId,
 			namespace: taskReadNamespace(scope.organizationId),
-			key: target?.workItemId ?? allTasks,
-			value: { after: latest.sequence },
+			key: workItemId,
+			value: positions,
 		},
 		// The position never moves back; the time of reading settles a due date.
-		sql`jsonb_build_object('after', greatest(
-			(${jsonRead(userConfigs.value, ["after"])})::bigint, ${latest.sequence}::bigint))`,
-	);
-	announceUnreadChange(scope.organizationId, { userId: scope.userId });
+		sql`${userConfigs.value} || jsonb_build_object(${sql.join(
+			fields.map(
+				({ key, sequence, previous }) =>
+					sql`${key}::text, greatest(${previous}, ${sequence}::bigint)`,
+			),
+			sql`, `,
+		)})`,
+		"after" in positions
+			? undefined
+			: or(
+					...fields.map(
+						({ previous, sequence }) => sql`${previous} < ${sequence}`,
+					),
+				),
+	).returning({ id: userConfigs.id });
+	if (updated)
+		announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }

@@ -40,6 +40,7 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file_suggestion_refused",
 	"file_thread_resolved",
 	"task_comment",
+	"task_failed",
 	"task_completed",
 	"task_cancelled",
 	/** Someone gave the reader a task to do. */

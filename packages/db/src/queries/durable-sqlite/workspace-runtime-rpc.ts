@@ -187,7 +187,9 @@ interface WorkspaceChatRuntime {
 	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): Promise<{ id: string; title: string | null }[]>;
+	): Promise<
+		{ id: string; title: string | null; taskLaunchTurnId?: string | null }[]
+	>;
 	conversationRedirect(
 		scope: WorkspaceScope,
 		conversationId: string,

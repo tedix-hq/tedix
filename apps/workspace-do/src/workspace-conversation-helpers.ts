@@ -161,10 +161,20 @@ export function createWorkspaceConversationHelpers(
 	function conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],
-	): { id: string; title: string | null }[] {
+	) {
 		host.bindScope(scope);
-		return host.store.exec<{ id: string; title: string | null }>(
-			"SELECT id, title FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+		return host.store.exec<{
+			id: string;
+			title: string | null;
+			taskLaunchTurnId: string | null;
+		}>(
+			`SELECT c.id, c.title, (
+				SELECT e.turn_id FROM events e
+				WHERE e.conversation_id = c.id AND e.turn_id = c.id
+					AND e.type = 'turn.started' AND json_extract(e.body, '$.backgroundTask') = 1
+				LIMIT 1
+			) AS taskLaunchTurnId
+			FROM conversations c WHERE c.id IN (SELECT value FROM json_each(?))`,
 			JSON.stringify(conversationIds),
 		);
 	}

@@ -52,7 +52,10 @@ import { shareLinkPath } from "../../services/share-senders";
 import { authorNames } from "../../services/author-names";
 import { advanceReadMarker } from "../../services/workspace-unread";
 import { AUTHZ } from "../orpc-authorization";
-import { markTaskNewsRead } from "@tedix/db/queries/resource-news";
+import {
+	markTaskCommentsRead,
+	markTaskNewsRead,
+} from "@tedix/db/queries/resource-news";
 import {
 	listUnreadWorkMentions,
 	markWorkMentionsRead,
@@ -578,8 +581,15 @@ export const workspaceUnreadRouter = os.router({
 	),
 	markTaskNewsRead: os.markTaskNewsRead.handler(async ({ context, input }) => {
 		const { scope } = reader(context);
-		if (canReadTaskNews(context))
-			await markTaskNewsRead(queryDb(context), scope, input);
+		if (canReadTaskNews(context)) {
+			const db = queryDb(context);
+			if ("commentIds" in input)
+				await Promise.all([
+					markTaskCommentsRead(db, scope, input),
+					markWorkMentionsRead(db, scope, input),
+				]);
+			else await markTaskNewsRead(db, scope, input);
+		}
 		return { ok: true as const };
 	}),
 	markAllRead: os.markAllRead.handler(async ({ context, input }) => {

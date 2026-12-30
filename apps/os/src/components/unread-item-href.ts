@@ -13,6 +13,7 @@ export function unreadItemHref(
 			search.set("tab", "activity");
 			search.set("comment", item.id);
 		}
+		if (item.kind === "task_failed") search.set("tab", "activity");
 		if (item.kind !== "work_mention") search.set("news", item.id);
 		return `/work/items/${encodeURIComponent(item.workItemId)}?${search}`;
 	}

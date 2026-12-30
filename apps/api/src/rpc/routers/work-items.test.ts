@@ -884,6 +884,74 @@ describe("Work Item router collaboration ledgers", () => {
 			interceptors: [workspaceTestRequest],
 		});
 
+	it("counts a failed Tedi run as task news until its Activity comment is read", async () => {
+		await seed({ id: ITEM, title: "Plan a walk", disposition: "accepted" });
+		await sql(
+			`UPDATE work_items SET executor_type='tedi', executor_id='tedi',
+				accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id=$1`,
+			[ITEM],
+		);
+		await allowDirectAttemptSeeds();
+		const now = new Date().toISOString();
+		async function fail(number: number) {
+			const attempt = `attempt-${number}`;
+			const run = `run-${number}`;
+			const event = `event-${number}`;
+			const comment = `comment-${number}`;
+			await sql(
+				`INSERT INTO work_attempts
+					(id,org_id,work_item_id,executor_type,executor_id,run_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at)
+					VALUES ($1,$2,$3,'tedi','tedi-nova',$4,'failed','failed',$5,$6,$6,$6)`,
+				[attempt, ORG_ID, ITEM, run, number, now],
+			);
+			await sql(
+				`INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at)
+					VALUES ($1,$2,$3,$4,'attempt.settled','tedi','tedi-nova','{"outcome":"failed"}',$5)`,
+				[event, ORG_ID, ITEM, attempt, now],
+			);
+			await sql(
+				`INSERT INTO work_item_comments (id,org_id,work_item_id,author_type,author_id,body,metadata,created_at)
+					VALUES ($1,$2,$3,'tedi','tedi-nova','The run stopped.',$4,$5)`,
+				[
+					comment,
+					ORG_ID,
+					ITEM,
+					{ source: "kernelRuntime.directDelegation", childRunId: run },
+					now,
+				],
+			);
+			return { event, comment };
+		}
+		const reader = inbox("owner-1");
+		const first = await fail(1);
+		const second = await fail(2);
+		const update = await client("owner").addComment({
+			id: ITEM,
+			body: "I’m checking the credit balance.",
+		});
+		await reader.markTaskNewsRead({
+			workItemId: ITEM,
+			commentIds: [first.comment, update.id],
+		});
+		expect(await reader.list({})).toMatchObject({
+			total: 1,
+			groups: [],
+			taskNews: [
+				{
+					id: second.event,
+					workItemId: ITEM,
+					kind: "task_failed",
+					title: "Plan a walk",
+				},
+			],
+		});
+		await reader.markTaskNewsRead({
+			workItemId: ITEM,
+			commentIds: [second.comment],
+		});
+		expect((await reader.summary({})).total).toBe(0);
+	});
+
 	it("delivers followed task news and only one notice for a picked mention", async () => {
 		await seed({ id: ITEM, title: "Test task" });
 		await seed({ id: PARENT });
@@ -970,10 +1038,16 @@ describe("Work Item router collaboration ledgers", () => {
 		await expect(
 			readAsRecipient.listComments({ id: PARENT, focusCommentId: comment.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await recipient.markWorkMentionRead({ commentId: comment.id });
+		await recipient.markTaskNewsRead({
+			workItemId: ITEM,
+			commentIds: [comment.id],
+		});
 		expect((await recipient.list({})).workMentions).toBeUndefined();
 		expect((await recipient.summary({})).total).toBe(1);
-		await recipient.markTaskNewsRead({ workItemId: ITEM, eventId: later.id });
+		await recipient.markTaskNewsRead({
+			workItemId: ITEM,
+			commentIds: [later.id],
+		});
 		expect((await recipient.summary({})).total).toBe(0);
 		await recipient.setResourceNews({ target, choice: "mute" });
 		await author.addComment({ id: ITEM, body: "While muted" });

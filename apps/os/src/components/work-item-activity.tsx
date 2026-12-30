@@ -27,6 +27,7 @@ import type { WorkFactoryCursor } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
 import { workDate } from "@/lib/work-detail";
+import { lookingAtTab } from "@/lib/workspace-unread";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
 import { WorkActorAvatar } from "./work-actor-avatar";
@@ -84,20 +85,45 @@ export function WorkItemActivity({
 	)?.id;
 	const targetRow = useRef<HTMLLIElement>(null);
 	const client = useQueryClient();
-	const { mutate: markRead } = useMutation({
-		...osQuery.workspaceUnread.markWorkMentionRead.mutationOptions(),
+	const { mutate: markCommentsRead } = useMutation({
+		...osQuery.workspaceUnread.markTaskNewsRead.mutationOptions(),
 		onSuccess: () =>
 			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),
 	});
+	const comments = commentPage?.comments;
+	const lastMarked = useRef<string | null>(null);
+	useEffect(() => {
+		if (!comments?.length) return;
+		const commentIds = comments.map(({ id }) => id);
+		const key = JSON.stringify([item.id, commentIds]);
+		const markSeen = () => {
+			if (!lookingAtTab() || lastMarked.current === key) return;
+			lastMarked.current = key;
+			markCommentsRead(
+				{ workItemId: item.id, commentIds },
+				{
+					onError: () => {
+						if (lastMarked.current === key) lastMarked.current = null;
+					},
+				},
+			);
+		};
+		markSeen();
+		window.addEventListener("focus", markSeen);
+		document.addEventListener("visibilitychange", markSeen);
+		return () => {
+			window.removeEventListener("focus", markSeen);
+			document.removeEventListener("visibilitychange", markSeen);
+		};
+	}, [comments, item.id, markCommentsRead]);
 	useEffect(() => {
 		if (!target) return;
 		const frame = requestAnimationFrame(() => {
 			targetRow.current?.focus({ preventScroll: true });
 			targetRow.current?.scrollIntoView({ block: "center" });
-			markRead({ commentId: target });
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [target, markRead]);
+	}, [target]);
 	return (
 		<>
 			<PageSection aria-label={OS_COPY.work.activity}>

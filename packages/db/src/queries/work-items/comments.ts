@@ -365,7 +365,7 @@ export function listUnreadWorkMentions(
 export async function markWorkMentionsRead(
 	db: DbQueryClient,
 	reader: WorkMentionReader,
-	commentId?: string,
+	commentId?: string | { workItemId: string; commentIds: string[] },
 ) {
 	const [updated] = await db
 		.update(workCommentMentions)
@@ -373,9 +373,22 @@ export async function markWorkMentionsRead(
 		.where(
 			and(
 				unreadWorkMention(db, reader),
-				commentId === undefined
-					? undefined
-					: eq(workCommentMentions.commentId, commentId),
+				typeof commentId === "string"
+					? eq(workCommentMentions.commentId, commentId)
+					: commentId &&
+							exists(
+								db
+									.select({ id: workItemComments.id })
+									.from(workItemComments)
+									.where(
+										and(
+											eq(workItemComments.id, workCommentMentions.commentId),
+											eq(workItemComments.orgId, reader.organizationId),
+											eq(workItemComments.workItemId, commentId.workItemId),
+											anyIds(workItemComments.id, commentId.commentIds),
+										),
+									),
+							),
 			),
 		)
 		.returning({ id: workCommentMentions.commentId });
