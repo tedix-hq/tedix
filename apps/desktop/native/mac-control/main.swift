@@ -841,18 +841,34 @@ guard let target = r.target, target == fingerprint else { fail("Control changed"
 if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
 if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
-if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
-    fail(error)
-}
 if let editor = noteEditor {
+    // Notes can drop chunks of a stream of key events. Insert once into the
+    // approved empty editor. Never replay a write whose result is uncertain.
+    let attribute = kAXSelectedTextAttribute as CFString
+    var writable = DarwinBoolean(false)
+    guard AXUIElementIsAttributeSettable(editor, attribute, &writable) == .success,
+          writable.boolValue else { fail("Note editor is not writable") }
+    var count: CFTypeRef?
+    var focused: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(editor, kAXFocusedAttribute as CFString, &focused) == .success,
+          focused as? Bool == true,
+          AXUIElementCopyAttributeValue(editor, kAXNumberOfCharactersAttribute as CFString, &count) == .success,
+          count as? Int == 0, cancelled == 0,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("Focus changed") }
+    AXUIElementSetAttributeValue(editor, attribute, r.text as CFString)
     for _ in 0..<10 {
         var value: CFTypeRef?
         var range = CFRange(location: 0, length: r.text.utf16.count)
         if let span = AXValueCreate(.cfRange, &range),
            AXUIElementCopyParameterizedAttributeValue(editor, kAXStringForRangeParameterizedAttribute as CFString, span, &value) == .success,
-           value as? String == r.text { exit(0) }
+           value as? String == r.text,
+           AXUIElementCopyAttributeValue(editor, kAXNumberOfCharactersAttribute as CFString, &count) == .success,
+           count as? Int == r.text.utf16.count { exit(0) }
         usleep(30000)
     }
     fail("Could not verify the note")
+}
+if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
+    fail(error)
 }
 if let said = outcome(r) { print(said) }
