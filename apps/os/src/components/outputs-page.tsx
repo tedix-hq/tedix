@@ -60,9 +60,11 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import {
+	Component,
 	type KeyboardEvent,
 	type MouseEvent,
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useRef,
 	useState,
@@ -682,6 +684,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					</>
 				}
 			>
+				<FilesFocus page={pageRef} search={searchInputRef} />
 				{selecting && (
 					<FileSelectionBar
 						count={selected.length}
@@ -959,6 +962,54 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			) : null}
 		</PageShell>
 	);
+}
+
+// Read the focused row before React moves or removes its DOM node.
+class FilesFocus extends Component<{
+	page: RefObject<HTMLElement | null>;
+	search: RefObject<HTMLInputElement | null>;
+}> {
+	getSnapshotBeforeUpdate() {
+		const page = this.props.page.current;
+		const focused = document.activeElement;
+		if (!(focused instanceof HTMLElement) || !page?.contains(focused))
+			return null;
+		const link = focused
+			.closest("li")
+			?.querySelector<HTMLAnchorElement>(FILE_OPEN_LINK);
+		if (!link) return null;
+		const links = [...page.querySelectorAll<HTMLAnchorElement>(FILE_OPEN_LINK)];
+		return { focused, links, index: links.indexOf(link) };
+	}
+
+	componentDidUpdate(
+		_previous: Readonly<typeof this.props>,
+		_state: unknown,
+		snapshot: ReturnType<FilesFocus["getSnapshotBeforeUpdate"]>,
+	) {
+		if (!snapshot || document.activeElement !== document.body) return;
+		const { focused, links, index } = snapshot;
+		const remaining =
+			this.props.page.current?.querySelectorAll<HTMLAnchorElement>(
+				FILE_OPEN_LINK,
+			);
+		const next = focused.isConnected
+			? focused
+			: (links.slice(index).find((link) => link.isConnected) ??
+				links
+					.slice(0, index)
+					.reverse()
+					.find((link) => link.isConnected) ??
+				(remaining?.length
+					? remaining[Math.min(index, remaining.length - 1)]
+					: null) ??
+				this.props.search.current);
+		next?.focus({ preventScroll: true });
+	}
+
+	render() {
+		return null;
+	}
 }
 
 function LibraryItems({

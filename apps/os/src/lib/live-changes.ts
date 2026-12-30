@@ -244,6 +244,7 @@ const AWAITED_NOTICES: ReadonlySet<LiveChangeNotice> = new Set([
 	"steps",
 	"runs",
 	"revisions",
+	"access",
 	"unread",
 	"approvals",
 ]);
@@ -273,6 +274,11 @@ const noticeKeys = {
 		osQuery.calendarCoordinator.status.key(),
 	],
 	revisions: () => [osQuery.osWorkspaces.outputs.key()],
+	access: () => [
+		osQuery.osWorkspaces.outputs.library.key(),
+		osQuery.osWorkspaces.workspaces.list.key(),
+		osQuery.osShares.shares.received.key(),
+	],
 	unread: () => [osQuery.workspaceUnread.key()],
 };
 

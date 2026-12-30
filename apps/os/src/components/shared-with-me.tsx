@@ -10,6 +10,7 @@ import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { fileTypeOfKind, type KindFilter } from "@/components/outputs-labels";
 import { WorkspaceListRow } from "@/components/workspace-list-row";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { sharesReceivedQueryOptions } from "@/lib/query-options/workspaces";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -40,6 +41,7 @@ export function useSharedWithMe(props: {
 }) {
 	const received = useQuery({
 		...sharesReceivedQueryOptions(),
+		meta: LIVE_QUERY_META,
 		enabled: props.shown,
 	});
 	const items = props.shown

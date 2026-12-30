@@ -1,4 +1,8 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import {
+	installCoreChangeSink,
+	type CoreChange,
+} from "../core-store/work-change";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getLatestOsWorkspaceEventCursor,
@@ -145,6 +149,9 @@ describe("workspace events", () => {
 
 	it("announces access when a share link changes and stays quiet when nothing changed", async () => {
 		const { engine, db } = await fixture();
+		const notices: CoreChange[] = [];
+		installCoreChangeSink((changes) => notices.push(...changes));
+		onTestFinished(() => installCoreChangeSink());
 		await engine.exec(
 			`INSERT INTO os_workspace_share_links (id, organization_id, workspace_id, creator_user_id, role) VALUES ('l1','org-1','ws-1','u1','use')`,
 		);
@@ -166,5 +173,8 @@ describe("workspace events", () => {
 			limit: 10,
 		});
 		expect(events.map((event) => event.kind)).toEqual(["access"]);
+		expect(notices.filter((notice) => "supervisorOrgId" in notice)).toEqual([
+			{ supervisorOrgId: "org-1", topic: "access" },
+		]);
 	});
 });

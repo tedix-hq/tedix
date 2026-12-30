@@ -16,6 +16,7 @@
 
 import {
 	announceCommittedSupervisorChange,
+	announceRevisionChange,
 	announceUnreadChange,
 } from "../../core-store/work-change";
 import type {
@@ -165,8 +166,10 @@ export async function applyWorkspaceChangeEvents(
 	if (run.some(({ kind }) => kind === "output" || kind === "run"))
 		announceUnreadChange(last.organizationId, { inWorkspaceId: workspaceId });
 	// Burst saves share an activity entry, but open readers still need the latest revision.
-	if (run.some(({ kind }) => kind === "output"))
+	if (outputIds.length) {
+		announceRevisionChange(last.organizationId);
 		await announceOsWorkspaceChange(db, workspaceId, "files");
+	}
 	cursor = last.seq;
 	return { outcomes, applied: run.length, lastSeq: cursor };
 }

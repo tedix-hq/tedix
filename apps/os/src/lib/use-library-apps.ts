@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	activeWorkspacesQueryOptions,
 	canvasGadgetsQueryOptions,
@@ -6,7 +7,10 @@ import {
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 
 export function useLibraryApps() {
-	const workspaces = useQuery(activeWorkspacesQueryOptions());
+	const workspaces = useQuery({
+		...activeWorkspacesQueryOptions(),
+		meta: LIVE_QUERY_META,
+	});
 	const profile = useQuery(userProfileQueryOptions());
 	const lists = useQueries({
 		queries: (workspaces.data?.items ?? []).map((workspace) =>

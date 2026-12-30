@@ -3,6 +3,10 @@ import {
 	publishWorkspaceAction,
 	WORKSPACE_ACTION_PROJECTION_CHUNK,
 } from "./action-publication";
+import {
+	installCoreChangeSink,
+	type CoreChange,
+} from "../../core-store/work-change";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import type {
 	WorkspaceChangeEvent,
@@ -627,6 +631,9 @@ describe("workspace feed", () => {
 		];
 		await applyWorkspaceChangeEvents(db, saves.slice(0, 1));
 		const after = await getLatestOsWorkspaceEventCursor(db, scope);
+		const notices: CoreChange[] = [];
+		installCoreChangeSink((changes) => notices.push(...changes));
+		onTestFinished(() => installCoreChangeSink());
 		await applyWorkspaceChangeEvents(db, saves.slice(1, 3));
 		const hints = await listOsWorkspaceEventsAfter(db, {
 			...scope,
@@ -638,6 +645,14 @@ describe("workspace feed", () => {
 		const latest = await getLatestOsWorkspaceEventCursor(db, scope);
 		await applyWorkspaceChangeEvents(db, saves);
 		expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBe(latest);
+		// One organization notice for each applied batch, including burst saves.
+		const revisions = notices.filter(
+			(notice) => "topic" in notice && notice.topic === "revisions",
+		);
+		expect(revisions).toEqual([
+			{ supervisorOrgId: ORG, topic: "revisions" },
+			{ supervisorOrgId: ORG, topic: "revisions" },
+		]);
 		expect(
 			(await db.select().from(workspaceActivity)).map((row) => row.revision),
 		).toEqual([1, 4]);

@@ -1,3 +1,7 @@
+.outputs-library {
+	overflow-anchor: none;
+}
+
 .outputs-library .output-library-items {
 	margin: -2px;
 	padding: 2px;

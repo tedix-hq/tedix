@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import {
+	announceCommittedSupervisorChange,
 	announceCommittedWorkspaceChange,
 	announceUnreadChange,
 } from "../core-store/work-change";
@@ -73,11 +74,14 @@ export async function recordOsWorkspaceEvent(
 		});
 	if (!row) throw new Error("OS workspace event has no owning workspace");
 	announceCommittedWorkspaceChange(params.workspaceId);
-	// Unread counts and recent chats leave out a workspace the person lost.
-	if (params.kind === "access" && row.organizationId)
+	if (params.kind === "access" && row.organizationId) {
+		// A library reader may never have opened the workspace. Wake the
+		// organization without sending the workspace id to its subscribers.
+		announceCommittedSupervisorChange(row.organizationId, "access");
 		announceUnreadChange(row.organizationId, {
 			inWorkspaceId: params.workspaceId,
 		});
+	}
 	if (row.cursor % PRUNE_EVERY === 0) {
 		const expiredEvents = db
 			.select({ seq: osWorkspaceEvents.seq })

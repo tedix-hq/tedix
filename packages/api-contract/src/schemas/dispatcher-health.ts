@@ -501,6 +501,7 @@ export const LIVE_CHANGE_TOPICS = [
 	"sessions",
 	"runs",
 	"revisions",
+	"access",
 	"unread",
 ] as const;
 export type LiveChangeTopic = (typeof LIVE_CHANGE_TOPICS)[number];

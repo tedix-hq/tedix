@@ -2,25 +2,43 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
+import { installLiveQueryUpdates } from "@/lib/live-changes";
 import { OutputsPage } from "./outputs-page";
 
-const { library, workspaces, apps } = vi.hoisted(() => ({
+const { library, workspaces, apps, stream } = vi.hoisted(() => ({
+	stream: vi.fn(),
 	library: vi.fn(),
 	workspaces: vi.fn().mockResolvedValue({ items: [] }),
 	apps: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-	osApi: {
-		userProfile: { getMine: async () => ({ id: "me" }) },
-		osShares: { shares: { received: async () => ({ items: [] }) } },
-		osWorkspaces: {
-			outputs: { library, restore: vi.fn() },
-			workspaces: { list: workspaces },
-			gadgets: { list: apps },
-		},
-	},
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+	const api = await importOriginal<typeof import("@/lib/api")>();
+	// Other operations still supply their generated keys to the live stream.
+	const override = (base: object, overrides: object) =>
+		new Proxy(overrides, {
+			get: (target, key) =>
+				Reflect.has(target, key)
+					? Reflect.get(target, key)
+					: Reflect.get(base, key),
+		});
+	return {
+		...api,
+		osSupervisorStream: stream,
+		osApi: override(api.osApi, {
+			userProfile: { getMine: async () => ({ id: "me" }) },
+			osShares: { shares: { received: async () => ({ items: [] }) } },
+			osWorkspaces: override(api.osApi.osWorkspaces, {
+				outputs: { library, restore: vi.fn() },
+				workspaces: override(api.osApi.osWorkspaces.workspaces, {
+					list: workspaces,
+				}),
+				gadgets: override(api.osApi.osWorkspaces.gadgets, { list: apps }),
+			}),
+		}),
+	};
+});
 vi.mock("@tanstack/react-router", () => ({
 	useLocation: () => undefined,
 	useNavigate: vi.fn(),
@@ -181,6 +199,125 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 	} finally {
 		act(() => root.unmount());
 		client.clear();
+	}
+});
+
+it("refreshes loaded search pages on notices and keeps focus until a file disappears", async () => {
+	vi.useFakeTimers();
+	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+	let publish!: (notice: LiveChangeNotice) => void;
+	stream.mockImplementation(
+		async (_input, { signal }: { signal: AbortSignal }) =>
+			new ReadableStream<LiveChangeNotice>({
+				start(controller) {
+					publish = (notice) => controller.enqueue(notice);
+					publish("connected");
+					signal.addEventListener("abort", () => controller.close(), {
+						once: true,
+					});
+				},
+			}),
+	);
+	const lost = {
+		...file("lost", "Private journal"),
+		match: { index: 0, snippet: "Confidential lighthouse passage" },
+	};
+	const kept = file("kept", "Lighthouse log");
+	const obsolete = file("obsolete", "Old journal");
+	const archived = file("archived", "Lighthouse notes");
+	let firstPage = [lost, obsolete, archived];
+	let secondPage = [kept];
+	let pendingPage: Promise<void> | undefined;
+	library.mockClear().mockImplementation(async ({ search, before }) => {
+		if (!search)
+			return { items: [...firstPage, ...secondPage], truncated: false };
+		if (before) await pendingPage;
+		return before
+			? { items: secondPage, truncated: false }
+			: { items: firstPage, truncated: secondPage.length > 0 };
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const uninstall = installLiveQueryUpdates(client);
+	const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+	const link = (id: string) =>
+		host.querySelector<HTMLAnchorElement>(`[data-file-open="${id}"]`);
+	const documents = () =>
+		[...host.querySelectorAll<HTMLButtonElement>("[role=tab]")].find((tab) =>
+			tab.textContent?.startsWith("Documents"),
+		)!;
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		await advance(1_000);
+		const input = host.querySelector<HTMLInputElement>(
+			"input[aria-label='Search files']",
+		)!;
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, "Lighthouse");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			documents().click();
+		});
+		// React commits each fetched page before requesting another one.
+		await advance(300);
+		await advance(10);
+		expect(documents().textContent).toBe("Documents 4");
+		expect(link("kept")).toBeTruthy();
+		act(() => link("lost")!.focus());
+		const page = host.querySelector<HTMLElement>(".outputs-library")!;
+		page.scrollTop = 42;
+
+		// A new version drops a match, and an archive removes a result. The
+		// next cursor now comes from the updated page one.
+		firstPage = [lost];
+		secondPage = [file("kept", "Lighthouse log renamed")];
+		const gate = Promise.withResolvers<void>();
+		pendingPage = gate.promise;
+		publish("revisions");
+		await advance(3_100);
+		expect(library).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				before: expect.objectContaining({ outputId: "lost" }),
+			}),
+			expect.anything(),
+		);
+		expect(link("obsolete")).toBeTruthy();
+		expect(document.activeElement).toBe(link("lost"));
+		gate.resolve();
+		await advance(10);
+		expect(link("obsolete")).toBeNull();
+		expect(link("archived")).toBeNull();
+		expect(link("kept")?.textContent).toBe("Lighthouse log renamed");
+		expect(document.activeElement).toBe(link("lost"));
+		expect(documents().textContent).toBe("Documents 2");
+
+		firstPage = secondPage;
+		secondPage = [];
+		publish("access");
+		await advance(3_100);
+		expect(link("lost")).toBeNull();
+		expect(host.textContent).not.toContain(lost.match.snippet);
+		expect(documents().textContent).toBe("Documents 1");
+		expect(documents().getAttribute("aria-selected")).toBe("true");
+		expect(input.value).toBe("Lighthouse");
+		expect(document.activeElement).toBe(link("kept"));
+		expect(page.scrollTop).toBe(42);
+	} finally {
+		uninstall();
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+		hidden.mockRestore();
+		vi.useRealTimers();
 	}
 });
 

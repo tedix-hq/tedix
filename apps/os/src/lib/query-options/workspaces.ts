@@ -101,6 +101,7 @@ export const fileSearchQueryOptions = (
 	search: string,
 ) =>
 	osQuery.osWorkspaces.outputs.library.infiniteOptions({
+		meta: LIVE_QUERY_META,
 		input: (before: LibraryCursor) => ({
 			status,
 			search,
@@ -124,6 +125,7 @@ export const fileSearchQueryOptions = (
 export const activeOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
 		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, ...filters },
+		meta: LIVE_QUERY_META,
 	});
 
 export const archivedOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
@@ -133,6 +135,7 @@ export const archivedOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
 			status: "archived",
 			...filters,
 		},
+		meta: LIVE_QUERY_META,
 	});
 
 export const canvasOutputLibraryQueryOptions = (workspaceId: string) =>
