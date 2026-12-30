@@ -110,6 +110,7 @@ export function bindingApprovalCard(
 					? webApprovalTitle(request)
 					: null) ??
 				(binding === "connections" ||
+				(binding === "work" && method === "createFactory") ||
 				(binding === "tedi" && method === "call") ||
 				["team", "chat", "sharing"].includes(binding)
 					? stepLabel(binding, method, request).label

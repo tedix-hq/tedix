@@ -505,7 +505,10 @@ export function stepLabel(
 			cancel: "Cancelling a Work item",
 			snoozeRequest: "Snoozing a Work request",
 			createProject: "Creating a project",
-			createFactory: "Creating a factory",
+			createFactory:
+				(input as { dryRun?: unknown } | null)?.dryRun === true
+					? "Previewing a factory without scheduling it"
+					: "Creating a factory",
 			archiveFactory: "Archiving a factory",
 			linkSkill: "Linking a skill",
 			unlinkSkill: "Unlinking a skill",
