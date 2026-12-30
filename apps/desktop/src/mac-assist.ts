@@ -868,17 +868,21 @@ export function createMacAssist(
 			if (typeof id === "string") handoff.show(id);
 		});
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
+		type Preview = Pick<Sequence, "frame" | "width" | "height"> & {
+			task: string;
+		};
 		let prepared:
 			| {
 					id: string;
 					replace: AbortController;
 					front: Promise<Front>;
+					preview: Preview;
 					step: ReturnType<NonNullable<typeof plan>>;
 			  }
 			| undefined;
 		// Only a proposal: planStep checks and offers it like any other.
 		handle("prepareStep", async (value) => {
-			const step = value as { id: string; task: string };
+			const step = value as Preview & { id: string };
 			prepared?.replace.abort();
 			prepared = undefined;
 			const replace = new AbortController();
@@ -898,18 +902,32 @@ export function createMacAssist(
 			)
 				return;
 			const front = input.snapshot(signal, selected);
-			prepared = { id: step.id, replace, front, step: plan(step, signal) };
+			// Speech can finish while the first plan is in flight. Ask for the
+			// same follow-ups as text, but keep the picture they were based on.
+			prepared = {
+				id: step.id,
+				replace,
+				front,
+				preview: step,
+				step: plan(step, signal, false, false, undefined, watching),
+			};
 			front.catch(() => {});
 			prepared.step.catch(() => {});
 		});
 		/** What was planned during the speech, if the same window is in front. */
-		async function usePrepared(id: string | undefined, now: Front) {
+		async function usePrepared(
+			id: string | undefined,
+			now: Front,
+			size: Pick<Preview, "width" | "height">,
+		) {
 			const ready = prepared;
 			prepared = undefined;
 			const front = await ready?.front.catch(() => undefined);
 			if (
 				!ready ||
 				ready.id !== id ||
+				ready.preview.width !== size.width ||
+				ready.preview.height !== size.height ||
 				front?.pid !== now.pid ||
 				front.window !== now.window ||
 				front.bounds !== now.bounds
@@ -917,7 +935,8 @@ export function createMacAssist(
 				ready?.replace.abort();
 				return;
 			}
-			return ready.step.catch(() => undefined);
+			const step = await ready.step.catch(() => undefined);
+			return step && { step, preview: ready.preview };
 		}
 		handle("planStep", async (value) => {
 			const command = value as {
@@ -1247,7 +1266,7 @@ export function createMacAssist(
 			const ready =
 				noteStep || local || namedWindow || queued
 					? undefined
-					: await usePrepared(command.input.prepared, before);
+					: await usePrepared(command.input.prepared, before, seen);
 			if (signal.aborted) return;
 			const remaining =
 				last?.taskId === command.input.taskId ? last.remaining : undefined;
@@ -1272,7 +1291,7 @@ export function createMacAssist(
 						}
 					: (noteStep ??
 						queued?.step ??
-						ready ??
+						ready?.step ??
 						(await plan(
 							background
 								? {
@@ -1564,7 +1583,10 @@ export function createMacAssist(
 			// unnamed target or a switch to another window, where a new look is due.
 			const rest = queued
 				? queued.rest.steps
-				: stepwise && "then" in next && Array.isArray(next.then)
+				: stepwise &&
+					  (!ready || ready.preview.task === command.input.task.trim()) &&
+					  "then" in next &&
+					  Array.isArray(next.then)
 					? followUps(next.action, next.then as SequenceStep[])
 					: [];
 			if (
@@ -1580,7 +1602,7 @@ export function createMacAssist(
 					...(queued?.rest ?? {
 						taskId,
 						revision,
-						frame: seen.frame as string,
+						frame: ready?.preview.frame ?? (seen.frame as string),
 						width: seen.width,
 						height: seen.height,
 					}),
