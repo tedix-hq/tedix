@@ -1,5 +1,6 @@
 import {
 	actions,
+	followUpActions,
 	stepSchema,
 	screenInstructions,
 	screenRequest,
@@ -537,6 +538,8 @@ export function screenPlanner(
 		/** Point at the step for the person, who does it. */
 		show = teach,
 		remember?: ReturnType<typeof recentScreens>,
+		/** Also ask for the few steps that may follow without another look. */
+		sequence = false,
 	) => {
 		const { task, frame, history, width, height } = value as {
 			task: string;
@@ -570,6 +573,7 @@ export function screenPlanner(
 			if (recent.length) context.recent = recent;
 		}
 		const local = "local" in backend ? backend.local : undefined;
+		if (sequence && !show && !look && !local) context.steps = true;
 		// LocalDive's latest-frame loop and MiniSkydive's whole-task check
 		// (agent/prompts.py in each, Apache-2.0), combined in one model call.
 		const acting = local && !show && !look;
@@ -733,6 +737,25 @@ export function screenPlanner(
 						? "invalid: type takes one line of text for one field"
 						: "invalid: that was not a possible action",
 			};
-		return { action, routineEdit: step.routineEdit === true };
+		// Only what was asked for. Ends at the first follow-up that is not valid.
+		const then: { action: Action; routineEdit: boolean }[] = [];
+		for (const item of context.steps && Array.isArray(step.then)
+			? (step.then as Record<string, unknown>[])
+			: []) {
+			const click = item?.action === "click";
+			const follow =
+				followUpActions.includes(item?.action as "click") &&
+				parseAction({
+					action: item.action,
+					x: click ? scale(item.x as number, width) : 0,
+					y: click ? scale(item.y as number, height) : 0,
+					x2: 0,
+					y2: 0,
+					text: item.text,
+				});
+			if (!follow) break;
+			then.push({ action: follow, routineEdit: item.routineEdit === true });
+		}
+		return { action, routineEdit: step.routineEdit === true, then };
 	};
 }

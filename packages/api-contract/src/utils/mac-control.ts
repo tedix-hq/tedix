@@ -24,18 +24,47 @@ export const stepSchema = {
 	required: ["routineEdit", "action", "x", "y", "x2", "y2", "text"],
 	additionalProperties: false,
 };
+/** What may follow an action without another look at the screen. */
+export const followUpActions = ["click", "type", "press"] as const;
+/** At most this many follow-ups count. The Mac drops the rest. */
+export const FOLLOW_UPS = 3;
+/** One action and the few that may follow it. Only asked for with `steps`. */
+export const sequenceSchema = {
+	...stepSchema,
+	properties: {
+		...stepSchema.properties,
+		then: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					routineEdit: { type: "boolean" },
+					action: { type: "string", enum: [...followUpActions] },
+					x: { type: "integer" },
+					y: { type: "integer" },
+					text: { type: "string" },
+				},
+				required: ["routineEdit", "action", "x", "y", "text"],
+				additionalProperties: false,
+			},
+		},
+	},
+	required: [...stepSchema.required, "then"],
+};
 
 export interface ScreenContext {
 	task: string;
 	frame: string;
 	recent?: { frame: string; ageMs: number }[];
+	/** The Mac can check and run a few follow-ups after the first action. */
+	steps?: boolean;
 	history: string[];
 	width: number;
 	height: number;
 	teach: boolean;
 }
 export function screenInstructions(
-	{ teach, width, height }: ScreenContext,
+	{ teach, width, height, steps }: ScreenContext,
 	local = false,
 ) {
 	return (
@@ -49,7 +78,12 @@ export function screenInstructions(
 		width +
 		" by " +
 		height +
-		" screenshot from the upper left. While something moves or is covered and you need its place later, return wait with x,y on it: the person's Mac follows it and tells you where it is. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. To keep keys down during a click or drag, put only them in text, like shift or cmd+shift. For press and hold use hold: x2 is how many milliseconds, at most 10000, and it holds the mouse at x,y or, if text names a key like right or space, that key. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions."
+		" screenshot from the upper left. While something moves or is covered and you need its place later, return wait with x,y on it: the person's Mac follows it and tells you where it is. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. To keep keys down during a click or drag, put only them in text, like shift or cmd+shift. For press and hold use hold: x2 is how many milliseconds, at most 10000, and it holds the mouse at x,y or, if text names a key like right or space, that key. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions." +
+		(steps && !teach
+			? " In then, list up to " +
+				FOLLOW_UPS +
+				" follow-up steps that are certain without seeing the result of the step before: only click, type or press, each with its own routineEdit. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Type and press go to the field the step before chose and use x,y 0. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or moves things, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs."
+			: "")
 	);
 }
 export type ScreenModel = "gpt-6.1-terra" | "gpt-6.3-astra";
@@ -105,7 +139,7 @@ export function screenRequest(
 				type: "json_schema",
 				name: "step",
 				strict: true,
-				schema: stepSchema,
+				schema: context.steps && !context.teach ? sequenceSchema : stepSchema,
 			},
 		},
 	};

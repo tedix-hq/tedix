@@ -82,6 +82,13 @@ line format for a subset of inputs. It cannot launch apps or send input to
 macOS. Compare it separately from the standard single-step planner. A new
 cue can arrive before a sequence finishes.
 
+Desktop itself asks for at most three follow-up steps after an action
+(`src/mac-sequence.ts`): a click, text or a key. Each one runs only right
+after the step before it was delivered, in the same task and window, with
+the same picture where it clicks, and passes the same review rules as a
+single step. Anything else drops the rest and plans from a new picture.
+The replay does not exercise that path.
+
 Use `azure-recall` to exercise the Desktop planner with recent pictures
 and one action per request. Use `azure-history` to combine that same memory
 with experimental sequences. Up to seven earlier pictures from the last

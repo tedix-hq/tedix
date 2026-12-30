@@ -7,7 +7,7 @@ import {
 	savedHidden,
 } from "./mac-screen";
 import type { Area } from "./mac-show";
-import { headingTo, type Heading } from "./mac-picture";
+import { headingTo, type Heading, type Place } from "./mac-picture";
 import type { ModelOffer } from "./mac-assist-ui";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
@@ -57,6 +57,14 @@ import {
 	actionPlaces,
 	describeAction,
 } from "./mac-control";
+import {
+	followUps,
+	nextInSequence,
+	patch,
+	sameTarget,
+	type Sequence,
+	type SequenceStep,
+} from "./mac-sequence";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -70,6 +78,7 @@ import {
 	dialog,
 	globalShortcut,
 	ipcMain,
+	nativeImage,
 	powerMonitor,
 	screen,
 	systemPreferences,
@@ -658,8 +667,23 @@ export function createMacAssist(
 		let observations:
 			| { scope: string; remember: ReturnType<typeof recentScreens> }
 			| undefined;
+		/** Steps the model gave with the last planned one. They wait for it. */
+		let sequence: Sequence | undefined;
+		/** What both pictures show where a waiting click would go. */
+		const sameAt = (planned: string, now: string, place: Place) => {
+			try {
+				const [a, b] = [planned, now].map((frame) => {
+					const image = nativeImage.createFromDataURL(frame);
+					return patch(image.toBitmap(), image.getSize(), place);
+				});
+				return sameTarget(a, b);
+			} catch {
+				return false;
+			}
+		};
 		let actionController = new AbortController();
 		const cancel = () => {
+			sequence = undefined;
 			observations = undefined;
 			writing = undefined;
 			clearInk();
@@ -676,6 +700,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
+			sequence = undefined;
 			observations = undefined;
 			writing = undefined;
 			acting = guiding = false;
@@ -914,6 +939,9 @@ export function createMacAssist(
 			)
 				return;
 			const signal = actionController.signal;
+			// Whatever happens below, the waiting steps run from here or not at all.
+			const waiting = sequence;
+			sequence = undefined;
 			acting = !show;
 			if (show && background)
 				return {
@@ -1090,8 +1118,93 @@ export function createMacAssist(
 						return { message: "done: Already in front." };
 				}
 			}
+			const seen = command.input as unknown as {
+				history: unknown;
+				frame: unknown;
+				width: number;
+				height: number;
+			};
+			const listed =
+				Array.isArray(seen.history) &&
+				seen.history.every((entry) => typeof entry === "string")
+					? (seen.history as string[])
+					: undefined;
+			// Only where the person's own input is noticed between the steps, and
+			// not while the page follows something that moves.
+			const stepwise =
+				!!listed &&
+				typeof seen.frame === "string" &&
+				!job &&
+				!show &&
+				!background &&
+				!note &&
+				!local &&
+				!namedWindow &&
+				watching &&
+				before.window > 0 &&
+				!!eligible(before.bundle) &&
+				!/^(?:Followed “|Lost sight of “)/.test(listed.at(-1) ?? "");
+			let queued:
+				| {
+						step: NonNullable<ReturnType<typeof nextInSequence>>;
+						rest: Sequence;
+						inspected: string;
+				  }
+				| undefined;
+			const turn =
+				waiting && stepwise && !first
+					? nextInSequence(waiting, {
+							taskId: command.input.taskId,
+							revision,
+							time: Date.now(),
+							pid: before.pid,
+							window: before.window,
+							bounds: before.bounds,
+							history: listed,
+							width: seen.width,
+							height: seen.height,
+						})
+					: undefined;
+			if (waiting && turn) {
+				// A new look at the target: the same picture where it clicks, and a
+				// control the helper can name that is not part of a dialog.
+				const placed = selected
+					? windowAction(turn.action, before.rect, display.bounds)
+					: turn.action;
+				const inspected =
+					placed &&
+					(turn.action.action !== "click" ||
+						sameAt(waiting.frame, seen.frame as string, turn.action))
+						? await input
+								.inspect(
+									placed,
+									before.pid,
+									display.id,
+									signal,
+									selected || undefined,
+								)
+								.catch(() => undefined)
+						: undefined;
+				if (signal.aborted) return;
+				const identity = inspected?.split("\n")[0];
+				if (
+					inspected &&
+					identity &&
+					identity !== "unknown" &&
+					!identity.startsWith("dialog:")
+				)
+					queued = {
+						step: turn,
+						inspected,
+						rest: {
+							...waiting,
+							steps: waiting.steps.slice(1),
+							sent: undefined,
+						},
+					};
+			}
 			const ready =
-				noteStep || local || namedWindow
+				noteStep || local || namedWindow || queued
 					? undefined
 					: await usePrepared(command.input.prepared, before);
 			if (signal.aborted) return;
@@ -1115,6 +1228,7 @@ export function createMacAssist(
 							message: "Unsupported command.",
 						}
 					: (noteStep ??
+						queued?.step ??
 						ready ??
 						(await plan(
 							background
@@ -1129,6 +1243,7 @@ export function createMacAssist(
 							false,
 							show,
 							observations?.remember,
+							stepwise,
 						).catch((error: unknown) => ({
 							action: undefined,
 							routineEdit: false,
@@ -1217,16 +1332,18 @@ export function createMacAssist(
 			const inspected =
 				action.action === "open_app"
 					? "launch"
-					: await input
-							.inspect(
-								action,
-								pid,
-								display.id,
-								signal,
-								selected || undefined,
-								background,
-							)
-							.catch(() => undefined);
+					: queued
+						? queued.inspected
+						: await input
+								.inspect(
+									action,
+									pid,
+									display.id,
+									signal,
+									selected || undefined,
+									background,
+								)
+								.catch(() => undefined);
 			const [fingerprint, button] = inspected?.split("\n") ?? [];
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
 				return {
@@ -1364,6 +1481,34 @@ export function createMacAssist(
 				window: routine ? target : 0,
 				taskId,
 			};
+			// What follows waits for this step. Not after a repeat, a dialog, an
+			// unnamed target or a switch to another window, where a new look is due.
+			const rest = queued
+				? queued.rest.steps
+				: stepwise && "then" in next && Array.isArray(next.then)
+					? followUps(next.action, next.then as SequenceStep[])
+					: [];
+			if (
+				rest.length &&
+				!repeated &&
+				!destination &&
+				!launch &&
+				fingerprint !== "unknown" &&
+				!fingerprint.startsWith("dialog:") &&
+				eligible(bundle)
+			)
+				sequence = {
+					...(queued?.rest ?? {
+						taskId,
+						revision,
+						frame: seen.frame as string,
+						width: seen.width,
+						height: seen.height,
+					}),
+					ticket,
+					history: listed!.length,
+					steps: rest,
+				};
 			if (!grant) {
 				acting = false;
 				resize(290);
@@ -1400,6 +1545,7 @@ export function createMacAssist(
 		handle("drop", (ticket) => {
 			if (pending?.ticket !== ticket) return;
 			pending = undefined;
+			sequence = undefined;
 			clearMarkers();
 			resize(68);
 		});
@@ -1411,6 +1557,9 @@ export function createMacAssist(
 				place?: Heading;
 			};
 			const request = pending;
+			// The steps after this one stay only if exactly it is delivered below.
+			const following = sequence?.ticket === ticket ? sequence : undefined;
+			sequence = undefined;
 			if (teach || !request || request.ticket !== ticket)
 				return "No matching request.";
 			pending = undefined;
@@ -1566,6 +1715,24 @@ export function createMacAssist(
 				)
 					grant = request.resume;
 				last = { taskId: request.taskId, action: a };
+				if (
+					following &&
+					!place &&
+					!operation.aborted &&
+					watching &&
+					request.revision === revision
+				)
+					sequence = {
+						...following,
+						sent: {
+							pid: request.pid,
+							window: request.frontWindow,
+							bounds: request.bounds,
+							at: Date.now(),
+							action: a,
+							said,
+						},
+					};
 				if (a.noteBody) return "done: Saved the summary in Notes.";
 				if (request.localCommand)
 					return "done: Requested " + request.localCommand + ".";

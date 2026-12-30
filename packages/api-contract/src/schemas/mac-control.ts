@@ -20,6 +20,7 @@ export const ScreenContextSchema = z.strictObject({
 	height: z.int().min(1).max(1920),
 	history: z.array(z.string().max(5000)).max(24),
 	teach: z.boolean(),
+	steps: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),

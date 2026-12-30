@@ -1,0 +1,155 @@
+/**
+ * A few actions from one look at the screen. The first is planned and checked
+ * like any single step. Each later one waits here until the step before it was
+ * delivered, and is given out only while the task, the window and the picture
+ * where it would click are as the model saw them. Otherwise the rest is dropped
+ * and the next step is planned from a new picture. Nothing here sends input or
+ * decides whether the person has to review a step.
+ */
+import { FOLLOW_UPS } from "@tedix/api-contract/utils/mac-control";
+import { heldKeys, type parseAction } from "./mac-control";
+import { otherContent, type Glance, type Place } from "./mac-picture";
+
+type Action = NonNullable<ReturnType<typeof parseAction>>;
+export type SequenceStep = { action: Action; routineEdit: boolean };
+
+/** The next step has to be asked for this soon after the one before it. */
+const NEXT_WITHIN_MS = 8000;
+const simple = (a: Action) =>
+	["click", "type", "press"].includes(a.action) && !heldKeys(a);
+
+/** The follow-ups that may wait for their turn. Ends at the first that may not. */
+export function followUps(first: Action, then: SequenceStep[]) {
+	const kept: SequenceStep[] = [];
+	if (!simple(first)) return kept;
+	let previous = first;
+	for (const step of then.slice(0, FOLLOW_UPS)) {
+		const a = step.action;
+		// Text twice in a row would go into one field. A place of its own is
+		// for a click only.
+		if (
+			!simple(a) ||
+			(a.action === "type" && previous.action === "type") ||
+			(a.action !== "click" && (a.x || a.y))
+		)
+			break;
+		kept.push(step);
+		previous = a;
+	}
+	return kept;
+}
+
+export type Sequence = {
+	/** Of the request for the step before these. */
+	ticket: string;
+	taskId: string;
+	revision: number;
+	/** The picture the model planned all of them on, and its size. */
+	frame: string;
+	width: number;
+	height: number;
+	/** How many steps the page had listed when that step was planned. */
+	history: number;
+	steps: SequenceStep[];
+	/** The step before was delivered there. Missing: not yet. */
+	sent?: {
+		pid: number;
+		window: number;
+		bounds?: string;
+		at: number;
+		action: Action;
+		/** What its control says now, from the helper. */
+		said: string;
+	};
+};
+
+/**
+ * The step whose turn it is, or nothing when the rest has to be dropped. The
+ * caller still checks its target on the screen and offers it like any other.
+ */
+export function nextInSequence(
+	sequence: Sequence,
+	now: {
+		taskId: string;
+		revision: number;
+		time: number;
+		pid: number;
+		window: number;
+		bounds?: string;
+		history: string[];
+		width: number;
+		height: number;
+	},
+): SequenceStep | undefined {
+	const { sent } = sequence;
+	const step = sequence.steps[0];
+	if (
+		!step ||
+		!sent ||
+		sequence.taskId !== now.taskId ||
+		sequence.revision !== now.revision ||
+		now.time - sent.at > NEXT_WITHIN_MS ||
+		now.time < sent.at ||
+		!now.window ||
+		sent.pid !== now.pid ||
+		sent.window !== now.window ||
+		sent.bounds !== now.bounds ||
+		sequence.width !== now.width ||
+		sequence.height !== now.height ||
+		// Exactly the delivered step was added, and it had an effect.
+		now.history.length !== sequence.history + 1 ||
+		now.history.at(-1)?.endsWith("Nothing changed in the picture.")
+	)
+		return;
+	// Words go where a click put the cursor only if that was a text field.
+	if (
+		step.action.action === "type" &&
+		sent.action.action === "click" &&
+		!/(?: is empty|”) now\.$/.test(sent.said)
+	)
+		return;
+	return step;
+}
+
+/**
+ * What is around one point of a picture, as `mac-picture` cuts it out in the
+ * page: 8 % of the width and half as high, in grey. `pixels` are four bytes
+ * each, blue first, as Electron gives a bitmap.
+ */
+export function patch(
+	pixels: Uint8Array,
+	size: { width: number; height: number },
+	{ x, y }: Place,
+): Glance | undefined {
+	if (
+		size.width < 1 ||
+		size.height < 1 ||
+		pixels.length !== size.width * size.height * 4
+	)
+		return;
+	const width = Math.min(
+		size.width,
+		Math.max(32, Math.round(size.width * 0.08)),
+	);
+	const height = Math.min(size.height, Math.round(width / 2));
+	const edge = (middle: number, part: number, all: number) =>
+		Math.max(0, Math.min(all - part, Math.round(middle - part / 2)));
+	const left = edge((x / 1000) * size.width, width, size.width);
+	const top = edge((y / 1000) * size.height, height, size.height);
+	const light = new Uint8Array(width * height);
+	for (let row = 0; row < height; row++)
+		for (let column = 0; column < width; column++) {
+			const i = ((top + row) * size.width + left + column) * 4;
+			light[row * width + column] =
+				(pixels[i + 2]! * 77 + pixels[i + 1]! * 150 + pixels[i]! * 29) >> 8;
+		}
+	return { width, height, light };
+}
+
+/** The same thing is drawn at this place in both pictures. */
+export function sameTarget(
+	planned: Glance | undefined,
+	now: Glance | undefined,
+) {
+	return !!planned && !!now && !otherContent(planned, now);
+}
