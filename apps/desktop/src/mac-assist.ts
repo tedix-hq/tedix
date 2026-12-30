@@ -1239,6 +1239,7 @@ export function createMacAssist(
 						)
 					: undefined;
 			const routine =
+				!fingerprint.startsWith("dialog:") &&
 				!background &&
 				watching &&
 				fingerprint !== "unknown" &&

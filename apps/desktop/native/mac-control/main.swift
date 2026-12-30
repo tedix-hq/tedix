@@ -384,6 +384,31 @@ func controlName(_ node: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef
     return clean(read(label as! AXUIElement, kAXValueAttribute)) ?? clean(read(label as! AXUIElement, kAXTitleAttribute))
 }
 
+// A model label is not evidence of what will receive input. Check the
+// native container on inspection and again when delivering the action.
+func isDialog(_ element: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> Bool {
+    func modal(_ window: AXUIElement) -> Bool {
+        let role = read(window, kAXRoleAttribute) as? String
+        let subrole = read(window, kAXSubroleAttribute) as? String ?? ""
+        if subrole == "AXSystemDialog" { fail("System permissions require the person") }
+        return role == "AXSheet" || subrole == "AXDialog" || subrole == "AXAlert" ||
+            read(window, kAXModalAttribute) as? Bool == true
+    }
+    for key in [kAXTopLevelUIElementAttribute, kAXWindowAttribute] {
+        guard let owner = read(element, key), CFGetTypeID(owner) == AXUIElementGetTypeID() else { continue }
+        return modal(owner as! AXUIElement)
+    }
+    return modal(element)
+}
+
+func checkPermissionButton(_ name: String) {
+    if name.trimmingCharacters(in: .whitespacesAndNewlines).range(
+        of: #"^(allow( once| always| access)?|always allow|don['’]?t allow|deny|erlauben|nicht erlauben|immer erlauben|permitir|no permitir|autoriser|ne pas autoriser)$"#,
+        options: [.regularExpression, .caseInsensitive]) != nil {
+        fail("Permission requires the person")
+    }
+}
+
 /// What the control says now. The mouse pointer often covers a checkbox that
 /// was just clicked, so the next picture does not show it.
 func outcome(_ r: Request) -> String? {
@@ -451,6 +476,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
         // Keep cross-app planning possible, but never perform the foreign click.
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
     }
+    let dialog = isDialog(hit, read)
     if request.noteBody == true {
         guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
               read(hit, kAXRoleAttribute) as? String == kAXTextAreaRole,
@@ -464,9 +490,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
            let role = read(current, kAXRoleAttribute) as? String,
            [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole].contains(role),
            let name = controlName(current, read), name.count <= 80 {
-            if ["allow", "don’t allow", "don't allow", "allow once", "erlauben", "nicht erlauben"].contains(name.lowercased()) {
-                fail("Permission requires the person")
-            }
+            checkPermissionButton(name)
             label = name
             parts.append(name)
         }
@@ -484,7 +508,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
         guard let parent = read(current,kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
         current = parent as! AXUIElement
     }
-    return Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
+    return (dialog ? "dialog:" : "") + Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
 }
 /// Apps built on Chromium describe their controls only some time after someone
 /// asked. Ask before the model plans, so that most of it is over by then.
@@ -573,6 +597,10 @@ if CommandLine.arguments.last == "front" {
 }
 guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
       CGDisplayIsActive(r.display) != 0, AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
+if let bundle = NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier?.lowercased(),
+   ["com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.coreauthui", "com.apple.security.authorizationhost"].contains(bundle) {
+    fail("System permissions require the person")
+}
 // Let an in-flight key or button release finish when the session stops.
 var cancelled: sig_atomic_t = 0
 signal(SIGTERM) { _ in cancelled = 1 }
@@ -604,6 +632,7 @@ if r.background == true {
           let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
     let candidates = owned.filter { axFrame($0) == frame }
     guard candidates.count == 1, let window = candidates.first else { fail("Ambiguous window") }
+    if isDialog(window, read) { fail("Handle the dialog yourself") }
     // Safari can send AXValue to a different, focused field and discard a drag.
     // A read after the write is too late. Keep these actions in the foreground
     // for Safari and unverified web views. AXPress still targets the button.
@@ -719,6 +748,7 @@ if r.background == true {
                       name.range(of: "password|passwort|passcode|secret|one.time.code|pin code", options: [.regularExpression, .caseInsensitive]) == nil,
                       emptyWritableField() else { break }
             } else {
+                checkPermissionButton(name)
                 var names: CFArray?
                 guard AXUIElementCopyActionNames(node, &names) == .success,
                       (names as? [String])?.contains(kAXPressAction) == true else { break }
