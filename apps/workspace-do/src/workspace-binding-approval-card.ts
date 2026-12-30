@@ -1,5 +1,5 @@
 import { chatScheduleWords } from "@tedix/api-contract/utils/chat-schedule-time";
-import { firstRun } from "./chat-schedules";
+import { firstRun, scheduleInput } from "./chat-schedules";
 import {
 	APPROVAL_MODE_TEXT,
 	type ActionClass,
@@ -38,20 +38,16 @@ function scheduleSentence(
 	timeZone: string | null,
 ): string {
 	if (method !== "scheduleTask" && method !== "remind") return "";
-	const { text, delayMinutes, at, repeatMinutes } = (request ?? {}) as {
-		text?: unknown;
-		delayMinutes?: number;
-		at?: string;
-		repeatMinutes?: number;
-	};
-	const task = String(text).trim();
+	const parsed = scheduleInput.safeParse(request);
+	if (!parsed.success) return "";
+	const { text: task, ...timing } = parsed.data;
 	const now = Date.now();
 	let when: string;
 	try {
 		when = chatScheduleWords(
 			{
-				at: firstRun({ delayMinutes, at, repeatMinutes }, timeZone, now),
-				repeatMinutes,
+				...timing,
+				at: firstRun(timing, timeZone, now),
 				timeZone: timeZone ?? undefined,
 			},
 			now,

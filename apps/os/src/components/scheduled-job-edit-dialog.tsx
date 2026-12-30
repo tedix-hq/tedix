@@ -3,6 +3,12 @@ import {
 	UpdateOsTediScheduleInputSchema,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
+import {
+	ChatScheduleRepeatFields,
+	chatRepeatDraft,
+	chatRepeatEdit,
+	chatRepeatTimeZone,
+} from "@/components/chat-schedule-repeat-fields";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -23,6 +29,7 @@ import type {
 function readChanges(
 	row: ScheduledJob,
 	form: FormData,
+	repeat: ReturnType<typeof chatRepeatDraft> | null,
 ): ScheduledJobChange | null {
 	const text = (field: string) => String(form.get(field) ?? "").trim();
 	const edited = (field: string, original: string) => {
@@ -35,14 +42,16 @@ function readChanges(
 
 	if (row.kind === "chat") {
 		const next = edited("message", row.name);
-		if (next === undefined && !repeatChanged) return null;
+		const timing = repeat ? chatRepeatEdit(row, repeat) : {};
+		if (!timing) throw new Error("Check the repeat fields.");
+		if (next === undefined && Object.keys(timing).length === 0) return null;
 		const { change } = UpdateOsChatScheduleInputSchema.parse({
 			workspaceId: row.workspaceId,
 			id: row.id,
 			change: {
 				action: "edit",
 				...(next !== undefined ? { text: next } : {}),
-				...(repeatChanged ? { repeatMinutes } : {}),
+				...timing,
 			},
 		});
 		return change.action === "edit" ? { row, change } : null;
@@ -81,6 +90,11 @@ export function ScheduledJobEditDialog({
 	onSave: (change: ScheduledJobChange) => void;
 }) {
 	const [invalid, setInvalid] = useState(false);
+	const [repeat, setRepeat] = useState(() =>
+		row.kind === "chat" && (row.calendarRepeat || row.repeatMinutes !== null)
+			? chatRepeatDraft(row)
+			: null,
+	);
 	return (
 		<Dialog open onOpenChange={(open) => !open && !changing && onClose()}>
 			<DialogContent>
@@ -95,7 +109,11 @@ export function ScheduledJobEditDialog({
 						if (changing) return;
 						let change: ScheduledJobChange | null;
 						try {
-							change = readChanges(row, new FormData(event.currentTarget));
+							change = readChanges(
+								row,
+								new FormData(event.currentTarget),
+								repeat,
+							);
 						} catch {
 							setInvalid(true);
 							return;
@@ -125,7 +143,15 @@ export function ScheduledJobEditDialog({
 							defaultValue={row.kind === "chat" ? row.name : row.edit?.message}
 						/>
 					</label>
-					{row.kind === "tedi" && row.cron ? (
+					{row.kind === "chat" ? (
+						repeat && (
+							<ChatScheduleRepeatFields
+								value={repeat}
+								timeZone={chatRepeatTimeZone(row)}
+								onChange={setRepeat}
+							/>
+						)
+					) : row.cron ? (
 						<>
 							<label className="grid gap-1">
 								Cron expression
@@ -154,8 +180,8 @@ export function ScheduledJobEditDialog({
 								type="number"
 								required
 								min={1}
-								max={row.kind === "chat" ? 525600 : 43200}
-								step={row.kind === "chat" ? 1 : "any"}
+								max={43200}
+								step="any"
 								defaultValue={row.repeatMinutes}
 							/>
 						</label>

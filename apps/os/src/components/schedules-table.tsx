@@ -15,7 +15,10 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
-import { repeatPhrase } from "@tedix/api-contract/utils/chat-schedule-time";
+import {
+	calendarRepeatPhrase,
+	repeatPhrase,
+} from "@tedix/api-contract/utils/chat-schedule-time";
 import { scheduleInWords, scheduleText } from "@/lib/skill-schedule-words";
 import { repeatText } from "@tedix/api-contract/utils/task-repeat";
 import { formatDateTime } from "@/lib/time";
@@ -72,12 +75,13 @@ function eventDriven(row: OsScheduleRow) {
 	return row.kind === "event" || (row.kind === "app" && row.cron === null);
 }
 
-function ScheduleTime({ at }: { at: string }) {
+function ScheduleTime({ at, timeZone }: { at: string; timeZone?: string }) {
 	return (
 		<time dateTime={at}>
 			{formatDateTime(new Date(at), {
 				dateStyle: "medium",
 				timeStyle: "short",
+				...(timeZone && { timeZone }),
 			})}
 		</time>
 	);
@@ -129,10 +133,14 @@ function taskRepeatText(row: Extract<OsScheduleRow, { kind: "task" }>) {
 function runsText(row: OsScheduleRow, viewerZone: string) {
 	if (row.kind === "task") return taskRepeatText(row);
 	if (eventDriven(row)) return "When an event arrives";
+	if (row.kind === "chat" && row.calendarRepeat)
+		return calendarRepeatPhrase(row.calendarRepeat);
 	if (!row.cron?.trim()) {
 		if (row.kind !== "chat" && row.kind !== "tedi") return "—";
 		const next = row.nextRunAt ? Date.parse(row.nextRunAt) : null;
-		return repeatPhrase(row.repeatMinutes, next, viewerZone) ?? "Once";
+		const timeZone =
+			row.kind === "chat" ? (row.timeZone ?? viewerZone) : viewerZone;
+		return repeatPhrase(row.repeatMinutes, next, timeZone) ?? "Once";
 	}
 	if (row.kind === "tedi" && row.timeZone) {
 		// The expression already holds the local time of its own zone.
@@ -229,6 +237,7 @@ export function SchedulesTable({
 										scheduleKinds[row.kind],
 										row.kind === "skill" ? null : row.source,
 										row.kind === "event" ? row.filter : null,
+										row.kind === "chat" ? row.timeZone : null,
 									]
 										.filter(Boolean)
 										.join(" · ")}
@@ -253,7 +262,10 @@ export function SchedulesTable({
 									"No due date"
 								)
 							) : row.nextRunAt ? (
-								<ScheduleTime at={row.nextRunAt} />
+								<ScheduleTime
+									at={row.nextRunAt}
+									timeZone={row.kind === "chat" ? row.timeZone : undefined}
+								/>
 							) : eventDriven(row) ? (
 								"On the next event"
 							) : (

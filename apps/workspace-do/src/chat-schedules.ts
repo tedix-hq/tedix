@@ -1,8 +1,15 @@
 import {
 	atLocalClock,
+	localClock,
+	nextCalendarRun,
 	nextRunAfter,
 } from "@tedix/api-contract/utils/chat-schedule-time";
-import type { OsChatScheduleRun } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import {
+	ChatCalendarRepeatSchema,
+	chatScheduleEditFields,
+	type ChatCalendarRepeat,
+	type OsChatScheduleRun,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { privateMemoryReader } from "./workspace-private-memory";
 import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
@@ -13,19 +20,29 @@ import { plainTurnError, turnFailure } from "./turn-failure";
 export const PRIVATE_TASK_NOTICE =
 	"Background tasks cannot read this chat because it contains private organization memory. Schedule the task in a new chat. Reminders still work here.";
 const MINUTE = 60_000;
+const DAY = 86_400_000;
 const MAX_ACTIVE_SCHEDULES = 50;
 const minutes = z.int().min(1).max(525_600);
 const clock = z.iso.datetime({ local: true, precision: -1 });
-const scheduleInput = z
+export const scheduleInput = z
 	.strictObject({
 		text: z.string().trim().min(1).max(2_000),
 		delayMinutes: minutes.optional(),
 		at: clock.optional(),
 		repeatMinutes: minutes.optional(),
+		calendarRepeat: ChatCalendarRepeatSchema.optional(),
 	})
 	.refine(
-		(input) => (input.delayMinutes === undefined) !== (input.at === undefined),
-		"Give either delayMinutes or at, such as 2027-01-04T09:00.",
+		(input) =>
+			[input.delayMinutes, input.at, input.calendarRepeat].filter(
+				(value) => value !== undefined,
+			).length === 1,
+		"Give one of delayMinutes, at (such as 2027-01-04T09:00), or calendarRepeat.",
+	)
+	.refine(
+		(input) =>
+			input.calendarRepeat === undefined || input.repeatMinutes === undefined,
+		"Give calendarRepeat or repeatMinutes, not both.",
 	);
 const idInput = z.strictObject({ id: z.uuid() });
 const runNowInput = idInput.extend({
@@ -33,22 +50,22 @@ const runNowInput = idInput.extend({
 });
 const updateInput = idInput
 	.extend({
-		text: scheduleInput.shape.text.optional(),
+		...chatScheduleEditFields,
 		delayMinutes: minutes.optional(),
 		at: clock.optional(),
-		repeatMinutes: minutes.optional(),
 	})
 	.refine(
-		(input) => input.delayMinutes === undefined || input.at === undefined,
-		"Give either delayMinutes or at, not both.",
+		(input) =>
+			[input.delayMinutes, input.at, input.time, input.calendarRepeat].filter(
+				(value) => value !== undefined,
+			).length <= 1 &&
+			(input.calendarRepeat === undefined || input.repeatMinutes === undefined),
+		"Give one way to set the time. Do not combine calendarRepeat with repeatMinutes.",
 	)
 	.refine(
-		(input) =>
-			input.text !== undefined ||
-			input.delayMinutes !== undefined ||
-			input.at !== undefined ||
-			input.repeatMinutes !== undefined,
-		"Give the text, delayMinutes, at or repeatMinutes to change.",
+		({ id: _, ...fields }) =>
+			Object.values(fields).some((value) => value !== undefined),
+		"Give the text or timing to change.",
 	);
 
 export interface ChatScheduleRow {
@@ -58,6 +75,7 @@ export interface ChatScheduleRow {
 	kind: "reminder" | "task";
 	text: string;
 	repeat_ms: number;
+	calendar_repeat: string | null;
 	due_at: number;
 	/** The tedi that set it and answers its task; null is the workspace agent. */
 	tedi_id: string | null;
@@ -101,10 +119,10 @@ export function pastScheduleRuns(
 	storage: WorkspaceStorage,
 	schedule: Pick<
 		ChatScheduleRow,
-		"id" | "conversation_id" | "kind" | "repeat_ms"
+		"id" | "conversation_id" | "kind" | "repeat_ms" | "calendar_repeat"
 	>,
 ): OsChatScheduleRun[] | undefined {
-	if (schedule.kind !== "task" || !schedule.repeat_ms) return undefined;
+	if (schedule.kind !== "task" || !isRepeating(schedule)) return undefined;
 	const prefix = scheduleTurnPrefix(schedule.id);
 	// The suffix is a numeric due time. An indexed range avoids workerd's
 	// short LIKE/GLOB pattern limit.
@@ -134,16 +152,24 @@ export function pastScheduleRuns(
 		}));
 }
 
+function isRepeating(
+	row: Pick<ChatScheduleRow, "repeat_ms" | "calendar_repeat">,
+) {
+	return row.repeat_ms > 0 || row.calendar_repeat !== null;
+}
+
 /** The time zone of the person's browser when they last wrote here. */
 export const personTimeZoneKey = (actorId: string) =>
 	`person-time-zone:${actorId}`;
 
 /** When a request asks to run first. One-time runs in the past are refused. */
 export function firstRun(
-	input: { delayMinutes?: number; at?: string; repeatMinutes?: number },
+	input: Omit<z.infer<typeof scheduleInput>, "text">,
 	timeZone: string | null,
 	now: number,
 ): number {
+	if (input.calendarRepeat)
+		return nextCalendarRun(input.calendarRepeat, timeZone ?? "UTC", now);
 	if (input.at === undefined) return now + (input.delayMinutes ?? 0) * MINUTE;
 	const at = atLocalClock(input.at, timeZone ?? "UTC");
 	if (at > now) return at;
@@ -153,6 +179,38 @@ export function firstRun(
 		{ dueAt: at, repeatMs: input.repeatMinutes * MINUTE, timeZone },
 		now,
 	);
+}
+
+export function readCalendarRepeat(
+	row: Pick<ChatScheduleRow, "calendar_repeat">,
+) {
+	return row.calendar_repeat
+		? ChatCalendarRepeatSchema.parse(JSON.parse(row.calendar_repeat))
+		: null;
+}
+
+export function nextChatScheduleRun(
+	row: ChatScheduleRow,
+	now: number,
+): number | null {
+	const calendar = readCalendarRepeat(row);
+	if (calendar) return nextCalendarRun(calendar, row.time_zone ?? "UTC", now);
+	return row.repeat_ms > 0
+		? nextRunAfter(
+				{ dueAt: row.due_at, repeatMs: row.repeat_ms, timeZone: row.time_zone },
+				now,
+			)
+		: null;
+}
+
+/** Negative values reserve retry keys for calendar rules in the existing delay column. */
+function calendarRetryKey(repeat: ChatCalendarRepeat): number {
+	const [hour, minute] = repeat.time.split(":").map(Number);
+	const day =
+		repeat.frequency === "weekly"
+			? repeat.days.reduce((mask, day) => mask | (1 << day), 0)
+			: 128 + repeat.day;
+	return -(day * 1440 + hour! * 60 + minute!);
 }
 
 export function chatSchedules(
@@ -175,12 +233,13 @@ export function chatSchedules(
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
 		checkTask(kind);
 		const request = parseInput(scheduleInput, input);
-		const { text } = request;
-		const zone = timeZone();
+		const { text, calendarRepeat } = request;
+		const zone = timeZone() ?? (calendarRepeat ? "UTC" : null);
 		const dueAt = firstRun(request, zone, Date.now());
-		// A retry of the same request must find its row: a named time is the same.
-		const delay =
-			request.delayMinutes === undefined
+		// A calendar retry uses the rule itself; the next date can move while it waits.
+		const delay = calendarRepeat
+			? calendarRetryKey(calendarRepeat)
+			: request.delayMinutes === undefined
 				? dueAt
 				: request.delayMinutes * MINUTE;
 		const repeat = (request.repeatMinutes ?? 0) * MINUTE;
@@ -214,8 +273,8 @@ export function chatSchedules(
 		checkCapacity();
 		const [row] = storage.exec<{ id: string; due_at: number }>(
 			`INSERT INTO chat_schedules
-			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (source_turn_id, kind, text, delay_ms, repeat_ms)
 			 DO UPDATE SET id = id RETURNING id, due_at`,
 			crypto.randomUUID(),
@@ -229,6 +288,7 @@ export function chatSchedules(
 			dueAt,
 			turn.tediId,
 			zone,
+			calendarRepeat ? JSON.stringify(calendarRepeat) : null,
 		);
 		return { id: row!.id, nextAt: new Date(row!.due_at).toISOString() };
 	}
@@ -255,7 +315,12 @@ export function chatSchedules(
 		row: ChatScheduleRow,
 		change: Pick<
 			ChatScheduleRow,
-			"text" | "repeat_ms" | "due_at" | "paused" | "time_zone"
+			| "text"
+			| "repeat_ms"
+			| "calendar_repeat"
+			| "due_at"
+			| "paused"
+			| "time_zone"
 		>,
 	) {
 		if (!change.paused) {
@@ -265,9 +330,10 @@ export function chatSchedules(
 		// The row may have been cancelled while the alarm was being armed.
 		own(row.id);
 		storage.run(
-			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, due_at = ?, paused = ?, time_zone = ? WHERE id = ?",
+			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, calendar_repeat = ?, due_at = ?, paused = ?, time_zone = ? WHERE id = ?",
 			change.text,
 			change.repeat_ms,
+			change.calendar_repeat,
 			change.due_at,
 			change.paused,
 			change.time_zone,
@@ -283,26 +349,59 @@ export function chatSchedules(
 		updateSchedule: async (input: unknown) => {
 			const { id, text, ...time } = parseInput(updateInput, input);
 			const row = own(id);
-			const repeat_ms = time.repeatMinutes
-				? time.repeatMinutes * MINUTE
-				: row.repeat_ms;
+			const calendar =
+				time.calendarRepeat ??
+				(time.repeatMinutes === undefined ? readCalendarRepeat(row) : null);
+			const repeat_ms = calendar
+				? 0
+				: (time.repeatMinutes ?? row.repeat_ms / MINUTE) * MINUTE;
 			const named = time.delayMinutes !== undefined || time.at !== undefined;
-			const zone = named ? timeZone() : row.time_zone;
+			const zone = named ? timeZone() : (row.time_zone ?? timeZone() ?? "UTC");
+			const now = Date.now();
+			if (calendar && named)
+				throw new CallNotApplied(
+					"Use calendarRepeat to change a calendar schedule.",
+				);
+			if (time.time && (calendar || repeat_ms === 0 || repeat_ms % DAY !== 0))
+				throw new CallNotApplied(
+					"Use time only for an interval in whole days. For a calendar schedule, give calendarRepeat.",
+				);
+			let at = time.at;
+			if (time.time) {
+				const localDate = localClock(
+					time.repeatMinutes ? now : row.due_at,
+					zone ?? "UTC",
+				).slice(0, 10);
+				const date = time.repeatMinutes
+					? new Date(Date.parse(localDate) + repeat_ms)
+							.toISOString()
+							.slice(0, 10)
+					: localDate;
+				at = `${date}T${time.time}`;
+			}
 			return save(row, {
 				text: text ?? row.text,
 				repeat_ms,
+				calendar_repeat: calendar ? JSON.stringify(calendar) : null,
 				// A new interval counts from now unless the next run was named.
-				due_at: named
-					? firstRun(
-							{ ...time, repeatMinutes: repeat_ms / MINUTE },
-							zone,
-							Date.now(),
-						)
-					: time.repeatMinutes
-						? Date.now() + repeat_ms
-						: row.due_at,
+				due_at: time.calendarRepeat
+					? nextCalendarRun(time.calendarRepeat, zone ?? "UTC", now)
+					: named || time.time
+						? firstRun(
+								{
+									delayMinutes: time.delayMinutes,
+									at,
+									repeatMinutes: repeat_ms / MINUTE,
+								},
+								zone,
+								now,
+							)
+						: time.repeatMinutes
+							? now + repeat_ms
+							: row.due_at,
 				paused: row.paused,
-				time_zone: zone,
+				time_zone:
+					named || time.time || time.calendarRepeat ? zone : row.time_zone,
 			});
 		},
 		pauseSchedule: (input: unknown) => {
@@ -316,16 +415,7 @@ export function chatSchedules(
 			const due_at =
 				!row.paused || row.due_at > now
 					? row.due_at
-					: row.repeat_ms
-						? nextRunAfter(
-								{
-									dueAt: row.due_at,
-									repeatMs: row.repeat_ms,
-									timeZone: row.time_zone,
-								},
-								now,
-							)
-						: now;
+					: (nextChatScheduleRun(row, now) ?? now);
 			return save(row, { ...row, due_at, paused: 0 });
 		},
 		runScheduleNow: async (input: unknown) => {
@@ -336,7 +426,7 @@ export function chatSchedules(
 			if (
 				failedTurnId &&
 				(row.kind !== "task" ||
-					!row.repeat_ms ||
+					!isRepeating(row) ||
 					!failedTurnId.startsWith(scheduleTurnPrefix(id)) ||
 					!storage.exec(
 						`SELECT turn_id FROM turns WHERE turn_id = ? AND conversation_id = ?
@@ -373,7 +463,7 @@ export function chatSchedules(
 		listSchedules: () =>
 			storage
 				.exec<ChatScheduleRow>(
-					`SELECT id, conversation_id, kind, text, due_at, repeat_ms, paused FROM chat_schedules
+					`SELECT id, conversation_id, kind, text, due_at, repeat_ms, calendar_repeat, time_zone, paused FROM chat_schedules
 					 WHERE conversation_id = ? AND actor_id = ? ORDER BY due_at LIMIT ?`,
 					turn.conversationId,
 					turn.actorId,
@@ -386,6 +476,8 @@ export function chatSchedules(
 					nextAt: row.paused ? null : new Date(row.due_at).toISOString(),
 					paused: Boolean(row.paused),
 					repeatMinutes: row.repeat_ms ? row.repeat_ms / MINUTE : null,
+					calendarRepeat: readCalendarRepeat(row),
+					timeZone: row.time_zone,
 					pastRuns: pastScheduleRuns(storage, row)?.map((run) => ({
 						...run,
 						answerHref: turn.workspaceId

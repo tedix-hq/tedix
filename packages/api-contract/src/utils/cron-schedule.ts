@@ -113,7 +113,10 @@ export function skillScheduleFiresDaily(
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-function nextLocalFireAt(start: number, runsAt: WorkspaceSkillRunsAt): string {
+export function nextLocalScheduleFireAt(
+	start: number,
+	runsAt: WorkspaceSkillRunsAt & { dayOfMonth?: number },
+): number {
 	if (!Number.isFinite(start)) throw new Error("invalid start time");
 	const formatter = new Intl.DateTimeFormat("en-GB", {
 		timeZone: runsAt.timeZone,
@@ -141,9 +144,19 @@ function nextLocalFireAt(start: number, runsAt: WorkspaceSkillRunsAt): string {
 	const firstDay = runsAt.startDate
 		? Math.max(today, Date.parse(`${runsAt.startDate}T00:00:00Z`))
 		: today;
-	// Look beyond one week so a weekly slot can survive a skipped civil date.
-	for (let day = firstDay; day <= firstDay + 14 * DAY_MS; day += DAY_MS) {
-		if (runsAt.days && !runsAt.days.includes(new Date(day).getUTCDay()))
+	// Leave room for short months and for a civil date skipped by a zone change.
+	const lookahead = runsAt.dayOfMonth === undefined ? 14 : 120;
+	for (
+		let day = firstDay;
+		day <= firstDay + lookahead * DAY_MS;
+		day += DAY_MS
+	) {
+		const date = new Date(day);
+		if (
+			(runsAt.days && !runsAt.days.includes(date.getUTCDay())) ||
+			(runsAt.dayOfMonth !== undefined &&
+				date.getUTCDate() !== runsAt.dayOfMonth)
+		)
 			continue;
 		// Sample on both sides of the local date to get the offsets at a transition.
 		const offsets = new Set(
@@ -173,9 +186,9 @@ function nextLocalFireAt(start: number, runsAt: WorkspaceSkillRunsAt): string {
 			}
 			if (fire !== undefined && fire > start) next = Math.min(next, fire);
 		}
-		if (Number.isFinite(next)) return new Date(next).toISOString();
+		if (Number.isFinite(next)) return next;
 	}
-	throw new Error("local schedule has no fire within two weeks");
+	throw new Error("local schedule has no upcoming run");
 }
 
 export function nextSkillScheduleFireAt(
@@ -183,7 +196,10 @@ export function nextSkillScheduleFireAt(
 	after: Date | string | number,
 	runsAt?: WorkspaceSkillRunsAt | null,
 ): string {
-	if (runsAt) return nextLocalFireAt(new Date(after).getTime(), runsAt);
+	if (runsAt)
+		return new Date(
+			nextLocalScheduleFireAt(new Date(after).getTime(), runsAt),
+		).toISOString();
 	const parsed = parseCron(cron);
 	const start = new Date(after);
 	if (!Number.isFinite(start.getTime())) throw new Error("invalid start time");

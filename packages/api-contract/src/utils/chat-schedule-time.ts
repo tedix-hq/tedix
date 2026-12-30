@@ -1,6 +1,50 @@
+import type { ChatCalendarRepeat } from "../schemas/os-workspace-schedules";
+import { nextLocalScheduleFireAt } from "./cron-schedule";
+
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
+
+export const CHAT_SCHEDULE_DAYS = [
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday",
+] as const;
+export const CHAT_SCHEDULE_WEEKDAYS = [1, 2, 3, 4, 5] as const;
+
+export function nextCalendarRun(
+	repeat: ChatCalendarRepeat,
+	timeZone: string,
+	now: number,
+): number {
+	return nextLocalScheduleFireAt(now, {
+		timeZone,
+		times: [repeat.time],
+		...(repeat.frequency === "weekly"
+			? { days: repeat.days }
+			: { dayOfMonth: repeat.day }),
+	});
+}
+
+export function calendarRepeatPhrase(repeat: ChatCalendarRepeat): string {
+	const time = repeat.time.replace(/^0/, "");
+	if (repeat.frequency === "monthly") {
+		const day = repeat.day;
+		const suffix = ["th", "st", "nd", "rd"][day % 10] ?? "th";
+		return `On the ${day}${day >= 11 && day <= 13 ? "th" : suffix} of each month at ${time}`;
+	}
+	const days = [...repeat.days].sort((a, b) => a - b);
+	if (days.length === 7) return `Every day at ${time}`;
+	if (days.join() === CHAT_SCHEDULE_WEEKDAYS.join())
+		return `Every weekday at ${time}`;
+	const names = days.map((day) => CHAT_SCHEDULE_DAYS[day]!);
+	const joined = new Intl.ListFormat("en-GB").format(names);
+	return `Every ${joined} at ${time}`;
+}
 
 /** The wall clock in a time zone, as YYYY-MM-DDTHH:mm. */
 export function localClock(at: number, timeZone: string): string {
@@ -89,15 +133,28 @@ export function repeatPhrase(
 
 /** "Every Monday at 9:00, first time on 4 January" or "On Monday 4 January at 9:00". */
 export function chatScheduleWords(
-	schedule: { at: number; repeatMinutes?: number; timeZone?: string },
+	schedule: {
+		at: number;
+		repeatMinutes?: number;
+		calendarRepeat?: ChatCalendarRepeat;
+		timeZone?: string;
+	},
 	now: number,
 ): string {
-	const { at, repeatMinutes } = schedule;
+	const { at, repeatMinutes, calendarRepeat } = schedule;
 	const timeZone = schedule.timeZone ?? "UTC";
 	const wait = Math.max(1, Math.round((at - now) / MINUTE));
 	const zone = schedule.timeZone ? "" : " (UTC)";
 	const soon =
 		wait < 60 ? `in ${wait} ${wait === 1 ? "minute" : "minutes"}` : null;
+	if (calendarRepeat) {
+		const actualTime = clockTime(at, timeZone);
+		const first =
+			actualTime === calendarRepeat.time.replace(/^0/, "")
+				? ""
+				: ` at ${actualTime}`;
+		return `${calendarRepeatPhrase(calendarRepeat)} (${timeZone}), first time on ${dayName(at, timeZone, now, false)}${first}`;
+	}
 	const repeat = repeatPhrase(repeatMinutes, at, timeZone);
 	if (!repeat)
 		return soon

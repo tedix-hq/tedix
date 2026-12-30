@@ -1,0 +1,211 @@
+import {
+	ChatCalendarRepeatSchema,
+	chatScheduleEditFields,
+	type OsChatSchedule,
+	type OsChatScheduleChange,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import {
+	CHAT_SCHEDULE_DAYS,
+	CHAT_SCHEDULE_WEEKDAYS,
+	localClock,
+} from "@tedix/api-contract/utils/chat-schedule-time";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { Input } from "@/components/kumo/input";
+import { KumoSelect } from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
+import { osTimeZone } from "@/lib/format";
+
+const units = { minute: 1, hour: 60, day: 1_440 } as const;
+const unitsLabels = { minute: "minutes", hour: "hours", day: "days" };
+const modes = {
+	interval: "Every N minutes, hours or days",
+	weekly: "Days of the week",
+	monthly: "Day of the month",
+};
+type RepeatDraft = {
+	mode: keyof typeof modes;
+	every: string;
+	unit: keyof typeof units;
+	days: number[];
+	day: string;
+	time: string;
+};
+type Timings = Omit<
+	Extract<OsChatScheduleChange, { action: "edit" }>,
+	"action" | "text"
+>;
+type RepeatSchedule = Pick<
+	OsChatSchedule,
+	"repeatMinutes" | "calendarRepeat" | "timeZone" | "scheduledAt" | "nextRunAt"
+>;
+
+export function chatRepeatTimeZone(item: RepeatSchedule): string {
+	return (
+		item.timeZone ??
+		(item.calendarRepeat
+			? "UTC"
+			: (osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone))
+	);
+}
+
+export function chatRepeatDraft(item: RepeatSchedule): RepeatDraft {
+	const minutes = item.repeatMinutes ?? 60;
+	const unit =
+		minutes % units.day === 0
+			? "day"
+			: minutes % units.hour === 0
+				? "hour"
+				: "minute";
+	const calendar = item.calendarRepeat;
+	const at = item.scheduledAt ?? item.nextRunAt;
+	return {
+		mode: calendar?.frequency ?? "interval",
+		every: String(minutes / units[unit]),
+		unit,
+		days:
+			calendar?.frequency === "weekly"
+				? [...calendar.days].sort((a, b) => a - b)
+				: [...CHAT_SCHEDULE_WEEKDAYS],
+		day: calendar?.frequency === "monthly" ? String(calendar.day) : "1",
+		time:
+			calendar?.time ??
+			(at && unit === "day"
+				? localClock(Date.parse(at), chatRepeatTimeZone(item)).slice(11)
+				: "09:00"),
+	};
+}
+
+export function chatRepeatEdit(
+	item: RepeatSchedule,
+	draft: RepeatDraft,
+): Timings | null {
+	if (!item.calendarRepeat && item.repeatMinutes === null) return {};
+	if (draft.mode !== "interval") {
+		const calendar = ChatCalendarRepeatSchema.safeParse(
+			draft.mode === "weekly"
+				? { frequency: "weekly", time: draft.time, days: draft.days }
+				: { frequency: "monthly", time: draft.time, day: Number(draft.day) },
+		);
+		if (!calendar.success) return null;
+		const start = chatRepeatDraft(item);
+		const unchanged =
+			start.mode === draft.mode &&
+			start.time === draft.time &&
+			(draft.mode === "weekly"
+				? start.days.join() === draft.days.join()
+				: start.day === draft.day);
+		return unchanged ? {} : { calendarRepeat: calendar.data };
+	}
+	const repeatMinutes = Number(draft.every) * units[draft.unit];
+	if (!chatScheduleEditFields.repeatMinutes.safeParse(repeatMinutes).success)
+		return null;
+	const intervalChanged = repeatMinutes !== item.repeatMinutes;
+	const timeChanged =
+		draft.unit === "day" &&
+		(intervalChanged || draft.time !== chatRepeatDraft(item).time);
+	if (timeChanged && !chatScheduleEditFields.time.safeParse(draft.time).success)
+		return null;
+	return {
+		...(intervalChanged ? { repeatMinutes } : {}),
+		...(timeChanged ? { time: draft.time } : {}),
+	};
+}
+
+export function ChatScheduleRepeatFields({
+	value,
+	timeZone,
+	onChange,
+}: {
+	value: RepeatDraft;
+	timeZone: string;
+	onChange: (value: RepeatDraft) => void;
+}) {
+	const change = (patch: Partial<RepeatDraft>) =>
+		onChange({ ...value, ...patch });
+	return (
+		<div className="grid gap-2">
+			<KumoSelect
+				aria-label="Repeat"
+				size="sm"
+				value={value.mode}
+				onValueChange={(mode) =>
+					mode && change({ mode: mode as RepeatDraft["mode"] })
+				}
+				items={modes}
+			/>
+			{value.mode === "weekly" && (
+				<Checkbox.Group
+					legend="Days of the week"
+					className="gap-1"
+					value={value.days.map(String)}
+					onValueChange={(days) =>
+						change({ days: days.map(Number).sort((a, b) => a - b) })
+					}
+				>
+					{([1, 2, 3, 4, 5, 6, 0] as const).map((day) => (
+						<Checkbox.Item
+							key={day}
+							value={String(day)}
+							label={CHAT_SCHEDULE_DAYS[day]}
+						/>
+					))}
+				</Checkbox.Group>
+			)}
+			{value.mode === "monthly" && (
+				<div className="flex items-center gap-2">
+					<Text role="caption" tone="secondary">
+						Day of the month
+					</Text>
+					<Input
+						aria-label="Day of the month"
+						className="w-16"
+						type="number"
+						min={1}
+						max={31}
+						size="sm"
+						value={value.day}
+						onChange={(event) => change({ day: event.target.value })}
+					/>
+				</div>
+			)}
+			{value.mode === "interval" && (
+				<div className="flex items-center gap-2">
+					<Text role="caption" tone="secondary">
+						Every
+					</Text>
+					<Input
+						aria-label="Repeat every"
+						className="w-16"
+						inputMode="numeric"
+						size="sm"
+						value={value.every}
+						onChange={(event) => change({ every: event.target.value })}
+					/>
+					<KumoSelect
+						aria-label="Unit"
+						size="sm"
+						value={value.unit}
+						onValueChange={(unit) =>
+							unit && change({ unit: unit as RepeatDraft["unit"] })
+						}
+						items={unitsLabels}
+					/>
+				</div>
+			)}
+			{(value.mode !== "interval" || value.unit === "day") && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Text role="caption" tone="secondary">
+						Time ({timeZone})
+					</Text>
+					<Input
+						aria-label="Time of day"
+						type="time"
+						size="sm"
+						value={value.time}
+						onChange={(event) => change({ time: event.target.value })}
+					/>
+				</div>
+			)}
+		</div>
+	);
+}

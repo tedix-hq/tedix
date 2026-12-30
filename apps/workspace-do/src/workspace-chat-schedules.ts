@@ -1,4 +1,3 @@
-import { nextRunAfter } from "@tedix/api-contract/utils/chat-schedule-time";
 import type {
 	OsChatScheduleChange,
 	PersonChatSchedule,
@@ -7,8 +6,11 @@ import { ownProviderNeedsPerson } from "@tedix/api-contract/schemas/model-fallba
 import { privateMemoryReader } from "./workspace-private-memory";
 import {
 	chatSchedules,
+	nextChatScheduleRun,
 	pastScheduleRuns,
+	personTimeZoneKey,
 	PRIVATE_TASK_NOTICE,
+	readCalendarRepeat,
 	scheduleFailureReason,
 	scheduleTurnPrefix,
 	scheduleTurnResults,
@@ -49,6 +51,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 		conversationId?: string,
 	): PersonChatSchedule[] {
 		host.bindScope(scope);
+		const personZone =
+			host.store.get<string>(personTimeZoneKey(userId)) ?? "UTC";
 		return host.store
 			.exec<
 				Pick<
@@ -58,6 +62,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 					| "kind"
 					| "text"
 					| "repeat_ms"
+					| "calendar_repeat"
+					| "time_zone"
 					| "due_at"
 					| "paused"
 				> & {
@@ -68,7 +74,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 					last_turn_id: string | null;
 				}
 			>(
-				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.due_at, s.paused, s.last_fired_at,
+				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.calendar_repeat,
+				        s.time_zone, s.due_at, s.paused, s.last_fired_at,
 				        t.status AS turn_status, t.finished_at, t.error, s.last_turn_id
 				 FROM chat_schedules s
 				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
@@ -81,6 +88,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 				id: row.id,
 				conversationId: row.conversation_id,
 				repeatMinutes: row.repeat_ms ? row.repeat_ms / 60_000 : null,
+				calendarRepeat: readCalendarRepeat(row),
+				timeZone: row.time_zone ?? personZone,
 				kind: row.kind,
 				text: row.text,
 				paused: Boolean(row.paused),
@@ -260,12 +269,13 @@ export function createWorkspaceChatSchedules(host: Host) {
 			);
 			if (access === "unknown") continue;
 			const active = () =>
-				!host.store.get(`conversation-transfer:${schedule.conversation_id}`) &&
-				host.store.exec<{ id: string }>(
-					"SELECT id FROM chat_schedules WHERE id = ? AND due_at = ? AND paused = 0",
-					schedule.id,
-					schedule.due_at,
-				).length > 0;
+				host.store.get(`conversation-transfer:${schedule.conversation_id}`)
+					? undefined
+					: host.store.exec<ChatScheduleRow>(
+							"SELECT * FROM chat_schedules WHERE id = ? AND due_at = ? AND paused = 0",
+							schedule.id,
+							schedule.due_at,
+						)[0];
 			if (!active()) continue;
 			const turnId = `${scheduleTurnPrefix(schedule.id)}${schedule.due_at}`;
 			if (
@@ -345,24 +355,22 @@ export function createWorkspaceChatSchedules(host: Host) {
 				}
 			}
 			host.ctx.storage.transactionSync(() => {
-				if (!active()) return;
+				const current = active();
+				if (!current) return;
 				if (access === "allowed" && schedule.kind === "reminder")
 					host.events.append(schedule.conversation_id, {
 						type: "reminder.posted",
 						turnId,
-						text: schedule.text,
+						text: current.text,
 					});
-				if (access === "allowed" && schedule.repeat_ms > 0) {
+				const nextRun =
+					access === "allowed"
+						? nextChatScheduleRun(current, Date.now())
+						: null;
+				if (nextRun !== null) {
 					host.store.run(
 						"UPDATE chat_schedules SET due_at = ?, last_turn_id = ?, last_fired_at = ? WHERE id = ?",
-						nextRunAfter(
-							{
-								dueAt: schedule.due_at,
-								repeatMs: schedule.repeat_ms,
-								timeZone: schedule.time_zone,
-							},
-							Date.now(),
-						),
+						nextRun,
 						schedule.kind === "task" ? turnId : null,
 						new Date().toISOString(),
 						schedule.id,

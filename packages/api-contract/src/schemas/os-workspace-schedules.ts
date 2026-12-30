@@ -92,6 +92,30 @@ const scheduleRow = {
 		.optional(),
 };
 
+const chatScheduleTime = z
+	.string()
+	.regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+export const ChatCalendarRepeatSchema = z.discriminatedUnion("frequency", [
+	z.strictObject({
+		frequency: z.literal("weekly"),
+		days: z
+			.array(z.int().min(0).max(6))
+			.min(1)
+			.max(7)
+			.refine(
+				(days) => new Set(days).size === days.length,
+				"Choose each day only once.",
+			),
+		time: chatScheduleTime,
+	}),
+	z.strictObject({
+		frequency: z.literal("monthly"),
+		day: z.int().min(1).max(31),
+		time: chatScheduleTime,
+	}),
+]);
+export type ChatCalendarRepeat = z.infer<typeof ChatCalendarRepeatSchema>;
+
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
 		...scheduleRow,
@@ -123,8 +147,11 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		kind: z.literal("chat"),
 		workspaceId: z.uuid(),
 		conversationId: z.string(),
-		// Null runs once.
+		// Null when there is no interval repeat.
 		repeatMinutes: z.number().positive().nullable(),
+		calendarRepeat: ChatCalendarRepeatSchema.nullable().optional(),
+		timeZone: z.string().optional(),
+		scheduledAt: z.string().optional(),
 	}),
 	z.strictObject({
 		...scheduleRow,
@@ -185,13 +212,24 @@ const OsChatScheduleRunSchema = z.strictObject({
 });
 export type OsChatScheduleRun = z.infer<typeof OsChatScheduleRunSchema>;
 
+export const chatScheduleEditFields = {
+	text: z.string().trim().min(1).max(2_000).optional(),
+	repeatMinutes: z.int().min(1).max(525_600).optional(),
+	calendarRepeat: ChatCalendarRepeatSchema.optional(),
+	time: chatScheduleTime.optional(),
+};
+
 /** One reminder or repeating task the signed-in person has in a chat. */
 export const OsChatScheduleSchema = z.strictObject({
 	id: z.uuid(),
 	kind: z.enum(["reminder", "task"]),
 	text: z.string(),
-	/** Null runs once. */
+	/** Null when there is no interval repeat. */
 	repeatMinutes: z.number().int().nullable(),
+	calendarRepeat: ChatCalendarRepeatSchema.nullable().optional(),
+	timeZone: z.string().nullable().optional(),
+	/** The saved run, also while paused, so an interval's time can be edited. */
+	scheduledAt: z.string().optional(),
 	/** Null while paused. */
 	nextRunAt: z.string().nullable(),
 	paused: z.boolean(),
@@ -208,8 +246,7 @@ export type PersonChatSchedule = OsChatSchedule & {
 export const OsChatScheduleChangeSchema = z.discriminatedUnion("action", [
 	z.strictObject({
 		action: z.literal("edit"),
-		text: z.string().trim().min(1).max(2_000).optional(),
-		repeatMinutes: z.number().int().min(1).max(525_600).optional(),
+		...chatScheduleEditFields,
 	}),
 	z.strictObject({ action: z.literal("pause") }),
 	z.strictObject({ action: z.literal("resume") }),
@@ -227,8 +264,10 @@ export const UpdateOsChatScheduleInputSchema = z.strictObject({
 		(change) =>
 			change.action !== "edit" ||
 			change.text !== undefined ||
-			change.repeatMinutes !== undefined,
-		"Give the text or repeatMinutes to change.",
+			change.repeatMinutes !== undefined ||
+			change.calendarRepeat !== undefined ||
+			change.time !== undefined,
+		"Give the text or timing to change.",
 	),
 });
 

@@ -9,6 +9,7 @@ import {
 } from "cloudflare:test";
 import { exports as workerExports } from "cloudflare:workers";
 import { beforeEach, expect, onTestFinished, test } from "vite-plus/test";
+import { localClock } from "@tedix/api-contract/utils/chat-schedule-time";
 import {
 	osShareSkillReadGrants,
 	osWorkspaceSkillDraftGrants,
@@ -358,6 +359,105 @@ test("a card for a task a tedi schedules names the time on the asking person's c
 	);
 	await ws.cancelTurn(scope, turnId);
 });
+
+test.each([undefined, "tedi1"])(
+	"calendar tasks use the same card, saved rule and next run for chat agent %s",
+	async (tediId) => {
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		await privateTo(scope, "u1");
+		const ws = workspace();
+		const timeZone = "Asia/Tokyo";
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+		const { turnId, conversationId } = await runCode(
+			ws,
+			scope,
+			"Check the count every weekday at 9.",
+			`export default ({chat}) => chat.scheduleTask({
+				text: "Check the count.", calendarRepeat: {frequency:"weekly", days:[1,2,3,4,5], time:"09:00"},
+			})`,
+			{ tediId, timeZone },
+		);
+		const [card] = ofType(
+			await ws.readEvents(scope, { conversationId }),
+			"approval.requested",
+		);
+		expect(card?.reviewExplanation).toContain(
+			"Every weekday at 9:00 (Asia/Tokyo)",
+		);
+		expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
+		await ws.decideApproval(scope, {
+			approvalId: card!.approvalId,
+			decision: "approve",
+			by: "u1",
+		});
+		await expectFinished(ws, scope, turnId, "Done.");
+		const [created] = await ws.listPersonSchedules(scope, "u1");
+		expect(created).toMatchObject({
+			calendarRepeat: {
+				frequency: "weekly",
+				days: [1, 2, 3, 4, 5],
+				time: "09:00",
+			},
+			repeatMinutes: null,
+			timeZone,
+		});
+		expect(localClock(Date.parse(created!.nextRunAt), timeZone)).toMatch(
+			/T09:00$/,
+		);
+		expect(new Date(created!.nextRunAt).getUTCDay()).toBeGreaterThanOrEqual(1);
+		expect(new Date(created!.nextRunAt).getUTCDay()).toBeLessThanOrEqual(5);
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const edited = await runCode(
+			ws,
+			scope,
+			"Change it to Tuesdays and Fridays at 10:30.",
+			`export default async ({chat}) => {
+				await chat.updateSchedule({
+					id: ${JSON.stringify(created!.id)},
+					calendarRepeat: {frequency:"weekly", days:[2,5], time:"10:30"},
+				});
+				return chat.listSchedules();
+			}`,
+			{ conversationId, tediId, timeZone },
+		);
+		const [chosen] = await ws.listPersonSchedules(scope, "u1");
+		expect([2, 5]).toContain(new Date(chosen!.nextRunAt).getUTCDay());
+		expect(localClock(Date.parse(chosen!.nextRunAt), timeZone)).toMatch(
+			/T10:30$/,
+		);
+		expect(
+			await codeReturn(ws, scope, conversationId, edited.turnId),
+		).toMatchObject([{ id: created!.id, nextAt: chosen!.nextRunAt, timeZone }]);
+		const monthly = { frequency: "monthly", day: 1, time: "11:45" } as const;
+		expect(
+			await ws.changePersonSchedule(scope, "u1", created!.id, {
+				action: "edit",
+				calendarRepeat: monthly,
+			}),
+		).toEqual({ updated: true });
+		const [changed] = await ws.listPersonSchedules(scope, "u1");
+		expect(changed).toMatchObject({ calendarRepeat: monthly, timeZone });
+		expect(localClock(Date.parse(changed!.nextRunAt), timeZone)).toMatch(
+			/-01T11:45$/,
+		);
+		await ws.scriptModel(scope, [{ text: "Count checked." }]);
+		await ws.changePersonSchedule(scope, "u1", created!.id, {
+			action: "run_now",
+		});
+		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		expect(
+			await ws.listPersonSchedules(scope, "u1", conversationId),
+		).toMatchObject([
+			{
+				calendarRepeat: monthly,
+				nextRunAt: changed!.nextRunAt,
+				pastRuns: [{ turnId: expect.stringMatching(/^chat-schedule:/) }],
+			},
+		]);
+	},
+);
 
 test("the 51st reminder in a chat throws and leaves 50 stored reminders", async () => {
 	await privateTo(scope, "u1");

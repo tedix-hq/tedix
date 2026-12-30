@@ -5,13 +5,20 @@ import type {
 	OsChatSchedule,
 	OsChatScheduleChange,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import { repeatPhrase } from "@tedix/api-contract/utils/chat-schedule-time";
+import {
+	calendarRepeatPhrase,
+	repeatPhrase,
+} from "@tedix/api-contract/utils/chat-schedule-time";
 import { useEffect, useState } from "react";
 import { ChatDetailsSection } from "@/components/chat-details";
+import {
+	ChatScheduleRepeatFields,
+	chatRepeatDraft,
+	chatRepeatEdit,
+	chatRepeatTimeZone,
+} from "@/components/chat-schedule-repeat-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
-import { KumoSelect } from "@/components/kumo/select";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -22,19 +29,6 @@ import { osQuery } from "@/lib/os-query-options";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { nextRunLine } from "@/lib/workspace-schedules";
 import { WorkspaceChatAutomationRuns } from "./workspace-chat-automation-runs";
-
-const UNITS = { minute: 1, hour: 60, day: 1_440 } as const;
-type Unit = keyof typeof UNITS;
-
-function interval(minutes: number): { every: number; unit: Unit } {
-	const unit =
-		minutes % UNITS.day === 0
-			? "day"
-			: minutes % UNITS.hour === 0
-				? "hour"
-				: "minute";
-	return { every: minutes / UNITS[unit], unit };
-}
 
 type Change = OsChatScheduleChange | { action: "remove" };
 
@@ -156,6 +150,7 @@ function Automation({
 			</li>
 		);
 	const failed = item.lastResult?.status === "failed";
+	const timeZone = chatRepeatTimeZone(item);
 	return (
 		<li className="grid min-w-0 gap-0.5">
 			<div className="flex min-w-0 items-center gap-2">
@@ -179,12 +174,16 @@ function Automation({
 					className="min-w-0 flex-1"
 				>
 					{[
-						repeatPhrase(
-							item.repeatMinutes,
-							item.nextRunAt === null ? null : Date.parse(item.nextRunAt),
-							Intl.DateTimeFormat().resolvedOptions().timeZone,
-						) ?? "Once",
-						item.paused ? "Paused" : nextRunLine(item.nextRunAt),
+						item.calendarRepeat
+							? `${calendarRepeatPhrase(item.calendarRepeat)} (${timeZone})`
+							: (repeatPhrase(
+									item.repeatMinutes,
+									item.nextRunAt === null ? null : Date.parse(item.nextRunAt),
+									timeZone,
+								) ?? "Once"),
+						item.paused
+							? "Paused"
+							: nextRunLine(item.nextRunAt, new Date(), { timeZone }),
 						failed ? "Last run failed" : null,
 					]
 						.filter(Boolean)
@@ -255,32 +254,21 @@ function AutomationEditor({
 	onCancel: () => void;
 	onSave: (change: OsChatScheduleChange) => Promise<void>;
 }) {
-	const start = interval(item.repeatMinutes ?? 60);
 	const [text, setText] = useState(item.text);
-	const [every, setEvery] = useState(String(start.every));
-	const [unit, setUnit] = useState<Unit>(start.unit);
-	const repeatMinutes = Number(every) * UNITS[unit];
+	const [repeat, setRepeat] = useState(() => chatRepeatDraft(item));
+	const timing = chatRepeatEdit(item, repeat);
 	const valid =
-		text.trim() !== "" &&
-		text.trim().length <= 2_000 &&
-		(item.repeatMinutes === null ||
-			(Number.isInteger(repeatMinutes) &&
-				repeatMinutes >= 1 &&
-				repeatMinutes <= 525_600));
+		text.trim() !== "" && text.trim().length <= 2_000 && timing !== null;
 	return (
 		<form
 			className="grid gap-2"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!valid || busy) return;
-				// A new interval restarts the clock, so send it only when it changed.
 				void onSave({
 					action: "edit",
 					text: text.trim(),
-					...(item.repeatMinutes !== null &&
-					repeatMinutes !== item.repeatMinutes
-						? { repeatMinutes }
-						: {}),
+					...timing,
 				});
 			}}
 		>
@@ -291,27 +279,12 @@ function AutomationEditor({
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 			/>
-			{item.repeatMinutes === null ? null : (
-				<div className="flex items-center gap-2">
-					<Text role="caption" tone="secondary">
-						Every
-					</Text>
-					<Input
-						aria-label="Repeat every"
-						className="w-16"
-						inputMode="numeric"
-						size="sm"
-						value={every}
-						onChange={(event) => setEvery(event.target.value)}
-					/>
-					<KumoSelect
-						aria-label="Unit"
-						size="sm"
-						value={unit}
-						onValueChange={(value) => value && setUnit(value as Unit)}
-						items={{ minute: "minutes", hour: "hours", day: "days" }}
-					/>
-				</div>
+			{(item.repeatMinutes !== null || item.calendarRepeat) && (
+				<ChatScheduleRepeatFields
+					value={repeat}
+					timeZone={chatRepeatTimeZone(item)}
+					onChange={setRepeat}
+				/>
 			)}
 			<div className="flex justify-end gap-1">
 				<Button type="button" size="sm" variant="ghost" onClick={onCancel}>

@@ -65,6 +65,7 @@ A task the person does, once or repeating: await env.work.create({ title, forMe:
 Later, in this chat:
 await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes
 await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets you do a task later
+For weekdays at 9:00, use calendarRepeat: { frequency: "weekly", days: [1,2,3,4,5], time: "09:00" } in place of delayMinutes or at, for scheduleTask or remind. 0 is Sunday. For the first of each month use { frequency: "monthly", day: 1, time: "09:00" }. Replace calendarRepeat in env.chat.updateSchedule to change the days or time.
 Both take repeatMinutes only when the person wants it repeated. listSchedules() and cancelSchedule({ id }) are there too.
 For past runs, use env.chat.listSchedules() and link to each answer with its answerHref. To run a failed task again when asked, use env.chat.runScheduleNow({ id, failedTurnId }); this also resumes a paused task.
 Web:

@@ -26338,6 +26338,68 @@
 												"type": "null"
 											}
 										]
+									},
+									"calendarRepeat": {
+										"anyOf": [
+											{
+												"oneOf": [
+													{
+														"type": "object",
+														"properties": {
+															"frequency": {
+																"type": "string",
+																"const": "weekly"
+															},
+															"days": {
+																"minItems": 1,
+																"maxItems": 7,
+																"type": "array",
+																"items": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 6
+																}
+															},
+															"time": {
+																"type": "string",
+																"pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+															}
+														},
+														"required": ["frequency", "days", "time"],
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"properties": {
+															"frequency": {
+																"type": "string",
+																"const": "monthly"
+															},
+															"day": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 31
+															},
+															"time": {
+																"type": "string",
+																"pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+															}
+														},
+														"required": ["frequency", "day", "time"],
+														"additionalProperties": false
+													}
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"timeZone": {
+										"type": "string"
+									},
+									"scheduledAt": {
+										"type": "string"
 									}
 								},
 								"required": [
