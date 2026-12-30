@@ -109,6 +109,7 @@ export function pendingWalletCredits(
 		tediId?: string;
 		userId?: string;
 		periodStart?: string;
+		usageResetThroughMs?: number | null;
 		kind?: WalletEvent["kind"];
 		usedOnly?: boolean;
 		awaitingSettlement?: boolean;
@@ -144,6 +145,9 @@ export function pendingWalletCredits(
 					p.periodStart === undefined
 						? undefined
 						: eq(walletEvents.periodStart, p.periodStart),
+					p.usageResetThroughMs == null
+						? undefined
+						: gt(walletEvents.at, p.usageResetThroughMs),
 					p.kind === undefined ? undefined : eq(walletEvents.kind, p.kind),
 				),
 			)
@@ -154,7 +158,7 @@ export function pendingWalletCredits(
 /** Oldest positive estimates in the same wallet set counted by Overview. */
 export function listWalletAiEstimates(
 	db: WalletStoreDb,
-	periodStart: string,
+	p: { periodStart: string; usageResetThroughMs?: number },
 	limit: number,
 ) {
 	return db
@@ -168,9 +172,12 @@ export function listWalletAiEstimates(
 		.where(
 			and(
 				awaitingSettlement,
-				eq(walletEvents.periodStart, periodStart),
+				eq(walletEvents.periodStart, p.periodStart),
 				eq(walletEvents.kind, "ai"),
 				gt(walletEvents.credits, 0),
+				p.usageResetThroughMs === undefined
+					? undefined
+					: gt(walletEvents.at, p.usageResetThroughMs),
 			),
 		)
 		.orderBy(asc(walletEvents.reportedAt), asc(walletEvents.eventId))

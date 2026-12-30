@@ -228,6 +228,7 @@ export class BillingWallet {
 				periodStart,
 				periodEnd,
 				pendingFlushId: claim ?? undefined,
+				usageResetThroughMs: snapshot.usageResetThroughMs,
 			},
 			nowMs,
 		);
@@ -243,7 +244,8 @@ export class BillingWallet {
 			meter.used + pending.runs < meter.included ? 0 : meter.creditsPerRun;
 		const postedToolDebt = Math.max(
 			0,
-			Math.max(0, meter.used - meter.included) * meter.creditsPerRun -
+			Math.max(0, meter.used - Math.max(meter.included, meter.resetRuns ?? 0)) *
+				meter.creditsPerRun -
 				meter.chargedCredits,
 		);
 		const refusal = walletRefusal(
@@ -268,7 +270,7 @@ export class BillingWallet {
 			microUsdPerEur: 0,
 			periodStart: snapshot.periodStart,
 			periodEnd: snapshot.periodEnd,
-			at: nowMs,
+			at: Date.now(),
 		});
 		await this.#scheduleFlush(
 			noteBudgetCrossings(this.#db, budgets, workItemId, nowMs)
@@ -331,7 +333,7 @@ export class BillingWallet {
 			microUsdPerEur: snapshot.creditFx.microUsdPerEur,
 			periodStart: snapshot.periodStart,
 			periodEnd: snapshot.periodEnd,
-			at: nowMs,
+			at: Date.now(),
 			expiresAt: expiresAtMs,
 			holdContext: {
 				runId: input.runId ?? null,
@@ -552,14 +554,18 @@ export class BillingWallet {
 
 	/** This period's credits that the billing records do not show yet. */
 	pendingCredits(input: WalletPendingCreditsInput): WalletPendingCredits {
-		const subject = { nowMs: Date.now(), periodStart: input.periodStart };
+		const subject = {
+			nowMs: Date.now(),
+			periodStart: input.periodStart,
+			usageResetThroughMs: input.usageResetThroughMs,
+		};
 		const used = (kind: "ai" | "code_run") =>
 			pendingWalletCredits(this.#db, { ...subject, kind, usedOnly: true });
 		const aiCredits = used("ai");
 		const toolRunCredits = used("code_run");
 		const detailLimit = 10;
 		const estimates = input.includeEstimateDetails
-			? listWalletAiEstimates(this.#db, input.periodStart, detailLimit + 1)
+			? listWalletAiEstimates(this.#db, subject, detailLimit + 1)
 			: undefined;
 		return {
 			aiCredits,

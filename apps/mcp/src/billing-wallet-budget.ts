@@ -40,7 +40,11 @@ export function walletMemberUsedCredits(
 	nowMs: number,
 	usedOnly = false,
 ): number {
-	const subject = { userId, periodStart: snapshot.periodStart };
+	const subject = {
+		userId,
+		periodStart: snapshot.periodStart,
+		usageResetThroughMs: snapshot.usageResetThroughMs,
+	};
 	return (
 		snapshot.memberUsedCredits +
 		pendingWalletCredits(db, {
@@ -62,7 +66,13 @@ function livePool(
 	usedOnly: boolean,
 ): CreditPoolSnapshot {
 	const pending = (filter: { tediId?: string } = {}) =>
-		pendingWalletCredits(db, { nowMs, usedOnly, ...filter });
+		pendingWalletCredits(db, {
+			nowMs,
+			usedOnly,
+			periodStart: snapshot.periodStart,
+			usageResetThroughMs: snapshot.usageResetThroughMs,
+			...filter,
+		});
 	return {
 		...snapshot,
 		availableCredits:
@@ -74,6 +84,7 @@ function livePool(
 				? pendingWalletCredits(db, {
 						tediId: subject.tediId,
 						periodStart: snapshot.periodStart,
+						usageResetThroughMs: snapshot.usageResetThroughMs,
 						nowMs,
 						usedOnly,
 						includeFlushedToolRuns: true,

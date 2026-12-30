@@ -51,11 +51,13 @@ import {
 import { workspaceOutputIndex as outputs } from "../../schema-pg/tables/workspaces";
 import { billingAccessEndsAtSql } from "./access-cutoff";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
+import { usageResetCutoffQuery } from "./credit-pool";
 import { getBillingEntitlement } from "./entitlements";
 import {
 	getChargedCreditsByMeter,
 	meterChargedCreditsQuery,
 	METER_CREDIT_KIND,
+	toolRunResetChargePrefix,
 } from "./meter-charges";
 
 /** Automatic (scheduled or system) run starts count toward background work. */
@@ -67,6 +69,7 @@ const BACKGROUND_WORK_SOURCE_KINDS = [
 
 export interface OrgMeterUsage {
 	toolRuns: number;
+	resetToolRuns: number;
 	backgroundWorkStarts: number;
 	storageBytes: number;
 	/** Live (not retired) tedis — the agents per-agent allowances size on. */
@@ -79,19 +82,33 @@ interface MeterPeriod {
 	periodEnd: string;
 }
 
+type MeterPeriodWithReset = MeterPeriod & {
+	usageResetThroughMs?: number | null;
+};
+
 function toolRunsQuery(
 	db: DbQueryClient,
-	input: MeterPeriod & { pendingFlushId?: string },
+	input: MeterPeriodWithReset & { pendingFlushId?: string },
 ) {
 	// One flush group writes a `runs` count on each of its anonymous/named
 	// rows; group on the shared provider usage id prefix so it counts once.
 	const groupRef = sql`replace(replace(${usage.providerUsageId}, ':anonymous', ''), ':named', '')`;
+	const runsInGroup = sql`CASE WHEN jsonb_typeof(${usage.metadata} -> 'runs') = 'number'
+		THEN (${usage.metadata} ->> 'runs')::numeric ELSE 0 END`;
+	const cutoff = input.usageResetThroughMs;
+	const resetRuns =
+		cutoff == null
+			? sql`0`
+			: sql`CASE WHEN jsonb_typeof(${usage.metadata} -> 'runTimesMs') = 'array' THEN (
+			SELECT count(*) FROM jsonb_array_elements_text(${usage.metadata} -> 'runTimesMs') AS run_time
+			WHERE run_time::bigint <= ${cutoff}
+		) WHEN ${usage.occurredAt}::timestamptz <= to_timestamp(${cutoff}::double precision / 1000)
+			THEN ${runsInGroup} ELSE 0 END`;
 	const toolRunGroups = db.$with("meter_tool_run_groups").as(
 		db
 			.select({
-				runs: sql<number>`MAX(CASE WHEN jsonb_typeof(${usage.metadata} -> 'runs') = 'number' THEN (${usage.metadata} ->> 'runs')::numeric END)`.as(
-					"runs",
-				),
+				runs: sql<number>`MAX(${runsInGroup})`.as("runs"),
+				resetRuns: sql<number>`MAX(${resetRuns})`.as("reset_runs"),
 			})
 			.from(usage)
 			.where(
@@ -110,7 +127,12 @@ function toolRunsQuery(
 	);
 	return db
 		.with(toolRunGroups)
-		.select({ total: sql<number>`COALESCE(SUM(${toolRunGroups.runs}), 0)` })
+		.select({
+			total: sql<number>`COALESCE(SUM(${toolRunGroups.runs}), 0)`,
+			reset: sql<number>`COALESCE(SUM(${toolRunGroups.resetRuns}), 0)`.as(
+				"reset",
+			),
+		})
 		.from(toolRunGroups);
 }
 
@@ -126,12 +148,14 @@ function liveAgentsQuery(db: DbQueryClient, organizationId: string) {
 /** Posted tool runs and the current allowance, excluding a claim still in the wallet. */
 export async function getToolRunAllowance(
 	db: DbClient,
-	input: MeterPeriod & { pendingFlushId?: string },
+	input: MeterPeriodWithReset & { pendingFlushId?: string },
 ): Promise<{
 	used: number;
 	included: number;
 	creditsPerRun: number;
 	chargedCredits: number;
+	/** Posted runs made through the cutoff still occupy the unit allowance. */
+	resetRuns?: number;
 }> {
 	const entitlement = await getBillingEntitlement(db, input.organizationId);
 	const config = resolveBillingMeterConfig(
@@ -148,6 +172,9 @@ export async function getToolRunAllowance(
 		included,
 		creditsPerRun: config.creditsPerUnit / config.chargeUnitSize,
 		chargedCredits: Number(charged[0]?.total ?? 0),
+		...(input.usageResetThroughMs == null
+			? {}
+			: { resetRuns: Number(used[0]?.reset ?? 0) }),
 	};
 }
 
@@ -160,7 +187,10 @@ export async function getToolRunOverage(db: DbClient, input: MeterPeriod) {
 	return { runs: Math.max(0, used - included), creditsPerRun };
 }
 
-export function buildOrgMeterUsageReads(db: DbQueryClient, input: MeterPeriod) {
+export function buildOrgMeterUsageReads(
+	db: DbQueryClient,
+	input: MeterPeriodWithReset,
+) {
 	return {
 		tool_runs: toolRunsQuery(db, input),
 		background_work: db
@@ -211,7 +241,7 @@ export function buildOrgMeterUsageReads(db: DbQueryClient, input: MeterPeriod) {
 /** Used units this period for every meter, plus the live agent count. */
 export async function getOrgMeterUsage(
 	db: DbClient,
-	input: MeterPeriod,
+	input: MeterPeriodWithReset,
 ): Promise<OrgMeterUsage> {
 	const reads = buildOrgMeterUsageReads(db, input);
 	const [
@@ -235,6 +265,7 @@ export async function getOrgMeterUsage(
 	const n = (rows: { total: number | null }[]) => Number(rows[0]?.total ?? 0);
 	return {
 		toolRuns: n(toolRuns),
+		resetToolRuns: Number(toolRuns[0]?.reset ?? 0),
 		backgroundWorkStarts: n(backgroundWork),
 		storageBytes:
 			n(artifactBytes) +
@@ -319,24 +350,37 @@ export async function settleOrgBillingMeters(
 	)
 		return { chargedCredits: 0 };
 	const config = resolveBillingMeterConfig(entitlement.plan.metadata);
-	const usage = await getOrgMeterUsage(db, {
+	const period = {
 		organizationId: input.organizationId,
 		periodStart: account.periodStart,
 		periodEnd: account.periodEnd,
+	};
+	const [reset] = await usageResetCutoffQuery(db, period);
+	const cutoff = reset?.cutoff ?? null;
+	const usage = await getOrgMeterUsage(db, {
+		...period,
+		usageResetThroughMs: cutoff,
 	});
+	const resetRuns = usage.resetToolRuns;
 	const usedByMeter: Record<BillingMeterId, number> = {
-		tool_runs: usage.toolRuns,
+		tool_runs: usage.toolRuns - resetRuns,
 		background_work: usage.backgroundWorkStarts,
 		storage: usage.storageBytes,
 	};
 	const chargedByMeter = await getChargedCreditsByMeter(db, {
 		organizationId: input.organizationId,
 		periodStart: account.periodStart,
+		usageResetThroughMs: cutoff,
 	});
 	const statements = [];
 	let chargedCredits = 0;
 	for (const meter of BILLING_METER_IDS) {
-		const included = billingMeterIncluded(config[meter], usage.activeAgents);
+		const isToolRun = meter === "tool_runs";
+		const included = Math.max(
+			0,
+			billingMeterIncluded(config[meter], usage.activeAgents) -
+				(isToolRun ? resetRuns : 0),
+		);
 		const owed = billingMeterOwedCredits(
 			config[meter],
 			included,
@@ -350,12 +394,16 @@ export async function settleOrgBillingMeters(
 				id: crypto.randomUUID(),
 				organizationId: input.organizationId,
 				kind: METER_CREDIT_KIND[meter],
-				sourceRef: `meter:${meter}:settle:${account.periodStart}:${owed}`,
+				sourceRef:
+					isToolRun && cutoff !== null
+						? `${toolRunResetChargePrefix(account.periodStart, cutoff)}${owed}`
+						: `meter:${meter}:settle:${account.periodStart}:${owed}`,
 				periodStart: account.periodStart,
 				periodEnd: account.periodEnd,
 				credits: sql<number>`CAST(${delta} AS BIGINT)`,
 				now: input.now,
 				stripeEnvironment: account.stripeEnvironment ?? undefined,
+				usageResetFence: isToolRun ? { throughMs: cutoff } : undefined,
 			}),
 		);
 	}

@@ -7,6 +7,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
+import { usageResetCutoffQuery } from "./credit-pool";
 import { billingProviderUsage } from "../../schema-pg/tables/billing";
 
 export interface WalletFlushGroup {
@@ -22,6 +23,8 @@ export interface WalletFlushGroup {
 	namedLoads: number;
 	runs: number;
 	firstAt: string;
+	/** Admission times (ms) and credits, kept separate across a reset within a group. */
+	events?: [at: number, credits: number][];
 }
 
 /**
@@ -55,7 +58,16 @@ export async function postWalletFlush(
 				userId: group.userId,
 				periodStart: group.periodStart,
 				periodEnd: group.periodEnd,
-				credits: sql<number>`CAST(${group.credits} AS BIGINT)`,
+				// This expression runs after the account lock in the consumption batch.
+				// NULL skips the consumption entirely when every event was reset.
+				credits: sql<number>`(
+					SELECT sum((event ->> 1)::numeric)::bigint
+					FROM jsonb_array_elements(${JSON.stringify(group.events ?? [[Date.parse(group.firstAt), group.credits]])}::jsonb) AS event
+					WHERE (event ->> 0)::bigint > coalesce((${usageResetCutoffQuery(db, {
+						organizationId: input.organizationId,
+						periodStart: group.periodStart,
+					})}), 0)
+				)`,
 				now: input.now,
 			}),
 		);
@@ -103,6 +115,9 @@ export async function postWalletFlush(
 							surface: "gateway_model_code",
 							identity,
 							runs: group.runs,
+							...(group.events && group.kind === "code_run"
+								? { runTimesMs: group.events.map(([at]) => at) }
+								: {}),
 						},
 					})
 					.onConflictDoNothing(),

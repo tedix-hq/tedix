@@ -20,6 +20,7 @@ import {
 	creditAdmissionPredicate,
 	creditCapacityCte,
 	creditPoolCte,
+	usageResetCutoffQuery,
 } from "./credit-pool";
 import { liveAtSql } from "./usage-window";
 
@@ -39,6 +40,8 @@ export interface CreditConsumptionInput {
 	stripeEnvironment?: "test" | "live";
 	/** When set, the insert is refused unless the pool admits the credits now. */
 	admit?: boolean;
+	/** A meter must recompute if a reset won the account lock. */
+	usageResetFence?: { throughMs: number | null };
 }
 
 const CREDIT_METER_EVENT = "tedix_credits";
@@ -158,6 +161,9 @@ export function buildCreditConsumptionStatements(
 				.where(
 					and(
 						sql`${split.amount} >= 0`,
+						input.usageResetFence
+							? sql`(${usageResetCutoffQuery(db, input)}) IS NOT DISTINCT FROM ${input.usageResetFence.throughMs}::bigint`
+							: undefined,
 						input.admit
 							? creditAdmissionPredicate(split, {
 									now: input.now,

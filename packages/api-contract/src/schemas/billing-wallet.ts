@@ -97,6 +97,7 @@ export interface WalletPendingCreditsInput {
 	organizationId: string;
 	periodStart: string;
 	includeEstimateDetails?: boolean;
+	usageResetThroughMs?: number;
 }
 
 /** Credits the wallet knows about that the billing records do not show yet. */

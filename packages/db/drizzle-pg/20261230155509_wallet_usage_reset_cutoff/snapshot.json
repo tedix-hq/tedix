@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "fc8f909c-897c-48bf-becb-b82eb606ad56",
+	"prevIds": ["10d91a9f-2062-475d-b82f-539348e19210"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"billing_credit_usage_totals",
+				"usage_reset_through_ms"
+			],
+			"writes": [
+				"s|col|public.billing_credit_usage_totals.usage_reset_through_ms",
+				"n|col|public.billing_credit_usage_totals.usage_reset_through_ms",
+				"e|col|public.billing_credit_usage_totals.usage_reset_through_ms"
+			],
+			"reads": ["n|tbl|public.billing_credit_usage_totals", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_usage_totals",
+				"name": "usage_reset_through_ms",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

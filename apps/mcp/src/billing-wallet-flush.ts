@@ -3,7 +3,10 @@ import type { WalletFlushGroup } from "@tedix/db/queries/billing/wallet-flush";
 
 /** Aggregate claimed events per kind, subject and period; never-settled runs count as one anonymous load. */
 export function flushGroups(rows: WalletEvent[]): WalletFlushGroup[] {
-	const groups = new Map<string, WalletFlushGroup>();
+	const groups = new Map<
+		string,
+		WalletFlushGroup & { events: [number, number][] }
+	>();
 	for (const row of rows) {
 		const key = [
 			row.kind,
@@ -25,11 +28,14 @@ export function flushGroups(rows: WalletEvent[]): WalletFlushGroup[] {
 			namedLoads: 0,
 			runs: 0,
 			firstAt: at,
+			events: [],
 		};
-		group.credits +=
+		const credits =
 			row.toolRunMicroCredits === null
 				? row.credits
 				: row.toolRunMicroCredits / 1_000_000;
+		group.credits += credits;
+		group.events.push([row.at, credits]);
 		if (row.kind === "code_run")
 			group.anonymousLoads += row.settled ? row.anonymousLoads : 1;
 		group.namedLoads += row.namedLoads;

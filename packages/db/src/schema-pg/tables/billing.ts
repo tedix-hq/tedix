@@ -601,6 +601,8 @@ export const billingCreditUsageTotals = pgTable(
 		paygChargeMicros: bigint("payg_charge_micros", { mode: "number" })
 			.notNull()
 			.default(0),
+		// Only the organization row carries the cutoff for this period.
+		usageResetThroughMs: bigint("usage_reset_through_ms", { mode: "number" }),
 		updatedAt: text("updated_at").notNull(),
 	},
 	(t) => [

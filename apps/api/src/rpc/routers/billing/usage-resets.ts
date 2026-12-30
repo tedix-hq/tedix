@@ -165,7 +165,10 @@ export const useUsageResetContract = os.useUsageReset
 			});
 		}
 		await refreshCreditWallet(context, organizationId, {
-			capReset: { periodStart: snapshot.periodStart, throughMs: now.getTime() },
+			capReset: {
+				periodStart: snapshot.periodStart,
+				throughMs: reset.usageResetThroughMs,
+			},
 		});
 		if (answersCanBeShared(context)) {
 			return {

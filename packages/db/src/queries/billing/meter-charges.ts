@@ -26,7 +26,12 @@ function meterChargePredicate(meter: BillingMeterId) {
 
 export function meterChargedCreditsQuery(
 	db: DbClient,
-	input: { organizationId: string; periodStart: string; meter: BillingMeterId },
+	input: {
+		organizationId: string;
+		periodStart: string;
+		meter: BillingMeterId;
+		usageResetThroughMs?: number | null;
+	},
 ) {
 	return db
 		.select({ total: sql<number>`COALESCE(SUM(${consumptions.credits}), 0)` })
@@ -36,14 +41,28 @@ export function meterChargedCreditsQuery(
 				eq(consumptions.organizationId, input.organizationId),
 				eq(consumptions.periodStart, input.periodStart),
 				meterChargePredicate(input.meter),
+				input.meter === "tool_runs" && input.usageResetThroughMs != null
+					? sql`starts_with(${consumptions.sourceRef}, ${toolRunResetChargePrefix(input.periodStart, input.usageResetThroughMs)})`
+					: undefined,
 			),
 		);
+}
+
+export function toolRunResetChargePrefix(
+	periodStart: string,
+	throughMs: number,
+) {
+	return `meter:tool_runs:settle:${periodStart}:reset:${throughMs}:`;
 }
 
 /** Every meter's charged credits this period, read in one batch. */
 export async function getChargedCreditsByMeter(
 	db: DbClient,
-	input: { organizationId: string; periodStart: string },
+	input: {
+		organizationId: string;
+		periodStart: string;
+		usageResetThroughMs?: number | null;
+	},
 ): Promise<Record<BillingMeterId, number>> {
 	const [toolRuns, backgroundWork, storage] = await db.batch([
 		meterChargedCreditsQuery(db, { ...input, meter: "tool_runs" }),

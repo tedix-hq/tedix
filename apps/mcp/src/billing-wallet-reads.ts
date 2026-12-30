@@ -128,6 +128,7 @@ export class WalletReads {
 			input.periodStart,
 			input.periodEnd,
 			input.pendingFlushId,
+			input.usageResetThroughMs,
 		]);
 		const cached = this.#allowance;
 		if (cached?.key === key && nowMs - cached.fetchedAt < SNAPSHOT_TTL_MS)

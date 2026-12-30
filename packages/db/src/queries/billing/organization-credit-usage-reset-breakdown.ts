@@ -14,6 +14,8 @@ export interface ResetOrganizationCreditUsageInput {
 }
 
 export interface OrganizationCreditUsageReset {
+	/** Wallet events admitted through this instant do not draw from the restored allowance. */
+	usageResetThroughMs: number;
 	/** Plan credits the organization had used; they are available again. */
 	includedCredits: number;
 	/** Usage the organization total no longer shows, split like the meter. */
@@ -25,23 +27,4 @@ export interface OrganizationCreditUsageReset {
 		subjectKey: string;
 		usedCredits: number;
 	}>;
-}
-
-/** Split `cut` across the meter totals in proportion, never below zero. */
-export function cutBreakdown(values: [number, number, number], cut: number) {
-	const total = values[0] + values[1] + values[2];
-	const amount = Math.min(Math.max(cut, 0), total);
-	if (amount === 0) return [0, 0, 0] as [number, number, number];
-	const cuts = values.map((value) => Math.floor((value * amount) / total)) as [
-		number,
-		number,
-		number,
-	];
-	let rest = amount - cuts[0] - cuts[1] - cuts[2];
-	for (let index = 0; index < cuts.length && rest > 0; index += 1) {
-		const extra = Math.min(rest, values[index]! - cuts[index]!);
-		cuts[index]! += extra;
-		rest -= extra;
-	}
-	return cuts;
 }

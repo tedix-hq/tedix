@@ -95,7 +95,7 @@ async function tooLowForReply(
 	if (snapshot.status === "cancelled" || snapshot.status === "suspended")
 		return false;
 	const [pending, policy] = await Promise.all([
-		readPendingCredits(context, organizationId, snapshot.periodStart),
+		readPendingCredits(context, organizationId, snapshot),
 		getOrganizationRunnerPolicy(context.db, organizationId).catch(
 			() => undefined,
 		),

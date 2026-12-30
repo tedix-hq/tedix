@@ -1,0 +1,1 @@
+ALTER TABLE "billing_credit_usage_totals" ADD COLUMN "usage_reset_through_ms" bigint;

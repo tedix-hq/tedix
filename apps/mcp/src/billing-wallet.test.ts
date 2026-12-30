@@ -27,6 +27,7 @@ const snapshot = {
 	status: "active",
 	periodStart: "2026-11-01T00:00:00.000Z",
 	periodEnd: "2026-12-01T00:00:00.000Z",
+	usageResetThroughMs: null as number | null,
 	accessEndsAt: null as string | null,
 	includedCredits: 0,
 	...left(2),
@@ -49,22 +50,12 @@ const getCreditPoolSnapshot = vi.fn(
 );
 const postWalletFlush = vi.fn(async (_db: unknown, _input: unknown) => {});
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => {
-	const {
-		creditLimitFacts,
-		creditPeriodIsOpen,
-		creditRefusalReason,
-		unspentCredits,
-	} =
-		(await importOriginal()) as typeof import("@tedix/db/queries/billing/credit-pool");
-	return {
-		creditLimitFacts,
-		creditPeriodIsOpen,
-		creditRefusalReason,
-		getCreditPoolSnapshot,
-		unspentCredits,
-	};
-});
+vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/credit-pool")
+	>()),
+	getCreditPoolSnapshot,
+}));
 const getCreditBudgetsForWorkItem = vi.fn(
 	async (_db: unknown, _input: unknown) =>
 		[] as Array<{
@@ -601,6 +592,49 @@ describe("billing wallet", () => {
 			{ allowed: false, code: "monthly_credit_limit_reached" },
 			{ allowed: false, code: "monthly_credit_limit_reached" },
 		]);
+	});
+
+	it("reads only newer wallet usage after a reset and admits calls on the restored balance", async () => {
+		const usageResetThroughMs = Date.now() + 1;
+		const pending = (cutoff?: number) =>
+			wallet.pendingCredits({
+				organizationId: "org-1",
+				periodStart: snapshot.periodStart,
+				usageResetThroughMs: cutoff,
+				includeEstimateDetails: true,
+			});
+		expect(await holdForWork("old")).toMatchObject({ allowed: true });
+		wallet.reportHold({ holdId: "hold-old", providerCostMicros: 10_800 });
+		expect(pending()).toMatchObject({
+			aiCredits: 2,
+			estimatedAiCredits: 2,
+			estimateDetails: { items: [{ holdId: "hold-old", credits: 2 }] },
+		});
+
+		vi.setSystemTime(usageResetThroughMs + 1);
+		getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			usageResetThroughMs,
+		});
+		wallet.refresh();
+		expect(pending(usageResetThroughMs)).toMatchObject({
+			aiCredits: 0,
+			estimatedAiCredits: 0,
+			setAsideCredits: 0,
+			estimateDetails: { items: [], hasMore: false },
+		});
+		expect(await holdForWork("new")).toMatchObject({ allowed: true });
+		wallet.reportHold({ holdId: "hold-new", providerCostMicros: 5_400 });
+		expect(pending(usageResetThroughMs)).toMatchObject({
+			estimatedAiCredits: 1,
+			estimateDetails: {
+				items: [{ holdId: "hold-new", credits: 1 }],
+				hasMore: false,
+			},
+		});
+		await wallet.settleHold({ holdId: "hold-old", providerCostMicros: 16_200 });
+		await wallet.settleHold({ holdId: "hold-new", providerCostMicros: 5_400 });
+		expect(pending(usageResetThroughMs)).toMatchObject({ aiCredits: 1 });
 	});
 
 	it("attributes a late five-credit adjustment to the earlier call, never to a refused reply", async () => {

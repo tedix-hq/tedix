@@ -56,6 +56,24 @@ export interface CreditSubject {
 	userId?: string | null;
 }
 
+export function usageResetCutoffQuery(
+	db: DbClient,
+	input: { organizationId: string; periodStart: string },
+) {
+	const totals = billingCreditUsageTotals;
+	return db
+		.select({ cutoff: totals.usageResetThroughMs })
+		.from(totals)
+		.where(
+			and(
+				eq(totals.organizationId, input.organizationId),
+				eq(totals.periodStart, input.periodStart),
+				eq(totals.subjectKind, "organization"),
+				eq(totals.subjectKey, "organization"),
+			),
+		);
+}
+
 type Ref = SQLWrapper | AnyColumn;
 
 const account = alias(billingAccounts, "account");
@@ -217,6 +235,9 @@ export function buildCreditPoolSelect(
 			>`${account.stripeSubscriptionId}`.as("stripe_subscription_id"),
 			periodStart: sql<string>`${account.periodStart}`.as("period_start"),
 			periodEnd: sql<string>`${account.periodEnd}`.as("period_end"),
+			usageResetThroughMs: sql<
+				number | null
+			>`${orgTotal.usageResetThroughMs}`.as("usage_reset_through_ms"),
 			accessEndsAt: sql<string | null>`${billingAccessEndsAtSql(account)}`.as(
 				"access_ends_at",
 			),
@@ -338,6 +359,7 @@ export function buildCreditCapacitySelect(
 			stripeSubscriptionId: pool.stripeSubscriptionId,
 			periodStart: pool.periodStart,
 			periodEnd: pool.periodEnd,
+			usageResetThroughMs: pool.usageResetThroughMs,
 			accessEndsAt: pool.accessEndsAt,
 			planIncludedCredits: pool.planIncludedCredits,
 			includedCreditsOverride: pool.includedCreditsOverride,
@@ -424,6 +446,7 @@ export interface CreditPoolSnapshot {
 	stripeSubscriptionId: string | null;
 	periodStart: string;
 	periodEnd: string;
+	usageResetThroughMs: number | null;
 	/** When a scheduled cancellation ends paid access; null without one. */
 	accessEndsAt: string | null;
 	planIncludedCredits: number;
@@ -480,6 +503,7 @@ function snapshotFromRow(row: CapacityRow): CreditPoolSnapshot {
 		stripeSubscriptionId: row.stripeSubscriptionId ?? null,
 		periodStart: String(row.periodStart),
 		periodEnd: String(row.periodEnd),
+		usageResetThroughMs: nullable(row.usageResetThroughMs),
 		accessEndsAt: row.accessEndsAt ?? null,
 		planIncludedCredits: n(row.planIncludedCredits),
 		includedCreditsOverride: nullable(row.includedCreditsOverride),

@@ -254,4 +254,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261230070920_share_invitation_note",
 	"20261230100452_drop-identity-routing-cache",
 	"20261230100703_drop-memory-fact-vectors",
+	"20261230155509_wallet_usage_reset_cutoff",
 ];

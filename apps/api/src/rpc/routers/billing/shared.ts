@@ -41,7 +41,7 @@ export const os = implement(billingContract).$context<BaseContext>();
 export async function readPendingCredits(
 	context: BaseContext,
 	organizationId: string,
-	periodStart: string,
+	snapshot: Pick<CreditPoolSnapshot, "periodStart" | "usageResetThroughMs">,
 	includeEstimateDetails = false,
 ): Promise<WalletPendingCredits> {
 	const none = {
@@ -56,7 +56,10 @@ export async function readPendingCredits(
 			"pending-credits",
 			{
 				organizationId,
-				periodStart,
+				periodStart: snapshot.periodStart,
+				...(snapshot.usageResetThroughMs != null && {
+					usageResetThroughMs: snapshot.usageResetThroughMs,
+				}),
 				...(includeEstimateDetails && { includeEstimateDetails }),
 			},
 		);
@@ -175,7 +178,7 @@ export async function readBillingCredits(
 		readPendingCredits(
 			context,
 			organizationId,
-			snapshot.periodStart,
+			snapshot,
 			includeEstimateDetails,
 		),
 	]);

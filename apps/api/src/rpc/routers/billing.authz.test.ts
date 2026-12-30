@@ -924,6 +924,7 @@ describe("operator top-up grant errors", () => {
 });
 
 describe("usage resets", () => {
+	const usageResetThroughMs = Date.parse("2026-12-15T00:00:00.001Z");
 	beforeEach(() => {
 		usageResetStorage.listUsageResetGrants.mockResolvedValue([]);
 		creditStorage.resetOrganizationCreditUsage.mockResolvedValue(null);
@@ -1021,7 +1022,7 @@ describe("usage resets", () => {
 				ctx.headers.set("X-Tedix-Mcp-Tool-Id", "use_usage_reset");
 			}
 			creditStorage.resetOrganizationCreditUsage.mockResolvedValue({
-				id: "reset-1",
+				usageResetThroughMs,
 			});
 			const wallet = vi.fn(async () => ({ refreshed: true }));
 			ctx.env.MCP_SERVICE = { wallet } as never;
@@ -1041,23 +1042,25 @@ describe("usage resets", () => {
 				{
 					capReset: {
 						periodStart: "2026-12-01T00:00:00.000Z",
-						throughMs: expect.any(Number),
+						throughMs: usageResetThroughMs,
 					},
 				},
 			);
 			expect(creditStorage.getCreditPoolSnapshot).toHaveBeenCalledOnce();
 		},
 	);
-	it("returns resets and full credits to the OS", async () => {
+	it("returns resets and full credits to the OS without adding pre-reset pending usage", async () => {
 		const { core } = await postgresAdmin();
 		const ctx = context(["billing:manage"], true);
 		ctx.db = core.db;
+		const periodStart = "2026-12-01T00:00:00.000Z";
 		creditStorage.resetOrganizationCreditUsage.mockResolvedValue({
-			id: "reset-1",
+			usageResetThroughMs,
 		});
 		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
-			periodStart: "2026-12-01T00:00:00.000Z",
+			periodStart,
 			periodEnd: "2027-01-01T00:00:00.000Z",
+			usageResetThroughMs,
 			includedCredits: 500,
 			usedCredits: 0,
 			remainingIncludedCredits: 500,
@@ -1070,9 +1073,25 @@ describe("usage resets", () => {
 		creditStorage.listCreditSubjectUsage.mockResolvedValue([]);
 		rosterStorage.members.mockResolvedValue([]);
 		rosterStorage.tedis.mockResolvedValue([]);
+		const wallet = vi.fn(async (_org: string, route: string) =>
+			route === "refresh"
+				? { refreshed: true }
+				: {
+						aiCredits: 0,
+						toolRunCredits: 0,
+						setAsideCredits: 0,
+						replyCredits: null,
+					},
+		);
+		ctx.env.MCP_SERVICE = { wallet } as never;
 
 		const result = await rpc("useUsageReset", {}, ctx);
 		expect(result.status).toBe(200);
+		expect(wallet).toHaveBeenCalledWith(organizationId, "pending-credits", {
+			organizationId,
+			periodStart,
+			usageResetThroughMs,
+		});
 		expect(JSON.parse(result.body)).toMatchObject({
 			json: {
 				resets: { available: [], history: [] },
