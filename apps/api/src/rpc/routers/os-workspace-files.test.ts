@@ -298,6 +298,24 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("refuses a chat file whose receipt is not the one its upload returned", async () => {
+		const f = await fixture();
+		const { ticket, receipts } = await f.upload(
+			5,
+			"text/plain",
+			ascii("Hello"),
+			"note.txt",
+			true,
+		);
+		const ref = { workspaceId: W, resourceId: ticket.resourceId };
+		await expect(
+			f.confirmChat({ ...ref, parts: [{ partNumber: 1, etag: "other" }] }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			f.confirmChat({ ...ref, parts: receipts }),
+		).resolves.toMatchObject({ filename: "note.txt", size: 5 });
+	});
+
 	it("says before a chat message is sent what the person's own computer cannot read", async () => {
 		const f = await fixture();
 		const misses = async (
@@ -1043,7 +1061,7 @@ describe("workspace file content validation", () => {
 		"previews a multipart %s upload using a bounded R2 range",
 		async (mime, signature) => {
 			const f = await fixture();
-			const bytes = new Uint8Array(2 * 1024 * 1024);
+			const bytes = new Uint8Array(WORKSPACE_FILE_PART_BYTES + 1);
 			bytes.set(signature);
 			const { ticket, receipts } = await f.upload(bytes.length, mime, bytes);
 			const result = await f.confirm({

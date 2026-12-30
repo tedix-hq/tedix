@@ -71,13 +71,7 @@ export const confirmFileUpload = author.resources.confirmFileUpload.handler(
 
 export const confirmChatFileUpload =
 	author.resources.confirmChatFileUpload.handler(async ({ input, context }) => {
-		const workspace = await requireWorkspace(context, input.workspaceId);
-		return prepareChatFileUpload(
-			context,
-			workspace,
-			input.resourceId,
-			input.parts,
-		);
+		return prepareChatFileUpload(context, input);
 	});
 
 /** Asked when a person picks a workspace file for a chat on their own plan. */

@@ -15,8 +15,6 @@ export function missingWorkspaceFile(): never {
 	throw createError(ErrorCodes.NOT_FOUND, "Workspace file not found");
 }
 
-const DIRECT_UPLOAD_MAX_BYTES = 1024 * 1024;
-
 export async function createWorkspaceFileUpload(
 	context: BaseContext,
 	workspace: { organizationId: string; id: string },
@@ -33,7 +31,7 @@ export async function createWorkspaceFileUpload(
 		resourceId,
 	);
 	const upload =
-		input.chatOnly || input.size > DIRECT_UPLOAD_MAX_BYTES
+		input.size > WORKSPACE_FILE_PART_BYTES
 			? await context.env.SKILL_ARTIFACTS.createMultipartUpload(key, {
 					httpMetadata: { contentType: input.mimeType },
 				})
@@ -105,7 +103,6 @@ export async function validateUploadedFile(
 		manifest.workspaceId,
 		manifest.resourceId,
 	);
-	if (manifest.chatOnly && manifest.mimeValidated) return;
 	if (Date.parse(manifest.expiresAt) <= Date.now())
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

@@ -14,14 +14,19 @@ import {
 	workspaceFileTextFormat,
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
-import { readWorkspaceFileManifest } from "../../lib/workspace-files";
+import {
+	readWorkspaceFileManifest,
+	storeWorkspaceFileText,
+} from "../../lib/workspace-files";
 import type { BaseContext } from "../orpc";
-import { readAndKeepFileText } from "./os-workspace-file-text";
+import { readFileText } from "./os-workspace-file-text";
 import {
 	missingWorkspaceFile,
 	validateUploadedFile,
 } from "./os-workspace-file-upload";
+import { requireOrgId } from "../org-scope";
 import { resolveCreator } from "./workspace-request-context";
+import { requireWorkspace } from "./workspace-guards";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 /**
@@ -53,17 +58,23 @@ function ownPlanMisses(
 
 export async function prepareChatFileUpload(
 	context: BaseContext,
-	workspace: { organizationId: string; id: string },
-	resourceId: string,
-	parts: WorkspaceFilePart[],
+	input: {
+		workspaceId: string;
+		resourceId: string;
+		parts: WorkspaceFilePart[];
+	},
 ) {
+	const organizationId = requireOrgId(context);
+	const [, manifest] = await Promise.all([
+		requireWorkspace(context, input.workspaceId),
+		readWorkspaceFileManifest(
+			context.env,
+			organizationId,
+			input.workspaceId,
+			input.resourceId,
+		),
+	]);
 	const uploader = resolveCreator(context);
-	const manifest = await readWorkspaceFileManifest(
-		context.env,
-		workspace.organizationId,
-		workspace.id,
-		resourceId,
-	);
 	if (
 		!manifest?.chatOnly ||
 		manifest.createdByKind !== uploader.kind ||
@@ -71,13 +82,8 @@ export async function prepareChatFileUpload(
 	)
 		missingWorkspaceFile();
 	if (!manifest.chatReady) {
-		await validateUploadedFile(context, manifest, parts);
-		const { text, blocks } = await readAndKeepFileText(
-			context,
-			manifest,
-			manifest,
-			true,
-		);
+		await validateUploadedFile(context, manifest, input.parts);
+		const { text, blocks } = await readFileText(context, manifest, manifest);
 		manifest.ownPlanMisses = ownPlanMisses(manifest, text, blocks.length > 0);
 		manifest.chatReady = true;
 		const key = workspaceFileKey(
@@ -85,10 +91,10 @@ export async function prepareChatFileUpload(
 			manifest.workspaceId,
 			manifest.resourceId,
 		);
-		await context.env.SKILL_ARTIFACTS.put(
-			`${key}.json`,
-			JSON.stringify(manifest),
-		);
+		await Promise.all([
+			text && storeWorkspaceFileText(context.env, manifest, text, true),
+			context.env.SKILL_ARTIFACTS.put(`${key}.json`, JSON.stringify(manifest)),
+		]);
 	}
 	return {
 		resourceId: manifest.resourceId,

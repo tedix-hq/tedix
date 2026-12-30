@@ -35,20 +35,28 @@ function pdfConverter(
 	};
 }
 
-/** Keep converted text and return the blocks for the document preview. */
-export async function readAndKeepFileText(
+/** Read a stored file's text and the blocks for its document preview. */
+export function readFileText(
 	context: BaseContext,
 	file: { organizationId: string; workspaceId: string; resourceId: string },
 	manifest: WorkspaceFileManifest,
-	chatOnly?: true,
 ) {
-	const content = await readWorkspaceFileContent(
+	return readWorkspaceFileContent(
 		context.env,
 		workspaceFileKey(file.organizationId, file.workspaceId, file.resourceId),
 		manifest,
 		pdfConverter(context, file.organizationId),
 	);
+}
+
+/** Read a file's text and keep it for later reads. */
+export async function readAndKeepFileText(
+	context: BaseContext,
+	file: { organizationId: string; workspaceId: string; resourceId: string },
+	manifest: WorkspaceFileManifest,
+) {
+	const content = await readFileText(context, file, manifest);
 	if (content.text)
-		await storeWorkspaceFileText(context.env, file, content.text, chatOnly);
+		await storeWorkspaceFileText(context.env, file, content.text);
 	return content;
 }
