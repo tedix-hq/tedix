@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { correctionWindow } from "./mac-audio";
 import {
 	browserFocus,
 	earlyCommands,
@@ -18,6 +19,38 @@ const name = (text: string, context = safari) => {
 	const command = macCommand(text, context);
 	return command?.type === "action" ? command.name : command?.type;
 };
+
+test("only uninterrupted quiet shortens the pause before an automatic action", async () => {
+	async function elapsed(levels: number[], pending = false) {
+		let time = 0;
+		const guard = correctionWindow(
+			() => time,
+			async (ms) => {
+				const end = time + ms;
+				while (levels.length && time + 64 <= end) {
+					time += 64;
+					guard.observe(levels.shift()!);
+				}
+				time = end;
+			},
+		);
+		while (time < 576) {
+			time += 64;
+			guard.observe(0);
+		}
+		const start = time;
+		await guard.beforeAction(
+			() => true,
+			() => pending,
+		);
+		return time - start;
+	}
+	expect(await elapsed([0, 0, 0])).toBe(192);
+	expect(await elapsed([0, 0.05, 0])).toBe(450);
+	expect(await elapsed([0, 0])).toBe(450);
+	expect(await elapsed([])).toBe(450);
+	expect(await elapsed([0, 0, 0], true)).toBe(450);
+});
 
 describe("short spoken Mac commands", () => {
 	test("an unfinished voice command waits without authorizing the fragment", () => {

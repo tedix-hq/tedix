@@ -14,7 +14,7 @@ import {
 	summaryPrompt,
 } from "./mac-suggest";
 import { earlyCommands, macCommand, pendingMacCommand } from "./mac-commands";
-import { listenLocally } from "./mac-audio";
+import { correctionWindow, listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
 	glance,
@@ -1002,12 +1002,15 @@ function capturePicture() {
  */
 const QUIET_MS = 300;
 let loudAt = -Infinity;
+const corrections = correctionWindow();
+let speechPending = () => true;
 let heardSoFar: { text: string; version: number } | undefined;
 let prepared:
 	| { id: string; words: string; history: string; canvas: HTMLCanvasElement }
 	| undefined;
 /** The microphone's level, many times a second. */
 function listenFor(level: number) {
+	corrections.observe(level);
 	document.body.style.setProperty("--level", String(level));
 	if (level > 0.15) loudAt = performance.now();
 	else if (heardSoFar && performance.now() - loudAt >= QUIET_MS) prepare();
@@ -1291,13 +1294,11 @@ async function execute(task: string, version: number, history: string[]) {
 			label.textContent = request.automatic
 				? request.description
 				: "Review action · Sharing";
-			// A correction can start as the plan arrives. Leave room for the
-			// microphone buffer and speech detection before checking current().
 			if (
 				request.automatic &&
 				streams.some((stream) => stream.getAudioTracks().length > 0)
 			)
-				await new Promise((r) => setTimeout(r, 450));
+				await corrections.beforeAction(current, speechPending);
 			let decision =
 				request.automatic ||
 				(await ask(
@@ -1879,6 +1880,7 @@ async function share(task?: string) {
 			let onDevice = result.onDevice;
 			let generation = 0;
 			let utterance: number | undefined;
+			speechPending = () => utterance !== undefined || !!transcript;
 			resetSpeech = () => {
 				endSentence?.();
 				generation++;

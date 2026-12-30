@@ -1,3 +1,43 @@
+// One 1024-sample callback at 16 kHz. Leave three buffers after a plan
+// arrives so a correction starting with the plan reaches the listener.
+const FRAME_MS = 64;
+const CORRECTION_MS = 450;
+
+export function correctionWindow(
+	now = () => performance.now(),
+	wait = (ms: number) =>
+		new Promise<void>((resolve) => setTimeout(resolve, ms)),
+) {
+	let last = -Infinity;
+	let quietSince = Infinity;
+	return {
+		observe(level: number) {
+			const at = now();
+			// A native 20 ms block above 380/32767 RMS can straddle two
+			// callbacks. Even half its energy gives a meter level above .04.
+			if (!Number.isFinite(level) || level >= 0.04) quietSince = Infinity;
+			else if (at - last > 1.5 * FRAME_MS || quietSince === Infinity)
+				quietSince = at;
+			last = at;
+		},
+		async beforeAction(current: () => boolean, pending: () => boolean) {
+			const start = now();
+			if (
+				start - quietSince >= CORRECTION_MS &&
+				start - last <= FRAME_MS &&
+				!pending()
+			) {
+				await wait(3 * FRAME_MS);
+				if (!current()) return;
+				if (quietSince <= start && now() - last < FRAME_MS && !pending())
+					return;
+			}
+			const remaining = CORRECTION_MS - (now() - start);
+			if (remaining > 0) await wait(remaining);
+		},
+	};
+}
+
 // Feed a local whisper.cpp server mono 16 kHz PCM. No temporary recordings.
 export function encodeSpeech(pcm: Float32Array) {
 	const data = new Uint8Array(44 + pcm.length * 2),
