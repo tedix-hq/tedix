@@ -67,7 +67,9 @@ bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-before
 ```
 
 To test Azure instead, sign in with Azure CLI using an account that can
-invoke the gpt-6.3-astra deployment. This sends game images, transcripts
+invoke gpt-6.1-terra (the Cloud default) or gpt-6.3-astra (the comparison
+model). The runner pins the selected model even on rate limits, so the
+scores stay separate. This sends game images, transcripts
 and recent actions to Azure and incurs usage charges. Start with one task.
 The runner writes token counts and the returned model to usage.jsonl.
 It uses your Azure CLI session and does not require an API key.

@@ -36,6 +36,10 @@ const [arena, output, model, port, ...subset] = process.argv.slice(2);
 const recall = port === "azure-desktop" || port === "azure-recall";
 const sequence = port === "azure-desktop";
 const azure = recall || port === "azure";
+const deployment =
+	azure && (model === "gpt-6.3-astra" || model === "gpt-6.1-terra")
+		? model
+		: undefined;
 const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
 if (
@@ -43,7 +47,7 @@ if (
 	!output ||
 	!model ||
 	(azure
-		? model !== "gpt-6.3-astra" || !/^[a-z0-9-]+$/i.test(resource)
+		? !deployment || !/^[a-z0-9-]+$/i.test(resource)
 		: !Number.isInteger(Number(port)) ||
 			Number(port) < 1 ||
 			Number(port) > 65535) ||
@@ -97,10 +101,10 @@ function target(frame: string, place: { x: number; y: number }) {
 	return patch(pixels, image, place);
 }
 const plan = screenPlanner(
-	azure
+	deployment
 		? {
 				async cloud(context, signal) {
-					const request = screenRequest(context, "gpt-6.3-astra");
+					const request = screenRequest(context, deployment);
 					const response = await fetch(
 						"https://" + resource + ".openai.azure.com/openai/v1/responses",
 						{
