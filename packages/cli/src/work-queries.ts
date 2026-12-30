@@ -36,7 +36,9 @@ export async function workActivity(
 	positional: string,
 ): Promise<number> {
 	if (positional)
-		throw new Error("work activity takes no positional arguments");
+		throw new Error(
+			"work activity takes no positional arguments. For one item, run tedix work events <id>.",
+		);
 	const since =
 		ctx.work.since === undefined
 			? undefined

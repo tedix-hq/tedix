@@ -314,9 +314,22 @@ body. ${PAGING}
 Waits up to 25 seconds for a change and prints what happened and the command
 to wait again. Scripts can use --json and pass the returned cursor to the next wait.
 `,
+	"runner-policy-set": `Usage: tedix work runner-policy-set --input <json|@path> [--json]
+
+Input fields:
+  expectedRevision  Current revision from runner-policy-get, or 0 if no policy is saved.
+  policy            Complete replacement policy. Start from the current or inherited policy.
+  reason            Optional explanation for the change (up to 300 characters).
+
+Example (prepare a file without changing the saved policy):
+  tedix work runner-policy-get --json |
+    jq '{expectedRevision: (.current.revision // 0), policy: (.current.policy // .inherited), reason: "Update runner routing"}' > runner-policy.json
+  Review the file and edit the intended settings, then run:
+  tedix work runner-policy-set --input @runner-policy.json
+`,
 	activity: `Usage: tedix work activity [--since <duration|date>] [--project <id>] [--json]
 
-Recent Work changes, newest first, up to 100.
+Recent Work changes, newest first, up to 100. For one item, run tedix work events <id>.
 
 Example:
   tedix work activity --since 1h

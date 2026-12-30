@@ -788,6 +788,29 @@ test("assignment refusals keep the agent identity; human and dispatcher calls st
 		});
 		expect(denied.sources).toHaveLength(1);
 
+		const accept = makeContext(
+			{ executor: "t3", doneWhen: "An exact result" },
+			undefined,
+			undefined,
+			{ authSource: "stored-login:test" },
+		);
+		const refusedAccept = await capture(`accept ${ITEM}`, accept.ctx);
+		expect(refusedAccept.code).toBe(WORK_EXIT_FAIL);
+		expect(JSON.parse(refusedAccept.out.join("\n"))).toMatchObject({
+			error: { code: "EXTERNAL_AGENT_IDENTITY_REQUIRED" },
+			hint: expect.stringContaining("without --executor"),
+		});
+		expect(accept.nativeCalls).toEqual([]);
+
+		delete accept.ctx.work.executor;
+		expect((await capture(`accept ${ITEM}`, accept.ctx)).code).toBe(0);
+		expect(accept.sources).toEqual([
+			`work.accept_work_item(${JSON.stringify({
+				id: ITEM,
+				acceptanceContract: { version: 1, doneLooksLike: "An exact result" },
+			})})`,
+		]);
+
 		delete process.env.CLAUDE_CODE_SESSION_ID;
 		process.env.TEDIX_CLI_COMPONENT = "dispatcher";
 		setProcessTableReader(() => [

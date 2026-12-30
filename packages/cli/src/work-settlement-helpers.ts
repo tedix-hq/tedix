@@ -69,7 +69,14 @@ export async function workAccept(
 		if (assignment.error)
 			return fail(
 				ctx,
-				assignment.error,
+				executor &&
+					!owner &&
+					assignment.error.code === "EXTERNAL_AGENT_IDENTITY_REQUIRED"
+					? {
+							...assignment.error,
+							hint: "If you have permission to accept this item, rerun the same command without --executor and let routing pick a runner.",
+						}
+					: assignment.error,
 				`Could not assign ${id}; acceptance was not attempted: ${assignment.error.message}`,
 			);
 	}
