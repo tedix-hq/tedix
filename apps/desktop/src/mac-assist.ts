@@ -41,6 +41,7 @@ import { randomUUID } from "node:crypto";
 import {
 	macInput,
 	requestedDestination,
+	returnKeyboard,
 	canFollowWindow,
 	overlaps,
 	heldKeys,
@@ -1437,6 +1438,26 @@ export function createMacAssist(
 				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
 				: request.action;
 			if (!a) return "Moved. Check the latest screen.";
+			if (
+				!background &&
+				usesKeys(a) &&
+				(await returnKeyboard(
+					{
+						pid: request.pid,
+						window: request.frontWindow,
+						bounds: request.bounds,
+					},
+					process.pid,
+					{
+						front: () => input.snapshot(operation),
+						keyboard: () => input.keyboard(operation),
+						activate: () => input.activate(request.frontWindow, operation),
+						wait: () => new Promise((resolve) => setTimeout(resolve, 50)),
+						aborted: () => operation.aborted,
+					},
+				)) !== "ready"
+			)
+				return "Target changed. Check the window and ask again.";
 			job?.progress("acting");
 			const bar = window.getBounds();
 			const hitsBar = (x: number, y: number) => {
@@ -1554,6 +1575,8 @@ export function createMacAssist(
 					(place || String(error).includes("Control changed"))
 				)
 					return "Moved. Check the latest screen.";
+				if (!operation.aborted && String(error).includes("Focus changed"))
+					return "Target changed. Check the window and ask again.";
 				commands.failed();
 				return "Action failed. Check the active app and what Tedix may do in Privacy & Security.";
 			}

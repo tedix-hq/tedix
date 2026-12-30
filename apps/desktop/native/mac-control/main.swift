@@ -595,6 +595,21 @@ if CommandLine.arguments.last == "front" {
     wake(app.processIdentifier, rect(id))
     exit(0)
 }
+/// Where keys go now. A non-activating panel can have them while another app is in front.
+func keyboardOwner() -> pid_t? {
+    let wide = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(wide, 0.3)
+    var focused: CFTypeRef?
+    var pid: pid_t = 0
+    guard AXUIElementCopyAttributeValue(wide, kAXFocusedApplicationAttribute as CFString, &focused) == .success,
+          let focused, CFGetTypeID(focused) == AXUIElementGetTypeID(),
+          AXUIElementGetPid(focused as! AXUIElement, &pid) == .success, pid > 0 else { return nil }
+    return pid
+}
+if CommandLine.arguments.last == "keyboard" {
+    print(keyboardOwner() ?? 0)
+    exit(0)
+}
 guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
       CGDisplayIsActive(r.display) != 0, AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
 if let bundle = NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier?.lowercased(),
@@ -823,6 +838,7 @@ if CommandLine.arguments.last == "inspect" {
     exit(0)
 }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
+if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
 if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {

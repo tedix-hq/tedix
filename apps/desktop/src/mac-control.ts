@@ -299,6 +299,47 @@ export function canFollowWindow(
 	);
 }
 
+type Front = { pid: number; window: number; bounds?: string };
+
+/**
+ * Clicking Allow can leave the Control Mac panel with the keyboard while the
+ * reviewed app stays in front, so keys would reach Tedix. Give the keyboard
+ * back to the same reviewed window only; anything else is a changed target.
+ */
+export async function returnKeyboard(
+	reviewed: Front,
+	own: number,
+	io: {
+		front: () => Promise<Front | undefined>;
+		/** The process that receives keys now, if macOS says. */
+		keyboard: () => Promise<number | undefined>;
+		activate: () => Promise<unknown>;
+		wait: () => Promise<unknown>;
+		aborted: () => boolean;
+	},
+): Promise<"ready" | "changed"> {
+	const same = (now: Front | undefined) =>
+		!!now &&
+		now.pid === reviewed.pid &&
+		now.window === reviewed.window &&
+		now.bounds === reviewed.bounds;
+	if (!same(await io.front().catch(() => undefined))) return "changed";
+	let owner = await io.keyboard().catch(() => undefined);
+	if (!owner || owner === reviewed.pid) return "ready";
+	if (owner !== own) return "changed";
+	await io.activate().catch(() => undefined);
+	for (let n = 0; n < 10 && !io.aborted(); n++) {
+		owner = await io.keyboard().catch(() => undefined);
+		if (owner === reviewed.pid)
+			return same(await io.front().catch(() => undefined))
+				? "ready"
+				: "changed";
+		if (owner && owner !== own) return "changed";
+		await io.wait();
+	}
+	return "changed";
+}
+
 export function macInput(root: string) {
 	const helper = join(
 		root.replace(/\.asar$/, ".asar.unpacked"),
@@ -385,6 +426,9 @@ export function macInput(root: string) {
 		},
 		activate(window: number, signal: AbortSignal) {
 			return run(helper, ["activate", String(window)], signal);
+		},
+		async keyboard(signal: AbortSignal) {
+			return Number(await run(helper, ["keyboard"], signal)) || undefined;
 		},
 		async snapshot(signal: AbortSignal, selected = 0) {
 			const [pid, name, window, bundle, bounds] = (

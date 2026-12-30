@@ -7,6 +7,7 @@ import { expect, spyOn, test } from "bun:test";
 import {
 	describeAction,
 	requestedDestination,
+	returnKeyboard,
 	canFollowWindow,
 	heldKeys,
 	wrongControl,
@@ -282,6 +283,49 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	expect(
 		requestedDestination("Terminal", "Open Terminal", true),
 	).toBeUndefined();
+});
+
+test("Cmd+N after Allow once goes back to the reviewed Notes window, never to Tedix", async () => {
+	const notes = { pid: 4, window: 7, bounds: "0,0,800,600" };
+	const tedix = 9;
+	const run = (
+		owners: (number | undefined)[],
+		fronts: (typeof notes)[] = [notes],
+	) => {
+		let activated = 0;
+		const io = {
+			front: async () => fronts.shift() ?? notes,
+			keyboard: async () => owners.shift(),
+			activate: async () => activated++,
+			wait: async () => {},
+			aborted: () => false,
+		};
+		return returnKeyboard(notes, tedix, io).then((result) => ({
+			result,
+			activated,
+		}));
+	};
+	// The review click left the panel with the keyboard; Notes stays in front.
+	expect(await run([tedix, tedix, notes.pid])).toEqual({
+		result: "ready",
+		activated: 1,
+	});
+	expect(await run([notes.pid])).toEqual({ result: "ready", activated: 0 });
+	// Another window or app in front, or with the keys, is a changed target.
+	expect(await run([notes.pid], [{ ...notes, window: 8 }])).toEqual({
+		result: "changed",
+		activated: 0,
+	});
+	expect(await run([5])).toEqual({ result: "changed", activated: 0 });
+	expect(await run([tedix, 5])).toEqual({ result: "changed", activated: 1 });
+	expect(
+		await run([tedix, notes.pid], [notes, { ...notes, bounds: "1,0,800,600" }]),
+	).toEqual({ result: "changed", activated: 1 });
+	// The panel keeps the keyboard: no keys go out.
+	expect(await run(Array(12).fill(tedix))).toEqual({
+		result: "changed",
+		activated: 1,
+	});
 });
 
 test("local planning asks for a fresh frame after an unsupported completion", async () => {
