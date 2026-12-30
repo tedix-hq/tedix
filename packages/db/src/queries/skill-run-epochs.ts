@@ -5,6 +5,8 @@ import type { DbQueryClient } from "../query-client";
 import { anyIds } from "../core-store/pg-sql";
 import { skillRunArtifacts, skillRuns } from "../schema-pg/tables/skills";
 
+const CONCURRENT_RUN_READS = 5;
+
 export interface SkillRunPastEpoch {
 	executionEpoch: number;
 	status: "completed" | "failed";
@@ -34,7 +36,6 @@ interface FailureArtifact {
 	executionEpoch?: number;
 	content: string | null;
 	key: string | null;
-	body?: ArtifactBody;
 }
 
 interface RunEpochHistory {
@@ -47,6 +48,16 @@ interface RunEvidence {
 	executionEpoch: number;
 	error: string | null;
 	epochs: Map<number, EpochEvidence>;
+}
+
+interface FailedStep {
+	step: string;
+	message: string;
+}
+
+interface ErrorMatch {
+	fingerprint?: string;
+	summary: string | null;
 }
 
 type ArtifactBody = {
@@ -65,8 +76,7 @@ export async function listWorkflowRunEpochEvidence(
 	runIds: string[],
 	bucket?: Pick<R2Bucket, "get">,
 ): Promise<Map<string, RunEpochHistory>> {
-	const result = new Map<string, RunEpochHistory>();
-	if (runIds.length === 0) return result;
+	if (runIds.length === 0) return new Map();
 	const rows = await db
 		.select({
 			runId: skillRunArtifacts.runId,
@@ -198,71 +208,112 @@ export async function listWorkflowRunEpochEvidence(
 		}
 	}
 
-	for (const [runId, run] of evidence) {
-		const previousEpochs: SkillRunPastEpoch[] = [];
-		let failedStep: string | null = null;
-		// The mutable final-step artifact predates epoch-qualified attempts.
-		// Its payload identifies which epoch still owns it.
-		const hasFailure =
-			run.error ||
-			[...run.epochs.values()].some(
-				(epoch) =>
-					(epoch.history?.status ?? epoch.terminal?.status) === "failed",
-			);
-		const final = await Promise.all(
-			(hasFailure ? (finalFailures.get(runId) ?? []) : []).map(
-				async (artifact) => ({
-					artifact,
-					body: await readFailure(artifact, bucket),
-				}),
-			),
-		);
-		for (const { artifact, body } of final.reverse()) {
-			if (!body) continue;
-			const epoch = body.executionEpoch ?? 0;
-			if (epoch > run.executionEpoch) continue;
-			const entry = run.epochs.get(epoch) ?? { failures: [] };
-			entry.failures.unshift({ ...artifact, body });
-			run.epochs.set(epoch, entry);
-		}
-		for (const [executionEpoch, epoch] of run.epochs) {
-			if (executionEpoch === run.executionEpoch) {
-				if (run.error)
-					failedStep =
-						(await findFailedStep(epoch, run.error, bucket))?.step ?? null;
-				continue;
-			}
-			const status = epoch.history?.status ?? epoch.terminal?.status;
-			if (!status) continue;
-			const storedError = epoch.history?.error ?? null;
-			const failure =
-				status === "failed"
-					? await findFailedStep(epoch, storedError, bucket, !storedError)
-					: undefined;
-			previousEpochs.push({
-				executionEpoch,
-				status,
-				startedAt: epoch.history?.startedAt ?? epoch.startedAt ?? null,
-				completedAt: epoch.history?.completedAt ?? epoch.terminal?.at ?? null,
-				error: storedError ?? failure?.message ?? null,
-				failedStep: failure?.step ?? null,
+	// Limit parallel reads, including while consuming each response body.
+	const runs = [...evidence];
+	const histories: [string, RunEpochHistory][] = [];
+	let next = 0;
+	await Promise.all(
+		Array.from(
+			{ length: Math.min(CONCURRENT_RUN_READS, runs.length) },
+			async () => {
+				while (next < runs.length) {
+					const index = next++;
+					const [runId, run] = runs[index]!;
+					histories[index] = [
+						runId,
+						await resolveRunHistory(
+							run,
+							finalFailures.get(runId) ?? [],
+							bucket,
+						),
+					];
+				}
+			},
+		),
+	);
+	return new Map(histories);
+}
+
+async function resolveRunHistory(
+	run: RunEvidence,
+	finalFailures: FailureArtifact[],
+	bucket?: Pick<R2Bucket, "get">,
+): Promise<RunEpochHistory> {
+	const previousEpochs: SkillRunPastEpoch[] = [];
+	const matches = new Map<number, ErrorMatch>();
+	for (const [executionEpoch, epoch] of run.epochs) {
+		if (executionEpoch === run.executionEpoch) continue;
+		const status = epoch.history?.status ?? epoch.terminal?.status;
+		if (!status) continue;
+		const error = epoch.history?.error ?? null;
+		if (status === "failed") {
+			matches.set(executionEpoch, {
+				fingerprint: epoch.terminal?.fingerprint,
+				summary: summarizeRunError(error),
 			});
 		}
-		previousEpochs.sort((a, b) => b.executionEpoch - a.executionEpoch);
-		result.set(runId, {
-			executionEpoch: run.executionEpoch,
-			previousEpochs,
-			failedStep,
+		previousEpochs.push({
+			executionEpoch,
+			status,
+			startedAt: epoch.history?.startedAt ?? epoch.startedAt ?? null,
+			completedAt: epoch.history?.completedAt ?? epoch.terminal?.at ?? null,
+			error,
+			failedStep: null,
 		});
 	}
-	return result;
+	if (run.error) {
+		matches.set(run.executionEpoch, {
+			fingerprint: run.epochs.get(run.executionEpoch)?.terminal?.fingerprint,
+			summary: summarizeRunError(run.error),
+		});
+	}
+
+	const failures = new Map<number, FailedStep>();
+	const pending = new Map(
+		[...matches].filter(([, match]) => match.fingerprint || match.summary),
+	);
+	// Mutable final-step artifacts take precedence over epoch-qualified attempts.
+	// Read newest first and stop once every epoch that could match has its answer.
+	for (const artifact of finalFailures) {
+		if (pending.size === 0) break;
+		const body = await readFailure(artifact, bucket);
+		if (!body) continue;
+		const executionEpoch = body.executionEpoch ?? 0;
+		const match = pending.get(executionEpoch);
+		if (!match) continue;
+		const failure = readFailedStep(artifact, body);
+		if (failure && (await matchesError(failure.message, match))) {
+			failures.set(executionEpoch, failure);
+			pending.delete(executionEpoch);
+		}
+	}
+
+	for (const [executionEpoch, match] of matches) {
+		if (failures.has(executionEpoch)) continue;
+		const epoch = run.epochs.get(executionEpoch);
+		if (!epoch) continue;
+		const useLastAttempt =
+			executionEpoch !== run.executionEpoch && !epoch.history?.error;
+		const failure = await findFailedStep(epoch, match, useLastAttempt, bucket);
+		if (failure) failures.set(executionEpoch, failure);
+	}
+	for (const epoch of previousEpochs) {
+		const failure = failures.get(epoch.executionEpoch);
+		epoch.error ??= failure?.message ?? null;
+		epoch.failedStep = failure?.step ?? null;
+	}
+	previousEpochs.sort((a, b) => b.executionEpoch - a.executionEpoch);
+	return {
+		executionEpoch: run.executionEpoch,
+		previousEpochs,
+		failedStep: failures.get(run.executionEpoch)?.step ?? null,
+	};
 }
 
 async function readFailure(
 	artifact: FailureArtifact,
 	bucket?: Pick<R2Bucket, "get">,
 ) {
-	if (artifact.body) return artifact.body;
 	try {
 		const body =
 			artifact.content ??
@@ -275,38 +326,49 @@ async function readFailure(
 	}
 }
 
+function readFailedStep(artifact: FailureArtifact, body: ArtifactBody | null) {
+	if (
+		artifact.executionEpoch !== undefined &&
+		body?.executionEpoch !== artifact.executionEpoch
+	)
+		return undefined;
+	const message = typeof body?.error === "object" ? body.error?.message : null;
+	return typeof message === "string"
+		? { step: artifact.step, message }
+		: undefined;
+}
+
+async function matchesError(message: string, match: ErrorMatch) {
+	return match.fingerprint
+		? (await sha256Hex(`error:${message}`)) === match.fingerprint
+		: !!match.summary &&
+				summarizeRunError(message.slice(0, 1200)) === match.summary;
+}
+
 async function findFailedStep(
 	epoch: EpochEvidence,
-	error: string | null,
+	match: ErrorMatch,
+	useLastAttempt: boolean,
 	bucket?: Pick<R2Bucket, "get">,
-	useLastAttempt = false,
 ) {
-	const summary = summarizeRunError(error);
-	let lastAttemptFailure: { step: string; message: string } | undefined;
-	for (const failure of epoch.failures) {
-		const body = await readFailure(failure, bucket);
-		if (
-			failure.executionEpoch !== undefined &&
-			body?.executionEpoch !== failure.executionEpoch
-		)
-			continue;
-		const message =
-			typeof body?.error === "object" ? body.error?.message : null;
-		if (typeof message !== "string") continue;
-		if (useLastAttempt && failure === epoch.lastAttempt) {
-			lastAttemptFailure = { step: failure.step, message };
+	if (match.fingerprint || match.summary) {
+		let lastAttemptFailure: FailedStep | undefined;
+		for (const artifact of epoch.failures) {
+			const failure = readFailedStep(
+				artifact,
+				await readFailure(artifact, bucket),
+			);
+			if (!failure) continue;
+			if (await matchesError(failure.message, match)) return failure;
+			if (useLastAttempt && artifact === epoch.lastAttempt)
+				lastAttemptFailure = failure;
 		}
-		if (epoch.terminal?.fingerprint) {
-			if ((await sha256Hex(`error:${message}`)) === epoch.terminal.fingerprint)
-				return { step: failure.step, message };
-		} else if (
-			summary &&
-			summarizeRunError(message.slice(0, 1200)) === summary
-		) {
-			return { step: failure.step, message };
-		}
+		return lastAttemptFailure;
 	}
 	// A restart can leave only the terminal marker and this epoch's attempts.
 	// A successful final attempt makes earlier retry failures ineligible here.
-	return lastAttemptFailure;
+	const lastAttempt = useLastAttempt ? epoch.lastAttempt : null;
+	return lastAttempt
+		? readFailedStep(lastAttempt, await readFailure(lastAttempt, bucket))
+		: undefined;
 }

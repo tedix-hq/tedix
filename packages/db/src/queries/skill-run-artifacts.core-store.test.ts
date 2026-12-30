@@ -10,8 +10,13 @@ import {
 import { recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { organizations } from "../schema-pg/tables/access";
-import { skillEntries, skillRuns } from "../schema-pg/tables/skills";
+import {
+	skillEntries,
+	skillRunArtifacts,
+	skillRuns,
+} from "../schema-pg/tables/skills";
 import { tedis } from "../schema-pg/tables/tedis";
+import { listWorkflowRunEpochEvidence } from "./skill-run-epochs";
 const scope = { organizationId: "org" };
 
 describe(`skill run artifacts core store: postgres`, () => {
@@ -174,5 +179,119 @@ describe(`skill run artifacts core store: postgres`, () => {
 
 		expect(await deleteRunArtifacts(db, scope, "run-2")).toBe(paths.length);
 		expect(await listRunArtifacts(db, scope, "run-2")).toEqual([]);
+	});
+
+	it("reads runs in parallel and stops once each epoch's displayed failure is known", async () => {
+		const runIds = ["run-restarted", "run-legacy"];
+		await db.insert(skillRuns).values(
+			runIds.map<typeof skillRuns.$inferInsert>((id, index) => ({
+				id,
+				organizationId: scope.organizationId,
+				skillId: "skill",
+				tediId: "tedi",
+				workflowInstanceId: id,
+				skillRevision: 1,
+				runtimeEnvironment: "development",
+				status: "failed",
+				executionEpoch: index === 0 ? 1 : 0,
+				error: "Failure",
+			})),
+		);
+		const records = [
+			{
+				runId: "run-restarted",
+				path: "outputs/x:stale.error.json",
+				body: { executionEpoch: 0, error: { message: "Old final" } },
+			},
+			{
+				runId: "run-restarted",
+				path: "outputs/x:current.error.json",
+				body: { executionEpoch: 1, error: { message: "Failure" } },
+			},
+			{
+				runId: "run-restarted",
+				path: "outputs/x:duplicate.error.json",
+				body: { executionEpoch: 1, error: { message: "Failure" } },
+			},
+			{ runId: "run-restarted", path: "epochs/0/failed.json", body: {} },
+			{
+				runId: "run-restarted",
+				path: "epochs/0/steps/x:last%20try/1/attempts/2.json",
+				body: { executionEpoch: 0, error: { message: "Earlier failure" } },
+			},
+			{
+				runId: "run-restarted",
+				path: "epochs/0/steps/x:retry/1/attempts/1.json",
+				body: { executionEpoch: 0, error: { message: "Retry failure" } },
+			},
+			{
+				runId: "run-legacy",
+				path: "outputs/x:legacy.error.json",
+				body: { error: { message: "Failure" } },
+			},
+		];
+		const bodies = new Map<string, string>();
+		await db.insert(skillRunArtifacts).values(
+			records.map<typeof skillRunArtifacts.$inferInsert>(
+				({ runId, path, body }, index) => {
+					const id = `${runId}/${path}`;
+					const isMarker = path === "epochs/0/failed.json";
+					bodies.set(id, JSON.stringify(body));
+					return {
+						id,
+						runId,
+						path,
+						outcome: isMarker ? "success" : "failure",
+						contentInline: isMarker ? JSON.stringify(body) : null,
+						contentR2Key: isMarker ? null : id,
+						createdAt: `2026-01-01T00:00:0${9 - index}Z`,
+					};
+				},
+			),
+		);
+		const reads: string[] = [];
+		let active = 0;
+		let peak = 0;
+		const bucket: Pick<R2Bucket, "get"> = {
+			get: async (key) => {
+				reads.push(key);
+				peak = Math.max(peak, ++active);
+				return {
+					text: async () => {
+						await Promise.resolve();
+						active--;
+						return bodies.get(key)!;
+					},
+				} as R2ObjectBody;
+			},
+		};
+		const history = await listWorkflowRunEpochEvidence(
+			db,
+			scope.organizationId,
+			runIds,
+			bucket,
+		);
+		expect(history.get("run-restarted")).toEqual({
+			executionEpoch: 1,
+			failedStep: "current",
+			previousEpochs: [
+				{
+					executionEpoch: 0,
+					status: "failed",
+					startedAt: null,
+					completedAt: "2026-01-01T00:00:06Z",
+					failedStep: "last try",
+					error: "Earlier failure",
+				},
+			],
+		});
+		expect(history.get("run-legacy")?.failedStep).toBe("legacy");
+		expect(peak).toBe(2);
+		expect(reads.toSorted()).toEqual([
+			"run-legacy/outputs/x:legacy.error.json",
+			"run-restarted/epochs/0/steps/x:last%20try/1/attempts/2.json",
+			"run-restarted/outputs/x:current.error.json",
+			"run-restarted/outputs/x:stale.error.json",
+		]);
 	});
 });
