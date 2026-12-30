@@ -8,6 +8,7 @@ import {
 	PRE_TOOL_REFUSAL_RESERVE_MS,
 	type requestPhaseTimings,
 } from "./mcp/phase-timings";
+import { jwtTenantMatchesApp } from "./lib/tenant-match";
 import type { McpAccessDenialReason } from "./mcp/security-decision";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
 import {
@@ -138,6 +139,18 @@ export async function authenticateRequestOAuth({
 			// otherwise the caller looks like a member of another organization.
 			headers.set("x-tedix-auth-org-id", granted.organizationId);
 		}
+	}
+	// The Tedix OS page has no grant to read the organization from. Its session
+	// also names only the provider's tenant, so pass on this gateway's
+	// organization once that tenant is confirmed to own it. Any other session
+	// keeps its tenant ID and the access check refuses it.
+	if (trustedBrowserBridge && !tediClaims && !aihM2mClient) {
+		const organizationId = earlyResolvedApp?.app.organizationId;
+		if (
+			organizationId &&
+			(await jwtTenantMatchesApp(jwtPayload, organizationId, env)).ok
+		)
+			headers.set("x-tedix-auth-org-id", organizationId);
 	}
 	if (tediClaims) {
 		// First-class tedi identity: access key → JWT exchange.

@@ -48,7 +48,7 @@ export const STARTER_CMS_SITE_QUOTA =
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter.maxCmsSites ?? 1;
 
 const CMS_FIRST_THEME_DEPLOY_STEP =
-	"Call theme_deploy on this site's CMS connection without arguments to build its starter template, poll theme_deploy_status until it succeeds, then run get_human_auth_activation and set_human_auth_activation. Content tools such as get_site_overview work after that.";
+	"Call theme_deploy on this site's CMS connection without arguments to build its starter template, poll theme_deploy_status until it succeeds, then ask Tedix support to turn on editor sign-in: only a Tedix platform admin can run get_human_auth_activation and set_human_auth_activation. People can use content tools such as get_site_overview after that. theme_deploy needs the mcp:content.admin permission.";
 
 export const createCmsSiteProcedure = authedSitesOs.createCms
 	.use(withAuthorization("settings:manage", "mcp:content.admin"))

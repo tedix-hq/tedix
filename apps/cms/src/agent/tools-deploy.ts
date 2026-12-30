@@ -95,7 +95,7 @@ export function registerDeployTools(
 				"publish-bundle, health-check). On 'complete' the response includes the deployed version and live URL. " +
 				"Every response carries a read-only humanAuthority object ({ state: active | stale | none, markerEtag, activeEtag, hint }) " +
 				"describing whether the site's human assertion marker matches the currently active bundle; a deploy activates a new bundle, " +
-				"so 'stale' means human cms_* OAuth calls fail until an admin runs get_human_auth_activation then set_human_auth_activation. " +
+				"so 'stale' means human cms_* OAuth calls fail until a Tedix platform admin runs get_human_auth_activation then set_human_auth_activation. " +
 				"While the job is still running it reports the currently active bundle.",
 			inputSchema: schema(
 				z.object({

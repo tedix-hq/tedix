@@ -99,7 +99,7 @@ export type CmsHumanAuthResolution =
 	| { identity: null; denial: CmsHumanAuthDenial | null };
 
 const HUMAN_AUTH_ACTIVATION_HINT =
-	"run get_human_auth_activation, review the result, then set_human_auth_activation";
+	"a Tedix platform admin must run get_human_auth_activation, review the result, then run set_human_auth_activation";
 
 /** One caller-facing sentence per denial; secrets never enter these strings. */
 export function describeCmsHumanAuthDenial(denial: CmsHumanAuthDenial): string {

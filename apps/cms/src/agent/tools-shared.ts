@@ -24,9 +24,9 @@ const SANDBOX_READ_TIMEOUT_MS = 25_000;
 export const SANDBOX_LAUNCH_TIMEOUT_MS = 90_000;
 
 const HUMAN_AUTHORITY_STALE_HINT =
-	"Human CMS OAuth calls fail until the marker matches the active bundle: run get_human_auth_activation, then set_human_auth_activation.";
+	"Human CMS OAuth calls fail until the marker matches the active bundle: a Tedix platform admin must run get_human_auth_activation, then set_human_auth_activation.";
 const HUMAN_AUTHORITY_NONE_HINT =
-	"No human assertion marker is set for this site; human CMS OAuth calls are disabled until an admin runs set_human_auth_activation.";
+	"No human assertion marker is set for this site; human CMS OAuth calls are disabled until a Tedix platform admin runs set_human_auth_activation.";
 
 export interface ThemeDeployHumanAuthority {
 	state: "active" | "stale" | "none";
@@ -38,7 +38,7 @@ export interface ThemeDeployHumanAuthority {
 /**
  * Read-only view of whether the site's human assertion marker still matches the
  * currently active bundle. A deploy activates a new bundle, so the marker goes
- * stale and every cms_* human call fails until an admin re-activates it.
+ * stale and every cms_* human call fails until a Tedix platform admin re-activates it.
  */
 export async function readThemeDeployHumanAuthority(
 	db: CmsDatabase,

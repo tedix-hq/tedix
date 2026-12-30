@@ -21,6 +21,7 @@ import * as aggregateSurface from "./aggregate-surface";
 // Load the registration graph during collection so the request timing covers
 // serving the resource rather than compiling the server's lazy imports.
 import "./mcp/app-tool-registration";
+import "./mcp/home-surface-tools";
 
 const { resolveGateway } = vi.hoisted(() => ({ resolveGateway: vi.fn() }));
 
@@ -857,6 +858,122 @@ it("gives a direct organization sign-in its native Work catalog and refuses anot
 	expect(await other.json()).toMatchObject({
 		error: "human_mcp_tenant_mismatch",
 	});
+});
+
+it("checks the Tedix OS page's mounted tools against its own organization's rules", async () => {
+	const callMountedTool = async (
+		appOrganizationId: string,
+		policy: { fenced: boolean } | null,
+	) => {
+		resolveGateway.mockResolvedValue({
+			...authenticatedGateway,
+			app: { ...authenticatedGateway.app, organizationId: appOrganizationId },
+			tools: [
+				{
+					id: "mounted-row",
+					toolId: "cms_fixture__list_versions",
+					name: "List versions",
+					toolTypeId: "fixture-type",
+					enabled: true,
+					inputSchema: { type: "object", properties: {} },
+					annotations: { readOnlyHint: true },
+					config: {
+						transport: "mcp",
+						mcpServerUrl: "https://upstream.example.test/mcp",
+						mcpToolName: "list_versions",
+					},
+				},
+			],
+		});
+		// The page forwards its own session: only the sign-in provider's tenant.
+		vi.mocked(validateAuth).mockResolvedValueOnce({
+			type: "oauth",
+			userId: "fixture-user",
+			organizationId: "fixture-tenant",
+			scopes: ["mcp:content.read"],
+			payload: {
+				sub: "fixture-user",
+				dct: "fixture-tenant",
+				exp: 2000000000,
+				iss: "fixture-issuer",
+			},
+		});
+		const asked: unknown[] = [];
+		const upstream = vi
+			.spyOn(globalThis, "fetch")
+			.mockRejectedValue(new Error("upstream reached"));
+		const { ctx } = executionContext();
+		try {
+			const response = await new InternalEntrypoint(
+				ctx,
+				productionEnv({
+					API_SERVICE: {
+						fetch: async (input: RequestInfo, init?: RequestInit) => {
+							const request = new Request(input, init);
+							if (
+								!request.url.endsWith(
+									"/resolveTenantPolicyOrganizationPresence",
+								)
+							)
+								return Response.json({
+									json: {
+										skills: [],
+										descopeTenantId: `${appOrganizationId.split("-")[0]}-tenant`,
+									},
+								});
+							const { json } = await request.json<{
+								json: { organizationId: string };
+							}>();
+							asked.push(json.organizationId);
+							// The API compares this with the canonical organization UUID.
+							return json.organizationId === appOrganizationId && policy
+								? Response.json({ json: policy })
+								: Response.json(
+										{ json: { code: "FORBIDDEN", message: "Forbidden" } },
+										{ status: 403 },
+									);
+						},
+					},
+				}),
+			).fetch(
+				modernRequest(
+					"https://fixture.mcp.tedix.dev/mcp",
+					"tools/call",
+					{ name: "cms_fixture__list_versions", arguments: {} },
+					{
+						Authorization: "Bearer fixture",
+						"X-Service-Binding": "true",
+						"X-Tedix-Browser-Bridge": "true",
+					},
+				),
+			);
+			return {
+				asked,
+				status: response.status,
+				text: await response.text(),
+				reached: upstream.mock.calls.length > 0,
+			};
+		} finally {
+			upstream.mockRestore();
+		}
+	};
+	const unverified = "tool policy could not be verified";
+
+	const own = await callMountedTool("fixture-org", { fenced: false });
+	expect(own.asked).toEqual(["fixture-org"]);
+	expect(own.text).not.toContain(unverified);
+	expect(own.reached).toBe(true);
+
+	// A recorded rule or an unanswered question still stops the call.
+	for (const policy of [{ fenced: true }, null]) {
+		const refused = await callMountedTool("fixture-org", policy);
+		expect(refused.text).toContain(unverified);
+		expect(refused.reached).toBe(false);
+	}
+
+	// Another organization's gateway never becomes the caller's own.
+	const other = await callMountedTool("other-org", { fenced: false });
+	expect(other).toMatchObject({ status: 403, asked: [], reached: false });
 });
 
 it("keeps the Work request audit out of a tedi's MCP tool list", async () => {

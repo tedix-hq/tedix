@@ -24,11 +24,21 @@ For Git-backed product documentation, use [Documentation sites](./docs-sites.md)
 CMS is part of the invited Cloud beta. An organization admin can open **Sites**
 and create a CMS site with a name, globally unique slug, and starter template.
 The action creates the site's authoring connection and media storage. Content
-tools such as `get_site_overview` work only after the site's first theme deploy:
-call `theme_deploy` on the site's CMS connection without arguments to build its
-starter template, poll `theme_deploy_status`, then run
-`get_human_auth_activation` and `set_human_auth_activation`. The create result's
-`nextStep` repeats this until the site has a deployed theme.
+tools such as `get_site_overview` work only after the site's first theme deploy.
+
+1. Connect an agent with the `mcp:content.admin` permission. It calls
+   `theme_deploy` on the site's CMS connection without arguments to build the
+   starter template, then polls `theme_deploy_status`. The connection Tedix OS
+   uses in the browser can read and edit content but does not hold this
+   permission.
+2. Ask [Tedix support](./support.md) to turn on editor sign-in for the site. This
+   lets people use the content tools with their own sign-in. A Tedix platform
+   admin checks the deployed theme with `get_human_auth_activation` and turns
+   sign-in on with `set_human_auth_activation`; an organization admin cannot run
+   these two tools. Later theme deploys keep sign-in on, unless the new theme
+   changes how it checks sign-in and needs another review.
+
+The create result's `nextStep` repeats this until the site has a deployed theme.
 Someone without the organization's `settings:manage` permission can view owned
 sites but cannot create one. The **Sites** page shows the organization's CMS
 site usage and plan limit. Paused sites still use a slot; completed deprovisioning
