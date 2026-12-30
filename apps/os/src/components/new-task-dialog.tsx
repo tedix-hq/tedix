@@ -403,7 +403,7 @@ export function NewTaskDialog({
 										? isLocalSession()
 											? (localTediGap() ??
 												"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
-											: "You’ll keep ownership. Tedi runs in the cloud once you accept the task."
+											: "You’ll keep ownership. Once you accept the task, Tedi does it in the cloud. It uses your credits."
 										: assignee
 											? "This person will own the task and can start once it’s accepted."
 											: isLocalSession()
@@ -423,7 +423,13 @@ export function NewTaskDialog({
 							disabled={create.isPending}
 						/>
 					</div>
-					{assignedToTedi || list !== undefined ? null : (
+					{list !== undefined ? null : assignedToTedi ? (
+						<Text role="label" tone="secondary">
+							{isLocalSession()
+								? "Tedi does this task once."
+								: "Tedi does this task once. When it’s done, you can make it repeat from its page."}
+						</Text>
+					) : (
 						<TaskRepeatField
 							choice={repeat}
 							dueDate={dueDate}

@@ -240,7 +240,7 @@ export function SchedulesTable({
 								<Text as="p" tone="secondary">
 									{[
 										scheduleKinds[row.kind],
-										row.kind === "skill" ? null : row.source,
+										row.source === scheduleKinds[row.kind] ? null : row.source,
 										row.kind === "event" ? row.filter : null,
 										row.kind === "chat" ? row.timeZone : null,
 									]

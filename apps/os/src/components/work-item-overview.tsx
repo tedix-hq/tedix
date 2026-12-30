@@ -35,8 +35,13 @@ import type { osApi } from "@/lib/api";
 import { skillRunFailureAlert } from "@/lib/skill-run-failure-alert";
 import { plainWorkText, type WorkChecklistUpdate } from "@/lib/work-detail";
 import { isLiveAttempt } from "@/lib/work-check-state";
-import { type PrincipalNames, workDoerName } from "@/lib/work-display";
+import {
+	nobodyChosen,
+	type PrincipalNames,
+	workDoerName,
+} from "@/lib/work-display";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
@@ -58,6 +63,7 @@ import {
 	WorkProposalVerdictDetails,
 } from "./work-proposal-verdict";
 import { WorkRequestCheck } from "./work-request-check";
+import { NewChatAutomationDialog } from "./new-chat-automation-dialog";
 
 const NewTaskDialog = lazy(() =>
 	import("./new-task-dialog").then((module) => ({
@@ -146,12 +152,20 @@ export function WorkItemOverview({
 	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
 	// On this Mac the app starts the task; there is no other computer to wait for.
+	const unchosen = nobodyChosen(item);
 	const localWorker =
-		isLocalSession() && item.executorType === "external_agent"
-			? workExecutorAgents(item.executorId ?? "any-local")
+		isLocalSession() && item.executorType === "external_agent" && !unchosen
+			? workExecutorAgents(item.executorId!)
 			: undefined;
 	const localChat = useLocalTaskChat(latestAttempt);
 	const planStop = workPlanStop(latestAttempt);
+	const resultChat = parseTediChatConversationId(
+		detail.tediStart?.conversationId,
+	);
+	const tediName =
+		item.executorType === "tedi"
+			? (workDoerName(item, principalNames, latestAttempt) ?? "Tedi")
+			: undefined;
 	const canRestart =
 		readiness?.ready &&
 		item.executorType === "tedi" &&
@@ -212,6 +226,20 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			{item.disposition === "completed" ? <FollowUpTask item={item} /> : null}
+			{item.disposition === "completed" && resultChat ? (
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+					<Text as="p" tone="secondary">
+						Need this regularly?
+					</Text>
+					<NewChatAutomationDialog
+						key={item.id}
+						{...resultChat}
+						repeatTask={[plainWorkText(item.title), item.description]
+							.filter(Boolean)
+							.join("\n\n")}
+					/>
+				</div>
+			) : null}
 			{earlierAnswer && (
 				<div className="flex flex-wrap items-center gap-2">
 					<Text as="p">This answer is for the earlier task text.</Text>
@@ -237,8 +265,8 @@ export function WorkItemOverview({
 					readiness={readiness}
 					requirements={item}
 					needsExecutor={
-						item.workKind === "coding" &&
-						!item.executorId &&
+						(isLocalSession() || item.workKind === "coding") &&
+						unchosen &&
 						item.dispatchState !== "held"
 					}
 					assignedPerson={
@@ -246,11 +274,8 @@ export function WorkItemOverview({
 							? (workDoerName(item, principalNames) ?? undefined)
 							: undefined
 					}
-					assignedTedi={
-						item.executorType === "tedi"
-							? (principalNames.get(`tedi:${item.executorId}`) ?? "Tedi")
-							: localWorker
-					}
+					assignedTedi={tediName ?? localWorker}
+					runningTedi={tediName}
 					readyForRunner={
 						!localWorker &&
 						item.executorType === "external_agent" &&

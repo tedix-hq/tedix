@@ -36,7 +36,10 @@ import {
 	SkillSchedulePreview,
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { isLocalSession } from "@/lib/local-inference";
+import { formatScheduleTimestamp } from "@/lib/time";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
@@ -159,7 +162,14 @@ export function AddSkillScheduleDialog({
 		: null;
 	const catalogEntries =
 		catalog.data?.pages.flatMap((page) => page.entries) ?? [];
-	const add = useUpdateSkillSchedule(close);
+	const add = useUpdateSkillSchedule((result) => {
+		toast.success("Schedule added", {
+			description: result.nextFireAt
+				? `Next run ${formatScheduleTimestamp(result.nextFireAt, result.runsAt?.timeZone)}${result.runsAt ? ` (${result.runsAt.timeZone})` : ""}.`
+				: undefined,
+		});
+		close();
+	});
 	const days =
 		SCHEDULE_DAYS.find((option) => option.value === choice)?.days ?? null;
 	const slots = WorkspaceSkillRunsAtSchema.safeParse({
@@ -229,6 +239,30 @@ export function AddSkillScheduleDialog({
 		cron &&
 		runsAt &&
 		!saving;
+	/** The first thing the form still needs, so a grey button is never a riddle. */
+	const missing =
+		saving || existing || blocker
+			? undefined
+			: (
+					[
+						[!writing && !selected, "Choose a skill to continue."],
+						[writing && !skillSlug(title), "Enter a report name to continue."],
+						[
+							writing && !instructions.trim(),
+							"Enter the report instructions to continue.",
+						],
+						[choosingTedi && !tediId, "Choose a tedi to continue."],
+						[!runsAt, "Check the time, time zone and first date."],
+						[
+							(writing || !!delivery) && !workspaceId,
+							"Choose the workspace to save the result in.",
+						],
+						[writing && !projectId, "Choose a source project to continue."],
+					] as const
+				).find(([needed]) => needed)?.[1];
+	/** Written instructions always ask a model; a workflow may not. */
+	const usesModel =
+		writing || (!!selected && !selected.files?.[WORKFLOW_SOURCE_PATH]);
 	const reportLocked = saving || !!writtenDraftId;
 	const changeDelivery = (next: SkillReportDelivery | null) => {
 		if (next?.workspaceId !== workspaceId) setProjectId("");
@@ -251,7 +285,7 @@ export function AddSkillScheduleDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid max-h-[70dvh] gap-4 overflow-y-auto"
+					className="contents"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (canSave) save.mutate({ cron, runsAt });
@@ -480,6 +514,19 @@ export function AddSkillScheduleDialog({
 								</Text>
 							) : null}
 						</>
+					) : null}
+					<Text role="label" tone="secondary">
+						{isLocalSession()
+							? null
+							: usesModel
+								? "Each run uses your credits. "
+								: "Runs that use AI use your credits. "}
+						You can pause the schedule at any time.
+					</Text>
+					{missing ? (
+						<Text role="label" aria-live="polite">
+							{missing}
+						</Text>
 					) : null}
 					{save.isError ? (
 						<Alert variant="destructive">

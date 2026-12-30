@@ -62,6 +62,7 @@ export function WorkItemStatusSummary({
 	needsExecutor,
 	readyForRunner,
 	assignedTedi,
+	runningTedi,
 	assignedPerson,
 	laneRetryAction,
 	approvalAction,
@@ -95,6 +96,8 @@ export function WorkItemStatusSummary({
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
 	assignedTedi?: string;
+	/** The tedi working on the task now. */
+	runningTedi?: string;
 	/** The person who does this task, when a person does it. */
 	assignedPerson?: string;
 	laneRetryAction?: ReactNode;
@@ -150,7 +153,9 @@ export function WorkItemStatusSummary({
 			  (attemptState === "running" || attemptState === "retrying") ? (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<Text as="p" tone="secondary">
-						{OS_COPY.work.inProgress}
+						{OS_COPY.work.inProgress(
+							runningTedi && sanitizeUntrustedText(runningTedi),
+						)}
 					</Text>
 					{runsHref ? <Link href={runsHref}>See run progress</Link> : null}
 				</div>

@@ -115,7 +115,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			kind: "skill",
 			id: skill.skillId,
 			name: skill.skillTitle ?? skill.skillId,
-			source: "Skill",
+			source: skill.tediName ?? "Skill",
 			enabled: skill.enabled,
 			cron: skill.cron,
 			runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,

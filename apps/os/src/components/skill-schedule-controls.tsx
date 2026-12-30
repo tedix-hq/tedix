@@ -268,7 +268,7 @@ export function SkillScheduleDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid max-h-[70dvh] gap-4 overflow-y-auto"
+					className="contents"
 					onSubmit={(event) => {
 						event.preventDefault();
 						submit();

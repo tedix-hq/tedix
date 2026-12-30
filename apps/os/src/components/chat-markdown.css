@@ -162,6 +162,16 @@
 		}
 	}
 
+	/* A stacked table has no header row to hold the button: it would hide a value. */
+	@media (max-width: 639px) {
+		.chat-markdown-table-frame:has([data-mobile-layout="stacked"])
+			.chat-markdown-table-copy {
+			position: static;
+			width: fit-content;
+			margin-inline-start: auto;
+		}
+	}
+
 	.chat-markdown-table td {
 		font-variant-numeric: tabular-nums;
 	}

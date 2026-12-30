@@ -12,7 +12,7 @@ import {
 	workReminders,
 	workStartDay,
 } from "@/lib/work-detail";
-import { workDoerName } from "@/lib/work-display";
+import { workDoerName, workTediId } from "@/lib/work-display";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
 import { useTediModelLine } from "./tedi-model-line";
@@ -37,6 +37,8 @@ export function WorkItemFacts({
 		attemptNumber: number;
 		outcome: string | null;
 		runtimeState: string;
+		executorType: string;
+		executorId: string | null;
 	};
 }) {
 	const parent = useQuery({
@@ -47,12 +49,11 @@ export function WorkItemFacts({
 	const doneWhen = item.acceptanceContract?.doneLooksLike;
 	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
-	const executor = workDoerName(item, principalNames);
+	const executor = workDoerName(item, principalNames, latestAttempt);
+	const tediId = workTediId(item, latestAttempt);
 	const modelLine = useTediModelLine(
-		item.executorType === "tedi" &&
-			item.disposition !== "completed" &&
-			item.disposition !== "cancelled"
-			? item.executorId
+		item.disposition !== "completed" && item.disposition !== "cancelled"
+			? tediId
 			: null,
 	);
 	return (
@@ -86,6 +87,17 @@ export function WorkItemFacts({
 					<Text as="span" tone="secondary" className="block">
 						Answers with {modelLine}
 					</Text>
+				) : null}
+				{tediId ? (
+					<span className="block">
+						<Link
+							variant="record"
+							className="tap-target-y"
+							href={`/team/${tediId}/authority`}
+						>
+							See what it may do
+						</Link>
+					</span>
 				) : null}
 			</DetailFact>
 			<DetailFact label={OS_COPY.work.project}>

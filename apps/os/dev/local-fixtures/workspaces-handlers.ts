@@ -56,6 +56,7 @@ import {
 	fixtureSkillLinks,
 	SCHEDULES,
 	SKILLS,
+	TEDIS,
 } from "./tedis";
 import { localProject } from "./work";
 
@@ -667,7 +668,9 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 				name:
 					SKILLS.find((skill) => skill.id === schedule.skillId)?.title ??
 					schedule.skillId,
-				source: "Skill",
+				source:
+					TEDIS.find((tedi) => tedi.id === schedule.tediId)?.displayName ??
+					"Skill",
 				enabled: schedule.enabled,
 				cron: schedule.cron,
 				runsAt: schedule.runsAt,

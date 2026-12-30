@@ -105,6 +105,7 @@ export async function listSkillSchedulesPage(
 		skillContent: string | null;
 		lifecycleState: SkillEntry["lifecycleState"];
 		pausedTediName: string | null;
+		tediName: string | null;
 	})[];
 	total: number;
 }> {
@@ -154,6 +155,9 @@ export async function listSkillSchedulesPage(
 				>`case when ${tedis.status} = 'paused' then coalesce(${tedis.displayName}, ${tedis.name}) end`.as(
 					"paused_tedi_name",
 				),
+				tediName: sql<
+					string | null
+				>`coalesce(${tedis.displayName}, ${tedis.name})`.as("tedi_name"),
 				skillTitle: sql<
 					string | null
 				>`(select ${skillEntries.title} from ${skillEntries} where ${skillEntries.id} = ${skillSchedules.skillId} and ${skillEntries.organizationId} = ${skillSchedules.organizationId})`,

@@ -45,7 +45,7 @@ import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { thisComputer, computer } from "@/lib/this-computer";
 import { absoluteTime } from "@/lib/time";
-import { workStatusDetail } from "@/lib/work-display";
+import { nobodyChosen, workStatusDetail } from "@/lib/work-display";
 import {
 	WORK_EXECUTOR_LABELS,
 	workExecutorAgents,
@@ -81,7 +81,7 @@ export function WorkExecutorChoice({
 	const viewer = useQuery(userProfileQueryOptions());
 	const context = useQuery(operationalContextQueryOptions());
 	const authority = context.data?.authority;
-	const unassigned = !item.executorType || !item.executorId;
+	const unassigned = nobodyChosen(item);
 	const parsed = WorkExecutorSchema.safeParse(
 		unassigned
 			? null
@@ -93,7 +93,7 @@ export function WorkExecutorChoice({
 		parsed.success && (parsed.data !== "human" || item.executorType === "human")
 			? parsed.data
 			: null;
-	const localExecutor = item.executorType === "external_agent";
+	const localExecutor = item.executorType === "external_agent" && !unassigned;
 	const open =
 		item.disposition === "proposed" || item.disposition === "accepted";
 	const editable =

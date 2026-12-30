@@ -85,6 +85,26 @@ export function workPrincipalTooltip(
 	return `${kind.charAt(0).toUpperCase()}${kind.slice(1).replaceAll("_", " ")}`;
 }
 
+/** The app on this Mac starts only a named agent, so "any" there means nobody. */
+export const nobodyChosen = (
+	item: Pick<WorkItem, "executorType" | "executorId">,
+): boolean =>
+	!item.executorType ||
+	!item.executorId ||
+	(isLocalSession() && item.executorId === "any-local");
+
+/** The one tedi on a task. A task for "Tedi" gets a named one once it starts. */
+export const workTediId = (
+	item: Pick<WorkItem, "executorType" | "executorId">,
+	attempt?: { executorType: string; executorId: string | null },
+): string | null => {
+	if (item.executorType !== "tedi") return null;
+	if (item.executorId !== "tedi") return item.executorId;
+	return attempt?.executorType === "tedi" && attempt.executorId !== "tedi"
+		? attempt.executorId
+		: null;
+};
+
 /** Who does the task: the person, tedi or app by name, or null while nobody is chosen. */
 export function workDoerName(
 	item: Pick<
@@ -95,9 +115,11 @@ export function workDoerName(
 		| "accountableOwnerId"
 	>,
 	names: PrincipalNames,
+	attempt?: Parameters<typeof workTediId>[1],
 ): string | null {
-	const { executorType, executorId } = item;
-	if (!executorType || !executorId) return null;
+	const { executorType } = item;
+	const executorId = workTediId(item, attempt) ?? item.executorId;
+	if (!executorType || !executorId || nobodyChosen(item)) return null;
 	if (executorType === "human") {
 		// A task for "a person" belongs to the person who owns it.
 		const person =
