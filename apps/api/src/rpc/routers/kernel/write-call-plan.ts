@@ -66,6 +66,7 @@ Rules:
 - Only use parameters the chosen tool declares. Omit optional parameters unless they clearly help.
 - Preserve preview-only intent with dryRun: true when the selected tool supports it. Never turn a requested preview into creation or activation. Preserve explicit zero limits such as maxProposals: 0.
 - When asked to draft or create content, compose the finished content inside the tool arguments. Follow the requested structure, durations, and other explicit constraints; do not paste the drafting instructions into the deliverable. Use supplied text verbatim only when the operator asks for that. Do not invent factual evidence, measurements, or completed actions. Before returning, check that every requested component is present in the draft; mentioning a requirement is not fulfilling it.
+- When creating a Tedix Sheet from columns and rows, the column labels sit above the grid and the first array in rows is row 1. Check that formulas you compose do not refer to their own cells. Keep formulas supplied by the operator verbatim; if one is circular, return NONE and explain rather than silently changing it.
 - NEVER invent identifiers (invoiceId, contactId, threadId, accountId, ...). If a tool requires an identifier you do not know, do not pick that tool — prefer one whose required parameters you can fill from the request alone.
 - SUBSTITUTION over surrender: when the IDEAL tool needs an identifier you do not know (no tenant default, not given in the request), pick the closest write tool that fulfills the operator's intent WITHOUT that identifier — e.g. a fresh draft addressed to the recipient instead of a reply-draft when the thread id is unknown — and state the substitution in reasoning. Only return NONE when no write tool can express the intent at all.
 - EXCEPTION — tenant defaults: when a <tenant_defaults> section is present, the platform has VERIFIED values for those parameters and injects them automatically after your pick. Treat a tool whose unknown identifiers are all covered by tenant defaults as fully callable; you may omit those parameters from args. Defaults never extend to parameters not listed there.
@@ -370,7 +371,7 @@ export async function planWriteCall(args: {
 						}) +
 						(repairFields.length
 							? `
-The previous plan failed the exact tool input schema at these field paths: ${JSON.stringify(repairFields)}. Correct those fields and return the complete plan. Do not omit required nested state.`
+The previous plan failed validation at these field paths: ${JSON.stringify(repairFields)}. Correct those fields and return the complete plan. Do not omit required nested state.`
 							: ""),
 					maxOutputTokens: MAX_OUTPUT_TOKENS,
 					// Provider strict schemas cannot express arbitrary MCP optional fields.

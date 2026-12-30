@@ -8,6 +8,8 @@ import {
 	readEditTargetOutput,
 } from "./write-edit-target";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { planWriteCall } from "./write-call-plan";
 import { validateProposedCall } from "./write-call-validation";
 import * as z from "zod";
@@ -1242,6 +1244,71 @@ describe("exact output input schemas", () => {
 		),
 	});
 	const blocks = [{ type: "paragraph", text: "Welcome to the shop." }];
+
+	it("repairs a circular budget formula before review and calculates 47 in B4", async () => {
+		const tool = outputTool("os.create_os_output", "sheet");
+		const draft = (formula: string) => ({
+			toolName: tool.name,
+			args: {
+				kind: "sheet",
+				title: "Picnic budget",
+				content: {
+					kind: "sheet",
+					columns: ["Item", "Cost ($)"],
+					rows: [
+						["Sandwiches", 30],
+						["Drinks", 12],
+						["Plates", 5],
+						["Total", formula],
+					],
+				},
+			},
+		});
+		const model = objectModel(draft("=SUM(B1:B3)"), {
+			text: JSON.stringify(draft("=SUM(B2:B4)")),
+		});
+		const plan = await planWriteCall({
+			content: "Create a Picnic budget Sheet with a SUM total in B4.",
+			capability: "sheets.create",
+			tools: [tool],
+			model,
+			paramDefaults: null,
+			timeoutMs: 5_000,
+		});
+		expect(model.doGenerateCalls).toHaveLength(2);
+		expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain(
+			"content.rows.3.1",
+		);
+		expect(plan?.args).toEqual(draft("=SUM(B1:B3)").args);
+		const body = normalizeOsOutputInput(
+			OsOutputContentInputSchema.parse(plan?.args.content),
+		);
+		if (body.kind !== "sheet") throw new Error("Expected a Sheet");
+		const [sheet] = evaluateWorkbook(body.workbook).sheets;
+		expect(sheet?.rows.map((row) => row[1]?.value)).toEqual([30, 12, 5, 47]);
+	});
+
+	it("preserves an explicit formula when the Sheet has a header in the grid", () => {
+		const tool = outputTool("os__create_os_output", "sheet");
+		const args = {
+			kind: "sheet",
+			title: "Budget",
+			content: {
+				kind: "sheet",
+				columns: ["A", "B"],
+				rows: [
+					["Item", "Cost ($)"],
+					["Sandwiches", 30],
+					["Drinks", 12],
+					["Plates", 5],
+					["Total", "=SUM(B2:B4)"],
+				],
+			},
+		};
+		expect(
+			validateProposedCall({ toolName: tool.name, args }, [tool], null)?.args,
+		).toEqual(args);
+	});
 
 	it.each([
 		{

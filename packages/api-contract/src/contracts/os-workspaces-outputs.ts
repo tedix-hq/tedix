@@ -229,7 +229,7 @@ export const outputsContract = oc.router({
 					])
 					.optional()
 					.describe(
-						"Required for video. Otherwise omit for an empty body. Define sheet columns before writing cells.",
+						"Required for video. Otherwise omit for an empty body. For a simple sheet, set columns to the labels above the grid and rows to the cells starting at row 1.",
 					),
 				lookOutputId: z
 					.uuid()

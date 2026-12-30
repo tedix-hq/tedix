@@ -320,6 +320,12 @@ export const OsOutputContentInputSchema = z.discriminatedUnion("kind", [
 			),
 	}),
 	OsSheetContentSchema.extend({
+		columns: OsSheetContentSchema.shape.columns.describe(
+			"Column labels above the grid. They do not occupy row 1.",
+		),
+		rows: OsSheetContentSchema.shape.rows.describe(
+			"The first array is grid row 1 (A1, B1, …). Use strings starting with = for formulas. A total in B4 over rows 1–3 is =SUM(B1:B3); never include the formula cell in its own range.",
+		),
 		workbook: OsWorkbookSchema.optional().describe(
 			"Multi-sheet workbook state; rebuilt from columns/rows when omitted",
 		),

@@ -251,7 +251,7 @@ it("offers a draft-only budget in a writable empty workspace chat", () => {
 	expect(starter()).toBeUndefined();
 	mount(fake, undefined, undefined, { conversationId: null });
 	act(() => starter()!.click());
-	expect(host.querySelector("textarea")!.value).toContain("SUM");
+	expect(host.querySelector("textarea")!.value).toContain("=SUM(B1:B3) in B4");
 	expect(sendTurns(fake)).toEqual([]);
 });
 

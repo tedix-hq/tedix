@@ -53,7 +53,7 @@ export const SAMPLE_BUDGET_STARTER: Starter = {
 	label: "Try a sample budget",
 	text: (draft) =>
 		draft ||
-		"Create and save an editable Sheet called “Picnic budget” using only these fictional costs: sandwiches $30, drinks $12, plates $5. Total the costs with a SUM formula and link the Sheet here. Don’t use external data, share the Sheet or send messages.",
+		"Create and save an editable Sheet called “Picnic budget” with column labels Item and Cost ($) above the numbered rows. Put these fictional costs in rows 1–3 in order: sandwiches $30, drinks $12, plates $5. Put Total in A4 and =SUM(B1:B3) in B4, then link the Sheet here. Don’t use external data, share the Sheet or send messages.",
 };
 
 /** Starter prompts an empty conversation offers; a pick fills the message box. */

@@ -1,4 +1,6 @@
+import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/kernel-write-approval";
+import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import * as z from "zod";
 import { isWorkCreateTool } from "./work-create-tool";
@@ -10,6 +12,41 @@ import {
 
 /** Bounded room for record descriptions and drafts, including JSON overhead. */
 const MAX_ARGS_JSON_LENGTH = 16_384;
+
+/** Catch simple local references in new sheets built from columns and rows. */
+function circularSheetFields(content: unknown): string[] {
+	const parsed = OsOutputContentInputSchema.safeParse(content);
+	if (!parsed.success || parsed.data.kind !== "sheet" || parsed.data.workbook)
+		return [];
+	const { columns, rows } = parsed.data;
+	const fields: string[] = [];
+	for (const [rowIndex, row] of rows.entries()) {
+		for (const [columnIndex, value] of row.entries()) {
+			if (
+				columnIndex >= Math.max(1, columns.length) ||
+				typeof value !== "string" ||
+				!value.startsWith("=")
+			)
+				continue;
+			const expression = value.slice(1).trim();
+			const sum = /^SUM\s*\(\s*([$\w]+\s*(?::\s*[$\w]+)?)\s*\)$/i.exec(
+				expression,
+			);
+			const range = parseWorkbookRange(
+				sum ? sum[1]!.replace(/\s*:\s*/, ":") : expression,
+			);
+			if (
+				range &&
+				rowIndex >= range.rowStart &&
+				rowIndex <= range.rowEnd &&
+				columnIndex >= range.columnStart &&
+				columnIndex <= range.columnEnd
+			)
+				fields.push(`content.rows.${rowIndex}.${columnIndex}`);
+		}
+	}
+	return fields;
+}
 
 /**
  * Validate the LLM's pick against the write-capable tool list. Never trusted:
@@ -66,6 +103,16 @@ export function validateProposedCall(
 		}
 	} catch {
 		return null;
+	}
+	if (
+		/^os(?:\.|__)create_os_output$/.test(tool.name) &&
+		args.kind === "sheet"
+	) {
+		const fields = circularSheetFields(args.content);
+		if (fields.length) {
+			onInvalid?.(fields);
+			return null;
+		}
 	}
 	if (
 		isWorkCreateTool(tool.name) &&
