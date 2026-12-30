@@ -2,6 +2,7 @@ import { computer } from "@/lib/this-computer";
 import {
 	useEffect,
 	useRef,
+	useState,
 	type ComponentType,
 	type CSSProperties,
 	type ReactNode,
@@ -25,6 +26,7 @@ import {
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
+import { SearchInput } from "@/components/kumo/search-input";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { PageLane } from "@/components/kumo/page";
 import {
@@ -251,7 +253,17 @@ function SettingsNavigation({
 	const router = useRouter();
 	const { isMobile, setOpenMobile, scrollItemIntoView } = useSidebar();
 	const previousPathname = useRef(pathname);
-	const itemCount = groups.flatMap((group) => group.items).length;
+	const [query, setQuery] = useState("");
+	const search = query.trim().toLowerCase();
+	const visibleGroups = search
+		? groups.map((group) => ({
+				...group,
+				items: group.items.filter((item) =>
+					item.label.toLowerCase().includes(search),
+				),
+			}))
+		: groups;
+	const itemCount = visibleGroups.flatMap((group) => group.items).length;
 	useEffect(() => {
 		if (previousPathname.current !== pathname && isMobile) setOpenMobile(false);
 		previousPathname.current = pathname;
@@ -278,9 +290,22 @@ function SettingsNavigation({
 					</span>
 				</SidebarHeader>
 			) : null}
+			<div className="shrink-0 px-2 pt-2">
+				<SearchInput
+					aria-label="Search settings"
+					placeholder="Search settings"
+					value={query}
+					onChange={(event) => setQuery(event.target.value)}
+				/>
+			</div>
 			<SidebarContent>
 				<nav aria-label="Settings sections" className="grid gap-1">
-					{groups.map((group) =>
+					{!pending && itemCount === 0 && (
+						<p role="status" className="p-3 text-kumo-subtle type-tedix-body">
+							No matching settings
+						</p>
+					)}
+					{visibleGroups.map((group) =>
 						group.items.length ? (
 							<SidebarGroup key={group.label}>
 								<SidebarGroupLabel>{group.label}</SidebarGroupLabel>
