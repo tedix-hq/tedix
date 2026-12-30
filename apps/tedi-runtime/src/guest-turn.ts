@@ -132,7 +132,9 @@ export async function guestToolRun(
 			const definition = guestNativeTools(
 				this,
 				input,
-				input.tool === GUEST_BROWSER_TOOL ? viewer : undefined,
+				input.tool === GUEST_BROWSER_TOOL || input.tool === "browser_open"
+					? viewer
+					: undefined,
 			)[input.tool];
 			if (!definition?.execute)
 				return done({

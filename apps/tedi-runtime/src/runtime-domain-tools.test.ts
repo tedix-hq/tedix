@@ -413,8 +413,11 @@ const options = { toolCallId: "domain-test", messages: [] };
 		url: "https://example.com/",
 		devtoolsFrontendUrl: "https://live.browser.run/ui/view?wss=fixture-connect",
 	};
-	const grants: Array<{ sessionId: string; guardrails?: { mode: string } }> =
-		[];
+	const grants: Array<{
+		sessionId: string;
+		targetId: string;
+		guardrails?: { mode: string };
+	}> = [];
 	let launches = 0;
 	let charged = 0;
 	let executed = 0;
@@ -459,13 +462,26 @@ const options = { toolCallId: "domain-test", messages: [] };
 					return Response.json([target]);
 				},
 				quickAction: async () => new Response(),
-				devtools: { listTargets: async () => [target] },
+				devtools: {
+					listTargets: async () => [
+						{ ...target, id: "older-tab", url: "https://example.com/older" },
+						target,
+					],
+				},
 				getLiveView: async (
 					sessionId: string,
-					options: { mode: string; guardrails?: { mode: string } },
+					options: {
+						mode: string;
+						targetId: string;
+						guardrails?: { mode: string };
+					},
 				) => {
 					assert.equal(options.mode, "full");
-					grants.push({ sessionId, guardrails: options.guardrails });
+					grants.push({
+						sessionId,
+						targetId: options.targetId,
+						guardrails: options.guardrails,
+					});
 					return { devtoolsFrontendUrl: target.devtoolsFrontendUrl, options };
 				},
 			},
@@ -590,13 +606,75 @@ const options = { toolCallId: "domain-test", messages: [] };
 		target.devtoolsFrontendUrl,
 	);
 	assert.deepEqual(grants, [
-		{ sessionId: "same-browser", guardrails: undefined },
-		{ sessionId: "same-browser", guardrails: { mode: "readonly" } },
-		{ sessionId: "same-browser", guardrails: undefined },
-		{ sessionId: "same-browser", guardrails: undefined },
+		{ sessionId: "same-browser", targetId: "older-tab", guardrails: undefined },
+		{
+			sessionId: "same-browser",
+			targetId: "older-tab",
+			guardrails: { mode: "readonly" },
+		},
+		{ sessionId: "same-browser", targetId: "older-tab", guardrails: undefined },
+		{ sessionId: "same-browser", targetId: "older-tab", guardrails: undefined },
 	]);
 	assert.equal(launches, 1);
 	assert.equal(charged, 2);
+
+	const newChat = { ...scope, conversationId: "tedi-opens" };
+	const args = { url: target.url, showInChat: true };
+	const presentations: string[] = [];
+	const viewer = {
+		show: async () => {},
+		present: async (revision: string) => {
+			presentations.push(revision);
+			return true;
+		},
+	};
+	assert.equal(
+		(await agent.guestToolRun({ ...scope, tool: "browser_open", args }, viewer))
+			.status,
+		"error",
+	);
+	assert.equal(charged, 2, "A Tedi cannot take over a person's browser");
+	assert.equal(
+		(
+			await agent.guestToolRun(
+				{
+					...newChat,
+					tool: "browser_open",
+					args: { ...args, url: "https://elsewhere.example/" },
+				},
+				viewer,
+			)
+		).status,
+		"error",
+	);
+	assert.equal(launches, 1, "A denied hostname cannot start a presentation");
+	const result = await agent.guestToolRun(
+		{ ...newChat, tool: "browser_open", args },
+		viewer,
+	);
+	assert.equal(result.status, "ok");
+	assert.equal(result.result.chatPanel, "requested");
+	assert.equal(launches, 2);
+	assert.equal(charged, 3);
+	const presented = await agent.workspaceCloudBrowser(newChat, {
+		type: "status",
+		connect: true,
+	});
+	assert.equal(presented.state, "tedi");
+	assert.equal(presented.view.url, target.devtoolsFrontendUrl);
+	assert.deepEqual(presentations, [presented.presentationRevision]);
+	assert.deepEqual(
+		grants.slice(-2),
+		Array(2).fill({
+			sessionId: "same-browser",
+			targetId: target.id,
+			guardrails: { mode: "readonly" },
+		}),
+	);
+	assert.doesNotMatch(
+		JSON.stringify({ result, storage: [...storage.data] }),
+		/fixture-connect/,
+	);
 }
 
 // A watched tedi's page takes the panel's size by resizing the window only.

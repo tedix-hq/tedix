@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { fid, workspaceRow } from "../dev/local-fixtures/core";
 import { tediChatConversationId } from "../src/lib/chat-tedi-conversations";
 import type {
@@ -11,7 +11,7 @@ import type {
 import { startFixtureServer } from "./fixture-server";
 
 const viewerId = "fixture-reader";
-const shared = workspaceRow(fid("30", 81), "Launch project", "");
+const shared = workspaceRow(fid("30", 1), "Launch project", "");
 const personal = {
 	...workspaceRow(fid("30", 80), "Private notes", ""),
 	visibility: "private" as const,
@@ -19,7 +19,7 @@ const personal = {
 };
 const date = new Date().toISOString();
 const parent: ConversationSummary = {
-	id: "release-decision",
+	id: fid("35", 1),
 	title: "Release decision",
 	updatedAt: date,
 	lastTurnAt: date,
@@ -58,12 +58,18 @@ function completedTurn(
 	];
 }
 
-async function mockWorkspaceChat(page: Page) {
-	const workspaces = [shared, personal];
+async function mockWorkspaceChat(page: Page, browserChat = false) {
+	const workspace = browserChat
+		? { ...shared, visibility: "private" as const, ownerUserId: viewerId }
+		: shared;
+	const workspaces = [workspace, personal];
 	const chats = new Map([
 		[
 			shared.id,
-			{ row: parent, ledger: completedTurn(parent.id, "Parent reply") },
+			{
+				row: browserChat ? { ...parent, tediId: fid("10", 1) } : parent,
+				ledger: completedTurn(parent.id, "Parent reply"),
+			},
 		],
 		[
 			personal.id,
@@ -92,6 +98,7 @@ async function mockWorkspaceChat(page: Page) {
 		`**/workspace/${personal.id}/chat?sideChatParentId=*`,
 		(route) => route.fulfill({ json: [savedSideChat] }),
 	);
+	let openChatSocket: WebSocketRoute | undefined;
 	await page.routeWebSocket(/\/workspace\/[^/]+\/chat(?:\?|$)/, (socket) => {
 		const workspaceId = new URL(socket.url()).pathname.split("/")[2]!;
 		const chat = chats.get(workspaceId);
@@ -101,6 +108,8 @@ async function mockWorkspaceChat(page: Page) {
 			const message = JSON.parse(String(data)) as WorkspaceChatClientMessage;
 			if (message.type === "ping") send({ type: "pong" });
 			if (message.type !== "subscribe") return;
+			if (workspaceId === shared.id && message.conversationId === parent.id)
+				openChatSocket = socket;
 			const ledger = chat?.ledger ?? [];
 			send({
 				type: "hello",
@@ -123,6 +132,75 @@ async function mockWorkspaceChat(page: Page) {
 			send({ type: "caught_up", conversationId: message.conversationId });
 		});
 	});
+	return (message: WorkspaceChatServerMessage) => {
+		assert(openChatSocket, "The active chat must be subscribed");
+		openChatSocket.send(JSON.stringify(message));
+	};
+}
+
+async function verifyBrowserPresentation(page: Page, url: string) {
+	const send = await mockWorkspaceChat(page, true);
+	let presentation: string | undefined;
+	await page.route(`**/workspace/${shared.id}/chat`, async (route) => {
+		if (route.request().method() !== "POST") return route.fallback();
+		const { type, conversationId, command } = route.request().postDataJSON();
+		if (type !== "cloud_browser") return route.fallback();
+		assert.equal(conversationId, parent.id);
+		assert.equal(
+			command.type,
+			"status",
+			"The person never needs to open or give the browser",
+		);
+		const revision = presentation;
+		await route.fulfill({
+			json: revision
+				? {
+						state: "tedi",
+						revision,
+						presentationRevision: revision,
+						...(command.connect &&
+							command.viewRevision !== revision && {
+								view: {
+									url: `https://live.browser.run/ui/view?test=${revision}`,
+									host: "example.com",
+								},
+							}),
+					}
+				: { state: "closed" },
+		});
+	});
+	await page.route("https://live.browser.run/ui/view?test=*", (route) =>
+		route.fulfill({
+			contentType: "text/html",
+			body: `<h1>${new URL(route.request().url()).searchParams.get("test")}</h1>`,
+		}),
+	);
+	await page.goto(url);
+	await page
+		.locator('article.workspace-chat-turn[data-status="done"]')
+		.getByText("Parent reply")
+		.waitFor();
+	const frame = page.locator('iframe[title="Cloud browser Live View"]');
+	assert.equal(
+		await frame.count(),
+		0,
+		"The panel starts with no presented page",
+	);
+	for (const title of ["First page beside chat", "Second page beside chat"]) {
+		presentation = title.replaceAll(" ", "-");
+		send({
+			type: "browser.presentation",
+			conversationId: parent.id,
+			revision: presentation,
+		});
+		await frame.waitFor();
+		await frame
+			.contentFrame()
+			.getByRole("heading", { name: presentation })
+			.waitFor();
+		await page.getByText("Parent reply", { exact: true }).waitFor();
+		assert.equal(new URL(page.url()).pathname, new URL(url).pathname);
+	}
 }
 
 const server = await startFixtureServer("/chat");
@@ -184,6 +262,23 @@ try {
 		console.log(
 			"PASS middle-click closes only the inactive side chat, which can reopen",
 		);
+		await page.close();
+		for (const path of [
+			`/workspace/${shared.id}?conversation=${parent.id}`,
+			`/chat?conversation=${encodeURIComponent(parentAddress)}`,
+		]) {
+			const browserPage = await browser.newPage({
+				viewport: { width: 1400, height: 900 },
+			});
+			try {
+				await verifyBrowserPresentation(browserPage, `${server.origin}${path}`);
+				console.log(
+					`PASS ${path.split("?")[0]} renders and updates the requested page beside chat without clicks`,
+				);
+			} finally {
+				await browserPage.close();
+			}
+		}
 	} finally {
 		await browser.close();
 	}

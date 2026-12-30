@@ -344,6 +344,7 @@ export type WorkspaceChatState = {
 	conversationId: string | null;
 	turns: ChatTurn[];
 	browserView?: ChatBrowserViewFrame;
+	browserPresentation?: string;
 	/** A predicted next message, for the reply that ends `turnId`. */
 	nextMessage?: { conversationId: string; turnId: string; text: string };
 	/**

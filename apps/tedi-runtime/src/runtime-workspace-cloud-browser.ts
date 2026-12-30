@@ -36,6 +36,53 @@ import {
 
 const LIVE_VIEW_TTL_MS = 60_000;
 
+async function workspaceBrowserView(
+	browser: BrowserRun,
+	stored: WorkspaceCloudBrowser,
+) {
+	const pages = (await browser.devtools.listTargets(stored.sessionId)).filter(
+		(target) => target.type === "page",
+	);
+	const tab = stored.presentation
+		? pages.find((target) => target.id === stored.presentation?.targetId)
+		: (pages.find((target) => /^https?:/.test(target.url)) ?? pages[0]);
+	if (!tab || (stored.presentation && !/^https?:/.test(tab.url))) return;
+	const readOnly = stored.owner === "tedi";
+	const view = await browser.getLiveView(stored.sessionId, {
+		targetId: tab.id,
+		mode: "full",
+		expiresInMs: LIVE_VIEW_TTL_MS,
+		...(readOnly && { guardrails: { mode: "readonly" } }),
+	});
+	if (readOnly && view.options.guardrails?.mode !== "readonly") return;
+	return GuestBrowserViewSchema.parse({
+		url: view.devtoolsFrontendUrl,
+		host: /^https?:/.test(tab.url) ? new URL(tab.url).hostname : "",
+	});
+}
+
+export async function presentWorkspaceBrowser(
+	host: RuntimeToolAuthorityHost,
+	key: string,
+	session: TediBrowserSession,
+	targetId: string,
+) {
+	const sessionId = await session.currentSessionId();
+	if (!sessionId) return;
+	const revision = crypto.randomUUID();
+	const stored: WorkspaceCloudBrowser = {
+		sessionId,
+		signature: session.signature,
+		revision,
+		owner: "tedi",
+		tediHeld: true,
+		presentation: { targetId, revision },
+	};
+	if (!(await workspaceBrowserView(host.env.BROWSER, stored))) return;
+	await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
+	return revision;
+}
+
 export async function activeWorkspaceCloudBrowser(
 	host: RuntimeToolAuthorityHost,
 	key: string,
@@ -139,10 +186,13 @@ async function startCloudBrowser(
 export async function sizeTediPage(
 	cdp: Pick<CdpConnection, "send" | "attachToTarget">,
 	size: { width: number; height: number },
+	targetId?: string,
 ) {
 	const { targetInfos } = await cdp.send("Target.getTargets", {});
 	const pages = targetInfos.filter((target) => target.type === "page");
-	const tab = pages.find((target) => /^https?:/.test(target.url)) ?? pages[0];
+	const tab = targetId
+		? pages.find((target) => target.targetId === targetId)
+		: (pages.find((target) => /^https?:/.test(target.url)) ?? pages[0]);
 	if (!tab) return;
 	const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget", {
 		targetId: tab.targetId,
@@ -170,14 +220,14 @@ export async function sizeTediPage(
 
 async function fitTediPage(
 	host: RuntimeToolAuthorityHost,
-	sessionId: string,
+	stored: WorkspaceCloudBrowser,
 	size: { width: number; height: number },
 ) {
-	const cdp = await connectBrowserSession(host.env.BROWSER, sessionId, {
+	const cdp = await connectBrowserSession(host.env.BROWSER, stored.sessionId, {
 		timeoutMs: 10_000,
 	});
 	try {
-		await sizeTediPage(cdp, size);
+		await sizeTediPage(cdp, size, stored.presentation?.targetId);
 	} finally {
 		cdp.disconnect();
 	}
@@ -303,16 +353,18 @@ export async function workspaceCloudBrowser(
 			const status = {
 				state: stored.owner,
 				revision: stored.revision,
+				...(stored.presentation && {
+					presentationRevision: stored.presentation.revision,
+				}),
 				...(approvalId && { approvalId }),
 				...(stored.signedInSite && { signedInSite: stored.signedInSite }),
 				...(signIn && { signIn }),
 			};
 			if (command.type === "status" && command.fit && stored.owner === "tedi")
-				await fitTediPage(host, stored.sessionId, command.fit).catch(
-					(error: unknown) =>
-						console.warn("[cloud-browser] page not sized to the panel", {
-							exception: exceptionTopology(error),
-						}),
+				await fitTediPage(host, stored, command.fit).catch((error: unknown) =>
+					console.warn("[cloud-browser] page not sized to the panel", {
+						exception: exceptionTopology(error),
+					}),
 				);
 			if (
 				command.type !== "status" ||
@@ -320,29 +372,8 @@ export async function workspaceCloudBrowser(
 				command.viewRevision === stored.revision
 			)
 				return status;
-			const browser = host.env.BROWSER;
-			const pages = (
-				await browser.devtools.listTargets(stored.sessionId)
-			).filter((target) => target.type === "page");
-			const tab =
-				pages.find((target) => /^https?:/.test(target.url)) ?? pages[0];
-			if (!tab) return status;
-			const readOnly = stored.owner === "tedi";
-			const view = await browser.getLiveView(stored.sessionId, {
-				targetId: tab.id,
-				mode: "full",
-				expiresInMs: LIVE_VIEW_TTL_MS,
-				...(readOnly && { guardrails: { mode: "readonly" } }),
-			});
-			if (readOnly && view.options.guardrails?.mode !== "readonly")
-				return status;
-			return {
-				...status,
-				view: GuestBrowserViewSchema.parse({
-					url: view.devtoolsFrontendUrl,
-					host: /^https?:/.test(tab.url) ? new URL(tab.url).hostname : "",
-				}),
-			};
+			const view = await workspaceBrowserView(host.env.BROWSER, stored);
+			return { ...status, ...(view && { view }) };
 		},
 	);
 }

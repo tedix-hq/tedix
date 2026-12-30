@@ -66,7 +66,9 @@ export function busyFrameText(type: string | undefined) {
 export function control(ws: WebSocket, frame: WireControlFrame) {
 	try {
 		ws.send(JSON.stringify(frame));
+		return true;
 	} catch {
 		/* a closed socket is dropped by the runtime */
+		return false;
 	}
 }

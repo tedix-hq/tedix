@@ -387,7 +387,7 @@ it("opens the Subagents tab from the picker and the delegated run from its row",
 	);
 	expect(list?.querySelectorAll("li")).toHaveLength(1);
 	expect(row?.textContent).toContain("Research");
-	expect(row?.textContent).toContain("Succeeded");
+	expect(row?.textContent).toContain("Done");
 	expect(row?.textContent).toContain("2m");
 	await act(async () => row!.click());
 	expect(open).toHaveBeenLastCalledWith({

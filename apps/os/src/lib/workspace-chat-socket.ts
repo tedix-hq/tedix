@@ -254,6 +254,11 @@ function handle(
 		return;
 	}
 	switch (message.type) {
+		case "browser.presentation":
+			if (message.conversationId !== core.conversationId) return;
+			core.state = { ...core.state, browserPresentation: message.revision };
+			publish(core);
+			return;
 		case "browser.view":
 			if (message.conversationId !== core.conversationId) return;
 			if (!message.view && core.state.browserView?.turnId !== message.turnId)

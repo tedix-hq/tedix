@@ -48,6 +48,7 @@ interface RuntimeGuestHost extends GuestTurnHost {
 export function guestTurnHost(
 	parent: AgentTediDO,
 	personStarted = false,
+	presentBrowser = false,
 ): RuntimeGuestHost {
 	return {
 		get env() {
@@ -69,7 +70,7 @@ export function guestTurnHost(
 				parent["toolAuthorityHost"](),
 				null,
 				null,
-				{ ...chat, personStarted },
+				{ ...chat, personStarted, presentBrowser },
 			),
 		operatorTakeoverStatus: (approvalRequestId) =>
 			parent["browserTakeoverStatus"](
@@ -113,6 +114,8 @@ export function runWorkspaceGuestTool(
 		);
 	const key = workspaceCloudBrowserKey(parsed.data);
 	const storage = parent["ctx"].storage;
+	const presentBrowser =
+		parsed.data.tool === "browser_open" && parsed.data.args.showInChat === true;
 	return withWorkspaceCloudBrowser<GuestToolRunResult>(
 		storage,
 		key,
@@ -125,7 +128,7 @@ export function runWorkspaceGuestTool(
 			const personStarted =
 				(await storage.get(cloudBrowserStateKey(key))) !== undefined;
 			return runtimeGuestTurns.guestToolRun.call(
-				guestTurnHost(parent, personStarted),
+				guestTurnHost(parent, personStarted, presentBrowser),
 				input,
 				viewer,
 			);

@@ -165,7 +165,9 @@ export function workspaceTedi(deps: {
 					: {}),
 			};
 			const viewer =
-				tool === GUEST_BROWSER_TOOL && !scope.othersCanOpen
+				!scope.othersCanOpen &&
+				(tool === GUEST_BROWSER_TOOL ||
+					(tool === "browser_open" && request.args?.showInChat === true))
 					? deps.browserViewer?.()
 					: undefined;
 			let result: GuestToolRunResult;
@@ -174,7 +176,8 @@ export function workspaceTedi(deps: {
 					? await service.guestToolRun(request, viewer)
 					: await service.guestToolRun(request);
 			} finally {
-				await viewer?.show(null).catch(() => undefined);
+				if (tool === GUEST_BROWSER_TOOL)
+					await viewer?.show(null).catch(() => undefined);
 			}
 			switch (result.status) {
 				case "browserApprovalRequired":

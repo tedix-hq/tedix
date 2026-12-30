@@ -212,7 +212,7 @@ export function CanvasHeader({
 	workspaceMenuItems: ReactNode;
 	panel: Pick<
 		ReturnType<typeof useCanvasPanelViews>,
-		"personBrowser" | "side"
+		"personBrowser" | "side" | "cloudBrowser" | "rail"
 	> & { onSelect: (view: "person-browser") => void };
 }) {
 	const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -328,8 +328,15 @@ export function CanvasHeader({
 						workspaceId={workspaceId}
 					/>
 					{/* An open side panel has this menu beside its tabs. */}
-					{!stageOpen && workspaceId && panel.personBrowser.available ? (
+					{!stageOpen &&
+					workspaceId &&
+					(panel.personBrowser.available || panel.cloudBrowser) ? (
 						<SidePanelMenu
+							onDockBrowser={
+								panel.cloudBrowser
+									? () => panel.rail?.dockBrowser(true)
+									: undefined
+							}
 							leadingItems={
 								<PersonBrowserMenu
 									available

@@ -22,6 +22,8 @@ export interface WorkspaceCloudBrowser {
 	signature: string;
 	revision: string;
 	owner: "person" | "tedi";
+	/** The exact tab chosen for display, and the request that brought it forward. */
+	presentation?: { targetId: string; revision: string };
 	/**
 	 * False only while no tedi has ever controlled this browser. A tedi could
 	 * have left something behind, so a sign-in is kept only from such a one.

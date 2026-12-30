@@ -12,6 +12,7 @@ import {
 import { AppLoading } from "@/components/app-loading";
 import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
+import type { CloudBrowserChat } from "@/lib/workspace-cloud-browser";
 import { ChatSurfacePicker } from "./chat-surface-picker";
 import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
 import type { ChatPanelConnections } from "./chat-panel-connections";
@@ -54,7 +55,7 @@ export const CHAT_MIN_WIDTH = 280;
 /** The most of the window the panel may take beside the chat. */
 const MAX_WIDTH_SHARE = 0.6;
 
-export type RailCloudBrowser = { workspaceId: string; conversationId: string };
+export type RailCloudBrowser = CloudBrowserChat;
 
 /** A side chat the rail can show as a tab. */
 export type RailSideChat = {
@@ -133,6 +134,7 @@ export function useChatRail({
 	miniPanel: MiniPlayerPanel;
 	/** Opens the cloud browser over a narrow screen; null where a panel has it. */
 	openBrowser: (() => void) | null;
+	presentBrowser: (chat: CloudBrowserChat, revision: string) => boolean;
 	panel: ReactNode;
 	/** The panel lies over the chat. */
 	covers: boolean;
@@ -235,6 +237,15 @@ export function useChatRail({
 		chatTabs.select(null);
 	}, [macTab]);
 	const [fullScreenFor, setFullScreenFor] = useState<string | null>(null);
+	const browserChat = cloudBrowser
+		? `${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`
+		: null;
+	const [presented, setPresented] = useState<{
+		chat: string;
+		revision: string;
+	}>();
+	const presentation =
+		presented?.chat === browserChat ? presented.revision : undefined;
 	const hasPanel = desktop || personBrowser.selected !== null;
 	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.
 	useEffect(() => {
@@ -265,11 +276,47 @@ export function useChatRail({
 			chatTabs.select(null);
 		} else if (sideShown) setActive("side");
 	};
+	const presentBrowser = (
+		{ workspaceId, conversationId }: CloudBrowserChat,
+		revision: string,
+	) => {
+		if (browserChat !== `${workspaceId}:${conversationId}`) return false;
+		setPresented({ chat: browserChat, revision });
+		if (desktop) {
+			setBrowserDocked(true);
+			setOpen(true);
+			setActive("browser");
+			chatTabs.select(null);
+		} else {
+			setFullScreenFor(browserChat);
+		}
+		return true;
+	};
+	const fullScreenBrowser = cloudBrowser && (
+		<Sheet
+			side="right"
+			open={fullScreenFor === browserChat}
+			onOpenChange={(next) => setFullScreenFor(next ? browserChat : null)}
+		>
+			<SheetContent
+				aria-label="Browser"
+				className="overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] pl-[env(safe-area-inset-left)] sm:max-w-none"
+				finalFocus={returnFocus}
+				showCloseButton={false}
+			>
+				<SheetTitle className="sr-only">Browser</SheetTitle>
+				<Suspense fallback={<AppLoading className="h-60" />}>
+					<WorkspaceCloudBrowserApp
+						key={browserChat}
+						{...cloudBrowser}
+						presentation={presentation}
+						onClose={() => setFullScreenFor(null)}
+					/>
+				</Suspense>
+			</SheetContent>
+		</Sheet>
+	);
 	if (!hasPanel) {
-		const browser = personBrowser.available ? null : cloudBrowser;
-		const chat = browser
-			? `${browser.workspaceId}:${browser.conversationId}`
-			: null;
 		return {
 			controls: null,
 			sidePanel: null,
@@ -280,30 +327,12 @@ export function useChatRail({
 				showsAgent: false,
 				showAgent: null,
 			},
-			openBrowser: chat ? () => setFullScreenFor(chat) : null,
-			panel: browser ? (
-				<Sheet
-					side="right"
-					open={fullScreenFor === chat}
-					onOpenChange={(next) => setFullScreenFor(next ? chat : null)}
-				>
-					<SheetContent
-						aria-label="Browser"
-						className="overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] pl-[env(safe-area-inset-left)] sm:max-w-none"
-						finalFocus={returnFocus}
-						showCloseButton={false}
-					>
-						<SheetTitle className="sr-only">Browser</SheetTitle>
-						<Suspense fallback={<AppLoading className="h-60" />}>
-							<WorkspaceCloudBrowserApp
-								key={chat}
-								{...browser}
-								onClose={() => setFullScreenFor(null)}
-							/>
-						</Suspense>
-					</SheetContent>
-				</Sheet>
-			) : null,
+			openBrowser:
+				browserChat && !personBrowser.available
+					? () => setFullScreenFor(browserChat)
+					: null,
+			presentBrowser,
+			panel: fullScreenBrowser,
 			covers: false,
 			chatPanel: null,
 		};
@@ -483,8 +512,8 @@ export function useChatRail({
 			</div>
 			<SidePanelBrowser
 				hidden={shown !== "browser"}
-				live={browserLive}
-				macSlot={macLive && open && shown === "browser"}
+				live={browserLive && !presentation}
+				macSlot={macLive && !presentation && open && shown === "browser"}
 				idle={
 					cloudBrowser ? (
 						open && shown === "browser" ? (
@@ -493,6 +522,7 @@ export function useChatRail({
 									key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
 									workspaceId={cloudBrowser.workspaceId}
 									conversationId={cloudBrowser.conversationId}
+									presentation={presentation}
 								/>
 							</Suspense>
 						) : null
@@ -559,7 +589,15 @@ export function useChatRail({
 			showAgent: desktop ? () => dockBrowser(true) : null,
 		},
 		openBrowser: null,
-		panel,
+		presentBrowser,
+		panel: desktop ? (
+			panel
+		) : (
+			<>
+				{panel}
+				{fullScreenBrowser}
+			</>
+		),
 		covers,
 		chatPanel,
 	};

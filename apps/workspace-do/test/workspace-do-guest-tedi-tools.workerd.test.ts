@@ -847,6 +847,46 @@ describe("a guest tedi's own skills and tools", () => {
 		},
 	);
 
+	test("sends a presentation request on the active chat socket without recording it in the ledger", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const { conversationId } = await runCode(
+			ws,
+			own,
+			"Get ready to browse",
+			'export default async () => "ready"',
+			{ tediId: "tedi1" },
+		);
+		const socket = await openWorkspaceSocket(
+			ws,
+			own,
+			"u1",
+			`https://workspace.test/subscribe?conversation=${conversationId}&after=0`,
+		);
+		onTestFinished(() => socket.close(1000, "test complete"));
+		const delivered = socketFramesUntil(
+			socket,
+			(frame) => frame.type === "browser.presentation",
+		);
+		await runCode(
+			ws,
+			own,
+			"Show example.com beside this chat",
+			`export default async ({tedi}) => tedi.call({
+			tool: "browser_open", args: { url: "https://example.com/", showInChat: true },
+		})`,
+			{ tediId: "tedi1", conversationId },
+		);
+		const revision = "4dcbf1ab-62f4-4ac6-9a42-d4a86a4eb02b";
+		expect(ofType(await delivered, "browser.presentation")).toEqual([
+			{ type: "browser.presentation", conversationId, revision },
+		]);
+		expect(
+			JSON.stringify(await conversationEvents(ws, own, conversationId)),
+		).not.toContain(revision);
+	});
+
 	test("the tedi's branch push waits for the person's approval in Auto", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

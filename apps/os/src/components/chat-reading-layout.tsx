@@ -20,6 +20,7 @@ import type { ChatPanelConnections } from "./chat-panel-connections";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
 import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import {
+	ChatBrowserPanelContext,
 	ChatRailContext,
 	ChatReadingContext,
 	type ChatSideChatList,
@@ -206,7 +207,9 @@ export function ChatReadingLayout({
 								className="flex min-h-0 min-w-0 flex-1 flex-col"
 							>
 								<MiniPlayerPanelContext.Provider value={rail.miniPanel}>
-									{children}
+									<ChatBrowserPanelContext.Provider value={rail.presentBrowser}>
+										{children}
+									</ChatBrowserPanelContext.Provider>
 								</MiniPlayerPanelContext.Provider>
 							</div>
 							<div

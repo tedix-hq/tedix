@@ -304,6 +304,7 @@ const PlannedWorkApp = lazy(() =>
 
 export function WorkspaceAppRenderer({
 	manifest,
+	browserPresentation,
 	browserView,
 	workspaceId,
 	gadgetId,
@@ -316,6 +317,7 @@ export function WorkspaceAppRenderer({
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
+	browserPresentation?: string;
 	browserView?: GuestBrowserView;
 	workspaceId?: string;
 	/** The installed app being shown, when it is one a person opened. */
@@ -338,6 +340,7 @@ export function WorkspaceAppRenderer({
 				<WorkspaceCloudBrowserApp
 					workspaceId={workspaceId}
 					conversationId={manifest.config.conversationId}
+					presentation={browserPresentation}
 				/>
 			</Suspense>
 		);

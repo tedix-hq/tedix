@@ -36,6 +36,7 @@ import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
 import {
 	type ReactNode,
+	useContext,
 	useEffect,
 	useRef,
 	useState,
@@ -81,6 +82,8 @@ import {
 	type RestoredMessage,
 } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
+import { ChatBrowserPanelContext } from "./chat-reading-context";
+import { requestWorkspaceCloudBrowser } from "@/lib/workspace-cloud-browser";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { useRememberSeenReplies } from "./workspace-chat-return";
 import {
@@ -270,6 +273,64 @@ export function WorkspaceChat({
 		onLeftDeletedChat,
 		onActivity,
 	});
+	const presentBrowser = useContext(ChatBrowserPanelContext);
+	const lastPresentation = useRef<string | undefined>(undefined);
+	const [recoveredPresentation, setRecoveredPresentation] = useState<{
+		workspaceId: string;
+		conversationId: string;
+		revision: string;
+	}>();
+	const canPresentBrowser = Boolean(
+		presentBrowser &&
+		!viewOnly &&
+		!listOpen &&
+		(currentConversation?.tediId || tediId),
+	);
+	useEffect(() => {
+		if (!canPresentBrowser || !conversationId || !connected || catchingUp)
+			return;
+		// Recover a presentation made before the chat subscribed or during a
+		// reconnect. The authenticated status is enough; don't mint a view here.
+		const abort = new AbortController();
+		const chat = { workspaceId, conversationId };
+		void requestWorkspaceCloudBrowser(chat, { type: "status" }, abort.signal)
+			.then((status) => {
+				if (
+					!abort.signal.aborted &&
+					(status.state === "tedi" || status.state === "person") &&
+					status.presentationRevision
+				)
+					setRecoveredPresentation({
+						...chat,
+						revision: status.presentationRevision,
+					});
+			})
+			.catch(() => {});
+		return () => abort.abort();
+	}, [canPresentBrowser, catchingUp, connected, conversationId, workspaceId]);
+	useEffect(() => {
+		if (!presentBrowser || !conversationId || listOpen || viewOnly) return;
+		const revision =
+			state.browserPresentation ??
+			(recoveredPresentation?.workspaceId === workspaceId &&
+			recoveredPresentation.conversationId === conversationId
+				? recoveredPresentation.revision
+				: undefined);
+		if (
+			revision &&
+			lastPresentation.current !== revision &&
+			presentBrowser({ workspaceId, conversationId }, revision)
+		)
+			lastPresentation.current = revision;
+	}, [
+		conversationId,
+		listOpen,
+		presentBrowser,
+		recoveredPresentation,
+		state.browserPresentation,
+		viewOnly,
+		workspaceId,
+	]);
 	// The chat beside a side chat already lists what other chats ask for.
 	const waiting = sideChatParentId
 		? allWaiting.filter((request) => request.conversationId === conversationId)

@@ -1131,7 +1131,13 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 		input: {
 			tool: string;
 			workspaceId: string;
-			args?: { action?: string; id?: string; repo?: string; sha?: string };
+			args?: {
+				action?: string;
+				id?: string;
+				repo?: string;
+				sha?: string;
+				showInChat?: boolean;
+			};
 			browserApprovalId?: string;
 		},
 		viewer?: GuestBrowserViewer,
@@ -1183,6 +1189,15 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 				await viewer.show(null);
 			}
 			return { status: "ok", result: "Browser destination title" };
+		}
+		if (input.tool === "browser_open" && input.args?.showInChat) {
+			const notified = await viewer?.present?.(
+				"4dcbf1ab-62f4-4ac6-9a42-d4a86a4eb02b",
+			);
+			return {
+				status: "ok",
+				result: { chatPanel: notified ? "requested" : "available" },
+			};
 		}
 		if (input.tool === "gmail.search_threads")
 			return {

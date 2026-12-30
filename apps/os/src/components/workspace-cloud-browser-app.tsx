@@ -27,6 +27,7 @@ import {
 } from "@/lib/cloud-browser-page-input";
 import { TEDIX_DESKTOP_DOWNLOAD_URL } from "@/lib/public-links-config";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { requestWorkspaceCloudBrowser } from "@/lib/workspace-cloud-browser";
 import { GuestBrowserViewSchema } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type {
 	WorkspaceCloudBrowserAction,
@@ -72,10 +73,12 @@ function hostOf(url: string) {
 export function WorkspaceCloudBrowserApp({
 	workspaceId,
 	conversationId,
+	presentation,
 	onClose,
 }: {
 	workspaceId: string;
 	conversationId: string;
+	presentation?: string;
 	/** Set where this fills the screen, so its toolbar closes it. */
 	onClose?: () => void;
 }) {
@@ -91,23 +94,11 @@ export function WorkspaceCloudBrowserApp({
 		command: Command,
 		signal?: AbortSignal,
 	): Promise<WorkspaceCloudBrowserStatus> {
-		const response = await fetch(
-			`/workspace/${encodeURIComponent(workspaceId)}/chat`,
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				cache: "no-store",
-				body: JSON.stringify({
-					type: "cloud_browser",
-					conversationId,
-					command,
-				}),
-				signal,
-			},
+		return requestWorkspaceCloudBrowser(
+			{ workspaceId, conversationId },
+			command,
+			signal,
 		);
-		if (!response.headers.get("Content-Type")?.includes("application/json"))
-			throw new Error("The cloud browser is temporarily unavailable.");
-		return response.json();
 	}
 
 	const touch = useMediaQuery("(pointer: coarse)");
@@ -136,9 +127,8 @@ export function WorkspaceCloudBrowserApp({
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let revision: string | undefined;
 		let asking = false;
-		// Only a browser that is open can change without this panel: a tedi
-		// asks to hand it over, or it ends. Opening one is this panel's own
-		// command, so a closed browser is not asked about again.
+		// An open browser can hand over or end. A new presentation also
+		// restarts the lookup, even if the previous browser was closed.
 		let open = false;
 		async function refresh() {
 			timer = undefined;
@@ -197,7 +187,7 @@ export function WorkspaceCloudBrowserApp({
 			clearTimeout(timer);
 			document.removeEventListener("visibilitychange", onShown);
 		};
-	}, [conversationId, pending, reload, workspaceId]);
+	}, [conversationId, pending, presentation, reload, workspaceId]);
 
 	async function change(
 		command: Exclude<Command, { type: "status" }>,

@@ -6,6 +6,7 @@ import type {
 	SidePanelView,
 } from "@/lib/canvas-search";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import type { CloudBrowserChat } from "@/lib/workspace-cloud-browser";
 import type { canvasColumnView } from "./canvas-layout-state";
 import { useBrowserDock } from "./chat-rail";
 import type { ChatRailControls } from "./chat-reading-context";
@@ -59,6 +60,7 @@ export function useCanvasPanelTabs({
 /** Opening, closing and showing the Browser and side chat tabs. */
 export function useCanvasPanelViews({
 	workspaceId,
+	cloudBrowser,
 	narrow,
 	canvasSearch,
 	writeCanvasSearch,
@@ -71,6 +73,7 @@ export function useCanvasPanelViews({
 	tabs,
 }: {
 	workspaceId: string | null;
+	cloudBrowser: CloudBrowserChat | null;
 	narrow: boolean;
 	canvasSearch: CanvasSearch;
 	writeCanvasSearch: (next: CanvasSearch, replace?: boolean) => void;
@@ -95,6 +98,24 @@ export function useCanvasPanelViews({
 		personBrowser,
 		panelTabs,
 	} = tabs;
+	const [presented, setPresented] = useState<
+		CloudBrowserChat & { revision: string }
+	>();
+	const presentation =
+		presented?.workspaceId === cloudBrowser?.workspaceId &&
+		presented?.conversationId === cloudBrowser?.conversationId
+			? presented?.revision
+			: undefined;
+	const presentBrowser = (chat: CloudBrowserChat, revision: string) => {
+		if (
+			chat.workspaceId !== cloudBrowser?.workspaceId ||
+			chat.conversationId !== cloudBrowser.conversationId
+		)
+			return false;
+		setPresented({ ...chat, revision });
+		dockBrowser(true);
+		return true;
+	};
 
 	/** The tab that closed was in front: the open item or the other tab follows. */
 	const leaveView = (view: SidePanelView) => {
@@ -165,6 +186,9 @@ export function useCanvasPanelViews({
 			};
 	return {
 		rail,
+		cloudBrowser,
+		presentation,
+		presentBrowser,
 		closePanelView,
 		closeSideChat,
 		side,

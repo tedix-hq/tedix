@@ -11,6 +11,15 @@ import {
 
 const tabId = z.string().regex(/^[a-zA-Z0-9-]{1,128}$/);
 const selector = z.string().min(1).max(1_000);
+export const browserOpenInput = z.object({
+	url: z
+		.url({ protocol: /^https?$/ })
+		.max(2_000)
+		.refine((value) => {
+			const url = new URL(value);
+			return !url.username && !url.password;
+		}),
+});
 
 // browser_execute returns `result` on success and `error` on failure.
 const interactionResult = z.object({
@@ -57,9 +66,7 @@ export function browserInteractionTools(
 		browser_open: tool({
 			description:
 				"Open an HTTP(S) page in a new browser tab. Returns its tabId and the page: URL, title, visible text and its controls (form fields, buttons, links), each with a CSS selector. Pass the tabId and those selectors to browser_click, browser_type and browser_screenshot.",
-			inputSchema: z.object({
-				url: z.url({ protocol: /^https?$/ }).max(2_000),
-			}),
+			inputSchema: browserOpenInput,
 			execute: async ({ url }, options) => {
 				const output = await run({ kind: "open", url }, options);
 				const opened = z

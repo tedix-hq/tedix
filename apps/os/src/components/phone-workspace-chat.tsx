@@ -8,6 +8,8 @@ import { persistCanvasPhonePane } from "@/lib/canvas-phone-pane";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
+import { useChatRail } from "./chat-rail";
+import { ChatBrowserPanelContext } from "./chat-reading-context";
 
 export function PhoneWorkspaceChat({
 	workspaceId,
@@ -53,6 +55,17 @@ export function PhoneWorkspaceChat({
 	const [conversations, setConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
+	const rail = useChatRail({
+		desktop: false,
+		room: null,
+		cloudBrowser:
+			!listOpen &&
+			!viewOnly &&
+			conversationId &&
+			conversations.some((row) => row.id === conversationId && row.tediId)
+				? { workspaceId, conversationId }
+				: null,
+	});
 	const side = useWorkspaceSideChat({
 		workspaceId,
 		conversationId,
@@ -63,31 +76,34 @@ export function PhoneWorkspaceChat({
 	}, [workspaceId]);
 	return (
 		<div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-kumo-base">
-			<WorkspaceChat
-				autoFocusComposer
-				conversationId={conversationId}
-				firstUnread={firstUnread}
-				chatApproval={chatApproval}
-				unreadByConversation={unreadByConversation}
-				onCaughtUp={setCaughtUpChat}
-				listOpen={listOpen}
-				onBrowseResources={onOpenWorkspace}
-				onConversationCreated={(next) => {
-					setListOpen(false);
-					onConversationChange(next);
-				}}
-				onOpenAgents={onOpenAgents}
-				onOpenList={() => setListOpen(true)}
-				onSelectConversation={(next) => {
-					setListOpen(false);
-					onConversationChange(next);
-				}}
-				onStartSideChat={side.startSideChat}
-				onOpenSideChat={side.openSideChat}
-				onConversations={setConversations}
-				viewOnly={viewOnly}
-				workspaceId={workspaceId}
-			/>
+			<ChatBrowserPanelContext.Provider value={rail.presentBrowser}>
+				<WorkspaceChat
+					autoFocusComposer
+					conversationId={conversationId}
+					firstUnread={firstUnread}
+					chatApproval={chatApproval}
+					unreadByConversation={unreadByConversation}
+					onCaughtUp={setCaughtUpChat}
+					listOpen={listOpen}
+					onBrowseResources={onOpenWorkspace}
+					onConversationCreated={(next) => {
+						setListOpen(false);
+						onConversationChange(next);
+					}}
+					onOpenAgents={onOpenAgents}
+					onOpenList={() => setListOpen(true)}
+					onSelectConversation={(next) => {
+						setListOpen(false);
+						onConversationChange(next);
+					}}
+					onStartSideChat={side.startSideChat}
+					onOpenSideChat={side.openSideChat}
+					onConversations={setConversations}
+					viewOnly={viewOnly}
+					workspaceId={workspaceId}
+				/>
+			</ChatBrowserPanelContext.Provider>
+			{rail.panel}
 			{side.session && side.request > 0 ? (
 				<ChatSideChat
 					key={side.session.id}

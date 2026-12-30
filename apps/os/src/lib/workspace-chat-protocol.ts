@@ -727,6 +727,7 @@ export type ChatBrowserViewFrame = {
 
 export type WorkspaceChatControlMessage =
 	| ChatBrowserViewFrame
+	| { type: "browser.presentation"; conversationId: string; revision: string }
 	| {
 			type: "hello";
 			cursor: number;

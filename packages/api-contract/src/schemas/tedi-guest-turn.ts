@@ -121,6 +121,7 @@ export type GuestBrowserView = z.infer<typeof GuestBrowserViewSchema>;
 /** Runtime-to-workspace capability. Browser credentials never go through tool results. */
 export interface GuestBrowserViewer {
 	show(view: GuestBrowserView | null): Promise<void>;
+	present?(revision: string): Promise<boolean>;
 }
 
 export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({

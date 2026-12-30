@@ -355,6 +355,34 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 			show(view: GuestBrowserView | null) {
 				return publish(view);
 			}
+			present(revision: string) {
+				return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+					if (!isActive() || !(await host.onlyOpenableBy(scope, senderId)))
+						return false;
+					const sent = await Promise.all(
+						host.ctx.getWebSockets().map(async (ws) => {
+							const session = browserSocketSession(
+								ws,
+								senderId,
+								conversationId,
+							);
+							if (
+								!session ||
+								!(await workspaceSessionAllowed(host.env, session)) ||
+								!browserSocketSession(ws, senderId, conversationId) ||
+								!isActive()
+							)
+								return false;
+							return control(ws, {
+								type: "browser.presentation",
+								conversationId,
+								revision,
+							});
+						}),
+					);
+					return sent.some(Boolean);
+				});
+			}
 		})();
 	}
 

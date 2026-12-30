@@ -57,6 +57,7 @@ export type WorkspaceCloudBrowserStatus =
 	| {
 			state: "person" | "tedi";
 			revision: string;
+			presentationRevision?: string;
 			approvalId?: string;
 			view?: GuestBrowserView;
 			/** This browser holds a kept sign-in, so no tedi may control it. */

@@ -1,4 +1,5 @@
 import { createContext, type RefObject, useContext } from "react";
+import type { CloudBrowserChat } from "@/lib/workspace-cloud-browser";
 
 export const DETAILS_DESKTOP = "(min-width: 960px)";
 
@@ -24,6 +25,11 @@ export type ChatSideChatList = {
 
 /** Null on a narrow screen, where the browser floats and a side chat is a sheet. */
 export const ChatRailContext = createContext<ChatRailControls | null>(null);
+
+/** Bring the matching chat's Browser tab forward, with no page credentials. */
+export const ChatBrowserPanelContext = createContext<
+	((chat: CloudBrowserChat, revision: string) => boolean) | null
+>(null);
 
 export const ChatReadingContext = createContext<{
 	findOpen: boolean;

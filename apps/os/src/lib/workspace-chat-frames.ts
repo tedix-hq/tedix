@@ -89,6 +89,15 @@ export function parseWorkspaceChatServerMessage(
 	if (!data || typeof data !== "object") return null;
 	const type = (data as { type?: unknown }).type;
 	if (typeof type !== "string") return null;
+	if (type === "browser.presentation") {
+		const frame = data as Partial<
+			Extract<WorkspaceChatControlMessage, { type: "browser.presentation" }>
+		>;
+		return typeof frame.conversationId === "string" &&
+			typeof frame.revision === "string"
+			? { type, conversationId: frame.conversationId, revision: frame.revision }
+			: null;
+	}
 	if (type === "browser.view") {
 		const frame = data as Partial<ChatBrowserViewFrame>;
 		if (

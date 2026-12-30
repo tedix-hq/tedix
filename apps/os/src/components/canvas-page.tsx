@@ -17,7 +17,10 @@ import { CanvasAddSourceDialog } from "./canvas-add-source-dialog";
 import { CanvasChatColumn } from "./canvas-chat-column";
 import { CanvasPaneSwitcher, canvasPhoneTab } from "./canvas-pane-switcher";
 import { CanvasStagePane } from "./canvas-stage-pane";
-import { ChatRailContext } from "./chat-reading-context";
+import {
+	ChatBrowserPanelContext,
+	ChatRailContext,
+} from "./chat-reading-context";
 import { CanvasHeader } from "./canvas-workspace-header";
 import {
 	NoPersonBrowserChat,
@@ -161,7 +164,11 @@ export function CanvasPage({
 											showAgent: null,
 										}}
 									>
-										<CanvasChatColumn {...chat} />
+										<ChatBrowserPanelContext.Provider
+											value={stage.panel.presentBrowser}
+										>
+											<CanvasChatColumn {...chat} />
+										</ChatBrowserPanelContext.Provider>
 									</MiniPlayerPanelContext.Provider>
 								</ChatRailContext.Provider>
 								{/* Stays in place while the pane is closed, so its width can animate. */}

@@ -166,6 +166,17 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 	});
 	const panelViews = useCanvasPanelViews({
 		workspaceId,
+		cloudBrowser:
+			!layout.narrow &&
+			!data.chatViewOnly &&
+			workspaceId &&
+			!chatState.conversationListOpen &&
+			chatState.activeConversationId &&
+			chatState.chatConversations.some(
+				(row) => row.id === chatState.activeConversationId && row.tediId,
+			)
+				? { workspaceId, conversationId: chatState.activeConversationId }
+				: null,
 		narrow: layout.narrow,
 		canvasSearch,
 		writeCanvasSearch,

@@ -4,10 +4,12 @@ import {
 	type GuestBrowserViewer,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { type ToolSet } from "ai";
+import { tool, type ToolSet } from "ai";
+import { z } from "zod";
 import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import { observeChatBrowser } from "./browser-chat-view";
 import { isBrowserInteractionTool } from "./browser-interaction-program";
+import { browserOpenInput } from "./browser-interaction-tools";
 import {
 	BROWSER_TAKEOVER_GATE_KEY,
 	type BrowserTakeoverGate,
@@ -26,7 +28,10 @@ import {
 	runtimeBrowserTakeover,
 } from "./runtime-browser-takeover";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
-import { activeWorkspaceCloudBrowser } from "./runtime-workspace-cloud-browser";
+import {
+	activeWorkspaceCloudBrowser,
+	presentWorkspaceBrowser,
+} from "./runtime-workspace-cloud-browser";
 import { workspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
@@ -83,6 +88,7 @@ export const runtimeBrowserAuthority = {
 			scope: GuestTurnScope;
 			viewer?: GuestBrowserViewer;
 			personStarted?: boolean;
+			presentBrowser?: boolean;
 		},
 	): ToolSet {
 		const resultFiles = this.computerWorkspace(
@@ -93,21 +99,30 @@ export const runtimeBrowserAuthority = {
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
 		const policy = this.state.toolPolicy?.browserSession;
 		const observer =
-			chat?.viewer && !chat.personStarted && policy?.mode !== "persistent"
+			chat?.viewer &&
+			!chat.personStarted &&
+			!chat.presentBrowser &&
+			policy?.mode !== "persistent"
 				? observeChatBrowser(this.env.BROWSER, chat.viewer)
 				: undefined;
-		const chatKey = chat?.personStarted
-			? workspaceCloudBrowserKey(chat.scope)
-			: chat
-				? JSON.stringify([
-						"guest-chat",
-						chat.scope.workspaceId,
-						chat.scope.conversationId,
-						chat.scope.senderUserId,
-					])
-				: undefined;
+		const chatKey =
+			chat && (chat.personStarted || chat.presentBrowser)
+				? workspaceCloudBrowserKey(chat.scope)
+				: chat
+					? JSON.stringify([
+							"guest-chat",
+							chat.scope.workspaceId,
+							chat.scope.conversationId,
+							chat.scope.senderUserId,
+						])
+					: undefined;
 		const session = chatKey
-			? workspaceBrowserSession(this, chatKey, observer?.binding)
+			? workspaceBrowserSession(
+					this,
+					chatKey,
+					observer?.binding,
+					chat?.presentBrowser,
+				)
 			: this.getBrowserSession();
 		const checkChatTakeover = async () => {
 			const gate = await this.ctx.storage.get<BrowserTakeoverGate>(
@@ -126,6 +141,7 @@ export const runtimeBrowserAuthority = {
 					`The browser is paused. Use the handoff panel for approval ${gate.approvalRequestId}.`,
 				);
 		};
+		let reusingSharedBrowser = Boolean(chat?.personStarted);
 		const checkChatControl = async () => {
 			if (chat?.personStarted && chatKey) {
 				const stored = await activeWorkspaceCloudBrowser(
@@ -133,11 +149,12 @@ export const runtimeBrowserAuthority = {
 					chatKey,
 					session,
 				);
-				if (!stored)
+				reusingSharedBrowser = Boolean(stored);
+				if (!stored && !chat.presentBrowser)
 					throw new Error(
 						"The shared browser closed. Ask the person to open it again in the Browser tab.",
 					);
-				if (stored.owner !== "tedi")
+				if (stored && (stored.owner !== "tedi" || stored.signedInSite))
 					throw new Error(
 						"The person controls the cloud browser. Ask them to choose Give to Tedi in the Browser tab.",
 					);
@@ -219,6 +236,57 @@ export const runtimeBrowserAuthority = {
 					}
 				},
 			} as ToolSet[string];
+		}
+		const open = tools.browser_open;
+		if (chat && chatKey && open?.execute) {
+			const execute = open.execute;
+			const canPresent = chat.presentBrowser;
+			tools.browser_open = tool({
+				description: `${open.description} When the person asks to see the page beside this chat, pass showInChat: true. A Browser panel request does not confirm that the page rendered on the person's screen. Never claim it is visible. Without showInChat, opening a tab does not bring the panel forward.`,
+				inputSchema: browserOpenInput.extend({
+					showInChat: z.boolean().optional(),
+				}),
+				needsApproval: open.needsApproval,
+				execute: async ({ url }, options) => {
+					if (!canPresent) return execute({ url } as never, options);
+					let revision: string | undefined;
+					try {
+						const result = await execute({ url } as never, options);
+						if (
+							!result ||
+							typeof result !== "object" ||
+							!("tabId" in result) ||
+							typeof result.tabId !== "string"
+						)
+							return result;
+						revision = await presentWorkspaceBrowser(
+							this,
+							chatKey,
+							session,
+							result.tabId,
+						).catch(() => undefined);
+						const notified = revision
+							? await chat.viewer?.present?.(revision).catch(() => false)
+							: false;
+						return {
+							...result,
+							...(!reusingSharedBrowser &&
+								!revision && {
+									notice:
+										"The page opened, but a read-only view could not be prepared.",
+								}),
+							chatPanel: notified
+								? "requested"
+								: revision
+									? "available"
+									: "unavailable",
+						};
+					} finally {
+						if (!reusingSharedBrowser && !revision)
+							await session.close("tedi_request").catch(() => undefined);
+					}
+				},
+			});
 		}
 		const person = chat
 			? guestSignInPerson(chat.scope)
