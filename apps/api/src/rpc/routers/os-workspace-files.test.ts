@@ -28,6 +28,11 @@ import { uploadImageBytes, deleteCfImage } from "../../lib/cf-images";
 import { handleOsShareFile, serveOsShareFile } from "../../lib/os-share-files";
 import { openOsShareSession } from "../../lib/os-share-redemption";
 import { workspaceFileAction } from "../../services/workspace-file-action";
+import {
+	indexOlderUploads,
+	undoOlderUploads,
+	type UploadTextWrite,
+} from "../../services/older-upload-text";
 import { saveWorkspaceImage } from "../../services/workspace-image";
 import {
 	requestFileUpload,
@@ -453,6 +458,145 @@ describe("workspace file uploads", () => {
 			[destination, confirmed[0]!.outputId],
 		);
 		expect((await search({ search: pdfText })).items).toEqual([]);
+	});
+
+	// A wrong write here would put one person's private text, or a stale
+	// version's, in front of others across a whole organization.
+	it("makes older uploads findable where they are, and undoes only its own unchanged text", async () => {
+		const f = await fixture();
+		const other = "10000000-0000-4000-8000-000000000002";
+		await f.engine.exec(`
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES
+				('robin-member', 'fictional-a', 'robin', 'robin@example.test', 'member', 'active'),
+				('sam-member', 'fictional-a', 'sam', 'sam@example.test', 'member', 'active');
+			INSERT INTO os_workspaces (id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at)
+			VALUES ('${other}','fictional-a','Other files','active','user','robin','2026-01-01','2026-01-01')`);
+		const as = (sub: string) =>
+			createRouterClient(osOutputProcedures.library, {
+				context: {
+					...f.context(),
+					authType: "user" as const,
+					apiKey: undefined,
+					user: { sub },
+					userRole: "member" as const,
+				},
+				interceptors: [workspaceTestRequest],
+			});
+		const toMarkdown = vi.fn();
+		Object.assign(f.env, { AI: { toMarkdown } });
+		const add = async (filename: string, mimeType: string, body: string) => {
+			const bytes = filename.endsWith(".docx")
+				? (
+						await buildDocx(
+							{ kind: "document", blocks: [{ type: "paragraph", text: body }] },
+							"Document",
+						)
+					).bytes
+				: ascii(body);
+			const { ticket, receipts } = await f.upload(
+				bytes.length,
+				mimeType,
+				bytes,
+				filename,
+			);
+			const saved = await f.confirm({
+				workspaceId: W,
+				resourceId: ticket.resourceId,
+				parts: receipts,
+				document: true,
+			});
+			return saved.outputId!;
+		};
+		const docx =
+			"application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+		const ids = {
+			note: await add("note.txt", "text/plain", "older heron note"),
+			letter: await add("letter.docx", docx, "older heron letter"),
+			edited: await add("edited.txt", "text/plain", "older heron edited"),
+			blank: await add("blank.txt", "text/plain", "older heron blank"),
+			scan: await add("scan.pdf", "application/pdf", "%PDF-1.4\n%%EOF"),
+			revised: await add("revised.txt", "text/plain", "older heron revised"),
+			archived: await add("archived.txt", "text/plain", "older heron archived"),
+			moved: await add("moved.txt", "text/plain", "older heron moved"),
+			known: await add("known.txt", "text/plain", "older heron known"),
+			late: await add("late.txt", "text/plain", "older heron late"),
+		};
+		toMarkdown.mockClear();
+		const set = (id: string, change: string) =>
+			f.engine.query(
+				`UPDATE workspace_output_index SET ${change} WHERE output_id = $1`,
+				[id],
+			);
+		const textOf = async (id: string) =>
+			(
+				await f.engine.query(
+					"SELECT body_search_text AS text FROM workspace_output_index WHERE output_id = $1",
+					[id],
+				)
+			).rows[0].text;
+		await f.engine.exec(
+			"UPDATE workspace_output_index SET body_search_text = ''",
+		);
+		f.objects.set(
+			workspaceFileKey("fictional-a", W, ids.blank),
+			ascii(" ".repeat(17)),
+		);
+		await set(ids.revised, "revision_id = 'newer-version'");
+		await set(ids.archived, "status = 'archived'");
+		await set(ids.moved, `workspace_id = '${other}'`);
+		await set(ids.known, "body_search_text = 'kept words'");
+		await f.engine.exec(
+			"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'robin'",
+		);
+		const kept = new Map(f.objects);
+
+		const writes: UploadTextWrite[] = [];
+		const run = (organizationId: string) =>
+			withCoreStore(f.env, () =>
+				indexOlderUploads(
+					f.env,
+					coreDb(f.env),
+					{ organizationId, after: 0, limit: 50 },
+					async (write) => {
+						writes.push(write);
+						// Archived between the page and the write.
+						if (write.outputId === ids.late)
+							await set(ids.late, "status = 'archived'");
+					},
+				),
+			);
+		expect(await run("fictional-b")).toMatchObject({ scanned: 0, indexed: 0 });
+		expect(await run("fictional-a")).toMatchObject({
+			scanned: 6,
+			indexed: 3,
+			pdf: 1,
+			withoutText: 1,
+		});
+		expect(toMarkdown).not.toHaveBeenCalled();
+		expect(f.objects).toEqual(kept);
+		expect(JSON.stringify(writes)).not.toContain("heron");
+		for (const id of [ids.revised, ids.archived, ids.moved, ids.late, ids.scan])
+			expect(await textOf(id)).toBe("");
+		expect(await textOf(ids.known)).toBe("kept words");
+
+		const found = async (sub: string) =>
+			(await as(sub)({ search: "older heron" })).items
+				.map(({ output }) => output.id)
+				.sort();
+		expect(await found("robin")).toEqual(
+			[ids.note, ids.letter, ids.edited].sort(),
+		);
+		expect(await found("sam")).toEqual([]);
+
+		await set(ids.edited, "body_search_text = 'newer words'");
+		await set(ids.letter, "revision_id = 'newer-version'");
+		const undo = () =>
+			withCoreStore(f.env, () => undoOlderUploads(coreDb(f.env), writes));
+		expect(await undo()).toEqual({ cleared: 1, kept: 3 });
+		expect(await undo()).toEqual({ cleared: 0, kept: 4 });
+		expect(await textOf(ids.note)).toBe("");
+		expect(await textOf(ids.edited)).toBe("newer words");
+		expect(await textOf(ids.letter)).toContain("older heron letter");
 	});
 
 	it("keeps previous PDF bytes, advances a living share, and restores without adding a file", async () => {
