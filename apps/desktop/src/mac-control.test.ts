@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 import {
 	describeAction,
 	heldKeys,
+	wrongControl,
 	overlaps,
 	parseAction,
 	repeatsInput,
@@ -217,4 +218,29 @@ test("Cloud uses the OS session for dictation and screen steps and stops on a wo
 		"/api/kernel/voice/transcribe",
 		"/api/rpc/voice/planMacStep",
 	]);
+});
+
+test("a click aimed at the other named checkbox is rejected before approval", () => {
+	const task = "Turn off Daily digest, turn on Weekly recap and save.";
+	const click = {
+		action: "click" as const,
+		x: 250,
+		y: 240,
+		x2: 0,
+		y2: 0,
+		text: "Weekly recap",
+	};
+	expect(wrongControl(click, "Daily digest", task)).toBe(true);
+	expect(wrongControl(click, "WEEKLY RECAP", task)).toBe(false);
+	expect(wrongControl(click, undefined, task)).toBe(false);
+	expect(
+		wrongControl(
+			{ ...click, text: "shift" },
+			"Daily digest",
+			"Shift click Daily digest",
+		),
+	).toBe(false);
+	expect(
+		wrongControl({ ...click, text: "Click the box" }, "Daily digest", task),
+	).toBe(false);
 });

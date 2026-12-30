@@ -93,6 +93,35 @@ export function parseAction(value: unknown): Action | undefined {
 	return { action, x, y, x2, y2, text };
 }
 
+/** Only compare distinct names supplied by the person. A click may also carry a modifier or a description. */
+export function wrongControl(
+	action: Action,
+	label: string | undefined,
+	task: string,
+) {
+	if (action.action !== "click" || !label || !action.text || heldKeys(action))
+		return false;
+	const words = (value: string) =>
+		" " +
+		value
+			.normalize("NFKC")
+			.toLowerCase()
+			.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+			.trim() +
+		" ";
+	const wanted = words(action.text),
+		actual = words(label),
+		request = words(task);
+	return (
+		wanted.trim() !== "" &&
+		actual.trim() !== "" &&
+		!actual.includes(wanted) &&
+		!wanted.includes(actual) &&
+		request.includes(wanted) &&
+		request.includes(actual)
+	);
+}
+
 // Vision models can move the proposed target slightly when repeating a click.
 export function repeatsInput(previous: Action, next: Action) {
 	if (usesKeys(previous))

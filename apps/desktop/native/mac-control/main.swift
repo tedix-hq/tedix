@@ -370,6 +370,19 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
     }
     return false
 }
+func controlName(_ node: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> String? {
+    func clean(_ value: CFTypeRef?) -> String? {
+        guard let text = value as? String else { return nil }
+        let line = text.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : line
+    }
+    for key in [kAXTitleAttribute, kAXDescriptionAttribute] {
+        if let text = clean(read(node, key)) { return text }
+    }
+    guard let label = read(node, kAXTitleUIElementAttribute), CFGetTypeID(label) == AXUIElementGetTypeID() else { return nil }
+    return clean(read(label as! AXUIElement, kAXValueAttribute)) ?? clean(read(label as! AXUIElement, kAXTitleAttribute))
+}
+
 /// What the control says now. The mouse pointer often covers a checkbox that
 /// was just clicked, so the next picture does not show it.
 func outcome(_ r: Request) -> String? {
@@ -395,11 +408,7 @@ func outcome(_ r: Request) -> String? {
         guard let line = text?.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces), !line.isEmpty else { return nil }
         return "“" + line.prefix(80) + (line.count > 80 ? "…" : "") + "”"
     }
-    func name() -> String? {
-        for key in [kAXTitleAttribute, kAXDescriptionAttribute] { if let text = short(read(node, key) as? String) { return text } }
-        guard let label = read(node, kAXTitleUIElementAttribute), CFGetTypeID(label) == AXUIElementGetTypeID() else { return nil }
-        return short(read(label as! AXUIElement, kAXValueAttribute) as? String) ?? short(read(label as! AXUIElement, kAXTitleAttribute) as? String)
-    }
+    func name() -> String? { short(controlName(node, read)) }
     switch role {
     case kAXCheckBoxRole, kAXRadioButtonRole:
         guard let on = value as? Int else { return nil }
@@ -410,7 +419,7 @@ func outcome(_ r: Request) -> String? {
     default: return nil
     }
 }
-func identity(_ request: Request) -> String {
+func identity(_ request: Request, _ label: inout String?) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
     AXUIElementSetMessagingTimeout(root, 0.3)
@@ -439,6 +448,13 @@ func identity(_ request: Request) -> String {
     var parts = [String(pid)]
     var current = hit
     for _ in 0..<5 {
+        if request.action == "click", !request.text.isEmpty, label == nil,
+           let role = read(current, kAXRoleAttribute) as? String,
+           [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole].contains(role),
+           let name = controlName(current, read), name.count <= 80 {
+            label = name
+            parts.append(name)
+        }
         for key in [kAXRoleAttribute,kAXSubroleAttribute,kAXIdentifierAttribute,kAXTitleAttribute,kAXPositionAttribute,kAXSizeAttribute] {
             let attr = read(current,key)
             if let value = attr as? String, value == "AXSecureTextField" { fail("Secure input") }
@@ -678,8 +694,13 @@ if let window = r.window {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
-let fingerprint = identity(r)
-if CommandLine.arguments.last == "inspect" { print(fingerprint);exit(0) }
+var clickLabel: String?
+let fingerprint = identity(r, &clickLabel)
+if CommandLine.arguments.last == "inspect" {
+    print(fingerprint)
+    if let label = clickLabel { print(label) }
+    exit(0)
+}
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
 if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }

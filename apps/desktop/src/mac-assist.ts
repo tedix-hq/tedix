@@ -35,6 +35,7 @@ import {
 	macInput,
 	overlaps,
 	heldKeys,
+	wrongControl,
 	usesKeys,
 	windowAction,
 	controlTool,
@@ -1051,6 +1052,11 @@ export function createMacAssist(
 				};
 			if (!fingerprint || signal.aborted)
 				return { message: "The target changed or is protected." };
+			if (wrongControl(action, button, command.input.task))
+				return {
+					message:
+						"invalid: those coordinates point at a different named control. Check the picture and locate the intended label again.",
+				};
 			if (!background && action.action !== "open_app" && !usesKeys(action))
 				mark(action.x, action.y, "#037dff");
 			if (!background && action.action === "drag")
