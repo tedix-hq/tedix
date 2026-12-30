@@ -34,11 +34,7 @@ export function summarizeAccounts(rows: readonly ConnectionInventoryRow[]) {
 	return { total, attention, uncheckedNote, title };
 }
 
-/**
- * What needs doing on Connections, before the account list: how many accounts
- * need attention and one action for the first of them. When the person cannot
- * change that account, the summary names who can instead of offering a button.
- */
+/** Lead with a fix the viewer can make, even when other accounts need an admin. */
 export function ConnectionsStatusSummary({
 	rows,
 	checking,
@@ -74,11 +70,14 @@ export function ConnectionsStatusSummary({
 			</Alert>
 		);
 
-	const first = attention[0]!;
+	const actionable = attention.find(({ row }) => canManage(row));
+	const first = actionable ?? attention[0]!;
 	const name = friendlyProviderName(first.row.provider);
 	const verb = first.status.action === "reconnect" ? "Reconnect" : "Connect";
-	const listed = attention
-		.slice(0, 3)
+	const listed = [
+		first,
+		...attention.filter((item) => item !== first).slice(0, 2),
+	]
 		.map(
 			({ row, status }) =>
 				`${friendlyProviderName(row.provider)}: ${status.label}`,
@@ -86,7 +85,7 @@ export function ConnectionsStatusSummary({
 		.join(" · ");
 	const more =
 		attention.length > 3 ? ` · and ${attention.length - 3} more` : "";
-	const allowed = canManage(first.row);
+	const allowed = !!actionable;
 	return (
 		<Alert
 			variant="warning"

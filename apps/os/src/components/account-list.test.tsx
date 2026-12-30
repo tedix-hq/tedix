@@ -5,11 +5,12 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { ConnectionsStatusSummary } from "./connections-status-summary";
 import { AccountList } from "./account-list";
 import { groupAccounts } from "./account-list-model";
 
-it("lets people close and reopen Available to connect with no connected accounts", async () => {
-	const availableAccount = ConnectionInventoryRowSchema.parse({
+function calendarAccount() {
+	return ConnectionInventoryRowSchema.parse({
 		provider: {
 			appId: "calendar",
 			name: "Calendar",
@@ -34,6 +35,53 @@ it("lets people close and reopen Available to connect with no connected accounts
 		access: "not_evaluated",
 		health: "not_checked",
 	});
+}
+it("offers the manageable account even when the first expired account is read-only", async () => {
+	const shared: ConnectionInventoryRow = {
+		...calendarAccount(),
+		accountState: "expired",
+	};
+	const personal: ConnectionInventoryRow = {
+		...shared,
+		scope: "user",
+		provider: {
+			...shared.provider,
+			name: "Mail",
+			appId: "mail",
+			tokenScope: "user",
+			supportedScopes: ["user"],
+			recommendedScope: "user",
+		},
+	};
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	const onFix = vi.fn();
+	const render = (allowed: boolean) =>
+		act(async () =>
+			root.render(
+				<ConnectionsStatusSummary
+					rows={[shared, personal]}
+					checking={false}
+					canManage={(row) => allowed && row.scope === "user"}
+					onFix={onFix}
+				/>,
+			),
+		);
+	try {
+		await render(true);
+		const button = container.querySelector("button");
+		expect(button?.textContent).toContain("Mail");
+		button?.click();
+		expect(onFix).toHaveBeenCalledWith(personal, "reconnect");
+		await render(false);
+		expect(container.querySelector("button")).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+	}
+});
+
+it("lets people close and reopen Available to connect with no connected accounts", async () => {
+	const availableAccount = calendarAccount();
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
