@@ -974,7 +974,6 @@ export function WorkspaceChat({
 						key={conversationId ?? "new"}
 						messages={state.queued}
 						turns={state.turns}
-						running={running}
 						waitingToSend={
 							waitingToSend +
 							(running && state.pendingSend && !connected ? 1 : 0)

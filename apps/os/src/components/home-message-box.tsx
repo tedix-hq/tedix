@@ -189,7 +189,6 @@ export function HomeMessageBox({
 				addFiles={addFiles}
 				onSubmit={submit}
 				label="Message Tedix"
-				busy={steeringRunId !== null}
 				placeholder={chatComposerPlaceholder(hasContent)}
 				recipient={
 					activeTedis.length > 0 ? (

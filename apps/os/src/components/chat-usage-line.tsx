@@ -125,12 +125,6 @@ export function ConversationUsageRing({
 		workspaceId === undefined ? undefined : workspaceCharges.data?.periodStart,
 	);
 
-	if (!canReadBilling && !canReadMyCredits && context.isSuccess)
-		return (
-			<Text role="caption" tone="secondary">
-				Credits unavailable for this account
-			</Text>
-		);
 	if (!canReadBilling)
 		return allowance ? <MemberAllowanceRing allowance={allowance} /> : null;
 	if (!usage || usage.percent < MIN_PERCENT) return null;

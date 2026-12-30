@@ -177,7 +177,6 @@ export function ComposerInput({
 	addFiles,
 	submit,
 	label,
-	busy,
 	placeholder,
 	suggestion,
 	onStash,
@@ -240,7 +239,6 @@ export function ComposerInput({
 	/** `alternate`: Cmd/Ctrl+Enter, the other way to send while the agent works. */
 	submit: (alternate?: boolean) => void;
 	label: string;
-	busy: boolean;
 	placeholder: string;
 	/** A predicted next message, offered while the box is empty. */
 	suggestion?: { text: string; dismiss: () => void } | null;
@@ -825,9 +823,7 @@ export function ComposerInput({
 	};
 	const shownPlaceholder = disabledNotice
 		? ""
-		: (disabledReason ??
-			offered?.text ??
-			(busy ? "Queue a follow-up in this chat…" : placeholder));
+		: (disabledReason ?? offered?.text ?? placeholder);
 	const filesFromPaste = (clipboard: DataTransfer) => {
 		const inline = Date.now() < inlinePasteUntil.current;
 		inlinePasteUntil.current = 0;

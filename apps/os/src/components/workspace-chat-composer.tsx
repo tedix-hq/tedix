@@ -783,7 +783,6 @@ export function Composer({
 				onSubmit={submit}
 				followUp={followUp}
 				label={label}
-				busy={busy}
 				placeholder={placeholder}
 				recipient={
 					slot ? (

@@ -129,8 +129,6 @@
 	 * another long unbroken text is cut, before it pushes the rest off screen.
 	 */
 	.chat-markdown-table {
-		border: 1px solid var(--color-kumo-hairline);
-		border-radius: 8px;
 		overflow-wrap: break-word;
 	}
 

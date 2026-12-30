@@ -23,10 +23,7 @@ import type {
 	ChatTurn,
 	WorkspaceChatState,
 } from "@/lib/workspace-chat-state";
-import {
-	useWorkspaceChatAuthor,
-	WorkspaceChatAuthor,
-} from "./workspace-chat-author";
+import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { ChatCard } from "./workspace-chat-card";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
@@ -113,7 +110,6 @@ function usePickedUp(
 export function FollowUps({
 	messages,
 	turns,
-	running,
 	waitingToSend,
 	workspaceId,
 	canSaveFiles,
@@ -128,7 +124,6 @@ export function FollowUps({
 	/** Unread messages in the order the agent gets to them. */
 	messages: readonly ChatQueuedMessage[];
 	turns: readonly ChatTurn[];
-	running: ChatTurn | null;
 	/** Messages of this tab the workspace has not confirmed yet. */
 	waitingToSend: number;
 	workspaceId: string;
@@ -162,9 +157,6 @@ export function FollowUps({
 	// No answer comes over a lost connection.
 	if (!connected && sent.size) setSent(new Map());
 	const pickedUp = usePickedUp(messages, turns, !catchingUp);
-	const answererId = running?.respondingTediId ?? null;
-	const { name } = useWorkspaceChatAuthor(answererId ?? "", "tedi", tediNames);
-	const answerer = answererId ? name : "The agent";
 
 	const change: ChangeMessage | undefined =
 		onChangeMessage &&
@@ -254,16 +246,7 @@ export function FollowUps({
 					}
 					meta={
 						<span aria-hidden={Boolean(offline || unsent || pickedUp)}>
-							{[
-								offline,
-								unsent,
-								pickedUp ??
-									(messages.length && running && !offline && !unsent
-										? `${answerer} gets to ${messages.length === 1 ? "it next" : "them in this order"}.`
-										: null),
-							]
-								.filter(Boolean)
-								.join(" ")}
+							{[offline, unsent, pickedUp].filter(Boolean).join(" ")}
 						</span>
 					}
 					status={

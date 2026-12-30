@@ -76,11 +76,11 @@ export function TurnPrompt({
 					<UserBubble
 						text={turn.text}
 						files={files}
-						sentAt={own ? Date.parse(turn.startedAt) : undefined}
+						sentAt={Date.parse(turn.startedAt)}
 						onEdit={own && turn.text ? onEdit : null}
 						editLabel="Edit from here"
 						actions={
-							own && turn.text ? (
+							turn.text ? (
 								<>
 									{onStartSideChat ? (
 										<>
@@ -93,17 +93,11 @@ export function TurnPrompt({
 											/>
 										</>
 									) : null}
-									<CopyPromptLink text={turn.text} />
+									{own ? <CopyPromptLink text={turn.text} /> : null}
 								</>
 							) : null
 						}
 					/>
-					{!own && turn.text && onStartSideChat ? (
-						<div className="flex self-end">
-							<MakeTaskButton workspaceId={workspaceId} text={turn.text} />
-							<StartSideChatButton onClick={() => onStartSideChat(turn.text)} />
-						</div>
-					) : null}
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}

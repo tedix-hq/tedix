@@ -26,7 +26,6 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatActionsMenu } from "./chat-actions-menu";
 import { useChatActions } from "./chat-actions";
-import { ChatFindButton } from "./chat-find";
 import { ChatSidebarToggle } from "./chat-sidebar-toggle";
 import { Button } from "./kumo/button";
 import {
@@ -105,7 +104,6 @@ export function WorkspaceChatHeader({
 				queryKey: osQuery.workspaceUnread.recentChats.key(),
 			}),
 	});
-	const phone = useMediaQuery("(max-width: 639px)");
 	const actions: ConversationAction[] = conversationId
 		? [
 				...(onOpenDetails
@@ -216,10 +214,6 @@ export function WorkspaceChatHeader({
 			<div className="workspace-chat-header-actions">
 				<ConnectionChip client={client} connection={connection} />
 				{brief}
-				{embedded && conversationId ? (
-					// A phone keeps the room for the title; the menu has it there.
-					<ChatFindButton className="max-sm:hidden" />
-				) : null}
 				{conversationId && canReturnChat() ? (
 					<Button
 						aria-label={BRING_BACK_LABEL}
@@ -231,7 +225,7 @@ export function WorkspaceChatHeader({
 						<ArrowSquareIn aria-hidden />
 					</Button>
 				) : null}
-				{embedded || actions.length || (phone && brief) ? (
+				{embedded || actions.length || brief ? (
 					<ChatActionsMenu
 						catchUp={!!brief}
 						showDetails={embedded && !!conversationId}

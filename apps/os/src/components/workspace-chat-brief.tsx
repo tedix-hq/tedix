@@ -153,8 +153,8 @@ export function WorkspaceChatBrief({
 				variant="ghost"
 				size="sm"
 				className={
-					// A phone keeps the room for the title until something is new.
-					label === "Catch up" ? "shrink-0 max-sm:hidden" : "shrink-0"
+					// The top bar shows it once something is new; the menu always has it.
+					label === "Catch up" ? "hidden" : "shrink-0"
 				}
 				data-chat-catch-up
 				aria-label={label}

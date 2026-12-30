@@ -26,7 +26,7 @@ export function ChatActionsMenu({
 	children,
 	showDetails,
 }: {
-	/** The header also holds Catch up, which a phone hides for the title. */
+	/** The header shows Catch up only while something is new. */
 	catchUp?: boolean;
 	children?: ReactNode;
 	showDetails: boolean;
@@ -71,7 +71,7 @@ export function ChatActionsMenu({
 					<DotsThree aria-hidden />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
-					{phone && catchUp ? (
+					{catchUp ? (
 						<DropdownMenuItem onClick={() => setTimeout(openCatchUp)}>
 							<Notebook aria-hidden />
 							Catch up
@@ -79,7 +79,7 @@ export function ChatActionsMenu({
 					) : null}
 					{reading ? (
 						<>
-							{phone && showDetails ? (
+							{showDetails ? (
 								<DropdownMenuItem onClick={() => reading.setFindOpen(true)}>
 									<MagnifyingGlass aria-hidden />
 									Find in chat

@@ -225,7 +225,6 @@ const CODE_LABELS: Record<string, string> = {
 	sh: "Shell",
 	shell: "Shell",
 	sql: "SQL",
-	text: "Text",
 	toml: "TOML",
 	ts: "TypeScript",
 	tsx: "TSX",
@@ -310,7 +309,9 @@ function ChatCodeBlock({
 			data-folded={folded ? "true" : undefined}
 		>
 			<div className="chat-markdown-code-header">
-				<span className="chat-markdown-code-lang">{codeLabel(lang)}</span>
+				<span className="chat-markdown-code-lang">
+					{lang === "text" ? null : codeLabel(lang)}
+				</span>
 				{diagram && drawn === "failed" ? (
 					<Text as="span" role="caption" tone="secondary">
 						This diagram could not be drawn
