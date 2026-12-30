@@ -3,6 +3,7 @@ import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import { expect, test } from "bun:test";
 import { parseAction, screenPlanner } from "./mac-control";
 import {
+	acceptsControl,
 	followUps,
 	nextInSequence,
 	patch,
@@ -140,7 +141,12 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 	// A click on something that is no text field does not make typing safe.
 	expect(nextInSequence(waiting(""), now)).toBeUndefined();
 	expect(nextInSequence(waiting("“Wi-Fi” is on now."), now)).toBeUndefined();
+	const type = act("type", "Ada");
+	expect(acceptsControl(type, "name", "name")).toBe(true);
+	expect(acceptsControl(type, "recipient", "name")).toBe(false);
+	expect(acceptsControl(type, "name", undefined)).toBe(false);
 	const key = act("press", "tab");
+	expect(acceptsControl(key, "dialog:permission", "name")).toBe(false);
 	expect(nextInSequence(waiting("", key), now)).toEqual(key);
 });
 

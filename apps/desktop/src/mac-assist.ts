@@ -58,6 +58,7 @@ import {
 	describeAction,
 } from "./mac-control";
 import {
+	acceptsControl,
 	followUps,
 	nextInSequence,
 	patch,
@@ -1191,9 +1192,7 @@ export function createMacAssist(
 				const identity = inspected?.split("\n")[0];
 				if (
 					inspected &&
-					identity &&
-					identity !== "unknown" &&
-					!identity.startsWith("dialog:")
+					acceptsControl(turn, identity, waiting.sent?.fingerprint)
 				)
 					queued = {
 						step: turn,
@@ -1728,6 +1727,7 @@ export function createMacAssist(
 						...following,
 						sent: {
 							pid: request.pid,
+							fingerprint: request.fingerprint,
 							window: request.frontWindow,
 							bounds: request.bounds,
 							at: Date.now(),

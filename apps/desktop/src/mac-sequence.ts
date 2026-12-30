@@ -58,6 +58,7 @@ export type Sequence = {
 		bounds?: string;
 		at: number;
 		action: Action;
+		fingerprint?: string;
 		/** What its control says now, from the helper. */
 		said: string;
 	};
@@ -109,6 +110,21 @@ export function nextInSequence(
 	)
 		return;
 	return step;
+}
+
+/** A form can move focus without changing its window, even after a successful click.
+ * Replan before typing if the focused field differs from the last control. */
+export function acceptsControl(
+	step: SequenceStep,
+	identity: string | undefined,
+	previous: string | undefined,
+) {
+	return (
+		!!identity &&
+		identity !== "unknown" &&
+		!identity.startsWith("dialog:") &&
+		(step.action.action !== "type" || identity === previous)
+	);
 }
 
 /**
