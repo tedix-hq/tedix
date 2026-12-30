@@ -46,6 +46,8 @@ export {
  * 15s matches `OS_API_REQUEST_TIMEOUT_MS` for ordinary UI reads.
  */
 const OS_BROKER_STATUS_TIMEOUT_MS = 15_000;
+/** Short enough to renew inside the renewal window after a wake. */
+const OS_BROKER_CLOCK_CHECK_MS = 15_000;
 
 function isBrokerStatus(value: unknown): value is BrokerStatus {
 	return isRecord(value) && typeof value.authenticated === "boolean";
@@ -280,28 +282,35 @@ export function useOsBrokerSessionStatus(
 			if (!signal.aborted) setFailedExpiry(expiresAt);
 		};
 
+		const startRenewal = () => {
+			stopWaiting();
+			if (!product) {
+				resumeThroughBroker();
+				return;
+			}
+			// The product cookie and renewal correlation are shared across tabs.
+			const pending = navigator.locks
+				? navigator.locks.request("tedix-os-session-renewal", { signal }, renew)
+				: renew();
+			void pending.catch(() => {
+				if (!signal.aborted) setFailedExpiry(expiresAt);
+			});
+		};
 		const timer = window.setTimeout(
-			() => {
-				if (!product) {
-					resumeThroughBroker();
-					return;
-				}
-				// The product cookie and renewal correlation are shared across tabs.
-				const pending = navigator.locks
-					? navigator.locks.request(
-							"tedix-os-session-renewal",
-							{ signal },
-							renew,
-						)
-					: renew();
-				void pending.catch(() => {
-					if (!signal.aborted) setFailedExpiry(expiresAt);
-				});
-			},
+			startRenewal,
 			Math.max(0, renewAt - Date.now()),
 		);
-		return () => {
+		// The timeout stops counting while the computer sleeps and would then
+		// fire long after the session ended, so also compare with the clock.
+		const clockCheck = window.setInterval(() => {
+			if (Date.now() >= renewAt) startRenewal();
+		}, OS_BROKER_CLOCK_CHECK_MS);
+		const stopWaiting = () => {
 			window.clearTimeout(timer);
+			window.clearInterval(clockCheck);
+		};
+		return () => {
+			stopWaiting();
 			controller.abort();
 		};
 	}, [accountChanged, expiresAt, product, refetch, resumeThroughBroker]);

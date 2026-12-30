@@ -81,6 +81,7 @@ afterEach(() => {
 	act(() => root.unmount());
 	queryClient.clear();
 	container.remove();
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	window.sessionStorage.clear();
@@ -196,6 +197,41 @@ describe("SessionBoundary silent session resume", () => {
 				);
 			});
 			expect(replaceSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["just before", "after"] as const)(
+		"notices on wake that the computer slept until %s the session ended",
+		async (moment) => {
+			// The renewal timeout stays real and never fires, as during sleep.
+			vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+			const frames = document.createDocumentFragment();
+			vi.spyOn(document.body, "append").mockImplementation((...nodes) => {
+				frames.append(...nodes);
+			});
+			const now = Math.floor(Date.now() / 1000);
+			stubBrokerStatus({
+				authenticated: true,
+				subject: "user-1",
+				expiresAt: now + 3600,
+			});
+			await renderBoundary();
+			await act(() => vi.advanceTimersByTimeAsync(60_000));
+			expect(fetch).toHaveBeenCalledTimes(1);
+
+			const ended = moment === "after";
+			if (ended) stubBrokerStatus({ authenticated: false });
+			vi.setSystemTime((now + (ended ? 7200 : 3550)) * 1000);
+			await act(() => vi.advanceTimersByTimeAsync(15_000));
+			await vi.waitFor(() => {
+				expect(Boolean(frames.querySelector("iframe"))).toBe(!ended);
+				expect(Boolean(container.querySelector('a[target="_blank"]'))).toBe(
+					ended,
+				);
+			});
+			expect(
+				container.querySelector("[data-authenticated-child]"),
+			).not.toBeNull();
 		},
 	);
 });
