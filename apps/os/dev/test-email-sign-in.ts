@@ -281,14 +281,9 @@ export async function acceptTestInvitation(
 			await page.goto(link, { waitUntil: "domcontentloaded", timeout });
 			const deadline = Date.now() + 2 * timeout;
 			while (Date.now() < deadline) {
-				// The page signs in only after the membership is saved.
-				const session = await readBrowserSession(page, origin);
-				if (session.authenticated === true) {
-					stage = "verifying the invited identity";
-					if (session.user?.email?.toLowerCase() !== inbox.email)
-						throw new Error("The signed-in identity did not match.");
-					return { signedInSubject: session.subject };
-				}
+				// Shown only after the membership is saved; signing in comes next.
+				if (await page.getByText("You have joined the organization").count())
+					return { joined: true };
 				if (await page.getByText("Finish joining your organization").count()) {
 					stage =
 						"opening the invitation: its link was already used or expired, so ask for a new invitation";

@@ -1,3 +1,4 @@
+import { Button } from "@/components/kumo/button";
 import { IdentityJourneyFrame } from "./identity-journey";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { buildBrokerStartPath } from "@/shared/session-status";
@@ -34,11 +35,31 @@ function recoveryUrl(target: InvitationTarget): string {
 	return url.toString();
 }
 
+function openOrganizations(): void {
+	window.location.replace(
+		buildBrokerStartPath("/auth/session-broker", {
+			redirectTo: "/account/organizations",
+		}),
+	);
+}
+
+/** A failed read counts as signed out: the sign-in page still lets them in. */
+async function hasTedixSession(): Promise<boolean> {
+	const response = await fetch("/auth/session-broker/status", {
+		credentials: "same-origin",
+	}).catch(() => null);
+	const status: { authenticated?: boolean } | null = response?.ok
+		? await response.json().catch(() => null)
+		: null;
+	return status?.authenticated === true;
+}
+
 function InvitationAcceptanceContent() {
 	useDocumentTitle("Accept invitation");
 	const descope = useDescope();
 	const started = useRef(false);
 	const [error, setError] = useState<string | null>(null);
+	const [joined, setJoined] = useState(false);
 	const [recoveryTarget, setRecoveryTarget] = useState<InvitationTarget | null>(
 		null,
 	);
@@ -71,11 +92,10 @@ function InvitationAcceptanceContent() {
 		// The selected tenant claim lets the normal organization sync repair any
 		// partial prior provisioning before the broker issues its product session.
 		await prepareFirstOsOrganization(sessionJwt);
-		window.location.replace(
-			buildBrokerStartPath("/auth/session-broker", {
-				redirectTo: "/account/organizations",
-			}),
-		);
+		// An emailed link alone never signs a browser in to Tedix, so without a
+		// session here the sign-in form comes next. Say first that joining worked.
+		if (await hasTedixSession()) openOrganizations();
+		else setJoined(true);
 	};
 
 	useEffect(() => {
@@ -126,6 +146,18 @@ function InvitationAcceptanceContent() {
 		);
 	}, [descope]);
 
+	if (joined) {
+		return (
+			<IdentityJourneyFrame
+				title="You have joined the organization"
+				description="Sign in with the email address that received the invitation to open it."
+			>
+				<Button type="button" className="w-full" onClick={openOrganizations}>
+					Sign in
+				</Button>
+			</IdentityJourneyFrame>
+		);
+	}
 	if (recoveryTarget) {
 		return (
 			<IdentityJourneyFrame

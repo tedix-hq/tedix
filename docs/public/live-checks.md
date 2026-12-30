@@ -222,7 +222,7 @@ saves this, so the test account does not see the dialog again.
 
 A newly invited test account has to accept its invitation once before its
 first sign-in. This finds the newest invitation to the test organization,
-opens it in a fresh browser and prints the account's sign-in subject:
+opens it in a fresh browser and prints `"joined": true`:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --member --accept-invitation
