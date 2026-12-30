@@ -15,6 +15,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
 	findWorkspaceOutputEditor,
+	hasPublishedWorkspaceAppTemplateRevision,
 	publishWorkspaceAppTemplate,
 } from "@tedix/db/queries/os-workspaces/install-app";
 import { findOsBlueprintIdByName } from "@tedix/db/queries/os-workspaces/blueprints";
@@ -137,7 +138,6 @@ export async function installOutputEditor(
 	const editor = EDITORS[input.kind];
 	const identity = (key: string) =>
 		editorIdentity(workspace.organizationId, input.kind, key);
-	const blueprintId = await identity("template");
 	if (resource && (resource.status !== "active" || !resource.slot))
 		throw createError(
 			ErrorCodes.CONFLICT,
@@ -160,25 +160,40 @@ export async function installOutputEditor(
 		);
 		return { gadget: mapGadget(gadget) };
 	};
-	const stableGadgetId = await outputEditorGadgetId({
-		organizationId: workspace.organizationId,
-		workspaceId: workspace.id,
-		outputId: output.id,
-		kind: input.kind,
-	});
-	const existing =
-		(await getOsGadget(db, {
+	const [blueprintId, blueprintRevisionId, stableGadgetId] = await Promise.all([
+		identity("template"),
+		identity(
+			editor.version === 1
+				? "template-revision"
+				: `template-revision:${editor.version}`,
+		),
+		outputEditorGadgetId({
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+			outputId: output.id,
+			kind: input.kind,
+		}),
+	]);
+	const [stableEditor, legacyEditor, templatePublished] = await Promise.all([
+		getOsGadget(db, {
 			organizationId: workspace.organizationId,
 			gadgetId: stableGadgetId,
-		})) ??
-		(resource?.slot
-			? await findWorkspaceOutputEditor(db, {
+		}),
+		resource?.slot
+			? findWorkspaceOutputEditor(db, {
 					organizationId: workspace.organizationId,
 					workspaceId: workspace.id,
 					blueprintId,
 					slot,
 				})
-			: undefined);
+			: undefined,
+		hasPublishedWorkspaceAppTemplateRevision(db, {
+			organizationId: workspace.organizationId,
+			blueprintId,
+			revisionId: blueprintRevisionId,
+		}),
+	]);
+	const existing = stableEditor ?? legacyEditor;
 	if (existing?.status === "archived")
 		throw createError(ErrorCodes.CONFLICT, "The editor app is archived");
 	const previous = existing?.currentRevisionId
@@ -212,11 +227,6 @@ export async function installOutputEditor(
 	}
 	if (!existing && input.upgradeFromRevisionId)
 		throw createError(ErrorCodes.CONFLICT, "The editor app no longer exists");
-	const blueprintRevisionId = await identity(
-		editor.version === 1
-			? "template-revision"
-			: `template-revision:${editor.version}`,
-	);
 	const gadgetId = existing?.id ?? stableGadgetId;
 	const revisionId = await identity(
 		existing
@@ -241,7 +251,6 @@ export async function installOutputEditor(
 		createdAt: now,
 	};
 	const definition = buildVersionedEditorBlueprint(input.kind, slot);
-	const template = buildVersionedEditorBlueprint(input.kind);
 	const declared = definition.gadgets[0]!;
 	const files = declared.files!;
 	// A plain name unless someone in the organization already uses it.
@@ -255,33 +264,36 @@ export async function installOutputEditor(
 			? plain
 			: `${plain} (${blueprintId.slice(0, 8)})`;
 	};
-	const publication = {
-		templateVersion: editor.version,
-		blueprint: {
-			...base,
-			id: blueprintId,
-			name: await templateName(),
-			description: `Reusable ${editor.label} editor. The template contains code and settings, without document content.`,
-			status: "published" as const,
-			visibility: "org" as const,
-			currentRevisionId: blueprintRevisionId,
-			updatedAt: now,
-		},
-		blueprintRevision: {
-			...base,
-			id: blueprintRevisionId,
-			blueprintId,
-			definition: JSON.stringify(template),
-			publishedAt: now,
-		},
-	};
+	const publication = templatePublished
+		? undefined
+		: {
+				templateVersion: editor.version,
+				blueprint: {
+					...base,
+					id: blueprintId,
+					name: await templateName(),
+					description: `Reusable ${editor.label} editor. The template contains code and settings, without document content.`,
+					status: "published" as const,
+					visibility: "org" as const,
+					currentRevisionId: blueprintRevisionId,
+					updatedAt: now,
+				},
+				blueprintRevision: {
+					...base,
+					id: blueprintRevisionId,
+					blueprintId,
+					definition: JSON.stringify(buildVersionedEditorBlueprint(input.kind)),
+					publishedAt: now,
+				},
+			};
+	let inserted: OsGadgetRow | undefined;
 	if (existing) {
 		if (!previous)
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"The editor revision is unavailable",
 			);
-		await publishWorkspaceAppTemplate(db, publication);
+		if (publication) await publishWorkspaceAppTemplate(db, publication);
 		const upgraded = await createOsGadgetRevision(db, {
 			...base,
 			id: revisionId,
@@ -300,8 +312,7 @@ export async function installOutputEditor(
 				"The editor changed. Reload before upgrading it.",
 			);
 	} else {
-		await installWorkspaceApp(db, {
-			...publication,
+		const app = {
 			gadget: {
 				...base,
 				id: gadgetId,
@@ -345,12 +356,18 @@ export async function installOutputEditor(
 						},
 					}
 				: {}),
-		});
+		} satisfies Parameters<typeof installWorkspaceApp>[1];
+		inserted = await installWorkspaceApp(
+			db,
+			publication ? { ...app, ...publication } : app,
+		);
 	}
-	const gadget = await getOsGadget(db, {
-		organizationId: workspace.organizationId,
-		gadgetId,
-	});
+	const gadget =
+		inserted ??
+		(await getOsGadget(db, {
+			organizationId: workspace.organizationId,
+			gadgetId,
+		}));
 	if (!gadget)
 		throw createError(
 			ErrorCodes.INTERNAL_SERVER_ERROR,

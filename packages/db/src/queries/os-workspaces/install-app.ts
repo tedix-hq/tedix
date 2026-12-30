@@ -18,20 +18,20 @@ import {
 } from "../../schema-pg/tables/os-apps";
 import { osWorkspaceResources } from "../../schema-pg/tables/workspaces";
 
-export interface InstallWorkspaceAppParams {
+interface WorkspaceAppTemplate {
 	blueprint: typeof osBlueprints.$inferInsert;
 	blueprintRevision: Omit<typeof osBlueprintRevisions.$inferInsert, "revision">;
 	templateVersion: number;
+}
+
+interface WorkspaceAppRows {
 	gadget: typeof osGadgets.$inferInsert;
 	revision: typeof osGadgetRevisions.$inferInsert;
 	code: typeof osGadgetCode.$inferInsert;
 	resource?: typeof osWorkspaceResources.$inferInsert;
 }
 
-type WorkspaceAppTemplate = Pick<
-	InstallWorkspaceAppParams,
-	"blueprint" | "blueprintRevision" | "templateVersion"
->;
+export type InstallWorkspaceAppParams = WorkspaceAppRows & WorkspaceAppTemplate;
 
 function templateStatements(db: DbQueryClient, params: WorkspaceAppTemplate) {
 	const revision = params.blueprintRevision;
@@ -120,6 +120,24 @@ export async function publishWorkspaceAppTemplate(
 	await db.batch(templateStatements(db, params));
 }
 
+export async function hasPublishedWorkspaceAppTemplateRevision(
+	db: DbQueryClient,
+	scope: { organizationId: string; blueprintId: string; revisionId: string },
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: osBlueprintRevisions.id })
+		.from(osBlueprintRevisions)
+		.where(
+			and(
+				eq(osBlueprintRevisions.organizationId, scope.organizationId),
+				eq(osBlueprintRevisions.blueprintId, scope.blueprintId),
+				eq(osBlueprintRevisions.id, scope.revisionId),
+				sql`${osBlueprintRevisions.publishedAt} is not null`,
+			),
+		);
+	return row !== undefined;
+}
+
 export async function findWorkspaceOutputEditor(
 	db: DbQueryClient,
 	scope: {
@@ -163,12 +181,13 @@ export async function findWorkspaceOutputEditor(
 /** Pin the template, program and capability together; no output body is copied. */
 export async function installWorkspaceApp(
 	db: DbQueryClient,
-	params: InstallWorkspaceAppParams,
+	params:
+		| InstallWorkspaceAppParams
+		| (WorkspaceAppRows & { blueprint?: never }),
 ) {
 	assertOsGadgetManifestRenders(params.revision.manifest);
 	const { blob, code } = await splitOsGadgetCodeRow(params.code);
-	await db.batch([
-		...templateStatements(db, params),
+	const statements = [
 		db
 			.insert(osGadgets)
 			.values({
@@ -178,7 +197,8 @@ export async function installWorkspaceApp(
 				),
 				hasWorkNavigation: osGadgetHasWorkNavigation(params.revision.manifest),
 			})
-			.onConflictDoNothing({ target: osGadgets.id }),
+			.onConflictDoNothing({ target: osGadgets.id })
+			.returning(),
 		db
 			.insert(osGadgetRevisions)
 			.values(params.revision)
@@ -197,6 +217,11 @@ export async function installWorkspaceApp(
 						.onConflictDoNothing({ target: osWorkspaceResources.id }),
 				]
 			: []),
-	]);
+	] as const;
+	const template = params.blueprint && templateStatements(db, params);
+	const [inserted] = template
+		? (await db.batch([...template, ...statements]))[template.length]
+		: (await db.batch(statements))[0];
 	await announceOsWorkspaceChange(db, params.gadget.workspaceId, "files");
+	return inserted;
 }

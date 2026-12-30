@@ -44,6 +44,8 @@ vi.mock("@tedix/db/queries/os-workspaces/install-app", async (original) => ({
 		typeof import("@tedix/db/queries/os-workspaces/install-app")
 	>()),
 	publishWorkspaceAppTemplate: async () => {},
+	hasPublishedWorkspaceAppTemplateRevision: async () => false,
+	findWorkspaceOutputEditor: async () => undefined,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/blueprints", () => ({
 	findOsBlueprintIdByName: async () => null,

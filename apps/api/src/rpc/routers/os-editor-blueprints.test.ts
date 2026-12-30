@@ -73,6 +73,26 @@ describe("workspace editor blueprints", () => {
 				title: "Original",
 			});
 			const templates = await c.org1.blueprints.list({});
+			const second = await c.org1.outputs.create({
+				workspaceId: workspace.id,
+				kind,
+				title: "Second file",
+			});
+			const secondEditor = await boundEditorId(
+				c,
+				workspace.id,
+				second.output.id,
+			);
+			if (!secondEditor) throw new Error("Second file has no editor");
+			expect(secondEditor).not.toBe(
+				await boundEditorId(c, workspace.id, made.output.id),
+			);
+			await expect(
+				c.org1.gadgets.get({
+					workspaceId: workspace.id,
+					gadgetId: secondEditor,
+				}),
+			).resolves.toMatchObject({ gadget: { status: "active" } });
 			const clone = await c.org1.blueprints.instantiate({
 				blueprintId: templates.items[0]!.id,
 				workspaceName: "Independent",
@@ -365,6 +385,29 @@ describe("workspace editor blueprints", () => {
 });
 
 describe("editor gadget attach on create", () => {
+	it("uses one editor when two opens attach a file at the same time", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
+		const outputId = await seedOutputWithoutEditor(
+			c.env.db,
+			workspace.id,
+			"sheet",
+		);
+		const input = {
+			workspaceId: workspace.id,
+			outputId,
+			kind: "sheet" as const,
+		};
+		const [first, second] = await Promise.all([
+			c.org1.gadgets.installOutputEditor(input),
+			c.org1.gadgets.installOutputEditor(input),
+		]);
+		expect(first.gadget.id).toBe(second.gadget.id);
+		expect(await boundEditorId(c, workspace.id, outputId)).toBe(
+			first.gadget.id,
+		);
+	});
+
 	it("archives and restores the editor app together with its file", async () => {
 		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
