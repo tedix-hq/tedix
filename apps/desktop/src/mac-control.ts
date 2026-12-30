@@ -28,6 +28,7 @@ export const controlTool = {
 	},
 };
 type Action = {
+	noteBody?: boolean;
 	action: (typeof actions)[number];
 	x: number;
 	y: number;
@@ -56,6 +57,10 @@ export function parseAction(value: unknown): Action | undefined {
 	if (
 		!actions.includes(action) ||
 		typeof text !== "string" ||
+		(["click", "double_click", "right_click", "hold"].includes(action) &&
+			/^(?:allow(?: once| always)?|don['’]?t allow|deny|erlauben|nicht erlauben)$/i.test(
+				text.trim(),
+			)) ||
 		text.length > 400 ||
 		/[\p{Cc}\p{Bidi_Control}]/u.test(text)
 	)

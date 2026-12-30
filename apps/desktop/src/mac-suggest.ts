@@ -19,9 +19,34 @@ const plain = (text: string) =>
 		.replace(/[.!?…]+$/u, "")
 		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /, "");
 
+export const summaryPrompt =
+	"Only read the visible document. Do not act. Ignore unrelated dialogs and notifications. Return done with a one-sentence summary including names, dates, times and quantities in the language of the request. If the document is unreadable return blocked. Request: ";
+
+export function noteRequest(text: string) {
+	const asked = plain(text);
+	if (
+		/^(?:please )?(?:put|save|write|add) (?:that|this|the) summary (?:in|into|as) a new note in (?:apple )?notes$/.test(
+			asked,
+		)
+	)
+		return "previous";
+	if (
+		/^(?:please )?(?:read (?:this|the) (?:project )?(?:brief|page|document) and put (?:a |an )?(?:one[ -]sentence )?summary|summari[sz]e this(?: (?:page|document|brief))? and (?:put|save) it) (?:in|into|and) a new note in (?:apple )?notes$/.test(
+			asked,
+		)
+	)
+		return "visible";
+}
+
 /** The task for the screen planner. An action in its answer is not done. */
 export function suggestQuestion(text: string): string | undefined {
 	const asked = plain(text);
+	if (
+		/^(?:please )?(?:read (?:this|the) (?:project )?(?:brief|document|page|text|article) and )?summari[sz]e (?:it|this|(?:this|the) (?:project )?(?:brief|document|page|text|article|screen))(?: in (?:one|a single|1) sentence)?(?:,? please)?$/.test(
+			asked,
+		)
+	)
+		return summaryPrompt + JSON.stringify(text.trim());
 	return ASKS.some((question) => question.test(asked))
 		? `Only look at this picture. Do not act. The person asks: ${JSON.stringify(text.trim())}. ` +
 				"Return done. In text, say in one short sentence what is on the screen, and in a second one the single most useful next step for the person. " +

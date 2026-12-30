@@ -1,5 +1,29 @@
 import { expect, test } from "bun:test";
-import { screenQuestion, suggestQuestion } from "./mac-suggest";
+import { noteRequest, screenQuestion, suggestQuestion } from "./mac-suggest";
+
+test("only explicit new-note requests can write a summary", () => {
+	expect(noteRequest("Put that summary in a new note in Apple Notes.")).toBe(
+		"previous",
+	);
+	expect(noteRequest("Summarize this and save it in a new note in Notes")).toBe(
+		"visible",
+	);
+	expect(
+		noteRequest("Don't put that summary in a new note in Notes"),
+	).toBeUndefined();
+	expect(
+		noteRequest("Save that summary in a new note in Notes and email it"),
+	).toBeUndefined();
+});
+
+test("a summary stays read-only without swallowing follow-up actions", () => {
+	expect(
+		suggestQuestion(
+			"Read this project brief and summarize it in one sentence.",
+		),
+	).toContain("Do not act");
+	expect(suggestQuestion("Summarize this and put it in Notes")).toBeUndefined();
+});
 
 test("only the plain question gets a suggestion", () => {
 	for (const text of [

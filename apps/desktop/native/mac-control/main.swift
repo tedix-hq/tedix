@@ -267,6 +267,7 @@ struct Request: Decodable {
     let window: UInt32?
     let target: String?
     let background: Bool?
+    let noteBody: Bool?
 }
 
 func fail(_ reason: String) -> Never {
@@ -444,14 +445,28 @@ func identity(_ request: Request, _ label: inout String?) -> String {
     guard let hit = element else { if keyboard { fail("No focus") }; return "unknown" }
     var pid: pid_t = 0
     guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
-    if keyboard && pid != request.pid { fail("Focus changed") }
+    // A system prompt may cover an approved window without changing the front app.
+    if pid != request.pid {
+        if keyboard || request.window != nil { fail("Focus changed") }
+        // Keep cross-app planning possible, but never perform the foreign click.
+        if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
+    }
+    if request.noteBody == true {
+        guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
+              read(hit, kAXRoleAttribute) as? String == kAXTextAreaRole,
+              read(hit, kAXNumberOfCharactersAttribute) as? Int == 0 else { fail("Expected an empty note") }
+        noteEditor = hit
+    }
     var parts = [String(pid)]
     var current = hit
     for _ in 0..<5 {
-        if request.action == "click", !request.text.isEmpty, label == nil,
+        if ["click","right_click","double_click","hold"].contains(request.action), label == nil,
            let role = read(current, kAXRoleAttribute) as? String,
            [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole].contains(role),
            let name = controlName(current, read), name.count <= 80 {
+            if ["allow", "don’t allow", "don't allow", "allow once", "erlauben", "nicht erlauben"].contains(name.lowercased()) {
+                fail("Permission requires the person")
+            }
             label = name
             parts.append(name)
         }
@@ -769,6 +784,7 @@ if let window = r.window {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
+var noteEditor: AXUIElement?
 var clickLabel: String?
 let fingerprint = identity(r, &clickLabel)
 if CommandLine.arguments.last == "inspect" {
@@ -781,5 +797,16 @@ if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)
+}
+if let editor = noteEditor {
+    for _ in 0..<10 {
+        var value: CFTypeRef?
+        var range = CFRange(location: 0, length: r.text.utf16.count)
+        if let span = AXValueCreate(.cfRange, &range),
+           AXUIElementCopyParameterizedAttributeValue(editor, kAXStringForRangeParameterizedAttribute as CFString, span, &value) == .success,
+           value as? String == r.text { exit(0) }
+        usleep(30000)
+    }
+    fail("Could not verify the note")
 }
 if let said = outcome(r) { print(said) }

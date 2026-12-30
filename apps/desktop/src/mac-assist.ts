@@ -55,6 +55,7 @@ import {
 	actionPlaces,
 	describeAction,
 } from "./mac-control";
+import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readdir, stat, readFile, writeFile } from "node:fs/promises";
@@ -650,8 +651,11 @@ export function createMacAssist(
 		let last:
 			| { taskId: string; action: NonNullable<ReturnType<typeof parseAction>> }
 			| undefined;
+		let summary: { text: string; expires: number } | undefined;
+		let writing: { id: string; text: string } | undefined;
 		let actionController = new AbortController();
 		const cancel = () => {
+			writing = undefined;
 			clearInk();
 			acting = guiding = false;
 			initial = undefined;
@@ -666,6 +670,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
+			writing = undefined;
 			acting = guiding = false;
 			grant = undefined;
 			initial = undefined;
@@ -802,7 +807,20 @@ export function createMacAssist(
 				(job && (!until || input.task !== watchQuestion(until)))
 			)
 				return;
-			const next = await plan(input, controller.signal, true);
+			const operation = actionController.signal;
+			summary = undefined;
+			const next = await plan(input, operation, true);
+			if (
+				!job &&
+				!next.action &&
+				!operation.aborted &&
+				input.task.startsWith(summaryPrompt) &&
+				next.message?.startsWith("done:")
+			)
+				summary = {
+					text: next.message.slice(5).trim(),
+					expires: Date.now() + 120000,
+				};
 			return next.action ? "" : next.message;
 		});
 		// "Ask Codex to …": the answer, or nothing when it is another request.
@@ -936,8 +954,62 @@ export function createMacAssist(
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
 			}
+			const note =
+				!job &&
+				!show &&
+				typeof command.input.task === "string" &&
+				noteRequest(command.input.task);
+			if (first) {
+				writing =
+					note && summary && summary.expires > Date.now()
+						? { id: command.input.taskId, text: summary.text }
+						: undefined;
+				summary = undefined;
+			}
+			let noteStep:
+				| {
+						action: NonNullable<ReturnType<typeof parseAction>>;
+						routineEdit: true;
+				  }
+				| undefined;
+			if (note) {
+				if (
+					selected ||
+					background ||
+					!writing ||
+					writing.id !== command.input.taskId
+				)
+					return { message: "Ask for a summary on the shared display first." };
+				const notes = before.bundle === "com.apple.Notes";
+				if (!notes && !first)
+					return { message: "Notes is no longer in front." };
+				const type =
+					notes &&
+					last?.taskId === command.input.taskId &&
+					last.action.action === "press" &&
+					last.action.text === "cmd+n";
+				if (
+					notes &&
+					!first &&
+					!type &&
+					last?.taskId === command.input.taskId &&
+					last.action.action !== "open_app"
+				)
+					return { message: "Check the new note." };
+				const action = parseAction({
+					action: !notes ? "open_app" : type ? "type" : "press",
+					text: !notes ? "Notes" : type ? writing.text : "cmd+n",
+					x: 0,
+					y: 0,
+					x2: 0,
+					y2: 0,
+				});
+				if (!action) return { message: "Could not prepare the note." };
+				if (type) action.noteBody = true;
+				noteStep = { action, routineEdit: true };
+			}
 			const heard =
-				first && typeof command.input.task === "string"
+				first && !note && typeof command.input.task === "string"
 					? commands.hear(
 							command.input.task,
 							{ apps: await apps, bundle: before.bundle },
@@ -997,7 +1069,7 @@ export function createMacAssist(
 				}
 			}
 			const ready =
-				local || namedWindow
+				noteStep || local || namedWindow
 					? undefined
 					: await usePrepared(command.input.prepared, before);
 			if (signal.aborted) return;
@@ -1022,7 +1094,8 @@ export function createMacAssist(
 								local.action.text === "cmd+t",
 							message: "Unsupported command.",
 						}
-					: (ready ??
+					: (noteStep ??
+						ready ??
 						(await plan(
 							background
 								? {
@@ -1159,7 +1232,11 @@ export function createMacAssist(
 				!job && !selected && !background && autoRoutine && acrossApps;
 			const launch =
 				!namedWindow && displayScope && action.action === "open_app"
-					? requestedDestination(action.text, command.input.task, !!local)
+					? requestedDestination(
+							action.text,
+							command.input.task,
+							!!local || !!noteStep,
+						)
 					: undefined;
 			const routine =
 				!background &&
@@ -1173,7 +1250,12 @@ export function createMacAssist(
 				eligible(bundle) &&
 				(action.action === "type" ||
 					!usesKeys(action) ||
-					(local?.action.text === "cmd+t" && action.action === "press") ||
+					((local?.action.text === "cmd+t" ||
+						(noteStep &&
+							action.text === "cmd+n" &&
+							bundle === "com.apple.Notes" &&
+							displayScope)) &&
+						action.action === "press") ||
 					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
 			if (
 				initial &&
@@ -1442,6 +1524,7 @@ export function createMacAssist(
 				)
 					grant = request.resume;
 				last = { taskId: request.taskId, action: a };
+				if (a.noteBody) return "done: Saved the summary in Notes.";
 				if (request.localCommand)
 					return "done: Requested " + request.localCommand + ".";
 				return `Action sent.${said ? ` ${said}` : ""}`;

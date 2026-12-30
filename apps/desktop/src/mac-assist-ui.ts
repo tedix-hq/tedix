@@ -7,7 +7,12 @@ import {
 	wantsNextStep,
 	type Area,
 } from "./mac-show";
-import { screenQuestion, suggestQuestion } from "./mac-suggest";
+import {
+	screenQuestion,
+	suggestQuestion,
+	noteRequest,
+	summaryPrompt,
+} from "./mac-suggest";
 import { earlyCommands, macCommand, pendingMacCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
@@ -901,6 +906,15 @@ async function drive(task: string, version: number, conversing = false) {
 	if (version !== revision || stopped) return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
 	if (handed) return handed.text;
+	if (!teach.checked && noteRequest(task) === "visible") {
+		const read = await lookAt(
+			summaryPrompt +
+				JSON.stringify("Summarize this document in one sentence."),
+			capturePicture(),
+		).catch(() => "");
+		if (!read?.startsWith("done:") || version !== revision || stopped)
+			return "Could not read the document.";
+	}
 	const question = suggestQuestion(task);
 	if (question) {
 		const said = await lookAt(question, capturePicture()).catch(() => "");
@@ -1007,6 +1021,10 @@ function prepare() {
 		macTurn(text) !== "replace" ||
 		stopsWatching(text) ||
 		watchRequest(text) ||
+		/^(?:please )?(?:read |summari[sz]|(?:put|save|write|add) (?:that|this|the) summary)/i.test(
+			text,
+		) ||
+		noteRequest(text) ||
 		suggestQuestion(text) ||
 		asksToBeShown(text) ||
 		screenQuestion(text)

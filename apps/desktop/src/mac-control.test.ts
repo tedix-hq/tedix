@@ -26,6 +26,8 @@ test("reject actions outside the display and text that could submit a form or di
 	};
 	expect(parseAction(base)).toEqual(base);
 	expect(parseAction({ ...base, x2: 1000 })).toBeUndefined();
+	for (const text of ["Allow", "Don’t Allow", "Nicht erlauben"])
+		expect(parseAction({ ...base, action: "click", text })).toBeUndefined();
 	expect(
 		parseAction({ ...base, action: "type", text: "send\n" }),
 	).toBeUndefined();
