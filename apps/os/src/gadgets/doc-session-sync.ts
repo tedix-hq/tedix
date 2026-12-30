@@ -549,7 +549,10 @@ export function createDocSessionSync({
 			: withText(sent);
 		busy = true;
 		mark();
-		if (!live) {
+		if (live && room && !beside && !alone) {
+			live.saving = room.version;
+			retain();
+		} else if (!live) {
 			const before = sentAlone?.basis === basis ? sentAlone.texts : [];
 			sentAlone = { basis, texts: [...before.slice(-50), fingerprint(sent)] };
 			retain();
@@ -575,6 +578,7 @@ export function createDocSessionSync({
 				sameAppearance(value.revision.content, content);
 			const draftChanged = session.draft !== sentDraft;
 			basis = value.revision.revision;
+			if (live) live.saving = undefined;
 			sentAlone = undefined;
 			if (!draftChanged) session.draft = content;
 			session.loaded = same

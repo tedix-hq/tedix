@@ -1,6 +1,6 @@
 import officeEditorClientShas from "./office-editor-client-shas.json";
 
-export const DOC_BLUEPRINT_VERSION = 141;
+export const DOC_BLUEPRINT_VERSION = 142;
 export const SHEET_BLUEPRINT_VERSION = 112;
 export const SLIDES_BLUEPRINT_VERSION = 121;
 

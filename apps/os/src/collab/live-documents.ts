@@ -30,6 +30,7 @@ interface Meta {
 	revision: number;
 	revisionId: string | null;
 	savedVersion: number;
+	otherSave?: LiveView["otherSave"];
 	baseVersion: number;
 	/** How many parts each has in storage. */
 	baseParts: number;
@@ -297,6 +298,12 @@ export class LiveDocuments {
 				revision,
 				revisionId,
 				savedVersion,
+				...(at &&
+				at.epoch !== epoch &&
+				doc.otherSave &&
+				doc.otherSave.revision <= revision
+					? { otherSave: doc.otherSave }
+					: {}),
 				...(missed && (missed[0]?.version ?? version) === at!.version
 					? { rows: missed }
 					: { nodes: contentOf(doc.node) }),
@@ -509,14 +516,22 @@ export class LiveDocuments {
 	async stamp(
 		outputId: string,
 		input: { revision: number; revisionId: string | null; seq: number },
+		source: "api" | "tab" = "tab",
 	): Promise<Meta | null> {
 		const kit = await loadTools();
 		const doc = await this.#load(outputId);
+		if (!doc) return null;
+		if (input.seq < doc.from || input.seq > doc.version) {
+			// The file will come in separately. Keep its origin even after a
+			// local save advances the revision, for the old window's next join.
+			if (source === "api" && input.revision > (doc.otherSave?.revision ?? 0)) {
+				doc.otherSave = { revision: input.revision, seq: input.seq };
+				this.#writeMeta(outputId, doc);
+			}
+			return null;
+		}
 		if (
-			!doc ||
 			input.revision < doc.revision ||
-			input.seq < doc.from ||
-			input.seq > doc.version ||
 			(input.revision === doc.revision && input.seq <= doc.savedVersion)
 		)
 			return null;

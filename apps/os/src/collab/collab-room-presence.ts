@@ -181,8 +181,9 @@ export async function stampLive(
 	room: CollabRoomContext,
 	outputId: string,
 	saved: { revision: number; revisionId: string; seq: number },
+	source: "api" | "tab" = "tab",
 ): Promise<void> {
-	const doc = await room.live.stamp(outputId, saved);
+	const doc = await room.live.stamp(outputId, saved, source);
 	if (doc) broadcastSaved(room, outputId, doc);
 }
 

@@ -48,6 +48,7 @@ export interface LiveStart {
 	unsent?: LiveSteps["steps"];
 	/** The newest saved revision `doc` is known to hold. */
 	revision?: number;
+	saving?: number;
 }
 
 /** How long after a keystroke it is sent. */
@@ -92,6 +93,8 @@ export class LiveDocSync {
 	savedVersion = 0;
 	/** The newest saved revision the room's copy is known to include. */
 	revision = 0;
+	/** The confirmed room version sent for saving, until the reply arrives. */
+	saving?: number;
 	active = true;
 	/** Who this person is to the others. */
 	you: LivePerson | undefined;
@@ -111,6 +114,7 @@ export class LiveDocSync {
 		} = {},
 	) {
 		this.#room = { epoch: "", version: 0, ...from.at, doc: from.doc };
+		this.saving = from.saving;
 		this.#under = this.#room;
 		const { doc: shown, selection } = editor.state;
 		const quiet = (tr: Transaction) =>
@@ -152,7 +156,12 @@ export class LiveDocSync {
 	/** Enough to go on from here later, without adding anything twice. */
 	get draft(): LiveStart {
 		const { doc, epoch, version } = this.#under;
-		return { doc, at: { epoch, version }, unsent: this.#named() };
+		return {
+			doc,
+			at: { epoch, version },
+			unsent: this.#named(),
+			saving: this.saving,
+		};
 	}
 
 	#named(): LiveSteps["steps"] {
@@ -190,7 +199,15 @@ export class LiveDocSync {
 		this.you = view.you;
 		if (epoch && view.epoch !== epoch && view.nodes) {
 			const other = this.#parseDoc(view.nodes);
-			if (added(this.#room.doc, other) === null) return false;
+			if (added(this.#room.doc, other) === null) {
+				if (
+					view.otherSave &&
+					view.otherSave.seq === this.saving &&
+					this.saving <= version
+				)
+					this.revision = view.otherSave.revision;
+				return false;
+			}
 		}
 		this.#adopt(view);
 		this.#joining = false;

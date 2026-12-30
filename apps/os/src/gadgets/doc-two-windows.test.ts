@@ -250,7 +250,8 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			post("tedix/output-live", { t: "live.connection", connected: true });
 		});
 		/** Extra delay on this window alone, as a stalled one has. */
-		const stall = { up: 0, read: 0, stamp: 0 };
+		const stall = { up: 0, read: 0, stamp: 0, reply: Promise.resolve() };
+		let confirmed = 0;
 		let sending: Promise<unknown> = Promise.resolve();
 		const send = (frame: CollabClientFrame) =>
 			(sending = sending
@@ -293,7 +294,11 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 					return void (draft = structuredClone(input));
 				if (method === "app.draft.clear") return void (draft = null);
 				if (offline) throw new Error("offline");
-				if (method === "outputs.patch") return patch(input as never);
+				if (method === "outputs.patch") {
+					const result = await patch(input as never);
+					await stall.reply;
+					return result;
+				}
 				if (method === "outputs.live") {
 					if (roomDown) throw new Error("no room");
 					const { action, slot: _slot, ...rest } = input;
@@ -313,8 +318,10 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 					void send(frame as never);
 					const reply = await answer;
 					if (reply.t === "live.state") return reply.view;
-					if (reply.t === "live.result")
+					if (reply.t === "live.result") {
+						if (action === "steps" && reply.ok) confirmed = reply.version;
 						return { ok: reply.ok, version: reply.version };
+					}
 					throw new Error("refused");
 				}
 				await wait(lag.commit + stall.read);
@@ -363,6 +370,9 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			editor,
 			root,
 			stall,
+			get confirmed() {
+				return confirmed;
+			},
 			close,
 			get draft() {
 				return draft;
@@ -847,6 +857,50 @@ describe("a window without its room", () => {
 			["Heading", text, "bravo"],
 		]);
 	}, 40_000);
+
+	it("restores only edits after an unanswered save from the old room", async () => {
+		const file = workspace();
+		const a = await file.open("old page", null, false, file.newRoom());
+		const b = await file.open("new page");
+		let release!: () => void;
+		a.stall.reply = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await a.typeLine("alpha one", 5);
+		await until(
+			() =>
+				file.stored().includes("alpha one") && b.lines.includes("alpha one"),
+		);
+		const saved = a.confirmed;
+		a.editor.commands.insertContentAt(1, "Old ");
+		await until(() => a.confirmed > saved);
+		await b.typeLine("bravo one", 5);
+		await b.typeLine("again", 5);
+		await until(() => file.stored().includes("again"));
+		await a.typeLine("again", 5);
+		await until(() => JSON.stringify(a.draft).includes("again"));
+		const left = a.draft;
+		a.close();
+		release();
+		const c = await file.open("reloaded", left);
+		await until(
+			() =>
+				file.stored().includes("Old Heading") &&
+				b.status === "Saved" &&
+				c.status === "Saved",
+		);
+		const expected = [
+			"Old Heading",
+			"Intro",
+			"alpha one",
+			"bravo one",
+			"again",
+			"again",
+		].sort();
+		expect(
+			[b.lines, c.lines, file.stored()].map((copy) => copy.sort()),
+		).toEqual([expected, expected, expected]);
+	});
 
 	it.each([1, 2, 3, 4])(
 		"keeps both people's words when one is still in another room and then moves over (%i)",

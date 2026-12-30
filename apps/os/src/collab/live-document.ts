@@ -29,6 +29,8 @@ export interface LiveView {
 	revisionId: string | null;
 	/** The version up to which everything is in the saved file. */
 	savedVersion: number;
+	/** A save from another room, for a draft whose reply never arrived. */
+	otherSave?: { revision: number; seq: number };
 	/** What a returning tab missed, or else the whole copy. */
 	rows?: LiveSteps[];
 	nodes?: OsRichTextNode[];
@@ -107,12 +109,16 @@ export function parseLiveView(value: unknown): LiveView | null {
 	const nodes = liveNodes(input.nodes);
 	if (rows ? rows.some((row) => !row) : !nodes) return null;
 	const you = asRecord(input.you);
+	const other = asRecord(input.otherSave);
 	return {
 		epoch: input.epoch,
 		version: input.version,
 		revision: input.revision,
 		revisionId: input.revisionId as string | null,
 		savedVersion: input.savedVersion,
+		...(other && count(other.revision) && count(other.seq)
+			? { otherSave: { revision: other.revision, seq: other.seq } }
+			: {}),
 		...(rows ? { rows: rows as LiveSteps[] } : { nodes: nodes! }),
 		...(typeof you?.by === "string" && typeof you.name === "string"
 			? { you: { by: you.by, name: you.name } }

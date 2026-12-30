@@ -28,7 +28,7 @@ export function outputRevisionRequest(
 		// First what the revision means for the room's live copy, then the
 		// notice that makes tabs fetch it: they need the first to place it.
 		if (liveSeq !== undefined)
-			await stampLive(room, notice.outputId, { ...saved, seq: liveSeq });
+			await stampLive(room, notice.outputId, { ...saved, seq: liveSeq }, "api");
 		// Saved without a live copy, or from another one than this room holds.
 		if (
 			liveSeq === undefined ||

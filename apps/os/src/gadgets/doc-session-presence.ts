@@ -26,6 +26,7 @@ const LIVE_RETRIES = 3;
 export interface UnsentEdits {
 	epoch: string;
 	version: number;
+	saving?: number;
 	nodes: OsRichTextNode[];
 	steps: LiveSteps["steps"];
 }
@@ -152,6 +153,10 @@ export function createDocSessionPresence({
 			if (!same) {
 				const { doc } = room.draft;
 				leave();
+				// A live save can only commit immediately after its base. Use
+				// that revision when the new room confirms the old save.
+				if (start.revision && room.revision === start.revision + 1)
+					return joinLive(() => fromFile(room.revision));
 				return joinLive(() => afresh(doc, start!.revision));
 			}
 			joining = kept = undefined;
@@ -214,6 +219,7 @@ export function createDocSessionPresence({
 			return {
 				doc: docOf(unsent.nodes),
 				at: { epoch: unsent.epoch, version: unsent.version },
+				saving: unsent.saving,
 				unsent: unsent.steps,
 				revision: retained.revision,
 			};
@@ -332,7 +338,12 @@ export function createDocSessionPresence({
 			const from = (live ?? joining)?.draft ?? waiting()?.start;
 			if (!from?.at?.epoch) return undefined;
 			const { doc, at, unsent } = from;
-			return { ...at!, nodes: nodesOf(doc), steps: unsent! };
+			return {
+				...at!,
+				saving: from.saving,
+				nodes: nodesOf(doc),
+				steps: unsent!,
+			};
 		},
 		/**
 		 * For how long edits have waited for a room that may have some of them,
