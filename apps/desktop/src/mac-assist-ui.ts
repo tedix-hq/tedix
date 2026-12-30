@@ -1651,6 +1651,8 @@ async function share(task?: string) {
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
 					transcript = "";
+					// Once Desktop owns this turn, keep its progress and verified result visible.
+					if (liveRevision === revision) return;
 					reply = (reply + event.delta).slice(-2000);
 					caption.textContent = reply;
 					return;
