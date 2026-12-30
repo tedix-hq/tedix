@@ -223,6 +223,88 @@ export function describeAction(a: Action, front: string) {
 			return a.action.replace("_", " ") + " at " + at + held;
 	}
 }
+/** Whether a recorded step sent this input. A click may shift like a repeat. */
+function recorded(entry: string, a: Action) {
+	const line = entry.replace(/^Repeat this action\? /, "");
+	const named = describeAction(a, "\0");
+	const cut = named.indexOf("\0");
+	if (cut >= 0) {
+		// The app in front is part of the record. Only the input is compared.
+		const rest = line.slice(cut);
+		const tail = named.slice(cut + 1);
+		return (
+			line.startsWith(named.slice(0, cut)) &&
+			(rest.endsWith(tail) || rest.includes(tail + "\n"))
+		);
+	}
+	const place = /^(.*) at (\d+)% across, (\d+)% down(.*)$/;
+	const first = line.split("\n")[0]!;
+	const was = place.exec(first);
+	const now = place.exec(named);
+	if (!was || !now) return first === named;
+	return (
+		was[1] === now[1] &&
+		was[4] === now[4] &&
+		Math.hypot(+was[2]! - +now[2]!, +was[3]! - +now[3]!) <= 3
+	);
+}
+
+/** Ends the request to confirm a completion once on a new picture. */
+const CONFIRM =
+	"return the next step, or done with the visible result if every part is finished.";
+
+/**
+ * What the recorded steps say against the planner's answer, if anything.
+ * After MiniSkydive's check of the whole task following an action
+ * (agent/reflector.py, Apache-2.0), without a second model: the reason goes
+ * back through the controller's bounded correction and a new picture. No
+ * input is replayed. Records this cannot read count as progress.
+ */
+export function unsupportedStep(history: string[], next: "done" | Action) {
+	const last = history.at(-1) ?? "";
+	const front = (entry: string) =>
+		/\nBrought (.+) forward\. No control clicked\./.exec(entry)?.[1];
+	const nothing = (entry: string) =>
+		entry.endsWith("\nNothing changed in the picture.");
+	if (next === "done") {
+		// A second claim on a new picture stands.
+		if (last.endsWith(CONFIRM)) return;
+		const why = front(last)
+			? front(last) + " was only brought forward"
+			: nothing(last) ||
+				  /^Not done, the (?:screen changed|target moved)|^Not done again: [^]*It changed nothing\./.test(
+						last,
+				  )
+				? "the last step had no visible effect or did not run"
+				: "";
+		return (
+			why &&
+			why +
+				". Compare this picture with every part of the request, then " +
+				CONFIRM
+		);
+	}
+	const step = history.findLast((entry) => !entry.startsWith("Not done"));
+	const app = step && front(step);
+	if (
+		app &&
+		next.action === "open_app" &&
+		app.toLowerCase() === next.text.toLowerCase()
+	)
+		return app + " is already in front. Continue there with the rest.";
+	// The controller stops a repeat of the latest step. This also finds a
+	// return to an earlier one while nothing has changed in between.
+	let latest = true;
+	for (let i = history.length - 1; i >= 0; i--) {
+		const entry = history[i]!;
+		if (entry.startsWith("Not done")) continue;
+		if (!nothing(entry)) return;
+		if (!latest && recorded(entry, next))
+			return "that step already changed nothing, and nothing changed since. Choose another way or return blocked.";
+		latest = false;
+	}
+}
+
 type Rect = { x: number; y: number; width: number; height: number };
 /** Whether at least this part of the window is on the display. */
 export function overlaps(window: Rect, display: Rect, part = 0): boolean {
@@ -747,6 +829,11 @@ export function screenPlanner(
 				message:
 					"invalid: describe the visible final result or choose the next step.",
 			};
+		// The person does a shown step, and a question has no steps to check.
+		const checked = !show && !look;
+		const early =
+			checked && step.action === "done" && unsupportedStep(history, "done");
+		if (early) return { message: "invalid: " + early };
 		const scale = (n: number, size: number) =>
 			Number.isInteger(n) ? (local ? n : Math.floor((n * 1000) / size)) : NaN;
 		if (
@@ -774,6 +861,8 @@ export function screenPlanner(
 						? "invalid: type takes one line of text for one field"
 						: "invalid: that was not a possible action",
 			};
+		const stuck = checked && unsupportedStep(history, action);
+		if (stuck) return { message: "invalid: " + stuck };
 		// Only what was asked for. Ends at the first follow-up that is not valid.
 		const then: { action: Action; routineEdit: boolean }[] = [];
 		for (const item of context.steps && Array.isArray(step.then)

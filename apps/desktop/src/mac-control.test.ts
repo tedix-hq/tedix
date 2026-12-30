@@ -15,6 +15,7 @@ import {
 	parseAction,
 	repeatsInput,
 	afterTyping,
+	unsupportedStep,
 	windowAction,
 } from "./mac-control";
 
@@ -441,4 +442,87 @@ test("only the current picture can supply coordinates and a new task starts with
 			recent: [{ frame: "https://example.test/", ageMs: 1 }],
 		}).success,
 	).toBe(false);
+});
+
+test("completion and repeats need support from the recorded steps", async () => {
+	const act = (action: string, text = "", x = 0, y = 0) =>
+		parseAction({ action, text, x, y, x2: 0, y2: 0 })!;
+	const nothing = "\nNothing changed in the picture.";
+	const switched =
+		"Open Notes\nBrought Notes forward. No control clicked. Check the new screen.";
+	// Done after a switch, an ineffective step or one that never ran.
+	for (const last of [
+		switched,
+		"click at 40% across, 20% down" + nothing,
+		"Not done, the screen changed first: Press return in Safari",
+	])
+		expect(unsupportedStep(["Press cmd+c in Safari", last], "done")).toMatch(
+			/every part of the request/,
+		);
+	for (const last of [
+		'Type in Notes\n"Summary"\nText inserted.',
+		"waited",
+		"Not done again: Press cmd+b in Pages. It worked: Bold on now. Do not repeat it. Continue with the remaining steps.\nGo on with something else.",
+	])
+		expect(unsupportedStep([last], "done")).toBeFalsy();
+	// The app is in front. Opening it again loops, even after one correction.
+	const again = unsupportedStep([switched], act("open_app", "notes"));
+	expect(again).toMatch(/already in front/);
+	expect(
+		unsupportedStep([switched, "Not done, " + again], act("open_app", "Notes")),
+	).toMatch(/already in front/);
+	expect(unsupportedStep([switched], act("open_app", "Safari"))).toBeFalsy();
+	expect(unsupportedStep([switched], act("click", "", 500, 500))).toBeFalsy();
+	// Back to a step that changed nothing, with nothing changed since.
+	const stuck = [
+		"click at 40% across, 20% down" + nothing,
+		"Press return in Safari" + nothing,
+	];
+	expect(unsupportedStep(stuck, act("click", "", 412, 195))).toMatch(
+		/changed nothing/,
+	);
+	expect(unsupportedStep(stuck, act("click", "", 700, 195))).toBeFalsy();
+	// The latest step stays with the controller's repeat review.
+	expect(unsupportedStep(stuck, act("press", "return"))).toBeFalsy();
+	expect(
+		unsupportedStep(
+			["Press return in Safari" + nothing, "Press tab in Safari" + nothing],
+			act("press", "return"),
+		),
+	).toMatch(/changed nothing/);
+	// Anything that may have changed the screen allows the step again.
+	for (const between of ["waited", "Press tab in Safari"])
+		expect(
+			unsupportedStep(
+				[stuck[0]!, between, stuck[1]!],
+				act("click", "", 400, 200),
+			),
+		).toBeFalsy();
+
+	// One confirmation on the next picture, then the claim stands.
+	const history = ["Press cmd+c in Safari", switched];
+	const plan = screenPlanner({
+		cloud: async () =>
+			JSON.stringify({ action: "done", text: "Summary saved" }),
+	});
+	const signal = new AbortController().signal;
+	const context = {
+		task: "Copy the heading into Notes",
+		history,
+		width: 800,
+		height: 600,
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const answer = await plan(context, signal);
+	const first = "message" in answer ? (answer.message ?? "") : "";
+	expect(first).toMatch(/^invalid: Notes was only brought forward/);
+	history.push("Not done, " + first.slice(9));
+	expect(await plan(context, signal)).toEqual({
+		message: "done: Summary saved",
+	});
+	// Teaching and questions are not checked against steps.
+	history.pop();
+	expect(await plan(context, signal, true)).toEqual({
+		message: "done: Summary saved",
+	});
 });
