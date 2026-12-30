@@ -89,6 +89,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		saveError = "",
 		reading = false;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
+	let showingAccessStatus = false;
 	/** The slide written on last, and until when its rescue is told. */
 	let wroteOn: string | undefined,
 		wroteAt = 0,
@@ -117,6 +118,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	/** Show a status line; a flash clears itself, anything else stays. */
 	function message(text: string, error = false, flash = 0) {
 		clearTimeout(statusTimer);
+		showingAccessStatus = false;
 		status.textContent = text;
 		status.dataset.error = String(error);
 		if (flash) statusTimer = setTimeout(quiet, flash);
@@ -125,8 +127,14 @@ export function createSlidesSync(ctx: SlidesContext) {
 	function quiet() {
 		// What someone else did to this slide stays readable through saves.
 		if (Date.now() < keptUntil && !saveError) return markSave();
-		message(saveError || (editable ? "" : "View only"), !!saveError);
+		message(saveError, !!saveError);
+		showingAccessStatus = state.available && !editable && !saveError;
+		refreshAccessStatus();
 		markSave();
+	}
+	function refreshAccessStatus() {
+		if (showingAccessStatus)
+			status.textContent = ctx.canComment() ? "Can comment" : "View only";
 	}
 	function markSave() {
 		showEditorSaveStatus(saveStatus, {
@@ -605,6 +613,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 
 	return {
 		message,
+		refreshAccessStatus,
 		openSearchPassage(anchor: string) {
 			const passage = parseOutputPassage(anchor);
 			if (state.destroyed || !loaded || passage?.outputId !== loaded.output.id)

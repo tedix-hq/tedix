@@ -24,7 +24,10 @@ const SLIDES_COMMENTS_CSS = `
 type About = Pick<SlidePlace, "slideId" | "elementId">;
 
 /** Comments on a slide or one element of it, drawn as pins on the slide. */
-export function createSlidesComments(ctx: SlidesContext) {
+export function createSlidesComments(
+	ctx: SlidesContext,
+	refreshAccessStatus: () => void,
+) {
 	const { state, stage, nav } = ctx;
 	let revealed = 0;
 	let writing: About | undefined;
@@ -146,6 +149,7 @@ export function createSlidesComments(ctx: SlidesContext) {
 	}
 
 	function receive(next: EditorCommentsState, first: boolean) {
+		refreshAccessStatus();
 		if (first) {
 			document.head.append(style);
 			ctx.button("present").before(comments.toggle);

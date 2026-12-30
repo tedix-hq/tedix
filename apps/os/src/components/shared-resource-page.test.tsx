@@ -195,6 +195,7 @@ describe("SharedResourcePage", () => {
 			canonicalizeOutputContent({ kind: "document", blocks: [] }),
 			"Maya",
 			"Shared by Maya",
+			"You can read",
 		],
 		[
 			canonicalizeOutputContent({
@@ -203,10 +204,11 @@ describe("SharedResourcePage", () => {
 			}),
 			null,
 			"Shared from Example",
+			"View only",
 		],
 	] as const)(
 		"shows the attribution on a public file (%s)",
-		async (content, name, label) => {
+		async (content, name, label, accessLabel) => {
 			const original = payload();
 			vi.mocked(fetch).mockResolvedValueOnce(
 				Response.json({
@@ -228,7 +230,7 @@ describe("SharedResourcePage", () => {
 			);
 			const page = await renderPage();
 			expect(page.querySelector("[data-shared-by]")?.textContent).toBe(label);
-			expect(page.textContent).toContain("You can read");
+			expect(page.textContent).toContain(accessLabel);
 		},
 	);
 

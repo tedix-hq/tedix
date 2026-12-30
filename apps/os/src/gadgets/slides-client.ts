@@ -272,6 +272,7 @@ export async function mountSlidesClient(
 	const { beginPointer, disconnectPointer } = createSlidesPointer(shared);
 	const {
 		message,
+		refreshAccessStatus,
 		markSave,
 		openSearchPassage,
 		changed,
@@ -322,7 +323,7 @@ export async function mountSlidesClient(
 		shared,
 		charts.refresh,
 	);
-	const comments = createSlidesComments(shared);
+	const comments = createSlidesComments(shared, refreshAccessStatus);
 	const measure = createSlidesMeasure(shared);
 	const present = createSlidesPresent(shared);
 	const { step, wake, renderPresentation } = present;

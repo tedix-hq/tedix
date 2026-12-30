@@ -10,7 +10,7 @@ import type { SheetSync, SyncContext, SyncCore } from "./sheet-sync-types";
 
 const NOTE_TIME = 6000;
 
-export function createSheetSync(ctx: SyncContext) {
+export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 	const {
 		state,
 		bridge,
@@ -116,10 +116,14 @@ export function createSheetSync(ctx: SyncContext) {
 				s.saveError,
 			);
 		else if (state.busy) setStatus("loading", "Loading…");
-		else if (state.available && !s.canEdit) setStatus("readonly", "View only");
+		else if (state.available && !s.canEdit)
+			setStatus("readonly", canComment() ? "Can comment" : "View only");
 		else if (state.available && activeIsPivot())
 			setStatus("readonly", "Pivot table. Edit source data to refresh it.");
 		else setStatus("idle");
+	}
+	function refreshAccessStatus() {
+		if (status.dataset.state === "readonly" && !s.canEdit) restStatus();
 	}
 	/** A short message about what just happened; it clears on its own. */
 	function note(value: string, error = false, time = NOTE_TIME) {
@@ -331,6 +335,7 @@ export function createSheetSync(ctx: SyncContext) {
 		landed: s.landed,
 		editable,
 		note,
+		refreshAccessStatus,
 		historyButtons,
 		controls,
 		retainSoon: s.retainSoon,

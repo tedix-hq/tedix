@@ -451,6 +451,7 @@ export async function mountSheetClient(
 		sheet,
 		bounds,
 		note: (value, error) => note(value, error),
+		refreshAccessStatus: (): void => sheetSync.refreshAccessStatus(),
 		choose,
 		reveal,
 		switchTab: (id) => switchTab(id),
@@ -572,7 +573,7 @@ export async function mountSheetClient(
 		},
 		fitToolbar,
 	};
-	const sheetSync = createSheetSync(context);
+	const sheetSync = createSheetSync(context, () => comments.available);
 	const {
 		editable,
 		note,

@@ -258,6 +258,10 @@ export function SharedResourceView({
 }) {
 	const resource = payload.resource;
 	const role = payload.share.effectiveRole;
+	const sharedDeckOrSheet =
+		resource.type === "output" &&
+		(resource.revision.content.kind === "presentation" ||
+			resource.revision.content.kind === "sheet");
 	const dashboard =
 		resource.type === "gadget" &&
 		resource.revision.manifest.entry === CATALOG_SURFACE_ENTRY
@@ -389,12 +393,14 @@ export function SharedResourceView({
 						{role === "build" || payload.fileRole === "edit"
 							? "You can edit"
 							: payload.fileRole === "comment"
-								? "You can comment"
-								: role === "edit"
-									? "You can change this app's files"
-									: role === "use"
-										? "You can use apps and read files"
-										: "You can read"}
+								? "Can comment"
+								: sharedDeckOrSheet
+									? "View only"
+									: role === "edit"
+										? "You can change this app's files"
+										: role === "use"
+											? "You can use apps and read files"
+											: "You can read"}
 						{payload.share.revisionMode === "pinned" ? (
 							" · Saved version"
 						) : (

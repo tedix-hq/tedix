@@ -36,6 +36,7 @@ interface SheetCommentsContext {
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	note: (value: string, error?: boolean) => void;
+	refreshAccessStatus: () => void;
 	choose: (row: number, column: number, extend?: boolean) => void;
 	switchTab: (id: string) => void;
 	reveal: (point: { row: number; column: number }) => void;
@@ -210,6 +211,7 @@ export function createSheetComments(ctx: SheetCommentsContext) {
 	}
 
 	function receive(next: EditorCommentsState, first: boolean) {
+		ctx.refreshAccessStatus();
 		if (first) document.querySelector(".bar-end")?.prepend(comments.toggle);
 		if (next.reveal !== revealed) {
 			revealed = next.reveal;

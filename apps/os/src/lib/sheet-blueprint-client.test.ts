@@ -881,6 +881,26 @@ describe("Portable Sheet grid", () => {
 		},
 	);
 
+	it("updates the read-only status when the host reports comment access", async () => {
+		await editor({ readOnly: true });
+		const status = q(".status span");
+		expect(status.textContent).toBe("View only");
+		for (const canComment of [true, false]) {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: window.parent,
+					data: {
+						jsonrpc: "2.0",
+						method: "tedix/comments",
+						params: { canComment, threads: [], reveal: 0, start: 0 },
+					},
+				}),
+			);
+			expect(status.textContent).toBe(canComment ? "Can comment" : "View only");
+			expect(q("table").getAttribute("aria-readonly")).toBe("true");
+		}
+	});
+
 	it("keeps the first point in a new chart and saves the first-row header setting", async () => {
 		const categories = ["Travel", "Meals", "Software", "Training", "Equipment"];
 		const app = await editor({

@@ -315,6 +315,26 @@ describe("portable Slides canvas", () => {
 		).toBe(false);
 	});
 
+	it("updates the read-only status when the host reports comment access", async () => {
+		await mount(fixture(false, "One", output, { role: "view" }));
+		const status = document.querySelector(".slides-status")!;
+		expect(status.textContent).toBe("View only");
+		for (const canComment of [true, false]) {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: window.parent,
+					data: {
+						jsonrpc: "2.0",
+						method: "tedix/comments",
+						params: { canComment, threads: [], reveal: 0, start: 0 },
+					},
+				}),
+			);
+			expect(status.textContent).toBe(canComment ? "Can comment" : "View only");
+			expect(button("mode").hidden).toBe(true);
+		}
+	});
+
 	it("saves and clears a link from Format and opens it through the presenter", async () => {
 		const api = await edit();
 		openTitleInspector();
