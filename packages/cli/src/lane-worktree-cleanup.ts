@@ -2,12 +2,18 @@ import { existsSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { runGit } from "./lane-git";
-import { checkoutSettlementTimedOut, runFolderSettled } from "./lane-run-guard";
+import {
+	checkoutSettlementTimedOut,
+	checkoutSuperseded,
+	runFolderSettled,
+} from "./lane-run-guard";
+import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
 import { withLaneWorktreeLock } from "./lane-git-locks";
 import { laneWorktreeInUse } from "./lane-processes";
 import { stopRunFolderProcesses } from "./lane-run-processes";
+import { saveCheckoutWork } from "./lane-saved-work";
 import {
 	saveLostCheckout,
 	saveRegisteredCheckout,
@@ -36,6 +42,7 @@ import {
  * `"pressure"` evicts like `true` but also takes a checkout kept for a retry.
  * `"completed"` skips both waits after Work completion and landing are proven.
  * `"unconfirmed"` releases an old checkout without assuming its run settled.
+ * `"superseded"` saves and releases an earlier checkout no receipt still names.
  *
  * A checkout whose folder is already gone counts as removed: only its
  * registration is released, so the path is free for the next run.
@@ -51,16 +58,26 @@ export async function cleanupLaneWorktree(
 		| "terminal"
 		| "pressure"
 		| "completed"
+		| "superseded"
 		| "unconfirmed" = false,
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
 	stopped?: (summary: string) => void,
 	endedTime?: Parameters<typeof runFolderSettled>[2],
 	cleanOnly = false,
+	preview?: (action: "remove" | "save and remove") => void,
 ): Promise<boolean> {
 	let failure = "";
 	const terminal = evict === "terminal" || evict === "completed";
+	const superseded = evict === "superseded";
 	const canRemove = () => {
+		if (superseded) {
+			if (checkoutSuperseded(destination)) return true;
+			refused(
+				"no replacement checkout or an active receipt still refers to this checkout",
+			);
+			return false;
+		}
 		if (
 			evict === "unconfirmed"
 				? checkoutSettlementTimedOut(destination)
@@ -76,18 +93,30 @@ export async function cleanupLaneWorktree(
 	};
 	if (!canRemove()) return false;
 	// Dev servers and watchers an ended run left behind keep its folder "in use".
-	if (evict !== "unconfirmed" && inUse === laneWorktreeInUse) {
-		const leaked = await stopRunFolderProcesses(dirname(destination));
+	if (
+		!preview &&
+		!superseded &&
+		evict !== "unconfirmed" &&
+		inUse === laneWorktreeInUse
+	) {
+		const leaked = await stopRunFolderProcesses(destination);
 		if (leaked.length)
 			stopped?.(
-				`stopped ${leaked.length} process(es) left in ${dirname(destination)}: ${leaked
+				`stopped ${leaked.length} process(es) left in ${destination}: ${leaked
 					.map(({ pid, command }) => `${pid} ${command}`)
 					.join("; ")}`,
 			);
 	}
 	const run = async (repo: string, args: string[], timeout = 10_000) => {
 		try {
-			return { stdout: await runGit(["-C", repo, ...args], { timeout }) };
+			return {
+				stdout: await runGit(["-C", repo, ...args], {
+					timeout,
+					...(preview
+						? { env: { ...detachedGitEnv(), GIT_OPTIONAL_LOCKS: "0" } }
+						: {}),
+				}),
+			};
 		} catch (error) {
 			const { killed, stderr } = error as { killed?: boolean; stderr?: string };
 			failure = killed
@@ -126,8 +155,12 @@ export async function cleanupLaneWorktree(
 			),
 		};
 	};
-	const stillInUse = () => inUse(destination);
+	const stillInUse = () =>
+		superseded && inUse === laneWorktreeInUse
+			? laneWorktreeInUse(destination, "checkout")
+			: inUse(destination);
 	if (!existsSync(destination)) {
+		if (preview) return false;
 		const registered = await registration();
 		// A lock someone else placed keeps its registration.
 		if (dispatcherLock(registered?.lock))
@@ -165,6 +198,8 @@ export async function cleanupLaneWorktree(
 	}
 	if (!status || !head) {
 		if (
+			superseded ||
+			preview ||
 			!evict ||
 			(!terminal && !staleFolder(destination)) ||
 			!lostGitDir(destination)
@@ -204,9 +239,14 @@ export async function cleanupLaneWorktree(
 	);
 	// A tree whose only changes are deletions holds nothing a commit could
 	// still save; such checkouts are left behind by interrupted removals.
-	const emptied = changes.every((line) => /^(?: D|D )/.test(line));
+	// With a replacement checkout we cannot distinguish intentional deletions
+	// from an old interrupted cleanup, so preserve deletion-only edits too.
+	const emptied = superseded
+		? changes.length === 0
+		: changes.every((line) => /^(?: D|D )/.test(line));
 	// A terminal Attempt cannot resume; preserve its work without an age delay.
-	const evictable = evict && (terminal || staleFolder(destination));
+	const evictable =
+		evict && (superseded || terminal || staleFolder(destination));
 	if (!emptied && !evictable) {
 		refused(
 			evict
@@ -256,6 +296,10 @@ export async function cleanupLaneWorktree(
 		refused("locked by someone else");
 		return false;
 	}
+	if (preview) {
+		preview(holdsWork ? "save and remove" : "remove");
+		return true;
+	}
 	if (holdsWork) {
 		try {
 			await preserve?.();
@@ -263,15 +307,26 @@ export async function cleanupLaneWorktree(
 			refused(`creating a restore point failed: ${(error as Error).message}`);
 			return false;
 		}
-		const saveFailure = await saveRegisteredCheckout(
-			source,
-			destination,
-			!emptied,
-			run,
-		);
-		if (saveFailure) {
-			refused(saveFailure);
-			return false;
+		if (superseded) {
+			try {
+				await saveCheckoutWork(destination);
+			} catch (error) {
+				refused(
+					`saving the work as a Git ref failed: ${(error as Error).message}`,
+				);
+				return false;
+			}
+		} else {
+			const saveFailure = await saveRegisteredCheckout(
+				source,
+				destination,
+				!emptied,
+				run,
+			);
+			if (saveFailure) {
+				refused(saveFailure);
+				return false;
+			}
 		}
 	}
 	if (
@@ -292,15 +347,17 @@ export async function cleanupLaneWorktree(
 			return false;
 		}
 		try {
-			await runDependencySeedJob(
-				"recycle",
-				destination,
-				tedixConfigDir(process.env),
-			);
+			if (!superseded)
+				await runDependencySeedJob(
+					"recycle",
+					destination,
+					tedixConfigDir(process.env),
+				);
 		} catch {}
-		if (cleanOnly && (!canRemove() || (await stillInUse()))) {
+		if ((cleanOnly || superseded) && (!canRemove() || (await stillInUse()))) {
 			if (lock !== undefined)
 				await run(source, lockLaneWorktreeArgs(destination));
+			if (superseded) refused("checkout protection changed during cleanup");
 			return false;
 		}
 		// Deleting a checkout file by file takes minutes, and a runner restart in

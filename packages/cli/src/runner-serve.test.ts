@@ -625,7 +625,7 @@ describe("dispatcher admission", () => {
 		{ disposition: "completed", landed: false, removed: false },
 		{ disposition: "accepted", landed: true, removed: false },
 	] as const)(
-		"sweeps retry checkouts only with completed and landed Work ($disposition, landed=$landed)",
+		"keeps the current retry checkout until Work is completed and landed ($disposition, landed=$landed)",
 		async ({ disposition, landed, removed }) => {
 			const f = fixture();
 			const { repo, git } = gitFixture();
@@ -693,9 +693,9 @@ describe("dispatcher admission", () => {
 
 			expect(existsSync(run)).toBe(!removed);
 			expect(existsSync(olderRun)).toBe(!removed);
+			expect(existsSync(sibling)).toBe(false);
 			if (!removed) {
 				expect(existsSync(checkout)).toBe(true);
-				expect(existsSync(sibling)).toBe(true);
 				return;
 			}
 			expect(git(["worktree", "list"])).not.toContain(run);

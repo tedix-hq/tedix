@@ -14,6 +14,7 @@ import {
 import { runDirectories } from "./lane-run-directory-inspection";
 import {
 	checkoutSettlementTimedOut,
+	checkoutSuperseded,
 	runFolderSettled,
 	runRecordOpen,
 	tryRunFolderLock,
@@ -149,9 +150,8 @@ export class RunCheckoutCleanup {
 	/**
 	 * A retry that found its checkout dirty or unlanded got a sibling path
 	 * (`repo-2`, `repo-3`, …) and the receipt moved on with it. The earlier
-	 * siblings belong to no receipt, so receipt-driven cleanup never visits
-	 * them; one Work revision had kept thirty. Each gets the same safe removal:
-	 * a checkout with uncommitted or unpushed work, or a live process, stays.
+	 * siblings belong to no receipt. Superseded checkouts use the retry
+	 * cleanup below, which saves their work without waiting for settlement.
 	 */
 	async cleanupUnreferencedCheckouts(
 		run: string,
@@ -166,6 +166,7 @@ export class RunCheckoutCleanup {
 			if (
 				!RUN_CHECKOUT_NAME.test(name) ||
 				referenced.includes(resolve(repo)) ||
+				checkoutSuperseded(repo) ||
 				!this.cleanupDue(
 					evict === "completed"
 						? `completed:${repo}`
@@ -191,32 +192,44 @@ export class RunCheckoutCleanup {
 			}
 		}
 	}
-	/** Keep the run directory so later settlement can still read its files. */
-	async cleanupUnconfirmedCheckouts(run: string, itemId: string) {
+	/** Release replaced checkouts and time out old ones without touching the
+	 * run's evidence or receipt. During finalization, only release siblings.
+	 */
+	async cleanupRetryCheckouts(run: string, itemId: string, ownRun = false) {
+		if (!existsSync(run)) return;
 		const entries = readdirSync(run);
 		const kept = entries.filter((name) => !RUN_CHECKOUT_NAME.test(name)).sort();
 		for (const name of entries) {
-			if (this.hasActiveRun(itemId) || this.runs.stopping()) return;
+			if ((!ownRun && this.hasActiveRun(itemId)) || this.runs.stopping())
+				return;
 			if (!RUN_CHECKOUT_NAME.test(name)) continue;
 			const repo = join(run, name);
-			const retry = `unconfirmed:${repo}`;
-			if (!checkoutSettlementTimedOut(repo) || !this.cleanupDue(retry))
+			const superseded = checkoutSuperseded(repo);
+			if (!superseded && (ownRun || !checkoutSettlementTimedOut(repo)))
 				continue;
+			const mode = superseded ? "superseded" : "unconfirmed";
+			const retry = `${mode}:${repo}`;
+			if (!this.cleanupDue(retry)) continue;
 			if (
 				await this.deps.cleanup(
 					this.repo,
 					repo,
-					"unconfirmed",
-					this.noteRefusal(repo),
+					mode,
+					this.noteRefusal(repo, (reason) => {
+						if (superseded)
+							this.log("checkout-held", itemId, `${repo}: ${reason}`);
+					}),
 				)
 			) {
 				this.clearRetry(retry);
 				this.refusals.delete(repo);
 				this.sizes.removed(basename(run));
 				this.log(
-					"checkout-released-unconfirmed",
+					superseded ? "checkout-replaced" : "checkout-released-unconfirmed",
 					itemId,
-					`${repo} released without confirmed settlement; kept receipt if present and files in ${run}: ${kept.join(", ") || "(none)"}`,
+					superseded
+						? `${repo} released after its receipt moved to a replacement checkout`
+						: `${repo} released without confirmed settlement; kept receipt if present and files in ${run}: ${kept.join(", ") || "(none)"}`,
 				);
 			}
 		}

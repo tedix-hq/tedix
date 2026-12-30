@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import { readReceipt } from "./lane-receipt-io";
+import type { Receipt } from "./lane-receipts";
 import { awaitsRetry, isSettlementOutcome } from "./lane-retry-state";
 import { alive, type EndedReceiptTime } from "./lane-retention-runs";
 import { UUID_RE } from "./work-identity";
@@ -65,6 +66,16 @@ function runItemId(runDir: string) {
 	if (item !== name && UUID_RE.test(item)) return item;
 }
 
+function receiptCheckouts(row: Receipt) {
+	return [
+		row.repo,
+		...(row.liveCheckouts ?? []).flatMap(({ repo, retryRepo }) => [
+			repo,
+			retryRepo,
+		]),
+	];
+}
+
 function* runFolderReceipts(runDir: string) {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
@@ -82,9 +93,37 @@ function* runFolderReceipts(runDir: string) {
 			throw new Error("Run receipt has a different Work Item ID");
 		if (
 			file === `${name}.json` ||
-			(row.repo && resolve(dirname(row.repo)) === resolve(runDir))
+			receiptCheckouts(row).some(
+				(repo) => repo && resolve(dirname(repo)) === resolve(runDir),
+			)
 		)
 			yield { path, row };
+	}
+}
+
+/** A retry receipt names its replacement. Settlement can still need that
+ * checkout, but no receipt or retained turn should need an older sibling.
+ * The caller holds the run folder lock against concurrent preparation.
+ */
+export function checkoutSuperseded(checkout: string): boolean {
+	const run = dirname(checkout);
+	const target = resolve(checkout);
+	try {
+		let replacement = false;
+		for (const { path, row } of runFolderReceipts(run)) {
+			if (
+				(row.pid && alive(row.pid)) ||
+				row.admissionState === "unknown" ||
+				!["deferred", "settling", "settled", "failed"].includes(row.phase) ||
+				receiptCheckouts(row).some((repo) => repo && resolve(repo) === target)
+			)
+				return false;
+			if (basename(path) === `${basename(run)}.json` && row.repo)
+				replacement = true;
+		}
+		return replacement;
+	} catch {
+		return false;
 	}
 }
 

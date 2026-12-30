@@ -830,6 +830,76 @@ describe("runRetention expiry", () => {
 		expect(readdirSync(archive)).toHaveLength(101);
 	});
 
+	test("saves superseded checkouts before settlement while keeping the current and in-use checkouts", async () => {
+		const f = fixture();
+		const dirty = join(f.runDir, "repo-2");
+		const deleted = join(f.runDir, "repo-3");
+		const busy = join(f.runDir, "repo-4");
+		const current = join(f.runDir, "repo-5");
+		for (const repo of [dirty, deleted, busy, current])
+			git(f.source, ["worktree", "add", "--detach", repo, "main"]);
+		git(dirty, ["commit", "--allow-empty", "-m", "Unpushed work"]);
+		const head = git(dirty, ["rev-parse", "HEAD"]);
+		writeFileSync(join(dirty, "README.md"), "edited work\n");
+		writeFileSync(join(dirty, "draft"), "new work\n");
+		rmSync(join(deleted, "README.md"));
+		f.writeReceipt({
+			itemId: ITEM,
+			version: 1,
+			phase: "settling",
+			repo: current,
+			pendingCommitProof: "pending",
+		});
+		const receipt = readFileSync(f.receipt, "utf8");
+		const scanReceipts = () => ({
+			receipts: readLaneReceipts(f.dispatcherDir).receipts,
+			blockers: new Map(),
+		});
+		const maintenance = new RunMaintenance(
+			f.dispatcherDir,
+			{ repo: f.source, checkoutCapBytes: 1024 },
+			{
+				cleanup: (source, repo, evict, refused) =>
+					cleanupLaneWorktree(source, repo, undefined, evict, refused, () =>
+						createRestorePoint(repo, RUN, f.configDir),
+					),
+				directoryBytes: async () => 512,
+				freeDiskBytes: ampleDisk,
+				t3Threads: {} as never,
+			},
+			() => {},
+			{
+				running: new Map(),
+				preparing: new Set(),
+				stopping: () => false,
+				scanReceipts,
+				forgetReceipt: () => {},
+			},
+		);
+		const child = Bun.spawn(["sleep", "30"], { cwd: busy });
+		try {
+			maintenance.afterPickup(scanReceipts().receipts, new Map());
+			await Promise.all(maintenance.pending());
+			expect(child.exitCode).toBeNull();
+		} finally {
+			child.kill();
+			await child.exited;
+		}
+		expect(readdirSync(f.runDir).sort()).toEqual(["repo-4", "repo-5"]);
+		expect(readFileSync(f.receipt, "utf8")).toBe(receipt);
+		const saved = `refs/lane-evicted/${RUN}/repo-2`;
+		expect(git(f.source, ["rev-parse", `${saved}^`])).toBe(head);
+		expect(git(f.source, ["show", `${saved}:README.md`])).toBe("edited work");
+		expect(git(f.source, ["show", `${saved}:draft`])).toBe("new work");
+		expect(
+			git(f.source, [
+				"ls-tree",
+				`refs/lane-evicted/${RUN}/repo-3`,
+				"README.md",
+			]),
+		).toBe("");
+	});
+
 	test.each([
 		{ name: "no receipt", age: 2 * HOUR, row: undefined, released: true },
 		{

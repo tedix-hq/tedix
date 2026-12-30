@@ -270,7 +270,7 @@ export class RunMaintenance {
 			try {
 				await this.trackCleanup(itemId, async () => {
 					await this.checkout.removeStaleRecoveries(run, itemId);
-					await this.checkout.cleanupUnconfirmedCheckouts(run, itemId);
+					await this.checkout.cleanupRetryCheckouts(run, itemId);
 					if (orphan) {
 						if (this.checkout.cleanupDue(run))
 							await this.checkout.cleanupOrphanRun(run, itemId);
@@ -359,12 +359,23 @@ export class RunMaintenance {
 		if (this.tasks.has(receipt.itemId)) return;
 		this.trackCleanup(
 			receipt.itemId,
-			() =>
-				this.checkout
-					.cleanupWorktree(receipt, { ownRun })
-					.catch((error) =>
-						this.log("cleanup-deferred", receipt.itemId, String(error)),
-					),
+			async () => {
+				try {
+					if (ownRun)
+						await this.checkout.cleanupRetryCheckouts(
+							join(
+								this.directory,
+								"runs",
+								`${receipt.itemId}-${receipt.version}`,
+							),
+							receipt.itemId,
+							true,
+						);
+					await this.checkout.cleanupWorktree(receipt, { ownRun });
+				} catch (error) {
+					this.log("cleanup-deferred", receipt.itemId, String(error));
+				}
+			},
 			ownRun,
 		);
 	}

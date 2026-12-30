@@ -13,9 +13,13 @@ export const alive = (pid: number) => {
 	}
 };
 
-export async function laneWorktreeInUse(destination: string): Promise<boolean> {
+export async function laneWorktreeInUse(
+	destination: string,
+	scope: "run" | "checkout" = "run",
+): Promise<boolean> {
 	try {
-		const root = realpathSync(dirname(destination));
+		const path = scope === "checkout" ? destination : dirname(destination);
+		const root = realpathSync(path);
 		// A known cwd match is enough to retain the checkout. Missing kernel
 		// facts still need the complete lsof/ps probes before allowing removal.
 		for (const row of kernelProcessTable() ?? []) {
@@ -35,10 +39,7 @@ export async function laneWorktreeInUse(destination: string): Promise<boolean> {
 			options,
 		).catch(() => undefined);
 		if (!processes) return true;
-		if (
-			processes.stdout.includes(root) ||
-			processes.stdout.includes(dirname(destination))
-		)
+		if (processes.stdout.includes(root) || processes.stdout.includes(path))
 			return true;
 		const rows = processes.stdout
 			.split("\n")
