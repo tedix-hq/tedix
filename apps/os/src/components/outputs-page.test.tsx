@@ -185,11 +185,19 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 });
 
 it("moves search focus to the open file link in list and grid and stays in search otherwise", async () => {
+	const duplicates = ["budget", "report"].map((id) => {
+		const item = file(id, "Quarterly budget");
+		return {
+			...item,
+			output: { ...item.output, workspaceId: "finance", folderPath: id },
+			workspace: { id: "finance", name: "Finance", status: "archived" },
+		};
+	});
 	library.mockImplementation(({ search }) => ({
 		items:
 			search === "no such file"
 				? []
-				: [file("budget", "Quarterly budget"), file("report", "Annual report")],
+				: [...duplicates, file("annual", "Annual report")],
 		truncated: false,
 	}));
 	permissions.push("os:author");
@@ -252,10 +260,16 @@ it("moves search focus to the open file link in list and grid and stays in searc
 			expect(document.activeElement).toBe(
 				host.querySelector("a[href='/outputs/budget']"),
 			);
+			expect(
+				document.activeElement?.getAttribute("aria-description"),
+			).toContain("Finance · budget");
 			press("ArrowDown");
 			expect(document.activeElement).toBe(
 				host.querySelector("a[href='/outputs/report']"),
 			);
+			expect(
+				document.activeElement?.getAttribute("aria-description"),
+			).toContain("Finance · report");
 			press("ArrowUp");
 			press("ArrowUp");
 			expect(document.activeElement).toBe(input);

@@ -209,6 +209,11 @@ export function OutputCard(
 				data-file-open={item.output.id}
 				variant="record"
 				aria-label={cardLabel}
+				aria-description={
+					target.kind === "workspace"
+						? (item.output.folderPath ?? undefined)
+						: provenance
+				}
 				className="output-card-record w-fit max-w-full type-tedix-body aria-[current=page]:font-medium"
 			>
 				<span className="line-clamp-2 wrap-anywhere">{item.output.title}</span>
