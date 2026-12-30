@@ -49,6 +49,7 @@ import {
 	windowAction,
 	controlTool,
 	type LocalScreenModel,
+	recentScreens,
 	screenPlanner,
 	parseAction,
 	repeatsInput,
@@ -653,8 +654,12 @@ export function createMacAssist(
 			| undefined;
 		let summary: { text: string; expires: number } | undefined;
 		let writing: { id: string; text: string } | undefined;
+		let observations:
+			| { scope: string; remember: ReturnType<typeof recentScreens> }
+			| undefined;
 		let actionController = new AbortController();
 		const cancel = () => {
+			observations = undefined;
 			writing = undefined;
 			clearInk();
 			acting = guiding = false;
@@ -670,6 +675,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
+			observations = undefined;
 			writing = undefined;
 			acting = guiding = false;
 			grant = undefined;
@@ -947,6 +953,17 @@ export function createMacAssist(
 					message:
 						"The window in front is hidden from me. Bring another one to the front.",
 				};
+			// Never carry pictures across tasks, windows, interruptions or teaching.
+			if (signal.aborted || command.revision !== revision) return;
+			const scope = JSON.stringify([
+				command.input.taskId,
+				before.pid,
+				before.window,
+			]);
+			if (job || show || background || !before.window || !command.input.taskId)
+				observations = undefined;
+			else if (observations?.scope !== scope)
+				observations = { scope, remember: recentScreens() };
 			// Pin the first plan to the foreground window before model latency.
 			// Never renew an expired or interrupted grant on a later step.
 			const first = !job && !show && command.input.taskId !== startedTask;
@@ -1108,6 +1125,7 @@ export function createMacAssist(
 							signal,
 							false,
 							show,
+							observations?.remember,
 						).catch((error: unknown) => ({
 							action: undefined,
 							routineEdit: false,

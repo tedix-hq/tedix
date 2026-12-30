@@ -82,9 +82,13 @@ line format for a subset of inputs. It cannot launch apps or send input to
 macOS. Compare it separately from the standard single-step planner. A new
 cue can arrive before a sequence finishes.
 
-Use `azure-history` to include up to seven previous screenshots at low
-detail with each sequence request. This costs more input tokens. History
-stays in memory and resets at the start of each game.
+Use `azure-recall` to exercise the Desktop planner with recent pictures
+and one action per request. Use `azure-history` to combine that same memory
+with experimental sequences. Up to seven earlier pictures from the last
+minute go to the model at low detail. This costs more input tokens.
+History stays in memory and resets at the start of each game. Desktop
+also resets it on window or task changes and interruption. Neither run
+tests the packaged app or gives the model access to the host.
 
 Omit the task names to run all 13. The runner selects English, Agent and
 Continuous Ladder from level one, starts each game and uses its prompt and score

@@ -458,6 +458,24 @@ const answerSchema = {
 	},
 };
 
+/** Owned by one task in one window. Discard old images instead of
+ * retaining a recording. Sample every other observation to limit cost. */
+export function recentScreens() {
+	const frames: { frame: string; time: number }[] = [];
+	return (frame: string) => {
+		const now = Date.now();
+		while (frames.length && now - frames[0]!.time > 60000) frames.shift();
+		const recent = frames
+			.filter((_, i) => i % 2 === 0)
+			.map((f) => ({ frame: f.frame, ageMs: Math.max(0, now - f.time) }));
+		if (frame.length <= 250000 && frames.at(-1)?.frame !== frame) {
+			frames.push({ time: now, frame });
+			if (frames.length > 14) frames.shift();
+		}
+		return recent;
+	};
+}
+
 export function screenPlanner(
 	backend:
 		| {
@@ -474,6 +492,7 @@ export function screenPlanner(
 		look = false,
 		/** Point at the step for the person, who does it. */
 		show = teach,
+		remember?: ReturnType<typeof recentScreens>,
 	) => {
 		const { task, frame, history, width, height } = value as {
 			task: string;
@@ -494,7 +513,18 @@ export function screenPlanner(
 			![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 1920)
 		)
 			throw Error("Invalid screen context");
-		const context = { task, frame, history, width, height, teach: show };
+		const context: ScreenContext = {
+			task,
+			frame,
+			history,
+			width,
+			height,
+			teach: show,
+		};
+		if (remember && !show && !look && !("local" in backend)) {
+			const recent = remember(frame);
+			if (recent.length) context.recent = recent;
+		}
 		const local = "local" in backend ? backend.local : undefined;
 		// LocalDive's latest-frame loop and MiniSkydive's whole-task check
 		// (agent/prompts.py in each, Apache-2.0), combined in one model call.

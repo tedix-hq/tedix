@@ -1,5 +1,6 @@
 import { macCloud, type MacAccount } from "./mac-cloud";
-import { macInput, screenPlanner } from "./mac-control";
+import { macInput, recentScreens, screenPlanner } from "./mac-control";
+import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
@@ -322,4 +323,43 @@ test("local planning asks for a fresh frame after an unsupported completion", as
 	} finally {
 		model.mockRestore();
 	}
+});
+
+test("only the current picture can supply coordinates and a new task starts without images", async () => {
+	const past = "data:image/jpeg;base64,/9j/AA==";
+	const current = "data:image/jpeg;base64,/9j/AQ==";
+	const inputs: Parameters<typeof screenRequest>[0][] = [];
+	const plan = screenPlanner({
+		cloud: async (input) => {
+			inputs.push(ScreenContextSchema.parse(input));
+			return JSON.stringify({ action: "wait", text: "" });
+		},
+	});
+	const signal = new AbortController().signal;
+	const input = {
+		task: "Track this",
+		width: 240,
+		height: 160,
+		history: [],
+		frame: current,
+	};
+	const remember = recentScreens();
+	await plan({ ...input, frame: past }, signal, false, false, remember);
+	await plan(input, signal, false, false, remember);
+	await plan(input, signal, false, true, remember);
+	await plan(input, signal, false, false, recentScreens());
+	expect(inputs.map((i) => i.recent?.length ?? 0)).toEqual([0, 1, 0, 0]);
+	for (const model of ["gpt-6.1-terra", "gpt-6.3-astra"] as const) {
+		const content = screenRequest(inputs[1]!, model).input[0]!.content;
+		expect(content.filter((c) => c.type === "input_image")).toEqual([
+			{ type: "input_image", image_url: past, detail: "low" },
+			{ type: "input_image", image_url: current, detail: "original" },
+		]);
+	}
+	expect(
+		ScreenContextSchema.safeParse({
+			...inputs[1],
+			recent: [{ frame: "https://example.test/", ageMs: 1 }],
+		}).success,
+	).toBe(false);
 });

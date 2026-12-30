@@ -28,6 +28,7 @@ export const stepSchema = {
 export interface ScreenContext {
 	task: string;
 	frame: string;
+	recent?: { frame: string; ageMs: number }[];
 	history: string[];
 	width: number;
 	height: number;
@@ -76,6 +77,24 @@ export function screenRequest(
 							previousSteps: history,
 						}),
 					},
+					...(context.recent?.length
+						? [
+								...context.recent.flatMap(({ ageMs, frame }) => [
+									{
+										type: "input_text",
+										text:
+											"Earlier screen " +
+											Math.round(ageMs / 1000) +
+											"s ago, for recall only.",
+									},
+									{ type: "input_image", image_url: frame, detail: "low" },
+								]),
+								{
+									type: "input_text",
+									text: "Current screen, use these coordinates only.",
+								},
+							]
+						: []),
 					// "high" shrinks the picture, and a click then lands beside its target.
 					{ type: "input_image", image_url: frame, detail: "original" },
 				],
