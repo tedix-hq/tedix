@@ -1,4 +1,18 @@
-import { workHref, type WorkHomeSearch } from "@/lib/work-home-search";
+import {
+	workHref,
+	type WorkHomeSearch,
+	type WorkTab,
+} from "@/lib/work-home-search";
+
+const WORK_TAB_LABELS: Record<WorkTab, string> = {
+	insights: "Insights",
+	overview: "Overview",
+	updates: "Updates",
+	"needs-you": "Needs you",
+	"in-progress": "In progress",
+	planned: "Planned",
+	done: "Done",
+};
 
 /**
  * The Work list a person last looked at, so a request page can lead back to
@@ -22,15 +36,15 @@ export function rememberWorkQueue(search: WorkHomeSearch): void {
 	lastQueue = { search, index: historyIndex() };
 }
 
-export function workQueueReturn(): {
+export function workQueueReturn(fallbackTab: WorkTab = "needs-you"): {
 	href: string;
 	label: string;
 	index: number | undefined;
 } {
-	const search = lastQueue?.search ?? { tab: "needs-you" };
+	const search = lastQueue?.search ?? { tab: fallbackTab };
 	return {
 		href: workHref(search),
-		label: search.tab === "needs-you" || !search.tab ? "Needs you" : "Work",
+		label: WORK_TAB_LABELS[search.tab ?? fallbackTab],
 		index: lastQueue?.index,
 	};
 }

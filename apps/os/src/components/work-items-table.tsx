@@ -506,7 +506,9 @@ export function WorkTable({
 				columns={workColumns(context)}
 				rowKey="id"
 				scrollLabel="Tasks"
-				tableClassName="table-fixed min-w-[64rem]"
+				tableClassName={
+					planned ? "table-fixed min-w-[64rem]" : "table-fixed min-w-0"
+				}
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (

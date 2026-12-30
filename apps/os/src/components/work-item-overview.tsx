@@ -193,6 +193,7 @@ export function WorkItemOverview({
 				<WorkRecordedOutcome
 					handIn={handIn}
 					attempt={latestAttempt}
+					showRunDetails={item.workKind === "coding"}
 					answer={
 						latestAttempt?.metadata?.showsAnswer === true &&
 						latestAttempt.summary ? (

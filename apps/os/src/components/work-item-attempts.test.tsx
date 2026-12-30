@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { workResult } from "@/lib/work-result";
-import { WorkItemRoutingMode } from "./work-item-attempts";
+import { WorkItemRoutingMode, WorkRecordedOutcome } from "./work-item-attempts";
 
 const readRoutingMode = vi.hoisted(() => vi.fn());
 
@@ -39,7 +39,7 @@ it("retries a routing failure and hides the mode if access is later denied", asy
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<WorkItemRoutingMode itemId={itemId} />
+					<WorkItemRoutingMode itemId={itemId} workKind="coding" />
 				</QueryClientProvider>,
 			),
 		);
@@ -79,6 +79,73 @@ it("retries a routing failure and hides the mode if access is later denied", asy
 		await act(async () => root.unmount());
 		container.remove();
 		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("does not load routing mode for a non-coding task", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	readRoutingMode.mockClear();
+
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemRoutingMode
+						itemId="00000001-0000-4000-8000-000000000001"
+						workKind="other"
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		expect(container.textContent).toBe("");
+		expect(readRoutingMode).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("keeps run details and recorded commits out of a plain task result", async () => {
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+	try {
+		await act(async () =>
+			root.render(
+				<WorkRecordedOutcome
+					showRunDetails={false}
+					attempt={{
+						runtimeState: "completed",
+						outcome: "succeeded",
+						summary: "The task is complete.",
+						metadata: {
+							settlement: {
+								mode: "existing_commits",
+								commitShas: ["a".repeat(40)],
+								repository: "example/project",
+							},
+						},
+					}}
+				/>,
+			),
+		);
+		expect(container.textContent).toContain("The task is complete.");
+		expect(container.textContent).not.toContain("Run details and commits");
+		expect(container.textContent).not.toContain("Recorded commits");
+		expect(container.textContent).not.toContain("aaaaaaa");
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
 		vi.unstubAllGlobals();
 	}
 });

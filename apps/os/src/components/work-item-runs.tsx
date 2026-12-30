@@ -34,7 +34,13 @@ export function WorkItemRuns({
 				focusAttemptId={focusAttemptId}
 				focusFilePath={focusFilePath}
 			/>
-			<WorkItemRoutingMode key={`mode:${item.id}`} itemId={item.id} />
+			{item.workKind === "coding" ? (
+				<WorkItemRoutingMode
+					key={`mode:${item.id}`}
+					itemId={item.id}
+					workKind={item.workKind}
+				/>
+			) : null}
 			<WorkRunsLedger
 				workItemId={item.id}
 				attempts={attempts.data?.data ?? []}
@@ -60,7 +66,9 @@ export function WorkItemRuns({
 				focusAttemptId={focusAttemptId}
 				focusFilePath={focusFilePath}
 			/>
-			<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
+			{item.workKind === "coding" ? (
+				<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
+			) : null}
 		</>
 	);
 }

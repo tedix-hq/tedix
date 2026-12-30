@@ -101,3 +101,36 @@ it("derives facts once per row across table columns and the mobile list", async 
 		parse.mockRestore();
 	}
 });
+
+it("fits the Done table and keeps its Result link visible", async () => {
+	const item: WorkItemRow = {
+		...row("codex"),
+		disposition: "completed",
+	};
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	const client = new QueryClient();
+
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkTable items={[item]} planned={false} />
+				</QueryClientProvider>,
+			),
+		);
+		const table = container.querySelector("table");
+		expect(table?.className).toContain("min-w-0");
+		expect(table?.className).not.toContain("min-w-[64rem]");
+		expect(
+			[...container.querySelectorAll("th")].find(
+				(header) => header.textContent === "Result",
+			)?.style.width,
+		).toBe("7.5rem");
+		expect(container.textContent).toContain("View result");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
+});

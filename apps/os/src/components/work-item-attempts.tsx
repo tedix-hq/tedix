@@ -28,6 +28,7 @@ import {
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
+import type { WorkItemKind } from "@tedix/api-contract/schemas/work-item-fields";
 import { workItemRoutingModeQueryOptions } from "@/lib/query-options/work";
 import { workResult } from "@/lib/work-result";
 import { absoluteTime } from "@/lib/time";
@@ -140,6 +141,7 @@ export function WorkRecordedOutcome({
 	onRetry,
 	retrying,
 	attempt,
+	showRunDetails,
 	answer,
 	handIn,
 	pending = false,
@@ -151,6 +153,7 @@ export function WorkRecordedOutcome({
 		runtimeState: string;
 		outcome: string | null;
 	} & WorkAttemptActivityFields;
+	showRunDetails: boolean;
 	/** The whole answer, when the run's text is one. */
 	answer?: ReactNode;
 	pending?: boolean;
@@ -158,7 +161,9 @@ export function WorkRecordedOutcome({
 	onRetry?: () => unknown;
 	retrying?: boolean;
 }) {
-	const commits = attemptCommits(attempt);
+	const commits = showRunDetails
+		? attemptCommits(attempt)
+		: { shas: [], repository: null };
 	const result = workResult(attempt?.summary);
 	return (
 		<SectionCollection
@@ -232,65 +237,67 @@ export function WorkRecordedOutcome({
 								)}
 							</>
 						)}
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								Run details and commits
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<div className="grid min-w-0 gap-2">
-									<Text weight="medium">
-										Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
-										{attemptOutcomeLabel(attempt)}
-									</Text>
-									<WorkAttemptActivity attempt={attempt} />
-									{attempt.summary ? (
-										<ChatMarkdown
-											content={attempt.summary}
-											preserveLineBreaks
-										/>
-									) : null}
-									{!attempt.finishedAt || !attempt.outcome ? (
-										<Text as="p" role="label" tone="secondary">
-											The latest run has no recorded outcome.
+						{showRunDetails ? (
+							<Collapsible>
+								<CollapsibleDefaultTrigger>
+									Run details and commits
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<div className="grid min-w-0 gap-2">
+										<Text weight="medium">
+											Latest run: {sentenceCase(attempt.runtimeState)} ·{" "}
+											{attemptOutcomeLabel(attempt)}
 										</Text>
-									) : null}
-									<Text as="p" role="label" tone="secondary">
-										Recorded commits
-									</Text>
-									{commits.shas.length ? (
-										commits.shas.map((sha) => (
-											<span
-												key={sha}
-												className="flex flex-wrap items-center gap-2"
-											>
-												{commits.repository ? (
-													<Link
-														href={`https://github.com/${commits.repository}/commit/${sha}`}
-														target="_blank"
-														rel="noreferrer"
-														className="font-mono"
-													>
-														{sha.slice(0, 7)}
-													</Link>
-												) : (
-													<code>{sha.slice(0, 7)}</code>
-												)}
-												<ClipboardText
-													text={sha}
-													textToCopy={sha}
-													size="sm"
-													className="max-w-full"
-												/>
-											</span>
-										))
-									) : (
+										<WorkAttemptActivity attempt={attempt} />
+										{attempt.summary ? (
+											<ChatMarkdown
+												content={attempt.summary}
+												preserveLineBreaks
+											/>
+										) : null}
+										{!attempt.finishedAt || !attempt.outcome ? (
+											<Text as="p" role="label" tone="secondary">
+												The latest run has no recorded outcome.
+											</Text>
+										) : null}
 										<Text as="p" role="label" tone="secondary">
-											No commits recorded for this run.
+											Recorded commits
 										</Text>
-									)}
-								</div>
-							</CollapsibleDefaultContent>
-						</Collapsible>
+										{commits.shas.length ? (
+											commits.shas.map((sha) => (
+												<span
+													key={sha}
+													className="flex flex-wrap items-center gap-2"
+												>
+													{commits.repository ? (
+														<Link
+															href={`https://github.com/${commits.repository}/commit/${sha}`}
+															target="_blank"
+															rel="noreferrer"
+															className="font-mono"
+														>
+															{sha.slice(0, 7)}
+														</Link>
+													) : (
+														<code>{sha.slice(0, 7)}</code>
+													)}
+													<ClipboardText
+														text={sha}
+														textToCopy={sha}
+														size="sm"
+														className="max-w-full"
+													/>
+												</span>
+											))
+										) : (
+											<Text as="p" role="label" tone="secondary">
+												No commits recorded for this run.
+											</Text>
+										)}
+									</div>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						) : null}
 					</>
 				) : (
 					<Text as="p" role="body" tone="secondary">
@@ -310,8 +317,18 @@ const ROUTING_MODE_SOURCE_COPY: Record<RoutingModeSource, string> = {
 };
 
 /** Which routing mode the next run of this Work Item uses, and where it comes from. */
-export function WorkItemRoutingMode({ itemId }: { itemId: string }) {
-	const resolved = useQuery(workItemRoutingModeQueryOptions(itemId));
+export function WorkItemRoutingMode({
+	itemId,
+	workKind,
+}: {
+	itemId: string;
+	workKind: WorkItemKind;
+}) {
+	const resolved = useQuery({
+		...workItemRoutingModeQueryOptions(itemId),
+		enabled: workKind === "coding",
+	});
+	if (workKind !== "coding") return null;
 	if (resolved.isPending)
 		return (
 			<Skeleton

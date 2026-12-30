@@ -4,6 +4,7 @@ import { PageBack } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { WORK_ITEM_TABS } from "@/lib/work-route-search";
+import { WorkQueueBack } from "./work-queue-back";
 import { WorkListSkeleton } from "./work-surface-primitives";
 
 export function WorkItemBack() {
@@ -11,11 +12,7 @@ export function WorkItemBack() {
 	// Opened from a notice: back to the list of notices, not to all work.
 	if (news)
 		return <PageBack render={<OsRouterLink href="/inbox" />}>Inbox</PageBack>;
-	return (
-		<PageBack render={<OsRouterLink href="/work?tab=planned" />}>
-			Planned
-		</PageBack>
-	);
+	return <WorkQueueBack fallbackTab="planned" />;
 }
 
 /** The route's pending frame: the detail layout's skeleton, never a spinner. */

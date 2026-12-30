@@ -348,10 +348,12 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 export function WorkItemAcceptance({
 	item,
 	recommendation,
+	isProposer = false,
 	onWithdraw,
 }: {
 	item: WorkItem;
 	recommendation?: string;
+	isProposer?: boolean;
 	/** Set when the reader proposed this task and may take it back. */
 	onWithdraw?: () => void;
 }) {
@@ -389,7 +391,7 @@ export function WorkItemAcceptance({
 		},
 	});
 	const mayDecide = role === "owner" || role === "admin";
-	const presentation = workProposalPresentation(item, mayDecide);
+	const presentation = workProposalPresentation(item, mayDecide, isProposer);
 	const advice =
 		presentation.recommendation ??
 		sanitizeUntrustedText(recommendation ?? "").trim();
@@ -417,7 +419,7 @@ export function WorkItemAcceptance({
 					{ label: OS_COPY.work.accept, effect: presentation.effects.accept },
 					{ label: EXIT_LABELS.decline, effect: presentation.effects.decline },
 				]}
-				advice={advice}
+				advice={advice || undefined}
 			/>
 			{mayDecide && (
 				<div className="flex flex-wrap gap-2">

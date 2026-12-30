@@ -9,7 +9,11 @@ import {
 	skillRunFailureAlert,
 } from "@/lib/skill-run-failure-alert";
 
-export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
+export function workProposalPresentation(
+	item: WorkItem,
+	mayDecide: boolean,
+	isProposer = false,
+) {
 	const failure = skillRunFailureAlert(item);
 	if (failure)
 		return {
@@ -46,7 +50,9 @@ export function workProposalPresentation(item: WorkItem, mayDecide: boolean) {
 							: item.executorType === "external_agent" && item.executorId
 								? `Adds it to Accepted work. A connected computer with ${workExecutorAgents(item.executorId)} can then start it.`
 								: "Adds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.",
-			decline: "Cancels it and shares any reason you give with the proposer.",
+			decline: isProposer
+				? "Cancels the task."
+				: "Cancels it and shares any reason you give with the proposer.",
 		},
 	};
 }

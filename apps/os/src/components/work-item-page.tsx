@@ -442,6 +442,7 @@ export function WorkItemPage({
 				<WorkItemAcceptance
 					item={item}
 					recommendation={recommendation}
+					isProposer={workDetail.canWithdraw === true}
 					onWithdraw={
 						workDetail.canWithdraw
 							? () => cancelTask.ask(item, true)

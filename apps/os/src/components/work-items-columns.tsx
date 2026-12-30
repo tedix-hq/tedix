@@ -124,7 +124,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: OS_COPY.work.status,
-			width: "10rem",
+			width: context.planned ? "10rem" : "7rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => (
 				<StatusCell item={item} next={rowFacts(item, context).next?.label} />
@@ -145,7 +145,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			: []),
 		{
 			header: "Owner / runs on",
-			width: "11rem",
+			width: context.planned ? "11rem" : "7.5rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => {
 				const facts = rowFacts(item, context);
@@ -163,7 +163,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: OS_COPY.work.project,
-			width: "10rem",
+			width: context.planned ? "10rem" : "7.5rem",
 			cellClassName: "whitespace-normal",
 			accessor: (item) => {
 				const facts = rowFacts(item, context);
@@ -199,7 +199,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 		},
 		{
 			header: "Updated",
-			width: "6.5rem",
+			width: context.planned ? "6.5rem" : "5rem",
 			cellClassName: "text-kumo-subtle tabular-nums",
 			accessor: (item) => <UpdatedTime item={item} />,
 		},
@@ -207,7 +207,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			? [
 					{
 						header: "Result",
-						width: "10rem",
+						width: "7.5rem",
 						cellClassName: "whitespace-normal",
 						accessor: (item: WorkItemRow) => (
 							<WorkDeliveryEvidence item={item} />
@@ -219,7 +219,7 @@ export function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 			? [
 					{
 						header: "Cost",
-						width: "5.5rem",
+						width: context.planned ? "5.5rem" : "4rem",
 						align: "right" as const,
 						cellClassName: "text-kumo-subtle tabular-nums",
 						accessor: (item: WorkItemRow) => {

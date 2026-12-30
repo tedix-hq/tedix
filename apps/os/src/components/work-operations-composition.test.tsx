@@ -326,16 +326,29 @@ it.each([
 	{
 		reason: "There is no active project.",
 		recommendation: "File this proposal under an active project.",
-		expected: "No recommendation given.",
+		expected: "",
+		isProposer: false,
+		declineEffect:
+			"Cancels it and shares any reason you give with the proposer.",
 	},
 	{
 		reason: "Declared risk is high.",
 		recommendation: "Review the risk before accepting.",
 		expected: "Recommended: Review the risk before accepting.",
+		isProposer: false,
+		declineEffect:
+			"Cancels it and shares any reason you give with the proposer.",
+	},
+	{
+		reason: "Declared risk is high.",
+		recommendation: "",
+		expected: "",
+		isProposer: true,
+		declineEffect: "Cancels the task.",
 	},
 ])(
-	"explains a member's proposal before the owner decides ($reason)",
-	async ({ reason, recommendation, expected }) => {
+	"explains a proposal before the owner decides ($reason)",
+	async ({ reason, recommendation, expected, isProposer, declineEffect }) => {
 		const id = "44444444-4444-4444-8444-444444444444";
 		api.reads["userSettings.getContext"] = {
 			organization: { id: "org" },
@@ -351,6 +364,7 @@ it.each([
 		};
 		api.reads["workItems.getById"] = {
 			comments: [],
+			canWithdraw: isProposer,
 			workItem: {
 				id,
 				orgId: "org",
@@ -373,7 +387,7 @@ it.each([
 			);
 			const copy = accept?.parentElement?.previousElementSibling;
 			expect(copy?.textContent).toBe(
-				`What each choice doesAcceptAdds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.DeclineCancels it and shares any reason you give with the proposer.${expected}`,
+				`What each choice doesAcceptAdds it to Accepted work. Nobody is chosen yet, so it waits for an agent on a connected computer. To give it to Tedi or a person, choose them first.Decline${declineEffect}${expected}`,
 			);
 			expect(copy?.previousElementSibling?.textContent).toBe(
 				"You can decide whether to take on this task.",
