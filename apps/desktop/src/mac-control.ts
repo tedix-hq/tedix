@@ -180,7 +180,9 @@ export function windowAction(
 	background = false,
 ) {
 	if (a.action === "open_app") return;
-	if (background ? a.action === "press" : usesKeys(a)) return a;
+	// Typing can name the field it means. Without a place it has no x and y.
+	const placed = a.action === "type" && (background || a.x > 0 || a.y > 0);
+	if (usesKeys(a) && !placed) return a;
 	const px = (v: number) =>
 		Math.round(((rect.x - display.x) * 1000 + v * rect.width) / display.width);
 	const py = (v: number) =>

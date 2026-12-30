@@ -69,7 +69,9 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 		x: 400,
 		y: 400,
 	});
-	expect(windowAction(field, rect, display)).toEqual(field);
+	expect(windowAction(field, rect, display)).toMatchObject({ x: 400, y: 400 });
+	const nowhere = { ...field, x: 0, y: 0 };
+	expect(windowAction(nowhere, rect, display)).toEqual(nowhere);
 	expect(windowAction(drag, rect, display)).toMatchObject({
 		x: 100,
 		y: 200,
