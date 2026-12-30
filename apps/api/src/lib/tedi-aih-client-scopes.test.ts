@@ -88,6 +88,18 @@ describe("resolveTediAihClientScopesForApp", () => {
 		expect(scopes).not.toContain("tedi:admin");
 	});
 
+	it("keeps an app that lists only writing write-only", () => {
+		expect(
+			resolveTediAihClientScopesForApp({
+				app: appWithMcpConfig({
+					toolScopes: { messaging: ["mcp:messaging.write"] },
+				}),
+				role: "operator",
+				tedi: { mcpCapabilityProfile: "org_admin" },
+			}).filter((scope) => scope.startsWith("mcp:")),
+		).toEqual(["mcp:messaging.write"]);
+	});
+
 	it("does not broaden aggregate Tedi observers to Work writes", () => {
 		const app = appWithMcpConfig({
 			descopeResourceId: "MS-acme",

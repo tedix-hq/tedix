@@ -35,6 +35,10 @@ const DEFAULT_TOOL_SCOPES: Record<string, string[]> = {
 	observe: ["mcp:observe.write"],
 	messaging: ["mcp:messaging.write"],
 	work: ["mcp:work.read", "mcp:work.write"],
+	// Lets an operator tedi open a file. The key matches no tool or namespace, so
+	// it only joins the tedi's credential allowlist (`tedi-aih-scopes.ts`). On
+	// `apps` it would make every read there require write as well.
+	file_reads: ["mcp:apps.read"],
 };
 
 type OrganizationGatewayInput = {

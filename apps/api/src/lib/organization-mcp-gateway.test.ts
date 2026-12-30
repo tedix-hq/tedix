@@ -1,9 +1,11 @@
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	ensureOrganizationUnifiedGateway,
 	renameOrganizationUnifiedGateway,
 } from "./organization-mcp-gateway";
 import { OrganizationGatewaySlugConflictError } from "./organization-mcp-gateway-slug";
+import { resolveTediAihClientScopesForApp } from "./tedi-aih-scopes";
 
 const mocks = vi.hoisted(() => ({
 	createApp: vi.fn(),
@@ -138,6 +140,42 @@ describe("ensureOrganizationUnifiedGateway", () => {
 			metadata: { mcpConfig: { provisioningStatus: "pending" } },
 		});
 		expect(createInput.metadata.mcpConfig).not.toHaveProperty("codeMode");
+
+		// The operator tedi of a new gateway may open files, without admin
+		// rights, and no tool requires more or less than before.
+		const { metadata } = mocks.updateApp.mock.calls.at(-1)?.[2];
+		const scopes = (role: "operator" | "observer") =>
+			resolveTediAihClientScopesForApp({
+				app: { metadata },
+				role,
+				tedi: { mcpCapabilityProfile: "standard" },
+			});
+		expect(scopes("operator")).toContain("mcp:apps.read");
+		expect(scopes("operator").filter((s) => s.endsWith(".admin"))).toEqual([]);
+		expect(scopes("observer")).not.toContain("mcp:apps.read");
+		const { file_reads: _, ...before } = metadata.mcpConfig.toolScopes;
+		for (const [toolId, endpoint, writeCapability] of [
+			["get_os_output", "osWorkspaces/outputs/get", "read"],
+			["list_apps", "apps/list", "read"],
+			["update_app", "apps/update", "write"],
+			["delete_app", "apps/delete", "destructive"],
+		])
+			for (const namespace of ["apps", "osWorkspaces"]) {
+				const required = (toolScopes: Record<string, string[]>) =>
+					resolveMcpToolRequiredScopes(
+						{
+							toolId,
+							toolTypeId: "rpc",
+							writeCapability,
+							config: { transport: "rpc", endpoint },
+						} as never,
+						namespace,
+						{ toolScopes },
+					);
+				expect(required(metadata.mcpConfig.toolScopes)).toEqual(
+					required(before),
+				);
+			}
 		expect(mocks.registerDescopeMcpResource).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
