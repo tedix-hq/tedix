@@ -128,6 +128,7 @@ export const listAttemptProjectionProcedure =
 			),
 			outcomes: input.outcomes,
 			executorType: input.executorType,
+			feedActor: input.feedActor,
 			cursor: input.cursor,
 			limit: input.limit,
 		});

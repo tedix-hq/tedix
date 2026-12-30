@@ -37,6 +37,85 @@ async function seed(equalTimes = false, onQuery?: (query: string) => void) {
 }
 
 describe("listWorkActivity", () => {
+	it("fills Tedis pages with visible entries, including trusted delegation notices", async () => {
+		const db = await seed(true);
+		const fyi = {
+			classId: "delegated",
+			homeRunId: "home-run",
+			childRunId: "child-run",
+			tediId: "agent",
+			tediName: "Agent",
+			task: "Review Work",
+			outcome: "done",
+		};
+		const entries: Pick<
+			typeof workEvents.$inferInsert,
+			"id" | "eventType" | "actorType" | "actorId" | "payload"
+		>[] = [
+			{
+				id: "human",
+				eventType: "comment",
+				actorType: "user",
+				actorId: "viewer",
+				payload: {},
+			},
+			{
+				id: "heartbeat",
+				eventType: "attempt.heartbeat",
+				actorType: "tedi",
+				actorId: "agent",
+				payload: {},
+			},
+			{
+				id: "valid",
+				eventType: "delegation.fyi",
+				actorType: "system",
+				actorId: "home",
+				payload: { delegationFyi: fyi },
+			},
+			{
+				id: "malformed",
+				eventType: "delegation.fyi",
+				actorType: "system",
+				actorId: "home",
+				payload: { delegationFyi: { tediId: "agent" } },
+			},
+			{
+				id: "spoofed",
+				eventType: "delegation.fyi",
+				actorType: "system",
+				actorId: "elsewhere",
+				payload: { delegationFyi: fyi },
+			},
+		];
+		await db.insert(workEvents).values(
+			entries.map((event) => ({
+				orgId: "org",
+				workItemId: "sweep",
+				occurredAt: "2026-08-28T04:34:00.000Z",
+				...event,
+			})),
+		);
+		const params = { orgId: "org", feedActor: "tedis", limit: 2 } as const;
+		const first = await listWorkActivity(db, params);
+		expect(first.events.map(({ id }) => id)).toEqual(["valid", "e3"]);
+		expect(first.events[0]?.delegationFyi).toEqual(fyi);
+		const second = await listWorkActivity(db, {
+			...params,
+			cursor: first.nextCursor!,
+		});
+		expect(second.events.map(({ id }) => id)).toEqual(["e1"]);
+		expect(second.nextCursor).toBeNull();
+		expect(
+			(
+				await listWorkActivity(db, {
+					...params,
+					cursor: { at: "2026-08-27T00:00:00.000Z", id: "earlier" },
+				})
+			).events,
+		).toEqual([]);
+	});
+
 	it("counts the scoped half-open interval before paging evidence", async () => {
 		const db = await seed();
 		const params = {

@@ -237,6 +237,9 @@ describe("production reports", () => {
 			statement: "deadline_decision_candidates",
 			plan: expect.any(Array),
 		});
+		expect(result.rows.map((row) => row.statement)).toEqual(
+			expect.arrayContaining(["updates_tedis_work", "updates_tedis_results"]),
+		);
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
 		).toBe(true);

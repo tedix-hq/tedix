@@ -36,7 +36,8 @@ export function FocusFeed({
 		status,
 		request,
 		onUpdate,
-		projects,
+		historyReaders,
+		feedActor,
 		factories,
 		changesSinceLook,
 		readNotice,
@@ -81,20 +82,13 @@ export function FocusFeed({
 			className="feed-deck fd-feed focus-feed mx-auto w-full min-w-0 max-w-3xl pb-8"
 			data-workspace-app-entry="activity-feed"
 		>
-			{config.scope === "organization" && (
+			{historyReaders.map(({ projectId, sourceId }) => (
 				<ActivityFeedSources
-					key={navigation?.projectId ?? "organization"}
-					projectId={navigation?.projectId}
+					key={sourceId}
+					sourceId={sourceId}
+					projectId={projectId}
 					pageSize={config.pageSize}
-					request={request}
-					onUpdate={onUpdate}
-				/>
-			)}
-			{projects.map((p) => (
-				<ActivityFeedSources
-					key={p.id}
-					projectId={p.id}
-					pageSize={config.pageSize}
+					feedActor={feedActor}
 					request={request}
 					onUpdate={onUpdate}
 				/>

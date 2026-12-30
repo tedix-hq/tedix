@@ -91,24 +91,26 @@ interface ProjectionPage<T> {
 	hasMore: boolean;
 }
 
-export async function listOrgWorkAttempts(
+interface ListOrgWorkAttemptsParams {
+	orgId: string;
+	viewerUserId?: string;
+	projectId?: string;
+	excludeProjectId?: string;
+	workItemId?: string;
+	runtimeStates?: WorkAttemptRuntimeState[];
+	outcomes?: WorkAttemptOutcome[];
+	executorType?: "human" | "tedi" | "external_agent";
+	feedActor?: "tedis";
+	/** Only attempts whose lease is live at this time, by isWorkAttemptLive. */
+	liveAt?: string;
+	cursor?: WorkFactoryProjectionCursor;
+	limit?: number;
+}
+
+export function buildOrgWorkAttemptsPage(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		viewerUserId?: string;
-		projectId?: string;
-		excludeProjectId?: string;
-		workItemId?: string;
-		runtimeStates?: WorkAttemptRuntimeState[];
-		outcomes?: WorkAttemptOutcome[];
-		executorType?: "human" | "tedi" | "external_agent";
-		/** Only attempts whose lease is live at this time, by isWorkAttemptLive. */
-		liveAt?: string;
-		cursor?: WorkFactoryProjectionCursor;
-		limit?: number;
-	},
-): Promise<ProjectionPage<WorkAttemptProjectionRow>> {
-	const limit = pageLimit(params.limit);
+	params: ListOrgWorkAttemptsParams,
+) {
 	const states = params.liveAt
 		? [...ACTIVE_ATTEMPT_STATES]
 		: params.runtimeStates;
@@ -121,7 +123,7 @@ export async function listOrgWorkAttempts(
 		: states?.length
 			? inArray(workAttempts.runtimeState, states) // bound-params: at most 8 runtime states.
 			: undefined;
-	const rows = await db
+	return db
 		.select({
 			attempt: prefixedColumns(workAttempts, "factory_attempt"),
 			workItem: itemSummarySelection(db),
@@ -166,11 +168,24 @@ export async function listOrgWorkAttempts(
 				params.executorType
 					? eq(workAttempts.executorType, params.executorType)
 					: undefined,
-				beforeCursor(workAttempts.startedAt, workAttempts.id, params.cursor),
+				params.feedActor === "tedis"
+					? inArray(workAttempts.executorType, ["tedi", "external_agent"])
+					: undefined,
+				params.cursor
+					? sql`(${workAttempts.startedAt}, ${workAttempts.id}) < (${params.cursor.at}, ${params.cursor.id})`
+					: undefined,
 			),
 		)
 		.orderBy(desc(workAttempts.startedAt), desc(workAttempts.id))
-		.limit(limit + 1);
+		.limit(pageLimit(params.limit) + 1);
+}
+
+export async function listOrgWorkAttempts(
+	db: DbQueryClient,
+	params: ListOrgWorkAttemptsParams,
+): Promise<ProjectionPage<WorkAttemptProjectionRow>> {
+	const limit = pageLimit(params.limit);
+	const rows = await buildOrgWorkAttemptsPage(db, params);
 	const resolver = createCommitResolver(db);
 	const page = rows.slice(0, limit) as WorkAttemptProjectionRow[];
 	await resolver.resolveMany(

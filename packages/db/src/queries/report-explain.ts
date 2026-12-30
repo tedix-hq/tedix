@@ -4,6 +4,8 @@
  */
 
 import { and, desc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { TEDIS_FEED_PAGE_SIZE } from "@tedix/api-contract/schemas/work-activity";
+import { ACTIVITY_RESULT_OUTCOMES } from "@tedix/api-contract/schemas/work-factory-projections";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import { billingAccounts } from "../schema-pg/tables/billing";
@@ -15,6 +17,8 @@ import { buildProducerQualityRead } from "./flywheel/producer-quality";
 import { buildMemoryHealthReads } from "./memory-graph/health";
 import { buildAttentionSourceStatements } from "./work-attention";
 import { buildWorkMapReads } from "./work-items/map";
+import { buildWorkActivityPage } from "./work-items/activity";
+import { buildOrgWorkAttemptsPage } from "./work-items/projections";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
 import { buildDeadlineDecisionCandidates } from "./work-items/deadline-decisions";
 import {
@@ -203,7 +207,32 @@ export async function explainPageReads(
 		)
 		.orderBy(desc(workItems.createdAt))
 		.limit(1);
+	const updatesScope = {
+		orgId: input.orgId,
+		viewerUserId: owner?.userId ?? "report",
+		feedActor: "tedis" as const,
+		limit: TEDIS_FEED_PAGE_SIZE,
+	};
 	return [
+		{
+			name: "updates_tedis_work",
+			plan: await measureReportQuery(
+				db,
+				buildWorkActivityPage(db, updatesScope),
+				"default",
+			),
+		},
+		{
+			name: "updates_tedis_results",
+			plan: await measureReportQuery(
+				db,
+				buildOrgWorkAttemptsPage(db, {
+					...updatesScope,
+					outcomes: [...ACTIVITY_RESULT_OUTCOMES],
+				}),
+				"default",
+			),
+		},
 		{
 			name: "deadline_decision_candidates",
 			plan: await measureReportQuery(

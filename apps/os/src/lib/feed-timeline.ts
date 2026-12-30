@@ -1,5 +1,6 @@
 import { formatDateTime, previousDayKey } from "@/lib/time";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
+import { TEDIS_FEED_ACTOR_TYPES } from "@tedix/api-contract/schemas/work-activity";
 import { focusDay } from "@tedix/api-contract/utils/focus-feed";
 import {
 	machineText,
@@ -17,7 +18,7 @@ export const ACTIVITY_WHO = [
 export type ActivityWho = (typeof ACTIVITY_WHO)[number];
 
 const PEOPLE = new Set(["user", "person", "member", "human"]);
-const AGENTS = new Set(["tedi", "agent", "external_agent"]);
+const AGENTS = new Set<string>(TEDIS_FEED_ACTOR_TYPES);
 
 /** Who acted: a person, a tedi (or another agent), or an app or the system. */
 export function activityActorKind(item: ActivityFeedItem) {

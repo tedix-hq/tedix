@@ -32,10 +32,12 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { createCommitResolver } from "../git-commit-aliases";
-import { anyIds } from "../../core-store/pg-sql";
+import { anyIds, jsonType } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DelegationFyiSchema,
+	HIDDEN_WORK_FEED_EVENTS,
+	TEDIS_FEED_ACTOR_TYPES,
 	WORK_INSIGHT_METRICS,
 	WorkActivitySourceRevisionSchema,
 	type WorkActivitySourceRevision,
@@ -139,6 +141,7 @@ export interface ListWorkActivityParams {
 	excludeProjectId?: string;
 	objectiveId?: string;
 	eventTypes?: string[];
+	feedActor?: "tedis";
 	limit?: number;
 }
 
@@ -303,6 +306,31 @@ function activityScope(db: DbQueryClient, params: ListWorkActivityParams) {
 		);
 		if (actorId) conditions.push(eq(workEvents.actorId, actorId));
 	}
+	if (params.afterSequence !== undefined)
+		conditions.push(gt(workEvents.sequence, params.afterSequence));
+	if (params.eventTypes?.length) {
+		// bound-params: API contract caps eventTypes at 50 values
+		conditions.push(inArray(workEvents.eventType, params.eventTypes));
+	}
+	if (params.feedActor === "tedis") {
+		// Home's notices have a system author but the feed attributes them to
+		// the delegate. Match the same trusted payload shape as the projection.
+		conditions.push(
+			sql`${workEvents.eventType} !~ ${HIDDEN_WORK_FEED_EVENTS.source}`,
+			or(
+				anyIds(workEvents.actorType, TEDIS_FEED_ACTOR_TYPES),
+				and(
+					eq(workEvents.eventType, "delegation.fyi"),
+					eq(workEvents.actorType, "system"),
+					eq(workEvents.actorId, "home"),
+					...Object.keys(DelegationFyiSchema.shape).map(
+						(key) =>
+							sql`${jsonType(workEvents.payload, ["delegationFyi", key])} = 'string'`,
+					),
+				),
+			)!,
+		);
+	}
 	return conditions;
 }
 
@@ -327,57 +355,25 @@ export async function hasVisibleInsightActor(
 	return !!event;
 }
 
-export async function listWorkActivity(
-	db: DbQueryClient,
-	params: ListWorkActivityParams,
-): Promise<{
-	insightTotals?: { eventType: string; count: number }[];
-	insights?: { eventType: string; bucket: number; count: number }[];
-	events: WorkActivityRow[];
-	truncated: boolean;
-	nextCursor: { at: string; id: string } | null;
-	nextSequence?: number;
-}> {
-	if (params.cursor && params.afterSequence !== undefined)
-		throw new Error("cursor and afterSequence are mutually exclusive");
-	const cap = Math.min(
+function activityPageLimit(params: ListWorkActivityParams) {
+	return Math.min(
 		Math.max(1, params.limit ?? ACTIVITY_DEFAULT_LIMIT),
 		ACTIVITY_MAX_LIMIT,
 	);
+}
+
+export function buildWorkActivityPage(
+	db: DbQueryClient,
+	params: ListWorkActivityParams,
+) {
+	if (params.cursor && params.afterSequence !== undefined)
+		throw new Error("cursor and afterSequence are mutually exclusive");
 	const conditions = activityScope(db, params);
-	if (params.afterSequence !== undefined)
-		conditions.push(gt(workEvents.sequence, params.afterSequence));
-	if (params.eventTypes && params.eventTypes.length > 0) {
-		// bound-params: API contract caps eventTypes at 50 values
-		conditions.push(inArray(workEvents.eventType, params.eventTypes));
-	}
-	// The evidence cursor narrows only the page. Totals share the complete visibility predicate.
-	let insights;
-	if (params.insights) {
-		const { from, until } = params.insights;
-		const start = Date.parse(from),
-			end = Date.parse(until);
-		const bucket =
-			sql<number>`floor((extract(epoch from ${workEvents.occurredAt}::timestamptz)*1000 - ${start}::numeric)*12 / ${end - start}::numeric)::int`.as(
-				"time_bucket",
-			);
-		insights = await db
-			.select({
-				eventType: workEvents.eventType,
-				bucket,
-				count: sql<number>`count(*)::int`.as("event_count"),
-			})
-			.from(workEvents)
-			.innerJoin(workItems, itemJoin)
-			.where(and(...conditions))
-			.groupBy(workEvents.eventType, sql`time_bucket`)
-			.orderBy(sql`time_bucket`, workEvents.eventType);
-	}
 	if (params.cursor)
 		conditions.push(
 			sql`(${workEvents.occurredAt}, ${workEvents.id}) < (${params.cursor.at}, ${params.cursor.id})`,
 		);
-	const rows = await db
+	return db
 		.select({
 			sequence: workEvents.sequence,
 			id: workEvents.id,
@@ -399,7 +395,45 @@ export async function listWorkActivity(
 				? [asc(workEvents.sequence)]
 				: [desc(workEvents.occurredAt), desc(workEvents.id)]),
 		)
-		.limit(cap + 1);
+		.limit(activityPageLimit(params) + 1);
+}
+
+export async function listWorkActivity(
+	db: DbQueryClient,
+	params: ListWorkActivityParams,
+): Promise<{
+	insightTotals?: { eventType: string; count: number }[];
+	insights?: { eventType: string; bucket: number; count: number }[];
+	events: WorkActivityRow[];
+	truncated: boolean;
+	nextCursor: { at: string; id: string } | null;
+	nextSequence?: number;
+}> {
+	const pageRead = buildWorkActivityPage(db, params);
+	// The evidence cursor narrows only the page. Totals share the complete visibility predicate.
+	let insights;
+	if (params.insights) {
+		const { from, until } = params.insights;
+		const start = Date.parse(from),
+			end = Date.parse(until);
+		const bucket =
+			sql<number>`floor((extract(epoch from ${workEvents.occurredAt}::timestamptz)*1000 - ${start}::numeric)*12 / ${end - start}::numeric)::int`.as(
+				"time_bucket",
+			);
+		insights = await db
+			.select({
+				eventType: workEvents.eventType,
+				bucket,
+				count: sql<number>`count(*)::int`.as("event_count"),
+			})
+			.from(workEvents)
+			.innerJoin(workItems, itemJoin)
+			.where(and(...activityScope(db, params)))
+			.groupBy(workEvents.eventType, sql`time_bucket`)
+			.orderBy(sql`time_bucket`, workEvents.eventType);
+	}
+	const rows = await pageRead;
+	const cap = activityPageLimit(params);
 	const page = rows.slice(0, cap);
 	const resolver = createCommitResolver(db);
 	await resolver.resolveMany(

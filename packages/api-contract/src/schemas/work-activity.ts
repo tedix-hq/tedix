@@ -80,6 +80,16 @@ export const DelegationFyiSchema = z.object({
 	outcome: z.string(),
 });
 
+export const TEDIS_FEED_ACTOR_TYPES = [
+	"tedi",
+	"agent",
+	"external_agent",
+] as const;
+// Give the filtered timeline more history per read than the ranked feed.
+export const TEDIS_FEED_PAGE_SIZE = 100;
+export const HIDDEN_WORK_FEED_EVENTS =
+	/heartbeat|lease.renewed|^attempt\.(settled|finished)$/;
+
 export const DelegationAutonomyFeedbackInputSchema = z.object({
 	id: z.uuid(),
 	eventId: z.string().min(1).max(1000),
@@ -208,6 +218,12 @@ export const ListWorkActivityInputSchema = z
 			.describe(
 				"Optional event filter. Omit for all six Work Insights cards. A nonempty list limits the cards to matching types; insightTotals also includes any other requested types, with zeros.",
 			),
+		feedActor: z
+			.literal("tedis")
+			.optional()
+			.describe(
+				"Return only activity shown by the Updates → Tedis filter, including outside agents and delegation notices. Omit for the raw activity ledger or Insights.",
+			),
 		limit: z.number().int().min(1).max(300).optional(),
 	})
 	// Strict for the same reason the Work Item list is: a dropped filter is
@@ -216,6 +232,10 @@ export const ListWorkActivityInputSchema = z
 	.refine(
 		(input) => !input.insights || input.afterSequence === undefined,
 		"Insights do not support forward polling",
+	)
+	.refine(
+		(input) => !input.insights || !input.feedActor,
+		"Insights do not support Updates actor filtering",
 	)
 	.refine(
 		(input) => input.cursor === undefined || input.afterSequence === undefined,

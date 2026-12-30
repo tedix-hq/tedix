@@ -4,7 +4,7 @@ import {
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
-import { gitCommitAliases } from "../../schema-pg/tables/work";
+import { gitCommitAliases, workAttempts } from "../../schema-pg/tables/work";
 
 const openedAt = "2026-08-20T10:00:00Z";
 const startedAt = "2026-08-20T12:00:00Z";
@@ -153,7 +153,7 @@ it("resolves every settlement commit field on a page in one alias query", async 
 	expect(aliasReads - readsBefore).toBe(1);
 });
 
-it("pages attempts with tied timestamps without crossing organizations", async () => {
+it("pages Tedis attempts with tied timestamps without including people or another organization", async () => {
 	const { engine, db } = await fixture();
 	await seedItem(engine, "item-a");
 	await seedItem(engine, "item-b");
@@ -166,8 +166,35 @@ it("pages attempts with tied timestamps without crossing organizations", async (
 		orgId: "org-b",
 		startedAt: "2026-08-20T13:00:00Z",
 	});
+	await engine.exec(`
+		INSERT INTO users (id, email) VALUES ('person', 'person@example.test');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('member', 'org-a', 'person', 'person@example.test', 'owner', 'active');
+		INSERT INTO work_admissions
+			(id, org_id, work_item_id, work_item_version, admission_spec_revision, executor_type, executor_id, decision, decided_at, expires_at, created_at)
+		VALUES ('admission-human', 'org-a', 'item-a', 1, 'test-revision', 'human', 'person', 'admitted',
+			'2026-08-20T13:00:00Z', '2026-08-20T15:00:00Z', '2026-08-20T13:00:00Z');
+	`);
+	await db.insert(workAttempts).values({
+		id: "attempt-human",
+		admissionId: "admission-human",
+		orgId: "org-a",
+		workItemId: "item-a",
+		executorType: "human",
+		executorId: "person",
+		runtimeState: "finished",
+		outcome: "succeeded",
+		attemptNumber: 2,
+		startedAt: "2026-08-20T13:00:00Z",
+		heartbeatAt: "2026-08-20T13:00:00Z",
+		expiresAt: "2026-08-20T15:00:00Z",
+		finishedAt: "2026-08-20T13:00:00Z",
+	});
 
-	const slice = { orgId: "org-a", limit: 1 };
+	expect(
+		(await listOrgWorkAttempts(db, { orgId: "org-a", limit: 1 })).data,
+	).toMatchObject([{ attempt: { id: "attempt-human" } }]);
+	const slice = { orgId: "org-a", limit: 1, feedActor: "tedis" } as const;
 	const first = await listOrgWorkAttempts(db, slice);
 	expect(first).toMatchObject({
 		data: [{ attempt: { id: "attempt-b" } }],

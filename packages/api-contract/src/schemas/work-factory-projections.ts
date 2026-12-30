@@ -12,6 +12,15 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { WorkAttemptStepKindSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 
+export const ACTIVITY_RESULT_OUTCOMES = [
+	"succeeded",
+	"landed_unverified",
+	"failed",
+	"rejected",
+	"expired",
+	"cancelled",
+] as const;
+
 export const WorkFactoryProjectionCursorSchema = z
 	.object({
 		at: z.iso.datetime(),
@@ -235,6 +244,12 @@ export const ListWorkAttemptProjectionInputSchema =
 			.optional()
 			.describe(
 				"Optional executor-kind filter; omission includes every supported executor.",
+			),
+		feedActor: z
+			.literal("tedis")
+			.optional()
+			.describe(
+				"Limit attempts to the Updates → Tedis filter (tedis and outside agents).",
 			),
 	}).strict();
 

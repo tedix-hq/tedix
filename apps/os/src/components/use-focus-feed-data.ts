@@ -141,10 +141,16 @@ export function useFocusFeedData({
 		(p) =>
 			!projectId || (p.id === projectId && config.scope !== "organization"),
 	);
-	const historySourceIds = [
-		...(config.scope === "organization" ? [projectId ?? "organization"] : []),
+	const feedActor = who === "tedis" ? who : undefined;
+	const historyScopes = [
+		...(config.scope === "organization" ? [projectId] : []),
 		...projects.map((p) => p.id),
 	];
+	const historyReaders = historyScopes.map((scope) => ({
+		projectId: scope,
+		sourceId: `${feedActor ?? "all"}:${scope ?? "organization"}`,
+	}));
+	const historySourceIds = historyReaders.map(({ sourceId }) => sourceId);
 	const sourceIds = [
 		...(config.today ? ["today-receipts"] : []),
 		...historySourceIds,
@@ -382,7 +388,8 @@ export function useFocusFeedData({
 		status,
 		request,
 		onUpdate,
-		projects,
+		historyReaders,
+		feedActor,
 		factories,
 		changesSinceLook,
 		readNotice: {

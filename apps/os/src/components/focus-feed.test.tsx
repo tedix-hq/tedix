@@ -170,158 +170,193 @@ it("shows the project name on a Focus feed row outside the first 100 projects", 
 	}
 });
 
-it("walks past a page without Tedis and removes the control at the Work history boundary", async () => {
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false, retry: false } },
-	});
-	const sunday = { id: "sunday", at: "2026-12-27T14:00:00Z" };
-	const saturday = { id: "saturday", at: "2026-12-26T14:00:00Z" };
-	const event = (
-		id: string,
-		at: string,
-		authorType: "tedi" | "user",
-		body: string,
-	): WorkActivityEvent => ({
-		id,
-		createdAt: at,
-		authorType,
-		body,
-		authorId: authorType,
-		agentSession: null,
-		agentHarness: null,
-		settlement: null,
-		eventType: "comment",
-		workItemDisposition: "completed",
-		workItemId: id,
-		workItemTitle: "Launch plan",
-	});
+it.each([
+	{ label: "Tedis", author: "tedi", feedActor: "tedis" },
+	{ label: "People", author: "user", feedActor: undefined },
+] as const)(
+	"pages $label to the Work history boundary",
+	async ({ label, author, feedActor }) => {
+		const client = new QueryClient({
+			defaultOptions: {
+				queries: { enabled: false, retry: false, staleTime: Infinity },
+			},
+		});
+		const sunday = { id: "sunday", at: "2026-12-27T14:00:00Z" };
+		const saturday = { id: "saturday", at: "2026-12-26T14:00:00Z" };
+		const event = (
+			id: string,
+			at: string,
+			authorType: "tedi" | "user",
+			body: string,
+		): WorkActivityEvent => ({
+			id,
+			createdAt: at,
+			authorType,
+			body,
+			authorId: authorType,
+			agentSession: null,
+			agentHarness: null,
+			settlement: null,
+			eventType: "comment",
+			workItemDisposition: "completed",
+			workItemId: id,
+			workItemTitle: "Launch plan",
+		});
 
-	const firstPage = {
-		events: [event(sunday.id, sunday.at, "tedi", "Reviewed the Sunday plan.")],
-		nextCursor: sunday,
-		truncated: true,
-	};
-	client.setQueryData(workHistory.queryKey, {
-		pages: [firstPage],
-		pageParams: [undefined],
-	});
-	client.setQueryData(resultHistory.queryKey, {
-		pages: [{ data: [], nextCursor: null, hasMore: false }],
-		pageParams: [undefined],
-	});
-	client.setQueryData(userPreferencesQueryOptions().queryKey, {
-		preferences: DEFAULT_OS_USER_PREFERENCES,
-		revision: 0,
-		source: "default",
-		updatedAt: null,
-	});
-	client.setQueryData(
-		osQuery.learningFeedback.model.queryOptions({ input: {} }).queryKey,
-		{
-			config: DecisionLearningConfigSchema.parse({ enabled: false }),
-			asOf: sunday.at,
-			weights: {
-				personal: [],
-				organization: [],
-				time: [],
-				urgency: [],
-				priority: [],
-				usefulness: [],
-			},
-			preferences: [],
-			readiness: [],
-			lessons: [],
-			eventCount: 0,
-			receipts: [],
-		},
-	);
-	client.setQueryData(
-		osQuery.learningFeedback.listInteractions.queryOptions({
-			input: {
-				scopeKind: "personal",
-				limit: 200,
-				surfaces: FOCUS_HISTORY_SURFACES,
-			},
-		}).queryKey,
-		{ events: [] },
-	);
-	const emptyInbox = {
-		data: [],
-		nextCursor: null,
-		hasMore: false,
-		observedAt: sunday.at,
-	};
-	client.setQueryData(firstDecisionPageOptions().queryKey, emptyInbox);
-	client.setQueryData(decisionWorkApprovalsOptions().queryKey, emptyInbox);
-	client.setQueryData(pendingApprovalsQueryOptions().queryKey, {
-		data: [],
-		pagination: { hasMore: true, limit: 100, offset: 0, total: 101 },
-	});
-	const refresh = Promise.withResolvers<typeof firstPage>();
-	listActivity
-		.mockReset()
-		.mockReturnValueOnce(refresh.promise)
-		.mockResolvedValueOnce({
+		const workPages = activityWorkPagesQueryOptions(
+			undefined,
+			config.pageSize,
+			feedActor,
+		);
+		const resultPages = activityResultPagesQueryOptions(
+			undefined,
+			config.pageSize,
+			feedActor,
+		);
+		const firstPage = {
 			events: [
-				event(saturday.id, saturday.at, "user", "Reviewed the Saturday plan."),
+				event(sunday.id, sunday.at, author, "Reviewed the Sunday plan."),
 			],
-			nextCursor: saturday,
-		})
-		.mockResolvedValueOnce({
+			nextCursor: sunday,
+			truncated: true,
+		};
+		client.setQueryData(workPages.queryKey, {
+			pages: [firstPage],
+			pageParams: [undefined],
+		});
+		client.setQueryData(resultPages.queryKey, {
+			pages: [{ data: [], nextCursor: null, hasMore: false }],
+			pageParams: [undefined],
+		});
+		client.setQueryData(userPreferencesQueryOptions().queryKey, {
+			preferences: DEFAULT_OS_USER_PREFERENCES,
+			revision: 0,
+			source: "default",
+			updatedAt: null,
+		});
+		client.setQueryData(
+			osQuery.learningFeedback.model.queryOptions({ input: {} }).queryKey,
+			{
+				config: DecisionLearningConfigSchema.parse({ enabled: false }),
+				asOf: sunday.at,
+				weights: {
+					personal: [],
+					organization: [],
+					time: [],
+					urgency: [],
+					priority: [],
+					usefulness: [],
+				},
+				preferences: [],
+				readiness: [],
+				lessons: [],
+				eventCount: 0,
+				receipts: [],
+			},
+		);
+		client.setQueryData(
+			osQuery.learningFeedback.listInteractions.queryOptions({
+				input: {
+					scopeKind: "personal",
+					limit: 200,
+					surfaces: FOCUS_HISTORY_SURFACES,
+				},
+			}).queryKey,
+			{ events: [] },
+		);
+		const emptyInbox = {
+			data: [],
+			nextCursor: null,
+			hasMore: false,
+			observedAt: sunday.at,
+		};
+		client.setQueryData(firstDecisionPageOptions().queryKey, emptyInbox);
+		client.setQueryData(decisionWorkApprovalsOptions().queryKey, emptyInbox);
+		client.setQueryData(pendingApprovalsQueryOptions().queryKey, {
+			data: [],
+			pagination: { hasMore: true, limit: 100, offset: 0, total: 101 },
+		});
+		const refresh = Promise.withResolvers<typeof firstPage>();
+		listActivity.mockReset().mockReturnValueOnce(refresh.promise);
+		if (!feedActor)
+			listActivity.mockResolvedValueOnce({
+				events: [
+					event(
+						saturday.id,
+						saturday.at,
+						"tedi",
+						"Reviewed the Saturday plan.",
+					),
+				],
+				nextCursor: saturday,
+			});
+		listActivity.mockResolvedValueOnce({
 			events: [
 				event(
 					"friday",
 					"2026-12-25T14:00:00Z",
-					"tedi",
+					author,
 					"Reviewed the Friday plan.",
 				),
 			],
 			nextCursor: null,
 		});
 
-	const host = document.createElement("div");
-	const root = createRoot(host);
-	const button = (label: string) =>
-		[...host.querySelectorAll("button")].find(
-			(node) => node.textContent === label,
-		);
-	try {
-		await act(async () =>
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		const render = (day?: string) =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<FocusFeed config={config} navigation={{ showRunningNow: false }} />
+					<FocusFeed
+						config={config}
+						navigation={{ day, showRunningNow: false }}
+					/>
 				</QueryClientProvider>,
-			),
-		);
-		await act(async () => button("Feed options")!.click());
-		await act(async () => button("Tedis")!.click());
-		expect(host.textContent).toContain("Reviewed the Sunday plan.");
-		await act(async () => {
-			void client.fetchInfiniteQuery(workHistory);
-		});
-		const earlier = button("Load earlier activity")!;
-		expect(earlier.disabled).toBe(false);
-		await act(async () => earlier.click());
-		expect(earlier.disabled).toBe(true);
-		expect(host.textContent).toContain("Looking for earlier activity");
-		expect(listActivity).toHaveBeenCalledTimes(1);
-		await act(async () => refresh.resolve(firstPage));
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(host.textContent).toContain("Reviewed the Friday plan.");
-			expect(host.textContent).toContain(
-				"You’ve reached the start of Work activity.",
 			);
-			expect(button("Load earlier activity")).toBeUndefined();
-		});
-		expect(host.textContent).not.toContain("Reviewed the Saturday plan.");
-		expect(listActivity.mock.calls.map(([input]) => input.cursor)).toEqual([
-			undefined,
-			sunday,
-			saturday,
-		]);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-	}
-});
+		const button = (label: string) =>
+			[...host.querySelectorAll("button")].find(
+				(node) => node.textContent === label,
+			);
+		try {
+			await act(async () => render());
+			await act(async () => button("Feed options")!.click());
+			await act(async () => button(label)!.click());
+			expect(host.textContent).toContain("Reviewed the Sunday plan.");
+			await act(async () => {
+				void client.fetchInfiniteQuery({ ...workPages, staleTime: 0 });
+			});
+			const earlier = button("Load earlier activity")!;
+			expect(earlier.disabled).toBe(false);
+			await act(async () => earlier.click());
+			expect(earlier.disabled).toBe(true);
+			expect(host.textContent).toContain("Looking for earlier activity");
+			expect(listActivity).toHaveBeenCalledTimes(1);
+			await act(async () => refresh.resolve(firstPage));
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(host.textContent).toContain("Reviewed the Friday plan.");
+				expect(host.textContent).toContain(
+					"You’ve reached the start of Work activity.",
+				);
+				expect(button("Load earlier activity")).toBeUndefined();
+			});
+			expect(host.textContent).not.toContain("Reviewed the Saturday plan.");
+			expect(listActivity.mock.calls.map(([input]) => input)).toEqual(
+				[undefined, sunday, ...(!feedActor ? [saturday] : [])].map(
+					(cursor) => ({
+						projectId: undefined,
+						limit: feedActor ? 100 : config.pageSize,
+						cursor,
+						feedActor,
+					}),
+				),
+			);
+			await act(async () => render("2026-12-26"));
+			expect(host.textContent).toContain("No updates match");
+			expect(host.textContent).not.toContain("Reviewed the Friday plan.");
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+		}
+	},
+);

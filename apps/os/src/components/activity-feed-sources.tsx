@@ -26,13 +26,17 @@ export interface FeedSourceState {
 
 /** Each reader retains its own canonical cursor; rank never becomes a pagination cursor. */
 export function ActivityFeedSources({
+	sourceId,
 	projectId,
 	pageSize,
+	feedActor,
 	request,
 	onUpdate,
 }: {
+	sourceId: string;
 	projectId?: string;
 	pageSize: number;
+	feedActor?: "tedis";
 	request: number;
 	onUpdate: (projectId: string, state: FeedSourceState) => void;
 }) {
@@ -40,11 +44,11 @@ export function ActivityFeedSources({
 	const context = useQuery(operationalContextQueryOptions());
 	const names = useWorkPrincipalNames(context.data?.organization.id);
 	const work = useInfiniteQuery({
-		...activityWorkPagesQueryOptions(projectId, pageSize),
+		...activityWorkPagesQueryOptions(projectId, pageSize, feedActor),
 		...workRefreshOptions,
 	});
 	const results = useInfiniteQuery({
-		...activityResultPagesQueryOptions(projectId, pageSize),
+		...activityResultPagesQueryOptions(projectId, pageSize, feedActor),
 		...workRefreshOptions,
 	});
 	const items = useMemo(
@@ -90,14 +94,14 @@ export function ActivityFeedSources({
 			: undefined;
 	useEffect(
 		() =>
-			onUpdate(projectId ?? "organization", {
+			onUpdate(sourceId, {
 				items,
 				loading,
 				failed,
 				more,
 				settledRequest,
 			}),
-		[projectId, items, loading, failed, more, settledRequest, onUpdate],
+		[sourceId, items, loading, failed, more, settledRequest, onUpdate],
 	);
 	useEffect(() => {
 		// A live refresh must finish before it is safe to advance its cursor.

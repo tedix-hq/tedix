@@ -246,6 +246,7 @@ export const listActivityProcedure = authOs.listActivity.handler(
 			projectId: input.projectId,
 			objectiveId: input.objectiveId,
 			eventTypes: input.eventTypes,
+			feedActor: input.feedActor,
 			limit: input.limit,
 		});
 		const origin =

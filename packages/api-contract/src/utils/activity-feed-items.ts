@@ -1,5 +1,8 @@
 import type * as z from "zod";
-import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";
+import {
+	HIDDEN_WORK_FEED_EVENTS,
+	type WorkActivityEvent,
+} from "@tedix/api-contract/schemas/work-activity";
 import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import {
 	DeckCurationStateSchema,
@@ -98,12 +101,7 @@ export function workFeedItems(
 	const actors: Record<string, string> = copy.actors;
 	const workEvents: Record<string, string> = copy.workEvents;
 	return events
-		.filter(
-			(e) =>
-				!/heartbeat|lease.renewed|^attempt\.(settled|finished)$/.test(
-					e.eventType,
-				),
-		)
+		.filter((e) => !HIDDEN_WORK_FEED_EVENTS.test(e.eventType))
 		.map((e) => ({
 			...base(`work:${e.id}`, e.createdAt, projectId, e.workItemId),
 			...(e.delegationFyi
