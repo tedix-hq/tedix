@@ -166,12 +166,36 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 			);
 			return { items: [], fileCount: files.size };
 		}
-		return {
-			items: await listOsOutputFolders(queryDb(context), {
-				organizationId: workspace.organizationId,
-				workspaceId: workspace.id,
-			}),
+		const scope = {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
 		};
+		if (!input.activeOnly)
+			return { items: await listOsOutputFolders(queryDb(context), scope) };
+
+		const files = await getWorkspaceOutputRuntime().outputQuery(scope, {
+			op: "listSummaries",
+			options: { status: "active", inFolders: true, includeSources: true },
+		});
+		const access = new Map<string | null, Promise<boolean>>();
+		const paths = new Set<string>();
+		for (const { folderPath, accessEnvelope } of files) {
+			if (!folderPath || paths.has(folderPath)) continue;
+			let allowed = access.get(accessEnvelope);
+			if (!allowed) {
+				allowed = canReadDerivedRevision(context, {
+					organizationId: scope.organizationId,
+					accessEnvelope,
+				});
+				access.set(accessEnvelope, allowed);
+			}
+			if (!(await allowed)) continue;
+			for (let path = folderPath; path && !paths.has(path);) {
+				paths.add(path);
+				path = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+			}
+		}
+		return { items: [...paths].sort() };
 	},
 );
 

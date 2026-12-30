@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { shareStatus } from "@/components/share-status";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -30,6 +31,7 @@ import {
 	type CSSProperties,
 	type MouseEvent,
 	type ReactElement,
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -137,6 +139,7 @@ export type WorkspaceOutputsListProps = {
 	now?: Date;
 	/** With a workspace, each row offers Open, Rename and Archive. */
 	workspaceId?: string;
+	requestedFolder?: string;
 	canRename?: boolean;
 	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
 	emptyActions?: ReactElement;
@@ -202,6 +205,7 @@ export function WorkspaceOutputsList({
 	railed = false,
 	now,
 	workspaceId,
+	requestedFolder,
 	canRename,
 	onMoved,
 	emptyActions,
@@ -231,6 +235,27 @@ export function WorkspaceOutputsList({
 			return next;
 		});
 	const [query, setQuery] = useState("");
+	useEffect(() => {
+		if (!requestedFolder) return;
+		setQuery("");
+		anchor.current = null;
+		setSelecting(false);
+		setSelection(new Set());
+		setCollapsed(
+			(current) =>
+				new Set(
+					[...current].filter(
+						(path) => !isInOutputFolder(requestedFolder, path),
+					),
+				),
+		);
+	}, [requestedFolder]);
+	const scrollToFolder = useCallback((row: HTMLLIElement | null) => {
+		if (row)
+			requestAnimationFrame(() => {
+				if (row.isConnected) row.scrollIntoView({ block: "start" });
+			});
+	}, []);
 	const searchable = !railed && items.length > SEARCHABLE_FILES;
 	const words = searchable
 		? query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -473,7 +498,11 @@ export function WorkspaceOutputsList({
 		folder: WorkspaceOutputsFolder,
 		depth: number,
 	): ReactElement => (
-		<li key={`folder:${folder.path}`} aria-label={`Folder ${folder.path}`}>
+		<li
+			key={`folder:${folder.path}`}
+			aria-label={`Folder ${folder.path}`}
+			ref={folder.path === requestedFolder ? scrollToFolder : undefined}
+		>
 			<WorkspaceFolderRow
 				workspaceId={workspaceId!}
 				path={folder.path}

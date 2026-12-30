@@ -30,6 +30,7 @@ import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
+import { getWorkspaceOutputRuntime } from "./workspace-output-storage-runtime";
 
 export function mapOsOutputRow(row: OsOutputRow): OsOutput {
 	if (!row.currentRevisionId) {
@@ -263,16 +264,41 @@ export async function buildOsOutputLibrary(
 						} as const)
 					: ({ kind: "metadata" } as const),
 			});
-			if (items.length > params.limit)
-				return {
-					items: items.slice(0, params.limit),
-					truncated: true,
-					...(makers ? { makers } : {}),
-				};
+			if (items.length > params.limit) break;
 		}
-		if (indexed.length < pageSize) break;
+		if (items.length > params.limit || indexed.length < pageSize) break;
 		const last = indexed[indexed.length - 1]!.index;
 		before = { updatedAt: last.updatedAt, outputId: last.outputId };
 	} while (true);
-	return { items, truncated: false, ...(makers ? { makers } : {}) };
+	const truncated = items.length > params.limit;
+	if (truncated) items.pop();
+
+	// The index has already applied workspace visibility. Read current paths
+	// only for the returned files, without republishing existing index rows.
+	const byWorkspace = new Map<string, OsOutput[]>();
+	for (const { output, workspace, preview } of items) {
+		if (!workspace || preview.kind === "unavailable") continue;
+		const files = byWorkspace.get(workspace.id) ?? [];
+		files.push(output);
+		byWorkspace.set(workspace.id, files);
+	}
+	const workspaces = [...byWorkspace];
+	for (let start = 0; start < workspaces.length; start += 8) {
+		await Promise.all(
+			workspaces.slice(start, start + 8).map(async ([workspaceId, files]) => {
+				const rows = await getWorkspaceOutputRuntime().outputQuery(
+					{ organizationId: params.organizationId, workspaceId },
+					{
+						op: "listSummaries",
+						options: { outputIds: files.map(({ id }) => id) },
+					},
+				);
+				const paths = new Map(
+					rows.map(({ id, folderPath }) => [id, folderPath]),
+				);
+				for (const file of files) file.folderPath = paths.get(file.id) ?? null;
+			}),
+		);
+	}
+	return { items, truncated, ...(makers ? { makers } : {}) };
 }

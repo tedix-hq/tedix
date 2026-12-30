@@ -1,3 +1,4 @@
+import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { optionalUuidSearchParam } from "@/lib/route-params";
 import { parseCommentPassage, parseOutputPassage } from "./output-passage";
 import type { CarriedAnswerSearch } from "./carried-answer";
@@ -61,6 +62,7 @@ export type CanvasSearch = {
 	workpieces?: string;
 	view?: CanvasWorkpieceMode;
 	pane?: CanvasMobilePane;
+	folder?: string;
 	/** The Work panel's view when it is not List, so a Timeline can be linked. */
 	workView?: CanvasWorkView;
 	/** The one linked project the Work panel shows. */
@@ -294,6 +296,7 @@ export function validateWorkspaceSearch(
 		extra === undefined;
 	const workpiece = canvasDocFromSearch(search.workpiece);
 	const workpieces = canvasDocsFromSearch(search.workpieces);
+	const pane = enumSearchParam(search.pane, CANVAS_MOBILE_PANES);
 	const focus =
 		search.focus === true || search.focus === "true" || search.focus === "1";
 	return {
@@ -310,7 +313,10 @@ export function validateWorkspaceSearch(
 			: {}),
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),
-		pane: enumSearchParam(search.pane, CANVAS_MOBILE_PANES),
+		pane,
+		...(pane === "files" && {
+			folder: OsOutputFolderPathSchema.safeParse(search.folder).data,
+		}),
 		workView: enumSearchParam(search.workView, CANVAS_WORK_VIEWS),
 		workProject: optionalUuidSearchParam(search.workProject),
 		focus: focus ? true : undefined,

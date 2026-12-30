@@ -195,7 +195,10 @@ export function OsCommandPaletteContent({
 														fuzzyTitle={item.fuzzyTitle}
 													/>
 												</div>
-												<div className="type-tedix-caption truncate text-kumo-subtle">
+												<div
+													className="type-tedix-caption truncate text-kumo-subtle"
+													title={subtitle}
+												>
 													<Highlighted text={subtitle} query={searchQuery} />
 												</div>
 											</div>

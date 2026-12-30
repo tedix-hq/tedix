@@ -122,7 +122,12 @@ export interface ListOsOutputsOptions {
 export type ListWorkspaceOutputSummariesOptions = Pick<
 	ListOsOutputsOptions,
 	"status"
-> & { includeSources?: boolean; folderPath?: string };
+> & {
+	includeSources?: boolean;
+	folderPath?: string;
+	inFolders?: boolean;
+	outputIds?: readonly string[];
+};
 
 export type ExpectedActiveOutput = { folderPath: string; revisionId: string };
 
@@ -316,6 +321,12 @@ export function listWorkspaceOutputSummaries(
 				options.status ? eq(osOutputs.status, options.status) : undefined,
 				options.folderPath
 					? folderPathOrDescendant(options.folderPath)
+					: undefined,
+				options.inFolders
+					? sql`${osOutputs.folderPath} is not null`
+					: undefined,
+				options.outputIds
+					? sql`${osOutputs.id} in (select value from json_each(${JSON.stringify(options.outputIds)}))`
 					: undefined,
 				outputFileNotRemoved(),
 			),

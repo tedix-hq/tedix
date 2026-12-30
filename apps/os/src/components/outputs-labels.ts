@@ -123,9 +123,20 @@ export function creatorLabel(item: OsOutputLibraryItem): string {
 
 export function workspaceLabel(item: OsOutputLibraryItem): string {
 	if (!item.workspace) return "Organization output";
+	const location = fileLocationLabel(
+		item.workspace.name,
+		item.output.folderPath,
+	);
 	return item.workspace.status === "archived"
-		? `${item.workspace.name} · Archived workspace`
-		: item.workspace.name;
+		? `${location} · Archived workspace`
+		: location;
+}
+
+export function fileLocationLabel(
+	workspaceName: string,
+	folderPath?: string | null,
+) {
+	return folderPath ? `${workspaceName} · ${folderPath}` : workspaceName;
 }
 
 export function outputMetric(preview: OsOutputLibraryPreview): string {

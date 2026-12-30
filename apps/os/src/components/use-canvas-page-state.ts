@@ -1,6 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	canvasDocFromSearch,
 	canvasDocsFromSearch,
@@ -50,11 +57,20 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		requestedFocus,
 		requestedConversation,
 	});
+	const { setOutputsPanelExpanded } = layout;
 	const stage = useCanvasStageState(
 		requestedWorkspaceId,
 		requestedDoc,
 		requestedView,
 	);
+	const closePreviewForFolder = useEffectEvent(() =>
+		stage.closeStagedPreview?.(),
+	);
+	useEffect(() => {
+		if (!canvasSearch.folder) return;
+		closePreviewForFolder();
+		setOutputsPanelExpanded(true);
+	}, [requestedWorkspaceId, canvasSearch.folder, setOutputsPanelExpanded]);
 	const chatState = useCanvasChatState(requestedConversation);
 	const visitedWorkspaceRef = useRef<string | null>(null);
 

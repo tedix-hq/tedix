@@ -223,6 +223,62 @@ describe("outputs", () => {
 		});
 	});
 
+	it("shows current folder paths in library searches and only lists folders in an openable workspace", async () => {
+		await c.env.engine.exec(`
+			UPDATE organization_members SET role = 'owner' WHERE id = 'member-1';
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status)
+			VALUES ('member-2', 'org-1', 'user-2', 'reader@example.test', 'Reader', 'member', 'active');
+		`);
+		const member = workspaceClient({
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				sub: "user-2",
+				userId: "user-2",
+			}),
+		});
+		const { workspace: reference } = await c.org1.workspaces.create({
+			name: "Reference",
+			visibility: "org",
+		});
+		const { workspace: privateWorkspace } = await c.org1.workspaces.create({
+			name: "Private",
+			visibility: "private",
+		});
+		const outputs = c.org1.outputs;
+		for (const [workspaceId, folderPath] of [
+			[reference.id, "Handbook/Safety"],
+			[reference.id, "Handbook/Travel"],
+			[privateWorkspace.id, "Private Handbook"],
+		] as const) {
+			const { output } = await outputs.create({
+				workspaceId,
+				kind: "document",
+				title: "Checklist",
+			});
+			await outputs.setFolder({ outputId: output.id, folderPath });
+		}
+		expect(
+			await member.outputs.listFolders({
+				workspaceId: reference.id,
+				activeOnly: true,
+			}),
+		).toEqual({ items: ["Handbook", "Handbook/Safety", "Handbook/Travel"] });
+		await expect(
+			member.outputs.listFolders({
+				workspaceId: privateWorkspace.id,
+				activeOnly: true,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		for (const search of [undefined, "Checklist"]) {
+			const { items } = await member.outputs.library({ search });
+			expect(items.map(({ output }) => output.folderPath).sort()).toEqual([
+				"Handbook/Safety",
+				"Handbook/Travel",
+			]);
+		}
+	});
+
 	it("lets a named tedi move files into a folder, archive a subtree, and restore it", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const otherWorkspace = await c.org2.workspaces.create({

@@ -455,6 +455,7 @@ export function useCanvasDocuments({
 						canAuthorWorkspace,
 						workspaceId,
 						expanded: narrow || outputsPanelExpanded,
+						requestedFolder: canvasSearch.folder,
 						canvasView:
 							canvasView === "library" ||
 							canvasView === "work" ||

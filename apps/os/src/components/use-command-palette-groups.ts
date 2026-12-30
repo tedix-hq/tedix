@@ -1,6 +1,7 @@
 import {
 	AppWindow,
 	ChatCircle,
+	FolderOpen,
 	GearSix,
 	Keyboard,
 	Lightning,
@@ -16,6 +17,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
+import { fileLocationLabel } from "@/components/outputs-labels";
 import {
 	CONVERSATION_TITLE_FALLBACK,
 	conversationActivityAt,
@@ -40,7 +43,7 @@ import type {
 import type { useCommandPaletteSources } from "@/components/use-command-palette-sources";
 import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
 import { signOut } from "@/lib/sign-out-cleanup";
-import { canvasDocKey } from "@/lib/canvas-search";
+import { canvasDocKey, validateWorkspaceSearch } from "@/lib/canvas-search";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsLocale } from "@/lib/use-os-locale";
@@ -89,6 +92,7 @@ export function useCommandPaletteGroups({
 		commandsOnly,
 		decisions,
 		facts,
+		folders,
 		foundApps,
 		sharesReceived,
 		foundSkills,
@@ -171,7 +175,10 @@ export function useCommandPaletteGroups({
 						id: `output-${output.id}`,
 						title: output.title,
 						description: FILE_KINDS[output.kind],
-						target: currentWorkspaceName,
+						target: fileLocationLabel(
+							currentWorkspaceName ?? "Workspace",
+							output.folderPath,
+						),
 						icon: Stack,
 						fuzzyTitle: true,
 						run: () =>
@@ -199,7 +206,9 @@ export function useCommandPaletteGroups({
 				description: match
 					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : "Doc"} · ${match.snippet}`
 					: `${FILE_KINDS[output.kind]}${item.cellLocation ? " · found in a cell" : ""}`,
-				target: target.kind === "workspace" ? item.workspace?.name : undefined,
+				target: item.workspace
+					? fileLocationLabel(item.workspace.name, output.folderPath)
+					: undefined,
 				icon: Stack,
 				serverMatch: filesSearched,
 				run: () => {
@@ -246,10 +255,8 @@ export function useCommandPaletteGroups({
 		for (const share of lookupReady && canSearchNames
 			? (sharesReceived.data?.items ?? [])
 			: []) {
-			const id =
-				share.resourceType === "folder"
-					? `folder-${share.id}`
-					: `output-${share.resourceId}`;
+			if (share.resourceType === "folder") continue;
+			const id = `output-${share.resourceId}`;
 			if (outputCommands.some((command) => command.id === id)) continue;
 			const type = sharedItemType(share);
 			outputCommands.push({
@@ -265,6 +272,29 @@ export function useCommandPaletteGroups({
 				run: () => void navigate({ href: share.path }),
 			});
 		}
+		const folderCommands: PaletteCommand[] = folders.map(
+			({ workspace, path }) => ({
+				id: `workspace-folder:${workspace.id}:${path}`,
+				title: outputFolderName(path),
+				target: fileLocationLabel(workspace.name, path),
+				description: "Folder",
+				searchContext: path,
+				icon: FolderOpen,
+				run: () =>
+					void navigate({
+						to: "/workspace/$workspaceId",
+						params: { workspaceId: workspace.id },
+						search: (previous) => ({
+							...(workspace.id === currentWorkspaceId
+								? validateWorkspaceSearch(previous)
+								: {}),
+							focus: undefined,
+							pane: "files",
+							folder: path,
+						}),
+					}),
+			}),
+		);
 		const workspaceAppItems =
 			workspaceApps.data?.pages.flatMap((page) => page.items) ?? [];
 		const fileEditorIds = new Set(
@@ -603,6 +633,7 @@ export function useCommandPaletteGroups({
 				label: OS_COPY.navigation.outputs,
 				items: outputCommands,
 			},
+			{ id: "folders", label: "Folders", items: folderCommands },
 			{ id: "apps", label: "Apps", items: appCommands },
 			{
 				id: "workspace-apps",
@@ -630,6 +661,7 @@ export function useCommandPaletteGroups({
 		currentWorkspaceId,
 		decisions.data,
 		facts.data,
+		folders,
 		foundApps.data,
 		sharesReceived.data,
 		foundSkills.data,

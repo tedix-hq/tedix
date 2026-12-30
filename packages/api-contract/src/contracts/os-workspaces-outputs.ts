@@ -427,6 +427,12 @@ export const outputsContract = oc.router({
 				path: OsOutputFolderPathSchema.optional().describe(
 					"Count active files in this folder and its subfolders",
 				),
+				activeOnly: z
+					.boolean()
+					.optional()
+					.describe(
+						"List folders containing active files the caller can open, including ancestor folders",
+					),
 			}),
 		)
 		.output(

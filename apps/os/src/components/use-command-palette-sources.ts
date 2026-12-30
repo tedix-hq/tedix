@@ -1,4 +1,4 @@
-import { searchWords } from "@tedix/api-contract/utils/search-words";
+import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -25,6 +25,7 @@ import {
 	commandPaletteWorkspacesQueryOptions,
 	sharesReceivedQueryOptions,
 	workspaceAppSearchQueryOptions,
+	workspaceOutputFoldersQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
@@ -90,6 +91,23 @@ export function useCommandPaletteSources({
 		staleTime: 30_000,
 	});
 	useLoadPalettePages(open, workspaces);
+	const folderWorkspaces =
+		open && canSearchWork && !workspaces.isError
+			? (workspaces.data?.pages.flatMap((page) => page.items) ?? [])
+			: [];
+	const workspaceFolders = useQueries({
+		queries: folderWorkspaces.map(({ id }) =>
+			workspaceOutputFoldersQueryOptions(id, true),
+		),
+	});
+	const folders = folderWorkspaces.flatMap((workspace, index) => {
+		const result = workspaceFolders[index];
+		return result?.isSuccess && !result.isFetching
+			? result.data.items
+					.filter((path) => hasWords(path, lookupText))
+					.map((path) => ({ workspace, path }))
+			: [];
+	});
 	const outputs = useQuery({
 		...commandPaletteOutputLibraryQueryOptions(
 			PALETTE_LIST_LIMIT,
@@ -290,6 +308,10 @@ export function useCommandPaletteSources({
 	const searchingNames = lookupReady && canSearchNames;
 	const resources = [
 		{ label: "Workspaces", query: workspaces },
+		...workspaceFolders.map((query, index) => ({
+			label: `Folders in ${folderWorkspaces[index]?.name ?? "workspace"}`,
+			query,
+		})),
 		{
 			label: OS_COPY.navigation.outputs,
 			query: currentWorkspaceId ? workspaceOutputs : outputs,
@@ -344,6 +366,7 @@ export function useCommandPaletteSources({
 	const loadingResources =
 		!commandsOnly &&
 		((canSearchWork && !lookupReady) ||
+			(canSearchWork && workspaces.hasNextPage && !workspaces.isError) ||
 			resources.some(({ query }) => query.isPending) ||
 			(searchingWorkspace &&
 				[workspaceOutputs, workspaceApps].some(
@@ -393,6 +416,7 @@ export function useCommandPaletteSources({
 		isWorkId,
 		workspaces,
 		outputs,
+		folders,
 		apps,
 		foundApps,
 		sharesReceived,

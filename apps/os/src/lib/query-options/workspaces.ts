@@ -158,9 +158,12 @@ export const canvasOutputsQueryOptions = (workspaceId: string) => {
 };
 
 /** Folder paths in use in a workspace's file list, for the folder picker. */
-export const workspaceOutputFoldersQueryOptions = (workspaceId: string) =>
+export const workspaceOutputFoldersQueryOptions = (
+	workspaceId: string,
+	activeOnly?: true,
+) =>
 	osQuery.osWorkspaces.outputs.listFolders.queryOptions({
-		input: { workspaceId },
+		input: { workspaceId, ...(activeOnly && { activeOnly }) },
 	});
 
 export const workspaceResourcesQueryOptions = (

@@ -178,6 +178,7 @@ export function OutputsPage() {
 		[
 			item.output.title,
 			item.workspace?.name ?? "",
+			item.output.folderPath ?? "",
 			creatorLabel(item),
 			item.output.kind,
 			fileType(item).label,
