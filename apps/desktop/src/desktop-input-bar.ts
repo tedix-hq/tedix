@@ -131,8 +131,8 @@ export function createDesktopInputBar({
 	}
 
 	/**
-	 * Starts a new chat in the Tedix window with `text`: opens a new chat,
-	 * waits for its message field, fills it in and sends it. When the page
+	 * Starts a new chat in the Tedix window with `text`: opens a new chat and
+	 * hands the text to its message box, which sends it. When the page
 	 * cannot send yet, the text stays in the field for the person to send.
 	 * Any outcome but `sent` or `filled` leaves the text with the bar.
 	 */
@@ -158,29 +158,13 @@ export function createDesktopInputBar({
 		const outcome: NewChatOutcome = await view.webContents
 			.executeJavaScript(
 				`(async (text) => {
-					const wait = () => new Promise((resolve) => setTimeout(resolve, 200));
+					// The page's message box answers the event, whatever editor it shows.
 					for (let tries = 0; tries < 75; tries++) {
 						if (location.pathname === "/login") return "sign-in";
-						// The chat with a picked tedi and the workspace chat name their field differently.
-						const field = document.querySelector('textarea[aria-label^="Message"]');
-						if (field && !field.readOnly) {
-							if (${draftOnly} && field.value) return "no message field";
-							const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-							set.call(field, text);
-							field.dispatchEvent(new Event("input", { bubbles: true }));
-							field.focus();
-							if (${draftOnly}) return "filled";
-							for (let waited = 0; waited < 25; waited++) {
-								await wait();
-								const send = field.closest("form")?.querySelector('button[type="submit"]');
-								if (send && !send.disabled) {
-									send.click();
-									return "sent";
-								}
-							}
-							return "filled";
-						}
-						await wait();
+						const detail = { text, draftOnly: ${draftOnly} };
+						const event = new CustomEvent("tedix:new-chat", { detail, cancelable: true });
+						if (!window.dispatchEvent(event)) return await detail.outcome;
+						await new Promise((resolve) => setTimeout(resolve, 200));
 					}
 					return "no message field";
 				})(${JSON.stringify(text)})`,
