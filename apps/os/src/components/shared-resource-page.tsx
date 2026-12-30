@@ -343,7 +343,10 @@ export function SharedResourceView({
 					: "flex min-h-dvh w-full flex-col gap-3 px-3 py-3 sm:px-6 sm:py-4 lg:h-dvh lg:overflow-hidden"
 			}
 		>
-			<header className="flex shrink-0 flex-wrap items-start gap-3 border-b border-kumo-line pb-3">
+			<header
+				className="flex shrink-0 flex-wrap items-start gap-3 border-b border-kumo-line pb-3"
+				data-share-page-header={embedded ? undefined : ""}
+			>
 				{back && !embedded ? (
 					<Button
 						aria-label="Back"

@@ -1409,6 +1409,15 @@ html:has(.canvas-route-shell) {
 	padding-left: calc(var(--desktop-window-buttons) - 56px);
 }
 
+/*
+ * A shared file or app opens without the shell, so its own header (Back
+ * arrow, organization mark) starts after the buttons. The page's side
+ * padding is at least 0.75rem.
+ */
+:root[data-desktop-app] [data-share-page-header] {
+	padding-left: calc(var(--desktop-window-buttons) - 0.75rem);
+}
+
 /* Settings controls sit below the native title bar in the Desktop overlay. */
 :root[data-desktop-app] .topbar[data-settings-header] {
 	height: 92px;
