@@ -4,6 +4,10 @@ import {
 	isFormulaCell,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/workbook-literals";
+import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
+
+/** An address written out in the formula; one built from cells could show a hidden value. */
+const WRITTEN_LINK = /^=\s*HYPERLINK\s*\(\s*"(?:[^"]|"")*"\s*[,)]/i;
 
 export function sharedSheetContent(workbook: OsWorkbook) {
 	const visibility = workbook.sheets.map((sheet) => ({
@@ -39,7 +43,12 @@ export function sharedSheetContent(workbook: OsWorkbook) {
 							if (!cell || columns.has(column)) return null;
 							// Keep the displayed result without sending its formula or dependencies.
 							if (!isFormulaCell(cell)) return cell;
+							const link =
+								cell.link !== undefined || WRITTEN_LINK.test(cell.input)
+									? workbookCellLink(cell)
+									: undefined;
 							return {
+								...(link ? { link } : {}),
 								input: cell.value === null ? "" : String(cell.value),
 								value: cell.value,
 								format:

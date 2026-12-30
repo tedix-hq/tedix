@@ -365,7 +365,7 @@ export function WorkbookView({
 															{internal ? (
 																<Button
 																	variant="ghost"
-																	className="h-auto p-0 text-inherit underline"
+																	className="h-auto p-0 text-[length:inherit] font-[inherit] text-kumo-link underline"
 																	title={target}
 																	onClick={() => {
 																		openSheet(internal.sheetId);

@@ -492,6 +492,21 @@ describe("xlsx export", () => {
 		const reader = sharedSheetContent(calculated);
 		expect(JSON.stringify(reader)).not.toMatch(/Private|Closed|SUM/);
 		expect(reader.workbook.sheets[0]?.rows[0]?.[0]?.value).toBe(30);
+		const linked = structuredClone(calculated);
+		const url = "https://example.com/";
+		const cell = { value: "Offer", formulaLink: `${url}hidden` };
+		linked.sheets[0]!.rows[0]![0] = {
+			...cell,
+			formulaLink: url,
+			input: `=HYPERLINK("${url}","Offer")`,
+		};
+		linked.sheets[0]!.rows[0]![2] = {
+			...cell,
+			input: `=HYPERLINK("${url}"&B4,"Offer")`,
+		};
+		const links = sharedSheetContent(linked).workbook.sheets[0]?.rows[0];
+		expect(links?.[0]?.link).toBe(url);
+		expect(JSON.stringify(links?.[2])).not.toContain("hidden");
 		const html = renderOsOutputHtml(
 			{ kind: "sheet", title: "Workbook" },
 			{ revision: 1, createdAt: "2026-12-30T00:00:00Z", content: visibleCopy },
