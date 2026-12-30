@@ -8,7 +8,18 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import { Plus } from "@phosphor-icons/react";
+import {
+	Plus,
+	FileText,
+	Table,
+	PresentationChart,
+	SquaresFour,
+	UploadSimple,
+	FolderOpen,
+	FolderPlus,
+	Layout,
+	FilePlus,
+} from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
@@ -100,39 +111,45 @@ export function NewResourceMenu(props: Props) {
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={() => setAppKind("document")}>
-						Doc
+						<FileText size={16} aria-hidden /> Doc
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setAppKind("sheet")}>
-						Sheet
+						<Table size={16} aria-hidden /> Sheet
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setAppKind("presentation")}>
-						Slides
+						<PresentationChart size={16} aria-hidden /> Slides
 					</DropdownMenuItem>
 					{props.workspaceId && (
 						<DropdownMenuItem onClick={() => setStarting(true)}>
-							App
-						</DropdownMenuItem>
-					)}
-					{props.onUpload && (
-						<DropdownMenuItem onClick={props.onUpload}>Upload</DropdownMenuItem>
-					)}
-					{props.onUploadFolder && (
-						<DropdownMenuItem onClick={props.onUploadFolder}>
-							Upload folder
+							<SquaresFour size={16} aria-hidden /> App
 						</DropdownMenuItem>
 					)}
 					{props.onNewFolder && (
 						<DropdownMenuItem onClick={props.onNewFolder}>
-							Folder…
+							<FolderPlus size={16} aria-hidden /> Folder…
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuLinkItem href="/blueprints">
-						Browse templates
-					</DropdownMenuLinkItem>
+					{(props.onUpload || props.onUploadFolder) && (
+						<DropdownMenuSeparator />
+					)}
+					{props.onUpload && (
+						<DropdownMenuItem onClick={props.onUpload}>
+							<UploadSimple size={16} aria-hidden />
+							Upload
+						</DropdownMenuItem>
+					)}
+					{props.onUploadFolder && (
+						<DropdownMenuItem onClick={props.onUploadFolder}>
+							<FolderOpen size={16} aria-hidden /> Upload folder
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => setKind("document")}>
-						Document from a template
+						<FilePlus size={16} aria-hidden /> Document from a template
 					</DropdownMenuItem>
+					<DropdownMenuLinkItem href="/blueprints">
+						<Layout size={16} aria-hidden /> Browse templates
+					</DropdownMenuLinkItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{appKind && (

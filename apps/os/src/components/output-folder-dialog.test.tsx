@@ -204,9 +204,9 @@ it("shows the refusal in the open dialog when every file is refused", async () =
 	}
 });
 
-it.each([390, 1440])(
-	"starts a new folder from Files at %i px",
-	async (width) => {
+it.each([false, true])(
+	"starts a new folder from Files with preselection %s",
+	async (preselected) => {
 		const upload: WorkspaceOutputsPanelItem = {
 			doc: { type: "output", id: "upload" },
 			key: "output:upload",
@@ -216,13 +216,14 @@ it.each([390, 1440])(
 			kindLabel: "PDF",
 			updatedAt: "",
 		};
-		const matchMedia = window.matchMedia.bind(window);
-		const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
-			const result = matchMedia(query);
-			if (query === "(max-width: 819px)")
-				Object.defineProperty(result, "matches", { value: width <= 819 });
-			return result;
-		});
+		const items = [
+			upload,
+			...Array.from({ length: 4 }, (_, i) => ({
+				...upload,
+				outputId: String(i),
+				title: "Notes " + i,
+			})),
+		];
 		outputs.setFolder.mockReset().mockResolvedValue({});
 		const client = new QueryClient();
 		const container = document.createElement("div");
@@ -239,7 +240,7 @@ it.each([390, 1440])(
 		}) {
 			return useWorkspaceOutputsListActions({
 				workspaceId: "workspace-1",
-				items: [upload],
+				items,
 				selectedItems: selected ? [upload] : [],
 				folders: [],
 				newFolderRequest: request,
@@ -257,16 +258,12 @@ it.each([390, 1440])(
 
 		try {
 			await render(0);
-			await render(1);
-			if (width === 1440) {
-				expect(document.querySelector('[role="dialog"]')).toBeNull();
-				await render(2, true);
-			}
+			await render(1, preselected);
 			const dialog = document.querySelector('[role="dialog"]')!;
 			const name = dialog.querySelector<HTMLInputElement>(
 				'input[placeholder="Use / to create subfolders"]',
 			)!;
-			const actionLabel = width === 390 ? "Create folder" : "Move";
+			const actionLabel = !preselected ? "Create folder" : "Move";
 			const create = [...dialog.querySelectorAll("button")].find(
 				(button) => button.textContent === actionLabel,
 			)!;
@@ -277,11 +274,26 @@ it.each([390, 1440])(
 				)!.set!.call(name, "Receipts");
 				name.dispatchEvent(new Event("input", { bubbles: true }));
 			});
-			if (width === 390) {
+			if (!preselected) {
 				expect(create.disabled).toBe(true);
 				await act(async () =>
-					dialog.querySelector<HTMLElement>("label")!.click(),
+					dialog
+						.querySelector<HTMLElement>('[aria-label="Receipt.pdf"]')!
+						.closest("label")!
+						.click(),
 				);
+				const search = dialog.querySelector<HTMLInputElement>(
+					'input[type="search"]',
+				)!;
+				await act(async () => {
+					Object.getOwnPropertyDescriptor(
+						HTMLInputElement.prototype,
+						"value",
+					)!.set!.call(search, "NOTES");
+					search.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+				expect(dialog.textContent).not.toContain("Receipt.pdf");
+				expect(dialog.textContent).toContain("1 selected");
 			}
 			expect(create.disabled).toBe(false);
 			await act(async () => {
@@ -300,7 +312,6 @@ it.each([390, 1440])(
 			await act(async () => root.unmount());
 			client.clear();
 			container.remove();
-			media.mockRestore();
 		}
 	},
 );

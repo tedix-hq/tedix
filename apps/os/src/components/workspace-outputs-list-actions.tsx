@@ -83,7 +83,7 @@ export function useWorkspaceOutputsListActions({
 	const moveToFolder = (item: WorkspaceOutputsPanelItem) =>
 		setFilesToFolder({ items: [item] });
 
-	// A folder needs at least one file. On phones, offer a picker when nothing
+	// A folder needs at least one file. Offer a picker when nothing
 	// is selected so there is no need for modifier keys.
 	const handledFolderRequest = useRef(newFolderRequest);
 	useEffect(() => {
@@ -92,18 +92,13 @@ export function useWorkspaceOutputsListActions({
 		const files = selectedItems.filter((item) => item.outputId);
 		if (files.length) {
 			setFilesToFolder({ items: files, initialTarget: "__new__" });
-		} else if (window.matchMedia("(max-width: 819px)").matches) {
+		} else {
 			const choices = items.filter((item) => item.outputId);
 			if (choices.length) {
 				setFilesToFolder({ items: choices, chooseFiles: true });
 			} else {
 				toast.message("Add a file before creating a folder");
 			}
-		} else {
-			toast.message("Choose the files for the new folder", {
-				description:
-					"Select files with ⌘-click or Shift-click, then choose New › Folder… again. Or use Move to folder… on any file.",
-			});
 		}
 	}, [items, newFolderRequest, selectedItems]);
 

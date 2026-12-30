@@ -13,6 +13,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
+import { SearchInput } from "@/components/kumo/search-input";
 import { Radio } from "@/components/kumo/radio";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -79,6 +80,11 @@ export function MoveToFolderDialog({
 	const [target, setTarget] = useState<string>(initialTarget);
 	const [newFolder, setNewFolder] = useState("");
 	const [pickedIds, setPickedIds] = useState(() => new Set<string>());
+	const [filter, setFilter] = useState("");
+	const query = filter.trim().toLowerCase();
+	const visibleFiles = query
+		? fileOptions.filter(({ title }) => title.toLowerCase().includes(query))
+		: fileOptions;
 	const files = chooseFiles
 		? fileOptions.filter((file) => pickedIds.has(file.outputId))
 		: fileOptions;
@@ -159,13 +165,29 @@ export function MoveToFolderDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{chooseFiles ? (
-					<fieldset className="min-w-0">
+					<fieldset className="min-w-0 space-y-2">
 						<legend className="sr-only">Files to move</legend>
-						<div className="max-h-40 overflow-y-auto">
-							{fileOptions.map(({ outputId, title }) => (
+						{fileOptions.length > 4 && (
+							<SearchInput
+								aria-label="Filter files"
+								placeholder="Filter files by name"
+								value={filter}
+								onChange={(event) => setFilter(event.target.value)}
+							/>
+						)}
+						<Text as="p" role="label" aria-live="polite">
+							{files.length} selected
+						</Text>
+						<div className="max-h-44 overflow-y-auto overscroll-contain rounded-lg border border-kumo-hairline p-1">
+							{!visibleFiles.length && (
+								<Text as="p" role="body" className="p-2">
+									No matching files
+								</Text>
+							)}
+							{visibleFiles.map(({ outputId, title }) => (
 								<label
 									key={outputId}
-									className="flex min-h-11 items-start gap-2 px-1 py-3"
+									className="flex min-h-11 cursor-pointer items-start gap-2 rounded-md px-2 py-3 hover:bg-kumo-tint has-checked:bg-kumo-tint"
 								>
 									<span className="flex h-lh shrink-0 items-center">
 										<Checkbox
