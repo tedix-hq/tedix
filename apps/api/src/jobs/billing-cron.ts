@@ -50,9 +50,8 @@ async function callCostArchiveOrganization(
 }
 
 /**
- * Every two minutes: charge ended calls from their provider log and return the
- * holds of failed and broken-off ones, so credits are not set aside for finished replies. The
- * quarter-hour tick still owns the log cursor and everything it feeds.
+ * Every two minutes: charge ended calls from their provider log and return
+ * holds for confirmed no-charge calls. The quarter-hour tick owns the cursor.
  */
 export async function settleEndedCalls(
 	env: CloudflareEnv,

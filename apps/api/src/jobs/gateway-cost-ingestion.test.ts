@@ -573,10 +573,10 @@ describe("ingestGatewayLogCosts", () => {
 		},
 	);
 
-	it("records ended calls between cursor runs once, and names the holds no charge follows", async () => {
-		vi.spyOn(Date, "now").mockReturnValue(
-			Date.parse("2026-09-20T00:05:00.000Z"),
-		);
+	it("releases rejected calls and records late stream usage only once", async () => {
+		const now = vi
+			.spyOn(Date, "now")
+			.mockReturnValue(Date.parse("2026-09-20T00:05:00.000Z"));
 		const call = (key: string) => ({
 			...execution,
 			id: `execution-${key}`,
@@ -616,19 +616,21 @@ describe("ingestGatewayLogCosts", () => {
 				cacheWriteMicrousdPerMillion: 500000,
 			},
 		]);
+		const fresh = log("fresh", {
+			...noUsage,
+			created_at: "2026-09-20T00:04:50.000Z",
+		});
 		stubGatewayLogs([
 			log("ended"),
 			log("failed", { success: false, ...noUsage }),
 			log("crashed", noUsage),
-			// Its usage may still arrive, and an unknown call is not ours to judge.
-			log("fresh", { ...noUsage, created_at: "2026-09-20T00:04:50.000Z" }),
+			fresh,
 			log("unknown"),
 		]);
 
 		const [recent] = await ingest(undefined, true);
-		expect(recent!.unchargedHolds.map(({ holdId }) => holdId).sort()).toEqual([
-			"reservation-crashed",
-			"reservation-failed",
+		expect(recent!.unchargedHolds).toEqual([
+			{ organizationId: "org-1", holdId: "reservation-failed" },
 		]);
 		expect((await ledger()).map((row) => row.gatewayLogId).sort()).toEqual([
 			"log-ended",
@@ -638,8 +640,40 @@ describe("ingestGatewayLogCosts", () => {
 
 		expect((await ingest(undefined, true))[0]).toMatchObject({ ingested: 0 });
 		const [full] = await ingest();
-		expect(full).toMatchObject({ ingested: 3, failure: null });
-		expect(await ledger()).toHaveLength(5);
+		expect(full).toMatchObject({
+			ingested: 1,
+			failure: null,
+			unchargedHolds: [],
+		});
+		expect(await cursor()).toMatchObject({ lastLogCreatedAt: start });
+
+		stubGatewayLogs([log("crashed")]);
+		expect((await ingest(undefined, true))[0]).toMatchObject({
+			ingested: 1,
+			unchargedHolds: [],
+		});
+		expect((await ingest(undefined, true))[0]).toMatchObject({ ingested: 0 });
+		expect((await ingest())[0]).toMatchObject({ ingested: 0, failure: null });
+		expect(
+			(await ledger()).filter((row) => row.gatewayLogId === "log-crashed"),
+		).toMatchObject([
+			{
+				billingReservationId: "reservation-crashed",
+				estimatedCostUsd: 0.000014,
+				dataQuality: "ok",
+			},
+		]);
+
+		now.mockReturnValue(Date.parse("2026-09-20T00:25:00.000Z"));
+		stubGatewayLogs([fresh]);
+		expect((await ingest())[0]).toMatchObject({
+			ingested: 1,
+			failure: null,
+			unchargedHolds: [],
+		});
+		expect(await cursor()).toMatchObject({
+			lastLogCreatedAt: fresh.created_at,
+		});
 	});
 
 	it("looks up durable IDs across multiple Gateway pages", async () => {

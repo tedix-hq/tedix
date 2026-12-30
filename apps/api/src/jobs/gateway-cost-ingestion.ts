@@ -138,7 +138,7 @@ export interface GatewayIngestionResult {
 	skipped: number;
 	/** Another tick advanced this gateway first; this is not a provider failure. */
 	contended?: boolean;
-	/** Holds of ended calls no charge follows: the provider failed them, or their usage was lost. */
+	/** Holds for calls confirmed to have ended without a charge. */
 	unchargedHolds: Array<{ organizationId: string; holdId: string }>;
 	/**
 	 * The fetch error that ended this gateway's page loop, if any.
@@ -207,6 +207,8 @@ async function ingestGateway(
 	let closedCreatedAt = cursor?.lastLogCreatedAt ?? sinceIso;
 	let closedLogId = cursor?.lastLogId ?? "";
 	let pendingLastRow: AiGatewayLogRow | undefined;
+	let deferredUsageAt: string | undefined;
+	const now = Date.now();
 	let failure: string | null = null;
 	let contended = false;
 
@@ -519,27 +521,22 @@ async function ingestGateway(
 						rateVersionId: null,
 						reason: "unverified_execution",
 					};
-			if (recent) {
-				const holdId = execution?.billingReservationId;
-				if (!execution || !holdId) continue;
-				const lost = lostStreamUsage(row);
+			const holdId = execution?.billingReservationId;
+			if (recent && !holdId) continue;
+			if (holdId && lostStreamUsage(row)) {
+				const age = now - Date.parse(row.created_at);
 				if (
-					lost &&
-					Date.now() - Date.parse(row.created_at) < LOST_USAGE_GRACE_MS
-				)
-					continue;
-				// A row is written once, so only a priced one is written here. A
-				// broken-off reply without a price is reviewed, not charged: its
-				// hold would otherwise block new replies until it expires.
-				if (priced.costUsd === null) {
-					if (lost)
-						unchargedHolds.push({
-							organizationId: execution.organizationId,
-							holdId,
-						});
+					age < LOST_USAGE_GRACE_MS ||
+					(priced.costUsd === null && age < RECENT_WINDOW_MS)
+				) {
+					// Keep the hold and leave the immutable ledger row open for a
+					// late receipt, even when the cursor pass sees the log first.
+					if (!deferredUsageAt || row.created_at < deferredUsageAt)
+						deferredUsageAt = row.created_at;
 					continue;
 				}
 			}
+			if (recent && priced.costUsd === null) continue;
 			toInsert.push(
 				mapRowToCallCost(row, gatewayId, {
 					...priced,
@@ -592,7 +589,14 @@ async function ingestGateway(
 			ingested += inserted.length;
 			skipped += safeRows.length - inserted.length;
 			for (const row of inserted)
-				if (!row.success && row.orgId && row.billingReservationId)
+				if (
+					!row.success &&
+					row.costReason === "provider_rejected_no_usage" &&
+					row.estimatedCostUsd === 0 &&
+					(row.rawReportedCostUsd ?? 0) === 0 &&
+					row.orgId &&
+					row.billingReservationId
+				)
 					unchargedHolds.push({
 						organizationId: row.orgId,
 						holdId: row.billingReservationId,
@@ -639,7 +643,12 @@ async function ingestGateway(
 			}
 		}
 
-		if (!recent && closedRow && closedRow.created_at > closedCreatedAt) {
+		if (
+			!recent &&
+			closedRow &&
+			closedRow.created_at > closedCreatedAt &&
+			(!deferredUsageAt || closedRow.created_at < deferredUsageAt)
+		) {
 			const advanced = await advanceCursor(
 				db,
 				gatewayId,
@@ -679,7 +688,11 @@ async function ingestGateway(
 				);
 				if (lookahead.result?.[0]?.created_at === lastTimestamp) {
 					failure = `page ${page}: timestamp tie crosses the page cap; cursor held for retry`;
-				} else if (lastTimestamp && lastTimestamp > closedCreatedAt) {
+				} else if (
+					lastTimestamp &&
+					lastTimestamp > closedCreatedAt &&
+					(!deferredUsageAt || lastTimestamp < deferredUsageAt)
+				) {
 					const advanced = await advanceCursor(
 						db,
 						gatewayId,
