@@ -350,6 +350,8 @@ export function screenPlanner(
 									model: local.model,
 									temperature: 0,
 									max_tokens: 1000,
+									// Thinking first takes seconds a step and can use up the answer.
+									...(ollama ? { reasoning_effort: "none" } : {}),
 									stream: false,
 									messages: [
 										{

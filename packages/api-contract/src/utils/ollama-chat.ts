@@ -83,6 +83,8 @@ export function ollamaChatRequest(body: unknown): Json {
 		messages,
 		stream: request.stream === true,
 		truncate: false,
+		// Ollama ignores this for a model that never thinks first.
+		...(request.reasoning_effort === "none" ? { think: false } : {}),
 		...(request.tools ? { tools: request.tools } : {}),
 		...(format.type === "json_schema"
 			? { format: record(format.json_schema).schema }
