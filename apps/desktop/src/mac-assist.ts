@@ -26,7 +26,7 @@ import {
 	macCommands,
 	requestedWindow,
 	focusTarget,
-	browserCommand,
+	keyCommand,
 	browserFocus,
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
@@ -895,8 +895,8 @@ export function createMacAssist(
 				!connected ||
 				typeof step?.task !== "string" ||
 				handoffRequest(step.task, JOB_AGENTS) ||
-				browserCommand(step.task) ||
-				requestedWindow(step.task) ||
+				keyCommand(step.task) ||
+				requestedWindow(step.task, await apps) ||
 				macCommand(step.task, { apps: await apps }) ||
 				signal.aborted
 			)
@@ -1103,17 +1103,14 @@ export function createMacAssist(
 			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
-			const localNavigation =
-				local?.action.action === "press" &&
-				["cmd+t", "ctrl+tab", "ctrl+shift+tab", "cmd+l", "cmd+f"].includes(
-					local.action.text,
-				);
+			// A known key command names no window: "switch to the next tab".
+			const localKeys = local?.action.action === "press";
 			const pair =
-				first && !localNavigation && typeof command.input.task === "string"
+				first && !localKeys && typeof command.input.task === "string"
 					? browserFocus(command.input.task)
 					: undefined;
 			const named =
-				!localNavigation &&
+				!localKeys &&
 				first &&
 				!selected &&
 				!background &&
@@ -1286,7 +1283,7 @@ export function createMacAssist(
 				: local
 					? {
 							action: parseAction(local.action),
-							routineEdit: local.action.action === "scroll" || localNavigation,
+							routineEdit: local.routine,
 							message: "Unsupported command.",
 						}
 					: (noteStep ??
@@ -1453,7 +1450,7 @@ export function createMacAssist(
 				eligible(bundle) &&
 				(action.action === "type" ||
 					!usesKeys(action) ||
-					((localNavigation ||
+					((local?.routine ||
 						(noteStep &&
 							action.text === "cmd+n" &&
 							bundle === "com.apple.Notes" &&

@@ -95,6 +95,7 @@ export function parseAction(value: unknown): Action | undefined {
 			.replace(/(^|\+)arrow(?=up$|down$|left$|right$)/, "$1");
 		if (
 			key !== "cmd+[" &&
+			key !== "cmd+]" &&
 			!/^(?:(?:cmd|command|option|alt|shift|ctrl|control)\+){0,4}(?:[a-z0-9.,/=;'-]|f(?:[1-9]|1[0-2])|return|enter|space|tab|delete|backspace|escape|esc|home|end|pageup|pagedown|forwarddelete|del|left|right|up|down)$/.test(
 				key,
 			) &&

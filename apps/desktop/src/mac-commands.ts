@@ -4,7 +4,9 @@
  *
  * The rules follow OpenSky's app/commands.js and app/shortcuts.js (MIT,
  * Copyright (c) 2026 Saad Kamal and Opensky contributors) and the early
- * actions of MiniSkydive's agent/runtime.py (Apache-2.0).
+ * actions of MiniSkydive's agent/runtime.py (Apache-2.0). Page scrolls, zoom,
+ * "press" and "again" follow the grammar of OpenSkydive's instant.py (MIT,
+ * Copyright (c) 2026 Open Skydive contributors).
  */
 
 /** The same shape as an action of the screen planner. */
@@ -19,7 +21,17 @@ export interface MacCommandAction {
 
 export type MacCommand =
 	| { type: "stop" }
-	| { type: "action"; name: string; action: MacCommandAction };
+	| {
+			type: "action";
+			name: string;
+			action: MacCommandAction;
+			/**
+			 * Scrolling, moving around and looking. The main process may then do
+			 * it without a review, if all its own checks agree. Anything that can
+			 * change or lose something is offered for review.
+			 */
+			routine: boolean;
+	  };
 
 export interface MacCommandContext {
 	/** Names of the installed apps, as `open -a` takes them. */
@@ -32,20 +44,25 @@ export interface MacCommandContext {
 
 const PAGE = 600;
 const LITTLE = 200;
+/** The most that one scroll action may move. */
+const A_LOT = 1500;
 const FOLLOW_UP_MS = 15_000;
 /** The live voice session answers later than this Mac hears. */
 const HEARD_TWICE_MS = 6_000;
 
-/** Command+[ means Back here. In an editor it moves text instead. */
-const HAS_BACK = new Set([
+const BROWSERS = new Set([
 	"com.apple.Safari",
-	"com.apple.finder",
 	"com.google.Chrome",
 	"com.microsoft.edgemac",
 	"com.brave.Browser",
 	"company.thebrowser.Browser",
 	"org.mozilla.firefox",
 ]);
+/**
+ * Command+[ means Back here, Command+T a new tab and Command+N a new window.
+ * In an editor the same keys move text, show the fonts or start a document.
+ */
+const HAS_BACK = new Set([...BROWSERS, "com.apple.finder"]);
 
 /** What people call an app, in English and German, and its name on the Mac. */
 const APP_NAMES: Record<string, string> = {
@@ -86,13 +103,201 @@ const STOP =
 const BACK = /^(?:go back|back|geh zurück|gehe zurück|zurück)$/;
 const UNDO =
 	/^(?:undo|undo that|undo it|rückgängig|rückgängig machen|mach das rückgängig|mache das rückgängig)$/;
+/** After a scroll: a little further the same way. */
 const MORE =
-	/^(?:a (?:little|bit) more|more|again|noch (?:ein bisschen|ein wenig|etwas|mal|einmal)|weiter)$/;
+	/^(?:a (?:little|bit|little bit|tiny bit) more|more|noch (?:ein bisschen|ein wenig|etwas)|weiter)$/;
+/** After a routine command: the same once more. */
+const AGAIN =
+	/^(?:again|once more|one more time|same again|(?:do )?(?:that|it) again|keep going|keep scrolling|scroll more|noch ?mal|noch einmal|nochmals)$/;
 const SCROLL = [
-	/^scroll (?<way>up|down)(?<little> a (?:little|bit|little bit))?(?: (?:more|again))?$/,
+	/^scroll (?<way>up|down)(?:(?<little> a (?:little|bit|little bit))|(?<lot> a lot)|(?: by)?(?: (?<half>half)(?: of)? a| (?<two>two)| a| one)(?: full| whole)? (?:page|screen)s?)?(?: (?:more|again))?$/,
+	/^page (?<way>up|down)$/,
 	/^scroll(?:e|en)?(?<little> (?:ein bisschen|ein wenig|etwas))?(?: (?:weiter|nochmal))? (?:nach )?(?<way>unten|oben|runter|hoch|rauf)$/,
 	/^(?<little>(?:ein bisschen|ein wenig|etwas) )?(?:weiter )?(?:nach )?(?<way>unten|oben|runter|hoch) scrollen$/,
+	/^(?:scroll(?:e|en)? )?(?:(?<half>eine halbe)|(?<two>zwei)|eine) seiten? (?:weiter )?(?:nach )?(?<way>unten|oben|runter|hoch|rauf)(?: scrollen)?$/,
 ];
+
+/** Where a key command means what its words say. */
+type Where = "browser" | "tabs" | "back" | "front";
+/**
+ * Whole sentences that are one key press. Keys mean something else in
+ * another kind of app (Command+T shows the fonts in a text editor), so each
+ * names where it counts. The last entry says whether it is routine there.
+ */
+const KEYS: ReadonlyArray<
+	readonly [RegExp, name: string, keys: string, Where, routine: boolean]
+> = [
+	[
+		/^(?:(?:open|create|make) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/,
+		"open a new tab",
+		"cmd+t",
+		"tabs",
+		true,
+	],
+	[
+		/^(?:(?:(?:go|switch|move) to (?:the )?)?next tab|nächster tab|(?:wechsle |wechsel )?zum nächsten tab)$/,
+		"next tab",
+		"ctrl+tab",
+		"front",
+		true,
+	],
+	[
+		/^(?:(?:(?:go|switch|move) (?:back )?to (?:the )?)?(?:previous|prev) tab|vorheriger tab|(?:wechsle |wechsel )?zum vorherigen tab)$/,
+		"previous tab",
+		"ctrl+shift+tab",
+		"front",
+		true,
+	],
+	[
+		/^(?:reopen|restore) (?:the |that |my )?(?:last |closed |last closed )?tab$|^(?:den |das )?(?:letzten |geschlossenen )?tab wieder ?(?:öffnen|herstellen)$/,
+		"reopen the closed tab",
+		"cmd+shift+t",
+		"browser",
+		true,
+	],
+	[
+		/^(?:(?:open|create|make) (?:a )?new window|new window|(?:öffne (?:ein )?)?neues fenster)$/,
+		"open a new window",
+		"cmd+n",
+		"tabs",
+		true,
+	],
+	[
+		/^(?:(?:(?:focus|select|go to) (?:the )?)?address bar|adressleiste|adressleiste auswählen)$/,
+		"focus the address bar",
+		"cmd+l",
+		"browser",
+		true,
+	],
+	[
+		/^(?:(?:find|search) (?:on|in) (?:this |the )?page|search (?:this|the) page|auf (?:dieser |der )?seite suchen)$/,
+		"find on page",
+		"cmd+f",
+		"browser",
+		true,
+	],
+	[
+		/^(?:zoom in|make (?:it|this|the page) (?:bigger|larger)|(?:hinein|rein|heran|ran)zoomen)$/,
+		"zoom in",
+		"cmd+=",
+		"browser",
+		true,
+	],
+	[
+		/^(?:zoom out|make (?:it|this|the page) smaller|(?:heraus|raus|weg)zoomen)$/,
+		"zoom out",
+		"cmd+-",
+		"browser",
+		true,
+	],
+	[
+		/^(?:reset (?:the )?zoom|actual size|zoom (?:zurücksetzen|to 100 percent|to 100%)|originalgröße)$/,
+		"reset the zoom",
+		"cmd+0",
+		"browser",
+		true,
+	],
+	// A reload can send a form again or lose what was typed into it.
+	[
+		/^(?:reload|refresh)(?: (?:the|this) (?:page|tab|site))?$|^(?:(?:die )?seite )?(?:neu laden|aktualisieren)$/,
+		"reload the page",
+		"cmd+r",
+		"browser",
+		false,
+	],
+	[
+		/^(?:go forward|forward|geh vorwärts|gehe vorwärts|vorwärts)$/,
+		"go forward",
+		"cmd+]",
+		"back",
+		false,
+	],
+	[
+		/^(?:(?:scroll|go|jump) (?:(?:all the way|back|up|right) )*to the (?:very )?top(?: of (?:the|this) (?:page|document|list))?|(?:scroll )?all the way up|back to (?:the )?top|(?:scroll(?:e|en)? )?(?:nach )?ganz (?:nach )?oben(?: scrollen)?|(?:zum|an den) seitenanfang)$/,
+		"scroll to the top",
+		"home",
+		"front",
+		true,
+	],
+	[
+		/^(?:(?:scroll|go|jump) (?:(?:all the way|down|right) )*to the (?:very )?bottom(?: of (?:the|this) (?:page|document|list))?|(?:scroll )?all the way down|(?:scroll(?:e|en)? )?(?:nach )?ganz (?:nach )?unten(?: scrollen)?|(?:zum|ans) seitenende)$/,
+		"scroll to the bottom",
+		"end",
+		"front",
+		true,
+	],
+	[
+		/^(?:select all|select everything|alles (?:auswählen|markieren))$/,
+		"select all",
+		"cmd+a",
+		"front",
+		true,
+	],
+	[
+		/^(?:redo|redo that|redo it|wiederherstellen)$/,
+		"redo",
+		"cmd+shift+z",
+		"front",
+		false,
+	],
+	[
+		/^(?:copy|copy that|copy this|copy it|copy the selection|kopieren|kopiere das)$/,
+		"copy",
+		"cmd+c",
+		"front",
+		false,
+	],
+	[
+		/^(?:paste|paste that|paste it|paste here|einfügen|füge das ein)$/,
+		"paste",
+		"cmd+v",
+		"front",
+		false,
+	],
+];
+
+/** What people call a key, and what the action calls it. */
+const KEY_NAMES: Record<string, string> = {
+	command: "cmd",
+	cmd: "cmd",
+	befehl: "cmd",
+	control: "ctrl",
+	ctrl: "ctrl",
+	strg: "ctrl",
+	option: "option",
+	alt: "option",
+	shift: "shift",
+	umschalt: "shift",
+	enter: "enter",
+	return: "return",
+	eingabe: "enter",
+	escape: "escape",
+	esc: "escape",
+	tab: "tab",
+	tabulator: "tab",
+	space: "space",
+	spacebar: "space",
+	"space bar": "space",
+	leertaste: "space",
+	delete: "delete",
+	backspace: "backspace",
+	home: "home",
+	end: "end",
+	"page up": "pageup",
+	"page down": "pagedown",
+	up: "up",
+	down: "down",
+	left: "left",
+	right: "right",
+	plus: "=",
+	minus: "-",
+};
+const MODIFIERS = new Set(["cmd", "ctrl", "option", "shift"]);
+/** Said alone, these are no label of a button: "press delete", "press home". */
+const BARE_KEYS =
+	/^(?:enter|return|escape|tab|space|up|down|left|right|pageup|pagedown|f\d\d?)$/;
+/** These only move around. */
+const MOVING_KEYS = /^(?:tab|up|down|left|right|pageup|pagedown|home|end)$/;
 const OPEN = [
 	/^(?:open|open up|launch|start) (?:the )?(?<app>.+?)(?: app)?$/,
 	/^(?:öffne|oeffne|starte) (?:den |die |das )?(?<app>.+?)$/,
@@ -125,17 +330,70 @@ function act(
 	name: string,
 	action: MacCommandAction["action"],
 	text: string,
+	routine = false,
 	scroll = 0,
-): MacCommand {
+) {
 	return {
-		type: "action",
+		type: "action" as const,
 		name,
 		action: { action, x: 500, y: 500, x2: 0, y2: scroll, text },
+		routine,
 	};
 }
 
-const scrollBy = (pixels: number) =>
-	act(pixels < 0 ? "scroll up" : "scroll down", "scroll", "", pixels);
+/**
+ * A page or less has the plain name, so that the first words of "scroll down
+ * a little" already say it. More than a page is another command.
+ */
+const scrollBy = (pixels: number, size = "") =>
+	act(
+		(pixels < 0 ? "scroll up" : "scroll down") + size,
+		"scroll",
+		"",
+		true,
+		pixels,
+	);
+
+/**
+ * "Press Command F", "hit the escape key". A word that is also on buttons
+ * needs the word "key" or a modifier: "press delete" may mean a button.
+ */
+function pressCommand(said: string) {
+	const found =
+		/^(?:press|hit|drücke|drück) (?:the |die )?(?<keys>.+?)(?<key> keys?|[ -]taste)?$/u.exec(
+			said,
+		)?.groups;
+	if (!found?.keys) return;
+	const words = found.keys
+		.replace(
+			/\barrow (up|down|left|right)\b|\b(up|down|left|right) arrow\b/g,
+			"$1$2",
+		)
+		.replace(/\bpage (up|down)\b/g, "page_$1")
+		.replace(/\bspace bar\b/g, "spacebar")
+		.split(/[ +]+|(?<=\p{L})-(?=\p{L})/u)
+		.map((word) => word.replace("_", " "));
+	const keys = words.map((word) =>
+		Object.hasOwn(KEY_NAMES, word)
+			? KEY_NAMES[word]!
+			: /^(?:[a-z0-9]|f(?:[1-9]|1[0-2]))$/.test(word)
+				? word
+				: "",
+	);
+	const key = keys.at(-1);
+	const held = keys.slice(0, -1);
+	if (
+		!key ||
+		MODIFIERS.has(key) ||
+		held.length > 4 ||
+		new Set(held).size !== held.length ||
+		!held.every((word) => MODIFIERS.has(word)) ||
+		!(held.length || found.key || BARE_KEYS.test(key))
+	)
+		return;
+	const text = [...held, key].join("+");
+	return act("press " + text, "press", text, MOVING_KEYS.test(text));
+}
 
 function openApp(said: string, apps: readonly string[]) {
 	const wanted = (APP_NAMES[said] ?? said).toLowerCase();
@@ -149,7 +407,7 @@ function openApp(said: string, apps: readonly string[]) {
  * planning. Never use a prefix to authorize or execute an action. */
 export function pendingMacCommand(text: string) {
 	const said = spoken(text);
-	if (!said || browserCommand(text) || requestedWindow(text)) return true;
+	if (!said || keyCommand(text) || requestedWindow(text)) return true;
 	if (/^(?:hey|ok|okay),?(?: te[a-z]*)?$/.test(said)) return true;
 	// Early transcripts can repeat syllables even for a known app name.
 	if (/^(?:open|launch|start|öffne|starte)(?: [^ ]+){0,2}$/u.test(said))
@@ -171,36 +429,16 @@ export function pendingMacCommand(text: string) {
 	);
 }
 
-export function browserCommand(text: string) {
+/**
+ * The key press that this whole sentence asks for, whatever app is in front.
+ * macCommand decides whether it counts there.
+ */
+export function keyCommand(text: string) {
 	const said = spoken(text);
-	if (
-		/^(?:(?:open|create) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/.test(
-			said,
-		)
-	)
-		return act("open a new tab", "press", "cmd+t");
-	if (
-		/^(?:(?:(?:go|switch) to (?:the )?)?next tab|nächster tab|(?:wechsle |wechsel )?zum nächsten tab)$/.test(
-			said,
-		)
-	)
-		return act("next tab", "press", "ctrl+tab");
-	if (
-		/^(?:(?:(?:go|switch) to (?:the )?)?previous tab|vorheriger tab|(?:wechsle |wechsel )?zum vorherigen tab)$/.test(
-			said,
-		)
-	)
-		return act("previous tab", "press", "ctrl+shift+tab");
-	if (
-		/^(?:(?:(?:focus|select) (?:the )?)?address bar|adressleiste|adressleiste auswählen)$/.test(
-			said,
-		)
-	)
-		return act("focus the address bar", "press", "cmd+l");
-	if (
-		/^(?:find on (?:this )?page|auf (?:dieser |der )?seite suchen)$/.test(said)
-	)
-		return act("find on page", "press", "cmd+f");
+	const known = KEYS.find(([words]) => words.test(said));
+	if (!known) return pressCommand(said);
+	const [, name, keys, , routine] = known;
+	return act(name, "press", keys, routine);
 }
 
 /**
@@ -211,14 +449,26 @@ export function browserCommand(text: string) {
  */
 export function requestedWindow(text: string, known?: readonly string[]) {
 	const said = spoken(text);
-	const window =
-		/^(?:click (?:on )?|select |focus |switch to |bring up )(?:the )?([\p{L}\p{N} .()-]+?) window$/u.exec(
+	// "Switch to the next tab" and "neues Fenster" name no app.
+	if (KEYS.some(([words]) => words.test(said))) return;
+	const window = (
+		/^(?:click (?:on )?|select |focus |activate |show (?:me )?|(?:switch|go|jump|move)(?: back| over)? to |bring (?:up|back) )(?:the )?([\p{L}\p{N} .()-]+?) window$/u.exec(
 			said,
-		)?.[1];
+		) ??
+		/^(?:(?:wechsle|wechsel|gehe?|zurück) (?:zum|zur|zu|ins|in das) |zeige? (?:mir )?(?:das )?)([\p{L}\p{N} .()-]+?)[ -]fenster(?: zeigen| öffnen)?$/u.exec(
+			said,
+		)
+	)?.[1];
 	const app =
 		window ??
-		/^(?:switch to|focus|bring up) (?:the )?([\p{L}\p{N} .()-]+)$/u.exec(
-			said,
+		(
+			/^(?:switch(?: back| over)? to|focus|activate|bring (?:up|back)) (?:the )?([\p{L}\p{N} .()-]+)$/u.exec(
+				said,
+			) ??
+			/^(?:wechsle|wechsel) (?:zurück )?(?:zum|zur|zu) ([\p{L}\p{N} .()-]+)$/u.exec(
+				said,
+			) ??
+			/^(?:zum|zur|zu) ([\p{L}\p{N} .()-]+) wechseln$/u.exec(said)
 		)?.[1];
 	// "Switch to Notes and write a list" names a window and a task. The
 	// model gets all of it.
@@ -249,15 +499,24 @@ export function focusTarget<T extends { app: string; bundle: string }>(
 		: undefined;
 }
 
-/** Recognize both clauses even when speech arrives in a single chunk. */
+/**
+ * Recognize both clauses even when speech arrives in a single chunk. The
+ * second one only looks or moves around in a browser: a tab, the address
+ * bar, the zoom.
+ */
 export function browserFocus(text: string) {
 	const pair = /^(.+?),? (?:and(?: then)?|then|und(?: dann)?|dann) (.+)$/.exec(
 		spoken(text),
 	);
 	if (!pair) return;
 	const app = requestedWindow(pair[1]!);
-	const navigation = browserCommand(pair[2]!);
-	if (app && navigation) return { app, focus: pair[1]!, navigation };
+	const navigation = KEYS.some(
+		([words, , keys, where, routine]) =>
+			routine &&
+			(where !== "front" || keys.endsWith("tab")) &&
+			words.test(pair[2]!),
+	);
+	if (app && navigation) return { app, focus: pair[1]!, navigation: pair[2]! };
 }
 
 /** The command that this whole sentence says, or nothing. */
@@ -268,26 +527,45 @@ export function macCommand(
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
 	const pair = frontApp && browserFocus(text);
-	const navigation =
-		pair && pair.app === frontApp?.toLowerCase()
-			? pair.navigation
-			: browserCommand(text);
-	if (navigation)
-		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"
-			? navigation
-			: undefined;
+	// The app named first is in front, so only the second clause is left.
+	const left =
+		pair && pair.app === frontApp?.toLowerCase() ? pair.navigation : said;
+	const known = KEYS.find(([words]) => words.test(left));
+	if (known) {
+		const [, name, keys, where, routine] = known;
+		if (
+			!bundle ||
+			(where === "browser" && !BROWSERS.has(bundle)) ||
+			(where !== "front" && !HAS_BACK.has(bundle))
+		)
+			return undefined;
+		// Any app may have tabs. Only where Control+Tab is known to switch
+		// them does it go without a review.
+		return act(
+			name,
+			"press",
+			keys,
+			routine && (!keys.endsWith("tab") || HAS_BACK.has(bundle)),
+		);
+	}
 	if (BACK.test(said))
 		return bundle && HAS_BACK.has(bundle)
 			? act("go back", "press", "cmd+[")
 			: undefined;
 	if (UNDO.test(said)) return act("undo", "press", "cmd+z");
+	const press = pressCommand(said);
+	if (press) return bundle ? press : undefined;
 	for (const pattern of SCROLL) {
 		const found = pattern.exec(said)?.groups;
 		if (found) {
-			const pixels = found.little ? LITTLE : PAGE;
-			return scrollBy(
-				/^(?:up|oben|hoch|rauf)$/.test(found.way ?? "") ? -pixels : pixels,
-			);
+			const way = /^(?:up|oben|hoch|rauf)$/.test(found.way ?? "") ? -1 : 1;
+			return found.lot
+				? scrollBy(way * A_LOT, " a lot")
+				: found.two
+					? scrollBy(way * 2 * PAGE, " two pages")
+					: scrollBy(
+							way * (found.little ? LITTLE : found.half ? PAGE / 2 : PAGE),
+						);
 		}
 	}
 	for (const pattern of OPEN) {
@@ -315,7 +593,7 @@ export function earlyCommands(
 		const installed = apps();
 		// A partial app name must never pick a window by prefix. The main
 		// process still checks visibility, scope and focus before activating it.
-		const wanted = acrossApps && requestedWindow(text);
+		const wanted = acrossApps && requestedWindow(text, installed);
 		if (
 			wanted &&
 			installed.some((app) => app.toLowerCase() === wanted) &&
@@ -377,8 +655,21 @@ export type Heard =
 
 /** Follows one conversation. */
 export function macCommands(now: () => number = () => performance.now()) {
-	let scrolled: { at: number; pixels: number } | undefined;
-	let ran: Array<{ at: number; name: string; by: HeardBy }> = [];
+	/** The last routine command, to say "again" or "a little more" to. */
+	let last:
+		| {
+				at: number;
+				pixels: number;
+				again: (context: MacCommandContext) => MacCommand | undefined;
+		  }
+		| undefined;
+	let ran: Array<{
+		at: number;
+		name: string;
+		by: HeardBy;
+		said: string;
+		pixels: number;
+	}> = [];
 
 	return {
 		/**
@@ -387,33 +678,63 @@ export function macCommands(now: () => number = () => performance.now()) {
 		 */
 		hear(text: string, context: MacCommandContext, by: HeardBy = "mac"): Heard {
 			const at = now();
-			const command =
-				scrolled && at - scrolled.at < FOLLOW_UP_MS && MORE.test(spoken(text))
-					? scrollBy(Math.sign(scrolled.pixels) * LITTLE)
-					: macCommand(text, context);
+			const said = spoken(text);
+			const recent = last && at - last.at < FOLLOW_UP_MS ? last : undefined;
+			const little =
+				recent?.pixels && MORE.test(said)
+					? Math.sign(recent.pixels) * LITTLE
+					: 0;
+			// The same words in the app that is in front now: a key that meant
+			// "next tab" a moment ago may mean something else there.
+			const again = little
+				? () => scrollBy(little)
+				: recent && AGAIN.test(said)
+					? recent.again
+					: (to: MacCommandContext) => macCommand(text, to);
+			let command = again(context);
 			if (!command) {
-				scrolled = undefined;
+				last = undefined;
 				return { do: "ask_model" };
 			}
 			const name = command.type === "stop" ? "stop" : command.name;
-			ran = ran.filter((last) => at - last.at < HEARD_TWICE_MS);
+			ran = ran.filter((heard) => at - heard.at < HEARD_TWICE_MS);
 			const other = ran.findIndex(
-				(last) => last.name === name && last.by !== by,
+				(heard) => heard.name === name && heard.by !== by,
 			);
 			if (other >= 0) {
 				ran.splice(other, 1);
 				return { do: "nothing" };
 			}
-			ran.push({ at, name, by });
-			scrolled =
+			const pixels =
 				command.type === "action" && command.action.action === "scroll"
-					? { at, pixels: command.action.y2 }
+					? command.action.y2
+					: 0;
+			// "Scroll down" was done at these words already, and the sentence
+			// went on: "scroll down two pages". Only the rest is still to do.
+			const begun = ran.find(
+				(heard) =>
+					heard.by === by &&
+					said.startsWith(heard.said + " ") &&
+					Math.sign(heard.pixels) === Math.sign(pixels) &&
+					Math.abs(heard.pixels) < Math.abs(pixels),
+			);
+			if (begun && command.type === "action")
+				command = {
+					...command,
+					action: { ...command.action, y2: pixels - begun.pixels },
+				};
+			ran.push({ at, name, by, said, pixels });
+			last =
+				command.type === "action" &&
+				command.routine &&
+				command.action.action !== "open_app"
+					? { at, pixels, again }
 					: undefined;
 			return { do: "run", command };
 		},
 		/** A command did not work, so it is not done and nothing follows it. */
 		failed() {
-			scrolled = undefined;
+			last = undefined;
 			ran.pop();
 		},
 	};

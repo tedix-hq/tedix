@@ -127,6 +127,24 @@ describe("short spoken Mac commands", () => {
 			expect(pendingMacCommand(words)).toBe(false);
 		}
 		expect(requestedWindow("Bring up Safari.")).toBe("safari");
+		for (const words of [
+			"Switch back to Safari",
+			"Go to the Safari window",
+			"Show me the Safari window",
+			"Wechsle zu Safari",
+			"Zu Safari wechseln",
+			"Wechsle zum Safari-Fenster",
+		])
+			expect(requestedWindow(words, safari.apps)).toBe("safari");
+		// Without the word "window", these may be a place on a page.
+		for (const words of [
+			"Go to Notes",
+			"Show Notes",
+			"Switch to the next tab",
+			"Neues Fenster",
+			"Wechsle zum nächsten Tab",
+		])
+			expect(requestedWindow(words, safari.apps)).toBeUndefined();
 	});
 	test("a general command is a window request only for an installed or visible app", () => {
 		const known = [...safari.apps, "R2 Editor (Beta)"];
@@ -151,25 +169,88 @@ describe("short spoken Mac commands", () => {
 	});
 	test("browser navigation uses only the current browser and a complete request", () => {
 		for (const [words, keys] of [
-			["Switch to the next tab", "ctrl+tab"],
-			["Previous tab, please.", "ctrl+shift+tab"],
-			["Zum nächsten Tab", "ctrl+tab"],
 			["Focus the address bar", "cmd+l"],
 			["Adressleiste auswählen", "cmd+l"],
 			["Find on this page", "cmd+f"],
 			["Auf dieser Seite suchen", "cmd+f"],
-			["Wechsle zum vorherigen Tab", "ctrl+shift+tab"],
+			["Zoom in", "cmd+="],
+			["Rauszoomen", "cmd+-"],
+			["Reopen the closed tab", "cmd+shift+t"],
 		] as const) {
 			expect(macCommand(words, safari)).toMatchObject({
 				action: { action: "press", text: keys },
+				routine: true,
 			});
-			expect(
-				name(words, { ...safari, bundle: "com.apple.finder" }),
-			).toBeUndefined();
-			expect(name(words, { ...safari, bundle: "" })).toBeUndefined();
+			// Command+L makes an alias in the Finder, Command+minus deletes
+			// cells in a spreadsheet.
+			for (const bundle of ["com.apple.finder", "com.microsoft.Excel", ""])
+				expect(name(words, { ...safari, bundle })).toBeUndefined();
 		}
 		expect(name("Next tab and send")).toBeUndefined();
 		expect(name("Focus the address bar and submit")).toBeUndefined();
+		expect(name("Zoom in on the map")).toBeUndefined();
+	});
+	test("a key goes without a review only where it is known to move around", () => {
+		const routine = (text: string, bundle: string) => {
+			const command = macCommand(text, { ...safari, bundle });
+			return command?.type === "action" ? command.routine : undefined;
+		};
+		// The Finder has tabs and windows like a browser. An editor has other
+		// uses for the same keys, so the model looks at the screen.
+		for (const words of ["New tab", "Open a new window", "Neues Fenster"]) {
+			expect(routine(words, "com.apple.finder")).toBe(true);
+			expect(routine(words, "com.apple.TextEdit")).toBeUndefined();
+		}
+		// Any app may have tabs. Where that is not known, a person agrees first.
+		for (const words of ["Switch to the next tab", "Previous tab, please."]) {
+			expect(routine(words, "com.apple.finder")).toBe(true);
+			expect(routine(words, "com.apple.TextEdit")).toBe(false);
+			expect(routine(words, "")).toBeUndefined();
+		}
+		for (const words of ["Scroll to the top", "Ganz nach unten", "Select all"])
+			expect(routine(words, "com.apple.TextEdit")).toBe(true);
+		// These can lose or change something.
+		for (const words of ["Reload the page", "Go forward", "Go back"])
+			expect(routine(words, "com.apple.Safari")).toBe(false);
+		for (const words of ["Paste", "Copy that", "Redo", "Undo"])
+			expect(routine(words, "com.apple.TextEdit")).toBe(false);
+		// Closing and saving stay with the model, and so does the last tab,
+		// which may be the previous one or the one at the end.
+		for (const words of [
+			"Close this tab",
+			"Close the window",
+			"Save",
+			"Last tab",
+		])
+			expect(name(words)).toBeUndefined();
+	});
+	test("a spoken key is pressed as said, and a word on a button is not a key", () => {
+		const pressed = (text: string) => {
+			const command = macCommand(text, safari);
+			return command?.type === "action"
+				? [command.action.text, command.routine]
+				: undefined;
+		};
+		expect(pressed("Press Command Shift T.")).toEqual(["cmd+shift+t", false]);
+		expect(pressed("Press Cmd-F")).toEqual(["cmd+f", false]);
+		expect(pressed("Hit escape")).toEqual(["escape", false]);
+		expect(pressed("Press enter")).toEqual(["enter", false]);
+		expect(pressed("Press the down arrow")).toEqual(["down", true]);
+		expect(pressed("Press page down")).toEqual(["pagedown", true]);
+		expect(pressed("Press the delete key")).toEqual(["delete", false]);
+		expect(pressed("Drücke die Eingabe-Taste")).toEqual(["enter", false]);
+		for (const words of [
+			"Press delete",
+			"Press home",
+			"Press X",
+			"Press play",
+			"Press the blue button",
+			"Press command",
+			"Press shift shift A",
+			"Press enter and submit",
+		])
+			expect(pressed(words)).toBeUndefined();
+		expect(name("Press enter", { ...safari, bundle: "" })).toBeUndefined();
 	});
 	test("whole English and German sentences are known", () => {
 		const said: Array<[string, string]> = [
@@ -178,6 +259,13 @@ describe("short spoken Mac commands", () => {
 			["Scrolle bitte nach unten", "scroll down"],
 			["Nach oben scrollen!", "scroll up"],
 			["Scroll runter", "scroll down"],
+			["Page down", "scroll down"],
+			["Scroll up half a page", "scroll up"],
+			["Eine Seite nach unten", "scroll down"],
+			["Scroll down two pages", "scroll down two pages"],
+			["Scroll up a lot", "scroll up a lot"],
+			["Go to the top", "scroll to the top"],
+			["Scroll down to the bottom of the page", "scroll to the bottom"],
 			["Open Safari, please.", "open Safari"],
 			["open the notes app", "open Notes"],
 			["Öffne den Taschenrechner", "open Calculator"],
@@ -200,6 +288,9 @@ describe("short spoken Mac commands", () => {
 		for (const text of [
 			"Don't scroll down",
 			"Scroll down to the comments",
+			"Scroll down to the end",
+			"Scroll down three pages",
+			"Go to the top result",
 			"Should I open Safari?",
 			"Open Safari and search for trains",
 			"Open Photoshop",
@@ -304,6 +395,50 @@ describe("short spoken Mac commands", () => {
 			expect(stopsWatching(text)).toBe(true);
 		for (const text of ["Stop", "Stop watching the video and close it"])
 			expect(stopsWatching(text)).toBe(false);
+	});
+
+	test("a longer sentence scrolls only what its first words did not", () => {
+		const talk = macCommands(() => 0);
+		const moved = (text: string) => {
+			const heard = talk.hear(text, safari);
+			return heard.do === "run" && heard.command.type === "action"
+				? heard.command.action.y2
+				: heard.do;
+		};
+		const early = earlyCommands(() => safari.apps);
+		expect(early.starts(1, "scroll down")).toBe(true);
+		expect(moved("scroll down")).toBe(600);
+		expect(early.whole(1, "Scroll down two pages.")).toBe("more");
+		expect(moved("Scroll down two pages.")).toBe(600);
+		// Said as a new sentence, it is all of it.
+		expect(moved("Scroll up a lot")).toBe(-1500);
+	});
+
+	test("again repeats a routine command in the app that is in front now", () => {
+		let time = 0;
+		const talk = macCommands(() => time);
+		const said = (text: string, bundle = safari.bundle) => {
+			const heard = talk.hear(text, { ...safari, bundle });
+			return heard.do === "run" && heard.command.type === "action"
+				? heard.command.action.text || heard.command.action.y2
+				: heard.do;
+		};
+		expect(said("Again")).toBe("ask_model");
+		expect(said("Scroll down two pages")).toBe(1200);
+		expect(said("Once more")).toBe(1200);
+		expect(said("A little more")).toBe(200);
+		expect(said("Nochmal")).toBe(200);
+		expect(said("Next tab")).toBe("ctrl+tab");
+		expect(said("Again")).toBe("ctrl+tab");
+		expect(said("Zoom in")).toBe("cmd+=");
+		// The same key does something else in the app that came to the front.
+		expect(said("Again", "com.microsoft.Excel")).toBe("ask_model");
+		// What needed a review is not repeated on a word.
+		expect(said("Reload the page")).toBe("cmd+r");
+		expect(said("Again")).toBe("ask_model");
+		expect(said("Scroll up")).toBe(-600);
+		time = 16_000;
+		expect(said("Again")).toBe("ask_model");
 	});
 
 	test("a little more follows only a recent scroll", () => {
