@@ -26,6 +26,7 @@ import {
 	useWorkspaceChat,
 } from "@/lib/use-workspace-chat";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
+import { localChatOffHint } from "@/lib/local-inference";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { CarriedAnswer } from "@/lib/carried-answer";
@@ -230,6 +231,7 @@ export function ChatTediThread({
 			/>
 		);
 	}
+	const chatOff = localChatOffHint();
 	return (
 		<div
 			className="chat-tedi-thread"
@@ -308,10 +310,10 @@ export function ChatTediThread({
 				emptyText={
 					draftSkill
 						? "Pick a tedi and describe the task you want it to repeat."
-						: "Ask a question, or ask for a doc, sheet or deck."
+						: (chatOff ?? "Ask a question, or ask for a doc, sheet or deck.")
 				}
 				// Outside a workspace: nothing here is "this workspace".
-				starters={draftSkill ? [] : CHAT_STARTERS}
+				starters={draftSkill || chatOff ? [] : CHAT_STARTERS}
 				composerLabel="Message Tedix"
 				newDraftScope={
 					draftSkill

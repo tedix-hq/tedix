@@ -1,5 +1,6 @@
 import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { useFirstStep } from "@/components/get-started";
+import { isLocalAiUnavailable } from "@/lib/local-inference";
 import {
 	ChatCenteredText,
 	MagnifyingGlass,
@@ -270,20 +271,24 @@ export function OsHome() {
 	const salutation = greeting(new Date());
 	const openPalette = useOpenCommandPalette();
 	const start = useFirstStep();
+	// Chat is off: a first question cannot be asked, so Home does not push one.
+	const askFirst = start && !start.untouched && !isLocalAiUnavailable();
 	return (
 		<PageShell
 			title={firstName ? `${salutation}, ${firstName}` : salutation}
 			description={
 				start?.untouched
-					? "Ask your first question, create a workspace or connect an app."
-					: start
+					? isLocalAiUnavailable()
+						? "Create a workspace or connect an app."
+						: "Ask your first question, create a workspace or connect an app."
+					: askFirst
 						? "You have not asked Tedix anything yet. Start with a question."
 						: "See what needs you and pick up where you left off."
 			}
 			actions={
 				start?.untouched ? (
 					<Button onClick={start.open}>Get started</Button>
-				) : start ? (
+				) : askFirst ? (
 					<Button render={<OsRouterLink to="/chat" />}>
 						Ask your first question
 					</Button>

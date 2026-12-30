@@ -46,6 +46,14 @@ export function isLocalAiUnavailable(): boolean {
 	return isLocalSession() && !localAiMode();
 }
 
+/** What an empty chat says instead of inviting a question nobody can answer. */
+export function localChatOffHint(): string | undefined {
+	if (!isLocalAiUnavailable()) return;
+	return desktopDemoChatOff()
+		? "Chat is off on this Mac. To chat, sign in to Tedix Cloud or turn on AI in Options."
+		: LOCAL_AI_UNAVAILABLE;
+}
+
 export function isLocalWorkersAi(): boolean {
 	return isLocalSession() && localWorkersAiRouteLabel() !== null;
 }
