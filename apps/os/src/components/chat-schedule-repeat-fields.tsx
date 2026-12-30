@@ -1,6 +1,7 @@
 import {
 	ChatCalendarRepeatSchema,
 	chatScheduleEditFields,
+	type ChatCalendarRepeat,
 	type OsChatSchedule,
 	type OsChatScheduleChange,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -75,18 +76,31 @@ export function chatRepeatDraft(item: RepeatSchedule): RepeatDraft {
 	};
 }
 
+export function chatRepeatTiming(
+	draft: RepeatDraft,
+): { repeatMinutes: number } | { calendarRepeat: ChatCalendarRepeat } | null {
+	if (draft.mode === "interval") {
+		const repeatMinutes = Number(draft.every) * units[draft.unit];
+		return chatScheduleEditFields.repeatMinutes.safeParse(repeatMinutes).success
+			? { repeatMinutes }
+			: null;
+	}
+	const calendar = ChatCalendarRepeatSchema.safeParse(
+		draft.mode === "weekly"
+			? { frequency: "weekly", time: draft.time, days: draft.days }
+			: { frequency: "monthly", time: draft.time, day: Number(draft.day) },
+	);
+	return calendar.success ? { calendarRepeat: calendar.data } : null;
+}
+
 export function chatRepeatEdit(
 	item: RepeatSchedule,
 	draft: RepeatDraft,
 ): Timings | null {
 	if (!item.calendarRepeat && item.repeatMinutes === null) return {};
-	if (draft.mode !== "interval") {
-		const calendar = ChatCalendarRepeatSchema.safeParse(
-			draft.mode === "weekly"
-				? { frequency: "weekly", time: draft.time, days: draft.days }
-				: { frequency: "monthly", time: draft.time, day: Number(draft.day) },
-		);
-		if (!calendar.success) return null;
+	const timing = chatRepeatTiming(draft);
+	if (!timing) return null;
+	if ("calendarRepeat" in timing) {
 		const start = chatRepeatDraft(item);
 		const unchanged =
 			start.mode === draft.mode &&
@@ -94,11 +108,9 @@ export function chatRepeatEdit(
 			(draft.mode === "weekly"
 				? start.days.join() === draft.days.join()
 				: start.day === draft.day);
-		return unchanged ? {} : { calendarRepeat: calendar.data };
+		return unchanged ? {} : timing;
 	}
-	const repeatMinutes = Number(draft.every) * units[draft.unit];
-	if (!chatScheduleEditFields.repeatMinutes.safeParse(repeatMinutes).success)
-		return null;
+	const { repeatMinutes } = timing;
 	const intervalChanged = repeatMinutes !== item.repeatMinutes;
 	const timeChanged =
 		draft.unit === "day" &&
@@ -115,10 +127,14 @@ export function ChatScheduleRepeatFields({
 	value,
 	timeZone,
 	onChange,
+	showIntervalTime = true,
+	disabled = false,
 }: {
 	value: RepeatDraft;
 	timeZone: string;
 	onChange: (value: RepeatDraft) => void;
+	showIntervalTime?: boolean;
+	disabled?: boolean;
 }) {
 	const change = (patch: Partial<RepeatDraft>) =>
 		onChange({ ...value, ...patch });
@@ -126,6 +142,7 @@ export function ChatScheduleRepeatFields({
 		<div className="grid gap-2">
 			<KumoSelect
 				aria-label="Repeat"
+				disabled={disabled}
 				size="sm"
 				value={value.mode}
 				onValueChange={(mode) =>
@@ -136,6 +153,7 @@ export function ChatScheduleRepeatFields({
 			{value.mode === "weekly" && (
 				<Checkbox.Group
 					legend="Days of the week"
+					disabled={disabled}
 					className="gap-1"
 					value={value.days.map(String)}
 					onValueChange={(days) =>
@@ -158,6 +176,7 @@ export function ChatScheduleRepeatFields({
 					</Text>
 					<Input
 						aria-label="Day of the month"
+						disabled={disabled}
 						className="w-16"
 						type="number"
 						min={1}
@@ -175,6 +194,7 @@ export function ChatScheduleRepeatFields({
 					</Text>
 					<Input
 						aria-label="Repeat every"
+						disabled={disabled}
 						className="w-16"
 						inputMode="numeric"
 						size="sm"
@@ -183,6 +203,7 @@ export function ChatScheduleRepeatFields({
 					/>
 					<KumoSelect
 						aria-label="Unit"
+						disabled={disabled}
 						size="sm"
 						value={value.unit}
 						onValueChange={(unit) =>
@@ -192,13 +213,15 @@ export function ChatScheduleRepeatFields({
 					/>
 				</div>
 			)}
-			{(value.mode !== "interval" || value.unit === "day") && (
+			{(value.mode !== "interval" ||
+				(showIntervalTime && value.unit === "day")) && (
 				<div className="flex flex-wrap items-center gap-2">
 					<Text role="caption" tone="secondary">
 						Time ({timeZone})
 					</Text>
 					<Input
 						aria-label="Time of day"
+						disabled={disabled}
 						type="time"
 						size="sm"
 						value={value.time}

@@ -2309,6 +2309,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "list_workspace_chat_schedules",
 		scope: "mcp:apps.read",
 	},
+	"osWorkspaces/schedules/createChat": {
+		tool: "create_workspace_chat_schedule",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
+	},
 	"osWorkspaces/schedules/updateChat": {
 		tool: "update_workspace_chat_schedule",
 		scope: "mcp:apps.write",

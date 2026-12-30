@@ -1,5 +1,8 @@
 import type { ChatGroupsChange } from "@tedix/api-contract/schemas/chat-groups";
-import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	NewChatSchedule,
+	OsChatScheduleChange,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ConversationAddress,
 	ConversationMetadata,
@@ -24,6 +27,14 @@ import type { WorkspaceServices } from "./workspace-do-wiring";
 export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 	protected abstract override readonly svc: OutputRpcServices &
 		Pick<WorkspaceServices, "chatSchedules" | "personChats" | "moves">;
+
+	createPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		input: NewChatSchedule,
+	) {
+		return this.svc.chatSchedules.createPersonSchedule(scope, userId, input);
+	}
 
 	listPersonSchedules(
 		scope: WorkspaceScope,

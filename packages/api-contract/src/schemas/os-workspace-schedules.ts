@@ -1,6 +1,7 @@
 import { ConnectionAccessListSchema } from "./connection-credentials";
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
+import { OsTimeZoneSchema } from "./user-settings";
 
 /**
  * Optional `runsAt` metadata on a skill resource mirrors the local slots
@@ -220,6 +221,45 @@ export const chatScheduleEditFields = {
 	calendarRepeat: ChatCalendarRepeatSchema.optional(),
 	time: chatScheduleTime.optional(),
 };
+export const CreateOsChatScheduleInputSchema =
+	ListOsChatSchedulesInputSchema.extend({
+		kind: z.enum(["reminder", "task"]),
+		text: z.string().trim().min(1).max(2_000),
+		at: z.iso
+			.datetime({ local: true, precision: -1 })
+			.refine(
+				(value) => !value.endsWith("Z"),
+				"Give a date and time on the local clock.",
+			)
+			.optional(),
+		timeZone: OsTimeZoneSchema,
+		repeatMinutes: chatScheduleEditFields.repeatMinutes,
+		calendarRepeat: chatScheduleEditFields.calendarRepeat,
+		requestId: z
+			.uuid()
+			.describe("Use the same ID when retrying the same submission."),
+	})
+		.refine(
+			({ at, calendarRepeat }) =>
+				(at === undefined) !== (calendarRepeat === undefined),
+			"Give either a date and time or a calendar repeat.",
+		)
+		.refine(
+			({ calendarRepeat, repeatMinutes }) =>
+				calendarRepeat === undefined || repeatMinutes === undefined,
+			"Give either a calendar repeat or a repeat interval.",
+		);
+export type NewChatSchedule = Omit<
+	z.infer<typeof CreateOsChatScheduleInputSchema>,
+	"workspaceId"
+>;
+export const CreatedChatScheduleSchema = z.strictObject({
+	id: z.uuid(),
+	nextAt: z.iso.datetime(),
+});
+export type CreatePersonScheduleResult =
+	| { status: "created"; schedule: z.infer<typeof CreatedChatScheduleSchema> }
+	| { status: "forbidden" | "invalid"; message: string };
 
 /** One reminder or repeating task the signed-in person has in a chat. */
 export const OsChatScheduleSchema = z.strictObject({

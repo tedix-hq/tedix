@@ -23,6 +23,7 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
+import { NewChatAutomationDialog } from "@/components/new-chat-automation-dialog";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -81,12 +82,18 @@ export function WorkspaceChatAutomations({
 	return (
 		<ChatDetailsSection
 			title="Automations"
+			action={
+				<NewChatAutomationDialog
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+				/>
+			}
 			empty={
 				list.isError
 					? errorMessage(list.error, "Could not load automations.")
 					: list.isPending
 						? "Loading…"
-						: "Ask in this chat for a reminder or a repeating task."
+						: "No automations yet."
 			}
 		>
 			{list.data?.items.length ? (

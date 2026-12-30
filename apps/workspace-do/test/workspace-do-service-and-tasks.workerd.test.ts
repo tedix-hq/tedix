@@ -9,7 +9,11 @@ import {
 } from "cloudflare:test";
 import { exports as workerExports } from "cloudflare:workers";
 import { beforeEach, expect, onTestFinished, test } from "vite-plus/test";
-import { localClock } from "@tedix/api-contract/utils/chat-schedule-time";
+import {
+	localClock,
+	nextCalendarRun,
+} from "@tedix/api-contract/utils/chat-schedule-time";
+import type { NewChatSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	osShareSkillReadGrants,
 	osWorkspaceSkillDraftGrants,
@@ -56,7 +60,12 @@ import {
 	seedCore,
 	coreSql,
 } from "./storage-fence-setup";
-import { codeReturn, newWorkspace, toolResults } from "./workspace-do-suite";
+import {
+	codeReturn,
+	newWorkspace,
+	sharedPrivateWorkspace,
+	toolResults,
+} from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -327,6 +336,111 @@ test.each([
 		expect(
 			ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted"),
 		).toHaveLength(1);
+	},
+);
+
+test.each([
+	{ agent: "workspace agent", tediId: undefined },
+	{ agent: "named tedi", tediId: "tedi1" },
+])(
+	"a person schedules without a turn in a chat with the $agent",
+	async ({ tediId }) => {
+		const { ws, privateScope } = await sharedPrivateWorkspace();
+		if (tediId)
+			await fixtureSql(
+				"UPDATE tedis SET status = 'active' WHERE id = ?",
+				tediId,
+			).run();
+		await ws.scriptModel(privateScope, [{ text: "Ready." }]);
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			privateScope,
+			"Hello",
+			{ tediId },
+		);
+		await expectFinished(ws, privateScope, turnId, "Ready.");
+
+		const reminder = {
+			conversationId,
+			kind: "reminder",
+			text: "Take a break.",
+			at: "2099-01-05T09:00",
+			timeZone: "Asia/Tokyo",
+			requestId: crypto.randomUUID(),
+		} as const;
+		const task: NewChatSchedule = {
+			conversationId,
+			kind: "task",
+			text: "Check the build.",
+			timeZone: reminder.timeZone,
+			calendarRepeat: { frequency: "weekly", days: [1, 3], time: "10:00" },
+			requestId: crypto.randomUUID(),
+		};
+
+		expect(
+			await ws.createPersonSchedule(privateScope, "fictional-user", reminder),
+		).toMatchObject({ status: "forbidden" });
+		const created = await ws.createPersonSchedule(privateScope, "u1", reminder);
+		expect(created).toMatchObject({
+			status: "created",
+			schedule: { nextAt: "2099-01-05T00:00:00.000Z" },
+		});
+		expect(await ws.createPersonSchedule(privateScope, "u1", reminder)).toEqual(
+			created,
+		);
+		const nextTaskRun = new Date(
+			nextCalendarRun(task.calendarRepeat!, task.timeZone, Date.now()),
+		).toISOString();
+		expect(
+			await ws.createPersonSchedule(privateScope, "u1", task),
+		).toMatchObject({
+			status: "created",
+			schedule: { nextAt: nextTaskRun },
+		});
+		expect(await ws.listPersonSchedules(privateScope, "u1")).toMatchObject([
+			{
+				kind: "task",
+				text: task.text,
+				nextRunAt: nextTaskRun,
+				calendarRepeat: task.calendarRepeat,
+			},
+			{
+				kind: "reminder",
+				text: reminder.text,
+				nextRunAt: "2099-01-05T00:00:00.000Z",
+				repeatMinutes: null,
+			},
+		]);
+		expect(
+			await ws.listPersonSchedules(privateScope, "fictional-user"),
+		).toEqual([]);
+		const events = await ws.readEvents(privateScope, { conversationId });
+		expect(ofType(events, "turn.started")).toHaveLength(1);
+		expect(ofType(events, "reminder.posted")).toEqual([]);
+
+		await runInDurableObject(ws, async (_instance, state) => {
+			expect(await state.storage.getAlarm()).toBeLessThanOrEqual(
+				Date.parse("2099-01-05T00:00:00.000Z"),
+			);
+			expect(
+				state.storage.sql
+					.exec("SELECT tedi_id FROM chat_schedules WHERE kind = 'task'")
+					.one(),
+			).toEqual({ tedi_id: tediId ?? null });
+			state.storage.sql.exec(
+				"UPDATE chat_schedules SET due_at = ? WHERE kind = 'reminder'",
+				Date.now(),
+			);
+		});
+		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		const posted = await ws.readEvents(privateScope, { conversationId });
+		expect(ofType(posted, "reminder.posted")).toMatchObject([
+			{ text: reminder.text },
+		]);
+		expect(ofType(posted, "turn.started")).toHaveLength(1);
+		expect(await ws.listPersonSchedules(privateScope, "u1")).toMatchObject([
+			{ kind: "task" },
+		]);
 	},
 );
 

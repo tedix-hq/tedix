@@ -12,7 +12,7 @@ import {
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
-import { AUTHZ } from "../orpc-authorization";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
@@ -27,6 +27,7 @@ import {
 import { requireWorkspace } from "./workspace-guards";
 import {
 	cancelChatSchedule,
+	createChatSchedule,
 	listChatSchedules,
 	updateChatSchedule,
 } from "./os-schedule-chat";
@@ -225,6 +226,9 @@ export const osWorkspaceScheduleProcedures = {
 	listChat: readOs.schedules.listChat.handler(({ context, input }) =>
 		listChatSchedules(context, input),
 	),
+	createChat: authed.schedules.createChat
+		.use(withAuthorization("os:read", "apps:write"))
+		.handler(({ context, input }) => createChatSchedule(context, input)),
 	updateChat: readOs.schedules.updateChat.handler(({ context, input }) =>
 		updateChatSchedule(context, input),
 	),

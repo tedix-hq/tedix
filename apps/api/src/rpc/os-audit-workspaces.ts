@@ -337,6 +337,16 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputTediId,
 		metadata: tediScheduleUpdateMetadata,
 	},
+	"schedules.createChat": {
+		action: "os.workspace_schedule.created",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input, output }) => ({
+			conversationId: input.conversationId,
+			scheduleId: output.id,
+			kind: input.kind,
+		}),
+	},
 	"schedules.updateChat": {
 		action: "os.workspace_schedule.updated",
 		resourceType: "os_workspace",

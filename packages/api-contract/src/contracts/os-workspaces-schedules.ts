@@ -7,6 +7,8 @@ import {
 	CancelOsChatScheduleInputSchema,
 	CancelOsTediScheduleInputSchema,
 	ControlOsTediScheduleInputSchema,
+	CreatedChatScheduleSchema,
+	CreateOsChatScheduleInputSchema,
 	CreateOsTediScheduleInputSchema,
 	OsTediScheduleResultSchema,
 	UpdateOsTediScheduleInputSchema,
@@ -115,6 +117,22 @@ export const schedulesContract = oc.router({
 		})
 		.input(ListOsChatSchedulesInputSchema)
 		.output(z.strictObject({ items: z.array(OsChatScheduleSchema) })),
+	createChat: oc
+		.route({
+			method: "POST",
+			path: "/schedules/workspaces/{workspaceId}",
+			summary: "Create a reminder or task in a workspace chat",
+			description:
+				"Requires a signed-in person who can write in the chat. Use at on the local clock for a one-time run or the first run of an interval, or calendarRepeat for a weekly or monthly schedule.",
+			mcp: {
+				tool: "create_workspace_chat_schedule",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: [],
+			},
+		})
+		.input(CreateOsChatScheduleInputSchema)
+		.output(CreatedChatScheduleSchema),
 	updateChat: oc
 		.route({
 			method: "PATCH",

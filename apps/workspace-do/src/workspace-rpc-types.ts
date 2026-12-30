@@ -10,6 +10,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-guest-chat";
 import type { GuestChatRead } from "./workspace-guest-chat";
 import type { ParentChat } from "./workspace-side-chat";
+import type { WorkspaceRuntimeRpc } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import type {
 	OsChatScheduleChange,
 	PersonChatSchedule,
@@ -242,6 +243,7 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		userId: string,
 	): Promise<WorkspaceChatApproval[]>;
+	createPersonSchedule: WorkspaceRuntimeRpc["createPersonSchedule"];
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,

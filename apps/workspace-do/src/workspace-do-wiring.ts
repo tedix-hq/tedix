@@ -320,6 +320,7 @@ export function wireWorkspaceDo(
 		diagnostics,
 		runningTurnIn,
 		conversationRow: conversations.conversationRow,
+		conversationTediId: conversations.conversationTediId,
 		scheduleAlarm,
 		sendTurn: host.sendTurn,
 	});

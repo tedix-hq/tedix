@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type {
+	NewChatSchedule,
 	OsChatSchedule,
 	OsChatScheduleChange,
 	OsScheduleRow,
@@ -115,6 +116,24 @@ export async function updateChatSchedule(
 		input.id,
 		input.change,
 	);
+}
+
+export async function createChatSchedule(
+	context: BaseContext,
+	{ workspaceId, ...input }: NewChatSchedule & { workspaceId: string },
+) {
+	const { scope, userId } = await chatScheduleOwner(context, workspaceId);
+	const result = await requireWorkspaceRuntime(
+		context.env,
+	).createPersonSchedule(scope, userId, input);
+	if (result.status !== "created")
+		throw createError(
+			result.status === "forbidden"
+				? ErrorCodes.FORBIDDEN
+				: ErrorCodes.BAD_REQUEST,
+			result.message,
+		);
+	return result.schedule;
 }
 
 export async function cancelChatSchedule(

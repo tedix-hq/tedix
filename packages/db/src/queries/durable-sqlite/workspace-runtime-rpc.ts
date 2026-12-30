@@ -28,6 +28,8 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type {
+	CreatePersonScheduleResult,
+	NewChatSchedule,
 	OsChatScheduleChange,
 	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -239,6 +241,11 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		userId: string,
 	): Promise<WorkspaceChatApproval[]>;
+	createPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		input: NewChatSchedule,
+	): Promise<CreatePersonScheduleResult>;
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,

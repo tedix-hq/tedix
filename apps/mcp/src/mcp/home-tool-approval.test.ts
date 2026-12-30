@@ -298,6 +298,7 @@ it.each([
 	["osWorkspaces/schedules/cancelTedi", "mcp:apps.write", []],
 	["osWorkspaces/schedules/createTedi", "mcp:apps.write", ["apps:write"]],
 	["osWorkspaces/schedules/updateTedi", "mcp:apps.write", ["apps:write"]],
+	["osWorkspaces/schedules/createChat", "mcp:apps.write", []],
 	["osWorkspaces/schedules/cancelChat", "mcp:apps.write", []],
 	["osWorkspaces/gadgets/run", "mcp:apps.write", ["apps:write"]],
 	[

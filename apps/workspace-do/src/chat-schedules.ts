@@ -221,11 +221,14 @@ export function chatSchedules(
 		actorId: string;
 		tediId: string | null;
 		workspaceId?: string;
+		timeZone?: string;
 	},
 	armAlarm: (dueAt: number) => Promise<void>,
 ) {
 	const timeZone = () =>
-		storage.get<string>(personTimeZoneKey(turn.actorId)) ?? null;
+		turn.timeZone ??
+		storage.get<string>(personTimeZoneKey(turn.actorId)) ??
+		null;
 	function checkTask(kind: ChatScheduleRow["kind"]) {
 		if (kind === "task" && privateMemoryReader(storage, turn.conversationId))
 			throw new CallNotApplied(PRIVATE_TASK_NOTICE);

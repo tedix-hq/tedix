@@ -1,4 +1,6 @@
 import type {
+	CreatePersonScheduleResult,
+	NewChatSchedule,
 	OsChatScheduleChange,
 	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -28,6 +30,7 @@ import {
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 import { OwnModelGoneError } from "./own-model-gone";
+import { CallNotApplied, unsavableTextError } from "./call-failure";
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -39,12 +42,59 @@ interface Host {
 	diagnostics(): Partial<WorkspaceLogFields>;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	conversationRow(conversationId: string): unknown;
+	conversationTediId(conversationId: string): string | null;
 	scheduleAlarm(due: number): Promise<void>;
 	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
 /** Reminders and recurring tasks set in a chat: listing, cancelling and delivering them when due. */
 export function createWorkspaceChatSchedules(host: Host) {
+	async function createPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		{ conversationId, kind, requestId, timeZone, ...input }: NewChatSchedule,
+	): Promise<CreatePersonScheduleResult> {
+		host.bindScope(scope);
+		const session = { scope, actorId: userId, actorKind: "user", scopes: null };
+		const access = await workspaceSessionAccess(host.env, session, true);
+		if (access === "unknown")
+			throw new Error("Workspace access could not be checked");
+		if (access === "denied")
+			return { status: "forbidden", message: "You cannot write in this chat." };
+		const textError = unsavableTextError([input.text]);
+		if (textError) return { status: "invalid", message: textError };
+
+		host.conversationRow(conversationId);
+		const tediId = host.conversationTediId(conversationId);
+		try {
+			await assertWorkspaceGuestTedi(host.env, session, tediId ?? undefined);
+			const schedules = chatSchedules(
+				host.store,
+				{
+					turnId: `manual-schedule:${JSON.stringify([conversationId, userId, requestId])}`,
+					conversationId,
+					actorId: userId,
+					tediId: kind === "task" ? tediId : null,
+					timeZone,
+				},
+				async (dueAt) => {
+					await host.scheduleAlarm(dueAt);
+					host.conversationRow(conversationId);
+				},
+			);
+			const schedule = await (kind === "reminder"
+				? schedules.remind(input)
+				: schedules.scheduleTask(input));
+			return { status: "created", schedule };
+		} catch (error) {
+			if (error instanceof WorkspaceGuestTediDeniedError)
+				return { status: "forbidden", message: error.message };
+			if (error instanceof CallNotApplied)
+				return { status: "invalid", message: error.message };
+			throw error;
+		}
+	}
+
 	function listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,
@@ -393,6 +443,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 	}
 
 	return {
+		createPersonSchedule,
 		listPersonSchedules,
 		cancelPersonSchedule,
 		changePersonSchedule,

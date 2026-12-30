@@ -1,6 +1,9 @@
 import type { ChatGroupsChange } from "@tedix/api-contract/schemas/chat-groups";
 import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
-import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	NewChatSchedule,
+	OsChatScheduleChange,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type {
@@ -287,6 +290,17 @@ export class InternalEntrypoint
 	}
 	personChatApprovals(scope: WorkspaceScope, userId: string) {
 		return workspaceStub(this.env, scope).personChatApprovals(scope, userId);
+	}
+	createPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		input: NewChatSchedule,
+	) {
+		return workspaceStub(this.env, scope).createPersonSchedule(
+			scope,
+			userId,
+			input,
+		);
 	}
 	listPersonSchedules(
 		scope: WorkspaceScope,

@@ -29,6 +29,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		conversationImportCursor: true,
 		conversationRedirect: true,
 		copyGadgetExecutionOutput: true,
+		createPersonSchedule: true,
 		decideApproval: true,
 		decideApprovals: true,
 		deleteConversation: true,
