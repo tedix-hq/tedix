@@ -376,6 +376,17 @@ test("local planning asks for a fresh frame after an unsupported completion", as
 	}
 });
 
+test("the last change before a stable screen survives history sampling", () => {
+	const remember = recentScreens();
+	for (let i = 0; i < 13; i++) remember(String(i));
+	remember("brief confirmation");
+	for (let i = 0; i < 2; i++) {
+		const recent = remember("editor");
+		expect(recent.length).toBeLessThanOrEqual(7);
+		expect(recent.at(-1)?.frame).toBe("brief confirmation");
+	}
+});
+
 test("only the current picture can supply coordinates and a new task starts without images", async () => {
 	const past = "data:image/jpeg;base64,/9j/AA==";
 	const current = "data:image/jpeg;base64,/9j/AQ==";

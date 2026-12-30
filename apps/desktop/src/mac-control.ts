@@ -512,14 +512,21 @@ const answerSchema = {
 };
 
 /** Owned by one task in one window. Discard old images instead of
- * retaining a recording. Sample every other observation to limit cost. */
+ * retaining a recording. Keep the last distinct picture before this one. */
 export function recentScreens() {
 	const frames: { frame: string; time: number }[] = [];
 	return (frame: string) => {
 		const now = Date.now();
 		while (frames.length && now - frames[0]!.time > 60000) frames.shift();
-		const recent = frames
-			.filter((_, i) => i % 2 === 0)
+		// One picture per pair, up to seven. The last pair contributes the
+		// picture just before the current one, so a brief change isn't lost.
+		const previous =
+			frames.at(-1)?.frame === frame ? frames.slice(0, -1) : frames;
+		const recent = previous
+			.filter(
+				(_, i) =>
+					i === previous.length - 1 || (i % 2 === 0 && i < previous.length - 2),
+			)
 			.map((f) => ({ frame: f.frame, ageMs: Math.max(0, now - f.time) }));
 		if (frame.length <= 250000 && frames.at(-1)?.frame !== frame) {
 			frames.push({ time: now, frame });
