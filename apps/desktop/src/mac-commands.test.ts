@@ -184,6 +184,8 @@ describe("short spoken Mac commands", () => {
 	test("new words replace the running task unless they come afterwards", () => {
 		expect(macTurn("Nein.")).toBe("stop");
 		expect(macTurn("Then open the mail")).toBe("after");
+		expect(macTurn("Next tab, please.")).toBe("replace");
+		expect(macTurn("Next, open the mail.")).toBe("after");
 		expect(macTurn("Und dann speichern")).toBe("after");
 		expect(macTurn("No, the blue one")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");

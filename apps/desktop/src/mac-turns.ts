@@ -1,3 +1,5 @@
+import { browserCommand } from "./mac-commands";
+
 /**
  * What new words mean while a task is still running. The rules follow
  * LocalDive's session/duplex.py and voice/commands.py (Apache-2.0, revision
@@ -28,7 +30,8 @@ const plain = (text: string) =>
 export function macTurn(text: string): MacTurn {
 	const said = plain(text);
 	if (NO.test(said)) return "stop";
-	return AFTER.test(said) ? "after" : "replace";
+	// "Next tab" is a new command, even when a review is still open.
+	return AFTER.test(said) && !browserCommand(text) ? "after" : "replace";
 }
 
 const STOP_WATCHING =
