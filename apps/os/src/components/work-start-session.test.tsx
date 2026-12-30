@@ -6,6 +6,7 @@ import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import * as select from "@/components/kumo/select";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	operationalContextQueryOptions,
@@ -230,7 +231,8 @@ describe("Set up task", () => {
 			executorReference: { type: "tedi", id: "tedi" },
 		});
 	});
-	it("keeps the page when the old choice leaves the list", async () => {
+	it("keeps the task assignment when the picker reports no choice", async () => {
+		using picker = vi.spyOn(select, "Select");
 		const chosen = vi.fn();
 		function Picker() {
 			const [value, setValue] = useState<WorkExecutor>("any-local");
@@ -253,6 +255,11 @@ describe("Set up task", () => {
 			container.remove();
 		};
 		await act(async () => root.render(<Picker />));
+		const onValueChange = picker.mock.lastCall![0].onValueChange!;
+		Reflect.apply(onValueChange, undefined, [null]);
+		Reflect.apply(onValueChange, undefined, []);
+		expect(chosen).not.toHaveBeenCalled();
+		expect(assignment(container).textContent).toContain("Any local agent");
 		await act(async () => assignment(container).click());
 		const tedi = [
 			...document.querySelectorAll<HTMLElement>('[role="option"]'),

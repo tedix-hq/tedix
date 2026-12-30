@@ -77,9 +77,10 @@ export function WorkExecutorSelect({
 			<Select
 				value={value}
 				items={items}
-				// The select reports null when the chosen option leaves the list.
+				// The picker can report no selection when its options change.
 				onValueChange={(next) => {
-					if (next !== null) onChange(WorkExecutorSchema.parse(next));
+					const executor = WorkExecutorSchema.safeParse(next);
+					if (executor.success) onChange(executor.data);
 				}}
 				disabled={disabled}
 			>
