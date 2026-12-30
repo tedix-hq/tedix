@@ -1127,13 +1127,11 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 	).run();
 	const ws = workspace();
 	await seedWorkspaceApprovalPreference(ws, "auto");
-	const { conversationId } = await runSettledTurn(
+	const { conversationId } = await runCode(
 		ws,
 		scope,
 		"Check the build every hour.",
-		[
-			{
-				code: `export default async ({ chat }) => {
+		`export default async ({ chat }) => {
 			const made = await chat.scheduleTask({
 				text: "Check the build.", delayMinutes: 60, repeatMinutes: 60,
 			});
@@ -1142,13 +1140,11 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 			await chat.resumeSchedule({ id: made.id });
 			return chat.runScheduleNow({ id: made.id });
 		}`,
-			},
-			{ text: "Done." },
-			{ text: "Build is green." },
-		],
 		{ tediId },
 	);
-	// The task is due at once, so the object's own alarm may already be running it.
+	await ws.scriptModel(scope, [{ text: "Build is green." }]);
+	// The task is due at once, so the object's own alarm may already be running
+	// it, even before this reply is scripted.
 	await runDurableObjectAlarm(ws);
 	await vi.waitFor(async () => {
 		const [ran] = await ws.listPersonSchedules(scope, "u1");
@@ -1166,7 +1162,7 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 		return { turn: row.turn_id, dueAt: row.due_at };
 	});
 	expect(dueAt).toBeGreaterThan(Date.now() + 29 * 60_000);
-	await expectFinished(ws, scope, turn, "Build is green.");
+	await expectFinished(ws, scope, turn);
 	await runInDurableObject(ws, (_instance, state) => {
 		expect(
 			state.storage.sql
