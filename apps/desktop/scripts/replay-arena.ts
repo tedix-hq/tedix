@@ -182,13 +182,13 @@ async function play(page: Page, id: string) {
 			? [
 					"#btnSettings",
 					"#segPlayer [data-v=agent]",
-					"#modes [data-v=survival]",
+					"#modes [data-v=ladder]",
 					"#btnCloseSettings",
 				]
 			: [
 					"#choose",
 					"#role [data-value=agent]",
-					"#mode [data-value=survival]",
+					"#mode [data-value=ladder]",
 					"#seedMode [data-value=official]",
 					"#save",
 				])
@@ -204,9 +204,9 @@ async function play(page: Page, id: string) {
 		let earlyDone = 0,
 			inputs = 0;
 		while (!(await out.isVisible())) {
-			if (closed || Date.now() - start > 180000)
+			if (closed || Date.now() - start > 15 * 60_000)
 				throw Error(
-					closed ? "Speech helper closed" : "No result within three minutes",
+					closed ? "Speech helper closed" : "No result within fifteen minutes",
 				);
 			const frame =
 				"data:image/jpeg;base64," +
@@ -242,15 +242,19 @@ async function play(page: Page, id: string) {
 		const report = JSON.parse(readFileSync(path, "utf8"));
 		const score = cups ? report.summary.score : report.average;
 		if (
-			report.mode !== "survival" ||
+			report.mode !== "ladder" ||
 			(!audio && id !== "penguin") ||
 			!Number.isFinite(score) ||
 			(cups
-				? report.player.type !== "agent" || !report.endedAt
+				? report.player.type !== "agent" ||
+					!report.endedAt ||
+					report.rounds.length !== 10 ||
+					report.summary.max !== 1000
 				: report.id !== id ||
 					report.role !== "agent" ||
 					!report.complete ||
-					!report.valid ||
+					report.initialLevel !== 1 ||
+					report.valid !== 5 ||
 					report.valid !== report.rounds.length)
 		)
 			throw Error("Invalid or incomplete Arena export");
@@ -294,5 +298,5 @@ const average =
 		: null;
 writeFileSync(
 	join(output, "results.json"),
-	JSON.stringify({ model, tasks, results, average }, null, 2),
+	JSON.stringify({ mode: "ladder", model, tasks, results, average }, null, 2),
 );

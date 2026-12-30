@@ -67,13 +67,16 @@ bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-before
 ```
 
 Omit the task names to run all 13. The runner selects English, Agent and
-Survival from level one, starts each game and uses its prompt and score
+Continuous Ladder from level one, starts each game and uses its prompt and score
 download. Keep the same Arena revision, model, browser and machine between
 runs. Repeat trials to measure variation. An invalid export or timeout fails
 the command. Only a complete suite gets an average in results.json. Each
 task records elapsed milliseconds, the audio buffer count, input count,
 completion messages before the result appeared and individual planning
-times in milliseconds. Each game has a three-minute diagnostic limit.
+times in milliseconds. Each game has a fifteen-minute diagnostic limit.
+The runner requires five valid levels per task and ten rounds for Cups,
+including rounds after a miss. See the continuous-ladder protocol in the
+MiniSkydive technical report, page 16. Never pool Survival scores with these.
 
 Compare these results only with other planner runs. The adapter keeps
 sampling until the game ends, even when the planner reports completion.
