@@ -2527,7 +2527,20 @@ describe("WorkspaceChat", () => {
 			};
 		};
 		// A later task update can be on the newest page without its original turn.
-		act(() => fake.feed([card(2)]));
+		act(() =>
+			fake.feed([
+				card(2),
+				{
+					...started,
+					seq: 20,
+					turnId: "older",
+					type: "step.finished",
+					stepId: "write",
+					status: "ok",
+					durationMs: 20,
+				},
+			]),
+		);
 		expect(host.textContent).toContain("Paging");
 		expect(
 			host.querySelector('[data-testid="workspace-chat-working"]'),
