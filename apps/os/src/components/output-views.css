@@ -414,6 +414,11 @@
 	}
 }
 
+/* Tabs, repeated spaces and line breaks show as they do while editing. */
+.document-read-page :is(p, h1, h2, h3, h4) {
+	white-space: pre-wrap;
+}
+
 /* A letterhead is made for white paper, also in the dark theme. */
 .document-read-page[data-look] {
 	--tedix-document-paper: #fff;

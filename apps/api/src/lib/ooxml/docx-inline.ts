@@ -60,7 +60,12 @@ export function runXml(
 	// paragraphs the author never made.
 	const body = text
 		.split("\n")
-		.map((line) => `<w:t xml:space="preserve">${xmlEscape(line)}</w:t>`)
+		.map((line) =>
+			line
+				.split("\t")
+				.map((part) => `<w:t xml:space="preserve">${xmlEscape(part)}</w:t>`)
+				.join("<w:tab/>"),
+		)
 		.join("<w:br/>");
 	return `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}${body}</w:r>`;
 }

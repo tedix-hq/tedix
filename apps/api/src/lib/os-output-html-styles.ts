@@ -57,6 +57,7 @@ const DOCUMENT_CSS = `
 	article { line-height: 1.62; overflow-wrap: anywhere; }
 	article > :first-child { margin-top: 0; }
 	article p { margin: 0 0 .8em; }
+	article :is(p, h1, h2, h3, h4) { white-space: pre-wrap; }
 	article h1 { font-size: 1.875em; line-height: 1.22; font-weight: 680; letter-spacing: -.024em; margin: 1.3em 0 .4em; }
 	article h2 { font-size: 1.4em; line-height: 1.3; font-weight: 640; letter-spacing: -.016em; margin: 1.3em 0 .35em; }
 	article h3 { font-size: 1.15em; line-height: 1.4; font-weight: 620; margin: 1.2em 0 .3em; }
