@@ -20,6 +20,7 @@ import {
 import { prioritiesInput } from "./person-priorities";
 import { settingsInput } from "./person-settings";
 import { parseWorkspaceManagement } from "./workspace-management";
+import { validateCommandJobCount } from "./workspace-run-report-helpers";
 
 export function isBindingName(binding: string): binding is BindingName {
 	return (
@@ -154,6 +155,13 @@ export function prepareBindingArguments(
 	method: string,
 	args: unknown[],
 ): { ok: true; args: unknown[] } | { ok: false; error: string } {
+	if (binding === "machine" && method === "combineBackgroundResults") {
+		try {
+			validateCommandJobCount((args[0] as { jobs?: unknown } | null)?.jobs);
+		} catch (error) {
+			return { ok: false, error: callFailureText(error) };
+		}
+	}
 	// Checked before the approval card, which must show the whole change.
 	if (isWorkspaceFileAction(binding, method)) {
 		try {
