@@ -57,6 +57,30 @@ it("resends a SELECT after the Workers socket reports Network connection lost, n
 	expect(write).toHaveBeenCalledTimes(1);
 });
 
+it("resends a disconnected batch once only when every statement is a SELECT", async () => {
+	const setup = { sql: "SELECT set_config('statement_timeout', $1, true)" };
+	const select = { sql: "  select id from projects" };
+	const disconnect = new Error("Connection terminated unexpectedly");
+	const read = vi
+		.fn()
+		.mockRejectedValueOnce(disconnect)
+		.mockResolvedValueOnce([]);
+	await expect(queryWithConnectRetry(read, [setup, select])).resolves.toEqual(
+		[],
+	);
+	expect(read).toHaveBeenCalledTimes(2);
+
+	const write = vi.fn().mockRejectedValue(disconnect);
+	await expect(
+		queryWithConnectRetry(write, [
+			setup,
+			{ sql: "DELETE FROM projects WHERE id = $1" },
+			select,
+		]),
+	).rejects.toBe(disconnect);
+	expect(write).toHaveBeenCalledTimes(1);
+});
+
 it("does not resend a query once its pool closed", async () => {
 	const read = vi
 		.fn()

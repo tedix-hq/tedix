@@ -267,7 +267,6 @@ export function createPostgresStore(
 			];
 		}
 		try {
-			// Only a batch that never reached Postgres is resent.
 			return await shareRead("batch", statements, () =>
 				client.track(
 					queryWithConnectRetry(
@@ -275,7 +274,7 @@ export function createPostgresStore(
 							client.query(
 								new AtomicBatch(statements) as unknown as pg.QueryConfig,
 							) as unknown as Promise<BatchResult[]>,
-						undefined,
+						statements,
 						() => !client.ending && !signal?.aborted,
 						false,
 					),

@@ -31,24 +31,29 @@ const READ_ONLY = /^\s*select\b/i;
 
 /**
  * Run a query, retrying it once when it never reached Postgres (on a fresh
- * connection), or when a SELECT failed at the connection level. Logs the
+ * connection), or when a SELECT or SELECT-only batch lost its connection. Logs the
  * failure only after the retry also fails, unless the caller logs it.
  */
 export async function queryWithConnectRetry<T>(
 	attempt: () => Promise<T>,
-	text: string | undefined,
+	query: string | readonly { sql: string }[] | undefined,
 	/** False once the pool closed: a resend would only fail on the ended pool. */
 	canRetry: () => boolean = () => true,
 	logFailure = true,
 ): Promise<T> {
+	const text = typeof query === "string" ? query : undefined;
 	try {
 		return await attempt();
 	} catch (error) {
+		const readOnly =
+			typeof query === "string"
+				? READ_ONLY.test(query)
+				: query?.every(({ sql }) => READ_ONLY.test(sql));
 		const retry =
 			canRetry() &&
 			error instanceof Error &&
 			(NEVER_SENT.has(error.message) ||
-				(READ_ONLY.test(text ?? "") && isPostgresDisconnect(error)));
+				(readOnly && isPostgresDisconnect(error)));
 		if (!retry) {
 			if (logFailure) logQueryFailure(error, "postgres.query", { text });
 			throw error;
