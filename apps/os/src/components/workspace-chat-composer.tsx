@@ -454,12 +454,13 @@ export function Composer({
 			restoreSubmissions([next, ...waitingToSend.current.splice(0)]);
 	});
 
-	// Every change to the held messages also draws the composer again.
+	// During a burst of synchronous socket renders, even same-value setters
+	// can leave pending work after every commit and trip React's depth limit.
 	useEffect(() => {
-		setWaitingCount(waitingToSend.current.length);
-		setWaitingFor(
-			submitted ? undefined : waitingToSend.current[0]?.answererUnread,
-		);
+		const queue = waitingToSend.current;
+		const reason = submitted ? undefined : queue[0]?.answererUnread;
+		if (waitingCount !== queue.length) setWaitingCount(queue.length);
+		if (waitingFor !== reason) setWaitingFor(reason);
 	});
 
 	const mentionsKey = `${textScope}:${draftConversationId ?? "new"}`;

@@ -245,6 +245,33 @@ function mount(
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
+it("renders a burst of live steps without exceeding React's update depth", async () => {
+	const fake = fakeClient("c1");
+	fake.feed([started]);
+	mount(fake);
+	// Let each store notification commit before the next, without act draining
+	// lower-priority effect updates between socket deliveries.
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+	try {
+		for (let seq = 2; seq <= 65; seq++) {
+			fake.feed([
+				{
+					...started,
+					seq,
+					type: "step.started",
+					stepId: String(seq),
+					kind: "tool",
+					label: `Step ${seq}`,
+				},
+			]);
+			await Promise.resolve();
+		}
+		expect(host.textContent).toContain("Step 65");
+	} finally {
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	}
+});
+
 it("opens one compact run row when the same reply also files the task", () => {
 	const fake = fakeClient("c1");
 	const open = vi.fn();
