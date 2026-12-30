@@ -318,8 +318,14 @@ else {
 		const first = firstRun();
 		settleMacNotifications(first);
 		createMainWindow();
-		// Another app can become active while Tedix is closed for the swap.
-		if (clicked && process.platform === "darwin") app.focus({ steal: true });
+		// Another app takes the front while Tedix is closed for the swap. macOS
+		// makes a starting app active and takes that back a moment later, which
+		// also undoes a window shown before then, so ask at that moment.
+		if (clicked && process.platform === "darwin") {
+			const toFront = () => app.focus({ steal: true });
+			app.once("did-resign-active", toFront);
+			setTimeout(() => app.off("did-resign-active", toFront), 1000);
+		}
 		if (!isolatedDesktop)
 			setTimeout(() => {
 				if (!bundledLocalStarting()) void removeOldRuntimes().catch(() => {});
