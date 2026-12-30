@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { follow } from "./mac-follow";
+import { follow, followedPosition } from "./mac-follow";
 import type { Glance } from "./mac-picture";
 
 /** Cups that look the same, on a striped table. */
@@ -81,4 +81,12 @@ test("a sudden jump and then a still screen do not send it away", () => {
 		x: place(200, 125).x,
 		y: place(200, 125).y,
 	});
+});
+
+test("the local planner can reuse the tracked point without scaling it twice", () => {
+	const point = { x: 500, y: 512 };
+	expect(followedPosition(point)).toContain("x 500, y 512");
+	expect(followedPosition(point, { width: 1366, height: 768 })).toContain(
+		"x 683, y 393",
+	);
 });

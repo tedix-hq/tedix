@@ -16,7 +16,7 @@ import {
 	macGuard,
 	type Place,
 } from "./mac-picture";
-import { follow, type Follow } from "./mac-follow";
+import { follow, followedPosition, type Follow } from "./mac-follow";
 import {
 	macWatch,
 	type WatchRequest,
@@ -1051,7 +1051,7 @@ async function execute(task: string, version: number, history: string[]) {
 						? [
 								...history,
 								now
-									? `Followed “${kept.what}”. It is now at x ${Math.round((now.x * canvas.width) / 1000)}, y ${Math.round((now.y * canvas.height) / 1000)} of this ${canvas.width} by ${canvas.height} picture.`
+									? `Followed “${kept.what}”. It is now at ${followedPosition(now, !cloud && model.value ? undefined : canvas)}.`
 									: `Lost sight of “${kept.what}”.`,
 							]
 						: history,

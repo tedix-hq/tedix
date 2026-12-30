@@ -175,3 +175,13 @@ export function follow(
 		},
 	};
 }
+
+/** History must use the same units as the next action. Only remote planners use pixels. */
+export function followedPosition(
+	point: Place,
+	frame?: { width: number; height: number },
+) {
+	if (!frame)
+		return `x ${Math.min(999, Math.round(point.x))}, y ${Math.min(999, Math.round(point.y))} on the 0–999 scale`;
+	return `x ${Math.round((point.x * frame.width) / 1000)}, y ${Math.round((point.y * frame.height) / 1000)} of this ${frame.width} by ${frame.height} picture`;
+}
