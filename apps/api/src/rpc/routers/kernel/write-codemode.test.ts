@@ -187,10 +187,15 @@ describe("write discovery contracts", () => {
 		const result = await runGenerated(codeModeDescribeParams(callable), {
 			describe: async (input: { callable: string }) =>
 				input.callable === callable
-					? { callable, parameters, outputSchema: { type: "object" } }
+					? {
+							callable,
+							authorized: false,
+							parameters,
+							outputSchema: { type: "object" },
+						}
 					: null,
 		});
-		expect(result).toEqual([{ callable, parameters }]);
+		expect(result).toEqual([{ callable, authorized: false, parameters }]);
 	});
 });
 

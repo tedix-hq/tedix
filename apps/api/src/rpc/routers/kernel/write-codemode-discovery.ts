@@ -64,7 +64,7 @@ export function codeModeDescribeParams(
 	return {
 		name: CODE_MODE_TOOL_NAME,
 		arguments: {
-			code: `async () => { const hit = await discover.describe({ callable: ${JSON.stringify(callable)} }); return hit ? [{ callable: hit.callable, description: hit.description, annotations: hit.annotations, _meta: hit._meta, parameters: hit.parameters }] : []; }`,
+			code: `async () => { const hit = await discover.describe({ callable: ${JSON.stringify(callable)} }); return hit ? [{ callable: hit.callable, authorized: hit.authorized, description: hit.description, annotations: hit.annotations, _meta: hit._meta, parameters: hit.parameters }] : []; }`,
 		},
 	};
 }

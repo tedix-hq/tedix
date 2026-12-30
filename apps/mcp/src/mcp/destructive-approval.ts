@@ -562,7 +562,7 @@ async function decideDestructiveToolApproval(
 			: autonomousDecision.reason;
 		emitGovernanceAuditEvent(agent, tool, "destructive_denied", reason);
 		return approvalFailure(
-			`Human approval required: ${reason}. Route this action through Home's approval flow. No side effect was executed.`,
+			`Human approval required: ${reason}. No approval request was created for this call. Approving a delegation or a code run does not approve the action itself. No side effect was executed.`,
 		);
 	}
 

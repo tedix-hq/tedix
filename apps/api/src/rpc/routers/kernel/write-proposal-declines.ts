@@ -75,6 +75,10 @@ export function renderWriteDeclined(
 			}
 			return `I couldn't prepare that change in ${app}; nothing was created or sent. Tell me what should be added or changed, and where.`;
 		case "validation_failed":
+			if (declined.detail === "Selected write access denied")
+				return `Home doesn't have permission to make that change in ${app}. No approval was requested and nothing changed.`;
+			if (declined.detail === "Selected write schema is unavailable")
+				return `Home couldn't verify which fields ${app} accepts for this change. No approval was requested and nothing changed.`;
 			if (declined.reason)
 				return `I couldn't set up that factory: ${declined.reason} Nothing was created.`;
 			return `I need a few more specifics to update ${app}; nothing was created or sent. Tell me which item to change and the values to use.`;

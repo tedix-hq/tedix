@@ -150,7 +150,9 @@ export async function describeAccount(
 		throw new CallNotApplied("This source does not use a connected account.");
 	if (!resource.connectionInstanceId)
 		throw new CallNotApplied(
-			"This workspace source has no specific account attached. Use a connected service tool for an account-wide request.",
+			resource.connectionScope === "tenant"
+				? "This organization connection has no account binding for workspace tools. A private chat can check the agent’s own access. Workspace Auto cannot grant access."
+				: "This source needs a specific personal account before workspace tools can use it.",
 		);
 	if (resource.providerAccess?.canRead === false)
 		throw new CallNotApplied("This workspace source does not permit reads.");

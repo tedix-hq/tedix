@@ -311,6 +311,11 @@ export async function planKernelWriteProposal(args: {
 		if (targetProblem) return decline(targetProblem);
 		if (!selection) return null;
 		const { exactTool, transport, documentDraft } = selection;
+		if (exactTool?.authorized === false)
+			return decline({
+				stage: "validation_failed",
+				detail: "Selected write access denied",
+			});
 		if (!exactTool?.inputSchema || !isWriteCapable(exactTool))
 			return decline({
 				stage: "validation_failed",
