@@ -15,9 +15,42 @@ import {
 import type { ZipReader } from "./office-zip";
 import { writtenField } from "./os-document-template";
 
-// Both Word field encodings contain a cached result. Never turn that result
-// into literal footer text, even when the field is not one we understand.
-function readFooter(root: XmlElement) {
+export function wordFlag(element: XmlElement | undefined) {
+	return !!element && !/^(0|false|off)$/i.test(attr(element, "val") ?? "");
+}
+
+export function isMovedFooter(paragraph: XmlElement) {
+	return childElements(paragraph, "bookmarkStart").some(
+		(node) => attr(node, "name") === WORD_FOOTER_BOOKMARK,
+	);
+}
+
+export async function readWordPagePart(
+	zip: ZipReader,
+	part: { type: string; target: string } | undefined,
+	kind: "header" | "footer",
+) {
+	if (!part?.type.endsWith(`/${kind}`)) return;
+	const xml = await zip.text(part.target);
+	return xml
+		? firstChild(parseXml(xml), kind === "footer" ? "ftr" : "hdr")
+		: undefined;
+}
+
+export type PageTextContext = {
+	paragraph?: XmlElement;
+	cell?: number;
+	hidden?: boolean;
+};
+
+// Both Word field encodings contain a cached result. Don't turn it into text.
+export function readPageText(
+	root: XmlElement,
+	header?: {
+		picture(node: XmlElement, context: PageTextContext): boolean;
+		hidden(run: XmlElement, paragraph?: XmlElement): boolean;
+	},
+) {
 	let text = "",
 		instruction = "",
 		depth = 0,
@@ -36,8 +69,16 @@ function readFooter(root: XmlElement) {
 			text += "\u0001";
 		} else simplified = true;
 	}
-	function walk(node: XmlElement) {
+	function walk(node: XmlElement, context: PageTextContext) {
 		const tag = localName(node.name);
+		if (header && tag === "tr") {
+			const properties = firstChild(node, "trPr");
+			if (wordFlag(properties && firstChild(properties, "hidden"))) return;
+		}
+		if (header && tag === "p") {
+			if (isMovedFooter(node)) return;
+			context = { ...context, paragraph: node };
+		}
 		if (tag === "fldChar") {
 			const kind = attr(node, "fldCharType");
 			if (kind === "begin") {
@@ -51,53 +92,98 @@ function readFooter(root: XmlElement) {
 			return;
 		}
 		if (tag === "fldSimple") {
-			if (!depth) field(attr(node, "instr") ?? "");
+			if (!depth && !context.hidden) field(attr(node, "instr") ?? "");
 			return;
 		}
-		if (tag === "sdt" && !depth) {
+		if (tag === "sdt" && !depth && !context.hidden) {
 			const placeholder = emptyWordField(node);
 			if (placeholder) {
 				text += `\u0002${placeholders.push(writtenField(placeholder))}\u0002`;
 				return;
 			}
 		}
-		if (["drawing", "pict", "object", "del", "moveFrom", "tbl"].includes(tag)) {
+		if (header && (tag === "drawing" || tag === "pict")) {
+			if (!depth && !context.hidden && header.picture(node, context)) {
+				const textBox = firstDescendant(node, "txbxContent");
+				if (textBox) walk(textBox, context);
+			}
+			return;
+		}
+		if (
+			["object", "del", "moveFrom", "drawing", "pict"].includes(tag) ||
+			(!header && tag === "tbl")
+		) {
+			if (header && (tag === "del" || tag === "moveFrom")) return;
 			simplified = true;
 			return;
 		}
 		if (tag === "r") {
 			const properties = firstChild(node, "rPr");
-			const hidden = properties && firstChild(properties, "vanish");
-			if (
-				hidden &&
-				!["0", "false", "off"].includes(attr(hidden, "val") ?? "")
-			) {
+			if (header) {
+				// Hidden runs can still frame a field whose cached result is visible.
+				context = {
+					...context,
+					hidden: header.hidden(node, context.paragraph),
+				};
+			} else if (wordFlag(properties && firstChild(properties, "vanish"))) {
 				simplified = true;
 				return;
 			}
 		}
 		if (tag === "t") {
-			if (!depth) text += xmlText(node);
+			if (!depth && !context.hidden) text += xmlText(node);
 			return;
 		}
-		if (tag === "tab" || tag === "br" || tag === "p") text += " ";
-		for (const child of childElements(node)) walk(child);
+		if (!context.hidden) {
+			if (tag === "tab") text += " ";
+			if (tag === "br" || tag === "p" || (header && tag === "cr"))
+				text += header ? "\n" : " ";
+		}
+		const children = childElements(node);
+		if (header && tag === "AlternateContent") {
+			const choice = firstChild(node, "Choice") ?? firstChild(node, "Fallback");
+			if (choice) walk(choice, context);
+			return;
+		}
+		let cell = 0;
+		for (const child of children) {
+			walk(
+				child,
+				header && tag === "tr" && localName(child.name) === "tc"
+					? { ...context, cell: cell++ }
+					: context,
+			);
+		}
 	}
-	walk(root);
-	const line = text
-		.replace(/(?:\bpage\s*)?\u0000(?:\s*(?:of|\/)\s*\u0001)?/gi, " ")
-		.replace(/\u0001/g, " ")
-		.replace(/\s+/g, " ")
-		.trim()
-		.replace(
-			/\u0002(\d+)\u0002/g,
-			(_, index: string) => placeholders[Number(index) - 1] ?? "",
-		);
+	walk(root, {});
+	const cleanLine = (text: string) =>
+		text
+			.replace(/(?:\bpage\s*)?\u0000(?:\s*(?:of|\/)\s*\u0001)?/gi, " ")
+			.replace(/\bpage\s*\u0001/gi, " ")
+			.replace(/\u0001/g, " ")
+			.replace(/\s+/g, " ")
+			.trim()
+			.replace(
+				/\u0002(\d+)\u0002/g,
+				(_, index: string) => placeholders[Number(index) - 1] ?? "",
+			);
 	return {
-		footer: line.slice(0, 200).toWellFormed(),
+		lines: (header ? text.split(/\r?\n/) : [text])
+			.map(cleanLine)
+			.filter(Boolean),
 		pageNumbers,
 		totals,
-		simplified: simplified || line.length > 200 || depth !== 0,
+		simplified: simplified || depth !== 0,
+	};
+}
+
+function readFooter(root: XmlElement) {
+	const { lines, ...fields } = readPageText(root);
+	const line = lines[0] ?? "";
+	return {
+		...fields,
+		footer: line.slice(0, 200).toWellFormed(),
+		simplified: fields.simplified || line.length > 200,
 	};
 }
 
@@ -109,14 +195,8 @@ export async function wordFooter(
 	const section = firstChild(body, "sectPr");
 	if (!section) return;
 	const refs = childElements(section, "footerReference");
-	async function read(id: string | undefined, kind: "header" | "footer") {
-		const rel = rels.get(id ?? "");
-		if (!rel?.type.endsWith(`/${kind}`)) return;
-		const xml = await zip.text(rel.target);
-		return xml
-			? firstChild(parseXml(xml), kind === "footer" ? "ftr" : "hdr")
-			: undefined;
-	}
+	const read = (id: string | undefined, kind: "header" | "footer") =>
+		readWordPagePart(zip, rels.get(id ?? ""), kind);
 	const footerId = (type: string) => {
 		const ref = refs.find((node) => attr(node, "type") === type);
 		return ref && relationshipId(ref);
@@ -129,18 +209,10 @@ export async function wordFooter(
 	);
 	const headerId = headerRef && relationshipId(headerRef);
 	const header = !main.footer && (await read(headerId, "header"));
-	const moved =
-		header &&
-		childElements(header, "p").find((paragraph) =>
-			childElements(paragraph, "bookmarkStart").some(
-				(node) => attr(node, "name") === WORD_FOOTER_BOOKMARK,
-			),
-		);
+	const moved = header && childElements(header, "p").find(isMovedFooter);
 	const recovered = moved ? readFooter(moved) : undefined;
 	const footer = main.footer || recovered?.footer;
-	const title = firstChild(section, "titlePg");
-	const different =
-		title && !["0", "false", "off"].includes(attr(title, "val") ?? "");
+	const different = wordFlag(firstChild(section, "titlePg"));
 	const firstRoot = different
 		? await read(footerId("first"), "footer")
 		: undefined;

@@ -76,6 +76,11 @@ function copyNotice(
 		);
 	if (loss.smartArtDrawings)
 		messages.push("Text from SmartArt is copied as slide text.");
+	if (loss.headerLayout)
+		messages.push(
+			"The copy leaves out some content from the first page’s header.",
+		);
+	if (loss.watermarks) messages.push("The copy leaves out Word watermarks.");
 	if (loss.pageTotals)
 		messages.push("The copy leaves out the total page count.");
 	if (loss.firstPageFooter)

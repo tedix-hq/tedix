@@ -2544,6 +2544,89 @@ describe("document rich formatting and images", () => {
 		expect(text("word/footer2.xml")).toContain(" PAGE ");
 	});
 
+	it("copies the visible first Word header into the letterhead and round-trips it once", async () => {
+		const paragraph = (text: string) =>
+			`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+		const firstHeader =
+			`<w:hdr><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Harbor &amp; Co</w:t><w:br/><w:t>7 Dock Road</w:t></w:r></w:p></w:tc>` +
+			`<w:tc><w:p><w:r><w:drawing><wp:inline><wp:extent cx="1143000" cy="1143000"/><a:blip r:embed="logo"/></wp:inline></w:drawing></w:r></w:p></w:tc></w:tr></w:tbl>` +
+			`<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Private</w:t></w:r><w:r><w:rPr><w:rStyle w:val="Hidden"/></w:rPr><w:t>Internal</w:t></w:r></w:p><w:p/>` +
+			`<w:p><w:r><w:t>Page </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>38</w:t></w:r></w:fldSimple></w:p>` +
+			`<w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText>PAGE</w:instrText><w:fldChar w:fldCharType="separate"/><w:t>39</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p></w:hdr>`;
+		const read = (firstSection: string, trailingSection = "") =>
+			readOfficeFile(
+				zipSync({
+					"word/document.xml": strToU8(
+						`<w:document><w:body>${paragraph("Offer details")}${firstSection}${trailingSection}</w:body></w:document>`,
+					),
+					"word/_rels/document.xml.rels": strToU8(
+						`<Relationships><Relationship Id="first" Type="word/header" Target="pages/cover.xml"/><Relationship Id="default" Type="word/header" Target="header.xml"/></Relationships>`,
+					),
+					"word/styles.xml": strToU8(
+						`<w:styles><w:style w:styleId="Hidden"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>`,
+					),
+					"word/pages/cover.xml": strToU8(firstHeader),
+					"word/pages/_rels/cover.xml.rels": strToU8(
+						`<Relationships><Relationship Id="logo" Type="word/image" Target="../media/logo.png"/></Relationships>`,
+					),
+					"word/header.xml": strToU8(
+						`<w:hdr>${paragraph("Later pages " + "a".repeat(600))}<w:p><w:r><w:pict><v:shape id="PowerPlusWaterMarkObject1"><v:textpath string="DRAFT"/></v:shape></w:pict></w:r></w:p></w:hdr>`,
+					),
+					"word/media/logo.png": Uint8Array.from(
+						atob(PNG.split(",")[1]!),
+						(byte) => byte.charCodeAt(0),
+					),
+				}),
+				"docx",
+				{ forEditableCopy: true },
+			);
+		const first = `<w:headerReference w:type="first" r:id="first"/>`;
+		const standard = `<w:headerReference w:type="default" r:id="default"/>`;
+		const source = await read(
+			`<w:p><w:pPr><w:sectPr>${first}${standard}<w:titlePg/></w:sectPr></w:pPr></w:p>`,
+			`<w:sectPr>${standard}</w:sectPr>`,
+		);
+		expect(source.copyLosses).toMatchObject({ headers: 1, watermarks: 1 });
+		expect(source.copyLosses).not.toHaveProperty("headerLayout");
+		const copy = normalizeOsOutputInput(editableCopyContent(source));
+		const look = {
+			logo: { src: PNG, width: 120, position: "right" },
+			letterhead: "Harbor & Co\n7 Dock Road",
+		};
+		expect(copy).toMatchObject({ appearance: { look } });
+		const html = renderOsOutputHtml(
+			{ kind: "document", title: "Offer" },
+			{ content: copy, revision: 1, createdAt: "2026-01-01" },
+		);
+		expect(html).toContain(
+			`<header class="doc-letterhead" data-logo="right"><img src="${PNG}" alt="" style="width:120px"><div>Harbor &amp; Co\n7 Dock Road</div></header>`,
+		);
+
+		const exported = await buildOsOutputOfficeExport("docx", copy, "Offer");
+		const reopened = await readOfficeFile(exported, "docx", {
+			forEditableCopy: true,
+		});
+		expect(reopened).toMatchObject({
+			wordAppearance: { look },
+			copyLosses: { headers: 0 },
+			blocks: [{ type: "paragraph", text: "Offer details" }],
+		});
+		const defaultSource = await read(
+			`<w:sectPr>${standard}<w:titlePg w:val="0"/></w:sectPr>`,
+		);
+		expect(defaultSource.copyLosses).toMatchObject({
+			headers: 0,
+			headerLayout: 1,
+			watermarks: 1,
+		});
+		expect(defaultSource).toMatchObject({
+			wordAppearance: {
+				look: { letterhead: ("Later pages " + "a".repeat(600)).slice(0, 600) },
+			},
+		});
+		expect(await read("<w:sectPr/>")).not.toHaveProperty("wordAppearance");
+	});
+
 	it("keeps a Word footer and live page field without copying cached numbers or first-page text", async () => {
 		const word = zipSync({
 			"word/document.xml": strToU8(

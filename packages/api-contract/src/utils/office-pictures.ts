@@ -2,6 +2,7 @@ import type { OfficePicture } from "./office-file-read";
 import {
 	attr,
 	firstDescendant,
+	relationshipId,
 	type XmlElement,
 	type relationships,
 } from "./office-xml";
@@ -26,10 +27,10 @@ function rasterType(bytes: Uint8Array) {
 	return undefined;
 }
 
-export function officePictureReader(zip: ZipReader) {
+export function officePictureReader(zip: ZipReader, reservedBytes = 0) {
 	// Leave space for text and structure in the create request. Its normal
 	// revision writer moves larger data URLs into the copy's own asset store.
-	let remaining = OS_OUTPUT_CONTENT_MAX_BYTES / 2;
+	let remaining = OS_OUTPUT_CONTENT_MAX_BYTES / 2 - reservedBytes;
 	let omitted = 0;
 	const images = new Map<string, Omit<OfficePicture, "alt"> | null>();
 
@@ -64,7 +65,9 @@ export function officePictureReader(zip: ZipReader) {
 			description: XmlElement | undefined,
 		): Promise<OfficePicture | null> {
 			const blip = firstDescendant(shape, "blip");
-			const rel = blip && rels.get(attr(blip, "embed") ?? "");
+			const legacy = firstDescendant(shape, "imagedata");
+			const id = blip ? attr(blip, "embed") : legacy && relationshipId(legacy);
+			const rel = id ? rels.get(id) : undefined;
 			if (rel?.type.endsWith("/image") && remaining > 0) {
 				const { target } = rel;
 				if (!images.has(target) && images.size < OS_OUTPUT_MAX_IMAGES)

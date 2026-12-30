@@ -311,9 +311,15 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		kind: "document",
 		format: "docx",
 		truncated: false,
-		wordAppearance: { footer: "North dock", pageNumbers: true },
+		wordAppearance: {
+			footer: "North dock",
+			pageNumbers: true,
+			look: { letterhead: "7 Dock Road" },
+		},
 		copyLosses: {
 			headers: 1,
+			headerLayout: 1,
+			watermarks: 1,
 			firstPageFooter: 1,
 			pageTotals: 1,
 			comments: 2,
@@ -396,6 +402,10 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			"The copy leaves out 1 comment, 1 endnote, and 1 header.",
 		);
 		expect(notice?.textContent).toContain(
+			"some content from the first page’s header",
+		);
+		expect(notice?.textContent).toContain("leaves out Word watermarks");
+		expect(notice?.textContent).toContain(
 			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
 		expect(notice?.textContent).toContain("total page count");
@@ -429,7 +439,11 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 				},
 			],
 			content: {
-				appearance: { footer: "North dock", pageNumbers: true },
+				appearance: {
+					footer: "North dock",
+					pageNumbers: true,
+					look: { letterhead: "7 Dock Road" },
+				},
 				includeTitleInWordExport: false,
 				richText: {
 					type: "doc",

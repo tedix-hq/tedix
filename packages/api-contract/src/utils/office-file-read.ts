@@ -13,6 +13,7 @@
  */
 
 import type { OfficeColorRule } from "./office-xlsx-color-rules";
+import type { OsDocumentAppearance } from "../schemas/os-output-document";
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookChart,
@@ -202,6 +203,8 @@ export type OfficeFileContent = {
 			| "deletions"
 			| "formatting"
 			| "headers"
+			| "headerLayout"
+			| "watermarks"
 			| "footers"
 			| "firstPageFooter"
 			| "pageTotals"
@@ -240,7 +243,10 @@ export type OfficeFileContent = {
 			kind: "document";
 			format: "docx";
 			blocks: OfficeDocumentBlock[];
-			wordAppearance?: { footer?: string; pageNumbers?: boolean };
+			wordAppearance?: Pick<
+				OsDocumentAppearance,
+				"look" | "footer" | "pageNumbers"
+			>;
 			wordRevisions?:
 				| {
 						previousBlocks: OfficeDocumentBlock[];

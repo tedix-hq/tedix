@@ -34,6 +34,7 @@ import {
 } from "../schemas/os-output-presentation";
 import { emptyWordField } from "./office-word-field";
 import { wordFooter } from "./office-word-footer";
+import { wordHeader } from "./office-word-header";
 import { wordNumbering } from "./office-word-numbering";
 import { wordColors } from "./office-word-colors";
 import {
@@ -616,10 +617,7 @@ function headingLevel(
 	return /^title$/i.test(style) ? 1 : null;
 }
 
-function wordLosses(
-	body: XmlElement,
-	recoveredHeader?: string,
-): OfficeFileContent["copyLosses"] {
+function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 	const ids = (...tags: string[]) =>
 		new Set(
 			tags
@@ -628,8 +626,6 @@ function wordLosses(
 				)
 				.filter(Boolean),
 		);
-	const headers = ids("headerReference");
-	if (recoveredHeader) headers.delete(recoveredHeader);
 	const count = (tag: string) => Array.from(descendants(body, tag)).length;
 	let mergedRanges = 0;
 	for (const cell of descendants(body, "tcPr")) {
@@ -648,7 +644,7 @@ function wordLosses(
 	return {
 		comments: ids("commentReference", "commentRangeStart").size,
 		endnotes: ids("endnoteReference").size,
-		headers: headers.size,
+		headers: 0,
 		footers: ids("footerReference").size,
 		insertions: count("ins"),
 		deletions: count("del"),
@@ -698,15 +694,30 @@ export async function readDocx(
 		body && reviewWordChanges
 			? await inspectWordRevisions(body, zip, rels)
 			: "none";
+	const footer =
+		forEditableCopy && body ? await wordFooter(body, zip, rels) : undefined;
+	const proposedBody = body && projectWordRevisions(body);
+	const header =
+		forEditableCopy && proposedBody
+			? await wordHeader(
+					proposedBody,
+					zip,
+					rels,
+					styles,
+					officePictureReader(zip),
+					footer?.recoveredHeader,
+				)
+			: undefined;
+	const logoBytes = header?.look?.logo?.src.length ?? 0;
 	const proposedPictures = forEditableCopy
-		? officePictureReader(zip)
+		? officePictureReader(zip, logoBytes)
 		: undefined;
 	const footnotes = wordFootnotes(
 		forEditableCopy ? await zip.text(part("footnotes")) : null,
 		styles,
 	);
 	const { listItems, linkLosses, ...proposed } = await wordBlocks(
-		body && projectWordRevisions(body),
+		proposedBody,
 		formatting,
 		wordNumbering(styles, numbering),
 		includeFormatting,
@@ -719,7 +730,7 @@ export async function readDocx(
 	);
 	const previousPictures =
 		forEditableCopy && revisions === "text" && !proposed.truncated
-			? officePictureReader(zip)
+			? officePictureReader(zip, logoBytes)
 			: undefined;
 	const previous =
 		body && revisions === "text" && !proposed.truncated
@@ -743,7 +754,7 @@ export async function readDocx(
 					formatting,
 					wordNumbering(styles, numbering),
 					true,
-					officePictureReader(zip),
+					officePictureReader(zip, logoBytes),
 					rels,
 					limits.blocks,
 					undefined,
@@ -751,13 +762,15 @@ export async function readDocx(
 					targets,
 				)
 			: undefined;
-	const footer =
-		forEditableCopy && body ? await wordFooter(body, zip, rels) : undefined;
+	const wordAppearance = header?.look
+		? { ...footer?.appearance, look: header.look }
+		: footer?.appearance;
 	const copyLosses =
 		forEditableCopy && body
 			? {
-					...wordLosses(body, footer?.recoveredHeader),
+					...wordLosses(body),
 					...footer?.losses,
+					...header?.losses,
 					...(tracked?.linkLosses ?? linkLosses),
 					hidden: shown?.hidden ?? 0,
 					textBoxes: shown?.textBoxes ?? 0,
@@ -772,7 +785,7 @@ export async function readDocx(
 		kind: "document",
 		format: "docx",
 		...proposed,
-		...(footer?.appearance ? { wordAppearance: footer.appearance } : {}),
+		...(wordAppearance ? { wordAppearance } : {}),
 		...(copyLosses ? { copyLosses } : {}),
 		...(revisions !== "none"
 			? {

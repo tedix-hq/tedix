@@ -118,6 +118,10 @@ const lookFont = z
 	.max(120)
 	.regex(/^[\p{L}\p{N} ,'"_-]+$/u, "Use the name of a font");
 
+export const OS_LETTERHEAD_MAX_CHARS = 600;
+export const OS_LETTERHEAD_LOGO_MIN_WIDTH = 24;
+export const OS_LETTERHEAD_LOGO_MAX_WIDTH = 400;
+
 /** A company's look: what every page of its letters and offers has in common. */
 export const OsDocumentLookSchema = z
 	.object({
@@ -130,7 +134,12 @@ export const OsDocumentLookSchema = z
 					.describe(
 						"Logo image: a `tedix-asset:<sha256>` reference or an embedded data:image URL, stored with the file on save. Use PNG or JPEG for Word",
 					),
-				width: z.number().int().min(24).max(400).default(140),
+				width: z
+					.number()
+					.int()
+					.min(OS_LETTERHEAD_LOGO_MIN_WIDTH)
+					.max(OS_LETTERHEAD_LOGO_MAX_WIDTH)
+					.default(140),
 				position: z.enum(["left", "center", "right"]).default("left"),
 			})
 			.strict()
@@ -139,7 +148,7 @@ export const OsDocumentLookSchema = z
 		letterhead: z
 			.string()
 			.trim()
-			.max(600)
+			.max(OS_LETTERHEAD_MAX_CHARS)
 			.optional()
 			.describe("Company name and address beside the logo, one line each"),
 		footer: z

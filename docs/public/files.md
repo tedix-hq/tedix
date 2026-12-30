@@ -160,6 +160,11 @@ Before you make a copy, Tedix lists what it leaves out, such as some charts
 or Word table merges. Open comments from a Word review come along where
 Tedix can match them to the text.
 
+The first picture and visible text in the Word header on page one become the
+copy’s letterhead. The letterhead appears in the Tedix document, in PDF and
+in Word exports. Header page numbers and hidden text stay out. Tedix tells
+you if it leaves out other headers, watermarks or part of the letterhead.
+
 A PowerPoint copy keeps web and email links on text boxes, shapes and
 pictures. If a box has several links, the first supported address applies to
 the whole box. Tedix lists omitted links, comments, SmartArt drawings, video

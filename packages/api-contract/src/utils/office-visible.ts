@@ -13,7 +13,7 @@ const on = (element: XmlElement | undefined) =>
 	!!element && !/^(0|false|off)$/i.test(attr(element, "val") ?? "");
 
 /** Styles whose text Word hides, unless the text itself says otherwise. */
-function hiddenStyles(styles: XmlElement) {
+export function hiddenWordStyles(styles: XmlElement) {
 	const byId = new Map<string, XmlElement>();
 	for (const style of descendants(styles, "style"))
 		byId.set(attr(style, "styleId") ?? "", style);
@@ -28,6 +28,17 @@ function hiddenStyles(styles: XmlElement) {
 		}
 		return false;
 	};
+}
+
+export function hiddenWordRun(
+	run: XmlElement,
+	lineHidden: boolean,
+	styleHides: ReturnType<typeof hiddenWordStyles>,
+) {
+	const properties = firstChild(run, "rPr");
+	const vanish = properties && firstChild(properties, "vanish");
+	const style = properties && firstChild(properties, "rStyle");
+	return vanish ? on(vanish) : lineHidden || styleHides(style);
 }
 
 const has = (element: XmlElement, ...names: string[]) =>
@@ -52,7 +63,7 @@ const STRUCTURE = new Set([
  * the text of each text box once, after the paragraph the box belongs to.
  */
 export function visibleWord(root: XmlElement, styles: XmlElement) {
-	const styleHides = hiddenStyles(styles);
+	const styleHides = hiddenWordStyles(styles);
 	let hidden = 0;
 	let textBoxes = 0;
 	const visit = (
@@ -107,10 +118,7 @@ export function visibleWord(root: XmlElement, styles: XmlElement) {
 					children.push(line);
 				children.push(...own);
 			} else if (name === "r") {
-				const properties = firstChild(child, "rPr");
-				const vanish = properties && firstChild(properties, "vanish");
-				const style = properties && firstChild(properties, "rStyle");
-				if (vanish ? on(vanish) : lineHidden || styleHides(style)) {
+				if (hiddenWordRun(child, lineHidden, styleHides)) {
 					const rest = childElements(child).filter((part) =>
 						STRUCTURE.has(localName(part.name)),
 					);
