@@ -7,7 +7,11 @@ import {
 } from "../../../test/workspace-test-core";
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	coreDb,
+	trackCoreStoreWork,
+	withCoreStore,
+} from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -44,6 +48,8 @@ import {
 	type WorkspaceFileSource,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { buildXlsx } from "../../lib/ooxml/xlsx";
+import { buildDocx } from "../../lib/ooxml/docx";
+import { buildPptx } from "../../lib/ooxml/pptx";
 import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
 
 const W = "10000000-0000-4000-8000-000000000001";
@@ -298,6 +304,141 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("finds new uploads by their body after confirmation without exposing private files", async () => {
+		const f = await fixture();
+		const background: Promise<unknown>[] = [];
+		const schedule = (task: Promise<unknown>) => {
+			background.push(task);
+		};
+		const context = {
+			...f.context(),
+			waitUntil(task: Promise<unknown>) {
+				trackCoreStoreWork(task);
+				schedule(task);
+			},
+		};
+		const confirm = createRouterClient(confirmFileUpload, {
+			context,
+			interceptors: [
+				({ next, ...request }) =>
+					withCoreStore(
+						f.env,
+						() =>
+							next({ ...request, context: { ...context, db: coreDb(f.env) } }),
+						schedule,
+						0,
+					),
+			],
+		});
+		const search = createRouterClient(osOutputProcedures.library, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const pdfText = "The paper lantern floats upstream.";
+		const docText = "The harbor fence needs another coat.";
+		const slideText = "The garden gate opens at dawn.";
+		const plainText = "The baker shelves the rye loaves.";
+		const conversion = Promise.withResolvers<{
+			format: "markdown";
+			data: string;
+			tokens: number;
+		}>();
+		const toMarkdown = vi.fn(() => conversion.promise);
+		Object.assign(f.env, { AI: { toMarkdown } });
+
+		const docx = await buildDocx(
+			{ kind: "document", blocks: [{ type: "paragraph", text: docText }] },
+			"Document",
+		);
+		const pptx = await buildPptx({
+			kind: "presentation",
+			slides: [{ title: slideText, bullets: [] }],
+		});
+		const files = [
+			[
+				"pages.pdf",
+				"application/pdf",
+				ascii("%PDF-1.4\n%%EOF"),
+				pdfText,
+				"pdf",
+			],
+			[
+				"letter.docx",
+				"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+				docx.bytes,
+				docText,
+				"docx",
+			],
+			[
+				"deck.pptx",
+				"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+				pptx,
+				slideText,
+				"pptx",
+			],
+			["notes.txt", "text/plain", ascii(plainText), plainText, "text"],
+		] as const;
+
+		const confirmed = [];
+		try {
+			for (const [filename, mimeType, bytes, sentence, fileKind] of files) {
+				const { ticket, receipts } = await f.upload(
+					bytes.length,
+					mimeType,
+					bytes,
+					filename,
+				);
+				const saved = await confirm({
+					workspaceId: W,
+					resourceId: ticket.resourceId,
+					parts: receipts,
+					document: true,
+				});
+				confirmed.push({
+					filename,
+					sentence,
+					fileKind,
+					outputId: saved.outputId,
+				});
+			}
+			expect((await search({ search: pdfText })).items).toEqual([]);
+			// Real projection can save the empty preview before the PDF finishes.
+			await f.engine.query(
+				"UPDATE workspace_output_index SET body_search_text = '' WHERE output_id = $1",
+				[confirmed[0]!.outputId],
+			);
+		} finally {
+			conversion.resolve({ format: "markdown", data: pdfText, tokens: 8 });
+			await Promise.all(background);
+		}
+		expect(toMarkdown).toHaveBeenCalledTimes(1);
+		for (const { filename, sentence, fileKind, outputId } of confirmed) {
+			expect((await search({ search: sentence })).items).toMatchObject([
+				{ output: { id: outputId, title: filename }, fileKind },
+			]);
+			await expect(
+				f.get({ workspaceId: W, resourceId: outputId! }),
+			).resolves.toMatchObject({ filename });
+		}
+		await f.engine.exec(
+			"UPDATE os_workspaces SET visibility='private', owner_user_id='robin'",
+		);
+		for (const { sentence } of confirmed)
+			expect((await search({ search: sentence })).items).toEqual([]);
+		// Moving the preview does not grant access to the original workspace's bytes.
+		const destination = "10000000-0000-4000-8000-000000000002";
+		await f.engine.query(
+			`INSERT INTO os_workspaces (id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at)
+			 VALUES ($1,'fictional-a','Other files','active','user','robin','2026-01-01','2026-01-01')`,
+			[destination],
+		);
+		await f.engine.query(
+			"UPDATE workspace_output_index SET workspace_id = $1 WHERE output_id = $2",
+			[destination, confirmed[0]!.outputId],
+		);
+		expect((await search({ search: pdfText })).items).toEqual([]);
+	});
+
 	it("refuses a chat file whose receipt is not the one its upload returned", async () => {
 		const f = await fixture();
 		const { ticket, receipts } = await f.upload(

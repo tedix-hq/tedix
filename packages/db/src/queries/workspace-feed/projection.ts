@@ -376,7 +376,14 @@ function outputStatements(
 					outputKind:
 						summary.outputKind ?? sql`${workspaceOutputIndex.outputKind}`,
 					searchText: searchText ?? sql`${workspaceOutputIndex.searchText}`,
-					...(indexedBody === undefined ? {} : { bodySearchText: indexedBody }),
+					...(indexedBody === undefined
+						? {}
+						: {
+								bodySearchText:
+									bodySearchText === ""
+										? sql`case when (${isCurrent}) = 1 then coalesce(${workspaceOutputIndex.bodySearchText}, '') end`
+										: indexedBody,
+							}),
 					note:
 						summary.note === undefined
 							? sql`${workspaceOutputIndex.note}`

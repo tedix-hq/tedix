@@ -1,0 +1,138 @@
+import {
+	workspaceFileKey,
+	type WorkspaceFileManifest,
+} from "@tedix/api-contract/schemas/workspace-files";
+import {
+	decodeTextFile,
+	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
+	WORKSPACE_FILE_TEXT_MAX_CHARS,
+	workspaceFileTextFormat,
+	workspaceFileTextKey,
+	WorkspaceFileTextSchema,
+	type WorkspaceFileText,
+} from "@tedix/api-contract/utils/workspace-file-text";
+import { indexCurrentOutputBody } from "@tedix/db/queries/workspace-feed/output-body-search";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	readWorkspaceFileContent,
+	readWorkspaceFileManifest,
+	storeWorkspaceFileText,
+	type PdfToMarkdown,
+} from "../lib/workspace-files";
+import {
+	convertDocumentToMarkdown,
+	DocumentConversionFailed,
+} from "./document-conversion";
+
+/** PDF text through a conversion route the organization's Providers admit. */
+function pdfConverter(
+	env: CloudflareEnv,
+	organizationId: string,
+): PdfToMarkdown {
+	return async (bytes, name, signal) => {
+		try {
+			const converted = await convertDocumentToMarkdown(
+				env,
+				{ organizationId, surface: "workspace-file" },
+				{ name, blob: new Blob([bytes], { type: "application/pdf" }) },
+				{ signal },
+			);
+			return converted.data;
+		} catch (error) {
+			if (error instanceof DocumentConversionFailed)
+				throw new Error("PDF text conversion failed");
+			throw error;
+		}
+	};
+}
+
+export function readFileText(env: CloudflareEnv, file: WorkspaceFileManifest) {
+	return readWorkspaceFileContent(
+		env,
+		workspaceFileKey(file.organizationId, file.workspaceId, file.resourceId),
+		file,
+		pdfConverter(env, file.organizationId),
+	);
+}
+
+/** Office previews need their blocks at save time; PDF previews use the original bytes. */
+export async function readWorkspaceFilePreview(
+	env: CloudflareEnv,
+	manifest: WorkspaceFileManifest,
+) {
+	const { filename, mimeType } = manifest;
+	const format = workspaceFileTextFormat(filename, mimeType);
+	if (!format || format === "pdf" || format === "text") return undefined;
+	const content = await readFileText(env, manifest);
+	if (content.text) await storeWorkspaceFileText(env, manifest, content.text);
+	return content;
+}
+
+type FileRevision = {
+	organizationId: string;
+	workspaceId: string;
+	outputId: string;
+	id: string;
+};
+
+async function readSearchText(env: CloudflareEnv, file: WorkspaceFileManifest) {
+	const { organizationId, workspaceId, resourceId, filename, mimeType, size } =
+		file;
+	const format = workspaceFileTextFormat(filename, mimeType);
+	if (!format || size > WORKSPACE_FILE_EXTRACT_MAX_BYTES) return;
+	const key = workspaceFileKey(organizationId, workspaceId, resourceId);
+	if (format === "text" || format === "csv") {
+		const object = await env.SKILL_ARTIFACTS.get(key);
+		if (!object || object.size !== size) return;
+		return decodeTextFile(new Uint8Array(await object.arrayBuffer()));
+	}
+	const kept = await env.R2_BUCKET.get(
+		workspaceFileTextKey(organizationId, workspaceId, resourceId),
+	);
+	if (kept) {
+		const parsed = WorkspaceFileTextSchema.safeParse(await kept.json());
+		if (parsed.success && parsed.data.status === "text")
+			return parsed.data.text;
+	}
+	const { text } = await readFileText(env, file);
+	if (text) await storeWorkspaceFileText(env, file, text);
+	return text?.status === "text" ? text.text : undefined;
+}
+
+/** Index only the saved revision of the upload's own preview, never another file reference. */
+export async function indexWorkspaceFileRevision(
+	env: CloudflareEnv,
+	db: DbQueryClient,
+	revision: FileRevision,
+	manifest?: WorkspaceFileManifest,
+	extracted?: WorkspaceFileText | null,
+) {
+	const { organizationId, workspaceId, outputId } = revision;
+	try {
+		const file =
+			manifest ??
+			(await readWorkspaceFileManifest(
+				env,
+				organizationId,
+				workspaceId,
+				outputId,
+			));
+		if (!file) return;
+		if (extracted && extracted.status !== "text") return;
+		const text = extracted?.text ?? (await readSearchText(env, file));
+		if (!text) return;
+		const searchable = text
+			.slice(0, WORKSPACE_FILE_TEXT_MAX_CHARS)
+			.replaceAll("\u0000", "")
+			.replace(/\r\n?/g, "\n")
+			.trim();
+		if (searchable)
+			await indexCurrentOutputBody(db, revision, searchable, workspaceId);
+	} catch (error) {
+		console.warn("workspace_file_search_index_failed", {
+			outputId,
+			exception: safeExceptionTopology(error),
+		});
+	}
+}

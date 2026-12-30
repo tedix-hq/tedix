@@ -15,8 +15,9 @@ visibility: public
 # Find anything with Quick search
 
 Press **⌘K** on a Mac or **Ctrl+K** on Windows and Linux, or choose **Search**
-in the sidebar or on Home. Type part of a name, then choose a result to open
-it. The arrow keys move through the list, Enter opens and Esc closes.
+in the sidebar or on Home. Type a name or words from a file, then choose a
+result to open it. The arrow keys move through the list, Enter opens and Esc
+closes.
 
 ## What it finds
 
@@ -24,6 +25,12 @@ it. The arrow keys move through the list, Enter opens and Esc closes.
 - Tasks, by title, description or comment.
 - Chats, people, tedis and skills.
 - Pages, such as **Usage** or **Schedules**, and settings.
+
+You can find new workspace uploads by words inside them: PDFs with readable
+text, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`, `.xlsm`), and
+UTF-8 text files, including Markdown and CSV. Text becomes searchable shortly
+after upload for files up to 10 MiB. Image-only scans and PDFs your
+organization does not allow Tedix to convert are searchable by title.
 
 You only see what you may open. If you are looking for something your
 organization knows, choose **Search Brain for** followed by your words at the

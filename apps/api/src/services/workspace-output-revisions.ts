@@ -9,9 +9,11 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { env, waitUntil } from "cloudflare:workers";
 import { followOutputComments } from "./os-output-comments";
+import { indexWorkspaceFileRevision } from "./os-workspace-file-text";
 import {
 	hydrateOutputRevision,
 	readOutputRevisionStorage,
@@ -156,6 +158,22 @@ export async function saveOutputRevision(
 	if (!result.ok) return result;
 	const { output } = result;
 	if (result.revision.id === params.id) {
+		const file =
+			parsedContent?.kind === "document" ? parsedContent.file : undefined;
+		if (
+			file &&
+			file.workspaceId === output.workspaceId &&
+			file.resourceId === output.id
+		) {
+			const indexing = indexWorkspaceFileRevision(env, db, {
+				organizationId: output.organizationId,
+				workspaceId: file.workspaceId,
+				outputId: output.id,
+				id: result.revision.id,
+			});
+			trackCoreStoreWork(indexing);
+			waitUntil(indexing);
+		}
 		const notice = notifyOutputRevision(
 			{
 				db,

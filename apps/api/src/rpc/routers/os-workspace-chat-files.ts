@@ -19,7 +19,7 @@ import {
 	storeWorkspaceFileText,
 } from "../../lib/workspace-files";
 import type { BaseContext } from "../orpc";
-import { readFileText } from "./os-workspace-file-text";
+import { readFileText } from "../../services/os-workspace-file-text";
 import {
 	missingWorkspaceFile,
 	validateUploadedFile,
@@ -83,7 +83,7 @@ export async function prepareChatFileUpload(
 		missingWorkspaceFile();
 	if (!manifest.chatReady) {
 		await validateUploadedFile(context, manifest, input.parts);
-		const { text, blocks } = await readFileText(context, manifest, manifest);
+		const { text, blocks } = await readFileText(context.env, manifest);
 		manifest.ownPlanMisses = ownPlanMisses(manifest, text, blocks.length > 0);
 		manifest.chatReady = true;
 		const key = workspaceFileKey(

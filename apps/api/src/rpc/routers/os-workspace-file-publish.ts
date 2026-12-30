@@ -5,6 +5,10 @@ import {
 	type WorkspaceFilePart,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { attachOutputEditor } from "../../services/os-output-editor";
+import {
+	indexWorkspaceFileRevision,
+	readWorkspaceFilePreview,
+} from "../../services/os-workspace-file-text";
 import { confirmOsWorkspaceFile } from "../../services/os-workspace-outputs";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import {
@@ -13,7 +17,6 @@ import {
 	retryResourceProjection,
 } from "../../services/workspace-resource-storage";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { readAndKeepFileText } from "./os-workspace-file-text";
 import {
 	missingWorkspaceFile,
 	validateUploadedFile,
@@ -89,6 +92,7 @@ async function ensureWorkspaceFileDocument(
 		outputId: resourceId,
 	});
 	if (!existing) {
+		const preview = await readWorkspaceFilePreview(context.env, manifest);
 		await confirmOsWorkspaceFile(
 			db,
 			fileDocumentRows(
@@ -101,23 +105,31 @@ async function ensureWorkspaceFileDocument(
 				workspaceId,
 				resourceId,
 				manifest.filename,
-				(
-					await readAndKeepFileText(
-						context,
-						{
-							organizationId: manifest.organizationId,
-							workspaceId,
-							resourceId,
-						},
-						manifest,
-					)
-				).blocks,
+				preview?.blocks ?? [],
 				folderPath,
 			),
 		);
+		await indexUploadedFile(context, manifest, preview);
 	}
 	await attachFileDocumentEditor(context, manifest);
 	return resourceId;
+}
+
+async function indexUploadedFile(
+	context: BaseContext,
+	manifest: WorkspaceFileManifest,
+	preview: Awaited<ReturnType<typeof readWorkspaceFilePreview>>,
+) {
+	const { organizationId, workspaceId, resourceId } = manifest;
+	const indexing = indexWorkspaceFileRevision(
+		context.env,
+		queryDb(context),
+		{ organizationId, workspaceId, outputId: resourceId, id: resourceId },
+		manifest,
+		preview?.text,
+	);
+	if (context.waitUntil) context.waitUntil(indexing);
+	else await indexing;
 }
 
 async function attachFileDocumentEditor(
@@ -187,9 +199,9 @@ export async function publishWorkspaceFile(
 	}
 	if (parts) await validateUploadedFile(context, manifest, parts);
 	lap("file-validation");
-	const extract = document
-		? (await readAndKeepFileText(context, manifest, manifest)).blocks
-		: [];
+	const preview = document
+		? await readWorkspaceFilePreview(context.env, manifest)
+		: undefined;
 	lap("file-extract");
 	const creator = {
 		organizationId: organizationId,
@@ -222,7 +234,7 @@ export async function publishWorkspaceFile(
 					workspaceId,
 					resourceId,
 					manifest.filename,
-					extract,
+					preview?.blocks ?? [],
 					folderPath,
 				)
 			: {}),
@@ -239,7 +251,10 @@ export async function publishWorkspaceFile(
 		context.waitUntil?.(retryResourceProjection(db, pendingProjection));
 		throw projectionUnavailable();
 	}
-	if (document) await attachFileDocumentEditor(context, manifest);
+	if (document) {
+		await indexUploadedFile(context, manifest, preview);
+		await attachFileDocumentEditor(context, manifest);
+	}
 	return {
 		resource: mapWorkspaceResource(resource),
 		...(document ? { outputId: resourceId } : {}),

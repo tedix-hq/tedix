@@ -1,12 +1,26 @@
-import { and, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+	and,
+	eq,
+	exists,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workspaceOutputIndex as index } from "../../schema-pg/tables/workspaces";
+import {
+	osWorkspaceResources,
+	workspaceOutputIndex as index,
+} from "../../schema-pg/tables/workspaces";
 
 export async function indexCurrentOutputBody(
 	db: DbQueryClient,
 	revision: { organizationId: string; outputId: string; id: string },
 	text: string,
+	uploadWorkspaceId?: string,
 ) {
+	const empty = isNull(index.bodySearchText);
 	await db
 		.update(index)
 		.set({ bodySearchText: text })
@@ -16,7 +30,31 @@ export async function indexCurrentOutputBody(
 				eq(index.outputId, revision.outputId),
 				eq(index.revisionId, revision.id),
 				eq(index.isCurrent, 1),
-				isNull(index.bodySearchText),
+				uploadWorkspaceId === undefined
+					? empty
+					: and(
+							// The preview body may already have been projected as empty.
+							or(empty, eq(index.bodySearchText, "")),
+							eq(index.workspaceId, uploadWorkspaceId),
+							exists(
+								db
+									.select({ id: osWorkspaceResources.id })
+									.from(osWorkspaceResources)
+									.where(
+										and(
+											eq(osWorkspaceResources.id, revision.outputId),
+											eq(
+												osWorkspaceResources.organizationId,
+												revision.organizationId,
+											),
+											eq(osWorkspaceResources.workspaceId, uploadWorkspaceId),
+											eq(osWorkspaceResources.providerId, "tedix"),
+											eq(osWorkspaceResources.resourceType, "file"),
+											eq(osWorkspaceResources.status, "active"),
+										),
+									),
+							),
+						),
 			),
 		);
 }

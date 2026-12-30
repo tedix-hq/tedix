@@ -48,7 +48,8 @@ On the Files page:
 - Use the scope menu to choose **Yours and shared**, **Created by you**
   or **Shared in team**.
 - Use the sort menu to order files by **Last changed** or by **Name**.
-- Type in **Search files** to find a file by its title.
+- Type in **Search files** to find a file by its title or by words inside it.
+  For uploaded files, see [which formats Quick search can read](./search.md#what-it-finds).
 - Switch between **List view** and **Grid view** with the icons at the top right.
 
 The **Files** panel of a workspace lists all its files. With more than 20 it

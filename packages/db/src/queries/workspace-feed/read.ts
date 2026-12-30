@@ -204,7 +204,8 @@ function libraryConditions(
 		eq(workspaceOutputIndex.isCurrent, 1),
 		// Match the workspace list before search pagination. A null join is a
 		// regular output, not evidence that a file was removed.
-		sql`(${uploadedFile.status} is null or ${uploadedFile.status} <> 'removed')`,
+		sql`(${uploadedFile.status} is null or ${uploadedFile.status} <> 'removed'
+			or ${uploadedFile.workspaceId} <> ${workspaceOutputIndex.workspaceId})`,
 		osWorkspaceChildVisibleToPredicate(
 			db,
 			params.organizationId,
@@ -227,7 +228,6 @@ const libraryUploadJoin = (organizationId: string) =>
 	and(
 		eq(uploadedFile.id, workspaceOutputIndex.outputId),
 		eq(uploadedFile.organizationId, organizationId),
-		eq(uploadedFile.workspaceId, workspaceOutputIndex.workspaceId),
 		eq(uploadedFile.providerId, "tedix"),
 		eq(uploadedFile.resourceType, "file"),
 	);
@@ -375,7 +375,10 @@ export async function listWorkspaceOutputLibrary(
 		"",
 	);
 	const passage = sql`search_passage.text`;
-	const body = sql`coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText})`;
+	const uploadInWorkspace = sql`${uploadedFile.workspaceId} = ${workspaceOutputIndex.workspaceId}`;
+	// A moved preview can still point at bytes in the original workspace.
+	const body = sql`case when ${uploadedFile.id} is null or (${uploadInWorkspace} and ${uploadedFile.status} = 'active')
+		then coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText}) else '' end`;
 	if (options.before)
 		conditions.push(
 			sql`(${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.updatedAt}, ${options.before.outputId})`,
@@ -420,7 +423,8 @@ export async function listWorkspaceOutputLibrary(
 					)
 					from string_to_table(${workspaceOutputIndex.bodySearchText}, chr(10))
 						with ordinality as search_passage(text, ordinality)
-					where ${sql.join(containsWords(sql`lower(${passage})`, words.join(" ")), sql` and `)}
+					where ${uploadedFile.id} is null
+						and ${sql.join(containsWords(sql`lower(${passage})`, words.join(" ")), sql` and `)}
 					order by search_passage.ordinality
 					limit 1
 				)`
@@ -448,10 +452,14 @@ export async function listWorkspaceOutputLibrary(
 			)}`.as("has_public_link"),
 			location: location.as("cell_location"),
 			needsCellIndex: needsCellIndex.as("needs_cell_index"),
-			fileName: sql<string | null>`${uploadedFile.name}`.as(
+			fileName: sql<
+				string | null
+			>`case when ${uploadInWorkspace} then ${uploadedFile.name} end`.as(
 				"uploaded_file_name",
 			),
-			fileMetadata: sql<string | null>`${uploadedFile.metadata}`.as(
+			fileMetadata: sql<
+				string | null
+			>`case when ${uploadInWorkspace} then ${uploadedFile.metadata} end`.as(
 				"uploaded_file_metadata",
 			),
 			workspaceId: sql<string | null>`${osWorkspaces.id}`.as("ws_id"),
