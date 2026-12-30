@@ -17,6 +17,7 @@ public enum WireGUIAction: Equatable, Sendable {
     case scroll(x: Double, y: Double, dx: Int32, dy: Int32)
     case typeText(String)
     case press(keys: [String])
+    case hold(x: Double, y: Double, keys: [String], milliseconds: Double)
 }
 
 /// Clean-room native macOS Quartz (CGEvent) executor with Retina display coordinate mapping.
@@ -37,6 +38,55 @@ public final class QuartzActionExecutor: @unchecked Sendable {
     ]
 
     public init() {}
+
+    /// Down for as long as this action runs. Every mouse event carries them.
+    private var held: CGEventFlags = []
+    private static let modifiers: [String: (CGKeyCode, CGEventFlags)] = {
+        let command = (CGKeyCode(55), CGEventFlags.maskCommand), shift = (CGKeyCode(56), CGEventFlags.maskShift)
+        let option = (CGKeyCode(58), CGEventFlags.maskAlternate), control = (CGKeyCode(59), CGEventFlags.maskControl)
+        return ["cmd": command, "command": command, "shift": shift, "alt": option, "option": option,
+                "ctrl": control, "control": control]
+    }()
+    private func postKey(_ code: CGKeyCode, down: Bool, again: Bool = false) {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return }
+        event.flags = held
+        event.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
+        if again { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+        event.post(tap: .cghidEventTap)
+        usleep(8_000)
+    }
+    /// Runs `work` with these keys down and always lets go of them.
+    private func holding(_ keys: [String], _ work: () -> String?) -> String? {
+        let down = keys.compactMap { Self.modifiers[$0] }
+        for (code, flag) in down { held.insert(flag); postKey(code, down: true) }
+        defer { for (code, flag) in down.reversed() { held.remove(flag); postKey(code, down: false) } }
+        return work()
+    }
+    /// Waits, and ends early on stop, takeover, another app in front or when Tedix is gone.
+    private func stay(_ milliseconds: Double, _ pid: Int32, _ tick: (Double) -> Void = { _ in }) -> String? {
+        let start = DispatchTime.now().uptimeNanoseconds
+        while true {
+            let passed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            if passed >= min(milliseconds, 10_000) { return nil }
+            if cancelled != 0 || getppid() == 1 { return "Interrupted" }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { return "App changed" }
+            tick(passed)
+            usleep(10_000)
+        }
+    }
+
+    /// Clicks and drags with only these keys as their text keep them down.
+    func perform(_ action: WireGUIAction, text: String, bounds: CGRect, pid: Int32) -> String? {
+        let keys = text.lowercased().components(separatedBy: "+")
+        var pointing = false
+        if case .click = action { pointing = true }
+        if case .drag = action { pointing = true }
+        let size = CGSize(width: 1000, height: 1000)
+        guard pointing, keys.allSatisfy({ Self.modifiers[$0] != nil }) else {
+            return performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid)
+        }
+        return holding(keys) { performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid) }
+    }
 
     /// Map frame-space coordinates `(x, y)` in `frameSize` to macOS logical display coordinates.
     public static func mapToDisplayPoint(
@@ -150,6 +200,31 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             }
             return nil
 
+        case .hold(let x, let y, let keys, let milliseconds):
+            if keys.isEmpty {
+                let pt = Self.mapToDisplayPoint(x: x, y: y, frameSize: frameSize, displayBounds: bounds)
+                postMouse(.mouseMoved, at: pt, button: .left)
+                usleep(12_000)
+                if cancelled != 0 { return "Interrupted" }
+                postMouse(.leftMouseDown, at: pt, button: .left)
+                defer { postMouse(.leftMouseUp, at: CGEvent(source: nil)?.location ?? pt, button: .left) }
+                return stay(milliseconds, pid)
+            }
+            let main = keys.filter { Self.modifiers[$0] == nil }
+            guard main.count <= 1, main.allSatisfy({ Self.keycodeMap[$0] != nil }) else {
+                return "unknown_key: \(keys.joined(separator: "+"))"
+            }
+            return holding(keys) {
+                guard let code = main.first.flatMap({ Self.keycodeMap[$0] }) else { return stay(milliseconds, pid) }
+                postKey(code, down: true)
+                defer { postKey(code, down: false) }
+                // A held key repeats, as on a keyboard.
+                var next = 400.0
+                return stay(milliseconds, pid) { passed in
+                    if passed >= next { next = passed + 40; postKey(code, down: true, again: true) }
+                }
+            }
+
         case .press(let keys):
             var flags: CGEventFlags = []
             var mainKey: String?
@@ -185,6 +260,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             return
         }
         ev.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
+        if !held.isEmpty { ev.flags = held }
         if clickState > 1 {
             ev.setIntegerValueField(.mouseEventClickState, value: clickState)
         }
@@ -267,8 +343,9 @@ func rect(_ window: UInt32) -> CGRect? {
     return CGRect(dictionaryRepresentation: box as CFDictionary)
 }
 // Bind approval to the destination and its container. Never read field values.
+func usesKeys(_ r: Request) -> Bool { r.action == "press" || r.action == "type" || (r.action == "hold" && !r.text.isEmpty) }
 func identity(_ request: Request) -> String {
-    let keyboard = request.action == "press" || request.action == "type"
+    let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
     AXUIElementSetMessagingTimeout(root, 0.3)
     func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
@@ -513,6 +590,7 @@ case "drag": action = .drag(x1: r.x, y1: r.y, x2: r.x2, y2: r.y2)
 case "scroll": action = .scroll(x: r.x, y: r.y, dx: Int32(r.x2), dy: Int32(r.y2))
 case "type": action = .typeText(r.text)
 case "press": action = .press(keys: r.text.lowercased().components(separatedBy: "+"))
+case "hold": action = .hold(x: r.x, y: r.y, keys: r.text.isEmpty ? [] : r.text.lowercased().components(separatedBy: "+"), milliseconds: r.x2)
 default: fail("Unknown action")
 }
 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("App changed") }
@@ -528,7 +606,7 @@ if let window = r.window {
         }
         return hit?[kCGWindowNumber as String] as? UInt32 == window
     }
-    if r.action != "press" && r.action != "type" {
+    if !usesKeys(r) {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
@@ -536,6 +614,6 @@ let fingerprint = identity(r)
 if CommandLine.arguments.last == "inspect" { print(fingerprint);exit(0) }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
-if let error = QuartzActionExecutor().performQuartz(action: action, frameSize: CGSize(width: 1000, height: 1000), bounds: CGDisplayBounds(r.display), pid: r.pid) {
+if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)
 }

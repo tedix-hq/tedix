@@ -35,6 +35,21 @@ type Action = {
 	y2: number;
 	text: string;
 };
+/** Nothing stays down longer than this. The native helper has the same limit. */
+const HOLD_MS = 10_000;
+/** What goes to the app in front, and not to a place on the display. */
+export const usesKeys = (a: Pick<Action, "action" | "text">) =>
+	a.action === "press" ||
+	a.action === "type" ||
+	(a.action === "hold" && !!a.text);
+/** Keys that stay down during a click or a drag. Other words there are a label. */
+export const heldKeys = (a: Pick<Action, "action" | "text">) =>
+	/click$|^drag$/.test(a.action) &&
+	/^(?:cmd|command|option|alt|shift|ctrl|control)(?:\+(?:cmd|command|option|alt|shift|ctrl|control)){0,3}$/i.test(
+		a.text,
+	)
+		? a.text.toLowerCase()
+		: "";
 export function parseAction(value: unknown): Action | undefined {
 	if (!value || typeof value !== "object") return;
 	const { action, x, y, x2, y2, text } = value as Action;
@@ -54,9 +69,11 @@ export function parseAction(value: unknown): Action | undefined {
 	)
 		return;
 	if (
-		action === "scroll"
-			? Math.abs(x2) > 1500 || Math.abs(y2) > 1500
-			: x2 < 0 || x2 >= 1000 || y2 < 0 || y2 >= 1000
+		action === "hold"
+			? x2 < 1 || x2 > HOLD_MS
+			: action === "scroll"
+				? Math.abs(x2) > 1500 || Math.abs(y2) > 1500
+				: x2 < 0 || x2 >= 1000 || y2 < 0 || y2 >= 1000
 	)
 		return;
 	if (
@@ -65,7 +82,7 @@ export function parseAction(value: unknown): Action | undefined {
 	)
 		return;
 	if (
-		action === "press" &&
+		(action === "press" || (action === "hold" && text)) &&
 		text !== "cmd+[" &&
 		!/^(?:(?:cmd|command|option|alt|shift|ctrl|control)\+){0,4}[a-z0-9.,/=;'-]+$/i.test(
 			text,
@@ -78,11 +95,15 @@ export function parseAction(value: unknown): Action | undefined {
 
 // Vision models can move the proposed target slightly when repeating a click.
 export function repeatsInput(previous: Action, next: Action) {
-	if (previous.action === "type" || previous.action === "press")
+	if (usesKeys(previous))
 		return previous.action === next.action && previous.text === next.text;
+	const pressed = (a: Action) =>
+		a.action.endsWith("click") || a.action === "hold";
 	return (
-		previous.action.endsWith("click") &&
-		next.action.endsWith("click") &&
+		pressed(previous) &&
+		pressed(next) &&
+		!usesKeys(next) &&
+		heldKeys(previous) === heldKeys(next) &&
 		Math.hypot(previous.x - next.x, previous.y - next.y) <= 30
 	);
 }
@@ -94,7 +115,8 @@ export function actionPlaces(a: Action) {
 			{ x: a.x, y: a.y },
 			{ x: a.x2, y: a.y2 },
 		];
-	return ["click", "right_click", "double_click"].includes(a.action)
+	return ["click", "right_click", "double_click", "hold"].includes(a.action) &&
+		!usesKeys(a)
 		? [{ x: a.x, y: a.y }]
 		: [];
 }
@@ -102,7 +124,17 @@ export function actionPlaces(a: Action) {
 export function describeAction(a: Action, front: string) {
 	const at =
 		Math.round(a.x / 10) + "% across, " + Math.round(a.y / 10) + "% down";
+	const held = heldKeys(a) ? " while holding " + heldKeys(a) : "";
 	switch (a.action) {
+		case "hold":
+			return (
+				(a.text
+					? "Hold " + a.text + " in " + front
+					: "Press and hold at " + at) +
+				" for " +
+				a.x2 / 1000 +
+				" s"
+			);
 		case "open_app":
 			return "Open " + a.text;
 		case "press":
@@ -117,12 +149,13 @@ export function describeAction(a: Action, front: string) {
 				Math.round(a.x2 / 10) +
 				"%, " +
 				Math.round(a.y2 / 10) +
-				"%"
+				"%" +
+				held
 			);
 		case "scroll":
 			return "Scroll at " + at + " (" + a.x2 + ", " + a.y2 + " px)";
 		default:
-			return a.action.replace("_", " ") + " at " + at;
+			return a.action.replace("_", " ") + " at " + at + held;
 	}
 }
 type Rect = { x: number; y: number; width: number; height: number };
@@ -147,7 +180,7 @@ export function windowAction(
 	background = false,
 ) {
 	if (a.action === "open_app") return;
-	if ((!background && a.action === "type") || a.action === "press") return a;
+	if (background ? a.action === "press" : usesKeys(a)) return a;
 	const px = (v: number) =>
 		Math.round(((rect.x - display.x) * 1000 + v * rect.width) / display.width);
 	const py = (v: number) =>
@@ -173,12 +206,13 @@ export function macInput(root: string) {
 		args: string[],
 		signal: AbortSignal,
 		input?: string,
+		busy = 0,
 	) {
 		return new Promise<string>((resolve, reject) => {
 			const child = execFile(
 				file,
 				args,
-				{ signal, timeout: 4000 },
+				{ signal, timeout: 4000 + busy },
 				// The helper prints why it refused.
 				(err, out) =>
 					err
@@ -276,6 +310,7 @@ export function macInput(root: string) {
 						window,
 						target,
 					}),
+					action.action === "hold" ? action.x2 : 0,
 				);
 		},
 	};

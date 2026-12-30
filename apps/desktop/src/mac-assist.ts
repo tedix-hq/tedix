@@ -33,6 +33,8 @@ import { randomUUID } from "node:crypto";
 import {
 	macInput,
 	overlaps,
+	heldKeys,
+	usesKeys,
 	windowAction,
 	controlTool,
 	type LocalScreenModel,
@@ -930,7 +932,7 @@ export function createMacAssist(
 				return { message: "The action is outside the shared window." };
 			if (
 				!selected &&
-				["press", "type"].includes(action.action) &&
+				usesKeys(action) &&
 				before.rect.width &&
 				!overlaps(before.rect, display.bounds)
 			)
@@ -959,7 +961,7 @@ export function createMacAssist(
 			clearMarkers();
 			if (show) {
 				guiding = true;
-				if (!["open_app", "press", "type"].includes(action.action)) {
+				if (action.action !== "open_app" && !usesKeys(action)) {
 					mark(action.x, action.y, "#037dff", action.text);
 					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
 				}
@@ -975,7 +977,10 @@ export function createMacAssist(
 							: describeAction(action, name),
 				};
 			}
-			if (background && !["click", "type", "drag"].includes(action.action))
+			if (
+				background &&
+				(!["click", "type", "drag"].includes(action.action) || heldKeys(action))
+			)
 				return {
 					message:
 						"Background control supports buttons, empty text fields and drags within one window.",
@@ -1001,7 +1006,7 @@ export function createMacAssist(
 				};
 			if (!fingerprint || signal.aborted)
 				return { message: "The target changed or is protected." };
-			if (!background && !["open_app", "press", "type"].includes(action.action))
+			if (!background && action.action !== "open_app" && !usesKeys(action))
 				mark(action.x, action.y, "#037dff");
 			if (!background && action.action === "drag")
 				mark(action.x2, action.y2, "#e6487e");
@@ -1018,7 +1023,8 @@ export function createMacAssist(
 				target > 0 &&
 				eligible(bundle) &&
 				action.action !== "open_app" &&
-				(action.action !== "press" ||
+				(action.action === "type" ||
+					!usesKeys(action) ||
 					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
 			if (
 				initial &&
@@ -1040,7 +1046,7 @@ export function createMacAssist(
 				// Only a click can go to where its target is by now.
 				shift:
 					!background &&
-					["click", "double_click", "right_click", "move"].includes(
+					["click", "double_click", "right_click", "move", "hold"].includes(
 						action.action,
 					)
 						? (place) => {
@@ -1147,7 +1153,8 @@ export function createMacAssist(
 			};
 			if (
 				!background &&
-				!["open_app", "press", "type"].includes(a.action) &&
+				a.action !== "open_app" &&
+				!usesKeys(a) &&
 				(hitsBar(a.x, a.y) || (a.action === "drag" && hitsBar(a.x2, a.y2)))
 			)
 				return "Move the toolbar out of the way first.";

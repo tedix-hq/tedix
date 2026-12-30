@@ -4,6 +4,8 @@ import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, test } from "bun:test";
 import {
+	describeAction,
+	heldKeys,
 	overlaps,
 	parseAction,
 	repeatsInput,
@@ -82,6 +84,36 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 			display,
 		),
 	).toBeUndefined();
+});
+
+test("holds only keys, for at most ten seconds, and tells a label from keys", () => {
+	const hold = { action: "hold" as const, x: 400, y: 300, x2: 1500, y2: 0 };
+	const mouse = parseAction({ ...hold, text: "" })!;
+	const key = parseAction({ ...hold, text: "right" })!;
+	expect(mouse).toBeDefined();
+	expect(key).toBeDefined();
+	for (const x2 of [0, 10_001, -5])
+		expect(parseAction({ ...hold, x2, text: "" })).toBeUndefined();
+	expect(parseAction({ ...hold, text: "rm -rf" })).toBeUndefined();
+	// A key goes to the app in front, wherever its window is.
+	const window = { x: 500, y: 0, width: 500, height: 500 };
+	const display = { x: 0, y: 0, width: 1000, height: 1000 };
+	expect(windowAction(key, window, display)).toEqual(key);
+	expect(windowAction(mouse, window, display)).toMatchObject({
+		x: 700,
+		y: 150,
+		x2: 1500,
+	});
+	const click = { ...mouse, action: "click" as const, x2: 0 };
+	expect(heldKeys({ ...click, text: "Shift+cmd" })).toBe("shift+cmd");
+	expect(heldKeys({ ...click, text: "Shift settings" })).toBe("");
+	expect(heldKeys({ ...click, action: "type", text: "shift" })).toBe("");
+	expect(describeAction({ ...click, text: "shift" }, "Notes")).toContain(
+		"while holding shift",
+	);
+	expect(repeatsInput(click, { ...click, text: "shift" })).toBe(false);
+	expect(repeatsInput(key, key)).toBe(true);
+	expect(repeatsInput(click, key)).toBe(false);
 });
 
 test("maps a window on a display left of and above the main one", () => {

@@ -122,6 +122,10 @@ interrupts it. You can always stop with **Option + Shift + Space**.
 If something moves while Control Mac decides, it follows it and clicks where it is
 then.
 
+It can also hold things: "shift and click the last photo", "press and hold the
+record button for three seconds" or "hold the right arrow key". It lets go after
+at most ten seconds, and at once when you stop it, move the mouse or close Tedix.
+
 Choose **Start voice** to share audio and video with Azure. **Run text**
 sends screenshots only. Azure uses your Azure CLI sign-in and the resource
 name you enter or set in `TEDIX_AZURE_VOICE_RESOURCE` at launch. Voice can

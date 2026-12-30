@@ -8,6 +8,7 @@ export const actions = [
 	"scroll",
 	"type",
 	"press",
+	"hold",
 ] as const;
 export const stepSchema = {
 	type: "object",
@@ -47,7 +48,7 @@ export function screenInstructions(
 		width +
 		" by " +
 		height +
-		" screenshot from the upper left. While something moves or is covered and you need its place later, return wait with x,y on it: the person's Mac follows it and tells you where it is. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions."
+		" screenshot from the upper left. While something moves or is covered and you need its place later, return wait with x,y on it: the person's Mac follows it and tells you where it is. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. To keep keys down during a click or drag, put only them in text, like shift or cmd+shift. For press and hold use hold: x2 is how many milliseconds, at most 10000, and it holds the mouse at x,y or, if text names a key like right or space, that key. Set unused numbers to 0 and unused text to empty. Set routineEdit true ONLY for routine in-document edits, navigation or calculations. Always false for sending, submitting, publishing, purchasing, deleting, permissions, downloads, uploads, sensitive data or anything uncertain. Prefer direct clicks over moving. Avoid repeating ineffective actions."
 	);
 }
 export type ScreenModel = "gpt-6.1-terra" | "gpt-6.3-astra";
