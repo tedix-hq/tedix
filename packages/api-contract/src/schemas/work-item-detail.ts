@@ -1,3 +1,4 @@
+import { TaskRepeatSchema } from "../utils/task-repeat";
 import * as z from "zod";
 import { isRecord } from "../utils/is-record";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
@@ -198,6 +199,28 @@ export function humanHandInStep(item: Partial<HumanTask>) {
 	};
 }
 
+/** One task in the series a tedi repeats. */
+export const RepeatRunSchema = z.object({
+	id: z.uuid(),
+	dueDate: z.string().nullable(),
+	disposition: WorkItemSchema.shape.disposition,
+	handedInAt: z.string().nullable(),
+	completedAt: z.string().nullable(),
+	startFailure: z
+		.string()
+		.optional()
+		.describe("Why its newest start did not work."),
+});
+export type RepeatRun = z.infer<typeof RepeatRunSchema>;
+
+export const RepeatWorkItemInputSchema = z.object({
+	id: z.uuid().describe("A finished task that a tedi did."),
+	repeats: TaskRepeatSchema,
+	dueDate: z.iso
+		.date()
+		.describe("The day of the next run, in the rule's time zone."),
+});
+
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
 	tediStart: z
@@ -225,6 +248,18 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.optional()
 		.describe(
 			"Whether the signed-in person may make this task repeat or stop that: an owner or admin, or the person who made it for themselves.",
+		),
+	canRepeat: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether the signed-in person may have the tedi do this finished task again on set days.",
+		),
+	repeatRuns: z
+		.array(RepeatRunSchema)
+		.optional()
+		.describe(
+			"The runs of a task a tedi repeats, newest first, with the task it began with. Each is a Work Item of its own.",
 		),
 	canWithdraw: z
 		.boolean()

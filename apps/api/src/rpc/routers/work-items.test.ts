@@ -17,10 +17,20 @@ import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-it
 import { WorkItemRelationEdgeSchema } from "@tedix/api-contract/schemas/work-item-graph";
 import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
+import { startRepeatingTediTasks } from "../../jobs/repeating-tedi-tasks";
+import { isStartedByPerson } from "./kernel/conversation-origin";
 import { workItemsContractRouter } from "./work-items";
+import { proposalStartTestHooks } from "./work-items/proposal-start";
 import { workspaceUnreadRouter } from "./workspace-unread";
 import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
@@ -1384,6 +1394,144 @@ describe("Work Item router collaboration ledgers", () => {
 				repeats: { cron: "0 0 * * *", timeZone: "UTC" },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
+	it("has the same tedi do a finished task again, once for each due day", async () => {
+		const owner = clientFor(context("owner"));
+		const db = context("owner").db;
+		const starts: { person: unknown; atDesk: boolean; input: unknown }[] = [];
+		proposalStartTestHooks.use({
+			async delegate(person, input) {
+				starts.push({
+					person: person.userId,
+					atDesk: isStartedByPerson(person),
+					input,
+				});
+				return {
+					runId: input.idempotencyKey,
+					status: "queued",
+					conversationId: null,
+				};
+			},
+			planFactory: vi.fn(),
+			createDocument: vi.fn(),
+		});
+		onTestFinished(() => proposalStartTestHooks.reset());
+		await exec(`${signInIdentities({ "owner-1": "owner-1", recipient: "recipient" })}
+			INSERT INTO organization_members(id, organization_id, user_id, email, role, status) VALUES
+			('recipient','${ORG_ID}','recipient','recipient@test','member','active');
+			UPDATE tedis SET scope='organization' WHERE id='tedi-nova'`);
+		const { id } = await owner.create({
+			...(await fileable()),
+			title: "Weekly summary",
+			description: "Sum up the week.",
+			executorReference: { type: "tedi", id: "tedi-nova" },
+		});
+		await owner.accept({ id, acceptanceContract: ACCEPTANCE });
+		await owner.complete({ id });
+		starts.length = 0;
+		const zone = "America/New_York";
+		const day = (offset: number) => moveDay(dayIn(zone, new Date()), offset);
+		const daily = {
+			id,
+			repeats: { cron: "0 0 * * *", timeZone: zone },
+			dueDate: day(1),
+		};
+		const member = clientFor({
+			...context("owner"),
+			user: { sub: "recipient" },
+			userId: "recipient",
+			userRole: "member",
+		} as BaseContext);
+		for (const caller of [member, client("tedi")])
+			await expect(caller.repeat(daily)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		expect((await owner.getById({ id })).canRepeat).toBe(true);
+		const next = await owner.repeat(daily);
+		await expect(owner.repeat(daily)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(next).toMatchObject({
+			title: "Weekly summary",
+			description: "Sum up the week.",
+			disposition: "accepted",
+			executorType: "tedi",
+			executorId: "tedi-nova",
+			dueDate: day(1),
+			acceptanceContract: { doneLooksLike: "Report saved" },
+		});
+		// It starts as its day begins where the person is, not in UTC.
+		expect(dayIn(zone, new Date(next.startAt!))).toBe(day(1));
+		expect(dayIn(zone, new Date(Date.parse(next.startAt!) - 1))).toBe(day(0));
+		const finished = await owner.getById({ id });
+		expect(finished.canRepeat).toBe(false);
+		expect(finished.repeatRuns?.map((run) => run.id)).toEqual([next.id, id]);
+		const env = {} as CloudflareEnv;
+		const tick = async () => {
+			await continueRepeatingTasks(db, new Date());
+			return startRepeatingTediTasks(env, db, new Date());
+		};
+		const idle = { started: 0, waiting: 0, notStarted: 0 };
+		expect(await tick()).toEqual(idle);
+		// Paused: its day comes and goes, and nothing starts.
+		await owner.updateSpecification({
+			id: next.id,
+			dueDate: day(0),
+			planning: { repeatsPaused: true },
+		});
+		await sql("UPDATE work_items SET due_date=$2 WHERE id=$1", [
+			next.id,
+			day(-2),
+		]);
+		expect(await tick()).toEqual(idle);
+		const resumed = await owner.updateSpecification({
+			id: next.id,
+			planning: { repeatsPaused: null },
+		});
+		expect(resumed.dueDate).toBe(day(0));
+		expect(await tick()).toEqual({ ...idle, started: 1 });
+		expect(await tick()).toEqual(idle);
+		expect(starts).toMatchObject([
+			{
+				person: "owner-1",
+				// Nobody is there, so a write cannot borrow the person's account.
+				atDesk: false,
+				input: { tediId: "tedi-nova", workItemId: next.id },
+			},
+		]);
+		// Its result closes it, and the next run is a task of its own.
+		await owner.complete({ id: next.id });
+		const [open] = await listRepeatingTasks(db, {
+			orgId: ORG_ID,
+			limit: 10,
+			offset: 0,
+		});
+		expect(open).toMatchObject({
+			executorType: "tedi",
+			executorId: "tedi-nova",
+			dueDate: day(1),
+		});
+		// The person who set it is gone: say so on the task, start nothing.
+		await owner.updateSpecification({ id: open!.id, dueDate: day(0) });
+		await exec(
+			"UPDATE organization_members SET role='member' WHERE user_id='owner-1'",
+		);
+		expect(await tick()).toEqual({ ...idle, notStarted: 1 });
+		expect(starts).toHaveLength(1);
+		await exec(
+			"UPDATE organization_members SET role='owner' WHERE user_id='owner-1'",
+		);
+		expect((await owner.getById({ id: open!.id })).tediStart?.failure).toMatch(
+			/can no longer start it/,
+		);
+		// Stopping takes back the run that has not started.
+		const stopped = await owner.updateSpecification({
+			id: open!.id,
+			planning: { repeats: null },
+		});
+		expect(stopped.disposition).toBe("cancelled");
+		expect((await owner.getById({ id: next.id })).canRepeat).toBe(true);
 	});
 
 	it("lets a member repeat only a task they made for themselves", async () => {

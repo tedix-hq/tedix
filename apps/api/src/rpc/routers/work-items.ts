@@ -162,6 +162,9 @@ export const workItemsContractRouter = workItemsOs.router({
 		async () =>
 			(await import("./work-items/work-item-complete")).completeProcedure,
 	),
+	repeat: deferred(
+		async () => (await import("./work-items/repeating-task")).repeatProcedure,
+	),
 	sendBackHandIn: review("sendBackHandInProcedure"),
 	handInHumanTask: review("handInHumanTaskProcedure"),
 	closeoutDelegated: deferred(

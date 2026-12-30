@@ -1,22 +1,46 @@
 /**
- * Tasks for people that repeat. The rule sits on the open copy, so there is
- * never more than one: completing it files the next, and a day that passes
- * unanswered moves the same copy to the newest due day.
+ * Tasks that repeat. The rule sits on the open copy, so there is never more
+ * than one: completing it files the next, and a day that passes unanswered
+ * moves the same copy to the newest due day. A person's task waits for them; a
+ * tedi's is started on its due day by the API's repeating-tasks job.
  */
 import {
 	currentRepeatDay,
 	dayIn,
 	moveDay,
 	nextRepeatDay,
+	repeatStart,
+	type TaskRepeat,
 	taskRepeat,
+	tediRepeat,
 } from "@tedix/api-contract/utils/task-repeat";
-import { and, asc, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	like,
+	lte,
+	ne,
+	notExists,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { workItems } from "../../schema-pg/tables/work";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/tables/work";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { getProjectByIdForOrganization } from "../projects/crud";
-import { selectedStoredColumns } from "./factory-state";
+import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import { resolveWorkItemPurpose } from "./purpose";
 import { REPEATING_TASK_ACTOR } from "./repeating-task-actor";
@@ -28,14 +52,25 @@ import { updateWorkItemSpecification } from "./work-item-specification";
 const DAY_MS = 86_400_000;
 const PAGE = 200;
 const repeats = sql`jsonb_typeof(${workItems.metadata} -> 'repeats') = 'object'`;
+const series = sql`(${workItems.metadata} ->> 'repeatSeries')`;
+/** The database's word for `tediRepeat`. */
+const tediRepeats = and(
+	eq(workItems.executorType, "tedi"),
+	sql`${series} IS NOT NULL`,
+);
+const copyRepeats = and(
+	repeats,
+	or(eq(workItems.executorType, "human"), tediRepeats),
+);
 
 /** One copy has one next copy: its id follows from the copy before it. */
 async function nextCopyId(workItemId: string): Promise<string> {
+	return copyId(`repeating-task:${workItemId}`);
+}
+
+async function copyId(seed: string): Promise<string> {
 	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(`repeating-task:${workItemId}`),
-		),
+		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed)),
 	).slice(0, 16);
 	digest[6] = (digest[6]! & 0x0f) | 0x80;
 	digest[8] = (digest[8]! & 0x3f) | 0x80;
@@ -53,6 +88,8 @@ async function nextCopyId(workItemId: string): Promise<string> {
 
 /** The start date keeps its distance from the due date. */
 function movedStart(item: WorkItem, due: string): string | undefined {
+	const byTedi = tediRepeat(item);
+	if (byTedi) return repeatStart(byTedi.repeat, due);
 	if (!item.startAt || !item.dueDate) return undefined;
 	const lead =
 		(Date.parse(item.dueDate.slice(0, 10)) -
@@ -61,33 +98,35 @@ function movedStart(item: WorkItem, due: string): string | undefined {
 	return `${moveDay(due, -Math.max(0, lead))}T00:00:00.000Z`;
 }
 
-/** Files and accepts the next copy of a completed repeating task, once. */
-export async function fileNextCopy(
+type Copy = {
+	id: string;
+	dueDate: string;
+	startAt: string | undefined;
+	executorId: string;
+	/** Only the rule and where the copy comes from; nothing else is carried on. */
+	metadata: NonNullable<WorkItem["metadata"]>;
+	actor: WorkActor;
+	now: Date;
+};
+
+/**
+ * Files and accepts a copy of a finished task, once: same text, people,
+ * project and doer. Null when its project is no longer active.
+ */
+async function fileCopy(
 	db: DbClient,
 	done: WorkItem,
-	now: Date,
+	copy: Copy,
 ): Promise<WorkItem | null> {
-	const repeat = taskRepeat(done.metadata);
-	if (
-		!repeat ||
-		done.disposition !== "completed" ||
-		done.executorType !== "human" ||
-		!done.acceptanceContract
-	)
-		return null;
+	if (!done.acceptanceContract) return null;
 	const project = done.projectId
 		? await getProjectByIdForOrganization(db, done.orgId, done.projectId)
 		: null;
 	if (project && project.status !== "active") return null;
-	const id = await nextCopyId(done.id);
-	const createdAt = now.toISOString();
+	const { id } = copy;
+	const createdAt = copy.now.toISOString();
 	let [next] = await getWorkItemsByIds(db, { orgId: done.orgId, ids: [id] });
 	if (!next) {
-		const today = dayIn(repeat.timeZone, now);
-		const due = done.dueDate?.slice(0, 10);
-		// Done early or on time, the next one follows the due day; done late, today.
-		const after = "cron" in repeat && due && due > today ? due : today;
-		const dueDate = nextRepeatDay(repeat, after);
 		const purpose = await resolveWorkItemPurpose(db, {
 			orgId: done.orgId,
 			now: createdAt,
@@ -107,7 +146,7 @@ export async function fileNextCopy(
 			next = await createWorkItem(db, {
 				id,
 				orgId: done.orgId,
-				createdBy: REPEATING_TASK_ACTOR,
+				createdBy: copy.actor,
 				title: done.title,
 				description: done.description ?? undefined,
 				workKind: done.workKind,
@@ -126,21 +165,17 @@ export async function fileNextCopy(
 				purposeExceptionExpiresAt:
 					purpose.purposeExceptionExpiresAt ?? undefined,
 				projectId: done.projectId ?? undefined,
-				executorType: "human",
-				executorId: done.executorId ?? "human",
+				executorType: done.executorType ?? "human",
+				executorId: copy.executorId,
 				sourceIntentId: inWorkspace ? `${inWorkspace}${id}` : undefined,
-				dueDate,
-				startAt: movedStart(done, dueDate),
+				dueDate: copy.dueDate,
+				startAt: copy.startAt,
 				durationDays: done.durationDays ?? undefined,
-				metadata: {
-					repeats: repeat,
-					repeatsSetBy: done.metadata?.repeatsSetBy ?? null,
-					repeatOf: done.id,
-				},
+				metadata: copy.metadata,
 				createdAt,
 			});
 		} catch (error) {
-			// Two completions at the same moment: the other one filed it.
+			// Two at the same moment: the other one filed it.
 			[next] = await getWorkItemsByIds(db, { orgId: done.orgId, ids: [id] });
 			if (!next) throw error;
 		}
@@ -153,11 +188,155 @@ export async function fileNextCopy(
 			version: 1,
 			doneLooksLike: done.acceptanceContract.doneLooksLike,
 		},
-		actor: REPEATING_TASK_ACTOR,
+		actor: copy.actor,
 		acceptedAt: createdAt,
 		expectedWorkItemVersion: next.version,
 		allowMissingProject: !next.projectId,
 	});
+}
+
+/** Files and accepts the next copy of a completed repeating task, once. */
+export async function fileNextCopy(
+	db: DbClient,
+	done: WorkItem,
+	now: Date,
+): Promise<WorkItem | null> {
+	const repeat = taskRepeat(done.metadata);
+	const byTedi = tediRepeat(done);
+	if (
+		!repeat ||
+		done.disposition !== "completed" ||
+		(done.executorType !== "human" && !byTedi)
+	)
+		return null;
+	const today = dayIn(repeat.timeZone, now);
+	const due = done.dueDate?.slice(0, 10);
+	// Done early or on time, the next one follows the due day; done late, today.
+	const after = "cron" in repeat && due && due > today ? due : today;
+	const dueDate = nextRepeatDay(repeat, after);
+	return fileCopy(db, done, {
+		id: await nextCopyId(done.id),
+		dueDate,
+		startAt: movedStart(done, dueDate),
+		executorId: done.executorId ?? "human",
+		metadata: {
+			repeats: repeat,
+			repeatsSetBy: done.metadata?.repeatsSetBy ?? null,
+			repeatOf: done.id,
+			...(typeof done.metadata?.repeatSeries === "string"
+				? { repeatSeries: done.metadata.repeatSeries }
+				: {}),
+			...(byTedi ? { onlyExecutor: true } : {}),
+			...(byTedi?.paused ? { repeatsPaused: true } : {}),
+		},
+		actor: REPEATING_TASK_ACTOR,
+		now,
+	});
+}
+
+/** The first copy of a finished task that a person has its tedi do again. */
+export async function repeatFinishedTediTask(
+	db: DbClient,
+	done: WorkItem,
+	rule: {
+		repeat: TaskRepeat;
+		dueDate: string;
+		tediId: string;
+		/** The newest task of the series, so a repeated click files one copy. */
+		newestRunId: string;
+		setBy: string;
+		now: Date;
+	},
+): Promise<WorkItem | null> {
+	return fileCopy(db, done, {
+		id: await copyId(`repeat-again:${done.id}:${rule.newestRunId}`),
+		dueDate: rule.dueDate,
+		startAt: repeatStart(rule.repeat, rule.dueDate),
+		executorId: rule.tediId,
+		metadata: {
+			repeats: rule.repeat,
+			repeatsSetBy: rule.setBy,
+			repeatOf: done.id,
+			repeatSeries: repeatSeriesOf(done),
+			onlyExecutor: true,
+		},
+		actor: { type: "user", id: rule.setBy },
+		now: rule.now,
+	});
+}
+
+/** The task a series began with: the task itself until it has been repeated. */
+export function repeatSeriesOf(
+	item: Pick<WorkItem, "id" | "metadata">,
+): string {
+	const known = item.metadata?.repeatSeries;
+	return typeof known === "string" ? known : item.id;
+}
+
+/** The tasks of one series, newest first, with the one it began with. */
+export async function listRepeatRuns(
+	db: DbQueryClient,
+	params: { orgId: string; series: string; limit: number },
+) {
+	return db
+		.select({
+			id: workItems.id,
+			dueDate: workItems.dueDate,
+			disposition: workItems.disposition,
+			handedInAt: workItems.handedInAt,
+			completedAt: workItems.completedAt,
+		})
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, params.orgId),
+				or(eq(workItems.id, params.series), eq(series, params.series)),
+			),
+		)
+		.orderBy(desc(workItems.createdAt), desc(workItems.id))
+		.limit(params.limit);
+}
+
+const notPaused = sql`(${workItems.metadata} -> 'repeatsPaused') IS DISTINCT FROM 'true'::jsonb`;
+
+/** A run under way keeps its task as it is. */
+const noLiveRun = (db: DbQueryClient, at: string) =>
+	notExists(
+		db
+			.select({ one: sql`1` })
+			.from(workAttempts)
+			.where(
+				and(
+					eq(workAttempts.orgId, workItems.orgId),
+					eq(workAttempts.workItemId, workItems.id),
+					inArray(workAttempts.runtimeState, [
+						"queued",
+						"running",
+						"waiting",
+						"retrying",
+					]),
+					or(isNull(workAttempts.expiresAt), gt(workAttempts.expiresAt, at)),
+				),
+			),
+	);
+
+/** Whether a run of this task is under way. */
+export async function hasLiveRun(
+	db: DbQueryClient,
+	item: Pick<WorkItem, "id" | "orgId">,
+): Promise<boolean> {
+	const idle = await db
+		.select({ id: workItems.id })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, item.orgId),
+				eq(workItems.id, item.id),
+				noLiveRun(db, new Date().toISOString()),
+			),
+		)
+		.limit(1);
+	return idle.length === 0;
 }
 
 /** Moves a missed open copy to the day it is due now. */
@@ -193,6 +372,7 @@ export async function continueRepeatingTasks(
 	now: Date,
 ): Promise<{ moved: number; filed: number; failed: number }> {
 	const counts = { moved: 0, filed: 0, failed: 0 };
+	const at = now.toISOString();
 	const since = new Date(now.getTime() - 2 * DAY_MS).toISOString();
 	let afterId: string | undefined;
 	for (;;) {
@@ -201,13 +381,14 @@ export async function continueRepeatingTasks(
 			.from(workItems)
 			.where(
 				and(
-					repeats,
-					eq(workItems.executorType, "human"),
+					copyRepeats,
 					or(
 						and(
 							eq(workItems.disposition, "accepted"),
 							isNull(workItems.handedInAt),
 							isNotNull(workItems.dueDate),
+							notPaused,
+							noLiveRun(db, at),
 						),
 						and(
 							eq(workItems.disposition, "completed"),
@@ -273,9 +454,8 @@ export async function listRepeatingTasks(
 		.from(workItems)
 		.where(
 			and(
-				repeats,
+				copyRepeats,
 				eq(workItems.orgId, params.orgId),
-				eq(workItems.executorType, "human"),
 				eq(workItems.disposition, "accepted"),
 				params.excludeProjectId
 					? or(
@@ -289,4 +469,78 @@ export async function listRepeatingTasks(
 		.limit(params.limit)
 		.offset(params.offset);
 	return rows.map(normalizeWorkItemRow);
+}
+
+/**
+ * A tedi is started once for each due day, so a run that failed is tried again
+ * on the next one. The comment with this ending records that start.
+ */
+export function repeatOccurrence(
+	item: Pick<WorkItem, "executorType" | "metadata" | "dueDate">,
+): string | null {
+	return tediRepeat(item) && item.dueDate ? item.dueDate.slice(0, 10) : null;
+}
+
+/** Across organizations: tedis' tasks whose day has come and that nobody started. */
+export async function listTediTasksToStart(
+	db: DbQueryClient,
+	params: { now: Date; limit: number },
+): Promise<WorkItem[]> {
+	const at = params.now.toISOString();
+	const started = db
+		.select({ one: sql`1` })
+		.from(workItemComments)
+		.where(
+			eq(
+				workItemComments.id,
+				sql`${workItems.id} || ':proposal-start:' || left(${workItems.dueDate}, 10)`,
+			),
+		);
+	const rows = await db
+		.select(selectedStoredColumns(workItems, workItemStoredColumns))
+		.from(workItems)
+		.where(
+			and(
+				repeats,
+				tediRepeats,
+				eq(workItems.disposition, "accepted"),
+				isNull(workItems.handedInAt),
+				lte(workItems.startAt, at),
+				sql`${workItems.dispatchState} IS DISTINCT FROM 'held'`,
+				notPaused,
+				notExists(started),
+				noLiveRun(db, at),
+			),
+		)
+		.orderBy(asc(workItems.startAt), asc(workItems.id))
+		.limit(params.limit);
+	return rows.map(normalizeWorkItemRow);
+}
+
+/** What the newest start of each task answered; a repeating one has several. */
+export async function latestStartReceipts(
+	db: DbQueryClient,
+	params: { orgId: string; workItemIds: string[] },
+) {
+	const rows = params.workItemIds.length
+		? await db
+				.select({
+					workItemId: workItemComments.workItemId,
+					metadata: workItemComments.metadata,
+					createdAt: workItemComments.createdAt,
+				})
+				.from(workItemComments)
+				.where(
+					and(
+						eq(workItemComments.orgId, params.orgId),
+						anyIds(workItemComments.workItemId, params.workItemIds),
+						eq(workItemComments.authorType, "system"),
+						eq(workItemComments.authorId, "work-proposal"),
+						like(workItemComments.id, "%:proposal-started%"),
+					),
+				)
+				.orderBy(asc(workItemComments.createdAt))
+		: [];
+	// The newest comes last and wins.
+	return new Map(rows.map((row) => [row.workItemId, row]));
 }

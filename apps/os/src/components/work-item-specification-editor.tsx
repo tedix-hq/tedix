@@ -1,5 +1,5 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
-import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { taskRepeat, tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -64,9 +64,10 @@ export function WorkItemSpecificationEditor({
 	const saved = repeatChoice(taskRepeat(item.metadata));
 	const [repeat, setRepeat] = useState<RepeatChoice>();
 	const [edited, setEdited] = useState(false);
+	const byTedi = tediRepeat(item) !== null;
 	const mayRepeat =
 		maySetRepeat &&
-		(!item.executorType || item.executorType === "human") &&
+		(byTedi || !item.executorType || item.executorType === "human") &&
 		!item.handedInAt;
 	const chosen =
 		repeat && chosenRepeat(repeat, dueDate ?? workCalendarDay(savedDueDate));
@@ -232,23 +233,31 @@ export function WorkItemSpecificationEditor({
 								}}
 								disabled={save.isPending}
 							/>
-							<Label htmlFor={`work-start-date-${item.id}`}>Start date</Label>
-							<DateOnlyPicker
-								id={`work-start-date-${item.id}`}
-								aria-label="Start date"
-								placeholder="No start date"
-								value={start ?? workStartDay(savedStart)}
-								onChange={(value) => {
-									setStart(value);
-									setEdited(true);
-								}}
-								disabled={save.isPending}
-							/>
+							{/* A tedi's repeating task starts on its due day. */}
+							{byTedi ? null : (
+								<>
+									<Label htmlFor={`work-start-date-${item.id}`}>
+										Start date
+									</Label>
+									<DateOnlyPicker
+										id={`work-start-date-${item.id}`}
+										aria-label="Start date"
+										placeholder="No start date"
+										value={start ?? workStartDay(savedStart)}
+										onChange={(value) => {
+											setStart(value);
+											setEdited(true);
+										}}
+										disabled={save.isPending}
+									/>
+								</>
+							)}
 						</>
 					)}
 					{mayRepeat && (
 						<TaskRepeatField
 							choice={repeat ?? saved}
+							always={byTedi}
 							dueDate={dueDate ?? workCalendarDay(savedDueDate)}
 							disabled={save.isPending}
 							onChange={(next) => {

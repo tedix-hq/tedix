@@ -11,19 +11,24 @@ import {
 } from "@/lib/task-repeat-words";
 import { OS_COPY } from "@/shared/os-copy";
 
-/** How a person's task repeats, chosen next to its due date. */
+/** How a task repeats, chosen next to its due date. */
 export function TaskRepeatField({
 	choice,
 	dueDate,
+	always,
 	disabled,
 	onChange,
 }: {
 	choice: RepeatChoice;
 	dueDate: string;
+	/** The task repeats already, or that is what the form is for. */
+	always?: boolean;
 	disabled?: boolean;
 	onChange: (choice: RepeatChoice) => void;
 }) {
-	const options = repeatOptions(choice, dueDate);
+	const options = repeatOptions(choice, dueDate).filter(
+		(option) => !always || option.value !== "none",
+	);
 	const repeat = chosenRepeat(choice, dueDate);
 	const needsDate =
 		choice.mode !== "none" && choice.mode !== "after" && !dueDate;

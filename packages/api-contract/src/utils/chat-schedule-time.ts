@@ -1,5 +1,5 @@
 import type { ChatCalendarRepeat } from "../schemas/os-workspace-schedules";
-import { nextLocalScheduleFireAt } from "./cron-schedule";
+import { nextLocalScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;

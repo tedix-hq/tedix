@@ -162,11 +162,13 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		workspaceId: z.uuid(),
 		gadgetId: z.uuid(),
 	}),
-	// A person's task that repeats: `id` is the open copy, `nextRunAt` its due
-	// day. `cron` is null when it follows some days after it was done.
+	// A task that repeats: `id` is the open copy, `nextRunAt` its due day.
+	// `cron` is null when it follows some days after it was done. `tediId` is
+	// the tedi that does it; without it, a person does.
 	z.strictObject({
 		...scheduleRow,
 		kind: z.literal("task"),
+		tediId: z.string().optional(),
 		afterDoneDays: z.number().int().optional(),
 	}),
 ]);

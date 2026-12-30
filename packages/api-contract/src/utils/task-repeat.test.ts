@@ -3,6 +3,8 @@ import {
 	currentRepeatDay,
 	dayIn,
 	nextRepeatDay,
+	repeatStart,
+	resumedRepeatDay,
 	TaskRepeatSchema,
 } from "./task-repeat";
 
@@ -53,4 +55,34 @@ it("reads the day in the rule's own time zone and refuses times of day", () => {
 		expect(TaskRepeatSchema.safeParse({ cron, timeZone: "UTC" }).success).toBe(
 			false,
 		);
+});
+
+it("starts a tedi as the due day begins where the person is", () => {
+	// Midnight in Berlin, in winter and in summer time.
+	expect(repeatStart(rule("0 0 * * *"), "2027-01-04")).toBe(
+		"2027-01-03T23:00:00.000Z",
+	);
+	expect(repeatStart(rule("0 0 * * *"), "2027-07-05")).toBe(
+		"2027-07-04T22:00:00.000Z",
+	);
+});
+
+it("leaves out the days that passed during a pause", () => {
+	const mondays = rule("0 0 * * 1");
+	expect(resumedRepeatDay(mondays, "2027-01-04", "2027-01-13")).toBe(
+		"2027-01-18",
+	);
+	expect(resumedRepeatDay(mondays, "2027-01-04", "2027-01-11")).toBe(
+		"2027-01-11",
+	);
+	expect(resumedRepeatDay(mondays, "2027-01-18", "2027-01-13")).toBe(
+		"2027-01-18",
+	);
+	expect(
+		resumedRepeatDay(
+			{ afterDoneDays: 3, timeZone: "UTC" },
+			"2027-01-04",
+			"2027-01-13",
+		),
+	).toBe("2027-01-13");
 });

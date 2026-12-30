@@ -90,7 +90,14 @@ export const WorkPlanningLabelsSchema = z.strictObject({
 	repeats: TaskRepeatSchema.nullable()
 		.optional()
 		.describe(
-			"Makes a person's task repeat from its due date; null ends it after the open copy. To skip one, move dueDate to the next day.",
+			"Makes a person's task repeat from its due date; null ends it after the open copy. A task a tedi repeats also carries this rule: null ends it and cancels the open copy, unless a run is under way. Start that with repeat_work_item. To skip one, move dueDate to the next day.",
+		),
+	repeatsPaused: z
+		.literal(true)
+		.nullable()
+		.optional()
+		.describe(
+			"Only for a task a tedi repeats: true starts no new run until it is null again. A day that passed meanwhile is left out.",
 		),
 });
 export type WorkPlanningLabels = z.infer<typeof WorkPlanningLabelsSchema>;

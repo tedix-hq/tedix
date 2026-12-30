@@ -18,12 +18,7 @@ import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { CLIENT_ERROR_CODES, type BaseContext } from "../../orpc";
-import {
-	osLink,
-	proposalStartReceiptId,
-	proposalTedi,
-	seededUuid,
-} from "./proposal-start-helpers";
+import { osLink, proposalTedi, seededUuid } from "./proposal-start-helpers";
 
 export { proposalTedi };
 
@@ -186,9 +181,13 @@ async function run(
 		start: ProposalStart;
 		responder: WorkActor;
 		acceptedVersion?: number;
+		occurrence?: { day: string; rule: string };
+		refusal?: string;
 	},
 ): Promise<ProposalStartReceipt> {
-	const { orgId, workItem, start } = input;
+	const { orgId, workItem, start, occurrence } = input;
+	if (input.refusal)
+		throw baseErrorConstructors.CONFLICT({ message: input.refusal });
 	const itemLink = `/work/items/${workItem.id}`;
 	const base = { kind: start.kind, workItemId: workItem.id };
 	if (start.kind === "delegate") {
@@ -252,10 +251,16 @@ async function run(
 				"",
 				input.acceptedVersion === undefined
 					? `This is Work Item "${workItem.title}" (${workItem.id}); the member accepted it from their Tedix inbox. Do the first step now, then settle the attempt with what you did and the evidence.`
-					: `This is Work Item "${workItem.title}" (${workItem.id}). The member accepted it in Tedix. Carry out the task and report the result, with links to anything you made.`,
+					: `This is Work Item "${workItem.title}" (${workItem.id}). ${
+							occurrence
+								? `It repeats (${occurrence.rule}), and this is the run for ${occurrence.day}. Do it afresh; earlier runs are tasks of their own.`
+								: "The member accepted it in Tedix."
+						} Carry out the task and report the result, with links to anything you made.`,
 			].join("\n"),
 			tediId: tedi.id,
-			idempotencyKey: await seededUuid(`work-proposal-start:${workItem.id}`),
+			idempotencyKey: await seededUuid(
+				`work-proposal-start:${workItem.id}${occurrence ? `:${occurrence.day}` : ""}`,
+			),
 			workItemId: workItem.id,
 		});
 		const waiting = result.status === "requires_approval";
@@ -332,11 +337,17 @@ export async function startAcceptedProposal(
 		responder: WorkActor;
 		/** Set when the task page already accepted this exact version. */
 		acceptedVersion?: number;
+		/** A repeating task starts once for each due day instead of once. */
+		occurrence?: { day: string; rule: string };
+		/** Record that it cannot start, and why, instead of starting it. */
+		refusal?: string;
 	},
 ): Promise<ProposalStartReceipt> {
 	const now = () => new Date().toISOString();
-	const latchId = `${input.workItemId}:proposal-start`;
-	const doneId = proposalStartReceiptId(input.workItemId);
+	// listTediTasksToStart and latestStartReceipts read these ids.
+	const ending = input.occurrence ? `:${input.occurrence.day}` : "";
+	const latchId = `${input.workItemId}:proposal-start${ending}`;
+	const doneId = `${input.workItemId}:proposal-started${ending}`;
 	const workItem = await getWorkItemById(
 		context.db,
 		input.workItemId,
@@ -349,7 +360,9 @@ export async function startAcceptedProposal(
 		orgId: input.orgId,
 		authorType: "system",
 		authorId: "work-proposal",
-		body: "Accepted. Starting the task.",
+		body: input.occurrence
+			? `Starting the run for ${input.occurrence.day}.`
+			: "Accepted. Starting the task.",
 		metadata: { source: "workProposal.accepted", kind: input.start.kind },
 		createdAt: now(),
 	});

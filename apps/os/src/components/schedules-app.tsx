@@ -26,6 +26,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { DeleteScheduleDialog } from "./delete-schedule-dialog";
 import { NewTriggerDialog } from "./new-trigger-dialog";
 import { ScheduledJobEditDialog } from "./scheduled-job-edit-dialog";
+import { StopRepeatingDialog } from "./stop-repeating-dialog";
 import { AddSkillScheduleDialog } from "./skill-schedule-add-dialog";
 import {
 	scheduleKinds,
@@ -107,7 +108,9 @@ export function SchedulesApp() {
 				case "task":
 					await osApi.workItems.updateSpecification({
 						id: row.id,
-						planning: { repeats: null },
+						planning: remove
+							? { repeats: null }
+							: { repeatsPaused: row.enabled ? true : null },
 					});
 					break;
 				case "skill":
@@ -269,8 +272,9 @@ export function SchedulesApp() {
 					}}
 					onRequestDelete={(row) => {
 						change.reset();
-						// Ending a task's repeat keeps the open task, so nothing to confirm.
-						if (row.kind === "task") return change.mutate({ row });
+						// Ending a person's repeat keeps the open task, so nothing to confirm.
+						if (row.kind === "task" && !row.tediId)
+							return change.mutate({ row, remove: true });
 						setConfirm(row);
 					}}
 				/>
@@ -315,8 +319,20 @@ export function SchedulesApp() {
 					</Button>
 				</div>
 			) : null}
+			<StopRepeatingDialog
+				title={confirm?.kind === "task" ? confirm.name : null}
+				isPending={change.isPending}
+				error={change.error}
+				onClose={() => {
+					setConfirm(null);
+					change.reset();
+				}}
+				onConfirm={() =>
+					confirm && change.mutate({ row: confirm, remove: true })
+				}
+			/>
 			<DeleteScheduleDialog
-				schedule={confirm}
+				schedule={confirm?.kind === "task" ? null : confirm}
 				changing={change.isPending}
 				error={changeError}
 				onClose={() => {

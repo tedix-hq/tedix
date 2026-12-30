@@ -2,9 +2,13 @@ import { ORPCError } from "@orpc/server";
 import { appTriggerEnabled } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
-import { taskRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { taskRepeat, tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
-import { listRepeatingTasks } from "@tedix/db/queries/work-items/repeating-tasks";
+import {
+	latestStartReceipts,
+	listRepeatingTasks,
+} from "@tedix/db/queries/work-items/repeating-tasks";
+import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
@@ -15,7 +19,10 @@ import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listLatestSkillScheduleRunResults } from "@tedix/db/queries/skill-runs/reports";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { listTediRoster } from "@tedix/db/queries/tedi-roster";
+import {
+	listTediDisplayNamesByIds,
+	listTediRoster,
+} from "@tedix/db/queries/tedi-roster";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { readRunsAt } from "../../services/workspace-schedules";
 import { triggersOf } from "../../services/os-app-triggers";
@@ -27,6 +34,7 @@ import { userHoldsPermission } from "../orpc-authorization";
 import { signedInActor } from "./os-schedule-actor";
 import { readChatSchedules } from "./os-schedule-chat";
 import { readTediSchedules } from "./os-schedule-tedi";
+import { startFailureOf } from "./work-items/repeating-task";
 import { repeatsOwnTask } from "./work-items/specification-policy";
 
 const PAGE_SIZE = 10;
@@ -134,16 +142,54 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		organizationId,
 		tasks.flatMap((task) => humanHandInAssignee(task) ?? []),
 	);
+	const byTedi = tasks.slice(0, PAGE_SIZE).filter((task) => tediRepeat(task));
+	const [tediNames, earlierRuns, starts] = await Promise.all([
+		listTediDisplayNamesByIds(context.db, {
+			organizationId,
+			ids: byTedi.flatMap((task) => task.executorId ?? []),
+		}).then(
+			(rows) =>
+				new Map(rows.map((row) => [row.id, row.displayName || row.name])),
+		),
+		getWorkItemsByIds(context.db, {
+			orgId: organizationId,
+			ids: byTedi.flatMap((task) =>
+				typeof task.metadata?.repeatOf === "string"
+					? task.metadata.repeatOf
+					: [],
+			),
+		}).then((runs) => new Map(runs.map((run) => [run.id, run]))),
+		latestStartReceipts(context.db, {
+			orgId: organizationId,
+			workItemIds: byTedi.map((task) => task.id),
+		}),
+	]);
 	for (const task of tasks.slice(0, PAGE_SIZE)) {
 		const repeat = taskRepeat(task.metadata);
 		if (!repeat) continue;
 		const doer = doers.get(humanHandInAssignee(task) ?? "");
+		const tedi = tediRepeat(task);
+		const start = starts.get(task.id);
+		const earlier = earlierRuns.get(String(task.metadata?.repeatOf));
 		items.push({
 			kind: "task",
 			id: task.id,
 			name: task.title,
-			source: doer?.name || doer?.email || "A person",
-			enabled: true,
+			...(tedi
+				? {
+						tediId: task.executorId ?? undefined,
+						source: tediNames.get(task.executorId ?? "") ?? "Tedi",
+						enabled: !tedi.paused,
+						lastResult: startFailureOf(start?.metadata)
+							? { status: "failed" as const, at: start!.createdAt }
+							: earlier?.completedAt
+								? { status: "completed" as const, at: earlier.completedAt }
+								: null,
+					}
+				: {
+						source: doer?.name || doer?.email || "A person",
+						enabled: true,
+					}),
 			cron: "cron" in repeat ? repeat.cron : null,
 			...("afterDoneDays" in repeat
 				? { afterDoneDays: repeat.afterDoneDays }

@@ -55,8 +55,14 @@ function movedDates(payload: WorkEventRow["payload"]): string[] {
 }
 
 function repeatChange(payload: WorkEventRow["payload"]): string | null {
-	const change = isRecord(payload?.planning) && payload.planning.repeats;
-	if (!isRecord(change)) return null;
+	if (!isRecord(payload?.planning)) return null;
+	const { repeats: change, repeatsPaused: pause } = payload.planning;
+	if (!isRecord(change))
+		return isRecord(pause)
+			? pause.to === true
+				? "Repeating paused"
+				: "Repeating resumed"
+			: null;
 	const repeat = taskRepeat({ repeats: change.to });
 	return repeat ? `Repeats: ${repeatText(repeat)}` : "Stopped repeating";
 }

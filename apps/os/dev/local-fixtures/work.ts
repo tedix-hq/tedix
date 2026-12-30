@@ -19,7 +19,7 @@ import {
 	TEDI_NOVA,
 } from "./core";
 
-const workItem = (
+export const workItem = (
 	n: number,
 	title: string,
 	status:

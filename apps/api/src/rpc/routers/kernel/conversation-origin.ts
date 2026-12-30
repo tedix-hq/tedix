@@ -107,6 +107,7 @@ export function isStartedByPerson(
 		| "externalAgentSessionId"
 		| "browserAgentSeat"
 		| "workspaceAgentTurnId"
+		| "startedOnSchedule"
 		| "userMembershipKind"
 	> & { headers?: Headers },
 ): boolean {
@@ -118,6 +119,7 @@ export function isStartedByPerson(
 		!context.externalAgentSessionId &&
 		!context.browserAgentSeat &&
 		!context.workspaceAgentTurnId &&
+		!context.startedOnSchedule &&
 		context.userMembershipKind !== "external_agent" &&
 		context.userMembershipKind !== "browser_agent" &&
 		!context.headers?.has("X-Tedix-Skill-Run-Id") &&

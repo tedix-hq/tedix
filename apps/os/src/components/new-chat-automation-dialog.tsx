@@ -6,7 +6,6 @@ import {
 import {
 	atLocalClock,
 	calendarRepeatPhrase,
-	localClock,
 	nextCalendarRun,
 } from "@tedix/api-contract/utils/chat-schedule-time";
 import { useState } from "react";
@@ -39,25 +38,12 @@ import { formatScheduleTimestamp, formatWallClockTime } from "@/lib/time";
 
 const initialRepeat = { repeatMinutes: 1_440, nextRunAt: null };
 
-/** Once a week, on the weekday it is today. */
-function weeklyDraft(timeZone: string) {
-	const today = localClock(Date.now(), timeZone).slice(0, 10);
-	return {
-		...chatRepeatDraft(initialRepeat),
-		mode: "weekly" as const,
-		days: [new Date(today).getUTCDay()],
-	};
-}
-
 export function NewChatAutomationDialog({
 	workspaceId,
 	conversationId,
-	repeatTask,
 }: {
 	workspaceId: string;
 	conversationId: string;
-	/** What a finished task asked for, to have it done again on set days. */
-	repeatTask?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	const queryClient = useQueryClient();
@@ -70,7 +56,7 @@ export function NewChatAutomationDialog({
 			}),
 		onSuccess: () => {
 			setOpen(false);
-			toast.success(repeatTask ? "The task repeats now" : "Automation saved", {
+			toast.success("Automation saved", {
 				description: "Change or pause it in Skills > Schedules.",
 			});
 			void queryClient.invalidateQueries({
@@ -89,11 +75,10 @@ export function NewChatAutomationDialog({
 			}}
 		>
 			<DialogTrigger render={<Button size="sm" variant="secondary" />}>
-				{repeatTask ? "Repeat this task" : "New automation"}
+				New automation
 			</DialogTrigger>
 			<DialogContent size="sm" showCloseButton={!create.isPending}>
 				<NewAutomationForm
-					repeatTask={repeatTask}
 					saving={create.isPending}
 					saveError={
 						create.isError
@@ -109,30 +94,22 @@ export function NewChatAutomationDialog({
 }
 
 function NewAutomationForm({
-	repeatTask,
 	saving,
 	saveError,
 	onSave,
 	onCancel,
 }: {
-	repeatTask?: string;
 	saving: boolean;
 	saveError: string | null;
 	onSave: (input: Omit<NewChatSchedule, "conversationId">) => void;
 	onCancel: () => void;
 }) {
 	const [requestId] = useState(() => crypto.randomUUID());
-	const [kind, setKind] = useState<NewChatSchedule["kind"]>(
-		repeatTask ? "task" : "reminder",
-	);
-	const [frequency, setFrequency] = useState<"once" | "repeat">(
-		repeatTask ? "repeat" : "once",
-	);
+	const [kind, setKind] = useState<NewChatSchedule["kind"]>("reminder");
+	const [frequency, setFrequency] = useState<"once" | "repeat">("once");
 	const [error, setError] = useState<string | null>(null);
 	const timeZone = chatRepeatTimeZone(initialRepeat);
-	const [repeat, setRepeat] = useState(() =>
-		repeatTask ? weeklyDraft(timeZone) : chatRepeatDraft(initialRepeat),
-	);
+	const [repeat, setRepeat] = useState(() => chatRepeatDraft(initialRepeat));
 	const timing = frequency === "repeat" ? chatRepeatTiming(repeat) : null;
 	const calendar =
 		timing && "calendarRepeat" in timing && timing.calendarRepeat;
@@ -173,41 +150,33 @@ function NewAutomationForm({
 			}}
 		>
 			<DialogHeader>
-				<DialogTitle>
-					{repeatTask ? "Repeat this task" : "New automation"}
-				</DialogTitle>
+				<DialogTitle>New automation</DialogTitle>
 				<DialogDescription>
-					{repeatTask
-						? "The workspace agent does it again on the days you choose, with your access, and answers in this task’s chat."
-						: "A reminder posts a message here. A task asks this chat’s agent to do something at the scheduled time."}
+					A reminder posts a message here. A task asks this chat’s agent to do
+					something at the scheduled time.
 				</DialogDescription>
 			</DialogHeader>
-			{repeatTask ? null : (
-				<KumoSelect<NewChatSchedule["kind"]>
-					label="Type"
-					value={kind}
-					items={{ reminder: "Reminder", task: "Task" }}
-					onValueChange={(value) => value && setKind(value)}
-					disabled={saving}
-				/>
-			)}
+			<KumoSelect<NewChatSchedule["kind"]>
+				label="Type"
+				value={kind}
+				items={{ reminder: "Reminder", task: "Task" }}
+				onValueChange={(value) => value && setKind(value)}
+				disabled={saving}
+			/>
 			<Textarea
 				label={kind === "reminder" ? "Reminder message" : "Task instructions"}
 				name="text"
-				defaultValue={repeatTask?.slice(0, 2_000)}
 				maxLength={2_000}
 				required
 				disabled={saving}
 			/>
-			{repeatTask ? null : (
-				<KumoSelect<"once" | "repeat">
-					label="Frequency"
-					value={frequency}
-					items={{ once: "Once", repeat: "Repeating" }}
-					onValueChange={(value) => value && setFrequency(value)}
-					disabled={saving}
-				/>
-			)}
+			<KumoSelect<"once" | "repeat">
+				label="Frequency"
+				value={frequency}
+				items={{ once: "Once", repeat: "Repeating" }}
+				onValueChange={(value) => value && setFrequency(value)}
+				disabled={saving}
+			/>
 			{frequency === "repeat" && (
 				<ChatScheduleRepeatFields
 					value={repeat}

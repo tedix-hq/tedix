@@ -102,7 +102,7 @@ export const workItemAdmissionProcedures = {
 					),
 				laneDispatch: LaneDispatchPlanSchema.optional(),
 				planning: WorkPlanningLabelsSchema.optional().describe(
-					"Planning labels: complexity (mechanical, general or hard), size and an estimate in working hours. Like priority, they leave the admitted specification and any running Attempt unchanged.",
+					"Planning labels: complexity (mechanical, general or hard), size, an estimate in working hours, and how a task repeats. Like priority, they leave the admitted specification and any running Attempt unchanged.",
 				),
 				runtimeAppProof: RuntimeAppProofTargetSchema.optional().describe(
 					"Owner/admin only. Bind an existing installed workspace app revision as the Work settlement proof target. Requires the exact Work version and no active Attempt.",

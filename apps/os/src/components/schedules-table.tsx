@@ -41,7 +41,7 @@ export const scheduleKinds = {
 	app: "App",
 	chat: "Workspace chat",
 	event: "Event trigger",
-	task: "Task for a person",
+	task: "Repeating task",
 };
 
 export const scheduleStatuses = {
@@ -259,7 +259,11 @@ export function SchedulesTable({
 							{runsText(row, timeZone)}
 						</TableCell>
 						<TableCell label="Last result">
-							{row.kind === "task" ? "—" : <LastResult row={row} />}
+							{row.kind === "task" && !row.tediId ? (
+								"—"
+							) : (
+								<LastResult row={row} />
+							)}
 						</TableCell>
 						<TableCell label="Next run">
 							{scheduleStatus(row) !== "scheduled" ? (
@@ -267,7 +271,8 @@ export function SchedulesTable({
 							) : row.kind === "task" ? (
 								row.nextRunAt ? (
 									<time dateTime={row.nextRunAt}>
-										Due {workDate(row.nextRunAt)}
+										{row.tediId ? "" : "Due "}
+										{workDate(row.nextRunAt)}
 									</time>
 								) : (
 									"No due date"
@@ -323,7 +328,7 @@ export function SchedulesTable({
 													onEdit={onEditJob}
 												/>
 											)
-										) : row.kind === "task" ? null : (
+										) : row.kind === "task" && !row.tediId ? null : (
 											<DropdownMenuItem
 												disabled={changing}
 												onClick={() => onToggle(row)}

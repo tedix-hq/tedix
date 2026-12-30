@@ -4,6 +4,7 @@ import {
 	WorkSpecificationContributorsSchema,
 } from "@tedix/api-contract/schemas/work-specification-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { isWorkItemCreator } from "@tedix/db/queries/work-items/specification-access";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -35,6 +36,15 @@ export async function workItemSpecificationActor(
 			ErrorCodes.FORBIDDEN,
 			"Specification edits require a member role",
 		);
+	// The runs of a tedi's repeating task start for the person who set it.
+	if (
+		setsTediRepeat(item, actor) &&
+		onlyRepeats(input.planning ?? {}) &&
+		Object.entries(input).every(
+			([key, value]) => value === undefined || repeatFields.has(key),
+		)
+	)
+		return actor;
 	const allowed = new Set([
 		"id",
 		"expectedWorkItemVersion",
@@ -63,21 +73,37 @@ export async function workItemSpecificationActor(
 	);
 }
 
+const repeatFields = new Set([
+	"id",
+	"expectedWorkItemVersion",
+	"planning",
+	"dueDate",
+	"startAt",
+]);
+
 const onlyRepeats = (planning: unknown) =>
 	isRecord(planning) &&
 	Object.entries(planning).every(
-		([key, value]) => key === "repeats" || value === undefined,
+		([key, value]) =>
+			key === "repeats" || key === "repeatsPaused" || value === undefined,
 	);
 
+/** Whether this person set how a tedi repeats the task. */
+export function setsTediRepeat(item: WorkItem, actor: { id: string }): boolean {
+	return !!tediRepeat(item) && item.metadata?.repeatsSetBy === actor.id;
+}
+
 /**
- * Whether a person made this task for themselves. Later copies are filed by
- * the system, so those belong to the person who made the task repeat.
+ * Whether this person decides how the task repeats: they made it for
+ * themselves, or they set a tedi to repeat it. Later copies are filed by the
+ * system, so those belong to the person who made the task repeat.
  */
 export async function repeatsOwnTask(
 	context: BaseContext,
 	item: WorkItem,
 	actor: { id: string },
 ): Promise<boolean> {
+	if (setsTediRepeat(item, actor)) return true;
 	return (
 		humanHandInAssignee(item) === actor.id &&
 		(item.metadata?.repeatsSetBy === actor.id ||

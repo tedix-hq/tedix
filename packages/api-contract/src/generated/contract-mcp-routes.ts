@@ -4504,6 +4504,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		nameScopes: { complete_work_item: "mcp:work" },
 	},
+	"workItems/repeat": {
+		tool: "repeat_work_item",
+		kind: "write",
+		scope: "mcp:work.write",
+	},
 	"workItems/handInHumanTask": {
 		tool: "hand_in_human_task",
 		kind: "write",

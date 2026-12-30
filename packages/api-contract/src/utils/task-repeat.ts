@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { nextSkillScheduleFireAt } from "./cron-schedule";
+import { atLocalClock } from "@tedix/api-contract/utils/chat-schedule-time";
+import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 
 const DAY_MS = 86_400_000;
 /** The same five-field rule tedis use, at midnight: every day, weekdays or one day of the month. */
@@ -39,7 +40,7 @@ export const TaskRepeatSchema = z
 		}),
 	])
 	.describe(
-		'How a person\'s task repeats. cron: "0 0 * * *" every day, "0 0 * * 1,3" chosen weekdays (Sunday is 0), "0 0 31 * *" monthly, on the last day in shorter months. afterDoneDays: that many days after it was done. One copy is open at a time; the next appears when this one is completed. A missed cron day moves the open copy to the newest due day.',
+		'How a task repeats. cron: "0 0 * * *" every day, "0 0 * * 1,3" chosen weekdays (Sunday is 0), "0 0 31 * *" monthly, on the last day in shorter months. afterDoneDays: that many days after it was done. One copy is open at a time; the next appears when this one is completed. A missed cron day moves the open copy to the newest due day.',
 	);
 export type TaskRepeat = z.infer<typeof TaskRepeatSchema>;
 
@@ -48,6 +49,27 @@ export function taskRepeat(
 	metadata: Record<string, unknown> | null | undefined,
 ): TaskRepeat | null {
 	return TaskRepeatSchema.safeParse(metadata?.repeats).data ?? null;
+}
+
+/**
+ * The rule on a task one tedi does again and again. `series` is the finished
+ * task it began with, which every run points back to. Null for a person's task,
+ * and for a one-time task that was only handed to a tedi later.
+ */
+export function tediRepeat(task: {
+	executorType?: string | null;
+	metadata?: Record<string, unknown> | null;
+}): { repeat: TaskRepeat; series: string; paused: boolean } | null {
+	const repeat = taskRepeat(task.metadata);
+	const series = task.metadata?.repeatSeries;
+	return repeat && task.executorType === "tedi" && typeof series === "string"
+		? { repeat, series, paused: task.metadata?.repeatsPaused === true }
+		: null;
+}
+
+/** When a tedi may start on a due day: as the day begins in the rule's time zone. */
+export function repeatStart(repeat: TaskRepeat, day: string): string {
+	return new Date(atLocalClock(`${day}T00:00`, repeat.timeZone)).toISOString();
 }
 
 /** The calendar day it is in a time zone, as YYYY-MM-DD. */
@@ -99,6 +121,18 @@ export function currentRepeatDay(
 		next = nextRepeatDay(repeat, next);
 	}
 	return current;
+}
+
+/** The due day of a paused task that goes on: a day that passed is left out. */
+export function resumedRepeatDay(
+	repeat: TaskRepeat,
+	due: string,
+	today: string,
+): string {
+	if (due >= today) return due;
+	return "afterDoneDays" in repeat
+		? today
+		: nextRepeatDay(repeat, moveDay(today, -1));
 }
 
 const DAY_NAMES = [

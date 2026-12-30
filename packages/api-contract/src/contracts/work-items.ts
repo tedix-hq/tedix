@@ -30,6 +30,7 @@ import {
 	GetWorkItemResultSchema,
 	HandInHumanTaskInputSchema,
 	RemoveWorkRelationInputSchema,
+	RepeatWorkItemInputSchema,
 	SendBackWorkHandInInputSchema,
 	SetWorkItemParentInputSchema,
 } from "../schemas/work-item-detail";
@@ -345,6 +346,22 @@ export const workItemsContract = oc
 				description: "Mark a Work Item (task) as done.",
 			})
 			.input(CompleteWorkItemInputSchema)
+			.output(WorkItemSchema),
+
+		repeat: oc
+			.route({
+				method: "POST",
+				path: "/{id}/repeat",
+				summary: "Have a tedi do a finished task again on set days",
+				description:
+					"Make a finished task that a tedi did repeat. The same tedi does it on each due day with its own permissions, and every run is a task with a result. Only one is open at a time. Needs a signed-in person who may accept the task: the runs start for them. Returns the next run's task. Pause, resume, skip or stop it with update_work_item_specification on that task: planning.repeatsPaused, dueDate or planning.repeats.",
+				mcp: {
+					tool: "repeat_work_item",
+					kind: "write",
+					scope: "mcp:work.write",
+				},
+			})
+			.input(RepeatWorkItemInputSchema)
 			.output(WorkItemSchema),
 
 		handInHumanTask: oc

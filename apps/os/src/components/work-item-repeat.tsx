@@ -5,17 +5,20 @@ import {
 	moveDay,
 	nextRepeatDay,
 	taskRepeat,
+	tediRepeat,
 	repeatText,
 } from "@tedix/api-contract/utils/task-repeat";
+import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { DetailFact } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
+import { StopRepeatingDialog } from "@/components/stop-repeating-dialog";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workDate, workStartDay } from "@/lib/work-detail";
 
-/** How this task repeats, with one click each to skip a day or to end it. */
+/** How this task repeats, with one click each to skip a day, pause or end it. */
 export function WorkItemRepeat({
 	item,
 	maySkip,
@@ -26,6 +29,7 @@ export function WorkItemRepeat({
 	mayEnd: boolean;
 }) {
 	const client = useQueryClient();
+	const [stopping, setStopping] = useState(false);
 	const save = useMutation({
 		mutationFn: (
 			change: Partial<
@@ -37,6 +41,7 @@ export function WorkItemRepeat({
 				expectedWorkItemVersion: item.version,
 				...change,
 			}),
+		onSuccess: () => setStopping(false),
 		onSettled: () =>
 			Promise.all([
 				client.invalidateQueries({ queryKey: osQuery.workItems.key() }),
@@ -47,7 +52,8 @@ export function WorkItemRepeat({
 	});
 	const repeat = taskRepeat(item.metadata);
 	const forPerson = !item.executorType || item.executorType === "human";
-	if (!repeat || !forPerson) return null;
+	const byTedi = tediRepeat(item);
+	if (!repeat || (!forPerson && !byTedi)) return null;
 	const open =
 		item.disposition === "proposed" || item.disposition === "accepted";
 	const due = item.dueDate?.slice(0, 10);
@@ -62,7 +68,8 @@ export function WorkItemRepeat({
 			start && due ? (Date.parse(next) - Date.parse(due)) / 86_400_000 : 0;
 		save.mutate({
 			dueDate: next,
-			...(start && days
+			// The server keeps a tedi's start on the due day.
+			...(!byTedi && start && days
 				? { startAt: `${moveDay(start, days)}T00:00:00.000Z` }
 				: {}),
 		});
@@ -70,6 +77,7 @@ export function WorkItemRepeat({
 	return (
 		<DetailFact label="Repeats">
 			{repeatText(repeat)}
+			{byTedi?.paused ? " · Paused" : ""}
 			{open && !item.handedInAt && (maySkip || mayEnd) ? (
 				<span className="flex flex-wrap gap-2 pt-1">
 					{maySkip && item.disposition === "accepted" ? (
@@ -82,19 +90,48 @@ export function WorkItemRepeat({
 							Skip to {workDate(next)}
 						</Button>
 					) : null}
+					{mayEnd && byTedi ? (
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={save.isPending}
+							onClick={() =>
+								save.mutate({
+									planning: { repeatsPaused: byTedi.paused ? null : true },
+								})
+							}
+						>
+							{byTedi.paused ? "Resume" : "Pause"}
+						</Button>
+					) : null}
 					{mayEnd ? (
 						<Button
 							size="sm"
 							variant="outline"
 							disabled={save.isPending}
-							onClick={() => save.mutate({ planning: { repeats: null } })}
+							onClick={() => {
+								if (!byTedi)
+									return save.mutate({ planning: { repeats: null } });
+								save.reset();
+								setStopping(true);
+							}}
 						>
 							Stop repeating
 						</Button>
 					) : null}
 				</span>
 			) : null}
-			{save.error ? (
+			<StopRepeatingDialog
+				title={stopping ? item.title : null}
+				isPending={save.isPending}
+				error={save.error}
+				onClose={() => {
+					setStopping(false);
+					save.reset();
+				}}
+				onConfirm={() => save.mutate({ planning: { repeats: null } })}
+			/>
+			{save.error && !stopping ? (
 				<Text as="span" className="block" tone="error" role="label">
 					{errorMessage(
 						save.error,

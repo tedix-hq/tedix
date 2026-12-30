@@ -11646,7 +11646,7 @@
 						]
 					},
 					"repeats": {
-						"description": "Only for a task a person does. dueDate is its first due day.",
+						"description": "Only for a task a person does. dueDate is its first due day. To have a tedi do a finished task again, use repeat_work_item.",
 						"anyOf": [
 							{
 								"type": "object",
@@ -14463,7 +14463,7 @@
 						]
 					},
 					"repeats": {
-						"description": "Only for a task a person does. dueDate is its first due day.",
+						"description": "Only for a task a person does. dueDate is its first due day. To have a tedi do a finished task again, use repeat_work_item.",
 						"anyOf": [
 							{
 								"type": "object",
@@ -14829,7 +14829,7 @@
 						"additionalProperties": false
 					},
 					"planning": {
-						"description": "Planning labels: complexity (mechanical, general or hard), size and an estimate in working hours. Like priority, they leave the admitted specification and any running Attempt unchanged.",
+						"description": "Planning labels: complexity (mechanical, general or hard), size, an estimate in working hours, and how a task repeats. Like priority, they leave the admitted specification and any running Attempt unchanged.",
 						"type": "object",
 						"properties": {
 							"complexity": {
@@ -14890,7 +14890,7 @@
 								]
 							},
 							"repeats": {
-								"description": "Makes a person's task repeat from its due date; null ends it after the open copy. To skip one, move dueDate to the next day.",
+								"description": "Makes a person's task repeat from its due date; null ends it after the open copy. A task a tedi repeats also carries this rule: null ends it and cancels the open copy, unless a run is under way. Start that with repeat_work_item. To skip one, move dueDate to the next day.",
 								"anyOf": [
 									{
 										"anyOf": [
@@ -14928,7 +14928,19 @@
 												"additionalProperties": false
 											}
 										],
-										"description": "How a person's task repeats. cron: \"0 0 * * *\" every day, \"0 0 * * 1,3\" chosen weekdays (Sunday is 0), \"0 0 31 * *\" monthly, on the last day in shorter months. afterDoneDays: that many days after it was done. One copy is open at a time; the next appears when this one is completed. A missed cron day moves the open copy to the newest due day."
+										"description": "How a task repeats. cron: \"0 0 * * *\" every day, \"0 0 * * 1,3\" chosen weekdays (Sunday is 0), \"0 0 31 * *\" monthly, on the last day in shorter months. afterDoneDays: that many days after it was done. One copy is open at a time; the next appears when this one is completed. A missed cron day moves the open copy to the newest due day."
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"repeatsPaused": {
+								"description": "Only for a task a tedi repeats: true starts no new run until it is null again. A day that passed meanwhile is left out.",
+								"anyOf": [
+									{
+										"type": "boolean",
+										"const": true
 									},
 									{
 										"type": "null"
@@ -26621,6 +26633,9 @@
 									"kind": {
 										"type": "string",
 										"const": "task"
+									},
+									"tediId": {
+										"type": "string"
 									},
 									"afterDoneDays": {
 										"type": "integer",

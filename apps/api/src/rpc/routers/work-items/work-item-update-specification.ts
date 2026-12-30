@@ -1,5 +1,8 @@
 import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
+import { tediRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { hasLiveRun } from "@tedix/db/queries/work-items/repeating-tasks";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { taskGiver } from "@tedix/db/queries/work-items/specification-access";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
@@ -14,7 +17,7 @@ import {
 	updateIdleReassignment,
 } from "./specification-routing-updates";
 import { updateRuntimeAppProof } from "./specification-runtime-app-proof";
-import { requireRepeatableTask } from "./repeating-task";
+import { requireRepeatableTask, tediRepeatDates } from "./repeating-task";
 import { factoryOs } from "./work-authorization";
 import {
 	rethrowWorkItemPurposeError,
@@ -107,7 +110,9 @@ export const updateSpecificationProcedure =
 						? workItem.executorType
 						: (input.executorReference?.type ?? null),
 				dueDate: input.dueDate === undefined ? workItem.dueDate : input.dueDate,
+				metadata: workItem.metadata,
 			});
+		const repeatDates = await tediRepeatDates(context, workItem, input, actor);
 		const adoptChildDelegation = await validateSpecificationGovernance(
 			context,
 			workItem,
@@ -115,6 +120,21 @@ export const updateSpecificationProcedure =
 			actor,
 		);
 		try {
+			// A tedi would do the open copy on its day, so ending the repeat takes
+			// that back too. A run under way is finished first.
+			if (
+				input.planning?.repeats === null &&
+				tediRepeat(workItem) &&
+				!workItem.handedInAt &&
+				!(await hasLiveRun(context.db, workItem))
+			)
+				return await cancelWorkItem(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					actor,
+					reason: "It was set to stop repeating before this run.",
+					expectedWorkItemVersion: workItem.version,
+				});
 			const purpose = await resolveSpecificationPurposeUpdate(
 				context,
 				workItem,
@@ -191,6 +211,7 @@ export const updateSpecificationProcedure =
 					dueDate: input.dueDate,
 					deadline: input.deadline,
 					startAt: input.startAt,
+					...repeatDates,
 					durationDays: input.durationDays,
 					datesToldTo,
 					delegationDepth: input.delegationDepth,

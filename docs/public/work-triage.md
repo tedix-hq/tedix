@@ -240,6 +240,30 @@ task, an owner or admin does.
 Cancelling the open task also stops it. You can ask for all of this in chat.
 Repeating tasks are also listed under **Skills**, **Schedules**.
 
+### Have a tedi do a task again and again
+
+Let the tedi do the task once. When it is finished and you want it done
+regularly, choose **Repeat this task** on its page. Pick the day of the next
+run and how often it repeats, then choose **Repeat task**. This takes an owner,
+an admin, or someone the project lets accept tasks.
+
+- The same tedi does it each time, with its own permissions.
+- Each run is a task of its own, with an owner, a result and a history. It
+  starts by itself soon after midnight on its day, in the time zone you chose
+  it in, and can use credits.
+- Only one is open at a time. If the task needs approval of its result, the
+  next run waits until you decide.
+- If a run fails, the tedi tries again on the next day it is due.
+
+**All runs of this task** on the page links to every run. Next to **Repeats**
+you can choose **Skip to…**, **Pause** or **Stop repeating**. After a pause,
+**Resume** goes on with the next day it is due; days that passed are left out.
+Stopping also cancels the next run.
+
+The runs start for the person who set the repeat. If they leave the
+organization or may no longer accept the task, the open run says so, and an
+owner or admin can set the repeat again under **Edit task details**.
+
 ### Start again after a problem
 
 If a run stopped early, the page says **The last run did not finish.** Choose

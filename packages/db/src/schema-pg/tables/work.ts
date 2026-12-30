@@ -1461,6 +1461,9 @@ export const workItems = pgTable(
 		index("idx_work_items_repeating")
 			.on(t.orgId, t.disposition, t.completedAt)
 			.where(sql`jsonb_typeof(${t.metadata} -> 'repeats') = 'object'`),
+		index("idx_work_items_repeat_series")
+			.on(t.orgId, sql`(${t.metadata} ->> 'repeatSeries')`)
+			.where(sql`(${t.metadata} ->> 'repeatSeries') IS NOT NULL`),
 		index("idx_work_items_org_created").on(t.orgId, t.createdAt),
 		index("idx_work_items_lane_executor").on(
 			t.orgId,

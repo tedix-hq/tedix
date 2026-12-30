@@ -173,6 +173,8 @@ export const createProcedure = authOs.create.handler(
 			delete metadata.laneDispatch;
 			delete metadata.repeats;
 			delete metadata.repeatsSetBy;
+			delete metadata.repeatSeries;
+			delete metadata.repeatsPaused;
 			if (laneExecution) {
 				const {
 					delegationDepth: _depth,

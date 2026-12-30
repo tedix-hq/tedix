@@ -3,6 +3,7 @@
  * unread procedures.
  */
 
+import { repeatingScheduleRows } from "./repeating-work";
 import {
 	applyChatGroupsChange,
 	type ChatGroup,
@@ -660,33 +661,37 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		return { resource };
 	},
 	"osWorkspaces/schedules/listAll": () => ({
-		items: SCHEDULES.map((schedule): OsScheduleRow => {
-			const run = state.skillRuns.find((row) => row.id === schedule.lastRunId);
-			return {
-				kind: "skill",
-				id: schedule.skillId,
-				name:
-					SKILLS.find((skill) => skill.id === schedule.skillId)?.title ??
-					schedule.skillId,
-				source:
-					TEDIS.find((tedi) => tedi.id === schedule.tediId)?.displayName ??
-					"Skill",
-				enabled: schedule.enabled,
-				cron: schedule.cron,
-				runsAt: schedule.runsAt,
-				nextRunAt: schedule.enabled ? schedule.nextFireAt : null,
-				lastResult: schedule.lastBudgetBlockedAt
-					? { status: "budget_blocked", at: schedule.lastBudgetBlockedAt }
-					: run
-						? {
-								status: run.status,
-								at: run.completedAt ?? run.startedAt,
-								skillRunId: run.id,
-							}
-						: null,
-				canManage: true,
-			};
-		}),
+		items: repeatingScheduleRows().concat(
+			SCHEDULES.map((schedule): OsScheduleRow => {
+				const run = state.skillRuns.find(
+					(row) => row.id === schedule.lastRunId,
+				);
+				return {
+					kind: "skill",
+					id: schedule.skillId,
+					name:
+						SKILLS.find((skill) => skill.id === schedule.skillId)?.title ??
+						schedule.skillId,
+					source:
+						TEDIS.find((tedi) => tedi.id === schedule.tediId)?.displayName ??
+						"Skill",
+					enabled: schedule.enabled,
+					cron: schedule.cron,
+					runsAt: schedule.runsAt,
+					nextRunAt: schedule.enabled ? schedule.nextFireAt : null,
+					lastResult: schedule.lastBudgetBlockedAt
+						? { status: "budget_blocked", at: schedule.lastBudgetBlockedAt }
+						: run
+							? {
+									status: run.status,
+									at: run.completedAt ?? run.startedAt,
+									skillRunId: run.id,
+								}
+							: null,
+					canManage: true,
+				};
+			}),
+		),
 		nextPage: null,
 		warnings: [],
 	}),

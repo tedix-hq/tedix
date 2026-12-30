@@ -38,6 +38,11 @@ import {
 	workItemSummary,
 } from "./work";
 import { TEDIS } from "./tedis";
+import {
+	changeLocalRepeat,
+	repeatingWorkItem,
+	repeatLocalTask,
+} from "./repeating-work";
 import { machineHandlers } from "./work-machine-handlers";
 import { attemptHandlers } from "./work-attempt-handlers";
 import { projectHandlers } from "./work-project-handlers";
@@ -567,7 +572,11 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		id: string;
 		projectId?: string;
 		executorReference?: { type: string; id: string };
+		dueDate?: string;
+		planning?: Parameters<typeof changeLocalRepeat>[0]["planning"];
 	}) => {
+		const repeating = changeLocalRepeat(input);
+		if (repeating) return repeating;
 		const item = WORK_ITEMS.find((row) => row.id === input.id);
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
 		if (input.executorReference)
@@ -583,6 +592,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			version: item.version + 1,
 		};
 	},
+	"workItems/repeat": repeatLocalTask,
 	"workItems/decline": (input: { id: string }) => cancelLocalProposal(input.id),
 	"workItems/markDuplicate": (input: {
 		id: string;
@@ -612,7 +622,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		},
 	}),
 	"workItems/getById": (input: { id: string }) => {
+		const repeating = repeatingWorkItem(input.id);
 		const workItem =
+			repeating?.workItem ??
 			WORK_ITEMS.find((row) => row.id.startsWith(input.id)) ??
 			MAP_WORK_ITEMS.find((row) => row.id === input.id);
 		if (!workItem) throw new RpcError("NOT_FOUND", "Work item not found");
@@ -621,6 +633,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			workMapFixture().projects.find((row) => row.id === workItem.projectId);
 		const executor = LOCAL_EXECUTORS.get(workItem.id);
 		return {
+			...repeating,
 			workItem: executor
 				? { ...workItem, executorType: executor.type, executorId: executor.id }
 				: workItem,

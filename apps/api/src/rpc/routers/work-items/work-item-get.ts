@@ -19,6 +19,7 @@ import {
 	listWorkItemCommentPage,
 } from "@tedix/db/queries/work-items/comments";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
+import { latestStartReceipts } from "@tedix/db/queries/work-items/repeating-tasks";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
 import { resolveWorkEvidenceRow } from "../../../services/work-evidence-read";
 import {
@@ -29,6 +30,7 @@ import {
 import { canWithdrawOwnProposal } from "./proposal-withdrawal";
 import {
 	repeatsOwnTask,
+	setsTediRepeat,
 	canShowSpecificationEditor,
 } from "./specification-policy";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
@@ -36,7 +38,7 @@ import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { authOs } from "./work-authorization";
 import { workItemReadOutput } from "./work-item-read-output";
-import { proposalStartReceiptId } from "./proposal-start-helpers";
+import { canShowRepeat, readRepeatRuns } from "./repeating-task";
 
 export function workRelationEdge({
 	id,
@@ -120,6 +122,7 @@ export const getByIdProcedure = authOs.getById.handler(
 			epics,
 			relationPage,
 			tediStartComment,
+			repeatRuns,
 		] = await Promise.all([
 			listWorkItemCommentPage(context.db, commentPageInput),
 			checklistKeys.length
@@ -150,19 +153,20 @@ export const getByIdProcedure = authOs.getById.handler(
 				limit: 50,
 			}),
 			workItem.executorType === "tedi"
-				? getWorkItemCommentById(
-						context.db,
-						proposalStartReceiptId(id),
-						commentScope,
-					)
+				? latestStartReceipts(context.db, {
+						orgId: workItem.orgId,
+						workItemIds: [id],
+					}).then((receipts) => receipts.get(id))
+				: undefined,
+			workItem.executorType === "tedi" &&
+			(workItem.disposition === "completed" ||
+				typeof workItem.metadata?.repeatSeries === "string")
+				? readRepeatRuns(context, workItem)
 				: undefined,
 		]);
 		const start = tediStartComment?.metadata?.receipt;
 		const tediStart =
-			tediStartComment?.authorType === "system" &&
-			tediStartComment.authorId === "work-proposal" &&
-			isRecord(start) &&
-			start.kind === "delegate"
+			isRecord(start) && start.kind === "delegate"
 				? {
 						conversationId:
 							typeof start.conversationId === "string"
@@ -234,8 +238,15 @@ export const getByIdProcedure = authOs.getById.handler(
 				!!viewer &&
 				(viewer.role === "owner" ||
 					viewer.role === "admin" ||
-					viewer.userId === assignee),
+					viewer.userId === assignee ||
+					(viewer.role === "member" &&
+						setsTediRepeat(workItem, { id: viewer.userId }))),
 			canSetRepeat,
+			...(repeatRuns
+				? { canRepeat: await canShowRepeat(context, workItem, repeatRuns) }
+				: {}),
+			// A finished task that was never repeated is its own only run.
+			...(repeatRuns && repeatRuns.length > 1 ? { repeatRuns } : {}),
 			canWithdraw: !!canWithdraw,
 			canComplete: await canShowWorkItemCompletion(
 				context,

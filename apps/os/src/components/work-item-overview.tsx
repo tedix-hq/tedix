@@ -10,6 +10,7 @@ import {
 	WorkDispatchRetry,
 	WorkPlanStop,
 } from "./work-credit-stop";
+import { tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { chatTaskResultOutputId } from "@tedix/api-contract/schemas/work-item-detail";
 import type {
 	GetWorkItemResult,
@@ -41,7 +42,6 @@ import {
 	workDoerName,
 } from "@/lib/work-display";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { OS_COPY } from "@/shared/os-copy";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
@@ -63,7 +63,8 @@ import {
 	WorkProposalVerdictDetails,
 } from "./work-proposal-verdict";
 import { WorkRequestCheck } from "./work-request-check";
-import { NewChatAutomationDialog } from "./new-chat-automation-dialog";
+import { RepeatRuns } from "./repeat-runs";
+import { RepeatTaskDialog } from "./repeat-task-dialog";
 
 const NewTaskDialog = lazy(() =>
 	import("./new-task-dialog").then((module) => ({
@@ -159,13 +160,15 @@ export function WorkItemOverview({
 			: undefined;
 	const localChat = useLocalTaskChat(latestAttempt);
 	const planStop = workPlanStop(latestAttempt);
-	const resultChat = parseTediChatConversationId(
-		detail.tediStart?.conversationId,
-	);
 	const tediName =
 		item.executorType === "tedi"
 			? (workDoerName(item, principalNames, latestAttempt) ?? "Tedi")
 			: undefined;
+	const pausedRepeat =
+		item.disposition === "accepted" &&
+		!item.handedInAt &&
+		tediRepeat(item)?.paused === true &&
+		!latestAttempts.data?.data.some(isLiveAttempt);
 	const canRestart =
 		readiness?.ready &&
 		item.executorType === "tedi" &&
@@ -226,18 +229,12 @@ export function WorkItemOverview({
 				/>
 			) : null}
 			{item.disposition === "completed" ? <FollowUpTask item={item} /> : null}
-			{item.disposition === "completed" && resultChat ? (
+			{detail.canRepeat && tediName ? (
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 					<Text as="p" tone="secondary">
 						Need this regularly?
 					</Text>
-					<NewChatAutomationDialog
-						key={item.id}
-						{...resultChat}
-						repeatTask={[plainWorkText(item.title), item.description]
-							.filter(Boolean)
-							.join("\n\n")}
-					/>
+					<RepeatTaskDialog key={item.id} item={item} tediName={tediName} />
 				</div>
 			) : null}
 			{earlierAnswer && (
@@ -257,6 +254,11 @@ export function WorkItemOverview({
 			)}
 			{localChat.href && localChat.needsApproval ? (
 				<LocalTaskApproval href={localChat.href} />
+			) : pausedRepeat ? (
+				<Text as="p">
+					Paused. {tediName ?? "Tedi"} does not start this until you choose
+					Resume next to Repeats.
+				</Text>
 			) : (
 				<WorkItemStatusSummary
 					humanStepShown={humanStepShown || earlierAnswer}
@@ -385,6 +387,13 @@ export function WorkItemOverview({
 						? "Open Tedi’s result"
 						: "Open Tedi’s chat"}
 				</Link>
+			) : null}
+			{detail.repeatRuns ? (
+				<RepeatRuns
+					runs={detail.repeatRuns}
+					currentId={item.id}
+					paused={tediRepeat(item)?.paused === true}
+				/>
 			) : null}
 			{/* Once a person has decided, Tedix's earlier verdict stays in the history. */}
 			{proposalVerdict &&

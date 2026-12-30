@@ -296,14 +296,21 @@ export async function dispatchStaggeredMaintenance(
 		);
 	}
 
-	// Repeating tasks for people: within ten minutes of midnight in every time
-	// zone, which starts on a full, half or quarter hour.
+	// Repeating tasks: within ten minutes of midnight in every time zone, which
+	// starts on a full, half or quarter hour. Then tedis start on theirs.
 	if (maintenanceIsDue("repeating-tasks", event)) {
 		await trackPlatformCronPath(env, event, "repeating-tasks", async () => {
 			const { continueRepeatingTasks } =
 				await import("@tedix/db/queries/work-items/repeating-tasks");
 			const { coreDb } = await import("@tedix/db/core-store/scope");
-			return continueRepeatingTasks(coreDb(env), new Date(event.scheduledTime));
+			const { startRepeatingTediTasks } =
+				await import("./repeating-tedi-tasks");
+			const now = new Date(event.scheduledTime);
+			const db = coreDb(env);
+			return {
+				...(await continueRepeatingTasks(db, now)),
+				...(await startRepeatingTediTasks(env, db, now)),
+			};
 		});
 	}
 

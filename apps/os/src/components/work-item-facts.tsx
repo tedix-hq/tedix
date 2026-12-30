@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { Link } from "@/components/kumo/link";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
@@ -173,7 +174,8 @@ export function WorkItemFacts({
 				maySkip={detail.canMoveDates === true}
 				mayEnd={detail.canSetRepeat ?? mayAccept}
 			/>
-			{item.startAt ? (
+			{/* A tedi's repeating task starts on its due day. */}
+			{item.startAt && !tediRepeat(item) ? (
 				<DetailFact label="Starts">
 					<time dateTime={item.startAt}>
 						{workDate(workStartDay(item.startAt))}

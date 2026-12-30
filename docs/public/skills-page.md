@@ -80,8 +80,10 @@ a row has the rest. What you see depends on what the row is and on your role:
 **Resume**, and **Delete**. To start a tedi when something
 arrives, choose **Add event trigger**.
 
-Tasks for people that repeat are in the same list, as **Task for a person**.
-Choose the name to open the task. An owner or admin can choose **Stop
+Tasks that repeat are in the same list, as **Repeating task**, with the name of
+the person or tedi that does them. Choose the task's name to open it. For a
+tedi's task you can choose **Pause**, **Resume** or **Stop repeating**, which
+also cancels its next run. For a person's task there is only **Stop
 repeating**; the open task stays. To set one up, see
 [Make a task repeat](work-triage.md#make-a-task-repeat).
 

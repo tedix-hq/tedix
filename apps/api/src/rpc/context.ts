@@ -66,6 +66,8 @@ export interface BaseContext {
 	 * Present when authenticated via Descope SSO (Tedix OS and user-facing endpoints)
 	 */
 	user?: JWTPayload;
+	/** Set when Tedix starts something at a set time for a person who is not there. */
+	startedOnSchedule?: true;
 	/** Trusted workspace-store source for an automatic app draft decision. */
 	workspaceAgentTurnId?: string;
 	/** The tedi a person asked in that chat, when it was not the workspace agent. */
@@ -237,10 +239,12 @@ export function createContext(
 	request: Request,
 	env: CloudflareEnv,
 	waitUntil?: (promise: Promise<unknown>) => void,
+	openDb?: BaseContext["db"],
 ): BaseContext {
 	const context: BaseContext = {
 		env,
 		get db() {
+			if (openDb) return openDb;
 			const db = coreDb(env);
 			configureApiLogArchive(db, env);
 			return db;

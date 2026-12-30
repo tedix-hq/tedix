@@ -1,3 +1,5 @@
+import { repeatText, tediRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { repeatOccurrence } from "@tedix/db/queries/work-items/repeating-tasks";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
@@ -5,6 +7,8 @@ import {
 	isStartedByPerson,
 	resolveKernelConversationOrigin,
 } from "../kernel/conversation-origin";
+
+import type { ProposalStartReceipt } from "./proposal-start";
 
 type Tedi = { id: string; name: string };
 type RosterTedi = Awaited<ReturnType<typeof getTedisByOrganization>>[number];
@@ -118,7 +122,9 @@ export async function startAssignedTedi(
 	context: BaseContext,
 	item: WorkItem,
 	actor: { id: string },
-): Promise<void> {
+	/** Set when a repeating task may no longer be started, in words for people. */
+	refusal?: string,
+): Promise<ProposalStartReceipt | undefined> {
 	if (
 		item.disposition !== "accepted" ||
 		item.executorType !== "tedi" ||
@@ -126,8 +132,23 @@ export async function startAssignedTedi(
 		item.dispatchState === "held"
 	)
 		return;
+	// A repeating task waits for its day, when the scheduled job starts it.
+	const repeats = tediRepeat(item);
+	const day = repeatOccurrence(item);
+	if (
+		repeats &&
+		(!day ||
+			repeats.paused ||
+			!item.startAt ||
+			Date.parse(item.startAt) > Date.now())
+	)
+		return;
 	const { startAcceptedProposal } = await import("./proposal-start");
-	await startAcceptedProposal(context, {
+	return startAcceptedProposal(context, {
+		refusal,
+		...(repeats && day
+			? { occurrence: { day, rule: repeatText(repeats.repeat) } }
+			: {}),
 		orgId: item.orgId,
 		workItemId: item.id,
 		responder: { type: "user", id: actor.id },
@@ -145,10 +166,6 @@ export async function startAssignedTedi(
 				.join("\n\n"),
 		},
 	});
-}
-
-export function proposalStartReceiptId(workItemId: string): string {
-	return `${workItemId}:proposal-started`;
 }
 
 export function osLink(context: BaseContext, path: string): string {

@@ -164,7 +164,7 @@ export const CreateWorkItemInputSchema = z
 		dueDate: WorkItemTimestampSchema.optional(),
 		deadline: WorkItemTimestampSchema.optional(),
 		repeats: TaskRepeatSchema.optional().describe(
-			"Only for a task a person does. dueDate is its first due day.",
+			"Only for a task a person does. dueDate is its first due day. To have a tedi do a finished task again, use repeat_work_item.",
 		),
 		startAt: z.iso
 			.datetime()
