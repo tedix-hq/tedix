@@ -214,7 +214,11 @@ function CreditNoticeAlert({
 		return (
 			<Alert variant="warning" data-credit-notice="100">
 				<Warning aria-hidden />
-				<AlertTitle>All included credits are used</AlertTitle>
+				<AlertTitle>
+					{account.status === "trial"
+						? "All trial credits are used"
+						: "All included credits are used"}
+				</AlertTitle>
 				<AlertDescription>
 					Work continues on your top-up credits
 					{credits.payAsYouGo.enabled ? " and then pay-as-you-go" : ""}. When
@@ -229,7 +233,13 @@ function CreditNoticeAlert({
 	}
 	return (
 		<Alert variant="warning" data-credit-notice="80">
-			<AlertTitle>80% of included credits are used</AlertTitle>
+			<AlertTitle>
+				More than 80% of{" "}
+				{account.status === "trial"
+					? "your trial credits"
+					: "this month's included credits"}{" "}
+				are used
+			</AlertTitle>
 		</Alert>
 	);
 }

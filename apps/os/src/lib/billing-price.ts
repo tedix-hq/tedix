@@ -2,15 +2,18 @@ import { formatCurrency } from "@/lib/format";
 
 /**
  * Human-facing balances and totals should never expose storage precision.
- * Render at most cents and omit trailing zeroes ("$45.26", "$25", "$0").
+ * Render at most cents: whole amounts without decimals, others with two
+ * ("$45.26", "$0.90", "$25", "$0").
  */
 export function formatCurrencyAmount(
 	amount: number,
 	currency = "usd",
 	maximumFractionDigits = 2,
 ) {
+	const scale = 10 ** maximumFractionDigits;
+	const whole = Math.round(amount * scale) % scale === 0;
 	return formatCurrency(amount, currency.toUpperCase(), {
-		minimumFractionDigits: 0,
+		minimumFractionDigits: whole ? 0 : Math.min(2, maximumFractionDigits),
 		maximumFractionDigits,
 	});
 }

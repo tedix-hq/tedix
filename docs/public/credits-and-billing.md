@@ -460,8 +460,8 @@ Tedix can give your organization limit resets, each with an expiry date. You
 see them in **Billing → Limit resets**: **Available** shows how many you have
 and when each one expires, and **History** lists each **Reset received**,
 **Reset used** and **Reset expired** from the past 30 days. With none, it
-says "No resets right now. When you get one, it shows up here with its expiry
-date."
+says "No resets right now. Tedix gives them out: to ask for one, choose Get
+help. A reset shows up here with its expiry date."
 
 To use a reset as an owner or admin, for example when work stopped at the
 monthly credit limit:

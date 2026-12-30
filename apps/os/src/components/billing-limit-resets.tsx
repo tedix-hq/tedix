@@ -106,8 +106,8 @@ export function BillingLimitResets({
 						</Text>
 						{available.length === 0 ? (
 							<Text tone="secondary">
-								No resets right now. When you get one, it shows up here with its
-								expiry date.
+								No resets right now. Tedix gives them out: to ask for one,
+								choose Get help. A reset shows up here with its expiry date.
 							</Text>
 						) : (
 							<>
