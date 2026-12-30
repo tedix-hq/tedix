@@ -1,4 +1,4 @@
-import { SAVED_AS_LABELS } from "@/components/outputs-labels";
+import { fileTypeOfKind, SAVED_AS_LABELS } from "@/components/outputs-labels";
 import type {
 	OsOutput,
 	OsOutputKind,
@@ -8,10 +8,6 @@ import {
 	isWorkspaceFileMediaKind,
 	type WorkspaceUploadKind,
 } from "@tedix/api-contract/schemas/workspace-files";
-import {
-	outputWorkshopKindLabel,
-	WORKSPACE_UPLOAD_TYPES,
-} from "@/components/output-workshop";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
 
 const WORKSPACE_OUTPUTS_PANEL_KEY = "tedix-os:workspace-outputs-panel";
@@ -228,6 +224,7 @@ export function workspaceOutputsPanelItems(
 		)
 		.map((output): WorkspaceOutputsPanelItem => {
 			const uploadKind = uploads.get(output.id);
+			const kind = uploadKind ?? output.kind;
 			const opensInMediaViewer = isWorkspaceFileMediaKind(uploadKind);
 			const editorId = editors.get(output.id);
 			return {
@@ -241,15 +238,12 @@ export function workspaceOutputsPanelItems(
 				pinnedAt: output.pinnedAt,
 				folderPath: output.folderPath,
 				title: output.title,
-				kind: uploadKind ?? output.kind,
+				kind,
 				mediaEditorId: opensInMediaViewer ? editorId : undefined,
-				kindLabel: uploadKind
-					? WORKSPACE_UPLOAD_TYPES[uploadKind].label
-					: output.savedAs
+				kindLabel:
+					!uploadKind && output.savedAs
 						? SAVED_AS_LABELS[output.savedAs]
-						: editorId && output.kind === "document"
-							? "Doc"
-							: outputWorkshopKindLabel(output.kind),
+						: fileTypeOfKind(kind).label,
 				updatedAt: output.updatedAt,
 			};
 		});

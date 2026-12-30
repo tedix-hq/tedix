@@ -8,17 +8,19 @@ import {
 	Pulse,
 	SignOut,
 	SquaresFour,
-	Stack,
 	User,
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { sharedItemType } from "@/components/shared-with-me";
 import { useNavigate } from "@tanstack/react-router";
 import { isAgentMemberKind } from "@tedix/api-contract/schemas/browser-agent-seat";
-import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
-import { fileLocationLabel } from "@/components/outputs-labels";
+import {
+	fileLocationLabel,
+	fileType,
+	fileTypeOfKind,
+} from "@/components/outputs-labels";
 import {
 	CONVERSATION_TITLE_FALLBACK,
 	conversationActivityAt,
@@ -49,15 +51,11 @@ import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
-import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+import {
+	workspaceOutputEditors,
+	workspaceUploadedFiles,
+} from "@/lib/workspace-output-editors";
 import { OS_COPY } from "@/shared/os-copy";
-
-const FILE_KINDS = {
-	document: "Doc",
-	sheet: "Sheet",
-	presentation: "Slides",
-	video: "Video",
-} satisfies Record<OsOutputKind, string>;
 
 export function useCommandPaletteGroups({
 	sources,
@@ -169,21 +167,27 @@ export function useCommandPaletteGroups({
 				},
 			}),
 		);
+		const uploads = workspaceUploadedFiles(
+			workspaceResources.data?.items ?? [],
+		);
 		const workspaceOutputCommands: PaletteCommand[] = currentWorkspaceId
 			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
-					(output) => ({
-						id: `output-${output.id}`,
-						title: output.title,
-						description: FILE_KINDS[output.kind],
-						target: fileLocationLabel(
-							currentWorkspaceName ?? "Workspace",
-							output.folderPath,
-						),
-						icon: Stack,
-						fuzzyTitle: true,
-						run: () =>
-							openWorkspaceItem(currentWorkspaceId, "output", output.id),
-					}),
+					(output) => {
+						const type = fileTypeOfKind(uploads.get(output.id) ?? output.kind);
+						return {
+							id: `output-${output.id}`,
+							title: output.title,
+							description: type.label,
+							target: fileLocationLabel(
+								currentWorkspaceName ?? "Workspace",
+								output.folderPath,
+							),
+							icon: type.icon,
+							fuzzyTitle: true,
+							run: () =>
+								openWorkspaceItem(currentWorkspaceId, "output", output.id),
+						};
+					},
 				)
 			: [];
 		// The server also matches the words inside a file.
@@ -192,6 +196,7 @@ export function useCommandPaletteGroups({
 			currentWorkspaceId && !filesSearched ? [] : (outputs.data?.items ?? [])
 		).map((item) => {
 			const output = item.output;
+			const type = fileType(item);
 			const activeWorkspaceIds = new Set(
 				item.workspace?.status === "active" ? [item.workspace.id] : [],
 			);
@@ -204,12 +209,12 @@ export function useCommandPaletteGroups({
 				id: `output-${output.id}`,
 				title: output.title,
 				description: match
-					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : "Doc"} · ${match.snippet}`
-					: `${FILE_KINDS[output.kind]}${item.cellLocation ? " · found in a cell" : ""}`,
+					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : type.label} · ${match.snippet}`
+					: `${type.label}${item.cellLocation ? " · found in a cell" : ""}`,
 				target: item.workspace
 					? fileLocationLabel(item.workspace.name, output.folderPath)
 					: undefined,
-				icon: Stack,
+				icon: type.icon,
 				serverMatch: filesSearched,
 				run: () => {
 					if (item.cellLocation) {

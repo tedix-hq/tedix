@@ -18,13 +18,10 @@ import {
 } from "@/components/workspace-outputs-model";
 import {
 	Books,
-	FileText,
 	Kanban,
 	PushPin,
 	Robot,
-	PresentationChart,
 	SquaresFour,
-	Table as TableIcon,
 	Tray,
 } from "@phosphor-icons/react";
 import {
@@ -46,7 +43,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
-import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
+import { fileTypeOfKind } from "@/components/outputs-labels";
 import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
 import type { CollabParticipant } from "@/collab/presence";
@@ -71,16 +68,7 @@ function OutputKindIcon({
 	kind: WorkspaceOutputsPanelItem["kind"];
 	selected: boolean;
 }) {
-	const Icon =
-		kind === "app"
-			? SquaresFour
-			: kind === "document"
-				? FileText
-				: kind === "sheet"
-					? TableIcon
-					: kind === "presentation"
-						? PresentationChart
-						: WORKSPACE_UPLOAD_TYPES[kind].icon;
+	const Icon = kind === "app" ? SquaresFour : fileTypeOfKind(kind).icon;
 	return (
 		<Icon
 			aria-hidden

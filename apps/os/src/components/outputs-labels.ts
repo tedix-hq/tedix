@@ -7,8 +7,8 @@ import {
 	FileText,
 	PresentationChart,
 	Table as TableIcon,
-	VideoCamera,
 } from "@phosphor-icons/react";
+import type { WorkspaceUploadKind } from "@tedix/api-contract/schemas/workspace-files";
 import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
 
 /** The type tabs, then Archived: every archived output, whatever its type. */
@@ -76,19 +76,18 @@ export function fileTab(
 
 /** One file's own type; the tabs use the plural `kindLabel`. */
 export function fileType(item: OsOutputLibraryItem) {
-	if (item.fileKind) return WORKSPACE_UPLOAD_TYPES[item.fileKind];
-	return fileTypeOfKind(item.output.kind);
+	return fileTypeOfKind(item.fileKind ?? item.output.kind);
 }
 
 /** A document kept to make others from says so in its workspace's lists. */
 export const SAVED_AS_LABELS = { look: "Look", template: "Template" } as const;
 
-export function fileTypeOfKind(kind: OsOutputKind) {
+export function fileTypeOfKind(kind: OsOutputKind | WorkspaceUploadKind) {
 	if (kind === "document") return { label: "Doc", icon: FileText };
 	if (kind === "sheet") return { label: "Sheet", icon: TableIcon };
-	return kind === "video"
-		? { label: "Video", icon: VideoCamera }
-		: { label: "Slides", icon: PresentationChart };
+	if (kind === "presentation")
+		return { label: "Slides", icon: PresentationChart };
+	return WORKSPACE_UPLOAD_TYPES[kind];
 }
 
 export function initialLayout(): Layout {
