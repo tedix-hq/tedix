@@ -40,6 +40,7 @@ function rewriteRuleRange(
 			? (["rowStart", "rowEnd"] as const)
 			: (["columnStart", "columnEnd"] as const);
 	const whole = range[end] === last;
+	if (whole && range[start] === 0) return input;
 	if (!remove) {
 		range[end] = Math.min(range[end], last - count);
 		range[start] = Math.min(range[start], range[end]);

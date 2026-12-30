@@ -98,7 +98,7 @@ it("moves color rules with inserted and deleted rows, also for a whole column", 
 	];
 	const ranges = (changed: typeof workbook) =>
 		changed.sheets[0]!.colorRules!.map(({ range }) => range);
-	expect(ranges(insertRows(workbook, id, 1, 2))).toEqual([
+	expect(ranges(insertRows(workbook, id, 0, 2))).toEqual([
 		"A4:A5",
 		"A1:A50000",
 	]);
