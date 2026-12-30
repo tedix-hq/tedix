@@ -2278,6 +2278,24 @@ describe("save workspace as blueprint", () => {
 			workspaceId: workspace.id,
 			name: "Counter kit",
 		});
+		const { workspaceChatAction } =
+			await import("../../services/workspace-chat-action");
+		await expect(
+			withCoreStore(c.env, () =>
+				workspaceChatAction(c.env, {
+					organizationId: "org-1",
+					userId: "user-1",
+					workspaceId: workspace.id,
+					turnId: crypto.randomUUID(),
+					phase: "describe",
+					action: "blueprints.setVisibility",
+					input: { blueprintId: saved.blueprint.id, visibility: "org" },
+				}),
+			),
+		).resolves.toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("published templates"),
+		});
 		expect(saved.revision.definition.gadgets).toEqual([
 			{ name: "Counter", manifest, files },
 		]);

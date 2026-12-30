@@ -51,9 +51,9 @@ interface Blueprints {
   installFromGallery(input: { blueprintId: string; workspaceName: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
   /** Save this workspace's apps as a new draft template. Sheet rows stay out unless the person asks to copy them: name those slots in seedSheetSlots. */
   saveWorkspace(input: { name: string; description?: string; seedSheetSlots?: string[] }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
-  /** Make the current version available in the organization. */
+  /** Publish a new draft for this organization only. No setVisibility call is needed. */
   publish(input: { blueprintId: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
-  /** "catalog" lists a published template for every organization; "org" takes the listing down. */
+  /** Only after publication. "catalog" lists a published template for every organization; "org" takes the listing down. */
   setVisibility(input: { blueprintId: string; visibility: "org" | "catalog" }): Promise<Template>;
   /** Take a template out of use and out of the gallery. Restorable. */
   archive(input: { blueprintId: string }): Promise<Template>;

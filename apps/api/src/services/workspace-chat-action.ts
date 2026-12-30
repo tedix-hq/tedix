@@ -497,6 +497,11 @@ async function describeAction(
 				: blueprintRouter.get,
 			{ blueprintId: input.blueprintId },
 		);
+		if (name === "blueprints.setVisibility" && blueprint.status !== "published")
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Only published templates can change gallery visibility. New drafts are private to the organization.",
+			);
 		return name === "blueprints.setVisibility"
 			? `${blueprint.name}: ${input.visibility === "catalog" ? "list for every organization" : "remove from the gallery"}`
 			: blueprint.name;
