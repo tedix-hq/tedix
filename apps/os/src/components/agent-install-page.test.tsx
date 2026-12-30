@@ -15,7 +15,7 @@ it("shows terminal setup on Linux", () => {
 
 	expect(html).toContain("Install from a terminal");
 	expect(html).toContain("tedix setup agents");
-	expect(html).not.toContain("Open setup checklist");
+	expect(html).not.toContain("Choose apps for this Mac");
 });
 
 it("shows the download section in a Mac browser", () => {
@@ -32,7 +32,7 @@ it("shows the download section in a Mac browser", () => {
 	expect(html).not.toContain("Install from a terminal");
 });
 
-it("links to the setup checklist inside Tedix Desktop", () => {
+it("links to the app choice inside Tedix Desktop", () => {
 	vi.stubGlobal("navigator", {
 		userAgent: "TedixDesktop/1.0",
 		platform: "MacIntel",
@@ -41,7 +41,7 @@ it("links to the setup checklist inside Tedix Desktop", () => {
 
 	const html = renderToStaticMarkup(<AgentInstallPage />);
 
-	expect(html).toContain("Open setup checklist");
+	expect(html).toContain("Choose apps for this Mac");
 	expect(html).toContain('href="tedix://setup"');
 	expect(html).not.toContain("Get the Tedix app for Mac");
 });

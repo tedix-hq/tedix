@@ -106,13 +106,15 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 					</p>
 				) : null}
 				<DialogFooter>
-					<Button
-						disabled={hide.isPending}
-						onClick={() => hide.mutate()}
-						variant="ghost"
-					>
-						Hide this list
-					</Button>
+					{steps ? (
+						<Button
+							disabled={hide.isPending}
+							onClick={() => hide.mutate()}
+							variant="ghost"
+						>
+							Hide this list
+						</Button>
+					) : null}
 					{next ? (
 						<Button
 							onClick={onClose}

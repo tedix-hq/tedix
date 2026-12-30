@@ -125,11 +125,11 @@ export function DesktopAppHero() {
 	return (
 		<SetupHero
 			title="Tedix Desktop"
-			lead="See which apps are connected and what still needs your attention."
+			lead="This step is optional: Tedix works without these apps. See which ones are on this Mac and connect the ones you use."
 		>
 			<div>
 				<Button render={<a href={DESKTOP_SETUP_LINK} />} size="lg">
-					Open setup checklist
+					Choose apps for this Mac
 				</Button>
 			</div>
 		</SetupHero>
