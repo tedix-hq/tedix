@@ -473,6 +473,22 @@ async function change(
 				{ tediId: input.tediId, id: input.id, keepGoing: true },
 				rpc,
 			);
+		case "controlTediSchedule":
+			return call(
+				(await routers.schedules()).controlTedi,
+				{ tediId: input.tediId, id: input.id, action: input.operation },
+				rpc,
+			);
+		case "updateTediSchedule": {
+			const { action: _, ...schedule } = input;
+			return call((await routers.schedules()).updateTedi, schedule, rpc);
+		}
+		case "cancelTediSchedule":
+			return call(
+				(await routers.schedules()).cancelTedi,
+				{ tediId: input.tediId, id: input.id },
+				rpc,
+			);
 		case "updateTedi": {
 			const { action: _, ...fields } = input;
 			return tediView(await call((await routers.tedis()).update, fields, rpc));

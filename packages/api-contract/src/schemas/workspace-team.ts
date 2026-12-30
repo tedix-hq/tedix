@@ -1,6 +1,8 @@
 import * as z from "zod";
 import { MemberRoleSchema } from "./organization";
 import {
+	CancelOsTediScheduleInputSchema,
+	ControlOsTediScheduleInputSchema,
 	CreateOsTediScheduleInputSchema,
 	OsScheduleListInputSchema,
 	UpdateOsTediScheduleInputSchema,
@@ -110,6 +112,16 @@ export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
 	}),
 	UpdateOsTediScheduleInputSchema.pick({ tediId: true, id: true }).extend({
 		action: action("renewTediSchedule"),
+	}),
+	CancelOsTediScheduleInputSchema.extend({
+		action: action("controlTediSchedule"),
+		operation: ControlOsTediScheduleInputSchema.shape.action,
+	}),
+	UpdateOsTediScheduleInputSchema.omit({ keepGoing: true }).extend({
+		action: action("updateTediSchedule"),
+	}),
+	CancelOsTediScheduleInputSchema.extend({
+		action: action("cancelTediSchedule"),
 	}),
 	z.strictObject({
 		action: action("updateTedi"),

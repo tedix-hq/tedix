@@ -1356,9 +1356,15 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 		email: "new@example.test",
 		role: "member",
 	};
+	const pause = {
+		action: "controlTediSchedule",
+		operation: "pause",
+		tediId: "44444444-4444-4444-8444-444444444441",
+		id: "weekly",
+	};
 	const code = `export default async ({team}) => ({
-		found: await team.read({ what: "members" }).catch(e => e.message),
-		changed: await team.change({ action: "pauseSkillSchedule", skillId: "s1" }).catch(e => e.message),
+		found: await team.read({ what: "tediSchedules" }).catch(e => e.message),
+		changed: await team.change(${JSON.stringify(pause)}).catch(e => e.message),
 		invited: await team.changeAccess(${JSON.stringify(invite)}).catch(e => e.message),
 	})`;
 	const kinds = async (ws: Stub, own: WorkspaceScope) =>
@@ -1373,7 +1379,7 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 			const turn = await runSettledTurn(
 				ws,
 				own,
-				"Invite new@example.test.",
+				"Pause the weekly job and invite new@example.test.",
 				[{ code }, { text: "Waiting for you." }],
 				tediId ? { tediId } : undefined,
 			);
@@ -1391,6 +1397,11 @@ test("the workspace agent and a named tedi reach the team as the sender, and acc
 		// Even in Auto the invitation waits; only the sender's decision sends it.
 		const approvalId = await ask();
 		expect(await kinds(ws, own)).toEqual(["read", "change"]);
+		expect((await ws.readTeamCalls(own)).at(-1)).toMatchObject({
+			...own,
+			userId: "u1",
+			request: { kind: "change", input: pause },
+		});
 		await ws.decideApproval(own, { approvalId, decision: "approve", by: "u2" });
 		expect(await kinds(ws, own)).toEqual(["read", "change"]);
 		await ws.decideApproval(own, { approvalId, decision: "approve", by: "u1" });

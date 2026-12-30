@@ -30,10 +30,13 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		SECRETS_MASTER_KEY: "test-admin-token",
 		TEDI_SERVICE: {
 			fetch: async (url: string, init: RequestInit) => {
-				tediScheduleWrites.push([
-					new URL(url).pathname,
-					JSON.parse(String(init.body)),
-				]);
+				const path = new URL(url).pathname;
+				const body = JSON.parse(String(init.body));
+				tediScheduleWrites.push([path, body]);
+				if (body.ownsTedi === false)
+					return Response.json({ removed: false }, { status: 404 });
+				if (path === "/__admin/schedules/cancel")
+					return Response.json({ removed: true });
 				return Response.json({
 					ok: true,
 					job: {
@@ -158,6 +161,56 @@ it("acts within the sender's own role, organization and private workspace", asyn
 			"/__admin/schedules/update",
 			{ id: "weekly", keepGoing: true, scheduledBy: "admin" },
 		],
+	]);
+
+	const changeSchedule = (
+		input: Extract<Request, { kind: "change" }>["input"],
+	) => ask("admin", "ws-admin", { kind: "change", input });
+	const target = { tediId: tedi, id: "weekly" };
+	const pause: Request = {
+		kind: "change",
+		input: { action: "controlTediSchedule", operation: "pause", ...target },
+	};
+	await expect(ask("admin", "ws-shared", pause)).resolves.toMatchObject({
+		status: "refused",
+	});
+	expect(tediScheduleWrites).toHaveLength(1);
+	await expect(ask("robin", "ws-robin", pause)).resolves.toMatchObject({
+		status: "refused",
+	});
+	expect(tediScheduleWrites.at(-1)).toEqual([
+		"/__admin/schedules/control",
+		{ id: "weekly", action: "pause", userId: "robin", ownsTedi: false },
+	]);
+	for (const operation of ["pause", "resume", "run_now"] as const) {
+		await expect(
+			changeSchedule({ action: "controlTediSchedule", operation, ...target }),
+		).resolves.toEqual({ status: "ok", result: { updated: true } });
+		expect(tediScheduleWrites.at(-1)).toEqual([
+			"/__admin/schedules/control",
+			{ id: "weekly", action: operation, userId: "admin", ownsTedi: true },
+		]);
+	}
+	await expect(
+		changeSchedule({
+			action: "updateTediSchedule",
+			message: "New prompt",
+			...target,
+		}),
+	).resolves.toMatchObject({
+		status: "ok",
+		result: { schedule: { id: "weekly" } },
+	});
+	expect(tediScheduleWrites.at(-1)).toEqual([
+		"/__admin/schedules/update",
+		{ id: "weekly", job: { message: "New prompt" }, scheduledBy: "admin" },
+	]);
+	await expect(
+		changeSchedule({ action: "cancelTediSchedule", ...target }),
+	).resolves.toEqual({ status: "ok", result: { removed: true } });
+	expect(tediScheduleWrites.at(-1)).toEqual([
+		"/__admin/schedules/cancel",
+		{ id: "weekly", userId: "admin", ownsTedi: true },
 	]);
 
 	// A person finds colleagues in their own organization only.

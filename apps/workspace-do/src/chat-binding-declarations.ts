@@ -258,6 +258,9 @@ interface Team {
   change(input: { action: "updateTedi"; tediId: string; displayName?: string; personality?: string; timezone?: string; language?: string; status?: "active" | "paused" }
     | { action: "createTediSchedule"; tediId: string; name: string; kind: "cron" | "every"; message: string; expr?: string; tz?: string; everyMs?: number; session?: string; expiresAt?: string }
     | { action: "renewTediSchedule"; tediId: string; id: string }
+    | { action: "controlTediSchedule"; tediId: string; id: string; operation: "pause" | "resume" | "run_now" }
+    | { action: "updateTediSchedule"; tediId: string; id: string; name?: string; kind?: "cron" | "every"; message?: string; expr?: string; tz?: string; everyMs?: number; session?: string; expiresAt?: string }
+    | { action: "cancelTediSchedule"; tediId: string; id: string }
     | { action: "editTediMemory"; tediId: string; section: "people" | "project" | "lessons" | "open_threads"; mode: "replace" | "append"; text: string }
     | { action: "proposeSkill"; title: string; description: string; content: string; tediId?: string }
     | { action: "archiveSkill" | "restoreSkill" | "pauseSkillSchedule" | "resumeSkillSchedule"; skillId: string }
