@@ -2,13 +2,11 @@ import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { useFirstStep } from "@/components/get-started";
 import {
 	ChatCenteredText,
-	File,
 	MagnifyingGlass,
 	SquaresFour,
 	Tray,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentType } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -25,6 +23,7 @@ import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { NeedsYouCard } from "@/components/needs-you-card";
+import { fileType, workspaceLabel } from "@/components/outputs-labels";
 import { HomePlanEndedNotice } from "@/components/plan-ended-notice";
 import { RecentlyFinishedWork } from "@/components/recently-finished-work";
 import { YourTasksCard } from "@/components/your-tasks-card";
@@ -51,24 +50,14 @@ import {
 const RECENT_LIMIT = 8;
 const PER_KIND_LIMIT = 6;
 
-type RecentKind = "Workspace" | "Chat" | "File";
-
 type RecentItem = {
 	id: string;
-	kind: RecentKind;
+	label: string;
+	icon: typeof SquaresFour;
 	title: string;
 	context?: string;
 	at: string;
 	href: string;
-};
-
-const RECENT_ICONS: Record<
-	RecentKind,
-	ComponentType<{ size?: number; className?: string }>
-> = {
-	Workspace: SquaresFour,
-	Chat: ChatCenteredText,
-	File,
 };
 
 function greeting(now: Date): string {
@@ -99,7 +88,8 @@ function useRecentItems() {
 		.recent.slice(0, PER_KIND_LIMIT)
 		.map(({ workspace, preference }): RecentItem => ({
 			id: `workspace:${workspace.id}`,
-			kind: "Workspace",
+			label: "Workspace",
+			icon: SquaresFour,
 			title: workspace.name,
 			at: preference?.lastOpenedAt ?? workspace.updatedAt,
 			href: `/workspace/${workspace.id}`,
@@ -109,7 +99,8 @@ function useRecentItems() {
 		.filter((chat) => !isSnoozed(chat, Date.now()))
 		.map((chat): RecentItem => ({
 			id: `chat:${chat.workspaceId}:${chat.conversationId}`,
-			kind: "Chat",
+			label: "Chat",
+			icon: ChatCenteredText,
 			title: chat.title || "Untitled chat",
 			context: chat.workspaceName,
 			at: chat.lastMessageAt,
@@ -120,13 +111,13 @@ function useRecentItems() {
 	const recentFiles = [...(files.data?.items ?? [])]
 		.sort((a, b) => b.output.updatedAt.localeCompare(a.output.updatedAt))
 		.slice(0, PER_KIND_LIMIT)
-		.map(({ output, workspace }): RecentItem => ({
-			id: `file:${output.id}`,
-			kind: "File",
-			title: output.title,
-			context: workspace?.name,
-			at: output.updatedAt,
-			href: `/outputs/${output.id}`,
+		.map((item): RecentItem => ({
+			...fileType(item),
+			id: `file:${item.output.id}`,
+			title: item.output.title,
+			context: workspaceLabel(item),
+			at: item.output.updatedAt,
+			href: `/outputs/${item.output.id}`,
 		}));
 
 	const items = [...recentWorkspaces, ...recentChats, ...recentFiles]
@@ -190,28 +181,26 @@ function RecentCard() {
 						className="m-0 grid list-none grid-cols-[minmax(0,1fr)] divide-y divide-kumo-hairline p-0"
 					>
 						{items.map((item) => {
-							const Icon = RECENT_ICONS[item.kind];
+							const Icon = item.icon;
 							const title = sanitizeUntrustedText(item.title);
 							return (
 								<li key={item.id}>
 									<Link
-										className="flex w-full min-w-0 items-center gap-3 rounded-none px-4 py-2.5"
+										className="flex w-full min-w-0 items-start gap-3 rounded-none px-4 py-2.5"
 										href={item.href}
 										variant="collection"
 									>
-										<Icon
-											aria-hidden
-											className="shrink-0 text-kumo-subtle"
-											size={16}
-										/>
+										<span className="flex h-lh shrink-0 items-center text-kumo-subtle type-tedix-control">
+											<Icon aria-hidden size={16} />
+										</span>
 										<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
 											<span className="text-kumo-default type-tedix-control max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate">
 												{title}
 											</span>
-											<span className="truncate text-kumo-subtle type-tedix-caption">
+											<span className="wrap-anywhere text-kumo-subtle type-tedix-caption">
 												{item.context
-													? `${item.kind} · ${sanitizeUntrustedText(item.context)}`
-													: item.kind}
+													? `${item.label} · ${sanitizeUntrustedText(item.context)}`
+													: item.label}
 											</span>
 										</span>
 										<time
