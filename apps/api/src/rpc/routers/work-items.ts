@@ -146,6 +146,10 @@ export const workItemsContractRouter = workItemsOs.router({
 	matchRules: deferred(
 		async () => (await import("./work-items/rules")).matchRulesProcedure,
 	),
+	listTaskTedis: deferred(
+		async () =>
+			(await import("./work-items/task-tedis")).listTaskTedisProcedure,
+	),
 	cancel: review("cancelFactoryWorkItemProcedure"),
 	decline: triage("declineProcedure"),
 	acceptTriage: triage("acceptTriageProcedure"),

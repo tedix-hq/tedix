@@ -7,6 +7,11 @@ const mocks = vi.hoisted(() => ({
 	actor: vi.fn(),
 	update: vi.fn(),
 	project: vi.fn(),
+	tedis: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/tedi-roster", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/tedi-roster")>()),
+	getTedisByOrganization: mocks.tedis,
 }));
 vi.mock("@tedix/db/queries/projects/crud", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/projects/crud")>()),
@@ -29,6 +34,7 @@ vi.mock(
 		updateWorkItemSpecification: mocks.update,
 	}),
 );
+import { proposalTedi, taskTedis } from "./proposal-start-helpers";
 import { updateSpecificationProcedure } from "./work-item-update-specification";
 const item = {
 	id: "11111111-1111-4111-8111-111111111111",
@@ -131,3 +137,41 @@ it.each([
 		expect(mocks.update).not.toHaveBeenCalled();
 	},
 );
+
+it("shows a person the tedi that will start, and never someone else's", async () => {
+	const tedi = (id: string, createdAt: string, more = {}) => ({
+		id,
+		slug: id,
+		name: id,
+		displayName: null,
+		createdAt,
+		status: "active",
+		scope: "organization",
+		ownerUserId: null,
+		mcpCapabilityProfile: "standard",
+		...more,
+	});
+	const personal = (ownerUserId: string) => ({
+		scope: "personal",
+		ownerUserId,
+		mcpCapabilityProfile: "org_admin",
+	});
+	mocks.tedis.mockResolvedValue([
+		tedi("anas", "2026-01-01", personal("ana")),
+		tedi("paused", "2026-01-02", { status: "paused" }),
+		tedi("bos", "2026-01-03", personal("bo")),
+		tedi("shared", "2026-01-04"),
+	]);
+	const context = { db: {} } as BaseContext;
+	for (const [person, ids] of [
+		["ana", ["anas", "shared"]],
+		["bo", ["bos", "shared"]],
+		["cy", ["shared"]],
+	] as const) {
+		const shown = await taskTedis(context, item.orgId, person);
+		expect(shown.data.map(({ id }) => id)).toEqual(ids);
+		const starts = await proposalTedi(context, item.orgId, undefined, person);
+		expect(shown.defaultTediId).toBe(starts?.id);
+	}
+	expect(await proposalTedi(context, item.orgId, "anas", "bo")).toBeNull();
+});

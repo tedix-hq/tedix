@@ -10,7 +10,10 @@ import {
 import { WorkItemReviewPolicySchema } from "../schemas/work-item-verification";
 import { WorkItemIdOrPrefixSchema } from "../schemas/work-item-id";
 import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
-import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
+import {
+	TaskTedisSchema,
+	WorkProposalVerdictStateSchema,
+} from "../schemas/work-proposal-triage";
 import {
 	MatchWorkRulesInputSchema,
 	MatchWorkRulesResultSchema,
@@ -275,6 +278,17 @@ export const workItemTriageProcedures = {
 			}),
 		)
 		.output(WorkItemSchema),
+
+	listTaskTedis: oc
+		.route({
+			method: "GET",
+			path: "/task-tedis",
+			summary: "List the tedis you may give a task to",
+			description:
+				"Returns the organization's active tedis and your own personal ones, and the one that does a task assigned to plain 'tedi' when you accept it. To choose another, set executorReference to { type: 'tedi', id: '<tedi id>' } when you create the task or before it is accepted.",
+			mcp: { tool: "list_task_tedis", kind: "read", scope: "mcp:work.read" },
+		})
+		.output(TaskTedisSchema),
 
 	listTriage: oc
 		.route({

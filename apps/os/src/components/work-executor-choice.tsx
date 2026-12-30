@@ -45,7 +45,7 @@ import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { thisComputer, computer } from "@/lib/this-computer";
 import { absoluteTime } from "@/lib/time";
-import { nobodyChosen, workStatusDetail } from "@/lib/work-display";
+import { nobodyChosen, workStatusDetail, workTediId } from "@/lib/work-display";
 import {
 	WORK_EXECUTOR_LABELS,
 	workExecutorAgents,
@@ -55,6 +55,7 @@ import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
 import { ChatMarkdown } from "./chat-markdown";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
+import { TaskTediChoice } from "./task-tedi-choice";
 import { workRunStateLabel } from "./work-executor-labels";
 import { executorReference, localTediGap } from "@/lib/work-executor-reference";
 import { WorkExecutorSelect } from "./work-executor-select";
@@ -195,11 +196,14 @@ export function WorkExecutorChoice({
 			...osQuery.workItems.updateSpecification.mutationKey(),
 			item.id,
 		],
-		mutationFn: (value: WorkExecutor) =>
+		mutationFn: (value: WorkExecutor | { tediId: string }) =>
 			osApi.workItems.updateSpecification({
 				id: item.id,
 				expectedWorkItemVersion: item.version,
-				executorReference: executorReference(value),
+				executorReference:
+					typeof value === "object"
+						? executorReference("tedi", value.tediId)
+						: executorReference(value),
 				// A task that was stopped is on hold until someone starts it again.
 				...(isLocalSession() &&
 				item.disposition === "accepted" &&
@@ -333,6 +337,16 @@ export function WorkExecutorChoice({
 				configured={choices}
 				localAppsOptional={!choices}
 			/>
+			{item.disposition === "proposed" &&
+			item.executorType === "tedi" &&
+			editable &&
+			!isLocalSession() ? (
+				<TaskTediChoice
+					tediId={workTediId(item)}
+					disabled={update.isPending || start.isPending}
+					onChange={(tediId) => update.mutate({ tediId })}
+				/>
+			) : null}
 			{open && editable && item.executorId === "human" ? (
 				<Text tone="secondary">
 					The person under Owner does this task. Change the owner to give it to

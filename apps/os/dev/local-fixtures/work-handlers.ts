@@ -37,6 +37,7 @@ import {
 	workItemId,
 	workItemSummary,
 } from "./work";
+import { TEDIS } from "./tedis";
 import { machineHandlers } from "./work-machine-handlers";
 import { attemptHandlers } from "./work-attempt-handlers";
 import { projectHandlers } from "./work-project-handlers";
@@ -72,6 +73,8 @@ const LOCAL_GOALS = [
 const LOCAL_SNOOZES = new Map<string, string>();
 /** Proposals declined or closed as duplicates in this local session. */
 const LOCAL_TRIAGE_EXITS = new Set<string>();
+/** Who does a task, as chosen in this local session, by Work Item id. */
+const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 /** Tasks given a project in this local session, by Work Item id. */
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
 
@@ -555,13 +558,20 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			snoozed: proposed.length - waiting.length,
 		};
 	},
+	"workItems/listTaskTedis": () => ({
+		defaultTediId: TEDI_NOVA,
+		data: TEDIS.map(({ id, displayName }) => ({ id, name: displayName })),
+	}),
 	// The sample board stays as seeded; a moved task only leaves "Needs a project".
 	"workItems/updateSpecification": (input: {
 		id: string;
 		projectId?: string;
+		executorReference?: { type: string; id: string };
 	}) => {
 		const item = WORK_ITEMS.find((row) => row.id === input.id);
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
+		if (input.executorReference)
+			LOCAL_EXECUTORS.set(item.id, input.executorReference);
 		if (!input.projectId) return item;
 		if (!PROJECTS.some((row) => row.id === input.projectId))
 			throw new RpcError("NOT_FOUND", "Project not found");
@@ -609,8 +619,11 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		const project =
 			PROJECTS.find((row) => row.id === workItem.projectId) ??
 			workMapFixture().projects.find((row) => row.id === workItem.projectId);
+		const executor = LOCAL_EXECUTORS.get(workItem.id);
 		return {
-			workItem,
+			workItem: executor
+				? { ...workItem, executorType: executor.type, executorId: executor.id }
+				: workItem,
 			project: project
 				? {
 						id: project.id,

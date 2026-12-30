@@ -73,3 +73,15 @@ export function proposalDoneWhen(
 			?.trim();
 	return done && done.length <= 2000 ? done : undefined;
 }
+
+/** The tedis a person may give a task to. */
+export const TaskTedisSchema = z.object({
+	defaultTediId: z
+		.uuid()
+		.nullable()
+		.describe(
+			"The tedi that does a task assigned to plain 'tedi' when you accept it; null when the organization has none you may use.",
+		),
+	data: z.array(z.object({ id: z.uuid(), name: z.string() })),
+});
+export type TaskTedis = z.infer<typeof TaskTedisSchema>;

@@ -35,6 +35,7 @@ import {
 } from "@/lib/work-executor-reference";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { TaskTediChoice } from "@/components/task-tedi-choice";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
 import { listLines } from "@tedix/api-contract/utils/task-import";
@@ -123,6 +124,8 @@ export function NewTaskDialog({
 	);
 	const [assignee, setAssignee] = useState("");
 	const assignedToTedi = assignee === tediAssignee;
+	/** The tedi the person chose; null leaves the task to the default one. */
+	const [tediId, setTediId] = useState<string | null>(null);
 	const unavailable =
 		!!assignee &&
 		(!canAssign ||
@@ -218,7 +221,7 @@ export function NewTaskDialog({
 				...(dueDate ? { dueDate } : {}),
 				...(repeats ? { repeats } : {}),
 				...(assignedToTedi
-					? { executorReference: executorReference("tedi") }
+					? { executorReference: executorReference("tedi", tediId) }
 					: assignee
 						? {
 								accountableOwnerType: "user" as const,
@@ -403,13 +406,16 @@ export function NewTaskDialog({
 										? isLocalSession()
 											? (localTediGap() ??
 												"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
-											: "You’ll keep ownership. Once you accept the task, Tedi does it in the cloud. It uses your credits."
+											: "You’ll keep ownership. Once you accept the task, the tedi below does it in the cloud. It uses your credits."
 										: assignee
 											? "This person will own the task and can start once it’s accepted."
 											: isLocalSession()
 												? "You can also choose who does it after you create it."
 												: "Choose Tedi or a teammate to do the task, or decide after you create it."}
 								</Text>
+								{assignedToTedi && !isLocalSession() ? (
+									<TaskTediChoice tediId={tediId} onChange={setTediId} />
+								) : null}
 							</fieldset>
 						)
 					)}

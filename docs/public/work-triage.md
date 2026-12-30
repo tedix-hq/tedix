@@ -38,6 +38,11 @@ and choose its project. If your organization has no project yet, name the first
 one there. The new task opens and is proposed like the others: an owner or
 admin accepts it on its page or in triage. You can also ask for a task in chat.
 
+Owners and admins can assign the task to Tedi right there. The form then names
+the tedi that will do it, links to what that tedi may do, and lets you choose
+another one you may use. You can still change it on the task's page until the
+task is accepted.
+
 To add several at once, paste a list into **What needs doing?**. Each line
 becomes a task, and **Make it one task** turns it back. To move over from another
 tool, see [Bring your tasks from another tool](#bring-your-tasks-from-another-tool).

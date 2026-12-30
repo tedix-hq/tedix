@@ -36,7 +36,8 @@ import {
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import { workStatusDetail } from "@/lib/work-display";
+import { workStatusDetail, workTediId } from "@/lib/work-display";
+import { useTaskTedis } from "./task-tedi-choice";
 import { notReadyReason, type QueuedCheck } from "./work-wait-reasons";
 
 export { type PrincipalNames, workOwnerName } from "@/lib/work-display";
@@ -396,7 +397,16 @@ export function WorkItemAcceptance({
 		},
 	});
 	const mayDecide = role === "owner" || role === "admin";
-	const presentation = workProposalPresentation(item, mayDecide, isProposer);
+	const tedis = useTaskTedis(mayDecide && item.executorType === "tedi").data;
+	const tediId = workTediId(item) ?? tedis?.defaultTediId;
+	const presentation = workProposalPresentation(
+		item,
+		mayDecide,
+		isProposer,
+		tedis &&
+			tediId &&
+			(tedis.data.find((tedi) => tedi.id === tediId)?.name ?? null),
+	);
 	const advice =
 		presentation.recommendation ??
 		sanitizeUntrustedText(recommendation ?? "").trim();

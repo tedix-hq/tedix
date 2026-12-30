@@ -4488,6 +4488,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
+	"workItems/listTaskTedis": {
+		tool: "list_task_tedis",
+		kind: "read",
+		scope: "mcp:work.read",
+	},
 	"workItems/listTriage": {
 		tool: "list_work_triage",
 		kind: "read",

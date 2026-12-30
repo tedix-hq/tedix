@@ -15,6 +15,7 @@ import {
 import { workDoerName, workTediId } from "@/lib/work-display";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
+import { useTaskTedis } from "./task-tedi-choice";
 import { useTediModelLine } from "./tedi-model-line";
 import { attemptOutcomeLabel } from "./work-item-attempts";
 import { WorkItemOwnerEditor } from "./work-item-owner-editor";
@@ -49,8 +50,17 @@ export function WorkItemFacts({
 	const doneWhen = item.acceptanceContract?.doneLooksLike;
 	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
-	const executor = workDoerName(item, principalNames, latestAttempt);
-	const tediId = workTediId(item, latestAttempt);
+	const mayAccept = role === "owner" || role === "admin";
+	const proposedToTedi =
+		item.disposition === "proposed" && item.executorType === "tedi";
+	const taskTedis = useTaskTedis(proposedToTedi && mayAccept).data;
+	const tediId =
+		workTediId(item, latestAttempt) ??
+		(proposedToTedi && mayAccept ? (taskTedis?.defaultTediId ?? null) : null);
+	const executor =
+		(proposedToTedi &&
+			taskTedis?.data.find((tedi) => tedi.id === tediId)?.name) ||
+		workDoerName(item, principalNames, latestAttempt);
 	const modelLine = useTediModelLine(
 		item.disposition !== "completed" && item.disposition !== "cancelled"
 			? tediId
@@ -98,6 +108,11 @@ export function WorkItemFacts({
 							See what it may do
 						</Link>
 					</span>
+				) : proposedToTedi && role && !mayAccept ? (
+					<Text as="span" tone="secondary" className="block">
+						The owner or admin who accepts the task sees which tedi does it and
+						can choose another.
+					</Text>
 				) : null}
 			</DetailFact>
 			<DetailFact label={OS_COPY.work.project}>
@@ -156,7 +171,7 @@ export function WorkItemFacts({
 			<WorkItemRepeat
 				item={item}
 				maySkip={detail.canMoveDates === true}
-				mayEnd={detail.canSetRepeat ?? (role === "owner" || role === "admin")}
+				mayEnd={detail.canSetRepeat ?? mayAccept}
 			/>
 			{item.startAt ? (
 				<DetailFact label="Starts">

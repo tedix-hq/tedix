@@ -7,6 +7,46 @@ import {
 } from "../kernel/conversation-origin";
 
 type Tedi = { id: string; name: string };
+type RosterTedi = Awaited<ReturnType<typeof getTedisByOrganization>>[number];
+
+/** A person may give a task to the organization's active tedis and their own. */
+const mayDoTaskFor = (tedi: RosterTedi, userId: string | undefined) =>
+	tedi.status === "active" &&
+	(tedi.scope !== "personal" ||
+		(userId !== undefined && tedi.ownerUserId === userId));
+
+const ownerCandidate = (tedi: RosterTedi) => ({
+	id: tedi.id,
+	slug: tedi.slug,
+	name: tedi.name,
+	displayName: tedi.displayName,
+	createdAt: tedi.createdAt,
+	operator:
+		tedi.mcpCapabilityProfile === "org_admin" ||
+		tedi.mcpCapabilityProfile === "platform_admin",
+});
+
+/**
+ * The tedis this person may give a task to, and the one that does a task for
+ * plain "Tedi" when they accept it: the same choice `proposalTedi` makes.
+ */
+export async function taskTedis(
+	context: BaseContext,
+	orgId: string,
+	userId: string | undefined,
+): Promise<{ defaultTediId: string | null; data: Tedi[] }> {
+	const { defaultFactoryOwner } =
+		await import("../../../services/factory-owner");
+	const candidates = (await getTedisByOrganization(context.db, orgId))
+		.filter((tedi) => mayDoTaskFor(tedi, userId))
+		.map(ownerCandidate);
+	return {
+		defaultTediId: defaultFactoryOwner(candidates)?.id ?? null,
+		data: candidates
+			.map((tedi) => ({ id: tedi.id, name: tedi.displayName || tedi.name }))
+			.sort((a, b) => a.name.localeCompare(b.name)),
+	};
+}
 
 /** A UUID derived from a seed, so a retried start reuses its Home run. */
 export async function seededUuid(seed: string): Promise<string> {
@@ -35,22 +75,8 @@ export async function proposalTedi(
 	const { defaultFactoryOwner } =
 		await import("../../../services/factory-owner");
 	const candidates = (await getTedisByOrganization(context.db, orgId))
-		.filter(
-			(tedi) =>
-				!acceptingUserId ||
-				(tedi.status === "active" &&
-					(tedi.scope !== "personal" || tedi.ownerUserId === acceptingUserId)),
-		)
-		.map((tedi) => ({
-			id: tedi.id,
-			slug: tedi.slug,
-			name: tedi.name,
-			displayName: tedi.displayName,
-			createdAt: tedi.createdAt,
-			operator:
-				tedi.mcpCapabilityProfile === "org_admin" ||
-				tedi.mcpCapabilityProfile === "platform_admin",
-		}));
+		.filter((tedi) => !acceptingUserId || mayDoTaskFor(tedi, acceptingUserId))
+		.map(ownerCandidate);
 	if (acceptingUserId && wanted) {
 		const assigned = candidates.find((tedi) => tedi.id === wanted);
 		return assigned
