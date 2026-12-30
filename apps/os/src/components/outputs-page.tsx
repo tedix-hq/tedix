@@ -17,10 +17,8 @@ import { MoveToFolderDialog } from "@/components/output-folder-dialog";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import {
 	byArchiveTime,
-	creatorLabel,
 	type FileSort,
 	fileTab,
-	fileType,
 	initialLayout,
 	KIND_FILTERS,
 	type KindFilter,
@@ -49,6 +47,7 @@ import {
 import {
 	activeOutputLibraryQueryOptions,
 	archivedOutputLibraryQueryOptions,
+	fileSearchQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useLibraryApps } from "@/lib/use-library-apps";
@@ -56,7 +55,8 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOutputLibraryMutations } from "@/lib/use-output-library-mutations";
 import { useOutputLibrarySelection } from "@/lib/use-output-library-selection";
 import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
+import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import { useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import {
@@ -73,6 +73,24 @@ const GRID_CLASSES =
 // Bounded on phones like every collection, flat hairline rows from `md`.
 const LIST_CLASSES =
 	"grid-cols-1 border-kumo-hairline md:rounded-none md:border-x-0 [&>li]:min-h-16 [&>li]:border-kumo-hairline [&>li:not(:last-child)]:border-b";
+
+function useFileSearch(
+	status: "active" | "archived",
+	search: string,
+	enabled: boolean,
+) {
+	const result = useInfiniteQuery({
+		...fileSearchQueryOptions(status, search),
+		enabled,
+		retry: false,
+	});
+	// Counts and title priority need every matching page, across all makers.
+	const { hasNextPage, isFetching, isError, fetchNextPage } = result;
+	useEffect(() => {
+		if (enabled && hasNextPage && !isFetching && !isError) void fetchNextPage();
+	}, [enabled, hasNextPage, isFetching, isError, fetchNextPage]);
+	return result;
+}
 
 export function OutputsPage() {
 	useOsFormattingPreferences();
@@ -128,8 +146,10 @@ export function OutputsPage() {
 			: activeOutputLibraryQueryOptions;
 	const maker =
 		typeof scope === "object" ? { id: scope.id, kind: scope.kind } : undefined;
+	const trimmedQuery = query.trim();
+	const serverSearch = searchWords(trimmedQuery).join(" ");
 	const remoteMaker = Boolean(
-		maker && library.data?.truncated && kind !== "app",
+		!serverSearch && maker && library.data?.truncated && kind !== "app",
 	);
 	const makerOutputs = useQuery({
 		...queryOptions({ maker }),
@@ -137,11 +157,6 @@ export function OutputsPage() {
 		retry: false,
 	});
 	const outputs = remoteMaker ? makerOutputs : library;
-	const trimmedQuery = query.trim();
-	const serverSearch =
-		outputs.data?.truncated && kind !== "app" && trimmedQuery.length <= 200
-			? trimmedQuery
-			: "";
 	const [debouncedSearch, setDebouncedSearch] = useState("");
 	useEffect(() => {
 		const timeout = window.setTimeout(
@@ -151,14 +166,18 @@ export function OutputsPage() {
 		return () => window.clearTimeout(timeout);
 	}, [serverSearch]);
 	const searchReady = serverSearch !== "" && serverSearch === debouncedSearch;
-	const remoteSearch = useQuery({
-		...queryOptions({ search: debouncedSearch, maker }),
-		enabled: searchReady,
-		retry: false,
-	});
-	const remoteResults = searchReady ? remoteSearch.data : undefined;
+	const activeSearch = useFileSearch("active", debouncedSearch, searchReady);
+	const archivedSearch = useFileSearch(
+		"archived",
+		debouncedSearch,
+		searchReady && (kind === "archived" || !!archivedOutputs.data),
+	);
+	const remoteSearch = kind === "archived" ? archivedSearch : activeSearch;
 	const searchPending =
-		serverSearch !== "" && (!searchReady || remoteSearch.isPending);
+		serverSearch !== "" &&
+		(!searchReady ||
+			remoteSearch.isPending ||
+			(remoteSearch.hasNextPage && !remoteSearch.isError));
 	const searchFailed = searchReady && remoteSearch.isError;
 	const {
 		rename,
@@ -175,18 +194,6 @@ export function OutputsPage() {
 	} = useOutputLibraryMutations(outputLibraryOptions, archivedLibraryOptions);
 	const fileActionsBusy = selection.busy || archive.isPending || isRestoring;
 	const normalizedQuery = trimmedQuery.toLocaleLowerCase();
-	const matchesSearch = (item: OsOutputLibraryItem) =>
-		[
-			item.output.title,
-			item.workspace?.name ?? "",
-			item.output.folderPath ?? "",
-			creatorLabel(item),
-			item.output.kind,
-			fileType(item).label,
-		]
-			.join(" ")
-			.toLocaleLowerCase()
-			.includes(normalizedQuery);
 	const matchesScope = (item: OsOutputLibraryItem) =>
 		maker
 			? Boolean(item.creatorName) &&
@@ -205,25 +212,29 @@ export function OutputsPage() {
 	);
 	const showApps = !maker && (kind === "all" || kind === "app");
 	const visibleApps = showApps ? appsInScope : [];
-	const allItems = outputs.data?.items ?? [];
-	// Local matches include workspace and creator labels; the server also
-	// matches indexed content and can find files outside the loaded page.
-	const matchesById = new Map(
-		allItems.filter(matchesSearch).map((item) => [item.output.id, item]),
-	);
-	for (const item of remoteResults?.items ?? []) {
-		matchesById.set(item.output.id, item);
-	}
-	const searchResults = [...matchesById.values()];
-	const activeMatches =
-		kind === "archived"
-			? (activeOutputs.data?.items ?? []).filter(matchesSearch)
-			: searchResults;
-	const activeInScope = activeMatches.filter(matchesScope);
-	const archivedMatches =
-		kind === "archived"
-			? searchResults
-			: archivedOutputs.data?.items.filter(matchesSearch);
+	const matches = (
+		result: typeof activeSearch,
+		recent?: OsOutputLibraryItem[],
+	) => {
+		if (!serverSearch) return recent;
+		if (!searchReady) return;
+		if (!result.data) return;
+		const files = new Map<string, OsOutputLibraryItem>();
+		for (const page of result.data.pages)
+			for (const item of page.items) files.set(item.output.id, item);
+		return [...files.values()];
+	};
+	const activeMatches = matches(activeSearch, activeOutputs.data?.items) ?? [];
+	const archivedMatches = matches(archivedSearch, archivedOutputs.data?.items);
+	const currentMatches = remoteMaker
+		? (makerOutputs.data?.items ?? [])
+		: undefined;
+	const searchResults =
+		currentMatches ??
+		(kind === "archived" ? (archivedMatches ?? []) : activeMatches);
+	const activeInScope = (
+		kind === "archived" ? activeMatches : searchResults
+	).filter(matchesScope);
 	const inKind = searchResults.filter(matchesKind);
 	const visibleOutputs = inKind.filter(matchesScope);
 	if (sort === "title")
@@ -233,6 +244,12 @@ export function OutputsPage() {
 			}),
 		);
 	else if (kind === "archived") visibleOutputs.sort(byArchiveTime);
+	if (serverSearch)
+		visibleOutputs.sort(
+			(a, b) =>
+				Number(hasWords(b.output.title, serverSearch)) -
+				Number(hasWords(a.output.title, serverSearch)),
+		);
 	useEffect(() => {
 		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 	}, [kind, normalizedQuery, scope, sort]);
@@ -283,7 +300,9 @@ export function OutputsPage() {
 		KIND_FILTERS.map((filter) => [
 			filter,
 			filter === "archived"
-				? archivedMatches?.filter(matchesScope).length
+				? (kind === "archived" ? searchResults : archivedMatches)?.filter(
+						matchesScope,
+					).length
 				: filter === "all"
 					? activeInScope.length + appsInScope.length
 					: filter === "app"
@@ -293,20 +312,19 @@ export function OutputsPage() {
 	) as Record<KindFilter, number | undefined>;
 	/** The list holds the newest 200 files, so a count from it can be too low. */
 	const truncated = serverSearch
-		? remoteResults?.truncated
+		? searchReady && remoteSearch.hasNextPage
 		: outputs.data?.truncated;
-	const moreThanCounted = (filter: KindFilter) =>
-		filter !== "app" &&
-		Boolean(kindCounts[filter]) &&
-		Boolean(
-			(filter === "archived") === (kind === "archived")
-				? truncated
-				: filter === "archived"
-					? archivedOutputs.data?.truncated
-					: !serverSearch && activeOutputs.data?.truncated,
-		);
+	const moreThanCounted = (filter: KindFilter) => {
+		if (filter === "app" || !kindCounts[filter]) return false;
+		const archived = filter === "archived";
+		if (serverSearch)
+			return (archived ? archivedSearch : activeSearch).hasNextPage;
+		if (archived === (kind === "archived")) return truncated;
+		return (archived ? archivedOutputs : activeOutputs).data?.truncated;
+	};
 	const listedIds = new Set([
 		...(activeOutputs.data?.items ?? []).map(({ output }) => output.id),
+		...activeMatches.map(({ output }) => output.id),
 		...apps.items.map(({ gadget }) => gadget.id),
 	]);
 	const showShared =
@@ -319,9 +337,7 @@ export function OutputsPage() {
 	});
 	const appsInKind = kind === "all" || kind === "app" ? matchingApps : [];
 	const sharingItems = remoteMaker
-		? (library.data?.items ?? []).filter(
-				(item) => matchesSearch(item) && matchesKind(item),
-			)
+		? (library.data?.items ?? []).filter(matchesKind)
 		: inKind;
 	const scopeCounts = {
 		all: sharingItems.length + appsInKind.length,
@@ -466,6 +482,7 @@ export function OutputsPage() {
 								ref={searchInputRef}
 								containerClassName="min-w-40 flex-1 sm:max-w-xs"
 								aria-label="Search files"
+								maxLength={200}
 								value={query}
 								onChange={(event) => {
 									selection.clear();
@@ -757,7 +774,9 @@ export function OutputsPage() {
 				{truncated ? (
 					<Text role="label" tone="secondary" className="text-center">
 						{serverSearch
-							? "More files match. Refine your search to narrow the results."
+							? searchFailed
+								? "Some matching files could not be loaded."
+								: "Loading more matching files…"
 							: "Only the 200 most recently updated files are listed. Search finds the others."}
 					</Text>
 				) : null}

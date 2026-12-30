@@ -85,7 +85,7 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 	const olderFile = file("older", "Last year's budget");
 	library.mockImplementation(({ search }: { search?: string }) => {
 		const matches = [...recentFiles, olderFile].filter(
-			(item) => !search || item.output.title.includes(search),
+			(item) => !search || item.output.title.toLowerCase().includes(search),
 		);
 		return { items: matches.slice(0, 200), truncated: matches.length > 200 };
 	});
@@ -133,12 +133,50 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 		);
 		expect(library.mock.calls.map(([input]) => input)).toEqual([
 			{ status: "active", limit: 200, includeMakers: true },
-			{ status: "active", limit: 200, search: olderFile.output.title },
+			{
+				status: "active",
+				limit: 200,
+				search: olderFile.output.title.toLowerCase(),
+			},
 		]);
 
 		searchFor("");
 		expect(host.textContent).toContain("Recent file 0");
 		expect(host.textContent).not.toContain(olderFile.output.title);
+
+		library.mockImplementation(({ search, before }) => {
+			expect(search).toBe("lighthouse passage");
+			if (before?.outputId === "pdf")
+				return {
+					items: [file("title", "Passage to the Lighthouse")],
+					truncated: false,
+				};
+			return {
+				items: [
+					{
+						...file("doc", "Journal"),
+						match: { index: 2, snippet: "The lighthouse passage was clear." },
+					},
+					{ ...file("pdf", "Chart.pdf"), fileKind: "pdf" },
+				],
+				truncated: true,
+			};
+		});
+		searchFor("Lighthouse passage");
+		await waitFor(() =>
+			expect(host.textContent).toContain("Passage to the Lighthouse"),
+		);
+		expect(host.textContent).toContain("The lighthouse passage was clear.");
+		expect(host.querySelector("[data-file-open]")?.textContent).toBe(
+			"Passage to the Lighthouse",
+		);
+		const pdf = [
+			...host.querySelectorAll<HTMLButtonElement>("[role=tab]"),
+		].find((tab) => tab.textContent?.includes("PDF"));
+		expect(pdf?.textContent).toContain("1");
+		act(() => pdf!.click());
+		expect(host.textContent).toContain("Chart.pdf");
+		expect(host.textContent).not.toContain("Journal");
 	} finally {
 		act(() => root.unmount());
 		client.clear();
@@ -146,13 +184,13 @@ it("finds a file outside the initial 200 and restores the recent list when searc
 });
 
 it("moves search focus to the open file link in list and grid and stays in search otherwise", async () => {
-	library.mockResolvedValue({
-		items: [
-			file("budget", "Quarterly budget"),
-			file("report", "Quarterly report"),
-		],
+	library.mockImplementation(({ search }) => ({
+		items:
+			search === "no such file"
+				? []
+				: [file("budget", "Quarterly budget"), file("report", "Annual report")],
 		truncated: false,
-	});
+	}));
 	permissions.push("os:author");
 	const host = document.body.appendChild(document.createElement("div"));
 	const root = createRoot(host);
@@ -202,6 +240,13 @@ it("moves search focus to the open file link in list and grid and stays in searc
 			act(() => toggle.click());
 			expect(toggle.getAttribute("aria-pressed")).toBe("true");
 			search("Quarterly");
+			await vi.waitFor(async () => {
+				await act(async () => {
+					await new Promise((resolve) => setTimeout(resolve, 0));
+				});
+				expect(host.querySelector("a[href='/outputs/budget']")).not.toBeNull();
+				expect(host.querySelector("a[href='/outputs/report']")).not.toBeNull();
+			});
 			press("ArrowDown");
 			expect(document.activeElement).toBe(
 				host.querySelector("a[href='/outputs/budget']"),
@@ -231,7 +276,12 @@ it("moves search focus to the open file link in list and grid and stays in searc
 		).toBe("false");
 
 		search("No such file");
-		expect(host.textContent).toContain("No matching files");
+		await vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(host.textContent).toContain("No matching files");
+		});
 		press("ArrowDown");
 		press("Enter");
 		expect(document.activeElement).toBe(input);

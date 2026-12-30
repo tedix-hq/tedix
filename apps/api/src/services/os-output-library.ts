@@ -177,6 +177,7 @@ export async function buildOsOutputLibrary(
 		kind?: OsOutputKind;
 		status?: OsOutputStatus;
 		search?: string;
+		before?: ListWorkspaceOutputLibraryOptions["before"];
 		maker?: OsOutputMakerFilter;
 		includeMakers?: boolean;
 		limit: number;
@@ -202,7 +203,7 @@ export async function buildOsOutputLibrary(
 		? await listWorkspaceOutputMakers(db, access, params)
 		: undefined;
 	const pageSize = params.limit + 1;
-	let before: ListWorkspaceOutputLibraryOptions["before"];
+	let before = params.before;
 	do {
 		const indexed = await listWorkspaceOutputLibrary(db, access, {
 			workspaceId: params.workspaceId,
@@ -219,17 +220,14 @@ export async function buildOsOutputLibrary(
 			const { output, revision } = outputLibraryRowsFromIndex(row);
 			const canRead = await params.canReadRevision(revision);
 			let cellLocation = canRead ? row.cellLocation : undefined;
-			if (params.search) {
-				const titleMatch = hasWords(output.title, params.search);
-				if (!canRead && !titleMatch) continue;
-				if (canRead && row.needsCellIndex) {
-					cellLocation = await indexVisibleCells(
-						db,
-						await params.readRevision(output, revision),
-						params.search,
-					);
-					if (!titleMatch && !cellLocation) continue;
-				}
+			if (params.search && !canRead) continue;
+			if (params.search && row.needsCellIndex) {
+				cellLocation = await indexVisibleCells(
+					db,
+					await params.readRevision(output, revision),
+					params.search,
+				);
+				if (!cellLocation && !hasWords(output.title, params.search)) continue;
 			}
 			const fileKind = canRead ? uploadedFileKind(row.uploadedFile) : undefined;
 			items.push({

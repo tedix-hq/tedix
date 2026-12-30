@@ -92,6 +92,35 @@ type LibraryFilters = Pick<
 	"search" | "maker" | "includeMakers"
 >;
 
+type LibraryCursor = ClientInput<
+	typeof osApi.osWorkspaces.outputs.library
+>["before"];
+
+export const fileSearchQueryOptions = (
+	status: "active" | "archived",
+	search: string,
+) =>
+	osQuery.osWorkspaces.outputs.library.infiniteOptions({
+		input: (before: LibraryCursor) => ({
+			status,
+			search,
+			limit: ACTIVE_OUTPUT_LIBRARY_INPUT.limit,
+			before,
+		}),
+		initialPageParam: undefined as LibraryCursor,
+		getNextPageParam: (page, _pages, before) => {
+			const last = page.items.at(-1);
+			// During rollout an older API can ignore the cursor.
+			if (!page.truncated || !last || before?.outputId === last.output.id)
+				return;
+			return {
+				archivedAt: last.archivedAt,
+				updatedAt: last.output.updatedAt,
+				outputId: last.output.id,
+			};
+		},
+	});
+
 export const activeOutputLibraryQueryOptions = (filters?: LibraryFilters) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
 		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, ...filters },

@@ -94,7 +94,7 @@ describe("buildOsOutputLibrary", () => {
 		});
 	});
 
-	it("reveals a body match only to readers of its derived sources", async () => {
+	it("excludes both title and body matches without source access", async () => {
 		const match = { index: 75, snippet: "Context for the lighthouse passage." };
 		mocks.list.mockResolvedValue([
 			{ ...indexRow(), match },
@@ -112,8 +112,7 @@ describe("buildOsOutputLibrary", () => {
 			});
 		expect((await read(true)).items[0]?.match).toEqual(match);
 		const { items } = await read(false);
-		expect(items.map(({ output }) => output.id)).toEqual(["out-2"]);
-		expect(items[0]?.match).toBeUndefined();
+		expect(items).toEqual([]);
 	});
 
 	it("does not reveal a body match or its location without source access", async () => {

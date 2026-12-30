@@ -218,6 +218,19 @@ export function OutputCard(
 				{item.output.title}
 			</Text>
 		);
+	const passage = contentAvailable && item.match && (
+		<Text
+			as="span"
+			role="label"
+			tone="secondary"
+			className="line-clamp-2 wrap-anywhere"
+		>
+			{item.output.kind === "presentation"
+				? `Slide ${item.match.index + 1} · `
+				: null}
+			{item.match.snippet}
+		</Text>
+	);
 	const archived = item.output.status === "archived";
 	if (layout === "list") {
 		return (
@@ -234,6 +247,7 @@ export function OutputCard(
 				    and pushed the row past a phone's edge. */}
 				<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
 					{title}
+					{passage}
 					<Text
 						as="span"
 						role="label"
@@ -295,6 +309,7 @@ export function OutputCard(
 				</IconFrame>
 				<span className="grid min-w-0 gap-0.5">
 					{title}
+					{passage}
 					<Text
 						as="span"
 						tone="secondary"

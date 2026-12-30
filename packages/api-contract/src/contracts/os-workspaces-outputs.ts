@@ -180,6 +180,16 @@ export const outputsContract = oc.router({
 					.describe(
 						"Words in the title, indexed excerpt, or a displayed sheet cell of the current revision, in any order. A matching cell includes its location.",
 					),
+				before: z
+					.object({
+						archivedAt: z.string().max(64).optional(),
+						updatedAt: z.string().min(1).max(64),
+						outputId: z.string().min(1).max(256),
+					})
+					.optional()
+					.describe(
+						"Continue after the last returned file using its archive time, update time and ID.",
+					),
 				limit: listLimitSchema,
 			}),
 		)
