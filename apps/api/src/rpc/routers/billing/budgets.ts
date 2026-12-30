@@ -83,7 +83,11 @@ export const setCreditCapsContract = os.setCreditCaps
 			updatedBy: actor,
 			now,
 		});
-		await refreshCreditWallet(context, organizationId);
+		if (!(await refreshCreditWallet(context, organizationId)))
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message:
+					"Credit limits were saved, but the wallet did not confirm the update. Save again to retry.",
+			});
 		return readBillingCredits(
 			context,
 			organizationId,

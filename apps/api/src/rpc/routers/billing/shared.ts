@@ -256,12 +256,18 @@ export async function refreshCreditWallet(
 	context: BaseContext,
 	organizationId: string,
 	input: WalletRefreshInput = {},
-): Promise<void> {
-	await boundWalletRpc(context.env)
+): Promise<boolean> {
+	const result = await boundWalletRpc(context.env)
 		?.wallet(organizationId, "refresh", input)
 		.catch((error: unknown) =>
 			console.error("[billing] wallet refresh failed", {
 				exception: error instanceof Error ? error.name : typeof error,
 			}),
 		);
+	return (
+		typeof result === "object" &&
+		result !== null &&
+		"refreshed" in result &&
+		result.refreshed === true
+	);
 }

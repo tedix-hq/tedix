@@ -290,7 +290,10 @@ export class BillingWallet {
 		const timing = walletAdmissionTiming("hold", nowMs);
 		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
 		timing.budgets();
+		const version = this.#reads.snapshotVersion;
 		const snapshot = await this.#reads.snapshot(input, nowMs);
+		// Even a cache hit yields to a concurrent cap refresh before admission.
+		if (version !== this.#reads.snapshotVersion) return this.hold(input);
 		timing.snapshot();
 		if (!snapshot?.creditFx)
 			return timing.done({
@@ -419,10 +422,13 @@ export class BillingWallet {
 	): Promise<WalletMemberKeyAdmissionResult> {
 		const nowMs = Date.now();
 		const now = new Date(nowMs).toISOString();
+		const version = this.#reads.snapshotVersion;
 		const snapshot = await this.#reads.snapshot(
 			{ ...input, tediId: null },
 			nowMs,
 		);
+		if (version !== this.#reads.snapshotVersion)
+			return this.admitMemberKey(input);
 		if (!snapshot) return { allowed: false, code: "billing_not_configured" };
 		const { periodStart, memberCap, creditFx } = snapshot;
 		if (!creditPeriodIsOpen(snapshot, now))

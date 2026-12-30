@@ -1094,6 +1094,10 @@ describe("pay-as-you-go and credit cap authority", () => {
 			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
 			defaultMemberCapCredits: null,
 		});
+		const wallet = vi.fn(async (_org: string, route: string) =>
+			route === "refresh" ? { refreshed: true } : undefined,
+		);
+		ctx.env.MCP_SERVICE = { wallet } as never;
 		const c = client(ctx);
 		const manage = (userId: string) => [
 			() => c.setCreditCaps({ memberCaps: [{ userId, monthlyCapCredits: 1 }] }),
@@ -1105,6 +1109,11 @@ describe("pay-as-you-go and credit cap authority", () => {
 				}),
 			() => c.resetCreditUsage({ subjectKind: "member", subjectKey: userId }),
 		];
+		wallet.mockRejectedValueOnce(new Error("wallet unavailable"));
+		await expect(manage("person-0")[0]!()).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(wallet).toHaveBeenCalledWith(organizationId, "refresh", {});
 		for (const run of manage("person-0")) {
 			const { members } = await run();
 			expect(new Set(members.map((member) => member.name)).size).toBe(251);
@@ -1114,7 +1123,7 @@ describe("pay-as-you-go and credit cap authority", () => {
 		}
 		for (const run of [...manage("former"), ...manage("foreign")])
 			await expect(run()).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(creditStorage.setCreditCaps).toHaveBeenCalledOnce();
+		expect(creditStorage.setCreditCaps).toHaveBeenCalledTimes(2);
 		expect(creditStorage.grantMemberCreditTopUp).toHaveBeenCalledOnce();
 		expect(creditStorage.resetCreditSubjectUsage).toHaveBeenCalledOnce();
 	});

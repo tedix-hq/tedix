@@ -413,6 +413,44 @@ describe("billing wallet", () => {
 		).toMatchObject({ allowed: true });
 	});
 
+	it("applies a saved member cap to parallel replies and counts earlier holds", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, ...left(100) });
+		const reply = (key: string, credits = 11) =>
+			wallet.hold({
+				...member(key),
+				holdId: key,
+				idempotencyKey: key,
+				credits,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+		expect(await reply("existing", 8)).toMatchObject({ allowed: true });
+		const burst = (prefix: string) =>
+			Promise.all(Array.from({ length: 5 }, (_, i) => reply(`${prefix}-${i}`)));
+		const racing = burst("racing");
+		// Resume past the budget read, leaving the cached snapshot awaiting admission.
+		await Promise.resolve();
+		getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			...left(100),
+			memberCap: 255,
+			memberUsedCredits: 237,
+		});
+		wallet.refresh();
+		const refused = { allowed: false, code: "credits_set_aside" };
+		expect(await racing).toEqual(Array(5).fill(refused));
+		expect(await burst("after")).toEqual(Array(5).fill(refused));
+		wallet.release({ holdId: "existing" });
+		const results = await burst("released");
+		expect(results.filter((result) => result.allowed)).toHaveLength(1);
+		expect(results.filter((result) => !result.allowed)).toEqual(
+			Array(4).fill(refused),
+		);
+		expect(await reply("too-large", 19)).toMatchObject({
+			allowed: false,
+			code: "member_monthly_credit_cap_reached",
+		});
+	});
+
 	it("admits a tedi's call only when its whole hold fits under the cap", async () => {
 		const capped = (tediCap: number | null) => {
 			getCreditPoolSnapshot.mockResolvedValueOnce({
