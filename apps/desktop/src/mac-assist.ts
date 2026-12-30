@@ -203,10 +203,6 @@ export function createMacAssist(
 		let hiding: Hidden = new Map();
 		let hideableNow: Hidden = new Map();
 		const pictures = macScreen(root);
-		handle("hideable", async () => {
-			hideableNow = await pictures.windows(controller.signal);
-			return [...hideableNow];
-		});
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
 		let teach = false,
@@ -246,6 +242,10 @@ export function createMacAssist(
 				return handler(value);
 			});
 		}
+		handle("hideable", async () => {
+			hideableNow = await pictures.windows(controller.signal);
+			return [...hideableNow];
+		});
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
 			close();
