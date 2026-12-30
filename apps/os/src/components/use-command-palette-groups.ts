@@ -127,6 +127,7 @@ export function useCommandPaletteGroups({
 				(canAccessAdminSection(authority) &&
 					(path !== "/admin/billing" ||
 						authority.permissions.includes("billing:manage"))),
+			searchQuery,
 		);
 		const openWorkspaceItem = (
 			workspaceId: string,

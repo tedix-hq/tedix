@@ -1,4 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { pacingAnchor } from "@/components/subscription-pacing-search";
 import type { SetRoutingModeInput } from "@tedix/api-contract/schemas/routing-mode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import {
@@ -38,8 +41,33 @@ export function RoutingModeApp() {
 			cache.setQueryData(osQuery.routingMode.get.queryKey({ input: {} }), data),
 	});
 	const data = state.data;
+	const pacingVisit = useLocation({
+		select: (location) =>
+			location.hash === pacingAnchor
+				? (location.state.__TSR_key ?? pacingAnchor)
+				: undefined,
+	});
+	const navigate = useNavigate();
+	const [tab, setTab] = useState("rules");
+	const pacing = useRef<HTMLElement>(null);
+	const ready = Boolean(data);
+	useEffect(() => {
+		if (!pacingVisit || !ready) return;
+		const frame = requestAnimationFrame(() => {
+			pacing.current?.focus({ preventScroll: true });
+			pacing.current?.scrollIntoView({ block: "start" });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [pacingVisit, ready]);
 	return (
-		<Tabs defaultValue="rules" className="gap-tedix-section">
+		<Tabs
+			value={pacingVisit ? "preferences" : tab}
+			onValueChange={(value) => {
+				setTab(String(value));
+				if (pacingVisit) void navigate({ hash: "", replace: true });
+			}}
+			className="gap-tedix-section"
+		>
 			<RunnersNowBlock />
 			<TabsList aria-label="Routing sections" variant="line">
 				<TabsTrigger value="rules">Rules</TabsTrigger>
@@ -71,12 +99,20 @@ export function RoutingModeApp() {
 									</AlertDescription>
 								</Alert>
 							)}
+							<section
+								id={pacingAnchor}
+								ref={pacing}
+								tabIndex={-1}
+								aria-label="Subscription pacing preferences"
+								className="scroll-mt-4"
+							>
+								<RunnerPolicyPanel canEdit={data.canEdit} section="pacing" />
+							</section>
 							<ModeSection
 								data={data}
 								busy={change.isPending}
 								onChange={(input) => change.mutate(input)}
 							/>
-							<RunnerPolicyPanel canEdit={data.canEdit} section="pacing" />
 							<RoutingProfilePanel />
 							<PinsSection
 								data={data}

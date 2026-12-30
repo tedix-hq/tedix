@@ -7,6 +7,7 @@ const browser = await chromium.launch();
 try {
 	const page = await browser.newPage({
 		viewport: { width: 1280, height: 920 },
+		hasTouch: true,
 	});
 	let owner = true;
 	await page.route("**/api/rpc/dispatcherHealth/list", async (route) => {
@@ -61,6 +62,19 @@ try {
 		);
 	};
 	const section = page.locator('[aria-label="Subscription pacing"]');
+	const checkJump = async () => {
+		await page.waitForURL("**/account/settings/routing#subscription-pacing");
+		await section.waitFor();
+		await page.locator("#subscription-pacing:focus").waitFor();
+		assert.ok(
+			await section.evaluate((el) => {
+				const rect = el.getBoundingClientRect();
+				return (
+					rect.top >= 0 && rect.top < innerHeight && rect.right <= innerWidth
+				);
+			}),
+		);
+	};
 	const field = section.getByRole("spinbutton", {
 		name: "Weekly starting reserve (%)",
 	});
@@ -91,6 +105,25 @@ try {
 		assert.ok(response.ok());
 	};
 	await write(initial.current?.revision ?? 0);
+	await page.goto(`${server.origin}/account/settings/routing`);
+	const rules = page.getByRole("tab", { name: "Rules", selected: true });
+	await rules.waitFor();
+	await page.keyboard.press("Control+k");
+	const palette = page.getByRole("dialog", { name: "Quick search" });
+	await palette.getByRole("combobox").fill("ChatGPT reserve");
+	await palette.getByRole("option", { name: /Subscription pacing/ }).waitFor();
+	await page.keyboard.press("Enter");
+	await checkJump();
+	await page.goBack();
+	await rules.waitFor();
+	await page.goto(
+		`${server.origin}/account/settings/routing#subscription-pacing`,
+	);
+	await page.reload();
+	await checkJump();
+	await page.getByRole("tab", { name: "Rules" }).click();
+	await rules.waitFor();
+	assert.equal(new URL(page.url()).hash, "");
 	await open();
 	assert.equal(await field.inputValue(), "18");
 	await field.fill("101");
@@ -116,7 +149,16 @@ try {
 	await cancel.click();
 	assert.equal(await field.inputValue(), "14");
 	owner = false;
-	await open();
+	await page.goto(`${server.origin}/account/settings/routing`);
+	await rules.waitFor();
+	await page.locator("[data-settings-menu]").tap();
+	const search = page.getByLabel("Search settings");
+	await search.fill("weekly limits");
+	const result = page.getByRole("link", { name: "Subscription pacing" });
+	await result.waitFor();
+	await search.fill("Codex pacing");
+	await result.tap();
+	await checkJump();
 	await section.getByText(/Only an organization owner/).waitFor();
 	assert.equal(await section.locator("input,button").count(), 0);
 	assert.deepEqual((await read()).current.policy, policy);

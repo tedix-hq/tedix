@@ -15,6 +15,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
+import { findPacingSetting } from "@/components/subscription-pacing-search";
 import type {
 	PaletteCommand,
 	PaletteCreateKind,
@@ -45,6 +46,7 @@ export function pageCommands(
 	pathname: string,
 	onMac = false,
 	canOpen: (path: string) => boolean = () => true,
+	query = "",
 ): PaletteCommand[] {
 	const params = matchOsPage(pathname)?.params ?? {};
 	const commands = OS_PAGES.flatMap((page): PaletteCommand[] => {
@@ -78,6 +80,17 @@ export function pageCommands(
 			},
 		];
 	});
+	const pacing = findPacingSetting(query);
+	if (pacing && canOpen(settingsPagePath("routing"))) {
+		commands.push({
+			id: "page-settings-subscription-pacing",
+			title: pacing.label,
+			description: pacing.context,
+			searchContext: pacing.aliases,
+			icon: pacing.icon,
+			run: () => open(pacing.path),
+		});
+	}
 	for (const section of [
 		"notifications",
 		"memory",

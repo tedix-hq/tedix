@@ -27,6 +27,7 @@ import {
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
+import { findPacingSetting } from "@/components/subscription-pacing-search";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { PageLane } from "@/components/kumo/page";
 import {
@@ -263,6 +264,8 @@ function SettingsNavigation({
 				),
 			}))
 		: groups;
+	const pacing = !pending && findPacingSetting(search);
+	if (pacing) visibleGroups.unshift({ label: pacing.context, items: [pacing] });
 	const itemCount = visibleGroups.flatMap((group) => group.items).length;
 	useEffect(() => {
 		if (previousPathname.current !== pathname && isMobile) setOpenMobile(false);
@@ -321,6 +324,9 @@ function SettingsNavigation({
 													item.path === activePath ? "" : undefined
 												}
 												href={item.path}
+												onClick={() => {
+													if (isMobile) setOpenMobile(false);
+												}}
 												icon={item.icon}
 											>
 												{item.label}
