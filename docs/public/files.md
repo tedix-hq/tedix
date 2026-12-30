@@ -145,6 +145,10 @@ in the next Word download, including links in tables and lists. Links to
 places in the file or to unsupported addresses, such as local files, come
 across as plain text. Tedix tells you how many of these links it leaves out.
 
+Text hidden in Word and shapes hidden in PowerPoint stay out of the preview and
+the copy. The uploaded file still has them. Text from a Word text box follows
+the paragraph next to it.
+
 Before you make a copy, Tedix lists what it leaves out, such as some charts
 or Word table merges. Open comments from a Word review come along where
 Tedix can match them to the text.

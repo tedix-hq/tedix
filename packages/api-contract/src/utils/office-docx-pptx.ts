@@ -45,6 +45,7 @@ import {
 	xmlText,
 	type XmlElement,
 } from "./office-xml";
+import { visibleSlide, visibleWord } from "./office-visible";
 import type { ZipReader } from "./office-zip";
 
 function paragraphText(
@@ -463,10 +464,13 @@ async function wordParts(
 	return parts;
 }
 
-function wordFootnotes(xml: string | null) {
+function wordFootnotes(xml: string | null, styles: XmlElement) {
 	const notes = new Map<string, string>();
 	if (!xml) return notes;
-	const root = firstChild(projectWordRevisions(parseXml(xml)), "footnotes");
+	const root = firstChild(
+		projectWordRevisions(visibleWord(parseXml(xml), styles).visible),
+		"footnotes",
+	);
 	if (!root) return notes;
 	for (const note of childElements(root, "footnote")) {
 		const id = attr(note, "id");
@@ -625,7 +629,6 @@ export async function readDocx(
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
 	const source = firstDescendant(parseXml(xml), "body");
-	const body = source && reviewWordChanges ? plainMoves(source) : source;
 	const relationsXml = await zip.text("word/_rels/document.xml.rels");
 	const rels = relationships(relationsXml, "word/");
 	const targets = wordLinkTargets(includeFormatting ? relationsXml : null);
@@ -633,6 +636,9 @@ export async function readDocx(
 		[...rels.values()].find((rel) => rel.type.endsWith(`/${type}`))?.target ??
 		`word/${type}.xml`;
 	const styles = parseXml((await zip.text(part("styles"))) ?? "");
+	const shown = source && visibleWord(source, styles);
+	const body =
+		shown && reviewWordChanges ? plainMoves(shown.visible) : shown?.visible;
 	const headings = headingStyles(styles);
 	const captions = captionStyles(styles);
 	const sizes = styleSizes(styles);
@@ -649,6 +655,7 @@ export async function readDocx(
 		: undefined;
 	const footnotes = wordFootnotes(
 		forEditableCopy ? await zip.text(part("footnotes")) : null,
+		styles,
 	);
 	const { listItems, linkLosses, ...proposed } = await wordBlocks(
 		body && projectWordRevisions(body),
@@ -710,6 +717,8 @@ export async function readDocx(
 					...wordLosses(body, footer?.recoveredHeader),
 					...footer?.losses,
 					...(tracked?.linkLosses ?? linkLosses),
+					hidden: shown?.hidden ?? 0,
+					textBoxes: shown?.textBoxes ?? 0,
 					listItems: Math.max(listItems, previous?.listItems ?? 0),
 					pictures: Math.max(
 						proposedPictures?.omitted ?? 0,
@@ -1123,7 +1132,9 @@ async function readSlideBrand(
 	const masterPath =
 		masterId && rels.get(relationshipId(masterId) ?? "")?.target;
 	if (!masterPath) return undefined;
-	const master = parseXml((await zip.text(masterPath)) ?? "");
+	const master = visibleSlide(
+		parseXml((await zip.text(masterPath)) ?? ""),
+	).visible;
 	const masterRels = relationships(
 		await zip.text(relsPath(masterPath)),
 		folder(masterPath),
@@ -1282,6 +1293,7 @@ export async function readPptx(
 	);
 	const slides: OfficeSlide[] = [];
 	const losses = {
+		hidden: 0,
 		charts: 0,
 		tables: 0,
 		mergedRanges: 0,
@@ -1306,7 +1318,8 @@ export async function readPptx(
 		if (!part || xml === null) continue;
 		let title = "";
 		const text: string[] = [];
-		const tree = parseXml(xml);
+		const { visible: tree, hidden } = visibleSlide(parseXml(xml));
+		losses.hidden += hidden;
 		const slideNode = firstChild(tree, "sld");
 		if (!slides.length && slideNode)
 			firstShowsMaster = !/^(0|false)$/.test(

@@ -1404,6 +1404,43 @@ describe("xlsx export", () => {
 });
 
 describe("document rich formatting and images", () => {
+	it("leaves hidden Word text out and reads a text box once", async () => {
+		const run = (text: string, properties = "") =>
+			`<w:r><w:rPr>${properties}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+		const box = `<w:txbxContent><w:p>${run("Call us") + run("Secret box", "<w:vanish/>")}</w:p></w:txbxContent>`;
+		const word = await createZip([
+			xmlPart(
+				"word/document.xml",
+				`<w:document xmlns:w="${WORD_NS}"><w:body>
+				<w:p>${run("Price ") + run("Secret margin", "<w:vanish/>") + run("100", '<w:vanish w:val="0"/><w:b/>')}<w:r><mc:AlternateContent><mc:Choice><w:drawing><wp:anchor>${box}</wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:pict>${box}</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>
+				<w:p><w:pPr><w:pStyle w:val="NoteChild"/></w:pPr>${run("Secret note") + run("Shown note", '<w:vanish w:val="false"/>')}</w:p>
+				<w:p>${run("Secret word", '<w:rStyle w:val="Quiet"/>')}</w:p>
+				<w:tbl><w:tr><w:tc><w:p>${run("Row")}</w:p></w:tc></w:tr><w:tr><w:trPr><w:hidden/></w:trPr><w:tc><w:p>${run("Secret row")}</w:p></w:tc></w:tr></w:tbl>
+			</w:body></w:document>`,
+			),
+			xmlPart(
+				"word/styles.xml",
+				`<w:styles xmlns:w="${WORD_NS}">
+				<w:style w:type="paragraph" w:styleId="Note"><w:rPr><w:vanish/></w:rPr></w:style>
+				<w:style w:type="paragraph" w:styleId="NoteChild"><w:basedOn w:val="Note"/></w:style>
+				<w:style w:type="character" w:styleId="Quiet"><w:rPr><w:vanish/></w:rPr></w:style>
+			</w:styles>`,
+			),
+		]);
+		for (const forEditableCopy of [false, true]) {
+			const read = await readOfficeFile(word, "docx", { forEditableCopy });
+			if (read.kind !== "document") throw new Error("Expected a document");
+			expect(JSON.stringify(read)).not.toContain("Secret");
+			expect(
+				read.blocks.map((block) =>
+					block.type === "table" ? block.rows : block.text,
+				),
+			).toEqual(["Price 100", "Call us", "Shown note", [["Row"]]]);
+			if (forEditableCopy)
+				expect(read.copyLosses).toMatchObject({ hidden: 4, textBoxes: 1 });
+		}
+	});
+
 	it("keeps Word List Number styles editable and preserves numbering across Word export", async () => {
 		const paragraph = (text: string, properties = "", bold = false) =>
 			`<w:p><w:pPr>${properties}</w:pPr><w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r></w:p>`;

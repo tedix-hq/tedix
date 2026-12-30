@@ -186,6 +186,9 @@ export type OfficeFileContent = {
 	copyLosses?: Partial<
 		Record<
 			| "comments"
+			/** Places with hidden text in Word, or hidden shapes on slides. */
+			| "hidden"
+			| "textBoxes"
 			| "endnotes"
 			| "insertions"
 			| "deletions"

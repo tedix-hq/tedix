@@ -60,6 +60,16 @@ function copyNotice(
 		count(loss.backgrounds, "slide background"),
 	);
 	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (loss.hidden)
+		messages.push(
+			content.kind === "slides"
+				? `The copy leaves out ${count(loss.hidden, "hidden shape")}. The uploaded file still has ${loss.hidden === 1 ? "it" : "them"}.`
+				: `The copy leaves out hidden text in ${count(loss.hidden, "place")}. The uploaded file still has it.`,
+		);
+	if (loss.textBoxes)
+		messages.push(
+			`Text from ${loss.textBoxes === 1 ? "1 text box" : `${formatCount(loss.textBoxes)} text boxes`} follows the paragraph next to it.`,
+		);
 	if (loss.pageTotals)
 		messages.push("The copy leaves out the total page count.");
 	if (loss.firstPageFooter)
