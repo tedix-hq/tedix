@@ -1,4 +1,9 @@
-import { envCallAsScript, moduleForSmallModel } from "./prompt-small-model";
+import {
+	envCallAsScript,
+	moduleForSmallModel,
+	withTurnNotes,
+} from "./prompt-small-model";
+import { toolResult, WAITS_ON_CARD } from "./turn-tool-results";
 import { describe, expect, mock, test } from "bun:test";
 import type {
 	MemoryEntry,
@@ -88,6 +93,10 @@ describe("prompt", () => {
 		expect(moduleForSmallModel(steps)).toContain(steps);
 		const whole = "export default async (env) => 1;";
 		expect(moduleForSmallModel(whole)).toBe(whole);
+		const create = (end: string) =>
+			`export default async (env) => { return await env.outputs.create({ title: "A) list", content: { kind: "document", blocks: [{ type: "list", items: ["Map"${end}; }`;
+		expect(moduleForSmallModel(create("] }] })"))).toBe(create("] }] }})"));
+		expect(moduleForSmallModel(create("] }] } })"))).toBe(create("] }] } })"));
 		const named = (name: string, args = {}) =>
 			envCallAsScript({ type: "toolCall", id: "1", name, arguments: args });
 		expect(named("env.outputs.list()")).toMatchObject({
@@ -99,6 +108,26 @@ describe("prompt", () => {
 		expect(named("env.work.get);evil(", {})).toMatchObject({
 			name: "env.work.get);evil(",
 		});
+	});
+
+	test("a small model hears from the newest result whether a change waits or is missing", () => {
+		const last = (text: string) =>
+			JSON.stringify(
+				withTurnNotes(
+					[
+						{ role: "user", content: "Make a sheet", timestamp: 0 },
+						toolResult(
+							{ type: "toolCall", id: "1", name: "run_code", arguments: {} },
+							text,
+							false,
+							0,
+						),
+					],
+					{ currentTime: "Now", chatOnly: false },
+				).at(-1),
+			);
+		expect(last("return value: []")).toContain("call run_code again");
+		expect(last(`${WAITS_ON_CARD} New sheet`)).toContain("not made or changed");
 	});
 
 	test("the person's own time is stated, and an unknown zone is never quoted", () => {

@@ -6,6 +6,9 @@ export const MAX_TOOL_RESULT_CHARS = 32 * 1024;
 /** The most characters of a step's code or result that go to the chat. */
 export const STEP_DETAIL_CHARS = 4_000;
 
+/** Said after a script for each change that is staged and not decided. */
+export const WAITS_ON_CARD = "Waits on the review card, not applied:";
+
 export function stepDetail(text: string): string {
 	return text.length > STEP_DETAIL_CHARS
 		? `${text.slice(0, STEP_DETAIL_CHARS)}\n… ${text.length - STEP_DETAIL_CHARS} more characters not shown`

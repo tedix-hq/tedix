@@ -13,13 +13,11 @@ import {
 	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import {
-	documentFields,
-	withDocumentLook,
-} from "@tedix/api-contract/utils/os-document-template";
+import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import type { BindingDeps } from "../bindings";
 import type { OutputDetail, OutputSummary } from "../data-port";
+import { readSavedFiles } from "../saved-files";
 import { fileActionDestroy, fileActionWrite } from "../file-actions";
 import {
 	FILE_TEXT_PART_CHARS,
@@ -362,30 +360,12 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		return look;
 	};
 	const documents = {
-		listSaved: async () => {
-			const saved = (
-				await data.listOutputs({ kind: "document", status: "active" })
-			).filter((file) => file.savedAs);
-			const named = ({ id, title }: OutputSummary) => ({ id, title });
-			return {
-				// Said here because a small model reports the file as made after
-				// this read, which is the last thing before its answer.
-				next: "Nothing is made yet. Make the file now in another run_code: env.outputs.duplicate for a template of this kind, otherwise env.outputs.create with lookOutputId.",
-				looks: saved.filter(({ savedAs }) => savedAs === "look").map(named),
-				templates: await Promise.all(
-					saved
-						.filter(({ savedAs }) => savedAs === "template")
-						.map(async (file) => {
-							const content = (await data.getOutput(file.id))?.content;
-							return {
-								...named(file),
-								fields:
-									content?.kind === "document" ? documentFields(content) : [],
-							};
-						}),
-				),
-			};
-		},
+		listSaved: async () => ({
+			// Said here because a small model reports the file as made after
+			// this read, which is the last thing before its answer.
+			next: "Nothing is made yet. Make the file now in another run_code: env.outputs.duplicate for a template of this kind, otherwise env.outputs.create with lookOutputId.",
+			...(await readSavedFiles(data)),
+		}),
 		read: async (input: { outputId: string }) =>
 			withFileText(await readDocument(input)),
 		replace: async (input: {

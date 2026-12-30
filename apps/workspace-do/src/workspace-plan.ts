@@ -1,3 +1,4 @@
+import { readSavedFiles } from "./saved-files";
 import { chatWithoutMemory } from "./chat-without-memory";
 import {
 	CHAT_LESSON_PREFIX,
@@ -108,7 +109,10 @@ interface WorkspacePlanHost {
 		scope: WorkspaceScope,
 		actorKind: ActorKind,
 		turn?: { conversationId: string; turnId: string },
-	) => Pick<TenantDataPort, "workspace" | "getOutput" | "listResources">;
+	) => Pick<
+		TenantDataPort,
+		"workspace" | "getOutput" | "listOutputs" | "listResources"
+	>;
 	readonly staged: Pick<StagedChanges, "decided" | "get">;
 	readonly modelCatalogEntries: () => readonly ModelCatalogEntry[] | undefined;
 	readonly guestProfile: (
@@ -441,6 +445,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			localFolder,
 			{ history, otherReplyAuthors, outcomeOffsets },
 			policy,
+			savedFiles,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -514,6 +519,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				host.store.get<string[]>(`create-origins:${turnId}`),
 			),
 			host.turnPolicy(scope, turnId),
+			// Small models are told the templates; asked to look, they guessed.
+			abilities && !chatOnly ? readSavedFiles(data).catch(() => null) : null,
 		]);
 		if (
 			!canReadPrivateMemoryChat(
@@ -554,6 +561,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 								: null,
 						localFolder,
 						smallModel: chatOnly ? "chat_only" : abilities !== null,
+						savedFiles,
 						readOnly: policy.mode === "read_only",
 						priorities,
 						parentChat,

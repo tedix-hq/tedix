@@ -1,3 +1,4 @@
+import { WAITS_ON_CARD } from "./turn-tool-results";
 import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWorkspaceBillingReads } from "./workspace-billing-reads";
@@ -302,14 +303,20 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			...(paused
 				? { waitsFor: open.map(({ approval_id }) => approval_id) }
 				: {
-						// Decided while the script ran, which ended without reading it.
-						unread: open
-							.filter(({ status }) => status !== "held")
-							.map(({ tool, result }) =>
-								`Decided while this script ran: ${tool}: ${result ?? unknownActionResult}`.slice(
-									0,
-									2_000,
-								),
+						// What the script's own result may leave out: changes that wait on
+						// the review card, and decisions made while it ran.
+						unread: this.svc.staged
+							.pendingOfTurn(turnId)
+							.map(({ title }) => `${WAITS_ON_CARD} ${title}`)
+							.concat(
+								open
+									.filter(({ status }) => status !== "held")
+									.map(({ tool, result }) =>
+										`Decided while this script ran: ${tool}: ${result ?? unknownActionResult}`.slice(
+											0,
+											2_000,
+										),
+									),
 							),
 					}),
 			files: await Promise.all(run.files.map((read) => read())),

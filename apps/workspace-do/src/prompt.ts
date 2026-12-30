@@ -30,6 +30,8 @@ import { BINDING_NAMES } from "./binding-names";
 import {
 	CHAT_ONLY_RULES,
 	FOLDER_CALLS,
+	type SavedFiles,
+	savedFilesRule,
 	smallModelRules,
 } from "./prompt-small-model";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
@@ -178,6 +180,8 @@ export interface DynamicPromptInput {
 	/** A model on the person's own computer answers: say only what it needs. */
 	/** "chat_only": a model on this computer that cannot call tools. */
 	smallModel?: boolean | "chat_only";
+	/** Templates and looks of the workspace, told to a small model only. */
+	savedFiles?: SavedFiles | null;
 	/** The person picked Read only for this chat. */
 	readOnly?: boolean;
 	/** The sender's own priorities; absent when no person sent the message. */
@@ -600,6 +604,13 @@ export function buildSystemPrompt(
 					? CHAT_ONLY_RULES
 					: smallModelRules(Boolean(input.tediPrompt))
 				: staticPromptPrefix(Boolean(input.tediPrompt)),
+		},
+		{
+			name: "saved_files",
+			text:
+				input.smallModel === true && input.savedFiles
+					? savedFilesRule(input.savedFiles)
+					: "",
 		},
 		...dynamicPromptParts(input),
 	];

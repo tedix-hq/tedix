@@ -29,7 +29,7 @@ export interface CodeRunEffects {
 	unknownCalls?: SandboxRunResult["unknownCalls"];
 	/** Approvals a paused script waits for. */
 	waitsFor?: string[];
-	/** Decisions the script never read. */
+	/** Waiting changes and decisions that its result may not show. */
 	unread?: string[];
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];

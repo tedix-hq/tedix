@@ -58,6 +58,14 @@ export class StagedChanges {
 		);
 	}
 
+	/** What one turn staged and the person has not decided on yet. */
+	pendingOfTurn(turnId: string): StagedRow[] {
+		return this.storage.exec<StagedRow>(
+			`${SELECT} WHERE a.turn_id = ? AND a.status = 'pending' ORDER BY s.rowid ASC`,
+			turnId,
+		);
+	}
+
 	/** The conversation's latest staged changes that no longer wait, oldest first. */
 	decided(conversationId: string, limit: number): StagedRow[] {
 		return this.storage
