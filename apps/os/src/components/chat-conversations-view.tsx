@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import {
 	lazy,
 	Suspense,
@@ -60,6 +60,9 @@ const ignoreConversations = () => {};
 export function ChatConversations() {
 	const navigate = useNavigate();
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });
+	const profileDraftKey = useLocation({
+		select: (location) => (search.tedi ? location.state.__TSR_key : undefined),
+	});
 	const activeConversationId = search.conversation ?? null;
 	const identity = useContext(OsIdentityContext);
 	const access = useOsOperationalContext();
@@ -175,6 +178,7 @@ export function ChatConversations() {
 	);
 	const account =
 		identity?.subject || personalWorkspace?.ownerUserId || temporaryAccount;
+	const draftScope = `chat:${JSON.stringify([account, tediWorkspaceId])}`;
 	const carriedFrom =
 		activeConversationId === null && search.answer ? search.from : undefined;
 	const carried =
@@ -438,17 +442,23 @@ export function ChatConversations() {
 									key={draftInstance}
 									workspaceId={tediWorkspaceId}
 									defaultWorkspace={personalWorkspace}
-									draftScope={`chat:${JSON.stringify([account, tediWorkspaceId])}`}
+									draftScope={
+										search.tedi
+											? `${draftScope}:profile:${search.tedi}:${profileDraftKey ?? temporaryAccount}`
+											: draftScope
+									}
 									carried={carried}
 									draftSkill={search.draftSkill}
 									prompt={search.prompt}
 									briefRecipient={
-										carried
-											? carriedAnswerRecipient(search.recipient)
-											: activeConversationId === null &&
-												  briefDraft?.workspaceId === tediWorkspaceId
-												? briefDraft.recipient
-												: undefined
+										search.tedi
+											? { tediId: search.tedi, fromProfile: true }
+											: carried
+												? carriedAnswerRecipient(search.recipient)
+												: activeConversationId === null &&
+													  briefDraft?.workspaceId === tediWorkspaceId
+													? briefDraft.recipient
+													: undefined
 									}
 									onChooseWorkspace={(id) => selectTopic(id, false)}
 									autoFocusComposer={!keepDirectoryFocus && !mobileListOpen}

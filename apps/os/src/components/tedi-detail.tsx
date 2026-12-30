@@ -56,6 +56,9 @@ import { KumoTabs } from "@/components/kumo/tabs";
 import { TediAvatar } from "@/components/tedi-avatar";
 import { TediLastActive } from "@/components/tedi-last-active";
 import { TediStatusBadge } from "@/components/tedi-status-badge";
+import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
+import { useContext } from "react";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -142,6 +145,12 @@ export function TediDetailPage() {
 	});
 	const activeVersion = activeHarness?.version;
 	useOsFormattingPreferences();
+	const identity = useContext(OsIdentityContext);
+	const permissions = useOsOperationalContext().data?.authority.permissions;
+	const canChat =
+		tedi &&
+		permissions?.includes("os:author") &&
+		mayPickWorkspaceTedi(tedi, identity?.subject);
 
 	const copyId = async () => {
 		if (await copyText(tediId)) toast.success("Tedi ID copied");
@@ -198,12 +207,19 @@ export function TediDetailPage() {
 			}
 			actions={
 				tedi ? (
-					<Button
-						variant="outline"
-						render={<Link to="/team/$tediId/settings" params={{ tediId }} />}
-					>
-						Edit settings
-					</Button>
+					<>
+						{canChat ? (
+							<Button render={<Link to="/chat" search={{ tedi: tedi.id }} />}>
+								Chat
+							</Button>
+						) : null}
+						<Button
+							variant="outline"
+							render={<Link to="/team/$tediId/settings" params={{ tediId }} />}
+						>
+							Edit settings
+						</Button>
+					</>
 				) : null
 			}
 			menuLabel="More tedi actions"

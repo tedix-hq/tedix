@@ -206,6 +206,8 @@ export type ChatSearch = CarriedAnswerSearch & {
 	details?: string;
 	branch?: string;
 	draftSkill?: true;
+	/** Recipient of a fresh chat opened from a Team profile. */
+	tedi?: string;
 	/** A prompt link: a message written into a new chat and not sent. */
 	prompt?: string;
 };
@@ -250,6 +252,10 @@ export function validateChatSearch(
 		: undefined;
 	const details = optionalRunIdSearchParam(search.details);
 	const workspace = optionalUuidSearchParam(search.workspace);
+	const tedi =
+		!conversation && !workspace && !answer && !prompt && !search.draftSkill
+			? optionalUuidSearchParam(search.tedi)
+			: undefined;
 	const branch = details ? optionalRunIdSearchParam(search.branch) : undefined;
 	const message = conversation
 		? optionalRunIdSearchParam(search.message)
@@ -262,6 +268,7 @@ export function validateChatSearch(
 		...(branch ? { branch } : {}),
 		...(from && answer ? { from, answer } : {}),
 		...(recipient ? { recipient } : {}),
+		...(tedi ? { tedi } : {}),
 		...(!conversation && !answer && prompt ? { prompt } : {}),
 		...(!conversation && !answer && search.draftSkill === true
 			? { draftSkill: true }

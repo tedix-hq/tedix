@@ -372,6 +372,54 @@ const support = {
 	defaultTediId: helper.id,
 };
 
+it("opens a blank profile chat for a member and blocks a tedi that becomes unavailable", async () => {
+	onlineManager.setOnline(false);
+	onTestFinished(() => onlineManager.setOnline(true));
+	const draft = fakeWorkspaceChatClient(null);
+	createChatClient.mockReturnValue(draft.client);
+	const cache = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	cache.setQueryData<unknown>(operationalContextQueryOptions().queryKey, {
+		authority: { permissions: ["os:read", "os:author"] },
+	});
+	cache.setQueryData<unknown>(
+		osQuery.osWorkspaces.workspaces.personal.queryKey({
+			input: { create: false, defaultChats: true },
+		}),
+		{
+			workspace: {
+				...support,
+				name: "Chats",
+				visibility: "private",
+				ownerUserId: "person",
+			},
+		},
+	);
+	cache.setQueryData<unknown>(userPreferencesQueryOptions().queryKey, {
+		preferences: { conversationTediId: helper.id },
+	});
+	cache.setQueryData<unknown>(tediDetailQueryOptions(lead.id).queryKey, lead);
+	const { host, router } = await mountChat(cache, `/chat?tedi=${lead.id}`);
+
+	expect(router.state.location.search).toEqual({ tedi: lead.id });
+	expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
+	expect(host.querySelector("textarea")?.value).toBe("");
+	expect(sendButton(host).disabled).toBe(true);
+
+	await act(async () => {
+		cache.setQueryData<unknown>(tediDetailQueryOptions(lead.id).queryKey, {
+			...lead,
+			status: "paused",
+		});
+	});
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("This tedi is unavailable for chat."),
+	);
+	expect(host.querySelector("textarea")).toBeNull();
+	expect(draft.calls.filter(([name]) => name === "sendTurn")).toEqual([]);
+});
+
 async function mountTopics(path: string, preference?: string | null) {
 	// The test controls when the reads settle by setting their query data.
 	onlineManager.setOnline(false);

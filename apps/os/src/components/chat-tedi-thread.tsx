@@ -86,7 +86,7 @@ export function ChatTediThread({
 	/** The workspace's own conversation id; null before the first message. */
 	conversationId: string | null;
 	searchMessageId?: string;
-	briefRecipient?: { tediId: string | null | undefined };
+	briefRecipient?: { tediId: string | null | undefined; fromProfile?: true };
 	onOpenList: () => void;
 	onLeftDeletedChat: () => void;
 	onStartSideChat?: StartSideChat;
@@ -220,6 +220,16 @@ export function ChatTediThread({
 			: loadingRecipient
 				? "Loading recipient…"
 				: "Workspace agent");
+	if (briefRecipient?.fromProfile && recipientUnavailable) {
+		return (
+			<Alert
+				className="workspace-chat-notice"
+				role="status"
+				variant="warning"
+				description="This tedi is unavailable for chat."
+			/>
+		);
+	}
 	return (
 		<div
 			className="chat-tedi-thread"
