@@ -574,12 +574,23 @@ export function workspaceChatBindingDeps(
 									input: WorkspaceChatAttentionInput,
 								): Promise<unknown>;
 							};
-							return api.workspaceChatAttention({
+							const result = await api.workspaceChatAttention({
 								organizationId: scope.organizationId,
 								workspaceId: scope.workspaceId,
 								senderSubject: accountActor.id,
 								action,
 							});
+							if (
+								action.type === "test_notification" &&
+								result &&
+								typeof result === "object" &&
+								"status" in result &&
+								result.status === "push_disabled"
+							)
+								throw new CallNotApplied(
+									"Push notifications are not configured for this installation. No test notification was sent.",
+								);
+							return result;
 						},
 						async groups() {
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))

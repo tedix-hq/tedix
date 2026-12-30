@@ -9,6 +9,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { webPushKeys } from "../../services/web-push";
 import { createContext } from "../context";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { webPushRouter } from "./web-push";
@@ -113,6 +114,7 @@ export async function workspaceChatAttention(
 			};
 		}
 		case "test_notification":
+			if (!webPushKeys(env)) return { status: "push_disabled" as const };
 			return push.sendTest({});
 		case "mute": {
 			const { preferences } = await push.getStatus({});

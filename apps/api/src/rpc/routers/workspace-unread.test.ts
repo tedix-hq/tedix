@@ -753,6 +753,9 @@ describe("workspace unread API", () => {
 				),
 			).rejects.toThrow("not found");
 
+		await expect(call({ type: "test_notification" })).resolves.toEqual({
+			status: "push_disabled",
+		});
 		await call({ type: "mute", workspaceId: WS, muted: true, hours: 1 });
 		await call({ type: "mute", muted: true });
 		expect(await call({ type: "settings" })).toMatchObject({
