@@ -1,9 +1,30 @@
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 export function skillInstructionBody(source: string): string {
 	return source.replace(FRONTMATTER_RE, "").trim();
+}
+
+export function replaceSkillInstructionBody(
+	source: string,
+	instructions: string,
+	description: string,
+): string {
+	const body = instructions.trim();
+	const match = source.match(FRONTMATTER_RE);
+	if (!match) return `${body}\n`;
+
+	const frontmatter = parseSkillFrontmatter(source);
+	if (!frontmatter)
+		throw new Error(
+			"The skill metadata is invalid and could not be preserved.",
+		);
+
+	return `---\n${stringifyYaml({
+		...frontmatter,
+		description,
+	}).trimEnd()}\n---\n\n${body}\n`;
 }
 
 function extractFrontmatter(source: string): string | null {

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, useParams, useRouterState } from "@tanstack/react-router";
+import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { SkillActionDialogs } from "@/components/skill-action-dialogs";
 import { SkillActionFeedback } from "@/components/skill-action-feedback";
@@ -47,12 +48,18 @@ export function SkillDetailLayout() {
 		if (detail.isPending) return <SkillDetailPending />;
 		return <SkillDetailUnavailable detail={detail} />;
 	}
+	const description = skill.description?.trim();
+	const instructionBody = skillInstructionBody(skill.content).trim();
 
 	return (
 		<DetailLayout
 			back={skillBack}
 			title={skill.title}
-			description={skill.description ?? skill.summary ?? "Reusable procedure"}
+			description={
+				description && description !== instructionBody
+					? description
+					: (skill.summary ?? "Reusable procedure")
+			}
 			status={header.status && <SkillStatusLine status={header.status} />}
 			actions={<SkillPrimaryAction actions={actions} />}
 			menuLabel="More skill actions"
