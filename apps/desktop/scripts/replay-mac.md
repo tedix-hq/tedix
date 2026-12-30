@@ -76,6 +76,12 @@ It uses your Azure CLI session and does not require an API key.
 AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure stop
 ```
 
+Use `azure-sequence` in place of `azure` to test up to eight short commands
+per prediction in the isolated game. This experiment uses MiniSkydive's
+line format for a subset of inputs. It cannot launch apps or send input to
+macOS. Compare it separately from the standard single-step planner. A new
+cue can arrive before a sequence finishes.
+
 Omit the task names to run all 13. The runner selects English, Agent and
 Continuous Ladder from level one, starts each game and uses its prompt and score
 download. Keep the same Arena revision, model, browser and machine between

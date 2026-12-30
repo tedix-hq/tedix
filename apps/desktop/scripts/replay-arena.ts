@@ -20,7 +20,8 @@ const games =
 		" ",
 	);
 const [arena, output, model, port, ...subset] = process.argv.slice(2);
-const azure = port === "azure";
+const sequence = port === "azure-sequence";
+const azure = sequence || port === "azure";
 const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
 if (
@@ -36,7 +37,7 @@ if (
 	new Set(tasks).size !== tasks.length
 )
 	throw Error(
-		"Expected Arena directory, new output directory, model, localhost port or azure with AZURE_OPENAI_RESOURCE and optional task names",
+		"Expected Arena directory, new output directory, model, localhost port or azure/azure-sequence with AZURE_OPENAI_RESOURCE and optional task names",
 	);
 const url = pathToFileURL(resolve(arena, "index.html")).href + "?lang=en";
 const speech = macSpeech(join(import.meta.dirname, ".."));
@@ -66,10 +67,48 @@ function token() {
 	return credential.accessToken;
 }
 if (azure) token();
+// Adapt MiniSkydive's line commands for offline pages only. Reject the
+// whole prediction on unknown syntax. The Mac never receives this queue.
+function commands(text: string) {
+	const lines = text.trim().split("\n");
+	if (lines.length > 8) throw new SyntaxError("Too many commands");
+	return lines.map((line) => {
+		const [action, ...args] = line.trim().split(" ");
+		const value = args.join(" ");
+		const coordinates = action === "drag" ? 4 : 2;
+		if (
+			(action === "press" && /^[a-z0-9+_-]+$/i.test(value)) ||
+			(action === "type" && value.length > 0 && value.length <= 120)
+		)
+			return JSON.stringify({
+				action,
+				text: value.replace(/^"|"$/g, ""),
+				x: 0,
+				y: 0,
+				x2: 0,
+				y2: 0,
+			});
+		if (
+			["click", "move", "double_click", "drag"].includes(action!) &&
+			args.length === coordinates &&
+			args.every((a) => /^\d+$/.test(a))
+		) {
+			const [x, y, x2 = 0, y2 = 0] = args.map(Number);
+			return JSON.stringify({ action, x, y, x2, y2, text: "" });
+		}
+		if (["wait", "done", "blocked"].includes(action!) && !args.length)
+			return JSON.stringify({ action, text: "" });
+		throw new SyntaxError("Invalid line command");
+	});
+}
+let pending: string[] = [];
 const plan = screenPlanner(
 	azure
 		? {
 				async cloud(context, signal) {
+					const next = pending.shift();
+					if (next) return next;
+					const request = screenRequest(context, "gpt-6.3-astra");
 					const response = await fetch(
 						"https://" + resource + ".openai.azure.com/openai/v1/responses",
 						{
@@ -80,7 +119,20 @@ const plan = screenPlanner(
 								"Content-Type": "application/json",
 								Authorization: "Bearer " + token(),
 							},
-							body: JSON.stringify(screenRequest(context, "gpt-6.3-astra")),
+							body: JSON.stringify(
+								sequence
+									? {
+											...request,
+											text: undefined,
+											instructions:
+												request.instructions.replace(
+													"one step at a time",
+													"using short sequences of predictable actions",
+												) +
+												" Output only plain commands, one per line. Plan up to 8 commands together for stable targets. Stop at any uncertainty, dialog, or screen transition. Respect recent corrections and verify prior work. Allowed syntax: press KEY, type LITERAL, click X Y, move X Y, double_click X Y, drag X Y X2 Y2, wait, done, blocked. Coordinates in screenshot pixels. No prose or formatting.",
+										}
+									: request,
+							),
 						},
 					);
 					if (!response.ok)
@@ -101,7 +153,9 @@ const plan = screenPlanner(
 						.flatMap((o) => o.content ?? [])
 						.find((c) => c.type === "output_text")?.text;
 					if (!text) throw Error("No next action");
-					return text;
+					if (!sequence) return text;
+					pending = commands(text);
+					return pending.shift()!;
 				},
 			}
 		: {
@@ -225,6 +279,7 @@ async function apply(
 }
 
 async function play(page: Page, id: string) {
+	pending = [];
 	const cups = id === "cups";
 	page.setDefaultTimeout(8000);
 	let start = 0,
@@ -299,6 +354,7 @@ async function play(page: Page, id: string) {
 			const t = Date.now();
 			const heard =
 				words + (partial ? "\n" + heardAt + "ms (partial): " + partial : "");
+			const queued = pending.length > 0;
 			const step = await plan(
 				{
 					frame,
@@ -321,7 +377,7 @@ async function play(page: Page, id: string) {
 				invalidResponses++;
 				return { message: "invalid: incomplete JSON", action: undefined };
 			});
-			times.push(Date.now() - t);
+			if (!queued) times.push(Date.now() - t);
 			if (await out.isVisible()) break;
 			if (step.action) {
 				await apply(page, step.action);
@@ -329,6 +385,7 @@ async function play(page: Page, id: string) {
 				history.push(Date.now() - start + "ms: " + JSON.stringify(step.action));
 			} else {
 				// Arena, not the planner, determines the end of a timed round.
+				pending = [];
 				if (step.message.startsWith("done:")) earlyDone++;
 				history.push(Date.now() - start + "ms: " + step.message);
 				await sleep(200);
@@ -399,5 +456,9 @@ const average =
 		: null;
 writeFileSync(
 	join(output, "results.json"),
-	JSON.stringify({ mode: "ladder", model, tasks, results, average }, null, 2),
+	JSON.stringify(
+		{ mode: "ladder", model, sequence, tasks, results, average },
+		null,
+		2,
+	),
 );
