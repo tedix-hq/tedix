@@ -1,0 +1,359 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "920d7069-6210-4cc0-aea6-2dcc9f2ae93a",
+	"prevIds": ["fc8f909c-897c-48bf-becb-b82eb606ad56"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_meter_background_hours"],
+			"writes": [
+				"s|tbl|public.billing_meter_background_hours",
+				"n|tbl|public.billing_meter_background_hours",
+				"e|tbl|public.billing_meter_background_hours",
+				"n|rel|public.billing_meter_background_hours",
+				"n|type|public.billing_meter_background_hours",
+				"n|rel|public.billing_meter_background_hours_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_meter_storage"],
+			"writes": [
+				"s|tbl|public.billing_meter_storage",
+				"n|tbl|public.billing_meter_storage",
+				"e|tbl|public.billing_meter_storage",
+				"n|rel|public.billing_meter_storage",
+				"n|type|public.billing_meter_storage",
+				"n|rel|public.billing_meter_storage_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_meter_skill_run_storage"],
+			"writes": [
+				"s|tbl|public.billing_meter_skill_run_storage",
+				"n|tbl|public.billing_meter_skill_run_storage",
+				"e|tbl|public.billing_meter_skill_run_storage",
+				"n|rel|public.billing_meter_skill_run_storage",
+				"n|type|public.billing_meter_skill_run_storage",
+				"n|rel|public.billing_meter_skill_run_storage_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_meter_background_hours"],
+			"writes": [
+				"s|fk|public.billing_meter_background_hours.billing_meter_background_hours_szzp5apNZGoB_fkey",
+				"n|fk|public.billing_meter_background_hours.billing_meter_background_hours_szzp5apNZGoB_fkey",
+				"e|fk|public.billing_meter_background_hours.billing_meter_background_hours_szzp5apNZGoB_fkey",
+				"n|con|public.billing_meter_background_hours.billing_meter_background_hours_szzp5apNZGoB_fkey"
+			],
+			"reads": [
+				"n|tbl|public.billing_meter_background_hours",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_meter_background_hours.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_meter_storage"],
+			"writes": [
+				"s|fk|public.billing_meter_storage.billing_meter_storage_organization_id_organizations_id_fkey",
+				"n|fk|public.billing_meter_storage.billing_meter_storage_organization_id_organizations_id_fkey",
+				"e|fk|public.billing_meter_storage.billing_meter_storage_organization_id_organizations_id_fkey",
+				"n|con|public.billing_meter_storage.billing_meter_storage_organization_id_organizations_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.billing_meter_storage",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_meter_storage.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_meter_skill_run_storage"],
+			"writes": [
+				"s|fk|public.billing_meter_skill_run_storage.billing_meter_skill_run_storage_run_id_skill_runs_id_fkey",
+				"n|fk|public.billing_meter_skill_run_storage.billing_meter_skill_run_storage_run_id_skill_runs_id_fkey",
+				"e|fk|public.billing_meter_skill_run_storage.billing_meter_skill_run_storage_run_id_skill_runs_id_fkey",
+				"n|con|public.billing_meter_skill_run_storage.billing_meter_skill_run_storage_run_id_skill_runs_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.billing_meter_skill_run_storage",
+				"n|sch|public",
+				"n|tbl|public.skill_runs",
+				"n|sch|public",
+				"n|col|public.billing_meter_skill_run_storage.run_id",
+				"n|col|public.skill_runs.id",
+				"e|uniqueness|public.skill_runs.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_meter_background_hours",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_meter_storage",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_meter_skill_run_storage",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_background_hours",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_background_hours",
+				"name": "hour",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_background_hours",
+				"name": "starts",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_storage",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_storage",
+				"name": "source",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_storage",
+				"name": "bytes",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_skill_run_storage",
+				"name": "run_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_skill_run_storage",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_skill_run_storage",
+				"name": "bytes",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_background_hours",
+				"name": "billing_meter_background_hours_szzp5apNZGoB_fkey",
+				"nameExplicit": false,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_storage",
+				"name": "billing_meter_storage_organization_id_organizations_id_fkey",
+				"nameExplicit": false,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_skill_run_storage",
+				"name": "billing_meter_skill_run_storage_run_id_skill_runs_id_fkey",
+				"nameExplicit": false,
+				"columns": ["run_id"],
+				"schemaTo": "public",
+				"tableTo": "skill_runs",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_background_hours",
+				"name": "billing_meter_background_hours_pkey",
+				"columns": ["organization_id", "hour"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_storage",
+				"name": "billing_meter_storage_pkey",
+				"columns": ["organization_id", "source"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_meter_skill_run_storage",
+				"name": "billing_meter_skill_run_storage_pkey",
+				"columns": ["run_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

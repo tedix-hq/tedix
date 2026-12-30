@@ -73,6 +73,32 @@ export const apiKeyUsageReceipts = pgTable(
 		index("idx_api_key_usage_receipts_observed_at").on(t.observedAt),
 	],
 );
+/** One storage counter per source, so unrelated writes do not share a row lock. */
+export const billingMeterStorage = pgTable(
+	"billing_meter_storage",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		source: text("source").notNull(),
+		bytes: bigint("bytes", { mode: "number" }).notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.organizationId, t.source] })],
+);
+
+/** Automatic submissions grouped by the hour prefix of their stored timestamp. */
+export const billingMeterBackgroundHours = pgTable(
+	"billing_meter_background_hours",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		hour: text("hour").notNull(),
+		starts: bigint("starts", { mode: "number" }).notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.organizationId, t.hour] })],
+);
+
 export const billingAccounts = pgTable(
 	"billing_accounts",
 	{

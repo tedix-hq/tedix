@@ -3,11 +3,9 @@
  * the included allowance, and the periodic settlement that posts those
  * charges.
  *
- * Usage is derived from each meter's existing ledger instead of a new event
- * stream: tool runs come from the wallet's provider usage rows, background
- * work from automatic runtime submissions, and storage from the byte columns
- * of the stores the organization keeps. Charges are ordinary credit
- * consumptions whose `meter:<id>:…` source refs both mark them and keep a
+ * Tool runs come from the wallet's provider usage rows. Postgres maintains
+ * background-work and storage totals from their source rows. Charges are
+ * ordinary credit consumptions whose `meter:<id>:…` source refs keep a
  * monotonic cumulative charge idempotent.
  */
 
@@ -36,19 +34,14 @@ import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
 import {
 	billingAccounts,
+	billingMeterBackgroundHours as backgroundHours,
+	billingMeterStorage as storage,
 	billingProviderUsage as usage,
 } from "../../schema-pg/tables/billing";
-import { kernelToolResults as toolResults } from "../../schema-pg/tables/kernel";
-import {
-	skillRunArtifacts as runArtifacts,
-	skillRuns as runs,
-} from "../../schema-pg/tables/skills";
 import {
 	runtimeSubmissions as submissions,
-	tediArtifacts as artifacts,
 	tedis,
 } from "../../schema-pg/tables/tedis";
-import { workspaceOutputIndex as outputs } from "../../schema-pg/tables/workspaces";
 import { billingAccessEndsAtSql } from "./access-cutoff";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { usageResetCutoffQuery } from "./credit-pool";
@@ -187,53 +180,61 @@ export async function getToolRunOverage(db: DbClient, input: MeterPeriod) {
 	return { runs: Math.max(0, used - included), creditsPerRun };
 }
 
+function backgroundWorkQuery(db: DbQueryClient, input: MeterPeriod) {
+	const { organizationId, periodStart, periodEnd } = input;
+	const startHour = periodStart.slice(0, 13);
+	const endHour = periodEnd.slice(0, 13);
+	const edgeCount = (from: string, to: string) =>
+		db
+			.select({ total: sql<number>`COUNT(*)` })
+			.from(submissions)
+			.where(
+				and(
+					eq(submissions.organizationId, organizationId),
+					inArray(submissions.sourceKind, [...BACKGROUND_WORK_SOURCE_KINDS]),
+					gte(submissions.createdAt, from),
+					lt(submissions.createdAt, to),
+				),
+			);
+	if (startHour === endHour || periodStart >= periodEnd)
+		return edgeCount(periodStart, periodEnd);
+
+	// Keep the existing text comparisons (legacy timestamps can have a space
+	// instead of T). Only the two boundary hours need exact row-level reads.
+	const partialStart = periodStart.length > startHour.length;
+	const partialEnd = periodEnd.length > endHour.length;
+	const afterStartHour = `${startHour}:60`;
+	return db
+		.select({
+			total: sql<number>`COALESCE(SUM(${backgroundHours.starts}), 0)
+				+ ${partialStart ? sql`(${edgeCount(periodStart, afterStartHour)})` : sql`0`}
+				+ ${partialEnd ? sql`(${edgeCount(endHour, periodEnd)})` : sql`0`}`,
+		})
+		.from(backgroundHours)
+		.where(
+			and(
+				eq(backgroundHours.organizationId, organizationId),
+				partialStart
+					? gt(backgroundHours.hour, startHour)
+					: gte(backgroundHours.hour, startHour),
+				lt(backgroundHours.hour, endHour),
+			),
+		);
+}
+
 export function buildOrgMeterUsageReads(
 	db: DbQueryClient,
 	input: MeterPeriodWithReset,
 ) {
 	return {
 		tool_runs: toolRunsQuery(db, input),
-		background_work: db
-			.select({ total: sql<number>`COUNT(*)` })
-			.from(submissions)
-			.where(
-				and(
-					eq(submissions.organizationId, input.organizationId),
-					inArray(submissions.sourceKind, [...BACKGROUND_WORK_SOURCE_KINDS]),
-					gte(submissions.createdAt, input.periodStart),
-					lt(submissions.createdAt, input.periodEnd),
-				),
-			),
-		artifact_bytes: db
+		background_work: backgroundWorkQuery(db, input),
+		storage_bytes: db
 			.select({
-				total: sql<number>`COALESCE(SUM(${artifacts.sizeBytes}), 0)`,
+				total: sql<number>`COALESCE(SUM(${storage.bytes}), 0)`,
 			})
-			.from(artifacts)
-			.where(eq(artifacts.organizationId, input.organizationId)),
-		tool_result_bytes: db
-			.select({
-				total: sql<number>`COALESCE(SUM(${toolResults.byteSize}), 0)`,
-			})
-			.from(toolResults)
-			.where(
-				and(
-					eq(toolResults.organizationId, input.organizationId),
-					isNull(toolResults.evictedAt),
-				),
-			),
-		run_artifact_bytes: db
-			.select({
-				total: sql<number>`COALESCE(SUM(${runArtifacts.sizeBytes}), 0)`,
-			})
-			.from(runArtifacts)
-			.innerJoin(runs, eq(runArtifacts.runId, runs.id))
-			.where(eq(runs.organizationId, input.organizationId)),
-		output_bytes: db
-			.select({
-				total: sql<number>`COALESCE(SUM(${outputs.contentBytes}), 0)`,
-			})
-			.from(outputs)
-			.where(eq(outputs.organizationId, input.organizationId)),
+			.from(storage)
+			.where(eq(storage.organizationId, input.organizationId)),
 		active_agents: liveAgentsQuery(db, input.organizationId),
 	};
 }
@@ -244,21 +245,10 @@ export async function getOrgMeterUsage(
 	input: MeterPeriodWithReset,
 ): Promise<OrgMeterUsage> {
 	const reads = buildOrgMeterUsageReads(db, input);
-	const [
-		toolRuns,
-		backgroundWork,
-		artifactBytes,
-		toolResultBytes,
-		runArtifactBytes,
-		outputBytes,
-		agents,
-	] = await db.batch([
+	const [toolRuns, backgroundWork, storageBytes, agents] = await db.batch([
 		reads.tool_runs,
 		reads.background_work,
-		reads.artifact_bytes,
-		reads.tool_result_bytes,
-		reads.run_artifact_bytes,
-		reads.output_bytes,
+		reads.storage_bytes,
 		reads.active_agents,
 	]);
 
@@ -267,11 +257,7 @@ export async function getOrgMeterUsage(
 		toolRuns: n(toolRuns),
 		resetToolRuns: Number(toolRuns[0]?.reset ?? 0),
 		backgroundWorkStarts: n(backgroundWork),
-		storageBytes:
-			n(artifactBytes) +
-			n(toolResultBytes) +
-			n(runArtifactBytes) +
-			n(outputBytes),
+		storageBytes: n(storageBytes),
 		activeAgents: n(agents),
 	};
 }

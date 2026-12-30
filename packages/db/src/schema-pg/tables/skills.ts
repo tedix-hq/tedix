@@ -215,6 +215,18 @@ export const skillRunAdmissionDedup = pgTable(
 		index("idx_skill_run_admission_dedup_run").on(t.runId),
 	],
 );
+/** Per-run subtotal, with its owner still available when the run is deleted. */
+export const billingMeterSkillRunStorage = pgTable(
+	"billing_meter_skill_run_storage",
+	{
+		runId: text("run_id")
+			.primaryKey()
+			.references(() => skillRuns.id, { onDelete: "cascade" }),
+		organizationId: text("organization_id").notNull(),
+		bytes: bigint("bytes", { mode: "number" }).notNull(),
+	},
+);
+
 export const skillRunArtifacts = pgTable(
 	"skill_run_artifacts",
 	{
