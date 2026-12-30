@@ -138,7 +138,7 @@ export const skillsAuditLowQuality = authedSkills.auditLowQuality
 						]
 					: []),
 				unusedReportNote(
-					`orphan window ${input.orphanOlderThanDays ?? 30} day(s); skill_usage_events kept 90 day(s)`,
+					`skills not read or used for ${input.orphanOlderThanDays ?? 30} days; usage history covers 90 days`,
 				),
 			],
 		};

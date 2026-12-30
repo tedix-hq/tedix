@@ -77,7 +77,7 @@ function SkillLowQualityList({ canArchive }: { canArchive: boolean }) {
 					) : (
 						<ListEmpty
 							title="The audit found no low-quality skills"
-							description="The review covers active and crystallized skills."
+							description="The review covers skills that are turned on. Drafts and archived skills are left out."
 						/>
 					)
 				}

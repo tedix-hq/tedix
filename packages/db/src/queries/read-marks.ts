@@ -156,9 +156,9 @@ export function freshReadMarkExists(args: {
  * caller states the window it checked; this states what "unused" means.
  */
 const READ_TRACKING_CAVEAT =
-	"Reads are not counted as usage events; only the latest read date per row is kept (read_marks, one entry per row per day, tracked from when read tracking shipped — earlier reads left no trace), so a row can look unused while still being read.";
+	"A row can look unused while it is still being read: reads are not counted as usage, only the last day each row was read is kept, and reads from before read tracking began left no record.";
 
 /** Caveat plus the concrete window a report examined. */
 export function unusedReportNote(window: string): string {
-	return `${READ_TRACKING_CAVEAT} Window checked: ${window}.`;
+	return `${READ_TRACKING_CAVEAT} Checked: ${window}.`;
 }
