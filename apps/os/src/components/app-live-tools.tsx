@@ -3,6 +3,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import type { App } from "@tedix/api-contract/schemas/app";
 import type { AppWithTools } from "@tedix/api-contract/schemas/app-tools";
 import { catalogMcpIsSignInFree } from "@tedix/api-contract/schemas/mcp-health";
+import { useState } from "react";
 import { AppTabError, AppTabHeader } from "@/components/app-detail-tab-shared";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -48,6 +49,9 @@ export function AppLiveTools({
 }) {
 	const health = useQuery(appLiveToolHealthQueryOptions(app.slug));
 	const { canBuild: canStartChat } = useWorkspaceMenuPermissions();
+	// Set once a person presses Test connection, so a passed test reads
+	// differently from the line the page opened with.
+	const [tested, setTested] = useState(false);
 	const inventory = health.data?.inventory;
 	const tools = inventory?.tools ?? [];
 	const ready = health.data?.allPassed && tools.length > 0;
@@ -59,7 +63,9 @@ export function AppLiveTools({
 			: !health.data.allPassed
 				? "Connection needs attention"
 				: ready
-					? "Ready · No sign-in required"
+					? tested
+						? "Connection works · No sign-in required"
+						: "Ready · No sign-in required"
 					: inventory
 						? "No live tools returned"
 						: "Live tools could not be verified";
@@ -74,7 +80,7 @@ export function AppLiveTools({
 					size="sm"
 					variant="outline"
 					disabled={health.isFetching}
-					onClick={() => void health.refetch()}
+					onClick={() => void health.refetch().then(() => setTested(true))}
 				>
 					Test connection
 				</Button>
@@ -90,7 +96,7 @@ export function AppLiveTools({
 				description={
 					inventory?.truncated
 						? "This list reached the discovery limit. The app may offer more tools."
-						: "Tools reported by this app’s MCP server."
+						: "What Tedix can do with this app."
 				}
 				actions={
 					overview &&
@@ -149,7 +155,7 @@ export function AppLiveTools({
 											<RouterLink
 												to="/chat"
 												search={{
-													prompt: `Try the read-only tool ${tool.name} from the installed app ${app.slug}. Use it to retrieve a small example with safe inputs, or ask me for any required input you can't infer. Do not run write actions.`,
+													prompt: `Show me a small example with ${app.name} (${tool.name}). Only look things up and change nothing. Ask me for anything you need to know first.`,
 												}}
 											/>
 										}
@@ -164,12 +170,12 @@ export function AppLiveTools({
 			{ready && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="group/disclosure">
-						Try in your MCP client
+						Use in another AI tool
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<Text as="p" role="body" tone="secondary" className="my-2">
-							Add this public address to your MCP client, then list the tools
-							and choose a read-only tool. No provider sign-in is required.
+							Add this address to an AI tool that supports MCP, such as Claude
+							or ChatGPT. No sign-in is required.
 						</Text>
 						<ClipboardText
 							className="max-w-full"

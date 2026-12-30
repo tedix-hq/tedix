@@ -204,6 +204,9 @@ it.each([true, false])(
 		await act(async () =>
 			vi.waitFor(() => expect(api.health).toHaveBeenCalledTimes(2)),
 		);
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Connection works"),
+		);
 
 		await render(<AppToolsPage />);
 		await vi.waitFor(() =>
@@ -221,7 +224,7 @@ it.each([true, false])(
 		} else {
 			expect(tryLink).toBeNull();
 			await act(async () =>
-				buttonWith(host, "Try in your MCP client")!.click(),
+				buttonWith(host, "Use in another AI tool")!.click(),
 			);
 			expect(host.textContent).toContain("https://docs.example/mcp");
 		}

@@ -226,7 +226,12 @@ export function AppsTable({
 									Imported tools
 								</KumoLink>
 							);
-						if (app.noSignIn) return "View live tools";
+						if (app.noSignIn)
+							return (
+								<KumoLink href={`/apps/${app.id}/tools`}>
+									View live tools
+								</KumoLink>
+							);
 						const eligibility = eligibilityByAppId[app.id];
 						return eligibility
 							? toolCountLabel(eligibility.result)
