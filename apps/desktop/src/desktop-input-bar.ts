@@ -72,12 +72,14 @@ export function createDesktopInputBar({
 		const show = (window: BrowserWindow) => {
 			placeInputBar(window);
 			inputBarShownAt = Date.now();
-			app.focus({ steal: true });
 			window.show();
 			window.focus();
 		};
 		if (existing) return show(existing);
 		const window = new BrowserWindow({
+			// Takes the keyboard over any app, also a full-screen one, while Tedix
+			// keeps its Dock icon and menu bar.
+			type: "panel",
 			width: 640,
 			height: 60,
 			show: false,
@@ -94,7 +96,10 @@ export function createDesktopInputBar({
 			webPreferences: localPage,
 		});
 		inputBar = window;
-		window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+		window.setVisibleOnAllWorkspaces(true, {
+			visibleOnFullScreen: true,
+			skipTransformProcessType: true,
+		});
 		window.webContents.on("will-navigate", (event) => event.preventDefault());
 		window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 		window.on("blur", () => {

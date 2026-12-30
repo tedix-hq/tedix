@@ -145,6 +145,9 @@ export function createMacAssist(
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
 		const window = new BrowserWindow({
+			// Only a panel shows over a full-screen app while Tedix keeps its Dock
+			// icon and menu bar.
+			type: "panel",
 			frame: false,
 			transparent: true,
 			hasShadow: false,
@@ -174,7 +177,10 @@ export function createMacAssist(
 			{ once: true },
 		);
 		window.once("closed", () => job?.finish("Cancelled at the Mac."));
-		window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+		window.setVisibleOnAllWorkspaces(true, {
+			visibleOnFullScreen: true,
+			skipTransformProcessType: true,
+		});
 		window.setAlwaysOnTop(true, "floating");
 		window.once("ready-to-show", () => window.showInactive());
 		const changed = () => {
@@ -454,6 +460,7 @@ export function createMacAssist(
 			clearInk();
 			if (!(teach || guiding) || !connected || enabled !== true) return;
 			const layer = (ink = new BrowserWindow({
+				type: "panel",
 				...display.bounds,
 				transparent: true,
 				frame: false,
@@ -468,7 +475,10 @@ export function createMacAssist(
 			}));
 			layer.setContentProtection(true);
 			layer.setAlwaysOnTop(true, "floating");
-			layer.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+			layer.setVisibleOnAllWorkspaces(true, {
+				visibleOnFullScreen: true,
+				skipTransformProcessType: true,
+			});
 			layer.once("ready-to-show", () => {
 				if (!layer.isDestroyed()) {
 					layer.showInactive();
@@ -539,6 +549,7 @@ export function createMacAssist(
 			};
 			const callout = macCallout(dot, label, area, window.getBounds());
 			const marker = new BrowserWindow({
+				type: "panel",
 				...(callout?.bounds ?? dot),
 				frame: false,
 				transparent: true,
@@ -555,7 +566,10 @@ export function createMacAssist(
 			});
 			markers.push(marker);
 			marker.setIgnoreMouseEvents(true);
-			marker.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+			marker.setVisibleOnAllWorkspaces(true, {
+				visibleOnFullScreen: true,
+				skipTransformProcessType: true,
+			});
 			marker.once("ready-to-show", () => {
 				if (!marker.isDestroyed()) marker.showInactive();
 			});

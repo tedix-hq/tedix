@@ -66,6 +66,7 @@ export function createMacVoice(root: string) {
 		const page = join(root, "mac-voice.html");
 		const url = pathToFileURL(page).href;
 		const window = new BrowserWindow({
+			type: "panel",
 			width: azure ? 440 : 400,
 			height: azure ? 360 : 285,
 			resizable: false,
@@ -122,7 +123,10 @@ export function createMacVoice(root: string) {
 				screen.off("display-removed", close);
 				screen.off("display-metrics-changed", close);
 			});
-			window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+			window.setVisibleOnAllWorkspaces(true, {
+				visibleOnFullScreen: true,
+				skipTransformProcessType: true,
+			});
 			handle("interrupt-azure", (muted) => review.invalidate(muted === true));
 			handle("target", review.target);
 			handle("review", review.review);

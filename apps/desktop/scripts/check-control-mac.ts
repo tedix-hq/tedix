@@ -9,7 +9,8 @@
  * It opens a page with targets and answers as an Ollama model that knows where
  * they are. Then open Control Mac, choose the model "check:1" and the display
  * with the page, type "Run the check" and allow every step. Each step has to
- * work the first time. Quit Ollama before.
+ * work the first time. Quit Ollama before, and start Tedix before this.
+ * By hand: Control Mac also has to show over a full-screen app.
  */
 const PAGE = `<!doctype html><title>Control Mac check</title>
 <style>body{margin:0;font:18px system-ui;background:#fff;user-select:none}
@@ -213,6 +214,15 @@ const steps: {
 	},
 ];
 
+/** The apps with a Dock dot and a menu bar. */
+const normalApps = () =>
+	[
+		...Bun.spawnSync(["lsappinfo", "list"])
+			.stdout.toString()
+			.matchAll(/^ *\d+\) "(.+?)" ASN:[^]*?type="(\w+)"/gm),
+	].flatMap(([, name, type]) => (type === "Foreground" ? [name!] : []));
+const before = normalApps();
+
 let at = -1;
 let tries = 0;
 let failed = 0;
@@ -233,7 +243,17 @@ function next() {
 		tries = 0;
 	}
 	if (at >= steps.length) {
-		console.log(failed ? `${failed} of ${steps.length} failed` : "All passed");
+		const now = normalApps();
+		const lost = before.filter((name) => !now.includes(name));
+		if (lost.length) failed++;
+		console.log(
+			lost.length
+				? `FAIL ${lost.join(", ")} lost the Dock dot and menu bar`
+				: "ok   Dock and menu bar",
+		);
+		console.log(
+			failed ? `${failed} of ${steps.length + 1} failed` : "All passed",
+		);
 		setTimeout(() => process.exit(failed ? 1 : 0), 1000);
 		return { action: "done", text: failed ? "Some failed" : "All passed" };
 	}
