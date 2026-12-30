@@ -6,6 +6,7 @@ import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { facetWorkflowTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
 import { BillingAdmissionError } from "./billing-policy-denial";
 import { ChatTurnWorkflow } from "./chat-turn-workflow";
+import { CRON_EXPIRY_CALLBACK, type CronExpiryWake } from "./cron-expiry";
 import {
 	cronPacingKey,
 	type CronPacingState,
@@ -1007,6 +1008,76 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		assert.equal(last.sessionKey, "night-shadow-edited");
 		assert.match(last.userText, /Review the new queue/);
 		assert.equal(scheduledBy(2), undefined);
+	} finally {
+		Date.now = clock;
+	}
+}
+
+{
+	const expiryWakes: CronExpiryWake[] = [];
+	const notices: string[] = [];
+	const { agent, dispatched } = cronFireProbe({
+		state: { orgId: "org-example", tediId: "tedi-1", slug: "acme" },
+		env: {
+			API_SERVICE: {
+				async postTediScheduleNotice(input: {
+					phase: string;
+					expiresAtMs: number;
+				}) {
+					notices.push(
+						`${input.phase}:${new Date(input.expiresAtMs).toISOString()}`,
+					);
+				},
+			},
+		},
+		listSchedules: () => [],
+		getScheduleById: () => undefined,
+		cronProtectionError: async () => null,
+		schedule: async (_at: Date, callback: string, wake: CronExpiryWake) => {
+			if (callback === CRON_EXPIRY_CALLBACK) expiryWakes.push(wake);
+			return { id: crypto.randomUUID() };
+		},
+		cancelSchedule: async () => true,
+	});
+	const clock = Date.now;
+	const setTime = (iso: string) => {
+		Date.now = () => Date.parse(iso);
+	};
+	try {
+		setTime("2026-12-30T12:00:00Z");
+		const added = await agent.cronTool(
+			cronToolInput.parse({
+				action: "add",
+				job: {
+					message: "Check the ledger.",
+					schedule: { kind: "cron", expr: "0 9 1 * *", tz: "UTC" },
+				},
+			}),
+		);
+		assert.equal(added.job.stopNotice, "Stops on 29 January");
+		const { id } = added.job;
+		const [oldStop, oldWarning] = expiryWakes;
+		const renewed = await agent.cronTool({ action: "renew", id });
+		assert.equal(renewed.job.id, id);
+		assert.equal(renewed.job.nextRunIso, added.job.nextRunIso);
+		assert.equal(renewed.job.stopNotice, "Stops on 28 February");
+		const [, , stop, warning] = expiryWakes;
+		setTime("2027-01-22T12:00:00Z");
+		await agent.onCronExpiryWake(oldWarning);
+		setTime("2027-01-29T12:00:00Z");
+		await agent.onCronExpiryWake(oldStop);
+		assert.deepEqual(notices, []);
+		setTime("2027-02-21T12:00:00Z");
+		await agent.onCronExpiryWake(warning);
+		setTime("2027-02-28T12:00:00Z");
+		await agent.onCronExpiryWake(stop);
+		await agent.onCronExpiryWake(stop);
+		assert.deepEqual(notices, [
+			"warning:2027-02-28T12:00:00.000Z",
+			"stopped:2027-02-28T12:00:00.000Z",
+		]);
+		assert.equal((await agent.cronTool({ action: "list" })).jobs.length, 0);
+		assert.equal(dispatched.length, 0);
 	} finally {
 		Date.now = clock;
 	}

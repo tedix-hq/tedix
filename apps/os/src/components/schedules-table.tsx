@@ -29,6 +29,7 @@ import type {
 } from "@/lib/scheduled-job-actions";
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 import { ScheduledJobMenuItems } from "./scheduled-job-menu-items";
+import { ScheduleStopDate } from "./schedule-stop-date";
 
 export const scheduleKinds = {
 	tedi: "Tedi",
@@ -48,6 +49,12 @@ export const scheduleStatuses = {
 export function scheduleStatus(
 	row: OsScheduleRow,
 ): keyof typeof scheduleStatuses {
+	if (
+		row.kind === "tedi" &&
+		row.expiresAt &&
+		Date.parse(row.expiresAt) <= Date.now()
+	)
+		return "finished";
 	if (row.pausedTediName && row.enabled) return "paused";
 	if (row.enabled) return "scheduled";
 	return row.kind === "event" && row.checkInWakeAt ? "finished" : "paused";
@@ -242,6 +249,12 @@ export function SchedulesTable({
 										.filter(Boolean)
 										.join(" · ")}
 								</Text>
+								{row.kind === "tedi" && row.expiresAt ? (
+									<ScheduleStopDate
+										at={row.expiresAt}
+										timeZone={row.timeZone ?? "UTC"}
+									/>
+								) : null}
 							</div>
 						</TableCell>
 						<TableCell label="Runs" className="whitespace-normal">
@@ -251,7 +264,7 @@ export function SchedulesTable({
 							{row.kind === "task" ? "—" : <LastResult row={row} />}
 						</TableCell>
 						<TableCell label="Next run">
-							{!row.enabled || row.pausedTediName ? (
+							{scheduleStatus(row) !== "scheduled" ? (
 								"—"
 							) : row.kind === "task" ? (
 								row.nextRunAt ? (
@@ -268,12 +281,16 @@ export function SchedulesTable({
 								/>
 							) : eventDriven(row) ? (
 								"On the next event"
+							) : row.kind === "tedi" && row.expiresAt ? (
+								"—"
 							) : (
 								"Unavailable"
 							)}
 						</TableCell>
 						<TableCell label="Status">
-							{row.enabled && row.pausedTediName
+							{scheduleStatus(row) === "paused" &&
+							row.enabled &&
+							row.pausedTediName
 								? `Paused with ${row.pausedTediName}`
 								: scheduleStatuses[scheduleStatus(row)]}
 						</TableCell>
@@ -300,12 +317,14 @@ export function SchedulesTable({
 											</>
 										) : null}
 										{row.kind === "tedi" || row.kind === "chat" ? (
-											<ScheduledJobMenuItems
-												row={row}
-												changing={changing}
-												onChange={onChangeJob}
-												onEdit={onEditJob}
-											/>
+											scheduleStatus(row) !== "finished" && (
+												<ScheduledJobMenuItems
+													row={row}
+													changing={changing}
+													onChange={onChangeJob}
+													onEdit={onEditJob}
+												/>
+											)
 										) : row.kind === "task" ? null : (
 											<DropdownMenuItem
 												disabled={changing}

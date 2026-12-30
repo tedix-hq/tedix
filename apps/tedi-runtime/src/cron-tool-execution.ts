@@ -1,13 +1,18 @@
 import {
 	type CronFirePayload,
+	cronStopNotice,
+	cronStopTime,
 	resolveCronSessionKey,
 	type ScheduleLike,
 	scheduleToCronJob,
 } from "./cron-schedule";
 import {
 	cronScheduleCeilingError,
+	DEFAULT_TOOL_CRON_TTL_MS,
+	MAX_TOOL_CRON_TTL_MS,
 	resolveCronExpiry,
 } from "./cron-schedule-policy";
+import { armCronExpiry } from "./cron-expiry";
 import {
 	cronSchedulesSupersededByName,
 	conversationalScheduleCreationReceipt,
@@ -192,10 +197,12 @@ export async function executeCronTool(
 									expr: target.expr,
 									tz: sched.tz,
 								} as const;
+								const id = crypto.randomUUID();
+								await armCronExpiry(host, id, value.expiresAtMs);
 								saved = await saveEditableCron(
 									host,
 									{
-										id: crypto.randomUUID(),
+										id,
 										revision: crypto.randomUUID(),
 										schedule,
 										payload: {
@@ -215,19 +222,27 @@ export async function executeCronTool(
 									value,
 									options.fresh ? { idempotent: false } : undefined,
 								);
-							if (target.kind === "every")
-								return host.scheduleEvery(
-									target.everySeconds,
-									"onCronFire",
-									value,
-									options.fresh ? { _idempotent: false } : undefined,
-								);
-							return host.schedule(
-								target.expr,
-								"onCronFire",
-								value,
-								options.fresh ? { idempotent: false } : undefined,
-							);
+							const created =
+								target.kind === "every"
+									? await host.scheduleEvery(
+											target.everySeconds,
+											"onCronFire",
+											value,
+											options.fresh ? { _idempotent: false } : undefined,
+										)
+									: await host.schedule(
+											target.expr,
+											"onCronFire",
+											value,
+											options.fresh ? { idempotent: false } : undefined,
+										);
+							try {
+								await armCronExpiry(host, created.id, value.expiresAtMs);
+							} catch (error) {
+								await host.cancelSchedule(created.id);
+								throw error;
+							}
+							return created;
 						},
 					},
 				);
@@ -239,7 +254,20 @@ export async function executeCronTool(
 						? editableCronReceipt(saved)
 						: full
 							? scheduleToCronJob(full)
-							: { id: created.id, name, sessionTarget: sessionKey },
+							: {
+									id: created.id,
+									name,
+									sessionTarget: sessionKey,
+									...(expiry.expiresAtMs !== null
+										? {
+												expiresAt: new Date(expiry.expiresAtMs).toISOString(),
+												stopNotice: cronStopNotice(
+													expiry.expiresAtMs,
+													sched.tz,
+												),
+											}
+										: {}),
+								},
 					sessionKey,
 				);
 			} catch (err) {
@@ -251,6 +279,7 @@ export async function executeCronTool(
 		}
 		case "edit":
 		case "update":
+		case "renew":
 		case "pause":
 		case "resume":
 		case "remove":
@@ -321,6 +350,36 @@ export async function executeCronTool(
 			}
 			try {
 				const previous = editable ?? adoptCronSchedule(row);
+				if (action === "renew") {
+					const expiresAt = cronStopTime(row);
+					const now = Date.now();
+					if (expiresAt === null || expiresAt <= now)
+						return {
+							ok: false,
+							error:
+								"Only a recurring job that has not stopped can be extended.",
+						};
+					const nextExpiry = Math.min(
+						expiresAt + DEFAULT_TOOL_CRON_TTL_MS,
+						now + MAX_TOOL_CRON_TTL_MS,
+					);
+					if (nextExpiry <= expiresAt)
+						return {
+							ok: false,
+							error: "This job already has the latest allowed stop date.",
+						};
+					const job = await changeEditableCron(
+						host,
+						previous,
+						"edit",
+						{
+							expiresAt: new Date(nextExpiry).toISOString(),
+						},
+						boundSessionKey,
+						scheduledBy,
+					);
+					return { ok: true, job: editableCronReceipt(job) };
+				}
 				const job = await changeEditableCron(
 					host,
 					previous,

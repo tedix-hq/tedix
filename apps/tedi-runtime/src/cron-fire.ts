@@ -1,6 +1,7 @@
 import { releaseOnExit } from "./rpc-lifetime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { buildCronGovernanceAnalyticsDataPoint } from "@tedix/api-contract/schemas/cron-governance-analytics";
+import { onCronExpiryWake } from "./cron-expiry";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { ConversationFacet } from "./conversation-facet";
@@ -17,12 +18,7 @@ import {
 	buildCronStabilityTimeoutFailure,
 	CRON_STABILITY_TIMEOUT_MS,
 } from "./cron-execution-stamps";
-import {
-	deleteEditableCronRevision,
-	editableScheduleRow,
-	readEditableCron,
-	serializeCronChange,
-} from "./editable-cron-jobs";
+import { editableScheduleRow, readEditableCron } from "./editable-cron-jobs";
 import {
 	formatScheduledTaskPrompt,
 	type ScheduledTaskRecurrence,
@@ -98,49 +94,23 @@ export async function onCronFire(
 			return { status: "skipped", reason: "schedule_changed" };
 		}
 	}
+	const expiresAtMs = payload?.expiresAtMs;
+	if (
+		typeof expiresAtMs === "number" &&
+		isCronFireExpired(payload, Date.now())
+	) {
+		if (row?.id)
+			await onCronExpiryWake(host, {
+				id: row.id,
+				expiresAtMs,
+				phase: "stopped",
+			});
+		return { status: "skipped", reason: "expired" };
+	}
 	const message = payload?.message?.trim();
 	if (!message) {
 		console.warn("[isolate.cron] fired with empty message; skipping");
 		return { status: "skipped", reason: "empty_message" };
-	}
-	// TTL STOP-CONTRACT (see cron.ts § GOVERNANCE): an expired job cancels
-	// itself at fire time instead of running — never silently: a warn line for
-	// the human trail plus a queryable cron_governance AE datapoint. Renewal
-	// is a named re-add through the cron tool. Fail-soft: enforcement errors
-	// fall through to a normal fire (the safe direction — one extra turn).
-	try {
-		if (isCronFireExpired(payload ?? {}, Date.now())) {
-			const editable = row?.editable;
-			if (editable) {
-				await serializeCronChange(host.ctx.storage, () =>
-					deleteEditableCronRevision(host, editable),
-				);
-			} else if (row?.id) {
-				await host.cancelSchedule(row.id).catch(() => {});
-			}
-			const expiredByMs = Date.now() - (payload?.expiresAtMs ?? Date.now());
-			console.warn(
-				`[isolate.cron] TTL expired: cancelled job name=${payload?.name ?? "?"} id=${row?.id ?? "?"} expiredBy=${Math.round(expiredByMs / 1000)}s; re-add the job to renew`,
-			);
-			try {
-				host.env.RUNTIME_ANALYTICS?.writeDataPoint(
-					buildCronGovernanceAnalyticsDataPoint({
-						action: "expired_cancelled",
-						tediId: host.state.tediId ?? "",
-						jobName: payload?.name ?? "",
-						scheduleId: row?.id ?? "",
-						expiredByMs,
-					}),
-				);
-			} catch {
-				/* AE write is best-effort */
-			}
-			return { status: "skipped", reason: "expired" };
-		}
-	} catch (err) {
-		console.warn("[isolate.cron] TTL check failed (firing normally)", {
-			exception: exceptionTopology(err),
-		});
 	}
 	const sessionKey = payload?.sessionKey || DEFAULT_SESSION_KEY;
 	const fireKey = `cron:${row?.id ?? payload?.name ?? "job"}:${row?.time ?? Date.now()}`;

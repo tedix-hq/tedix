@@ -58,6 +58,7 @@ const row = {
 
 beforeEach(() => {
 	mocks.listAll.mockReset();
+	mocks.updateTedi.mockReset();
 	mocks.role = "member";
 });
 
@@ -167,6 +168,51 @@ describe("Schedules empty state", () => {
 		expect(view.button("Clear filters")).toBeUndefined();
 		expect(view.node.querySelector('a[href="/skills"]')).not.toBeNull();
 		await view.close();
+	});
+
+	it("refreshes the stop date when Keep going succeeds", async () => {
+		const { lastResult: _, ...base } = row;
+		const job = {
+			...base,
+			id: "weekly",
+			kind: "tedi" as const,
+			name: "Weekly check",
+			tediId: "11111111-1111-4111-8111-111111111111",
+			expiresAt: "2099-12-29T12:00:00Z",
+			canManage: true,
+			canExtend: true,
+		};
+		const view = await mount([job]);
+		try {
+			const date = (at: string) =>
+				view.node.querySelector(`time[datetime="${at}"]`);
+			expect(date(job.expiresAt)).not.toBeNull();
+			const expiresAt = "2100-01-28T12:00:00Z";
+			mocks.updateTedi.mockImplementation(async () => {
+				mocks.listAll.mockResolvedValue({
+					items: [{ ...job, expiresAt }],
+					nextPage: null,
+					warnings: [],
+				});
+			});
+			const menu = view.node.querySelector<HTMLButtonElement>(
+				'button[aria-label="Actions for Weekly check"]',
+			);
+			await act(async () => menu?.click());
+			const keepGoing = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((item) => item.textContent?.trim() === "Keep going");
+			expect(keepGoing).toBeDefined();
+			await act(async () => keepGoing?.click());
+			expect(mocks.updateTedi).toHaveBeenCalledWith({
+				tediId: job.tediId,
+				id: job.id,
+				keepGoing: true,
+			});
+			await vi.waitFor(() => expect(date(expiresAt)).not.toBeNull());
+		} finally {
+			await view.close();
+		}
 	});
 
 	it("opens the setup from Schedules for an owner", async () => {

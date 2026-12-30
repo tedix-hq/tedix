@@ -6,6 +6,7 @@ export const cronToolFields = {
 		"add",
 		"edit",
 		"update",
+		"renew",
 		"pause",
 		"resume",
 		"remove",
@@ -56,4 +57,4 @@ export type CronToolInput = z.infer<typeof cronToolInput>;
 
 export const CRON_TOOL_DESCRIPTION = `Manage this tedi's scheduled jobs. List or status shows jobs. Add requires job.message and job.schedule: {kind:"at",at:ISO}, {kind:"every",everyMs}, or {kind:"cron",expr,tz?}. Use "0 9 * * 1-5" with tz "Europe/Berlin" for 9:00 local on weekdays. Omit tz for UTC. A job added in chat fires in that conversation. Through MCP, set job.sessionTarget (or job.session) to choose a session on add or edit. Recurring jobs expire after 30 days by default; job.expiresAt can extend this up to 365 days from now.
 
-Edit (also called update) requires id and the job fields to change (for example job.message or job.schedule.expr). Pause and resume require id and keep the same job. A paused job can be edited. Run (fire now) and remove (delete) also require id. Policy-protected jobs cannot be changed here.`;
+When you confirm a recurring job was created or renewed, include its returned stopNotice in your reply. To keep an existing recurring job going, list the jobs, then use action "renew" with its id; this moves the stop date by 30 days within the 365-day ceiling. Edit (also called update) requires id and the job fields to change (for example job.message or job.schedule.expr). Pause and resume require id and keep the same job. A paused job can be edited. Run (fire now) and remove (delete) also require id. Policy-protected jobs cannot be changed here.`;

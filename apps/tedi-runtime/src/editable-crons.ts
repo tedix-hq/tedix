@@ -1,4 +1,5 @@
 import { type CronFirePayload, resolveCronSessionKey } from "./cron-schedule";
+import { armCronExpiry } from "./cron-expiry";
 import { cronSchedulesSupersededByName } from "./conversational-cron-schedule";
 import {
 	cronScheduleCeilingError,
@@ -156,6 +157,8 @@ export async function changeEditableCron(
 	if (!paused && isCronFireExpired(payload, now)) {
 		throw new Error("The job has expired. Edit job.expiresAt to renew it.");
 	}
+	if (payload.expiresAtMs !== previous.payload.expiresAtMs)
+		await armCronExpiry(host, previous.id, payload.expiresAtMs);
 	return saveEditableCron(
 		host,
 		{ ...previous, revision: crypto.randomUUID(), schedule, paused, payload },

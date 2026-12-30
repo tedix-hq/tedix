@@ -57,6 +57,8 @@ export function workspaceTeam(deps: {
 
 const ACTION_LABELS: Record<string, string> = {
 	updateTedi: "Changing a tedi's setup",
+	createTediSchedule: "Scheduling a repeating job for a tedi",
+	renewTediSchedule: "Keeping a tedi's repeating job going",
 	editTediMemory: "Changing a tedi's memory",
 	proposeSkill: "Saving a skill draft",
 	archiveSkill: "Archiving a skill",

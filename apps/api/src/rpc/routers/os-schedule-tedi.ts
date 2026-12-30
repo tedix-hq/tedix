@@ -288,6 +288,9 @@ async function saveTediSchedule(
 			session: str(job.sessionTarget),
 			nextRunAt: str(job.nextRunIso),
 			expiresAt: str(job.expiresAt),
+			...(typeof job.stopNotice === "string"
+				? { stopNotice: job.stopNotice }
+				: {}),
 			paused: job.paused === true,
 		},
 		replacedIds: Array.isArray(json.retiredIds)
@@ -334,6 +337,14 @@ export async function updateTediSchedule(
 	input: z.infer<typeof UpdateOsTediScheduleInputSchema>,
 ) {
 	const job = tediScheduleJob(input);
+	if (input.keepGoing) {
+		if (Object.keys(job).length || input.session !== undefined)
+			throw createError(ErrorCodes.BAD_REQUEST, "Use Keep going on its own");
+		return saveTediSchedule(context, input, "/__admin/schedules/update", {
+			id: input.id,
+			keepGoing: true,
+		});
+	}
 	if (!Object.keys(job).length && input.session === undefined)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

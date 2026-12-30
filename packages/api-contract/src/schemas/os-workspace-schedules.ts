@@ -127,6 +127,8 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		repeatMinutes: z.number().positive().optional(),
 		canControl: z.literal(true).optional(),
 		edit: z.strictObject({ message: z.string() }).optional(),
+		expiresAt: z.iso.datetime().optional(),
+		canExtend: z.boolean().optional(),
 	}),
 	z.strictObject({
 		...scheduleRow,
@@ -340,6 +342,12 @@ export const UpdateOsTediScheduleInputSchema = z.strictObject({
 	id: z.string().min(1).max(200),
 	name: z.string().trim().min(1).max(100).optional(),
 	...z.object(tediScheduleFields).partial().shape,
+	keepGoing: z
+		.literal(true)
+		.optional()
+		.describe(
+			"Move the current stop date 30 days later, within the 365-day limit. Use on its own.",
+		),
 });
 
 export const OsTediScheduleResultSchema = z.strictObject({
@@ -354,6 +362,7 @@ export const OsTediScheduleResultSchema = z.strictObject({
 		session: z.string().nullable(),
 		nextRunAt: z.string().nullable(),
 		expiresAt: z.string().nullable(),
+		stopNotice: z.string().optional(),
 		paused: z.boolean(),
 	}),
 	replacedIds: z.array(z.string()),

@@ -4,6 +4,7 @@ import {
 	listEditableCrons,
 } from "./editable-cron-jobs";
 import { cronToolInput } from "./cron-tool-input";
+import { CRON_EXPIRY_CALLBACK } from "./cron-expiry";
 import {
 	type AdminScheduleSnapshot,
 	scheduleToAdminSchedule,
@@ -90,7 +91,7 @@ export async function manageSchedules(
 				? body.sessionKey.trim()
 				: undefined;
 		const parsed = cronToolInput.safeParse({
-			action: update ? "edit" : "add",
+			action: update ? (body?.keepGoing === true ? "renew" : "edit") : "add",
 			...(update ? { id } : {}),
 			job: update && session ? { ...job, sessionTarget: session } : job,
 		});
@@ -156,7 +157,10 @@ export async function readAdminSchedules(
 	const editable = [...(await listEditableCrons(host.ctx.storage)).values()];
 	const ids = new Set(editable.map((job) => job.id));
 	const native = (await host.listSchedules()).filter(
-		(row) => row.callback !== EDITABLE_CRON_CALLBACK && !ids.has(row.id),
+		(row) =>
+			row.callback !== EDITABLE_CRON_CALLBACK &&
+			row.callback !== CRON_EXPIRY_CALLBACK &&
+			!ids.has(row.id),
 	);
 	return [...native, ...editable.map(editableScheduleRow)].map(
 		scheduleToAdminSchedule,

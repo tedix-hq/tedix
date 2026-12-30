@@ -6,6 +6,7 @@ import { runtimeEmailChannel } from "./runtime-email-channel";
 import { cleanupOrphanSchedules } from "./orphan-schedules";
 import { type CronFireOutcome, type CronFireRow } from "./runtime-cron";
 import { onCronFire } from "./cron-fire";
+import { onCronExpiryWake, type CronExpiryWake } from "./cron-expiry";
 import { onEditableCronWake } from "./editable-crons";
 import { runtimeMemory } from "./runtime-memory";
 import type { LearningTraceJob } from "./runtime-memory-reflect";
@@ -216,6 +217,10 @@ export abstract class AgentTediDOLifecycle extends AgentTediDOToolGroups {
 
 	async onEditableCronWake(wake: EditableCronWake): Promise<void> {
 		await onEditableCronWake(this.cronHost(), wake);
+	}
+
+	async onCronExpiryWake(wake: CronExpiryWake): Promise<void> {
+		await onCronExpiryWake(this.cronHost(), wake);
 	}
 
 	async onCronFire(

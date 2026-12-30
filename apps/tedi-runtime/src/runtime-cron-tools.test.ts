@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { memoryStorage, tediDo } from "../test/tedi-do";
 import type { CronFirePayload } from "./cron-schedule";
 import { CRON_OPEN_RUN_MAX_AGE_MS, openCronRun } from "./cron-fire";
+import { CRON_EXPIRY_CALLBACK, type CronExpiryWake } from "./cron-expiry";
 
 const existing = {
 	id: "old-job",
@@ -19,6 +20,8 @@ const job = {
 
 {
 	const calls: unknown[] = [];
+	const expiryWakes: CronExpiryWake[] = [];
+	let savedPayload: CronFirePayload | undefined;
 	const agent = tediDo({
 		state: { tediId: "tedi-example", budgets: { maxCronJobs: 1 } },
 		async listSchedules() {
@@ -41,20 +44,38 @@ const job = {
 			assert.equal(payload.source, "tool");
 			assert.ok(payload.expiresAtMs! > Date.now());
 			assert.deepEqual(options, { _idempotent: false });
+			savedPayload = payload;
 			calls.push("created");
 			return { id: "new-job" };
+		},
+		async schedule(at: Date, callback: string, wake: CronExpiryWake) {
+			assert.equal(callback, CRON_EXPIRY_CALLBACK);
+			assert.equal(
+				at.getTime(),
+				Math.ceil(
+					(wake.expiresAtMs - (wake.phase === "warning" ? 7 * 86_400_000 : 0)) /
+						1000,
+				) * 1000,
+			);
+			expiryWakes.push(wake);
+			return { id: wake.phase };
 		},
 		async cancelSchedule(id: string) {
 			calls.push(["cancel", id]);
 			return true;
 		},
 		async getScheduleById(id: string) {
-			return { ...existing, id };
+			return { ...existing, id, payload: savedPayload };
 		},
 	});
 	const receipt = await agent.cronTool({ action: "add", job }, "chat:example");
-	assert.equal(receipt.ok, true);
+	assert.equal(receipt.ok, true, receipt.error);
 	assert.equal(receipt.job.id, "new-job");
+	assert.match(receipt.job.stopNotice, /^Stops on \d+ \w+/);
+	assert.deepEqual(
+		expiryWakes.map((wake) => wake.phase),
+		["stopped", "warning"],
+	);
 	assert.deepEqual(calls, [
 		["review", "replace"],
 		"created",

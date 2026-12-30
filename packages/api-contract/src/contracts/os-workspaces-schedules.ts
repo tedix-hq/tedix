@@ -76,7 +76,7 @@ export const schedulesContract = oc.router({
 			path: "/schedules/tedis/{tediId}",
 			summary: "Create a recurring schedule for a tedi",
 			description:
-				"Creates a recurring schedule (kind cron or every) that wakes the tedi with a message in a session, the same way the tedi's own cron tool would, with the same limits: at least one minute apart, no seconds field, and a cap on jobs per tedi. A schedule with the same name is replaced. Recurring schedules stop after 30 days unless expiresAt says otherwise (at most 365 days). Needs permission to update tedis.",
+				"Creates a recurring schedule (kind cron or every) that wakes the tedi with a message in a session, the same way the tedi's own cron tool would, with the same limits: at least one minute apart, no seconds field, and a cap on jobs per tedi. A schedule with the same name is replaced. Recurring schedules stop after 30 days unless expiresAt says otherwise (at most 365 days). Include schedule.stopNotice when confirming creation. Needs permission to update tedis.",
 			mcp: {
 				tool: "create_tedi_schedule",
 				renameFrom: "schedules_create_tedi",
@@ -93,7 +93,7 @@ export const schedulesContract = oc.router({
 			path: "/schedules/tedis/{tediId}/{id}",
 			summary: "Edit a tedi's recurring schedule",
 			description:
-				"Changes the name, timing, message, session or expiry of one schedule shown by list_schedules, with the same limits as schedules_create_tedi. Fields you leave out stay as they are. Policy-managed and chat reminder schedules cannot be edited. Needs permission to update tedis.",
+				"Edits a job shown by list_os_schedules. Use keepGoing on its own to extend the stop date by 30 days, at most 365 days from now. Include schedule.stopNotice when confirming renewal. Otherwise fields you leave out stay as they are. Policy-managed and chat reminder schedules cannot be edited. Needs permission to update tedis.",
 			mcp: {
 				tool: "update_tedi_schedule",
 				renameFrom: "schedules_update_tedi",

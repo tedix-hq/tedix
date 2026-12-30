@@ -737,6 +737,28 @@ test("a turn the API runs in a person's chat answers there once, and stops when 
 	).toEqual({ status: "gone" });
 });
 
+test("a private schedule notice posts once on retry", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	const notice = {
+		chatId: crypto.randomUUID(),
+		personId: "u1",
+		tediId: null,
+		title: "Repeating job stops soon",
+		notice: "Weekly check stops on 29 January.",
+		links: [{ label: "Open Schedules", href: "/skills?section=schedules" }],
+	};
+	await ws.openPersonChat(own, notice);
+	await ws.openPersonChat(own, notice);
+	expect(
+		ofType(
+			await ws.readEvents(own, { conversationId: notice.chatId }),
+			"reminder.posted",
+		),
+	).toMatchObject([{ text: notice.notice, links: notice.links }]);
+});
+
 test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

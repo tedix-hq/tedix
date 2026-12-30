@@ -482,6 +482,7 @@
 		"./schemas/agent-reply-draft": "./src/schemas/agent-reply-draft.ts",
 		"./schemas/agent-reply-draft-metrics": "./src/schemas/agent-reply-draft-metrics.ts",
 		"./schemas/person-chat-turns": "./src/schemas/person-chat-turns.ts",
+		"./schemas/tedi-schedule-notice": "./src/schemas/tedi-schedule-notice.ts",
 		"./schemas/agent-run-report": "./src/schemas/agent-run-report.ts",
 		"./schemas/ai-gateway-attribution": "./src/schemas/ai-gateway-attribution.ts",
 		"./schemas/analytics": "./src/schemas/analytics.ts",

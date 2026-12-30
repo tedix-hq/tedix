@@ -125,7 +125,9 @@ export function isCronFireExpired(
 	payload: Pick<CronFirePayload, "expiresAtMs">,
 	nowMs: number,
 ): boolean {
-	return typeof payload.expiresAtMs === "number" && nowMs > payload.expiresAtMs;
+	return (
+		typeof payload.expiresAtMs === "number" && nowMs >= payload.expiresAtMs
+	);
 }
 
 /**

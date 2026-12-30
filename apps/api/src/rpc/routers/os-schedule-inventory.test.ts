@@ -76,6 +76,32 @@ it("only offers tedi schedule edits to people with update permission", () => {
 	});
 });
 
+it("shows a recurring job's stop date, but only editors can extend it", () => {
+	const tedi = { id: "tedi", name: "Tedi", displayName: null };
+	const owner = { userId: "owner", ownsTedi: true };
+	const raw = {
+		id: "monthly",
+		callback: "onCronFire",
+		kind: "cron",
+		source: "tool",
+		expiresAt: "2027-01-29T12:00:00.000Z",
+		nextRunAt: "2027-02-01T00:00:00.000Z",
+	};
+	const editor = { ...owner, canEdit: true };
+	expect(projectTediSchedule(raw, tedi, editor, false)).toMatchObject({
+		expiresAt: raw.expiresAt,
+		canExtend: true,
+		nextRunAt: null,
+	});
+	expect(projectTediSchedule(raw, tedi, owner, false)).toMatchObject({
+		expiresAt: raw.expiresAt,
+		canExtend: false,
+	});
+	expect(
+		projectTediSchedule({ ...raw, source: "template" }, tedi, editor, false),
+	).not.toHaveProperty("expiresAt");
+});
+
 const TEDI_ID = "11111111-1111-4111-8111-111111111111";
 const context = (extra: object = {}) =>
 	({ db: {}, organizationId: "org-1", ...extra }) as unknown as BaseContext;
@@ -109,12 +135,19 @@ it("creates a tedi schedule through the runtime's cron tool and reports the save
 				sessionTarget: "main",
 				nextRunIso: "2026-12-16T14:00:00.000Z",
 				expiresAt: "2027-01-15T13:30:00.000Z",
+				stopNotice: "Stops on 15 January",
 			},
 			retiredIds: ["old"],
 		},
 	});
 	await expect(createTediSchedule(context(), created)).resolves.toMatchObject({
-		schedule: { id: "job-1", kind: "cron", session: "main", paused: false },
+		schedule: {
+			id: "job-1",
+			kind: "cron",
+			session: "main",
+			paused: false,
+			stopNotice: "Stops on 15 January",
+		},
 		replacedIds: ["old"],
 	});
 	expect(fetchAdmin).toHaveBeenCalledWith(

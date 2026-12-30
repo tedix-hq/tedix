@@ -21,11 +21,30 @@ it("acts within the sender's own role, organization and private workspace", asyn
 	const member = (n: number) => `33333333-3333-4333-8333-33333333333${n}`;
 	await seedCoreOrganizations(db, org, otherOrg);
 	const runtimeCalls: string[] = [];
+	const tediScheduleWrites: unknown[] = [];
 	const env = {
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		ENVIRONMENT: "development",
+		SECRETS_MASTER_KEY: "test-admin-token",
+		TEDI_SERVICE: {
+			fetch: async (url: string, init: RequestInit) => {
+				tediScheduleWrites.push([
+					new URL(url).pathname,
+					JSON.parse(String(init.body)),
+				]);
+				return Response.json({
+					ok: true,
+					job: {
+						id: "weekly",
+						kind: "cron",
+						expiresAt: "2027-02-28T12:00:00Z",
+						stopNotice: "Stops on 28 February",
+					},
+				});
+			},
+		},
 		SKILL_RUNTIME: {
 			fetch: async (url: string, init: RequestInit) => {
 				const { runId } = JSON.parse(String(init.body));
@@ -122,6 +141,24 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		);
 	const before = await roles();
 	const members: Request = { kind: "read", input: { what: "members" } };
+	const renew: Request = {
+		kind: "change",
+		input: { action: "renewTediSchedule", tediId: tedi, id: "weekly" },
+	};
+	await expect(ask("robin", "ws-robin", renew)).resolves.toMatchObject({
+		status: "refused",
+	});
+	expect(tediScheduleWrites).toEqual([]);
+	await expect(ask("admin", "ws-admin", renew)).resolves.toMatchObject({
+		status: "ok",
+		result: { schedule: { id: "weekly", stopNotice: "Stops on 28 February" } },
+	});
+	expect(tediScheduleWrites).toEqual([
+		[
+			"/__admin/schedules/update",
+			{ id: "weekly", keepGoing: true, scheduledBy: "admin" },
+		],
+	]);
 
 	// A person finds colleagues in their own organization only.
 	const found = await ask("robin", "ws-robin", members);

@@ -28,6 +28,19 @@ export function projectTediSchedule(
 	const canManage = actor !== null && raw.source !== "template";
 	const canControl =
 		canManage && !guest && !reminder && tedi.status !== "paused";
+	const expiresAt =
+		!guest &&
+		!reminder &&
+		raw.source !== "template" &&
+		(raw.kind === "every" || raw.kind === "cron") &&
+		typeof raw.expiresAt === "string" &&
+		Number.isFinite(Date.parse(raw.expiresAt))
+			? new Date(raw.expiresAt).toISOString()
+			: undefined;
+	const nextRunAt =
+		tedi.status !== "paused" && typeof raw.nextRunAt === "string"
+			? raw.nextRunAt
+			: null;
 	return {
 		kind: "tedi",
 		id: raw.id,
@@ -41,9 +54,10 @@ export function projectTediSchedule(
 			? { repeatMinutes: raw.everyMs / 60_000 }
 			: {}),
 		nextRunAt:
-			tedi.status !== "paused" && typeof raw.nextRunAt === "string"
-				? raw.nextRunAt
-				: null,
+			expiresAt && nextRunAt && Date.parse(nextRunAt) >= Date.parse(expiresAt)
+				? null
+				: nextRunAt,
+		...(expiresAt ? { expiresAt, canExtend: actor?.canEdit === true } : {}),
 		...(tedi.status === "paused"
 			? { pausedTediName: tedi.displayName ?? tedi.name }
 			: {}),

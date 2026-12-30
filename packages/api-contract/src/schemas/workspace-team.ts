@@ -1,6 +1,11 @@
 import * as z from "zod";
 import { MemberRoleSchema } from "./organization";
-import { WorkspaceSkillRunsAtSchema } from "./os-workspace-schedules";
+import {
+	CreateOsTediScheduleInputSchema,
+	OsScheduleListInputSchema,
+	UpdateOsTediScheduleInputSchema,
+	WorkspaceSkillRunsAtSchema,
+} from "./os-workspace-schedules";
 
 /**
  * The Team, tedi and skill actions a workspace chat offers its sender. Each
@@ -68,6 +73,7 @@ export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
 	z.strictObject({ what: what("members"), search, offset }),
 	z.strictObject({ what: what("tedis"), search, offset }),
 	z.strictObject({ what: what("tedi"), tediId: id }),
+	OsScheduleListInputSchema.extend({ what: what("tediSchedules") }),
 	z.strictObject({ what: what("apps"), search, offset }),
 	z.strictObject({ what: what("assignments"), tediId: id }),
 	z.strictObject({
@@ -99,6 +105,12 @@ const goalText = {
 };
 
 export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
+	CreateOsTediScheduleInputSchema.extend({
+		action: action("createTediSchedule"),
+	}),
+	UpdateOsTediScheduleInputSchema.pick({ tediId: true, id: true }).extend({
+		action: action("renewTediSchedule"),
+	}),
 	z.strictObject({
 		action: action("updateTedi"),
 		tediId: id,

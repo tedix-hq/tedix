@@ -100,6 +100,10 @@ const routers = {
 		import("../rpc/routers/members").then((m) => m.membersContractRouter),
 	tedis: () =>
 		import("../rpc/routers/tedis").then((m) => m.tedisContractRouter),
+	schedules: () =>
+		import("../rpc/routers/os-workspace-schedules").then(
+			(m) => m.osWorkspaceScheduleProcedures,
+		),
 	apps: () => import("../rpc/routers/apps").then((m) => m.appsContractRouter),
 	assignments: () =>
 		import("../rpc/routers/tedi-app-assignments").then(
@@ -245,6 +249,20 @@ async function read(
 				timezone: tedi.timezone ?? null,
 				language: tedi.language ?? null,
 				setup: setup.items,
+			};
+		}
+		case "tediSchedules": {
+			const { items, nextPage, warnings } = await call(
+				(await routers.schedules()).listAll,
+				{ page: input.page },
+				rpc,
+			);
+			return {
+				schedules: items
+					.filter((item) => item.kind === "tedi")
+					.map(({ edit: _, ...schedule }) => schedule),
+				nextPage,
+				warnings,
 			};
 		}
 		case "apps": {
@@ -435,6 +453,16 @@ async function change(
 ): Promise<unknown> {
 	const rpc = { context };
 	switch (input.action) {
+		case "createTediSchedule": {
+			const { action: _, ...schedule } = input;
+			return call((await routers.schedules()).createTedi, schedule, rpc);
+		}
+		case "renewTediSchedule":
+			return call(
+				(await routers.schedules()).updateTedi,
+				{ tediId: input.tediId, id: input.id, keepGoing: true },
+				rpc,
+			);
 		case "updateTedi": {
 			const { action: _, ...fields } = input;
 			return tediView(await call((await routers.tedis()).update, fields, rpc));

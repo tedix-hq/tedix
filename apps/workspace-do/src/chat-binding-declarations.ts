@@ -239,6 +239,7 @@ interface Settings {
 interface Team {
   read(input: { what: "members" | "tedis" | "apps"; search?: string; offset?: number }
     | { what: "tedi" | "assignments" | "tediMemory" | "tediEmail"; tediId: string }
+    | { what: "tediSchedules"; page?: number }
     | { what: "skills"; search?: string; tediId?: string; offset?: number }
     | { what: "skill"; skillId: string } | { what: "skillRun"; runId: string }
     | { what: "skillSchedules"; tediId?: string; skillId?: string }
@@ -254,6 +255,8 @@ interface Team {
     | { what: "decisionHistory"; cardId: string } | { what: "suggestions"; tediId?: string }
     | { what: "membershipCheck" }): Promise<any>;
   change(input: { action: "updateTedi"; tediId: string; displayName?: string; personality?: string; timezone?: string; language?: string; status?: "active" | "paused" }
+    | { action: "createTediSchedule"; tediId: string; name: string; kind: "cron" | "every"; message: string; expr?: string; tz?: string; everyMs?: number; session?: string; expiresAt?: string }
+    | { action: "renewTediSchedule"; tediId: string; id: string }
     | { action: "editTediMemory"; tediId: string; section: "people" | "project" | "lessons" | "open_threads"; mode: "replace" | "append"; text: string }
     | { action: "proposeSkill"; title: string; description: string; content: string; tediId?: string }
     | { action: "archiveSkill" | "restoreSkill" | "pauseSkillSchedule" | "resumeSkillSchedule"; skillId: string }

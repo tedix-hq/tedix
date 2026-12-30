@@ -71,7 +71,7 @@ export function scheduleToCronJob(s: ScheduleLike): Record<string, unknown> {
 	const kind =
 		s.type === "cron" ? "cron" : s.type === "interval" ? "every" : "at";
 	const nextRunMs = scheduleTimestampMs(s.time, 1000);
-	const expiresAtMs = scheduleTimestampMs(payload.expiresAtMs);
+	const expiresAtMs = cronStopTime(s);
 	return {
 		id: s.id,
 		name: typeof payload.name === "string" ? payload.name : null,
@@ -88,6 +88,9 @@ export function scheduleToCronJob(s: ScheduleLike): Record<string, unknown> {
 		expiresAtMs,
 		expiresAt:
 			expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : null,
+		...(expiresAtMs !== null
+			? { stopNotice: cronStopNotice(expiresAtMs, s.timeZone) }
+			: {}),
 		source:
 			payload.source === "tool" || payload.source === "template"
 				? payload.source
@@ -141,7 +144,7 @@ export function scheduleToAdminSchedule(
 	const kind =
 		s.type === "cron" ? "cron" : s.type === "interval" ? "every" : "at";
 	const nextRunAtMs = scheduleTimestampMs(s.time, 1000);
-	const expiresAtMs = scheduleTimestampMs(payload.expiresAtMs);
+	const expiresAtMs = cronStopTime(s);
 	return {
 		id: s.id,
 		callback: s.callback,
@@ -169,6 +172,24 @@ export function scheduleToAdminSchedule(
 		...(s.paused ? { paused: true as const } : {}),
 		...(payload.guestReminder ? { guestReminder: payload.guestReminder } : {}),
 	};
+}
+
+export function cronStopTime(schedule: ScheduleLike): number | null {
+	const payload = schedule.payload as Partial<CronFirePayload> | null;
+	return (schedule.type !== "cron" && schedule.type !== "interval") ||
+		payload?.source === "template" ||
+		payload?.guestReminder
+		? null
+		: scheduleTimestampMs(payload?.expiresAtMs);
+}
+
+export function cronStopNotice(at: number, timeZone = "UTC"): string {
+	const date = new Intl.DateTimeFormat("en-GB", {
+		day: "numeric",
+		month: "long",
+		timeZone,
+	}).format(at);
+	return `Stops on ${date}`;
 }
 
 /** Invalid persisted timestamps degrade to null before ISO serialization. */

@@ -58,6 +58,19 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		await enqueueApiKeyUsage(this.env, key);
 	}
 
+	async postTediScheduleNotice(
+		input: import("@tedix/api-contract/schemas/tedi-schedule-notice").TediScheduleNotice,
+	): Promise<void> {
+		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const { postTediScheduleNotice } =
+			await import("./services/tedi-schedule-notice");
+		await withCoreStore(
+			this.env,
+			() => postTediScheduleNotice(this.env, input),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	}
+
 	async reserveRuntimeVoice(
 		input: import("@tedix/voice/billing").RuntimeVoiceAdmission,
 	): Promise<import("@tedix/voice/billing").RuntimeVoiceAdmissionResult> {

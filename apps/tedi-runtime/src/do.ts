@@ -6,6 +6,7 @@ import {
 	countChatBillingReads,
 } from "./billing-read-counts";
 import { AgentTediDOLifecycle } from "./do-lifecycle";
+import { migrateCronExpiryWakes } from "./cron-expiry";
 import { recoverParentFiber, scheduleStartupRecovery } from "./do-recovery";
 import { createTurnSessionRepo } from "./do-turn-session";
 import { guardTurnEffectPort } from "./admitted-turn-effect-port";
@@ -275,6 +276,14 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			true,
 		);
 		markObjectStart(this.ctx, "readyAt");
+		this.ctx.waitUntil(
+			migrateCronExpiryWakes(this.cronHost()).catch((error) =>
+				logTediRuntimeFailure(
+					"tedi.runtime.cron_expiry_migration_failed",
+					error,
+				),
+			),
+		);
 		scheduleStartupRecovery(this.env, {
 			waitUntil: (promise) => this.ctx.waitUntil(promise),
 			ensureMaintenance: () => this.maintenance.ensure(),

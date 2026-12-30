@@ -24,6 +24,7 @@ type RuntimeFailureEvent =
 	| "tedi.runtime.maintenance_effect_failed"
 	| "tedi.runtime.recovery_telemetry_failed"
 	| "tedi.runtime.startup_recovery_failed"
+	| "tedi.runtime.cron_expiry_migration_failed"
 	| "tedi.runtime.workflow_terminal_mirror_failed"
 	| "tedi.runtime.mcp_failed_turn_mirror_failed"
 	| "tedi.runtime.mcp_ledger_mirror_queue_failed"

@@ -15,9 +15,19 @@ export function ScheduledJobMenuItems({
 	onChange: (change: ScheduledJobChange) => void;
 	onEdit: (row: ScheduledJob) => void;
 }) {
-	if (row.kind === "tedi" && !row.canControl) return null;
+	const keepGoing =
+		row.kind === "tedi" && row.canExtend ? (
+			<DropdownMenuItem
+				disabled={changing}
+				onClick={() => onChange({ row, patch: { keepGoing: true } })}
+			>
+				Keep going
+			</DropdownMenuItem>
+		) : null;
+	if (row.kind === "tedi" && !row.canControl) return keepGoing;
 	return (
 		<>
+			{keepGoing}
 			<DropdownMenuItem
 				disabled={changing}
 				onClick={() =>
