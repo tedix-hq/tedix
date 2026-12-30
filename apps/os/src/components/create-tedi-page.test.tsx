@@ -113,7 +113,7 @@ it("checks the plan before showing fields and guides a creator who cannot change
 	});
 });
 
-function clientWithAllowedModels() {
+function clientWithAllowedModels(refs = ["m/default", "m/source"]) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
@@ -121,7 +121,7 @@ function clientWithAllowedModels() {
 		entitlement: { active: true, planName: "Growth", maxTedis: 5 },
 	} as never);
 	client.setQueryData(modelCatalogQueryOptions().queryKey, {
-		models: ["m/default", "m/source"].map((ref) => ({
+		models: refs.map((ref) => ({
 			ref,
 			label: ref,
 			allowed: true,
@@ -132,6 +132,61 @@ function clientWithAllowedModels() {
 	} as never);
 	return client;
 }
+
+it.each([
+	{
+		local: true,
+		guidance: "Choose a model in Options at the top of the Tedix window.",
+	},
+	{ local: false, guidance: "Ask an organization admin to enable a model." },
+])(
+	"keeps no-model guidance after Connect later (local: $local)",
+	async ({ local, guidance }) => {
+		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", local);
+		const agent = vi
+			.spyOn(navigator, "userAgent", "get")
+			.mockReturnValue("TedixDesktop/test");
+		try {
+			listTedis.mockResolvedValueOnce({ pagination: { total: 0 } });
+			await mountCreatePage(clientWithAllowedModels([]), async (container) => {
+				await vi.waitFor(async () => {
+					await act(async () => {});
+					expect(container.textContent).toContain(guidance);
+				});
+				const name =
+					container.querySelector<HTMLInputElement>('input[name="name"]')!;
+				await act(async () => {
+					Object.getOwnPropertyDescriptor(
+						HTMLInputElement.prototype,
+						"value",
+					)!.set!.call(name, "Scout");
+					name.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+				const connection =
+					container.querySelector<HTMLElement>('[role="combobox"]')!;
+				await act(async () => connection.click());
+				const later = [
+					...document.querySelectorAll<HTMLElement>('[role="option"]'),
+				].find((option) => option.textContent === "Connect later")!;
+				await act(async () => later.click());
+				expect(connection.textContent).toBe("Connect later");
+				expect(container.textContent).toContain(guidance);
+				expect(
+					container.querySelector<HTMLButtonElement>("[data-chat-model-picker]")
+						?.disabled,
+				).toBe(true);
+				expect(
+					container.querySelector<HTMLButtonElement>(
+						'button[form="create-tedi-form"]',
+					)?.disabled,
+				).toBe(true);
+			});
+		} finally {
+			agent.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	},
+);
 
 it("adds a tedi with just a name and instructions, with Telegram opt-in", async () => {
 	listTedis.mockResolvedValueOnce({ pagination: { total: 0 } });

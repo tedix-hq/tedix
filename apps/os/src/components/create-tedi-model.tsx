@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { ModelField } from "@/components/model-field";
 import { Text } from "@/components/kumo/text";
 import type { CreateTediForm } from "@/components/create-tedi-form";
+import { isDesktopTry } from "@/lib/local-inference";
 import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 
@@ -82,7 +83,10 @@ export function CreateTediModelField({
 				/>
 			) : modelCatalog.isSuccess && models.length === 0 ? (
 				<Text role="label" tone="secondary">
-					No models are available. Ask an organization admin to enable a model.
+					No models are available.{" "}
+					{isDesktopTry()
+						? "Choose a model in Options at the top of the Tedix window."
+						: "Ask an organization admin to enable a model."}
 				</Text>
 			) : null}
 		</div>
