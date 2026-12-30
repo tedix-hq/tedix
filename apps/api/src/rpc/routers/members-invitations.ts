@@ -7,6 +7,8 @@ import {
 	inviteMember as inviteMemberD1,
 } from "@tedix/db/queries/organization-members";
 import { getMemberById } from "@tedix/db/queries/member-reads";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getOsShareCreatorName } from "@tedix/db/queries/os-share-guests";
 import { getActiveTediEmailAddressByAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
@@ -15,16 +17,13 @@ import {
 	assertInvitationLinkTarget,
 	requireAdminOrOwner,
 } from "../../lib/member-roles";
+import { sendTransactionalEmail } from "../../lib/email";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { descopeTenantRolesForMemberRole } from "../../services/membership-reconciliation";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
-import {
-	authedMembersOs,
-	formatMemberResponse,
-	getDescopeTenantId,
-} from "./members-common";
+import { authedMembersOs, formatMemberResponse } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
 
 /**
@@ -43,6 +42,40 @@ function isD1ConstraintError(error: unknown): boolean {
 		}
 	}
 	return false;
+}
+
+const INVITATION_LINK_SECONDS = 7 * 24 * 60 * 60;
+
+/** Names are typed by people, so keep each on one line of ordinary length. */
+const emailName = (name: string) =>
+	name.replace(/\s+/g, " ").trim().slice(0, 100);
+
+async function sendInvitationEmail(
+	env: Pick<CloudflareEnv, "EMAIL" | "SHARE_EMAIL_FROM">,
+	invitation: {
+		to: string;
+		organizationName: string;
+		inviterName: string | null;
+		url: string;
+	},
+): Promise<void> {
+	const organization = emailName(invitation.organizationName);
+	const inviter = emailName(invitation.inviterName ?? "");
+	const invited = inviter
+		? `${inviter} invited you to join ${organization} on Tedix.`
+		: `You are invited to join ${organization} on Tedix.`;
+	await sendTransactionalEmail(
+		env,
+		{
+			from: { email: env.SHARE_EMAIL_FROM, name: "Tedix" },
+			to: [{ email: invitation.to }],
+			subject: inviter
+				? `${inviter} invited you to ${organization} on Tedix`
+				: `Your invitation to ${organization} on Tedix`,
+			text: `${invited}\n\nTedix gives teams and AI agents a shared place for projects, tasks, documents and apps.\n\nAccept the invitation:\n${invitation.url}\n\nThe link works once and for 7 days. If you did not expect this invitation, ignore this email.`,
+		},
+		{ throwOnFailure: true },
+	);
 }
 
 /**
@@ -123,32 +156,23 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 
 		// Invite the user in Descope when configured.
 		//
-		// `invite` creates a Descope invitation and sends its magic-link email.
+		// `invite` creates a Descope invitation; Tedix emails its sign-in link.
 		// An already active Descope user cannot receive another Descope invitation,
 		// so OS also exposes a sign-in recovery path for the still-pending D1 row.
 		// `addTenantRoles` covers both new and pre-existing identities idempotently.
-		const descopeTenantId = await getDescopeTenantId(db, organizationId);
+		const organization = await getOrganizationById(db, organizationId);
+		if (!organization)
+			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
+		const { descopeTenantId } = organization;
 		let joinUrl: string | undefined;
 		if (descopeTenantId) {
 			const mgmt = getDescopeManagement(context.env);
 			if (mgmt) {
-				// The invite email's ONLY actionable element is `{{inviteUrl}}`
-				// ("Click on the link below to start your journey: {{inviteUrl}}").
-				// Descope resolves it from this per-invite `inviteUrl`, falling back to
-				// the project-level setting. A per-invite URL keeps the destination
-				// environment-specific even though the Descope project is shared.
-				// Send the invitee to OS's dedicated token-consumption route. Descope
-				// appends `?t=<magic-link-token>` when the project setting enables
-				// invitation magic links; `/invite` verifies that token with the
-				// Descope browser SDK before the broker establishes the product
-				// session. Sending it to `/` silently discarded the token and retained
-				// whichever identity happened to be signed in in that browser.
-				//
-				// Per-invite beats the project-level "User Invitation Redirect URL",
-				// which matters because Descope is a SINGLE shared project across
-				// production and local while OS_URL is env-aware — so the project
-				// setting can only ever name one environment, and this names the right
-				// one.
+				// Tedix sends this email itself: the sign-in provider's own mailer has
+				// one fixed text that names neither the organization nor the sender.
+				// The link opens OS's `/invite` page, which verifies the one-time
+				// token in `t` before the broker establishes the product session. It
+				// uses OS_URL because production and local share one Descope project.
 				const osBase = context.env.OS_URL || "https://os.tedix.dev";
 				const inviteUrl = new URL("/invite", `${osBase.replace(/\/+$/, "")}/`);
 				// Descope authenticates the email address but does not select a tenant
@@ -165,8 +189,8 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 								roleNames: descopeTenantRolesForMemberRole(role),
 							},
 						],
-						sendMail: true,
-						inviteUrl: inviteUrl.toString(),
+						sendMail: false,
+						sendSMS: false,
 					}),
 					"user.invite",
 				);
@@ -195,6 +219,30 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 				// The same page without the emailed token: it asks for a sign-in with
 				// the invited address, so it is safe for an admin to pass on.
 				joinUrl = inviteUrl.toString();
+				const link = await mgmt.management.user.generateEmbeddedLink(
+					email,
+					undefined,
+					INVITATION_LINK_SECONDS,
+				);
+				assertDescopeOk(link, "user.generateEmbeddedLink");
+				if (!link.data?.token)
+					throw new Error("Descope returned no invitation token");
+				inviteUrl.searchParams.set("t", link.data.token);
+				await sendInvitationEmail(context.env, {
+					to: email,
+					organizationName: organization.name,
+					inviterName:
+						actor.actorType === "user" ||
+						actor.actorType === "tedi" ||
+						actor.actorType === "external_agent"
+							? await getOsShareCreatorName(db, {
+									organizationId,
+									createdByKind: actor.actorType,
+									createdById: actor.actorId,
+								})
+							: null,
+					url: inviteUrl.toString(),
+				});
 			}
 		}
 
