@@ -1,4 +1,3 @@
-import { computer } from "@/lib/this-computer";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkExecutor } from "@tedix/api-contract/schemas/work-execution";
@@ -16,6 +15,7 @@ import { LIVE_QUERY_META, POSTED_TASKS } from "@/lib/live-meta";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { computer } from "@/lib/this-computer";
 import { executorReference, localTediGap } from "@/lib/work-executor-reference";
 import { OS_COPY } from "@/shared/os-copy";
 import { CreditsLowNotice } from "./credits-low-notice";
@@ -35,32 +35,17 @@ export function WorkDispatchApp({
 	const [executor, setExecutor] = useState<WorkExecutor>(
 		choices?.[0]?.executor ?? "human",
 	);
+	const local = isLocalSession();
+	const isSelfTask = local && executor === "human";
+	const onlyMe = choices?.length === 1 && choices[0]?.executor === "human";
 	const items = useQuery({
 		...osQuery.workItems.list.queryOptions({
 			input: { projectId, ...POSTED_TASKS },
 		}),
 		meta: LIVE_QUERY_META,
 	});
-	const create = useMutation({
-		mutationFn: () => {
-			if (!viewer.data?.id) throw new Error("Your profile is unavailable");
-			return osApi.workItems.create({
-				title: title.trim(),
-				description,
-				executorReference: executorReference(executor),
-				projectId,
-				accountableOwnerType: "user",
-				accountableOwnerId: viewer.data.id,
-			});
-		},
-		onSuccess: async () => {
-			setTitle("");
-			setDescription("");
-			await client.invalidateQueries({
-				queryKey: osQuery.workItems.key(),
-			});
-		},
-	});
+	const refreshTasks = () =>
+		client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 	const accept = useMutation({
 		mutationFn: (item: WorkItem) =>
 			osApi.workItems.accept({
@@ -71,10 +56,34 @@ export function WorkDispatchApp({
 					doneLooksLike: item.title,
 				},
 			}),
-		onSuccess: () =>
-			client.invalidateQueries({
-				queryKey: osQuery.workItems.key(),
-			}),
+		onSettled: refreshTasks,
+	});
+	const create = useMutation({
+		mutationFn: (selectedExecutor: WorkExecutor) => {
+			if (!viewer.data?.id) throw new Error("Your profile is unavailable");
+			return osApi.workItems.create({
+				title: title.trim(),
+				description,
+				executorReference: executorReference(selectedExecutor),
+				projectId,
+				accountableOwnerType: "user",
+				accountableOwnerId: viewer.data.id,
+			});
+		},
+		onSuccess: async (item, selectedExecutor) => {
+			setTitle("");
+			setDescription("");
+			if (local && selectedExecutor === "human") {
+				// Posting succeeded even if acceptance failed. Retry from the row.
+				await accept.mutateAsync(item).catch(() => undefined);
+			} else {
+				await refreshTasks();
+			}
+		},
+	});
+	const complete = useMutation({
+		mutationFn: (item: WorkItem) => osApi.workItems.complete({ id: item.id }),
+		onSettled: refreshTasks,
 	});
 	return (
 		<div className="grid gap-6">
@@ -82,7 +91,7 @@ export function WorkDispatchApp({
 				className="grid gap-3"
 				onSubmit={(event) => {
 					event.preventDefault();
-					create.mutate();
+					create.mutate(executor);
 				}}
 			>
 				<Text as="h2" weight="semibold">
@@ -118,18 +127,25 @@ export function WorkDispatchApp({
 				) : null}
 				<Button
 					type="submit"
-					disabled={!title.trim() || create.isPending || !viewer.data?.id}
+					disabled={
+						!title.trim() ||
+						create.isPending ||
+						accept.isPending ||
+						!viewer.data?.id
+					}
 				>
 					Post task
 				</Button>
 				<Text tone="secondary">
-					Accept a posted task to make it available to the person or agent you
-					chose.
-					{isLocalSession()
-						? ["claude-code", "codex", "opencode"].includes(executor)
-							? ` It works in this folder. The task and the files it reads go to the AI service that app uses.`
-							: null
-						: ` Tedi runs in the cloud; a coding app needs a connected ${computer}.`}
+					{isSelfTask
+						? "Tasks for Me are ready when you post them. Mark them done in the list below."
+						: "Accept a posted task to make it available to the person or agent you chose."}
+					{local && ["claude-code", "codex", "opencode"].includes(executor)
+						? " It works in this folder. The task and the files it reads go to the AI service that app uses."
+						: null}
+					{!local && !choices
+						? ` Tedi runs in the cloud; a coding app needs a connected ${computer}.`
+						: null}
 				</Text>
 				{create.isError ? (
 					<Text tone="error">
@@ -153,33 +169,65 @@ export function WorkDispatchApp({
 					description="Use the Post a task form above to add the first one."
 				/>
 			) : null}
-			{(items.data?.data ?? []).map((item) => (
-				<section
-					key={item.id}
-					className="grid gap-3 border-t border-kumo-line pt-4"
-				>
-					<Text as="h3" weight="semibold">
-						{item.title}
-					</Text>
-					<Text>{item.description}</Text>
-					<Text tone="secondary">
-						{OS_COPY.work.dispositions[item.disposition]}
-					</Text>
-					<WorkExecutorChoice item={item} choices={choices} />
-					{item.disposition === "proposed" &&
-					item.accountableOwnerId === viewer.data?.id ? (
-						<Button
-							disabled={accept.isPending}
-							onClick={() => accept.mutate(item)}
-						>
-							Accept task
-						</Button>
-					) : null}
-				</section>
-			))}
-			{accept.isError ? (
-				<Text tone="error">Could not accept the task. It remains posted.</Text>
-			) : null}
+			{(items.data?.data ?? []).map((item) => {
+				const owned = item.accountableOwnerId === viewer.data?.id;
+				const selfTask =
+					local &&
+					owned &&
+					item.accountableOwnerType === "user" &&
+					item.executorType === "human";
+				const status =
+					selfTask && item.disposition === "accepted"
+						? "To do"
+						: selfTask && item.disposition === "completed"
+							? "Done"
+							: OS_COPY.work.dispositions[item.disposition];
+				return (
+					<section
+						key={item.id}
+						className="grid gap-3 border-t border-kumo-line pt-4"
+					>
+						<Text as="h3" weight="semibold">
+							{item.title}
+						</Text>
+						<Text>{item.description}</Text>
+						<Text tone="secondary">{status}</Text>
+						{selfTask && (onlyMe || item.disposition === "completed") ? null : (
+							<WorkExecutorChoice item={item} choices={choices} />
+						)}
+						{item.disposition === "proposed" && owned ? (
+							<Button
+								disabled={accept.isPending}
+								onClick={() => accept.mutate(item)}
+							>
+								{selfTask ? "Add to my list" : "Accept task"}
+							</Button>
+						) : null}
+						{selfTask && item.disposition === "accepted" ? (
+							<Button
+								disabled={complete.isPending}
+								onClick={() => complete.mutate(item)}
+							>
+								Mark done
+							</Button>
+						) : null}
+						{accept.isError &&
+						accept.variables?.id === item.id &&
+						item.disposition === "proposed" ? (
+							<Text tone="error">
+								{selfTask
+									? "Task posted, but it could not be made ready. Try adding it to your list again."
+									: "Could not accept the task. It remains posted."}
+							</Text>
+						) : null}
+						{complete.isError &&
+						complete.variables?.id === item.id &&
+						item.disposition === "accepted" ? (
+							<Text tone="error">Could not mark the task done. Try again.</Text>
+						) : null}
+					</section>
+				);
+			})}
 		</div>
 	);
 }

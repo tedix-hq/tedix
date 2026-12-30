@@ -67,6 +67,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 
 vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
+const { WorkDispatchApp } = await import("./work-dispatch-app");
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
 const { WorkMapApp } = await import("./work-map-app");
@@ -863,6 +864,70 @@ it("shows low-credit task guidance only while the proposal is assigned to a clou
 		await view.unmount();
 	}
 });
+
+it.each([false, true])(
+	"posts a local task for Me and marks it done (acceptance fails first: %s)",
+	async (failsFirst) => {
+		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", true);
+		api.reads["userProfile.getMine"] = { id: "me" };
+		const task = {
+			id: "local-task",
+			title: "Check the delivery date",
+			version: 1,
+			executorType: "human",
+			accountableOwnerType: "user",
+			accountableOwnerId: "me",
+			disposition: "proposed",
+		};
+		let posted = false;
+		api.reads["workItems.list"] = () => ({ data: posted ? [task] : [] });
+		api.reads["workItems.create"] = () => {
+			posted = true;
+			return task;
+		};
+		api.reads["workItems.accept"] = () => {
+			if (failsFirst && mutations("workItems.accept").length === 1)
+				return new Error("Acceptance unavailable");
+			task.disposition = "accepted";
+			return task;
+		};
+		api.reads["workItems.complete"] = () => {
+			task.disposition = "completed";
+			return task;
+		};
+		const view = await mount(
+			<WorkDispatchApp
+				config={{
+					version: 1,
+					projectId: "local-folder",
+					choices: [{ executor: "human", label: "Me" }],
+				}}
+			/>,
+		);
+		try {
+			expect(view.host.textContent).toContain("Tasks for Me are ready");
+			expect(view.host.textContent).not.toMatch(/Tedi|coding app/);
+			await view.type("Task", task.title);
+			await view.submit("Post task");
+			expect(mutations("workItems.accept")).toHaveLength(1);
+			if (failsFirst) {
+				expect(view.host.textContent).toContain("Task posted, but");
+				await view.submit("Add to my list");
+			}
+			expect(mutations("workItems.create")).toHaveLength(1);
+			expect(view.host.querySelector("section")?.textContent).toContain(
+				"To do",
+			);
+			await view.submit("Mark done");
+			expect(mutations("workItems.complete")).toEqual([{ id: task.id }]);
+			const row = view.host.querySelector("section")?.textContent;
+			expect(row).toContain("Done");
+			expect(row).not.toContain("Mark done");
+		} finally {
+			await view.unmount();
+		}
+	},
+);
 
 it("prefills a Doc task and files it in the linked project only on confirmation", async () => {
 	api.reads["userSettings.getContext"] = {

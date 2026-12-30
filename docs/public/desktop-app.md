@@ -51,9 +51,10 @@ files.
    few minutes. You need no account, AI app or API key.
 2. In the **Tasks** app, enter “Check the delivery date before we order again.”
    Under **Who should do this task?**, choose **Me**, then **Post task**.
-3. Look for your task under the form. Choose **Change folder** and open the
-   same folder again. Your task should still be there. You can stop here.
-   Choosing **Me** keeps the task for you, even if an agent is available.
+3. Your task is ready under the form. Choose **Mark done** when you finish it.
+   If you choose **Change folder** and open the same folder again, your task
+   and its status are still there. Choosing **Me** keeps the task for you,
+   even if an agent is available.
 
 ### Try an agent
 
