@@ -7,8 +7,11 @@ import type {
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CreditsLowNotice } from "./credits-low-notice";
+import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { osApi } from "@/lib/api";
 import { reportOsIssue } from "@/lib/error-reporting/install";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { subscribePageFocus } from "@/lib/page-focus";
 import type { QuickChatHomeOpenTurn } from "@/lib/quick-chat-home";
@@ -49,6 +52,28 @@ const WIDGET_ORIGIN = "https://widget.tedix.dev";
 // Pin the host contract so a five-minute CDN/browser cache cannot strand an OS
 // release on an older loader that ignores route-tool preloading.
 const WIDGET_LOADER_URL = `${WIDGET_ORIGIN}/v1/loader.js?host-sdk=3`;
+
+const startupMessage = {
+	offline: "You’re offline. Quick chat will retry when you reconnect.",
+	timeout: "The server took too long to respond.",
+	unavailable: "Quick chat couldn’t load.",
+};
+type StartupFailure = keyof typeof startupMessage;
+
+function quickChatStartupFailure(error: unknown): StartupFailure {
+	if (!navigator.onLine) return "offline";
+	const code = orpcErrorCode(error);
+	if (
+		code === "TIMEOUT" ||
+		code === "GATEWAY_TIMEOUT" ||
+		(error instanceof Error &&
+			(error.name === "TimeoutError" ||
+				/^API request timed out after \d+ms$/.test(error.message)))
+	) {
+		return "timeout";
+	}
+	return "unavailable";
+}
 
 type EmbeddedSessionInput = {
 	selectedTediId?: string;
@@ -207,6 +232,11 @@ function OsQuickChatWidget() {
 	const identity = useOsIdentity();
 	const queryClient = useQueryClient();
 	const [openHost, setOpenHost] = useState<HTMLElement | null>(null);
+	const [startupFailure, setStartupFailure] = useState<{
+		reason: StartupFailure;
+		retry: () => void;
+	} | null>(null);
+	const [startupAttempt, setStartupAttempt] = useState(0);
 	// Read at session time: re-running the effect when identity resolves tore
 	// the widget down mid-load and stranded its launcher in "loading".
 	const identityRef = useRef(identity);
@@ -219,6 +249,16 @@ function OsQuickChatWidget() {
 	// It loads on the first page that shows its launcher, and stays from then on.
 	const [wanted, setWanted] = useState(false);
 	if (!wanted && !shouldSuppressQuickChatLauncher(pathname)) setWanted(true);
+
+	useEffect(() => {
+		if (startupFailure?.reason !== "offline") return;
+		const { retry } = startupFailure;
+		if (navigator.onLine) retry();
+		else {
+			window.addEventListener("online", retry, { once: true });
+			return () => window.removeEventListener("online", retry);
+		}
+	}, [startupFailure]);
 
 	useEffect(() => {
 		if (portableRouteAdapterRef.current)
@@ -294,9 +334,47 @@ function OsQuickChatWidget() {
 		script.async = true;
 		script.dataset.tedixOsQuickChat = "true";
 		script.dataset.tedixPreload = "open";
-		script.addEventListener("load", () => {
+		const reloadScript = () => {
+			setStartupFailure(null);
+			setStartupAttempt((attempt) => attempt + 1);
+		};
+		script.addEventListener("error", () => {
+			if (!disposed && !isOsDocumentLeaving(document)) {
+				setStartupFailure({
+					reason: quickChatStartupFailure(undefined),
+					retry: reloadScript,
+				});
+			}
+		});
+		const initialize = () => {
+			if (disposed || isOsDocumentLeaving(document)) return;
+			if (!window.Tedix) {
+				setStartupFailure({ reason: "unavailable", retry: reloadScript });
+				return;
+			}
+			if (!navigator.onLine) {
+				setStartupFailure({ reason: "offline", retry: initialize });
+				return;
+			}
+			setStartupFailure(null);
+			let failureSite = "widget.initialization";
 			void (async () => {
+				// Share the shell's context, but surface a failed startup read
+				// instead of scheduling the normal background query retries.
+				failureSite = "widget.initialization.context";
+				const context = await queryClient.fetchQuery({
+					...operationalContextQueryOptions(),
+					retry: false,
+					networkMode: "always",
+				});
+				if (disposed) return;
+				failureSite = "widget.initialization.organization";
+				const organization = await osApi.organizations.get(
+					{ organizationId: context.organization.id },
+					{ signal: initController.signal },
+				);
 				if (disposed || !window.Tedix) return;
+				failureSite = "widget.initialization";
 				portableRouteAdapterRef.current = createOsPortableRouteAdapter(
 					() => window.Tedix,
 				);
@@ -367,15 +445,6 @@ function OsQuickChatWidget() {
 						),
 					),
 				);
-				// The shell already reads this; share its answer.
-				const context = await queryClient.fetchQuery(
-					operationalContextQueryOptions(),
-				);
-				const organization = await osApi.organizations.get(
-					{ organizationId: context.organization.id },
-					{ signal: initController.signal },
-				);
-				if (disposed || !window.Tedix) return;
 				const config = resolveTediWidgetConfig(organization);
 				lifecycleAnalyticsEnabled = config.analyticsEnabled === true;
 				const preferenceKey = await quickChatPreferenceKey(
@@ -485,9 +554,15 @@ function OsQuickChatWidget() {
 					isOsDocumentLeaving(document)
 				)
 					return;
-				reportOsIssue("widget.initialization", error);
+				reportOsIssue(failureSite, error);
+				setStartupFailure({
+					reason: quickChatStartupFailure(error),
+					retry:
+						failureSite === "widget.initialization" ? reloadScript : initialize,
+				});
 			});
-		});
+		};
+		script.addEventListener("load", initialize, { once: true });
 		document.body.append(script);
 		return () => {
 			disposed = true;
@@ -498,15 +573,36 @@ function OsQuickChatWidget() {
 			script.remove();
 			document.documentElement.removeAttribute("data-quick-chat-launcher");
 		};
-	}, [queryClient, wanted]);
+	}, [queryClient, startupAttempt, wanted]);
 
 	return (
-		openHost &&
-		createPortal(
-			<div slot="composer-notice">
-				<CreditsLowNotice />
-			</div>,
-			openHost,
-		)
+		<>
+			{startupFailure && !shouldSuppressQuickChatLauncher(pathname) && (
+				<Alert
+					role="status"
+					variant="warning"
+					className="fixed right-4 bottom-[calc(1rem+max(env(safe-area-inset-bottom,0px),var(--tedix-host-bottom-inset,0px)))] z-(--tedix-layer-launcher) w-fit max-w-[calc(100%-2rem)] bg-kumo-base shadow-tedix-floating"
+					description={startupMessage[startupFailure.reason]}
+					action={
+						startupFailure.reason !== "offline" && (
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={startupFailure.retry}
+							>
+								Retry quick chat
+							</Button>
+						)
+					}
+				/>
+			)}
+			{openHost &&
+				createPortal(
+					<div slot="composer-notice">
+						<CreditsLowNotice />
+					</div>,
+					openHost,
+				)}
+		</>
 	);
 }

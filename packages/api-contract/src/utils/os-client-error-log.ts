@@ -16,6 +16,8 @@ const components = new Set([
 	"widget.renderer",
 	"widget.lifecycle",
 	"widget.initialization",
+	"widget.initialization.context",
+	"widget.initialization.organization",
 	"collab.session",
 	"collab.socket-open",
 ]);

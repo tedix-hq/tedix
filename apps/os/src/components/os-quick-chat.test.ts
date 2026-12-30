@@ -49,8 +49,9 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 const identity = vi.hoisted(() => ({ email: "", name: "Ada" }));
 vi.mock("@/lib/use-os-identity", () => ({ useOsIdentity: () => identity }));
+const reportOsIssue = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/error-reporting/install", () => ({
-	reportOsIssue: () => {},
+	reportOsIssue,
 }));
 vi.mock("@/shared/os-tenant", () => ({
 	resolveOsTenant: () => ({ kind: "tenant", slug: "acme" }),
@@ -66,11 +67,13 @@ describe("OsQuickChat mount", () => {
 		calls.length = 0;
 		portableFetch.requests.length = 0;
 		api.handlers = {};
+		reportOsIssue.mockClear();
+		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
 	});
 
-	async function mount({
+	async function setup({
 		analyticsEnabled = false,
 		org = "org-1",
 		email = "ada@example.com",
@@ -78,6 +81,11 @@ describe("OsQuickChat mount", () => {
 		identity.email = email;
 		vi.stubEnv("MODE", "development");
 		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", false);
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		// The test delivers the loader event itself.
+		vi.spyOn(HTMLScriptElement.prototype, "src", "set").mockImplementation(
+			() => {},
+		);
 		api.handlers = {
 			"userSettings.getContext": () => ({
 				organization: { id: org, slug: "acme", name: "Acme" },
@@ -124,10 +132,15 @@ describe("OsQuickChat mount", () => {
 				),
 			),
 		);
-		const script = document.querySelector<HTMLScriptElement>(
-			"script[data-tedix-os-quick-chat]",
-		)!;
-		(window as unknown as { Tedix?: unknown }).Tedix = widget;
+		const currentScript = () =>
+			document.querySelector<HTMLScriptElement>(
+				"script[data-tedix-os-quick-chat]",
+			)!;
+		const script = currentScript();
+		const load = async () => {
+			(window as unknown as { Tedix?: unknown }).Tedix = widget;
+			await act(async () => currentScript().dispatchEvent(new Event("load")));
+		};
 		let mounted = true;
 		const unmount = async () => {
 			if (!mounted) return;
@@ -137,17 +150,98 @@ describe("OsQuickChat mount", () => {
 			delete (window as unknown as { Tedix?: unknown }).Tedix;
 		};
 		cleanups.push(unmount);
-		await act(async () => {
-			script.dispatchEvent(new Event("load"));
-			await vi.waitFor(() => expect(widget.init).toHaveBeenCalledTimes(1));
-		});
-		const options = widget.init.mock.calls[0]![0] as {
+		return { host, load, script, currentScript, unmount, widget, listeners };
+	}
+
+	async function mount(options?: Parameters<typeof setup>[0]) {
+		const fixture = await setup(options);
+		await fixture.load();
+		await vi.waitFor(() =>
+			expect(fixture.widget.init).toHaveBeenCalledTimes(1),
+		);
+		const widgetOptions = fixture.widget.init.mock.calls[0]![0] as {
 			session: (input: Record<string, unknown>) => Promise<unknown>;
 			preferenceKey?: string;
 			portableTool: (input: unknown) => Promise<unknown>;
 		};
-		return { shutdown, script, unmount, options, listeners };
+		return {
+			...fixture,
+			shutdown: fixture.widget.shutdown,
+			options: widgetOptions,
+		};
 	}
+
+	it.each([
+		{
+			read: "organizations.get",
+			site: "organization",
+			error: new TypeError("Failed to fetch"),
+			offline: true,
+			message: "You’re offline",
+		},
+		{
+			read: "organizations.get",
+			site: "organization",
+			error: new Error("API request timed out after 15000ms"),
+			offline: false,
+			message: "The server took too long to respond",
+		},
+		{
+			read: "userSettings.getContext",
+			site: "context",
+			error: new TypeError("Load failed"),
+			offline: false,
+			message: "Quick chat couldn’t load",
+		},
+	])(
+		"recovers from $site startup failure: $message",
+		async ({ read, site, error, offline, message }) => {
+			const connection = vi
+				.spyOn(navigator, "onLine", "get")
+				.mockReturnValue(true);
+			const { host, load, script, currentScript, widget } = await setup();
+			const respond = api.handlers[read]!;
+			api.handlers[read] = vi
+				.fn()
+				.mockImplementationOnce(() => {
+					connection.mockReturnValue(!offline);
+					return Promise.reject(error);
+				})
+				.mockImplementation(respond);
+
+			await load();
+			expect(widget.init).not.toHaveBeenCalled();
+			expect(host.querySelector('[role="status"]')?.textContent).toContain(
+				message,
+			);
+			expect(reportOsIssue).toHaveBeenCalledWith(
+				`widget.initialization.${site}`,
+				error,
+			);
+			const retry = host.querySelector<HTMLButtonElement>("button");
+			if (offline) {
+				expect(retry).toBeNull();
+				connection.mockReturnValue(true);
+				await act(async () => window.dispatchEvent(new Event("online")));
+			} else {
+				expect(retry?.textContent).toContain("Retry quick chat");
+				await act(async () => retry!.click());
+			}
+			expect(currentScript()).toBe(script);
+			await vi.waitFor(() => expect(widget.init).toHaveBeenCalledTimes(1));
+			expect(host.querySelector('[role="status"]')).toBeNull();
+			expect(calls.filter((call) => call.path === read)).toHaveLength(2);
+			expect(
+				calls.filter(
+					(call) =>
+						call.path ===
+						(site === "organization"
+							? "userSettings.getContext"
+							: "organizations.get"),
+				),
+			).toHaveLength(1);
+		},
+	);
 
 	it("offers the trial owner's credit links when the composer opens before any turn", async () => {
 		const { listeners } = await mount();
