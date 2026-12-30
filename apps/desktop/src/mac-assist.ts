@@ -1422,6 +1422,7 @@ export function createMacAssist(
 					display: displayScope,
 					expires: Date.now() + 120000,
 				};
+			const approvedWindow = grant ?? initial;
 			initial = undefined;
 			if (
 				grant?.taskId !== taskId ||
@@ -1442,6 +1443,27 @@ export function createMacAssist(
 					? grant
 					: undefined;
 			if (!routine || (launch && !grant?.display)) grant = undefined;
+			// Explain the first failed check without sending target details to the page.
+			const reviewReason = () => {
+				if (fingerprint.startsWith("dialog:")) return "This is a dialog.";
+				if (background) return "The window is in the background.";
+				if (!watching) return "Input Monitoring is unavailable.";
+				if (fingerprint === "unknown")
+					return "Tedix couldn't verify the control.";
+				if (repeated) return "This repeats the last action.";
+				if (action.action === "open_app")
+					return "Opening this app needs approval.";
+				if (!next.routineEdit)
+					return "Tedix didn't classify this step as routine.";
+				if (!routine)
+					return "Automatic control is unavailable for this action or window.";
+				if (
+					approvedWindow &&
+					(approvedWindow.pid !== pid || approvedWindow.window !== target)
+				)
+					return "The active window changed.";
+				return "This task has no active approval for this window.";
+			};
 			if (namedWindow && !grant?.display)
 				return {
 					message:
@@ -1542,6 +1564,7 @@ export function createMacAssist(
 						: (repeated ? "Repeat this action? " : "") +
 							describeAction(action, name),
 				automatic: Boolean(grant),
+				reviewReason: grant ? undefined : reviewReason(),
 				repeated,
 				prepared: Boolean(ready),
 				app: routine && !launch ? name : undefined,

@@ -72,6 +72,7 @@ declare const macVoice: {
 				ticket: string;
 				description: string;
 				automatic: boolean;
+				reviewReason?: string;
 				/** The same as the step before. */
 				repeated: boolean;
 				/** It was planned from the picture taken while the person spoke. */
@@ -213,14 +214,17 @@ const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
 let muted = false;
 let decide: ((allow: boolean | "task") => void) | undefined;
-function ask(description: string, task: string, app?: string) {
+function ask(description: string, task: string, app?: string, reason?: string) {
 	document.getElementById("intent")!.textContent = task;
 	document.getElementById("task")!.hidden = !app;
-	document.getElementById("scope")!.textContent = app
+	const scope = app
 		? "Allow task permits more edits in this " +
 			app +
 			" window for this request, up to 2 minutes."
 		: "";
+	document.getElementById("scope")!.textContent = [reason, scope]
+		.filter(Boolean)
+		.join(" ");
 	document.getElementById("description")!.textContent = description;
 	review.hidden = false;
 	return new Promise<boolean | "task">((resolve) => {
@@ -1299,7 +1303,12 @@ async function execute(task: string, version: number, history: string[]) {
 				await new Promise((r) => setTimeout(r, 450));
 			let decision =
 				request.automatic ||
-				(await ask(request.description, task, request.app));
+				(await ask(
+					request.description,
+					task,
+					request.app,
+					request.reviewReason,
+				));
 			if (decision && current() && !frames.isFresh(performance.now()))
 				await frames.after(performance.now());
 			const heading = moving.heading(target);
@@ -1325,7 +1334,12 @@ async function execute(task: string, version: number, history: string[]) {
 				if (place === "moving" && request.automatic) {
 					state("needs-you");
 					label.textContent = "Review action · Sharing";
-					decision = await ask(request.description, task, request.app);
+					decision = await ask(
+						request.description,
+						task,
+						request.app,
+						"The screen is moving near the target.",
+					);
 					if (decision && current()) {
 						if (!frames.isFresh(performance.now()))
 							await frames.after(performance.now());
