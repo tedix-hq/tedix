@@ -12,12 +12,21 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import type { FileSort } from "@/components/outputs-labels";
+import {
+	type FileSort,
+	fileTypeOfKind,
+	KIND_FILTERS,
+	type KindFilter,
+	kindLabel,
+} from "@/components/outputs-labels";
 import type { OsOutputMaker } from "@tedix/api-contract/schemas/os-workspaces";
 import {
+	Archive,
 	ArrowsDownUp,
 	CaretDown,
+	Files,
 	ShareNetwork,
+	SquaresFour,
 	User,
 } from "@phosphor-icons/react";
 
@@ -36,6 +45,58 @@ const SORT_LABELS: Record<FileSort, string> = {
 	updated: "Last changed",
 	title: "Name",
 };
+
+function kindIcon(kind: KindFilter) {
+	if (kind === "all") return Files;
+	if (kind === "archived") return Archive;
+	if (kind === "app") return SquaresFour;
+	return fileTypeOfKind(kind).icon;
+}
+
+export function FileTypeSelect(props: {
+	value: KindFilter;
+	count: (kind: KindFilter) => string;
+	onOpenChange: (open: boolean) => void;
+	onChange: (kind: KindFilter) => void;
+}) {
+	const ActiveIcon = kindIcon(props.value);
+	const label = kindLabel(props.value);
+	return (
+		<DropdownMenu onOpenChange={props.onOpenChange}>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="secondary"
+						className="min-w-0 flex-1 sm:hidden"
+						aria-label={`Filter by type: ${label}`}
+					/>
+				}
+			>
+				<ActiveIcon aria-hidden size={16} />
+				<span className="flex-1 truncate text-left">{label}</span>
+				<CaretDown aria-hidden size={12} />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="min-w-52">
+				{KIND_FILTERS.map((kind) => {
+					const Icon = kindIcon(kind);
+					return (
+						<DropdownMenuItem
+							key={kind}
+							aria-current={kind === props.value}
+							onClick={() => props.onChange(kind)}
+						>
+							<Icon aria-hidden size={16} />
+							<span className="flex-1">{kindLabel(kind)}</span>
+							<span className="tabular-nums text-kumo-subtle">
+								{props.count(kind)}
+							</span>
+						</DropdownMenuItem>
+					);
+				})}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
 
 export function SortSelect(props: {
 	value: FileSort;

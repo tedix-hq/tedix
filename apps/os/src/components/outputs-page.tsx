@@ -28,6 +28,7 @@ import {
 	UPLOAD_ONLY_FILTERS,
 } from "@/components/outputs-labels";
 import {
+	FileTypeSelect,
 	type ScopeFilter,
 	ScopeSelect,
 	SortSelect,
@@ -168,10 +169,10 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 		...outputLibraryOptions,
 		retry: false,
 	});
-	// Archived outputs load when someone opens the Archived tab.
+	const [typeMenuOpen, setTypeMenuOpen] = useState(false);
 	const archivedOutputs = useQuery({
 		...archivedLibraryOptions,
-		enabled: kind === "archived",
+		enabled: kind === "archived" || typeMenuOpen,
 		retry: false,
 	});
 	const library = kind === "archived" ? archivedOutputs : activeOutputs;
@@ -353,6 +354,13 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			return (archived ? archivedSearch : activeSearch).hasNextPage;
 		if (archived === (kind === "archived")) return truncated;
 		return (archived ? archivedOutputs : activeOutputs).data?.truncated;
+	};
+	const typeCount = (filter: KindFilter) =>
+		`${kindCounts[filter] ?? ""}${moreThanCounted(filter) ? "+" : ""}`;
+	const changeKind = (value: KindFilter) => {
+		selection.clear();
+		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
+		setKind(value);
 	};
 	const listedIds = new Set([
 		...(activeOutputs.data?.items ?? []).map(({ output }) => output.id),
@@ -633,14 +641,16 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 							) : null}
 						</div>
 						<div className="flex w-full min-w-0 items-center gap-2">
-							<Tabs
-								className="min-w-0 flex-1"
+							<FileTypeSelect
 								value={kind}
-								onValueChange={(value) => {
-									selection.clear();
-									setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
-									setKind(value as KindFilter);
-								}}
+								count={typeCount}
+								onOpenChange={setTypeMenuOpen}
+								onChange={changeKind}
+							/>
+							<Tabs
+								className="min-w-0 flex-1 max-sm:hidden"
+								value={kind}
+								onValueChange={(value) => changeKind(value as KindFilter)}
 							>
 								<TabsList aria-label="Filter by type" variant="filter">
 									{KIND_FILTERS.filter(
@@ -653,8 +663,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 											<span className="flex items-center gap-1.5">
 												<span>{kindLabel(filter)} </span>
 												<span className="tabular-nums text-kumo-subtle">
-													{kindCounts[filter]}
-													{moreThanCounted(filter) ? "+" : null}
+													{typeCount(filter)}
 												</span>
 											</span>
 										</TabsTrigger>
