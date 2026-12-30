@@ -3,7 +3,10 @@ import { follow, followedPosition } from "./mac-follow";
 import type { Glance } from "./mac-picture";
 
 /** Cups that look the same, on a striped table. */
-function table(cups: { x: number; y: number }[], wall?: number): Glance {
+function table(
+	cups: { x: number; y: number; shade?: number }[],
+	wall?: number,
+): Glance {
 	const width = 480;
 	const height = 270;
 	const light = new Uint8Array(width * height);
@@ -14,7 +17,7 @@ function table(cups: { x: number; y: number }[], wall?: number): Glance {
 				const dx = Math.abs(x - cup.x);
 				const dy = y - cup.y;
 				if (dy > -16 && dy < 16 && dx < 10 + dy / 4)
-					shade = dy < -10 ? 240 : 150 + dx * 4;
+					shade = (dy < -10 ? 240 : 150 + dx * 4) + (cup.shade ?? 0);
 			}
 			if (wall !== undefined && Math.abs(x - wall) < 14) shade = 20;
 			light[y * width + x] = shade;
@@ -101,6 +104,91 @@ test("keeps following through missed pictures and a dimmed screen", () => {
 		).toBeLessThan(3);
 	}
 });
+
+const steady = (ms: number) => [{ x: 80 + ms * 0.17, y: 135 + ms * 0.035 }];
+const speedingUp = (ms: number) => [
+	{ x: 80 + ms * (0.04 + ms * 0.00016), y: 140 },
+];
+const scenarios = [
+	{ name: "steady", targets: steady, maxMeanError: 1.9 },
+	{ name: "speeding up", targets: speedingUp, maxMeanError: 2 },
+	{
+		name: "turning",
+		maxMeanError: 4,
+		targets: (ms: number) => [
+			{ x: 220 + 55 * Math.cos(ms / 230), y: 135 + 55 * Math.sin(ms / 230) },
+		],
+	},
+	{
+		name: "bouncing",
+		// The forecast cannot know about the reversal before it sees it.
+		maxMeanError: 6,
+		targets: (ms: number) => [
+			{ x: 100 + 0.26 * (550 - Math.abs(ms - 550)), y: 140 },
+		],
+	},
+	{
+		name: "look-alikes",
+		maxMeanError: 1.9,
+		targets: (ms: number) => {
+			const angle = (ms * Math.PI) / 1000;
+			return [
+				{ x: 220 - 65 * Math.cos(angle), y: 135 - 25 * Math.sin(angle) },
+				{ x: 220 + 65 * Math.cos(angle), y: 135 + 25 * Math.sin(angle) },
+			];
+		},
+	},
+	{
+		name: "brightness change",
+		maxMeanError: 2,
+		targets: (ms: number) => [
+			{ ...speedingUp(ms)[0]!, shade: ms >= 460 && ms < 760 ? -44 : 0 },
+		],
+	},
+	{
+		name: "uneven frame times",
+		targets: speedingUp,
+		intervals: [17, 53, 24, 46, 32],
+		maxMeanError: 2,
+	},
+];
+
+for (const { name, targets, maxMeanError, intervals = [33] } of scenarios) {
+	test(`predicts synthetic motion: ${name}`, () => {
+		const initial = targets(0)[0]!;
+		const tracker = follow(table(targets(0)), place(initial.x, initial.y), 0)!;
+		const errors: number[] = [];
+		let missed = 0;
+		let time = 0;
+		for (let frame = 0; ; frame++) {
+			time += intervals[frame % intervals.length]!;
+			if (time > 1000) break;
+			tracker.next(table(targets(time)), time);
+			if (time < 100) continue;
+			const forecast = tracker.place(100);
+			if (!forecast) {
+				missed++;
+				continue;
+			}
+			const actual = targets(time + 100)[0]!;
+			errors.push(
+				Math.hypot(
+					(forecast.x * 480) / 1000 - actual.x,
+					(forecast.y * 270) / 1000 - actual.y,
+				),
+			);
+		}
+		errors.sort((a, b) => a - b);
+		const mean = errors.reduce((sum, error) => sum + error, 0) / errors.length;
+		const p95 = errors[Math.ceil(errors.length * 0.95) - 1];
+		if (process.env.TEDIX_TRACKER_METRICS === "1")
+			console.log(
+				`${name} | ${errors.length} | ${mean.toFixed(2)} | ${p95?.toFixed(2)} | ${missed}`,
+			);
+		expect(missed).toBe(0);
+		expect(mean).toBeLessThan(maxMeanError);
+	});
+}
 
 test("the local planner can reuse the tracked point without scaling it twice", () => {
 	const point = { x: 500, y: 512 };

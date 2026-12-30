@@ -16,13 +16,17 @@ const STILL_MS = 120;
 const PLAIN = 14;
 /** How much of a change in shade of the whole piece counts. */
 const SHADE = 0.1;
+/** Larger changes in shade must still contribute to the mismatch. */
+const MAX_SHADE_SHIFT = 48;
 /** Further than this from its path, and it has changed its course. */
 const JOLT = 6;
 /** Pictures in which something may pass in front of it. */
 const COVERED_PICTURES = 2;
 /** Speed and its change settle over about this long. */
 const SPEED_MS = 60;
-const PUSH_MS = 300;
+const PUSH_MS = 55;
+/** Avoid inferring a large initial speed from a small timestamp difference. */
+const FIRST_SPEED_MS = 16;
 /** A curve is only known for this far ahead. */
 const CURVE_MS = 150;
 
@@ -78,7 +82,7 @@ function difference(
 				(light[(top + row) * width + left + column]! - wanted[i]!);
 			weight += WEIGHTS[i]!;
 		}
-	shade /= weight;
+	shade = Math.max(-MAX_SHADE_SHIFT, Math.min(MAX_SHADE_SHIFT, shade / weight));
 	let sum = 0;
 	for (let row = 0; row < side; row += every)
 		for (let column = 0; column < side; column += every) {
@@ -149,6 +153,7 @@ export function follow(
 				return;
 			}
 			const passed = Math.max(1, time - before);
+			const firstStep = before === at && passed >= FIRST_SPEED_MS;
 			before = time;
 			// Pictures were missed, or nothing moved. Both are looked for.
 			const gap = passed > STILL_MS;
@@ -161,9 +166,10 @@ export function follow(
 				difference(now, x - HALF, y - HALF, wanted, every);
 			/** The best place around where it is expected. */
 			const look = (expected: Spot) => {
-				// Of two that look the same, the one nearer to its path.
+				// Of two that look the same, prefer the one nearer to its path.
+				// Favor the original patch slightly to limit drift.
 				const cost = (x: number, y: number, every: number) =>
-					Math.min(near(latest, x, y, every), near(first, x, y, every) + 2) +
+					Math.min(near(latest, x, y, every) + 1, near(first, x, y, every)) +
 					Math.hypot(x - expected.x, y - expected.y) * 0.25;
 				let best = { x: 0, y: 0, cost: Infinity };
 				const around = (centre: Spot, reach: number, step: number) => {
@@ -231,17 +237,18 @@ export function follow(
 			// for a moment.
 			covered = jolt && !gap && best.alike > other / 3 ? covered + 1 : 0;
 			if (covered && covered <= COVERED_PICTURES) push = { x: 0, y: 0 };
-			else if (gap || jolt) {
-				// It bounced, stopped or set off: what it did before says nothing.
+			else if (gap || jolt || firstStep) {
+				// Start with measured speed when there is no useful prior motion.
 				speed = {
 					x: (found.x - spot.x) / passed,
 					y: (found.y - spot.y) / passed,
 				};
 				push = { x: 0, y: 0 };
 			} else {
-				// A single picture is only exact to a point.
+				// A single picture is only exact to a point. Keep acceleration
+				// correction bounded even when two frame times are very close.
 				const share = Math.min(1, passed / SPEED_MS);
-				const bend = (Math.min(1, passed / PUSH_MS) * 2) / (passed * passed);
+				const bend = 2 / (passed + PUSH_MS) ** 2;
 				speed = {
 					x: speed.x + push.x * passed + (off.x / passed) * share,
 					y: speed.y + push.y * passed + (off.y / passed) * share,
