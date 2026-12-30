@@ -323,6 +323,7 @@ function ConversationRow({
 					<TooltipTrigger
 						render={
 							<Button
+								data-chat-result=""
 								aria-current={active ? "true" : undefined}
 								className={cn(
 									"min-h-9 w-full min-w-0 justify-start gap-2 rounded-lg bg-transparent px-3 text-left font-normal! max-sm:min-h-11 coarse:min-h-11 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-kumo-focus focus-visible:ring-inset",

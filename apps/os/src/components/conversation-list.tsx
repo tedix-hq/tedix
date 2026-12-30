@@ -409,6 +409,50 @@ export function ConversationListView({
 					event.target.closest<HTMLElement>("[data-conversation-id]")?.dataset
 						.conversationId ?? null;
 			}}
+			onKeyDownCapture={(event) => {
+				if (
+					!searched ||
+					searching ||
+					event.defaultPrevented ||
+					event.nativeEvent.isComposing ||
+					event.altKey ||
+					event.ctrlKey ||
+					event.metaKey ||
+					event.shiftKey
+				)
+					return;
+				const { key, currentTarget } = event;
+				if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Escape")
+					return;
+				const target = event.target as HTMLElement;
+				const search = currentTarget.querySelector<HTMLInputElement>(
+					'input[type="search"]',
+				);
+				if (
+					!search ||
+					(target !== search && !target.matches("[data-chat-result]"))
+				)
+					return;
+				if (key === "Escape") {
+					// Return to the query before a row tooltip consumes Escape.
+					if (target !== search && !selected.length) {
+						event.preventDefault();
+						search.focus();
+					}
+					return;
+				}
+				// Follow displayed order, skipping folded groups and menu buttons.
+				const matches = [
+					...currentTarget.querySelectorAll<HTMLButtonElement>(
+						"[data-chat-result]:enabled",
+					),
+				];
+				if (!matches.length) return;
+				const index = matches.findIndex((button) => button === target);
+				const next = key === "ArrowDown" ? index + 1 : Math.max(0, index) - 1;
+				event.preventDefault();
+				matches.at(next % matches.length)?.focus();
+			}}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape" || selected.length === 0) return;
 				// A menu open on a row closes first.
