@@ -36,3 +36,9 @@ const STOP_WATCHING =
 
 /** Ends only the watching. A task on the screen goes on. */
 export const stopsWatching = (text: string) => STOP_WATCHING.test(plain(text));
+
+/** The same words, whatever punctuation the recognizer added at the end. */
+export const spokenWords = (text: string) =>
+	plain(text)
+		.replace(/[\p{P}\s]+/gu, " ")
+		.trim();

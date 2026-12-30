@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { earlyCommands, macCommand, macCommands } from "./mac-commands";
-import { macTurn, stopsWatching } from "./mac-turns";
+import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 
 const safari = {
 	apps: ["Safari", "Notes", "Calculator", "Google Chrome", "Terminal"],
@@ -99,6 +99,15 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Und dann speichern")).toBe("after");
 		expect(macTurn("No, the blue one")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");
+	});
+
+	test("a final full stop does not make other words", () => {
+		expect(spokenWords("Make the title bold")).toBe(
+			spokenWords("Make the title bold."),
+		);
+		expect(spokenWords("Make the title bold")).not.toBe(
+			spokenWords("Make the title bold and red."),
+		);
 	});
 
 	test("only the watching is stopped when the person says so", () => {

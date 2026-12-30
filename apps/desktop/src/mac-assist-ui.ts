@@ -1,5 +1,5 @@
 import type { SpeechEvent } from "./mac-listener";
-import { macTurn, stopsWatching } from "./mac-turns";
+import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
@@ -30,6 +30,7 @@ declare const macVoice: {
 
 	compact: () => Promise<void>;
 	height: (pixels: number) => void;
+	prepareStep: (input: object) => Promise<void>;
 	planStep: (
 		input: unknown,
 		revision: number,
@@ -38,6 +39,8 @@ declare const macVoice: {
 				ticket: string;
 				description: string;
 				automatic: boolean;
+				/** It was planned from the picture taken while the person spoke. */
+				prepared?: boolean;
 				app?: string;
 				places?: Place[];
 		  }
@@ -343,6 +346,7 @@ let tasksRun = 0;
 function interrupt(bySpeech = false) {
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech) running = undefined;
+	heardSoFar = prepared = undefined;
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
 	nextStep?.();
@@ -621,6 +625,63 @@ function capturePicture() {
 		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
 	return canvas;
 }
+/**
+ * The recognizer confirms a sentence after half a second of quiet. Its last
+ * words come up to 0.3 s after the voice, and planning sooner misses them.
+ */
+const QUIET_MS = 300;
+let loudAt = 0;
+let heardSoFar: { text: string; version: number } | undefined;
+let prepared:
+	| { id: string; words: string; history: string; canvas: HTMLCanvasElement }
+	| undefined;
+/** The microphone's level, many times a second. */
+function listenFor(level: number) {
+	document.body.style.setProperty("--level", String(level));
+	if (level > 0.15) loudAt = performance.now();
+	else if (heardSoFar && performance.now() - loudAt >= QUIET_MS) prepare();
+}
+/**
+ * Plans the first step while the recognizer still waits for more words. It is
+ * used only if the sentence, the window and the picture stay the same.
+ */
+function prepare() {
+	const { text, version } = heardSoFar!;
+	heardSoFar = undefined;
+	const words = spokenWords(text);
+	if (
+		stopped ||
+		muted ||
+		teach.checked ||
+		revision !== version ||
+		!words ||
+		prepared?.words === words ||
+		macTurn(text) !== "replace" ||
+		stopsWatching(text) ||
+		watchRequest(text) ||
+		suggestQuestion(text) ||
+		screenQuestion(text)
+	)
+		return;
+	const history = conversation.slice();
+	const canvas = capturePicture();
+	prepared = {
+		id: crypto.randomUUID(),
+		words,
+		history: JSON.stringify(history),
+		canvas,
+	};
+	void macVoice
+		.prepareStep({
+			id: prepared.id,
+			task: text.trim(),
+			history,
+			width: canvas.width,
+			height: canvas.height,
+			frame: canvas.toDataURL("image/jpeg", 0.88),
+		})
+		.catch(() => {});
+}
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
@@ -647,9 +708,15 @@ async function execute(task: string, version: number, history: string[]) {
 					}, 2500);
 				});
 			if (!current()) break;
-			const canvas = capturePicture();
+			let canvas = capturePicture();
+			const ready = i ? undefined : prepared;
+			prepared = undefined;
+			const fits =
+				ready?.words === spokenWords(task) &&
+				ready.history === JSON.stringify(history);
 			const request = await macVoice.planStep(
 				{
+					prepared: fits ? ready.id : undefined,
 					taskId,
 					task,
 					by: version === liveRevision ? "live" : undefined,
@@ -687,11 +754,12 @@ async function execute(task: string, version: number, history: string[]) {
 				history.push("waited");
 				continue;
 			}
+			if (request.prepared && ready) canvas = ready.canvas;
 			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
 				? request.description
 				: "Review action · Sharing";
-			if (request.automatic) await new Promise((r) => setTimeout(r, 450));
+			if (request.automatic) await new Promise((r) => setTimeout(r, 150));
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
@@ -1134,11 +1202,13 @@ async function share(task?: string) {
 								caption.textContent = event.text;
 								if (!teach.checked && early.starts(event.utterance, event.text))
 									void localTurn(event.text);
+								else heardSoFar = { text: event.text, version: revision };
 							} else if (
 								event.type === "final" &&
 								event.utterance === utterance
 							) {
 								utterance = undefined;
+								heardSoFar = undefined;
 								const heard = early.whole(event.utterance, event.text);
 								if (heard === "done") continue;
 								// The sentence went on, so all of it is one new request.
@@ -1158,7 +1228,7 @@ async function share(task?: string) {
 				() => stopped || muted,
 				localTurn,
 				started,
-				(level) => document.body.style.setProperty("--level", String(level)),
+				listenFor,
 				frame,
 			);
 			if (stopped) cleanup();

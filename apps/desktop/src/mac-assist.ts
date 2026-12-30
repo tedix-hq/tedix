@@ -11,7 +11,7 @@ import {
 } from "./mac-handoff";
 import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
-import { type HeardBy, macCommands } from "./mac-commands";
+import { type HeardBy, macCommand, macCommands } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
@@ -666,9 +666,63 @@ export function createMacAssist(
 		handle("showJob", (id) => {
 			if (typeof id === "string") handoff.show(id);
 		});
+		type Front = Awaited<ReturnType<typeof input.snapshot>>;
+		let prepared:
+			| {
+					id: string;
+					replace: AbortController;
+					front: Promise<Front>;
+					step: ReturnType<NonNullable<typeof plan>>;
+			  }
+			| undefined;
+		// Only a proposal: planStep checks and offers it like any other.
+		handle("prepareStep", async (value) => {
+			const step = value as { id: string; task: string };
+			prepared?.replace.abort();
+			prepared = undefined;
+			const replace = new AbortController();
+			const signal = AbortSignal.any([actionController.signal, replace.signal]);
+			if (
+				job ||
+				teach ||
+				!plan ||
+				!connected ||
+				typeof step?.task !== "string" ||
+				handoffRequest(step.task, JOB_AGENTS) ||
+				macCommand(step.task, { apps: await apps }) ||
+				signal.aborted
+			)
+				return;
+			const front = input.snapshot(signal, selected);
+			prepared = { id: step.id, replace, front, step: plan(step, signal) };
+			front.catch(() => {});
+			prepared.step.catch(() => {});
+		});
+		/** What was planned during the speech, if the same window is in front. */
+		async function usePrepared(id: string | undefined, now: Front) {
+			const ready = prepared;
+			prepared = undefined;
+			const front = await ready?.front.catch(() => undefined);
+			if (
+				!ready ||
+				ready.id !== id ||
+				front?.pid !== now.pid ||
+				front.window !== now.window ||
+				front.bounds !== now.bounds
+			) {
+				ready?.replace.abort();
+				return;
+			}
+			return ready.step.catch(() => undefined);
+		}
 		handle("planStep", async (value) => {
 			const command = value as {
-				input: { taskId: string; task: string; by?: HeardBy };
+				input: {
+					taskId: string;
+					task: string;
+					by?: HeardBy;
+					prepared?: string;
+				};
 				revision: number;
 			};
 			if (
@@ -713,13 +767,18 @@ export function createMacAssist(
 			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
+			const ready = local
+				? undefined
+				: await usePrepared(command.input.prepared, before);
+			if (signal.aborted) return;
 			const next = local
 				? {
 						action: parseAction(local.action),
 						routineEdit: local.action.action === "scroll",
 						message: "Unsupported command.",
 					}
-				: await plan(command.input, signal).catch((error: unknown) => ({
+				: (ready ??
+					(await plan(command.input, signal).catch((error: unknown) => ({
 						action: undefined,
 						routineEdit: false,
 						message:
@@ -737,7 +796,7 @@ export function createMacAssist(
 												? "Your workspace did not allow screen analysis."
 												: "Tedix Cloud couldn’t read the screen. Try again."
 									: "The model could not read the screen or returned an invalid action.",
-					}));
+					}))));
 			if (signal.aborted) return;
 			if (!next.action) return { message: next.message };
 			const action = selected
@@ -864,6 +923,7 @@ export function createMacAssist(
 					: (repeated ? "Repeat this action? " : "") +
 						describeAction(action, name),
 				automatic: Boolean(grant),
+				prepared: Boolean(ready),
 				app: routine ? name : undefined,
 				places: actionPlaces(next.action),
 			};
