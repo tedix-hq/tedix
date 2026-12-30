@@ -243,3 +243,99 @@ it.each(["unbound", "archived", "NOT_FOUND", "FORBIDDEN"])(
 		}
 	},
 );
+
+it("finds its sheet by slot in a workspace larger than one resource page", async () => {
+	const resource = (slot: string, index: number) => ({
+		id: `resource-${index}`,
+		slot,
+		status: "active",
+		providerId: "tedix",
+		resourceType: "output",
+		providerResourceId: `${slot}-output`,
+	});
+	// More than the list reads page by page, with the bound sheet sorted last.
+	const workspace = [
+		...Array.from({ length: 2100 }, (_, index) =>
+			resource(`file_${index}`, index),
+		),
+		resource("scores", 2100),
+	];
+	reads.list
+		.mockReset()
+		.mockImplementation(
+			async ({
+				slots,
+				limit,
+				offset = 0,
+			}: {
+				slots?: string[];
+				limit: number;
+				offset?: number;
+			}) => {
+				const rows = workspace.filter(
+					(row) => !slots || slots.includes(row.slot),
+				);
+				const truncated = rows.length > offset + limit;
+				return {
+					items: rows.slice(offset, offset + limit),
+					truncated,
+					nextOffset: truncated ? offset + limit : null,
+				};
+			},
+		);
+	reads.get.mockReset().mockResolvedValue({
+		output: { status: "active" },
+		currentRevision: {
+			content: { kind: "sheet", columns: ["Score"], rows: [[42]] },
+		},
+	});
+	const config: CatalogSurfaceConfig = {
+		version: 1,
+		dataSources: {
+			scores: { slot: "scores" },
+			ungranted: { slot: "ungranted" },
+		},
+		root: "metrics",
+		elements: {
+			metrics: {
+				type: "MetricGrid",
+				metrics: ["scores", "ungranted"].map((source) => ({
+					label: source,
+					value: { $sheet: { source, op: "latest", column: "Score" } },
+				})),
+			},
+		},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<CatalogSurfaceApp
+						config={config}
+						workspaceId="workspace"
+						colorMode="light"
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(
+				Array.from(
+					host.querySelectorAll('[data-slot="metric-item"] dd:first-of-type'),
+					(value) => value.textContent,
+				),
+			).toEqual(["42", "Data unavailable"]),
+		);
+		expect(reads.list.mock.calls.map(([input]) => input.slots)).toEqual([
+			["scores", "ungranted"],
+		]);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+	}
+});

@@ -1,9 +1,10 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	CatalogAction,
 	CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
+import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	filterRowsByDateWindow,
 	resolveCatalogValue,
@@ -82,6 +83,9 @@ import {
 import { cn } from "@/lib/utils";
 import { offerWorkspaceChatDraft } from "@/lib/workspace-chat-draft-handoff";
 
+/** The most slots one resource list request may name. */
+const SLOTS_PER_READ = 50;
+
 const DEFAULT_DATE_PRESETS = [
 	{ value: "all", label: "All" },
 	{ value: "7d", label: "7d" },
@@ -126,34 +130,49 @@ export function CatalogSurfaceApp({
 		() => Object.entries(config.dataSources ?? {}),
 		[config.dataSources],
 	);
-	const resourcesQuery = useQuery({
-		...workspaceResourcesQueryOptions(workspaceId ?? ""),
-		enabled: Boolean(workspaceId && !sampleRows && sourceEntries.length),
+	// Ask only for the slots the sources name, so the workspace's size does not
+	// matter. A name no resource can carry would fail the whole request.
+	const slotReads = useMemo(() => {
+		const slots = [
+			...new Set(
+				sourceEntries
+					.map(([, source]) => source.slot)
+					.filter(
+						(slot) => OsWorkspaceResourceSlotSchema.safeParse(slot).success,
+					),
+			),
+		];
+		return Array.from(
+			{ length: Math.ceil(slots.length / SLOTS_PER_READ) },
+			(_, page) =>
+				slots.slice(page * SLOTS_PER_READ, (page + 1) * SLOTS_PER_READ),
+		);
+	}, [sourceEntries]);
+	const resourceQueries = useQueries({
+		queries: slotReads.map((slots) => ({
+			...workspaceResourcesQueryOptions(workspaceId ?? "", slots),
+			enabled: Boolean(workspaceId && !sampleRows),
+		})),
 	});
-	const resolvedOutputIds = useMemo(
-		() =>
-			sourceEntries.map(([sourceKey, source]) => ({
-				sourceKey,
-				source,
-				outputId: workspaceId
-					? outputIdForSlot(resourcesQuery.data?.items ?? [], source.slot)
-					: null,
-			})),
-		[sourceEntries, resourcesQuery.data?.items, workspaceId],
-	);
+	const resources = resourceQueries.flatMap((query) => query.data?.items ?? []);
+	const resolvedOutputIds = sourceEntries.map(([sourceKey, source]) => ({
+		sourceKey,
+		source,
+		outputId: workspaceId ? outputIdForSlot(resources, source.slot) : null,
+	}));
 	const outputQueries = useQueries({
 		queries: (sampleRows ? [] : resolvedOutputIds).map(({ outputId }) => ({
 			...outputDetailQueryOptions(outputId ?? ""),
 			enabled: Boolean(outputId),
 		})),
 	});
-	const activeReads = [resourcesQuery, ...outputQueries].filter(
+	const activeReads = [...resourceQueries, ...outputQueries].filter(
 		(query) => query.isEnabled,
 	);
 	const failedRead = activeReads.find(
 		(query) =>
 			query.isError &&
-			(query === resourcesQuery ||
+			(resourceQueries.some((read) => read === query) ||
 				(!isNotFoundError(query.error) &&
 					orpcErrorCode(query.error) !== "FORBIDDEN")),
 	);
@@ -197,12 +216,12 @@ export function CatalogSurfaceApp({
 			} else if (action.kind === "askAgent" && workspaceId) {
 				offerWorkspaceChatDraft(workspaceId, action.prompt);
 			} else if (action.kind === "refresh") {
-				for (const query of [resourcesQuery, ...outputQueries]) {
+				for (const query of [...resourceQueries, ...outputQueries]) {
 					if (query.isEnabled) void query.refetch({ cancelRefetch: false });
 				}
 			}
 		},
-		[workspaceId, resourcesQuery, outputQueries],
+		[workspaceId, resourceQueries, outputQueries],
 	);
 
 	const renderElement = (id: string, depth = 0): ReactNode => {
