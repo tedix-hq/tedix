@@ -298,22 +298,22 @@ export function macInput(root: string) {
 			)
 				throw Error("Unsupported background action or missing window");
 			if (action.action === "open_app")
-				await run("/usr/bin/open", ["-a", action.text], signal);
-			else
-				await run(
-					helper,
-					[],
-					signal,
-					JSON.stringify({
-						...action,
-						pid,
-						display,
-						background,
-						window,
-						target,
-					}),
-					action.action === "hold" ? action.x2 : 0,
-				);
+				return run("/usr/bin/open", ["-a", action.text], signal);
+			// It says what the control shows afterwards.
+			return run(
+				helper,
+				[],
+				signal,
+				JSON.stringify({
+					...action,
+					pid,
+					display,
+					background,
+					window,
+					target,
+				}),
+				action.action === "hold" ? action.x2 : 0,
+			);
 		},
 	};
 }
@@ -494,7 +494,13 @@ export function screenPlanner(
 			x2: step.action === "drag" ? scale(step.x2, width) : step.x2,
 			y2: step.action === "drag" ? scale(step.y2, height) : step.y2,
 		});
-		if (!action) throw Error("Invalid Mac action");
+		if (!action)
+			return {
+				message:
+					step.action === "type"
+						? "invalid: type takes one line of text for one field"
+						: "invalid: that was not a possible action",
+			};
 		return { action, routineEdit: step.routineEdit === true };
 	};
 }

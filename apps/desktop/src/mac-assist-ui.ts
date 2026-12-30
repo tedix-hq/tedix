@@ -68,6 +68,8 @@ declare const macVoice: {
 				ticket: string;
 				description: string;
 				automatic: boolean;
+				/** The same as the step before. */
+				repeated: boolean;
 				/** It was planned from the picture taken while the person spoke. */
 				prepared?: boolean;
 				app?: string;
@@ -1112,11 +1114,17 @@ async function execute(task: string, version: number, history: string[]) {
 	let shown = "";
 	let repeats = 0;
 	let waits = 0;
+	let invalid = 0;
+	/** The last step changed nothing that can be seen. */
+	let useless = false;
+	/** What a checkbox says since it was clicked in the last step. */
+	let switched = "";
+	let refused = 0;
 	const moving = motion();
 	/** What the model asked to keep an eye on. */
 	let kept: { what: string; follow: Follow } | undefined;
 	/** Something was done, and what in the picture is ours. */
-	let acted: Area[] | undefined;
+	let acted: { own: Area[]; before?: Glance } | undefined;
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -1138,7 +1146,19 @@ async function execute(task: string, version: number, history: string[]) {
 						reject(Error("No fresh frame"));
 					}, 2500);
 				});
-			if (acted) await reaction(acted);
+			if (acted) {
+				const { own, before } = acted;
+				await reaction(own);
+				const now = glance(monitor, 0, 480);
+				useless =
+					// The pointer can cover the mark of a checkbox that did change.
+					!switched &&
+					!!before &&
+					!!now &&
+					!changedPoints(without(before, own), without(now, own));
+				if (useless)
+					history.push(history.pop() + "\nNothing changed in the picture.");
+			}
 			acted = undefined;
 			if (!current()) break;
 			let canvas = capturePicture();
@@ -1217,6 +1237,12 @@ async function execute(task: string, version: number, history: string[]) {
 			if ("message" in request) {
 				if (shown && /^done:\s*(?:done)?\W*$/i.test(request.message))
 					return "done: That was the last step.";
+				if (request.message.startsWith("invalid:")) {
+					if (invalid++)
+						return "The model could not say what to do next. Try other words.";
+					history.push("Not done, " + request.message.slice(9));
+					continue;
+				}
 				if (!request.message.startsWith("wait:")) return request.message;
 				if (request.follow) {
 					const one = moving.target(request.follow);
@@ -1249,6 +1275,18 @@ async function execute(task: string, version: number, history: string[]) {
 				continue;
 			}
 			waits = 0;
+			// Again what had no effect, or what would only undo it. Say so once,
+			// then the person decides.
+			if (request.repeated && (useless || switched)) {
+				await macVoice.drop(request.ticket);
+				const what = request.description.replace(/^Repeat .*?\? /, "");
+				if (refused++)
+					return `I am stuck at this step: ${what}. What should I do instead?`;
+				history.push(
+					`Not done again: ${what}. ${switched ? `It worked: ${switched} Again would undo it.` : "It changed nothing."}\nGo on with something else.`,
+				);
+				continue;
+			}
 			if (request.prepared && ready) canvas = ready.canvas;
 			const [point, second] = request.places ?? [];
 			const target =
@@ -1298,6 +1336,7 @@ async function execute(task: string, version: number, history: string[]) {
 				break;
 			}
 			if (!current()) break;
+			const seen = glance(monitor, 0, 480);
 			const outcome = await macVoice.approve(
 				request.ticket,
 				decision === "task",
@@ -1311,8 +1350,11 @@ async function execute(task: string, version: number, history: string[]) {
 				continue;
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
-			history.push(request.description);
-			acted = request.own ?? [];
+			const said = outcome.slice("Action sent.".length).trim();
+			switched = / (?:on|off) now\.$/.test(said) ? said : "";
+			refused = 0;
+			history.push(request.description + (said && "\n" + said));
+			acted = { own: request.own ?? [], before: seen };
 		}
 		return current()
 			? "Step limit reached. Ask to continue."

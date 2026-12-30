@@ -1118,6 +1118,7 @@ export function createMacAssist(
 					: (repeated ? "Repeat this action? " : "") +
 						describeAction(action, name),
 				automatic: Boolean(grant),
+				repeated,
 				prepared: Boolean(ready),
 				app: routine ? name : undefined,
 				places:
@@ -1199,7 +1200,7 @@ export function createMacAssist(
 						taskId: request.taskId,
 						expires: Date.now() + 120000,
 					};
-				await input.perform(
+				const said = await input.perform(
 					a,
 					request.pid,
 					display.id,
@@ -1211,7 +1212,7 @@ export function createMacAssist(
 				last = { taskId: request.taskId, action: a };
 				if (request.localCommand)
 					return "done: Requested " + request.localCommand + ".";
-				return "Action sent. Check the latest screen before continuing.";
+				return `Action sent.${said ? ` ${said}` : ""}`;
 			} catch (error) {
 				// The helper refuses another control than the one that was checked.
 				if (

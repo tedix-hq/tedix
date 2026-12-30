@@ -370,6 +370,46 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
     }
     return false
 }
+/// What the control says now. The mouse pointer often covers a checkbox that
+/// was just clicked, so the next picture does not show it.
+func outcome(_ r: Request) -> String? {
+    guard r.action == "click" || r.action == "type" else { return nil }
+    usleep(100_000)
+    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
+    }
+    var hit: AXUIElement?
+    if r.action == "click" {
+        let bounds = CGDisplayBounds(r.display)
+        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + r.x * bounds.width / 1000), Float(bounds.minY + r.y * bounds.height / 1000), &hit)
+    } else if let focused = read(AXUIElementCreateApplication(r.pid), kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+        hit = (focused as! AXUIElement)
+    }
+    var pid: pid_t = 0
+    guard let node = hit, AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
+          let role = read(node, kAXRoleAttribute) as? String,
+          read(node, kAXSubroleAttribute) as? String != "AXSecureTextField",
+          let value = read(node, kAXValueAttribute) else { return nil }
+    func short(_ text: String?) -> String? {
+        guard let line = text?.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces), !line.isEmpty else { return nil }
+        return "“" + line.prefix(80) + (line.count > 80 ? "…" : "") + "”"
+    }
+    func name() -> String? {
+        for key in [kAXTitleAttribute, kAXDescriptionAttribute] { if let text = short(read(node, key) as? String) { return text } }
+        guard let label = read(node, kAXTitleUIElementAttribute), CFGetTypeID(label) == AXUIElementGetTypeID() else { return nil }
+        return short(read(label as! AXUIElement, kAXValueAttribute) as? String) ?? short(read(label as! AXUIElement, kAXTitleAttribute) as? String)
+    }
+    switch role {
+    case kAXCheckBoxRole, kAXRadioButtonRole:
+        guard let on = value as? Int else { return nil }
+        return (name() ?? "It") + (on == 1 ? " is on now." : on == 0 ? " is off now." : " is partly on now.")
+    case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
+        guard let text = value as? String else { return nil }
+        return (name() ?? "It") + (short(text).map { " says " + $0 + " now." } ?? " is empty now.")
+    default: return nil
+    }
+}
 func identity(_ request: Request) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
@@ -646,3 +686,4 @@ guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)
 }
+if let said = outcome(r) { print(said) }
