@@ -209,9 +209,9 @@ https://github.com/lymvista/DeskDive/blob/68349a83f7df0d822dd96dd9ac20d9a7d2ed55
 MiG-NJU/MiniSkydive contributors (Apache-2.0)
 https://github.com/MiG-NJU/MiniSkydive/blob/534249bbfd4bccb3e56d906384c21806aca17037/src/skydive_agent/agent/runtime.py
 
-Input monitor, background presses, text and drags adapted from Freefall (97f98bf),
-src/freefall/act/interrupt.py, app/Sources/FreefallClient/Executor.swift and
-app/Sources/FreefallClient/EventPoster.swift.
+Input monitor, background presses, text, drags and batched accessibility reads
+adapted from Freefall (97f98bf), src/freefall/act/interrupt.py and
+app/Sources/FreefallClient/Executor.swift, EventPoster.swift and AX.swift.
 MIT License
 
 Copyright (c) 2026 Freefall contributors

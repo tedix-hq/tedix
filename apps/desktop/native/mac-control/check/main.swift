@@ -1,0 +1,97 @@
+// Runs ../target.swift on made-up controls for src/mac-control.test.ts. The
+// functions below replace the system's, so nothing here reads or moves the
+// desktop. Usage: check <click|type|said|field> [batch=<busy|refused|short>]
+// [<control>.<attribute>=<text|!missing|!failed|!null>]...
+import AppKit
+import ApplicationServices
+
+var typingTarget: AXUIElement?
+var noteEditor: AXUIElement?
+func rect(_ window: UInt32) -> CGRect? { nil }
+
+func control(_ id: Int32) -> AXUIElement { AXUIElementCreateApplication(id) }
+func box(_ x: Double, _ y: Double) -> [String: CFTypeRef] {
+    var point = CGPoint(x: x, y: y), size = CGSize(width: 90, height: 30)
+    return [kAXPositionAttribute: AXValueCreate(.cgPoint, &point)!, kAXSizeAttribute: AXValueCreate(.cgSize, &size)!]
+}
+// 1 is the control, 2 to 4 contain it, 5 is the window and 6 a separate label.
+var controls: [Int32: [String: CFTypeRef]] = [
+    1: box(10, 10).merging([kAXRoleAttribute: kAXButtonRole as CFString, kAXTitleAttribute: "Save" as CFString,
+                            kAXWindowAttribute: control(5), kAXTopLevelUIElementAttribute: control(5),
+                            kAXValueAttribute: "hello" as CFString, kAXParentAttribute: control(2)]) { $1 },
+    5: box(0, 0).merging([kAXRoleAttribute: kAXWindowRole as CFString, kAXSubroleAttribute: kAXStandardWindowSubrole as CFString,
+                          kAXTitleAttribute: "Document" as CFString, kAXModalAttribute: kCFBooleanFalse]) { $1 },
+    6: [kAXRoleAttribute: kAXStaticTextRole as CFString],
+]
+for id in Int32(2)...4 {
+    controls[id] = box(0, Double(id)).merging([kAXRoleAttribute: kAXGroupRole as CFString, kAXParentAttribute: control(id + 1)]) { $1 }
+}
+controls[2]![kAXChildrenAttribute] = [control(1)] as CFArray
+controls[3]![kAXChildrenAttribute] = [control(2), control(6)] as CFArray
+var failed: Set<String> = []
+var nulls: Set<String> = []
+var batch = "", messages = 0, sawValue = false
+let app: Int32 = 99
+
+func id(_ element: AXUIElement) -> Int32 { (Int32(1)...6).first { CFEqual(control($0), element) } ?? 0 }
+func answer(_ element: AXUIElement, _ key: String) -> (AXError, CFTypeRef?) {
+    let id = id(element)
+    if id == 0, key == kAXFocusedUIElementAttribute { return (.success, control(1)) }
+    if id == 1, key == kAXValueAttribute { sawValue = true }
+    if failed.contains("\(id).\(key)") { return (.failure, nil) }
+    guard let value = controls[id]?[key] else { return (.attributeUnsupported, nil) }
+    return (.success, value)
+}
+@discardableResult func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: UnsafeMutablePointer<CFTypeRef?>) -> AXError {
+    messages += 1
+    if batch == "busy" { return .cannotComplete }
+    let (status, found) = answer(element, key as String)
+    value.pointee = found
+    return status
+}
+@discardableResult func AXUIElementCopyMultipleAttributeValues(_ element: AXUIElement, _ keys: CFArray, _ options: AXCopyMultipleAttributeOptions,
+                                            _ values: UnsafeMutablePointer<CFArray?>) -> AXError {
+    messages += 1
+    if batch == "busy" { return .cannotComplete }
+    if batch == "refused" { return .failure }
+    var list: [AnyObject] = (keys as! [String]).map { key in
+        if nulls.contains("\(id(element)).\(key)") { return kCFNull }
+        var (status, found) = answer(element, key)
+        return found ?? AXValueCreate(.axError, &status)!
+    }
+    if batch == "short" { list.removeLast() }
+    values.pointee = list as CFArray
+    return .success
+}
+@discardableResult func AXUIElementCopyElementAtPosition(_ root: AXUIElement, _ x: Float, _ y: Float, _ hit: UnsafeMutablePointer<AXUIElement?>) -> AXError {
+    hit.pointee = control(1)
+    return .success
+}
+@discardableResult func AXUIElementGetPid(_ element: AXUIElement, _ pid: UnsafeMutablePointer<pid_t>) -> AXError { pid.pointee = app; return .success }
+@discardableResult func AXUIElementSetAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError { .attributeUnsupported }
+@discardableResult func AXUIElementIsAttributeSettable(_ element: AXUIElement, _ key: CFString, _ can: UnsafeMutablePointer<DarwinBoolean>) -> AXError { .success }
+
+for argument in CommandLine.arguments.dropFirst(2) {
+    let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
+    if pair[0] == "batch" { batch = pair[1]; continue }
+    let place = pair[0].split(separator: ".").map(String.init), number = Int32(place[0])!
+    switch pair[1] {
+    case "!missing": controls[number]![place[1]] = nil
+    case "!failed": failed.insert(pair[0])
+    case "!null": nulls.insert(pair[0])
+    case "true", "false": controls[number]![place[1]] = pair[1] == "true" ? kCFBooleanTrue : kCFBooleanFalse
+    case "#6": controls[number]![place[1]] = control(6)
+    default: controls[number]![place[1]] = pair[1] as CFString
+    }
+}
+atexit { print("messages=\(messages)" + (sawValue ? " value" : "")) }
+let mode = CommandLine.arguments[1]
+let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
+                      window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
+switch mode {
+case "field": print(acceptsText(control(1)))
+case "said": print(outcome(request) ?? "nothing")
+default:
+    var label: String?
+    print(identity(request, &label), label ?? "-")
+}

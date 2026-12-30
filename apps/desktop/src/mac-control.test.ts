@@ -4,6 +4,10 @@ import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	describeAction,
 	requestedDestination,
@@ -753,3 +757,89 @@ test("completion and repeats need support from the recorded steps", async () => 
 		message: "done: Summary saved",
 	});
 });
+
+// The bundled helper needs a desktop and permission to control it, so no other
+// check sees it let an unreadable password field or permission button through.
+test.skipIf(process.platform !== "darwin")(
+	"the Mac helper reads a control in one message and refuses what an app fails to answer",
+	() => {
+		const dir = mkdtempSync(join(tmpdir(), "tedix-mac-check-"));
+		try {
+			const native = join(import.meta.dir, "../native/mac-control");
+			const bin = join(dir, "check");
+			const build = spawnSync(
+				"xcrun",
+				[
+					"swiftc",
+					join(native, "target.swift"),
+					join(native, "check/main.swift"),
+					"-o",
+					bin,
+				],
+				{ encoding: "utf8" },
+			);
+			expect(build.status, build.stderr).toBe(0);
+			const check = (...args: string[]) =>
+				spawnSync(bin, args, { encoding: "utf8" }).stdout.trim().split("\n");
+			const unreadable = "Control changed: it could not be read";
+			const field = "1.AXRole=AXTextField";
+
+			// One message for each of the five elements, one for the window's
+			// dialog state. Read one by one, these were 52.
+			const [saved, messages] = check("click");
+			expect(saved).toEndWith("= Save");
+			expect(messages).toBe("messages=6");
+			// An app without batches gets the same answers one by one.
+			for (const batch of ["batch=refused", "batch=short"])
+				expect(check("click", batch)[0]).toBe(saved);
+			expect(check("click", "1.AXSubrole=!null")[0]).toBe(saved);
+			expect(check("click", "batch=busy")).toEqual([unreadable, "messages=1"]);
+
+			for (const lost of [
+				"1.AXSubrole",
+				"1.AXTitle",
+				"1.AXIdentifier",
+				"1.AXTopLevelUIElement",
+				"3.AXSubrole",
+				"5.AXSubrole",
+				"5.AXModal",
+			])
+				expect(check("click", `${lost}=!failed`)[0], lost).toBe(unreadable);
+			expect(check("click", "1.AXTitle=Allow")[0]).toBe(
+				"Permission requires the person",
+			);
+			expect(check("click", "5.AXSubrole=AXDialog")[0]).toStartWith("dialog:");
+
+			// A list may reuse a button for another item: its row's words count.
+			const row = (text: string) =>
+				check("click", "3.AXRole=AXRow", `6.AXValue=${text}`)[0];
+			expect(row("First")).toEndWith("= Save");
+			expect(row("First")).not.toBe(row("Second"));
+			expect(row("!failed")).toBe(unreadable);
+
+			const secure = "1.AXSubrole=AXSecureTextField";
+			expect(check("type", field, secure)[0]).toBe("Secure input");
+			expect(check("type", field, "1.AXSubrole=!failed")[0]).toBe(unreadable);
+			// After a click the helper says what a field holds, never a password.
+			expect(check("said", field)[0]).toBe("“Save” says “hello” now.");
+			for (const subrole of [secure, "1.AXSubrole=!failed"])
+				expect(check("said", field, subrole)).toEqual([
+					"nothing",
+					"messages=1",
+				]);
+
+			expect(check("field")[0]).toBe("true");
+			for (const refused of [
+				secure,
+				"1.AXSubrole=!failed",
+				"1.AXProtectedContent=true",
+				"1.AXProtectedContent=!failed",
+				"batch=busy",
+			])
+				expect(check("field", refused)[0], refused).toBe("false");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	},
+	120_000,
+);

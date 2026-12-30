@@ -263,44 +263,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
 
 }
 
-struct Request: Decodable {
-    struct Timing: Decodable {
-        let expiryUptimeMs: Double
-        let bounds: String
-    }
-    let action: String
-    let x, y, x2, y2: Double
-    let text: String
-    let display: UInt32
-    let pid: Int32
-    let window: UInt32?
-    let target: String?
-    let background: Bool?
-    let noteBody: Bool?
-    let timing: Timing?
-}
-
-func fail(_ reason: String) -> Never {
-    print(reason)
-    exit(1)
-}
-
 // Only normal windows can receive a task grant. Ignore floating toolbars.
 func windows() -> [[String:Any]] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
     return list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
-}
-func axFrame(_ window: AXUIElement) -> CGRect? {
-    var position: CFTypeRef?
-    var size: CFTypeRef?
-    var frame = CGRect.zero
-    guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
-          AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
-          let pos = position, let dimensions = size,
-          CFGetTypeID(pos) == AXValueGetTypeID(), CFGetTypeID(dimensions) == AXValueGetTypeID(),
-          AXValueGetValue(pos as! AXValue, .cgPoint, &frame.origin),
-          AXValueGetValue(dimensions as! AXValue, .cgSize, &frame.size) else { return nil }
-    return frame
 }
 
 func frontWindow(_ pid: Int32) -> UInt32? {
@@ -341,214 +307,6 @@ func rect(_ window: UInt32) -> CGRect? {
     guard let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == window }),
           let box = entry[kCGWindowBounds as String] as? [String:Any] else { return nil }
     return CGRect(dictionaryRepresentation: box as CFDictionary)
-}
-// Bind approval to the destination and its container. Never read field values.
-func usesKeys(_ r: Request) -> Bool { r.action == "press" || r.action == "type" || (r.action == "hold" && !r.text.isEmpty) }
-/// A model often names the field it wants to type into by its place, without a
-/// click before. Only a field counts, so nothing else can be pressed by this.
-func pointedField(_ r: Request) -> AXUIElement? {
-    guard r.action == "type", r.background != true, r.x > 0 || r.y > 0 else { return nil }
-    let bounds = CGDisplayBounds(r.display)
-    let point = CGPoint(x: bounds.minX + r.x * bounds.width / 1000, y: bounds.minY + r.y * bounds.height / 1000)
-    if let window = r.window, rect(window)?.contains(point) != true { return nil }
-    var hit: AXUIElement?
-    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
-    // The text in a field can be an element of its own.
-    for _ in 0..<3 {
-        var pid: pid_t = 0
-        guard let node = hit, AXUIElementGetPid(node, &pid) == .success, pid == r.pid else { return nil }
-        var role: CFTypeRef?
-        AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &role)
-        if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role as? String ?? "") {
-            var settable = DarwinBoolean(false)
-            return AXUIElementIsAttributeSettable(node, kAXFocusedAttribute as CFString, &settable) == .success && settable.boolValue ? node : nil
-        }
-        var parent: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent) == .success,
-              let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
-        hit = (parent as! AXUIElement)
-    }
-    return nil
-}
-func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
-    let app = AXUIElementCreateApplication(pid)
-    for attempt in 0..<10 {
-        var now: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &now) == .success,
-           let now, CFEqual(now, field) { return true }
-        if attempt == 0 { AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
-        usleep(50_000)
-    }
-    return false
-}
-func controlName(_ node: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> String? {
-    func clean(_ value: CFTypeRef?) -> String? {
-        guard let text = value as? String else { return nil }
-        let line = text.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return line.isEmpty ? nil : line
-    }
-    for key in [kAXTitleAttribute, kAXDescriptionAttribute] {
-        if let text = clean(read(node, key)) { return text }
-    }
-    guard let label = read(node, kAXTitleUIElementAttribute), CFGetTypeID(label) == AXUIElementGetTypeID() else { return nil }
-    return clean(read(label as! AXUIElement, kAXValueAttribute)) ?? clean(read(label as! AXUIElement, kAXTitleAttribute))
-}
-
-// A model label is not evidence of what will receive input. Check the
-// native container on inspection and again when delivering the action.
-func isDialog(_ element: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> Bool {
-    func modal(_ window: AXUIElement) -> Bool {
-        let role = read(window, kAXRoleAttribute) as? String
-        let subrole = read(window, kAXSubroleAttribute) as? String ?? ""
-        if subrole == "AXSystemDialog" { fail("System permissions require the person") }
-        return role == "AXSheet" || subrole == "AXDialog" || subrole == "AXAlert" ||
-            read(window, kAXModalAttribute) as? Bool == true
-    }
-    for key in [kAXTopLevelUIElementAttribute, kAXWindowAttribute] {
-        guard let owner = read(element, key), CFGetTypeID(owner) == AXUIElementGetTypeID() else { continue }
-        return modal(owner as! AXUIElement)
-    }
-    return modal(element)
-}
-
-func checkPermissionButton(_ name: String) {
-    if name.trimmingCharacters(in: .whitespacesAndNewlines).range(
-        of: #"^(allow( once| always| access)?|always allow|don['’]?t allow|deny|erlauben|nicht erlauben|immer erlauben|permitir|no permitir|autoriser|ne pas autoriser)$"#,
-        options: [.regularExpression, .caseInsensitive]) != nil {
-        fail("Permission requires the person")
-    }
-}
-
-/// What the control says now. The mouse pointer often covers a checkbox that
-/// was just clicked, so the next picture does not show it.
-func outcome(_ r: Request) -> String? {
-    guard r.action == "click" || r.action == "type" else { return nil }
-    usleep(100_000)
-    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
-        var result: CFTypeRef?
-        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
-    }
-    var hit: AXUIElement?
-    if r.action == "click" {
-        let bounds = CGDisplayBounds(r.display)
-        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + r.x * bounds.width / 1000), Float(bounds.minY + r.y * bounds.height / 1000), &hit)
-    } else if let focused = read(AXUIElementCreateApplication(r.pid), kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        hit = (focused as! AXUIElement)
-    }
-    var pid: pid_t = 0
-    guard let node = hit, AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
-          let role = read(node, kAXRoleAttribute) as? String,
-          read(node, kAXSubroleAttribute) as? String != "AXSecureTextField",
-          let value = read(node, kAXValueAttribute) else { return nil }
-    func short(_ text: String?) -> String? {
-        guard let line = text?.components(separatedBy: .controlCharacters).joined(separator: " ").trimmingCharacters(in: .whitespaces), !line.isEmpty else { return nil }
-        return "“" + line.prefix(80) + (line.count > 80 ? "…" : "") + "”"
-    }
-    func name() -> String? { short(controlName(node, read)) }
-    switch role {
-    case kAXCheckBoxRole, kAXRadioButtonRole:
-        guard let on = value as? Int else { return nil }
-        return (name() ?? "It") + (on == 1 ? " is on now." : on == 0 ? " is off now." : " is partly on now.")
-    case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
-        guard let text = value as? String else { return nil }
-        return (name() ?? "It") + (short(text).map { " says " + $0 + " now." } ?? " is empty now.")
-    default: return nil
-    }
-}
-/// Which element this is, not what it looks like: a replacement with the same
-/// name in the same place differs, and so does the window it is in. A list may
-/// reuse one button for another item, so the words of its row count too.
-func instance(_ element: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> [String] {
-    var parts = [String(CFHash(element))]
-    if let window = read(element, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() {
-        parts.append(String(CFHash(window)))
-    }
-    var budget = 40
-    func words(_ item: AXUIElement, _ depth: Int) {
-        guard budget > 0 else { return }
-        budget -= 1
-        if read(item, kAXRoleAttribute) as? String == kAXStaticTextRole {
-            parts.append(read(item, kAXValueAttribute) as? String ?? "")
-        } else if depth < 3 {
-            for child in read(item, kAXChildrenAttribute) as? [AXUIElement] ?? [] { words(child, depth + 1) }
-        }
-    }
-    var current = element
-    for _ in 0..<5 {
-        if read(current, kAXRoleAttribute) as? String == kAXRowRole {
-            words(current, 0)
-            break
-        }
-        guard let parent = read(current, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-        current = parent as! AXUIElement
-    }
-    return parts
-}
-func identity(_ request: Request, _ label: inout String?) -> String {
-    let keyboard = usesKeys(request)
-    let root = AXUIElementCreateApplication(request.pid)
-    AXUIElementSetMessagingTimeout(root, 0.3)
-    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
-        var result: CFTypeRef?
-        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
-    }
-    var element = pointedField(request)
-    if element != nil {
-        // Typing goes there.
-    } else if keyboard {
-        // An Electron app needs about 2.5 seconds after it was asked, once.
-        let wakes = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
-        for attempt in 0..<(wakes ? 30 : 1) where element == nil {
-            if attempt > 0 { usleep(100_000) }
-            if let obj = read(root, kAXFocusedUIElementAttribute), CFGetTypeID(obj) == AXUIElementGetTypeID() { element = (obj as! AXUIElement) }
-        }
-    } else {
-        let bounds = CGDisplayBounds(request.display)
-        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + request.x * bounds.width/1000), Float(bounds.minY + request.y * bounds.height/1000), &element)
-    }
-    guard let hit = element else { if keyboard { fail("No focus") }; return "unknown" }
-    var pid: pid_t = 0
-    guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
-    // A system prompt may cover an approved window without changing the front app.
-    if pid != request.pid {
-        if keyboard || request.window != nil { fail("Focus changed") }
-        // Keep cross-app planning possible, but never perform the foreign click.
-        if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
-    }
-    let dialog = isDialog(hit, read)
-    if request.action == "type" { typingTarget = hit }
-    if request.noteBody == true {
-        guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
-              read(hit, kAXRoleAttribute) as? String == kAXTextAreaRole,
-              read(hit, kAXNumberOfCharactersAttribute) as? Int == 0 else { fail("Expected an empty note") }
-        noteEditor = hit
-    }
-    var parts = [String(pid)] + instance(hit, read)
-    var current = hit
-    for _ in 0..<5 {
-        if ["click","right_click","double_click","hold"].contains(request.action), label == nil,
-           let role = read(current, kAXRoleAttribute) as? String,
-           [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole].contains(role),
-           let name = controlName(current, read), name.count <= 80 {
-            checkPermissionButton(name)
-            label = name
-            parts.append(name)
-        }
-        for key in [kAXRoleAttribute,kAXSubroleAttribute,kAXIdentifierAttribute,kAXTitleAttribute,kAXPositionAttribute,kAXSizeAttribute] {
-            let attr = read(current,key)
-            if let value = attr as? String, value == "AXSecureTextField" { fail("Secure input") }
-            if let attr = attr, CFGetTypeID(attr) == AXValueGetTypeID() {
-                let v = attr as! AXValue
-                var point = CGPoint.zero
-                var size = CGSize.zero
-                if AXValueGetType(v) == .cgPoint && AXValueGetValue(v,.cgPoint,&point) { parts.append(String(describing:point)) }
-                if AXValueGetType(v) == .cgSize && AXValueGetValue(v,.cgSize,&size) { parts.append(String(describing:size)) }
-            } else { parts.append(attr as? String ?? "") }
-        }
-        guard let parent = read(current,kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-        current = parent as! AXUIElement
-    }
-    return (dialog ? "dialog:" : "") + Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
 }
 /// Apps built on Chromium describe their controls only some time after someone
 /// asked. Ask before the model plans, so that most of it is over by then.
@@ -698,7 +456,10 @@ if r.background == true {
           let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
     let candidates = owned.filter { axFrame($0) == frame }
     guard candidates.count == 1, let window = candidates.first else { fail("Ambiguous window") }
-    if isDialog(window, read) { fail("Handle the dialog yourself") }
+    let windowReads = Reads(window, dialogKeys + [kAXTitleAttribute])
+    if isDialog(windowReads) { fail("Handle the dialog yourself") }
+    guard windowReads.answered(kAXTitleAttribute) else { failUnreadable() }
+    let windowTitle = windowReads.text(kAXTitleAttribute) ?? ""
     // Safari can send AXValue to a different, focused field and discard a drag.
     // A read after the write is too late. Keep these actions in the foreground
     // for Safari and unverified web views. AXPress still targets the button.
@@ -709,11 +470,11 @@ if r.background == true {
         var current = node
         for _ in 0..<32 {
             if CFEqual(current, window) { return true }
-            guard let role = read(current, kAXRoleAttribute) as? String else { return false }
+            let item = Reads(current, [kAXRoleAttribute, kAXParentAttribute])
+            guard let role = item.text(kAXRoleAttribute) else { return false }
             if role == "AXWebArea" { return read(current, "ChromeAXNodeId") != nil }
-            guard let parent = read(current, kAXParentAttribute),
-                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { return false }
-            current = parent as! AXUIElement
+            guard let parent = item.element(kAXParentAttribute) else { return false }
+            current = parent
         }
         return false
     }
@@ -727,19 +488,22 @@ if r.background == true {
               point != end, display.contains(end),
               let underPointer = CGEventField(rawValue: 91),
               let canHandle = CGEventField(rawValue: 92) else { fail("Drag outside content") }
-        var parts = [String(r.pid), String(id), String(describing: frame),
-                     read(window, kAXTitleAttribute) as? String ?? ""]
+        var parts = [String(r.pid), String(id), String(describing: frame), windowTitle]
         for location in [point, end] {
             var hit: AXUIElement?
             guard AXUIElementCopyElementAtPosition(root, Float(location.x), Float(location.y), &hit) == .success,
-                  let node = hit, let owner = read(node, kAXWindowAttribute), CFEqual(owner, window),
-                  let role = read(node, kAXRoleAttribute) as? String,
+                  let node = hit,
+                  case let item = Reads(node, [kAXWindowAttribute, kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXIdentifierAttribute,
+                                               kAXTitleAttribute, kAXParentAttribute]),
+                  let owner = item[kAXWindowAttribute], CFEqual(owner, window),
+                  let role = item.text(kAXRoleAttribute),
                   ["AXGroup","AXImage","AXScrollArea","AXLayoutArea","AXSlider","AXSplitGroup","AXSplitter","AXCanvas"].contains(role),
-                  let bounds = axFrame(node), bounds.contains(location),
+                  let bounds = controlFrame(item), bounds.contains(location),
+                  item.answered(kAXIdentifierAttribute, kAXTitleAttribute),
                   supportsDirectInput(node) else { fail("Not a draggable surface") }
-            parts += instance(node, read)
+            parts += instance(node, [item])
             parts += [String(describing: location), role, String(describing: bounds),
-                      read(node, kAXIdentifierAttribute) as? String ?? "", read(node, kAXTitleAttribute) as? String ?? ""]
+                      item.text(kAXIdentifierAttribute) ?? "", item.text(kAXTitleAttribute) ?? ""]
         }
         guard let encoded = try? JSONEncoder().encode(parts) else { fail("Missing drag target") }
         let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
@@ -786,30 +550,25 @@ if r.background == true {
     for _ in 0..<4 {
         guard let node = hit, !CFEqual(node, window) else { break }
         var pid: pid_t = 0
-        guard AXUIElementGetPid(node, &pid) == .success, pid == r.pid,
-              let owner = read(node, kAXWindowAttribute), CFEqual(owner, window) else { break }
-        let role = read(node, kAXRoleAttribute) as? String
+        guard AXUIElementGetPid(node, &pid) == .success, pid == r.pid else { break }
+        let item = Reads(node, [kAXWindowAttribute, kAXRoleAttribute, kAXEnabledAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                                kAXPositionAttribute, kAXSizeAttribute, kAXIdentifierAttribute, kAXParentAttribute])
+        guard let owner = item[kAXWindowAttribute], CFEqual(owner, window) else { break }
+        let role = item.text(kAXRoleAttribute)
         if role == (typing ? kAXTextFieldRole : kAXButtonRole) {
             func emptyWritableField() -> Bool {
                 guard supportsDirectInput(node) else { return false }
                 // Refuse unknown subroles and failed security reads before inspecting the value.
-                var subrole: CFTypeRef?
-                let status = AXUIElementCopyAttributeValue(node, kAXSubroleAttribute as CFString, &subrole)
-                guard status == .attributeUnsupported || status == .noValue ||
-                      (status == .success && subrole as? String == "AXSearchField") else { return false }
-                var protected: CFTypeRef?
-                let privacy = AXUIElementCopyAttributeValue(node, "AXProtectedContent" as CFString, &protected)
-                guard privacy == .attributeUnsupported || privacy == .noValue ||
-                      (privacy == .success && protected as? Bool == false) else { return false }
+                guard acceptsText(node) else { return false }
                 var writable = DarwinBoolean(false)
                 return AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &writable) == .success &&
                     writable.boolValue && read(node, kAXValueAttribute) as? String == ""
             }
-            guard read(node, kAXEnabledAttribute) as? Bool == true,
-                  let name = (read(node, kAXTitleAttribute) as? String) ?? (read(node, kAXDescriptionAttribute) as? String),
+            guard item[kAXEnabledAttribute] as? Bool == true, item.answered(kAXTitleAttribute, kAXIdentifierAttribute),
+                  let name = item.text(kAXTitleAttribute) ?? item.text(kAXDescriptionAttribute),
                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
                   name.rangeOfCharacter(from: .controlCharacters) == nil,
-                  let bounds = axFrame(node), bounds.contains(point) else { break }
+                  let bounds = controlFrame(item), bounds.contains(point) else { break }
             if typing {
                 guard !r.text.isEmpty, r.text.count <= 400, r.text.rangeOfCharacter(from: .controlCharacters) == nil,
                       name.range(of: "password|passwort|passcode|secret|one.time.code|pin code", options: [.regularExpression, .caseInsensitive]) == nil,
@@ -821,9 +580,8 @@ if r.background == true {
                       (names as? [String])?.contains(kAXPressAction) == true else { break }
             }
             let parts = [r.action, r.text, String(pid), String(id), String(describing: frame),
-                         read(window, kAXTitleAttribute) as? String ?? "",
-                         String(describing: bounds), read(node, kAXIdentifierAttribute) as? String ?? "", name]
-                        + instance(node, read)
+                         windowTitle, String(describing: bounds), item.text(kAXIdentifierAttribute) ?? "", name]
+                        + instance(node, [item])
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
             if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name); exit(0) }
@@ -848,8 +606,8 @@ if r.background == true {
             exit(0)
         }
         guard role == kAXStaticTextRole || role == kAXImageRole,
-              let parent = read(node, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-        hit = (parent as! AXUIElement)
+              let parent = item.element(kAXParentAttribute) else { break }
+        hit = parent
     }
     fail("No supported background control")
 }
@@ -897,9 +655,10 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> Bool)? {
     }
     guard focused() else { fail("Focus changed") }
     var range = CFRange()
-    guard let role = read(field, kAXRoleAttribute) as? String,
+    let item = Reads(field, [kAXRoleAttribute, kAXSelectedTextRangeAttribute])
+    guard let role = item.text(kAXRoleAttribute),
           [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role),
-          let selected = read(field, kAXSelectedTextRangeAttribute),
+          let selected = item[kAXSelectedTextRangeAttribute],
           CFGetTypeID(selected) == AXValueGetTypeID(),
           AXValueGetValue(selected as! AXValue, .cfRange, &range),
           let before = read(field, kAXValueAttribute) as? String,
@@ -937,11 +696,9 @@ if let editor = noteEditor {
     guard AXUIElementIsAttributeSettable(editor, attribute, &writable) == .success,
           writable.boolValue else { fail("Note editor is not writable") }
     var count: CFTypeRef?
-    var focused: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(editor, kAXFocusedAttribute as CFString, &focused) == .success,
-          focused as? Bool == true,
-          AXUIElementCopyAttributeValue(editor, kAXNumberOfCharactersAttribute as CFString, &count) == .success,
-          count as? Int == 0, cancelled == 0,
+    let item = Reads(editor, [kAXFocusedAttribute, kAXNumberOfCharactersAttribute])
+    guard item[kAXFocusedAttribute] as? Bool == true,
+          item[kAXNumberOfCharactersAttribute] as? Int == 0, cancelled == 0,
           NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("Focus changed") }
     AXUIElementSetAttributeValue(editor, attribute, r.text as CFString)
     for _ in 0..<10 {

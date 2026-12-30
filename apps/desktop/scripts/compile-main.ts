@@ -15,7 +15,9 @@ if (process.platform === "darwin") {
 					"swiftc",
 					"-target",
 					(arch === "arm64" ? "arm64" : "x86_64") + "-apple-macosx13.0",
-					`native/${helper}/main.swift`,
+					...readdirSync(join(appRoot, "native", helper))
+						.filter((name) => name.endsWith(".swift"))
+						.map((name) => `native/${helper}/${name}`),
 					"-o",
 					join(appRoot, "out", helper, arch),
 				],
