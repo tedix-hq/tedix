@@ -77,7 +77,7 @@ declare const macVoice: {
 				/** Where Control Mac itself is in the picture by now. */
 				own: Area[];
 		  }
-		| { message: string; follow?: Place }
+		| { message: string; follow?: Place; wrongTarget?: boolean }
 		| { guide: string; hide: Area[] }
 		| undefined
 	>;
@@ -1239,7 +1239,9 @@ async function execute(task: string, version: number, history: string[]) {
 					return "done: That was the last step.";
 				if (request.message.startsWith("invalid:")) {
 					if (invalid++)
-						return "The model could not say what to do next. Try other words.";
+						return request.wrongTarget
+							? "The pointer was on a different control. I stopped before clicking it."
+							: "The model could not say what to do next. Try other words.";
 					history.push("Not done, " + request.message.slice(9));
 					continue;
 				}
@@ -1353,6 +1355,7 @@ async function execute(task: string, version: number, history: string[]) {
 			const said = outcome.slice("Action sent.".length).trim();
 			switched = / (?:on|off) now\.$/.test(said) ? said : "";
 			refused = 0;
+			invalid = 0;
 			history.push(request.description + (said && "\n" + said));
 			acted = { own: request.own ?? [], before: seen };
 		}

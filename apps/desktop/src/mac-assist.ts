@@ -1056,6 +1056,7 @@ export function createMacAssist(
 				return {
 					message:
 						"invalid: those coordinates point at a different named control. Check the picture and locate the intended label again.",
+					wrongTarget: true,
 				};
 			if (!background && action.action !== "open_app" && !usesKeys(action))
 				mark(action.x, action.y, "#037dff");
