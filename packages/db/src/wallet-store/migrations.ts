@@ -9,4 +9,6 @@ export const walletStoreMigrations: Record<string, string> = {
 		"CREATE TABLE `wallet_member_key_usage` (\n\t`idempotency_key` text PRIMARY KEY,\n\t`user_id` text NOT NULL,\n\t`period_start` text NOT NULL,\n\t`credits` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `wallet_member_key_usage_period` ON `wallet_member_key_usage` (`period_start`,`user_id`);",
 	"20261227180230_reported_holds":
 		"ALTER TABLE `wallet_events` ADD `reported_at` integer;",
+	"20261230112819_tool_run_admission":
+		"ALTER TABLE `wallet_events` ADD `tool_run_micro_credits` integer;--> statement-breakpoint\nALTER TABLE `wallet_events` ADD `tool_run_cap_reset` integer DEFAULT false NOT NULL;",
 };

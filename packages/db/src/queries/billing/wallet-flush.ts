@@ -62,11 +62,16 @@ export async function postWalletFlush(
 	const providerStatements = [];
 	const usage = billingProviderUsage;
 	for (const group of input.groups) {
-		for (const [identity, quantity] of [
+		const loads = [
 			["anonymous", group.anonymousLoads],
 			["named", group.namedLoads],
-		] as const) {
-			if (quantity === 0) continue;
+		] as const;
+		const providerUsage: Array<readonly [string, number]> = loads.filter(
+			([, quantity]) => quantity !== 0,
+		);
+		if (group.kind === "code_run" && providerUsage.length === 0)
+			providerUsage.push(["no-worker", 0]);
+		for (const [identity, quantity] of providerUsage) {
 			const providerCostMicros = quantity * DYNAMIC_WORKER_COST_USD_MICROS;
 			if (
 				!Number.isSafeInteger(quantity) ||
@@ -75,7 +80,7 @@ export async function postWalletFlush(
 				providerCostMicros < 0
 			)
 				throw new Error(
-					"Provider usage requires positive integer quantity and non-negative integer cost micros",
+					"Provider usage requires non-negative integer quantity and non-negative integer cost micros",
 				);
 			providerStatements.push(
 				db

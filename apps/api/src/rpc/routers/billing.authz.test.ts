@@ -1143,7 +1143,13 @@ it("drops the wallet's cached usage after a tedi's usage is reset", async () => 
 		client(ctx).resetCreditUsage({ subjectKind: "tedi", subjectKey: tediId }),
 	).rejects.toThrow();
 	expect(creditStorage.resetCreditSubjectUsage).toHaveBeenCalledOnce();
-	expect(wallet).toHaveBeenCalledExactlyOnceWith(organizationId, "refresh", {});
+	expect(wallet).toHaveBeenCalledExactlyOnceWith(organizationId, "refresh", {
+		capReset: {
+			periodStart: "2026-12-01T00:00:00.000Z",
+			throughMs: expect.any(Number),
+			subject: { kind: "tedi", id: tediId },
+		},
+	});
 });
 
 describe("provider model rate publication", () => {

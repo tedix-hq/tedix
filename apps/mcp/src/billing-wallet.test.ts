@@ -1,4 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import {
+	billingAccounts,
+	billingPlanVersions,
+} from "@tedix/db/schema-pg/tables/billing";
+import type { ToolExecutionContext } from "./mcp/handler-types";
 import "@tedix/db/test/register-mocked-d1-client";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import {
@@ -36,7 +44,9 @@ const snapshot = {
 	memberCap: null as number | null,
 	memberUsedCredits: 0,
 };
-const getCreditPoolSnapshot = vi.fn(async () => snapshot);
+const getCreditPoolSnapshot = vi.fn(
+	async (_db: unknown, _input: unknown) => snapshot,
+);
 const postWalletFlush = vi.fn(async (_db: unknown, _input: unknown) => {});
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => {
@@ -76,8 +86,13 @@ vi.mock("@tedix/db/queries/work-items/budgets", () => ({
 vi.mock("@tedix/db/queries/billing/wallet-flush", () => ({
 	postWalletFlush,
 }));
-const getToolRunOverage = vi.fn(async () => ({ runs: 0, creditsPerRun: 0.1 }));
-vi.mock("@tedix/db/queries/billing/meters", () => ({ getToolRunOverage }));
+const getToolRunAllowance = vi.fn(async (_db: unknown, _input: unknown) => ({
+	used: 0,
+	included: 0,
+	creditsPerRun: 1,
+	chargedCredits: 0,
+}));
+vi.mock("@tedix/db/queries/billing/meters", () => ({ getToolRunAllowance }));
 const deliverCreditBudgetAlert = vi.fn(
 	async (_db: unknown, _alert: { envelopeId: string; percent: number }) => 1,
 );
@@ -114,6 +129,7 @@ describe("billing wallet", () => {
 	let wallet: InstanceType<typeof BillingWallet>;
 	beforeEach(() => {
 		vi.clearAllMocks();
+		getToolRunAllowance.mockReset();
 		// Keep "now" inside the snapshot's billing period whatever the real date.
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime("2026-11-15T00:00:00.000Z");
@@ -137,30 +153,231 @@ describe("billing wallet", () => {
 			workItemId: "work-1",
 		});
 
-	it("never lets unflushed charges spend the same credit twice", async () => {
-		expect(await wallet.charge(member("run-1"))).toMatchObject({
-			allowed: true,
-			credits: 1,
+	it("shares the last included run and the last credit across simultaneous admissions", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, ...left(1) });
+		getToolRunAllowance.mockResolvedValue({
+			used: 0,
+			included: 1,
+			creditsPerRun: 0.1,
+			chargedCredits: 0,
 		});
-		expect(await wallet.charge(member("run-2"))).toMatchObject({
-			allowed: true,
-		});
-		// Both runs are still going: their credits may come back.
-		expect(await wallet.charge(member("run-3"))).toEqual({
-			allowed: false,
-			code: "credits_set_aside",
-		});
-		for (const eventId of ["run-1", "run-2"])
-			wallet.settle({ eventId, anonymousLoads: 1, namedLoads: 0 });
-		expect(await wallet.charge(member("run-3"))).toMatchObject({
-			allowed: false,
-			code: "monthly_credit_limit_reached",
-		});
-		// A retried charge is the same event, not new spend.
-		expect(await wallet.charge(member("run-1"))).toMatchObject({
+		const ids = Array.from({ length: 16 }, (_, index) => `run-${index}`);
+		const results = await Promise.all(
+			ids.map((eventId) => wallet.charge(member(eventId))),
+		);
+		expect(
+			results.filter((result) => result.allowed && result.credits === 0),
+		).toHaveLength(1);
+		expect(
+			results.filter((result) => result.allowed && result.credits === 0.1),
+		).toHaveLength(10);
+		expect(results.filter((result) => !result.allowed)).toHaveLength(5);
+		expect(await wallet.charge(member("run-0"))).toEqual({
 			allowed: true,
 			replayed: true,
+			credits: results[0]?.allowed ? results[0].credits : undefined,
 		});
+		for (const [index, result] of results.entries()) {
+			if (result.allowed)
+				wallet.settle({
+					eventId: ids[index]!,
+					anonymousLoads: 1,
+					namedLoads: 0,
+				});
+		}
+		expect(await wallet.charge(member("after"))).toEqual({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			limit: expect.objectContaining({ leftCredits: 0 }),
+		});
+	});
+
+	it("runs normal and stored code at zero credits, then refuses the first run above the shared allowance", async () => {
+		const { db, close } = await createMigratedPostgres();
+		try {
+			const { getCreditPoolSnapshot: readPool } = await vi.importActual<
+				typeof import("@tedix/db/queries/billing/credit-pool")
+			>("@tedix/db/queries/billing/credit-pool");
+			const { getToolRunAllowance: readAllowance, settleOrgBillingMeters } =
+				await vi.importActual<
+					typeof import("@tedix/db/queries/billing/meters")
+				>("@tedix/db/queries/billing/meters");
+			const { postWalletFlush: postFlush } = await vi.importActual<
+				typeof import("@tedix/db/queries/billing/wallet-flush")
+			>("@tedix/db/queries/billing/wallet-flush");
+			const { executeMeteredCodeMode } =
+				await import("./mcp/code-run-admission");
+			const { executeCodeTransport } =
+				await import("./mcp/handler-code-transport");
+			const organizationId = "org-1";
+			const { periodStart, periodEnd } = snapshot;
+			const period = { organizationId, periodStart, periodEnd };
+			const now = new Date().toISOString();
+			await db.insert(organizations).values({
+				id: organizationId,
+				name: "Local Billing",
+				slug: "local-billing",
+			});
+			await db.insert(billingPlanVersions).values({
+				id: "plan-meter-zero",
+				planKey: "growth",
+				version: 9002,
+				status: "active",
+				name: "Local Billing",
+				includedMonthlyCredits: 0,
+				maxTedis: 5,
+				maxCronJobsPerTedi: 10,
+				maxIterationsPerTask: 16,
+				metadata: { meters: { tool_runs: { includedBase: 3 } } },
+				effectiveAt: periodStart,
+				createdAt: now,
+			});
+			await db.insert(billingAccounts).values({
+				organizationId,
+				planVersionId: "plan-meter-zero",
+				status: "active",
+				billingMode: "stripe",
+				periodStart,
+				periodEnd,
+				createdAt: now,
+				updatedAt: now,
+			});
+			await postFlush(db, {
+				organizationId,
+				flushId: "prior",
+				now,
+				groups: [
+					{
+						...period,
+						key: "prior",
+						kind: "code_run",
+						tediId: null,
+						userId: null,
+						credits: 0,
+						anonymousLoads: 1,
+						namedLoads: 0,
+						runs: 1,
+						firstAt: now,
+					},
+				],
+			});
+			const poolInput = { organizationId, now };
+			const localPool = await readPool(db, poolInput);
+			expect(localPool?.availableCredits).toBe(0);
+			expect(await readAllowance(db, period)).toMatchObject({
+				used: 1,
+				included: 3,
+				chargedCredits: 0,
+			});
+			getCreditPoolSnapshot.mockImplementation(
+				async (_db, input) =>
+					(await readPool(
+						db,
+						input as typeof poolInput,
+					)) as unknown as typeof snapshot,
+			);
+			getToolRunAllowance.mockImplementation((_db, input) =>
+				readAllowance(db, input as typeof period),
+			);
+			postWalletFlush.mockImplementation((_db, input) =>
+				postFlush(db, input as Parameters<typeof postFlush>[1]),
+			);
+			getCreditBudgetsForWorkItem.mockResolvedValueOnce([
+				{
+					id: "budget-work",
+					scopeType: "work",
+					scopeId: "work-1",
+					limitMicros: 1_000_000,
+					mode: "stop",
+					alertedPercent: 0,
+				},
+			]);
+			const env = {
+				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+				MCP_SUBSCRIPTIONS: {
+					getByName: () => ({
+						fetch: (url: string, init: RequestInit) =>
+							wallet.handle(new Request(url, init)),
+					}),
+				} as unknown as DurableObjectNamespace,
+				// Evaluate only this fixture's stored code locally through the SDK's generated module.
+				LOADER: {
+					load: ({ modules }: WorkerLoaderWorkerCode) => ({
+						getEntrypoint: () =>
+							runInNewContext(
+								String(modules["executor.js"])
+									.replace(/^import.*\n/u, "class WorkerEntrypoint {}\n")
+									.replace("export default class", "new class") + "()",
+								{
+									setTimeout: (callback: () => void, ms: number) =>
+										setTimeout(callback, ms).unref(),
+									console: {},
+								},
+							),
+					}),
+				},
+			};
+			const caller = { authType: "user" as const, requestWorkItemId: "work-1" };
+			const normal = (executionId: string) =>
+				executeMeteredCodeMode({
+					env,
+					organizationId,
+					executionId,
+					caller,
+					execute: async () => "normal result",
+				});
+			const config = {
+				transport: "code" as const,
+				endpoint: "",
+				codeModule: "return () => 42;",
+			};
+			const stored = (requestId: string) =>
+				executeCodeTransport(
+					{},
+					{
+						env,
+						app: { organizationId },
+						requestId,
+						callerIdentity: caller,
+						config,
+					} as unknown as ToolExecutionContext<typeof config>,
+					config,
+				);
+			const [normalResult, storedResult] = await Promise.all([
+				normal("normal"),
+				stored("stored"),
+			]);
+			expect(normalResult).toBe("normal result");
+			expect(storedResult).toEqual({ status: 200, data: 42 });
+			await expect(normal("over-before-flush")).rejects.toThrow(
+				"Runs beyond the included tool allowance need credits",
+			);
+			await wallet.alarm();
+			expect(wallet.budgetSpend({ budgetIds: ["budget-work"] })).toEqual({
+				"budget-work": 0,
+			});
+			expect(await readAllowance(db, period)).toEqual({
+				used: 3,
+				included: 3,
+				chargedCredits: 0,
+				creditsPerRun: 0.1,
+			});
+			expect(await settleOrgBillingMeters(db, poolInput)).toEqual({
+				chargedCredits: 0,
+			});
+			expect(await readPool(db, poolInput)).toMatchObject({
+				availableCredits: 0,
+				usedCredits: 0,
+			});
+			await expect(stored("over-after-flush")).resolves.toMatchObject({
+				status: 402,
+				data: { code: "monthly_credit_limit_reached" },
+			});
+		} finally {
+			await close();
+			getCreditPoolSnapshot.mockReset();
+			postWalletFlush.mockReset();
+		}
 	});
 
 	it("shares a member's last credit across concurrent organization-key calls and Tedix holds", async () => {
@@ -543,7 +760,7 @@ describe("billing wallet", () => {
 		await wallet.charge(member("run-1"));
 		await wallet.charge({ ...member("run-2"), userId: "member-2" });
 		wallet.settle({ eventId: "run-1", anonymousLoads: 1, namedLoads: 0 });
-		// 3 loads at USD 0.002 = USD 0.006 -> EUR 0.00556 x 2 -> 2 credits, rounded per run.
+		// Three provider loads still count as one tool run.
 		wallet.settle({ eventId: "run-2", anonymousLoads: 2, namedLoads: 1 });
 		postWalletFlush.mockRejectedValueOnce(new Error("D1 busy"));
 		await wallet.alarm();
@@ -562,7 +779,7 @@ describe("billing wallet", () => {
 			}),
 			expect.objectContaining({
 				userId: "member-2",
-				credits: 2,
+				credits: 1,
 				anonymousLoads: 2,
 				namedLoads: 1,
 			}),
@@ -622,8 +839,19 @@ describe("billing wallet", () => {
 			await wallet.alarm();
 			return spent();
 		};
+		getToolRunAllowance.mockResolvedValue({
+			used: 0,
+			included: 1,
+			creditsPerRun: 0.1,
+			chargedCredits: 0,
+		});
 		expect(await flushRun("run-free")).toBe(0);
-		getToolRunOverage.mockResolvedValueOnce({ runs: 7, creditsPerRun: 0.1 });
+		getToolRunAllowance.mockResolvedValue({
+			used: 1,
+			included: 1,
+			creditsPerRun: 0.1,
+			chargedCredits: 0,
+		});
 		expect(await flushRun("run-above")).toBe(100_000);
 		expect(await holdForWork("call-1")).toMatchObject({ allowed: true });
 		expect(await run("run-1")).toMatchObject({ allowed: true });
@@ -646,6 +874,12 @@ describe("billing wallet", () => {
 			},
 		]);
 		getCreditPoolSnapshot.mockResolvedValue({ ...snapshot, ...left(100) });
+		getToolRunAllowance.mockResolvedValue({
+			used: 0,
+			included: 20,
+			creditsPerRun: 0.1,
+			chargedCredits: 0,
+		});
 		const run = (eventId: string) =>
 			wallet.charge({ ...member(eventId), workItemId: "work-1" });
 		expect(await run("run-1")).toMatchObject({ allowed: true });

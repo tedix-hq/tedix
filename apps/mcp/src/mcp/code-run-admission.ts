@@ -2,13 +2,9 @@
 
 import { runtimeInferenceDenialReason } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/billing-settlement-mode";
-import { CODE_RUN_CREDITS } from "@tedix/api-contract/utils/credit-pricing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
-import { coreDb } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreStoreReady } from "../lib/core-store";
-import { admitCodeRun } from "@tedix/db/queries/billing/code-run-admission";
 import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import {
 	type WalletChargeInput,
@@ -16,10 +12,6 @@ import {
 	walletStub,
 } from "../billing-wallet";
 import type { CallerIdentity } from "./caller-identity";
-
-export type CodeRunAdmission =
-	| { allowed: true }
-	| { allowed: false; code: string; message: string };
 
 const WALLET_TIMEOUT_MS = 3_000;
 /**
@@ -49,7 +41,7 @@ const REFUSAL_MESSAGES: Record<string, string> = {
 	billing_period_inactive:
 		"Tool runs are paused: the organization's billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. These still run, each as one direct call such as `async () => billing.get_billing_overview({})` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go or raise its limit, discover.search, discover.describe and codemode.__runtime.",
+		"This month's Tedix credits are used up. Runs beyond the included tool allowance need credits. These still run, each as one direct call such as `async () => billing.get_billing_overview({})` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go or raise its limit, discover.search, discover.describe and codemode.__runtime.",
 	credits_set_aside: runtimeInferenceDenialReason("credits_set_aside"),
 	tedi_monthly_credit_cap_reached: runtimeInferenceDenialReason(
 		"tedi_monthly_credit_cap_reached",
@@ -61,45 +53,16 @@ const REFUSAL_MESSAGES: Record<string, string> = {
 		"This Work's credit budget is used up. An owner can raise the budget on the Work Item, its project, case or objective.",
 };
 
-export function codeRunRefusalMessage(code: string): string {
-	return `${REFUSAL_MESSAGES[code] ?? "This tool run was not admitted."} (${code})`;
-}
-
-/** Admit and charge one tool run before its dynamic Worker starts. */
-export async function admitCodeModeRun(input: {
-	env: CoreStoreEnv & { TEDIX_BILLING_SETTLEMENT_MODE?: string };
-	organizationId: string | null | undefined;
-	executionId: string;
-	caller: CallerIdentity | undefined;
-	nowMs?: number;
-}): Promise<CodeRunAdmission> {
-	const organizationId =
-		input.organizationId ?? input.caller?.organizationId ?? null;
-	const refuse = (code: string): CodeRunAdmission => ({
-		allowed: false,
-		code,
-		message: codeRunRefusalMessage(code),
-	});
-	const settlementMode = BillingSettlementModeSchema.safeParse(
-		input.env.TEDIX_BILLING_SETTLEMENT_MODE,
-	);
-	if (!settlementMode.success) return refuse("billing_settlement_mode_missing");
-	if (settlementMode.data !== "managed") return { allowed: true };
-	if (!organizationId || !coreStoreReady(input.env))
-		return refuse("billing_not_configured");
-	const caller = input.caller;
-	const tediId = caller?.authType === "tedi" ? (caller.tediId ?? null) : null;
-	const userId =
-		caller && caller.authType !== "tedi" ? (caller.userId ?? null) : null;
-	const decision = await admitCodeRun(coreDb(input.env), {
-		organizationId,
-		executionId: input.executionId,
-		tediId,
-		userId,
-		credits: CODE_RUN_CREDITS,
-		now: new Date(input.nowMs ?? Date.now()).toISOString(),
-	});
-	return decision.allowed ? { allowed: true } : refuse(decision.code);
+export class CodeRunRefusal extends Error {
+	constructor(
+		readonly code: string,
+		options?: ErrorOptions,
+	) {
+		super(
+			`${REFUSAL_MESSAGES[code] ?? "This tool run was not admitted."} (${code})`,
+			options,
+		);
+	}
 }
 
 /** Charge the organization wallet before the SDK runs; settle returned loader calls even if user code fails. */
@@ -121,11 +84,11 @@ export async function executeMeteredCodeMode<T>(input: {
 		input.env.TEDIX_BILLING_SETTLEMENT_MODE,
 	);
 	if (!mode.success)
-		throw new Error(codeRunRefusalMessage("billing_settlement_mode_missing"));
+		throw new CodeRunRefusal("billing_settlement_mode_missing");
 	if (mode.data !== "managed") return input.execute(() => {});
 	const organizationId = input.organizationId ?? input.caller?.organizationId;
 	if (!organizationId || !input.env.MCP_SUBSCRIPTIONS)
-		throw new Error(codeRunRefusalMessage("billing_not_configured"));
+		throw new CodeRunRefusal("billing_not_configured");
 	const wallet = walletStub(input.env, organizationId);
 	const eventId = `dynamic-worker:${input.executionId}`;
 	const call = async (
@@ -168,7 +131,7 @@ export async function executeMeteredCodeMode<T>(input: {
 		agentSessionId:
 			input.agentSessionId ?? input.caller?.externalAgentSessionId ?? null,
 	};
-	const unavailable = codeRunRefusalMessage("billing_wallet_unavailable");
+	const unavailable = "billing_wallet_unavailable";
 	const decision = await call("charge", charge).catch(
 		async (first: unknown) => {
 			console.warn("[code-run-admission] wallet charge retried", {
@@ -179,18 +142,16 @@ export async function executeMeteredCodeMode<T>(input: {
 			);
 			return call("charge", charge, WALLET_CHARGE_RETRY_TIMEOUT_MS).catch(
 				(cause: unknown) => {
-					throw new Error(unavailable, { cause });
+					throw new CodeRunRefusal(unavailable, { cause });
 				},
 			);
 		},
 	);
 	if (!isRecord(decision) || typeof decision.allowed !== "boolean")
-		throw new Error(unavailable);
+		throw new CodeRunRefusal(unavailable);
 	if (!decision.allowed)
-		throw new Error(
-			typeof decision.code === "string"
-				? codeRunRefusalMessage(decision.code)
-				: unavailable,
+		throw new CodeRunRefusal(
+			typeof decision.code === "string" ? decision.code : unavailable,
 		);
 	const calls: ModelAuthoredLoaderCall[] = [];
 	try {

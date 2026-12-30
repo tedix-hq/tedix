@@ -3,7 +3,10 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { billingContract } from "@tedix/api-contract/contracts/billing";
-import type { WalletPendingCredits } from "@tedix/api-contract/schemas/billing-wallet";
+import type {
+	WalletPendingCredits,
+	WalletRefreshInput,
+} from "@tedix/api-contract/schemas/billing-wallet";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { type BillingCredits } from "@tedix/api-contract/schemas/billing-credits";
 import {
@@ -252,9 +255,10 @@ export function billingOrganization(context: BaseContext): string {
 export async function refreshCreditWallet(
 	context: BaseContext,
 	organizationId: string,
+	input: WalletRefreshInput = {},
 ): Promise<void> {
 	await boundWalletRpc(context.env)
-		?.wallet(organizationId, "refresh", {})
+		?.wallet(organizationId, "refresh", input)
 		.catch((error: unknown) =>
 			console.error("[billing] wallet refresh failed", {
 				exception: error instanceof Error ? error.name : typeof error,

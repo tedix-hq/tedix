@@ -33,9 +33,6 @@ export const AI_CREDIT_COST_MULTIPLIER = 2;
 export const DYNAMIC_WORKER_COST_USD_MICROS = 2_000;
 export const DYNAMIC_WORKER_PROVIDER = "cloudflare-dynamic-workers";
 
-/** Stored code transport executions cost one credit. */
-export const CODE_RUN_CREDITS = 1;
-
 /** Purchased or converted top-up credits stay usable for this many months. */
 export const TOP_UP_VALID_MONTHS = 12;
 

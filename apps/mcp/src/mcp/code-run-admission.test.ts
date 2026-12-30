@@ -1,19 +1,13 @@
 import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const admitCodeRun = vi.fn();
 const walletFetch =
 	vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
-vi.mock("@tedix/db/queries/billing/code-run-admission", () => ({
-	admitCodeRun,
-}));
-vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../billing-wallet", () => ({
 	walletStub: () => ({ fetch: walletFetch }),
 }));
 
-const { admitCodeModeRun, executeMeteredCodeMode } =
-	await import("./code-run-admission");
+const { executeMeteredCodeMode } = await import("./code-run-admission");
 
 const env = {
 	DB: {} as D1Database,
@@ -21,59 +15,6 @@ const env = {
 	MCP_SUBSCRIPTIONS: {} as DurableObjectNamespace,
 	TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 };
-
-describe("code run admission", () => {
-	beforeEach(() => admitCodeRun.mockReset());
-	const input = {
-		env,
-		organizationId: "org-1",
-		executionId: "exec-1",
-		caller: { authType: "user" as const, userId: "user-1" },
-	};
-
-	it("charges one credit per execution to the calling member", async () => {
-		admitCodeRun.mockResolvedValue({ allowed: true });
-		await expect(admitCodeModeRun(input)).resolves.toMatchObject({
-			allowed: true,
-		});
-		expect(admitCodeRun).toHaveBeenCalledExactlyOnceWith(
-			expect.anything(),
-			expect.objectContaining({
-				organizationId: "org-1",
-				executionId: "exec-1",
-				tediId: null,
-				userId: "user-1",
-				credits: 1,
-			}),
-		);
-	});
-
-	it("returns the pool's refusal code", async () => {
-		admitCodeRun.mockResolvedValue({
-			allowed: false,
-			code: "monthly_credit_limit_reached",
-		});
-		await expect(admitCodeModeRun(input)).resolves.toMatchObject({
-			allowed: false,
-			code: "monthly_credit_limit_reached",
-		});
-	});
-
-	it("fails closed when the settlement mode is missing or unknown", async () => {
-		for (const mode of [undefined, "", "unknown"]) {
-			await expect(
-				admitCodeModeRun({
-					...input,
-					env: { ...env, TEDIX_BILLING_SETTLEMENT_MODE: mode },
-				}),
-			).resolves.toMatchObject({
-				allowed: false,
-				code: "billing_settlement_mode_missing",
-			});
-		}
-		expect(admitCodeRun).not.toHaveBeenCalled();
-	});
-});
 
 describe("Code Mode load billing", () => {
 	beforeEach(() => walletFetch.mockReset());
@@ -87,6 +28,22 @@ describe("Code Mode load billing", () => {
 			requestWorkItemId: "work-1",
 		},
 	};
+	it.each([undefined, "", "unknown"])(
+		"fails closed with settlement mode %s",
+		async (mode) => {
+			const execute = vi.fn();
+			await expect(
+				executeMeteredCodeMode({
+					...input,
+					env: { ...env, TEDIX_BILLING_SETTLEMENT_MODE: mode },
+					execute,
+				}),
+			).rejects.toThrow("billing_settlement_mode_missing");
+			expect(walletFetch).not.toHaveBeenCalled();
+			expect(execute).not.toHaveBeenCalled();
+		},
+	);
+
 	it.each([
 		[
 			{ allowed: false, code: "monthly_credit_limit_reached" },

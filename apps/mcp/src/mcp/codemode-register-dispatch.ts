@@ -176,8 +176,8 @@ export function runRegisteredCodeMode({
 				)
 			)
 				return run(() => {});
-			// Every other run passes credit admission; one without a Worker
-			// load settles at zero credits.
+			// Every other run uses one unit of the tool allowance, even when
+			// literal dispatch needs no Worker load.
 			return executeMeteredCodeMode({
 				env: serverCtx.env,
 				organizationId,

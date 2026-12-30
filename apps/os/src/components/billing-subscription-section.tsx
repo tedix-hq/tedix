@@ -216,8 +216,11 @@ export function SubscriptionSection({
 												{catalogPlanPrices(option).map((line) => (
 													<Text key={line}>{line}</Text>
 												))}
-												<Text weight="medium" className="pb-3">
+												<Text weight="medium">
 													{includedCreditsLabel(option.includedCredits)}
+												</Text>
+												<Text tone="secondary" className="pb-3">
+													Included tool runs work with zero credits.
 												</Text>
 												{reasons.map((reason) => (
 													<Text key={reason} tone="error" className="pb-2">

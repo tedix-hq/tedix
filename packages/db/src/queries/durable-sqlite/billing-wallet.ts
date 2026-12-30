@@ -49,15 +49,19 @@ function live(nowMs: number) {
 	);
 }
 
+const eventCredits =
+	sql<number>`coalesce(${walletEvents.toolRunMicroCredits} / 1000000.0, ${walletEvents.credits})`.mapWith(
+		Number,
+	);
 const creditSum =
-	sql<number>`coalesce(sum(${walletEvents.credits}), 0)`.mapWith(Number);
+	sql<number>`round(coalesce(sum(${eventCredits}), 0), 6)`.mapWith(Number);
 
 export function findWalletEventCredits(
 	db: WalletStoreDb,
 	eventId: string,
 ): number | undefined {
 	return db
-		.select({ credits: walletEvents.credits })
+		.select({ credits: eventCredits })
 		.from(walletEvents)
 		.where(eq(walletEvents.eventId, eventId))
 		.get()?.credits;
@@ -68,6 +72,24 @@ export function insertWalletEvent(
 	event: typeof walletEvents.$inferInsert,
 ): void {
 	db.insert(walletEvents).values(event).run();
+}
+
+/** The unposted runs, including the claim whose core write may be in flight. */
+export function pendingWalletToolRuns(db: WalletStoreDb, periodStart: string) {
+	return db
+		.select({
+			runs: sql<number>`count(*)`.mapWith(Number),
+			flushId: sql<string | null>`max(${walletEvents.flushId})`,
+		})
+		.from(walletEvents)
+		.where(
+			and(
+				eq(walletEvents.periodStart, periodStart),
+				eq(walletEvents.kind, "code_run"),
+				isNull(walletEvents.flushedAt),
+			),
+		)
+		.get()!;
 }
 
 /**
@@ -84,6 +106,7 @@ export function pendingWalletCredits(
 		kind?: WalletEvent["kind"];
 		usedOnly?: boolean;
 		awaitingSettlement?: boolean;
+		includeFlushedToolRuns?: boolean;
 	},
 ): number {
 	return (
@@ -94,9 +117,18 @@ export function pendingWalletCredits(
 				and(
 					p.awaitingSettlement
 						? and(used, eq(walletEvents.settled, false))
-						: p.usedOnly
-							? used
-							: live(p.nowMs),
+						: or(
+								p.usedOnly ? used : live(p.nowMs),
+								p.includeFlushedToolRuns
+									? and(
+											isNotNull(walletEvents.flushedAt),
+											gt(walletEvents.toolRunMicroCredits, 0),
+										)
+									: undefined,
+							),
+					p.includeFlushedToolRuns
+						? eq(walletEvents.toolRunCapReset, false)
+						: undefined,
 					p.tediId === undefined
 						? undefined
 						: eq(walletEvents.tediId, p.tediId),
@@ -111,6 +143,35 @@ export function pendingWalletCredits(
 			)
 			.get()?.total ?? 0
 	);
+}
+
+/** A credit usage reset clears actor spend while keeping the run and its price. */
+export function resetWalletToolRunCaps(
+	db: WalletStoreDb,
+	p: {
+		periodStart: string;
+		throughMs: number;
+		subject?: { kind: "tedi" | "member"; id: string };
+	},
+): void {
+	db.update(walletEvents)
+		.set({ toolRunCapReset: true })
+		.where(
+			and(
+				eq(walletEvents.periodStart, p.periodStart),
+				gt(walletEvents.toolRunMicroCredits, 0),
+				sql`${walletEvents.at} <= ${p.throughMs}`,
+				p.subject
+					? eq(
+							p.subject.kind === "tedi"
+								? walletEvents.tediId
+								: walletEvents.userId,
+							p.subject.id,
+						)
+					: undefined,
+			),
+		)
+		.run();
 }
 
 export function memberKeyCredits(
@@ -182,7 +243,10 @@ export function walletBudgetSpent(
 			.where(
 				and(
 					eq(walletEventBudgets.budgetId, p.budgetId),
-					eq(walletEvents.kind, "ai"),
+					or(
+						eq(walletEvents.kind, "ai"),
+						isNotNull(walletEvents.toolRunMicroCredits),
+					),
 					live(p.nowMs),
 				),
 			)
@@ -276,13 +340,13 @@ export function deleteUnflushedCodeRun(
 	);
 }
 
-/** The rate an unflushed Code Mode charge was priced at, if it exists. */
-export function findUnflushedCodeRunFx(
-	db: WalletStoreDb,
-	eventId: string,
-): number | undefined {
+/** The prices of an unflushed Code Mode run, if it exists. */
+export function findUnflushedCodeRunPrice(db: WalletStoreDb, eventId: string) {
 	return db
-		.select({ fx: walletEvents.microUsdPerEur })
+		.select({
+			fx: walletEvents.microUsdPerEur,
+			microCredits: walletEvents.toolRunMicroCredits,
+		})
 		.from(walletEvents)
 		.where(
 			and(
@@ -291,7 +355,7 @@ export function findUnflushedCodeRunFx(
 				isNull(walletEvents.flushId),
 			),
 		)
-		.get()?.fx;
+		.get();
 }
 
 export function settleWalletCodeRun(
@@ -300,7 +364,7 @@ export function settleWalletCodeRun(
 		eventId: string;
 		anonymousLoads: number;
 		namedLoads: number;
-		credits: number;
+		credits?: number;
 	},
 ): void {
 	db.update(walletEvents)
@@ -308,7 +372,7 @@ export function settleWalletCodeRun(
 			anonymousLoads: p.anonymousLoads,
 			namedLoads: p.namedLoads,
 			settled: true,
-			credits: p.credits,
+			...(p.credits === undefined ? {} : { credits: p.credits }),
 		})
 		.where(eq(walletEvents.eventId, p.eventId))
 		.run();
@@ -373,6 +437,7 @@ export function budgetedRunPeriods(
 				eq(walletEvents.flushId, flushId),
 				isNull(walletEvents.flushedAt),
 				eq(walletEvents.kind, "code_run"),
+				isNull(walletEvents.toolRunMicroCredits),
 			),
 		)
 		.all();
@@ -391,10 +456,12 @@ export function recordWalletFlush(
 		runMicroCredits: ReadonlyMap<string, number>;
 	},
 ): void {
+	// Only legacy runs need their billing price reconstructed from the flush.
+	const legacy = sql<boolean>`${walletEvents.kind} = 'code_run' AND ${walletEvents.toolRunMicroCredits} IS NULL`;
 	const spent = db
 		.select({
 			budgetId: walletEventBudgets.budgetId,
-			kind: walletEvents.kind,
+			legacy: legacy.mapWith(Boolean),
 			periodStart: walletEvents.periodStart,
 			credits: creditSum,
 			events: sql<number>`count(*)`.mapWith(Number),
@@ -407,17 +474,12 @@ export function recordWalletFlush(
 		.where(
 			and(eq(walletEvents.flushId, p.flushId), isNull(walletEvents.flushedAt)),
 		)
-		.groupBy(
-			walletEventBudgets.budgetId,
-			walletEvents.kind,
-			walletEvents.periodStart,
-		)
+		.groupBy(walletEventBudgets.budgetId, legacy, walletEvents.periodStart)
 		.all();
-	for (const { budgetId, kind, periodStart, credits, events } of spent) {
-		const microCredits =
-			kind === "ai"
-				? credits * MICROS_PER_CREDIT
-				: Math.round(events * (p.runMicroCredits.get(periodStart) ?? 0));
+	for (const { budgetId, legacy, periodStart, credits, events } of spent) {
+		const microCredits = legacy
+			? Math.round(events * (p.runMicroCredits.get(periodStart) ?? 0))
+			: Math.round(credits * MICROS_PER_CREDIT);
 		if (microCredits === 0) continue;
 		db.insert(walletBudgetSpend)
 			.values({ budgetId, microCredits })
@@ -442,12 +504,23 @@ export function recordWalletFlush(
  * before it (their usage still reaches the provider ledger for review), budget
  * links left without an event, and alerts queued or delivered before it.
  */
-export function pruneWalletStore(db: WalletStoreDb, beforeMs: number): void {
+function walletEventPruneAt(retentionMs: number) {
+	return sql<number>`max(${walletEvents.flushedAt} + ${retentionMs},
+		case when ${walletEvents.toolRunMicroCredits} > 0
+		then unixepoch(${walletEvents.periodEnd}) * 1000 else 0 end)`;
+}
+
+export function pruneWalletStore(
+	db: WalletStoreDb,
+	nowMs: number,
+	retentionMs: number,
+): void {
+	const beforeMs = nowMs - retentionMs;
 	db.delete(walletEvents)
 		.where(
 			and(
 				isNotNull(walletEvents.flushedAt),
-				lt(walletEvents.flushedAt, beforeMs),
+				sql`${walletEventPruneAt(retentionMs)} <= ${nowMs}`,
 			),
 		)
 		.run();
@@ -482,10 +555,13 @@ export function pruneWalletStore(db: WalletStoreDb, beforeMs: number): void {
  * The oldest unflushed event, whether a settled model call is unflushed, and
  * the oldest flushed event, for the next alarm.
  */
-export function walletAlarmMarks(db: WalletStoreDb): {
+export function walletAlarmMarks(
+	db: WalletStoreDb,
+	retentionMs: number,
+): {
 	unflushedAt: number | null;
 	settledCall: boolean;
-	flushedAt: number | null;
+	pruneAt: number | null;
 } {
 	return (
 		db
@@ -497,9 +573,9 @@ export function walletAlarmMarks(db: WalletStoreDb): {
 					sql<boolean>`coalesce(max(${walletEvents.flushedAt} is null and ${walletEvents.kind} = 'ai' and ${walletEvents.settled} = 1), 0)`.mapWith(
 						Boolean,
 					),
-				flushedAt: sql<number | null>`min(${walletEvents.flushedAt})`,
+				pruneAt: sql<number | null>`min(${walletEventPruneAt(retentionMs)})`,
 			})
 			.from(walletEvents)
-			.get() ?? { unflushedAt: null, settledCall: false, flushedAt: null }
+			.get() ?? { unflushedAt: null, settledCall: false, pruneAt: null }
 	);
 }

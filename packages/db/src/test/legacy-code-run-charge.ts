@@ -1,17 +1,17 @@
 /**
- * Code-run admission: admit and charge one tool run against the credit pool
- * before it executes.
+ * Fixture for the historical direct code-run charge and the shared credit
+ * consumption checks it exercised. Current gateway runs use the wallet.
  */
 
 import { and, eq } from "drizzle-orm";
-import type { DbClient } from "../../client";
-import { billingCreditConsumptions } from "../../schema-pg/tables/billing";
-import { buildCreditConsumptionStatements } from "./credit-consumption";
+import type { DbClient } from "../client";
+import { billingCreditConsumptions } from "../schema-pg/tables/billing";
+import { buildCreditConsumptionStatements } from "../queries/billing/credit-consumption";
 import {
 	type CreditRefusalCode,
 	creditRefusalReason,
 	getCreditPoolSnapshot,
-} from "./credit-pool";
+} from "../queries/billing/credit-pool";
 
 /** Has this consumption id been recorded? One read after the batch. */
 async function creditConsumptionRecorded(
@@ -42,10 +42,10 @@ export type CodeRunAdmissionDecision =
 	| { allowed: false; code: CreditRefusalCode };
 
 /**
- * Admit and charge one tool run in a single D1 batch: the consumption row is
+ * Admit and charge one tool run in a single core database batch: the consumption row is
  * inserted only while the pool, tedi cap and member cap all have room.
  */
-export async function admitCodeRun(
+export async function recordLegacyCodeRunCharge(
 	db: DbClient,
 	input: CodeRunAdmissionInput,
 ): Promise<CodeRunAdmissionDecision> {

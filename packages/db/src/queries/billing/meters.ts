@@ -52,7 +52,11 @@ import { workspaceOutputIndex as outputs } from "../../schema-pg/tables/workspac
 import { billingAccessEndsAtSql } from "./access-cutoff";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { getBillingEntitlement } from "./entitlements";
-import { getChargedCreditsByMeter, METER_CREDIT_KIND } from "./meter-charges";
+import {
+	getChargedCreditsByMeter,
+	meterChargedCreditsQuery,
+	METER_CREDIT_KIND,
+} from "./meter-charges";
 
 /** Automatic (scheduled or system) run starts count toward background work. */
 const BACKGROUND_WORK_SOURCE_KINDS = [
@@ -75,7 +79,10 @@ interface MeterPeriod {
 	periodEnd: string;
 }
 
-function toolRunsQuery(db: DbQueryClient, input: MeterPeriod) {
+function toolRunsQuery(
+	db: DbQueryClient,
+	input: MeterPeriod & { pendingFlushId?: string },
+) {
 	// One flush group writes a `runs` count on each of its anonymous/named
 	// rows; group on the shared provider usage id prefix so it counts once.
 	const groupRef = sql`replace(replace(${usage.providerUsageId}, ':anonymous', ''), ':named', '')`;
@@ -92,6 +99,9 @@ function toolRunsQuery(db: DbQueryClient, input: MeterPeriod) {
 					eq(usage.organizationId, input.organizationId),
 					eq(usage.provider, DYNAMIC_WORKER_PROVIDER),
 					eq(usage.usageKind, "other"),
+					input.pendingFlushId
+						? sql`NOT starts_with(${usage.providerUsageId}, ${`wallet:${input.pendingFlushId}:`})`
+						: undefined,
 					gte(usage.occurredAt, input.periodStart),
 					lt(usage.occurredAt, input.periodEnd),
 				),
@@ -113,24 +123,41 @@ function liveAgentsQuery(db: DbQueryClient, organizationId: string) {
 		);
 }
 
-/** Tool runs this period past the plan's allowance, and the price of each. */
-export async function getToolRunOverage(
+/** Posted tool runs and the current allowance, excluding a claim still in the wallet. */
+export async function getToolRunAllowance(
 	db: DbClient,
-	input: MeterPeriod,
-): Promise<{ runs: number; creditsPerRun: number }> {
+	input: MeterPeriod & { pendingFlushId?: string },
+): Promise<{
+	used: number;
+	included: number;
+	creditsPerRun: number;
+	chargedCredits: number;
+}> {
 	const entitlement = await getBillingEntitlement(db, input.organizationId);
 	const config = resolveBillingMeterConfig(
 		entitlement?.plan?.metadata,
 	).tool_runs;
-	const [used, agents] = await db.batch([
+	const [used, agents, charged] = await db.batch([
 		toolRunsQuery(db, input),
 		liveAgentsQuery(db, input.organizationId),
+		meterChargedCreditsQuery(db, { ...input, meter: "tool_runs" }),
 	]);
 	const included = billingMeterIncluded(config, Number(agents[0]?.total ?? 0));
 	return {
-		runs: Math.max(0, Number(used[0]?.total ?? 0) - included),
+		used: Number(used[0]?.total ?? 0),
+		included,
 		creditsPerRun: config.creditsPerUnit / config.chargeUnitSize,
+		chargedCredits: Number(charged[0]?.total ?? 0),
 	};
+}
+
+/** Tool runs this period past the plan's allowance, and the price of each. */
+export async function getToolRunOverage(db: DbClient, input: MeterPeriod) {
+	const { used, included, creditsPerRun } = await getToolRunAllowance(
+		db,
+		input,
+	);
+	return { runs: Math.max(0, used - included), creditsPerRun };
 }
 
 export function buildOrgMeterUsageReads(db: DbQueryClient, input: MeterPeriod) {

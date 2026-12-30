@@ -1,6 +1,7 @@
 /** The wallet's D1 reads: pool snapshots and Work Item budgets, cached briefly. */
 
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import type { getToolRunAllowance } from "@tedix/db/queries/billing/meters";
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	type CreditPoolSnapshot,
@@ -30,6 +31,11 @@ export class WalletReads {
 		string,
 		{ snapshot: CreditPoolSnapshot | null; fetchedAt: number }
 	>();
+	#allowance?: {
+		key: string;
+		fetchedAt: number;
+		meter: Awaited<ReturnType<typeof getToolRunAllowance>>;
+	};
 	/** D1 reads in flight; concurrent cache misses share one. */
 	readonly #loads = new Map<string, Promise<unknown>>();
 	/** Bumped by each flush: a snapshot read before it must not be cached after it. */
@@ -46,6 +52,7 @@ export class WalletReads {
 	/** Forget cached pool snapshots: D1 now counts credits they missed. */
 	dropSnapshots() {
 		this.#snapshots.clear();
+		this.#allowance = undefined;
 		this.#flushes += 1;
 	}
 
@@ -106,6 +113,32 @@ export class WalletReads {
 		);
 		this.#budgetCache.set(workItemId, { budgets, fetchedAt: nowMs });
 		return { workItemId, budgets };
+	}
+
+	get snapshotVersion(): number {
+		return this.#flushes;
+	}
+
+	async toolRunAllowance(
+		input: Parameters<typeof getToolRunAllowance>[1],
+		nowMs: number,
+	) {
+		const key = JSON.stringify([
+			this.#flushes,
+			input.periodStart,
+			input.periodEnd,
+			input.pendingFlushId,
+		]);
+		const cached = this.#allowance;
+		if (cached?.key === key && nowMs - cached.fetchedAt < SNAPSHOT_TTL_MS)
+			return cached.meter;
+		const meter = await this.#once(`allowance:${key}`, async () => {
+			const { getToolRunAllowance } =
+				await import("@tedix/db/queries/billing/meters");
+			return getToolRunAllowance(coreDb(this.#env), input);
+		});
+		this.#allowance = { key, fetchedAt: nowMs, meter };
+		return meter;
 	}
 
 	async snapshot(

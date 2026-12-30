@@ -181,7 +181,13 @@ export const resetCreditUsageContract = os.resetCreditUsage
 				message: "The billing period changed; re-read usage and retry",
 			});
 		}
-		await refreshCreditWallet(context, organizationId);
+		await refreshCreditWallet(context, organizationId, {
+			capReset: {
+				periodStart: snapshot.periodStart,
+				throughMs: Date.parse(now),
+				subject: { kind: subjectKind, id: subjectKey },
+			},
+		});
 		return readBillingCredits(
 			context,
 			organizationId,

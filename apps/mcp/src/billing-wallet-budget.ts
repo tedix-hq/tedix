@@ -43,7 +43,12 @@ export function walletMemberUsedCredits(
 	const subject = { userId, periodStart: snapshot.periodStart };
 	return (
 		snapshot.memberUsedCredits +
-		pendingWalletCredits(db, { ...subject, nowMs, usedOnly }) +
+		pendingWalletCredits(db, {
+			...subject,
+			nowMs,
+			usedOnly,
+			includeFlushedToolRuns: true,
+		}) +
 		memberKeyCredits(db, subject)
 	);
 }
@@ -65,7 +70,15 @@ function livePool(
 			pending(),
 		tediUsedCredits:
 			snapshot.tediUsedCredits +
-			(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
+			(subject.tediId
+				? pendingWalletCredits(db, {
+						tediId: subject.tediId,
+						periodStart: snapshot.periodStart,
+						nowMs,
+						usedOnly,
+						includeFlushedToolRuns: true,
+					})
+				: 0),
 		memberUsedCredits:
 			subject.userId && snapshot.memberCap !== null
 				? walletMemberUsedCredits(db, snapshot, subject.userId, nowMs, usedOnly)
@@ -87,15 +100,38 @@ export function walletRefusal(
 	credits: number,
 	nowMs: number,
 	budgets: CreditBudget[],
-	/** What the call adds to a Work budget: nothing for a tool run. */
-	budgetCredits = credits,
+	/** Posted tool runs that the periodic meter has yet to charge. */
+	toolMeter?: { postedDebt: number },
 ): WalletRefusal | null {
 	const call = { now: new Date(nowMs).toISOString(), credits };
-	const pool = (usedOnly: boolean) =>
-		livePool(db, snapshot, subject, nowMs, usedOnly);
-	if (creditRefusalReason(pool(false), call)) {
+	const pool = (usedOnly: boolean) => {
+		const live = livePool(db, snapshot, subject, nowMs, usedOnly);
+		// Included runs still observe explicit caps and period status.
+		live.availableCredits =
+			toolMeter && credits === 0
+				? 0
+				: Math.round(
+						(live.availableCredits - (toolMeter?.postedDebt ?? 0)) *
+							MICROS_PER_CREDIT,
+					) / MICROS_PER_CREDIT;
+		return live;
+	};
+	const reason = (live: CreditPoolSnapshot) =>
+		creditRefusalReason(live, call) ??
+		(toolMeter &&
+		credits === 0 &&
+		live.tediCap !== null &&
+		live.tediUsedCredits >= live.tediCap
+			? "tedi_monthly_credit_cap_reached"
+			: toolMeter &&
+				  credits === 0 &&
+				  live.memberCap !== null &&
+				  live.memberUsedCredits >= live.memberCap
+				? "member_monthly_credit_cap_reached"
+				: null);
+	if (reason(pool(false))) {
 		const unspent = pool(true);
-		const code = creditRefusalReason(unspent, call) ?? "credits_set_aside";
+		const code = reason(unspent) ?? "credits_set_aside";
 		return isMonthlyCreditDenial(code)
 			? { code, limit: creditLimitFacts(snapshot, unspent.availableCredits) }
 			: { code };
@@ -106,7 +142,7 @@ export function walletRefusal(
 		const spentMicros = walletBudgetSpent(db, { budgetId: budget.id, nowMs });
 		if (
 			spentMicros >= budget.limitMicros ||
-			spentMicros + budgetCredits * MICROS_PER_CREDIT > budget.limitMicros
+			spentMicros + Math.round(credits * MICROS_PER_CREDIT) > budget.limitMicros
 		)
 			return { code: "work_budget_exhausted", budget, spentMicros };
 	}

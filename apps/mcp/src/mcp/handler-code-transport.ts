@@ -1,7 +1,8 @@
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isCodeModeAvailable } from "@tedix/mcp-shared/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
-import { admitCodeModeRun } from "./code-run-admission";
+import { CodeRunRefusal, executeMeteredCodeMode } from "./code-run-admission";
+import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { getByPath } from "./handlers/path-utils";
 import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 
@@ -27,30 +28,45 @@ export async function executeCodeTransport(
 		};
 	}
 
-	// Each stored-code run starts a dynamic Worker and costs one credit.
-	const admission = await admitCodeModeRun({
-		env: ctx.env,
-		organizationId: ctx.app.organizationId,
-		executionId: ctx.executionId ?? ctx.requestId,
-		caller: ctx.callerIdentity,
-	});
-	if (!admission.allowed) {
+	try {
+		return await executeMeteredCodeMode({
+			env: ctx.env,
+			organizationId: ctx.app.organizationId,
+			executionId: `stored:${ctx.requestId}`,
+			caller: ctx.callerIdentity,
+			execute: (onLoad) =>
+				runStoredCode(input, ctx, config, codeModule, onLoad),
+		});
+	} catch (error) {
+		if (!(error instanceof CodeRunRefusal)) throw error;
 		return {
-			data: { error: admission.message, code: admission.code },
+			data: { error: error.message, code: error.code },
 			status: 402,
 		};
 	}
+}
 
+async function runStoredCode(
+	input: Record<string, unknown>,
+	ctx: ToolExecutionContext<ToolConfig>,
+	config: ToolConfig,
+	codeModule: string,
+	onLoad: (call: ModelAuthoredLoaderCall) => void,
+): Promise<RpcToolResult> {
 	const { DynamicWorkerExecutor } = await import("@cloudflare/codemode");
 	// Loader binding is a WorkerLoader (internal codemode type, not exported)
 	const loader = ctx.env.LOADER as any;
 	const timeout = config.timeout ?? 30_000;
 
 	const executor = new DynamicWorkerExecutor({
-		loader: withModelAuthoredCodeIsolation(loader, {
-			surface: "stored_tool_code",
-			reason: "stored_tool_authored_invocation",
-		}),
+		loader: withModelAuthoredCodeIsolation(
+			loader,
+			{
+				surface: "stored_tool_code",
+				reason: "stored_tool_authored_invocation",
+			},
+			onLoad,
+		),
 		timeout,
 		globalOutbound: null, // Network-isolated sandbox
 	});

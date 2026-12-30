@@ -39,7 +39,6 @@ const {
 });
 
 vi.mock("./code-run-admission", () => ({
-	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
 	executeMeteredCodeMode: ({
 		execute,
 	}: {

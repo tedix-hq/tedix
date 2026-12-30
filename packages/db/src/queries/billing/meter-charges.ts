@@ -24,7 +24,7 @@ function meterChargePredicate(meter: BillingMeterId) {
 	);
 }
 
-function meterChargedCreditsQuery(
+export function meterChargedCreditsQuery(
 	db: DbClient,
 	input: { organizationId: string; periodStart: string; meter: BillingMeterId },
 ) {

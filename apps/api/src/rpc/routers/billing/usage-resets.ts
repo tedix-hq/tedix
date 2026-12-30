@@ -159,7 +159,9 @@ export const useUsageResetContract = os.useUsageReset
 						: "The billing period changed; re-read usage and retry",
 			});
 		}
-		await refreshCreditWallet(context, organizationId);
+		await refreshCreditWallet(context, organizationId, {
+			capReset: { periodStart: snapshot.periodStart, throughMs: now.getTime() },
+		});
 		const [resets, credits] = await Promise.all([
 			readUsageResets(context, organizationId, now),
 			requireCreditPool(context, organizationId, nowIso).then((pool) =>

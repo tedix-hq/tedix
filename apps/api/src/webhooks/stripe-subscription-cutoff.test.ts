@@ -11,7 +11,7 @@ import {
 	correctBillingAccountPeriod,
 	rollBillingPeriods,
 } from "@tedix/db/queries/billing/billing-periods";
-import { admitCodeRun } from "@tedix/db/queries/billing/code-run-admission";
+import { recordLegacyCodeRunCharge } from "@tedix/db/test/legacy-code-run-charge";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
 import {
@@ -324,17 +324,17 @@ async function state(f: Fixture) {
 	};
 }
 
-/** Every way new work is admitted refuses it, and nothing is recorded. */
+/** The credit-consumption and model-hold paths both refuse an inactive period. */
 async function expectNoNewWork(f: Fixture, code: string) {
 	const before = (await state(f)).ledger;
 	expect(await hold(f, 1)).toMatchObject({ allowed: false, code });
 	expect(
-		await admitCodeRun(f.db, {
+		await recordLegacyCodeRunCharge(f.db, {
 			organizationId: f.orgId,
 			executionId: `run-${++calls}`,
 			credits: 1,
 			now: now(),
-		} as Parameters<typeof admitCodeRun>[1]),
+		} as Parameters<typeof recordLegacyCodeRunCharge>[1]),
 	).toEqual({ allowed: false, code });
 	const after = await state(f);
 	expect(after.active).toBe(false);

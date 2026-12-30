@@ -16,7 +16,7 @@ import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "../test/test-postgres";
-import { admitCodeRun } from "./billing/code-run-admission";
+import { recordLegacyCodeRunCharge } from "../test/legacy-code-run-charge";
 import {
 	listCreditNotices,
 	listCreditSubjectUsage,
@@ -480,7 +480,7 @@ describe("organization credit pool", () => {
 		const { db, engine, now } = await setup();
 		await fundTopUpsAndPayg(db, [["pack", 50, "2027-07-01T00:00:00.000Z"]]);
 		await spend(db, engine, "first", 800_000);
-		await admitCodeRun(db, {
+		await recordLegacyCodeRunCharge(db, {
 			organizationId: "org-1",
 			executionId: "tedi-run",
 			tediId: "tedi-1",
@@ -670,7 +670,7 @@ describe("organization credit pool", () => {
 			now,
 		});
 		const run = (executionId: string) =>
-			admitCodeRun(db, {
+			recordLegacyCodeRunCharge(db, {
 				organizationId: "org-1",
 				executionId,
 				tediId: "tedi-1",
@@ -823,7 +823,7 @@ describe("organization credit pool", () => {
 			updatedBy: "admin-1",
 		});
 		const run = (executionId: string, credits: number) =>
-			admitCodeRun(db, {
+			recordLegacyCodeRunCharge(db, {
 				...organization,
 				executionId,
 				userId: "member-1",

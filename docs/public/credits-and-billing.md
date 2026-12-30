@@ -57,7 +57,11 @@ credits at these rates:
 | Background work | 300 run starts per agent  | 1 credit each           |
 | Storage         | 5 GB, plus 1 GB per agent | 50 credits per GB-month |
 
-A tool run is each run of code or tool an agent starts through the gateway.
+A tool run is each run of code or a tool an agent starts through the gateway,
+including stored code tools. Runs within the allowance work with a zero credit
+balance and use none of a Work Item's credit budget. Once you reach the
+allowance, more runs require available credits or pay-as-you-go. Spending caps
+and subscription rules still apply.
 Background work covers run starts that happen on a schedule or automatically,
 without someone asking. Storage is the files, outputs, memory and history kept
 for your organization. Allowances renew with your billing month and do not

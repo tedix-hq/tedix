@@ -26,7 +26,10 @@ export function flushGroups(rows: WalletEvent[]): WalletFlushGroup[] {
 			runs: 0,
 			firstAt: at,
 		};
-		group.credits += row.credits;
+		group.credits +=
+			row.toolRunMicroCredits === null
+				? row.credits
+				: row.toolRunMicroCredits / 1_000_000;
 		if (row.kind === "code_run")
 			group.anonymousLoads += row.settled ? row.anonymousLoads : 1;
 		group.namedLoads += row.namedLoads;

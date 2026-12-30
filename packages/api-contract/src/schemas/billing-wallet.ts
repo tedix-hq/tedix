@@ -146,6 +146,14 @@ export type WalletMemberKeyAdmissionResult =
 			limit?: CreditLimitFacts;
 	  };
 
+export interface WalletRefreshInput {
+	capReset?: {
+		periodStart: string;
+		throughMs: number;
+		subject?: { kind: "tedi" | "member"; id: string };
+	};
+}
+
 /** The MCP worker's internal RPC, reached only through a service binding. */
 export interface WalletRpc {
 	wallet(
@@ -169,6 +177,6 @@ export interface WalletRpc {
 			| WalletPendingCreditsInput
 			| WalletSettleHoldInput
 			| { budgetIds: string[] }
-			| Record<string, never>,
+			| WalletRefreshInput,
 	): Promise<unknown>;
 }

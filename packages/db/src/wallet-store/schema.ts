@@ -20,6 +20,11 @@ export const walletEvents = sqliteTable(
 		tediId: text("tedi_id"),
 		userId: text("user_id"),
 		credits: integer("credits").notNull(),
+		/** Set when the run was priced at admission, including runs priced at zero. */
+		toolRunMicroCredits: integer("tool_run_micro_credits"),
+		toolRunCapReset: integer("tool_run_cap_reset", { mode: "boolean" })
+			.notNull()
+			.default(false),
 		microUsdPerEur: integer("micro_usd_per_eur").notNull(),
 		anonymousLoads: integer("anonymous_loads").notNull().default(0),
 		namedLoads: integer("named_loads").notNull().default(0),

@@ -1,6 +1,7 @@
 import type { BillingMeter } from "@tedix/api-contract/schemas/billing-credits";
 import { BillingCard } from "@/components/billing-card";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import { Text } from "@/components/kumo/text";
 import { Meter } from "@/components/kumo/meter";
 import { usagePercent } from "@/lib/billing-credits";
 import { formatBillingStorage, formatCount, formatCredits } from "@/lib/format";
@@ -52,6 +53,10 @@ const COLUMNS: TableColumn<Row>[] = [
 export function BillingMetersCard({ meters }: { meters: BillingMeter[] }) {
 	return (
 		<BillingCard title="Included allowances">
+			<Text tone="secondary">
+				Included tool runs use no credits, even when your credit balance is
+				zero.
+			</Text>
 			<DataTable
 				data={meters as Row[]}
 				columns={COLUMNS}

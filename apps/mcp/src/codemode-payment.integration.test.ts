@@ -10,7 +10,6 @@ import { buildMcpServer } from "./mcp/server-factory";
 // the outer `code` call, and the outer payment proof unlocks the inner call.
 
 vi.mock("./mcp/code-run-admission", () => ({
-	admitCodeModeRun: vi.fn(async () => ({ allowed: true })),
 	executeMeteredCodeMode: ({
 		execute,
 	}: {

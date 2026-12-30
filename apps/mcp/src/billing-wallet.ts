@@ -32,15 +32,17 @@ import {
 	countWalletEventAgainst,
 	deleteUnflushedCodeRun,
 	findMemberKeyAdmission,
-	findUnflushedCodeRunFx,
+	findUnflushedCodeRunPrice,
 	findWalletEventCredits,
 	insertMemberKeyAdmission,
 	insertWalletEvent,
 	pendingWalletCredits,
+	pendingWalletToolRuns,
 	listUndeliveredWalletBudgetAlerts,
 	markWalletBudgetAlertDelivered,
 	pruneWalletStore,
 	recordWalletFlush,
+	resetWalletToolRunCaps,
 	settleWalletCodeRun,
 	type WalletEvent,
 	uncountWalletEvent,
@@ -69,6 +71,7 @@ import type {
 	WalletMemberKeyAdmissionResult,
 	WalletPendingCredits,
 	WalletPendingCreditsInput,
+	WalletRefreshInput,
 	WalletReportHoldInput,
 	WalletReportHoldResult,
 	WalletSettleHoldInput,
@@ -194,7 +197,8 @@ export class BillingWallet {
 			return Response.json(this.budgetSpend(body as never));
 		if (path === "/wallet/turn-credits")
 			return Response.json(await this.turnCredits(body as never));
-		if (path === "/wallet/refresh") return Response.json(this.refresh());
+		if (path === "/wallet/refresh")
+			return Response.json(this.refresh(body as WalletRefreshInput));
 		return Response.json({ error: "Unknown wallet route" }, { status: 404 });
 	}
 
@@ -206,36 +210,61 @@ export class BillingWallet {
 		const timing = walletAdmissionTiming("charge", nowMs);
 		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
 		timing.budgets();
+		const version = this.#reads.snapshotVersion;
 		const snapshot = await this.#reads.snapshot(input, nowMs);
 		timing.snapshot();
-		if (!snapshot?.creditFx)
-			return timing.done({
-				allowed: false,
-				code: "billing_not_configured" as const,
-			});
-		const credits = aiCreditsForProviderCost(
-			DYNAMIC_WORKER_COST_USD_MICROS,
-			snapshot.creditFx.microUsdPerEur,
+		if (!snapshot)
+			return timing.done({ allowed: false, code: "billing_not_configured" });
+		if (snapshot.status !== "active" && snapshot.status !== "trial")
+			return timing.done({ allowed: false, code: "subscription_inactive" });
+		if (!creditPeriodIsOpen(snapshot, new Date().toISOString()))
+			return timing.done({ allowed: false, code: "billing_period_inactive" });
+		const { periodStart, periodEnd } = snapshot;
+		const claim = pendingWalletToolRuns(this.#db, periodStart).flushId;
+		const meter = await this.#reads.toolRunAllowance(
+			{
+				organizationId: input.organizationId,
+				periodStart,
+				periodEnd,
+				pendingFlushId: claim ?? undefined,
+			},
+			nowMs,
+		);
+		// No await from this point through the write. Revalidate readers if a
+		// flush claimed or posted these rows while the meter read was in flight.
+		const pending = pendingWalletToolRuns(this.#db, periodStart);
+		if (claim !== pending.flushId || version !== this.#reads.snapshotVersion)
+			return this.charge(input);
+		const replay = findWalletEventCredits(this.#db, input.eventId);
+		if (replay !== undefined)
+			return timing.done({ allowed: true, replayed: true, credits: replay });
+		const credits =
+			meter.used + pending.runs < meter.included ? 0 : meter.creditsPerRun;
+		const postedToolDebt = Math.max(
+			0,
+			Math.max(0, meter.used - meter.included) * meter.creditsPerRun -
+				meter.chargedCredits,
 		);
 		const refusal = walletRefusal(
 			this.#db,
 			snapshot,
 			input,
 			credits,
-			nowMs,
+			Date.now(),
 			budgets,
-			0,
+			{ postedDebt: postedToolDebt },
 		);
 		if (refusal)
 			return timing.done(await this.#refuse(input, refusal, workItemId, nowMs));
 		this.#storage.kv.put(ORG_KEY, input.organizationId);
-		this.#countAgainst(input.eventId, budgets);
+		if (credits > 0) this.#countAgainst(input.eventId, budgets);
 		insertWalletEvent(this.#db, {
 			eventId: input.eventId,
 			tediId: input.tediId,
 			userId: input.userId,
-			credits,
-			microUsdPerEur: snapshot.creditFx.microUsdPerEur,
+			credits: 0,
+			toolRunMicroCredits: Math.round(credits * 1_000_000),
+			microUsdPerEur: 0,
 			periodStart: snapshot.periodStart,
 			periodEnd: snapshot.periodEnd,
 			at: nowMs,
@@ -444,7 +473,8 @@ export class BillingWallet {
 	}
 
 	/** Drop cached pool snapshots after a D1 change such as a usage reset. */
-	refresh(): { refreshed: true } {
+	refresh(input: WalletRefreshInput = {}): { refreshed: true } {
+		if (input.capReset) resetWalletToolRunCaps(this.#db, input.capReset);
 		this.#reads.dropSnapshots();
 		return { refreshed: true };
 	}
@@ -529,9 +559,19 @@ export class BillingWallet {
 						awaitingSettlement: true,
 					})
 				: 0,
-			toolRunCredits,
-			setAsideCredits:
-				pendingWalletCredits(this.#db, subject) - aiCredits - toolRunCredits,
+			// Billing displays whole credits, as the cumulative meter bills them.
+			toolRunCredits: Math.ceil(toolRunCredits),
+			setAsideCredits: Math.ceil(
+				Math.max(
+					0,
+					Math.round(
+						(pendingWalletCredits(this.#db, subject) -
+							aiCredits -
+							toolRunCredits) *
+							1_000_000,
+					) / 1_000_000,
+				),
+			),
 			replyCredits:
 				this.#storage.kv.get<ReplyNeed>(REPLY_NEED_KEY)?.credits ?? null,
 		};
@@ -617,24 +657,27 @@ export class BillingWallet {
 		});
 	}
 
-	/** Zero loads refunds the charge; otherwise price the actual loads, rounded per run. */
+	/** Record provider loads. Only runs admitted under the old FX price are repriced. */
 	settle(input: WalletSettleInput): { ok: boolean } {
 		const loads = input.anonymousLoads + input.namedLoads;
-		if (loads === 0) {
+		const price = findUnflushedCodeRunPrice(this.#db, input.eventId);
+		if (loads === 0 && price?.microCredits == null) {
 			if (deleteUnflushedCodeRun(this.#db, input.eventId))
 				uncountWalletEvent(this.#db, input.eventId);
 			return { ok: true };
 		}
-		const fx = findUnflushedCodeRunFx(this.#db, input.eventId);
-		if (fx === undefined) return { ok: false };
+		if (!price) return { ok: false };
 		settleWalletCodeRun(this.#db, {
 			eventId: input.eventId,
 			anonymousLoads: input.anonymousLoads,
 			namedLoads: input.namedLoads,
-			credits: aiCreditsForProviderCost(
-				loads * DYNAMIC_WORKER_COST_USD_MICROS,
-				fx,
-			),
+			credits:
+				price.microCredits === null
+					? aiCreditsForProviderCost(
+							loads * DYNAMIC_WORKER_COST_USD_MICROS,
+							price.fx,
+						)
+					: undefined,
 		});
 		return { ok: true };
 	}
@@ -679,12 +722,12 @@ export class BillingWallet {
 		}
 		// A model call never settled within the retention window is not charged,
 		// and an alert that fails for two days is dropped.
-		pruneWalletStore(this.#db, nowMs - EVENT_RETENTION_MS);
+		pruneWalletStore(this.#db, nowMs, EVENT_RETENTION_MS);
 		if (alertsLeft) {
 			await this.#storage.setAlarm(nowMs + RETRY_DELAY_MS);
 			return;
 		}
-		const next = walletAlarmMarks(this.#db);
+		const next = walletAlarmMarks(this.#db, EVENT_RETENTION_MS);
 		if (next.unflushedAt !== null)
 			// Unsettled events can outlive their first flush deadline. Their
 			// age must not shorten the next window into a busy alarm loop. A
@@ -693,12 +736,11 @@ export class BillingWallet {
 				Date.now() +
 					(next.settledCall ? SETTLED_FLUSH_DELAY_MS : FLUSH_DELAY_MS),
 			);
-		else if (next.flushedAt !== null)
-			await this.#storage.setAlarm(next.flushedAt + EVENT_RETENTION_MS);
+		else if (next.pruneAt !== null) await this.#storage.setAlarm(next.pruneAt);
 	}
 
 	/**
-	 * What each flushed tool run costs a Work budget, by billing period: 0
+	 * What each legacy flushed tool run costs a Work budget, by billing period: 0
 	 * inside the plan's allowance. When a flush crosses it, its runs share the
 	 * price of the ones above. Read only when a flushed run has a budget.
 	 */

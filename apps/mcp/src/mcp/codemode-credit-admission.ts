@@ -72,20 +72,18 @@ export function skipsCreditAdmission(
 	)
 		return true;
 	callable = platformOwners.get(callable) ?? callable;
-	const endpoints = [...serverCtx.loadedTools]
-		.filter(
-			([toolId, tool]) =>
-				projectedToolIdentity(toolId, tool, namespaceOverrides).ownerKey ===
-				callable,
-		)
-		.map(([, tool]) =>
-			tool.config?.transport === "rpc" &&
-			typeof tool.config.endpoint === "string"
-				? tool.config.endpoint
-				: undefined,
-		);
-	if (endpoints.length === 0) return false;
-	return endpoints.every(
-		(endpoint) => endpoint && isCreditExemptEndpoint(endpoint),
+	const matches = [...serverCtx.loadedTools].filter(
+		([toolId, tool]) =>
+			projectedToolIdentity(toolId, tool, namespaceOverrides).ownerKey ===
+			callable,
+	);
+	if (matches.length === 0) return false;
+	// Stored code has its own wallet admission, including when called directly.
+	return matches.every(
+		([, { config }]) =>
+			config?.transport === "code" ||
+			(config?.transport === "rpc" &&
+				typeof config.endpoint === "string" &&
+				isCreditExemptEndpoint(config.endpoint)),
 	);
 }
