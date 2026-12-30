@@ -516,6 +516,7 @@ async function change(
 		}
 		case "archiveSkill":
 		case "restoreSkill": {
+			await requireNamedSkill(context, input.skillId, input.skillTitle);
 			const skills = await routers.skills();
 			const { entry } = await call(
 				input.action === "archiveSkill" ? skills.archive : skills.restore,
@@ -525,6 +526,7 @@ async function change(
 			return skillView(entry);
 		}
 		case "moveSkill": {
+			await requireNamedSkill(context, input.skillId, input.skillTitle);
 			const { entry } = await call(
 				(await routers.skills()).move,
 				{ id: input.skillId, folderPath: input.folderPath },
@@ -534,6 +536,7 @@ async function change(
 		}
 		case "pauseSkillSchedule":
 		case "resumeSkillSchedule": {
+			await requireNamedSkill(context, input.skillId, input.skillTitle);
 			const skills = await routers.skills();
 			return call(
 				input.action === "pauseSkillSchedule"
@@ -544,6 +547,7 @@ async function change(
 			);
 		}
 		case "runSkill": {
+			await requireNamedSkill(context, input.skillId, input.skillTitle);
 			const run = await call(
 				(await routers.skills()).runWorkflow,
 				{
@@ -623,6 +627,19 @@ function requireNamed(kind: string, shown: string, names: unknown[]) {
 		);
 }
 
+async function requireNamedSkill(
+	context: BaseContext,
+	id: string,
+	shown: string,
+) {
+	const { entry } = await call(
+		(await routers.skills()).get,
+		{ id },
+		{ context },
+	);
+	requireNamed("skill", shown, [entry?.title, entry?.slug]);
+}
+
 async function changeAccess(
 	context: BaseContext,
 	organizationId: string,
@@ -645,10 +662,8 @@ async function changeAccess(
 		const app = await call((await routers.apps()).get, { appId }, rpc);
 		requireNamed("app", shown, [app.name, app.slug]);
 	};
-	const namedSkill = async (id: string, shown: string) => {
-		const { entry } = await call((await routers.skills()).get, { id }, rpc);
-		requireNamed("skill", shown, [entry?.title, entry?.slug]);
-	};
+	const namedSkill = (id: string, shown: string) =>
+		requireNamedSkill(context, id, shown);
 	/** A mailbox by the address on the card, among this tedi's own. */
 	const tediAddress = async (tediId: string, shown: string) => {
 		const { addresses } = await call(

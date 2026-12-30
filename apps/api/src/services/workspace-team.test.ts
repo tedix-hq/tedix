@@ -299,6 +299,18 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		["robin", "ws-robin", removeSchedule],
 		// The card named another skill.
 		["admin", "ws-admin", setSchedule("Weekly report")],
+		[
+			"admin",
+			"ws-admin",
+			{
+				kind: "change",
+				input: {
+					action: "archiveSkill",
+					skillId: skill,
+					skillTitle: "Weekly report",
+				},
+			},
+		],
 	);
 	for (const [userId, workspaceId, request] of refusals)
 		expect(

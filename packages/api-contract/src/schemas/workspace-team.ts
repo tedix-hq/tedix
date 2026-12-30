@@ -101,6 +101,8 @@ export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
 export type WorkspaceTeamRead = z.infer<typeof WorkspaceTeamReadSchema>;
 
 const action = what;
+/** The card shows the title, and the API refuses one that is not the skill's own. */
+const namedSkill = { skillId: id, skillTitle: name };
 const goalText = {
 	description: z.string().max(5_000).optional(),
 	successCriteria: z.string().max(5_000).optional(),
@@ -146,18 +148,18 @@ export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
 		content: z.string().trim().min(1).max(50_000),
 		tediId: id.optional(),
 	}),
-	z.strictObject({ action: action("archiveSkill"), skillId: id }),
-	z.strictObject({ action: action("restoreSkill"), skillId: id }),
+	z.strictObject({ action: action("archiveSkill"), ...namedSkill }),
+	z.strictObject({ action: action("restoreSkill"), ...namedSkill }),
 	z.strictObject({
 		action: action("moveSkill"),
-		skillId: id,
+		...namedSkill,
 		folderPath: z.string().max(255).nullable(),
 	}),
-	z.strictObject({ action: action("pauseSkillSchedule"), skillId: id }),
-	z.strictObject({ action: action("resumeSkillSchedule"), skillId: id }),
+	z.strictObject({ action: action("pauseSkillSchedule"), ...namedSkill }),
+	z.strictObject({ action: action("resumeSkillSchedule"), ...namedSkill }),
 	z.strictObject({
 		action: action("runSkill"),
-		skillId: id,
+		...namedSkill,
 		tediId: id,
 		params: z.record(z.string(), z.json()).optional(),
 	}),

@@ -263,9 +263,9 @@ interface Team {
     | { action: "cancelTediSchedule"; tediId: string; id: string }
     | { action: "editTediMemory"; tediId: string; section: "people" | "project" | "lessons" | "open_threads"; mode: "replace" | "append"; text: string }
     | { action: "proposeSkill"; title: string; description: string; content: string; tediId?: string }
-    | { action: "archiveSkill" | "restoreSkill" | "pauseSkillSchedule" | "resumeSkillSchedule"; skillId: string }
-    | { action: "moveSkill"; skillId: string; folderPath: string | null }
-    | { action: "runSkill"; skillId: string; tediId: string; params?: Record<string, unknown> }
+    | { action: "archiveSkill" | "restoreSkill" | "pauseSkillSchedule" | "resumeSkillSchedule"; skillId: string; skillTitle: string }
+    | { action: "moveSkill"; skillId: string; skillTitle: string; folderPath: string | null }
+    | { action: "runSkill"; skillId: string; skillTitle: string; tediId: string; params?: Record<string, unknown> }
     | { action: "cancelSkillRun"; runId: string; reason: string }
     | { action: "createGoal"; title: string; tediId?: string; description?: string; successCriteria?: string }
     | { action: "updateGoal"; goalId: string; title?: string; status?: "active" | "paused" | "completed" | "failed"; description?: string; successCriteria?: string }
