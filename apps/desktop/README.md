@@ -36,7 +36,10 @@ From the repository root, run `bun install --frozen-lockfile` once.
 - Run `bun run --cwd apps/desktop build:local` to build a locally signed
   app for this Mac and install it at `~/Applications/Tedix Local Build.app`.
   Quit the previous local build before rebuilding. Open the installed copy
-  with `env -u ELECTRON_RUN_AS_NODE open "$HOME/Applications/Tedix Local Build.app"`. This build fetches
+  with `env -u ELECTRON_RUN_AS_NODE open "$HOME/Applications/Tedix Local Build.app"`.
+  Shells started by agent apps set that variable and `open` passes it on; the
+  app then exits at once, with no startup log and at most a
+  `task_name_for_pid` line on standard error. This build fetches
   the published CLI and bundles the on-this-Mac workspace from the committed
   source (`HEAD`), so commit first and expect a long first build.
   The first build creates a private signing keychain and its password under

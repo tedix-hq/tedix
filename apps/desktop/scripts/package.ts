@@ -169,6 +169,11 @@ if (local) {
 			throw error;
 		}
 		console.log(`Installed ${installed}`);
+		// With this variable set, as in shells started by agent apps, `open`
+		// hands it on and the app exits at once without a startup log.
+		console.log(
+			`Open it with: env -u ELECTRON_RUN_AS_NODE open "${installed}"`,
+		);
 	} finally {
 		if (!existsSync(previous) || existsSync(installed))
 			rmSync(staging, { recursive: true, force: true });
