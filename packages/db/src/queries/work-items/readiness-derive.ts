@@ -78,6 +78,7 @@ export async function deriveReadinessFromCapacity(
 				},
 			)),
 		item,
+		checkDepthBlocked: capacity.checkDepthBlocked,
 		humanWait: Boolean(capacity.humanWait),
 		ownerDelegated: capacity.ownerDelegated,
 		attemptLimitAvailable: capacity.attemptLimitAvailable,

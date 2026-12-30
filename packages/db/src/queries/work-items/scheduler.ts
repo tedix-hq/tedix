@@ -19,6 +19,7 @@ import { isReviewExcludedSession } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { dependencyBlocks, workWaitsForChildren } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
+import { checkExceedsLaneAncestryDepth } from "./admission-statements";
 import { inheritedChildAuthority } from "./child-delegation-authority";
 import { workDelegationAncestors } from "./child-delegation-tree";
 import {
@@ -143,6 +144,7 @@ export async function listReadyWork(
 				eq(workItems.orgId, p.orgId),
 				eq(workItems.disposition, "accepted"),
 				sql`NOT ${workWaitsForChildren(db, workItems)}`,
+				sql`NOT ${checkExceedsLaneAncestryDepth(workItems)}`,
 				or(sql`NOT ${dispatchHeld}`, sql`NOT ${attemptLimitAvailable}`),
 				p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				or(

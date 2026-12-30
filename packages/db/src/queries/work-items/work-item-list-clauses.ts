@@ -24,6 +24,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
+import { checkExceedsLaneAncestryDepth } from "./admission-statements";
 import {
 	laneDispatchHasNoSettledResult,
 	laneRetryBackoff,
@@ -120,6 +121,7 @@ export function buildWorkItemDispatchClauses(
 				laneDispatchHasNoSettledResult(db),
 				sql`NOT ${landedResultHolds(db, items.orgId, items.id)}`,
 				sql`NOT ${workWaitsForChildren(db, items)}`,
+				sql`NOT ${checkExceedsLaneAncestryDepth(items)}`,
 			),
 			and(
 				sql`${workRunBlockWait(db, dispatchNow)} IS NULL`,

@@ -3,6 +3,10 @@ import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
+import {
+	CHECK_ANCESTRY_DEPTH_DETAIL,
+	checkExceedsLaneAncestryDepth,
+} from "./admission-statements";
 import { inheritedChildAuthority } from "./child-delegation-authority";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
@@ -101,6 +105,9 @@ export async function awaitedReviewSteps(
 			metadata: items.metadata,
 			startAt: items.startAt,
 			wait: workRunBlockWait(db, at).as("run_block_wait"),
+			checkDepthBlocked: checkExceedsLaneAncestryDepth(items).as(
+				"check_depth_blocked",
+			),
 		})
 		.from(items)
 		.where(
@@ -123,8 +130,10 @@ export async function awaitedReviewSteps(
 			result.set(item.id, {
 				id: step.id,
 				kind,
-				wait: step.wait ?? undefined,
-				startAt: workNotBefore(step, at),
+				wait: step.checkDepthBlocked
+					? CHECK_ANCESTRY_DEPTH_DETAIL
+					: (step.wait ?? undefined),
+				startAt: step.checkDepthBlocked ? undefined : workNotBefore(step, at),
 			});
 		else if (reviewStepState(step) === "ended")
 			result.set(item.id, { id: step.id, kind, ended: true });

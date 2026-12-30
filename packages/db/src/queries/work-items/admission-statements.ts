@@ -1,4 +1,4 @@
-import { pgTextArray } from "../../core-store/pg-sql";
+import { jsonRead, pgTextArray } from "../../core-store/pg-sql";
 import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import {
 	LaneExecutionPolicySchema,
@@ -110,6 +110,37 @@ export function buildApplicableEnvelopesStatement(
 		.limit(WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1);
 }
 
+const LANE_ANCESTRY_EDGE_CAP = 10;
+const LANE_ANCESTRY_DEPTH_REFUSAL =
+	"Lane ancestry exceeds the admission depth cap";
+
+export const CHECK_ANCESTRY_DEPTH_DETAIL = `This Check is more than ${LANE_ANCESTRY_EDGE_CAP} parent links deep and cannot start. Ask the accountable owner to arrange independent verification of the same result and record the evidence on the original Work. If that Work is waiting on this Check and allows human approval, an organization owner or admin can switch its review to Approval so the accountable owner can decide based on the evidence`;
+
+/** Predict the hard depth refusal for Checks in read-only, paginated queries. */
+export function checkExceedsLaneAncestryDepth(item: typeof workItems) {
+	return sql<boolean>`${sql`CASE
+		WHEN ${item.reviewOfWorkItemId} IS NOT NULL
+			AND ${jsonRead(item.metadata, ["reviewStep"])} = 'check'
+			AND ${item.parentWorkItemId} IS NOT NULL
+		THEN EXISTS (
+			WITH RECURSIVE check_ancestry(next_id, depth, seen) AS (
+				SELECT ${item.parentWorkItemId}, 0, ARRAY[${item.id}]
+				UNION ALL
+				SELECT ancestor.parent_work_item_id, chain.depth + 1, chain.seen || ancestor.id
+				FROM check_ancestry chain
+				JOIN work_items ancestor ON ancestor.id = chain.next_id
+					AND ancestor.org_id = ${item.orgId}
+				WHERE chain.depth < ${LANE_ANCESTRY_EDGE_CAP}
+					AND NOT (chain.next_id = ANY(chain.seen))
+			)
+			SELECT 1 FROM check_ancestry
+			WHERE depth = ${LANE_ANCESTRY_EDGE_CAP}
+				AND next_id IS NOT NULL AND NOT (next_id = ANY(seen))
+		)
+		ELSE false
+	END`}`;
+}
+
 /** Parent links, not caller-declared depth, determine the delegation boundary. */
 export async function loadLanePolicy(
 	db: DbQueryClient,
@@ -126,8 +157,8 @@ export async function loadLanePolicy(
 		if (seen.has(parentId))
 			return { rejection: "Lane ancestry contains a cycle" };
 		// The existing policy permits at most ten delegation edges.
-		if (nodes.length > 10)
-			return { rejection: "Lane ancestry exceeds the admission depth cap" };
+		if (nodes.length > LANE_ANCESTRY_EDGE_CAP)
+			return { rejection: LANE_ANCESTRY_DEPTH_REFUSAL };
 		const parent = (
 			await db
 				.select({

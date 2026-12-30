@@ -34,6 +34,7 @@ import {
 	decodeOrganizationApprovalPolicy,
 } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
+import { checkExceedsLaneAncestryDepth } from "./admission-statements";
 import { workRunnerOwnerIdsByExecutor } from "./runner-owners";
 import {
 	laneDispatchHasNoSettledResult,
@@ -236,6 +237,9 @@ async function readTogether<const T extends readonly PromiseLike<unknown>[]>(
 function readinessColumns(db: DbQueryClient, observedAt: string) {
 	return {
 		item: selectedStoredColumns(workItems, workItemStoredColumns),
+		checkDepthBlocked: checkExceedsLaneAncestryDepth(workItems).as(
+			"check_depth_blocked",
+		),
 		waitsForChildren: workWaitsForChildren(db, workItems).as(
 			"waits_for_children",
 		),
@@ -596,6 +600,7 @@ async function evaluateRows(
 					async () => changedAt.get(item.id) ?? "",
 				)),
 			item,
+			checkDepthBlocked: rows[index]?.checkDepthBlocked,
 			ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 			attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
 			runLimit: await readinessSharedRunLimit(

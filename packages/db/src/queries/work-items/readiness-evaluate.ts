@@ -3,6 +3,7 @@ import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organ
 import type { WorkItemReadiness } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
 import type { workInteractions } from "../../schema-pg/tables/work-interactions";
+import { CHECK_ANCESTRY_DEPTH_DETAIL } from "./admission-statements";
 import {
 	secondRiskApprovalDetail,
 	type WorkAdmissionApprovalDecision,
@@ -34,6 +35,7 @@ export interface ReadinessFacts {
 		| null;
 	deferralWait?: string;
 	contractRefusal?: string;
+	checkDepthBlocked?: boolean;
 	item: WorkItem;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
@@ -109,6 +111,9 @@ export function evaluateWorkItemReadiness(
 		state = "evaluation_required";
 		detail = reviewWait;
 		listReason = "waiting_for_review";
+	} else if (facts.checkDepthBlocked && !activeAttemptId) {
+		state = "evaluation_required";
+		detail = CHECK_ANCESTRY_DEPTH_DETAIL;
 	} else if (facts.waitsForChildren && !activeAttemptId) {
 		state = "dependencies_blocked";
 		detail = WAITING_FOR_CHILDREN_DETAIL;

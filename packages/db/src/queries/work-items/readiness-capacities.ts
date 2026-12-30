@@ -24,6 +24,7 @@ import {
 	type WorkAdmissionApprovalDecision,
 } from "./admission-approval-policy";
 import { buildWorkRiskApprovalsStatement } from "./risk-approval-statements";
+import { checkExceedsLaneAncestryDepth } from "./admission-statements";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,
@@ -63,6 +64,7 @@ export interface ReadinessCapacity {
 	laneRetryWait: string | null;
 	humanWait: boolean;
 	item: WorkItem;
+	checkDepthBlocked: boolean;
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
 	hasDelegatedWork: boolean;
@@ -209,6 +211,9 @@ export async function loadReadinessCapacities(
 					"reassignment_wait",
 				),
 				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
+				checkDepthBlocked: checkExceedsLaneAncestryDepth(workItems).as(
+					"check_depth_blocked",
+				),
 				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 				unverifiedLandingAttemptId: heldLandingAttemptId(
 					db,

@@ -28,6 +28,7 @@ import { completeLandedWork } from "./production-verification-closeout";
 import { deriveWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { cancelWorkItem } from "./work-item-cancel";
+import { changePendingWorkReviewPolicy } from "./work-review-policy";
 import { listWorkItemsPage } from "./work-item-lists";
 import { getWorkItemById } from "./work-item-reads";
 
@@ -223,17 +224,95 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 	};
 
 	/** Whether the list a runner starts Work from holds this Work now. */
-	const offered = async (workItemId: string) => {
+	const offered = async (workItemId: string, executor = "tedi") => {
 		const page = await listWorkItemsPage(db, {
 			orgId: "org",
 			executorType: "external_agent",
-			executor: "tedi",
+			executor,
 			dispatchReadyOnly: true,
 			limit: 100,
 			now: now(),
 		});
 		return page.data.some((row) => row.id === workItemId);
 	};
+
+	it("only offers independent Checks within the ten-edge admission cap", async () => {
+		let parentWorkItemId: string | null = null;
+		for (let depth = 0; depth < 9; depth++) {
+			const id = crypto.randomUUID();
+			await seedTediWork(id, {
+				parentWorkItemId,
+				disposition: "completed",
+			});
+			parentWorkItemId = id;
+		}
+		const boundary = crypto.randomUUID();
+		await seedTediWork(boundary, {
+			parentWorkItemId,
+			disposition: "completed",
+		});
+		const readiness = (workItemId: string) =>
+			deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId,
+				derivedAt: now(),
+			});
+		for (const [parent, blocked] of [
+			[parentWorkItemId, false],
+			[boundary, true],
+		] as const) {
+			const id = crypto.randomUUID();
+			await seedTediWork(id, {
+				parentWorkItemId: parent,
+				reviewPolicy: "check",
+				executorId: "any-local",
+				metadata: {},
+			});
+			await run(id, "ben", landed(sha(blocked ? "b" : "a")));
+			const checkId = (await work(id)).reviewWorkItemId!;
+			expect(await offered(checkId, "any-local")).toBe(!blocked);
+			expect(await refusal(checkId, "reviewer")).toBe(
+				blocked ? "Lane ancestry exceeds the admission depth cap" : undefined,
+			);
+			expect((await readiness(checkId)).ready).toBe(!blocked);
+			if (!blocked) continue;
+			const expected = {
+				state: "evaluation_required",
+				ready: false,
+				reasons: [
+					{
+						detail: expect.stringMatching(
+							/more than 10 parent links.*independent verification.*Approval/,
+						),
+					},
+				],
+			};
+			expect(await readiness(checkId)).toMatchObject(expected);
+			expect((await readiness(id)).reasons[0]?.detail).toContain(
+				`Check ${checkId}: This Check is more than 10 parent links deep`,
+			);
+			const { data } = await listWorkItemReadinessProjection(db, {
+				orgId: "org",
+				workItemIds: [checkId],
+				observedAt: now(),
+			});
+			expect(data[0]?.readiness).toMatchObject(expected);
+			expect(await offered(checkId, "any-local")).toBe(false);
+			const pendingApproval = await changePendingWorkReviewPolicy(
+				db,
+				await work(id),
+				"approval",
+				{ type: "user", id: "owner" },
+				now(),
+			);
+			expect(pendingApproval).toMatchObject({
+				disposition: "accepted",
+				reviewPolicy: "approval",
+				reviewerId: "owner",
+			});
+			expect((await work(checkId)).parentWorkItemId).toBe(id);
+		}
+	});
 
 	it("holds the Work for one review, returns its findings, then continues after publication", async () => {
 		const id = crypto.randomUUID();
