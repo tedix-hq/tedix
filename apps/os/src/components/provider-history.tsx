@@ -115,6 +115,9 @@ export function ProviderHistory({
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: historyEndpoint.key() }),
 				queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
+				}),
+				queryClient.invalidateQueries({
 					queryKey: osQuery.modelCatalog.list.key(),
 				}),
 			]);
@@ -122,7 +125,9 @@ export function ProviderHistory({
 		onError: async (error) => {
 			if (isRevisionConflict(error))
 				await Promise.all([
-					queryClient.invalidateQueries({ queryKey: currentKey }),
+					queryClient.invalidateQueries({
+						queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
+					}),
 					queryClient.invalidateQueries({ queryKey: historyEndpoint.key() }),
 				]);
 		},

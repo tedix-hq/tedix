@@ -59,6 +59,7 @@ export type PacePolicy = Partial<
 		RoutingPolicy,
 		| "paceReservePercent"
 		| "paceLeadPercent"
+		| "temporaryPaceLead"
 		| "paceTaperHours"
 		| "nearLimitPercent"
 		| "nearLimitPercentByExecutor"
@@ -108,7 +109,7 @@ export function weeklyPace(
 		const used = reading.usedPercent;
 		const hoursLeft = (reading.resetAt - now) / HOUR_MS;
 		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
-		const allowed = paceLine(policy, reservePercent, hoursLeft);
+		const allowed = paceLine(policy, reservePercent, hoursLeft, now);
 		const prior = comparable.find(
 			(window) =>
 				window.name === reading.name && window.resetAt === reading.resetAt,
@@ -158,7 +159,7 @@ function lineReaches(
 	for (let at = now; at < reading.resetAt; at += HOUR_MS / 4) {
 		const hoursLeft = (reading.resetAt - at) / HOUR_MS;
 		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
-		if (reading.usedPercent <= paceLine(policy, reservePercent, hoursLeft))
+		if (reading.usedPercent <= paceLine(policy, reservePercent, hoursLeft, at))
 			return at;
 	}
 	return reading.resetAt;

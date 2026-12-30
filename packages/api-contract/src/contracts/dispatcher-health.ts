@@ -143,7 +143,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Read the organization's current runner policy",
 				description:
-					"Prepaid provider balances (creditPool) are left out for agents and for people without billing access.",
+					"Prepaid provider balances (creditPool) are left out for agents and for people without billing access. Set includeTemporaryPaceLead to read the temporary subscription lead.",
 			})
 			.input(getRunnerPolicyInputSchema)
 			.output(getRunnerPolicyResultSchema),
@@ -156,6 +156,8 @@ export const dispatcherHealthContract = oc
 				method: "GET",
 				path: "/runner-policy/revisions",
 				summary: "List runner policy revisions with who changed them and when",
+				description:
+					"Set includeTemporaryPaceLead to include temporary subscription leads in the revisions.",
 			})
 			.input(listRunnerPolicyRevisionsInputSchema)
 			.output(listRunnerPolicyRevisionsResultSchema),
@@ -184,7 +186,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Save a runner policy revision",
 				description:
-					"Owners can edit runner policy. Admins can add own-key providers or change the machine write tools setting themselves in Tedix OS; an agent on an admin's sign-in cannot.",
+					"Owners can edit runner policy. Admins can add own-key providers, change the temporary subscription lead, or change the machine write tools setting themselves in Tedix OS; an agent on an admin's sign-in cannot.",
 			})
 			.input(setRunnerPolicyInputSchema)
 			.output(runnerPolicyRevisionSchema),

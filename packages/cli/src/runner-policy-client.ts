@@ -75,6 +75,8 @@ export function runnerPolicyReadArgs(
 		...organizationReadArgs(scope, env),
 		"work",
 		"runner-policy-get",
+		"--input",
+		JSON.stringify({ includeTemporaryPaceLead: true }),
 		"--json",
 	];
 }

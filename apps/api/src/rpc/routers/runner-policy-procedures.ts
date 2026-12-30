@@ -42,7 +42,17 @@ function readablePolicy(
 	context: BaseContext,
 	policy: OrganizationRunnerPolicy,
 	forRunner = false,
+	includeTemporaryPaceLead = false,
 ): OrganizationRunnerPolicy {
+	// Released dispatchers validate the routing object strictly.
+	if (
+		!includeTemporaryPaceLead &&
+		policy.routing?.temporaryPaceLead !== undefined
+	) {
+		const { temporaryPaceLead: _temporaryPaceLead, ...routing } =
+			policy.routing;
+		policy = { ...policy, routing };
+	}
 	if (callerReceivesBillingFigures(context)) return policy;
 	const { startupCredits, ...routing } = policy.routing ?? {};
 	return {
@@ -68,10 +78,20 @@ function readablePolicy(
 /** A saved revision; a balance refresh names the new balance in its reason. */
 function readableRevision<
 	T extends { policy: OrganizationRunnerPolicy; reason?: string | null },
->(context: BaseContext, revision: T, forRunner = false): T {
+>(
+	context: BaseContext,
+	revision: T,
+	forRunner = false,
+	includeTemporaryPaceLead = false,
+): T {
 	return {
 		...revision,
-		policy: readablePolicy(context, revision.policy, forRunner),
+		policy: readablePolicy(
+			context,
+			revision.policy,
+			forRunner,
+			includeTemporaryPaceLead,
+		),
 		...(revision.reason &&
 			!callerReceivesBillingFigures(context) && {
 				reason: publicWorkText(revision.reason),
@@ -133,7 +153,12 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		if (!current)
 			return {
 				current: null,
-				inherited: readablePolicy(context, platformRunnerPolicy, true),
+				inherited: readablePolicy(
+					context,
+					platformRunnerPolicy,
+					true,
+					input?.includeTemporaryPaceLead,
+				),
 				modelUpgrades,
 			};
 		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
@@ -141,7 +166,12 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		}
 		runnerPolicies.set(organizationId, current);
 		return {
-			current: readableRevision(context, current, true),
+			current: readableRevision(
+				context,
+				current,
+				true,
+				input?.includeTemporaryPaceLead,
+			),
 			modelUpgrades,
 		};
 	});
@@ -158,7 +188,12 @@ export const policyHistory = os.listRunnerPolicyRevisions
 		);
 		return {
 			revisions: revisions.map((revision) =>
-				readableRevision(context, revision),
+				readableRevision(
+					context,
+					revision,
+					false,
+					input.includeTemporaryPaceLead,
+				),
 			),
 		};
 	});
@@ -203,7 +238,7 @@ export async function requireOwner(
 	};
 }
 
-/** What an administrator may change: add own key providers, or the machine write setting. */
+/** What an administrator may change: add key providers, machine writes, or the temporary lead. */
 function administratorMayApply(
 	currentPolicy: OrganizationRunnerPolicy | undefined,
 	policy: OrganizationRunnerPolicy,
@@ -211,11 +246,25 @@ function administratorMayApply(
 	const {
 		machineWriteMode: previousMode,
 		providers: previousProviders,
+		routing: previousRouting,
 		...previous
 	} = currentPolicy ?? platformRunnerPolicy;
-	const { machineWriteMode, providers, ...next } = policy;
+	const { machineWriteMode, providers, routing, ...next } = policy;
+	const { temporaryPaceLead: previousLead, ...previousRules } = previousRouting;
+	const { temporaryPaceLead: nextLead, ...nextRules } = routing;
+	if (
+		stableStringify(previous) !== stableStringify(next) ||
+		stableStringify(previousRules) !== stableStringify(nextRules)
+	)
+		return false;
 	const settingChanged =
 		(machineWriteMode ?? "allow") !== (previousMode ?? "allow");
+	const sameProviders =
+		stableStringify(previousProviders) === stableStringify(providers);
+	if (
+		stableStringify(previousLead ?? null) !== stableStringify(nextLead ?? null)
+	)
+		return !settingChanged && sameProviders;
 	const before = effectiveProviders({ providers: previousProviders });
 	const after = effectiveProviders({ providers });
 	const added = Object.entries(after).filter(
@@ -229,13 +278,7 @@ function administratorMayApply(
 				stableStringify(provider) === stableStringify(after[id]),
 		) &&
 		added.every(([id, provider]) => isOwnKeyInstance(id, provider));
-	const changesMachineWrites =
-		settingChanged &&
-		stableStringify(previousProviders) === stableStringify(providers);
-	return (
-		stableStringify(previous) === stableStringify(next) &&
-		(changesMachineWrites || addsOwnKeys)
-	);
+	return (settingChanged && sameProviders) || addsOwnKeys;
 }
 
 /** After a save, check the providers whose key or address changed. */
@@ -282,12 +325,17 @@ export const setRunnerPolicy = os.setRunnerPolicy
 		);
 		const creditsHidden = !callerReceivesBillingFigures(context);
 		let policy = input.policy;
+		const includesLead = policy.routing.temporaryPaceLead !== undefined;
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
 				message:
 					"Runner policy changed. Read its current revision before saving again.",
 			});
-		if (role === "admin" || creditsHidden) {
+		if (
+			role === "admin" ||
+			creditsHidden ||
+			(!includesLead && input.expectedRevision > 0)
+		) {
 			const [current] = await listRunnerPolicyRevisions(
 				context.db,
 				organizationId,
@@ -295,10 +343,17 @@ export const setRunnerPolicy = os.setRunnerPolicy
 			);
 			if ((current?.revision ?? 0) !== input.expectedRevision) throw conflict();
 			if (creditsHidden) policy = withStoredCredits(policy, current?.policy);
+			// Omission is an older client's save; null explicitly ends the lead.
+			const storedLead = current?.policy.routing.temporaryPaceLead;
+			if (!includesLead && storedLead !== undefined)
+				policy = {
+					...policy,
+					routing: { ...policy.routing, temporaryPaceLead: storedLead },
+				};
 			if (role === "admin" && !administratorMayApply(current?.policy, policy))
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
-						"Administrators can add key providers and choose whether to allow file changes and commands.",
+						"Administrators can add key providers, change the temporary subscription lead, or choose whether to allow file changes and commands.",
 				});
 		}
 		const revision = await appendRunnerPolicyRevision(context.db, {
@@ -310,7 +365,7 @@ export const setRunnerPolicy = os.setRunnerPolicy
 		});
 		if (!revision) throw conflict();
 		checkProvidersAfterSave(context, organizationId, revision.revision);
-		return readableRevision(context, revision);
+		return readableRevision(context, revision, false, includesLead);
 	});
 
 export const restoreRunnerProviders = os.restoreRunnerProviders

@@ -177,6 +177,13 @@ const routingPolicyFields = z.strictObject({
 		.record(z.string().trim().min(1).max(128), reserveByProvider)
 		.optional(),
 	paceLeadPercent: z.number().min(0).max(100).optional(),
+	/** A temporary increase to the weekly pace lead, in percentage points. */
+	temporaryPaceLead: z
+		.strictObject({
+			extraPercent: z.number().positive().max(100),
+			endsAt: z.iso.datetime({ offset: true }),
+		})
+		.nullish(),
 	paceTaperHours: z.number().min(0).max(168).optional(),
 	/** Remaining startup credits by executor/provider, e.g. t3/opencode/azure. */
 	startupCredits: z

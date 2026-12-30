@@ -9,6 +9,7 @@ import {
 	type TierProviderCell,
 } from "./runner-policy-providers-read";
 import { readTierFallbackRoutes } from "./runner-policy-tiers";
+import { absoluteTime } from "./time";
 import { computers } from "./this-computer";
 
 /**
@@ -30,6 +31,17 @@ export function diffRunnerPolicies(
 	if (previous.backgroundModelRef !== next.backgroundModelRef)
 		lines.push(
 			`Background model: ${next.backgroundModelRef ?? "Tedix default"}`,
+		);
+	const previousLead = previous.routing.temporaryPaceLead;
+	const lead = next.routing.temporaryPaceLead;
+	if (
+		previousLead?.endsAt !== lead?.endsAt ||
+		previousLead?.extraPercent !== lead?.extraPercent
+	)
+		lines.push(
+			lead
+				? `Raised the subscription pace by up to ${lead.extraPercent} points until ${absoluteTime(lead.endsAt)}`
+				: "Ended extra subscription usage",
 		);
 
 	// 1. Compare tier x provider cells

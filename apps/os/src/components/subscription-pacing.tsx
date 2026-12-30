@@ -12,6 +12,7 @@ import { useId, useState } from "react";
 import { HarnessMark } from "@/assets/harness-marks";
 import { Button } from "@/components/kumo/button";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
+import { Input } from "@/components/kumo/input";
 import {
 	SectionDescription,
 	SectionHeader,
@@ -24,11 +25,21 @@ import { Slider } from "@/components/kumo/slider";
 import { Text } from "@/components/kumo/text";
 import { formatPercentPoints } from "@/lib/format";
 import { HOUR_MS, subscriptionReadings } from "@/lib/subscription-pacing";
-import { formatDurationMs } from "@/lib/time";
+import { absoluteTime, formatDurationMs } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 
 type Subscription = ReturnType<typeof subscriptionReadings>[number];
 const percent = (value: number) => formatPercentPoints(value, 12);
+const extraLead = 15;
+
+function tomorrowMorning(now: number) {
+	const date = new Date(now);
+	date.setDate(date.getDate() + 1);
+	date.setHours(7, 0, 0, 0);
+	return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+		.toISOString()
+		.slice(0, 16);
+}
 
 function WeeklyReading({ plan, now }: { plan: Subscription; now: number }) {
 	if (!plan.usage)
@@ -100,6 +111,7 @@ function WeeklyReading({ plan, now }: { plan: Subscription; now: number }) {
 
 export function SubscriptionPacing({
 	canEdit,
+	canUseMore,
 	policy,
 	revision,
 	reports,
@@ -110,6 +122,7 @@ export function SubscriptionPacing({
 	save,
 }: {
 	canEdit: boolean;
+	canUseMore: boolean;
 	policy: OrganizationRunnerPolicy;
 	revision: number;
 	reports: readonly DispatcherHealthReport[];
@@ -123,10 +136,18 @@ export function SubscriptionPacing({
 		onSaved: () => void,
 	) => void;
 }) {
-	const now = useNow(reports.length > 0, 60_000);
-	const plans = subscriptionReadings(policy, reports, now);
 	const { routing } = policy;
+	const lead = routing.temporaryPaceLead;
+	const leadEnd = lead ? Date.parse(lead.endsAt) : 0;
+	const ticking = leadEnd > Date.now();
+	const now = useNow(ticking || reports.length > 0, ticking ? 1_000 : 60_000);
+	const plans = subscriptionReadings(policy, reports, now);
+	const activeLead = now < leadEnd ? lead : null;
 	const editorId = useId();
+	const endId = useId();
+	const [endsAt, setEndsAt] = useState<string | null>(null);
+	const endInput = endsAt ?? tomorrowMorning(now);
+	const [savingLead, setSavingLead] = useState(false);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [draft, setDraft] = useState<{
 		revision: number;
@@ -147,6 +168,86 @@ export function SubscriptionPacing({
 			</SectionHeader>
 			<SettingsSectionContent>
 				<div className="grid gap-2">
+					<div className="grid min-w-0 gap-2 rounded-xl border border-kumo-line p-3">
+						<Text role="label">Use more of your coding plans</Text>
+						<Text role="caption" tone="secondary">
+							{activeLead
+								? `Extra usage is on until ${absoluteTime(activeLead.endsAt)}.`
+								: `Raise the weekly pace by up to ${extraLead} percentage points until a time you choose.`}{" "}
+							The reserves below and near-limit floors still apply.
+						</Text>
+						{canUseMore && (
+							<SettingsForm
+								className="flex flex-wrap items-end gap-2"
+								onSubmit={(event) => {
+									event.preventDefault();
+									if (busy || editing) return;
+									const end = Date.parse(endsAt ?? tomorrowMorning(Date.now()));
+									if (!activeLead && !(end > Date.now())) return;
+									reset();
+									setSavingLead(true);
+									save(
+										{
+											...policy,
+											routing: {
+												...routing,
+												temporaryPaceLead: activeLead
+													? null
+													: {
+															extraPercent: extraLead,
+															endsAt: new Date(end).toISOString(),
+														},
+											},
+										},
+										activeLead
+											? "Ended extra subscription usage."
+											: "Raised the subscription pace temporarily.",
+										() => setEndsAt(null),
+									);
+								}}
+							>
+								{!activeLead && (
+									<div className="grid min-w-0 gap-1">
+										<label
+											className="type-tedix-caption"
+											id={`${endId}-label`}
+											htmlFor={endId}
+										>
+											End time (local)
+										</label>
+										<Input
+											id={endId}
+											aria-labelledby={`${endId}-label`}
+											type="datetime-local"
+											required
+											value={endInput}
+											onChange={(event) => setEndsAt(event.currentTarget.value)}
+											disabled={busy || editing}
+										/>
+									</div>
+								)}
+								<Button
+									size="sm"
+									type="submit"
+									className="max-sm:min-h-11"
+									disabled={
+										busy ||
+										editing ||
+										(!activeLead && !(Date.parse(endInput) > now))
+									}
+								>
+									{activeLead ? "End extra usage" : "Use more until then"}
+								</Button>
+							</SettingsForm>
+						)}
+						{savingLead && failed && (
+							<p role="alert" className="type-tedix-caption text-kumo-danger">
+								{conflict
+									? "Settings changed elsewhere. Review the latest settings and try again."
+									: "Couldn’t save extra usage. Try again."}
+							</p>
+						)}
+					</div>
 					{plans.map((plan) => {
 						const {
 							id,
@@ -181,7 +282,22 @@ export function SubscriptionPacing({
 										routing,
 										reserveNow(routing, starting, floor, hoursLeft),
 										hoursLeft,
+										now,
 									);
+						const currentAllowed =
+							hoursLeft !== null && reserve > 0
+								? paceLine(
+										routing,
+										reserveNow(
+											routing,
+											startingPaceReserve(id, configured, interactivePercent),
+											floor,
+											hoursLeft,
+										),
+										hoursLeft,
+										now,
+									)
+								: null;
 						const mark =
 							vendor === "openai" || id === "codex"
 								? "codex"
@@ -214,6 +330,12 @@ export function SubscriptionPacing({
 										<Text role="caption" tone="secondary">
 											Reserve {percent(reserve)}
 										</Text>
+										{currentAllowed !== null && (
+											<Text role="caption" tone="secondary">
+												Estimated routing pace: up to{" "}
+												{formatPercentPoints(currentAllowed, 1)} used
+											</Text>
+										)}
 										{canEdit && (
 											<Button
 												size="sm"
@@ -230,6 +352,7 @@ export function SubscriptionPacing({
 												disabled={busy || editing}
 												onClick={() => {
 													reset();
+													setSavingLead(false);
 													setNotice("");
 													setDraft(null);
 													setSelected(expanded ? null : id);
@@ -345,9 +468,9 @@ export function SubscriptionPacing({
 											>
 												{busy
 													? "Saving…"
-													: stale
+													: stale && !savingLead
 														? "Settings changed elsewhere. Cancel this edit and review the latest reserve."
-														: failed
+														: failed && !savingLead
 															? "Couldn’t save the reserve. Try again."
 															: notice}
 											</div>

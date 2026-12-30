@@ -250,7 +250,9 @@ export class RunnerPlacement {
 	private writeRoutingCache() {
 		const path = this.routingCachePath();
 		try {
-			const raw = `${JSON.stringify(this.policy)}\n`;
+			// A downgraded dispatcher must still be able to read this file.
+			const { temporaryPaceLead: _temporaryPaceLead, ...cached } = this.policy;
+			const raw = `${JSON.stringify(cached)}\n`;
 			if (existsSync(path) && readFileSync(path, "utf8") === raw) return;
 			const temporary = `${path}.tmp`;
 			writeFileSync(temporary, raw, { mode: 0o600 });

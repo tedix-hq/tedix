@@ -13,6 +13,7 @@ try {
 	const resetAt = now + 84 * 3600000;
 	await page.clock.setFixedTime(now);
 	let owner = true;
+	let admin = false;
 	await page.route("**/api/rpc/dispatcherHealth/list", async (route) => {
 		const response = await route.fetch();
 		const body = await response.json();
@@ -67,6 +68,12 @@ try {
 		const response = await route.fetch();
 		const body = await response.json();
 		body.json.canEdit = owner;
+		await route.fulfill({ response, json: body });
+	});
+	await page.route("**/api/rpc/userSettings/getContext", async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.json.authority.role = owner ? "owner" : admin ? "admin" : "member";
 		await route.fulfill({ response, json: body });
 	});
 
@@ -316,6 +323,59 @@ try {
 	assert.equal(await slider.inputValue(), "14");
 
 	owner = false;
+	admin = true;
+	for (const [width, height] of [
+		[1280, 920],
+		[375, 812],
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.clock.setFixedTime(now);
+		await open();
+		const endControl = section.getByLabel("End time (local)");
+		const endInput = (await endControl.inputValue()).replace(/T.*/, "T06:45");
+		await endControl.fill(endInput);
+		const endsAt = new Date(endInput);
+		const before = (await read()).current;
+		await chatgpt.getByText("Estimated routing pace: up to 53% used").waitFor();
+		await section.getByRole("button", { name: "Use more until then" }).click();
+		await section.getByText(/Extra usage is on until/).waitFor();
+		await chatgpt.getByText("Estimated routing pace: up to 68% used").waitFor();
+		await chatgpt.getByText("Reserve 14%", { exact: true }).waitFor();
+		await checkWidth();
+		assert.deepEqual((await read()).current.policy, {
+			...before.policy,
+			routing: {
+				...before.policy.routing,
+				temporaryPaceLead: { extraPercent: 15, endsAt: endsAt.toISOString() },
+			},
+		});
+		assert.equal(
+			await section.getByRole("button", { name: /Edit reserve/ }).count(),
+			0,
+		);
+		if (width === 1280) {
+			const revision = (await read()).current.revision;
+			await page.clock.setFixedTime(endsAt);
+			await section
+				.getByRole("button", { name: "Use more until then" })
+				.waitFor();
+			const hoursLeft = (resetAt - endsAt.getTime()) / 3_600_000;
+			const expected = Math.round((10 + 86 * (1 - hoursLeft / 168)) * 10) / 10;
+			await chatgpt
+				.getByText(`Estimated routing pace: up to ${expected}% used`)
+				.waitFor();
+			assert.equal((await read()).current.revision, revision);
+			// Keep the expired state when returning to the starting clock for the narrow check.
+			policy.routing.temporaryPaceLead = null;
+			await write(revision);
+		} else {
+			await section.getByRole("button", { name: "End extra usage" }).click();
+			await chatgpt
+				.getByText("Estimated routing pace: up to 53% used")
+				.waitFor();
+		}
+	}
+	admin = false;
 	await page.goto(`${server.origin}/account/settings/routing`);
 	await rules.waitFor();
 	await page.locator("[data-settings-menu]").tap();

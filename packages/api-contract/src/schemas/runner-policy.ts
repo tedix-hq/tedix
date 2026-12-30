@@ -464,6 +464,7 @@ export type RunnerPolicyRevision = z.infer<typeof runnerPolicyRevisionSchema>;
 export const getRunnerPolicyInputSchema = z
 	.object({
 		availableModels: z.array(z.string().min(1).max(160)).max(48).optional(),
+		includeTemporaryPaceLead: z.boolean().optional(),
 	})
 	.optional();
 const modelUpgradeSchema = z.object({
@@ -479,6 +480,7 @@ export const getRunnerPolicyResultSchema = z.object({
 });
 export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 	beforeRevision: z.number().int().positive().optional(),
+	includeTemporaryPaceLead: z.boolean().optional(),
 	limit: z
 		.number()
 		.int("limit must be an integer from 1 to 50")

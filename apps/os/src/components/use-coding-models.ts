@@ -118,6 +118,9 @@ export function useCodingModels(onSaved: () => void) {
 			queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
 		});
 		void queryClient.invalidateQueries({
+			queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
+		});
+		void queryClient.invalidateQueries({
 			queryKey: osQuery.modelCatalog.list.key(),
 		});
 		void queryClient.invalidateQueries({

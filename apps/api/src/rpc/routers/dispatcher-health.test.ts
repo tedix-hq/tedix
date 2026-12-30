@@ -870,6 +870,75 @@ describe("dispatcher health router", () => {
 		);
 	});
 
+	it("lets a signed-in admin change only the lead and keeps it out of legacy policy reads", async () => {
+		asRole("admin");
+		const admin = settingsClient(postgres);
+		const temporaryPaceLead = {
+			extraPercent: 15,
+			endsAt: "2026-12-31T06:00:00Z",
+		};
+		const policy = {
+			...platformRunnerPolicy,
+			routing: { ...platformRunnerPolicy.routing, temporaryPaceLead },
+		};
+		await rejects(
+			admin.setRunnerPolicy({
+				expectedRevision: 0,
+				policy: {
+					...policy,
+					routing: { ...policy.routing, paceReservePercent: { codex: 0 } },
+				},
+			}),
+			"FORBIDDEN",
+		);
+		await rejects(
+			client("org-1", {
+				...settingsContext(postgres),
+				ownerHostSessionId: "session-1",
+			}).setRunnerPolicy({ expectedRevision: 0, policy }),
+			"FORBIDDEN",
+		);
+		const saved = await admin.setRunnerPolicy({ expectedRevision: 0, policy });
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(saved);
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
+		expect(
+			(await admin.getRunnerPolicy()).current?.policy.routing,
+		).not.toHaveProperty("temporaryPaceLead");
+		expect(
+			(await admin.getRunnerPolicy({ includeTemporaryPaceLead: true })).current
+				?.policy.routing.temporaryPaceLead,
+		).toEqual(temporaryPaceLead);
+		expect(
+			(await admin.listRunnerPolicyRevisions({ limit: 1 })).revisions[0]?.policy
+				.routing,
+		).not.toHaveProperty("temporaryPaceLead");
+		expect(
+			(
+				await admin.listRunnerPolicyRevisions({
+					limit: 1,
+					includeTemporaryPaceLead: true,
+				})
+			).revisions[0]?.policy.routing.temporaryPaceLead,
+		).toEqual(temporaryPaceLead);
+		const legacy = await admin.setRunnerPolicy({
+			expectedRevision: 1,
+			policy: { ...platformRunnerPolicy, machineWriteMode: "off" },
+		});
+		expect(legacy.policy.routing).not.toHaveProperty("temporaryPaceLead");
+		expect(
+			runnerPolicy.appendRunnerPolicyRevision.mock.lastCall?.[1].policy.routing
+				.temporaryPaceLead,
+		).toEqual(temporaryPaceLead);
+		const stopped = await admin.setRunnerPolicy({
+			expectedRevision: 1,
+			policy: {
+				...policy,
+				routing: { ...policy.routing, temporaryPaceLead: null },
+			},
+		});
+		expect(stopped.policy.routing.temporaryPaceLead).toBeNull();
+	});
+
 	it("lets an owner restore provider settings and refuses an administrator any change setRunnerPolicy would refuse", async () => {
 		const owner = settingsClient(postgres);
 		const restore = () =>

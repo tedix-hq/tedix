@@ -194,6 +194,53 @@ describe("subscription allowance forecast", () => {
 		});
 	});
 
+	it("raises the pace only before the end time and keeps reserves and floors protected", () => {
+		const end = now + HOUR;
+		const baseline = {
+			...defaultRoutingPolicy,
+			nearLimitPercent: 7,
+			paceLeadPercent: 5,
+			paceReservePercent: { claudeAgent: 25 },
+			paceReservePercentByOwner: { owner: { claudeAgent: 35 } },
+		};
+		const rules = routingPolicyForOwner(
+			{
+				...baseline,
+				temporaryPaceLead: {
+					extraPercent: 20,
+					endsAt: new Date(end).toISOString(),
+				},
+			},
+			"owner",
+		);
+		const ownerBaseline = routingPolicyForOwner(baseline, "owner");
+		const budget = reading(50, 3.5);
+		const pace = (at: number, policy = rules) =>
+			weeklyPace(policy, "claudeAgent", budget, at);
+		expect(pace(now, ownerBaseline)).toMatchObject({
+			allowedPercent: 37.5,
+			ahead: true,
+		});
+		expect(pace(end - 1)).toMatchObject({
+			allowedPercent: 57.9,
+			reservePercent: 35,
+			ahead: false,
+		});
+		expect(pace(end)).toEqual(pace(end, ownerBaseline));
+		expect(pace(end + 1)).toMatchObject({ reservePercent: 35, ahead: true });
+		const windows = (at: number) =>
+			forecastWindows(rules, "claudeAgent", budget, at)[0];
+		expect(windows(now)?.state).toBe("within_pace");
+		expect(windows(end)?.state).toBe("ahead_of_pace");
+		expect(
+			weeklyPace(rules, "claudeAgent", reading(94, 1 / 24), now),
+		).toMatchObject({
+			allowedPercent: 92.1,
+			reservePercent: 7.9,
+			floorReached: true,
+		});
+	});
+
 	it("carries a quiet day's unused allowance forward", () => {
 		// Same demand, 1 point per hour over the last 6 hours, three days before reset.
 		const busy = weekly(reading(70, 3, { usedPercent: 64, hoursAgo: 6 }));

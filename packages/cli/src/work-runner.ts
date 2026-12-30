@@ -366,9 +366,8 @@ export class WorkRunner {
 				this.call([
 					"work",
 					"runner-policy-get",
-					...(availableModels.length
-						? ["--input", JSON.stringify({ availableModels })]
-						: []),
+					"--input",
+					JSON.stringify({ availableModels, includeTemporaryPaceLead: true }),
 				]),
 			this.deps,
 			this.availability,

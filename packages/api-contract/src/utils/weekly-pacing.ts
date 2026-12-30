@@ -2,7 +2,7 @@ import type { RoutingPolicy } from "../schemas/runner-routing";
 
 type PacingCurvePolicy = Pick<
 	RoutingPolicy,
-	"paceLeadPercent" | "paceTaperHours"
+	"paceLeadPercent" | "paceTaperHours" | "temporaryPaceLead"
 >;
 
 export const WEEK_HOURS = 168;
@@ -45,8 +45,17 @@ export function paceLine(
 	policy: PacingCurvePolicy,
 	reservePercent: number,
 	hoursLeft: number,
+	now: number,
 ) {
 	const usable = 100 - reservePercent;
 	const elapsed = Math.max(0, 1 - hoursLeft / WEEK_HOURS);
-	return Math.min(usable, usable * elapsed + (policy.paceLeadPercent ?? 10));
+	const temporary = policy.temporaryPaceLead;
+	const extra =
+		temporary && now < Date.parse(temporary.endsAt)
+			? temporary.extraPercent
+			: 0;
+	return Math.min(
+		usable,
+		usable * elapsed + (policy.paceLeadPercent ?? 10) + extra,
+	);
 }

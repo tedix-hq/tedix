@@ -52,6 +52,8 @@ import {
 	useOsOperationalContext,
 } from "@/lib/use-os-preferences";
 
+const pacingPolicyInput = { includeTemporaryPaceLead: true };
+
 export function RunnerPolicyPanel({
 	canEdit,
 	section,
@@ -67,11 +69,13 @@ export function RunnerPolicyPanel({
 			authority.permissions.includes("settings:manage"));
 	const directory = useContext(WorkActorDirectoryContext);
 	const policyQuery = useQuery(
-		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
+		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions({
+			input: pacingPolicyInput,
+		}),
 	);
 	const historyQuery = useQuery({
 		...osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryOptions({
-			input: {},
+			input: pacingPolicyInput,
 		}),
 		enabled: section === "history",
 	});
@@ -125,17 +129,17 @@ export function RunnerPolicyPanel({
 		},
 		onSuccess: async (saved) => {
 			queryClient.setQueryData(
-				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				osQuery.dispatcherHealth.getRunnerPolicy.queryKey({
+					input: pacingPolicyInput,
+				}),
 				{ current: saved },
 			);
 			await Promise.all([
 				queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
 				}),
 				queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey(
-						{ input: {} },
-					),
+					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
 				}),
 			]);
 			setEditorOpen(false);
@@ -143,12 +147,10 @@ export function RunnerPolicyPanel({
 		onError: (error) => {
 			if (isRevisionConflict(error)) {
 				void queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
 				});
 				void queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey(
-						{ input: {} },
-					),
+					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
 				});
 			}
 		},
@@ -207,6 +209,7 @@ export function RunnerPolicyPanel({
 		return (
 			<SubscriptionPacing
 				canEdit={canEdit}
+				canUseMore={canEditMachineWrites}
 				policy={activePolicy}
 				revision={expectedRevision}
 				reports={reports}
@@ -392,10 +395,20 @@ export function RunnerPolicyPanel({
 					canEdit={canEdit}
 					busy={saveMutation.isPending}
 					onRevert={(target) =>
-						commitPolicy(target.policy, {
-							reason: `Restored the settings from ${absoluteTime(target.updatedAt)}`,
-							summary: `Restored the settings from ${absoluteTime(target.updatedAt)}.`,
-						})
+						commitPolicy(
+							{
+								...target.policy,
+								routing: {
+									...target.policy.routing,
+									temporaryPaceLead:
+										target.policy.routing.temporaryPaceLead ?? null,
+								},
+							},
+							{
+								reason: `Restored the settings from ${absoluteTime(target.updatedAt)}`,
+								summary: `Restored the settings from ${absoluteTime(target.updatedAt)}.`,
+							},
+						)
 					}
 				/>
 			)}
