@@ -408,8 +408,8 @@ describe("short spoken Mac commands", () => {
 		const early = earlyCommands(() => safari.apps);
 		expect(early.starts(1, "scroll down")).toBe(true);
 		expect(moved("scroll down")).toBe(600);
-		expect(early.whole(1, "Scroll down two pages.")).toBe("more");
-		expect(moved("Scroll down two pages.")).toBe(600);
+		expect(early.whole(1, "Scroll down 2 pages.")).toBe("more");
+		expect(moved("Scroll down 2 pages.")).toBe(600);
 		// Said as a new sentence, it is all of it.
 		expect(moved("Scroll up a lot")).toBe(-1500);
 	});

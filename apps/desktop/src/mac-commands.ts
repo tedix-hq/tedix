@@ -110,11 +110,11 @@ const MORE =
 const AGAIN =
 	/^(?:again|once more|one more time|same again|(?:do )?(?:that|it) again|keep going|keep scrolling|scroll more|noch ?mal|noch einmal|nochmals)$/;
 const SCROLL = [
-	/^scroll (?<way>up|down)(?:(?<little> a (?:little|bit|little bit))|(?<lot> a lot)|(?: by)?(?: (?<half>half)(?: of)? a| (?<two>two)| a| one)(?: full| whole)? (?:page|screen)s?)?(?: (?:more|again))?$/,
+	/^scroll (?<way>up|down)(?:(?<little> a (?:little|bit|little bit))|(?<lot> a lot)|(?: by)?(?: (?<half>half)(?: of)? a| (?<two>two|2)| a| one| 1)(?: full| whole)? (?:page|screen)s?)?(?: (?:more|again))?$/,
 	/^page (?<way>up|down)$/,
 	/^scroll(?:e|en)?(?<little> (?:ein bisschen|ein wenig|etwas))?(?: (?:weiter|nochmal))? (?:nach )?(?<way>unten|oben|runter|hoch|rauf)$/,
 	/^(?<little>(?:ein bisschen|ein wenig|etwas) )?(?:weiter )?(?:nach )?(?<way>unten|oben|runter|hoch) scrollen$/,
-	/^(?:scroll(?:e|en)? )?(?:(?<half>eine halbe)|(?<two>zwei)|eine) seiten? (?:weiter )?(?:nach )?(?<way>unten|oben|runter|hoch|rauf)(?: scrollen)?$/,
+	/^(?:scroll(?:e|en)? )?(?:(?<half>eine halbe)|(?<two>zwei|2)|eine|1) seiten? (?:weiter )?(?:nach )?(?<way>unten|oben|runter|hoch|rauf)(?: scrollen)?$/,
 ];
 
 /** Where a key command means what its words say. */
