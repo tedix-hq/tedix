@@ -1,5 +1,11 @@
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
+import {
+	asksToBeShown,
+	waitForStep,
+	wantsNextStep,
+	type Area,
+} from "./mac-show";
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
@@ -25,6 +31,8 @@ declare const macVoice: {
 	done: () => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
+	/** The person clicked or typed while a step is being pointed at. */
+	acted: (cb: () => void) => void;
 	notice: (cb: (text: string) => void) => void;
 	listen: (wav: Uint8Array) => Promise<string>;
 
@@ -45,7 +53,7 @@ declare const macVoice: {
 				places?: Place[];
 		  }
 		| { message: string }
-		| { guide: string }
+		| { guide: string; hide: Area[] }
 		| undefined
 	>;
 	approve: (ticket: string, allowTask: boolean) => Promise<string>;
@@ -312,6 +320,10 @@ macVoice.takeover((v) => {
 	decide?.(false);
 	state("needs-you");
 	label.textContent = "You took control · Paused";
+});
+let actedAt: number | undefined;
+macVoice.acted(() => {
+	actedAt = performance.now();
 });
 macVoice.notice((text) => {
 	label.textContent = text;
@@ -623,7 +635,8 @@ async function drive(task: string, version: number, conversing = false) {
 				said || "I can't tell from this picture. Try asking in other words."
 			);
 	}
-	const about = teach.checked ? undefined : screenQuestion(task);
+	const about =
+		teach.checked || asksToBeShown(task) ? undefined : screenQuestion(task);
 	if (about) {
 		const said = await lookAt(
 			about,
@@ -702,6 +715,7 @@ function prepare() {
 		stopsWatching(text) ||
 		watchRequest(text) ||
 		suggestQuestion(text) ||
+		asksToBeShown(text) ||
 		screenQuestion(text)
 	)
 		return;
@@ -728,6 +742,10 @@ async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
 	const guard = macGuard();
+	// A program that asks cannot be shown anything.
+	const show = teach.checked || (!agent && asksToBeShown(task));
+	let shown = "";
+	let repeats = 0;
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -751,6 +769,7 @@ async function execute(task: string, version: number, history: string[]) {
 				});
 			if (!current()) break;
 			let canvas = capturePicture();
+			const before = show ? glance(monitor) : undefined;
 			const ready = i ? undefined : prepared;
 			prepared = undefined;
 			const fits =
@@ -761,6 +780,7 @@ async function execute(task: string, version: number, history: string[]) {
 					prepared: fits ? ready.id : undefined,
 					taskId,
 					task,
+					show,
 					by: version === liveRevision ? "live" : undefined,
 					history,
 					width: canvas.width,
@@ -773,25 +793,48 @@ async function execute(task: string, version: number, history: string[]) {
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
 				state("needs-you");
-				label.textContent = "Teach me · Your turn";
+				label.textContent = "Your turn · I wait until you did it";
 				document.getElementById("guide")!.textContent = request.guide;
 				lesson.hidden = false;
 				inking = false;
 				draw.textContent = "Draw";
-
+				if (request.guide === shown) repeats++;
+				else {
+					shown = request.guide;
+					repeats = 0;
+					sayAloud(shown);
+					history.push(
+						"Showed the person this step: " +
+							shown +
+							"\nCheck in the picture whether it is done. If not, return it again with the same text.",
+					);
+				}
 				await new Promise<void>((resolve) => {
+					const waiting = new AbortController();
 					nextStep = () => {
 						nextStep = undefined;
+						waiting.abort();
 						lesson.hidden = true;
 						resolve();
 					};
+					const go = nextStep;
+					void waitForStep({
+						before,
+						// A drawing is for the person. They say when to go on.
+						glance: () => (inking ? undefined : glance(monitor)),
+						acted: () => actedAt,
+						ignore: request.hide,
+						atLeast: Math.min(1000 * 2 ** repeats, 30_000),
+						signal: waiting.signal,
+					}).then(() => nextStep === go && go());
 				});
 				if (!current()) break;
 				await macVoice.compact();
-				history.push("Guided user: " + request.guide);
 				continue;
 			}
 			if ("message" in request) {
+				if (shown && /^done:\s*(?:done)?\W*$/i.test(request.message))
+					return "done: That was the last step.";
 				if (!request.message.startsWith("wait:")) return request.message;
 				history.push("waited");
 				continue;
@@ -1134,6 +1177,16 @@ async function share(task?: string) {
 					}
 					if (words && macCommand(words, { apps: [] })?.type === "stop") {
 						finish();
+						return;
+					}
+					// "Done" says that the step was done, and is no new task.
+					if (
+						words &&
+						paused &&
+						wantsNextStep(words) &&
+						(teach.checked || asksToBeShown(paused.task))
+					) {
+						goOn(paused, v);
 						return;
 					}
 					if (words) {

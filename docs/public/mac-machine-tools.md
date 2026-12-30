@@ -135,9 +135,12 @@ Turn on **Read answers aloud** in **Settings** to hear answers in a voice of
 your Mac. Control Mac does not listen while it speaks. Use **Stop** or
 **Option + Shift + Space** to end it.
 
-Select **Teach me** to follow hints without giving control. Choose **Draw**
-to sketch on the display, clear the drawing to interact, then choose **Next
-step**. After a personal task, edit the summary and choose **Open draft in
+Ask “Show me how to export this” or “Where is the search field?” to be shown the
+way. Control Mac points at one step, waits until you did it, then points at the
+next. It does not click or type. Say “done” or choose **Next step** if it does
+not notice. Select **Teach me** in **Settings** to always work this way, without
+giving control. Choose **Draw** to sketch on the display, clear the drawing to
+interact, then choose **Next step**. After a personal task, edit the summary and choose **Open draft in
 Tedi chat**. Choose the recipient and send it yourself.
 
 A local agent can run `tedix -w connect control-mac "Open Calculator" --json`.

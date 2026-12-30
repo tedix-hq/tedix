@@ -46,6 +46,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.on("mac-assist:takeover", (_, revision) =>
 				callback(revision),
 			),
+		acted: (callback: () => void) =>
+			ipcRenderer.on("mac-assist:acted", () => callback()),
 		notice: (callback: (message: string) => void) =>
 			ipcRenderer.on("mac-assist:notice", (_, message) => callback(message)),
 		told: (callback: (news: { text: string; job?: string }) => void) =>

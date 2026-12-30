@@ -292,6 +292,8 @@ export function screenPlanner(
 		signal: AbortSignal,
 		/** The person only asks about the picture. */
 		look = false,
+		/** Point at the step for the person, who does it. */
+		show = teach,
 	) => {
 		const { task, frame, history, width, height } = value as {
 			task: string;
@@ -312,7 +314,7 @@ export function screenPlanner(
 			![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 1920)
 		)
 			throw Error("Invalid screen context");
-		const context = { task, frame, history, width, height, teach };
+		const context = { task, frame, history, width, height, teach: show };
 		const local = "local" in backend ? backend.local : undefined;
 		let json: string | undefined;
 		if ("cloud" in backend) {
@@ -358,7 +360,7 @@ export function screenPlanner(
 											role: "system",
 											content:
 												instructions +
-												` Follow the current request literally. Use move, not click, if it only asks to move the pointer. For a question, answer via done without clicking. For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
+												` Follow the current request literally. Use move, not click, if it only asks to move the pointer.${show ? "" : " For a question, answer via done without clicking."} For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
 										},
 										{
 											role: "user",

@@ -1,5 +1,6 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
+import type { Area } from "./mac-show";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
 import {
@@ -190,6 +191,8 @@ export function createMacAssist(
 		const cloud = macCloud(account);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
+		/** A step is being pointed at, and the person does it. */
+		let guiding = false;
 		let teach = false,
 			background = false,
 			turnSpeech = false,
@@ -374,6 +377,7 @@ export function createMacAssist(
 						);
 						if (!acting) return;
 					}
+					if (guiding && event === "input") contents.send("mac-assist:acted");
 					if (!acting) return;
 					const rev = cancel();
 					contents.send("mac-assist:takeover", rev);
@@ -388,7 +392,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", clearInk, { once: true });
 		handle("ink", (enabled) => {
 			clearInk();
-			if (!teach || !connected || enabled !== true) return;
+			if (!(teach || guiding) || !connected || enabled !== true) return;
 			const layer = (ink = new BrowserWindow({
 				...display.bounds,
 				transparent: true,
@@ -429,12 +433,14 @@ export function createMacAssist(
 				compacted &&
 				!pending &&
 				!teach &&
+				!guiding &&
 				typeof pixels === "number" &&
 				Number.isFinite(pixels)
 			)
 				resize(Math.min(264, Math.max(60, Math.ceil(pixels))));
 		});
 		handle("compact", async () => {
+			guiding = false;
 			clearInk();
 			clearMarkers();
 			window.setFocusable(false);
@@ -509,6 +515,21 @@ export function createMacAssist(
 				.catch(() => {});
 		}
 
+		/** What the shared picture shows of Control Mac, and the menu bar's clock. */
+		function ownAreas(): Area[] {
+			const { x, y, width, height } = display.bounds;
+			return [
+				{ x, y, width, height: display.workArea.y - y },
+				window.getBounds(),
+				...markers.map((marker) => marker.getBounds()),
+			].map((area) => ({
+				x: ((area.x - x) * 1000) / width,
+				y: ((area.y - y) * 1000) / height,
+				width: (area.width * 1000) / width,
+				height: (area.height * 1000) / height,
+			}));
+		}
+
 		let grant:
 			| { window: number; pid: number; taskId: string; expires: number }
 			| undefined;
@@ -533,7 +554,7 @@ export function createMacAssist(
 		let actionController = new AbortController();
 		const cancel = () => {
 			clearInk();
-			acting = false;
+			acting = guiding = false;
 			initial = undefined;
 			grant = undefined;
 			pending = undefined;
@@ -546,7 +567,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
-			acting = false;
+			acting = guiding = false;
 			grant = undefined;
 			initial = undefined;
 		});
@@ -724,9 +745,11 @@ export function createMacAssist(
 					task: string;
 					by?: HeardBy;
 					prepared?: string;
+					show?: boolean;
 				};
 				revision: number;
 			};
+			const show = teach || command.input.show === true;
 			if (
 				(job && job.task.trim() !== command.input.task) ||
 				!plan ||
@@ -736,7 +759,12 @@ export function createMacAssist(
 			)
 				return;
 			const signal = actionController.signal;
-			acting = !teach;
+			acting = !show;
+			if (show && background)
+				return {
+					message:
+						"I can't point at something in the background. Turn off background control first.",
+				};
 			job?.progress("observing");
 			const before = await input
 				.snapshot(signal, selected)
@@ -752,7 +780,7 @@ export function createMacAssist(
 				return { message: "Keep the shared window visible and try again." };
 			// Pin the first plan to the foreground window before model latency.
 			// Never renew an expired or interrupted grant on a later step.
-			const first = !job && !teach && command.input.taskId !== startedTask;
+			const first = !job && !show && command.input.taskId !== startedTask;
 			if (first) {
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
@@ -790,6 +818,8 @@ export function createMacAssist(
 								}
 							: command.input,
 						signal,
+						false,
+						show,
 					).catch((error: unknown) => ({
 						action: undefined,
 						routineEdit: false,
@@ -835,14 +865,15 @@ export function createMacAssist(
 			)
 				return { message: "The foreground app changed. Ask again." };
 			clearMarkers();
-			if (teach) {
+			if (show) {
+				guiding = true;
 				if (!["open_app", "press", "type"].includes(action.action)) {
 					mark(action.x, action.y, "#037dff", action.text);
-					if (!background && action.action === "drag")
-						mark(action.x2, action.y2, "#e6487e");
+					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
 				}
 				resize(245);
 				return {
+					hide: selected ? [] : ownAreas(),
 					guide:
 						action.text &&
 						["click", "move", "right_click", "double_click"].includes(
