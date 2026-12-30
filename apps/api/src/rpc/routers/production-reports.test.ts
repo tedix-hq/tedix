@@ -231,8 +231,19 @@ describe("production reports", () => {
 		const result = await clientFor().run(reportInput("page_read_plans"));
 		expect(result).toMatchObject({ store: "postgres", complete: true });
 		expect(
-			result.rows.filter((row) => String(row.statement).startsWith("billing_")),
-		).toHaveLength(7);
+			result.rows
+				.map((row) => String(row.statement))
+				.filter((statement) => statement.startsWith("billing_"))
+				.sort(),
+		).toEqual([
+			"billing_active_agents",
+			"billing_background_work",
+			"billing_charged_background_work",
+			"billing_charged_storage",
+			"billing_charged_tool_runs",
+			"billing_storage_bytes",
+			"billing_tool_runs",
+		]);
 		expect(result.rows).toContainEqual({
 			statement: "deadline_decision_candidates",
 			plan: expect.any(Array),

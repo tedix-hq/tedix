@@ -11,6 +11,7 @@ import type { DbQueryClient } from "../query-client";
 import { billingAccounts } from "../schema-pg/tables/billing";
 import { workItems } from "../schema-pg/tables/work";
 import { workspaceFeedCursors } from "../schema-pg/tables/workspaces";
+import { buildMeterChargedCreditReads } from "./billing/meter-charges";
 import { buildOrgMeterUsageReads } from "./billing/meters";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
 import { buildProducerQualityRead } from "./flywheel/producer-quality";
@@ -68,9 +69,14 @@ export async function explainPageReads(
 		.where(eq(billingAccounts.organizationId, input.orgId));
 	const billing: Array<{ name: string; plan: string[] }> = [];
 	if (period) {
-		for (const [name, query] of Object.entries(
-			buildOrgMeterUsageReads(db, { ...scope, ...period }),
-		)) {
+		const input = { ...scope, ...period };
+		const charges = buildMeterChargedCreditReads(db, input);
+		for (const [name, query] of Object.entries({
+			...buildOrgMeterUsageReads(db, input),
+			charged_tool_runs: charges.tool_runs,
+			charged_background_work: charges.background_work,
+			charged_storage: charges.storage,
+		})) {
 			billing.push({
 				name: `billing_${name}`,
 				plan: await measureReportQuery(db, query, "default"),

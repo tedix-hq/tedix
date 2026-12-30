@@ -1,6 +1,7 @@
 import type { BillingMeterId } from "@tedix/api-contract/utils/billing-meters";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
 import { billingCreditConsumptions as consumptions } from "../../schema-pg/tables/billing";
 
 /** The credit kind a meter's charges post as. */
@@ -25,7 +26,7 @@ function meterChargePredicate(meter: BillingMeterId) {
 }
 
 export function meterChargedCreditsQuery(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		organizationId: string;
 		periodStart: string;
@@ -55,19 +56,34 @@ export function toolRunResetChargePrefix(
 	return `meter:tool_runs:settle:${periodStart}:reset:${throughMs}:`;
 }
 
-/** Every meter's charged credits this period, read in one batch. */
-export async function getChargedCreditsByMeter(
-	db: DbClient,
+export function buildMeterChargedCreditReads(
+	db: DbQueryClient,
 	input: {
 		organizationId: string;
 		periodStart: string;
 		usageResetThroughMs?: number | null;
 	},
+) {
+	return {
+		tool_runs: meterChargedCreditsQuery(db, { ...input, meter: "tool_runs" }),
+		background_work: meterChargedCreditsQuery(db, {
+			...input,
+			meter: "background_work",
+		}),
+		storage: meterChargedCreditsQuery(db, { ...input, meter: "storage" }),
+	};
+}
+
+/** Every meter's charged credits this period, read in one batch. */
+export async function getChargedCreditsByMeter(
+	db: DbClient,
+	input: Parameters<typeof buildMeterChargedCreditReads>[1],
 ): Promise<Record<BillingMeterId, number>> {
+	const reads = buildMeterChargedCreditReads(db, input);
 	const [toolRuns, backgroundWork, storage] = await db.batch([
-		meterChargedCreditsQuery(db, { ...input, meter: "tool_runs" }),
-		meterChargedCreditsQuery(db, { ...input, meter: "background_work" }),
-		meterChargedCreditsQuery(db, { ...input, meter: "storage" }),
+		reads.tool_runs,
+		reads.background_work,
+		reads.storage,
 	]);
 	return {
 		tool_runs: Number(toolRuns[0]?.total ?? 0),

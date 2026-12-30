@@ -47,7 +47,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	page_read_plans: {
 		title: "Page read plans",
 		description:
-			"EXPLAIN ANALYZE for the caller's organization: Work and its attention list, 7-day Usage, 30-day routing outcomes, Brain figures and charts, unread counts for the 50 most recently changed workspaces, and the seven usage meter reads for the current billing account. Returns row counts, timings and buffers, never the query results.",
+			"EXPLAIN ANALYZE for the caller's organization: Work and its attention list, 7-day Usage, 30-day routing outcomes, Brain figures and charts, unread counts for the 50 most recently changed workspaces, and the meter usage and charged-credit reads for the current billing account. Returns row counts, timings and buffers, never the query results.",
 		scope: "organization",
 		source: "core_store",
 		timeLimitMs: 25_000,
