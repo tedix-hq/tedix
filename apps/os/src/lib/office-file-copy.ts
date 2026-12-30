@@ -32,6 +32,7 @@ import type {
 } from "@tedix/api-contract/utils/office-file-read";
 import { writtenField } from "@tedix/api-contract/utils/os-document-template";
 import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { columnLabel } from "./workbook-references";
@@ -630,6 +631,7 @@ export function editableCopyContent(
 		const {
 			background,
 			titleLink,
+			titleText,
 			linkedText = [],
 			pictures = [],
 			tables = [],
@@ -649,11 +651,12 @@ export function editableCopyContent(
 		}
 		const visuals = [...charts, ...pictures];
 		if (titleLink) slide.elements[0]!.link = titleLink;
+		if (titleText) slide.elements[0]!.text = titleText;
 		const body = slide.elements.find((element) => element.type === "bullet");
 		const bodyWidth = visuals.length ? 520 : 1008;
 		const bodyHeight = tables.length ? 180 : 360;
 		const lines = (text: string) =>
-			text
+			slideTextWithoutLinks(text)
 				.split("\n")
 				.reduce(
 					(total, line) =>

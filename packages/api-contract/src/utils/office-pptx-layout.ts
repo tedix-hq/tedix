@@ -23,6 +23,7 @@ import {
 	type XmlElement,
 } from "./office-xml";
 import type { ZipReader } from "./office-zip";
+import { writeSlideLink } from "./presentation-links";
 
 type Style = OsPresentationElement["style"];
 type Point = { x: number; y: number };
@@ -267,7 +268,11 @@ export function slideLayoutReader(
 			background:
 				background && /^#[\da-f]{6}$/.test(background) ? background : undefined,
 			unsupportedBackground: !!bg && !solidBackground,
-			elements(located: Located, id: string) {
+			elements(
+				located: Located,
+				id: string,
+				runLink?: (run: XmlElement) => string | undefined,
+			) {
 				const ph = slidePlaceholder(located.shape);
 				const slot = placeholderMatch(slots, ph, true);
 				const masterSlot = placeholderMatch(
@@ -427,6 +432,7 @@ export function slideLayoutReader(
 					fontColor,
 					font,
 					value(fontRef, "idx") === "major" || title,
+					runLink,
 				);
 			},
 		};
@@ -603,6 +609,7 @@ function textElements(
 	fallbackColor: string,
 	font: (major: boolean) => string | undefined,
 	major: boolean,
+	runLink?: (run: XmlElement) => string | undefined,
 ): OsPresentationElement[] {
 	const bodies = sources.map(({ shape }) => child(shape, "txBody"));
 	const own = bodies[0];
@@ -652,21 +659,33 @@ function textElements(
 			textRuns.some(({ text }) => text.trim()) &&
 			textRuns.every((part) => !part.text.trim() || part.bold);
 		let text = "";
+		let linkedText = "";
+		let href: string | undefined;
 		let boldText = "";
 		const flush = () => {
-			text += boldText.replace(/[^*\n]+/g, (part) =>
+			linkedText += boldText.replace(/[^*\n]+/g, (part) =>
 				part.trim() ? `**${part}**` : part,
 			);
 			boldText = "";
 		};
 		for (const part of textRuns) {
+			const target = /[^\r\n]/.test(part.text)
+				? runLink?.(part.run)
+				: undefined;
+			if (target !== href) {
+				flush();
+				text += href ? writeSlideLink(linkedText, href) : linkedText;
+				linkedText = "";
+				href = target;
+			}
 			if (part.bold && !bold) boldText += part.text;
 			else {
 				flush();
-				text += part.text;
+				linkedText += part.text;
 			}
 		}
 		flush();
+		text += href ? writeSlideLink(linkedText, href) : linkedText;
 		const marker = inherited
 			.flatMap((props) => (props ? childElements(props) : []))
 			.find((prop) =>

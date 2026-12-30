@@ -122,7 +122,7 @@ function firstFontFamily(stack: string | undefined): string | undefined {
 	return family || undefined;
 }
 
-function runProperties(element: OsPresentationElement): string {
+function runProperties(element: OsPresentationElement, hyperlink = ""): string {
 	const style = element.style ?? {};
 	const size = fontSize(style.fontSize ?? DEFAULT_FONT_PX[element.type] ?? 18);
 	const weight = style.fontWeight ?? "normal";
@@ -141,12 +141,15 @@ function runProperties(element: OsPresentationElement): string {
 	const typeface = `<a:latin typeface="${xmlEscape(
 		`${family}${variant && !family.startsWith("+") ? ` ${variant}` : ""}`,
 	)}"/>`;
-	return `<a:rPr lang="en-US" sz="${size}"${bold}${spacing} dirty="0">${fill}${typeface}</a:rPr>`;
+	return `<a:rPr lang="en-US" sz="${size}"${bold}${spacing} dirty="0">${fill}${typeface}${hyperlink}</a:rPr>`;
 }
+
+type Hyperlink = (target: string | undefined) => string;
 
 function paragraphs(
 	element: OsPresentationElement,
 	organization: PresentationAppearance,
+	hyperlink?: Hyperlink,
 ): string {
 	const style = element.style ?? {};
 	const align =
@@ -178,7 +181,7 @@ function paragraphs(
 			const runs = parseSlideText(line, element.props?.highlight)
 				.map(
 					(part) =>
-						`<a:r>${runProperties({ ...element, style: { ...style, fontSize: size, fontWeight: part.bold ? "bold" : style.fontWeight, color: part.highlight ? slideTone("accent", organization).color : style.color } })}<a:t${part.text.trim() !== part.text ? ' xml:space="preserve"' : ""}>${xmlEscape(part.text)}</a:t></a:r>`,
+						`<a:r>${runProperties({ ...element, style: { ...style, fontSize: size, fontWeight: part.bold ? "bold" : style.fontWeight, color: part.highlight ? slideTone("accent", organization).color : style.color } }, hyperlink?.(part.href))}<a:t${part.text.trim() !== part.text ? ' xml:space="preserve"' : ""}>${xmlEscape(part.text)}</a:t></a:r>`,
 				)
 				.join("");
 			const indent = isBullet
@@ -340,13 +343,14 @@ function shapeXml(
 	id: number,
 	organization: PresentationAppearance,
 	placeholder?: { index: number; inheritPosition?: boolean },
-	hyperlink = "",
+	linkMarkup?: Hyperlink,
 ): string {
 	if (element.type === "table") {
 		const rows = element.props?.rows;
 		return rows ? tableXml(element, id, rows) : "";
 	}
 	if (element.type === "image" || element.type === "svg") return "";
+	const hyperlink = linkMarkup?.(element.link) ?? "";
 	const hasText = (element.text ?? "").length > 0;
 	if (!hasText && !placeholder && !hyperlink && TEXT_TYPES.has(element.type))
 		return "";
@@ -361,6 +365,7 @@ function shapeXml(
 		? `<p:txBody><a:bodyPr wrap="square" lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}"${anchor}>${element.props?.autoHeight ? "<a:spAutoFit/>" : "<a:normAutofit/>"}</a:bodyPr><a:lstStyle/>${paragraphs(
 				element,
 				organization,
+				linkMarkup,
 			)}</p:txBody>`
 		: '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>';
 	return (
@@ -403,7 +408,7 @@ function slideXml(
 	layout: OsPresentationLayout,
 	hideMaster: boolean,
 	inheritBackground: boolean,
-	hyperlinks: ReadonlyMap<number, string>,
+	hyperlink: Hyperlink,
 ): string {
 	const background = inheritBackground
 		? ""
@@ -435,10 +440,14 @@ function slideXml(
 								),
 						};
 			if (placeholder) used.add(element.placeholderId!);
-			const linkId = hyperlinks.get(index);
-			const hyperlink = linkId ? `<a:hlinkClick r:id="${linkId}"/>` : "";
 			return image
-				? pptxPicture(element, index + 2, `image${index}`, image, hyperlink)
+				? pptxPicture(
+						element,
+						index + 2,
+						`image${index}`,
+						image,
+						hyperlink(element.link),
+					)
 				: shapeXml(element, index + 2, organization, placeholder, hyperlink);
 		})
 		.join("");
@@ -733,12 +742,14 @@ export async function buildPptx(
 				target: `../slideLayouts/slideLayout${layoutIndex + 1}.xml`,
 			},
 		];
-		const hyperlinks = new Map<number, string>();
-		for (const [elementIndex, element] of slide.elements.entries()) {
-			const link = externalLink(element.link);
-			if (link) {
-				const id = `link${elementIndex}`;
-				hyperlinks.set(elementIndex, id);
+		const hyperlinks = new Map<string, string>();
+		const hyperlink: Hyperlink = (target) => {
+			const link = externalLink(target);
+			if (!link) return "";
+			let id = hyperlinks.get(link);
+			if (!id) {
+				id = `link${hyperlinks.size}`;
+				hyperlinks.set(link, id);
 				slideRels.push({
 					id,
 					type: `${REL_NS}/hyperlink`,
@@ -746,6 +757,9 @@ export async function buildPptx(
 					mode: "External",
 				});
 			}
+			return `<a:hlinkClick r:id="${id}"/>`;
+		};
+		for (const [elementIndex, element] of slide.elements.entries()) {
 			if (element.type === "chart" && element.props?.chart) {
 				const name = `chart${number}-${elementIndex}`;
 				slideRels.push({
@@ -785,7 +799,7 @@ export async function buildPptx(
 					!!theme?.background &&
 						!slide.backgroundOverride &&
 						slide.background === theme.background,
-					hyperlinks,
+					hyperlink,
 				),
 			),
 		);

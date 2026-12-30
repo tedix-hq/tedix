@@ -785,6 +785,7 @@
 		"./utils/workbook-visibility": "./src/utils/workbook-visibility.ts",
 		"./utils/workbook-number-format": "./src/utils/workbook-number-format.ts",
 		"./utils/presentation-label": "./src/utils/presentation-label.ts",
+		"./utils/presentation-links": "./src/utils/presentation-links.ts",
 		"./utils/presentation-style": "./src/utils/presentation-style.ts",
 		"./utils/approval-policy": "./src/utils/approval-policy.ts",
 		"./utils/delegation-autonomy-policy": "./src/utils/delegation-autonomy-policy.ts",

@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import { slideNameFollowsTitle } from "./presentation-label";
+import { slideTextWithoutLinks } from "./presentation-links";
 import {
 	slideBrandElements,
 	slideBulletLine,
@@ -229,14 +230,16 @@ export function projectPresentationDeck(
 ): OsPresentationSlide[] {
 	return deck.slides.map((slide) => {
 		const ordered = [...slide.elements].sort((a, b) => a.y - b.y || a.x - b.x);
+		const title = ordered.find((element) => element.type === "title")?.text;
 		return {
-			title: (
-				ordered.find((element) => element.type === "title")?.text ?? slide.name
+			title: (title === undefined
+				? slide.name
+				: slideTextWithoutLinks(title)
 			).slice(0, 300),
 			bullets: ordered
 				.filter((element) => element.type === "bullet")
 				.flatMap((element) => (element.text ?? "").split("\n"))
-				.map((text) => text.trim())
+				.map((text) => slideTextWithoutLinks(text).trim())
 				.filter(Boolean)
 				.slice(0, 30),
 			...(slide.notes ? { notes: slide.notes } : {}),

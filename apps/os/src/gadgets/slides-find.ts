@@ -5,11 +5,16 @@ import {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
 import { slideNameFollowsTitle } from "@tedix/api-contract/utils/presentation-label";
+import {
+	mapSlideLinkText,
+	slideTextWithoutLinks,
+} from "@tedix/api-contract/utils/presentation-links";
 import type { SlidesContext } from "./slides-context";
 
 function mapSlideText(
 	slide: OsPresentationCanvasSlide,
 	map: (text: string) => string,
+	inline = (text: string) => mapSlideLinkText(text, map),
 ) {
 	const optional = (text: string | undefined) =>
 		text === undefined ? text : map(text);
@@ -20,11 +25,15 @@ function mapSlideText(
 		hasTitle && slideNameFollowsTitle(slide) ? slide.name : map(slide.name);
 	let changed = name !== slide.name;
 	const elements = slide.elements.map((element) => {
-		const text = optional(element.text);
+		const mapInline = (text: string | undefined) =>
+			text === undefined ? text : inline(text);
+		const text = ["image", "svg", "logo"].includes(element.type)
+			? optional(element.text)
+			: mapInline(element.text);
 		const props = element.props;
-		const eyebrow = optional(props?.eyebrow);
-		const title = optional(props?.title);
-		const body = optional(props?.body);
+		const eyebrow = mapInline(props?.eyebrow);
+		const title = mapInline(props?.title);
+		const body = mapInline(props?.body);
 		const label = optional(props?.label);
 		let cellsChanged = false;
 		const rows = props?.rows?.map((row) =>
@@ -61,8 +70,12 @@ export function slideContainsText(
 	query: string,
 ) {
 	let matched = false;
-	mapSlideText(slide, (text) => {
+	const check = (text: string) => {
 		matched ||= text.toLowerCase().includes(query);
+		return text;
+	};
+	mapSlideText(slide, check, (text) => {
+		check(slideTextWithoutLinks(text));
 		return text;
 	});
 	return matched;

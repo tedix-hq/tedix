@@ -293,6 +293,61 @@ describe("portable Slides canvas", () => {
 		expect(api.content().deck.slides[0]?.elements[0]?.link).toBeUndefined();
 	});
 
+	it("opens each inline link in the presenter and only searches its label", async () => {
+		const api = fixture();
+		const deck = api.content().deck!;
+		const slide = deck.slides[0]!;
+		const web = "http://example.test/hidden-destination";
+		const mail = "mailto:crew@example.test";
+		api.seed({
+			...deck,
+			slides: [
+				{
+					...slide,
+					elements: [
+						{
+							...slide.elements[0]!,
+							text: `See [Route](${web}) and [Contact](${mail}).`,
+						},
+					],
+				},
+			],
+		});
+		await mount(api);
+		button("show-find").click();
+		const search = field("Find in presentation");
+		search.value = "hidden-destination";
+		search.dispatchEvent(new Event("input"));
+		expect(document.querySelector("#find-count")?.textContent).toBe(
+			"No results",
+		);
+		search.value = "Contact";
+		search.dispatchEvent(new Event("input"));
+		expect(document.querySelector("#find-count")?.textContent).toBe("1 of 1");
+
+		button("present").click();
+		const links = [
+			...document.querySelectorAll<HTMLAnchorElement>(
+				".slides-present-stage a",
+			),
+		];
+		expect(
+			links.map((link) => [link.textContent, link.getAttribute("href")]),
+		).toEqual([
+			["Route", web],
+			["Contact", mail],
+		]);
+		for (const link of links) link.click();
+		expect(api.call).toHaveBeenCalledWith("app.openLink", {
+			url: web,
+			newTab: true,
+		});
+		expect(api.call).toHaveBeenCalledWith("app.openLink", {
+			url: mail,
+			newTab: true,
+		});
+	});
+
 	it("rebinds an authored slide when the person loads another saved look", () => {
 		const slot = {
 			id: "headline",

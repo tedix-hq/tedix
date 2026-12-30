@@ -239,7 +239,7 @@ const presentationElementObject = z.object({
 		.max(OS_SLIDE_MAX_TEXT_CHARS)
 		.optional()
 		.describe(
-			"Visible or accessible text; omitted for purely graphical elements",
+			"Visible or accessible text; use [words](https://example.com) for a link on text, or link for the whole element. Omitted for purely graphical elements",
 		),
 	src: z
 		.string()

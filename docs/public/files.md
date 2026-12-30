@@ -169,10 +169,13 @@ A Word file with only landscape pages keeps landscape in its editable copy,
 PDF and Word exports. If the file mixes portrait and landscape, Tedix tells
 you before copying that all pages in the copy will be portrait.
 
-A PowerPoint copy keeps web and email links on text boxes, shapes and
-pictures. If a box has several links, the first supported address applies to
-the whole box. Tedix lists omitted links, comments, SmartArt drawings, video
-and sound before you copy. SmartArt text comes along as slide text.
+A PowerPoint copy keeps web and email links on the words they belong to,
+including several links in one text box. Links on a whole box, shape or
+picture still apply to the whole element. To add a link to words in the
+slide editor, type `[words](https://example.com)`. The links work when
+presenting, in the read-only view, and in PDF and PowerPoint exports.
+Tedix lists omitted links, comments, SmartArt drawings, video and sound
+before you copy. SmartArt text comes along as slide text.
 
 ## Edit a Markdown or text file
 

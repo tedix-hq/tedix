@@ -8,6 +8,7 @@ import type {
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
 import { slideChartMarkup } from "@tedix/api-contract/utils/os-workbook-charts";
+import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
 import { KumoTabs } from "@/components/kumo/tabs";
 import {
@@ -266,7 +267,7 @@ export function SlidesPreview({
 				const text = [
 					...slide.text,
 					...(slide.linkedText ?? []).flatMap((box) =>
-						box.text.split("\n").filter(Boolean),
+						slideTextWithoutLinks(box.text).split("\n").filter(Boolean),
 					),
 				];
 				const color = slide.background

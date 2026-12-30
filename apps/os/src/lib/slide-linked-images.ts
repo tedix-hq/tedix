@@ -79,12 +79,14 @@ export function createSlideLinkedImages(
 			node: HTMLElement,
 			element: OsPresentationElement,
 			appearance?: PresentationAppearance,
+			links = false,
 		) {
 			const logo = appearance?.logoUrl;
 			node.innerHTML = slideElementMarkup(
 				isLink(element.src) ? { ...element, src: shown(element.src) } : element,
 				"canvas",
 				isLink(logo) ? { ...appearance, logoUrl: shown(logo) } : appearance,
+				links,
 			);
 			track(
 				node,

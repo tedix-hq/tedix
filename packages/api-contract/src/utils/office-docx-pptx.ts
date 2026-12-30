@@ -17,6 +17,7 @@ import { writtenField } from "./os-document-template";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { externalWorkbookLink as externalLink } from "./workbook-links";
+import { writeSlideLink } from "./presentation-links";
 import { officeChart, slideChartData } from "./office-charts";
 import {
 	attachSlideConnectors,
@@ -1432,6 +1433,7 @@ export async function readPptx(
 		if (!part || xml === null) continue;
 		let title = "";
 		let titleLink: string | undefined;
+		let titleText: string | undefined;
 		const text: string[] = [];
 		const linkedText: NonNullable<OfficeSlide["linkedText"]> = [];
 		const { visible: tree, hidden } = visibleSlide(parseXml(xml));
@@ -1452,21 +1454,36 @@ export async function readPptx(
 				}
 			}
 		const retainedClicks = new Set<XmlElement>();
-		const findLink = (shape: XmlElement) => {
-			if (!forEditableCopy) return undefined;
-			const destinations = new Set<string>();
-			let link: string | undefined;
-			for (const click of descendants(shape, "hlinkClick")) {
-				const id = relationshipId(click);
-				const target = id && targets.get(id);
-				if (!target) continue;
-				if (!link) link = target;
-				if (target === link || destinations.has(target))
-					retainedClicks.add(click);
-				destinations.add(target);
-			}
-			return link;
+		const readLink = (
+			properties: XmlElement | undefined,
+			kept: Set<XmlElement>,
+		) => {
+			const click = properties && firstChild(properties, "hlinkClick");
+			const id = click && relationshipId(click);
+			const target = id ? targets.get(id) : undefined;
+			if (click && target) kept.add(click);
+			return target;
 		};
+		const shapeLink = (shape: XmlElement) =>
+			readLink(firstDescendant(shape, "cNvPr"), retainedClicks);
+		const runLink = (run: XmlElement, kept: Set<XmlElement>) =>
+			readLink(firstChild(run, "rPr"), kept);
+		const linkedLines = (shape: XmlElement, kept: Set<XmlElement>) =>
+			[...descendants(shape, "p")]
+				.map((paragraph) =>
+					childElements(paragraph)
+						.filter((run) => ["r", "fld", "br"].includes(localName(run.name)))
+						.map((run) => {
+							const value = paragraphText(run);
+							const href = /[^\r\n]/.test(value)
+								? runLink(run, kept)
+								: undefined;
+							return href ? writeSlideLink(value, href) : value;
+						})
+						.join("")
+						.trim(),
+				)
+				.filter(Boolean);
 		const slideNode = firstChild(tree, "sld");
 		const shapes = [
 			...slideShapes(slideTree(slideNode), forEditableCopy ? scale : undefined),
@@ -1504,11 +1521,31 @@ export async function readPptx(
 			if (lines.length) extracts.set(shape, lines);
 			if (!title && lines.length && (type === "title" || type === "ctrTitle")) {
 				title = lines.join(" ");
-				titleLink = findLink(shape);
+				titleLink = shapeLink(shape);
+				if (targets.size) {
+					const kept = new Set<XmlElement>();
+					const markup = linkedLines(shape, kept).join(" ");
+					if (kept.size && markup.length <= 300) {
+						titleText = markup;
+						for (const click of kept) retainedClicks.add(click);
+					}
+				}
 			} else {
-				const link = linkedText.length < 30 ? findLink(shape) : undefined;
-				if (link) linkedText.push({ text: lines.join("\n"), link });
-				else text.push(...lines);
+				if (linkedText.length < 30 && targets.size) {
+					const link = shapeLink(shape);
+					const kept = new Set<XmlElement>();
+					const markup = linkedLines(shape, kept).join("\n");
+					const keepRuns = kept.size > 0 && markup.length <= 2_000;
+					if (link || keepRuns) {
+						if (keepRuns) for (const click of kept) retainedClicks.add(click);
+						linkedText.push({
+							text: keepRuns ? markup : lines.join("\n"),
+							...(link ? { link } : {}),
+						});
+						continue;
+					}
+				}
+				text.push(...lines);
 			}
 		}
 		const charts: NonNullable<OfficeSlide["charts"]> = [];
@@ -1601,7 +1638,7 @@ export async function readPptx(
 					firstDescendant(shape, "cNvPr"),
 				);
 				if (picture) {
-					const link = findLink(shape);
+					const link = shapeLink(shape);
 					const linkedPicture = link ? { ...picture, link } : picture;
 					slidePictures.push(linkedPicture);
 					placedPictures.set(shape, linkedPicture);
@@ -1648,7 +1685,10 @@ export async function readPptx(
 				const role = placeholderType(shape);
 				if (role === "sldNum" || role === "dt" || role === "ftr") continue;
 				const id = `shape-${index + 1}`;
-				const candidates = layout.elements(located, id);
+				const keptRuns = new Set<XmlElement>();
+				const candidates = layout.elements(located, id, (run) =>
+					runLink(run, keptRuns),
+				);
 				const picture = placedPictures.get(shape);
 				const chart = frameCharts.get(shape);
 				const rows = placed.get(shape);
@@ -1705,7 +1745,15 @@ export async function readPptx(
 				)
 					continue;
 				hasPosition = true;
-				const length = presentationSlideTextLength({ elements: incoming });
+				let length = presentationSlideTextLength({ elements: incoming });
+				if (length > room && keptRuns.size && incoming === candidates) {
+					const plainElements = layout.elements(located, id);
+					if (plainElements) {
+						incoming = plainElements;
+						length = presentationSlideTextLength({ elements: incoming });
+						keptRuns.clear();
+					}
+				}
 				if (
 					length > room ||
 					positioned.length + behind.length + incoming.length >
@@ -1716,17 +1764,20 @@ export async function readPptx(
 					continue;
 				}
 				room -= length;
+				for (const click of keptRuns) retainedClicks.add(click);
 				if (incoming.some(({ type }) => supportsSlideLink(type))) {
-					const link = findLink(shape);
+					const link = shapeLink(shape);
 					if (link)
 						for (const part of incoming)
 							if (supportsSlideLink(part.type)) part.link = link;
 				}
 				(backdrop ? behind : positioned).push(...incoming);
 				const sourceId = slideShapeId(shape);
-				if (element.type === "arrow") connectors.set(element, shape);
-				if (sourceId && element.type === "shape")
-					placedShapes.set(sourceId, element);
+				const placedElement = incoming[0];
+				if (placedElement?.type === "arrow")
+					connectors.set(placedElement, shape);
+				if (sourceId && placedElement?.type === "shape")
+					placedShapes.set(sourceId, placedElement);
 			}
 			if (hasPosition || !omitted) {
 				attachSlideConnectors(connectors, placedShapes);
@@ -1771,6 +1822,7 @@ export async function readPptx(
 			title,
 			text,
 			...(titleLink ? { titleLink } : {}),
+			...(titleText ? { titleText } : {}),
 			...(linkedText.length ? { linkedText } : {}),
 			...(slideNode && /^(0|false)$/.test(attr(slideNode, "show") ?? "")
 				? { skipped: true }

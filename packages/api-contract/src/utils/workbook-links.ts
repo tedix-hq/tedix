@@ -1,5 +1,8 @@
 import type { OsWorkbookCell } from "../schemas/os-output-workbook";
-import { OS_SHEET_MAX_COLUMNS, OS_SHEET_MAX_ROWS } from "./os-output-limits";
+import {
+	OS_SHEET_MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
 
 export const WORKBOOK_LINK_MAX_LENGTH = 4096;
 

@@ -1,4 +1,5 @@
 import type { OsPresentationCanvasSlide } from "../schemas/os-output-presentation";
+import { slideTextWithoutLinks } from "./presentation-links";
 
 export function slideNameFollowsTitle(
 	slide: OsPresentationCanvasSlide,
@@ -16,7 +17,8 @@ export function slideNavigationLabel(slide: OsPresentationCanvasSlide): string {
 	if (!slideNameFollowsTitle(slide)) return slide.name;
 	for (const element of slide.elements) {
 		const title = element.type === "title" ? element.text?.trim() : undefined;
-		if (title) return title.split(/\r?\n/, 1)[0]!.trimEnd();
+		if (title)
+			return slideTextWithoutLinks(title.split(/\r?\n/, 1)[0]!).trimEnd();
 	}
 	return slide.name;
 }

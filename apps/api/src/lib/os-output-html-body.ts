@@ -171,13 +171,11 @@ function renderDeckElement(
 		whiteSpace: "pre-wrap",
 		overflowWrap: "break-word",
 		overflow: "hidden",
-		textDecoration: link ? "none" : undefined,
 	});
-	const tag = link ? "a" : "div";
-	const href = link
-		? ` href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(element.text || link)}"`
+	const overlay = link
+		? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(element.text || link)}" style="position:absolute;inset:0"></a>`
 		: "";
-	return `<${tag}${href} style="${declarations}">${slideElementMarkup(safe, "pixels", organization)}</${tag}>`;
+	return `<div style="${declarations}">${overlay}${slideElementMarkup(safe, "pixels", organization, true)}</div>`;
 }
 
 function renderDeck(

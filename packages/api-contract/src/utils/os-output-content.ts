@@ -14,6 +14,7 @@ import {
 	richTextFromBlocks,
 } from "@tedix/api-contract/utils/os-document";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
+import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import type {
 	DocumentContent,
 	SheetContent,
@@ -134,16 +135,18 @@ export function projectDeck(deck: OsPresentationDeck): PresentationContent {
 			const ordered = [...slide.elements].sort(
 				(a, b) => a.y - b.y || a.x - b.x,
 			);
-			const title =
-				ordered.find((element) => element.type === "title")?.text ?? slide.name;
+			const title = ordered.find((element) => element.type === "title")?.text;
 			const bullets = ordered
 				.filter((element) => element.type === "bullet")
 				.flatMap((element) => (element.text ?? "").split("\n"))
-				.map((item) => item.trim())
+				.map((item) => slideTextWithoutLinks(item).trim())
 				.filter(Boolean)
 				.slice(0, 30);
 			return {
-				title: title.slice(0, 300),
+				title: (title === undefined
+					? slide.name
+					: slideTextWithoutLinks(title)
+				).slice(0, 300),
 				bullets,
 				...(slide.notes ? { notes: slide.notes } : {}),
 				...(slide.skipped ? { skipped: true } : {}),

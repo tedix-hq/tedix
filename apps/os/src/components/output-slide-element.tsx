@@ -55,19 +55,23 @@ export function SlideBackground({
 export function SlideElementContent({
 	element,
 	theme,
+	links,
 }: {
 	element: OsPresentationElement;
 	theme?: OsPresentationTheme;
+	links?: boolean;
 }) {
 	const organization = usePresentationAppearance();
 	return (
 		<div
 			style={{ display: "contents" }}
 			dangerouslySetInnerHTML={{
-				__html: slideElementMarkup(element, "canvas", {
-					...organization,
-					slideColors: theme,
-				}),
+				__html: slideElementMarkup(
+					element,
+					"canvas",
+					{ ...organization, slideColors: theme },
+					links,
+				),
 			}}
 		/>
 	);
@@ -98,7 +102,6 @@ export function ReadOnlyElement({
 	const organization = usePresentationAppearance();
 	useSlideElementFont(slideThemeFontFamily(element, theme));
 	const link = links ? externalLink(element.link) : undefined;
-	const Tag = link ? "a" : "div";
 	const style = slideElementStyle(
 		element,
 		"canvas",
@@ -106,22 +109,23 @@ export function ReadOnlyElement({
 		theme,
 	);
 	return (
-		<Tag
-			className={
-				link
-					? `${SLIDE_ELEMENT_CLASS} no-underline hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2`
-					: SLIDE_ELEMENT_CLASS
-			}
-			href={link}
-			target={link ? "_blank" : undefined}
-			rel={link ? "noopener noreferrer" : undefined}
-			title={link}
-			aria-label={link ? element.text || link : undefined}
+		<div
+			className={SLIDE_ELEMENT_CLASS}
 			data-slide-element={element.id}
-			style={link ? { ...style, color: style.color ?? "inherit" } : style}
+			style={style}
 		>
-			<SlideElementContent element={element} theme={theme} />
-		</Tag>
+			{link && (
+				<a
+					className="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2"
+					href={link}
+					target="_blank"
+					rel="noopener noreferrer"
+					title={link}
+					aria-label={element.text || link}
+				/>
+			)}
+			<SlideElementContent element={element} theme={theme} links={links} />
+		</div>
 	);
 }
 

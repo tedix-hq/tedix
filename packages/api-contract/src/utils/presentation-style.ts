@@ -19,6 +19,7 @@ import {
 	OS_SLIDE_MIN_Y,
 } from "./os-output-limits";
 import { slideChartMarkup } from "./os-workbook-charts";
+import { slideTextLinks } from "./presentation-links";
 
 export interface PresentationAppearance {
 	name?: string;
@@ -317,14 +318,44 @@ export function slideElementStyle(
 export function parseSlideText(
 	text: string,
 	highlight: string[] = [],
-): { text: string; bold: boolean; highlight?: boolean }[] {
-	const parts = text
-		.split(/(\*\*[^*]+\*\*)/g)
-		.filter(Boolean)
-		.map((part) => {
-			const bold = /^\*\*[^*]+\*\*$/.test(part);
-			return { text: bold ? part.slice(2, -2) : part, bold };
-		});
+): { text: string; bold: boolean; href?: string; highlight?: boolean }[] {
+	const links = [...slideTextLinks(text)];
+	// Link destinations and labels have their own delimiters. Hide them while
+	// finding bold spans around the links, keeping the original offsets.
+	let masked = "";
+	let offset = 0;
+	for (const { index, source } of links) {
+		masked += text.slice(offset, index) + " ".repeat(source.length);
+		offset = index + source.length;
+	}
+	masked += text.slice(offset);
+
+	const parts: { text: string; bold: boolean; href?: string }[] = [];
+	const append = (value: string, bold: boolean, href?: string) => {
+		if (value) parts.push({ text: value, bold, ...(href ? { href } : {}) });
+	};
+	let linkIndex = 0;
+	const appendRange = (start: number, end: number, bold: boolean) => {
+		while (linkIndex < links.length && links[linkIndex]!.index < end) {
+			const { index, source, label, href } = links[linkIndex++]!;
+			append(text.slice(start, index), bold);
+			if (!href) append(source, bold);
+			else
+				for (const part of label.split(/(\*\*[^*]+\*\*)/g)) {
+					const strong = /^\*\*[^*]+\*\*$/.test(part);
+					append(strong ? part.slice(2, -2) : part, bold || strong, href);
+				}
+			start = index + source.length;
+		}
+		append(text.slice(start, end), bold);
+	};
+	offset = 0;
+	for (const match of masked.matchAll(/\*\*[^*]+\*\*/g)) {
+		appendRange(offset, match.index, false);
+		offset = match.index + match[0].length;
+		appendRange(match.index + 2, offset - 2, true);
+	}
+	appendRange(offset, text.length, false);
 	const words = highlight.filter(Boolean).sort((a, b) => b.length - a.length);
 	if (!words.length) return parts;
 	const expression = new RegExp(
@@ -336,8 +367,8 @@ export function parseSlideText(
 			.split(expression)
 			.filter(Boolean)
 			.map((text) => ({
+				...part,
 				text,
-				bold: part.bold,
 				...(words.includes(text) ? { highlight: true } : {}),
 			})),
 	);
@@ -417,6 +448,7 @@ export function slideTextMarkup(
 	text: string,
 	element: OsPresentationElement,
 	organization: PresentationAppearance = {},
+	links = false,
 ): string {
 	const accent = slideTone("accent", organization).color;
 	return parseSlideText(text, element.props?.highlight)
@@ -425,6 +457,13 @@ export function slideTextMarkup(
 			if (part.bold) body = `<strong style="font-weight:700">${body}</strong>`;
 			if (part.highlight)
 				body = `<span style="${slideCss({ color: accent })}">${body}</span>`;
+			if (part.href) {
+				const style =
+					'style="color:inherit;text-decoration:underline;position:relative"';
+				body = links
+					? `<a href="${escapeSlideHtml(part.href)}" target="_blank" rel="noopener noreferrer" ${style}>${body}</a>`
+					: `<span style="text-decoration:underline">${body}</span>`;
+			}
 			return body;
 		})
 		.join("");
@@ -443,13 +482,15 @@ export function slideElementMarkup(
 	element: OsPresentationElement,
 	sizing: "canvas" | "pixels" = "canvas",
 	organization: PresentationAppearance = {},
+	links = false,
 ): string {
 	const length =
 		sizing === "pixels"
 			? (value: number) => `${value}px`
 			: presentationCanvasLength;
 	const props = element.props;
-	const text = (value: string) => slideTextMarkup(value, element, organization);
+	const text = (value: string) =>
+		slideTextMarkup(value, element, organization, links);
 	if (element.type === "chart" && props?.chart)
 		return slideChartMarkup(props.chart);
 	if (element.type === "table" && props?.rows) {

@@ -162,6 +162,7 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	await import("./shared-resource-page");
 	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 	const url = "https://example.test/slide";
+	const inline = "mailto:crew@example.test";
 	const deck = (revision: number, title: string, notes: string) => {
 		const base = opened();
 		const content = canonicalizeOutputContent({
@@ -173,6 +174,10 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 		});
 		if (content.kind !== "presentation") throw new Error("Expected slides");
 		content.deck.slides[1]!.elements[0]!.link = url;
+		content.deck.slides[1]!.elements[0]!.text = title.replace(
+			/slide$/,
+			`[slide](${inline})`,
+		);
 		return opened({
 			share: {
 				...base.share,
@@ -210,6 +215,9 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	expect(first.querySelector(".deck-read-canvas a")?.getAttribute("href")).toBe(
 		url,
 	);
+	expect(
+		first.querySelector(`.deck-read-canvas a[href="${inline}"]`)?.textContent,
+	).toBe("slide");
 	expect(first.querySelector(".deck-read-rail a")).toBeNull();
 
 	await act(async () => vi.advanceTimersByTimeAsync(3000));
@@ -229,6 +237,9 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	expect(presenter?.textContent).toContain("Updated slide");
 	expect(presenter?.textContent).not.toContain("Notes");
 	expect(presenter?.querySelector("a")?.getAttribute("href")).toBe(url);
+	expect(presenter?.querySelector(`a[href="${inline}"]`)?.textContent).toBe(
+		"slide",
+	);
 	cleanups.pop()?.();
 
 	const reloaded = await renderPage();

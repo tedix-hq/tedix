@@ -96,27 +96,35 @@ export function createSlidesStage(ctx: SlidesContext) {
 			brandOf(slide),
 		);
 		container.append(background);
+		const presenting = container === ctx.presentStage;
 		for (const element of slideConnectorElements(slide.elements)) {
-			const link = container === ctx.presentStage && externalLink(element.link);
+			const link = presenting && externalLink(element.link);
 			const node = document.createElement("div");
 			node.className = "slides-element";
 			node.dataset.elementId = element.id;
 			cssBox(node, element);
-			linked.element(node, element, appearance());
+			linked.element(node, element, appearance(), presenting);
 			if (link) {
 				const anchor = document.createElement("a");
 				anchor.className = "slides-element-link";
 				anchor.href = link;
 				anchor.title = link;
 				anchor.setAttribute("aria-label", element.text || link);
+				node.prepend(anchor);
+			}
+			for (const anchor of node.querySelectorAll<HTMLAnchorElement>(
+				"a[href]",
+			)) {
 				anchor.onclick = (event) => {
 					event.preventDefault();
 					event.stopPropagation();
 					void ctx.bridge
-						.call("app.openLink", { url: link, newTab: true })
+						.call("app.openLink", {
+							url: anchor.getAttribute("href")!,
+							newTab: true,
+						})
 						.catch(() => ctx.message("This link could not be opened.", true));
 				};
-				node.append(anchor);
 			}
 			container.append(node);
 		}

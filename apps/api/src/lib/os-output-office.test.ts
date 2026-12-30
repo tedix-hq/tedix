@@ -3375,6 +3375,8 @@ describe("document rich formatting and images", () => {
 	it("keeps distinct text box and picture links through a PowerPoint copy and reports unsupported features", async () => {
 		const web = "https://example.test/?a=1&b=2";
 		const mail = "mailto:crew@example.test";
+		const details = "https://extra.example.test";
+		const inline = `[Route](${web}) and [Details](${details}). Unsafe file`;
 		const geometry = { x: 100, y: 160, width: 250, height: 60 };
 		const insert = {
 			op: "insert",
@@ -3396,6 +3398,14 @@ describe("document rich formatting and images", () => {
 							id: "photo",
 							type: "image",
 							src: PNG,
+							link: mail,
+						},
+						{
+							...geometry,
+							y: 350,
+							id: "contact",
+							type: "text",
+							text: "Contact",
 							link: mail,
 						},
 					],
@@ -3435,7 +3445,7 @@ describe("document rich formatting and images", () => {
 			.replace("</a:rPr><a:t>Route", `${runLink}</a:rPr><a:t>Route`)
 			.replace(
 				"<a:t>Route</a:t></a:r>",
-				'<a:t>Route</a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="extra"/></a:rPr><a:t xml:space="preserve"> Details</a:t></a:r>',
+				'<a:t>Route</a:t></a:r><a:r><a:t xml:space="preserve"> and </a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="extra"/></a:rPr><a:t>Details</a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="unsafe"/></a:rPr><a:t xml:space="preserve">. Unsafe</a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="file"/></a:rPr><a:t xml:space="preserve"> file</a:t></a:r>',
 			)
 			.replace(
 				"</p:spTree>",
@@ -3443,7 +3453,17 @@ describe("document rich formatting and images", () => {
 			);
 		const relsXml = strFromU8(parts[relsPart]!).replace(
 			"</Relationships>",
-			'<Relationship Id="extra" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://extra.example.test" TargetMode="External"/><Relationship Id="data" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" Target="../diagrams/data1.xml"/></Relationships>',
+			[
+				["extra", details],
+				["unsafe", "javascript:alert(1)"],
+				["file", "file:///example.txt"],
+			]
+				.map(
+					([id, target]) =>
+						`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${target}" TargetMode="External"/>`,
+				)
+				.join("") +
+				'<Relationship Id="data" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" Target="../diagrams/data1.xml"/></Relationships>',
 		);
 		const input = zipSync({
 			...parts,
@@ -3460,7 +3480,7 @@ describe("document rich formatting and images", () => {
 		const read = await readOfficeFile(input, "pptx", { forEditableCopy: true });
 		expect(read).toMatchObject({
 			copyLosses: {
-				links: 1,
+				links: 2,
 				comments: 3,
 				smartArtDrawings: 1,
 				videos: 1,
@@ -3469,14 +3489,14 @@ describe("document rich formatting and images", () => {
 			slides: [
 				{
 					text: ["SmartArt label"],
-					linkedText: [{ text: "Route Details", link: web }],
+					linkedText: [{ text: inline }, { text: "Contact", link: mail }],
 					pictures: [{ link: mail }],
 					elements: expect.arrayContaining([
 						expect.objectContaining({
 							type: "text",
 							x: 100,
 							y: 160,
-							link: web,
+							text: inline,
 						}),
 						expect.objectContaining({
 							type: "image",
@@ -3495,6 +3515,9 @@ describe("document rich formatting and images", () => {
 			{ revision: 1, createdAt: "2026-01-01T00:00:00Z", content: copy },
 		);
 		expect(html).toContain('<a href="https://example.test/?a=1&amp;b=2"');
+		expect(html).toMatch(
+			/<a href="https:\/\/example\.test\/[^"]+"[^>]*>Route<\/a> and <a href="https:\/\/extra\.example\.test"[^>]*>Details<\/a>\. Unsafe file/,
+		);
 		expect(html).toContain(`<a href="${mail}"`);
 		const exported = await buildOsOutputOfficeExport("pptx", copy, "Trip");
 		expect(
@@ -3503,7 +3526,7 @@ describe("document rich formatting and images", () => {
 			copyLosses: { links: 0 },
 			slides: [
 				{
-					linkedText: [{ text: "Route Details", link: web }],
+					linkedText: [{ text: inline }, { text: "Contact", link: mail }],
 					pictures: [{ link: mail }],
 				},
 			],
