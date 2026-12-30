@@ -28,6 +28,7 @@ import {
 import { follow, followedPosition, type Follow } from "./mac-follow";
 import {
 	macWatch,
+	waitForRegion,
 	type WatchRequest,
 	watchRequest,
 	watchResult,
@@ -85,10 +86,16 @@ declare const macVoice: {
 				/** Where Control Mac itself is in the picture by now. */
 				own: Area[];
 		  }
-		| { message: string; follow?: Place; wrongTarget?: boolean }
+		| {
+				message: string;
+				wait?: { region: Area; deadline: number };
+				prepared?: boolean;
+				wrongTarget?: boolean;
+		  }
 		| { guide: string; hide: Area[] }
 		| undefined
 	>;
+	waitFocus: (taskId: string) => Promise<boolean>;
 	approve: (
 		ticket: string,
 		allowTask: boolean,
@@ -613,9 +620,11 @@ capture.onchange = async () => {
 	}
 };
 let activeFrames: ReturnType<typeof screenFrames> | undefined;
+let stopScreenWait: (() => void) | undefined;
 macVoice.takeover((v) => {
 	revision = Math.max(v, revision);
 	activeFrames?.stop();
+	stopScreenWait?.();
 	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
@@ -667,6 +676,7 @@ function finish(message?: string) {
 	hearMac(false);
 	mixed?.close();
 	watching?.stop();
+	stopScreenWait?.();
 	nextStep?.();
 	settings.hidden = home.hidden = true;
 	statusMessage.hidden = false;
@@ -705,12 +715,13 @@ let running: { task: string; history: string[] } | undefined;
 let tasksRun = 0;
 function interrupt(bySpeech = false) {
 	// Speech may be about something else, and then the task goes on.
-	if (!bySpeech) running = undefined;
+	if (!bySpeech || stopScreenWait) running = undefined;
 	heardSoFar = prepared = undefined;
 	hush();
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
 	activeFrames?.stop();
+	stopScreenWait?.();
 	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
@@ -1150,7 +1161,6 @@ async function execute(task: string, version: number, history: string[]) {
 		const show = teach.checked || (!agent && asksToBeShown(task));
 		let shown = "";
 		let repeats = 0;
-		let waits = 0;
 		let invalid = 0;
 		/** The last step changed nothing that can be seen. */
 		let useless = false;
@@ -1162,11 +1172,13 @@ async function execute(task: string, version: number, history: string[]) {
 		let kept: { what: string; follow: Follow } | undefined;
 		/** Something was done, and what in the picture is ours. */
 		let acted: Reaction | undefined;
+		let wakeFrame: HTMLCanvasElement | undefined;
 		moving = motion(frames);
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
 			label.textContent = "Working…";
-			const unchanged = i && (await frames.after(performance.now(), acted));
+			const unchanged =
+				i && !wakeFrame && (await frames.after(performance.now(), acted));
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
 				useless = !verifiedChange && !!unchanged;
@@ -1175,7 +1187,8 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			acted = undefined;
 			if (!current()) break;
-			let canvas = capturePicture();
+			let canvas = wakeFrame ?? capturePicture();
+			wakeFrame = undefined;
 			const before = glance(monitor);
 			const ready = i ? undefined : prepared;
 			prepared = undefined;
@@ -1259,38 +1272,54 @@ async function execute(task: string, version: number, history: string[]) {
 					history.push("Not done, " + request.message.slice(9));
 					continue;
 				}
-				if (!request.message.startsWith("wait:")) return request.message;
-				if (request.follow) {
-					const one = moving.target(request.follow);
-					if (one) {
-						moving.forget(kept?.follow);
-						kept = { what: request.message.slice(6), follow: one };
-					}
+				if (!request.wait) return request.message;
+				const { region, deadline } = request.wait;
+				const planned = request.prepared && ready ? ready.canvas : canvas;
+				const baseline = glance(planned, 0, 480);
+				if (!baseline) return "I couldn’t see the region to wait on.";
+				const one = moving.target({
+					x: region.x + Math.floor(region.width / 2),
+					y: region.y + Math.floor(region.height / 2),
+				});
+				if (one) {
+					moving.forget(kept?.follow);
+					kept = { what: request.message.slice(6), follow: one };
 				}
-				history.push("waited");
 				label.textContent = "Waiting for the screen";
 				const over = new AbortController();
-				nextStep = () => {
-					nextStep = undefined;
-					over.abort();
-				};
-				// Asking again about the same picture costs and says nothing new.
-				await waitForStep({
-					before,
-					glance: () => glance(monitor),
-					acted: () => undefined,
-					ignore: [],
-					atLeast: 0,
-					atMost: Math.min(2000 * 2 ** waits, 30_000),
-					calmFor: 250,
-					settlesWithin: 1500,
+				stopScreenWait = () => over.abort();
+				const end = await waitForRegion(baseline, region, {
+					focused: () => macVoice.waitFocus(taskId),
+					sample: () => {
+						if (
+							monitor.srcObject instanceof MediaStream &&
+							monitor.srcObject.getVideoTracks()[0]?.muted
+						)
+							return;
+						const frame = capturePicture();
+						if (
+							frame.width !== planned.width ||
+							frame.height !== planned.height
+						)
+							return;
+						const seen = glance(frame, 0, 480);
+						if (seen) return { frame, glance: seen };
+					},
+					deadline,
 					signal: over.signal,
 				});
-				nextStep = undefined;
-				waits++;
+				stopScreenWait = undefined;
+				if (!current() || end.type === "stopped") break;
+				if (end.type === "time")
+					return "I stopped waiting after 30 seconds without a change.";
+				if (end.type === "focus")
+					return "I stopped waiting because the active window changed.";
+				if (end.type !== "changed")
+					return "I stopped waiting because the shared picture changed size or disappeared.";
+				wakeFrame = end.frame;
+				history.push("waited");
 				continue;
 			}
-			waits = 0;
 			// Again what had no effect, or what would only undo it. Say so once,
 			// then the person decides.
 			if (request.repeated && (useless || verifiedChange)) {
@@ -1416,6 +1445,7 @@ async function execute(task: string, version: number, history: string[]) {
 			: "Task cancelled.";
 	} finally {
 		activeFrames = undefined;
+		stopScreenWait = undefined;
 		moving?.stop();
 		await macVoice.done().catch(() => {});
 	}

@@ -9,7 +9,7 @@ import {
 import type { Area } from "./mac-show";
 import { headingTo, type Heading } from "./mac-picture";
 import type { ModelOffer } from "./mac-assist-ui";
-import { watchQuestion, watchRequest } from "./mac-watch";
+import { SCREEN_WAIT_MS, watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
 import {
 	answerHandoff,
@@ -706,6 +706,10 @@ export function createMacAssist(
 			| undefined;
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
+		type Front = Awaited<ReturnType<typeof input.snapshot>>;
+		let screenWait:
+			| { taskId: string; front: Front; deadline: number }
+			| undefined;
 		const bitmap = (frame: string) => {
 			const image = nativeImage.createFromDataURL(frame);
 			return { pixels: image.toBitmap(), ...image.getSize() };
@@ -713,6 +717,7 @@ export function createMacAssist(
 		let actionController = new AbortController();
 		const cancel = () => {
 			sequence = undefined;
+			screenWait = undefined;
 			observations = undefined;
 			transfer = undefined;
 			writing = undefined;
@@ -731,6 +736,7 @@ export function createMacAssist(
 		handle("cancel-actions", cancel);
 		handle("done", () => {
 			sequence = undefined;
+			screenWait = undefined;
 			observations = undefined;
 			transfer = undefined;
 			writing = undefined;
@@ -897,7 +903,31 @@ export function createMacAssist(
 		handle("showJob", (id) => {
 			if (typeof id === "string") handoff.show(id);
 		});
-		type Front = Awaited<ReturnType<typeof input.snapshot>>;
+		async function waitFront(taskId: unknown, signal: AbortSignal) {
+			const waiting = screenWait;
+			if (!waiting || waiting.taskId !== taskId) return;
+			const remaining = waiting.deadline - Date.now();
+			if (remaining <= 0) return;
+			const front = await input
+				.snapshot(
+					AbortSignal.any([signal, AbortSignal.timeout(remaining)]),
+					0,
+					false,
+				)
+				.catch(() => undefined);
+			if (
+				!signal.aborted &&
+				screenWait === waiting &&
+				Date.now() < waiting.deadline &&
+				front?.pid === waiting.front.pid &&
+				front.window === waiting.front.window &&
+				front.bounds === waiting.front.bounds
+			)
+				return front;
+		}
+		handle("waitFocus", async (taskId) =>
+			Boolean(await waitFront(taskId, actionController.signal)),
+		);
 		type Preview = Pick<Sequence, "frame" | "width" | "height"> & {
 			task: string;
 		};
@@ -1000,10 +1030,19 @@ export function createMacAssist(
 						"I can't point at something in the background. Turn off background control first.",
 				};
 			job?.progress("observing");
-			const before = await input
-				.snapshot(signal, selected)
-				.catch(() => undefined);
+			const continuingWait = Boolean(screenWait);
+			const before = continuingWait
+				? await waitFront(command.input.taskId, signal)
+				: await input.snapshot(signal, selected).catch(() => undefined);
 			if (signal.aborted) return;
+			if (continuingWait) {
+				if (!before)
+					return {
+						message:
+							"I stopped waiting because the target changed or the wait expired.",
+					};
+				screenWait = undefined;
+			}
 			if (
 				!before ||
 				(selected &&
@@ -1491,11 +1530,29 @@ export function createMacAssist(
 										: "The model could not read the screen or returned an invalid action.",
 						}))));
 			if (signal.aborted) return;
-			if (!next.action)
-				return {
-					message: next.message,
-					follow: "follow" in next ? next.follow : undefined,
-				};
+			if (!next.action) {
+				if ("region" in next && next.region) {
+					// A wait never carries automatic control into a new plan.
+					grant = initial = undefined;
+					acting = false;
+					if (!before.window || !before.bounds || background)
+						return {
+							message: "Bring the shared window forward before waiting.",
+						};
+					const deadline = Date.now() + SCREEN_WAIT_MS;
+					screenWait = {
+						taskId: command.input.taskId,
+						front: before,
+						deadline,
+					};
+					return {
+						message: next.message,
+						wait: { region: next.region, deadline },
+						prepared: Boolean(ready),
+					};
+				}
+				return { message: next.message };
+			}
 			const action = selected
 				? windowAction(next.action, before.rect, display.bounds, background)
 				: next.action;

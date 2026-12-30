@@ -5,6 +5,73 @@
  * idea of MiniSkydive's screen watch (Apache-2.0); the code is our own.
  */
 import { changedPoints, type Glance } from "./mac-picture";
+import type { Area } from "./mac-show";
+
+export const SCREEN_WAIT_MS = 30_000;
+const REGION_SAMPLE_MS = 250;
+
+/**
+ * Bounded, interruptible wait inspired by MiG-NJU/MiniSkydive's
+ * src/skydive_agent/agent/runtime.py. The scope and geometry checks follow the
+ * approach of Valen-Team/open-skydive's desktop/frame-delta.mjs (both Apache-2.0).
+ */
+export async function waitForRegion<Frame>(
+	baseline: Glance,
+	region: Area,
+	input: {
+		sample: () => { frame: Frame; glance: Glance } | undefined;
+		focused: () => Promise<boolean>;
+		signal: AbortSignal;
+		deadline: number;
+	},
+): Promise<
+	| { type: "changed"; frame: Frame }
+	| { type: "stopped" | "focus" | "time" | "screen" }
+> {
+	const timeout = new AbortController();
+	const deadlineTimer = setTimeout(
+		() => timeout.abort(),
+		Math.max(0, input.deadline - Date.now()),
+	);
+	const signal = AbortSignal.any([input.signal, timeout.signal]);
+	const interrupted = () => {
+		if (input.signal.aborted) return { type: "stopped" } as const;
+		if (timeout.signal.aborted || Date.now() >= input.deadline)
+			return { type: "time" } as const;
+	};
+	const stopped = new Promise<void>((resolve) =>
+		signal.addEventListener("abort", () => resolve(), { once: true }),
+	);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		for (;;) {
+			const ended = interrupted();
+			if (ended) return ended;
+			const focused = await Promise.race([input.focused(), stopped]);
+			const cancelled = interrupted();
+			if (cancelled) return cancelled;
+			if (!focused) return { type: "focus" };
+			const sample = input.sample();
+			if (
+				!sample ||
+				sample.glance.width !== baseline.width ||
+				sample.glance.height !== baseline.height
+			)
+				return { type: "screen" };
+			if (changedPoints(baseline, sample.glance, region) > 0)
+				return { type: "changed", frame: sample.frame };
+			await Promise.race([
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, REGION_SAMPLE_MS);
+				}),
+				stopped,
+			]);
+		}
+	} finally {
+		clearTimeout(deadlineTimer);
+		clearTimeout(timer);
+	}
+}
 
 export interface WatchRequest {
 	/** What the person waits for, in their words: "the export is done". */

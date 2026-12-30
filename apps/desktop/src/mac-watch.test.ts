@@ -1,7 +1,13 @@
 import { latestPictures, screenFrames } from "./mac-frames";
 import { expect, test } from "bun:test";
+import { screenPlanner } from "./mac-control";
 import { type Glance, macGuard } from "./mac-picture";
-import { macWatch, watchRequest, watchResult } from "./mac-watch";
+import {
+	macWatch,
+	waitForRegion,
+	watchRequest,
+	watchResult,
+} from "./mac-watch";
 
 const size = { width: 100, height: 50 };
 /** A grey picture with a white part. */
@@ -12,6 +18,100 @@ function picture(from = 0, count = 0): Glance {
 }
 const blank = picture();
 const dialog = picture(1000, 600);
+const statusRegion = { x: 0, y: 200, width: 200, height: 120 };
+
+test("a planned wait skips idle and unrelated animation and replans from the first changed sample", async () => {
+	const initial = "data:image/jpeg;base64,AA==";
+	const wake = "data:image/jpeg;base64,AQ==";
+	const calls: string[] = [];
+	const plan = screenPlanner({
+		cloud: async ({ frame }) => {
+			calls.push(frame);
+			return {
+				step:
+					frame === initial
+						? {
+								action: "wait",
+								text: "Check the status",
+								x: 0,
+								y: 10,
+								x2: 20,
+								y2: 16,
+							}
+						: { action: "done", text: "Ready" },
+				then: Promise.resolve([]),
+			};
+		},
+	});
+	const signal = new AbortController().signal;
+	const context = {
+		...size,
+		task: "Check when the status changes",
+		history: [],
+		frame: initial,
+	};
+	const wait = await plan(context, signal);
+	expect(wait).toEqual({
+		message: "wait: Check the status",
+		region: statusRegion,
+	});
+	if (!("region" in wait) || !wait.region) throw Error("Missing wait region");
+
+	const samples = [blank, picture(1800, 200), dialog, blank];
+	let read = 0;
+	const end = await waitForRegion(blank, wait.region, {
+		sample: () => {
+			expect(calls).toEqual([initial]);
+			return { frame: read === 2 ? wake : initial, glance: samples[read++]! };
+		},
+		focused: async () => true,
+		signal,
+		deadline: Date.now() + 3000,
+	});
+	expect(read).toBe(3);
+	expect(end).toEqual({ type: "changed", frame: wake });
+	if (end.type === "changed") {
+		expect(await plan({ ...context, frame: end.frame }, signal)).toEqual({
+			message: "done: Ready",
+		});
+	}
+	expect(calls).toEqual([initial, wake]);
+});
+
+test("a regional wait expires without waking on idle or unrelated frames", async () => {
+	let reads = 0;
+	const end = await waitForRegion(blank, statusRegion, {
+		sample: () => ({
+			frame: undefined,
+			glance: reads++ % 2 ? picture(1800, 200) : blank,
+		}),
+		focused: async () => true,
+		signal: new AbortController().signal,
+		deadline: Date.now() + 650,
+	});
+	expect(end).toEqual({ type: "time" });
+	expect(reads).toBeGreaterThan(1);
+});
+
+test("a regional wait cannot wake after focus changes or speech or Stop interrupts a focus check", async () => {
+	const stop = new AbortController();
+	const sample = () => {
+		throw Error("Sampled after cancellation");
+	};
+	const input = { sample, signal: stop.signal, deadline: Date.now() + 3000 };
+	expect(
+		await waitForRegion(blank, statusRegion, {
+			...input,
+			focused: async () => false,
+		}),
+	).toEqual({ type: "focus" });
+	const waiting = waitForRegion(blank, statusRegion, {
+		...input,
+		focused: () => new Promise(() => {}),
+	});
+	stop.abort();
+	expect(await waiting).toEqual({ type: "stopped" });
+});
 
 /** Runs a watch on a clock that jumps. `at` gives the picture of a second. */
 async function watch(

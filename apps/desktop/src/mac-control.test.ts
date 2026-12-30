@@ -597,6 +597,36 @@ test("the last change before a stable screen survives history sampling", () => {
 	}
 });
 
+test("a wait requires an ordered, in-frame rectangle from the action planner", async () => {
+	const context = {
+		task: "Wait for the export",
+		width: 1440,
+		height: 800,
+		history: [],
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const signal = new AbortController().signal;
+	for (const box of [
+		{},
+		{ x: 20, y: 20, x2: 10, y2: 35 },
+		{ x: 0, y: 20, x2: 1441, y2: 35 },
+	]) {
+		const plan = screenPlanner({
+			cloud: async () => ({
+				step: { action: "wait", text: "Export running", ...box },
+				then: Promise.resolve([]),
+			}),
+		});
+		expect(await plan(context, signal)).toEqual({
+			message: "blocked: I couldn’t locate a region to wait on.",
+		});
+		// Read-only questions still use the existing text-only wait reply.
+		expect(await plan(context, signal, true)).toEqual({
+			message: "wait: Export running",
+		});
+	}
+});
+
 test("only the current picture can supply coordinates and a new task starts without images", async () => {
 	const past = "data:image/jpeg;base64,/9j/AA==";
 	const current = "data:image/jpeg;base64,/9j/AQ==";

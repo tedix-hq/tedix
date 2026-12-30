@@ -3,6 +3,8 @@
  * Runs in the page that holds the picture.
  */
 
+import type { Area } from "./mac-show";
+
 /** A small grey copy of a picture. */
 export interface Glance {
 	width: number;
@@ -15,9 +17,22 @@ const DIFFERENT = 15;
 const GLANCE_WIDTH = 256;
 
 /** How many points of the two copies differ clearly. */
-export function changedPoints(a: Glance, b: Glance): number {
+export function changedPoints(a: Glance, b: Glance, region?: Area): number {
 	if (a.width !== b.width || a.height !== b.height) return b.width * b.height;
 	let changed = 0;
+	if (region) {
+		const { width, height } = a;
+		const left = Math.floor((region.x * width) / 1000);
+		const right = Math.ceil(((region.x + region.width) * width) / 1000);
+		const top = Math.floor((region.y * height) / 1000);
+		const bottom = Math.ceil(((region.y + region.height) * height) / 1000);
+		for (let y = top; y < bottom; y++) {
+			for (let i = y * width + left; i < y * width + right; i++) {
+				if (Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT) changed++;
+			}
+		}
+		return changed;
+	}
 	for (let i = 0; i < a.light.length; i++)
 		if (Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT) changed++;
 	return changed;
@@ -56,16 +71,19 @@ function grey(
  * menu bar of a shared display has a clock that says nothing about the work.
  */
 export function glance(
-	video: HTMLVideoElement,
+	source: HTMLVideoElement | HTMLCanvasElement,
 	skipTop = 0,
 	points = GLANCE_WIDTH,
 ): Glance | undefined {
-	const { videoWidth: width, videoHeight: full } = video;
+	const [width, full] =
+		"videoWidth" in source
+			? [source.videoWidth, source.videoHeight]
+			: [source.width, source.height];
 	const top = Math.round(full * skipTop);
 	const height = full - top;
 	if (!width || height <= 0) return undefined;
 	return grey(
-		video,
+		source,
 		{ x: 0, y: top, width, height },
 		points,
 		Math.max(1, Math.round((height / width) * points)),

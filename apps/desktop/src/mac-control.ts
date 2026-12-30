@@ -14,6 +14,7 @@ import { createInterface } from "node:readline";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import type { LocalModelProvider } from "./local-model-client";
+import type { Area } from "./mac-show";
 
 export const controlTool = {
 	type: "function",
@@ -544,11 +545,11 @@ export function macInput(root: string) {
 		async keyboard(signal: AbortSignal) {
 			return Number(await run(helper, ["keyboard"], signal)) || undefined;
 		},
-		async snapshot(signal: AbortSignal, selected = 0) {
+		async snapshot(signal: AbortSignal, selected = 0, wake = true) {
 			const [pid, name, window, bundle, bounds] = (
 				await run(
 					helper,
-					selected ? ["window", String(selected)] : ["front"],
+					selected ? ["window", String(selected)] : [wake ? "front" : "focus"],
 					signal,
 				)
 			).split("\n");
@@ -778,7 +779,7 @@ export function screenPlanner(
 													text: JSON.stringify({
 														request: locate
 															? task +
-																"\nCurrent step: locate the object to track in this picture. Return action wait, its center x,y in 0-999 and its name as text. No clicks. If hidden or missing, wait at 0,0."
+																"\nCurrent step: locate the object to track in this picture. Return wait with a tight rectangle around it and its name as text. No clicks. If hidden or missing, return blocked."
 															: task,
 														previousSteps: acting
 															? steps.map((entry) =>
@@ -842,17 +843,27 @@ export function screenPlanner(
 		if (early) return { message: "invalid: " + early };
 		const scale = (n: number, size: number) =>
 			Number.isInteger(n) ? (local ? n : Math.floor((n * 1000) / size)) : NaN;
+		const message = step.action + ": " + String(step.text).slice(0, 300);
+		if (step.action === "wait" && !look) {
+			const x = scale(step.x, width);
+			const y = scale(step.y, height);
+			const right = scale(step.x2, width);
+			const bottom = scale(step.y2, height);
+			if (
+				!(x >= 0 && y >= 0 && right > x && bottom > y) ||
+				step.x2 > (local ? 999 : width) ||
+				step.y2 > (local ? 999 : height)
+			)
+				return { message: "blocked: I couldn’t locate a region to wait on." };
+			const region: Area = { x, y, width: right - x, height: bottom - y };
+			return { message, region };
+		}
 		if (
 			step.action === "done" ||
 			step.action === "blocked" ||
 			step.action === "wait"
 		)
-			return {
-				message: step.action + ": " + String(step.text).slice(0, 300),
-				...(step.action === "wait" && (step.x > 0 || step.y > 0)
-					? { follow: { x: scale(step.x, width), y: scale(step.y, height) } }
-					: {}),
-			};
+			return { message };
 		const action = parseAction({
 			...step,
 			x: scale(step.x, width),

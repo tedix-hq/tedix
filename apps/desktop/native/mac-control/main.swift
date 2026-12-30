@@ -584,7 +584,7 @@ if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLi
     wake(pid, frame)
     exit(0)
 }
-if CommandLine.arguments.last == "front" {
+if let command = CommandLine.arguments.last, command == "front" || command == "focus" {
     print(app.processIdentifier)
     print(app.localizedName ?? "Active app")
     let id = frontWindow(app.processIdentifier) ?? 0
@@ -593,7 +593,7 @@ if CommandLine.arguments.last == "front" {
     if let frame = rect(id) {
         print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
     }
-    wake(app.processIdentifier, rect(id))
+    if command == "front" { wake(app.processIdentifier, rect(id)) }
     exit(0)
 }
 /// Where keys go now. A non-activating panel can have them while another app is in front.

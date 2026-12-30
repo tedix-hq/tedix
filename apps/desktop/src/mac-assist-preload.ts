@@ -22,6 +22,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
 		planStep: (input: unknown, revision: number) =>
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
+		waitFocus: (taskId: string) =>
+			ipcRenderer.invoke("mac-assist:waitFocus", taskId),
 		prepareStep: (input: unknown) =>
 			ipcRenderer.invoke("mac-assist:prepareStep", input),
 		approve: (ticket: string, allowTask: boolean, place?: object) =>
