@@ -1,5 +1,6 @@
 import { Computer, computer } from "@/lib/this-computer";
-import { useEffect, useState } from "react";
+import { Bell, BellSlash } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -9,11 +10,12 @@ import {
 import { osApi } from "@/lib/api";
 import { desktopShell } from "@/lib/desktop-shell";
 import { errorMessage } from "@/lib/orpc-error";
-import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { commandPaletteWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { projectListPagesQueryOptions } from "@/lib/query-options/projects";
 import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
 import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import { Switch } from "@/components/kumo/switch";
@@ -26,6 +28,177 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
+
+const INITIAL_ROWS = 4;
+const deviceDescriptions = {
+	unsupported:
+		"Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen.",
+	checking: "Checking this browser…",
+	unknown: "Could not check this browser.",
+	blocked: "Notifications are blocked. Allow them in your browser settings.",
+	on: "Notifications are on for this browser.",
+	off: "Notifications are off for this browser.",
+};
+
+function MuteGroup({
+	name,
+	description,
+	items,
+	mutedIds,
+	pages,
+	saving,
+	onChange,
+}: {
+	name: "projects" | "workspaces";
+	description: string;
+	items: { id: string; name: string }[];
+	mutedIds: string[];
+	pages: Pick<
+		ReturnType<typeof useInfiniteQuery>,
+		| "hasNextPage"
+		| "isFetching"
+		| "isPending"
+		| "isFetchingNextPage"
+		| "isFetchNextPageError"
+		| "error"
+		| "fetchNextPage"
+		| "refetch"
+	>;
+	saving: boolean;
+	onChange: (id: string, checked: boolean) => void;
+}) {
+	const [search, setSearch] = useState("");
+	const [onlyMuted, setOnlyMuted] = useState(false);
+	const [limit, setLimit] = useState(INITIAL_ROWS);
+	const filter = useRef<HTMLButtonElement>(null);
+	const restoring = useRef<Element | null>(null);
+	useEffect(() => {
+		if (saving || !restoring.current) return;
+		if (
+			!restoring.current.isConnected &&
+			document.activeElement === document.body
+		)
+			filter.current?.focus();
+		restoring.current = null;
+	}, [saving, mutedIds]);
+	const muted = new Set(mutedIds);
+	const loaded = [...new Map(items.map((item) => [item.id, item])).values()];
+	const query = search.trim().toLowerCase();
+	const matches = loaded.filter(
+		(item) =>
+			(!onlyMuted || muted.has(item.id)) &&
+			item.name.toLowerCase().includes(query),
+	);
+	const title = name === "projects" ? "Projects" : "Workspaces";
+	return (
+		<PageSection aria-label={title}>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>{title}</SectionTitle>
+					<SectionDescription>{description}</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<Input
+					type="search"
+					className="min-w-0 flex-1"
+					aria-label={`Find ${name}`}
+					placeholder={`Find ${name}`}
+					value={search}
+					onChange={(event) => {
+						setSearch(event.target.value);
+						setLimit(INITIAL_ROWS);
+					}}
+				/>
+				<Button
+					ref={filter}
+					size="sm"
+					variant={onlyMuted ? "secondary" : "outline"}
+					aria-pressed={onlyMuted}
+					disabled={pages.isPending || (!!pages.error && !loaded.length)}
+					onClick={() => {
+						setOnlyMuted(!onlyMuted);
+						setLimit(INITIAL_ROWS);
+					}}
+				>
+					<BellSlash aria-hidden /> Muted
+					{(loaded.length > 0 || (!pages.isPending && !pages.error)) &&
+						` · ${loaded.filter((item) => muted.has(item.id)).length}`}
+				</Button>
+			</div>
+			{pages.hasNextPage && (
+				<Text tone="secondary" role="caption">
+					Search and muted count cover {loaded.length} loaded {name}.
+				</Text>
+			)}
+			{pages.isPending && <Text tone="secondary">Loading {name}…</Text>}
+			{matches.length > 0 ? (
+				<SettingsRows>
+					{matches.slice(0, limit).map((item) => (
+						<SettingsRow
+							key={item.id}
+							title={item.name}
+							icon={muted.has(item.id) ? BellSlash : Bell}
+						>
+							<Switch
+								aria-label={`Mute ${item.name}`}
+								checked={muted.has(item.id)}
+								aria-disabled={saving}
+								onCheckedChange={(checked) => {
+									if (saving) return;
+									if (onlyMuted && !checked)
+										restoring.current = document.activeElement;
+									onChange(item.id, checked);
+								}}
+							/>
+						</SettingsRow>
+					))}
+				</SettingsRows>
+			) : (
+				!pages.isPending &&
+				(!pages.error || loaded.length > 0) && (
+					<Text tone="secondary">
+						No {onlyMuted ? "muted " : ""}
+						{name}
+						{search.trim() ? " match your search" : ""}
+						{pages.hasNextPage ? " in the loaded list" : ""}.
+					</Text>
+				)
+			)}
+			{matches.length > limit && (
+				<Button
+					size="sm"
+					variant="outline"
+					onClick={() => setLimit(limit + 10)}
+				>
+					Show more {name} ({matches.length - limit})
+				</Button>
+			)}
+			{pages.error ? (
+				<LoadError
+					title={`${pages.isFetchNextPageError ? `More ${name}` : title} could not be loaded.`}
+					error={pages.error}
+					retrying={pages.isFetching}
+					onRetry={() =>
+						pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch()
+					}
+				/>
+			) : (
+				pages.hasNextPage && (
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={pages.isFetching}
+						loading={pages.isFetchingNextPage}
+						onClick={() => void pages.fetchNextPage()}
+					>
+						Load more {name}
+					</Button>
+				)
+			)}
+		</PageSection>
+	);
+}
 
 export function WebPushSettings() {
 	const cache = useQueryClient();
@@ -41,31 +214,49 @@ export function WebPushSettings() {
 		enabled: pushOn,
 	});
 	const projects = projectPages.data?.pages.flatMap((page) => page.data) ?? [];
-	const workspaces = useQuery(activeWorkspacesQueryOptions());
-	const [subscribed, setSubscribed] = useState(false);
+	const workspaces = useInfiniteQuery(
+		commandPaletteWorkspacesQueryOptions(100),
+	);
+	const [subscriptionState, setSubscriptionState] = useState<
+		"on" | "off" | "checking" | "unknown"
+	>("checking");
+	const [check, setCheck] = useState(0);
 	const supported =
 		"serviceWorker" in navigator &&
 		"PushManager" in window &&
 		"Notification" in window;
+	const deviceState = !supported
+		? "unsupported"
+		: Notification.permission === "denied"
+			? "blocked"
+			: subscriptionState;
 	useEffect(() => {
+		let current = true;
 		if (supported)
 			void navigator.serviceWorker
 				.getRegistration()
 				.then(async (registration) => {
-					setSubscribed(!!(await registration?.pushManager.getSubscription()));
+					const subscription =
+						await registration?.pushManager.getSubscription();
+					if (current) setSubscriptionState(subscription ? "on" : "off");
 				})
-				.catch(() => undefined);
-	}, [supported]);
+				.catch(() => {
+					if (current) setSubscriptionState("unknown");
+				});
+		return () => {
+			current = false;
+		};
+	}, [supported, check]);
 	const device = useMutation({
 		mutationFn: async () => {
-			if (subscribed) {
+			if (subscriptionState === "on") {
 				const registration = await navigator.serviceWorker.getRegistration();
 				const subscription = await registration?.pushManager.getSubscription();
 				if (subscription) {
 					await osApi.webPush.unsubscribe({ endpoint: subscription.endpoint });
 					await subscription.unsubscribe();
 				}
-				setSubscribed(false);
+				setSubscriptionState("off");
 				return;
 			}
 			// Called only by the person's click, including on installed iOS PWAs.
@@ -96,7 +287,7 @@ export function WebPushSettings() {
 				await subscription.unsubscribe();
 				throw new Error("Push is not configured for this installation.");
 			}
-			setSubscribed(true);
+			setSubscriptionState("on");
 		},
 	});
 	const test = useMutation({
@@ -108,9 +299,23 @@ export function WebPushSettings() {
 			mutedWorkspaceIds?: string[];
 			mutedWorkspaceUntil?: Record<string, string>;
 		}) => osApi.webPush.setPreferences(input),
-		onSuccess: () =>
-			cache.invalidateQueries({ queryKey: osQuery.webPush.getStatus.key() }),
+		onSuccess: (preferences, input) => {
+			cache.setQueryData(
+				osQuery.webPush.getStatus.queryOptions({ input: {} }).queryKey,
+				(old) => old && { ...old, preferences },
+			);
+			if (input.mutedWorkspaceIds)
+				return cache.invalidateQueries({
+					queryKey: osQuery.workspaceUnread.key(),
+				});
+		},
 	});
+	const preferences = status.data?.preferences;
+	function updateIds(ids: string[], id: string, checked: boolean) {
+		return checked
+			? [...new Set([...ids, id])]
+			: ids.filter((existing) => existing !== id);
+	}
 	return (
 		<>
 			<PageSection>
@@ -137,25 +342,39 @@ export function WebPushSettings() {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
+				{status.isPending && (
+					<Text tone="secondary">Loading notification settings…</Text>
+				)}
 				{pushOn && (
 					<SettingsRows>
 						<SettingsRow
+							icon={deviceState === "on" ? Bell : BellSlash}
 							title="This device"
-							description={
-								!supported
-									? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
-									: subscribed
-										? "Notifications are on for this browser."
-										: "Enable notifications for this browser or installed app."
-							}
+							description={deviceDescriptions[deviceState]}
 						>
-							<Button
-								disabled={!supported || device.isPending}
-								onClick={() => device.mutate()}
-								size="sm"
-							>
-								{subscribed ? "Disable notifications" : "Enable notifications"}
-							</Button>
+							{deviceState === "unknown" && (
+								<Button
+									size="sm"
+									onClick={() => {
+										setSubscriptionState("checking");
+										setCheck(check + 1);
+									}}
+								>
+									Try again
+								</Button>
+							)}
+							{(deviceState === "on" || deviceState === "off") && (
+								<Button
+									icon={deviceState === "on" ? <BellSlash /> : <Bell />}
+									disabled={device.isPending}
+									onClick={() => device.mutate()}
+									size="sm"
+								>
+									{deviceState === "on"
+										? "Disable notifications"
+										: "Enable notifications"}
+								</Button>
+							)}
 						</SettingsRow>
 						<SettingsRow
 							title="Test notification"
@@ -168,7 +387,7 @@ export function WebPushSettings() {
 							}
 						>
 							<Button
-								disabled={!subscribed || test.isPending}
+								disabled={deviceState !== "on" || test.isPending}
 								onClick={() => test.mutate()}
 								size="sm"
 							>
@@ -202,126 +421,51 @@ export function WebPushSettings() {
 					</Text>
 				)}
 			</PageSection>
-			{projectPages.isError && !projectPages.isFetchNextPageError && (
-				<LoadError
-					title="Projects could not be loaded."
-					error={projectPages.error}
-					onRetry={() => projectPages.refetch()}
-					retrying={projectPages.isFetching}
+			{preferences && pushOn && (
+				<MuteGroup
+					name="projects"
+					description="Turn off run updates for a project. Approval requests still arrive."
+					items={projects}
+					pages={projectPages}
+					saving={mute.isPending}
+					mutedIds={preferences.mutedProjectIds}
+					onChange={(id, checked) =>
+						mute.mutate({
+							mutedProjectIds: updateIds(
+								preferences.mutedProjectIds,
+								id,
+								checked,
+							),
+						})
+					}
 				/>
 			)}
-			{pushOn && projects.length > 0 && (
-				<PageSection>
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>Mute projects</SectionTitle>
-							<SectionDescription>
-								Turn off run updates for a project. Approval requests still
-								arrive.
-							</SectionDescription>
-						</SectionHeading>
-					</SectionHeader>
-					<SettingsRows>
-						{projects.map((project) => (
-							<SettingsRow key={project.id} title={project.name}>
-								<Switch
-									aria-label={`Mute ${project.name}`}
-									checked={
-										status.data?.preferences.mutedProjectIds.includes(
-											project.id,
-										) ?? false
-									}
-									disabled={!status.data || mute.isPending}
-									onCheckedChange={(checked) => {
-										const ids = status.data?.preferences.mutedProjectIds ?? [];
-										mute.mutate({
-											mutedProjectIds: checked
-												? [...new Set([...ids, project.id])]
-												: ids.filter((id) => id !== project.id),
-											mutedWorkspaceIds:
-												status.data?.preferences.mutedWorkspaceIds ?? [],
-										});
-									}}
-								/>
-							</SettingsRow>
-						))}
-					</SettingsRows>
-					{projectPages.isFetchNextPageError ? (
-						<LoadError
-							title="More projects could not be loaded."
-							error={projectPages.error}
-							onRetry={() => projectPages.fetchNextPage()}
-							retrying={projectPages.isFetching}
-						/>
-					) : (
-						projectPages.hasNextPage && (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={projectPages.isFetching}
-								loading={projectPages.isFetchingNextPage}
-								onClick={() => void projectPages.fetchNextPage()}
-							>
-								Show more projects
-							</Button>
-						)
-					)}
-				</PageSection>
-			)}
-			{workspaces.isError && (
-				<LoadError
-					title="Workspaces could not be loaded."
-					error={workspaces.error}
-					onRetry={() => workspaces.refetch()}
-					retrying={workspaces.isFetching}
+			{preferences && (
+				<MuteGroup
+					name="workspaces"
+					description={
+						pushOn
+							? "Turn off run updates and unread counts for a workspace. Approval requests still arrive."
+							: "Turn off unread counts for a workspace. Approval requests still show."
+					}
+					items={workspaces.data?.pages.flatMap((page) => page.items) ?? []}
+					pages={workspaces}
+					saving={mute.isPending}
+					mutedIds={preferences.mutedWorkspaceIds ?? []}
+					onChange={(id, checked) => {
+						const until = { ...preferences.mutedWorkspaceUntil };
+						delete until[id];
+						mute.mutate({
+							mutedProjectIds: preferences.mutedProjectIds,
+							mutedWorkspaceIds: updateIds(
+								preferences.mutedWorkspaceIds ?? [],
+								id,
+								checked,
+							),
+							mutedWorkspaceUntil: until,
+						});
+					}}
 				/>
-			)}
-			{(workspaces.data?.items.length ?? 0) > 0 && (
-				<PageSection>
-					<SectionHeader>
-						<SectionHeading>
-							<SectionTitle>Mute workspaces</SectionTitle>
-							<SectionDescription>
-								{pushOn
-									? "Turn off run updates and unread counts for a workspace. Approval requests still arrive."
-									: "Turn off unread counts for a workspace. Approval requests still show."}
-							</SectionDescription>
-						</SectionHeading>
-					</SectionHeader>
-					<SettingsRows>
-						{(workspaces.data?.items ?? []).map((workspace) => (
-							<SettingsRow key={workspace.id} title={workspace.name}>
-								<Switch
-									aria-label={`Mute ${workspace.name}`}
-									checked={
-										status.data?.preferences.mutedWorkspaceIds?.includes(
-											workspace.id,
-										) ?? false
-									}
-									disabled={!status.data || mute.isPending}
-									onCheckedChange={(checked) => {
-										const ids =
-											status.data?.preferences.mutedWorkspaceIds ?? [];
-										mute.mutate({
-											mutedProjectIds:
-												status.data?.preferences.mutedProjectIds ?? [],
-											mutedWorkspaceIds: checked
-												? [...new Set([...ids, workspace.id])]
-												: ids.filter((id) => id !== workspace.id),
-											// The switch mutes with no end; a timed mute set from
-											// the workspace's own menu ends with it.
-											mutedWorkspaceUntil: Object.fromEntries(
-												Object.entries(
-													status.data?.preferences.mutedWorkspaceUntil ?? {},
-												).filter(([id]) => id !== workspace.id),
-											),
-										});
-									}}
-								/>
-							</SettingsRow>
-						))}
-					</SettingsRows>
-				</PageSection>
 			)}
 			{mute.error && (
 				<Text role="label" tone="error">
