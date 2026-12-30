@@ -13,7 +13,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { queryDb } from "./workspace-request-context";
+import { outputMetadataActivity, queryDb } from "./workspace-request-context";
 import {
 	OS_OUTPUT_NOT_FOUND_MESSAGE,
 	requireOutput,
@@ -66,6 +66,7 @@ export const outputsSetFolder = authorOs.outputs.setFolder.handler(
 				outputId: output.id,
 			},
 			{ folderPath: input.folderPath },
+			{ activity: outputMetadataActivity(context) },
 		);
 		if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
 		return { output: mapOsOutputRow(row) };
@@ -109,7 +110,12 @@ async function setOutputFolders(
 				);
 				const { rows, moving } = await getWorkspaceOutputRuntime().outputQuery(
 					{ organizationId, workspaceId },
-					{ op: "setFolders", outputIds: files, folderPath },
+					{
+						op: "setFolders",
+						outputIds: files,
+						folderPath,
+						activity: outputMetadataActivity(context),
+					},
 				);
 				const changed = new Set(rows.map((row) => row.id));
 				const inTransfer = new Set(moving);

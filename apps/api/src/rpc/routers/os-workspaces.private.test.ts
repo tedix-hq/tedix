@@ -1007,6 +1007,40 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	);
 	await publishAction(env, team.id, "missing-artifact", "missing-revision");
 	await publishAction(env, team.id, "recorded-hold");
+	await env.engine.exec(
+		"UPDATE organization_members SET name = 'Kai Rivera' WHERE id = 'm-kai'",
+	);
+	await publishWorkspaceAction(db, {
+		...scope,
+		kind: "run",
+		id: teamOutput.id,
+		revision: 1,
+		actor: { kind: "user", id: OTHER },
+		changeRecordId: "folder-move",
+		at: "2026-11-08T10:00:02Z",
+		summary: {
+			title: "Team notes",
+			action: {
+				resource: "outputs",
+				operation: "setFolder",
+				outcome: "applied",
+				surface: "output_metadata",
+				revisionId: teamOutput.currentRevisionId!,
+				folderPath: "Handbook/Safety",
+			},
+		},
+	});
+	const readAsOwner = () =>
+		member(env, OWNER).workspaces.activity({ workspaceId: team.id, limit: 50 });
+	expect(
+		(await readAsOwner()).items.find(
+			({ changeRecordId }) => changeRecordId === "folder-move",
+		),
+	).toMatchObject({
+		actorName: "Kai Rivera",
+		title: "Team notes",
+		action: { folderPath: "Handbook/Safety" },
+	});
 	for (const workspace of [team, privateWorkspace]) {
 		await publishWorkspaceAction(db, {
 			organizationId: "org-1",
@@ -1072,6 +1106,9 @@ it("filters recorded workspace activity on the server and preserves safe action 
 	expect(restricted).not.toContain("team-action");
 	expect(restricted).not.toContain(teamOutput.id);
 	expect(restricted).toContain("recorded-hold");
+	expect(
+		(await readAsOwner()).items.map((item) => item.changeRecordId),
+	).not.toContain("folder-move");
 });
 
 it("rejects malformed activity cursors", async () => {

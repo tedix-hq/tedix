@@ -2,6 +2,7 @@ import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	Archive,
 	ArrowCounterClockwise,
+	ArrowRight,
 	ChatCircleText,
 	Code,
 	Eye,
@@ -34,7 +35,6 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import {
 	canvasOutputsQueryOptions,
-	workspaceCollaboratorsQueryOptions,
 	workspacePresenceQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
@@ -56,6 +56,7 @@ const ACTIVITY_ICONS = {
 	created: FilePlus,
 	changed: PencilSimple,
 	renamed: TextAa,
+	moved: ArrowRight,
 	archived: Archive,
 	restored: ArrowCounterClockwise,
 	details: SlidersHorizontal,
@@ -167,27 +168,9 @@ export function WorkspaceActivity({ workspaceId }: { workspaceId: string }) {
 		retry: false,
 	});
 	const viewerId = viewer.data?.userId ?? null;
-	// Names of the other people are one read, made only when one of them acted.
-	const people = useQuery({
-		...workspaceCollaboratorsQueryOptions(workspaceId),
-		staleTime: 60_000,
-		retry: false,
-		enabled: items.some(
-			(item) =>
-				item.workspaceId === workspaceId &&
-				item.actor.kind === "user" &&
-				item.actor.id !== viewerId,
-		),
-	});
 	const entries = workspaceActivityEntries(items, workspaceId, {
 		viewerId,
 		tedis,
-		people: Object.fromEntries(
-			(people.data?.collaborators ?? []).flatMap((person) => {
-				const name = person.name ?? person.email;
-				return name ? [[person.userId, name]] : [];
-			}),
-		),
 		files: Object.fromEntries(
 			(files.data?.items ?? []).map((file) => [file.id, file.title]),
 		),
@@ -295,7 +278,7 @@ function ActivityLine({
 					) : (
 						title
 					)}
-					{entry.tail}
+					{sanitizeUntrustedText(entry.tail)}
 				</Text>
 				{entry.automaticRun ? (
 					<WorkspaceAppTriggers

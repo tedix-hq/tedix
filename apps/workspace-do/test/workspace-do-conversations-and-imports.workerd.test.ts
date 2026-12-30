@@ -2035,8 +2035,9 @@ test("retains each metadata operation while publication is unavailable", async (
 	const metadataScope = await newWorkspaceScope();
 	const ws = workspace(metadataScope);
 	await seedOutputs(ws, metadataScope);
+	const activity = { actor: { kind: "user" as const, id: "person-1" } };
 	for (const patch of [
-		{ title: "Private rename secret-marker" },
+		{ title: "Crew notes.md" },
 		{ status: "archived" as const },
 		{ status: "active" as const },
 	]) {
@@ -2046,17 +2047,25 @@ test("retains each metadata operation while publication is unavailable", async (
 				op: "update",
 				outputId: "out-doc",
 				patch,
+				activity,
 			}),
 		).toBeDefined();
 	}
+	await ws.failEventProjection(metadataScope, "before");
+	await ws.outputQuery(metadataScope, {
+		op: "setFolders",
+		outputIds: ["out-doc"],
+		folderPath: "Handbook/Safety",
+		activity,
+	});
 	const source = { source: "events" as const };
 	expect(await ws.reconcileActivity(metadataScope, source)).toMatchObject({
-		checked: 3,
+		checked: 4,
 		coverage: "recorded_workspace_events",
 	});
 	expect(
 		(await ws.reconcileActivity(metadataScope, source)).missing,
-	).toHaveLength(3);
+	).toHaveLength(4);
 	await ws.retryProjections(metadataScope);
 	expect((await ws.reconcileActivity(metadataScope, source)).missing).toEqual(
 		[],
@@ -2066,21 +2075,33 @@ test("retains each metadata operation while publication is unavailable", async (
 		"SELECT actor_kind, actor_id, summary FROM workspace_feed_ledger WHERE workspace_id = ? AND kind = 'run' ORDER BY seq",
 		metadataScope.workspaceId,
 	).all<{ actor_kind: string; actor_id: string; summary: string }>();
-	expect(projected.results).toHaveLength(3);
 	expect(
-		projected.results.map((row) => JSON.parse(row.summary).action.operation),
-	).toEqual(["update_metadata", "archive", "restore"]);
-	for (const row of projected.results) {
-		expect(row).toMatchObject({
-			actor_kind: "service",
-			actor_id: "workspace_object",
-		});
-		expect(JSON.parse(row.summary).action).toMatchObject({
-			outcome: "applied",
-			revisionId: "rev-doc",
-		});
-	}
-	expect(JSON.stringify(projected.results)).not.toContain("secret-marker");
+		projected.results.map(({ actor_kind, actor_id, summary }) => ({
+			actor: [actor_kind, actor_id],
+			action: JSON.parse(summary).action,
+		})),
+	).toEqual(
+		[
+			{ operation: "rename" },
+			{ operation: "archive" },
+			{ operation: "restore" },
+			{ operation: "setFolder", folderPath: "Handbook/Safety" },
+		].map((action) => ({
+			actor: ["user", "person-1"],
+			action: {
+				resource: "outputs",
+				surface: "output_metadata",
+				outcome: "applied",
+				revisionId: "rev-doc",
+				...action,
+			},
+		})),
+	);
+	const saves = await fixtureSql(
+		"SELECT id FROM workspace_activity WHERE workspace_id = ? AND kind = 'output' AND entity_id = 'out-doc'",
+		metadataScope.workspaceId,
+	).all();
+	expect(saves.results).toHaveLength(1);
 	expect(
 		await ws.outputQuery(metadataScope, {
 			op: "update",
@@ -2088,7 +2109,7 @@ test("retains each metadata operation while publication is unavailable", async (
 			patch: { title: "Absent" },
 		}),
 	).toBeUndefined();
-	expect((await ws.reconcileActivity(metadataScope, source)).checked).toBe(3);
+	expect((await ws.reconcileActivity(metadataScope, source)).checked).toBe(4);
 });
 
 test("moves a workspace chat with its history, tedi and created outputs after a lost transfer reply", async () => {

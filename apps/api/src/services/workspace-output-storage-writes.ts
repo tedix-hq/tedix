@@ -4,7 +4,10 @@ import type {
 	ExpectedActiveOutput,
 	UpdateOsOutputPatch,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
-import type { OutputTransferResult } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import type {
+	OutputMetadataActivity,
+	OutputTransferResult,
+} from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration-merge";
 import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
@@ -158,27 +161,28 @@ export async function createOutputRevisionRow(
 }
 
 export async function updateOsOutput(
-	...args: [
-		db: DbQueryClient,
-		params: OutputScope,
-		patch: UpdateOsOutputPatch,
-		expectedActive?: ExpectedActiveOutput,
-	]
+	db: DbQueryClient,
+	params: OutputScope,
+	patch: UpdateOsOutputPatch,
+	options?: {
+		activity: OutputMetadataActivity;
+		expectedActive?: ExpectedActiveOutput;
+	},
 ) {
 	const store = getWorkspaceOutputRuntime();
 	const scope = await readWorkspaceOutputLocation(
-		args[0],
-		args[1].organizationId,
-		args[1].outputId,
+		db,
+		params.organizationId,
+		params.outputId,
 	);
 	if (!scope) throw new Error("Workspace output location is missing");
-	if (args[1].workspaceId && args[1].workspaceId !== scope.workspaceId)
+	if (params.workspaceId && params.workspaceId !== scope.workspaceId)
 		return undefined;
 	return store.outputQuery(scope, {
 		op: "update",
-		outputId: args[1].outputId,
-		patch: args[2],
-		...(args[3] && { expectedActive: args[3] }),
+		outputId: params.outputId,
+		patch,
+		...options,
 	});
 }
 

@@ -17,6 +17,7 @@ import {
 	listWorkspaceOutputIndexRevisionAccess,
 	type WorkspaceActivityCursor,
 } from "@tedix/db/queries/workspace-feed/read";
+import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import type { WorkspaceActivityRow } from "@tedix/db/schema/workspace-feed";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
@@ -178,6 +179,8 @@ async function visibleWorkspaceActivity(
 		if (!summary) continue;
 		if (row.kind !== "output" && !(row.kind === "run" && summary.action))
 			continue;
+		const outputMetadata = summary.action?.surface === "output_metadata";
+		if (outputMetadata && !revisionId) continue;
 		const item = mapWorkspaceActivityRow(row);
 		if (summary.action) {
 			item.action = summary.action;
@@ -197,7 +200,8 @@ async function visibleWorkspaceActivity(
 			if (
 				!revision ||
 				revision.workspaceId !== row.workspaceId ||
-				(row.kind === "output" && revision.outputId !== row.entityId)
+				((row.kind === "output" || outputMetadata) &&
+					revision.outputId !== row.entityId)
 			)
 				continue;
 			const current = currents.get(revision.outputId);
@@ -209,6 +213,7 @@ async function visibleWorkspaceActivity(
 			if (allowed === null) return { items, examined };
 			if (!allowed) continue;
 			item.artifact = { outputId: revision.outputId, revisionId };
+			if (outputMetadata) item.title = summary.title ?? null;
 		}
 		items.push(item);
 	}
@@ -259,6 +264,23 @@ const activity = readOs.workspaces.activity
 			if (!more || visible.examined < batch.length || items.length > 0) break;
 			if (!last) break;
 			cursor = { occurredAt: last.occurredAt, seq: last.seq, id: last.id };
+		}
+		const people = await getMembersByAnyUserId(
+			queryDb(context),
+			organizationId,
+			[
+				...new Set(
+					items.flatMap(({ actor }) =>
+						actor.kind === "user" ? [actor.id] : [],
+					),
+				),
+			],
+		);
+		for (const item of items) {
+			if (item.actor.kind !== "user") continue;
+			const person = people.get(item.actor.id);
+			const name = person?.name?.trim() || person?.email;
+			if (name) item.actorName = name;
 		}
 		return {
 			items,

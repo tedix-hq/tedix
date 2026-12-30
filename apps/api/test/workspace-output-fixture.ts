@@ -236,6 +236,8 @@ export function workspaceOutputFixture(
 			});
 			if (query.op === "revise")
 				await runtime.refreshOutputProjection(scope, query.params.outputId);
+			if (query.op === "update")
+				await runtime.refreshOutputProjection(scope, query.outputId);
 			return result;
 		},
 		refreshOutputProjection: async (scope, outputId) => {

@@ -23,7 +23,11 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { queryDb, resolveCreator } from "./workspace-request-context";
+import {
+	outputMetadataActivity,
+	queryDb,
+	resolveCreator,
+} from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { applyOutputBatch } from "./os-output-batch";
 import { listFolderArchiveFiles } from "./os-output-folders";
@@ -33,8 +37,8 @@ const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 const authorOs = authed.use(AUTHZ.osAuthor);
 
-/** Publish a metadata-only change (rename, move, archive, restore) for the current revision. */
-async function publishOutputMetadataChange(
+/** Publish the destination entry for a transfer between workspaces. */
+async function publishOutputTransfer(
 	context: BaseContext,
 	row: OsOutputRow,
 ): Promise<void> {
@@ -45,8 +49,6 @@ async function publishOutputMetadataChange(
 		{ limit: 1 },
 	);
 	if (!current) return;
-	// The file's own change time: the workspace store publishes the same change
-	// at that moment, and the activity list shows the two as one line.
 	await publishWorkspaceChangeSafely(
 		{ db, queue: context.env.AUTOMATION_EVENTS },
 		outputMetadataChange(row, current, resolveCreator(context), row.updatedAt),
@@ -65,9 +67,9 @@ export const outputsRename = authorOs.outputs.rename.handler(
 				outputId: output.id,
 			},
 			{ title: input.title },
+			{ activity: outputMetadataActivity(context) },
 		);
 		if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
-		await publishOutputMetadataChange(context, row);
 		return { output: mapOsOutputRow(row) };
 	},
 );
@@ -145,7 +147,7 @@ async function moveOutput(
 	}
 	if (!moved.ok) throw moveRefusal(moved.reason);
 	const row = moved.output;
-	await publishOutputMetadataChange(context, row);
+	await publishOutputTransfer(context, row);
 	// Editor bindings are per workspace; the target needs its own.
 	await attachOutputEditor(context, row);
 	return {
@@ -232,7 +234,7 @@ async function setOutputArchived(
 			outputId: output.id,
 		},
 		{ status: archived ? "archived" : "active" },
-		expectedActive,
+		{ expectedActive, activity: outputMetadataActivity(context) },
 	);
 	if (!row) {
 		if (expectedActive)
@@ -243,6 +245,5 @@ async function setOutputArchived(
 		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
 	}
 	await setOutputEditorArchived(context, row, archived);
-	await publishOutputMetadataChange(context, row);
 	return { output: mapOsOutputRow(row) };
 }

@@ -2,6 +2,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	executeOutputQuery,
 	type DocumentTransfer,
+	type OutputMetadataActivity,
 	type OutputQuery,
 	type OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
@@ -133,7 +134,12 @@ export function createWorkspaceOutputQuery(host: Host) {
 							operation.folderPath,
 						);
 						for (const row of rows)
-							recordMetadataActivity(scope, row, "update_metadata");
+							recordMetadataActivity(
+								scope,
+								row,
+								operation.activity ? "setFolder" : "update_metadata",
+								operation.activity,
+							);
 						return rows;
 					},
 				)) as OutputQueryResult<K>;
@@ -192,16 +198,23 @@ export function createWorkspaceOutputQuery(host: Host) {
 				);
 				if (operation.op === "update" && result) {
 					const row = result as OutputQueryResult<"update">;
-					if (row)
+					if (row) {
+						const { patch, activity } = operation;
 						recordMetadataActivity(
 							scope,
 							row,
-							operation.patch.status === "archived"
+							patch.status === "archived"
 								? "archive"
-								: operation.patch.status === "active"
+								: patch.status === "active"
 									? "restore"
-									: "update_metadata",
+									: activity && patch.folderPath !== undefined
+										? "setFolder"
+										: activity && patch.title !== undefined
+											? "rename"
+											: "update_metadata",
+							activity,
 						);
+					}
 				}
 				return result as OutputQueryResult<K>;
 			};
@@ -238,25 +251,33 @@ export function createWorkspaceOutputQuery(host: Host) {
 	function recordMetadataActivity(
 		scope: WorkspaceScope,
 		row: OsOutputRow,
-		operation: "archive" | "restore" | "update_metadata",
+		operation:
+			| "archive"
+			| "restore"
+			| "rename"
+			| "setFolder"
+			| "update_metadata",
+		activity: OutputMetadataActivity | undefined,
 	) {
 		if (!row.currentRevisionId) return;
-		// This RPC carries no requesting actor; attribute execution to the service.
 		host.activityRecords.append({
 			...scope,
 			kind: "run",
 			id: row.id,
 			revision: 1,
-			actor: { kind: "service", id: "workspace_object" },
+			actor: activity?.actor ?? { kind: "service", id: "workspace_object" },
 			changeRecordId: crypto.randomUUID(),
 			at: row.updatedAt,
 			summary: {
+				...(activity ? { title: row.title } : {}),
 				action: {
 					resource: "outputs",
 					operation,
 					outcome: "applied",
-					surface: "workspace_object",
+					surface: activity ? "output_metadata" : "workspace_object",
 					revisionId: row.currentRevisionId,
+					...(activity?.traceId ? { traceId: activity.traceId } : {}),
+					...(operation === "setFolder" ? { folderPath: row.folderPath } : {}),
 				},
 			},
 		});

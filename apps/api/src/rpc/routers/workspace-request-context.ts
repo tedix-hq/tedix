@@ -16,10 +16,12 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
  * The domain persists four kinds; API-key and M2M principals are machine
  * automation and are recorded as `service` with their credential id.
  */
-export function resolveCreator(context: BaseContext): {
-	kind: OsCreatedByKind;
-	id: string;
-} {
+function accountablePrincipal(context: BaseContext):
+	| {
+			kind: OsCreatedByKind;
+			id: string;
+	  }
+	| undefined {
 	if (context.browserAgentSeat) {
 		return { kind: "external_agent", id: context.browserAgentSeat.userId };
 	}
@@ -50,10 +52,27 @@ export function resolveCreator(context: BaseContext): {
 	) {
 		return { kind: "external_agent", id: homeAgent };
 	}
+}
+
+export function resolveCreator(context: BaseContext) {
+	const actor = accountablePrincipal(context);
+	if (actor) return actor;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
 		"No accountable principal for a Tedix OS workspace write",
 	);
+}
+
+export function outputMetadataActivity(context: BaseContext) {
+	return {
+		actor: accountablePrincipal(context) ?? {
+			kind: "service" as const,
+			id: "workspace_object",
+		},
+		...(context.workspaceAgentTurnId
+			? { traceId: context.workspaceAgentTurnId }
+			: {}),
+	};
 }
 
 /** A skill run id is a UUID; a skill id is a UUID or a slug. */

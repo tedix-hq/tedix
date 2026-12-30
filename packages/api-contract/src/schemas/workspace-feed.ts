@@ -10,6 +10,7 @@
  */
 
 import * as z from "zod";
+import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "../utils/os-output-limits";
 
 export const WORKSPACE_CHANGE_MESSAGE_KIND = "workspace_change" as const;
 
@@ -39,7 +40,12 @@ export const WorkspaceActionSchema = z.strictObject({
 		"denied",
 		"needs_approval",
 	]),
-	surface: z.literal("workspace_object"),
+	surface: z.enum(["workspace_object", "output_metadata"]),
+	folderPath: z
+		.string()
+		.max(OS_OUTPUT_FOLDER_PATH_MAX_LENGTH)
+		.nullable()
+		.optional(),
 	automaticRun: z
 		.strictObject({
 			gadgetId: z.string().uuid(),
@@ -158,6 +164,7 @@ export const WorkspaceActivityItemSchema = z.object({
 	entityId: z.string(),
 	revision: z.number().int(),
 	actor: WorkspaceChangeActorSchema,
+	actorName: z.string().optional(),
 	changeRecordId: z.string(),
 	title: z.string().nullable(),
 	summary: z.string().nullable(),

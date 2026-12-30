@@ -38,6 +38,7 @@ const DEEDS = {
 		file: true,
 		group: "details",
 	},
+	moved: { past: "moved", base: "move", file: true },
 	archived: {
 		past: "archived",
 		base: "archive",
@@ -129,6 +130,8 @@ function actionDeed(resource: string, operation: string): DeedName | null {
 		if (operation === "create") return "created";
 		if (operation === "archive") return "archived";
 		if (operation === "restore") return "restored";
+		if (operation === "rename") return "renamed";
+		if (operation === "setFolder") return "moved";
 		if (operation === "update_metadata") return "details";
 		if (operation === "read" || operation === "get") return "read";
 		if (operation === "list") return "listedFiles";
@@ -168,7 +171,6 @@ export type WorkspaceActivityEntry = {
 export type WorkspaceActivityNames = {
 	/** The signed-in person's id; their own entries read "You". */
 	viewerId?: string | null;
-	people?: Record<string, string>;
 	tedis?: Record<string, string>;
 	/** File titles by file id, for entries that carry none. */
 	files?: Record<string, string>;
@@ -179,7 +181,13 @@ export type WorkspaceActivityNames = {
  * message it was answering; the sentence still has to say the agent did it.
  */
 function byWorkspaceAgent(item: WorkspaceActivityItem): boolean {
-	return item.kind === "run" && item.action?.surface === "workspace_object";
+	return (
+		item.kind === "run" &&
+		item.actor.kind !== "service" &&
+		(item.action?.surface === "workspace_object" ||
+			(item.action?.surface === "output_metadata" &&
+				Boolean(item.action.traceId)))
+	);
 }
 
 function actorName(
@@ -193,7 +201,7 @@ function actorName(
 			: "The agent";
 	if (actor.kind === "user") {
 		if (names.viewerId && actor.id === names.viewerId) return "You";
-		return names.people?.[actor.id] ?? "Someone";
+		return item.actorName ?? "Someone";
 	}
 	if (actor.kind === "tedi") return names.tedis?.[actor.id] ?? "An agent";
 	if (actor.kind === "external_agent") return "The agent";
@@ -286,6 +294,10 @@ export function workspaceActivityEntries(
 			});
 		const spec: Deed = DEEDS[deed];
 		const title = outputId ? (item.title ?? titles[outputId] ?? null) : null;
+		const wording = sentence(actorName(item, names), spec, outcome);
+		const folder = item.action?.folderPath;
+		if (deed === "moved" && folder !== undefined)
+			wording.tail = ` to ${folder ?? "the workspace root"}${wording.tail}`;
 		drafts.push({
 			id: item.id,
 			...(outcome === "applied" && item.action?.automaticRun
@@ -293,7 +305,7 @@ export function workspaceActivityEntries(
 				: {}),
 			at: item.occurredAt,
 			deed,
-			...sentence(actorName(item, names), spec, outcome),
+			...wording,
 			file: spec.file
 				? {
 						title: title ?? "a file",
@@ -312,14 +324,21 @@ export function workspaceActivityEntries(
 		const group = (DEEDS[draft.deed] as Deed).group;
 		const revisionId = draft.item.artifact?.revisionId;
 		const twin =
-			group && revisionId && draft.outcome === "applied"
+			group &&
+			revisionId &&
+			draft.outcome === "applied" &&
+			draft.item.action?.surface !== "output_metadata"
 				? merged.findIndex(
 						(other) =>
 							other.outcome === "applied" &&
+							other.item.action?.surface !== "output_metadata" &&
 							other.item.kind !== draft.item.kind &&
 							other.item.artifact?.revisionId === revisionId &&
 							(DEEDS[other.deed] as Deed).group === group &&
-							Math.abs(Date.parse(other.at) - Date.parse(draft.at)) < 60_000,
+							(group === "details" || group === "archived"
+								? Date.parse(other.at) === Date.parse(draft.at)
+								: Math.abs(Date.parse(other.at) - Date.parse(draft.at)) <
+									60_000),
 					)
 				: -1;
 		const other = merged[twin];
@@ -332,7 +351,7 @@ export function workspaceActivityEntries(
 		// The agent's own record says who really made the change. The store's
 		// unsigned note of a rename or archive does not: a person's line wins.
 		const agentRecord = (entry: (typeof drafts)[number]) =>
-			byWorkspaceAgent(entry.item) && named(entry);
+			byWorkspaceAgent(entry.item);
 		const keep = agentRecord(draft)
 			? draft
 			: agentRecord(other) || named(other) || !named(draft)

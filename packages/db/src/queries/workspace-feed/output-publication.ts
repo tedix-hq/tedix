@@ -83,7 +83,12 @@ export async function publishOutputProjection(
 			createdBy: { kind: output.createdByKind, id: output.createdById },
 			createdAt: output.createdAt,
 			note: revision.note,
-			continuesBurst: options.continuesBurst,
+			// Metadata writes record their own activity. Refreshing the index
+			// for an already indexed revision is not another save by its author.
+			continuesBurst:
+				(current?.revisionId === revision.id &&
+					current.workspaceId === output.workspaceId) ||
+				options.continuesBurst,
 			// A later rename or other update can publish the same revision again.
 			...(revision.suggestionsOnly &&
 				(current?.revisionId !== revision.id || options.historical) && {

@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
 import { installLiveQueryUpdates } from "@/lib/live-changes";
 import { WorkspaceActivity } from "./workspace-activity";
+import { workspaceActivityEntries } from "./workspace-activity-entries";
 
 const { activity, server } = vi.hoisted(() => {
 	const queued: string[] = [];
@@ -39,7 +40,6 @@ vi.mock("@/lib/api", () => ({
 		},
 		osCollaborators: {
 			presence: async () => ({ userId: "viewer" }),
-			list: async () => ({ collaborators: [] }),
 		},
 		tedis: { list: async () => ({ data: [] }) },
 		workAgentSessions: { attention: vi.fn() },
@@ -71,6 +71,61 @@ function fileCreated(seq: number): WorkspaceActivityItem {
 		artifact: { outputId: `file-${seq}`, revisionId: `revision-${seq}` },
 	};
 }
+
+it("names the member for each file operation and only credits the agent for its own move", () => {
+	const file = fileCreated(1);
+	const actor = { kind: "user" as const, id: "member" };
+	const row = (
+		seq: number,
+		operation: string,
+		folderPath?: string | null,
+		traceId?: string,
+	): WorkspaceActivityItem => ({
+		...file,
+		id: `activity-${seq}`,
+		seq,
+		kind: "run",
+		actor,
+		actorName: "Kai Rivera",
+		title: "contract.docx",
+		action: {
+			resource: "outputs",
+			operation,
+			outcome: "applied",
+			surface: "output_metadata",
+			revisionId: file.changeRecordId,
+			folderPath,
+			traceId,
+		},
+	});
+	const legacy = row(6, "update_metadata");
+	const entries = workspaceActivityEntries(
+		[
+			{
+				...legacy,
+				actor: { kind: "service", id: "workspace_object" },
+				action: { ...legacy.action!, surface: "workspace_object" },
+			},
+			row(5, "setFolder", null, "turn-1"),
+			row(4, "restore"),
+			row(3, "archive"),
+			row(2, "setFolder", "Handbook/Safety"),
+			row(1, "rename"),
+		],
+		workspaceId,
+		{ viewerId: "owner" },
+	);
+	expect(
+		entries.map(({ lead, file, tail }) => `${lead} ${file?.title}${tail}`),
+	).toEqual([
+		"Someone changed the details of contract.docx",
+		"The agent moved contract.docx to the workspace root",
+		"Kai Rivera restored contract.docx",
+		"Kai Rivera archived contract.docx",
+		"Kai Rivera moved contract.docx to Handbook/Safety",
+		"Kai Rivera renamed contract.docx",
+	]);
+});
 
 it("reads only the newest page again on a pushed notice and keeps older activity in order", async () => {
 	const page = (items: number[], next: string | null) => ({

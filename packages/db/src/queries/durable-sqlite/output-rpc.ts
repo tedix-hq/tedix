@@ -4,6 +4,7 @@ import {
 	type ResourceQueryResult,
 } from "./workspace-resource-rpc";
 import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration-merge";
+import type { WorkspaceChangeActor } from "@tedix/api-contract/schemas/workspace-feed";
 import type { OsWorkspaceScopeParams } from "../os-workspaces/workspaces";
 import type {
 	NewOsOutputRow,
@@ -60,6 +61,12 @@ export interface DocumentTransferRuntime {
 	): Promise<void>;
 }
 
+export type OutputMetadataActivity = {
+	actor: WorkspaceChangeActor;
+	/** The agent turn on whose behalf the API applied the write. */
+	traceId?: string;
+};
+
 export interface OutputQueryInputs {
 	resources: { query: ResourceQuery };
 	purge: unknown;
@@ -103,8 +110,13 @@ export interface OutputQueryInputs {
 		outputId: string;
 		patch: outputs.UpdateOsOutputPatch;
 		expectedActive?: outputs.ExpectedActiveOutput;
+		activity?: OutputMetadataActivity;
 	};
-	setFolders: { outputIds: string[]; folderPath: string | null };
+	setFolders: {
+		outputIds: string[];
+		folderPath: string | null;
+		activity?: OutputMetadataActivity;
+	};
 	delete: { outputId: string };
 	folders: unknown;
 	renameFolder: { from: string; to: string };
