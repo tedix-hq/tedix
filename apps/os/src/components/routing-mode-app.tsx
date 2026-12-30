@@ -76,6 +76,7 @@ export function RoutingModeApp() {
 								busy={change.isPending}
 								onChange={(input) => change.mutate(input)}
 							/>
+							<RunnerPolicyPanel canEdit={data.canEdit} section="pacing" />
 							<RoutingProfilePanel />
 							<PinsSection
 								data={data}

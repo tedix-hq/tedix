@@ -20,6 +20,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { ClefAndFallbackSection } from "@/components/runner-clef-fallback";
 import { WorkModelPinsSection } from "@/components/runner-model-pins";
 import { PolicyHistorySection } from "@/components/runner-policy-history";
+import { SubscriptionPacing } from "@/components/subscription-pacing";
 import { SupervisionDefaultsSection } from "@/components/runner-supervision-defaults";
 import {
 	CellEditorDialog,
@@ -56,7 +57,7 @@ export function RunnerPolicyPanel({
 	section,
 }: {
 	canEdit: boolean;
-	section: "rules" | "history";
+	section: "rules" | "history" | "pacing";
 }) {
 	const queryClient = useQueryClient();
 	const authority = useOsOperationalContext().data?.authority;
@@ -85,7 +86,10 @@ export function RunnerPolicyPanel({
 		].map(({ workItemId }) => workItemId),
 	);
 	const pinnedWork = useQueries({
-		queries: [...pinnedWorkIds].map(workItemDetailQueryOptions),
+		queries:
+			section === "pacing"
+				? []
+				: [...pinnedWorkIds].map(workItemDetailQueryOptions),
 	});
 	const workTitles = new Map<string, string>();
 	for (const query of pinnedWork) {
@@ -200,6 +204,24 @@ export function RunnerPolicyPanel({
 			{ onSuccess: onSaved },
 		);
 	};
+
+	if (section === "pacing") {
+		return (
+			<SubscriptionPacing
+				canEdit={canEdit}
+				policy={activePolicy}
+				revision={expectedRevision}
+				pace={providers.find(({ id }) => id === "codex")?.pace}
+				busy={saveMutation.isPending}
+				conflict={isRevisionConflict(saveMutation.error)}
+				failed={saveMutation.isError}
+				reset={saveMutation.reset}
+				save={(policy, summary, onSaved) =>
+					commitPolicy(policy, { summary }, onSaved)
+				}
+			/>
+		);
+	}
 
 	return (
 		<ListLayout
