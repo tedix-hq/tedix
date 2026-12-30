@@ -198,7 +198,14 @@ function keys(name: string) {
 		space: "Space",
 		tab: "Tab",
 		escape: "Escape",
-		delete: "Delete",
+		esc: "Escape",
+		delete: "Backspace",
+		forwarddelete: "Delete",
+		del: "Delete",
+		home: "Home",
+		end: "End",
+		pageup: "PageUp",
+		pagedown: "PageDown",
 		backspace: "Backspace",
 		up: "ArrowUp",
 		left: "ArrowLeft",
@@ -208,7 +215,7 @@ function keys(name: string) {
 	return name
 		.toLowerCase()
 		.split("+")
-		.map((k) => names[k] ?? k)
+		.map((k) => (/^f[0-9]+$/.test(k) ? k.toUpperCase() : (names[k] ?? k)))
 		.join("+");
 }
 async function apply(
@@ -244,7 +251,7 @@ async function apply(
 				return await keyboard.insertText(a.text);
 			case "scroll":
 				await mouse.move(x, y);
-				return await mouse.wheel(0, a.x2);
+				return await mouse.wheel(a.x2, a.y2);
 			case "hold":
 				if (a.text) return await keyboard.press(keys(a.text), { delay: a.x2 });
 				await mouse.move(x, y);

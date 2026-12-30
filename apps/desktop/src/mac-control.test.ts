@@ -27,6 +27,13 @@ test("reject actions outside the display and text that could submit a form or di
 		text: "",
 	};
 	expect(parseAction(base)).toEqual(base);
+	const press = (text: string) =>
+		parseAction({ ...base, action: "press", text });
+	expect(press("ArrowDown")?.text).toBe("down");
+	expect(press("shift+ArrowLeft")?.text).toBe("shift+left");
+	expect(press("aewira")).toBeUndefined();
+	expect(press("cmd+send")).toBeUndefined();
+	expect(press("cmd+[")?.text).toBe("cmd+[");
 	expect(parseAction({ ...base, x2: 1000 })).toBeUndefined();
 	for (const text of ["Allow", "Don’t Allow", "Nicht erlauben"])
 		expect(parseAction({ ...base, action: "click", text })).toBeUndefined();

@@ -44,12 +44,12 @@ export const usesKeys = (a: Pick<Action, "action" | "text">) =>
 	a.action === "press" ||
 	a.action === "type" ||
 	(a.action === "hold" && !!a.text);
+const modifiersOnly =
+	/^(?:cmd|command|option|alt|shift|ctrl|control)(?:\+(?:cmd|command|option|alt|shift|ctrl|control)){0,3}$/i;
+
 /** Keys that stay down during a click or a drag. Other words there are a label. */
 export const heldKeys = (a: Pick<Action, "action" | "text">) =>
-	/click$|^drag$/.test(a.action) &&
-	/^(?:cmd|command|option|alt|shift|ctrl|control)(?:\+(?:cmd|command|option|alt|shift|ctrl|control)){0,3}$/i.test(
-		a.text,
-	)
+	/click$|^drag$/.test(a.action) && modifiersOnly.test(a.text)
 		? a.text.toLowerCase()
 		: "";
 export function parseAction(value: unknown): Action | undefined {
@@ -87,14 +87,22 @@ export function parseAction(value: unknown): Action | undefined {
 		!/^[\p{L}\p{N}][\p{L}\p{N} .&()-]{0,80}$/u.test(text)
 	)
 		return;
-	if (
-		(action === "press" || (action === "hold" && text)) &&
-		text !== "cmd+[" &&
-		!/^(?:(?:cmd|command|option|alt|shift|ctrl|control)\+){0,4}[a-z0-9.,/=;'-]+$/i.test(
-			text,
+	if (action === "press" || (action === "hold" && text)) {
+		// Browser-style arrow names and Quartz name the same physical key.
+		// Reject unsupported words before a review or any follow-up is queued.
+		const key = text
+			.toLowerCase()
+			.replace(/(^|\+)arrow(?=up$|down$|left$|right$)/, "$1");
+		if (
+			key !== "cmd+[" &&
+			!/^(?:(?:cmd|command|option|alt|shift|ctrl|control)\+){0,4}(?:[a-z0-9.,/=;'-]|f(?:[1-9]|1[0-2])|return|enter|space|tab|delete|backspace|escape|esc|home|end|pageup|pagedown|forwarddelete|del|left|right|up|down)$/.test(
+				key,
+			) &&
+			!(action === "hold" && modifiersOnly.test(key))
 		)
-	)
-		return;
+			return;
+		return { action, x, y, x2, y2, text: key };
+	}
 	if (action === "type" && !text) return;
 	return { action, x, y, x2, y2, text };
 }
