@@ -235,7 +235,14 @@ export function NeedsYouCard({
 												{sanitizeUntrustedText(row.title)}
 											</Text>
 											{row.type === "proposed" && row.proposalSummary && (
-												<Text as="span" role="caption" tone="secondary">
+												<Text
+													as="span"
+													role="caption"
+													tone="secondary"
+													className={
+														prioritize ? "max-sm:line-clamp-2" : undefined
+													}
+												>
 													{row.proposalSummary}
 												</Text>
 											)}
