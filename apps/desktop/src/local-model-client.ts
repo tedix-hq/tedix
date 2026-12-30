@@ -47,7 +47,12 @@ function ollamaCloudModel(id: string): boolean {
 
 async function requestLocalModel(
 	server: LocalModelServer,
-	path: "/v1/models" | "/api/tags" | "/api/chat" | "/v1/chat/completions",
+	path:
+		| "/v1/models"
+		| "/api/tags"
+		| "/api/pull"
+		| "/api/chat"
+		| "/v1/chat/completions",
 	init: RequestInit,
 	transport: LocalFetch,
 ) {
@@ -114,6 +119,66 @@ export async function listLocalModels(
 			),
 		),
 	].sort();
+}
+
+/** Reads pictures, is small enough for most Macs and points precisely. */
+export const SCREEN_MODEL = {
+	id: "qwen3-vl:4b-instruct",
+	name: "Qwen3-VL 4B",
+	bytes: 3_337_225_651,
+};
+
+/** Downloads `SCREEN_MODEL` with Ollama. Ending `signal` ends the download. */
+export async function downloadScreenModel(
+	port: number,
+	/** From 0 to 1. */
+	progress: (part: number) => void,
+	signal: AbortSignal,
+	transport: LocalFetch = fetch,
+): Promise<void> {
+	const response = await requestLocalModel(
+		{ provider: "ollama", port },
+		"/api/pull",
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ model: SCREEN_MODEL.id }),
+			signal,
+		},
+		transport,
+	);
+	const completed = new Map<string, number>();
+	let shown = -1;
+	let done = false;
+	const read = (line: string) => {
+		if (!line.trim()) return;
+		const news = JSON.parse(line) as {
+			status?: unknown;
+			error?: unknown;
+			digest?: unknown;
+			completed?: unknown;
+		};
+		if (news.error) throw new Error(String(news.error).slice(0, 200));
+		if (news.status === "success") done = true;
+		if (typeof news.digest !== "string" || typeof news.completed !== "number")
+			return;
+		completed.set(news.digest, news.completed);
+		const bytes = [...completed.values()].reduce((sum, one) => sum + one, 0);
+		const part =
+			Math.floor(Math.min(1, bytes / SCREEN_MODEL.bytes) * 100) / 100;
+		if (part > shown) progress((shown = part));
+	};
+	const decoder = new TextDecoder();
+	let rest = "";
+	for await (const chunk of response.body ?? []) {
+		rest += decoder.decode(chunk, { stream: true });
+		const lines = rest.split("\n");
+		rest = lines.pop()!;
+		for (const line of lines) read(line);
+	}
+	read(rest);
+	signal.throwIfAborted();
+	if (!done) throw new Error("Ollama ended before the download was complete.");
 }
 
 /** Stream a reply from a model server on this Mac. */

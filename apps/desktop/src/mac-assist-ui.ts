@@ -31,6 +31,12 @@ declare const macVoice: {
 	done: () => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
+	findModels: () => Promise<{ models: string[]; offer?: ModelOffer }>;
+	getOllama: () => Promise<void>;
+	/** "done", "cancelled" or what went wrong. */
+	download: () => Promise<string | undefined>;
+	cancelDownload: () => Promise<void>;
+	downloading: (cb: (part: number) => void) => void;
 	/** The person clicked or typed while a step is being pointed at. */
 	acted: (cb: () => void) => void;
 	notice: (cb: (text: string) => void) => void;
@@ -67,6 +73,7 @@ declare const macVoice: {
 		cloud: boolean;
 		needsSignIn: boolean;
 		models: string[];
+		offer?: ModelOffer;
 		resource: string;
 		model: string;
 		teach: boolean;
@@ -95,6 +102,13 @@ declare const macVoice: {
 	end: (message: string) => Promise<void>;
 	stop: () => void;
 };
+
+/** No model on this Mac reads pictures. Who could download one? */
+export interface ModelOffer {
+	from: "ollama" | "lmstudio" | "nobody";
+	name: string;
+	size: string;
+}
 
 const setup = document.getElementById("setup")!;
 const label = document.getElementById("label")!;
@@ -236,8 +250,68 @@ const home = document.getElementById("home")!;
 const hint = document.getElementById("hint")!;
 const customize = document.querySelector<HTMLButtonElement>("#customize")!;
 const save = document.querySelector<HTMLButtonElement>("#save")!;
-const NO_MODEL =
-	"No model here can read your screen. Start Ollama or LM Studio with one, such as qwen3-vl:4b-instruct, and reopen Control Mac.";
+const offerBox = document.getElementById("offer")!;
+const offerText = document.getElementById("offerText")!;
+const offerButton = document.querySelector<HTMLButtonElement>("#offerGo")!;
+const offerBar = document.querySelector<HTMLProgressElement>("#offerBar")!;
+let downloading = false;
+/** Says how to get a model that reads pictures while there is none. */
+function offerModel(offer?: ModelOffer) {
+	offerBox.hidden = !offer;
+	offerBar.hidden = true;
+	if (!offer) return;
+	const { from, name, size } = offer;
+	offerText.textContent = {
+		ollama: `No model here can read your screen yet. ${name} can. The download is ${size}.`,
+		lmstudio: `No model here can read your screen yet. In LM Studio, search for ${name} and download it, then come back.`,
+		nobody: `To work without internet, Control Mac needs Ollama, a free app that runs models on your Mac. Install and open it, then come back to download ${name} (${size}).`,
+	}[from];
+	offerButton.hidden = from === "lmstudio";
+	offerButton.textContent = from === "ollama" ? "Download" : "Get Ollama";
+	offerButton.onclick = () =>
+		from === "ollama" ? void download(offer) : void macVoice.getOllama();
+}
+async function download(offer: ModelOffer) {
+	downloading = true;
+	offerBar.value = 0;
+	offerBar.hidden = false;
+	offerText.textContent = `Downloading ${offer.name} · 0 % of ${offer.size}. Keep Control Mac open.`;
+	offerButton.textContent = "Cancel";
+	offerButton.onclick = () => void macVoice.cancelDownload();
+	const result = await macVoice.download().catch(() => "Try again.");
+	downloading = false;
+	offerModel(offer);
+	if (result === "cancelled") return;
+	if (result !== "done") {
+		offerText.textContent = `The download did not finish. ${result ?? "Try again."}`;
+		return;
+	}
+	await findModels();
+	hint.textContent = model.value ? `${offer.name} is ready.` : "";
+}
+macVoice.downloading((part) => {
+	if (!downloading) return;
+	offerBar.value = part;
+	offerText.textContent = offerText.textContent!.replace(
+		/\d+ %/,
+		`${Math.round(part * 100)} %`,
+	);
+});
+/** Looks again after the person installed an app or a model. */
+async function findModels() {
+	const { models, offer } = await macVoice.findModels();
+	offerModel(offer);
+	if (!models.length) return;
+	for (const id of models)
+		if (![...model.options].some((one) => one.value === id))
+			model.add(new Option(id, id));
+	model.value ||= models[0]!;
+	hint.textContent = "";
+	await access(false);
+}
+addEventListener("focus", () => {
+	if (!offerBox.hidden && !downloading) void findModels().catch(() => {});
+});
 function configure() {
 	void macVoice.settings(true);
 	home.hidden =
@@ -969,8 +1043,10 @@ async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
 	if (!cloud && !model.value && !resource.value.trim()) {
 		configure();
-		hint.textContent = NO_MODEL;
-		hint.scrollIntoView();
+		if (offerBox.hidden)
+			hint.textContent =
+				"No model here can read your screen. Open Control Mac in Tedix to get one.";
+		(offerBox.hidden ? hint : offerBox).scrollIntoView({ block: "nearest" });
 		return;
 	}
 	customize.disabled = true;
@@ -1440,6 +1516,9 @@ void macVoice.options().then((options) => {
 	document.getElementById("routineSettings")!.hidden = !!options.task;
 	customize.disabled = false;
 	for (const id of options.models) model.add(new Option(id, id));
+	// Nothing to get for a chosen service, or while another program waits.
+	if (!options.model && !options.resource && !options.task)
+		offerModel(options.offer);
 	if (options.model) {
 		if (!options.models.includes(options.model))
 			model.add(new Option("Offline · " + options.model, options.model));

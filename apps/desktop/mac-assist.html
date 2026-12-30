@@ -175,6 +175,13 @@
 				font-size: 13px;
 				color: var(--subtle);
 			}
+			#offer {
+				margin-bottom: 12px;
+			}
+			#offerBar {
+				width: 100%;
+				margin-bottom: 8px;
+			}
 			#status {
 				margin-bottom: 0;
 			}
@@ -470,6 +477,11 @@
 				<select id="model" aria-label="Model">
 					<option value="">Azure · GPT-6.3 Astra</option>
 				</select>
+				<div id="offer" hidden>
+					<p id="offerText" role="status"></p>
+					<progress id="offerBar" aria-label="Download" hidden></progress>
+					<button id="offerGo">Download</button>
+				</div>
 				<div id="azure">
 					<label for="resource">Azure resource name</label>
 					<input

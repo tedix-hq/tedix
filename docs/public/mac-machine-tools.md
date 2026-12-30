@@ -122,10 +122,12 @@ Choose **Open in Tedix** to see it. Codex and other coding apps need a connected
 computer that runs them. Ask “What is it doing?” or say “Stop the job” at any
 time. The job continues when you close Control Mac.
 
-To work without internet, choose **On This Mac** in Tedix and start Ollama or
-LM Studio with a model that reads pictures, such as `qwen3-vl:4b-instruct`.
-Control Mac lists the models that can do this and picks one if you have not
-chosen another service. On recent versions of macOS, speech is recognized on
+To work without internet, choose **On This Mac** in Tedix and open Ollama or
+LM Studio. Control Mac needs a model that reads pictures. It lists the ones you
+have and picks one if you have not chosen another service. If you have none,
+**Settings** offers one with its size: choose **Download** and keep Control Mac
+open until it is ready. This works with Ollama. In LM Studio, download the model
+there. On recent versions of macOS, speech is recognized on
 your Mac and your words appear while you talk. The language has to be
 downloaded once. On other Macs, run whisper.cpp's `whisper-server` with a
 downloaded speech model on 127.0.0.1 port 8081. Tedix does not switch to Azure

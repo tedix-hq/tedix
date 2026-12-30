@@ -48,6 +48,12 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			),
 		acted: (callback: () => void) =>
 			ipcRenderer.on("mac-assist:acted", () => callback()),
+		findModels: () => ipcRenderer.invoke("mac-assist:findModels"),
+		getOllama: () => ipcRenderer.invoke("mac-assist:getOllama"),
+		download: () => ipcRenderer.invoke("mac-assist:download"),
+		cancelDownload: () => ipcRenderer.invoke("mac-assist:cancelDownload"),
+		downloading: (callback: (part: number) => void) =>
+			ipcRenderer.on("mac-assist:downloading", (_, part) => callback(part)),
 		notice: (callback: (message: string) => void) =>
 			ipcRenderer.on("mac-assist:notice", (_, message) => callback(message)),
 		told: (callback: (news: { text: string; job?: string }) => void) =>

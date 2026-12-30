@@ -1,6 +1,7 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import type { Area } from "./mac-show";
+import type { ModelOffer } from "./mac-assist-ui";
 import { watchQuestion, watchRequest } from "./mac-watch";
 import { offerLanguage } from "./mac-language";
 import {
@@ -21,6 +22,7 @@ import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
 import { discoverLocalModels } from "./local-model-scan";
+import { downloadScreenModel, SCREEN_MODEL } from "./local-model-client";
 import { randomUUID } from "node:crypto";
 import {
 	macInput,
@@ -1107,13 +1109,13 @@ export function createMacAssist(
 			if (!job) autoRoutine = config.routine;
 			return true;
 		});
-		handle("options", async () => {
-			const saved = await readFile(preferences, "utf8")
-				.then((text) => JSON.parse(text))
-				.catch(() => null);
-			if (typeof saved?.resource === "string" && saved.resource)
-				resourceName = saved.resource;
-			const servers = cloud ? [] : await discoverLocalModels().catch(() => []);
+		/** The models to choose from, or how to get the first one. */
+		async function findModels(): Promise<{
+			models: string[];
+			offer?: ModelOffer;
+		}> {
+			if (cloud) return { models: [] };
+			const servers = await discoverLocalModels().catch(() => []);
 			// Only models that can read the picture of the screen.
 			const seeing = await Promise.all(
 				servers.flatMap(({ port, provider, label, ids }) =>
@@ -1128,8 +1130,61 @@ export function createMacAssist(
 					})),
 				),
 			);
+			models.clear();
 			for (const { name, server, sees } of seeing)
 				if (sees) models.set(name, server);
+			if (models.size) return { models: [...models.keys()] };
+			const running = (provider: string) =>
+				servers.find((one) => one.provider === provider && one.reachable);
+			ollamaPort = running("ollama")?.port;
+			return {
+				models: [],
+				offer: {
+					from: ollamaPort
+						? "ollama"
+						: running("lmstudio")
+							? "lmstudio"
+							: "nobody",
+					name: SCREEN_MODEL.name,
+					size: `${(SCREEN_MODEL.bytes / 1e9).toFixed(1)} GB`,
+				},
+			};
+		}
+		let ollamaPort: number | undefined;
+		let download: AbortController | undefined;
+		handle("findModels", findModels);
+		handle("getOllama", () =>
+			shell.openExternal("https://ollama.com/download"),
+		);
+		handle("cancelDownload", () => download?.abort());
+		// Only the person's click starts this. Closing Control Mac ends it.
+		handle("download", async () => {
+			if (cloud || job || !ollamaPort || download) return;
+			const own = (download = new AbortController());
+			try {
+				await downloadScreenModel(
+					ollamaPort,
+					(part) => {
+						if (!contents.isDestroyed())
+							contents.send("mac-assist:downloading", part);
+					},
+					AbortSignal.any([own.signal, controller.signal]),
+				);
+				return "done";
+			} catch (error) {
+				if (own.signal.aborted) return "cancelled";
+				return error instanceof Error ? error.message : "Unknown error";
+			} finally {
+				download = undefined;
+			}
+		});
+		handle("options", async () => {
+			const saved = await readFile(preferences, "utf8")
+				.then((text) => JSON.parse(text))
+				.catch(() => null);
+			if (typeof saved?.resource === "string" && saved.resource)
+				resourceName = saved.resource;
+			const found = await findModels();
 			const chosen =
 				typeof saved?.model === "string"
 					? saved.model
@@ -1155,7 +1210,7 @@ export function createMacAssist(
 				teach: saved?.teach === true,
 				speak: saved?.speak === true,
 				routine: autoRoutine,
-				models: [...models.keys()],
+				...found,
 			};
 		});
 		handle("end", (message) => {

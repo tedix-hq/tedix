@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { listLocalModels, streamLocalModelReply } from "./local-model-client";
+import {
+	downloadScreenModel,
+	listLocalModels,
+	SCREEN_MODEL,
+	streamLocalModelReply,
+} from "./local-model-client";
 import { ollamaMemoryNotice } from "./local-model-memory";
 
 test("discovers Ollama models on loopback and excludes cloud entries", async () => {
@@ -193,4 +198,42 @@ test("warns about an Ollama model this Mac is too small for, without loading it"
 	running = [{ name: "qwen3:4b-instruct", size: 41_600_000_000 }];
 	expect(await notice(64)).toContain("is using about 39 GB");
 	expect([...asked].sort()).toEqual(["/api/ps", "/api/show", "/api/tags"]);
+});
+
+test("downloads the screen model, and an early end is no success", async () => {
+	const seen: number[] = [];
+	const pull = (lines: object[]) =>
+		downloadScreenModel(
+			11438,
+			(part) => seen.push(part),
+			new AbortController().signal,
+			async (url, init) => {
+				expect(url).toBe("http://127.0.0.1:11438/api/pull");
+				expect(JSON.parse(String(init.body)).model).toBe(SCREEN_MODEL.id);
+				const text = lines.map((line) => JSON.stringify(line)).join("\n");
+				// Lines arrive in pieces.
+				return new Response(
+					new ReadableStream({
+						start(stream) {
+							for (let i = 0; i < text.length; i += 7)
+								stream.enqueue(new TextEncoder().encode(text.slice(i, i + 7)));
+							stream.close();
+						},
+					}),
+				);
+			},
+		);
+	const half = { digest: "a", completed: SCREEN_MODEL.bytes / 2 };
+	const rest = { digest: "b", completed: SCREEN_MODEL.bytes / 2 };
+	await pull([
+		{ status: "pulling manifest" },
+		half,
+		rest,
+		{ status: "success" },
+	]);
+	expect(seen).toEqual([0.5, 1]);
+	await expect(pull([half])).rejects.toThrow("before the download");
+	await expect(pull([half, { error: "no space left" }])).rejects.toThrow(
+		"no space left",
+	);
 });
