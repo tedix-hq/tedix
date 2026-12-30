@@ -19,6 +19,7 @@ import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import {
+	canvasOutputLibraryQueryOptions,
 	commandPaletteOutputLibraryQueryOptions,
 	commandPaletteWorkspaceAppsQueryOptions,
 	commandPaletteWorkspaceOutputsQueryOptions,
@@ -109,11 +110,13 @@ export function useCommandPaletteSources({
 			: [];
 	});
 	const outputs = useQuery({
-		...commandPaletteOutputLibraryQueryOptions(
-			PALETTE_LIST_LIMIT,
-			searchingFiles ? lookupText : undefined,
-		),
-		enabled: open && (!currentWorkspaceId || searchingFiles),
+		...(currentWorkspaceId && !searchingFiles
+			? canvasOutputLibraryQueryOptions(currentWorkspaceId)
+			: commandPaletteOutputLibraryQueryOptions(
+					PALETTE_LIST_LIMIT,
+					searchingFiles ? lookupText : undefined,
+				)),
+		enabled: open && (!currentWorkspaceId || !commandsOnly),
 		staleTime: searchingFiles ? 0 : 30_000,
 	});
 	const sharesReceived = useQuery({

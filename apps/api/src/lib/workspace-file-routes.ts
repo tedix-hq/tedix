@@ -10,8 +10,8 @@ import {
 	getFile,
 	readAgentRunWorkspaceFile,
 } from "../rpc/routers/os-workspace-files";
+import { readWorkspaceFileManifest } from "./workspace-file-manifest";
 import {
-	readWorkspaceFileManifest,
 	verifyWorkspaceFileSignature,
 	workspaceFileMimeMatches,
 	workspaceFilePartSize,

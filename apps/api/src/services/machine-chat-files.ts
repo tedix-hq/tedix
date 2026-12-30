@@ -21,7 +21,7 @@ import {
 	signKernelWsTokenPayload,
 	verifySignedTokenPayload,
 } from "../kernel/ws-token";
-import { readWorkspaceFileManifest } from "../lib/workspace-files";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import { readQueuedMachineCall } from "./organization-machine";
 
 const TICKET_SCOPE = "machine:chat-file";

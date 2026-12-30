@@ -5,9 +5,9 @@ import {
 	workspaceFileReadAction,
 	workspaceMediaTypeFromFilename,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { readWorkspaceFileManifest } from "../../lib/workspace-file-manifest";
 import {
 	readPublishedWorkspaceFile,
-	readWorkspaceFileManifest,
 	workspaceFileMimeMatches,
 	workspaceFileSignature,
 } from "../../lib/workspace-files";

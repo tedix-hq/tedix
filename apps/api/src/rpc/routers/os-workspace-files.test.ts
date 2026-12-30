@@ -46,8 +46,8 @@ import {
 	uploadWorkspaceFilePart as uploadPart,
 	serveWorkspaceFile as serveFile,
 } from "../../lib/workspace-file-routes";
+import { readWorkspaceFileManifest } from "../../lib/workspace-file-manifest";
 import {
-	readWorkspaceFileManifest,
 	storeWorkspaceFilePart,
 	streamWorkspaceFile,
 	workspaceFileSignature,
@@ -603,6 +603,7 @@ describe("workspace file uploads", () => {
 		const f = await fixture();
 		const priorBindings = {
 			AI: workerEnv.AI,
+			R2_BUCKET: workerEnv.R2_BUCKET,
 			SKILL_ARTIFACTS: workerEnv.SKILL_ARTIFACTS,
 		};
 		onTestFinished(() => {
@@ -618,15 +619,16 @@ describe("workspace file uploads", () => {
 		Object.assign(f.env, { AI: ai });
 		Object.assign(workerEnv, {
 			AI: ai,
+			R2_BUCKET: f.env.R2_BUCKET,
 			SKILL_ARTIFACTS: f.env.SKILL_ARTIFACTS,
 		});
 		const upload = async (body: string, versionOfOutputId?: string) => {
 			const bytes = ascii(body);
 			const { ticket, receipts } = await f.upload(
 				bytes.length,
-				"application/pdf",
+				versionOfOutputId ? "text/markdown" : "application/pdf",
 				bytes,
-				"rules.pdf",
+				versionOfOutputId ? "updated.md" : "rules.pdf",
 				undefined,
 				undefined,
 				versionOfOutputId,
@@ -636,7 +638,7 @@ describe("workspace file uploads", () => {
 		const originalText = "The original edition includes security guidelines.";
 		const latestText = "The latest edition includes a travel policy.";
 		const original = `%PDF-1.7\n${originalText}\n%%EOF`;
-		const latest = `%PDF-1.7\n${latestText}\n%%EOF`;
+		const latest = `# Policies\n${latestText}`;
 		const first = await upload(original);
 		const outputId = first.resourceId;
 		await f.confirm({ ...first, document: true, folderPath: "Policies" });
@@ -713,13 +715,13 @@ describe("workspace file uploads", () => {
 			currentRevision: { content: { file: { resourceId: second.resourceId } } },
 		});
 		expect(await readShare()).toBe(latest);
+		const output = { id: outputId, title: "rules.pdf", folderPath: "Policies" };
 		await expect
-			.poll(async () =>
-				(await os.library({ search: latestText })).items.map(
-					({ output }) => output.id,
-				),
-			)
-			.toEqual([outputId]);
+			.poll(async () => (await os.library({ search: latestText })).items)
+			.toMatchObject([{ output, fileKind: "markdown" }]);
+		expect((await os.library({ workspaceId: W })).items).toMatchObject([
+			{ output, fileKind: "markdown" },
+		]);
 		expect((await os.library({ search: originalText })).items).toEqual([]);
 		const earlier = (await os.history({ outputId, revision: 1 })).revisions[0]!;
 		expect(earlier.content).toMatchObject({
@@ -747,12 +749,8 @@ describe("workspace file uploads", () => {
 		await f.confirm(second);
 		expect(await readShare()).toBe(original);
 		await expect
-			.poll(async () =>
-				(await os.library({ search: originalText })).items.map(
-					({ output }) => output.id,
-				),
-			)
-			.toEqual([outputId]);
+			.poll(async () => (await os.library({ search: originalText })).items)
+			.toMatchObject([{ output, fileKind: "pdf" }]);
 		expect((await os.library({ search: latestText })).items).toEqual([]);
 		expect(
 			(await os.history({ outputId })).revisions.map(

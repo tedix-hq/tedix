@@ -9,8 +9,8 @@ import {
 	WorkspaceGenerateImageSchema,
 	WorkspaceSaveImageSchema,
 } from "@tedix/api-contract/schemas/workspace-image";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import {
-	readWorkspaceFileManifest,
 	storeWorkspaceFilePart,
 	workspaceFileMimeMatches,
 } from "../lib/workspace-files";

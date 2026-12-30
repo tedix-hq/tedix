@@ -31,6 +31,8 @@ import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
+import { env } from "cloudflare:workers";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import { getWorkspaceOutputRuntime } from "./workspace-output-storage-runtime";
 
 export function mapOsOutputRow(row: OsOutputRow): OsOutput {
@@ -136,6 +138,31 @@ function uploadedFileKind(file: WorkspaceOutputLibraryRow["uploadedFile"]) {
 	}
 }
 
+async function versionFileKind(
+	output: OsOutputRow,
+	original: WorkspaceOutputLibraryRow["uploadedFile"],
+	read: () => Promise<OsOutputRevision>,
+) {
+	// A restore creates a new revision pointing to an earlier upload.
+	const { content } = await read();
+	if (
+		content.kind !== "document" ||
+		!content.file ||
+		content.file.workspaceId !== output.workspaceId
+	)
+		return;
+	const { workspaceId, resourceId } = content.file;
+	if (resourceId === output.id) return uploadedFileKind(original);
+	const file = await readWorkspaceFileManifest(
+		env,
+		output.organizationId,
+		workspaceId,
+		resourceId,
+	);
+	if (file?.versionOfOutputId === output.id)
+		return workspaceUploadKind(file.mimeType, file.filename);
+}
+
 /** Fill a revision's index on its first authorized search, including pre-index files. */
 async function indexVisibleCells(
 	db: DbQueryClient,
@@ -195,6 +222,7 @@ export async function buildOsOutputLibrary(
 	makers?: OsOutputMaker[];
 }> {
 	const items: OsOutputLibraryItem[] = [];
+	const versionReads: (() => Promise<void>)[] = [];
 	const access = {
 		organizationId: params.organizationId,
 		viewer: params.viewer,
@@ -229,8 +257,7 @@ export async function buildOsOutputLibrary(
 				);
 				if (!cellLocation && !hasWords(output.title, params.search)) continue;
 			}
-			const fileKind = canRead ? uploadedFileKind(row.uploadedFile) : undefined;
-			items.push({
+			const item: OsOutputLibraryItem = {
 				...(canRead && row.match ? { match: row.match } : {}),
 				...(cellLocation ? { cellLocation } : {}),
 				output: { ...output, currentRevisionId: revision.id },
@@ -255,17 +282,30 @@ export async function buildOsOutputLibrary(
 						? ("mine" as const)
 						: ("organization" as const),
 				...(row.publicLink ? { publicLink: true as const } : {}),
-				...(fileKind ? { fileKind } : {}),
-				...(isWorkspaceFileMediaKind(fileKind)
-					? { fileMediaKind: fileKind }
-					: {}),
 				preview: !canRead
 					? ({
 							kind: "unavailable",
 							reason: "source_access_unavailable",
 						} as const)
 					: ({ kind: "metadata" } as const),
-			});
+			};
+			if (canRead && row.uploadedFile && items.length < params.limit) {
+				const setKind = (kind: OsOutputLibraryItem["fileKind"]) => {
+					if (kind) item.fileKind = kind;
+					if (isWorkspaceFileMediaKind(kind)) item.fileMediaKind = kind;
+				};
+				if (revision.revision === 1)
+					setKind(uploadedFileKind(row.uploadedFile));
+				else
+					versionReads.push(async () => {
+						setKind(
+							await versionFileKind(output, row.uploadedFile, () =>
+								params.readRevision(output, revision),
+							),
+						);
+					});
+			}
+			items.push(item);
 			if (items.length > params.limit) break;
 		}
 		if (items.length > params.limit || indexed.length < pageSize) break;
@@ -278,6 +318,12 @@ export async function buildOsOutputLibrary(
 	} while (true);
 	const truncated = items.length > params.limit;
 	if (truncated) items.pop();
+	for (let start = 0; start < versionReads.length; start += 8) {
+		// A missing revision body must not hide unrelated files.
+		await Promise.allSettled(
+			versionReads.slice(start, start + 8).map((read) => read()),
+		);
+	}
 
 	// The index has already applied workspace visibility. Read current paths
 	// only for the returned files, without republishing existing index rows.

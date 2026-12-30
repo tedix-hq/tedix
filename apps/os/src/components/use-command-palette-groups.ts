@@ -169,6 +169,7 @@ export function useCommandPaletteGroups({
 		);
 		const uploads = workspaceUploadedFiles(
 			workspaceResources.data?.items ?? [],
+			outputs.data?.items,
 		);
 		const workspaceOutputCommands: PaletteCommand[] = currentWorkspaceId
 			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(

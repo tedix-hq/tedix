@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/queries/workspace-feed/output-body-search";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { readWorkspaceFileManifest } from "../lib/workspace-files";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import { readSearchText, searchableFileText } from "./os-workspace-file-text";
 
 /** What undo needs. It names a file and a hash, never the file's text. */

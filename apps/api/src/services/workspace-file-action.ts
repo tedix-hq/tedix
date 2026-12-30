@@ -14,7 +14,7 @@ import {
 	OS_WORKSPACE_ICON_CONTENT_TYPES,
 	OS_WORKSPACE_ICON_MAX_BYTES,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import { readWorkspaceFileManifest } from "../lib/workspace-files";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createContext } from "../rpc/context";

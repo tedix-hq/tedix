@@ -14,10 +14,8 @@ import {
 	workspaceFileTextFormat,
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
-import {
-	readWorkspaceFileManifest,
-	storeWorkspaceFileText,
-} from "../../lib/workspace-files";
+import { readWorkspaceFileManifest } from "../../lib/workspace-file-manifest";
+import { storeWorkspaceFileText } from "../../lib/workspace-files";
 import type { BaseContext } from "../orpc";
 import { readFileText } from "../../services/os-workspace-file-text";
 import {

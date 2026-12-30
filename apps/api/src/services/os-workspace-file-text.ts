@@ -14,9 +14,9 @@ import {
 import { indexCurrentOutputBody } from "@tedix/db/queries/workspace-feed/output-body-search";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import {
 	readWorkspaceFileContent,
-	readWorkspaceFileManifest,
 	storeWorkspaceFileText,
 	type PdfToMarkdown,
 } from "../lib/workspace-files";
