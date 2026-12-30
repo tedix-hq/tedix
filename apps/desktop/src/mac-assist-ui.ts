@@ -1117,26 +1117,29 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 }
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
-	const taskId = crypto.randomUUID();
-	const guard = macGuard();
-	// A program that asks cannot be shown anything.
-	const show = teach.checked || (!agent && asksToBeShown(task));
-	let shown = "";
-	let repeats = 0;
-	let waits = 0;
-	let invalid = 0;
-	/** The last step changed nothing that can be seen. */
-	let useless = false;
-	/** What a checkbox says since it was clicked in the last step. */
-	let switched = "";
-	let refused = 0;
-	const frames = (activeFrames = screenFrames());
-	const moving = motion(frames);
-	/** What the model asked to keep an eye on. */
-	let kept: { what: string; follow: Follow } | undefined;
-	/** Something was done, and what in the picture is ours. */
-	let acted: Reaction | undefined;
+	let moving: ReturnType<typeof motion> | undefined;
+	// Include setup so a failed screen observation cannot reject the task
+	// queue and end an otherwise healthy voice session.
 	try {
+		const taskId = crypto.randomUUID();
+		const guard = macGuard();
+		// A program that asks cannot be shown anything.
+		const show = teach.checked || (!agent && asksToBeShown(task));
+		let shown = "";
+		let repeats = 0;
+		let waits = 0;
+		let invalid = 0;
+		/** The last step changed nothing that can be seen. */
+		let useless = false;
+		/** What a checkbox says since it was clicked in the last step. */
+		let switched = "";
+		let refused = 0;
+		const frames = (activeFrames = screenFrames());
+		/** What the model asked to keep an eye on. */
+		let kept: { what: string; follow: Follow } | undefined;
+		/** Something was done, and what in the picture is ours. */
+		let acted: Reaction | undefined;
+		moving = motion(frames);
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
 			label.textContent = "Working…";
@@ -1379,7 +1382,7 @@ async function execute(task: string, version: number, history: string[]) {
 			: "Task cancelled.";
 	} finally {
 		activeFrames = undefined;
-		moving.stop();
+		moving?.stop();
 		await macVoice.done().catch(() => {});
 	}
 }
@@ -1747,7 +1750,7 @@ async function share(task?: string) {
 						return;
 					}
 					if (words && macCommand(words, { apps: [] })?.type === "stop") {
-						finish();
+						finish(goal ? "Sharing stopped by voice command." : undefined);
 						return;
 					}
 					// "Done" says that the step was done, and is no new task.
@@ -1911,9 +1914,14 @@ async function share(task?: string) {
 	}
 }
 
-document.querySelector("#stop")!.addEventListener("click", () => finish());
+document
+	.querySelector("#stop")!
+	.addEventListener("click", () =>
+		finish(goal ? "Sharing stopped with the Stop button." : undefined),
+	);
 document.addEventListener("keydown", (event) => {
-	if (event.key === "Escape") finish();
+	if (event.key === "Escape")
+		finish(goal ? "Sharing stopped with Escape." : undefined);
 });
 revise.onclick = () => {
 	void interrupt();

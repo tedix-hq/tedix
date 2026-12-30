@@ -80,7 +80,7 @@ const APP_NAMES: Record<string, string> = {
 const NEVER_OPEN = /terminal|iterm|keychain|schlüsselbund|passwords|tedix/i;
 
 const STOP =
-	/^(?:stop|stop it|stop now|stop that|cancel|cancel that|stopp|halt|hör auf|abbrechen|abbruch|anhalten)$/;
+	/^(?:stop|stop it|stop now|stop that|stop sharing|end (?:the )?session|cancel|cancel that|stopp|halt|hör auf|abbrechen|abbruch|anhalten)$/;
 const BACK = /^(?:go back|back|geh zurück|gehe zurück|zurück)$/;
 const UNDO =
 	/^(?:undo|undo that|undo it|rückgängig|rückgängig machen|mach das rückgängig|mache das rückgängig)$/;

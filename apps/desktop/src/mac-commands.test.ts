@@ -98,6 +98,8 @@ describe("short spoken Mac commands", () => {
 			["Undo that", "undo"],
 			["Mach das rückgängig", "undo"],
 			["Stop, stop, stop!", "stop"],
+			["Please stop sharing.", "stop"],
+			["End the session", "stop"],
 			["Stopp", "stop"],
 		];
 		expect(said.map(([text]) => name(text))).toEqual(
