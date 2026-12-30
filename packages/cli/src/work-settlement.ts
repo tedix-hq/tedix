@@ -16,7 +16,6 @@ import {
 	cachedAttemptId,
 	missingAttemptResult,
 	resolveAgentSession,
-	ownerActionHint,
 	parseFlagChoice,
 	withSession,
 } from "./work-identity";
@@ -321,7 +320,7 @@ export async function workComplete(
 		return fail(
 			ctx,
 			call.error,
-			`Could not complete ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not complete ${id}: ${call.error.message}`,
 		);
 	return terminalWorkResult(ctx, id, call.value, `Completed ${id}.`);
 }

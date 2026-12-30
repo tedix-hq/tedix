@@ -1,5 +1,5 @@
 import { green } from "./format-colors";
-import { mutationCallable, ownerActionHint } from "./work-identity";
+import { mutationCallable } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import { resolveWorkItemId } from "./work-item-id";
@@ -25,7 +25,7 @@ export async function workDecideReview(
 		return fail(
 			ctx,
 			call.error,
-			`Could not decide review for ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not decide review for ${id}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
@@ -51,7 +51,7 @@ export async function workRecheck(
 		return fail(
 			ctx,
 			call.error,
-			`Could not request a Check of ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not request a Check of ${id}: ${call.error.message}`,
 		);
 	const check = call.value as { id?: string } | undefined;
 	const reason = ctx.work.reason?.trim();

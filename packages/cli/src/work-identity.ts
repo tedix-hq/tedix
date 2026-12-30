@@ -10,6 +10,7 @@ import {
 	storedSessionByKey,
 } from "./external-agent-profile-slots";
 import { nearestHostHarness } from "./host-ancestry";
+import { AGENT_SESSION_ENV } from "./lane-child-env";
 import type { WorkAttemptKey } from "./work-attempt-store";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
@@ -36,6 +37,7 @@ export interface BoardError {
 	code?: string;
 	status?: number;
 	message: string;
+	hint?: string;
 }
 
 export interface BoardResult {
@@ -292,13 +294,59 @@ export function oauthHarnessGuard(ctx: WorkContext): BoardError | undefined {
 	return undefined;
 }
 
-export function ownerActionHint(ctx: WorkContext, error: BoardError): string {
-	// Native transport surfaces the gateway refusal as text ("MCP tool error:
-	// FORBIDDEN: …"), not as a typed code.
-	const forbidden =
-		error.code === "FORBIDDEN" || /\bFORBIDDEN\b/.test(error.message);
-	if (!forbidden || !ctx.authSource?.startsWith("external-agent:")) return "";
-	return "\nThis call ran as the external agent. An agent may complete an accepted item after its own latest Attempt settled succeeded; coding Work also requires --commit. The owner's configured lead agent may also complete Work whose latest Attempt settled succeeded or landed_unverified with a commit on main. Accepted credentials, payment or messaging actions remain owner-only. For an owner action, the owner can rerun with their login: prefix it with `env -u TEDIX_EXTERNAL_AGENT`.";
+function detectedWorkAgent(session?: string): boolean {
+	const selectedHarness = harnessFromSessionPrefix(session?.trim() ?? "");
+	const environmentHarness = harnessFromSessionPrefix(
+		envTrim("TEDIX_AGENT_SESSION") ?? "",
+	);
+	return (
+		[
+			...AGENT_SESSION_ENV,
+			"CODEX_SANDBOX",
+			"CURSOR_AGENT",
+			"TEDIX_EXTERNAL_AGENT",
+			"TEDIX_LANE_AGENT_STORE",
+		].some((key) => envTrim(key)) ||
+		[selectedHarness, environmentHarness].some(
+			(harness) => harness !== undefined && harness !== "cli",
+		) ||
+		nearestHostHarness() !== undefined
+	);
+}
+
+const OWNER_HANDOFF =
+	"Ask the accountable Work Item owner to review this change. Do not retry it with another credential.";
+
+export function assignmentIdentityError(
+	authSource: string | undefined,
+	session: string | undefined,
+): BoardError | undefined {
+	if (!authSource?.startsWith("stored-login:") || !detectedWorkAgent(session))
+		return undefined;
+	return {
+		code: "EXTERNAL_AGENT_IDENTITY_REQUIRED",
+		status: 409,
+		message:
+			"Changing a Work executor or owner from a coding harness requires a verified agent identity.",
+		hint: OWNER_HANDOFF,
+	};
+}
+
+export function workMutationRefusal(
+	error: BoardError,
+	authSource: string | undefined,
+	session: string | undefined,
+): BoardError {
+	// Some gateways put FORBIDDEN only in the message.
+	if (
+		(error.status === 403 ||
+			error.code === "FORBIDDEN" ||
+			/\bFORBIDDEN\b/.test(error.message)) &&
+		(authSource?.startsWith("external-agent:") || detectedWorkAgent(session))
+	) {
+		return { ...error, hint: OWNER_HANDOFF };
+	}
+	return error;
 }
 
 /** Next step when the server refuses an Attempt for a caller with no executor identity. */

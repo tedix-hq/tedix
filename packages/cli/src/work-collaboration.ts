@@ -195,19 +195,10 @@ export async function workComment(
  * A refusal to steer a run in plain words. The API allows only the Work
  * Item's owner or steward, and refuses a run that has ended.
  */
-function steerRefusal(
-	ctx: WorkContext,
-	id: string,
-	error: BoardError,
-	action: string,
-): string {
+function steerRefusal(id: string, error: BoardError, action: string): string {
 	const text = `${error.code ?? ""} ${error.message}`;
 	if (error.status === 403 || /\bFORBIDDEN\b/.test(text))
-		return `Could not ${action} on ${id}: only the Work Item's owner or steward can do that (${error.message}).${
-			ctx.authSource?.startsWith("external-agent:")
-				? " This call ran as the external agent; the owner can rerun it with their login by prefixing it with `env -u TEDIX_EXTERNAL_AGENT`."
-				: ""
-		}`;
+		return `Could not ${action} on ${id}: only the Work Item's owner or steward can do that (${error.message}).`;
 	if (error.status === 409 || /\bCONFLICT\b/.test(text))
 		return `Could not ${action} on ${id}: ${error.message}. The run may have ended; see \`tedix work attempts ${id}\`.`;
 	return `Could not ${action} on ${id}: ${error.message}`;
@@ -235,7 +226,7 @@ export async function workMessage(
 		return fail(
 			ctx,
 			call.error,
-			steerRefusal(ctx, id, call.error, "send a message to the run"),
+			steerRefusal(id, call.error, "send a message to the run"),
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
@@ -253,11 +244,7 @@ export async function workStop(ctx: WorkContext, id: string): Promise<number> {
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.stop_work_attempt", { id });
 	if (call.error)
-		return fail(
-			ctx,
-			call.error,
-			steerRefusal(ctx, id, call.error, "stop the run"),
-		);
+		return fail(ctx, call.error, steerRefusal(id, call.error, "stop the run"));
 	const reason = ctx.work.reason?.trim();
 	// The stop request carries no reason, so it is saved where people read it.
 	const comment = reason

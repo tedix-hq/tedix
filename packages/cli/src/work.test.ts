@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-options";
+import { setProcessTableReader } from "./host-ancestry";
+import { AGENT_SESSION_ENV } from "./lane-child-env";
 import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
 import { latestLeaseAttempt } from "./lane-dispatch-calls";
 import { createLeaseWatch } from "./lane-leases";
@@ -738,6 +740,118 @@ test.each([
 	expect(sources).toEqual([
 		`work.update_work_item_specification(${JSON.stringify({ id: ITEM, startAt })})`,
 	]);
+});
+
+test("assignment refusals keep the agent identity; human and dispatcher calls still work", async () => {
+	const keys = [
+		...AGENT_SESSION_ENV,
+		"TEDIX_AGENT_SESSION",
+		"TEDIX_EXTERNAL_AGENT",
+		"TEDIX_LANE_AGENT_STORE",
+		"CODEX_SANDBOX",
+		"CURSOR_AGENT",
+		"TEDIX_CLI_COMPONENT",
+	];
+	const saved = keys.map((key) => [key, process.env[key]] as const);
+	for (const key of keys) delete process.env[key];
+	setProcessTableReader(() => []);
+	try {
+		process.env.CLAUDE_CODE_SESSION_ID = "fixture-session";
+		const denied = makeContext(
+			{ executor: "claude-code" },
+			undefined,
+			() => ({
+				code: "FORBIDDEN",
+				status: 403,
+				message: "No assignment access",
+			}),
+			{ json: false, authSource: "external-agent:fixture" },
+		);
+		const command = `edit ${ITEM}`;
+		const result = await capture(command, denied.ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(denied.sources).toHaveLength(1);
+		expect(result.err.join("\n")).toContain(
+			"Ask the accountable Work Item owner",
+		);
+		expect(result.err.join("\n")).not.toContain("TEDIX_EXTERNAL_AGENT");
+
+		denied.ctx.authSource = "stored-login:test";
+		denied.ctx.json = true;
+		// A caller-supplied session label cannot hide the native harness.
+		denied.ctx.work.session = "cli:fixture";
+		const retry = await capture(command, denied.ctx);
+		expect(retry.code).toBe(WORK_EXIT_FAIL);
+		expect(JSON.parse(retry.out.join("\n")).error).toMatchObject({
+			code: "EXTERNAL_AGENT_IDENTITY_REQUIRED",
+			status: 409,
+		});
+		expect(denied.sources).toHaveLength(1);
+
+		delete process.env.CLAUDE_CODE_SESSION_ID;
+		process.env.TEDIX_CLI_COMPONENT = "dispatcher";
+		setProcessTableReader(() => [
+			{ pid: process.pid, ppid: 42, command: "tedix" },
+			{ pid: 42, ppid: 1, command: "claude" },
+		]);
+		const ownerChange = makeContext(
+			{
+				session: undefined,
+				input: JSON.stringify({
+					accountableOwnerType: null,
+					accountableOwnerId: null,
+				}),
+			},
+			undefined,
+			undefined,
+			{ authSource: "stored-login:test" },
+		);
+		const blocked = await capture(command, ownerChange.ctx);
+		expect(blocked.code).toBe(WORK_EXIT_FAIL);
+		expect(JSON.parse(blocked.out.join("\n")).reason).toBe(
+			"EXTERNAL_AGENT_IDENTITY_REQUIRED",
+		);
+		expect(ownerChange.nativeCalls).toEqual([]);
+
+		setProcessTableReader(() => []);
+		delete process.env.TEDIX_CLI_COMPONENT;
+		const human = makeContext(
+			{ session: undefined, executor: "claude-code" },
+			undefined,
+			undefined,
+			{ authSource: "stored-login:test" },
+		);
+		expect((await capture(command, human.ctx)).code).toBe(0);
+		expect(human.sources).toHaveLength(1);
+
+		process.env.TEDIX_CLI_COMPONENT = "dispatcher";
+		const assignment = {
+			executorReference: { type: "external_agent", id: "claude-code" },
+			expectedWorkItemVersion: 2,
+			idleReassignment: {
+				fromExecutor: "any-local",
+				unavailableSince: "2026-12-30T17:00:00.000Z",
+				minimumIdleMinutes: 1,
+				reason: "chosen",
+			},
+		};
+		const dispatcher = makeContext(
+			{ session: undefined, input: JSON.stringify(assignment) },
+			undefined,
+			undefined,
+			{ authSource: "stored-login:test" },
+		);
+		expect((await capture(command, dispatcher.ctx)).code).toBe(0);
+		expect(dispatcher.sources).toEqual([
+			`work.update_work_item_specification(${JSON.stringify({ ...assignment, id: ITEM })})`,
+		]);
+	} finally {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+		setProcessTableReader();
+	}
 });
 
 test("work list passes its parent and UTC change filters to the board", async () => {

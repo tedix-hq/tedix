@@ -10,7 +10,6 @@ import {
 	isDetectedExternalHarness,
 	mutationCallable,
 	oauthHarnessGuard,
-	ownerActionHint,
 	parseFlagChoice,
 	resolveAgentSession,
 	workExecutorArg,
@@ -71,7 +70,7 @@ export async function workAccept(
 			return fail(
 				ctx,
 				assignment.error,
-				`Could not assign ${id}; acceptance was not attempted: ${assignment.error.message}${ownerActionHint(ctx, assignment.error)}`,
+				`Could not assign ${id}; acceptance was not attempted: ${assignment.error.message}`,
 			);
 	}
 	const call = await boardCall(ctx, "work.accept_work_item", {
@@ -95,7 +94,7 @@ export async function workAccept(
 		return fail(
 			ctx,
 			call.error,
-			`Could not accept ${id}${executor ? ` (executor is assigned to ${executor})` : ""}${owner ? ` (owner is assigned to ${ctx.work.owner?.trim()})` : ""}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not accept ${id}${executor ? ` (executor is assigned to ${executor})` : ""}${owner ? ` (owner is assigned to ${ctx.work.owner?.trim()})` : ""}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Accepted", ctx.color)} ${id}.`),

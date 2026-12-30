@@ -4,7 +4,13 @@ import { normalizeCodeResult } from "./code-result";
 import { OUTPUT_READ_RESPONSE_BYTES } from "./home-client-native-scope";
 import { parseServerResponse } from "./server-response";
 import type { NativeToolContext, WorkContext } from "./work";
-import { type BoardResult, cachedAttemptId } from "./work-identity";
+import {
+	assignmentIdentityError,
+	type BoardError,
+	type BoardResult,
+	cachedAttemptId,
+	workMutationRefusal,
+} from "./work-identity";
 import {
 	invalidateNativeResolution,
 	nativeBootstrap,
@@ -73,18 +79,30 @@ export async function boardCall(
 	sendDeadline?: () => number,
 ): Promise<BoardResult> {
 	const input = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
+	const expectedEndpoint =
+		WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)];
+	if (
+		(expectedEndpoint === "workItems/updateSpecification" ||
+			expectedEndpoint === "workItems/create") &&
+		["executorReference", "accountableOwnerId", "accountableOwnerType"].some(
+			(field) => Object.hasOwn(input, field),
+		)
+	) {
+		const error = assignmentIdentityError(ctx.authSource, ctx.work?.session);
+		if (error) return { value: undefined, error };
+	}
+	let isWrite = false;
+	const reportError = (error: BoardError) =>
+		isWrite && callable.startsWith("work.")
+			? workMutationRefusal(error, ctx.authSource, ctx.work?.session)
+			: error;
 	let cached = false;
 	// A saved tool description can be older than the server. Drop it, and repeat
 	// a read once with the current one; a write is never sent twice.
 	const refusedShape = (error: unknown) => {
 		if (!isNativeSchemaError(error)) return;
 		invalidateNativeResolution(ctx, callable);
-		if (
-			cached &&
-			isWorkRead(
-				WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)]!,
-			)
-		)
+		if (cached && expectedEndpoint && isWorkRead(expectedEndpoint))
 			return boardCall(
 				ctx,
 				callable,
@@ -99,12 +117,10 @@ export async function boardCall(
 		Date.now() + ctx.client.getTimeoutMs(),
 	);
 	try {
-		const expectedEndpoint =
-			WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)];
 		if (!expectedEndpoint) throw new Error("Unknown typed Work endpoint");
 		const projectionSchema = CLI_PROJECTION_SCHEMAS[expectedEndpoint];
 		const schemas = await workWriteSchemas(expectedEndpoint);
-		const isWrite = schemas.length > 0;
+		isWrite = schemas.length > 0;
 		const projectionInput = projectionSchema?.input.safeParse(input);
 		if (
 			projectionInput &&
@@ -193,7 +209,9 @@ export async function boardCall(
 		if (error) {
 			const lengthBug = workWriteLengthBug(value);
 			if (lengthBug) throw lengthBug;
-			return (await refusedShape(error)) ?? { value, error };
+			return (
+				(await refusedShape(error)) ?? { value, error: reportError(error) }
+			);
 		}
 		nativeOptions(ctx);
 		if (expectedEndpoint === "attention/decideDeckCard") {
@@ -221,7 +239,7 @@ export async function boardCall(
 		return (
 			(await refusedShape(error)) ?? {
 				value: undefined,
-				error: boardErrorFromException(error),
+				error: reportError(boardErrorFromException(error)),
 			}
 		);
 	}

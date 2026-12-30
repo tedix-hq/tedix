@@ -9,7 +9,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { expiresToIso, parseWorkDate } from "./work-date";
 import {
 	mutationCallable,
-	ownerActionHint,
 	parseExpectedWorkItemVersion,
 	parseFlagChoice,
 	workExecutorArg,
@@ -48,7 +47,7 @@ export async function workParent(
 		return fail(
 			ctx,
 			call.error,
-			`Could not set the parent of ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not set the parent of ${id}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(`Set parent of ${id} to ${parentWorkItemId ?? "none"}.`),
@@ -78,7 +77,7 @@ export async function workRelate(
 		return fail(
 			ctx,
 			call.error,
-			`Could not relate ${fromWorkItemId}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not relate ${fromWorkItemId}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
@@ -109,7 +108,7 @@ export async function workUnrelate(
 		return fail(
 			ctx,
 			call.error,
-			`Could not unrelate ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not unrelate ${id}: ${call.error.message}`,
 		);
 	if (isRecord(call.value) && call.value.removed === false) {
 		if (ctx.json) console.log(JSON.stringify(call.value));
@@ -143,11 +142,7 @@ export async function workMove(ctx: WorkContext, id: string): Promise<number> {
 		projectId: project,
 	});
 	if (call.error)
-		return fail(
-			ctx,
-			call.error,
-			`Could not move ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
-		);
+		return fail(ctx, call.error, `Could not move ${id}: ${call.error.message}`);
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Moved", ctx.color)} ${id} to project ${project}.`),
 	);
@@ -179,7 +174,7 @@ export async function workNotBefore(
 		return fail(
 			ctx,
 			call.error,
-			`Could not set the start date of ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not set the start date of ${id}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
@@ -215,7 +210,7 @@ export async function workPriority(
 		return fail(
 			ctx,
 			call.error,
-			`Could not set priority for ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not set priority for ${id}: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Set", ctx.color)} ${id} priority to ${priority}.`),
@@ -294,11 +289,7 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 			: { expectedWorkItemVersion }),
 	});
 	if (call.error)
-		return fail(
-			ctx,
-			call.error,
-			`Could not edit ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
-		);
+		return fail(ctx, call.error, `Could not edit ${id}: ${call.error.message}`);
 	return ok(ctx, call.value, () =>
 		console.log(
 			`${green("Edited", ctx.color)} ${id} (${Object.keys(changes).join(", ")}).`,
@@ -326,7 +317,7 @@ export async function workDuplicate(
 		return fail(
 			ctx,
 			call.error,
-			`Could not close ${id} as a duplicate: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
+			`Could not close ${id} as a duplicate: ${call.error.message}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(

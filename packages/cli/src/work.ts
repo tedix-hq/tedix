@@ -284,7 +284,8 @@ export type NativeToolContext = Pick<
 	| "nativeCacheScope"
 	| "bootstrapCache"
 	| "signal"
->;
+	| "authSource"
+> & { work?: Pick<WorkOptions, "session"> };
 
 // ─── Dispatch ─────────────────────────────────────────────────────────────────
 

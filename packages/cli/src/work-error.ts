@@ -24,8 +24,10 @@ export function workErrorDetails(error: BoardError, id?: string) {
 		workErrorReason(error) ??
 		(isWorkNotFound(error) ? "NOT_FOUND" : "WORK_ERROR");
 	let nextCommands: string[];
-	let hint: string | undefined;
-	if (
+	let hint = error.hint;
+	if (hint) {
+		nextCommands = [];
+	} else if (
 		/verified external-agent session/i.test(error.message) ||
 		/identity|session_required/i.test(reason)
 	) {
