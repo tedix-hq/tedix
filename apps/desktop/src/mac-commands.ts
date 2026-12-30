@@ -147,7 +147,7 @@ function openApp(said: string, apps: readonly string[]) {
  * planning. Never use a prefix to authorize or execute an action. */
 export function pendingMacCommand(text: string) {
 	const said = spoken(text);
-	if (!said || tabCommand(text) || requestedWindow(text)) return true;
+	if (!said || browserCommand(text) || requestedWindow(text)) return true;
 	if (/^(?:hey|ok|okay),?(?: te[a-z]*)?$/.test(said)) return true;
 	// Early transcripts can repeat syllables even for a known app name.
 	if (/^(?:open|launch|start|öffne|starte)(?: [^ ]+){0,2}$/u.test(said))
@@ -169,7 +169,7 @@ export function pendingMacCommand(text: string) {
 	);
 }
 
-export function tabCommand(text: string) {
+export function browserCommand(text: string) {
 	const said = spoken(text);
 	if (
 		/^(?:(?:open|create) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/.test(
@@ -189,6 +189,16 @@ export function tabCommand(text: string) {
 		)
 	)
 		return act("previous tab", "press", "ctrl+shift+tab");
+	if (
+		/^(?:(?:(?:focus|select) (?:the )?)?address bar|adressleiste|adressleiste auswählen)$/.test(
+			said,
+		)
+	)
+		return act("focus the address bar", "press", "cmd+l");
+	if (
+		/^(?:find on (?:this )?page|auf (?:dieser |der )?seite suchen)$/.test(said)
+	)
+		return act("find on page", "press", "cmd+f");
 }
 
 /** "Click the Notes window" means focus only. Never match a control inside it. */
@@ -228,10 +238,10 @@ export function macCommand(
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
-	const tab = tabCommand(text);
-	if (tab)
+	const navigation = browserCommand(text);
+	if (navigation)
 		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"
-			? tab
+			? navigation
 			: undefined;
 	if (BACK.test(said))
 		return bundle && HAS_BACK.has(bundle)

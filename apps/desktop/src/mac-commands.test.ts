@@ -60,11 +60,15 @@ describe("short spoken Mac commands", () => {
 		).toBeUndefined();
 		expect(requestedWindow("click on the R2 window and run")).toBeUndefined();
 	});
-	test("tab navigation uses only the current browser and a complete request", () => {
+	test("browser navigation uses only the current browser and a complete request", () => {
 		for (const [words, keys] of [
 			["Switch to the next tab", "ctrl+tab"],
 			["Previous tab, please.", "ctrl+shift+tab"],
 			["Zum nächsten Tab", "ctrl+tab"],
+			["Focus the address bar", "cmd+l"],
+			["Adressleiste auswählen", "cmd+l"],
+			["Find on this page", "cmd+f"],
+			["Auf dieser Seite suchen", "cmd+f"],
 			["Wechsle zum vorherigen Tab", "ctrl+shift+tab"],
 		] as const) {
 			expect(macCommand(words, safari)).toMatchObject({
@@ -76,6 +80,7 @@ describe("short spoken Mac commands", () => {
 			expect(name(words, { ...safari, bundle: "" })).toBeUndefined();
 		}
 		expect(name("Next tab and send")).toBeUndefined();
+		expect(name("Focus the address bar and submit")).toBeUndefined();
 	});
 	test("whole English and German sentences are known", () => {
 		const said: Array<[string, string]> = [
