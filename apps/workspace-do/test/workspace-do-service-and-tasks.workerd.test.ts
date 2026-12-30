@@ -8,7 +8,7 @@ import {
 	runInDurableObject,
 } from "cloudflare:test";
 import { exports as workerExports } from "cloudflare:workers";
-import { beforeEach, expect, onTestFinished, test } from "vite-plus/test";
+import { beforeEach, expect, onTestFinished, test, vi } from "vite-plus/test";
 import {
 	localClock,
 	nextCalendarRun,
@@ -1127,11 +1127,13 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 	).run();
 	const ws = workspace();
 	await seedWorkspaceApprovalPreference(ws, "auto");
-	const { conversationId } = await runCode(
+	const { conversationId } = await runSettledTurn(
 		ws,
 		scope,
 		"Check the build every hour.",
-		`export default async ({ chat }) => {
+		[
+			{
+				code: `export default async ({ chat }) => {
 			const made = await chat.scheduleTask({
 				text: "Check the build.", delayMinutes: 60, repeatMinutes: 60,
 			});
@@ -1140,10 +1142,18 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 			await chat.resumeSchedule({ id: made.id });
 			return chat.runScheduleNow({ id: made.id });
 		}`,
+			},
+			{ text: "Done." },
+			{ text: "Build is green." },
+		],
 		{ tediId },
 	);
-	await ws.scriptModel(scope, [{ text: "Build is green." }]);
-	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	// The task is due at once, so the object's own alarm may already be running it.
+	await runDurableObjectAlarm(ws);
+	await vi.waitFor(async () => {
+		const [ran] = await ws.listPersonSchedules(scope, "u1");
+		expect(ran?.lastResult).not.toBeNull();
+	});
 	const [schedule] = await ws.listPersonSchedules(scope, "u1");
 	expect(schedule).toMatchObject({ paused: false });
 	const { turn, dueAt } = await runInDurableObject(ws, (_instance, state) => {
