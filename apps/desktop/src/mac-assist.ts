@@ -635,6 +635,7 @@ export function createMacAssist(
 						y: number;
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
+					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
 					launch?: ReturnType<typeof requestedDestination>;
 					fingerprint: string;
@@ -935,42 +936,8 @@ export function createMacAssist(
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
 			}
-			const focus =
-				first &&
-				!selected &&
-				!background &&
-				autoRoutine &&
-				acrossApps &&
-				typeof command.input.task === "string"
-					? requestedWindow(command.input.task)
-					: undefined;
-			let namedWindow;
-			if (focus) {
-				const visible = await pictures.visibleWindows(signal);
-				const found = focusTarget(focus, visible);
-				if (
-					!found ||
-					hiding.has(`app:${found.bundle}`) ||
-					hiding.has(`window:${found.window}`) ||
-					!eligible(found.bundle)
-				)
-					return { message: "I can’t see that app on the shared display." };
-				namedWindow = await input
-					.snapshot(signal, found.window)
-					.catch(() => undefined);
-				if (
-					!namedWindow ||
-					namedWindow.bundle !== found.bundle ||
-					!overlaps(namedWindow.rect, display.bounds)
-				)
-					return {
-						message: "Bring that window onto the shared display first.",
-					};
-				if (namedWindow.window === before.window)
-					return { message: "done: Already in front." };
-			}
 			const heard =
-				!namedWindow && first && typeof command.input.task === "string"
+				first && typeof command.input.task === "string"
 					? commands.hear(
 							command.input.task,
 							{ apps: await apps, bundle: before.bundle },
@@ -981,6 +948,54 @@ export function createMacAssist(
 			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
+			const requested =
+				first &&
+				!selected &&
+				!background &&
+				autoRoutine &&
+				acrossApps &&
+				typeof command.input.task === "string"
+					? requestedWindow(command.input.task)
+					: undefined;
+			// Opening an app that's already visible only needs to raise its window.
+			const opening =
+				first &&
+				acrossApps &&
+				autoRoutine &&
+				!selected &&
+				!background &&
+				local?.action.action === "open_app"
+					? local.action.text.toLowerCase()
+					: undefined;
+			const focus = requested ?? opening;
+			let namedWindow;
+			if (focus) {
+				const visible = await pictures.visibleWindows(signal);
+				const found = focusTarget(focus, visible);
+				if (!found && requested)
+					return { message: "I can’t see that app on the shared display." };
+				if (found) {
+					if (
+						hiding.has(`app:${found.bundle}`) ||
+						hiding.has(`window:${found.window}`) ||
+						!eligible(found.bundle)
+					)
+						return { message: "I can’t see that app on the shared display." };
+					namedWindow = await input
+						.snapshot(signal, found.window)
+						.catch(() => undefined);
+					if (
+						!namedWindow ||
+						namedWindow.bundle !== found.bundle ||
+						!overlaps(namedWindow.rect, display.bounds)
+					)
+						return {
+							message: "Bring that window onto the shared display first.",
+						};
+					if (namedWindow.window === before.window)
+						return { message: "done: Already in front." };
+				}
+			}
 			const ready =
 				local || namedWindow
 					? undefined
@@ -1162,7 +1177,8 @@ export function createMacAssist(
 					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
 			if (
 				initial &&
-				routine &&
+				(routine ||
+					(displayScope && watching && target > 0 && eligible(bundle))) &&
 				initial.pid === pid &&
 				initial.window === target
 			)
@@ -1175,14 +1191,24 @@ export function createMacAssist(
 				};
 			initial = undefined;
 			if (
-				!routine ||
 				grant?.taskId !== taskId ||
 				grant.pid !== pid ||
 				grant.window !== target ||
 				grant.expires < Date.now()
 			)
 				grant = undefined;
-			if (launch && !grant?.display) grant = undefined;
+			// A single reviewed action need not turn every later step into a prompt.
+			// Keep only an existing display scope. Do not extend it or follow changed focus.
+			const resume =
+				!routine &&
+				grant?.display &&
+				watching &&
+				!repeated &&
+				fingerprint !== "unknown" &&
+				action.action !== "open_app"
+					? grant
+					: undefined;
+			if (!routine || (launch && !grant?.display)) grant = undefined;
 			if (namedWindow && !grant?.display)
 				return {
 					message:
@@ -1206,6 +1232,7 @@ export function createMacAssist(
 				if (signal.aborted || !grant) return;
 			}
 			pending = {
+				resume,
 				destination,
 				launch: grant?.display ? launch : undefined,
 				// Only a click can go to where its target is by now.
@@ -1406,6 +1433,14 @@ export function createMacAssist(
 					selected || grant?.window,
 					background,
 				);
+				if (
+					request.resume &&
+					!operation.aborted &&
+					watching &&
+					request.resume.expires > Date.now() &&
+					!grant
+				)
+					grant = request.resume;
 				last = { taskId: request.taskId, action: a };
 				if (request.localCommand)
 					return "done: Requested " + request.localCommand + ".";

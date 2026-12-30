@@ -1303,7 +1303,11 @@ async function execute(task: string, version: number, history: string[]) {
 				: "Review action · Sharing";
 			// A correction can start as the plan arrives. Leave room for the
 			// microphone buffer and speech detection before checking current().
-			if (request.automatic) await new Promise((r) => setTimeout(r, 450));
+			if (
+				request.automatic &&
+				streams.some((stream) => stream.getAudioTracks().length > 0)
+			)
+				await new Promise((r) => setTimeout(r, 450));
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
