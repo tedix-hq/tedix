@@ -35,7 +35,6 @@ declare const macVoice: {
 	access: (request: boolean) => Promise<boolean>;
 	/** The names of hidden windows if the pictures come through `picture`. */
 	share: (config: object) => Promise<boolean | string[]>;
-	settings: (visible: boolean) => Promise<void>;
 	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string][]>;
 	ink: (enabled: boolean) => Promise<void>;
@@ -101,6 +100,7 @@ declare const macVoice: {
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
 		speak: boolean;
+		deviceControl: boolean;
 		/** The live voice also hears what this Mac plays. */
 		sound: boolean;
 		/** Keys and names of what stays out of the picture. */
@@ -184,10 +184,21 @@ caption.addEventListener("animationend", (event) => {
 	if (event.animationName === "dismissCaption" && caption.dataset.finished)
 		clearCaption();
 });
-new ResizeObserver(() => {
-	if (!stopped && setup.hidden && review.hidden && lesson.hidden)
-		macVoice.height(document.body.offsetHeight + 16);
-}).observe(document.body);
+/** Tells the window how tall it has to be. Setup scrolls if that is too tall. */
+function fit() {
+	if (!review.hidden || !lesson.hidden) return;
+	macVoice.height(
+		setup.hidden
+			? document.body.offsetHeight + 16
+			: setup.offsetTop +
+					setup.offsetHeight +
+					setup.scrollHeight -
+					setup.clientHeight +
+					8,
+	);
+}
+const sizes = new ResizeObserver(fit);
+for (const part of [document.body, ...setup.children]) sizes.observe(part);
 
 const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
@@ -417,7 +428,6 @@ addEventListener("focus", () => {
 	if (!offerBox.hidden && !downloading) void findModels().catch(() => {});
 });
 function configure() {
-	void macVoice.settings(true);
 	home.hidden =
 		statusMessage.hidden =
 		document.getElementById("scopeChoice")!.hidden =
@@ -466,7 +476,6 @@ save.onclick = async () => {
 			return;
 		}
 		settings.hidden = true;
-		await macVoice.settings(false);
 		home.hidden = statusMessage.hidden = false;
 		document.getElementById("scopeChoice")!.hidden =
 			!document.getElementById("scopeName")!.textContent;
@@ -593,6 +602,8 @@ let liveRevision: number | undefined;
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
 let stopped = false;
+/** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
+let deviceControl = false;
 let revision = 0;
 let heardRequest = false;
 let advancing = Promise.resolve();
@@ -646,7 +657,7 @@ function finish(message?: string) {
 	document.getElementById("scopeChoice")!.hidden = true;
 	if (message) {
 		statusMessage.textContent = message;
-		void macVoice.end(message).catch(() => {});
+		void macVoice.end(message).then(fit, () => {});
 	} else macVoice.stop();
 }
 
@@ -697,7 +708,7 @@ async function receive(event: LiveEvent) {
 		setup.hidden = true;
 		mute.hidden = revise.hidden = false;
 		label.textContent = "Listening · Screen shared";
-		await macVoice.compact();
+		await makeRoom();
 		revise.disabled = false;
 	}
 	if (event.type === "session.delegation.created" && event.delegation?.id) {
@@ -924,6 +935,23 @@ function runTask(task: string, version: number, done = conversation.slice()) {
 	return previous;
 }
 /** The shared picture as the model gets it. */
+/** Makes the panel small, and waits until the picture shows what was behind. */
+async function makeRoom() {
+	await macVoice.compact();
+	if (sharedWindow()) return;
+	// The display shows the new size about 140 ms after it was set.
+	const since = performance.now() + 200;
+	await new Promise<void>((resolve) => {
+		const late = setTimeout(resolve, 600);
+		const next = (_: number, { captureTime }: VideoFrameCallbackMetadata) => {
+			if (captureTime && captureTime < since)
+				return void monitor.requestVideoFrameCallback(next);
+			clearTimeout(late);
+			resolve();
+		};
+		monitor.requestVideoFrameCallback(next);
+	});
+}
 function capturePicture() {
 	const canvas = document.createElement("canvas");
 	const scale = Math.min(
@@ -1159,7 +1187,7 @@ async function execute(task: string, version: number, history: string[]) {
 					}).then(() => nextStep === go && go());
 				});
 				if (!current()) break;
-				await macVoice.compact();
+				await makeRoom();
 				continue;
 			}
 			if ("message" in request) {
@@ -1459,7 +1487,7 @@ async function share(task?: string) {
 			if (stopped) return;
 			setup.hidden = true;
 			revise.disabled = revise.hidden = false;
-			await macVoice.compact();
+			await makeRoom();
 			const outcome = await drive(task, revision);
 			if (!stopped) finish(outcome);
 			return;
@@ -1481,7 +1509,7 @@ async function share(task?: string) {
 			if (stopped) return;
 			setup.hidden = true;
 			revise.disabled = revise.hidden = mute.hidden = false;
-			await macVoice.compact();
+			await makeRoom();
 			label.textContent = cloud ? "Listening" : "Listening locally";
 			state("listening");
 			let speechRevision = revision;
@@ -1824,7 +1852,9 @@ async function access(request: boolean) {
 	run.onclick = () => void share(prompt.value.trim());
 	start.textContent = allowed
 		? wording("Start voice", "Spracheingabe starten")
-		: wording("Enable Accessibility", "Bedienungshilfen aktivieren");
+		: deviceControl
+			? wording("Allow Device Control", "Gerätesteuerung erlauben")
+			: wording("Enable Accessibility", "Bedienungshilfen aktivieren");
 	const scope =
 		capture.selectedOptions[0]?.text ??
 		wording("Main display", "Hauptbildschirm");
@@ -1849,8 +1879,8 @@ async function access(request: boolean) {
 				);
 	statusMessage.textContent = !allowed
 		? wording(
-				"Allow Device Control and Data Access in Privacy & Security, or choose “Only show, don't click” in Settings.",
-				"Erlaube Gerätesteuerung und Datenzugriff unter „Datenschutz & Sicherheit“ oder wähle „Nur zeigen, nicht klicken“ in den Einstellungen.",
+				`Allow ${deviceControl ? "Device Control and Data Access" : "Accessibility"} in Privacy & Security, or choose “Only show, don't click” in Settings.`,
+				`Erlaube ${deviceControl ? "Gerätesteuerung und Datenzugriff" : "Bedienungshilfen"} unter „Datenschutz & Sicherheit“ oder wähle „Nur zeigen, nicht klicken“ in den Einstellungen.`,
 			)
 		: agent
 			? wording(
@@ -1906,6 +1936,7 @@ void macVoice.options().then((options) => {
 	resource.value = options.resource;
 	teach.checked = options.teach;
 	routine.checked = options.routine;
+	deviceControl = options.deviceControl;
 	aloud.checked = options.speak;
 	sound.checked = options.sound;
 	// Only the live voice can listen to it.

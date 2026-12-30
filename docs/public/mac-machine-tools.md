@@ -116,7 +116,8 @@ apps stay hidden in later sessions until you remove them. A hidden window counts
 for this session only, and new windows of its app stay hidden too. If macOS
 cannot leave them out, nothing is shared.
 
-Allow Screen Recording, Microphone for voice, and Accessibility for control.
+Allow Screen Recording, Microphone for voice, and Accessibility for control
+(**Device Control and Data Access** on macOS 27).
 With Input Monitoring available, moving the mouse or typing during a task
 interrupts it. You can always stop with **Option + Shift + Space**.
 If something moves while Control Mac decides, it follows it and clicks where it is

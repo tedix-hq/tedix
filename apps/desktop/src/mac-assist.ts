@@ -252,7 +252,8 @@ export function createMacAssist(
 					event.senderFrame !== contents.mainFrame ||
 					!(
 						trustedPage() ||
-						(name === "draft" &&
+						// Still used when the session is over.
+						((name === "draft" || name === "height") &&
 							controller.signal.aborted &&
 							panel === window &&
 							contents.getURL() === url)
@@ -318,17 +319,15 @@ export function createMacAssist(
 		});
 		contents.once("render-process-gone", close);
 
-		handle("settings", (visible) => {
-			if (!source && !connecting)
-				resize(Math.min(visible === true ? 600 : 448, area.height - 16));
-		});
+		/** Lets a question of macOS come in front, until the person is back here. */
+		const stepBehind = () => {
+			window.setAlwaysOnTop(false);
+			window.once("focus", () => {
+				if (active()) window.setAlwaysOnTop(true, "floating");
+			});
+		};
 		handle("access", (request) => {
-			if (request === true) {
-				window.setAlwaysOnTop(false);
-				window.once("focus", () => {
-					if (active()) window.setAlwaysOnTop(true, "floating");
-				});
-			}
+			if (request === true) stepBehind();
 			return systemPreferences.isTrustedAccessibilityClient(request === true);
 		});
 		handle("draft", async (value) => {
@@ -393,6 +392,8 @@ export function createMacAssist(
 			if (!teach && !systemPreferences.isTrustedAccessibilityClient(false))
 				return false;
 			if (!selected) useDisplay(wanted);
+			if (systemPreferences.getMediaAccessStatus("screen") !== "granted")
+				stepBehind();
 			const sources = await desktopCapturer
 				.getSources({
 					types: selected ? ["window"] : ["screen"],
@@ -487,22 +488,19 @@ export function createMacAssist(
 				.catch(clearInk);
 		});
 		let compacted = false;
+		// As tall as what it shows. The rest would be invisible and take clicks.
 		handle("height", (pixels) => {
-			if (
-				compacted &&
-				!pending &&
-				!teach &&
-				!guiding &&
-				typeof pixels === "number" &&
-				Number.isFinite(pixels)
-			)
-				resize(Math.min(264, Math.max(60, Math.ceil(pixels))));
+			if (typeof pixels !== "number" || !Number.isFinite(pixels)) return;
+			if (compacted && (pending || teach || guiding)) return;
+			const most = compacted ? 264 : Math.min(600, area.height - 16);
+			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
 		});
 		handle("compact", async () => {
 			guiding = false;
 			clearInk();
 			clearMarkers();
 			window.setFocusable(false);
+			window.setAlwaysOnTop(true, "floating");
 			resize(68);
 			// Restore focus only at start. Never reclaim it if the person switches away.
 			const restore = !compacted && selected && !teach && !background;
@@ -1222,7 +1220,7 @@ export function createMacAssist(
 				)
 					return "Moved. Check the latest screen.";
 				commands.failed();
-				return "Action failed. Check the active app and Accessibility permission.";
+				return "Action failed. Check the active app and what Tedix may do in Privacy & Security.";
 			}
 		});
 		const models = new Map<string, LocalScreenModel>();
@@ -1388,6 +1386,7 @@ export function createMacAssist(
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
 				cloud: !!cloud,
+				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
 				needsSignIn: cloud?.ready === false,
 				resource: cloud ? "" : resourceName,
 				model: cloud ? "" : chosen,
@@ -1413,7 +1412,7 @@ export function createMacAssist(
 				return close();
 			}
 			controller.abort();
-			resize(Math.min(540, area.height - 16));
+			compacted = false;
 			window.setFocusable(true);
 		});
 		handle("connect", async (value) => {
