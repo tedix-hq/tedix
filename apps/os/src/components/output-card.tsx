@@ -100,7 +100,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 								</DropdownMenuItem>
 							) : (
 								<DropdownMenuItem onClick={props.onOpenStandalone}>
-									<ArrowSquareOut size={14} /> Open standalone
+									<ArrowSquareOut size={14} /> Open file
 								</DropdownMenuItem>
 							)}
 							<DropdownMenuItem onClick={props.onOpenWorkspace}>

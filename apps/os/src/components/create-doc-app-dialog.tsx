@@ -114,7 +114,8 @@ export function CreateOutputAppDialog({
 				(
 					await create.mutateAsync({
 						workspaceId: targetWorkspace,
-						title: createImmediately ? "Untitled" : title.trim() || placeholder,
+						title:
+							title.trim() || (createImmediately ? "Untitled" : placeholder),
 						kind,
 						content,
 					})
@@ -182,16 +183,16 @@ export function CreateOutputAppDialog({
 							? "Create a file you can edit in this workspace."
 							: workspaceId
 								? "Try creating or opening the file again."
-								: "Choose a workspace for the new file."}
+								: "Name the file and choose the workspace that keeps it."}
 					</DialogDescription>
 				</DialogHeader>
-				{!createImmediately && (
+				{(!createImmediately || !workspaceId) && (
 					<Label className="grid gap-1">
 						Title
 						<Input
 							value={title}
 							onChange={(event) => setTitle(event.target.value)}
-							placeholder={placeholder}
+							placeholder={createImmediately ? "Untitled" : placeholder}
 							disabled={pending || !!output}
 						/>
 					</Label>
