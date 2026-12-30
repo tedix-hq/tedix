@@ -155,6 +155,7 @@ it.each([true, false])(
 		api.detail.mockResolvedValue({
 			app: {
 				id: appId,
+				name: "Field Guide Library",
 				slug: "docs-installed",
 				metadata: {
 					mcpConfig: {
@@ -171,12 +172,18 @@ it.each([true, false])(
 		});
 		api.health.mockResolvedValue({
 			allPassed: true,
-			toolCount: 2,
+			toolCount: 3,
 			inventory: {
 				tools: [
 					{
 						name: "docs__search",
+						title: "docs__Search guides",
 						description: "Use this when the user wants to search docs.",
+						readOnly: true,
+					},
+					{
+						name: "docs__list_topics",
+						title: "docs__list_topics",
 						readOnly: true,
 					},
 					{ name: "docs__publish", readOnly: false },
@@ -199,12 +206,15 @@ it.each([true, false])(
 
 		await render(<AppOverviewPage />);
 		await act(async () =>
-			vi.waitFor(() => expect(api.health).toHaveBeenCalledTimes(1)),
+			vi.waitFor(() =>
+				expect(host.textContent).toContain("Ready to use · No sign-in needed"),
+			),
 		);
-		expect(host.textContent).toContain("Ready to use · No sign-in needed");
+		expect(api.health).toHaveBeenCalledTimes(1);
 		expect(host.textContent).not.toMatch(/0\/0|No tools yet/);
-		expect(host.textContent).toContain("Search");
-		expect(host.textContent).not.toMatch(/docs__|Use this when/);
+		expect(host.textContent).toContain("Search guides");
+		expect(host.textContent).toContain("List topics");
+		expect(host.textContent).not.toMatch(/docs__|list_topics|Use this when/);
 		expect(buttonWith(host, "Connect")).toBeUndefined();
 		await act(async () => buttonWith(host, "Test connection")!.click());
 		await act(async () =>
@@ -218,19 +228,28 @@ it.each([true, false])(
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Ready to use · No sign-in needed"),
 		);
-		expect(host.textContent).not.toMatch(/docs__|Use this when/);
-		const tryLink = host.querySelector<HTMLAnchorElement>(
-			'[aria-label="Try Search in Chat"]',
-		);
+		expect(host.textContent).not.toMatch(/docs__|list_topics|Use this when/);
+		const chatLinks = [
+			...host.querySelectorAll<HTMLAnchorElement>('a[href^="/chat"]'),
+		];
 		if (canManage) {
-			expect(new URL(tryLink!.href).searchParams.get("prompt")).toContain(
-				"docs__search",
+			const actions = ["Search guides", "List topics"];
+			expect(chatLinks.map((link) => link.getAttribute("aria-label"))).toEqual(
+				actions.map((action) => `Try ${action} in Chat`),
+			);
+			expect(
+				chatLinks.map((link) => new URL(link.href).searchParams.get("prompt")),
+			).toEqual(
+				actions.map(
+					(action) =>
+						`Show me a small example of "${action}" with Field Guide Library. Only look things up and change nothing. Ask me for anything you need to know first.`,
+				),
 			);
 		} else {
-			expect(tryLink).toBeNull();
+			expect(chatLinks).toHaveLength(0);
 		}
-		expect(host.querySelector('[aria-label="Try Publish in Chat"]')).toBeNull();
 		await act(async () => buttonWith(host, "Technical details")!.click());
+		expect(host.textContent).toContain("docs__search");
 		expect(host.textContent).toContain("docs__publish");
 		expect(host.textContent).toContain("Use this when the user");
 		expect(host.textContent).toContain("https://docs.example/mcp");

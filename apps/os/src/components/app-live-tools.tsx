@@ -49,12 +49,13 @@ function withoutAppPrefix(value: string): string {
 	return separator < 0 ? value : value.slice(separator + 2);
 }
 
-/** "shop__search_products" → "Search products"; a server title wins. */
+/** Prefer a server title unless it just repeats the tool ID. */
 export function liveToolLabel(tool: Pick<LiveTool, "name" | "title">): string {
+	const name = withoutAppPrefix(tool.name);
 	const title = withoutAppPrefix(tool.title?.trim() ?? "").trim();
-	if (title) return title;
+	if (title && title !== name) return title;
 	return sentenceCase(
-		withoutAppPrefix(tool.name)
+		name
 			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
 			.replace(/[_.-]+/g, " ")
 			.trim()
