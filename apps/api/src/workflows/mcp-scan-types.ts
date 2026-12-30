@@ -28,6 +28,7 @@ export interface AppScanInfo {
 }
 
 export type ScanResultWithCompleteness = McpScanResult & {
+	httpStatus?: number;
 	skills?: McpSkillManifest[];
 	listsTruncated?: McpScanListTruncation;
 	/** The scan could not run because the app is not configured to be scanned. */

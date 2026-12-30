@@ -214,6 +214,7 @@ export async function createMcpSession(
 					if (!pinned || challenge || isTimeout(sdk, error)) throw error;
 					throw new Error(
 						`Unsupported MCP server: server/discover must advertise ${MCP_MODERN_PROTOCOL_VERSION} (${errorMessage(sdk, error)})`,
+						{ cause: error },
 					);
 				}
 			}),
@@ -317,7 +318,30 @@ export function rememberEra(key: string, client: Client): void {
 export function classifyConnectFailure(
 	sdk: McpSdk | undefined,
 	error: unknown,
-) {
+): { message: string; errorCode: string; httpStatus?: number } {
+	for (
+		let cause = error, depth = 0;
+		sdk && cause instanceof Error && depth < 5;
+		depth++, cause = cause.cause
+	) {
+		if (cause instanceof sdk.SdkHttpError) {
+			return {
+				message: `HTTP ${cause.status}`,
+				errorCode: "HTTP_ERROR",
+				httpStatus: cause.status,
+			};
+		}
+		if (
+			cause instanceof SyntaxError ||
+			cause instanceof sdk.ProtocolError ||
+			cause instanceof sdk.UnsupportedProtocolVersionError ||
+			(cause instanceof sdk.SdkError &&
+				(cause.code === sdk.SdkErrorCode.ClientHttpUnexpectedContent ||
+					cause.code === sdk.SdkErrorCode.InvalidResult))
+		) {
+			return { message: "Invalid MCP response", errorCode: "INVALID_RESPONSE" };
+		}
+	}
 	const message = sdk
 		? errorMessage(sdk, error)
 		: error instanceof Error

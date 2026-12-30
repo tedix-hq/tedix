@@ -25,8 +25,20 @@ export function scanFailureReason(
 /**
  * Classify error code from MCP client result
  */
-export function classifyErrorCode(errorCode: string | undefined): ErrorClass {
+export function classifyErrorCode(
+	errorCode: string | undefined,
+	httpStatus?: number,
+): ErrorClass {
 	switch (errorCode) {
+		case "HTTP_ERROR":
+			if (httpStatus === 401 || httpStatus === 403) return "auth";
+			if (httpStatus === 408) return "timeout";
+			return httpStatus === 429 ||
+				(httpStatus !== undefined && httpStatus >= 500)
+				? "transport"
+				: "protocol";
+		case "INVALID_RESPONSE":
+			return "protocol";
 		case "TIMEOUT":
 			return "timeout";
 		case "DNS":
@@ -59,6 +71,7 @@ export function getStatusFromErrorClass(errorClass: ErrorClass): HealthStatus {
 		case "waf":
 			return "blocked";
 		case "transport":
+			return "unhealthy";
 		case "protocol":
 			return "unsupported";
 		default:

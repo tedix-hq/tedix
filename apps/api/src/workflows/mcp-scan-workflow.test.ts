@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { scanApp } from "./mcp-scan-app";
 import {
 	type BatchResult,
@@ -10,13 +11,73 @@ import {
 import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
 import { clampMcpScanParams } from "./mcp-scan-params";
 
-vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: vi.fn() }));
+vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
 vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
 	recordCatalogScanFailure: vi.fn(),
+	updateCatalogAppHealthMetrics: vi.fn(),
 }));
-vi.mock("./mcp-scan-app", () => ({ scanApp: vi.fn() }));
+vi.mock("@tedix/db/queries/catalog/health-history", () => ({
+	insertCatalogHealthHistory: vi.fn(),
+}));
+vi.mock("./mcp-scan-app", { spy: true });
 
 describe("processBatch", () => {
+	it.each([
+		[200, "protocol", "invalid answer"],
+		[503, "transport", "unreachable"],
+	] as const)(
+		"records a safe reason for HTTP %i through the scanner",
+		async (httpStatus, errorClass, reason) => {
+			vi.stubGlobal(
+				"fetch",
+				async () =>
+					new Response("private response: timeout 403", {
+						status: httpStatus,
+						headers: { "Content-Type": "text/html" },
+					}),
+			);
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			try {
+				const batch = await processBatch(
+					{} as CloudflareEnv,
+					0,
+					[
+						{
+							id: "app_http",
+							name: "Acme",
+							baseUrl: null,
+							mcpEndpointNormalized: "https://mcp.acme.test/mcp",
+							toolSource: "upstream_mcp",
+						},
+					],
+					1000,
+				);
+				expect(batch.errors).toEqual([]);
+				expect(updateCatalogAppHealthMetrics).toHaveBeenLastCalledWith(
+					expect.anything(),
+					"app_http",
+					expect.objectContaining({
+						errorClass,
+						httpStatus,
+						scanFailure: reason,
+						errorMessage: reason,
+					}),
+				);
+				expect(warn).toHaveBeenCalledWith(`[MCP Scan] Scan result: ${reason}`, {
+					appId: "app_http",
+					reason,
+					httpStatus,
+				});
+				expect(JSON.stringify([warn.mock.calls, batch])).not.toContain(
+					"private response",
+				);
+			} finally {
+				warn.mockRestore();
+				vi.unstubAllGlobals();
+			}
+		},
+	);
+
 	it("excludes endpoint URLs from thrown scan errors in logs and step output", async () => {
 		const endpoint = "https://mcp.acme.test/mcp?api_key=test-token";
 		vi.mocked(scanApp).mockRejectedValueOnce(
@@ -129,23 +190,24 @@ describe("summarizeMcpScanCompletion", () => {
 			errors: [],
 			unhealthyApps,
 		});
-		const leaked = describeUnhealthyApp(
+		const failure = {
+			errorClass: "transport",
+			httpStatus: 502,
+			errorMessage: "https://mcp.acme.test/?api_key=secret",
+		};
+		const upstream = describeUnhealthyApp(
 			{ id: "app_http", name: "Acme" },
-			{
-				errorClass: "unknown",
-				errorMessage:
-					"Error POSTing to endpoint (HTTP 502) https://mcp.acme.test/?api_key=secret",
-			},
+			failure,
 		);
 		const timeouts = Array.from({ length: 11 }, (_, i) =>
 			describeUnhealthyApp(
 				{ id: `app_${i}`, name: `Slow ${i}` },
-				{ errorClass: "timeout", errorMessage: "timeout" },
+				{ errorClass: "timeout" },
 			),
 		);
 
 		const summary = summarizeMcpScanCompletion([
-			batch([leaked]),
+			batch([upstream]),
 			batch(timeouts),
 			batch([]),
 		]);
@@ -160,7 +222,7 @@ describe("summarizeMcpScanCompletion", () => {
 			{
 				id: "app_http",
 				name: "Acme",
-				failureClass: "http_status",
+				failureClass: "transport",
 				httpStatus: 502,
 			},
 			{ id: "app_0", name: "Slow 0", failureClass: "timeout" },

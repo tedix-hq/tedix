@@ -536,7 +536,7 @@ export async function scanApp(
 		}
 
 		// Other errors
-		const errorClass = classifyErrorCode(result.errorCode);
+		const errorClass = classifyErrorCode(result.errorCode, result.httpStatus);
 		const status = getStatusFromErrorClass(errorClass);
 
 		return {
@@ -546,6 +546,7 @@ export async function scanApp(
 			transportUsed: result.transport as TransportType,
 			authState: "none",
 			errorMessage: result.error,
+			httpStatus: result.httpStatus,
 			errorClass,
 			checkedAt,
 		};

@@ -84,13 +84,10 @@ const MAX_LOGGED_UNHEALTHY_APPS = 10;
 /** Error messages can echo endpoint URLs, so only a class and status leave this module. */
 export function describeUnhealthyApp(
 	app: Pick<AppScanInfo, "id" | "name">,
-	result: { errorClass?: string | null; errorMessage?: string | null },
+	result: { errorClass?: string | null; httpStatus?: number },
 ): McpScanUnhealthyApp {
 	const errorClass = result.errorClass ?? "unknown";
-	const status = result.errorMessage?.match(
-		/\bHTTP (\d{3})\b|status code \(?(\d{3})\)?/i,
-	);
-	const httpStatus = status ? Number(status[1] ?? status[2]) : undefined;
+	const { httpStatus } = result;
 	return {
 		id: app.id,
 		name: app.name,
@@ -181,7 +178,7 @@ export async function processBatch(
 						organizationId: app.scanOrganizationId,
 					}),
 			);
-			const result =
+			const result: ScanResultWithCompleteness =
 				fetchFn ||
 				isTedixHostedMcpEndpoint(app.mcpEndpointNormalized) ||
 				!shouldProjectCatalogToolsFromBaseApp(app)
@@ -189,7 +186,7 @@ export async function processBatch(
 					: await projectApp(app, db);
 
 			// Not configured to be scanned: keep the last recorded health.
-			if ((result as ScanResultWithCompleteness).skipped) return;
+			if (result.skipped) return;
 
 			checkedAt = result.checkedAt;
 			stage = "health";
@@ -205,6 +202,7 @@ export async function processBatch(
 				console.warn(`[MCP Scan] Scan result: ${scanFailure}`, {
 					appId: app.id,
 					reason: scanFailure,
+					httpStatus: result.httpStatus,
 				});
 			await updateCatalogAppHealthMetrics(db, app.id, {
 				...result,
@@ -242,8 +240,7 @@ export async function processBatch(
 			// replace good schemas with `{properties:{}}` for every org consuming this
 			// global catalog app. Skip the write and leave the last known-good
 			// inventory in place; health columns above still record `requires_auth`.
-			const listsTruncated = (result as ScanResultWithCompleteness)
-				.listsTruncated;
+			const listsTruncated = result.listsTruncated;
 			const authoritative = (list: McpScanInventoryList) =>
 				isScanListAuthoritative(result.status, list, listsTruncated);
 			if (listsTruncated && Object.values(listsTruncated).some(Boolean)) {
@@ -359,7 +356,7 @@ export async function processBatch(
 			}
 			// A skills/list response can be semantically partial even when cursor
 			// pagination is exhausted. Persist observed manifests, never removals.
-			const observedSkills = (result as ScanResultWithCompleteness).skills;
+			const observedSkills = result.skills;
 			if (Array.isArray(observedSkills)) {
 				await syncCatalogMcpSkills(
 					db,

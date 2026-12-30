@@ -22,6 +22,7 @@ export interface McpConnectionResult {
 	authUrl?: string;
 	error?: string;
 	errorCode?: string;
+	httpStatus?: number;
 	connectTimeMs: number;
 	totalTimeMs: number;
 	wafProvider?: string;
@@ -100,16 +101,20 @@ export async function connectMcpServer(
 	let session: McpSession | undefined;
 	const fetchFn = options.fetchFn ?? defaultFetch;
 	const deadline = AbortSignal.timeout(timeout);
+	let responseStatus: number | undefined;
 
 	try {
 		session = await createMcpSession(endpoint, {
-			fetchFn: (input, init) =>
-				fetchFn(input, {
+			fetchFn: async (input, init) => {
+				const response = await fetchFn(input, {
 					...init,
 					signal: init?.signal
 						? AbortSignal.any([init.signal, deadline])
 						: deadline,
-				}),
+				});
+				responseStatus = response.status;
+				return response;
+			},
 			headers: options.headers,
 		});
 		await session.connect({ timeout });
@@ -157,13 +162,19 @@ export async function connectMcpServer(
 			};
 		}
 
-		const { message, errorCode } = classifyConnectFailure(session?.sdk, e);
+		const { message, errorCode, httpStatus } = classifyConnectFailure(
+			session?.sdk,
+			e,
+		);
 		return {
 			success: false,
 			transport,
 			requiresAuth: false,
 			error: message,
 			errorCode,
+			httpStatus:
+				httpStatus ??
+				(errorCode === "INVALID_RESPONSE" ? responseStatus : undefined),
 			connectTimeMs,
 			totalTimeMs: Date.now() - startTime,
 		};
