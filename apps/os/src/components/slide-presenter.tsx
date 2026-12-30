@@ -30,7 +30,12 @@ import {
 	slideDeckLogo,
 } from "@tedix/api-contract/utils/presentation-style";
 import { useSlideEntrance, useSlideSwipe } from "@/components/slide-motion";
-import { bareKey, slideNavigationTarget } from "@/components/slide-navigation";
+import { bareKey } from "@/components/slide-navigation";
+import {
+	presentationKeyTarget,
+	presentationNavigation,
+	visibleSlideIndices,
+} from "@/lib/presentation-navigation";
 
 /**
  * Present mode, shared by the editor and the read view. Keys: the slide
@@ -64,7 +69,10 @@ export function SlidePresenter({
 		deck.slides.findIndex((slide) => slide.id === slideId),
 	);
 	const slide = deck.slides[index];
-	const go = (target: number) => {
+	const slideIndices = visibleSlideIndices(deck.slides);
+	const navigation = presentationNavigation(slideIndices, index);
+	const go = (target: number | undefined) => {
+		if (target === undefined) return;
 		const next = deck.slides[target];
 		if (next) onNavigate(next.id);
 	};
@@ -92,8 +100,8 @@ export function SlidePresenter({
 			(event.target as HTMLElement | null)?.tagName === "BUTTON"
 		)
 			return;
-		const target = slideNavigationTarget(event.key, index, deck.slides.length);
-		if (target === null) return;
+		const target = presentationKeyTarget(event.key, navigation);
+		if (target === undefined) return;
 		event.preventDefault();
 		go(target);
 	};
@@ -103,8 +111,8 @@ export function SlidePresenter({
 	const canvasRef = useRef<HTMLDivElement>(null);
 	useSlideEntrance(canvasRef, slide?.id, index);
 	const swipe = useSlideSwipe(
-		() => go(index - 1),
-		() => go(index + 1),
+		() => go(navigation.previous),
+		() => go(navigation.next),
 	);
 	// Clicking the slide, or a jump-menu button that then unmounts, leaves
 	// focus on the page body. Present mode is modal, so it still owns the keys.
@@ -171,8 +179,8 @@ export function SlidePresenter({
 				<Progress
 					aria-label="Presentation progress"
 					min={0}
-					max={deck.slides.length}
-					value={index + 1}
+					max={navigation.count}
+					value={navigation.position}
 					className="pointer-events-none absolute inset-x-0 top-0"
 				>
 					<ProgressTrack className="h-[3px] rounded-none bg-transparent">
@@ -218,8 +226,8 @@ export function SlidePresenter({
 						size="sm"
 						variant="secondary"
 						aria-label="Previous slide"
-						disabled={index === 0}
-						onClick={() => go(index - 1)}
+						disabled={navigation.previous === undefined}
+						onClick={() => go(navigation.previous)}
 					>
 						<ArrowLeft size={16} />
 					</Button>
@@ -251,9 +259,7 @@ export function SlidePresenter({
 							}
 						>
 							<SquaresFour size={14} />
-							<span className="tabular-nums">
-								{index + 1} / {deck.slides.length}
-							</span>
+							<span className="tabular-nums">{navigation.label}</span>
 						</PopoverTrigger>
 						<PopoverContent
 							align="center"
@@ -271,24 +277,27 @@ export function SlidePresenter({
 								aria-label="Slides"
 								className="grid justify-center grid-cols-[repeat(auto-fill,2.5rem)] gap-1"
 							>
-								{deck.slides.map((candidate, candidateIndex) => (
-									<Button
-										key={candidate.id}
-										size="sm"
-										variant={candidateIndex === index ? "default" : "ghost"}
-										aria-current={candidateIndex === index || undefined}
-										aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
-										className="tabular-nums"
-										onClick={() => {
-											jumpFinalFocusRef.current = false;
-											go(candidateIndex);
-											setJumpOpen(false);
-											dialogRef.current?.focus();
-										}}
-									>
-										{candidateIndex + 1}
-									</Button>
-								))}
+								{slideIndices.map((candidateIndex) => {
+									const candidate = deck.slides[candidateIndex]!;
+									return (
+										<Button
+											key={candidate.id}
+											size="sm"
+											variant={candidateIndex === index ? "default" : "ghost"}
+											aria-current={candidateIndex === index || undefined}
+											aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
+											className="tabular-nums"
+											onClick={() => {
+												jumpFinalFocusRef.current = false;
+												go(candidateIndex);
+												setJumpOpen(false);
+												dialogRef.current?.focus();
+											}}
+										>
+											{candidateIndex + 1}
+										</Button>
+									);
+								})}
 							</nav>
 						</PopoverContent>
 					</PopoverRoot>
@@ -296,8 +305,8 @@ export function SlidePresenter({
 						size="sm"
 						variant="secondary"
 						aria-label="Next slide"
-						disabled={index === deck.slides.length - 1}
-						onClick={() => go(index + 1)}
+						disabled={navigation.next === undefined}
+						onClick={() => go(navigation.next)}
 					>
 						<ArrowRight size={16} />
 					</Button>

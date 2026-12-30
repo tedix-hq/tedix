@@ -350,6 +350,16 @@ for good, and that cannot be undone.
 Share links use `/s/<publicId>` on your organization's Tedix OS host. If an
 old API-host link no longer opens, ask the sender for the current link.
 
+## Skip slides while presenting
+
+To keep a backup slide out of a presentation, select it in the slide list
+while editing, then choose **Slide → Skip slide**. You can select several slides
+and skip them together. Skipped slides stay in the file; choose **Show slide**
+to put them back in the presentation. If you start presenting from a skipped
+slide, that slide opens first, then the controls pass over skipped slides.
+Print and PDF leave skipped slides out. PowerPoint keeps them as hidden slides,
+and making an editable Tedix copy of a PowerPoint file keeps that setting.
+
 ## Export a file
 
 Open the file. In a document or slides, open **More** in the toolbar and choose

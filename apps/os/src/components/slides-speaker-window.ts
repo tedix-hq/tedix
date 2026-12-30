@@ -9,12 +9,18 @@ import {
 	slideThemeFontFamily,
 	type PresentationAppearance,
 } from "@tedix/api-contract/utils/presentation-style";
-import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
+import {
+	OS_DECK_MAX_SLIDES,
+	OS_SLIDE_MAX_TEXT_CHARS,
+} from "@tedix/api-contract/utils/os-output-limits";
 import { z } from "zod";
 import { createSlideLinkedImages } from "@/lib/slide-linked-images";
 import { ensureSlideFontLoaded } from "@/lib/slide-fonts";
 import { formatDateTime } from "@/lib/time";
-import { slideNavigationTarget } from "./slide-navigation";
+import {
+	presentationKeyTarget,
+	presentationNavigation,
+} from "@/lib/presentation-navigation";
 
 const preview = z.object({
 	slide: OsPresentationCanvasSlideSchema.omit({ notes: true }),
@@ -25,8 +31,12 @@ export const speakerFrame = z.object({
 	next: preview.optional(),
 	notes: z.string().max(OS_SLIDE_MAX_TEXT_CHARS).optional(),
 	theme: OsPresentationThemeSchema.optional(),
-	index: z.number().int().nonnegative(),
-	count: z.number().int().positive(),
+	index: z.number().int().nonnegative().lt(OS_DECK_MAX_SLIDES),
+	count: z.number().int().positive().max(OS_DECK_MAX_SLIDES),
+	slideIndices: z
+		.array(z.number().int().nonnegative().lt(OS_DECK_MAX_SLIDES))
+		.max(OS_DECK_MAX_SLIDES)
+		.optional(),
 });
 
 /** The audience frame owns navigation; the private popup follows its updates. */
@@ -82,7 +92,7 @@ export function openSlidesSpeakerWindow(
 	const previous = find<HTMLButtonElement>("prev");
 	const next = find<HTMLButtonElement>("next");
 	let index = 0;
-	let count = 0;
+	let navigation = presentationNavigation([], index);
 	let started = performance.now();
 	function tick() {
 		const seconds = Math.floor((performance.now() - started) / 1000);
@@ -97,13 +107,12 @@ export function openSlidesSpeakerWindow(
 			timeStyle: "short",
 		});
 	}
-	const go = (target: number) => {
-		if (target >= 0 && target < count && target !== index)
-			send({ index: target });
+	const go = (target: number | undefined) => {
+		if (target !== undefined && target !== index) send({ index: target });
 	};
 	const end = () => send({ active: false });
-	previous.onclick = () => go(index - 1);
-	next.onclick = () => go(index + 1);
+	previous.onclick = () => go(navigation.previous);
+	next.onclick = () => go(navigation.next);
 	find("reset").onclick = () => {
 		started = performance.now();
 		tick();
@@ -113,8 +122,8 @@ export function openSlidesSpeakerWindow(
 		if (event.key === "Escape") return end();
 		if (event.key === " " && (event.target as HTMLElement)?.closest("button"))
 			return;
-		const target = slideNavigationTarget(event.key, index, count);
-		if (target === null) return;
+		const target = presentationKeyTarget(event.key, navigation);
+		if (target === undefined) return;
 		event.preventDefault();
 		go(target);
 	});
@@ -163,16 +172,20 @@ export function openSlidesSpeakerWindow(
 	return {
 		update(frame: z.infer<typeof speakerFrame>) {
 			if (popup.closed) return;
-			({ index, count } = frame);
+			index = frame.index;
+			navigation = presentationNavigation(
+				frame.slideIndices ?? Array.from({ length: frame.count }, (_, i) => i),
+				index,
+			);
 			paint("current", frame.current, frame.theme, index);
-			paint("up-next", frame.next, frame.theme, index + 1);
+			paint("up-next", frame.next, frame.theme, navigation.next ?? index);
 			find("last").hidden = !!frame.next;
-			find("position").textContent = `${index + 1} / ${count}`;
+			find("position").textContent = navigation.label;
 			find("notes").textContent =
 				frame.notes || "No speaker notes for this slide.";
 			find("notes").scrollTop = 0;
-			previous.disabled = index <= 0;
-			next.disabled = index >= count - 1;
+			previous.disabled = navigation.previous === undefined;
+			next.disabled = navigation.next === undefined;
 		},
 		close,
 	};

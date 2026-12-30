@@ -70,6 +70,12 @@ async function renderExportBytes(
 	readAsset: OsExportAssetReader,
 	revisionHeader: boolean,
 ): Promise<Uint8Array> {
+	const saved = revision.content;
+	if (format === "pdf" && saved.kind === "presentation") {
+		const slides = saved.deck?.slides ?? saved.slides;
+		if (slides.length && slides.every((slide) => slide.skipped))
+			throw createError(ErrorCodes.BAD_REQUEST, "All slides are skipped.");
+	}
 	if (!context.env.BROWSER) {
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
@@ -84,7 +90,7 @@ async function renderExportBytes(
 			content,
 		},
 		organization,
-		{ loadBodyFont: true, revisionHeader },
+		{ loadBodyFont: true, revisionHeader, omitSkippedSlides: format === "pdf" },
 	);
 	let response: Response;
 	let bytes: Uint8Array;

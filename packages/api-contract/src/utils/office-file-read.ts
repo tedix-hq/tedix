@@ -157,6 +157,7 @@ export interface OfficeWordComment {
 export interface OfficeSlide {
 	title: string;
 	text: string[];
+	skipped?: boolean;
 	background?: string;
 	tables?: string[][][];
 	notes?: string;

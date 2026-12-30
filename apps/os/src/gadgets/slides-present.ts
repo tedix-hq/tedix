@@ -1,4 +1,9 @@
 import type { OsPresentationCanvasSlide } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	presentationKeyTarget,
+	presentationNavigation,
+	visibleSlideIndices,
+} from "../lib/presentation-navigation";
 import type { SlidesContext } from "./slides-context";
 import { restart } from "./slides-stage";
 
@@ -12,8 +17,21 @@ export function createSlidesPresent(ctx: SlidesContext) {
 	let lastIndex = -1;
 	let idleTimer: ReturnType<typeof setTimeout> | undefined,
 		pillTimer: ReturnType<typeof setTimeout> | undefined;
+	const visible = () => visibleSlideIndices(state.deck?.slides ?? []);
+	const currentIndex = () =>
+		state.deck?.slides.findIndex((slide) => slide.id === ctx.active()?.id) ??
+		-1;
+	const go = (index: number | undefined) => {
+		if (index !== undefined && index !== currentIndex()) ctx.selectSlide(index);
+	};
 
 	function renderPresentation() {
+		const slideIndices = visible();
+		if (!slideIndices.length) {
+			button("exit").click();
+			ctx.message("All slides are skipped.", true);
+			return;
+		}
 		const slide = ctx.active();
 		if (slide?.id !== presentedId) {
 			if (presentedId && !ctx.stillMotion()) restart(presentStage, "switching");
@@ -23,10 +41,11 @@ export function createSlidesPresent(ctx: SlidesContext) {
 			pillTimer = setTimeout(() => pill.classList.remove("show"), 1400);
 		}
 		ctx.paintCanvas(presentStage, slide);
-		const index = slide ? state.deck!.slides.indexOf(slide) : -1;
-		pill.textContent = `${index + 1} / ${state.deck?.slides.length ?? 0}`;
-		button("previous").disabled = index <= 0;
-		button("next").disabled = index >= (state.deck?.slides.length ?? 0) - 1;
+		const index = currentIndex();
+		const navigation = presentationNavigation(slideIndices, index);
+		pill.textContent = navigation.label;
+		button("previous").disabled = navigation.previous === undefined;
+		button("next").disabled = navigation.next === undefined;
 		if (
 			speaker &&
 			slide &&
@@ -37,12 +56,16 @@ export function createSlidesPresent(ctx: SlidesContext) {
 				const { notes: _notes, ...slide } = source;
 				return { slide, logo: ctx.logoOf(source) };
 			};
-			const next = state.deck.slides[index + 1];
+			const next =
+				navigation.next === undefined
+					? undefined
+					: state.deck.slides[navigation.next];
 			lastDeck = state.deck;
 			lastIndex = index;
 			bridge.present?.(true, "update", {
 				index,
 				count: state.deck.slides.length,
+				slideIndices,
 				current: preview(slide),
 				next: next && preview(next),
 				notes: slide.notes,
@@ -57,12 +80,31 @@ export function createSlidesPresent(ctx: SlidesContext) {
 		if (!presenter.hidden)
 			idleTimer = setTimeout(() => presenter.classList.add("idle"), 2200);
 	}
-	const step = (by: number) =>
-		ctx.selectSlide((state.deck?.slides.indexOf(ctx.active()!) ?? 0) + by);
+	function onKey(key: string) {
+		go(
+			presentationKeyTarget(
+				key,
+				presentationNavigation(visible(), currentIndex()),
+			),
+		);
+	}
+	const step = (by: number) => {
+		if (presenter.hidden) go(currentIndex() + by);
+		else onKey(by < 0 ? "ArrowLeft" : "ArrowRight");
+	};
 
 	button("slide-previous").onclick = () => step(-1);
 	button("slide-next").onclick = () => step(1);
 	function start(withSpeaker: boolean) {
+		if (!visible().length) {
+			ctx.message(
+				state.deck?.slides.length
+					? "All slides are skipped."
+					: "There are no slides to present.",
+				true,
+			);
+			return;
+		}
 		ctx.commitText();
 		ctx.commitNotes();
 		presentedId = undefined;
@@ -111,13 +153,15 @@ export function createSlidesPresent(ctx: SlidesContext) {
 						: "Allow pop-ups for Tedix to open Speaker view.",
 					true,
 				);
-		} else if (speaker && Number.isInteger(index)) ctx.selectSlide(index);
+		} else if (speaker && Number.isInteger(index) && visible().includes(index))
+			go(index);
 	};
 	window.addEventListener("message", onMessage);
 
 	return {
 		renderPresentation,
 		step,
+		onKey,
 		wake,
 		dispose() {
 			window.removeEventListener("message", onMessage);

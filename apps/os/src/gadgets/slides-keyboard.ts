@@ -46,17 +46,16 @@ export function createSlidesKeyboard(ctx: SlidesContext, showFind: () => void) {
 		)
 			return;
 		if (!presenter.hidden) {
-			const last = (state.deck?.slides.length ?? 1) - 1;
 			if (event.key === "Escape") button("exit").click();
 			else if (
 				["ArrowRight", "ArrowDown", "PageDown"].includes(event.key) ||
 				(event.key === " " && !target.closest("button"))
 			)
-				ctx.step(1);
-			else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key))
-				ctx.step(-1);
-			else if (event.key === "Home") ctx.selectSlide(0);
-			else if (event.key === "End") ctx.selectSlide(last);
+				ctx.presentationKey(event.key);
+			else if (
+				["ArrowLeft", "ArrowUp", "PageUp", "Home", "End"].includes(event.key)
+			)
+				ctx.presentationKey(event.key);
 			else return;
 			event.preventDefault();
 			ctx.wake();

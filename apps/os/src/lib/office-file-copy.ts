@@ -537,6 +537,7 @@ export function editableCopyContent(
 			title: clip(slide.title || `Slide ${index + 1}`, 300),
 			bullets: slide.text.slice(0, 30).map((line) => clip(line, 2_000)),
 			...(slide.notes ? { notes: clip(slide.notes, 4_000) } : {}),
+			...(slide.skipped ? { skipped: true } : {}),
 		})),
 	};
 	const deck = deckFromProjection(outline);

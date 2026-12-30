@@ -1,3 +1,4 @@
+import type { OsPresentationCanvasSlide } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { SlidesContext } from "./slides-context";
 import { slideLayouts } from "./slides-brand";
 
@@ -5,7 +6,10 @@ import { slideLayouts } from "./slides-brand";
  * The bar's drop-down menus (one open at a time), the go-to-slide list, the
  * slide-list toggle and the keyboard shortcuts dialog.
  */
-export function createSlidesMenus(ctx: SlidesContext) {
+export function createSlidesMenus(
+	ctx: SlidesContext,
+	selectedSlides: () => OsPresentationCanvasSlide[],
+) {
 	const { state, main, button, find, active } = ctx;
 	const gotoMenu = find("#goto-menu");
 	const shortcuts = find("#shortcuts");
@@ -78,6 +82,43 @@ export function createSlidesMenus(ctx: SlidesContext) {
 	const openInsert = menu(button("insert"), find("#insert-menu"));
 	menu(button("more"), find("#more-menu"));
 	menu(button("align"), find("#align-menu"));
+	const slideMenu = find("#slide-menu");
+	const slideMenuToggle = button("slide-menu-toggle");
+	const skipSlide = button("skip-slide");
+	const showSlide = button("show-slide");
+	menu(slideMenuToggle, slideMenu);
+	const toggleSlideMenu = slideMenuToggle.onclick!;
+	slideMenuToggle.onclick = (event) => {
+		const selected = selectedSlides();
+		skipSlide.hidden = !selected.some((slide) => !slide.skipped);
+		showSlide.hidden = !selected.some((slide) => slide.skipped);
+		toggleSlideMenu.call(slideMenuToggle, event);
+	};
+	function setSkipped(skipped: boolean) {
+		ctx.commitText();
+		ctx.commitNotes();
+		const ids = new Set(
+			selectedSlides()
+				.filter((slide) => !!slide.skipped !== skipped)
+				.map((slide) => slide.id),
+		);
+		if (!ids.size) return;
+		ctx.mutate(() => {
+			const deck = state.deck!;
+			state.deck = {
+				...deck,
+				slides: deck.slides.map((slide) => {
+					if (!ids.has(slide.id)) return slide;
+					const next = { ...slide };
+					if (skipped) next.skipped = true;
+					else delete next.skipped;
+					return next;
+				}),
+			};
+		});
+	}
+	skipSlide.onclick = () => setSkipped(true);
+	showSlide.onclick = () => setSkipped(false);
 	const layoutMenu = find("#layout-menu");
 	const openLayouts = menu(button("layouts"), layoutMenu);
 	button("layouts").onclick = () => {

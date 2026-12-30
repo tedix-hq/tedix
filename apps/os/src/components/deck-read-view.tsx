@@ -1,6 +1,6 @@
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { isTypingEvent } from "@/lib/keyboard";
@@ -45,6 +45,13 @@ export function DeckReadView({
 		if (passageSlideId) setActiveSlideId(passageSlideId);
 	}, [passageSlideId]);
 	const [presenting, setPresenting] = useState(false);
+	const [requestedPresentation, setRequestedPresentation] = useState(false);
+	const allSkipped =
+		deck.slides.length > 0 && deck.slides.every((slide) => slide.skipped);
+	const startPresentation = useCallback(() => {
+		setRequestedPresentation(true);
+		if (!allSkipped) setPresenting(true);
+	}, [allSkipped]);
 	const stageRef = useRef<HTMLDivElement>(null);
 	const slide =
 		deck.slides.find((candidate) => candidate.id === activeSlideId) ??
@@ -62,7 +69,7 @@ export function DeckReadView({
 	// The read view has no focusable stage, so its keys listen on the page;
 	// present mode handles its own while it is open.
 	useEffect(() => {
-		if (presenting) return;
+		if (presenting && !allSkipped) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isTypingEvent(event)) return;
 			// A thumbnail or a slide control keeps Space and Enter; arrows still
@@ -75,7 +82,7 @@ export function DeckReadView({
 			const key = bareKey(event);
 			if (key === "f" && index >= 0) {
 				event.preventDefault();
-				setPresenting(true);
+				startPresentation();
 				return;
 			}
 			if (key === "e" && onEdit) {
@@ -95,7 +102,7 @@ export function DeckReadView({
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [presenting, index, deck.slides, onEdit]);
+	}, [presenting, allSkipped, startPresentation, index, deck.slides, onEdit]);
 	const controls = (
 		<SlideDeckBar
 			index={index}
@@ -103,7 +110,7 @@ export function DeckReadView({
 			onPrevious={() => go(index - 1)}
 			onNext={() => go(index + 1)}
 			onEdit={onEdit}
-			onPresent={() => setPresenting(true)}
+			onPresent={startPresentation}
 		/>
 	);
 	if (!slide)
@@ -124,8 +131,9 @@ export function DeckReadView({
 						<li key={candidate.id}>
 							<Button
 								aria-current={candidate.id === slide.id || undefined}
-								aria-label={`Slide ${candidateIndex + 1}: ${label}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
+								aria-label={`Slide ${candidateIndex + 1}: ${label}${candidate.skipped ? " (skipped)" : ""}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
 								className="deck-read-thumb w-full flex-col items-stretch gap-1 p-1 text-left"
+								data-skipped={candidate.skipped || undefined}
 								data-staged-change={
 									changedSlides?.has(candidate.id) ? "" : undefined
 								}
@@ -172,6 +180,11 @@ export function DeckReadView({
 				</div>
 				<div className="deck-read-footer grid justify-items-center gap-3">
 					{controls}
+					{allSkipped && requestedPresentation && (
+						<Text role="body" tone="secondary">
+							<span role="status">All slides are skipped.</span>
+						</Text>
+					)}
 					{!hideSpeakerNotes && slide.notes ? (
 						<Text
 							role="body"
@@ -183,7 +196,7 @@ export function DeckReadView({
 					) : null}
 				</div>
 			</div>
-			{presenting && (
+			{presenting && !allSkipped && (
 				<SlidePresenter
 					deck={deck}
 					slideId={slide.id}

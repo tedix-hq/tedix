@@ -1713,6 +1713,14 @@
 	font-weight: 600;
 }
 
+.deck-read-thumb[data-skipped="true"] .deck-read-thumb-canvas {
+	opacity: 0.45;
+}
+
+.deck-read-thumb[data-skipped="true"] .deck-read-thumb-number {
+	text-decoration: line-through;
+}
+
 /*
  * The read view hugs the slide. The slide's width is bounded by its column and
  * by a viewport-height budget (the page chrome above, the Present row below),

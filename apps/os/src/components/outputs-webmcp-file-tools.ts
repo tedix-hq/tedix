@@ -47,6 +47,11 @@ const SLIDE_OUTLINE_SCHEMA = {
 			items: { type: "string", maxLength: 2000 },
 			description: "Slide bullet lines, top to bottom.",
 		},
+		skipped: {
+			type: "boolean",
+			description:
+				"True skips this slide when presenting, printing or exporting to PDF. False shows it. Omit on replace to keep the previous setting.",
+		},
 		notes: {
 			type: "string",
 			maxLength: 10_000,

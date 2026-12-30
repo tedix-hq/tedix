@@ -433,6 +433,80 @@ describe("portable Slides canvas", () => {
 		expect(present).toHaveBeenLastCalledWith(false);
 	});
 
+	it("saves skipped slides with one undo step and skips them in both presentation windows", async () => {
+		const fixtureApi = fixture(true);
+		const deck = fixtureApi.content().deck;
+		fixtureApi.seed({ ...deck, slides: deck.slides.slice(0, 3) });
+		const present = vi.fn();
+		const api = { ...fixtureApi, bridge: { ...fixtureApi.bridge, present } };
+		const editor = await mount(api);
+		const thumb = (index: number) =>
+			document.querySelectorAll<HTMLButtonElement>(".slides-thumbnail")[index]!;
+		const toggle = (action: "skip-slide" | "show-slide") => {
+			button("slide-menu-toggle").click();
+			expect(button(action).hidden).toBe(false);
+			button(action).click();
+		};
+		const skipped = () =>
+			document.querySelectorAll(".slides-thumb[data-skipped]");
+		button("mode").click();
+		thumb(1).click();
+		thumb(2).dispatchEvent(
+			new MouseEvent("click", { bubbles: true, shiftKey: true }),
+		);
+		toggle("skip-slide");
+		expect(skipped()).toHaveLength(2);
+		button("undo").click();
+		expect(skipped()).toHaveLength(0);
+		thumb(1).click();
+		toggle("skip-slide");
+		toggle("show-slide");
+		expect(skipped()).toHaveLength(0);
+		toggle("skip-slide");
+		await editor.app.save();
+		expect(api.content().deck.slides[1]?.skipped).toBe(true);
+		editor.close();
+		await mount(api);
+		expect(thumb(1).getAttribute("aria-label")).toContain("(skipped)");
+
+		thumb(0).click();
+		button("speaker").click();
+		expect(present).toHaveBeenLastCalledWith(
+			true,
+			"update",
+			expect.objectContaining({
+				index: 0,
+				slideIndices: [0, 2],
+				next: expect.objectContaining({
+					slide: expect.objectContaining({ id: "later-1" }),
+				}),
+			}),
+		);
+		expect(document.querySelector("#position")?.textContent).toBe("1 / 2");
+		button("next").click();
+		expect(document.querySelector("#position")?.textContent).toBe("2 / 2");
+		button("previous").click();
+		expect(document.querySelector("#position")?.textContent).toBe("1 / 2");
+		button("exit").click();
+
+		thumb(1).click();
+		button("present").click();
+		expect(document.querySelector("#position")?.textContent).toBe(
+			"Skipped slide · 2 shown",
+		);
+		button("next").click();
+		expect(document.querySelector("#position")?.textContent).toBe("2 / 2");
+		button("exit").click();
+		button("mode").click();
+		thumb(0).click();
+		thumb(2).dispatchEvent(
+			new MouseEvent("click", { bubbles: true, shiftKey: true }),
+		);
+		toggle("skip-slide");
+		button("present").click();
+		expect(status()).toBe("All slides are skipped.");
+	});
+
 	it("pastes a slide range across workspaces with its own images and unlinked chart snapshots", async () => {
 		const source = fixture();
 		const original = source.content().deck!;

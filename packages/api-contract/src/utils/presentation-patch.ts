@@ -98,6 +98,7 @@ function canvasSlide(
 		elements,
 		...outline.canvas,
 		...(outline.notes ? { notes: outline.notes } : {}),
+		...(outline.skipped ? { skipped: true } : {}),
 	};
 }
 
@@ -239,6 +240,7 @@ export function projectPresentationDeck(
 				.filter(Boolean)
 				.slice(0, 30),
 			...(slide.notes ? { notes: slide.notes } : {}),
+			...(slide.skipped ? { skipped: true } : {}),
 		};
 	});
 }
@@ -295,6 +297,10 @@ export function applyPresentationPatch(
 				: previous
 					? replaceOutline(previous, op.slide)
 					: canvasSlide(op.slide, deck.theme?.background);
+			if (op.slide.skipped !== undefined) {
+				if (op.slide.skipped) slide.skipped = true;
+				else delete slide.skipped;
+			}
 			slides.splice(index, previous ? 1 : 0, slide);
 		} else if (op.op === "delete") slides.splice(op.index, 1);
 		else slides.splice(op.to, 0, slides.splice(op.from, 1)[0]!);

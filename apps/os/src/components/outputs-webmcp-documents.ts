@@ -241,6 +241,7 @@ export function contentProjection(
 					title: slide.title,
 					bullets: slide.bullets,
 					...(slide.notes !== undefined ? { notes: slide.notes } : {}),
+					...(slide.skipped ? { skipped: true } : {}),
 				})),
 			};
 		case "sheet":

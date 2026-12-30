@@ -1270,6 +1270,9 @@ export async function readPptx(
 		slides.push({
 			title,
 			text,
+			...(slideNode && /^(0|false)$/.test(attr(slideNode, "show") ?? "")
+				? { skipped: true }
+				: {}),
 			...(background ? { background } : {}),
 			...(tables.length ? { tables } : {}),
 			...(notes ? { notes } : {}),

@@ -49,16 +49,23 @@ export function PresentationPrint({
 	visitOutputImageSources(printable, (url) => sources.get(url));
 	return (
 		<article className="output-print presentation-print">
-			{printable.deck.slides.map((slide, index) => (
-				<ReadOnlySlide
-					key={slide.id}
-					slide={slide}
-					className="presentation-print-slide"
-					theme={deck.theme}
-					logo={slideDeckLogo(printable.deck, index)}
-					index={index}
-				/>
-			))}
+			{printable.deck.slides.length > 0 &&
+				printable.deck.slides.every((slide) => slide.skipped) && (
+					<p>All slides are skipped.</p>
+				)}
+			{printable.deck.slides.map(
+				(slide, index) =>
+					!slide.skipped && (
+						<ReadOnlySlide
+							key={slide.id}
+							slide={slide}
+							className="presentation-print-slide"
+							theme={deck.theme}
+							logo={slideDeckLogo(printable.deck, index)}
+							index={index}
+						/>
+					),
+			)}
 		</article>
 	);
 }

@@ -325,12 +325,13 @@ export function createSlidesRail(ctx: SlidesContext) {
 			const caption = slideNavigationLabel(slide);
 			if (entry.caption.textContent !== caption)
 				entry.caption.textContent = caption;
-			const label = `Slide ${index + 1}: ${caption}`;
+			entry.item.toggleAttribute("data-skipped", !!slide.skipped);
+			const label = `Slide ${index + 1}: ${caption}${slide.skipped ? " (skipped)" : ""}`;
 			if (entry.label !== label) {
 				entry.label = label;
 				entry.number.textContent = String(index + 1);
 				entry.select.setAttribute("aria-label", label);
-				entry.select.title = caption;
+				entry.select.title = slide.skipped ? `${caption} (skipped)` : caption;
 				for (const action of entry.item.querySelectorAll<HTMLButtonElement>(
 					"[data-act]",
 				))

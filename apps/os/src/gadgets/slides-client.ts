@@ -238,6 +238,7 @@ export async function mountSlidesClient(
 		undoLanded: () => undoLanded(),
 		canUndoLanded: () => canUndoLanded(),
 		step: (by) => step(by),
+		presentationKey: (key) => present.onKey(key),
 		wake: () => wake(),
 		showShortcuts: (show) => showShortcuts(show),
 		toggleRail: () => toggleRail(),
@@ -330,7 +331,7 @@ export async function mountSlidesClient(
 		showShortcuts,
 		toggleRail,
 		dispose: disposeMenus,
-	} = createSlidesMenus(shared);
+	} = createSlidesMenus(shared, selectedSlides);
 	const slideFind = createSlidesFind(shared);
 	const { dispose: disposeKeyboard } = createSlidesKeyboard(
 		shared,
@@ -406,6 +407,7 @@ export async function mountSlidesClient(
 		button("slide-next").disabled = at < 0 || at >= count - 1;
 		button("undo").disabled = !write || !state.history.length;
 		button("redo").disabled = !write || !state.future.length;
+		button("slide-menu-toggle").disabled = !write || !slide;
 		button("add-slide").disabled = button("layouts").disabled =
 			!write || (state.deck?.slides.length ?? 0) >= OS_DECK_MAX_SLIDES;
 		button("insert").disabled =

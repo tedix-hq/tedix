@@ -364,9 +364,15 @@ export const OsPresentationElementSchema = presentationElementObject
 		},
 	);
 
+const skippedSlide = z
+	.boolean()
+	.optional()
+	.describe("Skip this slide when presenting, printing or exporting to PDF.");
+
 export const OsPresentationCanvasSlideSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(200),
+	skipped: skippedSlide,
 	nameMode: z
 		.enum(["title", "custom"])
 		.optional()
@@ -559,6 +565,9 @@ export const OsPresentationDeckSchema = z.object({
 export const OsPresentationSlideOutlineSchema = z.object({
 	title: z.string().min(1).max(300),
 	bullets: z.array(z.string().max(2_000)).max(30).default([]),
+	skipped: skippedSlide.describe(
+		"True skips this slide when presenting, printing or exporting to PDF. False shows it. Omit on replace to keep the previous setting.",
+	),
 	layoutId: z
 		.string()
 		.min(1)
@@ -666,6 +675,7 @@ export const OsPresentationPatchOpSchema = z.discriminatedUnion("op", [
 export const OsPresentationSlideSchema = z.object({
 	title: z.string().max(300),
 	bullets: z.array(z.string().max(2_000)).max(30).default([]),
+	skipped: skippedSlide,
 	notes: z
 		.string()
 		.max(OS_SLIDE_MAX_TEXT_CHARS)

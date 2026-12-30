@@ -75,9 +75,7 @@ export function workbookFromProjection(
 }
 
 function canvasSlideFromProjection(
-	title: string,
-	bullets: readonly string[],
-	notes: string | undefined,
+	{ title, bullets, notes, skipped }: PresentationContent["slides"][number],
 	index: number,
 ): OsPresentationCanvasSlide {
 	const id = `legacy-slide-${index + 1}`;
@@ -113,15 +111,14 @@ function canvasSlideFromProjection(
 		background: "#ffffff",
 		elements,
 		...(notes ? { notes } : {}),
+		...(skipped ? { skipped } : {}),
 	};
 }
 
 export function deckFromProjection(
 	content: Omit<PresentationContent, "deck">,
 ): OsPresentationDeck {
-	const slides = content.slides.map((slide, index) =>
-		canvasSlideFromProjection(slide.title, slide.bullets, slide.notes, index),
-	);
+	const slides = content.slides.map(canvasSlideFromProjection);
 	return {
 		width: PRESENTATION_WIDTH,
 		height: PRESENTATION_HEIGHT,
@@ -149,6 +146,7 @@ export function projectDeck(deck: OsPresentationDeck): PresentationContent {
 				title: title.slice(0, 300),
 				bullets,
 				...(slide.notes ? { notes: slide.notes } : {}),
+				...(slide.skipped ? { skipped: true } : {}),
 			};
 		}),
 		deck,

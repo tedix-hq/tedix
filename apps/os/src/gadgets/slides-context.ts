@@ -193,6 +193,7 @@ export interface SlidesContext {
 	undoLanded(): void;
 	canUndoLanded(): boolean;
 	step(by: number): void;
+	presentationKey(key: string): void;
 	wake(): void;
 	showShortcuts(show: boolean): void;
 	toggleRail(): void;

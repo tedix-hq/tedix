@@ -120,8 +120,13 @@ function renderDeckElement(
 function renderDeck(
 	content: Extract<OsOutputContent, { kind: "presentation" }>,
 	organization: PresentationAppearance,
+	omitSkippedSlides: boolean,
 ): string {
-	if (!content.deck) return content.slides.map(renderSlide).join("");
+	if (!content.deck)
+		return content.slides
+			.filter((slide) => !omitSkippedSlides || !slide.skipped)
+			.map(renderSlide)
+			.join("");
 	const safeOrganization = {
 		...organization,
 		slideColors: content.deck.theme,
@@ -133,6 +138,7 @@ function renderDeck(
 	const deck = content.deck;
 	return deck.slides
 		.map((slide, index) => {
+			if (omitSkippedSlides && slide.skipped) return "";
 			const logo = slideDeckLogo(deck, index);
 			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined, { theme: deck.theme, index })}${slideConnectorElements(
 				slide.elements,
@@ -164,6 +170,7 @@ function renderLetterFooter(look: OsDocumentLook | undefined): string {
 export function renderOutputBody(
 	content: OsOutputContent,
 	organization: PresentationAppearance,
+	omitSkippedSlides = false,
 ): string {
 	switch (content.kind) {
 		case "document":
@@ -171,7 +178,7 @@ export function renderOutputBody(
 		case "sheet":
 			return renderWorkbook(content);
 		case "presentation":
-			return renderDeck(content, organization);
+			return renderDeck(content, organization, omitSkippedSlides);
 		case "video":
 			return `<article><p>${escapeHtml(content.caption ?? "MP4 video output")}</p><p>Render ${escapeHtml(content.renderId)}</p></article>`;
 	}

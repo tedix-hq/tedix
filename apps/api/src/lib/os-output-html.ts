@@ -18,11 +18,16 @@ export function renderOsOutputHtml(
 		loadBodyFont?: boolean;
 		/** Include the title and revision details above a document or sheet. */
 		revisionHeader?: boolean;
+		omitSkippedSlides?: boolean;
 	} = {},
 ): string {
 	const { content } = revision;
 	const title = escapeHtml(output.title);
-	const body = renderOutputBody(content, organization);
+	const body = renderOutputBody(
+		content,
+		organization,
+		options.omitSkippedSlides,
+	);
 	const fontLinks = renderOutputFontLinks(
 		content,
 		options.loadBodyFont === true,

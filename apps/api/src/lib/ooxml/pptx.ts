@@ -437,7 +437,7 @@ function slideXml(
 		})
 		.join("");
 	return (
-		`<p:sld xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}"${hideMaster ? ' showMasterSp="0"' : ""}><p:cSld>` +
+		`<p:sld xmlns:a="${DRAWING_NS}" xmlns:r="${REL_NS}" xmlns:p="${PRESENTATION_NS}"${hideMaster ? ' showMasterSp="0"' : ""}${slide.skipped ? ' show="0"' : ""}><p:cSld>` +
 		background +
 		'<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>' +
 		'<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>' +
@@ -501,6 +501,7 @@ function canvasFromOutline(
 		background: "#ffffff",
 		elements,
 		...(slide.notes ? { notes: slide.notes } : {}),
+		...(slide.skipped ? { skipped: true } : {}),
 	};
 }
 
