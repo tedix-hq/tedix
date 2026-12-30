@@ -21,6 +21,7 @@ import type {
 	OsPresentationTheme,
 	OsSlideChart,
 } from "../schemas/os-output-presentation";
+import type { DocumentField } from "./os-document-template";
 import { readCsv } from "./office-csv";
 import type { OfficeFileFormat } from "./office-file-format";
 import { readDocx, readPptx } from "./office-docx-pptx";
@@ -83,7 +84,13 @@ export interface OfficeWordChange {
 }
 
 export type OfficeWordPart = { change?: OfficeWordChange } & (
-	| { type: "text"; text: string; marks?: OfficeWordMark[] }
+	| {
+			type: "text";
+			text: string;
+			marks?: OfficeWordMark[];
+			/** The text is the name of an empty template field of this kind. */
+			field?: DocumentField["kind"];
+	  }
 	| { type: "footnote"; text: string }
 	| { type: "pageBreak" }
 	| { type: "picture"; picture: OfficePicture }

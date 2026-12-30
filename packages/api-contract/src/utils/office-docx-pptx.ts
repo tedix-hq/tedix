@@ -13,6 +13,8 @@ import type {
 	OfficeWordMark,
 	OfficeWordPart,
 } from "./office-file-read";
+import { WORD_FIELD_TAG } from "./office-file-format";
+import { DOCUMENT_FIELD_KINDS, writtenField } from "./os-document-template";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
@@ -155,7 +157,12 @@ function wordMarks(run: XmlElement, lineSize: number) {
 }
 
 function isRichPart(part: OfficeWordPart) {
-	return part.type !== "text" || !!part.marks?.length || !!part.change;
+	return (
+		part.type !== "text" ||
+		!!part.marks?.length ||
+		!!part.change ||
+		!!part.field
+	);
 }
 
 const CHANGES = [
@@ -209,6 +216,26 @@ const sameChange = (a: OfficeWordChange = {}, b: OfficeWordChange = {}) =>
 		(kind) => JSON.stringify(a[kind]) === JSON.stringify(b[kind]),
 	);
 
+/** A template field this control still shows by its name, not typed over. */
+function emptyField(control: XmlElement) {
+	const properties = firstChild(control, "sdtPr");
+	const value = (name: string) => {
+		const tag = properties && firstChild(properties, name);
+		return (tag && attr(tag, "val")) ?? "";
+	};
+	const name = value("alias");
+	const tag = value("tag");
+	const kind = DOCUMENT_FIELD_KINDS.find(
+		(each) => tag === WORD_FIELD_TAG + each,
+	);
+	let text = "";
+	for (const run of descendants(control, "r"))
+		for (const part of childElements(run))
+			if (["t", "delText"].includes(localName(part.name)))
+				text += xmlText(part);
+	return kind && name && text === name ? { name, kind } : undefined;
+}
+
 async function wordParts(
 	paragraph: XmlElement,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
@@ -222,6 +249,7 @@ async function wordParts(
 		parts.push({ type: "pageBreak" });
 	const style = properties && firstChild(properties, "pStyle");
 	const lineSize = sizes((style && attr(style, "val")) ?? undefined);
+	let field: ReturnType<typeof emptyField>;
 	const walk = async (
 		element: XmlElement,
 		marks: OfficeWordMark[] = [],
@@ -229,6 +257,14 @@ async function wordParts(
 	) => {
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
+				case "sdt": {
+					field = emptyField(child);
+					await walk(child, marks, change);
+					field = undefined;
+					break;
+				}
+				case "sdtPr":
+					break;
 				case "r": {
 					const own = wordMarks(child, lineSize);
 					await walk(child, own, runChange(child, own, lineSize, change));
@@ -252,6 +288,19 @@ async function wordParts(
 				case "br":
 				case "cr": {
 					const name = localName(child.name);
+					// Word can split the name over several runs; the first one is it.
+					if (field) {
+						if (field.name)
+							parts.push({
+								type: "text",
+								text: field.name,
+								field: field.kind,
+								...(marks.length ? { marks } : {}),
+								...changed(change),
+							});
+						field.name = "";
+						break;
+					}
 					if (name === "br" && attr(child, "type") === "page")
 						parts.push({ type: "pageBreak", ...changed(change) });
 					else {
@@ -264,6 +313,7 @@ async function wordParts(
 						const last = parts.at(-1);
 						if (
 							last?.type === "text" &&
+							!last.field &&
 							sameChange(last.change, change) &&
 							(last.marks?.length ?? 0) === marks.length &&
 							marks.every((mark, index) => last.marks?.[index] === mark)
@@ -701,7 +751,8 @@ async function wordBlocks(
 					});
 				}
 				const comments: OfficeWordComment[] = [];
-				const noteOffsets: number[] = [];
+				// Where the document has more text than Word shows.
+				const added: { at: number; length: number }[] = [];
 				let textOffset = 0;
 				// Unformatted paragraphs are trimmed by the converter. Rich
 				// text keeps its spacing; a footnote occupies one inline position.
@@ -712,10 +763,26 @@ async function wordBlocks(
 						? parts
 								.map((part) => {
 									if (part.type === "text") {
+										const start = textOffset;
 										textOffset += part.text.length;
+										if (part.field) {
+											const written = writtenField({
+												name: part.text,
+												kind: part.field,
+											});
+											// A comment on the name is on the whole field.
+											added.push(
+												{ at: start + 0.5, length: 2 },
+												{
+													at: textOffset - 0.5,
+													length: written.length - part.text.length - 2,
+												},
+											);
+											return written;
+										}
 										return part.text.replaceAll("\n", "\uFFFC");
 									}
-									noteOffsets.push(textOffset);
+									added.push({ at: textOffset, length: 1 });
 									return "\uFFFC";
 								})
 								.join("")
@@ -730,10 +797,15 @@ async function wordBlocks(
 						const review = wordComments?.get(range.id);
 						const start = Math.max(0, range.from - trim) + prefix.length;
 						const end = range.to - trim + prefix.length;
-						const from = start + noteOffsets.filter((at) => at <= start).length;
+						const more = (test: (at: number) => boolean) =>
+							added.reduce(
+								(sum, { at, length }) => sum + (test(at) ? length : 0),
+								0,
+							);
+						const from = start + more((at) => at <= start);
 						const to = Math.min(
 							sourceText.length,
-							end + noteOffsets.filter((at) => at < end).length,
+							end + more((at) => at < end),
 						);
 						if (!review || from >= to) continue;
 						comments.push({ ...review, from, to, sourceText });
@@ -809,7 +881,7 @@ async function wordBlocks(
 						});
 						if (
 							includeFormatting &&
-							(["rPr", "ins", "del"].some((tag) =>
+							(["rPr", "ins", "del", "sdt"].some((tag) =>
 								firstDescendant(cell, tag),
 							) ||
 								(footnotes.size && firstDescendant(cell, "footnoteReference")))

@@ -73,10 +73,12 @@ export function unknownDocumentFields(
 	return Object.keys(fields).filter((name) => !known.has(key(name)));
 }
 
+type Mark = NonNullable<OsRichTextNode["marks"]>[number];
+
 function fillLine(
 	line: OsRichTextNode,
 	values: Map<string, string>,
-	mark?: NonNullable<OsRichTextNode["marks"]>[number],
+	markOf?: (name: string) => Mark | undefined,
 ) {
 	const matches = [...lineText(line.content!).matchAll(DOCUMENT_FIELD)].filter(
 		([, name]) => values.has(key(name!)),
@@ -85,6 +87,7 @@ function fillLine(
 		const from = match.index;
 		const to = from + match[0].length;
 		const value = values.get(key(match[1]!))!;
+		const mark = markOf?.(match[1]!);
 		let at = 0;
 		let written = false;
 		line.content = line.content!.flatMap((node) => {
@@ -154,23 +157,33 @@ export function fillDocumentFields(
 export const withFieldNames = (text: string) =>
 	text.replace(DOCUMENT_FIELD, "$1");
 
+/** How a field is written in the text. */
+export const writtenField = ({ name, kind }: DocumentField) =>
+	kind === "text" ? `{{${name}}}` : `{{${name}|${kind}}}`;
+
 /**
  * The document as a person reads it: an empty field shows its name, never how
- * it is written. `highlight` marks those names on a screen.
+ * it is written. `mark` puts a mark on each of those names.
  */
 export function readableDocument<
 	T extends Partial<
 		Pick<DocumentContent, "richText" | "suggested" | "appearance" | "blocks">
 	>,
->(content: T, { highlight = false } = {}): T {
-	const names = new Map(
-		documentFields(content).map(({ name }) => [key(name), name]),
+>(content: T, { mark }: { mark?: (field: DocumentField) => Mark } = {}): T {
+	const fields = new Map(
+		[
+			...(content.suggested
+				? documentFields({ richText: content.suggested })
+				: []),
+			...documentFields(content),
+		].map((field) => [key(field.name), field]),
 	);
-	if (!names.size) return content;
+	if (!fields.size) return content;
+	const names = new Map([...fields].map(([id, { name }]) => [id, name]));
 	const next = structuredClone(content);
 	for (const text of [next.richText, next.suggested])
 		visitLines(text?.content ?? [], (line) =>
-			fillLine(line, names, highlight ? { type: "highlight" } : undefined),
+			fillLine(line, names, mark && ((name) => mark(fields.get(key(name))!))),
 		);
 	if (next.richText && next.blocks)
 		next.blocks = blocksFromRichText(next.richText);

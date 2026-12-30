@@ -29,6 +29,7 @@ import type {
 	OfficeWordMark,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
+import { writtenField } from "@tedix/api-contract/utils/os-document-template";
 import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
@@ -299,7 +300,12 @@ function wordParagraphNodes(
 		];
 		const marked = marks.length ? { marks } : {};
 		if (part.type === "text") {
-			const text = clip(part.text, remaining);
+			const text = clip(
+				part.field
+					? writtenField({ name: part.text, kind: part.field })
+					: part.text,
+				remaining,
+			);
 			remaining -= text.length;
 			for (const [index, line] of text.split("\n").entries()) {
 				if (index > 0)

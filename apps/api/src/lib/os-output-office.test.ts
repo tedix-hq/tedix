@@ -1284,6 +1284,74 @@ describe("document rich formatting and images", () => {
 		expect(original).toEqual(originalBytes);
 	});
 
+	it("keeps empty template fields through Word and back, and text typed over them as text", async () => {
+		const text = (value: string, ...marks: string[]) => ({
+			type: "text",
+			text: value,
+			...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}),
+		});
+		const line = (...content: ReturnType<typeof text>[]) => ({
+			type: "paragraph",
+			content,
+		});
+		const richText = {
+			type: "doc" as const,
+			content: [
+				line(text("{{Customer}}")),
+				line(
+					text("Total: "),
+					text("{{Total|number}}", "bold"),
+					text(" due {{Due|date}}"),
+				),
+				{
+					type: "table",
+					content: [["Work"], ["{{Address|lines}}"]].map((cells, row) => ({
+						type: "tableRow",
+						content: cells.map((cell) => ({
+							type: row ? "tableCell" : "tableHeader",
+							content: [line(text(cell))],
+						})),
+					})),
+				},
+			],
+		};
+		const word = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				richText,
+				blocks: [],
+				includeTitleInWordExport: false,
+			},
+			"Offer",
+		);
+		const again = async (change = (xml: string) => xml) => {
+			const parts = unzipSync(word);
+			parts[documentPart] = strToU8(change(strFromU8(parts[documentPart]!)));
+			const file = await readOfficeFile(zipSync(parts), "docx", {
+				forEditableCopy: true,
+			});
+			const copy = editableCopyContent(file);
+			if (copy.kind !== "document") throw new Error("Expected a document");
+			return { file, texts: JSON.stringify(copy.richText) };
+		};
+		const same = await again();
+		for (const written of [
+			'{"type":"text","text":"{{Customer}}"}',
+			'"text":"{{Total|number}}","marks":[{"type":"bold"}]',
+			'"text":"{{Due|date}}"',
+			'"text":"{{Address|lines}}"',
+		])
+			expect(same.texts).toContain(written);
+		expect(JSON.stringify(same.file)).not.toContain("{{");
+		expect(strFromU8(unzipSync(word)[documentPart]!)).not.toContain("{{");
+		const typed = await again((xml) =>
+			xml.replace(">Total</w:t>", ">1,250</w:t>"),
+		);
+		expect(typed.texts).toContain('"text":"1,250"');
+		expect(typed.texts).not.toContain("Total|number");
+	});
+
 	it("keeps every kind of suggested change through Word and back", async () => {
 		const [ada, ben] = ["Ada", "Ben"].map((name) => ({
 			by: `word:${name}`,

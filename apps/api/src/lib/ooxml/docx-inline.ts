@@ -1,3 +1,4 @@
+import { WORD_FIELD_TAG } from "@tedix/api-contract/utils/office-file-format";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	BlockSuggestions,
@@ -120,6 +121,27 @@ function runFormat(list: OsRichTextNode["marks"] = []): RunFormat {
 	};
 }
 
+/** On the name of an empty field; it exists only on the way into a file. */
+export const FIELD_MARK = "documentField";
+
+/**
+ * An empty field as a content control. Word takes the whole name on a click,
+ * and typing leaves ordinary text behind.
+ */
+function fieldXml(
+	name: string,
+	kind: unknown,
+	properties: string,
+	run: string,
+	assets: DocumentAssets,
+): string {
+	const title = xmlEscape(name);
+	return (
+		`<w:sdt><w:sdtPr>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}<w:alias w:val="${title}"/><w:tag w:val="${WORD_FIELD_TAG}${kind}"/><w:id w:val="${++assets.checkboxCount}"/>` +
+		`<w:temporary/><w:showingPlcHdr/><w:text${kind === "lines" ? ' w:multiLine="1"' : ""}/></w:sdtPr><w:sdtContent>${run}</w:sdtContent></w:sdt>`
+	);
+}
+
 /** Collect the inline runs of a Tiptap node's children. */
 export function inlineRuns(
 	nodes: OsRichTextNode[] | undefined,
@@ -150,7 +172,7 @@ export function inlineRuns(
 			if (typeof node.text === "string") {
 				const format = node.marks?.find(({ type }) => type === "suggestFormat")
 					?.attrs as (Suggester & { was: string }) | undefined;
-				const run = tracked(
+				const words = tracked(
 					runXml(
 						node.text,
 						runFormat(node.marks),
@@ -162,6 +184,16 @@ export function inlineRuns(
 						),
 					),
 				);
+				const field = node.marks?.find(({ type }) => type === FIELD_MARK);
+				const run = field
+					? fieldXml(
+							node.text,
+							field.attrs?.kind,
+							runProperties(runFormat(node.marks)),
+							words,
+							assets,
+						)
+					: words;
 				const href = node.marks?.find((mark) => mark.type === "link")?.attrs
 					?.href;
 				if (typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href)) {

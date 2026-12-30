@@ -31,3 +31,6 @@ export function officeFileFormat(
 		null
 	);
 }
+
+/** Starts the tag of a Word content control that stands for a template field. */
+export const WORD_FIELD_TAG = "tedix-field:";

@@ -168,7 +168,8 @@ export const outputsExport = authorOs.outputs.export.handler(
 				ErrorCodes.CONFLICT,
 				"The saved revision changed. Reload before exporting.",
 			);
-		if (revision.content.kind === "document")
+		// Word gets the fields themselves, so they survive a round trip.
+		if (revision.content.kind === "document" && input.format !== "docx")
 			revision.content = readableDocument(revision.content);
 		if (input.linkedSheetView) {
 			if (

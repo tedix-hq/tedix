@@ -9,11 +9,16 @@
  * fallback for headless and agent-authored documents that never grew one.
  */
 
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
+import {
+	readableDocument,
+	withFieldNames,
+} from "@tedix/api-contract/utils/os-document-template";
 import { wordChanges } from "./docx-changes";
 import { paragraphXml, richTextParagraphs } from "./docx-blocks";
-import { runXml } from "./docx-inline";
+import { FIELD_MARK, runXml } from "./docx-inline";
 import {
 	type DocumentAssets,
 	type DocumentContent,
@@ -23,6 +28,13 @@ import {
 import { pageParts, pageSize } from "./docx-page";
 import { numberingXml, stylesXml } from "./docx-styles";
 import { createZip, relationships, xmlPart } from "./zip";
+
+/** Empty fields as their names, marked so that each becomes a Word field. */
+const withWordFields = (content: OsRichTextNode[]) =>
+	readableDocument(
+		{ richText: { type: "doc", content } },
+		{ mark: ({ kind }) => ({ type: FIELD_MARK, attrs: { kind } }) },
+	).richText.content;
 
 /** Build the `.docx` bytes for a document output's current revision. */
 export async function buildDocx(
@@ -41,12 +53,14 @@ export async function buildDocx(
 		changes: new Map(),
 		changeCount: 0,
 	};
-	const text = (content.richText ?? richTextFromBlocks(content.blocks)).content;
+	const text = withWordFields(
+		(content.richText ?? richTextFromBlocks(content.blocks)).content,
+	);
 	let rich = text;
 	if (content.suggested) {
 		// Loaded when needed: most documents have no open suggestions.
 		const { withOpenSuggestions } = await import("@tedix/document-model/saved");
-		rich = withOpenSuggestions(content).content;
+		rich = withWordFields(withOpenSuggestions(content).content);
 		assets.changes = wordChanges(rich);
 	}
 	assets.contents = documentContents(rich);
@@ -75,7 +89,10 @@ export async function buildDocx(
 					style: assets.contents.size ? "Title" : "Heading1",
 				});
 	const { sectionXml, parts, links, contentTypes } = pageParts(
-		content.appearance,
+		content.appearance && {
+			...content.appearance,
+			footer: withFieldNames(content.appearance.footer ?? ""),
+		},
 		size,
 	);
 	const document =

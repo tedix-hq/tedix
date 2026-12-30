@@ -42,7 +42,7 @@ export function RichDocumentView({
 	passageIndex?: number;
 }) {
 	const { richText: document } = useMemo(
-		() => readableDocument(content, { highlight: true }),
+		() => readableDocument(content, { mark: () => ({ type: "highlight" }) }),
 		[content],
 	);
 	const look = content.appearance?.look;
