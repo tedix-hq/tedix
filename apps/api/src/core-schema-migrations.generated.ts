@@ -253,4 +253,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261230032531_billing_meter_read_indexes",
 	"20261230070920_share_invitation_note",
 	"20261230100452_drop-identity-routing-cache",
+	"20261230100703_drop-memory-fact-vectors",
 ];

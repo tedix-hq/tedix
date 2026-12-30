@@ -1,0 +1,51 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "10d91a9f-2062-475d-b82f-539348e19210",
+	"prevIds": ["c3385dec-e72e-4671-95f6-f2ecd4542380"],
+	"footprints": [
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "memory_fact_vectors"],
+			"writes": [
+				"s|tbl|public.memory_fact_vectors",
+				"n|tbl|public.memory_fact_vectors",
+				"e|tbl|public.memory_fact_vectors",
+				"n|rel|public.memory_fact_vectors",
+				"n|type|public.memory_fact_vectors"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"memory_fact_vectors\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_vectors\",\"fact_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_vectors\",\"model\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_vectors\",\"content_hash\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_vectors\",\"vector\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"memory_fact_vectors\",\"memory_fact_vectors_fact_id_memory_facts_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"memory_fact_vectors\",\"memory_fact_vectors_pkey\"]"
+		}
+	]
+}

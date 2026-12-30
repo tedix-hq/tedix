@@ -544,23 +544,6 @@ export const memoryFactCitations = pgTable(
 			.onUpdate("no action"),
 	],
 );
-/** The meaning of a memory's text, for finding it in other words or languages. */
-export const memoryFactVectors = pgTable(
-	"memory_fact_vectors",
-	{
-		factId: text("fact_id").primaryKey(),
-		model: text("model").notNull(),
-		contentHash: text("content_hash").notNull(),
-		vector: text("vector").notNull(),
-	},
-	(t) => [
-		foreignKey({
-			name: "memory_fact_vectors_fact_id_memory_facts_id_fk",
-			columns: [t.factId],
-			foreignColumns: [memoryFacts.id],
-		}).onDelete("cascade"),
-	],
-);
 export const memoryFactOrgCounts = pgTable(
 	"memory_fact_org_counts",
 	{
