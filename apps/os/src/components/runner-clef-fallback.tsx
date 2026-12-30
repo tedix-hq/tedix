@@ -13,13 +13,10 @@ import {
 } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { EFFORT_LABELS, ROUTING_TIERS, TIER_LABELS } from "@/lib/runner-policy";
 import { readTierFallbackRoutes } from "@/lib/runner-policy-tiers";
@@ -42,9 +39,7 @@ export function ClefAndFallbackSection({
 		<SettingsSection aria-label="How Tedix picks a model for each task">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>
-						How Tedix picks a model for each task, and what it tries next
-					</SectionTitle>
+					<SectionTitle>Fallback order</SectionTitle>
 					<SectionDescription>
 						Tedix picks the available model with the best measured success rate.
 						Cost breaks ties. Until there are enough results, it uses the
@@ -55,9 +50,6 @@ export function ClefAndFallbackSection({
 			<SettingsSectionContent className="grid gap-4">
 				<div className="grid gap-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<Text as="h4" role="control" weight="medium" tone="strong">
-							What Tedix tries next, in order
-						</Text>
 						<SegmentedControl<RoutingTier>
 							ariaLabel="Kind of task"
 							compact
@@ -75,29 +67,28 @@ export function ClefAndFallbackSection({
 							No models are set up for this kind of task.
 						</Text>
 					) : (
-						<Table appearance="bounded">
-							<TableHeader>
-								<TableRow>
-									<TableHead className="w-12">#</TableHead>
-									<TableHead>Provider & model</TableHead>
-									<TableHead>Effort</TableHead>
-									{canEdit && (
-										<TableHead className="w-28 text-end">Order</TableHead>
-									)}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{routes.map((route, pos) => (
-									<TableRow key={`${route.index}:${route.label}`}>
-										<TableCell>{pos + 1}</TableCell>
-										<TableCell>{route.label}</TableCell>
-										<TableCell>
-											{route.effort
-												? (EFFORT_LABELS[route.effort] ?? route.effort)
-												: "Default"}
-										</TableCell>
-										{canEdit && (
-											<TableCell className="text-end">
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								First: {routes[0]!.label} · View order ({routes.length})
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<ol className="divide-y divide-kumo-hairline">
+									{routes.map((route, pos) => (
+										<li
+											key={`${route.index}:${route.label}`}
+											className="flex items-center gap-3 py-1"
+										>
+											<Text role="caption">{pos + 1}</Text>
+											<div className="min-w-0 flex-1">
+												<Text className="wrap-anywhere">{route.label}</Text>
+												<Text as="p" role="caption" tone="secondary">
+													{route.effort
+														? (EFFORT_LABELS[route.effort] ?? route.effort)
+														: "Default"}{" "}
+													effort
+												</Text>
+											</div>
+											{canEdit && (
 												<span className="inline-flex items-center gap-1">
 													<Button
 														size="xs"
@@ -130,12 +121,12 @@ export function ClefAndFallbackSection({
 														<ArrowDown size={14} />
 													</Button>
 												</span>
-											</TableCell>
-										)}
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
+											)}
+										</li>
+									))}
+								</ol>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					)}
 				</div>
 			</SettingsSectionContent>

@@ -1,4 +1,5 @@
 import { PencilSimple } from "@phosphor-icons/react";
+import { useState } from "react";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { RoutingTier } from "@tedix/api-contract/schemas/runner-routing";
 import { Badge } from "@/components/kumo/badge";
@@ -11,14 +12,8 @@ import {
 	SettingsSection,
 	SettingsSectionContent,
 } from "@/components/kumo/page";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { ProviderLogo } from "./coding-models-identity";
 import { Text } from "@/components/kumo/text";
 import {
 	EFFORT_LABELS,
@@ -50,136 +45,110 @@ export function TierProviderGridSection({
 	busy: boolean;
 	onEditCell: (provider: ProviderSummary, tier: RoutingTier) => void;
 }) {
+	const [tier, setTier] = useState<RoutingTier>("mechanical");
+	const [showAll, setShowAll] = useState(false);
+	const rules = providers.map((provider) => ({
+		provider,
+		cell: readTierProviderCell(policy, provider.id, tier),
+	}));
+	const activeOrWarning = rules.filter(
+		({ provider, cell }) =>
+			cell.enabled ||
+			provider.statusTone === "warning" ||
+			provider.statusTone === "error",
+	);
+	const hiddenCount = rules.length - activeOrWarning.length;
 	return (
 		<SettingsSection aria-label="Models by kind of task">
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Models by kind of task</SectionTitle>
 					<SectionDescription>
-						Which model each provider uses for routine, everyday and hard tasks,
-						and how much effort it puts in.{" "}
-						{canEdit ? "Select a cell to change its model or turn it off." : ""}
+						Choose a kind of task to see its models.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<SettingsSectionContent>
-				<Table appearance="bounded">
-					<TableHeader>
-						<TableRow>
-							<TableHead className="w-40">Provider</TableHead>
-							{ROUTING_TIERS.map((tier) => (
-								<TableHead key={tier}>
-									{/* Wrapping the description keeps all three tiers inside
-									    the Settings column at desktop widths. */}
-									<div className="grid min-w-40 gap-0.5 whitespace-normal py-2">
-										<span>{TIER_LABELS[tier]}</span>
-										<Text
-											as="span"
-											role="caption"
-											tone="secondary"
-											weight="normal"
-										>
-											{TIER_DESCRIPTIONS[tier]}
-										</Text>
-									</div>
-								</TableHead>
-							))}
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{providers.map((provider) => (
-							<TableRow key={provider.id}>
-								<TableCell className="align-top">
-									<div className="grid gap-0.5">
-										<Text
-											as="span"
-											role="control"
-											weight="medium"
-											tone="strong"
-										>
+			<SettingsSectionContent className="grid min-w-0 gap-2">
+				<SegmentedControl
+					compact
+					ariaLabel="Model rules by task kind"
+					value={tier}
+					options={ROUTING_TIERS.map((value) => ({
+						value,
+						label: TIER_LABELS[value],
+					}))}
+					onValueChange={setTier}
+				/>
+				<Text role="caption" tone="secondary">
+					{TIER_DESCRIPTIONS[tier]}
+				</Text>
+				<ul className="divide-y divide-kumo-hairline">
+					{(showAll ? rules : activeOrWarning).map(({ provider, cell }) => {
+						const model = cell.modelSlug
+							? formatModelLabel(
+									provider.id,
+									cell.modelSlug,
+									provider.liveModels,
+								)
+							: "Off";
+						const identity = policy.providers?.[provider.id];
+						return (
+							<li
+								key={provider.id}
+								className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 py-1"
+							>
+								<div className="flex min-w-0 items-center gap-2">
+									{identity && (
+										<ProviderLogo provider={identity} className="size-6" />
+									)}
+									<div className="grid min-w-0">
+										<Text weight="medium" className="wrap-anywhere">
 											{provider.name}
 										</Text>
-										<Text as="span" role="caption" tone="secondary">
+										<Text role="caption" tone="secondary">
 											{provider.statusLabel}
 										</Text>
 									</div>
-								</TableCell>
-								{ROUTING_TIERS.map((tier) => {
-									const cell = readTierProviderCell(policy, provider.id, tier);
-									const label = cell.modelSlug
-										? formatModelLabel(
-												provider.id,
-												cell.modelSlug,
-												provider.liveModels,
-											)
-										: null;
-									return (
-										<TableCell key={tier} className="align-top p-1.5!">
-											<Button
-												type="button"
-												variant="ghost"
-												multiline
-												disabled={!canEdit || busy}
-												onClick={() => onEditCell(provider, tier)}
-												aria-label={`Edit ${provider.name} ${TIER_LABELS[tier]} model`}
-												className="group flex w-full !flex-col !items-start !justify-start gap-1 rounded-md px-1.5 py-1.5 text-left enabled:hover:bg-kumo-tint"
-											>
-												{cell.enabled && cell.modelSlug ? (
-													<>
-														<div className="flex w-full items-start justify-between gap-1.5">
-															<Text
-																as="span"
-																role="control"
-																weight="medium"
-																tone="strong"
-																className="break-all"
-															>
-																{label}
-															</Text>
-															{canEdit && (
-																<span className="flex h-lh shrink-0 items-center text-kumo-subtle opacity-0 group-hover:opacity-100">
-																	<PencilSimple size={14} />
-																</span>
-															)}
-														</div>
-														<div className="flex flex-wrap items-center gap-1.5">
-															{label !== cell.modelSlug && (
-																<Text
-																	as="span"
-																	role="caption"
-																	tone="secondary"
-																	className="break-all"
-																>
-																	{cell.modelSlug}
-																</Text>
-															)}
-															{cell.effort && (
-																<Badge variant="secondary">
-																	{EFFORT_LABELS[cell.effort] ?? cell.effort}
-																</Badge>
-															)}
-														</div>
-													</>
-												) : (
-													<div className="flex w-full items-center justify-between gap-1.5 text-kumo-subtle">
-														<Text as="span" role="control" tone="secondary">
-															Off
-														</Text>
-														{canEdit && (
-															<span className="opacity-0 group-hover:opacity-100">
-																<PencilSimple size={14} />
-															</span>
-														)}
-													</div>
-												)}
-											</Button>
-										</TableCell>
-									);
-								})}
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
+								</div>
+								<Button
+									type="button"
+									variant="ghost"
+									multiline
+									disabled={!canEdit || busy}
+									onClick={() => onEditCell(provider, tier)}
+									aria-label={`Edit ${provider.name} ${TIER_LABELS[tier]} model`}
+									aria-description={[model, cell.modelSlug, cell.effort]
+										.filter(Boolean)
+										.join(" · ")}
+									title={cell.modelSlug ?? undefined}
+									className="justify-self-end min-w-0 max-w-full flex-wrap"
+								>
+									<span className="wrap-anywhere">{model}</span>
+									{cell.effort && (
+										<Badge variant="secondary">
+											{EFFORT_LABELS[cell.effort] ?? cell.effort}
+										</Badge>
+									)}
+									{canEdit && <PencilSimple aria-hidden size={14} />}
+								</Button>
+							</li>
+						);
+					})}
+				</ul>
+				{hiddenCount > 0 && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="justify-self-start"
+						aria-expanded={showAll}
+						onClick={() => setShowAll(!showAll)}
+					>
+						{showAll
+							? "Show fewer providers"
+							: `Show ${hiddenCount} more switched off`}
+					</Button>
+				)}
 			</SettingsSectionContent>
 		</SettingsSection>
 	);

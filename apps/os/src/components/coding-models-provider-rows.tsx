@@ -5,6 +5,8 @@ import {
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { Surface } from "@/components/kumo/surface";
+import { useState } from "react";
+import { Button } from "@/components/kumo/button";
 import { moveSource } from "@/lib/runner-policy";
 import {
 	setProviderEnabled,
@@ -185,10 +187,24 @@ export function ProviderRows({
 	rows: ReturnType<typeof buildProviderRows>;
 	test: CodingModels["test"];
 }) {
+	const [expanded, setExpanded] = useState(false);
+	const firstEnabled = rows.find(({ provider }) => provider.enabled);
+	// Keep the saved order, the first enabled choice and every actionable warning.
+	const preview = rows.filter(
+		(row, index) =>
+			index < 3 ||
+			row === firstEnabled ||
+			row.status.variant === "warning" ||
+			row.status.variant === "error" ||
+			(hasOwnCredential(row.provider) && row.spendState.isError),
+	);
+	const canFold =
+		rows.some((row) => row.group !== "setup") && preview.length < rows.length;
+	const visible = canFold && !expanded ? preview : rows;
 	return (
 		<Surface className="overflow-hidden p-0">
 			<ul aria-label={label}>
-				{rows.map(({ id, group: _group, ...props }) => (
+				{visible.map(({ id, group: _group, ...props }) => (
 					<ProviderRow
 						key={id}
 						{...props}
@@ -196,6 +212,20 @@ export function ProviderRows({
 					/>
 				))}
 			</ul>
+			{canFold && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					className="w-full"
+					aria-expanded={expanded}
+					onClick={() => setExpanded(!expanded)}
+				>
+					{expanded
+						? "Show fewer providers"
+						: `Show ${rows.length - preview.length} more (${label})`}
+				</Button>
+			)}
 		</Surface>
 	);
 }
