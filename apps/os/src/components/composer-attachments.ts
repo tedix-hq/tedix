@@ -260,6 +260,12 @@ export function useComposerAttachments(
 		setSelected,
 		setSelectedFiles,
 		addFile,
+		removeFile(outputId: string) {
+			uploads.setNotice(null);
+			setSelected((files) =>
+				files.filter((item) => item.outputId !== outputId),
+			);
+		},
 		uploads: { ...uploads, busy: uploads.busy || readingDrop },
 		uploadingHeld,
 		uploadHeld,

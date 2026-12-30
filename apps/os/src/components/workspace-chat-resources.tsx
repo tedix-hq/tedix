@@ -1,4 +1,4 @@
-import { Plus, UploadSimple } from "@phosphor-icons/react";
+import { CheckSquare, Plus, Square, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
@@ -29,6 +29,8 @@ export function WorkspaceChatResources({
 	workspaceId,
 	onBrowseResources,
 	onSelect,
+	onRemove,
+	notice,
 	onUploadFiles,
 	selectedIds,
 	messageBox,
@@ -36,12 +38,15 @@ export function WorkspaceChatResources({
 	workspaceId: string;
 	onBrowseResources: () => void;
 	onSelect: (file: { outputId: string; title: string }) => void;
+	onRemove: (outputId: string) => void;
+	notice: string | null;
 	onUploadFiles: (files: File[]) => void;
 	selectedIds: string[];
 	/** Typing continues here once a file is added or the panel closes. */
 	messageBox?: RefObject<HTMLElement | null>;
 }) {
 	const [open, setOpen] = useState(false);
+	const [multiple, setMultiple] = useState(false);
 	const picker = useRef<HTMLInputElement>(null);
 	const outputs = useQuery({
 		...canvasOutputsQueryOptions(workspaceId),
@@ -64,7 +69,10 @@ export function WorkspaceChatResources({
 			open={open}
 			onOpenChange={(next) => {
 				setOpen(next);
-				if (next) setQuery("");
+				if (next) {
+					setQuery("");
+					setMultiple(false);
+				}
 			}}
 		>
 			<Tooltip>
@@ -84,7 +92,7 @@ export function WorkspaceChatResources({
 			<PopoverContent
 				align="start"
 				side="top"
-				className="grid w-72 gap-3 p-4"
+				className="grid w-72 grid-cols-[minmax(0,1fr)] gap-3 p-4"
 				finalFocus={messageBox}
 			>
 				<PopoverTitle>Add to your message</PopoverTitle>
@@ -92,6 +100,25 @@ export function WorkspaceChatResources({
 					Add up to {CHAT_FILE_LIMIT} files per message. Uploads are saved in
 					this workspace chat.
 				</PopoverDescription>
+				{multiple || activeFiles.length > 0 ? (
+					<div className="flex items-center justify-between gap-2">
+						<Text role="caption" aria-live="polite">
+							{selectedIds.length} attached
+						</Text>
+						<Button
+							size="sm"
+							variant={multiple ? undefined : "outline"}
+							onClick={() => (multiple ? setOpen(false) : setMultiple(true))}
+						>
+							{multiple ? "Done" : "Select multiple"}
+						</Button>
+					</div>
+				) : null}
+				{multiple && notice ? (
+					<Text role="caption" tone="error" className="wrap-anywhere">
+						{notice}
+					</Text>
+				) : null}
 				{outputs.isError ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" tone="error">
@@ -124,21 +151,33 @@ export function WorkspaceChatResources({
 							aria-label="Select message files"
 						>
 							{shownFiles.map((file) => {
-								const Icon = fileIcon(file.title, file.kind);
+								const attached = selectedIds.includes(file.id);
+								const Icon = multiple
+									? attached
+										? CheckSquare
+										: Square
+									: fileIcon(file.title, file.kind);
 								return (
 									<Button
 										key={file.id}
-										className="w-full min-w-0 justify-start"
+										className="w-full min-w-0 justify-start pointer-coarse:min-h-11"
 										title={file.title}
 										size="sm"
 										variant="ghost"
-										disabled={selectedIds.includes(file.id)}
+										role={multiple ? "checkbox" : undefined}
+										aria-checked={multiple ? attached : undefined}
+										disabled={!multiple && attached}
 										onClick={() => {
-											onSelect({ outputId: file.id, title: file.title });
-											setOpen(false);
+											if (attached) onRemove(file.id);
+											else onSelect({ outputId: file.id, title: file.title });
+											if (!multiple) setOpen(false);
 										}}
 									>
-										<Icon aria-hidden size={14} className="shrink-0" />
+										<Icon
+											aria-hidden
+											size={multiple ? 18 : 14}
+											className="shrink-0"
+										/>
 										<span className="min-w-0 truncate">{file.title}</span>
 									</Button>
 								);

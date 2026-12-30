@@ -51,6 +51,8 @@ it("retries a failed file refresh and shows the empty state for archived files",
 						selectedIds={[]}
 						onBrowseResources={vi.fn()}
 						onSelect={vi.fn()}
+						onRemove={vi.fn()}
+						notice={null}
 						onUploadFiles={vi.fn()}
 					/>
 				</QueryClientProvider>,
@@ -124,20 +126,19 @@ it("names the resource over the limit and lets it be added after removal", async
 		);
 	}
 
-	const chooseExtraFile = async () => {
+	const buttonNamed = (name: string) =>
+		[...document.querySelectorAll("button")].find(
+			(button) => button.textContent === name,
+		)!;
+	const chooseExtraFile = async (multiple = false) => {
 		await act(async () =>
 			host
 				.querySelector<HTMLButtonElement>('[aria-label="Add files"]')!
 				.click(),
 		);
-		const file = await vi.waitFor(() => {
-			const button = [...document.querySelectorAll("button")].find(
-				(button) => button.textContent === "Extra file",
-			);
-			expect(button).toBeDefined();
-			return button!;
-		});
-		await act(async () => file.click());
+		await vi.waitFor(() => expect(buttonNamed("Extra file")).toBeDefined());
+		if (multiple) await act(async () => buttonNamed("Select multiple").click());
+		await act(async () => buttonNamed("Extra file").click());
 	};
 
 	try {
@@ -156,7 +157,14 @@ it("names the resource over the limit and lets it be added after removal", async
 				</QueryClientProvider>,
 			);
 		});
-		await chooseExtraFile();
+		await chooseExtraFile(true);
+		expect(buttonNamed("Extra file").getAttribute("aria-checked")).toBe(
+			"false",
+		);
+		expect(
+			buttonNamed("Done").closest('[role="dialog"]')?.textContent,
+		).toContain("Not added: Extra file.");
+		await act(async () => buttonNamed("Done").click());
 		expect(host.textContent).toContain(
 			"You can attach up to 100 files. Not added: Extra file.",
 		);

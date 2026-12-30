@@ -9,12 +9,12 @@ import type { useComposerAttachments } from "./composer-attachments";
 
 type Attachments = Pick<
 	ReturnType<typeof useComposerAttachments>,
-	"selected" | "uploads" | "setSelected" | "addFile"
+	"selected" | "uploads" | "removeFile" | "addFile"
 >;
 
 export function ComposerAttachmentBar({
 	workspaceId,
-	attachments: { selected, uploads, setSelected },
+	attachments: { selected, uploads, removeFile },
 }: {
 	workspaceId: string;
 	attachments: Attachments;
@@ -25,12 +25,7 @@ export function ComposerAttachmentBar({
 			files={selected}
 			uploads={uploads.uploads}
 			notice={uploads.notice}
-			onRemove={(outputId) => {
-				uploads.setNotice(null);
-				setSelected((files) =>
-					files.filter((item) => item.outputId !== outputId),
-				);
-			}}
+			onRemove={removeFile}
 			onRemoveUpload={uploads.remove}
 		/>
 	);
@@ -40,7 +35,7 @@ export function ComposerAttachmentPicker({
 	workspaceId,
 	onBrowseResources,
 	textarea,
-	attachments: { selected, uploads, addFile },
+	attachments: { selected, uploads, addFile, removeFile },
 	disabledReason,
 }: {
 	workspaceId: string;
@@ -57,6 +52,8 @@ export function ComposerAttachmentPicker({
 			selectedIds={selected.map((file) => file.outputId)}
 			onUploadFiles={uploads.addFiles}
 			onSelect={addFile}
+			onRemove={removeFile}
+			notice={uploads.notice}
 		/>
 	) : (
 		<AttachFilesButton
