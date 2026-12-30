@@ -129,7 +129,7 @@ export function screenRequest(
 	stream = false,
 ) {
 	const { task, frame, history } = context;
-	const recent = context.recent?.toSorted((a, b) => b.ageMs - a.ageMs);
+	const recent = context.recent?.slice().sort((a, b) => b.ageMs - a.ageMs);
 	const sequence = context.steps && !context.teach;
 	const instructions =
 		screenInstructions(context, false, stream) +
