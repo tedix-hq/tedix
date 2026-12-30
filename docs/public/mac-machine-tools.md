@@ -118,6 +118,8 @@ cannot leave them out, nothing is shared.
 
 Allow Screen Recording, Microphone for voice, and Accessibility for control
 (**Device Control and Data Access** on macOS 27).
+macOS asks for Screen Recording only once. If you refused it, choose **Open
+System Settings** in Control Mac, allow it there, then reopen Tedix.
 With Input Monitoring available, moving the mouse or typing during a task
 interrupts it. You can always stop with **Option + Shift + Space**.
 If something moves while Control Mac decides, it follows it and clicks where it is

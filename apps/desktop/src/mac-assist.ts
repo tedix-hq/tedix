@@ -203,7 +203,8 @@ export function createMacAssist(
 		job?.signal.addEventListener(
 			"abort",
 			() => {
-				if (panel === window) close();
+				// After a refusal it stays open, with the way to System Settings.
+				if (panel === window && !controller.signal.aborted) close();
 			},
 			{ once: true },
 		);
@@ -290,7 +291,7 @@ export function createMacAssist(
 					!(
 						trustedPage() ||
 						// Still used when the session is over.
-						((name === "draft" || name === "height") &&
+						(["draft", "height", "screenSettings"].includes(name) &&
 							controller.signal.aborted &&
 							panel === window &&
 							contents.getURL() === url)
@@ -367,6 +368,16 @@ export function createMacAssist(
 			if (request === true) stepBehind();
 			return systemPreferences.isTrustedAccessibilityClient(request === true);
 		});
+		const screenRefused = () =>
+			systemPreferences.getMediaAccessStatus("screen") !== "granted";
+		handle("screenRefused", screenRefused);
+		// Only shows the page. The person changes the permission there.
+		handle("screenSettings", () => {
+			stepBehind();
+			return shell.openExternal(
+				"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+			);
+		});
 		handle("draft", async (value) => {
 			if (
 				!controller.signal.aborted ||
@@ -429,8 +440,7 @@ export function createMacAssist(
 			if (!teach && !systemPreferences.isTrustedAccessibilityClient(false))
 				return false;
 			if (!selected) useDisplay(wanted);
-			if (systemPreferences.getMediaAccessStatus("screen") !== "granted")
-				stepBehind();
+			if (screenRefused()) stepBehind();
 			const sources = await desktopCapturer
 				.getSources({
 					types: selected ? ["window"] : ["screen"],
@@ -2225,7 +2235,7 @@ export function createMacAssist(
 				job.finish(
 					typeof message === "string" ? message.slice(0, 400) : "Stopped.",
 				);
-				return close();
+				if (!screenRefused()) return close();
 			}
 			controller.abort();
 			compacted = false;

@@ -79,6 +79,7 @@
 			#start,
 			#next,
 			#draft,
+			#screen-settings,
 			#allow {
 				background: linear-gradient(110deg, #7251ce, #5936b7);
 				color: white;
@@ -187,6 +188,13 @@
 			}
 			#status {
 				margin-bottom: 0;
+			}
+			#screen-settings {
+				width: 100%;
+				margin-top: 10px;
+			}
+			#settings #screen-settings {
+				margin: 0 0 12px;
 			}
 			#settings,
 			#home {
@@ -808,6 +816,9 @@
 				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
 			></label>
 			<p id="status" role="status">Checking Mac permissions…</p>
+			<button id="screen-settings" data-de="Systemeinstellungen öffnen" hidden>
+				Open System Settings
+			</button>
 		</section>
 		<section id="lesson" hidden>
 			<p id="guide"></p>

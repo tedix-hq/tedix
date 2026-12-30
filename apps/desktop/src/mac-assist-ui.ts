@@ -39,6 +39,9 @@ declare const macVoice: {
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
+	screenRefused: () => Promise<boolean>;
+	/** Opens the Screen Recording page. */
+	screenSettings: () => Promise<void>;
 	/** The names of hidden windows if the pictures come through `picture`. */
 	share: (config: object) => Promise<boolean | string[]>;
 	save: (config: object) => Promise<boolean>;
@@ -450,6 +453,7 @@ function configure() {
 		document.querySelector<HTMLDetailsElement>("#hiding")!.open = true;
 	void listHideable();
 	hint.textContent = "";
+	screenSettings.hidden = true;
 	capture.focus();
 	setup.scrollTop = 0;
 }
@@ -556,9 +560,24 @@ function updateBackground() {
 	if (!available) background.checked = false;
 	routine.disabled = teach.checked || background.checked;
 }
+const screenSettings =
+	document.querySelector<HTMLButtonElement>("#screen-settings")!;
+screenSettings.onclick = () => void macVoice.screenSettings().catch(() => {});
+/** What to do after macOS refused, with the button for it below `place`. */
+async function screenRefusal(place: HTMLElement) {
+	if (!(await macVoice.screenRefused())) return;
+	place.after(screenSettings);
+	screenSettings.hidden = false;
+	const name = macVoice.desktopName;
+	return wording(
+		`Allow Screen Recording for ${name} in System Settings, then reopen ${name}.`,
+		`Erlaube ${name} die Bildschirmaufnahme in den Systemeinstellungen und öffne ${name} dann erneut.`,
+	);
+}
 background.onchange = () => void access(false);
 capture.onchange = async () => {
 	background.checked = false;
+	screenSettings.hidden = true;
 	updateBackground();
 	if (capture.value !== "pick") {
 		void access(false);
@@ -580,15 +599,15 @@ capture.onchange = async () => {
 		capture.value = "pick";
 		hint.textContent = options.length
 			? wording("Choose a window to share.", "Wähle ein Fenster zum Teilen.")
-			: wording(
-					"No windows available. Check Screen Recording permission.",
-					"Keine Fenster verfügbar. Prüfe die Berechtigung zur Bildschirmaufnahme.",
-				);
+			: ((await screenRefusal(hint)) ??
+				wording("No windows available.", "Keine Fenster verfügbar."));
 	} catch {
-		hint.textContent = wording(
-			`Could not list windows. Check Screen & System Audio Recording for ${macVoice.desktopName}, then reopen the app.`,
-			`Prüfe die Berechtigung für Bildschirm- und Systemaudioaufnahme für ${macVoice.desktopName} und öffne die App erneut.`,
-		);
+		hint.textContent =
+			(await screenRefusal(hint).catch(() => undefined)) ??
+			wording(
+				"Could not list windows. Reopen Control Mac and try again.",
+				"Die Fenster konnten nicht geladen werden. Öffne Control Mac erneut.",
+			);
 	} finally {
 		capture.disabled = false;
 	}
@@ -1565,7 +1584,11 @@ async function share(task?: string) {
 		});
 		if (!shared)
 			throw new Error(
-				"Allow Screen Recording for Tedix in System Settings, then reopen.",
+				(await screenRefusal(statusMessage)) ??
+					wording(
+						"Could not share your screen. Reopen Control Mac and try again.",
+						"Dein Bildschirm konnte nicht geteilt werden. Öffne Control Mac erneut.",
+					),
 			);
 		const screen = Array.isArray(shared)
 			? await pictureStream(shared)

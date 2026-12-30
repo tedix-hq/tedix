@@ -15,6 +15,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		openTedix: () => ipcRenderer.invoke("mac-assist:openTedix"),
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),
+		screenRefused: () => ipcRenderer.invoke("mac-assist:screenRefused"),
+		screenSettings: () => ipcRenderer.invoke("mac-assist:screenSettings"),
 		compact: () => ipcRenderer.invoke("mac-assist:compact"),
 		height: (pixels: number) =>
 			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
