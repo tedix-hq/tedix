@@ -19,6 +19,7 @@ import type {
 	OsWorkbookSheet,
 } from "../schemas/os-output-workbook";
 import type {
+	OsPresentationElement,
 	OsPresentationLogo,
 	OsPresentationTheme,
 	OsSlideChart,
@@ -177,6 +178,8 @@ export interface OfficeSlide {
 	notes?: string;
 	pictures?: OfficePicture[];
 	charts?: OsSlideChart[];
+	/** Only populated for editable copies with usable slide coordinates. */
+	elements?: OsPresentationElement[];
 }
 
 export type OfficeFileContent = {
@@ -211,7 +214,9 @@ export type OfficeFileContent = {
 			| "listItems"
 			| "bookmarkLinks"
 			| "unsupportedLinks"
-			| "animations",
+			| "animations"
+			| "slideLayouts"
+			| "slideContent",
 			number
 		>
 	>;

@@ -20,6 +20,7 @@ import {
 	OS_SHEET_CELL_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
+	OS_SLIDE_MAX_TEXT_CHARS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import type {
 	OfficeCell,
@@ -580,7 +581,9 @@ export function editableCopyContent(
 		slides: content.slides.slice(0, OS_DECK_MAX_SLIDES).map((slide, index) => ({
 			title: clip(slide.title || `Slide ${index + 1}`, 300),
 			bullets: slide.text.slice(0, 30).map((line) => clip(line, 2_000)),
-			...(slide.notes ? { notes: clip(slide.notes, 4_000) } : {}),
+			...(slide.notes
+				? { notes: clip(slide.notes, OS_SLIDE_MAX_TEXT_CHARS) }
+				: {}),
 			...(slide.skipped ? { skipped: true } : {}),
 		})),
 	};
@@ -588,11 +591,13 @@ export function editableCopyContent(
 	deck.theme = content.slideBrand?.theme;
 	deck.logo = content.slideBrand?.logo;
 	for (const [index, slide] of deck.slides.entries()) {
+		slide.name = clip(slide.name, 200);
 		const {
 			background,
 			pictures = [],
 			tables = [],
 			charts = [],
+			elements,
 		} = content.slides[index]!;
 		if (background) {
 			slide.background = background;
@@ -600,6 +605,11 @@ export function editableCopyContent(
 			const color = getContrastColor(background);
 			for (const element of slide.elements) element.style.color = color;
 		} else if (deck.theme?.background) slide.background = deck.theme.background;
+		if (elements) {
+			slide.layout = "blank";
+			slide.elements = elements;
+			continue;
+		}
 		const visuals = [...charts, ...pictures];
 		const body = slide.elements.find((element) => element.type === "bullet");
 		if (body && visuals.length) body.width = 520;

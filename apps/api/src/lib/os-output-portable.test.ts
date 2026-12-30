@@ -1,7 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import { renderOsOutputHtml } from "./os-output-html";
@@ -182,11 +182,31 @@ describe("PPTX images", () => {
 		expect(strFromU8(parts["ppt/slides/_rels/slide1.xml.rels"]!)).toContain(
 			"../slideLayouts/slideLayout2.xml",
 		);
-		const imported = await readOfficeFile(bytes, "pptx", {
+		const slidePart = "ppt/slides/slide1.xml";
+		parts[slidePart] = strToU8(
+			strFromU8(parts[slidePart]!).replace(/<p:sp>.*?<\/p:sp>/, (shape) =>
+				shape.replace(/<a:xfrm\b[^>]*>.*?<\/a:xfrm>/, ""),
+			),
+		);
+		const imported = await readOfficeFile(zipSync(parts), "pptx", {
 			forEditableCopy: true,
 		});
 		expect(imported).toMatchObject({
 			kind: "slides",
+			slides: [
+				{
+					elements: expect.arrayContaining([
+						expect.objectContaining({
+							type: "title",
+							text: title.text,
+							x: 115,
+							y: 100,
+							width: 800,
+							height: 90,
+						}),
+					]),
+				},
+			],
 			slideBrand: {
 				theme: {
 					background: "#dff2ef",
@@ -201,6 +221,37 @@ describe("PPTX images", () => {
 					showOnCover: false,
 				},
 			},
+		});
+		const layoutPart = "ppt/slideLayouts/slideLayout2.xml";
+		const masterPart = "ppt/slideMasters/slideMaster1.xml";
+		const layoutXml = strFromU8(parts[layoutPart]!);
+		const placeholder = layoutXml.match(/<p:sp>.*?<\/p:sp>/)?.[0];
+		if (!placeholder)
+			throw new Error("Expected the exported layout placeholder");
+		parts[layoutPart] = strToU8(
+			layoutXml.replace(
+				placeholder,
+				placeholder.replace(/<a:xfrm\b[^>]*>.*?<\/a:xfrm>/, ""),
+			),
+		);
+		parts[masterPart] = strToU8(
+			strFromU8(parts[masterPart]!).replace(
+				"</p:spTree>",
+				`${placeholder.replace('x="1168400"', 'x="2184400"')}</p:spTree>`,
+			),
+		);
+		const fromMaster = await readOfficeFile(zipSync(parts), "pptx", {
+			forEditableCopy: true,
+		});
+		expect(
+			fromMaster.kind === "slides" && fromMaster.slides[0]?.elements?.[0],
+		).toMatchObject({
+			type: "title",
+			text: title.text,
+			x: 215,
+			y: 100,
+			width: 800,
+			height: 90,
 		});
 	});
 	it("reads JPEG dimensions from an arithmetic-coded frame header", () => {

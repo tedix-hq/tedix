@@ -177,9 +177,13 @@ function copyNotice(
 			"Comments aren’t included in Word exports. Layout, fonts and table styles may change.",
 		);
 	}
-	if (content.format === "pptx")
+	if (loss.slideLayouts)
 		messages.push(
-			"Theme colors, the original slide layout and text formatting may change.",
+			`The copy uses a title and list for ${count(loss.slideLayouts, "slide")} whose layout couldn't be read.`,
+		);
+	if (loss.slideContent)
+		messages.push(
+			`Some content on ${count(loss.slideContent, "slide")} couldn't be placed or exceeded the copy limits. Text that fits is kept in the slide notes.`,
 		);
 	if (content.truncated)
 		messages.push("Only the start of this file can be copied.");

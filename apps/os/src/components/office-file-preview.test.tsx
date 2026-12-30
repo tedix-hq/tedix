@@ -549,6 +549,7 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 		kind: "slides",
 		format: "pptx",
 		truncated: false,
+		copyLosses: { slideLayouts: 1, slideContent: 1 },
 		chartWarnings: [
 			"Slide 1: Chart “Distribution” was left out: doughnut charts aren’t supported.",
 		],
@@ -588,7 +589,8 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 		const warning = button?.previousElementSibling;
 		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
 		expect(warning?.textContent).toContain("stay editable");
-		expect(warning?.textContent).toContain("original slide layout");
+		expect(warning?.textContent).toContain("uses a title and list for 1 slide");
+		expect(warning?.textContent).toContain("kept in the slide notes");
 		expect(warning?.textContent).not.toMatch(/pictures/i);
 		expect(warning?.textContent).not.toContain("into text");
 		const previewSlides = host.querySelectorAll<HTMLElement>("ol > li");

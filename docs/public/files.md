@@ -110,6 +110,13 @@ An uploaded Office file opens as a preview. To work on it in Tedix, choose
 sheet and a PowerPoint file slides, with the same name. The upload stays as it
 is.
 
+An editable PowerPoint copy keeps the positions of text boxes, basic shapes,
+lines, pictures, tables and supported charts. It keeps basic text formatting,
+including bold and nested bullets. If Tedix can't read a slide's layout, it
+uses a title and list. Before copying, Tedix tells you when content can't be
+placed or exceeds the copy limits.
+Effects such as animations, gradients and curved connectors may change.
+
 The Excel preview and editable copy show text colors and solid cell fills,
 even on empty cells. The copy also keeps custom font sizes, column widths,
 row heights, and filters that let you choose which values to show. Export the

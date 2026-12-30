@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	OsWorkbookChartSchema,
 	OsWorkbookPivotSchema,
@@ -2664,7 +2665,7 @@ describe("document rich formatting and images", () => {
 		);
 		const read = await readOfficeFile(pptx, "pptx", { forEditableCopy: true });
 		expect(read.copyLosses).toMatchObject({ tables: 1, mergedRanges: 0 });
-		expect(read.kind === "slides" && read.slides).toEqual([
+		expect(read.kind === "slides" && read.slides).toMatchObject([
 			{ title: "", text: ["First"], background: "#ffffff" },
 			{
 				title: "",
@@ -2673,6 +2674,12 @@ describe("document rich formatting and images", () => {
 				tables: [rows],
 				notes: "Confirm the lead",
 				pictures: [{ src: PNG, alt: "Example", width: 1, height: 1 }],
+				elements: [
+					{ text: "Second" },
+					{ type: "image", x: 100, y: 150, width: 120, height: 120 },
+					{ type: "table", x: 300, y: 150, width: 400, height: 120 },
+					{ type: "text", text: wideRow.join(" | "), y: 300 },
+				],
 			},
 		]);
 		const extract = await readOfficeFile(pptx, "pptx");
@@ -2687,6 +2694,276 @@ describe("document rich formatting and images", () => {
 				wideRow.join(" | "),
 			],
 			notes: "Confirm the lead",
+		});
+	});
+
+	it("keeps PowerPoint canvas placement in the editable copy, print HTML and next PPTX", async () => {
+		const photoSource =
+			"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAABWElEQVR4nAXBAYeEQBQA4H7EMAzD8Hg8HhERMXTGdca2RpIkSZIkyVprnXPup9/3RQI+BDpBn4K/ROxFchPpXWRB5LWwjSha4TpR9sIPohpFmCIJnxK/JHnJNxnfZRJkWsuskXkrbSeLXrpBlqP0k6xmGZZIgVd4U3RXHFRcq6RRaauyTuW9soMqRuUmVc7KL6paVdgiDXeNQVOtudFxq5NOp73OBp2P2k66mLVbdLlqv+lq1+GIDNQGG0Ot4c7EvUkGk44mm0w+G7uYYjVuM+Vu/GGq04QrAmgBO6AeeIB4hGSCdIZsgXwFu0GxgzugPMFfUD0gPCOEHnFAGpEnjGdMFkxXzDbMd7QHFie6C8sH+idWLwzviGAknIhm4oXilZKN0p2yg/KT7EXFg9yTyhf5N1XfFH4ihplxYVqZN453Tg5OT84uzh9sn1y82L25/Gb/w9Uvh79/hF1o6fRfAV4AAAAASUVORK5CYII=";
+		const item = (
+			id: string,
+			type: OsPresentationElement["type"],
+			x: number,
+			y: number,
+			width: number,
+			height: number,
+			extra: Partial<OsPresentationElement> = {},
+		): OsPresentationElement => ({
+			id,
+			type,
+			x,
+			y,
+			width,
+			height,
+			style: {},
+			...extra,
+		});
+		const chart = {
+			type: "column" as const,
+			title: "Orders",
+			xAxisTitle: "",
+			yAxisTitle: "",
+			legend: false,
+			smooth: false,
+			showValues: true,
+			categories: ["East", "West"],
+			series: [{ name: "Orders", values: [12, 9] }],
+		};
+		const slides = [
+			[
+				item("left", "text", 80, 160, 450, 150, {
+					text: "Before **launch**",
+					style: { fontSize: 24 },
+				}),
+				item("right", "text", 650, 160, 450, 150, {
+					text: "After launch",
+					style: { textAlign: "right" },
+				}),
+				item("hidden", "text", 81, 160, 150, 40, { text: "Hidden draft" }),
+			],
+			[
+				item("red", "shape", 100, 240, 200, 100, {
+					text: "Plan",
+					style: {
+						background: "#bb4422",
+						borderRadius: 16,
+						borderColor: "#001122",
+						borderWidth: 3,
+					},
+				}),
+				item("green", "shape", 500, 240, 200, 100, {
+					text: "Build",
+					style: { background: "#227755" },
+				}),
+				item("blue", "shape", 900, 240, 200, 100, {
+					text: "Ship",
+					props: { kind: "ellipse" },
+					style: { background: "#2255aa" },
+				}),
+				item("first-arrow", "arrow", 300, 290, 200, 1, {
+					props: {
+						from: { x: 300, y: 290 },
+						to: { x: 500, y: 290 },
+						fromAttachment: { shapeId: "red", side: "right" },
+						toAttachment: { shapeId: "green", side: "left" },
+					},
+				}),
+				item("second-arrow", "arrow", 700, 290, 200, 1, {
+					props: {
+						from: { x: 700, y: 290 },
+						to: { x: 900, y: 290 },
+						toAttachment: { shapeId: "blue", side: "left" },
+					},
+				}),
+			],
+			[
+				item("over", "text", 210, 100, 700, 100, {
+					text: "Caption over photo",
+					style: { color: "#ffffff" },
+				}),
+				item("photo", "image", 0, 0, 1200, 675, {
+					src: photoSource,
+					text: "Full slide photo",
+					style: { fit: "cover" },
+				}),
+			],
+			[
+				item("chart", "chart", 80, 140, 650, 410, { props: { chart } }),
+				item("note", "text", 790, 160, 300, 100, {
+					text: "Note beside the chart",
+				}),
+			],
+			[
+				item("bullets", "bullet", 80, 120, 900, 450, {
+					text: "Parent\n\tChild\n\t\tGrandchild",
+				}),
+			],
+		];
+		const source = normalizeOsOutputInput({
+			kind: "presentation",
+			slides: [],
+			deck: {
+				activeSlideId: "slide-1",
+				theme: { accent: "#bb4422" },
+				slides: slides.map((elements, index) => ({
+					id: `slide-${index + 1}`,
+					name: `Slide ${index + 1}`,
+					elements,
+				})),
+			},
+		});
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("pptx", source, "Layouts"),
+		);
+		const update = (path: string, change: (xml: string) => string) => {
+			parts[path] = strToU8(change(strFromU8(parts[path]!)));
+		};
+		update("ppt/slides/slide1.xml", (xml) =>
+			xml
+				.replace('name="text 4"', 'name="text 4" hidden="1"')
+				.replace(
+					/<p:sp>(?:(?!<p:sp>).)*?<\/p:sp>/,
+					(shape) =>
+						`<p:grpSp><p:nvGrpSpPr/><p:grpSpPr><a:xfrm><a:off x="406400" y="812800"/><a:ext cx="5080000" cy="2540000"/><a:chOff x="0" y="0"/><a:chExt cx="10160000" cy="5080000"/></a:xfrm></p:grpSpPr>${shape}</p:grpSp>`,
+				),
+		);
+		update("ppt/slides/slide2.xml", (xml) =>
+			xml.replace(
+				/<a:srgbClr val="BB4422"\/>/i,
+				'<a:schemeClr val="accent1"/>',
+			),
+		);
+		const bytes = zipSync(parts);
+		const plain = await readOfficeFile(bytes, "pptx");
+		expect(plain).toMatchObject({
+			slides: [
+				{ text: ["Before launch", "After launch"] },
+				{ text: ["Plan", "Build", "Ship"] },
+				{ text: ["Caption over photo"] },
+				{ text: ["Note beside the chart"] },
+				{ text: ["Parent", "Child", "Grandchild"] },
+			],
+		});
+		const read = await readOfficeFile(bytes, "pptx", { forEditableCopy: true });
+		const copy = normalizeOsOutputInput(editableCopyContent(read));
+		if (copy.kind !== "presentation" || !copy.deck)
+			throw new Error("Expected a deck");
+		const [columns, flow, photo, data, list] = copy.deck.slides;
+		expect(columns?.elements).toMatchObject([
+			{
+				type: "text",
+				x: 80,
+				y: 160,
+				width: 225,
+				text: "Before **launch**",
+				style: { fontSize: 12 },
+			},
+			{
+				type: "text",
+				x: 650,
+				y: 160,
+				width: 450,
+				text: "After launch",
+				style: { textAlign: "right" },
+			},
+		]);
+		expect(flow?.elements).toMatchObject([
+			{
+				type: "shape",
+				style: {
+					background: "#bb4422",
+					borderColor: "#001122",
+					borderWidth: 3,
+					borderRadius: 16,
+				},
+			},
+			{ type: "shape", style: { background: "#227755" } },
+			{ type: "shape", props: { kind: "ellipse" } },
+			{
+				type: "arrow",
+				props: {
+					from: { x: 300, y: 290 },
+					to: { x: 500, y: 290 },
+					toAttachment: { shapeId: "shape-2", side: "left" },
+				},
+			},
+			{
+				type: "arrow",
+				props: { toAttachment: { shapeId: "shape-3", side: "left" } },
+			},
+		]);
+		expect(photo?.elements.map(({ type }) => type)).toEqual(["image", "text"]);
+		expect(photo?.elements[0]).toMatchObject({
+			x: 0,
+			y: 0,
+			width: 1200,
+			height: 675,
+		});
+		expect(data?.elements).toMatchObject([
+			{ type: "chart", x: 80, width: 650, props: { chart } },
+			{ type: "text", x: 790 },
+		]);
+		expect(list?.elements[0]).toMatchObject({
+			type: "bullet",
+			text: "Parent\n\tChild\n\t\tGrandchild",
+		});
+
+		const render = renderOsOutputHtml(
+			{ kind: "presentation", title: "Layouts" },
+			{ content: copy, revision: 1, createdAt: "today" },
+		);
+		expect(render).toContain("left:650px;top:160px;width:450px");
+		expect(render).toContain(
+			'<div>Before <strong style="font-weight:700">launch</strong></div>',
+		);
+		expect(render).toContain("margin-left:48px");
+		expect(render.indexOf('alt="Full slide photo"')).toBeLessThan(
+			render.indexOf("Caption over photo"),
+		);
+		expect(render).toContain("Note beside the chart");
+		expect(render).not.toContain("Hidden draft");
+
+		const exported = unzipSync(
+			await buildOsOutputOfficeExport("pptx", copy, "Layouts"),
+		);
+		const pptxSlide = (number: number) =>
+			strFromU8(exported[`ppt/slides/slide${number}.xml`]!);
+		expect(pptxSlide(2)).toContain('<a:stCxn id="2" idx="3"/>');
+		expect(pptxSlide(2)).toContain('prst="roundRect"');
+		expect(pptxSlide(3).indexOf("<p:pic>")).toBeLessThan(
+			pptxSlide(3).indexOf("Caption over photo"),
+		);
+		expect(pptxSlide(4)).toContain("<c:chart");
+		expect(pptxSlide(5)).toContain('lvl="2"');
+		expect(await readOfficeFile(zipSync(exported), "pptx")).toMatchObject({
+			kind: "slides",
+			slides: (plain.kind === "slides" ? plain.slides : []).map(({ text }) => ({
+				text,
+			})),
+		});
+
+		update("ppt/slides/slide1.xml", (xml) =>
+			xml.replaceAll(/<a:xfrm\b[^>]*>.*?<\/a:xfrm>/g, ""),
+		);
+		const fallback = await readOfficeFile(zipSync(parts), "pptx", {
+			forEditableCopy: true,
+		});
+		expect(fallback.copyLosses).toMatchObject({ slideLayouts: 1 });
+		expect(editableCopyContent(fallback)).toMatchObject({
+			deck: {
+				slides: expect.arrayContaining([
+					expect.objectContaining({
+						layout: "title-content",
+						elements: [
+							expect.objectContaining({ type: "title" }),
+							expect.objectContaining({
+								type: "bullet",
+								text: "Before launch\nAfter launch",
+							}),
+						],
+					}),
+				]),
+			},
 		});
 	});
 

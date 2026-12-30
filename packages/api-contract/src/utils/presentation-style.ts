@@ -523,7 +523,9 @@ export function slideElementMarkup(
 			)
 			.join("")}</div>`;
 	}
-	return text(element.text ?? "");
+	const body = text(element.text ?? "");
+	// Keep plain text and inline bold in one flex item when vertically aligned.
+	return element.style.verticalAlign ? `<div>${body}</div>` : body;
 }
 
 /** The deck logo slide `index` shows: none on the first slide unless asked. */

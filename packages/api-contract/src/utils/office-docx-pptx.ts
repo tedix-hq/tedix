@@ -17,6 +17,19 @@ import { writtenField } from "./os-document-template";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
+import {
+	attachSlideConnectors,
+	presentationCanvasScale,
+	slideLayoutReader,
+	slidePlaceholder,
+	slideShapeId,
+	slideShapes,
+	slideTree,
+} from "./office-pptx-layout";
+import {
+	presentationSlideTextLength,
+	type OsPresentationElement,
+} from "../schemas/os-output-presentation";
 import { emptyWordField } from "./office-word-field";
 import { wordFooter } from "./office-word-footer";
 import { wordNumbering } from "./office-word-numbering";
@@ -1103,9 +1116,8 @@ function shapeParagraphs(shape: XmlElement) {
 }
 
 function placeholderType(shape: XmlElement) {
-	for (const placeholder of descendants(shape, "ph"))
-		return attr(placeholder, "type") ?? "body";
-	return null;
+	const placeholder = slidePlaceholder(shape);
+	return placeholder ? (attr(placeholder, "type") ?? "body") : null;
 }
 
 function slideBackground(tree: XmlElement): string | undefined {
@@ -1206,15 +1218,17 @@ async function readSlideBrand(
 }
 
 function readSlideTables(
-	tree: XmlElement,
+	frames: XmlElement[],
 	text: string[],
 	maxTables: number,
 	tableTextRoom: number,
 ) {
 	const tables: string[][][] = [];
+	const placed = new Map<XmlElement, string[][]>();
+	const plain = new Map<XmlElement, string[]>();
 	let flattened = 0;
 	let mergedRanges = 0;
-	for (const frame of descendants(tree, "graphicFrame")) {
+	for (const frame of frames) {
 		for (const table of descendants(frame, "tbl")) {
 			const cells = childElements(table, "tr").map((row) =>
 				childElements(row, "tc"),
@@ -1247,6 +1261,7 @@ function readSlideTables(
 					)
 				) {
 					tables.push(grid);
+					placed.set(frame, grid);
 					tableTextRoom -= chars;
 					for (const cell of cells.flat()) {
 						const continuation = ["hMerge", "vMerge"].some((name) =>
@@ -1263,20 +1278,21 @@ function readSlideTables(
 				}
 			}
 			flattened++;
-			for (const row of rows)
-				text.push(
-					row
-						.map((cell) =>
-							cell
-								.map((line) => line.trim())
-								.filter(Boolean)
-								.join(" "),
-						)
-						.join(" | "),
-				);
+			const lines = rows.map((row) =>
+				row
+					.map((cell) =>
+						cell
+							.map((line) => line.trim())
+							.filter(Boolean)
+							.join(" "),
+					)
+					.join(" | "),
+			);
+			plain.set(frame, lines);
+			text.push(...lines);
 		}
 	}
-	return { tables, flattened, mergedRanges };
+	return { tables, flattened, mergedRanges, placed, plain };
 }
 
 export async function readPptx(
@@ -1299,11 +1315,15 @@ export async function readPptx(
 		mergedRanges: 0,
 		backgrounds: 0,
 		animations: 0,
+		slideLayouts: 0,
+		slideContent: 0,
 	};
 	const chartWarnings = new Set<string>();
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
 	let truncated = false;
 	const presentation = parseXml(presentationXml);
+	const scale = presentationCanvasScale(presentation);
+	const readLayout = slideLayoutReader(zip, scale);
 	const brand = pictures
 		? await readSlideBrand(zip, presentation, rels, pictures)
 		: undefined;
@@ -1321,30 +1341,47 @@ export async function readPptx(
 		const { visible: tree, hidden } = visibleSlide(parseXml(xml));
 		losses.hidden += hidden;
 		const slideNode = firstChild(tree, "sld");
-		if (!slides.length && slideNode)
-			firstShowsMaster = !/^(0|false)$/.test(
-				attr(slideNode, "showMasterSp") ?? "",
-			);
-		const background = slideBackground(tree);
-		if (forEditableCopy) {
-			losses.charts += [...descendants(tree, "chart")].length;
-			if (!background && firstDescendant(tree, "bg")) losses.backgrounds++;
-			if (firstDescendant(tree, "timing")) losses.animations++;
-		}
-		for (const shape of descendants(tree, "sp")) {
-			const type = placeholderType(shape);
-			const lines = shapeParagraphs(shape);
-			if (!title && (type === "title" || type === "ctrTitle"))
-				title = lines.join(" ");
-			else if (type !== "sldNum" && type !== "dt" && type !== "ftr")
-				text.push(...lines);
-		}
+		const shapes = [
+			...slideShapes(slideTree(slideNode), forEditableCopy ? scale : undefined),
+		];
+		const byKind = (kind: string) =>
+			shapes
+				.map(({ shape }) => shape)
+				.filter((shape) => localName(shape.name) === kind);
+		const frames = byKind("graphicFrame");
 		const slideRels = relationships(
 			await zip.text(relsPath(part)),
 			folder(part),
 		);
+		const layout =
+			forEditableCopy && slideNode
+				? await readLayout(slideNode, slideRels)
+				: undefined;
+		if (!slides.length && slideNode)
+			firstShowsMaster = !/^(0|false)$/.test(
+				attr(slideNode, "showMasterSp") ?? "",
+			);
+		const background = layout?.background ?? slideBackground(tree);
+		if (forEditableCopy) {
+			losses.charts += frames.filter((frame) =>
+				firstDescendant(frame, "chart"),
+			).length;
+			if (layout?.unsupportedBackground) losses.backgrounds++;
+			if (firstDescendant(tree, "timing")) losses.animations++;
+		}
+		const extracts = new Map<XmlElement, string[]>();
+		for (const shape of byKind("sp")) {
+			const type = placeholderType(shape);
+			if (type === "sldNum" || type === "dt" || type === "ftr") continue;
+			const lines = shapeParagraphs(shape);
+			if (lines.length) extracts.set(shape, lines);
+			if (!title && (type === "title" || type === "ctrTitle"))
+				title = lines.join(" ");
+			else text.push(...lines);
+		}
 		const charts: NonNullable<OfficeSlide["charts"]> = [];
-		for (const frame of descendants(tree, "graphicFrame")) {
+		const frameCharts = new Map<XmlElement, (typeof charts)[number]>();
+		for (const frame of frames) {
 			const ref = firstDescendant(frame, "chart");
 			if (!ref) continue;
 			const warn = (message: string) => {
@@ -1375,8 +1412,10 @@ export async function readPptx(
 				continue;
 			}
 			const data = slideChartData(chart);
-			if (data) charts.push(data);
-			else
+			if (data) {
+				charts.push(data);
+				frameCharts.set(frame, data);
+			} else
 				warn(
 					`${chart.label} was left out: its stored chart data is missing or can’t be represented.`,
 				);
@@ -1393,8 +1432,12 @@ export async function readPptx(
 					.join("\n")
 			: "";
 		const slidePictures: NonNullable<OfficeSlide["pictures"]> = [];
+		const placedPictures = new Map<
+			XmlElement,
+			(typeof slidePictures)[number]
+		>();
 		if (pictures) {
-			for (const shape of descendants(tree, "pic")) {
+			for (const shape of byKind("pic")) {
 				if (slidePictures.length + charts.length >= OS_SLIDE_MAX_ELEMENTS - 2) {
 					pictures.skip();
 					continue;
@@ -1404,15 +1447,18 @@ export async function readPptx(
 					slideRels,
 					firstDescendant(shape, "cNvPr"),
 				);
-				if (picture) slidePictures.push(picture);
+				if (picture) {
+					slidePictures.push(picture);
+					placedPictures.set(shape, picture);
+				}
 			}
 		}
 		const pictureTextLength = slidePictures.reduce(
 			(sum, picture) => sum + (picture.alt?.length ?? 0),
 			0,
 		);
-		const { tables, flattened, mergedRanges } = readSlideTables(
-			tree,
+		const { tables, flattened, mergedRanges, placed, plain } = readSlideTables(
+			frames,
 			text,
 			// Reserve elements for the title and bullets.
 			forEditableCopy
@@ -1423,6 +1469,110 @@ export async function readPptx(
 		);
 		losses.tables += flattened;
 		losses.mergedRanges += mergedRanges;
+		let elements: OsPresentationElement[] | undefined;
+		let copyNotes = notes;
+		if (layout) {
+			const positioned: OsPresentationElement[] = [];
+			const behind: OsPresentationElement[] = [];
+			const placedShapes = new Map<string, OsPresentationElement>();
+			const connectors = new Map<OsPresentationElement, XmlElement>();
+			const unplaced: string[] = [];
+			let omitted = false;
+			let hasPosition = false;
+			const keptNotes = notes.slice(0, OS_SLIDE_MAX_TEXT_CHARS);
+			let room = OS_SLIDE_MAX_TEXT_CHARS - keptNotes.length;
+			for (const [index, located] of shapes.entries()) {
+				const { shape } = located;
+				const role = placeholderType(shape);
+				if (role === "sldNum" || role === "dt" || role === "ftr") continue;
+				const candidates = layout.elements(located, `shape-${index + 1}`);
+				const picture = placedPictures.get(shape);
+				const chart = frameCharts.get(shape);
+				const rows = placed.get(shape);
+				const lines =
+					extracts.get(shape) ??
+					plain.get(shape) ??
+					rows?.map((row) => row.join(" | "));
+				const element = candidates?.[0];
+				if (!element) {
+					if (lines) unplaced.push(...lines);
+					if (picture || chart || lines) omitted = true;
+					continue;
+				}
+				let incoming = candidates!;
+				let backdrop = false;
+				if (picture) {
+					incoming = [
+						{
+							...element,
+							type: "image",
+							src: picture.src,
+							text: picture.alt,
+							style: { ...element.style, fit: "cover" },
+						},
+					];
+					backdrop =
+						element.x <= 1 &&
+						element.y <= 1 &&
+						element.x + element.width >= 1199 &&
+						element.y + element.height >= 674;
+				} else if (chart)
+					incoming = [{ ...element, type: "chart", props: { chart } }];
+				else if (rows)
+					incoming = [{ ...element, type: "table", props: { rows } }];
+				else if (plain.has(shape))
+					incoming = [{ ...element, text: lines?.join("\n") }];
+				else if (
+					localName(shape.name) === "pic" ||
+					localName(shape.name) === "graphicFrame"
+				)
+					continue;
+				hasPosition = true;
+				const length = presentationSlideTextLength({ elements: incoming });
+				if (
+					length > room ||
+					positioned.length + behind.length + incoming.length >
+						OS_SLIDE_MAX_ELEMENTS
+				) {
+					if (lines) unplaced.push(...lines);
+					omitted = true;
+					continue;
+				}
+				room -= length;
+				(backdrop ? behind : positioned).push(...incoming);
+				const sourceId = slideShapeId(shape);
+				if (element.type === "arrow") connectors.set(element, shape);
+				if (sourceId && element.type === "shape")
+					placedShapes.set(sourceId, element);
+			}
+			if (hasPosition || !omitted) {
+				attachSlideConnectors(connectors, placedShapes);
+				elements = [...behind, ...positioned];
+				const extra = unplaced.join("\n");
+				copyNotes = [keptNotes, extra]
+					.filter(Boolean)
+					.join("\n\n")
+					.slice(0, room + keptNotes.length);
+				if (omitted || notes.length > OS_SLIDE_MAX_TEXT_CHARS)
+					losses.slideContent++;
+			} else {
+				losses.slideLayouts++;
+				const extra = [
+					title.length > 300 ? title.slice(300) : "",
+					...text.map((line, index) => (index < 30 ? line.slice(2_000) : line)),
+				].filter(Boolean);
+				const fallbackText = [notes, ...extra].filter(Boolean).join("\n");
+				const tableChars = tables
+					.flat(2)
+					.reduce((sum, cell) => sum + cell.length, 0);
+				copyNotes = fallbackText.slice(
+					0,
+					OS_SLIDE_MAX_TEXT_CHARS - 60_300 - pictureTextLength - tableChars,
+				);
+				if (extra.length || copyNotes.length < fallbackText.length)
+					losses.slideContent++;
+			}
+		}
 		slides.push({
 			title,
 			text,
@@ -1431,9 +1581,10 @@ export async function readPptx(
 				: {}),
 			...(background ? { background } : {}),
 			...(tables.length ? { tables } : {}),
-			...(notes ? { notes } : {}),
+			...(copyNotes ? { notes: copyNotes } : {}),
 			...(slidePictures.length ? { pictures: slidePictures } : {}),
 			...(charts.length ? { charts } : {}),
+			...(elements ? { elements } : {}),
 		});
 	}
 	return {
