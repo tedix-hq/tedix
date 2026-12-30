@@ -58,6 +58,7 @@ function grey(
 export function glance(
 	video: HTMLVideoElement,
 	skipTop = 0,
+	points = GLANCE_WIDTH,
 ): Glance | undefined {
 	const { videoWidth: width, videoHeight: full } = video;
 	const top = Math.round(full * skipTop);
@@ -66,8 +67,8 @@ export function glance(
 	return grey(
 		video,
 		{ x: 0, y: top, width, height },
-		GLANCE_WIDTH,
-		Math.max(1, Math.round((height / width) * GLANCE_WIDTH)),
+		points,
+		Math.max(1, Math.round((height / width) * points)),
 	);
 }
 

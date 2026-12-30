@@ -9,7 +9,8 @@ import {
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
-import { glance, macGuard, type Place } from "./mac-picture";
+import { glance, type Glance, macGuard, type Place } from "./mac-picture";
+import { follow, type Follow } from "./mac-follow";
 import {
 	macWatch,
 	type WatchRequest,
@@ -62,11 +63,15 @@ declare const macVoice: {
 				app?: string;
 				places?: Place[];
 		  }
-		| { message: string }
+		| { message: string; follow?: Place }
 		| { guide: string; hide: Area[] }
 		| undefined
 	>;
-	approve: (ticket: string, allowTask: boolean) => Promise<string>;
+	approve: (
+		ticket: string,
+		allowTask: boolean,
+		place?: Place,
+	) => Promise<string>;
 	drop: (ticket: string) => Promise<void>;
 	handoff: (text: string) => Promise<JobNews | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
@@ -852,6 +857,55 @@ function prepare() {
 		})
 		.catch(() => {});
 }
+/** From approving a click until it arrives. */
+const CLICK_MS = 180;
+/** Less than this is where the click would go anyway. In thousandths. */
+const STAYS = 4;
+/**
+ * Keeps small pictures from the moment a step is planned, and follows its
+ * target through them. A still screen gives no new pictures, so no work.
+ */
+function motion() {
+	const small = () => glance(monitor, 0, 480);
+	const pictures: { picture: Glance; at: number }[] = [];
+	const followed = new Set<Follow>();
+	let frame = 0;
+	let newest = 0;
+	const next = () => {
+		frame = monitor.requestVideoFrameCallback(next);
+		const picture = small();
+		if (!picture) return;
+		const at = (newest = performance.now());
+		pictures.push({ picture, at });
+		// Longer than any plan takes on a moving screen.
+		if (pictures.length > 240) pictures.shift();
+		for (const one of followed) one.next(picture, at);
+	};
+	frame = monitor.requestVideoFrameCallback(next);
+	return {
+		/** A plan starts from this picture. */
+		planned() {
+			const picture = small();
+			pictures.length = 0;
+			if (picture) pictures.push({ picture, at: performance.now() });
+		},
+		/** Follows what the planned picture shows there, from then until now. */
+		target(place: Place) {
+			const [first, ...later] = pictures;
+			const one = first && follow(first.picture, place, first.at);
+			if (!one) return undefined;
+			for (const { picture, at } of later) one.next(picture, at);
+			followed.add(one);
+			return one;
+		},
+		/** No new picture for a while: whatever moved has stopped. */
+		still: () => performance.now() - newest > 120,
+		forget(one?: Follow) {
+			if (one) followed.delete(one);
+		},
+		stop: () => monitor.cancelVideoFrameCallback(frame),
+	};
+}
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	const taskId = crypto.randomUUID();
@@ -860,6 +914,10 @@ async function execute(task: string, version: number, history: string[]) {
 	const show = teach.checked || (!agent && asksToBeShown(task));
 	let shown = "";
 	let repeats = 0;
+	let waits = 0;
+	const moving = motion();
+	/** What the model asked to keep an eye on. */
+	let kept: { what: string; follow: Follow } | undefined;
 	try {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -883,12 +941,14 @@ async function execute(task: string, version: number, history: string[]) {
 				});
 			if (!current()) break;
 			let canvas = capturePicture();
-			const before = show ? glance(monitor) : undefined;
+			const before = glance(monitor);
 			const ready = i ? undefined : prepared;
 			prepared = undefined;
 			const fits =
 				ready?.words === spokenWords(task) &&
 				ready.history === JSON.stringify(history);
+			moving.planned();
+			const now = kept?.follow.place();
 			const request = await macVoice.planStep(
 				{
 					prepared: fits ? ready.id : undefined,
@@ -896,7 +956,14 @@ async function execute(task: string, version: number, history: string[]) {
 					task,
 					show,
 					by: version === liveRevision ? "live" : undefined,
-					history,
+					history: kept
+						? [
+								...history,
+								now
+									? `Followed “${kept.what}”. It is now at x ${Math.round((now.x * canvas.width) / 1000)}, y ${Math.round((now.y * canvas.height) / 1000)} of this ${canvas.width} by ${canvas.height} picture.`
+									: `Lost sight of “${kept.what}”.`,
+							]
+						: history,
 					width: canvas.width,
 					height: canvas.height,
 					frame: canvas.toDataURL("image/jpeg", 0.88),
@@ -950,10 +1017,43 @@ async function execute(task: string, version: number, history: string[]) {
 				if (shown && /^done:\s*(?:done)?\W*$/i.test(request.message))
 					return "done: That was the last step.";
 				if (!request.message.startsWith("wait:")) return request.message;
+				if (request.follow) {
+					const one = moving.target(request.follow);
+					if (one) {
+						moving.forget(kept?.follow);
+						kept = { what: request.message.slice(6), follow: one };
+					}
+				}
 				history.push("waited");
+				label.textContent = "Waiting for the screen";
+				const over = new AbortController();
+				nextStep = () => {
+					nextStep = undefined;
+					over.abort();
+				};
+				// Asking again about the same picture costs and says nothing new.
+				await waitForStep({
+					before,
+					glance: () => glance(monitor),
+					acted: () => undefined,
+					ignore: [],
+					atLeast: 0,
+					atMost: Math.min(2000 * 2 ** waits, 30_000),
+					calmFor: 250,
+					settlesWithin: 1500,
+					signal: over.signal,
+				});
+				nextStep = undefined;
+				waits++;
 				continue;
 			}
+			waits = 0;
 			if (request.prepared && ready) canvas = ready.canvas;
+			const [point, second] = request.places ?? [];
+			const target =
+				point && !second && !request.prepared
+					? moving.target(point)
+					: undefined;
 			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
 				? request.description
@@ -964,7 +1064,12 @@ async function execute(task: string, version: number, history: string[]) {
 			let decision =
 				request.automatic ||
 				(await ask(request.description, task, request.app));
-			if (decision && current()) {
+			const aim = target?.place(moving.still() ? 0 : CLICK_MS);
+			const moved =
+				aim && point && Math.hypot(aim.x - point.x, aim.y - point.y) > STAYS
+					? { x: Math.round(aim.x), y: Math.round(aim.y) }
+					: undefined;
+			if (decision && current() && !moved) {
 				const place = guard.check(
 					canvas,
 					capturePicture(),
@@ -995,7 +1100,15 @@ async function execute(task: string, version: number, history: string[]) {
 			const outcome = await macVoice.approve(
 				request.ticket,
 				decision === "task",
+				moved,
 			);
+			moving.forget(target);
+			if (outcome.startsWith("Moved.")) {
+				history.push(
+					"Not done, the target moved first: " + request.description,
+				);
+				continue;
+			}
 			if (!outcome.startsWith("Action sent")) return outcome;
 			history.push(request.description);
 		}
@@ -1007,6 +1120,7 @@ async function execute(task: string, version: number, history: string[]) {
 			? "Could not check the screen. Try again."
 			: "Task cancelled.";
 	} finally {
+		moving.stop();
 		await macVoice.done().catch(() => {});
 	}
 }
@@ -1042,7 +1156,11 @@ async function openPeer(
 		direction: "sendrecv",
 		streams: [microphone],
 	});
-	const video = peer.addTransceiver(screen.getVideoTracks()[0]!, {
+	// The page looks more often than it sends.
+	const sent = screen.getVideoTracks()[0]!.clone();
+	await sent.applyConstraints({ frameRate: { max: 10 } }).catch(() => {});
+	streams.push(new MediaStream([sent]));
+	const video = peer.addTransceiver(sent, {
 		direction: "sendonly",
 		streams: [screen],
 	});
@@ -1170,7 +1288,7 @@ async function share(task?: string) {
 		const screen = Array.isArray(shared)
 			? await pictureStream(shared)
 			: await navigator.mediaDevices.getDisplayMedia({
-					video: { frameRate: { max: 10 } },
+					video: { frameRate: { max: 30 } },
 					audio: false,
 				});
 		streams.push(screen);

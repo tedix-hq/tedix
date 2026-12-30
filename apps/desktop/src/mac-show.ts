@@ -81,6 +81,11 @@ export async function waitForStep(input: {
 	ignore: Area[];
 	/** Wait at least this long, so a video does not cause question after question. */
 	atLeast: number;
+	/** And at most this long. */
+	atMost?: number;
+	/** Calm for this long is enough. */
+	calmFor?: number;
+	settlesWithin?: number;
 	signal: AbortSignal;
 	/** Replaced by tests. */
 	now?: () => number;
@@ -89,6 +94,8 @@ export async function waitForStep(input: {
 	const now = input.now ?? (() => performance.now());
 	const wait =
 		input.wait ?? ((ms: number) => new Promise((go) => setTimeout(go, ms)));
+	const { atMost = Infinity, calmFor = CALM_MS } = input;
+	const { settlesWithin = SETTLES_WITHIN_MS } = input;
 	const began = now();
 	let before = input.before && without(input.before, input.ignore);
 	let last: Glance | undefined;
@@ -96,6 +103,7 @@ export async function waitForStep(input: {
 	let newsAt: number | undefined;
 	while (!input.signal.aborted) {
 		const at = now();
+		if (at - began >= atMost) return;
 		const picture = input.glance();
 		const seen = picture && without(picture, input.ignore);
 		if (seen) {
@@ -104,15 +112,15 @@ export async function waitForStep(input: {
 			last = seen;
 			const acted = input.acted() ?? 0;
 			const news = acted > began || changedPoints(before, seen) >= NEWS_POINTS;
-			const calm = at - calmSince >= CALM_MS;
+			const calm = at - calmSince >= calmFor;
 			if (news) newsAt ??= at;
 			// Something that only blinked is as it was.
 			else if (calm) newsAt = undefined;
 			if (
 				newsAt !== undefined &&
 				at - began >= input.atLeast &&
-				at - acted >= CALM_MS &&
-				(calm || at - newsAt >= SETTLES_WITHIN_MS)
+				at - acted >= calmFor &&
+				(calm || at - newsAt >= settlesWithin)
 			)
 				return;
 		}

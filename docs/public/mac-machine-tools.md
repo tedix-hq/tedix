@@ -116,6 +116,8 @@ cannot leave them out, nothing is shared.
 Allow Screen Recording, Microphone for voice, and Accessibility for control.
 With Input Monitoring available, moving the mouse or typing during a task
 interrupts it. You can always stop with **Option + Shift + Space**.
+If something moves while Control Mac decides, it follows it and clicks where it is
+then.
 
 Choose **Start voice** to share audio and video with Azure. **Run text**
 sends screenshots only. Azure uses your Azure CLI sign-in and the resource

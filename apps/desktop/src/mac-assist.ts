@@ -570,6 +570,10 @@ export function createMacAssist(
 					window: number;
 					taskId: string;
 					ticket: string;
+					shift?: (place: {
+						x: number;
+						y: number;
+					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
 					fingerprint: string;
 					frontWindow: number;
@@ -882,7 +886,11 @@ export function createMacAssist(
 									: "The model could not read the screen or returned an invalid action.",
 					}))));
 			if (signal.aborted) return;
-			if (!next.action) return { message: next.message };
+			if (!next.action)
+				return {
+					message: next.message,
+					follow: "follow" in next ? next.follow : undefined,
+				};
 			const action = selected
 				? windowAction(next.action, before.rect, display.bounds, background)
 				: next.action;
@@ -987,6 +995,19 @@ export function createMacAssist(
 			)
 				grant = undefined;
 			pending = {
+				// Only a click can go to where its target is by now.
+				shift:
+					!background &&
+					["click", "double_click", "right_click", "move"].includes(
+						action.action,
+					)
+						? (place) => {
+								const moved = parseAction({ ...next.action, ...place });
+								return moved && selected
+									? windowAction(moved, before.rect, display.bounds)
+									: moved;
+							}
+						: undefined,
 				localCommand: local?.name,
 				fingerprint,
 				frontWindow: target,
@@ -1034,9 +1055,11 @@ export function createMacAssist(
 			resize(68);
 		});
 		handle("approve", async (value) => {
-			const { ticket, allowTask } = value as {
+			const { ticket, allowTask, place } = value as {
 				ticket: string;
 				allowTask: boolean;
+				/** Where the target is now, if it moved since the picture. */
+				place?: { x: number; y: number };
 			};
 			const request = pending;
 			if (teach || !request || request.ticket !== ticket)
@@ -1051,7 +1074,8 @@ export function createMacAssist(
 				!systemPreferences.isTrustedAccessibilityClient(false)
 			)
 				return "Cancelled. Ask again.";
-			const a = request.action;
+			const a = place ? request.shift?.(place) : request.action;
+			if (!a) return "Moved. Check the latest screen.";
 			acting = true;
 			const operation = actionController.signal;
 			const current = await input
@@ -1105,6 +1129,9 @@ export function createMacAssist(
 					return "done: Requested " + request.localCommand + ".";
 				return "Action sent. Check the latest screen before continuing.";
 			} catch {
+				// The helper refuses another control than the one that was checked.
+				if (place && !operation.aborted)
+					return "Moved. Check the latest screen.";
 				commands.failed();
 				return "Action failed. Check the active app and Accessibility permission.";
 			}

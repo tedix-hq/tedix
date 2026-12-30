@@ -406,14 +406,19 @@ export function screenPlanner(
 		}
 		if (!json) throw Error("No next action");
 		const step = JSON.parse(json);
+		const scale = (n: number, size: number) =>
+			Number.isInteger(n) ? (local ? n : Math.floor((n * 1000) / size)) : NaN;
 		if (
 			step.action === "done" ||
 			step.action === "blocked" ||
 			step.action === "wait"
 		)
-			return { message: step.action + ": " + String(step.text).slice(0, 300) };
-		const scale = (n: number, size: number) =>
-			Number.isInteger(n) ? (local ? n : Math.floor((n * 1000) / size)) : NaN;
+			return {
+				message: step.action + ": " + String(step.text).slice(0, 300),
+				...(step.action === "wait" && (step.x > 0 || step.y > 0)
+					? { follow: { x: scale(step.x, width), y: scale(step.y, height) } }
+					: {}),
+			};
 		const action = parseAction({
 			...step,
 			x: scale(step.x, width),
