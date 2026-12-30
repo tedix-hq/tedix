@@ -349,7 +349,7 @@ export async function startAcceptedProposal(
 		orgId: input.orgId,
 		authorType: "system",
 		authorId: "work-proposal",
-		body: `Starting the accepted proposal (${input.start.kind}).`,
+		body: "Accepted. Starting the task.",
 		metadata: { source: "workProposal.accepted", kind: input.start.kind },
 		createdAt: now(),
 	});

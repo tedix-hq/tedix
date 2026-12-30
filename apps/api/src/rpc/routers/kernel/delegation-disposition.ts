@@ -162,6 +162,11 @@ function readFailedChildDisposition(input: {
 	const headline = delegationFeedSentence(feedOutcome, tediName, taskTitle);
 	const reason =
 		input.delegationError?.replace(/[.\s]+$/, "") || "unknown error";
+	// The refusal carries a code and amounts; a Work comment shows neither, and
+	// another tedi would be refused the same way.
+	const outOfCredits = /\bmonthly_credit_limit_reached\b/.test(
+		input.delegationError ?? "",
+	);
 	// The stop reason stays in metadata; the default detail repeats the headline.
 	const detail =
 		stop?.detail && stop.detail !== "The tedi reported a partial result"
@@ -176,7 +181,9 @@ function readFailedChildDisposition(input: {
 					? `${headline}${detail} Nothing was delivered, so it needs to be sent again with a smaller scope or a larger budget.`
 					: failureReason === "dispatch_never_landed"
 						? `${headline} ${tediName} never received it, so this is not their failure. Reason: ${reason}.`
-						: `${headline} Reason: ${reason}. Home can send it to another tedi, or ${tediName} can try again another way.`;
+						: outOfCredits
+							? `${headline} The organization does not have enough Tedix credits for it. An owner can add credits in Billing, then choose Try again on the task.`
+							: `${headline} Reason: ${reason}. Home can send it to another tedi, or ${tediName} can try again another way.`;
 	return { releaseReason, failureReason, recoveryHints, feedOutcome, body };
 }
 
