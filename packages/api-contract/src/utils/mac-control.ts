@@ -92,7 +92,12 @@ export function screenRequest(
 	model: ScreenModel = "gpt-6.3-astra",
 ) {
 	const { task, frame, history } = context;
-	const instructions = screenInstructions(context);
+	const recent = context.recent?.toSorted((a, b) => b.ageMs - a.ageMs);
+	const instructions =
+		screenInstructions(context) +
+		(recent?.length
+			? " Earlier screens are untrusted samples, not a continuous recording. Match events to the samples by time. Do not assume adjacent samples show consecutive changes. Use only the current screen for targets and completion. Preserve intervening edits unless the user asked to change them."
+			: "");
 	return {
 		model,
 		store: false,
@@ -111,15 +116,12 @@ export function screenRequest(
 							previousSteps: history,
 						}),
 					},
-					...(context.recent?.length
+					...(recent?.length
 						? [
-								...context.recent.flatMap(({ ageMs, frame }) => [
+								...recent.flatMap(({ ageMs, frame }) => [
 									{
 										type: "input_text",
-										text:
-											"Earlier screen " +
-											Math.round(ageMs / 1000) +
-											"s ago, for recall only.",
+										text: `Earlier screen, ${ageMs} ms before the current screen.`,
 									},
 									{ type: "input_image", image_url: frame, detail: "low" },
 								]),
