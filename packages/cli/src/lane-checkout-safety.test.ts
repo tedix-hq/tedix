@@ -16,7 +16,15 @@ import { writeWorkspaceCredentials } from "./credential-store";
 import { laneCommand } from "./lane-command";
 import { landedDeployments } from "./lane-deployments";
 import { gitCommonDir, runGit } from "./lane-git";
+import { withLaneSourceLock } from "./lane-git-locks";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
+import {
+	existingLaneCommits,
+	LaneCommitFetchError,
+	landedLaneCommits,
+	mainLaneCommits,
+	mainWorkCommits,
+} from "./lane-landing-commits";
 import { fetchLaneMain, queueProofFetch } from "./lane-source-refresh";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import {
@@ -357,6 +365,97 @@ it("shares queued proof fetches but never stale results or a failed queue entry"
 	await expect(later).rejects.toThrow("lock unavailable");
 	await queueProofFetch("shared", async (started) => started());
 });
+
+it("proves and recovers only work on current main while another operation holds the source lock", async () => {
+	const { root, repo, git } = gitFixture();
+	const base = git(["rev-parse", "HEAD"]);
+	const workItemId = item().id;
+	const landed = commit(git, `landed\n\nWork-Item: ${workItemId}`);
+	const unrelated = commit(git, `unrelated\n\nWork-Item: ${item(2).id}`);
+	git(["push", "origin", "main"]);
+	git(["update-ref", "refs/remotes/origin/main", base]);
+	const unpublished = commit(git, `unpublished\n\nWork-Item: ${workItemId}`);
+	const absent = "1".repeat(40);
+
+	const acquired = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const holder = withLaneSourceLock(repo, "fixture holder", async () => {
+		acquired.resolve();
+		await release.promise;
+	});
+	await acquired.promise;
+	// Bound any regression that starts waiting for the fixture's lock.
+	const proved = async () => {
+		expect(
+			await landedLaneCommits(
+				repo,
+				base,
+				[absent, unpublished, unrelated].join(" "),
+				{
+					workItemId,
+				},
+			),
+		).toEqual([landed]);
+		expect(await mainWorkCommits(repo, workItemId, base)).toEqual([landed]);
+		expect(await mainLaneCommits(repo, [unpublished, landed])).toEqual([
+			landed,
+		]);
+		await expect(mainLaneCommits(repo, [absent])).rejects.toThrow(
+			LaneCommitFetchError,
+		);
+		expect(await existingLaneCommits(repo, [landed])).toContain(
+			"checkout has 1 commit",
+		);
+		expect(git(["rev-parse", "origin/main"])).toBe(base);
+
+		// A later observation must not reuse the former tip, even when the
+		// local tracking ref still says that the Work commit was landed.
+		git(["update-ref", "refs/remotes/origin/main", unrelated]);
+		git(["update-ref", "refs/heads/main", base], join(root, "origin.git"));
+		expect(await mainLaneCommits(repo, [landed])).toEqual([]);
+		expect(await mainWorkCommits(repo, workItemId, base)).toEqual([]);
+	};
+	let timeout: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			proved(),
+			new Promise<never>((_, reject) => {
+				timeout = setTimeout(
+					() => reject(new Error("Proof waited for the source lock")),
+					8_000,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timeout);
+		release.resolve();
+		await holder;
+	}
+}, 30_000);
+
+it("fetches a missing advertised tip and defers proof when origin cannot be read", async () => {
+	const { root, repo, git } = gitFixture();
+	const base = git(["rev-parse", "HEAD"]);
+	const workItemId = item().id;
+	const other = join(root, "other");
+	const origin = join(root, "origin.git");
+	git(["clone", origin, other], root);
+	git(["config", "user.name", "Test"], other);
+	git(["config", "user.email", "test@example.com"], other);
+	const landed = commit(
+		git,
+		`landed elsewhere\n\nWork-Item: ${workItemId}`,
+		other,
+	);
+	git(["push", "origin", "main"], other);
+	expect(git(["rev-parse", "origin/main"])).toBe(base);
+	expect(await mainWorkCommits(repo, workItemId, base)).toEqual([landed]);
+	expect(git(["rev-parse", "origin/main"])).toBe(landed);
+	git(["remote", "set-url", "origin", join(root, "missing.git")]);
+	await expect(mainWorkCommits(repo, workItemId, base)).rejects.toThrow(
+		LaneCommitFetchError,
+	);
+}, 30_000);
 
 it("prepares from the fetched origin/main when the source checkout cannot move", async () => {
 	const { root, repo, git } = gitFixture();

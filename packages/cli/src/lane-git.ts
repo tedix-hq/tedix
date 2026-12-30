@@ -179,6 +179,33 @@ export async function gitOutput(repo: string, args: string[]): Promise<string> {
 	return args.includes("-z") ? stdout : stdout.trim();
 }
 
+async function gitPredicate(repo: string, args: string[]): Promise<boolean> {
+	try {
+		await gitOutput(repo, args);
+		return true;
+	} catch (error) {
+		if ((error as { code?: unknown }).code === 1) return false;
+		throw error;
+	}
+}
+
+export function gitCommitExists(repo: string, sha: string): Promise<boolean> {
+	return gitPredicate(repo, [
+		"rev-parse",
+		"--verify",
+		"--quiet",
+		`${sha}^{commit}`,
+	]);
+}
+
+export function gitIsAncestor(
+	repo: string,
+	sha: string,
+	of: string,
+): Promise<boolean> {
+	return gitPredicate(repo, ["merge-base", "--is-ancestor", sha, of]);
+}
+
 /**
  * What an interrupted run left in its checkout since `baseCommit`: its
  * commits and changed files, committed or not. The next session there reads

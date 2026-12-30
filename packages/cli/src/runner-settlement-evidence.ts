@@ -147,7 +147,6 @@ export async function verifyPendingCommitProof(
 				receipt.repo!,
 				receipt.baseCommit!,
 				receipt.pendingCommitProof!,
-				undefined,
 				{
 					workItemId: receipt.itemId,
 					verifySession:

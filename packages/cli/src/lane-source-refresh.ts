@@ -13,6 +13,7 @@ import {
 	publishTimeLeft,
 	LANE_MAIN_REF,
 	isCommitObjectId,
+	gitCommitExists,
 } from "./lane-git";
 import { withLaneSourceLock } from "./lane-git-locks";
 
@@ -24,31 +25,34 @@ import { withLaneSourceLock } from "./lane-git-locks";
  */
 const NO_AUTO_MAINTENANCE = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 const SOURCE_LOCK_GIT_TIMEOUT_MS = 60_000;
+const ORIGIN_MAIN_REFSPEC = `refs/heads/main:${LANE_MAIN_REF}`;
 
 /**
- * Runs one Git command under the source lock. On timeout the whole process
+ * Runs a bounded Git command. On timeout the whole process
  * group is killed: killing only `git` leaves a child holding its output
  * pipes, and the command would not return until that child exits.
  */
-function sourceLockGit(repo: string, args: string[]): Promise<string> {
-	const step = `git ${args[0]} under the source lock`;
-	const limit = publishTimeLeft(step, SOURCE_LOCK_GIT_TIMEOUT_MS);
+function sourceGit(repo: string, args: string[]): Promise<string> {
+	const readsRemote = args[0] === "ls-remote";
+	const step = readsRemote
+		? "git ls-remote origin/main"
+		: `git ${args[0]} under the source lock`;
+	const limit = publishTimeLeft(
+		step,
+		readsRemote ? 10_000 : SOURCE_LOCK_GIT_TIMEOUT_MS,
+	);
 	const started = performance.now();
 	const fetchConfig = args[0] === "fetch" ? MAIN_FETCH_CONFIG : [];
+	const gitArgs = ["-C", repo, ...NO_AUTO_MAINTENANCE, ...fetchConfig, ...args];
+	const [command, commandArgs] = readsRemote
+		? ["git", gitArgs]
+		: heavyCommand("git", gitArgs);
 	return new Promise((resolve, reject) => {
-		const child = spawn(
-			...heavyCommand("git", [
-				"-C",
-				repo,
-				...NO_AUTO_MAINTENANCE,
-				...fetchConfig,
-				...args,
-			]),
-			{
-				detached: true,
-				stdio: ["ignore", "pipe", "pipe"],
-			},
-		);
+		const child = spawn(command, commandArgs, {
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+			env: { ...detachedGitEnv(), GIT_TERMINAL_PROMPT: "0" },
+		});
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
@@ -81,6 +85,32 @@ function sourceLockGit(repo: string, args: string[]): Promise<string> {
 			else resolve(stdout.trim());
 		});
 	});
+}
+
+/** A fresh remote observation, pinned to an immutable commit for local proof. */
+export async function proofMainHead(repo: string): Promise<string> {
+	const advertised = await sourceGit(repo, [
+		"ls-remote",
+		"--exit-code",
+		"--refs",
+		"origin",
+		"refs/heads/main",
+	]);
+	const head = advertised.split("\t")[0];
+	if (
+		!head ||
+		!isCommitObjectId(head) ||
+		advertised !== `${head}\trefs/heads/main`
+	)
+		throw new Error("Git did not advertise a single origin/main commit");
+	if (await gitCommitExists(repo, head)) return head;
+
+	await fetchOriginMain(repo, ["--no-tags"], head);
+	if (!(await gitCommitExists(repo, head)))
+		throw new Error(
+			`Advertised origin/main ${head} is still missing after the fetch`,
+		);
+	return head;
 }
 
 const SOURCE_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
@@ -123,8 +153,8 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 	}
 }
 
-// Share only queued reads. Once Git starts, a later proof may refer to a
-// commit pushed after that fetch sampled origin, so it needs a new batch.
+// Unpinned refreshes only share queued reads. An already advertised proof tip
+// can also share an in-progress fetch for the same SHA.
 const queuedProofFetches = new Map<string, Promise<void>>();
 
 // Run checkouts share refs/remotes/origin/main with the dispatcher's source
@@ -134,6 +164,7 @@ const queuedProofFetches = new Map<string, Promise<void>>();
 export async function fetchOriginMain(
 	repo: string,
 	flags: string[] = [],
+	requiredHead?: string,
 ): Promise<void> {
 	const [common, origin] = await Promise.all([
 		gitCommonDir(repo),
@@ -144,10 +175,11 @@ export async function fetchOriginMain(
 		common,
 		origin,
 		flags,
+		requiredHead,
 		/^(?:\/|[^/:]+:)/.test(origin) ? null : repo,
 	]);
 	return queueProofFetch(key, (started) =>
-		fetchProofBatch(repo, flags, started),
+		fetchProofBatch(repo, flags, started, requiredHead),
 	);
 }
 
@@ -174,23 +206,32 @@ async function fetchProofBatch(
 	repo: string,
 	flags: string[],
 	started: () => void,
+	requiredHead: string | undefined,
 ) {
-	const args = [
-		"fetch",
-		...flags,
-		"origin",
-		"refs/heads/main:refs/remotes/origin/main",
-	];
+	const args = ["fetch", ...flags, "origin", ORIGIN_MAIN_REFSPEC];
 	for (let attempt = 0; ; attempt++) {
 		try {
-			await withLaneSourceLock(repo, "fetch origin/main", () => {
-				started();
-				return sourceLockGit(repo, args);
-			});
-			void startSourceMaintenance(repo);
+			const fetched = await withLaneSourceLock(
+				repo,
+				"fetch origin/main",
+				async () => {
+					// A checkout refresh or another process may have fetched the tip.
+					if (requiredHead && (await gitCommitExists(repo, requiredHead)))
+						return false;
+					if (!requiredHead) started();
+					await sourceGit(repo, args);
+					return true;
+				},
+			);
+			if (fetched) void startSourceMaintenance(repo);
 			return;
 		} catch (error) {
-			if (attempt >= 3 || !/cannot lock ref/i.test(String(error))) throw error;
+			if (
+				requiredHead ||
+				attempt >= 3 ||
+				!/cannot lock ref/i.test(String(error))
+			)
+				throw error;
 			await sleep(200 * 2 ** attempt);
 		}
 	}
@@ -297,10 +338,10 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 						sourceHolder,
 					};
 			}
-			const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+			const originMain = ["origin", ORIGIN_MAIN_REFSPEC];
 			const fetchStarted = Date.now();
 			try {
-				await sourceLockGit(source, ["fetch", ...originMain]);
+				await sourceGit(source, ["fetch", ...originMain]);
 			} catch (error) {
 				if (
 					!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
@@ -309,7 +350,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 				)
 					throw error;
 				// A full pack can restore a delta base that negotiation assumed we had.
-				await sourceLockGit(source, [
+				await sourceGit(source, [
 					"fetch",
 					"--refetch",
 					"--no-auto-maintenance",
@@ -333,7 +374,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 			let sourceUpdateError: string | undefined;
 			try {
 				if (
-					!(await sourceLockGit(source, ["status", "--porcelain"])) &&
+					!(await sourceGit(source, ["status", "--porcelain"])) &&
 					(await gitSucceeds(source, [
 						"merge-base",
 						"--is-ancestor",
@@ -341,7 +382,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 						fetched,
 					]))
 				)
-					await sourceLockGit(source, ["merge", "--ff-only", fetched]);
+					await sourceGit(source, ["merge", "--ff-only", fetched]);
 			} catch (error) {
 				sourceUpdateError = String(error).split("\n")[0]!;
 			}

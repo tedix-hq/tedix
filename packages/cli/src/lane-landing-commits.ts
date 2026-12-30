@@ -3,8 +3,13 @@ import { githubRepository } from "./lane-result";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { unpushedLaneCommits } from "./lane-unpushed";
-import { gitOutput, gitSucceeds } from "./lane-git";
-import { fetchOriginMain } from "./lane-source-refresh";
+import {
+	gitCommitExists,
+	gitIsAncestor,
+	gitOutput,
+	LANE_MAIN_REF,
+} from "./lane-git";
+import { fetchOriginMain, proofMainHead } from "./lane-source-refresh";
 
 /**
  * How a run lands its change, for the brief. On 15 Nov 2026 runs on two tasks
@@ -39,19 +44,18 @@ export function laneCommitTrailers(itemId: string, session: string): string {
 
 export class LaneCommitFetchError extends Error {}
 
+async function readProofMain(repo: string): Promise<string> {
+	try {
+		return await proofMainHead(repo);
+	} catch (error) {
+		throw new LaneCommitFetchError(String(error));
+	}
+}
+
 export async function landedLaneCommits(
 	repo: string,
 	base: string,
 	finalMessage: string,
-	deps: {
-		fetch: (repo: string) => void | Promise<void>;
-		sleep: (ms: number) => Promise<void>;
-	} = {
-		fetch: async (repo) => {
-			await fetchOriginMain(repo, ["--no-tags"]);
-		},
-		sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-	},
 	attribution?: {
 		workItemId: string;
 		verifySession?: (
@@ -70,17 +74,7 @@ export async function landedLaneCommits(
 			.filter(Boolean),
 	]);
 	if (!candidates.size) return [];
-	for (let attempt = 0; attempt < 3; attempt++) {
-		try {
-			await deps.fetch(repo);
-			break;
-		} catch (error) {
-			if (attempt === 2) throw new LaneCommitFetchError(String(error));
-			await deps.sleep(1000 * 2 ** attempt);
-		}
-	}
-	const isAncestor = (sha: string, of: string) =>
-		gitSucceeds(repo, ["merge-base", "--is-ancestor", sha, of]);
+	const main = await readProofMain(repo);
 	const landed: string[] = [];
 	const historical: Array<{
 		sha: string;
@@ -88,9 +82,10 @@ export async function landedLaneCommits(
 		committedAt: number;
 	}> = [];
 	for (const sha of candidates) {
-		if (!(await isAncestor(sha, "refs/remotes/origin/main"))) continue;
+		if (!(await gitCommitExists(repo, sha))) continue;
+		if (!(await gitIsAncestor(repo, sha, main))) continue;
 		if (!attribution) {
-			if (!(await isAncestor(sha, base))) landed.push(sha);
+			if (!(await gitIsAncestor(repo, sha, base))) landed.push(sha);
 			continue;
 		}
 		const [committed, ...trailers] = (
@@ -105,7 +100,7 @@ export async function landedLaneCommits(
 		// Rebasing adds upstream commits to base..HEAD, not to this Work.
 		if (work.length !== 1 || work[0] !== `Work-Item: ${attribution.workItemId}`)
 			continue;
-		if (!(await isAncestor(sha, base))) {
+		if (!(await gitIsAncestor(repo, sha, base))) {
 			landed.push(sha);
 			continue;
 		}
@@ -137,14 +132,18 @@ export async function mainWorkCommits(
 	repo: string,
 	workItemId: string,
 	base: string | undefined,
-	{ fetch = true } = {},
+	{ fetch }: { fetch?: boolean } = {},
 ): Promise<string[]> {
 	try {
+		// Retention explicitly opts into refreshing (or reusing) the tracking
+		// ref. Settlement needs its own fresh remote observation.
 		if (fetch) await fetchOriginMain(repo, ["--no-tags"]);
+		const main =
+			fetch === undefined ? await proofMainHead(repo) : LANE_MAIN_REF;
 		const candidates = (
 			await gitOutput(repo, [
 				"log",
-				"refs/remotes/origin/main",
+				main,
 				...(base ? [`^${base}`] : []),
 				"--format=%H",
 				"--fixed-strings",
@@ -180,22 +179,14 @@ export async function mainLaneCommits(
 ): Promise<string[]> {
 	if (!commits.length) return [];
 	try {
-		await fetchOriginMain(repo, ["--no-tags"]);
+		const main = await proofMainHead(repo);
 		const landed: string[] = [];
 		for (const sha of commits) {
-			if (!(await gitSucceeds(repo, ["cat-file", "-e", `${sha}^{commit}`])))
+			if (!(await gitCommitExists(repo, sha)))
 				throw new Error(
-					`Commit ${sha} is missing from the product checkout after fetching origin/main`,
+					`Commit ${sha} is missing from the product checkout after checking origin/main`,
 				);
-			if (
-				await gitSucceeds(repo, [
-					"merge-base",
-					"--is-ancestor",
-					sha,
-					"refs/remotes/origin/main",
-				])
-			)
-				landed.push(sha);
+			if (await gitIsAncestor(repo, sha, main)) landed.push(sha);
 		}
 		return landed;
 	} catch (error) {
@@ -226,22 +217,14 @@ export async function existingLaneCommits(
 	repo: string,
 	cited: string[],
 ): Promise<string | undefined> {
-	try {
-		await fetchOriginMain(repo, ["--no-tags"]);
-	} catch (error) {
-		throw new LaneCommitFetchError(String(error));
-	}
+	const main = await readProofMain(repo);
 	for (const sha of cited)
 		if (
-			!(await gitSucceeds(repo, [
-				"merge-base",
-				"--is-ancestor",
-				`${sha}^{commit}`,
-				"refs/remotes/origin/main",
-			]))
+			!(await gitCommitExists(repo, sha)) ||
+			!(await gitIsAncestor(repo, sha, main))
 		)
 			return `${sha.slice(0, 12)} is not on origin/main`;
-	const unpushed = await unpushedLaneCommits(repo);
+	const unpushed = await unpushedLaneCommits(repo, main);
 	if (unpushed.length)
 		return `the checkout has ${unpushed.length} commit${unpushed.length === 1 ? " that is" : "s that are"} not on origin/main`;
 	if (await gitOutput(repo, ["status", "--porcelain", "--untracked-files=no"]))
