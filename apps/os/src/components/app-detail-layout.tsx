@@ -15,6 +15,7 @@ import {
 	useParams,
 	useRouterState,
 } from "@tanstack/react-router";
+import { signInFreeCatalogMcpAddress } from "@/components/app-live-tools";
 import { AppLogo } from "@/components/app-logo";
 import {
 	AppDetailFrame,
@@ -45,6 +46,13 @@ const APP_DETAIL_TABS = [
 
 type AppDetailTab = (typeof APP_DETAIL_TABS)[number]["value"];
 
+/** A sign-in-free app keeps usage, content and settings under Advanced. */
+const SIMPLE_APP_TABS = new Set<AppDetailTab>([
+	"overview",
+	"tools",
+	"settings",
+]);
+
 function resolveAppDetailTab(pathname: string, appId: string): AppDetailTab {
 	const basePath = `/apps/${appId}`;
 	return (
@@ -54,21 +62,26 @@ function resolveAppDetailTab(pathname: string, appId: string): AppDetailTab {
 	);
 }
 
-function AppTabStrip({ appId }: { appId: string }) {
+function AppTabStrip({ appId, simple }: { appId: string; simple: boolean }) {
 	const params = { appId };
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
-	const activeTab = resolveAppDetailTab(pathname, appId);
+	const resolvedTab = resolveAppDetailTab(pathname, appId);
+	const activeTab =
+		simple && !SIMPLE_APP_TABS.has(resolvedTab) ? "settings" : resolvedTab;
+	const tabs = simple
+		? APP_DETAIL_TABS.filter((tab) => SIMPLE_APP_TABS.has(tab.value))
+		: APP_DETAIL_TABS;
 
 	return (
 		<KumoTabs
 			aria-label="App sections"
 			variant="underline"
 			value={activeTab}
-			tabs={APP_DETAIL_TABS.map((tab) => ({
+			tabs={tabs.map((tab) => ({
 				value: tab.value,
-				label: tab.label,
+				label: simple && tab.value === "settings" ? "Advanced" : tab.label,
 				nativeButton: false,
 				render: (
 					<Link
@@ -142,7 +155,14 @@ export function AppDetailLayout() {
 					Copy app ID
 				</DropdownMenuItem>
 			}
-			tabs={<AppTabStrip appId={appId} />}
+			tabs={
+				<AppTabStrip
+					appId={appId}
+					simple={Boolean(
+						detail.data && signInFreeCatalogMcpAddress(detail.data),
+					)}
+				/>
+			}
 			stickyTabs
 		>
 			{loadError}

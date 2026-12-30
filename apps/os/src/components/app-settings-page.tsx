@@ -18,6 +18,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import type { App } from "@tedix/api-contract/schemas/app";
 import { lazy, Suspense, useContext } from "react";
+import { signInFreeCatalogMcpAddress } from "@/components/app-live-tools";
+import { Link } from "@/components/kumo/link";
 import { LoadingArea } from "@/components/loading-area";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";
 import { AppConfigVersions } from "@/components/app-config-versions";
@@ -131,12 +133,32 @@ function AppSettings({ appId }: { appId: string }) {
 		);
 	}
 	if (!app) return null;
+	const simple = Boolean(
+		detail.data && signInFreeCatalogMcpAddress(detail.data),
+	);
 
 	return (
 		<Grid gap="none" className="gap-tedix-section">
 			<AppTabHeader
-				title="Settings"
-				description="Manage this app, access and secrets."
+				title={simple ? "Advanced" : "Settings"}
+				description={
+					simple ? (
+						<>
+							Developer settings for this app. You don’t need them to use it in
+							Chat. Also see its{" "}
+							<Link href={`/apps/${appId}/analytics`} variant="prose">
+								usage and audit trail
+							</Link>{" "}
+							and{" "}
+							<Link href={`/apps/${appId}/content`} variant="prose">
+								content sources
+							</Link>
+							.
+						</>
+					) : (
+						"Manage this app, access and secrets."
+					)
+				}
 			/>
 			{detail.isError ? (
 				<StaleReadNotice

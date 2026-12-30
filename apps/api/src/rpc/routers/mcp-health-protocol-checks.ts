@@ -14,9 +14,14 @@ export interface McpJsonRpcResponse {
 
 interface McpTool {
 	name: string;
+	title?: string;
 	description?: string;
 	inputSchema?: Record<string, unknown>;
-	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+	annotations?: {
+		title?: string;
+		readOnlyHint?: boolean;
+		destructiveHint?: boolean;
+	};
 }
 
 interface McpResource {
@@ -194,9 +199,13 @@ export async function runProtocolChecks(
 				: listed.items;
 			const inventory = prefix
 				? {
-						tools: tools.map(({ name, description, annotations }) => ({
+						tools: tools.map(({ name, title, description, annotations }) => ({
 							name,
-							description: description?.slice(0, 500),
+							title: (title ?? annotations?.title)?.slice(0, 120),
+							description:
+								description && description.length > 500
+									? `${description.slice(0, 499)}…`
+									: description,
 							readOnly:
 								annotations?.readOnlyHint === true &&
 								annotations.destructiveHint !== true,

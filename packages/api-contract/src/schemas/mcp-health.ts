@@ -4,6 +4,7 @@ export const McpHealthToolInventorySchema = z.object({
 	tools: z.array(
 		z.object({
 			name: z.string(),
+			title: z.string().optional(),
 			description: z.string().optional(),
 			readOnly: z.boolean(),
 		}),

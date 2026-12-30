@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { App } from "@tedix/api-contract/schemas/app";
 import type { AppWithTools } from "@tedix/api-contract/schemas/app-tools";
-import { catalogMcpIsSignInFree } from "@tedix/api-contract/schemas/mcp-health";
+import {
+	catalogMcpIsSignInFree,
+	type McpHealthToolInventory,
+} from "@tedix/api-contract/schemas/mcp-health";
 import { useState } from "react";
 import { AppTabError, AppTabHeader } from "@/components/app-detail-tab-shared";
 import { Button } from "@/components/kumo/button";
@@ -15,7 +18,7 @@ import {
 import { Collection, PageSection } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { formatCount } from "@/lib/format";
+import { formatCount, sentenceCase } from "@/lib/format";
 import { appLiveToolHealthQueryOptions } from "@/lib/query-options/apps";
 import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permissions";
 
@@ -38,6 +41,48 @@ export function signInFreeCatalogMcpAddress({
 
 const OVERVIEW_TOOL_LIMIT = 5;
 
+type LiveTool = NonNullable<McpHealthToolInventory["tools"]>[number];
+
+/** "shop__search_products" → "Search products"; a server title wins. */
+export function liveToolLabel(tool: Pick<LiveTool, "name" | "title">): string {
+	if (tool.title?.trim()) return tool.title.trim();
+	const separator = tool.name.lastIndexOf("__");
+	const base = separator < 0 ? tool.name : tool.name.slice(separator + 2);
+	return sentenceCase(
+		base
+			.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+			.replace(/[_.-]+/g, " ")
+			.trim()
+			.toLowerCase(),
+	);
+}
+
+function TryInChatButton({ app, tool }: { app: App; tool: LiveTool }) {
+	return (
+		<Button
+			size="sm"
+			variant="outline"
+			nativeButton={false}
+			aria-label={`Try ${liveToolLabel(tool)} in Chat`}
+			render={
+				<RouterLink
+					to="/chat"
+					search={{
+						prompt: `Show me a small example with ${app.name} (${tool.name}). Only look things up and change nothing. Ask me for anything you need to know first.`,
+					}}
+				/>
+			}
+		>
+			Try in Chat
+		</Button>
+	);
+}
+
+/**
+ * A sign-in-free app in plain words: whether it is ready, how to use it in
+ * Chat and what it can do. Tool ids, model instructions and the public MCP
+ * address stay under "Technical details" on the Tools tab.
+ */
 export function AppLiveTools({
 	app,
 	publicAddress,
@@ -56,6 +101,11 @@ export function AppLiveTools({
 	const tools = inventory?.tools ?? [];
 	const ready = health.data?.allPassed && tools.length > 0;
 	const visibleTools = overview ? tools.slice(0, OVERVIEW_TOOL_LIMIT) : tools;
+	const canTry = (tool: LiveTool) =>
+		ready &&
+		canStartChat &&
+		tool.readOnly &&
+		/^[A-Za-z0-9_.-]{1,128}$/.test(tool.name);
 	const status = health.isFetching
 		? "Checking connection…"
 		: health.isError || !health.data
@@ -64,11 +114,11 @@ export function AppLiveTools({
 				? "Connection needs attention"
 				: ready
 					? tested
-						? "Connection works · No sign-in required"
-						: "Ready · No sign-in required"
+						? "Connection works · No sign-in needed"
+						: "Ready to use · No sign-in needed"
 					: inventory
-						? "No live tools returned"
-						: "Live tools could not be verified";
+						? "This app returned nothing to use yet"
+						: "Could not check what this app can do";
 
 	return (
 		<PageSection aria-labelledby="app-live-tools-title">
@@ -85,9 +135,39 @@ export function AppLiveTools({
 					Test connection
 				</Button>
 			</Surface>
+			{health.isError && (
+				<AppTabError title="This app could not be checked" query={health} />
+			)}
+			{health.data && !health.data.allPassed && (
+				<Text as="p" role="body" tone="secondary" className="m-0">
+					{health.data.checks.find((check) => !check.passed)?.detail}
+				</Text>
+			)}
+			{overview && ready && (
+				<AppTabHeader
+					title="Use it in Chat"
+					description={`Open Chat and ask in your own words. The agent uses ${app.name} when your request needs it.`}
+					actions={
+						canStartChat && (
+							<Button
+								size="sm"
+								nativeButton={false}
+								render={
+									<RouterLink
+										to="/chat"
+										search={{ prompt: `Use ${app.name} to ` }}
+									/>
+								}
+							>
+								Open Chat
+							</Button>
+						)
+					}
+				/>
+			)}
 			<AppTabHeader
 				id="app-live-tools-title"
-				title="Live tools"
+				title="What it can do"
 				count={
 					inventory
 						? `${formatCount(tools.length)}${inventory.truncated ? "+" : ""}`
@@ -95,8 +175,8 @@ export function AppLiveTools({
 				}
 				description={
 					inventory?.truncated
-						? "This list reached the discovery limit. The app may offer more tools."
-						: "What Tedix can do with this app."
+						? "This list reached the discovery limit. The app may do more."
+						: undefined
 				}
 				actions={
 					overview &&
@@ -112,77 +192,73 @@ export function AppLiveTools({
 								/>
 							}
 						>
-							View all tools
+							{tools.length > visibleTools.length ? "See all" : "See details"}
 						</Button>
 					)
 				}
 			/>
-			{health.isError && (
-				<AppTabError title="Live tools could not be refreshed" query={health} />
-			)}
-			{health.data && !health.data.allPassed && (
-				<Text as="p" role="body" tone="secondary" className="m-0">
-					{health.data.checks.find((check) => !check.passed)?.detail}
-				</Text>
-			)}
 			{visibleTools.length > 0 && (
 				<Collection>
 					{visibleTools.map((tool) => (
 						<div
 							key={tool.name}
-							className="flex min-w-0 flex-wrap items-start justify-between gap-3 p-3"
+							className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
 						>
-							<div className="grid min-w-0 flex-1 gap-1 break-words">
-								<Text as="strong" role="label">
-									{tool.name}
-								</Text>
-								{tool.description && (
-									<Text as="p" role="body" tone="secondary" className="m-0">
-										{tool.description}
-									</Text>
-								)}
-							</div>
-							{ready &&
-								canStartChat &&
-								tool.readOnly &&
-								/^[A-Za-z0-9_.-]{1,128}$/.test(tool.name) && (
-									<Button
-										size="sm"
-										variant="outline"
-										nativeButton={false}
-										aria-label={`Try ${tool.name} in Chat`}
-										render={
-											<RouterLink
-												to="/chat"
-												search={{
-													prompt: `Show me a small example with ${app.name} (${tool.name}). Only look things up and change nothing. Ask me for anything you need to know first.`,
-												}}
-											/>
-										}
-									>
-										Try in Chat
-									</Button>
-								)}
+							<Text as="span" role="body" className="min-w-0 break-words">
+								{liveToolLabel(tool)}
+							</Text>
+							{canTry(tool) && <TryInChatButton app={app} tool={tool} />}
 						</div>
 					))}
 				</Collection>
 			)}
-			{ready && (
+			{!overview && (tools.length > 0 || ready) && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="group/disclosure">
-						Use in another AI tool
+						Technical details
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
-						<Text as="p" role="body" tone="secondary" className="my-2">
-							Add this address to an AI tool that supports MCP, such as Claude
-							or ChatGPT. No sign-in is required.
-						</Text>
-						<ClipboardText
-							className="max-w-full"
-							size="sm"
-							text={publicAddress}
-							labels={{ copyAction: "Copy public MCP address" }}
-						/>
+						<div className="grid gap-4 pt-2">
+							{tools.length > 0 && (
+								<Collection aria-label="Tool ids and instructions">
+									{tools.map((tool) => (
+										<div
+											key={tool.name}
+											className="grid min-w-0 gap-1 p-3 break-words"
+										>
+											<Text as="code" role="label">
+												{tool.name}
+											</Text>
+											{tool.description && (
+												<Text
+													as="p"
+													role="body"
+													tone="secondary"
+													className="m-0"
+												>
+													{tool.description}
+												</Text>
+											)}
+										</div>
+									))}
+								</Collection>
+							)}
+							{ready && (
+								<div className="grid gap-2">
+									<Text as="p" role="body" tone="secondary" className="m-0">
+										To use this app in another AI tool that supports MCP, such
+										as Claude or ChatGPT, add this address. No sign-in is
+										required.
+									</Text>
+									<ClipboardText
+										className="max-w-full"
+										size="sm"
+										text={publicAddress}
+										labels={{ copyAction: "Copy public MCP address" }}
+									/>
+								</div>
+							)}
+						</div>
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			)}

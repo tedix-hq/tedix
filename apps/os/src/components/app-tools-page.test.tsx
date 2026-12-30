@@ -174,7 +174,11 @@ it.each([true, false])(
 			toolCount: 2,
 			inventory: {
 				tools: [
-					{ name: "docs__search", readOnly: true },
+					{
+						name: "docs__search",
+						description: "Use this when the user wants to search docs.",
+						readOnly: true,
+					},
 					{ name: "docs__publish", readOnly: false },
 				],
 				truncated: false,
@@ -197,8 +201,10 @@ it.each([true, false])(
 		await act(async () =>
 			vi.waitFor(() => expect(api.health).toHaveBeenCalledTimes(1)),
 		);
-		expect(host.textContent).toContain("Ready · No sign-in required");
+		expect(host.textContent).toContain("Ready to use · No sign-in needed");
 		expect(host.textContent).not.toMatch(/0\/0|No tools yet/);
+		expect(host.textContent).toContain("Search");
+		expect(host.textContent).not.toMatch(/docs__|Use this when/);
 		expect(buttonWith(host, "Connect")).toBeUndefined();
 		await act(async () => buttonWith(host, "Test connection")!.click());
 		await act(async () =>
@@ -210,12 +216,11 @@ it.each([true, false])(
 
 		await render(<AppToolsPage />);
 		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Ready · No sign-in required"),
+			expect(host.textContent).toContain("Ready to use · No sign-in needed"),
 		);
-		expect(host.textContent).toContain("docs__search");
-		expect(host.textContent).toContain("docs__publish");
+		expect(host.textContent).not.toMatch(/docs__|Use this when/);
 		const tryLink = host.querySelector<HTMLAnchorElement>(
-			'[aria-label="Try docs__search in Chat"]',
+			'[aria-label="Try Search in Chat"]',
 		);
 		if (canManage) {
 			expect(new URL(tryLink!.href).searchParams.get("prompt")).toContain(
@@ -223,14 +228,12 @@ it.each([true, false])(
 			);
 		} else {
 			expect(tryLink).toBeNull();
-			await act(async () =>
-				buttonWith(host, "Use in another AI tool")!.click(),
-			);
-			expect(host.textContent).toContain("https://docs.example/mcp");
 		}
-		expect(
-			host.querySelector('[aria-label="Try docs__publish in Chat"]'),
-		).toBeNull();
+		expect(host.querySelector('[aria-label="Try Publish in Chat"]')).toBeNull();
+		await act(async () => buttonWith(host, "Technical details")!.click());
+		expect(host.textContent).toContain("docs__publish");
+		expect(host.textContent).toContain("Use this when the user");
+		expect(host.textContent).toContain("https://docs.example/mcp");
 		expect(buttonWith(host, "Add adapter")).toBeUndefined();
 		await act(async () => buttonWith(host, "Advanced")!.click());
 		await vi.waitFor(() =>
@@ -241,7 +244,7 @@ it.each([true, false])(
 		client.clear();
 		await render(<AppToolsPage />);
 		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Ready · No sign-in required"),
+			expect(host.textContent).toContain("Ready to use · No sign-in needed"),
 		);
 		expect(api.health).toHaveBeenCalledTimes(3);
 		expect(buttonWith(host, "Add adapter")).toBeUndefined();

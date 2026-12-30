@@ -67,7 +67,7 @@ export function StoredAccounts({
 					<ListEmpty
 						icon={<Plugs size={20} />}
 						title="No connected accounts yet"
-						description="Connect an account to choose which files or messages Tedix can access."
+						description="Connect an account to choose which files or messages Tedix can access. Apps that need no sign-in are ready without one."
 					/>
 				}
 			>

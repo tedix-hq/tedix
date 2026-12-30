@@ -54,7 +54,7 @@ function buildAppRow({
 		app,
 		connection:
 			app.noSignIn && !accounts.length
-				? { label: "No sign-in required", tone: "neutral" as const }
+				? { label: "Ready · No sign-in needed", tone: "done" as const }
 				: appConnectionStatus(
 						accounts,
 						connectionsComplete,

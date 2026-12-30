@@ -368,7 +368,7 @@ export function appRecovery(
 export const APP_FILTERS = [
 	{ value: "all", label: "All" },
 	{ value: "setup", label: "Needs setup" },
-	{ value: "connected", label: "Connected" },
+	{ value: "connected", label: "Ready" },
 ] as const;
 export type AppFilter = (typeof APP_FILTERS)[number]["value"];
 
