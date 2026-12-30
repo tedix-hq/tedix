@@ -336,6 +336,39 @@ describe("multi-file proposal rooms", () => {
 		expect(rendered.room.commitBasis()?.files).toEqual(Object.entries(files));
 	});
 
+	it("keeps retrying after opening the socket throws, and keeps unsynced code", async () => {
+		vi.useFakeTimers();
+		const files = { "client.js": "client" };
+		const rendered = renderCollabDoc(input(files));
+		await handshake(lastSocket(), files);
+		await act(async () => {
+			rendered.room.session!.applyLocal(
+				[["client.js", { set: "unsynced" }]],
+				"client.js",
+				"unsynced",
+			);
+		});
+		let attempts = 0;
+		vi.stubGlobal(
+			"WebSocket",
+			class {
+				constructor() {
+					attempts++;
+					throw new Error("synthetic open failure");
+				}
+			},
+		);
+		act(() => lastSocket().drop());
+		await act(async () => vi.advanceTimersByTimeAsync(3_000));
+		expect(attempts).toBe(2);
+		expect(rendered.room.status).toBe("disconnected");
+		vi.stubGlobal("WebSocket", FakeWebSocket);
+		await act(async () => vi.advanceTimersByTimeAsync(4_000));
+		await handshake(lastSocket(), files);
+		expect(rendered.room.status).toBe("connected");
+		expect(rendered.room.recoverableFiles).toEqual({ "client.js": "unsynced" });
+	});
+
 	it("seeds, receives and grounds the whole file map without narrowing it to one document", async () => {
 		const files = {
 			"manifest.json": "{}",
