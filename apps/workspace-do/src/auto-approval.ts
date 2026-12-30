@@ -5,6 +5,7 @@
  * Work and anything outside the workspace's own files waits for a person.
  */
 import { removesContent } from "./approval-modes";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	isIrreversibleFileAction,
 	isWorkspaceFileAction,
@@ -53,6 +54,13 @@ export function fileWriteAppliesAtOnce(
 	options: { destructive?: boolean } = {},
 ): boolean {
 	if (options.destructive || isIrreversibleFileAction(binding, method))
+		return false;
+	if (
+		binding === "outputs" &&
+		method === "archive" &&
+		isRecord(args[0]) &&
+		args[0].folder !== undefined
+	)
 		return false;
 	if (removesContent(args)) return false;
 	return (

@@ -6,6 +6,7 @@ import type {
 	WorkspaceFileRequest,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import {
+	folderArchiveTitle,
 	isWorkspaceFileAction,
 	parseWorkspaceFileAction,
 	withChatLocation,
@@ -164,12 +165,14 @@ export function createWorkspaceStagedCalls(host: Host) {
 									? action.to
 									: undefined;
 			const title =
-				action.kind === "output" &&
-				action.method === "duplicate" &&
-				action.fields &&
-				action.title
-					? `Make “${action.title}” from “${item.name}”${openFields ? `, still empty: ${openFields.slice(0, 5).join(", ")}${openFields.length > 5 ? ` and ${openFields.length - 5} more` : ""}` : ""}`
-					: `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
+				action.kind === "folderArchive"
+					? folderArchiveTitle(action.folder)!
+					: action.kind === "output" &&
+						  action.method === "duplicate" &&
+						  action.fields &&
+						  action.title
+						? `Make “${action.title}” from “${item.name}”${openFields ? `, still empty: ${openFields.slice(0, 5).join(", ")}${openFields.length > 5 ? ` and ${openFields.length - 5} more` : ""}` : ""}`
+						: `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
 			insertStaged(turn, call.stepId, approvalId, {
 				binding: call.binding,
 				method: call.method,

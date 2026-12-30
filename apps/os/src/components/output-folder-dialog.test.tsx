@@ -9,17 +9,119 @@ import {
 import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 import type { WorkspaceOutputsPanelItem } from "./workspace-outputs-model";
+import { WorkspaceFolderRow } from "./workspace-folder-menu";
 
 const outputs = vi.hoisted(() => ({
+	archive: vi.fn(),
+	restore: vi.fn(),
 	list: vi.fn(),
 	listFolders: vi.fn(),
 	setFolder: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { osWorkspaces: { outputs } } }));
+const folderToast = vi.hoisted(() => ({
+	dismiss: vi.fn(),
+	error: vi.fn(
+		(_title: string, _options?: { actions?: { onClick: () => void }[] }) =>
+			"folder-archive",
+	),
+	message: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: { osWorkspaces: { outputs, gadgets: {}, resources: {} } },
+}));
+vi.mock("@/components/kumo/toast", async (importOriginal) => {
+	const original =
+		await importOriginal<typeof import("@/components/kumo/toast")>();
+	return { ...original, toast: { ...original.toast, ...folderToast } };
+});
 
 it("drops a trailing slash when a folder path is cut at the length limit", () => {
 	const parent = "a".repeat(199);
 	expect(normalizeFolderInput(`${parent}/child`)).toBe(parent);
+});
+
+it("offers both folder choices and undoes only the files archived", async () => {
+	const workspaceId = "workspace-1";
+	const path = "Reports";
+	outputs.listFolders.mockResolvedValue({ items: [], fileCount: 3 });
+	outputs.archive.mockResolvedValue({
+		applied: ["parent", "child"].map((id) => ({
+			output: { id, workspaceId, title: id },
+		})),
+		refused: [
+			{ outputId: "shared", message: "The file has an active share link." },
+		],
+	});
+	outputs.restore.mockResolvedValue({
+		applied: ["parent", "child"].map((id) => ({ output: { id } })),
+		refused: [],
+	});
+	const client = new QueryClient();
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceFolderRow
+						workspaceId={workspaceId}
+						path={path}
+						count={2}
+						depth={0}
+						open
+						onOpenChange={() => {}}
+					>
+						<span>Files</span>
+					</WorkspaceFolderRow>
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () =>
+			container
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Actions for folder Reports"]',
+				)!
+				.click(),
+		);
+		await act(async () =>
+			[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+				.find((item) => item.textContent?.includes("Delete folder"))!
+				.click(),
+		);
+		const button = (text: string) =>
+			[
+				...document.querySelectorAll<HTMLButtonElement>(
+					'[role="alertdialog"] button',
+				),
+			].find((el) => el.textContent === text);
+		expect(button("Remove the folder, keep the files")).toBeDefined();
+		const label = "Archive the folder and its 3 files";
+		await vi.waitFor(() => expect(button(label)?.disabled).toBe(false));
+		await act(async () => button(label)!.click());
+		expect(outputs.archive).toHaveBeenCalledExactlyOnceWith({
+			folder: { workspaceId, path, expectedCount: 3 },
+		});
+		await vi.waitFor(() =>
+			expect(folderToast.error).toHaveBeenCalledWith(
+				"Archived 2 of 3 items",
+				expect.objectContaining({
+					description: expect.stringContaining("1 file stayed in the folder"),
+				}),
+			),
+		);
+		await act(async () =>
+			folderToast.error.mock.lastCall![1]!.actions![0]!.onClick(),
+		);
+		expect(outputs.restore).toHaveBeenCalledExactlyOnceWith({
+			outputIds: ["parent", "child"],
+		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
 });
 
 it("lists the files of a workspace that has more than one page", async () => {

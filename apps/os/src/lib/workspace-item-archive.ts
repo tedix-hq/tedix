@@ -246,7 +246,7 @@ export function reportWorkspaceArchive(
 	reportWorkspaceArchives(queryClient, [item]);
 }
 
-function reportWorkspaceArchives(
+export function reportWorkspaceArchives(
 	queryClient: QueryClient,
 	items: readonly WorkspaceArchiveTarget[],
 	failure?: { count: number; description: string },

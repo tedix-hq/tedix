@@ -26,6 +26,8 @@ import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { applyOutputBatch } from "./os-output-batch";
+import { listFolderArchiveFiles } from "./os-output-folders";
+import type { ExpectedActiveOutput } from "@tedix/db/queries/durable-sqlite/os-outputs";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -154,6 +156,22 @@ async function moveOutput(
 
 export const outputsArchive = authorOs.outputs.archive.handler(
 	async ({ input, context }) => {
+		if (input.folder) {
+			const { workspaceId, path, expectedCount } = input.folder;
+			await requireWorkspace(context, workspaceId);
+			const files = await listFolderArchiveFiles(context, workspaceId, path);
+			if (files.size !== expectedCount)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"The number of files changed. Review the new count before archiving.",
+				);
+			return applyOutputBatch([...files.keys()], (id) =>
+				setOutputArchived(context, id, true, undefined, {
+					workspaceId,
+					...files.get(id)!,
+				}),
+			);
+		}
 		if (input.outputIds)
 			return applyOutputBatch(input.outputIds, (id) =>
 				setOutputArchived(context, id, true),
@@ -182,8 +200,14 @@ async function setOutputArchived(
 	outputId: string,
 	archived: boolean,
 	acknowledgeDependents?: readonly string[],
+	expectedActive?: ExpectedActiveOutput & { workspaceId: string },
 ) {
-	const output = await requireOutput(context, outputId);
+	const output = await requireOutput(
+		context,
+		outputId,
+		undefined,
+		expectedActive?.workspaceId,
+	);
 	if (!archived && output.status === "active")
 		return { output: mapOsOutputRow(output) };
 	if (archived)
@@ -208,8 +232,14 @@ async function setOutputArchived(
 			outputId: output.id,
 		},
 		{ status: archived ? "archived" : "active" },
+		expectedActive,
 	);
 	if (!row) {
+		if (expectedActive)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The file changed before it could be archived.",
+			);
 		throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
 	}
 	await setOutputEditorArchived(context, row, archived);

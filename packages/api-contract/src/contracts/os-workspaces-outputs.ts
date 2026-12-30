@@ -64,6 +64,8 @@ import {
 } from "../schemas/os-output-comments";
 import {
 	outputBatchResult,
+	FolderArchiveSelectionSchema,
+	OsOutputIdsSchema,
 	OutputMoveSchema,
 	OutputMutationSchema,
 	OutputSelectionSchema,
@@ -419,8 +421,20 @@ export const outputsContract = oc.router({
 			method: "GET",
 			summary: "List the folder paths in use in a workspace's file list",
 		})
-		.input(z.object({ workspaceId: z.string().uuid() }).strict())
-		.output(z.object({ items: z.array(z.string()) })),
+		.input(
+			z.strictObject({
+				workspaceId: z.string().uuid(),
+				path: OsOutputFolderPathSchema.optional().describe(
+					"Count active files in this folder and its subfolders",
+				),
+			}),
+		)
+		.output(
+			z.object({
+				items: z.array(z.string()),
+				fileCount: z.number().int().nonnegative().optional(),
+			}),
+		),
 	renameFolder: oc
 		.route({
 			mcp: {
@@ -451,7 +465,7 @@ export const outputsContract = oc.router({
 			method: "POST",
 			summary: "Delete a workspace file folder, keeping its files",
 			description:
-				"Every file the folder held returns to the workspace root; no file is deleted. Returns how many files came back.",
+				"Active files in the folder and its subfolders return to the workspace root. Archived files keep their paths for restoration. Returns how many files moved.",
 		})
 		.input(
 			z.object({
@@ -720,7 +734,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/archive",
 			summary: "Archive a Tedix OS output",
 			description:
-				"Archive one file or up to 200 files. With outputIds, the response lists applied changes and refusals by file ID. Use acknowledgeDependents only for a single file after reviewing its reported references.",
+				"Archive one file, up to 200 selected files, or a folder and its subfolders. For a folder, read its active file count with list_workspace_output_folders before confirming. Batch and folder responses list applied changes and refusals by file ID. Restore the applied IDs to return the files to their folders. Use acknowledgeDependents only for a single file.",
 		})
 		.route({
 			mcp: {
@@ -730,12 +744,24 @@ export const outputsContract = oc.router({
 			},
 		})
 		.input(
-			OutputSelectionSchema.safeExtend({
-				acknowledgeDependents: AcknowledgeDependentsSchema,
-			}).refine(
-				(input) => !input.outputIds || !input.acknowledgeDependents,
-				"Confirm dependent references on one file at a time",
-			),
+			z
+				.strictObject({
+					outputId: z.uuid().optional(),
+					outputIds: OsOutputIdsSchema.optional(),
+					folder: FolderArchiveSelectionSchema.extend({
+						workspaceId: z.uuid(),
+					}).optional(),
+					acknowledgeDependents: AcknowledgeDependentsSchema,
+				})
+				.refine(
+					({ outputId, outputIds, folder }) =>
+						[outputId, outputIds, folder].filter(Boolean).length === 1,
+					"Supply exactly one of outputId, outputIds or folder",
+				)
+				.refine(
+					(input) => !input.acknowledgeDependents || Boolean(input.outputId),
+					"Confirm dependent references on one file at a time",
+				),
 		)
 		.output(
 			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),

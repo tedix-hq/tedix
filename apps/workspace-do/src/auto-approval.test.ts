@@ -28,6 +28,17 @@ describe("file writes that apply at once", () => {
 			expect(fileWriteAppliesAtOnce("outputs", method, [{}])).toBe(true);
 	});
 
+	test("archiving a folder asks even in Auto mode", () => {
+		expect(
+			fileWriteAppliesAtOnce("outputs", "archive", [
+				{ folder: { path: "Reports", expectedCount: 2 } },
+			]),
+		).toBe(false);
+		expect(
+			fileWriteAppliesAtOnce("outputs", "archive", [{ outputId: "file" }]),
+		).toBe(true);
+	});
+
 	test("a deletion requires approval even after an insertion", () => {
 		const insert = { op: "insert", index: 0 };
 		expect(

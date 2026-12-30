@@ -5,6 +5,7 @@ import {
 	type WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { FolderArchiveSelectionSchema } from "@tedix/api-contract/schemas/os-output-bulk";
 import type { UndoPlan } from "@tedix/agent-governance/types";
 
 const fileBindings = {
@@ -32,6 +33,13 @@ const fileBindings = {
 		methods: ["rename", "remove", "setWorkspaceIcon", "saveChatFile"],
 	},
 } as const;
+
+export function folderArchiveTitle(input: unknown) {
+	const folder = FolderArchiveSelectionSchema.safeParse(input);
+	if (!folder.success) return undefined;
+	const { path, expectedCount } = folder.data;
+	return `Archive “${path}” and its ${expectedCount} ${expectedCount === 1 ? "file" : "files"}`;
+}
 
 export function isWorkspaceFileAction(
 	binding: string,
@@ -65,6 +73,21 @@ export function parseWorkspaceFileAction(
 ): WorkspaceFileAction {
 	const { kind, id } = fileBindings[binding];
 	const fields = isRecord(input) ? input : {};
+	if (
+		binding === "outputs" &&
+		method === "archive" &&
+		fields.folder !== undefined
+	) {
+		if (fields.outputId !== undefined || fields.outputIds !== undefined)
+			throw new CallNotApplied(
+				"Supply only one of outputId, outputIds or folder",
+			);
+		return parseInput(WorkspaceFileActionSchema, {
+			kind: "folderArchive",
+			method,
+			folder: fields.folder,
+		});
+	}
 	if (method === "setWorkspaceIcon")
 		return parseInput(WorkspaceFileActionSchema, {
 			kind: "workspace",

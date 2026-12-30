@@ -223,7 +223,7 @@ describe("outputs", () => {
 		});
 	});
 
-	it("moves 50 of 51 files in one folder request and audits each applied file", async () => {
+	it("lets a named tedi move files into a folder, archive a subtree, and restore it", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const otherWorkspace = await c.org2.workspaces.create({
 			name: "Other organization",
@@ -296,6 +296,24 @@ describe("outputs", () => {
 		expect(new Set(audit.map(({ actorId }) => actorId))).toEqual(
 			new Set([tediId]),
 		);
+		const outputId = outputIds[0]!;
+		const folderPath = "Reports/2026/December";
+		await c.org1.outputs.setFolder({ outputId, folderPath });
+		const namedTedi = workspaceClient({ context }).outputs;
+		await expect(
+			namedTedi.archive({
+				folder: { workspaceId, path: "Reports/2026", expectedCount: 1 },
+			}),
+		).resolves.toMatchObject({
+			applied: [{ output: { id: outputId, folderPath, status: "archived" } }],
+			refused: [],
+		});
+		await expect(
+			namedTedi.restore({ outputIds: [outputId] }),
+		).resolves.toMatchObject({
+			applied: [{ output: { id: outputId, folderPath, status: "active" } }],
+			refused: [],
+		});
 	});
 
 	it("reads the current Output directly in its workspace without a location index", async () => {
@@ -1074,6 +1092,35 @@ describe("outputs", () => {
 			});
 			expect(await editor()).toMatchObject({ gadget: { status } });
 		}
+		const folderPath = "Letters/2026";
+		await c.org1.outputs.setFolder({ outputId: output.id, folderPath });
+		const folderArchive = {
+			kind: "folderArchive",
+			method: "archive",
+			folder: { path: "Letters", expectedCount: 1 },
+		} as const;
+		const { item: folderExpected } = await fileAction({
+			...scope,
+			phase: "prepare",
+			action: folderArchive,
+		});
+		const folderResult = await fileAction({
+			...apply,
+			action: folderArchive,
+			expected: folderExpected,
+		});
+		expect(folderResult.batch?.applied).toMatchObject([
+			{ id: output.id, folderPath, status: "archived" },
+		]);
+		expect(await editor()).toMatchObject({ gadget: { status: "archived" } });
+		await fileAction({ ...scope, phase: "undo", undo: folderResult.undo });
+		expect(await editor()).toMatchObject({ gadget: { status: "active" } });
+		expect(
+			(await c.org1.outputs.get({ outputId: output.id })).output,
+		).toMatchObject({
+			status: "active",
+			folderPath,
+		});
 	});
 
 	it("revises with CAS, enforces kind stability, and archives in scope", async () => {

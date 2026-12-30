@@ -99,7 +99,11 @@ export interface OutputQueryInputs {
 		contentSha256: string;
 		contentBytes: number;
 	};
-	update: { outputId: string; patch: outputs.UpdateOsOutputPatch };
+	update: {
+		outputId: string;
+		patch: outputs.UpdateOsOutputPatch;
+		expectedActive?: outputs.ExpectedActiveOutput;
+	};
 	setFolders: { outputIds: string[]; folderPath: string | null };
 	delete: { outputId: string };
 	folders: unknown;
@@ -322,7 +326,12 @@ async function execute(
 				throw new Error(
 					"Moving a workspace output requires an explicit transfer",
 				);
-			return outputs.updateOsOutput(db, params(query.outputId), query.patch);
+			return outputs.updateOsOutput(
+				db,
+				params(query.outputId),
+				query.patch,
+				query.expectedActive,
+			);
 		case "setFolders":
 			return {
 				rows: outputs.setOsOutputsFolder(

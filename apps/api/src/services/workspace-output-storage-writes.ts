@@ -1,6 +1,9 @@
 import { announceRevisionChange } from "@tedix/db/core-store/work-change";
 import type { CreateOsOutputRevisionParams as ObjectRevisionParams } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
-import type { UpdateOsOutputPatch } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type {
+	ExpectedActiveOutput,
+	UpdateOsOutputPatch,
+} from "@tedix/db/queries/durable-sqlite/os-outputs";
 import type { OutputTransferResult } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration-merge";
 import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -155,7 +158,12 @@ export async function createOutputRevisionRow(
 }
 
 export async function updateOsOutput(
-	...args: [db: DbQueryClient, params: OutputScope, patch: UpdateOsOutputPatch]
+	...args: [
+		db: DbQueryClient,
+		params: OutputScope,
+		patch: UpdateOsOutputPatch,
+		expectedActive?: ExpectedActiveOutput,
+	]
 ) {
 	const store = getWorkspaceOutputRuntime();
 	const scope = await readWorkspaceOutputLocation(
@@ -170,6 +178,7 @@ export async function updateOsOutput(
 		op: "update",
 		outputId: args[1].outputId,
 		patch: args[2],
+		...(args[3] && { expectedActive: args[3] }),
 	});
 }
 

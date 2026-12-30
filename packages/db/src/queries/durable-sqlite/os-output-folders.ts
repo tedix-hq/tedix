@@ -1,10 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import { osOutputs } from "../../tenant-store/outputs-schema";
-import { outputFileNotRemoved } from "./os-outputs";
+import { folderPathOrDescendant, outputFileNotRemoved } from "./os-outputs";
 import type { TenantStoreDb } from "./tenant-store";
 
-/** Distinct folder paths in use inside one workspace, sorted for display. */
+/** Distinct active folder paths in one workspace, sorted for display. */
 export function listOsOutputFolders(
 	db: TenantStoreDb,
 	scope: { organizationId: string; workspaceId: string },
@@ -16,6 +16,7 @@ export function listOsOutputFolders(
 			and(
 				eq(osOutputs.organizationId, scope.organizationId),
 				eq(osOutputs.workspaceId, scope.workspaceId),
+				eq(osOutputs.status, "active"),
 				outputFileNotRemoved(),
 				sql`${osOutputs.folderPath} is not null`,
 			),
@@ -23,14 +24,6 @@ export function listOsOutputFolders(
 		.orderBy(osOutputs.folderPath)
 		.all()
 		.flatMap((row) => (row.folderPath ? [row.folderPath] : []));
-}
-
-/**
- * `path` itself plus everything nested under it. A prefix comparison, not
- * `like`: `_` and `%` are legal in folder names and `like` ignores ASCII case.
- */
-function folderPathOrDescendant(path: string) {
-	return sql`(${osOutputs.folderPath} = ${path} or substr(${osOutputs.folderPath}, 1, length(${path}) + 1) = ${`${path}/`})`;
 }
 
 /**
@@ -72,8 +65,8 @@ export function renameOsOutputFolder(
 }
 
 /**
- * Delete a folder without deleting its files: everything it held returns to
- * the workspace root. Returns how many files came back.
+ * Remove a folder from the active list without deleting files. Archived files
+ * retain their paths for restoration. Returns how many files moved to root.
  */
 export function deleteOsOutputFolder(
 	db: TenantStoreDb,
@@ -88,6 +81,7 @@ export function deleteOsOutputFolder(
 			and(
 				eq(osOutputs.organizationId, scope.organizationId),
 				eq(osOutputs.workspaceId, scope.workspaceId),
+				eq(osOutputs.status, "active"),
 				folderPathOrDescendant(path),
 			),
 		)

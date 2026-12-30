@@ -6,7 +6,10 @@ import {
 	type WorkspaceFileState,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
-import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
+import {
+	OS_OUTPUT_BATCH_LIMIT,
+	singleOutputResult,
+} from "@tedix/api-contract/schemas/os-output-bulk";
 import {
 	OS_WORKSPACE_ICON_CONTENT_TYPES,
 	OS_WORKSPACE_ICON_MAX_BYTES,
@@ -33,8 +36,10 @@ import {
 	outputsRename,
 	outputsRestore,
 } from "../rpc/routers/os-output-metadata";
+import { applyOutputBatch } from "../rpc/routers/os-output-batch";
 import {
 	outputsDeleteFolder,
+	outputsListFolders,
 	outputsPin,
 	outputsRenameFolder,
 	outputsSetFolder,
@@ -119,6 +124,97 @@ export async function workspaceFileAction(
 		await requireBuild(action.workspaceId);
 
 	const rpc = { context };
+	if (action.kind === "folderArchive") {
+		if (action.method === "restore") {
+			const versions = new Map(
+				action.files.map((file) => [file.id, file.updatedAt]),
+			);
+			const checked = await applyOutputBatch(
+				[...versions.keys()],
+				async (id) => {
+					const row = await requireOutput(context, id, undefined, sourceId);
+					if (row.status === "archived" && row.updatedAt !== versions.get(id))
+						throw createError(
+							ErrorCodes.CONFLICT,
+							"This file changed after it was archived. Restore it from Files if it is still needed.",
+						);
+					return row.status === "archived" ? id : null;
+				},
+			);
+			const outputIds = checked.applied.filter((id) => id !== null);
+			const refused = checked.refused;
+			for (
+				let offset = 0;
+				offset < outputIds.length;
+				offset += OS_OUTPUT_BATCH_LIMIT
+			) {
+				const result = await call(
+					outputsRestore,
+					{
+						outputIds: outputIds.slice(offset, offset + OS_OUTPUT_BATCH_LIMIT),
+					},
+					rpc,
+				);
+				if ("refused" in result) refused.push(...result.refused);
+			}
+			if (refused.length)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					`Could not restore ${refused.length} files. ${refused[0]!.message}`,
+				);
+			return { item: { ...expected!, status: "active" } };
+		}
+		const { path, expectedCount } = action.folder;
+		const item = namedState({
+			id: sourceId,
+			workspaceId: sourceId,
+			name: path,
+			status: "active",
+		});
+		if (request.phase === "prepare") {
+			const { fileCount } = await call(
+				outputsListFolders,
+				{ workspaceId: sourceId, path },
+				rpc,
+			);
+			if (fileCount !== expectedCount)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					`The folder now has ${fileCount} active files. Review the new count before archiving.`,
+				);
+			return { item };
+		}
+		const result = await call(
+			outputsArchive,
+			{ folder: { workspaceId: sourceId, ...action.folder } },
+			rpc,
+		);
+		if (!("applied" in result))
+			throw new Error("Expected folder archive results");
+		const applied = result.applied.map(({ output }) => outputState(output));
+		const archived = { ...item, status: "archived" as const };
+		const refused = result.refused.length;
+		return {
+			item: applied.length && !refused ? archived : item,
+			batch: { applied, refused: result.refused },
+			...(refused && {
+				taskResultWarning: `${applied.length} archived; ${refused} ${refused === 1 ? "file stayed" : "files stayed"} in the folder. ${result.refused[0]!.message}`,
+			}),
+			...(applied.length && {
+				undo: {
+					action: {
+						kind: "folderArchive",
+						method: "restore",
+						files: result.applied.map(({ output: { id, updatedAt } }) => ({
+							id,
+							updatedAt,
+						})),
+					},
+					expected: archived,
+				},
+			}),
+		};
+	}
 	if (action.kind === "outputBatch") {
 		const outputIds = [...new Set(action.outputIds)];
 		const item = namedState({

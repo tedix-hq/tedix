@@ -29,6 +29,7 @@ import { requireOrgId } from "../org-scope";
 import { getWorkspaceOutputRuntime } from "../../services/workspace-output-storage-runtime";
 import { assertOsWorkspaceChildVisible } from "../../services/os-workspace-visibility";
 import { mapOutputBatches, outputRefusal } from "./os-output-batch";
+import { canReadDerivedRevision } from "./os-output-access";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -157,6 +158,14 @@ async function setOutputFolders(
 export const outputsListFolders = readOs.outputs.listFolders.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
+		if (input.path) {
+			const files = await listFolderArchiveFiles(
+				context,
+				workspace.id,
+				input.path,
+			);
+			return { items: [], fileCount: files.size };
+		}
 		return {
 			items: await listOsOutputFolders(queryDb(context), {
 				organizationId: workspace.organizationId,
@@ -165,6 +174,41 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 		};
 	},
 );
+
+export async function listFolderArchiveFiles(
+	context: BaseContext,
+	workspaceId: string,
+	path: string,
+) {
+	if (
+		context.workspaceFileSourceId &&
+		context.workspaceFileSourceId !== workspaceId
+	)
+		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+	const organizationId = requireOrgId(context);
+	const rows = await getWorkspaceOutputRuntime().outputQuery(
+		{ organizationId, workspaceId },
+		{
+			op: "listSummaries",
+			options: { status: "active", folderPath: path, includeSources: true },
+		},
+	);
+	const access = new Map<string | null, boolean>();
+	const files = new Map<string, { folderPath: string; revisionId: string }>();
+	for (const { id, folderPath, revisionId, accessEnvelope } of rows) {
+		if (!folderPath || !revisionId) continue;
+		let readable = access.get(accessEnvelope);
+		if (readable === undefined) {
+			readable = await canReadDerivedRevision(context, {
+				organizationId,
+				accessEnvelope,
+			});
+			access.set(accessEnvelope, readable);
+		}
+		if (readable) files.set(id, { folderPath, revisionId });
+	}
+	return files;
+}
 
 export const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
 	async ({ input, context }) => {

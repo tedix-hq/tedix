@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { OsOutputSchema } from "./os-output-content";
+import { OsOutputFolderPathSchema, OsOutputSchema } from "./os-output-content";
 
 export const OS_OUTPUT_BATCH_LIMIT = 200;
 export const OsOutputIdsSchema = z
@@ -22,6 +22,11 @@ export const OutputSelectionSchema = z
 		({ outputId, outputIds }) => Boolean(outputId) !== Boolean(outputIds),
 		"Supply exactly one of outputId or outputIds",
 	);
+
+export const FolderArchiveSelectionSchema = z.strictObject({
+	path: OsOutputFolderPathSchema,
+	expectedCount: z.number().int().nonnegative(),
+});
 
 export const OutputMutationSchema = z.object({ output: OsOutputSchema });
 export const OutputMoveSchema = OutputMutationSchema.extend({

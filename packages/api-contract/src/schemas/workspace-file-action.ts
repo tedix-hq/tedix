@@ -9,13 +9,22 @@ import {
 } from "./os-output-content";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { duplicateDocumentInput } from "./os-output-revision-procedures";
-import { OsOutputIdsSchema, OutputRefusalSchema } from "./os-output-bulk";
+import {
+	FolderArchiveSelectionSchema,
+	OsOutputIdsSchema,
+	OutputRefusalSchema,
+} from "./os-output-bulk";
 import { AcknowledgeDependentsSchema } from "./common";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
 
 export const WorkspaceFileActionSchema = z.union([
+	z.object({
+		kind: z.literal("folderArchive"),
+		method: z.literal("archive"),
+		folder: FolderArchiveSelectionSchema,
+	}),
 	z.object({
 		kind: z.literal("outputBatch"),
 		method: z.enum(["archive", "restore"]),
@@ -136,6 +145,11 @@ export const WorkspaceFileUndoSchema = z.object({
 	action: z.union([
 		WorkspaceFileActionSchema,
 		z.object({ kind: z.literal("resource"), method: z.literal("restore"), id }),
+		z.object({
+			kind: z.literal("folderArchive"),
+			method: z.literal("restore"),
+			files: z.array(z.object({ id, updatedAt: z.string() })).min(1),
+		}),
 	]),
 	expected: WorkspaceFileStateSchema,
 });
@@ -144,6 +158,7 @@ export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
 
 export interface WorkspaceFileActionResult {
 	item: WorkspaceFileState;
+	taskResultWarning?: string;
 	batch?: {
 		applied: WorkspaceFileState[];
 		refused: z.infer<typeof OutputRefusalSchema>[];

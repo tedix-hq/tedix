@@ -15,6 +15,8 @@ import { webApprovalTitle } from "./web";
 import { newAppCardInput } from "./workspace-app-cards";
 import type { TurnPolicy } from "./workspace-binding-call";
 import { approvalParties, type TurnRow } from "./workspace-chat-rows";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { folderArchiveTitle } from "./file-actions";
 
 export interface BindingApprovalCardContext {
 	binding: BindingName;
@@ -86,6 +88,10 @@ export function bindingApprovalCard(
 	} = call;
 	const { cls, appliesNow, target, mayRead, change } = card;
 	const request = args[0];
+	const archiveTitle =
+		binding === "outputs" && method === "archive" && isRecord(request)
+			? folderArchiveTitle(request.folder)
+			: undefined;
 	const review =
 		binding === "machine" &&
 		method === "call" &&
@@ -99,7 +105,8 @@ export function bindingApprovalCard(
 
 		title: review
 			? "Asking Claude for a second opinion"
-			: ((binding === "web" && method === "fetch"
+			: (archiveTitle ??
+				(binding === "web" && method === "fetch"
 					? webApprovalTitle(request)
 					: null) ??
 				(binding === "connections" ||

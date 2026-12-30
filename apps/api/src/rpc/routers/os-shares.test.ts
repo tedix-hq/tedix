@@ -684,6 +684,62 @@ it("returns conflicts when editing or adding an invitee to a revoked link", asyn
 });
 
 describe("shared file archive", () => {
+	it("archives a confirmed folder subtree and restores its files in place while leaving refused and older files alone", async () => {
+		const h = await harness();
+		const outputs = h.outputs.outputs;
+		const { workspace } = await h.outputs.workspaces.create({
+			name: "Folder archive",
+		});
+		const workspaceId = workspace.id;
+		const path = "Reports_2026";
+		const subfolder = `${path}/December`;
+		async function file(title: string, folderPath: string) {
+			const { output } = await outputs.create({
+				workspaceId,
+				kind: "document",
+				title,
+			});
+			await outputs.setFolder({ outputId: output.id, folderPath });
+			return output.id;
+		}
+		const parent = await file("Parent file", path);
+		const child = await file("Child file", subfolder);
+		const shared = await file("Shared file", subfolder);
+		const older = await file("Already archived", path);
+		const similar = await file("Similar path", `${path}-other`);
+		await outputs.archive({ outputId: older });
+		await h.org1.shares.create({ resourceType: "output", resourceId: shared });
+		expect(await outputs.listFolders({ workspaceId, path })).toMatchObject({
+			fileCount: 3,
+		});
+		await rejects(
+			outputs.archive({ folder: { workspaceId, path, expectedCount: 2 } }),
+			"CONFLICT",
+		);
+		const result = await outputs.archive({
+			folder: { workspaceId, path, expectedCount: 3 },
+		});
+		if (!("applied" in result))
+			throw new Error("Expected folder archive results");
+		const appliedIds = result.applied.map(({ output }) => output.id);
+		expect(new Set(appliedIds)).toEqual(new Set([parent, child]));
+		expect(result.refused).toMatchObject([
+			{ outputId: shared, data: { code: "ROW_IN_USE" } },
+		]);
+		await outputs.restore({ outputIds: appliedIds });
+		for (const [outputId, folderPath, status] of [
+			[parent, path, "active"],
+			[child, subfolder, "active"],
+			[shared, subfolder, "active"],
+			[older, path, "archived"],
+			[similar, `${path}-other`, "active"],
+		]) {
+			expect((await outputs.get({ outputId: outputId! })).output).toMatchObject(
+				{ folderPath, status },
+			);
+		}
+	});
+
 	it("names active links in batch refusals and accepts confirmation for the refused file", async () => {
 		const h = await harness();
 		const { input, token } = await seedShare(h);

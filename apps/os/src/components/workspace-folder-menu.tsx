@@ -8,7 +8,7 @@ import {
 	Trash,
 	UsersThree,
 } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type CSSProperties,
 	type HTMLAttributes,
@@ -45,13 +45,14 @@ import {
 } from "@/components/output-folder-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
+import { reportWorkspaceArchives } from "@/lib/workspace-item-archive";
 
 /**
  * A folder in the Files tree: a row that opens and closes its contents, the
- * number of files inside it (subfolders included), and share, rename and delete on
- * its "…" menu and on right-click. Deleting a folder never deletes files —
- * they return to the workspace root.
+ * number of files inside it (subfolders included), and folder actions on
+ * its "…" menu and on right-click.
  */
 export function WorkspaceFolderRow({
 	workspaceId,
@@ -86,6 +87,44 @@ export function WorkspaceFolderRow({
 		null,
 	);
 	const name = path.split("/").pop() ?? path;
+	const folderCount = useQuery({
+		...osQuery.osWorkspaces.outputs.listFolders.queryOptions({
+			input: { workspaceId, path },
+		}),
+		enabled: dialog === "delete",
+	});
+	const archiveCount = folderCount.data?.fileCount;
+	const archive = useMutation({
+		mutationFn: (expectedCount: number) =>
+			osApi.osWorkspaces.outputs.archive({
+				folder: { workspaceId, path, expectedCount },
+			}),
+		onSuccess: (result) => {
+			if (!("applied" in result)) return;
+			setDialog(null);
+			const archived = result.applied.map(({ output }) => ({
+				outputId: output.id,
+				workspaceId: output.workspaceId,
+				title: output.title,
+			}));
+			const refused = result.refused.length;
+			const failure = refused
+				? {
+						count: refused,
+						description: `${refused} ${refused === 1 ? "file stayed" : "files stayed"} in the folder. ${result.refused[0]!.message}`,
+					}
+				: undefined;
+			if (archived.length)
+				reportWorkspaceArchives(queryClient, archived, failure);
+			else if (failure)
+				toast.error(`Could not archive “${path}”`, {
+					description: failure.description,
+				});
+			else toast.info(`No files to archive in “${path}”`);
+			void refreshWorkspaceItems(queryClient);
+		},
+		onError: () => void folderCount.refetch(),
+	});
 	const remove = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.outputs.deleteFolder({ workspaceId, path }),
@@ -96,7 +135,7 @@ export function WorkspaceFolderRow({
 			})),
 		onSuccess: ({ moved }) => {
 			toast.message(
-				`Deleted “${path}”; ${moved} ${moved === 1 ? "file" : "files"} moved to the workspace root`,
+				`Removed “${path}”; ${moved} ${moved === 1 ? "file" : "files"} moved to the workspace root`,
 			);
 		},
 		onError: (error, _variables, undo) => {
@@ -120,7 +159,13 @@ export function WorkspaceFolderRow({
 				<PencilSimple size={14} /> Rename folder…
 			</Item>
 			<Separator />
-			<Item onClick={() => setDialog("delete")} disabled={remove.isPending}>
+			<Item
+				onClick={() => {
+					archive.reset();
+					setDialog("delete");
+				}}
+				disabled={remove.isPending || archive.isPending}
+			>
 				<Trash size={14} /> Delete folder
 			</Item>
 		</>
@@ -214,17 +259,33 @@ export function WorkspaceFolderRow({
 			<ConfirmDialog
 				open={dialog === "delete"}
 				onOpenChange={(open) => !open && setDialog(null)}
-				title={`Delete folder “${path}”?`}
-				description={`Its ${count} ${count === 1 ? "file" : "files"} move back to the workspace root. No file is deleted.${shared ? " People you shared the folder with can no longer open it." : ""}`}
-				confirmLabel="Delete folder"
-				pendingLabel="Deleting…"
-				isPending={remove.isPending}
-				onConfirm={() =>
-					remove.mutate(undefined, {
-						onSuccess: () => setDialog(null),
-					})
+				title={`Remove folder “${path}”?`}
+				description={`Archiving includes subfolders. Restore archived files to bring them back to their folders. If you keep the active files, they move to the workspace root.${shared ? " Keeping the files also removes access through the folder’s share links." : ""}`}
+				confirmLabel={
+					archiveCount === undefined
+						? "Archive the folder and its files"
+						: `Archive the folder and its ${archiveCount} ${archiveCount === 1 ? "file" : "files"}`
 				}
-			/>
+				pendingLabel={remove.isPending ? "Removing…" : "Archiving…"}
+				isPending={remove.isPending || archive.isPending}
+				confirmDisabled={
+					!archiveCount || folderCount.isFetching || folderCount.isError
+				}
+				error={archive.error ?? folderCount.error}
+				onConfirm={() => {
+					if (archiveCount) archive.mutate(archiveCount);
+				}}
+			>
+				<Button
+					variant="secondary"
+					disabled={remove.isPending || archive.isPending}
+					onClick={() =>
+						remove.mutate(undefined, { onSuccess: () => setDialog(null) })
+					}
+				>
+					Remove the folder, keep the files
+				</Button>
+			</ConfirmDialog>
 		</>
 	);
 }

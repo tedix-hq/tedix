@@ -122,7 +122,9 @@ export interface ListOsOutputsOptions {
 export type ListWorkspaceOutputSummariesOptions = Pick<
 	ListOsOutputsOptions,
 	"status"
-> & { includeSources?: boolean };
+> & { includeSources?: boolean; folderPath?: string };
+
+export type ExpectedActiveOutput = { folderPath: string; revisionId: string };
 
 export interface UpdateOsOutputPatch {
 	title?: string;
@@ -233,6 +235,11 @@ export function outputFileNotRemoved() {
 	)`;
 }
 
+/** A literal, case-sensitive subtree match; folder names can contain % and _. */
+export function folderPathOrDescendant(path: string) {
+	return sql`(${osOutputs.folderPath} = ${path} or substr(${osOutputs.folderPath}, 1, length(${path}) + 1) = ${`${path}/`})`;
+}
+
 export async function listOsOutputs(
 	db: TenantStoreDb,
 	organizationId: string,
@@ -285,6 +292,7 @@ export function listWorkspaceOutputSummaries(
 			kind: osOutputs.kind,
 			folderPath: osOutputs.folderPath,
 			updatedAt: osOutputs.updatedAt,
+			revisionId: osOutputs.currentRevisionId,
 			accessEnvelope: options.includeSources
 				? osOutputRevisions.accessEnvelope
 				: sql<null>`null`.as("access_envelope"),
@@ -306,6 +314,9 @@ export function listWorkspaceOutputSummaries(
 				eq(osOutputs.organizationId, scope.organizationId),
 				eq(osOutputs.workspaceId, scope.workspaceId),
 				options.status ? eq(osOutputs.status, options.status) : undefined,
+				options.folderPath
+					? folderPathOrDescendant(options.folderPath)
+					: undefined,
 				outputFileNotRemoved(),
 			),
 		)
@@ -317,6 +328,7 @@ export async function updateOsOutput(
 	db: TenantStoreDb,
 	params: OsOutputScopeParams,
 	patch: UpdateOsOutputPatch,
+	expectedActive?: ExpectedActiveOutput,
 ): Promise<OsOutputRow | undefined> {
 	const [row] = await db
 		.update(osOutputs)
@@ -325,6 +337,14 @@ export async function updateOsOutput(
 			and(
 				eq(osOutputs.organizationId, params.organizationId),
 				eq(osOutputs.id, params.outputId),
+				expectedActive
+					? and(
+							eq(osOutputs.status, "active"),
+							eq(osOutputs.folderPath, expectedActive.folderPath),
+							eq(osOutputs.currentRevisionId, expectedActive.revisionId),
+							outputFileNotRemoved(),
+						)
+					: undefined,
 			),
 		)
 		.returning();
