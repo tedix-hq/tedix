@@ -50,6 +50,9 @@ export function FocusFeedList({
 		hasMoreUpdates,
 		showMoreUpdates,
 		more,
+		searching,
+		historyAtStart,
+		sparseHistory,
 		loadEarlier,
 		projectLabel,
 		row,
@@ -142,7 +145,7 @@ export function FocusFeedList({
 				id="feed-receipts"
 				role="feed"
 				aria-label={feedLabel}
-				aria-busy={loading || revealing}
+				aria-busy={loading || revealing || searching}
 			>
 				{overview ? (
 					<>
@@ -213,7 +216,7 @@ export function FocusFeedList({
 					<ListSkeleton />
 				</div>
 			)}
-			{!loading && !failed && noUpdates && (
+			{!loading && !failed && !searching && noUpdates && (
 				<div role="status">
 					<Text tone="secondary">
 						{hasFilters || preferencesHideItems
@@ -222,16 +225,25 @@ export function FocusFeedList({
 					</Text>
 				</div>
 			)}
-			{more && (
+			{(more || searching) && (
 				<Button
 					variant="ghost"
 					className="focus-more"
 					onClick={loadEarlier}
-					disabled={loading}
+					disabled={loading || searching}
 				>
 					{OS_COPY.feed.timeline.earlier}
 				</Button>
 			)}
+			<p role="status" className="type-tedix-caption text-kumo-subtle">
+				{searching
+					? OS_COPY.feed.timeline.earlierSearching
+					: historyAtStart
+						? OS_COPY.feed.timeline.earlierStart
+						: sparseHistory
+							? OS_COPY.feed.timeline.earlierSparse
+							: null}
+			</p>
 		</>
 	);
 }

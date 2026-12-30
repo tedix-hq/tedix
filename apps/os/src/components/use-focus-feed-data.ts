@@ -10,6 +10,7 @@ import {
 	rankFocusFeed,
 } from "@tedix/api-contract/utils/focus-feed";
 import { feedStoryActor } from "@tedix/api-contract/utils/feed-story";
+import { matchesCardSource } from "@/lib/card-source-filter";
 import type { ActivityWho } from "@/lib/feed-timeline";
 import { osQuery } from "@/lib/os-query-options";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
@@ -31,6 +32,9 @@ import {
 	projectChangesSinceLook,
 } from "./focus-feed-normalization";
 import { useFocusFeedFeedback } from "./use-focus-feed-feedback";
+
+// Bound the reads a single click can start in a sparse history.
+const EARLIER_PAGE_ROUNDS = 4;
 
 export function useFocusFeedData({
 	config,
@@ -60,6 +64,12 @@ export function useFocusFeedData({
 	const besideNeedsYou = useContext(FeedBesideNeedsYou);
 	const [sources, setSources] = useState<Record<string, FeedSourceState>>({});
 	const [request, setRequest] = useState(0);
+	const [search, setSearch] = useState<{
+		scope: string;
+		firstRequest: number;
+		existingIds: ReadonlySet<string>;
+	}>();
+	const [sparseScope, setSparseScope] = useState<string>();
 	const [now, setNow] = useState(() => new Date());
 	const [handledOpen, setHandledOpen] = useState(false);
 	const [heldOpen, setHeldOpen] = useState(false);
@@ -128,12 +138,16 @@ export function useFocusFeedData({
 		return () => clearInterval(id);
 	}, []);
 	const projects = config.projects.filter(
-		(p) => !projectId || p.id === projectId,
+		(p) =>
+			!projectId || (p.id === projectId && config.scope !== "organization"),
 	);
-	const sourceIds = [
-		...(config.today ? ["today-receipts"] : []),
+	const historySourceIds = [
 		...(config.scope === "organization" ? [projectId ?? "organization"] : []),
 		...projects.map((p) => p.id),
+	];
+	const sourceIds = [
+		...(config.today ? ["today-receipts"] : []),
+		...historySourceIds,
 		...factories.sources.map(
 			(f) => `factory-${f.source.workspaceId}-${f.source.label}`,
 		),
@@ -239,7 +253,66 @@ export function useFocusFeedData({
 		history.isError ||
 		model.isError ||
 		decisions.queueFailed;
-	const more = states.some((s) => s?.more) || decisions.more;
+	// The decision inbox is a bounded snapshot of open requests, not a Work
+	// history cursor. Its truncation still matters to feed selection below.
+	const historySources = matchesCardSource(cardSource, null)
+		? historySourceIds.map((id) => sources[id])
+		: [];
+	const more = historySources.some((source) => source?.more);
+	const historyFailed = historySources.some((source) => source?.failed);
+	const searching = search !== undefined;
+	const searchScope = JSON.stringify([
+		filter,
+		who,
+		actor,
+		day,
+		timeZone,
+		cardSource,
+		projectId,
+		...historySourceIds,
+	]);
+	const searchPending = historySources.some(
+		(source) =>
+			!source ||
+			source.loading ||
+			(source.more && source.settledRequest !== request),
+	);
+	const foundMatch =
+		search && chronological.some(({ id }) => !search.existingIds.has(id));
+	useEffect(() => {
+		if (!search) return;
+		if (search.scope !== searchScope) {
+			setSearch(undefined);
+			return;
+		}
+		if (searchPending) return;
+		if (!timeline || historyFailed || !more || foundMatch) {
+			setSearch(undefined);
+			return;
+		}
+		if (request - search.firstRequest + 1 < EARLIER_PAGE_ROUNDS) {
+			setRequest(request + 1);
+			return;
+		}
+		setSparseScope(searchScope);
+		setSearch(undefined);
+	}, [
+		search,
+		searchScope,
+		searchPending,
+		request,
+		timeline,
+		historyFailed,
+		more,
+		foundMatch,
+	]);
+	const historyAtStart =
+		timeline &&
+		!searching &&
+		historySources.length > 0 &&
+		historySources.every(
+			(source) => source && !source.loading && !source.failed && !source.more,
+		);
 	const visibleUpdates = updates.slice(0, postLimit);
 	const updateCount = overview
 		? posts.length
@@ -287,7 +360,7 @@ export function useFocusFeedData({
 		timeline,
 		loading,
 		failed,
-		more,
+		more: more || decisions.more,
 		budgetReady,
 		selection,
 		ranked,
@@ -355,9 +428,19 @@ export function useFocusFeedData({
 			hasMoreUpdates: updateCount > postLimit,
 			showMoreUpdates,
 			more,
+			searching,
+			historyAtStart,
+			sparseHistory: more && !historyFailed && sparseScope === searchScope,
 			loadEarlier: () => {
+				if (!more || searching) return;
 				if (postsPerPage !== undefined) showMoreUpdates();
-				setRequest((request) => request + 1);
+				setSparseScope(undefined);
+				setSearch({
+					scope: searchScope,
+					firstRequest: request + 1,
+					existingIds: new Set(chronological.map(({ id }) => id)),
+				});
+				setRequest(request + 1);
 			},
 			projectLabel,
 			row: {

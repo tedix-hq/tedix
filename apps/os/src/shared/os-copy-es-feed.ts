@@ -127,6 +127,10 @@ export const SPANISH_FEED_COPY = {
 		lowerPriorityHide: "Ocultar actualizaciones de menor prioridad",
 		handled: (count: number) => `${count} terminadas sin ti`,
 		earlier: "Cargar actividad anterior",
+		earlierSearching: "Buscando actividad anterior…",
+		earlierStart: "Has llegado al inicio de la actividad de Trabajo.",
+		earlierSparse:
+			"No hay coincidencias en las páginas revisadas. Puedes seguir buscando.",
 		saved: "Guardado. Actividad aprenderá de esto.",
 		saveFailed: "No se pudo guardar tu elección. Inténtalo de nuevo.",
 		preferencesFailed:

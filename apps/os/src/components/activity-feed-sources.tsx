@@ -2,7 +2,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { WorkReadReporter } from "@/components/work-read-region";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import {
@@ -21,6 +21,7 @@ export interface FeedSourceState {
 	loading: boolean;
 	failed: boolean;
 	more: boolean;
+	settledRequest?: number;
 }
 
 /** Each reader retains its own canonical cursor; rank never becomes a pagination cursor. */
@@ -61,25 +62,69 @@ export function ActivityFeedSources({
 		],
 		[work.data, results.data, projectId, locale, names],
 	);
-	const queries = [work, results];
-	const loading = queries.some((q) => q.isLoading || q.isFetchingNextPage);
-	const failed = queries.some((q) => q.isError);
-	const more = queries.some((q) => q.hasNextPage);
+	const loading =
+		work.isLoading ||
+		results.isLoading ||
+		work.isFetchingNextPage ||
+		results.isFetchingNextPage;
+	const failed = work.isError || results.isError;
+	const more = work.hasNextPage || results.hasNextPage;
+	const workPages = work.data?.pages.length ?? 0;
+	const resultPages = results.data?.pages.length ?? 0;
+	const lastRequest = useRef(request);
+	const [completed, setCompleted] = useState({
+		request,
+		workPages,
+		resultPages,
+		workErrorAt: work.errorUpdatedAt,
+		resultErrorAt: results.errorUpdatedAt,
+	});
+	// Publish completion together with the new rows, even if the fetch promise
+	// resolves before the query observers deliver their updated data.
+	const settledRequest =
+		workPages >= completed.workPages &&
+		resultPages >= completed.resultPages &&
+		work.errorUpdatedAt >= completed.workErrorAt &&
+		results.errorUpdatedAt >= completed.resultErrorAt
+			? completed.request
+			: undefined;
 	useEffect(
 		() =>
-			onUpdate(projectId ?? "organization", { items, loading, failed, more }),
-		[projectId, items, loading, failed, more, onUpdate],
+			onUpdate(projectId ?? "organization", {
+				items,
+				loading,
+				failed,
+				more,
+				settledRequest,
+			}),
+		[projectId, items, loading, failed, more, settledRequest, onUpdate],
 	);
-	const lastRequest = useRef(0);
 	useEffect(() => {
-		if (request <= lastRequest.current) return;
+		// A live refresh must finish before it is safe to advance its cursor.
+		if (request <= lastRequest.current || work.isFetching || results.isFetching)
+			return;
 		lastRequest.current = request;
-		for (const query of queries) {
-			if (query.isError) void query.refetch();
-			else if (query.hasNextPage && !query.isFetching)
-				void query.fetchNextPage();
-		}
-	}, [request]);
+		void Promise.all([
+			work.hasNextPage ? work.fetchNextPage() : work,
+			results.hasNextPage ? results.fetchNextPage() : results,
+		]).then(([nextWork, nextResults]) =>
+			setCompleted({
+				request,
+				workPages: nextWork.data?.pages.length ?? 0,
+				resultPages: nextResults.data?.pages.length ?? 0,
+				workErrorAt: nextWork.errorUpdatedAt,
+				resultErrorAt: nextResults.errorUpdatedAt,
+			}),
+		);
+	}, [
+		request,
+		work.isFetching,
+		results.isFetching,
+		work.hasNextPage,
+		results.hasNextPage,
+		work.fetchNextPage,
+		results.fetchNextPage,
+	]);
 	return (
 		<>
 			<WorkReadReporter query={work} />

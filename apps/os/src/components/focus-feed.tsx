@@ -83,6 +83,7 @@ export function FocusFeed({
 		>
 			{config.scope === "organization" && (
 				<ActivityFeedSources
+					key={navigation?.projectId ?? "organization"}
 					projectId={navigation?.projectId}
 					pageSize={config.pageSize}
 					request={request}

@@ -130,6 +130,10 @@ export const ACTIVITY_COPY = {
 			lowerPriorityHide: "Hide lower-priority updates",
 			handled: (count: number) => `${count} finished without you`,
 			earlier: "Load earlier activity",
+			earlierSearching: "Looking for earlier activity…",
+			earlierStart: "You’ve reached the start of Work activity.",
+			earlierSparse:
+				"No matches in the pages just checked. You can keep looking.",
 			saved: "Saved. Activity will learn from this.",
 			saveFailed: "Could not save your choice. Try again.",
 			preferencesFailed: "Could not save your Activity preferences. Try again.",
