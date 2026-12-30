@@ -231,7 +231,8 @@ interface Settings {
  * proposeSkill saves a draft; the person turns it on from the Skills page. runSkill refuses skills that delete or
  * overwrite; the person starts those from the skill's page. reasons are decisions a tedi recorded with why; decisions
  * are the ones agents made on their own; decisionHistory takes a Decisions card's ID. setSkillSchedule takes a UTC
- * cron and turns the schedule on; add runsAt (HH:MM, 0 is Sunday) to keep a local time. A tedi's address is
+ * cron and turns the schedule on; add runsAt (HH:MM, 0 is Sunday) to keep a local time. If the skill has no tedi,
+ * look up an active one and include its id and name in tedi. Instructions-only skills can be scheduled. A tedi's address is
  * <slug>@tedix.tech or <slug>+<tag>@tedix.tech. To delete a goal set its status to failed; its page does the same.
  * The person reviews learning suggestions on the tedi's Learning page. Approval requests, secrets, channel sign-ins, tool
  * policy, model, budget, extra permissions and deleting a tedi are not here: send the person to that page.
@@ -275,7 +276,7 @@ interface Team {
     | { action: "changeAppRole"; tediId: string; tediName: string; appId: string; appName: string; role: "operator" | "observer" }
     | { action: "addTediEmail" | "removeTediEmail"; tediId: string; tediName: string; address: string }
     | { action: "setTediEmailStatus"; tediId: string; tediName: string; address: string; status: "active" | "paused" }
-    | { action: "setSkillSchedule"; skillId: string; skillTitle: string; cron: string; runsAt?: { timeZone: string; times: string[]; days?: number[] } }
+    | { action: "setSkillSchedule"; skillId: string; skillTitle: string; tedi?: { id: string; name: string }; cron: string; runsAt?: { timeZone: string; times: string[]; days?: number[] } }
     | { action: "removeSkillSchedule"; skillId: string; skillTitle: string }
     | { action: "editSkill"; skillId: string; skillTitle: string; title?: string; content?: string; reason: string }
     | { action: "restoreSkillVersion"; skillId: string; skillTitle: string; revision: number; expectedRevision: number }

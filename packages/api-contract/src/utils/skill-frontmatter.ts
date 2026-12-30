@@ -2,6 +2,10 @@ import { parse as parseYaml } from "yaml";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
+export function skillInstructionBody(source: string): string {
+	return source.replace(FRONTMATTER_RE, "").trim();
+}
+
 function extractFrontmatter(source: string): string | null {
 	const match = source.match(FRONTMATTER_RE);
 	return match?.[1] ?? null;

@@ -9,6 +9,7 @@ export interface SkillSchedulePolicy {
 	params: Record<string, unknown>;
 	enabled: boolean;
 	executionKind: "deterministic" | "inference";
+	followInstructions?: true;
 }
 
 export interface SkillScheduleIssue {
@@ -45,6 +46,7 @@ export function readSkillSchedulePolicy(
 		enabled: raw.enabled !== false,
 		executionKind:
 			raw.executionKind === "inference" ? "inference" : "deterministic",
+		...(raw.followInstructions === true ? { followInstructions: true } : {}),
 	};
 }
 
@@ -83,7 +85,8 @@ export function validateSkillSchedulePolicy(skillDoc: string): {
 			key !== "cron" &&
 			key !== "params" &&
 			key !== "enabled" &&
-			key !== "executionKind"
+			key !== "executionKind" &&
+			key !== "followInstructions"
 		) {
 			issues.push({
 				code: "SKILL_SCHEDULE_INVALID",
@@ -136,6 +139,16 @@ export function validateSkillSchedulePolicy(skillDoc: string): {
 			path: "capabilities.schedule.executionKind",
 		});
 	}
+	if (
+		raw.followInstructions !== undefined &&
+		(raw.followInstructions !== true || raw.executionKind !== "inference")
+	) {
+		issues.push({
+			code: "SKILL_SCHEDULE_INVALID",
+			message: "followInstructions requires an inference schedule",
+			path: "capabilities.schedule.followInstructions",
+		});
+	}
 	return {
 		schedule:
 			issues.length === 0
@@ -145,6 +158,9 @@ export function validateSkillSchedulePolicy(skillDoc: string): {
 						enabled: raw.enabled !== false,
 						executionKind:
 							raw.executionKind === "inference" ? "inference" : "deterministic",
+						...(raw.followInstructions === true
+							? { followInstructions: true }
+							: {}),
 					}
 				: null,
 		issues,

@@ -1,4 +1,4 @@
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { resolveSkillWorkflowExecution } from "../../../services/skill-workflow-execution";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
@@ -59,16 +59,30 @@ export async function resolveSkillWorkflowInput(
 		);
 	}
 
-	const files = (skill.files ?? null) as Record<string, string> | null;
-	const workflowSource = files?.["scripts/workflow.ts"];
-	if (!workflowSource) {
+	const execution = resolveSkillWorkflowExecution(skill);
+	if (execution.capabilityManifest.schedule?.followInstructions) {
+		if (
+			!["active", "proven", "crystallized"].includes(skill.lifecycleState ?? "")
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Turn the skill on before running its instructions.",
+			);
+		if (
+			skill.tediId !== input.tediId ||
+			(context.tediId && context.tediId !== input.tediId)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Run this skill with its assigned tedi.",
+			);
+	}
+	if (!execution.workflowSource) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"SKILL_NOT_EXECUTABLE: skill has no files['scripts/workflow.ts']",
 		);
 	}
 
-	const skillDoc = skill.content;
-	const capabilityManifest = parseCapabilityManifest(skillDoc);
-	return { skill, workflowSource, skillDoc, capabilityManifest };
+	return { skill, ...execution, workflowSource: execution.workflowSource };
 }

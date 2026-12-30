@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import {
 	type SkillReportDelivery,
 	WorkspaceSkillRunsAtSchema,
@@ -35,7 +41,7 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
 import {
-	skillCatalogQueryOptions,
+	skillCatalogPagesQueryOptions,
 	skillDetailQueryOptions,
 	skillSpecificSchedulesQueryOptions,
 } from "@/lib/query-options/skills";
@@ -49,21 +55,24 @@ import {
 	localScheduleText,
 	SCHEDULE_DAYS,
 } from "@/lib/skill-schedule-words";
-import { OS_COPY } from "@/shared/os-copy";
 
 export function skillScheduleBlocker(skill: SkillEntry) {
 	if (
 		!["active", "proven", "crystallized"].includes(skill.lifecycleState ?? "")
 	)
 		return "Turn the skill on first, then add a schedule.";
-	if (!skill.tediId) return "Assign a tedi to run this skill first.";
-	if (!skill.files?.[WORKFLOW_SOURCE_PATH])
-		return "Choose a skill that has an executable workflow.";
+	if (skill.tags?.includes("workflow-improvement"))
+		return "Schedule the original skill from its settings. This copy is a proposed improvement.";
+	if (
+		!skill.files?.[WORKFLOW_SOURCE_PATH] &&
+		!skillInstructionBody(skill.content)
+	)
+		return "Add instructions to the skill, then set up the schedule.";
 	const needed = skillRunFields(skill.inputSchema)
 		.filter((field) => field.required && field.defaultValue == null)
 		.map((field) => inputLabel(field.name));
 	return needed.length > 0
-		? `This skill needs inputs for every run: ${needed.join(", ")}.`
+		? `Set default values in the skill for these required inputs before scheduling it: ${needed.join(", ")}.`
 		: null;
 }
 
@@ -95,12 +104,11 @@ export function AddSkillScheduleDialog({
 	const queryClient = useQueryClient();
 	const writing = !skill && mode === "write";
 	const workspaceId = delivery?.workspaceId ?? "";
-	const catalog = useQuery({
-		...skillCatalogQueryOptions({
-			limit: 50,
+	const catalog = useInfiniteQuery({
+		...skillCatalogPagesQueryOptions(50, {
 			query: search.trim() || undefined,
 			excludeArchived: true,
-			excludeImprovements: true,
+			excludeDrafts: true,
 		}),
 		enabled: open && !skill && !writing,
 	});
@@ -114,13 +122,17 @@ export function AddSkillScheduleDialog({
 	});
 	const selected = skill ?? skillDetails.data?.entry;
 	const existing = !skill && !!schedules.data?.schedules.length;
+	const choosingTedi = writing || (!!selected && !selected.tediId && !existing);
 	const tedis = useQuery({
-		...tediRosterQueryOptions(100, { status: "active" }),
-		enabled: open && writing,
+		...tediRosterQueryOptions(100, choosingTedi ? { status: "active" } : {}),
+		enabled: open && (writing || !!selected),
 	});
+	const roster = tedis.data?.data ?? [];
+	const activeTedis = roster.filter((tedi) => tedi.status === "active");
+	const assignedTedi = roster.find((tedi) => tedi.id === selected?.tediId);
 	const recipients = useReportRecipients(
 		workspaceId,
-		writing ? tediId : selected?.tediId,
+		writing ? tediId : (selected?.tediId ?? tediId),
 		open,
 	);
 	const links = useQuery({
@@ -139,7 +151,14 @@ export function AddSkillScheduleDialog({
 		enabled: open && writing && projectIds.length > 0,
 	});
 	const ready = !!selected && !!(skill || schedules.isSuccess) && !existing;
-	const blocker = selected ? skillScheduleBlocker(selected) : null;
+	const blocker = selected
+		? (skillScheduleBlocker(selected) ??
+			(assignedTedi?.status === "paused"
+				? "Resume this skill's tedi in Team before scheduling it."
+				: null))
+		: null;
+	const catalogEntries =
+		catalog.data?.pages.flatMap((page) => page.entries) ?? [];
 	const add = useUpdateSkillSchedule(close);
 	const days =
 		SCHEDULE_DAYS.find((option) => option.value === choice)?.days ?? null;
@@ -188,6 +207,7 @@ export function AddSkillScheduleDialog({
 				runsAt,
 				createOnly: true,
 				...(writing ? { activateDraft: true } : {}),
+				...(!writing && !selected?.tediId ? { tediId } : {}),
 				...(delivery ? { reportDelivery: delivery } : {}),
 			});
 		},
@@ -202,7 +222,9 @@ export function AddSkillScheduleDialog({
 		!!workspaceId &&
 		projects.data?.data.some((row) => row.id === projectId);
 	const canSave =
-		(writing ? reportReady : ready && !blocker) &&
+		(writing
+			? reportReady
+			: ready && !blocker && (!choosingTedi || !!tediId)) &&
 		deliveryReady &&
 		cron &&
 		runsAt &&
@@ -247,6 +269,7 @@ export function AddSkillScheduleDialog({
 							onValueChange={(next) => {
 								if (!next) return;
 								setMode(next);
+								setTediId("");
 								changeDelivery(null);
 							}}
 						/>
@@ -272,53 +295,49 @@ export function AddSkillScheduleDialog({
 									onChange={(event) => setInstructions(event.target.value)}
 								/>
 							</Label>
-							<KumoSelect<string>
-								label="Tedi that runs the report"
-								value={tediId || null}
-								items={(tedis.data?.data ?? []).map((tedi) => ({
-									value: tedi.id,
-									label: tedi.displayName ?? tedi.name,
-								}))}
-								loading={tedis.isFetching}
-								disabled={reportLocked}
-								onValueChange={(next) => {
-									setTediId(next ?? "");
-									changeDelivery(null);
-								}}
-							/>
-							{tedis.isError ? (
-								<Text role="label" tone="error">
-									Could not load tedis.
-								</Text>
-							) : null}
 						</>
 					) : !skill ? (
 						<>
 							<Input
 								label="Find a skill"
 								value={search}
+								maxLength={120}
 								onChange={(event) => setSearch(event.target.value)}
 								disabled={saving}
 							/>
 							<KumoSelect<string>
 								label="Skill"
 								value={selectedId || null}
-								items={(catalog.data?.entries ?? [])
-									.filter(
-										(entry) =>
-											entry.tediId &&
-											entry.lifecycleState !== "draft" &&
-											entry.lifecycleState !== "stale",
-									)
-									.map((entry) => ({ value: entry.id, label: entry.title }))}
+								items={catalogEntries.map((entry) => ({
+									value: entry.id,
+									label: entry.title,
+								}))}
 								placeholder="Choose an active skill"
 								loading={catalog.isFetching}
 								disabled={saving}
 								onValueChange={(value) => {
 									setSelectedId(value ?? "");
+									setTediId("");
 									changeDelivery(null);
 								}}
 							/>
+							{catalog.hasNextPage ? (
+								<Button
+									type="button"
+									variant="outline"
+									disabled={saving || catalog.isFetching}
+									onClick={() => void catalog.fetchNextPage()}
+								>
+									Load more skills
+								</Button>
+							) : null}
+							{catalog.isSuccess && !catalogEntries.length ? (
+								<Text role="label" tone="secondary">
+									{search.trim()
+										? "No matching skills. Try a different name."
+										: "No active skills yet. Turn on a skill in Skills, then come back."}
+								</Text>
+							) : null}
 							{catalog.isError || skillDetails.isError || schedules.isError ? (
 								<Text role="label" tone="error">
 									Could not check the skills or their schedules. Reopen the form
@@ -332,12 +351,62 @@ export function AddSkillScheduleDialog({
 										Open its settings
 									</Link>
 								</Text>
-							) : blocker ? (
+							) : null}
+						</>
+					) : null}
+					{!existing && blocker ? (
+						<Text role="label" tone="secondary">
+							{blocker}
+						</Text>
+					) : null}
+					{choosingTedi ? (
+						<>
+							<KumoSelect<string>
+								label="Tedi"
+								value={tediId || null}
+								items={activeTedis.map((tedi) => ({
+									value: tedi.id,
+									label: tedi.displayName ?? tedi.name,
+								}))}
+								placeholder="Choose an active tedi"
+								loading={tedis.isFetching}
+								disabled={writing ? reportLocked : saving}
+								onValueChange={(next) => {
+									setTediId(next ?? "");
+									changeDelivery(null);
+								}}
+							/>
+							{tedis.isError ? (
+								<Text role="label" tone="error">
+									Could not load tedis. Reopen the form to try again.
+								</Text>
+							) : tedis.isSuccess && !activeTedis.length ? (
 								<Text role="label" tone="secondary">
-									{blocker}
+									Add or resume a tedi in Team, then choose it here.
+								</Text>
+							) : !writing ? (
+								<Text role="label" tone="secondary">
+									The tedi you choose will be assigned to this skill.
 								</Text>
 							) : null}
 						</>
+					) : selected?.tediId && !existing ? (
+						<Text role="label">
+							Tedi:{" "}
+							{assignedTedi?.displayName ??
+								assignedTedi?.name ??
+								"The skill’s assigned tedi"}
+						</Text>
+					) : null}
+					{!writing &&
+					selected &&
+					!existing &&
+					!blocker &&
+					!selected.files?.[WORKFLOW_SOURCE_PATH] ? (
+						<Text role="label" tone="secondary">
+							The tedi follows the written instructions and saves its answer
+							with the run. It can only use the text and run inputs.
+						</Text>
 					) : null}
 					<KumoSelect<string>
 						label="Days"

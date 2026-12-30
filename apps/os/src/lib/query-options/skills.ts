@@ -40,7 +40,7 @@ export const skillCatalogPagesQueryOptions = (
 	limit: number,
 	filter?: Pick<
 		ClientInput<typeof osApi.skills.listByOrg>,
-		"excludeArchived" | "excludeImprovements"
+		"excludeArchived" | "excludeDrafts" | "excludeImprovements" | "query"
 	>,
 ) =>
 	osQuery.skills.listByOrg.infiniteOptions({

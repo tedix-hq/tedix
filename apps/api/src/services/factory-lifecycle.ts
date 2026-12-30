@@ -70,13 +70,23 @@ export function addSkillSchedule(
 	content: string,
 	cron: string,
 	runsAt?: WorkspaceSkillRunsAt,
+	followInstructions = false,
 ): string {
-	const match = FRONTMATTER.exec(content);
-	if (!match) throw new Error("the skill has no frontmatter");
+	const body =
+		content.startsWith("---\n") || content.startsWith("---\r\n")
+			? content
+			: `---\ncapabilities: {}\n---\n${content}`;
+	const match = FRONTMATTER.exec(body);
+	if (!match)
+		throw new Error("complete the skill's frontmatter before scheduling it");
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length) throw new Error("the skill's frontmatter is invalid");
 	doc.setIn(["capabilities", "schedule", "cron"], cron);
 	doc.deleteIn(["capabilities", "schedule", "enabled"]);
+	if (followInstructions) {
+		doc.setIn(["capabilities", "schedule", "executionKind"], "inference");
+		doc.setIn(["capabilities", "schedule", "followInstructions"], true);
+	}
 	if (runsAt !== undefined) doc.set("runsAt", runsAt);
-	return replaceFrontmatter(content, match, doc);
+	return replaceFrontmatter(body, match, doc);
 }

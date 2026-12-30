@@ -6,6 +6,7 @@ import type {
 	WorkspaceTeamResult,
 } from "@tedix/api-contract/schemas/workspace-team";
 import { WorkspaceTeamInputSchema } from "@tedix/api-contract/schemas/workspace-team";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
@@ -326,9 +327,18 @@ async function read(
 				{ runId: input.runId },
 				rpc,
 			);
+			const summary = isRecord(run.result) ? run.result.summary : run.result;
 			return {
 				id: run.id,
 				skillId: run.skillId,
+				...(typeof summary === "string"
+					? {
+							answer: wrapUntrustedInput(
+								summary.slice(0, 8_000),
+								"skill_run_answer",
+							),
+						}
+					: {}),
 				tediId: run.tediId,
 				status: run.status,
 				error: run.error
@@ -748,12 +758,14 @@ async function changeAccess(
 		}
 		case "setSkillSchedule": {
 			await namedSkill(input.skillId, input.skillTitle);
+			if (input.tedi) await namedTedi(input.tedi.id, input.tedi.name);
 			return call(
 				(await routers.skills()).updateSchedule,
 				{
 					id: input.skillId,
 					cron: input.cron,
 					enabled: true,
+					...(input.tedi ? { tediId: input.tedi.id } : {}),
 					...(input.runsAt ? { runsAt: input.runsAt } : {}),
 				},
 				rpc,

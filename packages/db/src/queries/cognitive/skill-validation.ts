@@ -1,3 +1,4 @@
+import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { skillScheduleFiresDaily } from "@tedix/api-contract/utils/cron-schedule";
 import { eq } from "drizzle-orm";
@@ -284,7 +285,22 @@ export async function validateSkillInput(
 		});
 	}
 	if (scheduleCheck.schedule) {
-		if (
+		if (scheduleCheck.schedule.followInstructions) {
+			if (input.files?.["scripts/workflow.ts"] !== undefined) {
+				errors.push({
+					code: "SKILL_SCHEDULE_INVALID",
+					message: "Remove the instructions schedule before adding a workflow.",
+					path: "capabilities.schedule.followInstructions",
+				});
+			} else if (!skillInstructionBody(content)) {
+				errors.push({
+					code: "SKILL_SCHEDULE_INVALID",
+					message:
+						"Write instructions for the tedi before scheduling this skill.",
+					path: "content",
+				});
+			}
+		} else if (
 			scheduleCheck.schedule.executionKind === "inference" &&
 			hasWorkflowEligibility(input.files?.["scripts/workflow.ts"] ?? "") ===
 				false

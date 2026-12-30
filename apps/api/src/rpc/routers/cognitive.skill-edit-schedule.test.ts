@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
@@ -19,6 +20,7 @@ import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
+import { admitScheduledRun } from "../../services/skill-schedule-admission";
 import type { BaseContext } from "../orpc";
 import { userContext, apiKeyContext } from "../test-context";
 
@@ -504,8 +506,8 @@ async function useStoredSkill(scheduleEnabled = true) {
 	await h.core.engine.exec(`
 		INSERT INTO policy_packs (id, organization_id, name, slug, scope, target, status, version, published_at, published_by, definition)
 		VALUES ('policy-1', 'org-1', 'Policy', 'policy', 'organization', 'shared', 'active', 1, '2026-01-01T00:00:00Z', 'operator', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
-		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug, status)
-		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner', 'active');
+		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug, status, scope)
+		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner', 'active', 'organization');
 	`);
 	await h.core.pg
 		.insert(skillEntries)
@@ -537,6 +539,98 @@ async function useStoredSkill(scheduleEnabled = true) {
 		schedule: () => reads.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
 	};
 }
+
+it("schedules a newly activated instructions skill on Mondays and returns its tedi's answer", async () => {
+	const { h, client, entry } = await useStoredSkill();
+	const instructions = 'Return the words "Monday is ready".';
+	const { entry: draft } = await client.record({
+		title: "Monday answer",
+		description: instructions,
+		content: `---\nname: monday-answer\ndescription: ${JSON.stringify(instructions)}\n---\n\n${instructions}\n`,
+		lifecycleState: "draft",
+	});
+	await client.improve({ id: draft.id, lifecycleState: "active", force: true });
+	const runsAt = { timeZone: "Europe/Berlin", times: ["09:00"], days: [1] };
+	await expect(
+		client.updateSchedule({
+			id: draft.id,
+			tediId: OWNER,
+			cron: "0 8 * * 1",
+			runsAt,
+			createOnly: true,
+		}),
+	).resolves.toMatchObject({ scheduleEnabled: true, runsAt });
+	expect(await entry(draft.id)).toMatchObject({ tediId: OWNER, files: null });
+	const { schedules } = await client.listWorkflowSchedules({
+		skillId: draft.id,
+	});
+	expect(schedules[0]).toMatchObject({ tediId: OWNER, runsAt });
+	const ask = vi.fn(async () => ({ text: "Monday is ready" }));
+	const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+		const dispatch = JSON.parse(String(init.body));
+		expect(dispatch).toMatchObject({
+			skillId: draft.id,
+			tediId: OWNER,
+			capabilityManifest: {
+				network: false,
+				mcp: {},
+				reason: { enabled: true, maxCalls: 1 },
+				schedule: { executionKind: "inference", followInstructions: true },
+			},
+		});
+		const workflow = runInNewContext(
+			dispatch.workflowSource.replace(
+				"export default",
+				"globalThis.workflow =",
+			) + "\nworkflow;",
+		);
+		expect(await workflow.eligibility()).toMatchObject({ status: "eligible" });
+		expect(
+			await workflow.run(
+				{ payload: dispatch.params },
+				{ do: (_name: string, _options: unknown, run: () => unknown) => run() },
+				{ REASON: { ask } },
+			),
+		).toMatchObject({
+			summary: "Monday is ready",
+			backgroundOutcome: { classification: "observation" },
+		});
+		const runId =
+			dispatch.createdBy === "schedule" ? "monday-timer" : "monday-run";
+		return Response.json({
+			runId,
+			workflowInstanceId: runId,
+			status: "queued",
+		});
+	});
+	const env = {
+		...h.context.env,
+		SKILL_RUNTIME: { fetch } as unknown as Fetcher,
+	};
+	const runClient = skillsClient({ ...h.context, env });
+	await expect(
+		runClient.runWorkflow({
+			skillId: draft.id,
+			tediId: OWNER,
+			params: {},
+			idempotencyKey: "run-now",
+			confirmDestructive: false,
+		}),
+	).resolves.toMatchObject({ runId: "monday-run" });
+	const schedule = await mocks.getSkillSchedule(h.context.db, draft.id, ORG_ID);
+	await expect(
+		admitScheduledRun(env, h.context.db, schedule, {
+			observedAt: schedule.nextFireAt,
+			scheduledTime: Date.parse(schedule.nextFireAt),
+			idempotencyKey: "timer",
+			budgetProbe: async () => ({ exhausted: false }),
+		}),
+	).resolves.toMatchObject({ status: "dispatched", runId: "monday-timer" });
+	expect(ask.mock.calls).toEqual([
+		[expect.objectContaining({ prompt: instructions })],
+		[expect.objectContaining({ prompt: instructions })],
+	]);
+});
 
 it("edits instructions and offers a changed scheduled bundle as another version of the same skill", async () => {
 	const { client, entry, schedule } = await useStoredSkill();

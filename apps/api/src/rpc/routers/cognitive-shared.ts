@@ -8,7 +8,10 @@ import { implement } from "@orpc/server";
 import { knowledgeContract } from "@tedix/api-contract/contracts/cognitive-knowledge";
 import { muscleContract } from "@tedix/api-contract/contracts/cognitive-muscle";
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
-import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
+import {
+	type SkillSchedulePolicy,
+	validateSkillSchedulePolicy,
+} from "@tedix/api-contract/utils/skill-schedule";
 import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle-rules";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { readRunsAt } from "../../services/workspace-schedules";
@@ -107,19 +110,13 @@ export function skillProposalApplyAuthority(
 }
 
 /** Canonical string for a schedule policy so edits compare structurally. */
-function canonicalSchedulePolicy(
-	policy: {
-		cron: string;
-		params: Record<string, unknown>;
-		enabled: boolean;
-	} | null,
-): string {
+function canonicalSchedulePolicy(policy: SkillSchedulePolicy | null): string {
 	if (!policy) return "null";
 	const params = Object.entries(policy.params ?? {})
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v) ?? "undefined"}`)
 		.join(",");
-	return `{cron:${JSON.stringify(policy.cron)},enabled:${policy.enabled},params:{${params}}}`;
+	return `{cron:${JSON.stringify(policy.cron)},enabled:${policy.enabled},executionKind:${policy.executionKind},followInstructions:${policy.followInstructions === true},params:{${params}}}`;
 }
 
 /**

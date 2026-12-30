@@ -6,7 +6,7 @@ import {
 	personalAccessLevel,
 	reviewedPersonalAccountName,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { resolveSkillWorkflowExecution } from "../../services/skill-workflow-execution";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
@@ -78,8 +78,8 @@ export const runNow = authorOs.schedules.runNow.handler(
 				ErrorCodes.NOT_FOUND,
 				"This Workspace does not run that skill",
 			);
-		const files = skill.files as Record<string, string> | null;
-		const workflowSource = files?.["scripts/workflow.ts"];
+		const { skillDoc, capabilityManifest, workflowSource } =
+			resolveSkillWorkflowExecution(skill);
 		if (!workflowSource)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -136,7 +136,6 @@ export const runNow = authorOs.schedules.runNow.handler(
 					resourceAccessEnvelope: envelope,
 				})
 			: undefined;
-		const skillDoc = skill.content ?? "";
 		// Without params this is the schedule's run, early: the workflow gets
 		// exactly what its scheduled fire would, so a skill that rejects unknown
 		// inputs still runs. A card action's params get the Workspace and tedi.
@@ -158,7 +157,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 				params,
 				workflowSource,
 				skillDoc,
-				capabilityManifest: parseCapabilityManifest(skillDoc),
+				capabilityManifest,
 				...(resourceAccessEnvelope ? { resourceAccessEnvelope } : {}),
 			},
 		);

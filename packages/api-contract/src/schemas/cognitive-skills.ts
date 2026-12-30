@@ -330,6 +330,13 @@ export const SkillScheduleUpdateInputSchema = z
 				"New five-field UTC cron for capabilities.schedule.cron; omit to keep the current cadence",
 			),
 		runsAt: WorkspaceSkillRunsAtSchema.optional(),
+		tediId: z
+			.string()
+			.min(1)
+			.optional()
+			.describe(
+				"Active tedi to assign when adding the first schedule to a skill that has no owning tedi",
+			),
 		reportDelivery: SkillReportDeliverySchema.nullable().optional(),
 		createOnly: z.boolean().optional(),
 		activateDraft: z.boolean().optional(),

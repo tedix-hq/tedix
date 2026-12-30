@@ -252,6 +252,7 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 		action: action("setSkillSchedule"),
 		skillId: id,
 		skillTitle: name,
+		tedi: z.strictObject({ id, name }).optional(),
 		/** Five fields, UTC. */
 		cron: z.string().trim().min(1).max(200),
 		runsAt: WorkspaceSkillRunsAtSchema.optional(),

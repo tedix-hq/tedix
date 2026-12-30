@@ -1,4 +1,4 @@
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { resolveSkillWorkflowExecution } from "./skill-workflow-execution";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import type { DbClient } from "@tedix/db/client";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
@@ -200,16 +200,17 @@ export async function admitScheduledRun(
 			budget: { admissionClass: budgetClass, reason, resetAt },
 		};
 	}
-	const files = skill.files as Record<string, string> | null;
-	const workflowSource = files?.["scripts/workflow.ts"];
+	const {
+		skillDoc,
+		capabilityManifest: manifest,
+		workflowSource,
+	} = resolveSkillWorkflowExecution(skill);
 	if (!workflowSource) {
 		throw new PermanentScheduleAdmissionError(
 			"SKILL_NOT_EXECUTABLE: missing scripts/workflow.ts",
 			runsAt,
 		);
 	}
-	const skillDoc = skill.content ?? "";
-	const manifest = parseCapabilityManifest(skillDoc);
 	if (
 		!manifest.schedule ||
 		manifest.schedule.cron !== schedule.cron ||

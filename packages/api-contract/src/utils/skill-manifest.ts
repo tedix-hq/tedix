@@ -233,6 +233,7 @@ function readPinnedSchedule(value: unknown): SkillSchedulePolicy | null {
 		enabled: value.enabled,
 		executionKind:
 			value.executionKind === "inference" ? "inference" : "deterministic",
+		...(value.followInstructions === true ? { followInstructions: true } : {}),
 	};
 }
 
@@ -329,6 +330,14 @@ export function parseCapabilityManifest(source: string): CapabilityManifest {
 	const caps = parseSkillFrontmatter(source)?.capabilities;
 	if (!caps || typeof caps !== "object") return cloneEmptyManifest();
 
+	const schedule = readSkillSchedulePolicy(source);
+	if (schedule?.followInstructions) {
+		return {
+			...cloneEmptyManifest(),
+			schedule,
+			reason: { enabled: true, maxCalls: 1 },
+		};
+	}
 	const capsObj = caps as Record<string, unknown>;
 	const mcpRaw = capsObj.mcp;
 	const mcp: Record<string, string[]> = {};
@@ -387,7 +396,7 @@ export function parseCapabilityManifest(source: string): CapabilityManifest {
 		rationale: { mode: rationaleMode },
 		expectedAnnotations,
 		grounding: validateGroundingPolicy(capsObj.grounding).policy,
-		schedule: readSkillSchedulePolicy(source),
+		schedule,
 		reliability: validateWorkflowReliabilityPolicy(capsObj.reliability).policy,
 		reason: readReasonPolicy(capsObj.reason),
 	};

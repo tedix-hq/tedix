@@ -15,6 +15,8 @@
  * signed-in owner or admin only.
  */
 import { createRouterClient } from "@orpc/server";
+import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
+import { workspaceGuestTediAccess } from "@tedix/db/queries/os-workspace-access/tedi";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { deleteSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
@@ -111,6 +113,8 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 		if (!skill) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
 		const before = await getSkillSchedule(context.db, skill.id, orgId);
 		const cron = input.cron?.trim();
+		const followInstructions =
+			skill.files?.["scripts/workflow.ts"] === undefined;
 		const activateDraft =
 			input.activateDraft === true && skill.lifecycleState === "draft";
 		if (before && (input.createOnly || input.activateDraft))
@@ -142,21 +146,55 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 						"Setting up a skill schedule",
 					)
 				: undefined;
+		const tediId = skill.tediId ?? input.tediId;
+		if (
+			input.tediId &&
+			(before || (skill.tediId && skill.tediId !== input.tediId))
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This skill already has a tedi. Use the assigned tedi, or move the skill first from its settings.",
+			);
 		if (!before) {
 			if (
-				(skill.lifecycleState === "draft" && !activateDraft) ||
-				skill.lifecycleState === "stale" ||
-				skill.lifecycleState === "archived"
+				!activateDraft &&
+				!["active", "proven", "crystallized"].includes(
+					skill.lifecycleState ?? "",
+				)
 			)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
 					"Turn the skill on before you add a schedule.",
 					{ code: "SKILL_NOT_ACTIVE", skillId: skill.id },
 				);
-			if (!skill.files?.["scripts/workflow.ts"])
+			if (skill.tags?.includes("workflow-improvement"))
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"This skill needs an executable workflow before it can run on a schedule.",
+					"Schedule the original skill from its settings. This copy is a proposed improvement.",
+				);
+			if (followInstructions && !skillInstructionBody(skill.content ?? ""))
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Add instructions to the skill, then set up the schedule.",
+				);
+			if (!tediId)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an active tedi to run this skill.",
+				);
+			if (
+				!skill.tediId &&
+				scheduler &&
+				(await workspaceGuestTediAccess(
+					context.db,
+					orgId,
+					{ actorId: scheduler, actorKind: "user" },
+					tediId,
+				)) !== "allowed"
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an active organization tedi or one of your own active tedis.",
 				);
 		}
 		let delivery: BaseContext["skillReportDelivery"];
@@ -169,7 +207,7 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 					? await authorizeSkillReportDelivery(
 							context,
 							orgId,
-							skill.tediId,
+							tediId ?? null,
 							scheduler,
 							input.reportDelivery,
 						)
@@ -236,7 +274,12 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 			if (before && (cronChanged || slotsChanged)) {
 				content = setFactoryScheduleCadence(content, cron, localized);
 			} else if (!before && cron !== undefined) {
-				content = addSkillSchedule(content, cron, localized);
+				content = addSkillSchedule(
+					content,
+					cron,
+					localized,
+					followInstructions,
+				);
 			}
 		} catch (error) {
 			throw createError(
@@ -261,7 +304,9 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 		);
 		await client.improve({
 			id: skill.id,
+			expectedRevision: skill.revision,
 			content,
+			...(!skill.tediId && tediId ? { tediId } : {}),
 			...(activateDraft ? { lifecycleState: "active", force: true } : {}),
 			revisionReasoning: `Update the schedule of ${skill.slug}; changed ${changes.join(", ")}.`,
 		});
