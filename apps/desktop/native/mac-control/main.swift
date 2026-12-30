@@ -694,8 +694,17 @@ if r.background == true {
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
                 guard emptyWritableField(), cancelled == 0,
-                      AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, r.text as CFString) == .success,
-                      read(node, kAXValueAttribute) as? String == r.text else { fail("Could not verify text") }
+                      AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, r.text as CFString) == .success
+                else { fail("Could not verify text") }
+                // Chromium can acknowledge the write before its accessibility tree updates.
+                // Only wait on the original empty value. Never send the text again.
+                let deadline = ProcessInfo.processInfo.systemUptime + 0.2
+                while cancelled == 0, let value = read(node, kAXValueAttribute) as? String {
+                    if value == r.text { exit(0) }
+                    guard value.isEmpty, ProcessInfo.processInfo.systemUptime < deadline else { break }
+                    usleep(10000)
+                }
+                fail("Could not verify text")
             } else if AXUIElementPerformAction(node, kAXPressAction as CFString) != .success {
                 fail("Background button changed or unavailable")
             }
