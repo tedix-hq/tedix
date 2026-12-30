@@ -5,6 +5,7 @@ import {
 	getDescopeMcpServerClientSecret,
 	type McpServerClientCreateParams,
 	type McpServerClientRecord,
+	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
 } from "@tedix/auth/aih-client";
 import type { AihEnv } from "@tedix/auth/aih-config";
@@ -77,19 +78,61 @@ export interface TediAihClientAccessValidationResult {
 	reason?: string;
 }
 
+/**
+ * Give an existing client the wanted scopes without replacing it, so its ID and
+ * secret stay valid. Descope's update sometimes answers 500 on a scope change,
+ * whether or not it applied, so the client read back decides. A second wrong
+ * answer throws: it never falls back to deleting the client.
+ */
+async function updateClientInPlace(
+	env: AihEnv,
+	client: McpServerClientCreateParams,
+	existing: McpServerClientRecord,
+) {
+	const clientId = getClientId(existing);
+	if (!clientId) {
+		throw new Error(
+			`AIH client ${existing.id} for ${client.name} is missing clientId`,
+		);
+	}
+	let cause: unknown;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		cause = undefined;
+		try {
+			await updateDescopeMcpServerClient(env, { id: existing.id, ...client });
+		} catch (error) {
+			cause = error;
+		}
+		const current = (
+			await searchDescopeMcpServerClients(env, {
+				mcpServerId: client.mcpServerId,
+				name: client.name,
+			})
+		).find(({ id }) => id === existing.id);
+		if (
+			current &&
+			getClientId(current) === clientId &&
+			scopesEqual(current.scopes, client.scopes)
+		)
+			return clientId;
+	}
+	throw new Error(
+		`AIH client ${existing.id} for ${client.name} does not have the wanted scopes after its update; it was not replaced`,
+		{ cause },
+	);
+}
+
 async function syncDescopeClient(
 	env: AihEnv,
 	client: McpServerClientCreateParams,
 	existing: McpServerClientRecord | undefined,
 ) {
-	if (existing && scopesEqual(existing.scopes, client.scopes)) {
-		await updateDescopeMcpServerClient(env, { id: existing.id, ...client });
-		const clientId = getClientId(existing);
-		if (!clientId) {
-			throw new Error(
-				`AIH client ${existing.id} for ${client.name} is missing clientId`,
-			);
-		}
+	if (
+		existing &&
+		diffScopes({ expected: client.scopes ?? [], actual: existing.scopes ?? [] })
+			.extraScopes.length === 0
+	) {
+		const clientId = await updateClientInPlace(env, client, existing);
 		const clientSecret = await getDescopeMcpServerClientSecret(env, {
 			id: existing.id,
 			mcpServerId: client.mcpServerId,

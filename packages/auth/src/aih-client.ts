@@ -138,11 +138,9 @@ export async function createDescopeMcpServerClient(
  * full mutable client payload, so callers pass the current id plus target fields.
  *
  * Known flakiness: `/v1/mgmt/mcp/server/client/update` has returned intermittent
- * 500s on scope changes. For a SCOPE change, prefer delete + recreate (as
- * `tedi-aih-client-sync.ts` does) — but note that path ROTATES the client secret,
- * so it is only safe when the caller re-persists the new credentials. For
- * metadata-only edits (tags, name) that must keep the existing secret, use this
- * update in place and let the caller handle a transient 500 via retry.
+ * 500s on scope changes. `tedi-aih-client-sync.ts` therefore reads the client
+ * back after adding scopes, and deletes and recreates it only to remove scopes,
+ * which ROTATES the secret and needs the new credentials stored again.
  */
 export async function updateDescopeMcpServerClient(
 	env: AihEnv,
