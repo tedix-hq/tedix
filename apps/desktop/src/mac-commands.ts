@@ -147,7 +147,7 @@ function openApp(said: string, apps: readonly string[]) {
  * planning. Never use a prefix to authorize or execute an action. */
 export function pendingMacCommand(text: string) {
 	const said = spoken(text);
-	if (!said || wantsNewTab(text) || requestedWindow(text)) return true;
+	if (!said || tabCommand(text) || requestedWindow(text)) return true;
 	if (/^(?:hey|ok|okay),?(?: te[a-z]*)?$/.test(said)) return true;
 	// Early transcripts can repeat syllables even for a known app name.
 	if (/^(?:open|launch|start|öffne|starte)(?: [^ ]+){0,2}$/u.test(said))
@@ -169,11 +169,26 @@ export function pendingMacCommand(text: string) {
 	);
 }
 
-export function wantsNewTab(text: string) {
+export function tabCommand(text: string) {
 	const said = spoken(text);
-	return /^(?:(?:open|create) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/.test(
-		said,
-	);
+	if (
+		/^(?:(?:open|create) (?:a )?new tab|new tab|(?:öffne (?:einen )?)?neuen tab|neuer tab)$/.test(
+			said,
+		)
+	)
+		return act("open a new tab", "press", "cmd+t");
+	if (
+		/^(?:(?:(?:go|switch) to (?:the )?)?next tab|nächster tab|(?:wechsle |wechsel )?zum nächsten tab)$/.test(
+			said,
+		)
+	)
+		return act("next tab", "press", "ctrl+tab");
+	if (
+		/^(?:(?:(?:go|switch) to (?:the )?)?previous tab|vorheriger tab|(?:wechsle |wechsel )?zum vorherigen tab)$/.test(
+			said,
+		)
+	)
+		return act("previous tab", "press", "ctrl+shift+tab");
 }
 
 /** "Click the Notes window" means focus only. Never match a control inside it. */
@@ -213,9 +228,10 @@ export function macCommand(
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
-	if (wantsNewTab(text))
+	const tab = tabCommand(text);
+	if (tab)
 		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"
-			? act("open a new tab", "press", "cmd+t")
+			? tab
 			: undefined;
 	if (BACK.test(said))
 		return bundle && HAS_BACK.has(bundle)

@@ -60,6 +60,23 @@ describe("short spoken Mac commands", () => {
 		).toBeUndefined();
 		expect(requestedWindow("click on the R2 window and run")).toBeUndefined();
 	});
+	test("tab navigation uses only the current browser and a complete request", () => {
+		for (const [words, keys] of [
+			["Switch to the next tab", "ctrl+tab"],
+			["Previous tab, please.", "ctrl+shift+tab"],
+			["Zum nächsten Tab", "ctrl+tab"],
+			["Wechsle zum vorherigen Tab", "ctrl+shift+tab"],
+		] as const) {
+			expect(macCommand(words, safari)).toMatchObject({
+				action: { action: "press", text: keys },
+			});
+			expect(
+				name(words, { ...safari, bundle: "com.apple.finder" }),
+			).toBeUndefined();
+			expect(name(words, { ...safari, bundle: "" })).toBeUndefined();
+		}
+		expect(name("Next tab and send")).toBeUndefined();
+	});
 	test("whole English and German sentences are known", () => {
 		const said: Array<[string, string]> = [
 			["Scroll down.", "scroll down"],

@@ -26,7 +26,7 @@ import {
 	macCommands,
 	requestedWindow,
 	focusTarget,
-	wantsNewTab,
+	tabCommand,
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
@@ -865,7 +865,7 @@ export function createMacAssist(
 				!connected ||
 				typeof step?.task !== "string" ||
 				handoffRequest(step.task, JOB_AGENTS) ||
-				wantsNewTab(step.task) ||
+				tabCommand(step.task) ||
 				requestedWindow(step.task) ||
 				macCommand(step.task, { apps: await apps }) ||
 				signal.aborted
@@ -1038,7 +1038,11 @@ export function createMacAssist(
 			if (heard?.do === "nothing") return { message: "done: Already done." };
 			const local = heard?.do === "run" ? heard.command : undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
+			const localTab =
+				local?.action.action === "press" &&
+				["cmd+t", "ctrl+tab", "ctrl+shift+tab"].includes(local.action.text);
 			const requested =
+				!localTab &&
 				first &&
 				!selected &&
 				!background &&
@@ -1107,9 +1111,7 @@ export function createMacAssist(
 				: local
 					? {
 							action: parseAction(local.action),
-							routineEdit:
-								local.action.action === "scroll" ||
-								local.action.text === "cmd+t",
+							routineEdit: local.action.action === "scroll" || localTab,
 							message: "Unsupported command.",
 						}
 					: (noteStep ??
@@ -1270,7 +1272,7 @@ export function createMacAssist(
 				eligible(bundle) &&
 				(action.action === "type" ||
 					!usesKeys(action) ||
-					((local?.action.text === "cmd+t" ||
+					((localTab ||
 						(noteStep &&
 							action.text === "cmd+n" &&
 							bundle === "com.apple.Notes" &&
