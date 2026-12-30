@@ -255,6 +255,11 @@ export const runtimeSubmissions = pgTable(
 			t.organizationId,
 			t.createdAt,
 		),
+		index("idx_runtime_submissions_org_source_created").on(
+			t.organizationId,
+			t.sourceKind,
+			t.createdAt,
+		),
 		index("idx_runtime_submissions_subject").on(
 			t.organizationId,
 			t.subjectKind,
@@ -534,7 +539,7 @@ export const tediArtifacts = pgTable(
 			),
 	},
 	(t) => [
-		index("idx_tedi_artifacts_org").on(t.organizationId),
+		index("idx_tedi_artifacts_org").on(t.organizationId, t.sizeBytes),
 		index("idx_tedi_artifacts_tedi_created").on(t.tediId, t.createdAt),
 		index("idx_tedi_artifacts_conversation").on(t.tediId, t.conversationId),
 		index("idx_tedi_artifacts_run").on(t.tediId, t.runId),

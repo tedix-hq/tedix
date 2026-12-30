@@ -241,6 +241,7 @@ export const skillRunArtifacts = pgTable(
 	},
 	(t) => [
 		uniqueIndex("uniq_skill_run_artifacts_path").on(t.runId, t.path),
+		index("idx_skill_run_artifacts_run_size").on(t.runId, t.sizeBytes),
 		index("idx_skill_run_artifacts_created").on(t.createdAt),
 		foreignKey({
 			name: "skill_run_artifacts_run_id_skill_runs_id_fk",
@@ -374,6 +375,7 @@ export const skillRuns = pgTable(
 			t.runtimeEnvironment,
 		),
 		index("idx_skill_runs_org_status").on(t.organizationId, t.status),
+		index("idx_skill_runs_org_id").on(t.organizationId, t.id),
 		index("idx_skill_runs_skill").on(t.skillId),
 		index("idx_skill_runs_tedi_started").on(t.tediId, t.startedAt),
 		index("idx_skill_runs_reconcile").on(

@@ -1,0 +1,217 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "ffa108e3-4d60-43e4-9772-dcd3bd503505",
+	"prevIds": ["78e2fb8e-9627-4803-9580-586eb2feb857"],
+	"footprints": [
+		{
+			"statementType": "recreate_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_artifacts",
+				"idx_tedi_artifacts_org"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_artifacts_org",
+				"n|idx|public.idx_tedi_artifacts_org",
+				"e|idx|public.idx_tedi_artifacts_org",
+				"n|rel|public.idx_tedi_artifacts_org"
+			],
+			"reads": [
+				"n|tbl|public.tedi_artifacts",
+				"n|sch|public",
+				"n|col|public.tedi_artifacts.organization_id",
+				"n|col|public.tedi_artifacts.size_bytes"
+			],
+			"sharedWrites": [],
+			"sqlHash": "b8d986cb588b1732"
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"skill_run_artifacts",
+				"idx_skill_run_artifacts_run_size"
+			],
+			"writes": [
+				"s|idx|public.idx_skill_run_artifacts_run_size",
+				"n|idx|public.idx_skill_run_artifacts_run_size",
+				"e|idx|public.idx_skill_run_artifacts_run_size",
+				"n|rel|public.idx_skill_run_artifacts_run_size"
+			],
+			"reads": [
+				"n|tbl|public.skill_run_artifacts",
+				"n|sch|public",
+				"n|col|public.skill_run_artifacts.run_id",
+				"n|col|public.skill_run_artifacts.size_bytes"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"skill_runs",
+				"idx_skill_runs_org_id"
+			],
+			"writes": [
+				"s|idx|public.idx_skill_runs_org_id",
+				"n|idx|public.idx_skill_runs_org_id",
+				"e|idx|public.idx_skill_runs_org_id",
+				"n|rel|public.idx_skill_runs_org_id"
+			],
+			"reads": [
+				"n|tbl|public.skill_runs",
+				"n|sch|public",
+				"n|col|public.skill_runs.organization_id",
+				"n|col|public.skill_runs.id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"runtime_submissions",
+				"idx_runtime_submissions_org_source_created"
+			],
+			"writes": [
+				"s|idx|public.idx_runtime_submissions_org_source_created",
+				"n|idx|public.idx_runtime_submissions_org_source_created",
+				"e|idx|public.idx_runtime_submissions_org_source_created",
+				"n|rel|public.idx_runtime_submissions_org_source_created"
+			],
+			"reads": [
+				"n|tbl|public.runtime_submissions",
+				"n|sch|public",
+				"n|col|public.runtime_submissions.organization_id",
+				"n|col|public.runtime_submissions.source_kind",
+				"n|col|public.runtime_submissions.created_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_run_artifacts",
+				"name": "idx_skill_run_artifacts_run_size",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "run_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "size_bytes",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_runs",
+				"name": "idx_skill_runs_org_id",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "runtime_submissions",
+				"name": "idx_runtime_submissions_org_source_created",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "source_kind",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "indexes\u0000[\"public\",\"idx_tedi_artifacts_org\"]",
+			"set": {
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "size_bytes",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				]
+			}
+		}
+	]
+}
