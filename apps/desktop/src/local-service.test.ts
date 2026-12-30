@@ -31,6 +31,13 @@ const child = Object.assign(new EventEmitter(), {
 	stderr: new PassThrough(),
 });
 const readyMarker = "Tedix OS: http://localhost:3030\n";
+const spawnLocal = mock((_file: string, _args: string[]) => {
+	queueMicrotask(() => {
+		child.stderr.write("startup diagnostic\n");
+		child.stdout.write(readyMarker);
+	});
+	return child;
+});
 mock.module("node:child_process", () => ({
 	execFile: (
 		_file: string,
@@ -38,13 +45,7 @@ mock.module("node:child_process", () => ({
 		_options: unknown,
 		callback: (error: null, stdout: string, stderr: string) => void,
 	) => callback(null, "v24.0.0\n", ""),
-	spawn: () => {
-		queueMicrotask(() => {
-			child.stderr.write("startup diagnostic\n");
-			child.stdout.write(readyMarker);
-		});
-		return child;
-	},
+	spawn: spawnLocal,
 }));
 
 const openLog = createWriteStream;
@@ -65,6 +66,12 @@ test("local startup logs end at readiness and quit waits for the launcher to clo
 	await writeFile(join(runtime, "source-sha"), "a".repeat(40));
 
 	await startBundledLocal(() => {});
+	expect(spawnLocal.mock.calls[0]?.[1]).toEqual([
+		"scripts/run-local.ts",
+		"--desktop",
+		"--no-install",
+		"--verbose",
+	]);
 	child.stdout.write("runtime stdout\n");
 	child.stderr.write("runtime stderr\n");
 	expect(child.stdout.readableFlowing).toBe(true);

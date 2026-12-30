@@ -29,6 +29,7 @@ import {
 	APP_WORKSPACE,
 	OPPORTUNITIES_SHEET,
 	ORG,
+	REVENUE_OPS,
 	WORKSPACE,
 } from "./local-demo-pack-ids";
 import {
@@ -53,6 +54,7 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 	const at = (ms: number) => new Date(ms).toISOString();
 	const now = at(nowMs);
 	const sql: string[] = [
+		`INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(REVENUE_OPS)}, ${q(ORG)}, 'Revenue Ops', 'A sample workspace to try Tedix with.', 'active', 'user', 'local-demo-owner', '2026-08-10T00:00:00.000Z', '2026-08-10T00:00:00.000Z') ON CONFLICT DO NOTHING;`,
 		`UPDATE organizations SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('decisionLearning', ${json({ enabled: false, focusFeed: demoFeedPolicy, timezone: "Europe/Berlin" })}::jsonb) WHERE id = ${q(ORG)} AND metadata->'decisionLearning' IS NULL;`,
 	];
 	demoPackWorkspaces.forEach((space, i) => {

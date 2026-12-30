@@ -111,22 +111,6 @@ INSERT INTO tedis (
 )
 ON CONFLICT DO NOTHING;
 
-INSERT INTO os_workspaces (
-	id, organization_id, name, description, status, created_by_kind,
-	created_by_id, created_at, updated_at
-) VALUES (
-	'00000000-0000-4000-8000-000000000007',
-	'00000000-0000-4000-8000-000000000001',
-	'Revenue Ops',
-	'A sample workspace to try Tedix with.',
-	'active',
-	'user',
-	'local-demo-owner',
-	'2026-08-10T00:00:00.000Z',
-	'2026-08-10T00:00:00.000Z'
-)
-ON CONFLICT DO NOTHING;
-
 -- Provider-neutral local entitlement. This admits an operator-supplied model
 -- only when the launcher separately enables paid inference; the
 -- default credential-free lane still has no model transport.

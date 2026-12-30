@@ -221,7 +221,7 @@ async function buildSource(runtime: string) {
 	await timed("builds", () =>
 		run(
 			process.execPath,
-			["scripts/run-local.ts", "--demo", "--no-install", "--build-only"],
+			["scripts/run-local.ts", "--desktop", "--no-install", "--build-only"],
 			runtime,
 			{ ...process.env, TEDIX_BUILD_SHA: sha.trim() },
 		),

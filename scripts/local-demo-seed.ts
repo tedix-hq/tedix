@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** Seeds the local owner, tedi and workspace `bun run-local --demo` starts with. */
+/** Seeds the local owner and tedi for the sample demo and the Mac app. */
 import { readFileSync } from "node:fs";
 import { runLocalPostgresSql } from "@tedix/db/test/local-postgres";
 import {

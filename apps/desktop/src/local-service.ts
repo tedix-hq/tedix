@@ -476,7 +476,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		join(runtime, "bin", "bun"),
 		[
 			"scripts/run-local.ts",
-			"--demo",
+			"--desktop",
 			"--no-install",
 			"--verbose",
 			...(cloudflare

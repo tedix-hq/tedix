@@ -41,6 +41,7 @@ import {
 	waitUntilReady,
 } from "./lib/local-wait";
 import { buildLocalApps, configureLocalApps } from "./lib/local-apps";
+import { removeDesktopExamples } from "./local-desktop-workspace";
 
 const LOCAL_LOOPBACK_MESSAGE =
 	"✓ Every server answers on this machine only (loopback).";
@@ -75,6 +76,7 @@ export interface RunLocalOptions {
 	aiRouting: "auto" | "direct" | "gateway" | null;
 	restartSmoke: boolean;
 	demo: boolean;
+	desktop: boolean;
 	verbose: boolean;
 	localModel?: { baseUrl: string; ids: string[] };
 }
@@ -89,6 +91,7 @@ export function parseRunLocalOptions(
 		"--inference",
 		"--restart-smoke",
 		"--demo",
+		"--desktop",
 		"--verbose",
 		"--build-only",
 	]);
@@ -204,6 +207,7 @@ export function parseRunLocalOptions(
 		aiRouting,
 		restartSmoke: arguments_.includes("--restart-smoke"),
 		demo: arguments_.includes("--demo"),
+		desktop: arguments_.includes("--desktop"),
 		verbose: arguments_.includes("--verbose"),
 		...(local
 			? { localModel: { baseUrl: local.baseUrl, ids: local.ids } }
@@ -217,6 +221,11 @@ export function parseRunLocalOptions(
 			"--restart-smoke runs its own two boots; do not combine it with --smoke, --inference, or --demo",
 		);
 	}
+	if (
+		options.desktop &&
+		(options.demo || options.smoke || options.restartSmoke)
+	)
+		throw new Error("--desktop starts a personal workspace for the Mac app");
 	return options;
 }
 
@@ -429,12 +438,12 @@ function stopProcessGroup(child: ChildProcess): void {
 }
 
 async function buildApps(
-	demo: boolean,
+	{ demo, desktop }: RunLocalOptions,
 	localEnvironment: Record<string, string>,
 ): Promise<void> {
 	// The builds the Mac app ships were made with the usual ports, and take
 	// other ones when they start.
-	const ships = process.env.TEDIX_LOCAL_REUSE_BUILDS === "1";
+	const ships = desktop || process.env.TEDIX_LOCAL_REUSE_BUILDS === "1";
 	const osEnvironment = {
 		CI: "1",
 		TEDIX_BUILD_API_URL: `${ships ? "http://localhost:3030" : LOCAL_OS_URL}/api`,
@@ -442,7 +451,7 @@ async function buildApps(
 		TEDIX_BUILD_DESCOPE_BASE_URL: LOCAL_OS_BUILD_SENTINELS.DESCOPE_BASE_URL,
 		TEDIX_BUILD_LOCAL_DEMO_ENABLED: "true",
 		TEDIX_BUILD_SAMPLE_DATA: demo ? "true" : "false",
-		TEDIX_BUILD_LOCAL_FIRST_RUN_ENABLED: demo ? "false" : "true",
+		TEDIX_BUILD_LOCAL_FIRST_RUN_ENABLED: demo || desktop ? "false" : "true",
 	};
 	const buildPackage = (name: string, environment: Record<string, string>) =>
 		run(
@@ -487,6 +496,7 @@ async function buildApps(
 /** Starts everything. `scripts/run-local.ts` has checked and installed what this needs. */
 export async function startLocalStack(arguments_: string[]): Promise<void> {
 	const options = parseRunLocalOptions(arguments_);
+	const runMode = options.desktop ? "desktop" : options.demo ? "demo" : "start";
 	const v8Flags = workerdV8FlagsForThisMac();
 	if (v8Flags) {
 		// Every Wrangler and Vite child inherits this; Miniflare passes it to workerd.
@@ -509,8 +519,9 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	if (arguments_.includes("--build-only")) {
 		const state = mkdtempSync(join(tmpdir(), "tedix-build-local-"));
 		try {
-			await buildApps(options.demo, {
+			await buildApps(options, {
 				...inferenceEnvironment,
+				TEDIX_LOCAL_RUN_MODE: runMode,
 				TEDIX_LOCAL_PERSIST_TO: state,
 				[LOCAL_CORE_DATABASE_URL_ENV]: "postgres://postgres@127.0.0.1:9/tedix",
 			});
@@ -575,7 +586,7 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	const localEnvironment = {
 		...inferenceEnvironment,
 		TEDIX_LOCAL_PERSIST_TO: statePath,
-		TEDIX_LOCAL_RUN_MODE: options.demo ? "demo" : "start",
+		TEDIX_LOCAL_RUN_MODE: runMode,
 		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl,
 		// Nobody edits the source here, so no build tool stays running.
 		TEDIX_LOCAL_BUILT_WORKERS: "1",
@@ -609,9 +620,10 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 		false,
 		localEnvironment,
 	);
+	if (options.demo || options.desktop)
+		await run("bun", ["scripts/local-demo-seed.ts"], false, localEnvironment);
 	if (options.demo)
 		await step("Adding the sample company", async () => {
-			await run("bun", ["run", "dev:local:demo-seed"], false, localEnvironment);
 			await run(
 				"bun",
 				["run", "dev:local:demo-pack-seed"],
@@ -619,7 +631,7 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 				localEnvironment,
 			);
 		});
-	await buildApps(options.demo, localEnvironment);
+	await buildApps(options, localEnvironment);
 	configureLocalApps({
 		coreDatabaseUrl,
 		aiMode:
@@ -742,9 +754,15 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 				"the sample files",
 				watch,
 			);
+		}
+		if (options.demo || options.desktop) {
 			await waitForLocalWorkspaceStorage(watch);
+			const client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`);
+			if (options.desktop) {
+				await removeDesktopExamples(coreDatabaseUrl, statePath, client);
+				await client.osWorkspaces.gadgets.installWorkDefaults({});
+			}
 			if (options.inference === "local") {
-				const client = getApiClient<ApiContract>(`${LOCAL_OS_URL}/api`);
 				// Direct health and seeding can succeed before the API's workspace
 				// binding connects. Check it through the same proxy Chat uses.
 				await waitUntilReady(
