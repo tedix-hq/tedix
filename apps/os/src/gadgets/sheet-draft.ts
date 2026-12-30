@@ -62,6 +62,7 @@ export function createSheetDraft(
 			value = input.slice(0, 8192),
 			kept = format ?? previous?.format;
 		cells[column] = {
+			...previous,
 			input: value,
 			// A formula keeps its last result until the new one arrives.
 			value:

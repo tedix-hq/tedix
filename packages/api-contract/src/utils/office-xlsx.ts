@@ -38,6 +38,7 @@ import {
 	officeColorRule,
 	type OfficeColorRule,
 } from "./office-xlsx-color-rules";
+import { xlsxColor, type XlsxColor } from "./office-xlsx-colors";
 import type { ZipReader } from "./office-zip";
 
 const BUILT_IN_DATE_FORMATS = new Set([
@@ -122,8 +123,37 @@ function percentFormat(
 		};
 }
 
-function fontStyle(font: XmlElement) {
+function fontSize(font: XmlElement | undefined) {
+	const size = font && firstChild(font, "sz");
+	return size && Number(attr(size, "val"));
+}
+
+function fontStyle(
+	font: XmlElement,
+	normalSize: number,
+	normalColor: XmlElement | undefined,
+	color: XlsxColor,
+) {
 	const style: OsWorkbookCellFormat = {};
+	const size = fontSize(font);
+	if (
+		size !== undefined &&
+		size > 0 &&
+		Number.isFinite(size) &&
+		size !== normalSize
+	)
+		style.fontSize = Math.min(96, Math.max(6, Math.round((size * 4) / 3)));
+	const fontColor = firstChild(font, "color");
+	// Excel's normal foreground (untinted Dark 1) follows the screen theme in Tedix.
+	const defaultForeground =
+		fontColor &&
+		attr(fontColor, "theme") === "1" &&
+		Number(attr(fontColor, "tint") ?? 0) === 0 &&
+		(!normalColor ||
+			(attr(normalColor, "theme") === "1" &&
+				Number(attr(normalColor, "tint") ?? 0) === 0));
+	const textColor = !defaultForeground && color(fontColor);
+	if (textColor) style.textColor = textColor;
 	for (const [tag, key] of [
 		["b", "bold"],
 		["i", "italic"],
@@ -137,34 +167,68 @@ function fontStyle(font: XmlElement) {
 	return style;
 }
 
-async function workbookStyles(zip: ZipReader) {
+async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 	const xml = await zip.text("xl/styles.xml");
 	const formats = new Map<number, OsWorkbookCellFormat>();
 	if (!xml) return { formats, looks: [] };
 	const root = parseXml(xml);
-	const looks = differentialLooks(root);
+	const themeXml = await zip.text(themePart ?? "xl/theme/theme1.xml");
+	const color = xlsxColor(root, themeXml ? parseXml(themeXml) : undefined);
+	const looks = differentialLooks(root, color);
 	const custom = new Map<number, string>();
 	for (const format of descendants(root, "numFmt"))
 		custom.set(
 			Number(attr(format, "numFmtId")),
 			attr(format, "formatCode") ?? "",
 		);
-	const fonts = firstDescendant(root, "fonts");
-	const styles = fonts ? childElements(fonts, "font").map(fontStyle) : [];
+	const fontList = firstDescendant(root, "fonts");
+	const fonts = fontList ? childElements(fontList, "font") : [];
+	const normal = [...descendants(root, "cellStyle")].find(
+		(style) => attr(style, "builtinId") === "0",
+	);
+	const styleXfList = firstDescendant(root, "cellStyleXfs");
+	const styleXfs = styleXfList ? childElements(styleXfList, "xf") : [];
+	const normalXf = styleXfs[Number((normal && attr(normal, "xfId")) ?? 0)];
+	const normalFont = fonts[Number((normalXf && attr(normalXf, "fontId")) ?? 0)];
+	const normalSize = fontSize(normalFont) || 11;
+	const normalColor = normalFont && firstChild(normalFont, "color");
+	const styles = fonts.map((font) =>
+		fontStyle(font, normalSize, normalColor, color),
+	);
+	const fillList = firstDescendant(root, "fills");
+	const fills =
+		fillList &&
+		childElements(fillList, "fill").map((fill) => {
+			const pattern = firstChild(fill, "patternFill");
+			if (pattern && attr(pattern, "patternType") === "solid")
+				return color(firstChild(pattern, "fgColor"));
+		});
 	const cellXfs = firstDescendant(root, "cellXfs");
 	if (!cellXfs) return { formats, looks };
 	childElements(cellXfs, "xf").forEach((xf, index) => {
+		const base = styleXfs[Number(attr(xf, "xfId") ?? 0)];
+		const styleId = (
+			id: "fontId" | "fillId",
+			apply: "applyFont" | "applyFill",
+		) =>
+			Number(
+				(/^(0|false)$/i.test(attr(xf, apply) ?? "")
+					? undefined
+					: attr(xf, id)) ??
+					(base && attr(base, id)) ??
+					0,
+			);
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
 		const numberFormat = dateNumberFormat(id, code);
 		const format: OsWorkbookCellFormat = {
-			...(!/^(0|false)$/i.test(attr(xf, "applyFont") ?? "")
-				? styles[Number(attr(xf, "fontId") ?? 0)]
-				: undefined),
+			...styles[styleId("fontId", "applyFont")],
 			...(percentFormat(id, code) ??
 				currencyFormat(id, code) ??
 				(numberFormat ? { numberFormat } : undefined)),
 		};
+		const fill = fills?.[styleId("fillId", "applyFill")];
+		if (fill) format.fillColor = fill;
 		const alignment = firstChild(xf, "alignment");
 		if (alignment && !/^(0|false)$/i.test(attr(xf, "applyAlignment") ?? "")) {
 			const horizontal = attr(alignment, "horizontal");
@@ -649,7 +713,10 @@ export async function readXlsx(
 		rel.type.endsWith("/sharedStrings"),
 	)?.target;
 	const strings = await sharedStrings(zip, sharedPart);
-	const styles = await workbookStyles(zip);
+	const styles = await workbookStyles(
+		zip,
+		[...rels.values()].find((rel) => rel.type.endsWith("/theme"))?.target,
+	);
 	const date1904 = [...descendants(workbook, "workbookPr")].some((element) =>
 		["1", "true"].includes(attr(element, "date1904") ?? ""),
 	);
@@ -888,6 +955,7 @@ function readWorksheet(
 	let capture: "v" | "t" | "f" | null = null;
 	let inSheetData = false;
 	let stopped = false;
+	let mergeRowCount = 0;
 	const colorRules: Array<{ priority: number; rule: OfficeColorRule }> = [];
 	let colored = "";
 	let rule: { attrs: Record<string, string>; formulas: string[] } | null = null;
@@ -976,16 +1044,20 @@ function readWorksheet(
 				const range = chartCellRange(attrs.ref, "");
 				if (
 					range &&
-					range.firstRow === range.lastRow &&
 					range.lastRow <= limits.rows &&
 					range.lastColumn < limits.columns &&
-					range.lastColumn > range.firstColumn
-				)
+					(range.lastRow > range.firstRow ||
+						range.lastColumn > range.firstColumn)
+				) {
+					const rowSpan = range.lastRow - range.firstRow + 1;
 					columnSpans.push({
 						row: range.firstRow - 1,
 						column: range.firstColumn,
 						span: range.lastColumn - range.firstColumn + 1,
+						...(rowSpan > 1 ? { rowSpan } : {}),
 					});
+					if (losses) mergeRowCount = Math.max(mergeRowCount, range.lastRow);
+				}
 			}
 			// Newer rules, such as data bars, sit in Excel's extension list.
 			if (local === "conditionalFormatting" && !inSheetData)
@@ -1123,8 +1195,8 @@ function readWorksheet(
 			if (formula === null && losses)
 				losses.namedFormulas = (losses.namedFormulas ?? 0) + 1;
 			let value = cellValue(current, strings);
-			if (value === null && !formula) return;
 			const format = styles.formats.get(current.style);
+			if (value === null && !formula && !format) return;
 			// Sheets use Excel's 1900 system. Clock times are fractions of a day
 			// independent of the workbook epoch, so only shift calendar dates.
 			if (
@@ -1163,7 +1235,7 @@ function readWorksheet(
 			losses.filters = (losses.filters ?? 0) + 1;
 			unsupportedFilters.add(type);
 		});
-	let rowCount = Math.max(rows.length, rowHeights.length);
+	let rowCount = Math.max(rows.length, rowHeights.length, mergeRowCount);
 	if (filter)
 		for (const row of hiddenRows)
 			if (row > filter.row && row <= filter.endRow)
@@ -1223,14 +1295,14 @@ function cellValue(
 ): OfficeCell {
 	switch (cell.type) {
 		case "s":
-			return strings[Number(cell.value)] ?? null;
+			return cell.value === "" ? null : (strings[Number(cell.value)] ?? null);
 		case "inlineStr":
 			return cell.inline || null;
 		case "str":
 		case "e":
 			return cell.value || null;
 		case "b":
-			return cell.value === "1";
+			return cell.value === "" ? null : cell.value === "1";
 		default: {
 			if (cell.value === "") return null;
 			const number = Number(cell.value);

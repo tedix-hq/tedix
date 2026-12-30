@@ -230,6 +230,58 @@ function colorRulesXml(
 		.join("");
 }
 
+function mergeCellsXml(
+	sheet: NormalizedSheet,
+	width: number,
+	firstDataRow: number,
+): string {
+	const merges: string[] = [];
+	const coveredThrough = new Int32Array(width).fill(-1);
+	for (const [row, cells] of sheet.rows.entries()) {
+		for (const [column, cell] of cells.entries()) {
+			if (!cell || (!cell.exportRowSpan && !cell.exportColumnSpan)) continue;
+			const lastRow = row + (cell.exportRowSpan ?? 1) - 1;
+			const lastColumn = column + (cell.exportColumnSpan ?? 1) - 1;
+			if (lastRow >= sheet.rows.length || lastColumn >= width) continue;
+			// A merge can cross a previous merge without covering its anchor.
+			if (
+				coveredThrough
+					.subarray(column, lastColumn + 1)
+					.some((end) => end >= row)
+			)
+				continue;
+			// Preserve covered cells with data or a formula, even without a cached
+			// value. Formatting alone does not block a merge.
+			let occupied = false;
+			for (let r = row; r <= lastRow && !occupied; r++) {
+				const covered = sheet.rows[r];
+				const end = Math.min(lastColumn, (covered?.length ?? 0) - 1);
+				for (let c = r === row ? column + 1 : column; c <= end; c++) {
+					const other = covered?.[c];
+					if (
+						other &&
+						(other.input ||
+							(other.value != null && other.value !== "") ||
+							other.exportRowSpan ||
+							other.exportColumnSpan)
+					) {
+						occupied = true;
+						break;
+					}
+				}
+			}
+			if (occupied) continue;
+			coveredThrough.fill(lastRow, column, lastColumn + 1);
+			merges.push(
+				`<mergeCell ref="${columnName(column)}${row + firstDataRow}:${columnName(lastColumn)}${lastRow + firstDataRow}"/>`,
+			);
+		}
+	}
+	return merges.length
+		? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
+		: "";
+}
+
 export function worksheetXml(
 	sheet: NormalizedSheet,
 	styles: StyleTable,
@@ -244,7 +296,6 @@ export function worksheetXml(
 		1,
 	);
 	const rowsXml: string[] = [];
-	const merges: string[] = [];
 	const headerCount = sheet.headers.length > 0 ? 1 : 0;
 	if (headerCount) {
 		const header = sheet.headers
@@ -263,23 +314,6 @@ export function worksheetXml(
 	for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
 		const row = sheet.rows[rowIndex] ?? [];
 		const reference = firstDataRow + rowIndex;
-		// Keep covered cells visible if someone supplies a value or formula
-		// after import. Other anchors also block a merge to avoid overlaps.
-		let nextOccupied = width;
-		for (let column = row.length - 1; column >= 0; column--) {
-			const cell = row[column];
-			if (!cell) continue;
-			const span = cell.exportColumnSpan;
-			if (span !== undefined) {
-				const last = column + span - 1;
-				if (last < nextOccupied)
-					merges.push(
-						`<mergeCell ref="${columnName(column)}${reference}:${columnName(last)}${reference}"/>`,
-					);
-			}
-			if (span !== undefined || cell.input || cell.value != null)
-				nextOccupied = column;
-		}
 		const cells = row
 			.map((cell, columnIndex) =>
 				cellXml(
@@ -337,9 +371,7 @@ export function worksheetXml(
 		cols +
 		`<sheetData>${rowsXml.join("")}</sheetData>` +
 		autoFilter +
-		(merges.length
-			? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
-			: "") +
+		mergeCellsXml(sheet, width, firstDataRow) +
 		colorRulesXml(sheet, styles, headerCount) +
 		(validations?.length
 			? `<dataValidations count="${validations.length}">${validations.join("")}</dataValidations>`

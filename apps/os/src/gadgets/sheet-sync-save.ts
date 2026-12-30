@@ -174,26 +174,23 @@ export function createSheetSave(s: SheetSync): SheetSave {
 					: undefined,
 			)
 			.catch(() => undefined);
-	const sameCells = (a: Content, b: Content) =>
+	const savedCells = (content: Content) =>
 		JSON.stringify(
-			a.workbook?.sheets.map((item) => ({
+			content.workbook?.sheets.map((item) => ({
 				...item,
 				rows: item.rows.map((row) =>
 					row.map((cell) =>
-						cell && (cell.input || cell.format)
-							? [cell.input, cell.format]
-							: null,
-					),
-				),
-			})),
-		) ===
-		JSON.stringify(
-			b.workbook?.sheets.map((item) => ({
-				...item,
-				rows: item.rows.map((row) =>
-					row.map((cell) =>
-						cell && (cell.input || cell.format)
-							? [cell.input, cell.format]
+						cell &&
+						(cell.input ||
+							cell.format ||
+							cell.exportColumnSpan ||
+							cell.exportRowSpan)
+							? [
+									cell.input,
+									cell.format,
+									cell.exportColumnSpan,
+									cell.exportRowSpan,
+								]
 							: null,
 					),
 				),
@@ -240,7 +237,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			]);
 			if (state.destroyed) return;
 			// A copy that already made it into the saved sheet needs no question.
-			if (kept && sameCells(kept, saved)) {
+			if (kept && savedCells(kept) === savedCells(saved)) {
 				retained = null;
 				void draftOperation("app.draft.clear", draftArgs()).catch(
 					() => undefined,

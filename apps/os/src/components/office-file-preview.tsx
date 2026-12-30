@@ -123,7 +123,7 @@ function copyNotice(
 		);
 	if (loss.mergedRanges && content.format === "xlsx")
 		messages.push(
-			`Cells in ${count(loss.mergedRanges, "merged range")} appear separate in Tedix. Excel export restores supported horizontal merges when the cells they cover are still empty. Vertical and other unsupported merges stay separate.`,
+			`Cells in ${count(loss.mergedRanges, "merged range")} appear separate in Tedix. Excel export restores merges that fit in the copy if the covered cells are still empty. Inserting or deleting rows or columns inside a merge removes it.`,
 		);
 	if (loss.mergedRanges && content.format === "docx")
 		messages.push(

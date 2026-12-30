@@ -1,4 +1,5 @@
 import type { OsWorkbookColorRule } from "@tedix/api-contract/schemas/os-output-workbook";
+import type { XlsxColor } from "./office-xlsx-colors";
 import {
 	attr,
 	childElements,
@@ -27,24 +28,20 @@ const OPERATORS: Record<string, OsWorkbookColorRule["when"]> = {
 	"<>": "notEqual",
 };
 
-function rgb(element: XmlElement | undefined) {
-	const value = element && attr(element, "rgb");
-	return value && /^(?:[0-9a-f]{2})?[0-9a-f]{6}$/i.test(value)
-		? `#${value.slice(-6).toLowerCase()}`
-		: undefined;
-}
-
 /** The looks Excel's color rules point to, by their place in the style table. */
-export function differentialLooks(styles: XmlElement): Array<Look | undefined> {
+export function differentialLooks(
+	styles: XmlElement,
+	color: XlsxColor,
+): Array<Look | undefined> {
 	const list = firstDescendant(styles, "dxfs");
 	return (list ? childElements(list, "dxf") : []).map((dxf) => {
 		const font = firstChild(dxf, "font"),
 			fill = firstChild(dxf, "fill"),
 			pattern = fill && firstChild(fill, "patternFill");
 		const bold = font && firstChild(font, "b");
-		const textColor = rgb(font && firstChild(font, "color"));
+		const textColor = color(font && firstChild(font, "color"));
 		// A solid fill in a rule keeps its color as the background, unlike in a cell.
-		const fillColor = rgb(
+		const fillColor = color(
 			pattern &&
 				(firstChild(pattern, "bgColor") ?? firstChild(pattern, "fgColor")),
 		);

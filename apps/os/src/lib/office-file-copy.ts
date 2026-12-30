@@ -455,12 +455,15 @@ export function editableCopyContent(
 		const used = new Set<string>();
 		const sheets: OsWorkbookSheet[] = content.sheets.map((sheet, index) => {
 			const rows = sheet.rows.slice(0, OS_SHEET_MAX_ROWS);
-			const spans = new Map<string, number>();
+			const spans = new Map<string, { span: number; rowSpan?: number }>();
 			let spanWidth = 0;
-			for (const { row, column, span } of sheet.columnSpans ?? []) {
-				if (row >= rows.length || column + span > OS_SHEET_MAX_COLUMNS)
+			for (const { row, column, span, rowSpan } of sheet.columnSpans ?? []) {
+				if (
+					row + (rowSpan ?? 1) > rows.length ||
+					column + span > OS_SHEET_MAX_COLUMNS
+				)
 					continue;
-				spans.set(`${row}:${column}`, span);
+				spans.set(`${row}:${column}`, { span, rowSpan });
 				spanWidth = Math.max(spanWidth, column + span);
 			}
 			const width = Math.min(
@@ -506,7 +509,8 @@ export function editableCopyContent(
 							formats.get(address),
 						);
 						const span = spans.get(address);
-						if (span !== undefined) cell.exportColumnSpan = span;
+						if (span && span.span > 1) cell.exportColumnSpan = span.span;
+						if (span?.rowSpan !== undefined) cell.exportRowSpan = span.rowSpan;
 						return cell;
 					}),
 				),

@@ -61,7 +61,12 @@ export function alignGrids(
 }
 
 const blank = (cell: Row[number] | undefined) =>
-	cell == null || (cell.input === "" && cell.value === null && !cell.format);
+	cell == null ||
+	(cell.input === "" &&
+		cell.value === null &&
+		!cell.format &&
+		!cell.exportColumnSpan &&
+		!cell.exportRowSpan);
 const rowKey = (row: Row) => {
 	let end = row.length;
 	while (end > 0 && blank(row[end - 1])) end--;

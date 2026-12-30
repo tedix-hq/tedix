@@ -95,8 +95,15 @@ export const OsWorkbookCellSchema = z.object({
 		.max(OS_SHEET_MAX_COLUMNS)
 		.optional()
 		.describe(
-			"Imported horizontal Excel merge, restored on export if the covered cells are empty",
+			"Width of an imported Excel merge, restored on export if the covered cells are empty",
 		),
+	exportRowSpan: z
+		.number()
+		.int()
+		.min(2)
+		.max(OS_SHEET_MAX_ROWS)
+		.optional()
+		.describe("Height of an imported Excel merge; omitted for a one-row merge"),
 });
 
 export const OsWorkbookColumnSchema = z.object({

@@ -27,6 +27,10 @@ import { documentSchema } from "@tedix/document-model/schema";
 import { suggestionsIn } from "@tedix/document-model/suggestions";
 import { trackedWordCopy } from "../../../os/src/lib/office-word-suggestions";
 import { editableCopyContent } from "../../../os/src/lib/office-file-copy";
+import {
+	deleteRows,
+	insertRows,
+} from "../../../os/src/lib/workbook-rows-columns";
 import { WORD_NS } from "./ooxml/docx-package-types";
 import { createZip, xmlPart } from "./ooxml/zip";
 import { renderOsOutputHtml } from "./os-output-html";
@@ -1075,6 +1079,125 @@ describe("xlsx export", () => {
 		const [, data] = readPart(parts, "xl/worksheets/sheet1.xml").worksheet
 			.sheetData.row;
 		expect(data.c[0].is.t["#text"]).toBe(note);
+	});
+
+	it("round-trips Excel colors and rectangular merges through an editable copy", async () => {
+		const part = "xl/worksheets/sheet1.xml";
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				'<workbook><sheets><sheet name="Ledger" r:id="rId1"/></sheets></workbook>',
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/theme/theme1.xml",
+				'<a:theme><a:themeElements><a:clrScheme><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:accent1><a:srgbClr val="336699"/></a:accent1></a:clrScheme></a:themeElements></a:theme>',
+			),
+			xmlPart(
+				"xl/styles.xml",
+				"<styleSheet>" +
+					'<fonts><font><sz val="12"/><color theme="1"/></font><font><sz val="18"/><color rgb="FFAA1122"/></font><font><sz val="12"/><color auto="1"/></font></fonts>' +
+					'<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.5"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="0"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="10"/></patternFill></fill></fills>' +
+					'<cellXfs><xf/><xf fontId="0" fillId="1"/><xf fontId="1" fillId="1"/><xf fontId="2" fillId="2"/><xf fillId="3"/></cellXfs>' +
+					'<colors><indexedColors><rgbColor rgb="0000AA33"/></indexedColors></colors></styleSheet>',
+			),
+			xmlPart(
+				part,
+				'<worksheet><sheetData><row r="1">' +
+					'<c r="A1" s="1" t="inlineStr"><is><t>Quarter</t></is></c>' +
+					'<c r="B1" s="2" t="inlineStr"><is><t>Ledger</t></is></c><c r="C1" s="1"/>' +
+					'<c r="D1" s="3"/><c r="E1" s="4"/></row></sheetData>' +
+					'<mergeCells count="2"><mergeCell ref="A1:A3"/><mergeCell ref="B1:C2"/></mergeCells></worksheet>',
+			),
+		]);
+		const formats = [
+			{ fillColor: "#8cb3d9" },
+			{ fillColor: "#8cb3d9", textColor: "#aa1122", fontSize: 24 },
+			{ fillColor: "#8cb3d9" },
+			{ fillColor: "#00aa33" },
+			{ fillColor: "#ff0000" },
+		];
+		const preview = await readOfficeFile(source, "xlsx");
+		expect(preview).toMatchObject({
+			sheets: [
+				{
+					rows: [["Quarter", "Ledger", null, null, null]],
+					cellFormats: formats.map((format, column) => ({
+						row: 0,
+						column,
+						format,
+					})),
+				},
+			],
+		});
+		const uploaded = await readOfficeFile(source, "xlsx", {
+			forEditableCopy: true,
+		});
+		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected an editable workbook");
+		const workbook = copy.workbook;
+		const sheet = workbook.sheets[0]!;
+		expect(sheet.rows[0]?.map((cell) => cell?.format)).toEqual(formats);
+		expect(sheet.rows[0]?.[3]?.value).toBeNull();
+		expect(sheet.rows).toHaveLength(3);
+		const exported = await buildOsOutputOfficeExport("xlsx", copy, "Ledger");
+		const parts = unzipSync(exported);
+		const { mergeCells, sheetData } = readPart(parts, part).worksheet;
+		expect(mergeCells).toEqual({
+			"@count": "2",
+			mergeCell: [{ "@ref": "A1:A3" }, { "@ref": "B1:C2" }],
+		});
+		const { cellXfs, fills, fonts } = readPart(
+			parts,
+			"xl/styles.xml",
+		).styleSheet;
+		const cells = sheetData.row.c;
+		const styles = cells.map((cell: XmlNode) => cellXfs.xf[Number(cell["@s"])]);
+		expect(
+			styles.map(
+				(style: XmlNode) =>
+					fills.fill[Number(style["@fillId"])].patternFill.fgColor["@rgb"],
+			),
+		).toEqual(["FF8CB3D9", "FF8CB3D9", "FF8CB3D9", "FF00AA33", "FFFF0000"]);
+		expect(fonts.font[Number(styles[1]["@fontId"])]).toMatchObject({
+			color: { "@rgb": "FFAA1122" },
+			sz: { "@val": "18" },
+		});
+		expect(cells[3]).toMatchObject({ "@r": "D1" });
+		expect(cells[3]).not.toHaveProperty("v");
+
+		const blocked = structuredClone(workbook);
+		blocked.sheets[0]!.rows[1]![2] = { input: "=1+1", value: null };
+		const exportsWithEdits = await Promise.all(
+			[
+				blocked,
+				insertRows(workbook, sheet.id, 2),
+				deleteRows(workbook, sheet.id, 2),
+				insertRows(workbook, sheet.id, 0),
+			].map(
+				async (edited) =>
+					readPart(
+						unzipSync(
+							await buildOsOutputOfficeExport(
+								"xlsx",
+								projectWorkbook(edited),
+								"Ledger",
+							),
+						),
+						part,
+					).worksheet.mergeCells?.mergeCell,
+			),
+		);
+		expect(exportsWithEdits).toEqual([
+			{ "@ref": "A1:A3" },
+			{ "@ref": "B1:C2" },
+			{ "@ref": "B1:C2" },
+			[{ "@ref": "A2:A4" }, { "@ref": "B2:C3" }],
+		]);
 	});
 
 	it("round-trips a horizontal Excel merge without hiding neighboring values or formulas", async () => {

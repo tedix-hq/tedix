@@ -199,23 +199,35 @@ function structure(
 					: owner.pivot
 						? { pivot: undefined }
 						: {}),
-				rows: owner.rows.map((row) =>
-					row.map((cell) =>
-						cell
-							? {
-									...cell,
-									input: rewriteFormula(
-										cell.input,
-										owner,
-										sheet,
-										axis,
-										at,
-										count,
-										remove,
-									),
-								}
-							: null,
-					),
+				rows: owner.rows.map((row, rowIndex) =>
+					row.map((cell, columnIndex) => {
+						if (!cell) return null;
+						const updated = {
+							...cell,
+							input: rewriteFormula(
+								cell.input,
+								owner,
+								sheet,
+								axis,
+								at,
+								count,
+								remove,
+							),
+						};
+						if (owner.id === sheetId) {
+							const [start, span] =
+								axis === "row"
+									? [rowIndex, cell.exportRowSpan]
+									: [columnIndex, cell.exportColumnSpan];
+							// After the splice, anchors before the edit are still at their
+							// original positions. Drop merges whose coverage was cut there.
+							if (span !== undefined && start < at && start + span > at) {
+								delete updated.exportRowSpan;
+								delete updated.exportColumnSpan;
+							}
+						}
+						return updated;
+					}),
 				),
 			};
 		}),

@@ -110,10 +110,16 @@ An uploaded Office file opens as a preview. To work on it in Tedix, choose
 sheet and a PowerPoint file slides, with the same name. The upload stays as it
 is.
 
-An editable copy of an Excel file keeps column widths, custom row heights,
-and filters that let you choose which values to show. Export the sheet to Excel
-to keep those settings and the rows hidden by the filter. Tedix tells you before
-copying if it cannot keep a filter, such as a Top 10 or color filter.
+The Excel preview and editable copy show text colors and solid cell fills,
+even on empty cells. The copy also keeps custom font sizes, column widths,
+row heights, and filters that let you choose which values to show. Export the
+sheet to Excel to keep those settings and the rows hidden by the filter. Tedix
+tells you before copying if it cannot keep a filter, such as a Top 10 or color
+filter.
+
+Merged Excel cells appear separate in Tedix. Exporting to Excel restores the
+merge if it fits in the copy and the covered cells are still empty. Inserting
+or deleting rows or columns inside a merge removes it.
 
 When an Excel formula uses a name for cells or a fixed value, the editable copy
 puts those cells or that value directly in the formula. If a name points to
@@ -127,9 +133,9 @@ as tracked changes. Tedix tells you when a file has changes it cannot keep, such
 as merged cells; decide on those in Word first. Word cannot track that a checkbox
 was ticked, so an export shows it as it was.
 
-Some things cannot be copied, such as certain charts or merged cells. Tedix
-lists what the copy leaves out before you make it. Open comments from a Word
-review come along where Tedix can match them to the text.
+Before you make a copy, Tedix lists what it leaves out, such as some charts
+or Word table merges. Open comments from a Word review come along where
+Tedix can match them to the text.
 
 ## Edit a Markdown or text file
 

@@ -39,8 +39,13 @@ export interface OfficeSheet {
 	rows: OfficeCell[][];
 	/** Formulas without the leading `=`. For an editable copy, names are resolved. */
 	formulas: Array<{ row: number; column: number; formula: string }>;
-	/** Horizontal merges, addressed by their top-left cell. */
-	columnSpans?: Array<{ row: number; column: number; span: number }>;
+	/** Merges addressed by their top-left cell; span is the width. */
+	columnSpans?: Array<{
+		row: number;
+		column: number;
+		span: number;
+		rowSpan?: number;
+	}>;
 	cellFormats?: Array<{
 		row: number;
 		column: number;

@@ -92,6 +92,9 @@ export function SheetPreview({
 											key={column}
 											style={
 												format && {
+													backgroundColor: format.fillColor,
+													color: format.textColor,
+													fontSize: format.fontSize,
 													fontWeight: format.bold ? "bold" : undefined,
 													fontStyle: format.italic ? "italic" : undefined,
 													textDecoration:
