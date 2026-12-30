@@ -34,3 +34,6 @@ export function officeFileFormat(
 
 /** Starts the tag of a Word content control that stands for a template field. */
 export const WORD_FIELD_TAG = "tedix-field:";
+
+/** Identifies the document's own footer line when a company look puts it at the top. */
+export const WORD_FOOTER_BOOKMARK = "_TedixDocumentFooter";

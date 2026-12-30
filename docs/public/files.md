@@ -198,11 +198,17 @@ twice and it is asked for once.
 You then see only the field's name, marked. Click it and type to fill it in.
 Agents read the full form.
 
+You can also type `{{Offer number}}` in the page footer. When you make a
+document from that template, the form asks for the offer number and puts your
+answer in the footer.
+
 Choose **Aa**, then **Company look and templates…**. Give the template a name
 and choose **Save template**. To use it, choose **New**, **Document from a
 template**, and pick it from the list. It asks for each field and for the look.
-A field you leave empty stays marked in the document. Print, PDF and Word show
-its name, and the export tells you which fields are still empty.
+A field you leave empty stays marked in the document. Print and PDF show just
+its name. In Word, an empty field shows its name in a box you can type into.
+Make an editable copy of the Word file and empty fields come back as fields.
+Anything you typed over a field in Word comes back as ordinary text.
 
 Looks and templates are files of the workspace, marked **Look** and
 **Template** in its **Files** panel. Open one to change it, or archive it to

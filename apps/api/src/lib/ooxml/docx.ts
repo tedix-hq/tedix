@@ -12,13 +12,10 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import { documentContents } from "@tedix/api-contract/utils/os-document-contents";
-import {
-	readableDocument,
-	withFieldNames,
-} from "@tedix/api-contract/utils/os-document-template";
+import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
 import { wordChanges } from "./docx-changes";
 import { paragraphXml, richTextParagraphs } from "./docx-blocks";
-import { FIELD_MARK, runXml } from "./docx-inline";
+import { FIELD_MARK, inlineRuns, runXml } from "./docx-inline";
 import {
 	type DocumentAssets,
 	type DocumentContent,
@@ -88,12 +85,19 @@ export async function buildDocx(
 					// The table of contents lists headings, not the title.
 					style: assets.contents.size ? "Title" : "Heading1",
 				});
+	const footer = content.appearance?.footer;
+	const footerRuns = footer
+		? inlineRuns(
+				withWordFields([
+					{ type: "paragraph", content: [{ type: "text", text: footer }] },
+				])[0]?.content,
+				assets,
+			)
+		: "";
 	const { sectionXml, parts, links, contentTypes } = pageParts(
-		content.appearance && {
-			...content.appearance,
-			footer: withFieldNames(content.appearance.footer ?? ""),
-		},
+		content.appearance,
 		size,
+		footerRuns,
 	);
 	const document =
 		`<w:document xmlns:w="${WORD_NS}" xmlns:r="${REL_NS}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +

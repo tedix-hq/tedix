@@ -1,4 +1,5 @@
 import type { OsDocumentAppearance } from "@tedix/api-contract/schemas/os-output-document";
+import { WORD_FOOTER_BOOKMARK } from "@tedix/api-contract/utils/office-file-format";
 import {
 	lookFooter,
 	lookMargins,
@@ -57,8 +58,9 @@ const columns = (cells: { width: number; xml: string }[], top = "") =>
 export function pageParts(
 	appearance: OsDocumentAppearance | undefined,
 	size: ReturnType<typeof pageSize>,
+	footerRuns: string,
 ) {
-	const { footer, pageNumbers, look } = appearance ?? {};
+	const { pageNumbers, look } = appearance ?? {};
 	const textWidth = size.width - size.left - size.right;
 	const parts: ZipEntry[] = [];
 	const links: Parameters<typeof relationships>[0] = [];
@@ -150,16 +152,23 @@ export function pageParts(
 		add("footer", "default", body);
 		add("footer", "first", body);
 		// With the company's own footer, the document's line moves to the top.
-		if (footer) add("header", "default", line(runXml(footer)));
-	} else if (footer || pageNumbers) {
-		const body = (text = "") =>
+		if (footerRuns)
+			add(
+				"header",
+				"default",
+				line(
+					`<w:bookmarkStart w:id="0" w:name="${WORD_FOOTER_BOOKMARK}"/>${footerRuns}<w:bookmarkEnd w:id="0"/>`,
+				),
+			);
+	} else if (footerRuns || pageNumbers) {
+		const body = (runs = "") =>
 			`<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="${Math.round(textWidth / 2)}"/><w:tab w:val="right" w:pos="${textWidth}"/></w:tabs></w:pPr>` +
-			`<w:r><w:tab/></w:r>${text ? runXml(text) : ""}${pageNumbers ? `<w:r><w:tab/></w:r>${number}` : ""}</w:p>`;
+			`<w:r><w:tab/></w:r>${runs}${pageNumbers ? `<w:r><w:tab/></w:r>${number}` : ""}</w:p>`;
 		// The footer text starts on the second page; the number is on every page.
-		add("footer", "default", body(footer));
+		add("footer", "default", body(footerRuns));
 		add("footer", "first", body());
 	}
-	const hasFooter = company.length > 0 || Boolean(footer || pageNumbers);
+	const hasFooter = company.length > 0 || Boolean(footerRuns || pageNumbers);
 	const sectionXml =
 		`<w:sectPr>${references.join("")}<w:pgSz w:w="${size.width}" w:h="${size.height}"${size.wide ? ' w:orient="landscape"' : ""}/>` +
 		`<w:pgMar w:top="${size.top}" w:right="${size.right}" w:bottom="${size.bottom}" w:left="${size.left}" w:header="${letterhead ? Math.min(size.top, 720) : 720}" w:footer="${hasFooter ? 360 : 720}" w:gutter="0"/>${references.length ? "<w:titlePg/>" : ""}</w:sectPr>`;

@@ -7,6 +7,11 @@ import { OS_SLIDE_TABLE_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import {
+	documentFields,
+	fillDocumentFields,
+	readableDocument,
+} from "@tedix/api-contract/utils/os-document-template";
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
@@ -1350,6 +1355,68 @@ describe("document rich formatting and images", () => {
 		);
 		expect(typed.texts).toContain('"text":"1,250"');
 		expect(typed.texts).not.toContain("Total|number");
+	});
+
+	it("round-trips an empty Word footer field and page numbers into a fillable template", async () => {
+		for (const { token, kind, part, look } of [
+			{
+				token: "{{Offer number}}",
+				kind: "text",
+				part: "word/footer1.xml",
+				look: undefined,
+			},
+			{
+				token: "{{Offer number|number}}",
+				kind: "number",
+				part: "word/header1.xml",
+				look: { footer: ["Company details"] },
+			},
+		] as const) {
+			const footer = `Offer ${token}`;
+			const origin = {
+				kind: "document" as const,
+				blocks: [],
+				appearance: {
+					typeface: "sans" as const,
+					wide: false,
+					footer,
+					pageNumbers: true,
+					...(look && { look: { footer: [...look.footer] } }),
+				},
+			};
+			const word = await buildOsOutputOfficeExport("docx", origin, "Offer");
+			const parts = unzipSync(word);
+			const xml = strFromU8(parts[part]!);
+			expect(xml.match(/<w:sdt>/g)).toHaveLength(1);
+			expect(xml).not.toContain("{{");
+			expect(strFromU8(parts["word/footer1.xml"]!)).toContain(
+				'w:instr=" PAGE "',
+			);
+
+			const copyFrom = async (bytes: Uint8Array) => {
+				const file = await readOfficeFile(bytes, "docx", {
+					forEditableCopy: true,
+				});
+				const copy = editableCopyContent(file);
+				if (copy.kind !== "document") throw new Error("Expected a document");
+				return copy;
+			};
+			const copy = await copyFrom(word);
+			expect(copy.appearance).toMatchObject({ footer, pageNumbers: true });
+			expect(documentFields(copy)).toEqual([{ name: "Offer number", kind }]);
+			expect(
+				fillDocumentFields(copy, { "Offer number": "1250" }).appearance?.footer,
+			).toBe("Offer 1250");
+			expect(readableDocument(copy).appearance?.footer).toBe(
+				"Offer Offer number",
+			);
+
+			// Even text identical to the placeholder is literal after the flag is cleared.
+			parts[part] = strToU8(xml.replace("<w:showingPlcHdr/>", ""));
+			const typed = await copyFrom(zipSync(parts));
+			expect(typed.appearance?.footer).toBe("Offer Offer number");
+			expect(documentFields(typed)).toEqual([]);
+		}
 	});
 
 	it("keeps every kind of suggested change through Word and back", async () => {

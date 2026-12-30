@@ -13,11 +13,11 @@ import type {
 	OfficeWordMark,
 	OfficeWordPart,
 } from "./office-file-read";
-import { WORD_FIELD_TAG } from "./office-file-format";
-import { DOCUMENT_FIELD_KINDS, writtenField } from "./os-document-template";
+import { writtenField } from "./os-document-template";
 import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
 import { officePictureReader } from "./office-pictures";
 import { officeChart, slideChartData } from "./office-charts";
+import { emptyWordField } from "./office-word-field";
 import { wordFooter } from "./office-word-footer";
 import { wordNumbering } from "./office-word-numbering";
 import {
@@ -216,26 +216,6 @@ const sameChange = (a: OfficeWordChange = {}, b: OfficeWordChange = {}) =>
 		(kind) => JSON.stringify(a[kind]) === JSON.stringify(b[kind]),
 	);
 
-/** A template field this control still shows by its name, not typed over. */
-function emptyField(control: XmlElement) {
-	const properties = firstChild(control, "sdtPr");
-	const value = (name: string) => {
-		const tag = properties && firstChild(properties, name);
-		return (tag && attr(tag, "val")) ?? "";
-	};
-	const name = value("alias");
-	const tag = value("tag");
-	const kind = DOCUMENT_FIELD_KINDS.find(
-		(each) => tag === WORD_FIELD_TAG + each,
-	);
-	let text = "";
-	for (const run of descendants(control, "r"))
-		for (const part of childElements(run))
-			if (["t", "delText"].includes(localName(part.name)))
-				text += xmlText(part);
-	return kind && name && text === name ? { name, kind } : undefined;
-}
-
 async function wordParts(
 	paragraph: XmlElement,
 	pictures: ReturnType<typeof officePictureReader> | undefined,
@@ -249,7 +229,7 @@ async function wordParts(
 		parts.push({ type: "pageBreak" });
 	const style = properties && firstChild(properties, "pStyle");
 	const lineSize = sizes((style && attr(style, "val")) ?? undefined);
-	let field: ReturnType<typeof emptyField>;
+	let field: ReturnType<typeof emptyWordField>;
 	const walk = async (
 		element: XmlElement,
 		marks: OfficeWordMark[] = [],
@@ -258,7 +238,7 @@ async function wordParts(
 		for (const child of childElements(element)) {
 			switch (localName(child.name)) {
 				case "sdt": {
-					field = emptyField(child);
+					field = emptyWordField(child);
 					await walk(child, marks, change);
 					field = undefined;
 					break;
@@ -490,7 +470,10 @@ function headingLevel(
 	return /^title$/i.test(style) ? 1 : null;
 }
 
-function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
+function wordLosses(
+	body: XmlElement,
+	recoveredHeader?: string,
+): OfficeFileContent["copyLosses"] {
 	const ids = (...tags: string[]) =>
 		new Set(
 			tags
@@ -498,7 +481,9 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 					Array.from(descendants(body, tag), (node) => attr(node, "id")),
 				)
 				.filter(Boolean),
-		).size;
+		);
+	const headers = ids("headerReference");
+	if (recoveredHeader) headers.delete(recoveredHeader);
 	const count = (tag: string) => Array.from(descendants(body, tag)).length;
 	let mergedRanges = 0;
 	for (const cell of descendants(body, "tcPr")) {
@@ -515,10 +500,10 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 			mergedRanges++;
 	}
 	return {
-		comments: ids("commentReference", "commentRangeStart"),
-		endnotes: ids("endnoteReference"),
-		headers: ids("headerReference"),
-		footers: ids("footerReference"),
+		comments: ids("commentReference", "commentRangeStart").size,
+		endnotes: ids("endnoteReference").size,
+		headers: headers.size,
+		footers: ids("footerReference").size,
 		insertions: count("ins"),
 		deletions: count("del"),
 		formatting: count("rPrChange") + count("pPrChange"),
@@ -616,7 +601,7 @@ export async function readDocx(
 	const copyLosses =
 		forEditableCopy && body
 			? {
-					...wordLosses(body),
+					...wordLosses(body, footer?.recoveredHeader),
 					...footer?.losses,
 					listItems: Math.max(listItems, previous?.listItems ?? 0),
 					pictures: Math.max(

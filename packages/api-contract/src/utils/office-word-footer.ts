@@ -1,3 +1,5 @@
+import { WORD_FOOTER_BOOKMARK } from "./office-file-format";
+import { emptyWordField } from "./office-word-field";
 import {
 	attr,
 	childElements,
@@ -11,6 +13,7 @@ import {
 	type XmlElement,
 } from "./office-xml";
 import type { ZipReader } from "./office-zip";
+import { writtenField } from "./os-document-template";
 
 // Both Word field encodings contain a cached result. Never turn that result
 // into literal footer text, even when the field is not one we understand.
@@ -21,6 +24,8 @@ function readFooter(root: XmlElement) {
 		pageNumbers = false,
 		totals = false,
 		simplified = false;
+	// Keep the field name intact while normalizing spaces in the rest of the line.
+	const placeholders: string[] = [];
 	function field(code: string) {
 		const name = code.trim().split(/\s/)[0]?.toUpperCase();
 		if (name === "PAGE") {
@@ -49,6 +54,13 @@ function readFooter(root: XmlElement) {
 			if (!depth) field(attr(node, "instr") ?? "");
 			return;
 		}
+		if (tag === "sdt" && !depth) {
+			const placeholder = emptyWordField(node);
+			if (placeholder) {
+				text += `\u0002${placeholders.push(writtenField(placeholder))}\u0002`;
+				return;
+			}
+		}
 		if (["drawing", "pict", "object", "del", "moveFrom", "tbl"].includes(tag)) {
 			simplified = true;
 			return;
@@ -76,7 +88,11 @@ function readFooter(root: XmlElement) {
 		.replace(/(?:\bpage\s*)?\u0000(?:\s*(?:of|\/)\s*\u0001)?/gi, " ")
 		.replace(/\u0001/g, " ")
 		.replace(/\s+/g, " ")
-		.trim();
+		.trim()
+		.replace(
+			/\u0002(\d+)\u0002/g,
+			(_, index: string) => placeholders[Number(index) - 1] ?? "",
+		);
 	return {
 		footer: line.slice(0, 200).toWellFormed(),
 		pageNumbers,
@@ -93,35 +109,63 @@ export async function wordFooter(
 	const section = firstChild(body, "sectPr");
 	if (!section) return;
 	const refs = childElements(section, "footerReference");
-	async function read(type: string) {
-		const ref = refs.find((node) => attr(node, "type") === type);
-		if (!ref) return;
-		const rel = rels.get(relationshipId(ref) ?? "");
-		if (!rel?.type.endsWith("/footer")) return;
+	async function read(id: string | undefined, kind: "header" | "footer") {
+		const rel = rels.get(id ?? "");
+		if (!rel?.type.endsWith(`/${kind}`)) return;
 		const xml = await zip.text(rel.target);
-		const root = xml && firstChild(parseXml(xml), "ftr");
-		return root ? readFooter(root) : undefined;
+		return xml
+			? firstChild(parseXml(xml), kind === "footer" ? "ftr" : "hdr")
+			: undefined;
 	}
-	const main = await read("default");
-	if (!main) return;
+	const footerId = (type: string) => {
+		const ref = refs.find((node) => attr(node, "type") === type);
+		return ref && relationshipId(ref);
+	};
+	const root = await read(footerId("default"), "footer");
+	if (!root) return;
+	const main = readFooter(root);
+	const headerRef = childElements(section, "headerReference").find(
+		(node) => attr(node, "type") === "default",
+	);
+	const headerId = headerRef && relationshipId(headerRef);
+	const header = !main.footer && (await read(headerId, "header"));
+	const moved =
+		header &&
+		childElements(header, "p").find((paragraph) =>
+			childElements(paragraph, "bookmarkStart").some(
+				(node) => attr(node, "name") === WORD_FOOTER_BOOKMARK,
+			),
+		);
+	const recovered = moved ? readFooter(moved) : undefined;
+	const footer = main.footer || recovered?.footer;
 	const title = firstChild(section, "titlePg");
 	const different =
 		title && !["0", "false", "off"].includes(attr(title, "val") ?? "");
-	const first = different ? await read("first") : main;
+	const firstRoot = different
+		? await read(footerId("first"), "footer")
+		: undefined;
+	const first = different ? firstRoot && readFooter(firstRoot) : main;
 	const firstChanged = Boolean(
 		first?.footer ||
 		Boolean(first?.pageNumbers) !== main.pageNumbers ||
 		first?.simplified,
 	);
 	const appearance =
-		main.footer || main.pageNumbers
+		footer || main.pageNumbers
 			? {
-					...(main.footer ? { footer: main.footer } : {}),
+					...(footer ? { footer } : {}),
 					...(main.pageNumbers ? { pageNumbers: true } : {}),
 				}
 			: undefined;
 	return {
 		appearance,
+		recoveredHeader:
+			recovered &&
+			!recovered.simplified &&
+			header &&
+			childElements(header).length === 1
+				? headerId
+				: undefined,
 		losses: {
 			footers: 0,
 			...(main.totals || first?.totals ? { pageTotals: 1 } : {}),
