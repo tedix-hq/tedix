@@ -152,7 +152,17 @@ export const AppToolPendingReviewSchema = z.object({
 	after: AppToolReviewSnapshotSchema,
 });
 
+export const AppScanFailureSchema = z.enum([
+	"sign-in needed",
+	"unreachable",
+	"invalid answer",
+	"timed out",
+	"internal",
+]);
+export type AppScanFailure = z.infer<typeof AppScanFailureSchema>;
+
 export const AppToolPendingReviewsSchema = z.object({
+	scanFailure: AppScanFailureSchema.optional(),
 	/** The open approval card for these changes; null when none was created. */
 	approvalId: z.string().nullable(),
 	reviews: z.array(AppToolPendingReviewSchema),

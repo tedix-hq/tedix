@@ -27,9 +27,7 @@ export async function exchangeScanClientCredentials(
 		fetchFn: fetchImpl,
 	});
 	if (!result.ok) {
-		console.warn(
-			`[MCP Scan] client_credentials exchange failed: ${result.error}`,
-		);
+		console.warn("[MCP Scan] client_credentials exchange failed");
 		return null;
 	}
 	return result.token.accessToken;

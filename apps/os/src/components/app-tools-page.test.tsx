@@ -196,7 +196,7 @@ it.each([true, false])(
 			pagination: { total: 0 },
 			inventoryTotal: 0,
 		});
-		api.reviews.mockResolvedValue({ reviews: [] });
+		api.reviews.mockResolvedValue({ reviews: [], scanFailure: "timed out" });
 		api.adapters.mockResolvedValue({ data: [] });
 		api.gateway.mockResolvedValue({
 			complete: true,
@@ -257,6 +257,11 @@ it.each([true, false])(
 		await act(async () => buttonWith(host, "Advanced")!.click());
 		await vi.waitFor(() =>
 			expect(buttonWith(host, "Add adapter")?.disabled).toBe(!canManage),
+		);
+		await vi.waitFor(() =>
+			expect(
+				host.textContent?.includes("Last app scan failed: timed out"),
+			).toBe(canManage),
 		);
 
 		await render(null);

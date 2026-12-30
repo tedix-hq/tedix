@@ -19,12 +19,17 @@ const mocks = vi.hoisted(() => ({
 	bulkUpdateToolSortOrders: vi.fn(),
 	listPendingToolReviewsForApp: vi.fn(),
 	getPendingToolReviewApprovalId: vi.fn(),
+	getCatalogScanFailure: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return { ...actual, getAppById: mocks.getAppById };
 });
+
+vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
+	getCatalogScanFailure: mocks.getCatalogScanFailure,
+}));
 
 vi.mock("@tedix/db/queries/adapters", () => ({
 	getAdaptersByAppId: mocks.getAdaptersByAppId,
@@ -290,6 +295,25 @@ describe("app-tools held upstream changes", () => {
 			},
 		},
 	};
+
+	it("returns only known scan reasons for the app's linked catalog entry", async () => {
+		const { client } = makeHarness();
+		mocks.getAppById.mockResolvedValue({ ...app, catalogAppId: "linked" });
+		mocks.listPendingToolReviewsForApp.mockResolvedValue([]);
+		mocks.getCatalogScanFailure
+			.mockResolvedValueOnce("internal")
+			.mockResolvedValueOnce("private text");
+		expect(
+			(await client.listPendingReviews({ appId: APP_ID })).scanFailure,
+		).toBe("internal");
+		expect(mocks.getCatalogScanFailure).toHaveBeenCalledWith(
+			expect.anything(),
+			"linked",
+		);
+		expect(
+			(await client.listPendingReviews({ appId: APP_ID })).scanFailure,
+		).toBeUndefined();
+	});
 
 	it("returns each held change with before, after and its approval", async () => {
 		const { client } = makeHarness();

@@ -171,7 +171,7 @@ async function fetchPublicMcpManifest(
 			);
 			if (manifest) return manifest;
 		} catch (error) {
-			console.warn(`[MCP Scan] Failed to read public MCP manifest at ${url}`, {
+			console.warn("[MCP Scan] Failed to read public MCP manifest", {
 				exception: safeExceptionTopology(error),
 			});
 		} finally {
@@ -234,7 +234,7 @@ export async function scanApp(
 	const endpoint = app.mcpEndpointNormalized;
 	const checkedAt = new Date().toISOString();
 
-	console.log(`[MCP Scan] Scanning: ${app.name} (${endpoint})`);
+	console.log(`[MCP Scan] Scanning: ${app.name}`);
 
 	try {
 		// Resolve auth headers: prefer fresh vault token over static snapshot
@@ -452,7 +452,7 @@ export async function scanApp(
 		}
 
 		if (result.errorCode === "NOT_CONFIGURED") {
-			console.log(`[MCP Scan] Skipped: ${app.name} - ${result.error}`);
+			console.log(`[MCP Scan] Skipped: ${app.name} - not configured`);
 			return {
 				status: "unknown",
 				authState: "none",
@@ -468,7 +468,7 @@ export async function scanApp(
 				: await fetchPublicMcpManifest(endpoint, timeout);
 			if (manifest) {
 				console.log(
-					`[MCP Scan] WAF blocked: ${app.name}; using public manifest ${manifest.url} with ${manifest.tools.length} tools`,
+					`[MCP Scan] WAF blocked: ${app.name}; using public manifest with ${manifest.tools.length} tools`,
 				);
 				return scanResultFromPublicManifest(
 					{
@@ -485,9 +485,7 @@ export async function scanApp(
 				);
 			}
 
-			console.log(
-				`[MCP Scan] WAF blocked: ${app.name} (${result.wafProvider})`,
-			);
+			console.log(`[MCP Scan] WAF blocked: ${app.name}`);
 			return {
 				status: "blocked",
 				connectTimeMs: result.connectTimeMs,
@@ -507,7 +505,7 @@ export async function scanApp(
 				: await fetchPublicMcpManifest(endpoint, timeout);
 			if (manifest) {
 				console.log(
-					`[MCP Scan] Auth required: ${app.name}; using public manifest ${manifest.url} with ${manifest.tools.length} tools`,
+					`[MCP Scan] Auth required: ${app.name}; using public manifest with ${manifest.tools.length} tools`,
 				);
 				return scanResultFromPublicManifest(
 					{
@@ -541,10 +539,6 @@ export async function scanApp(
 		const errorClass = classifyErrorCode(result.errorCode);
 		const status = getStatusFromErrorClass(errorClass);
 
-		console.log(
-			`[MCP Scan] Failed: ${app.name} - ${status} (${errorClass}): ${result.error}`,
-		);
-
 		return {
 			status,
 			connectTimeMs: result.connectTimeMs,
@@ -560,10 +554,6 @@ export async function scanApp(
 		const errorMessage = error instanceof Error ? error.message : String(error);
 		const errorClass = classifyError(error);
 		const status = getStatusFromErrorClass(errorClass);
-
-		console.error(
-			`[MCP Scan] Unexpected error for ${app.name}: ${errorMessage}`,
-		);
 
 		return {
 			status,

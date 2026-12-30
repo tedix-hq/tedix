@@ -1,4 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { AppScanFailureSchema } from "@tedix/api-contract/schemas/app-tools";
+import { getCatalogScanFailure } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { getPendingToolReviewApprovalId } from "@tedix/db/queries/tool-review-approvals";
 import {
 	listPendingToolReviewsForApp,
@@ -81,8 +83,8 @@ export const listPendingAppToolReviews = authedAppToolsOs.listPendingReviews
 	.use(AUTHZ.toolsWrite)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const { orgId } = await requireAppContext(db, context, input.appId);
-		const [rows, approvalId] = await Promise.all([
+		const { orgId, app } = await requireAppContext(db, context, input.appId);
+		const [rows, approvalId, failure] = await Promise.all([
 			listPendingToolReviewsForApp(db, input.appId, {
 				limit: PENDING_REVIEW_DISPLAY_LIMIT + 1,
 			}),
@@ -90,6 +92,7 @@ export const listPendingAppToolReviews = authedAppToolsOs.listPendingReviews
 				organizationId: orgId,
 				appId: input.appId,
 			}),
+			app.catalogAppId ? getCatalogScanFailure(db, app.catalogAppId) : null,
 		]);
 		const reviews = rows.flatMap((row) =>
 			row.diff
@@ -104,7 +107,9 @@ export const listPendingAppToolReviews = authedAppToolsOs.listPendingReviews
 					]
 				: [],
 		);
+		const reason = AppScanFailureSchema.safeParse(failure);
 		return {
+			...(reason.success && { scanFailure: reason.data }),
 			approvalId: reviews.length ? approvalId : null,
 			reviews: reviews.slice(0, PENDING_REVIEW_DISPLAY_LIMIT),
 			hasMore: rows.length > PENDING_REVIEW_DISPLAY_LIMIT,

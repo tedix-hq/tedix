@@ -310,6 +310,7 @@ export const appCatalog = sqliteTable(
 		// Health Check Data (JSON blob, healthStatus stays top-level)
 		// ========================================
 		healthData: text("health_data", { mode: "json" }).$type<{
+			scanFailure?: import("@tedix/api-contract/schemas/app-tools").AppScanFailure;
 			lastCheckedAt?: string | null;
 			connectTimeMs?: number | null;
 			uptimePercent?: number | null;

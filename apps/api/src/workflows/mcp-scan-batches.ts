@@ -7,7 +7,11 @@ import {
 	saveDriftReport,
 } from "@tedix/db/queries/catalog/drift-reports";
 import { insertCatalogHealthHistory } from "@tedix/db/queries/catalog/health-history";
-import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
+import {
+	recordCatalogScanFailure,
+	updateCatalogAppHealthMetrics,
+} from "@tedix/db/queries/catalog/catalog-health-apps";
+import { classifyError, scanFailureReason } from "./mcp-scan-errors";
 import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResources,
@@ -165,6 +169,8 @@ export async function processBatch(
 	await runMcpScanBatchConcurrently(apps, async (app) => {
 		const changedToolNames = new Set<string>();
 		let toolsRefreshed = false;
+		let stage = "scan";
+		let checkedAt = new Date().toISOString();
 		try {
 			const fetchFn = createCatalogScanFetch(
 				app.mcpEndpointNormalized,
@@ -185,8 +191,26 @@ export async function processBatch(
 			// Not configured to be scanned: keep the last recorded health.
 			if ((result as ScanResultWithCompleteness).skipped) return;
 
-			// Update health metrics in D1
-			await updateCatalogAppHealthMetrics(db, app.id, result);
+			checkedAt = result.checkedAt;
+			stage = "health";
+			const scanFailure =
+				result.errorClass || result.status === "unhealthy"
+					? scanFailureReason(
+							result.errorClass === "unknown"
+								? classifyError(result.errorMessage)
+								: result.errorClass,
+						)
+					: undefined;
+			if (scanFailure)
+				console.warn(`[MCP Scan] Scan result: ${scanFailure}`, {
+					appId: app.id,
+					reason: scanFailure,
+				});
+			await updateCatalogAppHealthMetrics(db, app.id, {
+				...result,
+				scanFailure,
+				errorMessage: scanFailure,
+			});
 
 			// Insert health history record
 			await insertCatalogHealthHistory(db, {
@@ -201,7 +225,7 @@ export async function processBatch(
 				toolCount: result.toolCount ?? null,
 				resourceCount: result.resourceCount ?? null,
 				promptCount: result.promptCount ?? null,
-				errorMessage: result.errorMessage ?? null,
+				errorMessage: scanFailure ?? null,
 				errorClass: result.errorClass ?? null,
 			});
 
@@ -227,6 +251,7 @@ export async function processBatch(
 					`[McpScan] ${app.name} (${app.id}): one or more MCP lists were incomplete; preserving their last-known inventory.`,
 				);
 			}
+			stage = "catalog tools";
 			let baseAppSync: { ok: true } | { ok: false; error: unknown } = {
 				ok: true,
 			};
@@ -262,6 +287,7 @@ export async function processBatch(
 				}
 				// Existing reviews may be stale even when upstream has no new drift.
 				if (app.toolSource === "upstream_mcp") {
+					stage = "installed tools";
 					// Report a failed base-app sync only after the inventory below syncs.
 					baseAppSync = await syncAutoSyncBaseApps(
 						env,
@@ -282,6 +308,7 @@ export async function processBatch(
 				toolsRefreshed = baseAppSync.ok;
 			}
 
+			stage = "inventory";
 			let resourceListChanged = false;
 			let promptListChanged = false;
 			// Same authority rule as tools: an auth-gated list is not evidence of
@@ -344,6 +371,7 @@ export async function processBatch(
 					})),
 				);
 			}
+			stage = "notifications";
 			await publishMcpCatalogInventoryEvents({
 				db,
 				env,
@@ -373,7 +401,13 @@ export async function processBatch(
 				});
 			}
 
-			if (!baseAppSync.ok) throw baseAppSync.error;
+			if (!baseAppSync.ok) {
+				stage =
+					baseAppSync.error instanceof ToolSyncRejection
+						? "tool rejection"
+						: "installed tools";
+				throw baseAppSync.error;
+			}
 			checked++;
 			if (result.status === "healthy" || result.status === "degraded") {
 				healthy++;
@@ -386,7 +420,22 @@ export async function processBatch(
 		} catch (error) {
 			const exception = safeExceptionTopology(error);
 			errors.push(`App ${app.id}: ${exception.type}`);
-			console.error("[MCP Scan] App scan failed", { appId: app.id, exception });
+			const reason =
+				stage === "scan" ? scanFailureReason(classifyError(error)) : "internal";
+			console.error(`[MCP Scan] App scan failed: ${reason} (${stage})`, {
+				appId: app.id,
+				reason,
+				stage,
+				exception,
+			});
+			try {
+				await recordCatalogScanFailure(db, app.id, checkedAt, reason);
+			} catch (writeError) {
+				console.warn("[MCP Scan] Could not save scan failure", {
+					appId: app.id,
+					exception: safeExceptionTopology(writeError),
+				});
+			}
 		} finally {
 			if (options.liveToolsOnly) {
 				toolSchemaRefreshes.push({
@@ -412,6 +461,8 @@ export async function processBatch(
 	};
 }
 
+class ToolSyncRejection extends Error {}
+
 async function syncAutoSyncBaseApps(
 	env: CloudflareEnv,
 	db: DbClient,
@@ -428,7 +479,7 @@ async function syncAutoSyncBaseApps(
 	);
 
 	let synced = 0;
-	const errors: string[] = [];
+	let rejected = 0;
 	const changedApps: string[] = [];
 	for (const baseApp of baseApps) {
 		if (!catalogBaseAppAutoSyncEnabled(baseApp.metadata)) continue;
@@ -454,7 +505,7 @@ async function syncAutoSyncBaseApps(
 			appId: baseApp.id,
 			appName: baseApp.name,
 		});
-		errors.push(...sync.errors.map((error) => `${baseApp.name}: ${error}`));
+		rejected += sync.errors.length;
 		synced++;
 	}
 
@@ -473,7 +524,7 @@ async function syncAutoSyncBaseApps(
 	}
 
 	// Create reviews for valid changes before surfacing partial sync failures.
-	if (errors.length > 0) throw new Error(errors.join("; "));
+	if (rejected > 0) throw new ToolSyncRejection();
 
 	if (synced > 0) {
 		await resolveDriftReport(db, app.id);

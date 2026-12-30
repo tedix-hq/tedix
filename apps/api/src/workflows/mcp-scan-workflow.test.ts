@@ -11,13 +11,16 @@ import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
 import { clampMcpScanParams } from "./mcp-scan-params";
 
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: vi.fn() }));
+vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
+	recordCatalogScanFailure: vi.fn(),
+}));
 vi.mock("./mcp-scan-app", () => ({ scanApp: vi.fn() }));
 
 describe("processBatch", () => {
 	it("excludes endpoint URLs from thrown scan errors in logs and step output", async () => {
 		const endpoint = "https://mcp.acme.test/mcp?api_key=test-token";
 		vi.mocked(scanApp).mockRejectedValueOnce(
-			new TypeError(`Scan request failed for ${endpoint}`, {
+			new TypeError(`fetch failed for ${endpoint}`, {
 				cause: new Error(`Connection failed for ${endpoint}`),
 			}),
 		);
@@ -41,9 +44,11 @@ describe("processBatch", () => {
 			expect(batch.errors).toEqual(["App app_http: TypeError"]);
 			expect(logError.mock.calls).toEqual([
 				[
-					"[MCP Scan] App scan failed",
+					"[MCP Scan] App scan failed: unreachable (scan)",
 					{
 						appId: "app_http",
+						reason: "unreachable",
+						stage: "scan",
 						exception: { type: "TypeError", cause: { type: "Error" } },
 					},
 				],

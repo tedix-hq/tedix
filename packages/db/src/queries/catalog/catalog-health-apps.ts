@@ -11,6 +11,40 @@ import { getCatalogAppById } from "./get-app";
 import type { McpScanResult } from "./health-metrics";
 import { calculateCatalogAppUptime } from "./health-history";
 import type { DbClient as Database } from "../../client";
+import type { AppScanFailure } from "@tedix/api-contract/schemas/app-tools";
+
+// A sync can fail after a healthy response. Preserve the endpoint metrics
+// and never attach an older batch's failure to a newer scan.
+export async function recordCatalogScanFailure(
+	db: Database,
+	id: string,
+	checkedAt: string,
+	reason: AppScanFailure,
+) {
+	await db
+		.update(appCatalog)
+		.set({
+			healthData: sql`coalesce(${appCatalog.healthData}, '{}'::jsonb) || jsonb_build_object('scanFailure', ${reason}::text)`,
+		})
+		.where(
+			and(
+				eq(appCatalog.id, id),
+				sql`coalesce(${appCatalog.healthData}->>'lastCheckedAt', '') <= ${checkedAt}`,
+			),
+		);
+}
+
+export async function getCatalogScanFailure(db: Database, id: string) {
+	const [row] = await db
+		.select({
+			reason: sql<string | null>`${appCatalog.healthData}->>'scanFailure'`.as(
+				"scan_failure",
+			),
+		})
+		.from(appCatalog)
+		.where(eq(appCatalog.id, id));
+	return row?.reason;
+}
 
 /** Enabled provider endpoints selected by the frequent scan cron. */
 export async function listActiveProviderCatalogApps(
@@ -39,7 +73,7 @@ export async function listActiveProviderCatalogApps(
 export async function updateCatalogAppHealthMetrics(
 	db: Database,
 	catalogAppId: string,
-	result: McpScanResult,
+	result: McpScanResult & { scanFailure?: AppScanFailure },
 ): Promise<CatalogApp | null> {
 	// Calculate consecutive failures
 	const app = await getCatalogAppById(db, catalogAppId);
@@ -89,6 +123,7 @@ export async function updateCatalogAppHealthMetrics(
 		.set({
 			healthStatus: result.status,
 			healthData: {
+				scanFailure: result.scanFailure,
 				lastCheckedAt: result.checkedAt,
 				connectTimeMs: result.connectTimeMs ?? null,
 				uptimePercent: uptime,

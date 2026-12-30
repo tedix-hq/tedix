@@ -7,6 +7,8 @@ vi.mock("cloudflare:workflows", () => ({
 
 const mocks = vi.hoisted(() => ({
 	installedApps: vi.fn(),
+	recordFailure: vi.fn(),
+	health: vi.fn(),
 	catalogToolSync: vi.fn(),
 	catalogSyncLog: vi.fn(),
 	catalogPolicy: vi.fn(),
@@ -29,7 +31,8 @@ vi.mock("@tedix/db/queries/catalog/catalog-scan-backlog", () => ({
 }));
 vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
 	listInstalledMcpCatalogApps: mocks.installedApps,
-	updateCatalogAppHealthMetrics: vi.fn(),
+	updateCatalogAppHealthMetrics: mocks.health,
+	recordCatalogScanFailure: mocks.recordFailure,
 }));
 vi.mock("@tedix/db/queries/catalog/scheduled-maintenance", () => ({
 	getCatalogSnapshotStats: async () => ({
@@ -280,6 +283,27 @@ it("replays the catalog policy and progress checkpoints and syncs both punctuati
 });
 
 describe("MCP scan sync failures", () => {
+	it.each([
+		["auth", "sign-in needed"],
+		["timeout", "timed out"],
+		["protocol", "invalid answer"],
+		["dns", "unreachable"],
+		["unknown", "internal"],
+	])("stores only the safe reason for %s", async (errorClass, reason) => {
+		mocks.scanApp.mockResolvedValueOnce({
+			status: "unhealthy",
+			checkedAt: healthyScan.checkedAt,
+			errorClass,
+			errorMessage: "private provider text",
+		});
+		await runScan();
+		expect(mocks.health).toHaveBeenCalledWith(
+			{},
+			app.id,
+			expect.objectContaining({ scanFailure: reason, errorMessage: reason }),
+		);
+	});
+
 	it("creates reviews for valid changes before recording a failed scan with policy errors", async () => {
 		mocks.sync.mockResolvedValueOnce({
 			errors: ["Tool publish_page has invalid policy"],
@@ -291,6 +315,12 @@ describe("MCP scan sync failures", () => {
 				{ appId: id, appName: name, organizationId },
 			);
 		}
+		expect(mocks.recordFailure).toHaveBeenCalledExactlyOnceWith(
+			{},
+			app.id,
+			healthyScan.checkedAt,
+			"internal",
+		);
 		expect(result).toMatchObject({
 			success: false,
 			errors: 1,

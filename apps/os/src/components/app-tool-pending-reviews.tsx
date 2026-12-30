@@ -125,9 +125,20 @@ export function PendingToolReviews({ appId }: { appId: string }) {
 		);
 	}
 	const data = reviews.data;
-	if (!data || data.reviews.length === 0) return null;
+	if (!data) return null;
+	const failure = data.scanFailure && (
+		<Text as="p" role="body">
+			Last app scan failed:{" "}
+			{data.scanFailure === "internal"
+				? "Tedix couldn’t finish the scan"
+				: data.scanFailure}
+			.
+		</Text>
+	);
+	if (data.reviews.length === 0) return failure ?? null;
 	return (
 		<PageSection aria-labelledby="pending-tool-reviews-title">
+			{failure}
 			<AppTabHeader
 				id="pending-tool-reviews-title"
 				title="Changes waiting for review"

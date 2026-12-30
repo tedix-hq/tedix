@@ -1,5 +1,26 @@
 import type { HealthStatus } from "@tedix/db/schema/catalog";
 import type { ErrorClass } from "@tedix/db/schema/catalog-sync";
+import type { AppScanFailure } from "@tedix/api-contract/schemas/app-tools";
+
+export function scanFailureReason(
+	errorClass: ErrorClass | undefined,
+): AppScanFailure {
+	switch (errorClass) {
+		case "auth":
+			return "sign-in needed";
+		case "timeout":
+			return "timed out";
+		case "dns":
+		case "tls":
+		case "waf":
+		case "transport":
+			return "unreachable";
+		case "protocol":
+			return "invalid answer";
+		default:
+			return "internal";
+	}
+}
 
 /**
  * Classify error code from MCP client result
@@ -20,6 +41,7 @@ export function classifyErrorCode(errorCode: string | undefined): ErrorClass {
 		case "BLOCKED":
 			return "waf";
 		case "INVALID_URL":
+		case "UNSUPPORTED_TRANSPORT":
 		case "INVALID_PROTOCOL":
 			return "protocol";
 		default:
@@ -58,11 +80,29 @@ export function classifyError(
 	| "transport"
 	| "protocol"
 	| "unknown" {
-	const msg = error instanceof Error ? error.message : String(error);
+	if (error instanceof SyntaxError) return "protocol";
+	if (
+		error instanceof Error &&
+		["TimeoutError", "AbortError"].includes(error.name)
+	)
+		return "timeout";
+	const msg =
+		error instanceof Error
+			? error.message
+			: typeof error === "string"
+				? error
+				: "";
 	const lower = msg.toLowerCase();
+	if (
+		/invalid (json|response)|unexpected token|json parse|malformed response/i.test(
+			msg,
+		)
+	)
+		return "protocol";
 
 	if (
-		msg.includes("timeout") ||
+		lower.includes("timeout") ||
+		lower.includes("timed out") ||
 		msg.includes("ETIMEDOUT") ||
 		msg.includes("aborted")
 	) {
@@ -105,7 +145,9 @@ export function classifyError(
 	) {
 		return "auth";
 	}
-	if (msg.includes("transport")) {
+	if (
+		/transport|ECONNREFUSED|ECONNRESET|fetch failed|network error/i.test(msg)
+	) {
 		return "transport";
 	}
 	return "unknown";
