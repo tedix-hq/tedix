@@ -140,12 +140,14 @@ export function ConnectionRequestCard({
 	};
 	// The Desktop handoff has no window.opener. Confirm the exact account
 	// from a fresh inventory read when the OS window regains focus.
+	const checkExisting = canManage && !request.reconnect;
 	const inventory = useQuery({
 		...connectionsOverviewQueryOptions({
 			scope: personal ? "personal" : "organization",
 			providerId: request.providerId,
 		}),
-		enabled: verifySince > 0 || (popupCompleted && canManageApps),
+		enabled:
+			checkExisting || verifySince > 0 || (popupCompleted && canManageApps),
 		staleTime: 0,
 		refetchOnWindowFocus: "always",
 	});
@@ -159,7 +161,7 @@ export function ConnectionRequestCard({
 	);
 	const connected =
 		popupCompleted ||
-		(verifySince > 0 &&
+		((checkExisting || verifySince > 0) &&
 			!inventory.isFetching &&
 			inventory.isSuccess &&
 			inventory.dataUpdatedAt >= verifySince &&
@@ -214,6 +216,8 @@ export function ConnectionRequestCard({
 					<Badge variant="success" aria-live="polite">
 						Connected
 					</Badge>
+				) : checkExisting && inventory.isFetching && !opening ? (
+					<span role="status">Checking account…</span>
 				) : canConnect ? (
 					<Button size="sm" disabled={opening} onClick={connect}>
 						{opening ? "Waiting for sign-in…" : `${verb} account`}

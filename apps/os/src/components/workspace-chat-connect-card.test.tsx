@@ -111,7 +111,7 @@ import {
 describe("the Connect card in workspace chat", () => {
 	it("requires a separate decision to expose a confirmed account’s direct app to agents", async () => {
 		oauth.canManageApps = true;
-		oauth.start.mockResolvedValueOnce("external");
+
 		const mock = (method: unknown) => method as ReturnType<typeof vi.fn>;
 		mock(osApi.connections.getConnectionsOverview).mockResolvedValue({
 			rows: [
@@ -131,11 +131,12 @@ describe("the Connect card in workspace chat", () => {
 			enabled: false,
 		});
 		const card = render(personal);
-		await act(async () => card.querySelector("button")!.click());
 
 		await vi.waitFor(() =>
 			expect(card.textContent).toContain("Enable calendar for agents"),
 		);
+		expect(card.textContent).toContain("Connected");
+		expect(oauth.start).not.toHaveBeenCalled();
 		expect(osApi.apps.setGatewayMembership).not.toHaveBeenCalled();
 		await act(async () => card.querySelector("button")!.click());
 		expect(osApi.apps.setGatewayMembership).toHaveBeenCalledExactlyOnceWith({
