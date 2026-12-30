@@ -496,8 +496,7 @@ describe("xlsx export", () => {
 		const url = "https://example.com/";
 		const cell = { value: "Offer", formulaLink: `${url}hidden` };
 		linked.sheets[0]!.rows[0]![0] = {
-			...cell,
-			formulaLink: url,
+			value: "Offer",
 			input: `=HYPERLINK("${url}","Offer")`,
 		};
 		linked.sheets[0]!.rows[0]![2] = {

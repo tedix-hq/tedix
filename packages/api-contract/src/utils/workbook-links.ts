@@ -58,9 +58,16 @@ export function workbookCellLink(cell: OsWorkbookCell | null | undefined) {
 	if (cell.link !== undefined) return validWorkbookLink(cell.link);
 	if (cell.format?.numberFormat !== "text" && cell.input.startsWith("="))
 		return isWorkbookLinkFormula(cell.input)
-			? validWorkbookLink(cell.formulaLink)
+			? validWorkbookLink(writtenLinkAddress(cell.input) ?? cell.formulaLink)
 			: undefined;
 	return externalWorkbookLink(cell.value);
+}
+
+/** The address written out in a HYPERLINK formula, or none if cells build it. */
+export function writtenLinkAddress(input: string): string | undefined {
+	return /^=\s*HYPERLINK\s*\(\s*"((?:[^"]|"")*)"\s*[,)]/i
+		.exec(input)?.[1]
+		?.replaceAll('""', '"');
 }
 
 /** Match a complete HYPERLINK call so a nested call doesn't link the whole cell. */
