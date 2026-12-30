@@ -164,6 +164,7 @@ export const WorkspaceFileUndoSchema = z.object({
 export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
 
 export interface WorkspaceFileActionResult {
+	destinationName?: string;
 	item: WorkspaceFileState;
 	taskResultWarning?: string;
 	batch?: {

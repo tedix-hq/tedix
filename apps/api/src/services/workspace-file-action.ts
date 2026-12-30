@@ -144,11 +144,18 @@ export async function workspaceFileAction(
 				ErrorCodes.NOT_FOUND,
 				"Workspace not found or unavailable for changes",
 			);
+		return workspace;
 	}
-	await requireBuild(workspaceId);
-	if (sourceId !== workspaceId) await requireBuild(sourceId);
-	if (action.method === "move" && action.workspaceId !== sourceId)
-		await requireBuild(action.workspaceId);
+	const current = await requireBuild(workspaceId);
+	const source =
+		sourceId === workspaceId ? current : await requireBuild(sourceId);
+	const destination =
+		action.method === "move"
+			? action.workspaceId === sourceId
+				? source
+				: await requireBuild(action.workspaceId)
+			: undefined;
+	const moveLabel = destination ? { destinationName: destination.name } : {};
 
 	const rpc = { context };
 	if (action.kind === "folderArchive") {
@@ -250,7 +257,7 @@ export async function workspaceFileAction(
 			name: `${outputIds.length} selected files`,
 			status: "active",
 		});
-		if (request.phase === "prepare") return { item };
+		if (request.phase === "prepare") return { item, ...moveLabel };
 		if (request.phase === "undo")
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -447,7 +454,11 @@ export async function workspaceFileAction(
 			action.kind === "output" && action.method === "duplicate"
 				? await openFieldsOfCopy(context, id, action)
 				: [];
-		return { item: before, ...(openFields.length && { openFields }) };
+		return {
+			item: before,
+			...moveLabel,
+			...(openFields.length && { openFields }),
+		};
 	}
 
 	let item: WorkspaceFileState;

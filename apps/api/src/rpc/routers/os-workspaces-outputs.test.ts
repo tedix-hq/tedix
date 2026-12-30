@@ -1128,6 +1128,22 @@ describe("outputs", () => {
 		const elsewhere = await c.org1.workspaces.create({
 			name: "Another workspace",
 		});
+		for (const selection of [
+			{ kind: "output", id: output.id },
+			{ kind: "outputBatch", outputIds: [output.id] },
+		]) {
+			await expect(
+				fileAction({
+					...scope,
+					phase: "prepare",
+					action: {
+						...selection,
+						method: "move",
+						workspaceId: elsewhere.workspace.id,
+					},
+				}),
+			).resolves.toMatchObject({ destinationName: "Another workspace" });
+		}
 		const foreign = await c.org1.outputs.create({
 			workspaceId: elsewhere.workspace.id,
 			kind: "document",

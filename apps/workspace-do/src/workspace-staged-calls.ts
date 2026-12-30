@@ -119,12 +119,13 @@ export function createWorkspaceStagedCalls(host: Host) {
 				(conversationId, resourceId) =>
 					host.events.chatFileSequence(conversationId, resourceId),
 			);
-			const { item, openFields } = await host.workspaceFileAction({
-				...scope,
-				phase: "prepare",
-				action,
-				userId: sender.actor_id,
-			});
+			const { item, openFields, destinationName } =
+				await host.workspaceFileAction({
+					...scope,
+					phase: "prepare",
+					action,
+					userId: sender.actor_id,
+				});
 			const argsHash = await hashArguments(call.args);
 			const repeated = host.store.exec<{ state: string; approval_id: string }>(
 				"SELECT s.state AS state, s.approval_id AS approval_id FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id WHERE s.conversation_id = ? AND a.status = 'pending' AND a.binding = ? AND a.method = ? AND a.args_hash = ? LIMIT 1",
@@ -158,7 +159,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 					: "name" in action
 						? action.name
 						: "workspaceId" in action
-							? action.workspaceId
+							? (destinationName ?? action.workspaceId)
 							: "folderPath" in action
 								? (action.folderPath ?? "the top level")
 								: "to" in action
