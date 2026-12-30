@@ -445,6 +445,35 @@ func outcome(_ r: Request) -> String? {
     default: return nil
     }
 }
+/// Which element this is, not what it looks like: a replacement with the same
+/// name in the same place differs, and so does the window it is in. A list may
+/// reuse one button for another item, so the words of its row count too.
+func instance(_ element: AXUIElement, _ read: (AXUIElement, String) -> CFTypeRef?) -> [String] {
+    var parts = [String(CFHash(element))]
+    if let window = read(element, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() {
+        parts.append(String(CFHash(window)))
+    }
+    var budget = 40
+    func words(_ item: AXUIElement, _ depth: Int) {
+        guard budget > 0 else { return }
+        budget -= 1
+        if read(item, kAXRoleAttribute) as? String == kAXStaticTextRole {
+            parts.append(read(item, kAXValueAttribute) as? String ?? "")
+        } else if depth < 3 {
+            for child in read(item, kAXChildrenAttribute) as? [AXUIElement] ?? [] { words(child, depth + 1) }
+        }
+    }
+    var current = element
+    for _ in 0..<5 {
+        if read(current, kAXRoleAttribute) as? String == kAXRowRole {
+            words(current, 0)
+            break
+        }
+        guard let parent = read(current, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+        current = parent as! AXUIElement
+    }
+    return parts
+}
 func identity(_ request: Request, _ label: inout String?) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
@@ -484,7 +513,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
               read(hit, kAXNumberOfCharactersAttribute) as? Int == 0 else { fail("Expected an empty note") }
         noteEditor = hit
     }
-    var parts = [String(pid)]
+    var parts = [String(pid)] + instance(hit, read)
     var current = hit
     for _ in 0..<5 {
         if ["click","right_click","double_click","hold"].contains(request.action), label == nil,
@@ -687,6 +716,7 @@ if r.background == true {
                   ["AXGroup","AXImage","AXScrollArea","AXLayoutArea","AXSlider","AXSplitGroup","AXSplitter","AXCanvas"].contains(role),
                   let bounds = axFrame(node), bounds.contains(location),
                   supportsDirectInput(node) else { fail("Not a draggable surface") }
+            parts += instance(node, read)
             parts += [String(describing: location), role, String(describing: bounds),
                       read(node, kAXIdentifierAttribute) as? String ?? "", read(node, kAXTitleAttribute) as? String ?? ""]
         }
@@ -772,6 +802,7 @@ if r.background == true {
             let parts = [r.action, r.text, String(pid), String(id), String(describing: frame),
                          read(window, kAXTitleAttribute) as? String ?? "",
                          String(describing: bounds), read(node, kAXIdentifierAttribute) as? String ?? "", name]
+                        + instance(node, read)
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
             if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name); exit(0) }
@@ -874,7 +905,8 @@ if CommandLine.arguments.last == "inspect" {
 }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
 if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
-if let field = pointedField(r), !focus(field, r.pid) { fail("Control changed") }
+if let field = pointedField(r),
+   !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
 guard cancelled == 0 else { fail("Interrupted") }
 if let editor = noteEditor {
     // Notes can drop chunks of a stream of key events. Insert once into the
