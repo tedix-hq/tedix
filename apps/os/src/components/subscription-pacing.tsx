@@ -74,7 +74,8 @@ function WeeklyReading({ plan, now }: { plan: Subscription; now: number }) {
 				/>
 				{even !== null && (
 					<span
-						className="absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-kumo-strong ring-1 ring-kumo-base"
+						data-even-pace-marker=""
+						className="absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-kumo-contrast ring-1 ring-kumo-base"
 						style={{ left: `${even}%` }}
 					/>
 				)}

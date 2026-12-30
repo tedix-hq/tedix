@@ -47,6 +47,19 @@ try {
 					],
 				},
 			},
+			{
+				id: "claudeAgent",
+				executor: "claude-code",
+				name: "Claude Code",
+				connected: true,
+				pace: {
+					usedPercent: 35,
+					allowedPercent: 50,
+					reservePercent: 15,
+					ahead: false,
+					resetsAt: new Date(resetAt).toISOString(),
+				},
+			},
 		];
 		await route.fulfill({ response, json: body });
 	});
@@ -57,7 +70,10 @@ try {
 		await route.fulfill({ response, json: body });
 	});
 
-	const section = page.getByRole("region", { name: "Subscription pacing" });
+	const section = page.getByRole("region", {
+		name: "Subscription pacing",
+		exact: true,
+	});
 	const chatgpt = section.getByRole("group", { name: "ChatGPT" });
 	const claude = section.getByRole("group", { name: "Claude", exact: true });
 	const slider = section.getByRole("slider");
@@ -85,6 +101,78 @@ try {
 				);
 			}),
 		);
+	};
+	// Sample painted pixels so a transparent marker cannot pass on layout alone.
+	const checkMarker = async (
+		subscription: string,
+		filled: boolean,
+		theme: string,
+	) => {
+		const row = section.getByRole("group", { name: subscription, exact: true });
+		const marker = row.locator("[data-even-pace-marker]");
+		const bar = marker.locator("xpath=..");
+		const position = await marker.evaluate((el) => {
+			const bounds = el.getBoundingClientRect();
+			const track = el.parentElement!.getBoundingClientRect();
+			const fill = el.previousElementSibling!.getBoundingClientRect();
+			return {
+				x: bounds.left + bounds.width / 2 - track.left,
+				width: track.width,
+				filled: fill.right > bounds.right,
+			};
+		});
+		assert.equal(position.filled, filled);
+		assert.ok(Math.abs(position.x - position.width / 2) < 1);
+		const png = await bar.screenshot({ scale: "css", animations: "disabled" });
+		const result = await page.evaluate(
+			async ({ image, position }) => {
+				const img = new Image();
+				img.src = image;
+				await img.decode();
+				const canvas = document.createElement("canvas");
+				canvas.width = img.width;
+				canvas.height = img.height;
+				const ctx = canvas.getContext("2d")!;
+				ctx.drawImage(img, 0, 0);
+				const x = Math.floor((position.x / position.width) * img.width);
+				const y = Math.floor(img.height / 2);
+				const luminance = (pixelX: number) => {
+					const [r, g, b] = Array.from(
+						ctx.getImageData(pixelX, y, 1, 1).data,
+					).map((byte) => {
+						const value = byte / 255;
+						return value <= 0.04045
+							? value / 12.92
+							: ((value + 0.055) / 1.055) ** 2.4;
+					});
+					return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+				};
+				const contrast = (a: number, b: number) =>
+					(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+				const mark = luminance(x);
+				return {
+					bar: contrast(mark, luminance(x + 5)),
+					outline: Math.max(
+						contrast(mark, luminance(x - 2)),
+						contrast(mark, luminance(x + 2)),
+					),
+				};
+			},
+			{ image: `data:image/png;base64,${png.toString("base64")}`, position },
+		);
+		assert.ok(
+			result.bar >= 3 || (result.bar > 1.05 && result.outline >= 3),
+			`${theme} ${subscription} pace marker contrast: ${JSON.stringify(result)}`,
+		);
+	};
+	const checkMarkerThemes = async () => {
+		for (const theme of ["light", "dark"] as const) {
+			await page.emulateMedia({ colorScheme: theme });
+			await page.locator(`html[data-mode="${theme}"]`).waitFor();
+			await checkMarker("ChatGPT", false, theme);
+			await checkMarker("Claude Code", true, theme);
+		}
+		await page.emulateMedia({ colorScheme: "light" });
 	};
 	const open = async () => {
 		await page.goto(`${server.origin}/account/settings/routing`);
@@ -131,6 +219,16 @@ try {
 	await palette.getByRole("option", { name: /Subscription pacing/ }).waitFor();
 	await page.keyboard.press("Enter");
 	await checkJump();
+	const keyboardTarget = page.locator("#subscription-pacing:focus-visible");
+	await keyboardTarget.waitFor();
+	assert.ok(
+		await keyboardTarget.evaluate((el) => {
+			const style = getComputedStyle(el);
+			return (
+				style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0
+			);
+		}),
+	);
 	await page.goBack();
 	await rules.waitFor();
 	await page.goto(
@@ -142,6 +240,7 @@ try {
 	await rules.waitFor();
 	assert.equal(new URL(page.url()).hash, "");
 	await open();
+	await checkMarkerThemes();
 	assert.equal(await slider.count(), 0);
 	await chatgpt
 		.getByRole("button", { name: "Edit ChatGPT reserve" })
@@ -179,6 +278,7 @@ try {
 
 	await page.setViewportSize({ width: 375, height: 812 });
 	await open();
+	await checkMarkerThemes();
 	await chatgpt.getByRole("button", { name: "Edit ChatGPT reserve" }).tap();
 	await checkWidth();
 	assert.equal(await slider.inputValue(), "18");
@@ -229,7 +329,9 @@ try {
 	await section.getByText(/Only an organization owner/).waitFor();
 	assert.equal(await section.locator("input,button").count(), 0);
 	assert.deepEqual((await read()).current.policy, policy);
-	console.log("Subscription pacing passed at 1280px and 375px.");
+	console.log(
+		"Subscription pacing passed at 1280px and 375px, including filled and empty marker pixels in light and dark.",
+	);
 } finally {
 	await browser.close();
 	await server.stop();
