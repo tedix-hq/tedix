@@ -1,7 +1,7 @@
 import "./workspace-chat.css";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { WorkActorDirectoryContext } from "./work-actor-avatar";
-import { GearSix, Microphone, PaperPlaneRight } from "@phosphor-icons/react";
+import { Microphone, PaperPlaneRight } from "@phosphor-icons/react";
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import {
 	useContext,
@@ -359,12 +359,14 @@ const SETTING_KEYS: Record<string, string> = {
 	e: "[data-chat-effort-picker]",
 };
 
-/** The gear in the message box: the model and what else this chat can set. */
+/** The model name opens the picker and the rest of this chat's settings. */
 export function ChatSettingsPopover({
 	children,
+	modelLabel,
 	effortAvailable = false,
 }: {
 	children: ReactNode;
+	modelLabel: string;
 	effortAvailable?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
@@ -415,9 +417,9 @@ export function ChatSettingsPopover({
 							render={
 								<Button
 									ref={trigger}
-									aria-label="Chat settings"
-									className="text-kumo-subtle"
-									size="icon-sm"
+									aria-label={`${modelLabel} · Chat settings`}
+									className="workspace-chat-meta-button workspace-chat-meta-model"
+									size="sm"
 									type="button"
 									variant="ghost"
 								/>
@@ -425,9 +427,9 @@ export function ChatSettingsPopover({
 						/>
 					}
 				>
-					<GearSix aria-hidden size={16} />
+					<span className="truncate">{modelLabel}</span>
 				</TooltipTrigger>
-				<TooltipContent>Chat settings</TooltipContent>
+				<TooltipContent>{modelLabel} · Chat settings</TooltipContent>
 			</Tooltip>
 			<PopoverContent
 				align="end"

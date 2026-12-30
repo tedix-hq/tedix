@@ -1070,7 +1070,7 @@
 	justify-content: flex-end;
 	gap: 2px;
 	min-width: 0;
-	/* Leave room for the Chat settings focus ring inside the clipping edge. */
+	/* Leave room for the model button's focus ring inside the clipping edge. */
 	padding-inline-end: 2px;
 	/* On a narrow box the chips shrink; none may spill past the box's left edge. */
 	overflow-x: clip;
@@ -1111,6 +1111,11 @@
 
 .workspace-chat-meta > .workspace-chat-meta-recipient {
 	max-width: min(12rem, 60%);
+}
+
+.workspace-chat-meta > .workspace-chat-meta-model {
+	flex-shrink: 1;
+	max-width: min(12rem, 100%);
 }
 
 /* Plain text: no chevron after the name. */

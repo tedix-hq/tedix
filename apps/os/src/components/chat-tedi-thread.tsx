@@ -1,11 +1,11 @@
 import "./chat-tedi-thread.css";
 import { useQuery } from "@tanstack/react-query";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { chatComposerPlaceholder } from "@/components/chat-composer-options";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { ChatRecipientMenu } from "./chat-message-box";
+import { ChatRecipientMenu, ChatSetting } from "./chat-message-box";
 import {
 	NoPersonBrowserChat,
 	PersonBrowserChat,
@@ -32,6 +32,10 @@ import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
+
+const ChatMoveDialog = lazy(async () => ({
+	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
+}));
 
 /**
  * A /chat conversation on the workspace path: the workspace chat of the
@@ -107,6 +111,12 @@ export function ChatTediThread({
 	const tedis = usePickableTedis(defaultWorkspace?.ownerUserId ?? undefined);
 	const preference = useChatTediPreference();
 	const [caughtUp, setCaughtUp] = useState<CaughtUpChat | null>(null);
+	const [movingConversationId, setMovingConversationId] = useState<
+		string | null
+	>(null);
+	if (movingConversationId && movingConversationId !== conversationId) {
+		setMovingConversationId(null);
+	}
 	const { firstUnread } = useWorkspaceUnread(workspaceId, {
 		enabled: conversationId !== null,
 		viewing: {
@@ -137,7 +147,6 @@ export function ChatTediThread({
 		!picked && !!conversation && conversation.tediId == null;
 	const workspace = useQuery({
 		...workspaceDetailQueryOptions(workspaceId),
-		enabled: useDraftDefault || useSavedDefault,
 		staleTime: 60_000,
 	});
 	const defaultTediId = workspace.data?.workspace.defaultTediId;
@@ -325,29 +334,62 @@ export function ChatTediThread({
 				}
 				initialDraft={draftSkill ? NEW_SKILL_PROMPT : prompt}
 				isolateNewDraftFiles
-				composerSlot={(canChooseWorkspace) => (
-					<>
+				composerSlot={(canChooseWorkspace) => {
+					const workspaceIsDefault = workspaceId === defaultWorkspace?.id;
+					const recipientIsOverride =
+						!loadingRecipient &&
+						!useDraftDefault &&
+						!useSavedDefault &&
+						(displayedTediId ?? null) !== (defaultTediId ?? null);
+					const workspacePicker = (
 						<ChatWorkspacePicker
 							workspaceId={workspaceId}
 							conversationId={conversationId}
 							// A quoted answer stays in the private workspace.
 							defaultWorkspace={carried ? null : defaultWorkspace}
 							onChooseWorkspace={onChooseWorkspace}
+							onMove={() => setMovingConversationId(conversationId)}
 							canChooseWorkspace={canChooseWorkspace}
 						/>
+					);
+					const recipientPicker = (
 						<ChatRecipientMenu
-							compactName={
-								!displayedTediId && !loadingRecipient ? "Agent" : undefined
-							}
 							name={name}
 							loading={loadingRecipient}
 							defaultLabel="Workspace agent"
 							tedis={tedis}
 							onPick={pick}
 						/>
-					</>
-				)}
+					);
+					return {
+						chips: (
+							<>
+								{!workspaceIsDefault && workspacePicker}
+								{recipientIsOverride && recipientPicker}
+							</>
+						),
+						settings: (
+							<>
+								{workspaceIsDefault && (
+									<ChatSetting label="Workspace">{workspacePicker}</ChatSetting>
+								)}
+								{!recipientIsOverride && (
+									<ChatSetting label="Recipient">{recipientPicker}</ChatSetting>
+								)}
+							</>
+						),
+					};
+				}}
 			/>
+			{conversationId && movingConversationId === conversationId && (
+				<Suspense fallback={null}>
+					<ChatMoveDialog
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						onClose={() => setMovingConversationId(null)}
+					/>
+				</Suspense>
+			)}
 		</div>
 	);
 }

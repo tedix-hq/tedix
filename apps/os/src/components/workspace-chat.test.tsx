@@ -1292,13 +1292,17 @@ describe("WorkspaceChat", () => {
 			"Review the desktop menu",
 		);
 		mount(fake);
+		const prepare = () =>
+			[...document.querySelectorAll<HTMLButtonElement>("button")].find(
+				(button) => button.textContent === "Prepare a background task",
+			);
+		expect(prepare()).toBeUndefined();
 		await act(async () =>
 			host
-				.querySelector<HTMLButtonElement>(
-					'[aria-label="Prepare a background task"]',
-				)!
+				.querySelector<HTMLButtonElement>('[aria-label="Add to your message"]')!
 				.click(),
 		);
+		await act(async () => prepare()!.click());
 		await vi.waitFor(() =>
 			expect(
 				document.querySelector<HTMLButtonElement>(
@@ -1787,7 +1791,9 @@ describe("WorkspaceChat", () => {
 		mount(fake);
 		await act(async () =>
 			host
-				.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Team · Chat settings"]',
+				)!
 				.click(),
 		);
 		await act(async () =>
@@ -1835,7 +1841,7 @@ describe("WorkspaceChat", () => {
 		);
 		mount(fake);
 		const settings = host.querySelector<HTMLButtonElement>(
-			'[aria-label="Chat settings"]',
+			'[aria-label="Terra · Chat settings"]',
 		)!;
 		vi.spyOn(settings, "getClientRects").mockReturnValue([
 			new DOMRect(),
@@ -1899,7 +1905,7 @@ describe("WorkspaceChat", () => {
 				"sendTurn",
 				expect.objectContaining({ modelId: vertex }),
 			]);
-			await click(host, '[aria-label="Chat settings"]');
+			await click(host, '[aria-label="Gemini Flash Lite · Chat settings"]');
 			expect(
 				document.querySelector('[aria-label="Model: Gemini Flash Lite"]'),
 			).not.toBeNull();
@@ -1910,7 +1916,7 @@ describe("WorkspaceChat", () => {
 			fake.set({ state: { ...fake.getSnapshot().state, models } });
 			const props = { modelDefault: "personChat" as const };
 			mount(fake, undefined, undefined, { ...props, conversationId: null });
-			await click(host, '[aria-label="Chat settings"]');
+			await click(host, '[aria-label="Terra · Chat settings"]');
 			await click(document, '[aria-label="Model: Terra"]');
 			await act(async () =>
 				document
@@ -2899,7 +2905,9 @@ describe("WorkspaceChat", () => {
 			if (pick) {
 				await act(async () =>
 					host
-						.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
+						.querySelector<HTMLButtonElement>(
+							'[aria-label="Model one · Chat settings"]',
+						)!
 						.click(),
 				);
 				await act(async () =>

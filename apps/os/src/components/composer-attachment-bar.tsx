@@ -37,14 +37,16 @@ export function ComposerAttachmentPicker({
 	textarea,
 	attachments: { selected, uploads, addFile, removeFile },
 	disabledReason,
+	onPrepareBackgroundTask,
 }: {
 	workspaceId: string;
 	attachments: Attachments;
 	onBrowseResources?: () => void;
 	textarea: RefObject<ComposerField | null>;
 	disabledReason: string | null;
+	onPrepareBackgroundTask?: () => void;
 }) {
-	return onBrowseResources ? (
+	return (
 		<WorkspaceChatResources
 			workspaceId={workspaceId}
 			onBrowseResources={onBrowseResources}
@@ -54,11 +56,8 @@ export function ComposerAttachmentPicker({
 			onSelect={addFile}
 			onRemove={removeFile}
 			notice={uploads.notice}
-		/>
-	) : (
-		<AttachFilesButton
 			disabled={disabledReason !== null}
-			onFiles={uploads.addFiles}
+			onPrepareBackgroundTask={onPrepareBackgroundTask}
 		/>
 	);
 }

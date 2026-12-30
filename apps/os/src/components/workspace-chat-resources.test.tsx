@@ -60,7 +60,7 @@ it("retries a failed file refresh and shows the empty state for archived files",
 		});
 		await act(async () => {
 			host
-				.querySelector<HTMLButtonElement>('[aria-label="Add files"]')
+				.querySelector<HTMLButtonElement>('[aria-label="Add to your message"]')
 				?.click();
 		});
 		const retry = await vi.waitFor(() => {
@@ -133,7 +133,7 @@ it("names the resource over the limit and lets it be added after removal", async
 	const chooseExtraFile = async (multiple = false) => {
 		await act(async () =>
 			host
-				.querySelector<HTMLButtonElement>('[aria-label="Add files"]')!
+				.querySelector<HTMLButtonElement>('[aria-label="Add to your message"]')!
 				.click(),
 		);
 		await vi.waitFor(() => expect(buttonNamed("Extra file")).toBeDefined());

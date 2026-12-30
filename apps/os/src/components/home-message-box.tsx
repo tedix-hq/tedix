@@ -128,6 +128,9 @@ export function HomeMessageBox({
 	const recipientName = tediTargetKnown
 		? (selectedTediName ?? "Home")
 		: "Loading recipient…";
+	const selectedModel = resolvableModels.find(
+		({ ref }) => ref === selectedModelRef,
+	);
 	const modelGone = localWorkersAi ? null : goneModelRef;
 	const modelPicker = (
 		<ChatModelPicker
@@ -203,7 +206,13 @@ export function HomeMessageBox({
 				}
 				settings={
 					localWorkersAi ? null : (
-						<ChatSettingsPopover>
+						<ChatSettingsPopover
+							modelLabel={
+								selectedModel?.presentation?.displayName ??
+								selectedModel?.label ??
+								"Model"
+							}
+						>
 							<ChatSetting label="Model">{modelPicker}</ChatSetting>
 						</ChatSettingsPopover>
 					)

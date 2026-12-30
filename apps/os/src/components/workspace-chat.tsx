@@ -74,11 +74,19 @@ import {
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 import { WORKSPACE_AGENT } from "./composer-recipients";
 import type { FillComposer } from "./composer-input-controls";
-import { Composer, type RestoredMessage } from "./workspace-chat-composer";
+import {
+	Composer,
+	type ComposerRouting,
+	type RestoredMessage,
+} from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { useRememberSeenReplies } from "./workspace-chat-return";
-import { ReplacedModelNote, WorkspaceModelPicker } from "./workspace-chat-meta";
+import {
+	ReplacedModelNote,
+	shortModelName,
+	WorkspaceModelPicker,
+} from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { useWorkspaceConversation } from "./use-workspace-conversation";
@@ -165,7 +173,7 @@ export type WorkspaceChatProps = {
 	 */
 	modelDefault?: "personChat";
 	/** Shown in the composer row, where the choice of who replies sits. */
-	composerSlot?: (canChooseWorkspace: boolean) => ReactNode;
+	composerSlot?: (canChooseWorkspace: boolean) => ComposerRouting;
 	sideChatParentId?: string;
 	/** A new chat's draft that is sent once, without a press on Send. */
 	askOnOpen?: string;
@@ -441,6 +449,11 @@ export function WorkspaceChat({
 		draftConversationId: conversationId ?? state.conversationId,
 		state,
 		modelControl,
+		modelLabel: shownModel
+			? shortModelName(shownModel.label)
+			: goneModelId
+				? shortModelName(goneModelId)
+				: "Model",
 		effort: efforts?.length
 			? {
 					options: efforts,

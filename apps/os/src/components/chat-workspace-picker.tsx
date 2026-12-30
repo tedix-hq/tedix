@@ -1,6 +1,5 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
-import { useState, lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import {
@@ -18,10 +17,6 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { osQuery } from "@/lib/os-query-options";
 
-const ChatMoveDialog = lazy(async () => ({
-	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
-}));
-
 /**
  * Choose the destination for this draft, or move an existing conversation.
  */
@@ -30,12 +25,14 @@ export function ChatWorkspacePicker({
 	conversationId,
 	defaultWorkspace,
 	onChooseWorkspace,
+	onMove,
 	canChooseWorkspace,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
 	defaultWorkspace: { id: string; name: string } | null;
 	onChooseWorkspace: (workspaceId: string) => void;
+	onMove: () => void;
 	canChooseWorkspace: boolean;
 }) {
 	const isNewChat = conversationId === null;
@@ -46,7 +43,6 @@ export function ChatWorkspacePicker({
 	const marks = new Map(
 		spaces.data?.items.map((space) => [space.id, space.iconUrl]),
 	);
-	const [moving, setMoving] = useState(false);
 	const targets = useQuery({
 		...osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
 			input: { workspaceId: defaultWorkspace?.id ?? workspaceId },
@@ -160,21 +156,10 @@ export function ChatWorkspacePicker({
 						Open {name}
 					</DropdownMenuLinkItem>
 					{conversationId ? (
-						<DropdownMenuItem onClick={() => setMoving(true)}>
-							Move to…
-						</DropdownMenuItem>
+						<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
 					) : null}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			{moving && conversationId ? (
-				<Suspense fallback={null}>
-					<ChatMoveDialog
-						workspaceId={workspaceId}
-						conversationId={conversationId}
-						onClose={() => setMoving(false)}
-					/>
-				</Suspense>
-			) : null}
 		</>
 	);
 }

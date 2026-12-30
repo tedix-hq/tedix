@@ -133,7 +133,7 @@ export function ReplacedModelNote({
  * A model's name without its provider or path, so the line under the message
  * box stays short: "Workers AI: @cf/meta/llama-4" reads "llama-4".
  */
-function shortModelName(label: string): string {
+export function shortModelName(label: string): string {
 	const name = label.slice(label.lastIndexOf(": ") + 1).trim();
 	return name.slice(name.lastIndexOf("/") + 1) || label;
 }

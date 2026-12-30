@@ -57,6 +57,8 @@ const EFFORT_LABELS: Record<ModelReasoningEffort, string> = {
 export function WorkspaceChatSettings({
 	workspaceId,
 	modelControl,
+	modelLabel,
+	routing,
 	effort,
 	client,
 	state,
@@ -68,6 +70,8 @@ export function WorkspaceChatSettings({
 }: {
 	workspaceId: string;
 	modelControl: ReactNode;
+	modelLabel: string;
+	routing?: ReactNode;
 	effort?: ChatEffortSetting;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
@@ -110,7 +114,11 @@ export function WorkspaceChatSettings({
 			.finally(() => setRaisingMode(false));
 	};
 	return (
-		<ChatSettingsPopover effortAvailable={Boolean(effort)}>
+		<ChatSettingsPopover
+			modelLabel={modelLabel}
+			effortAvailable={Boolean(effort)}
+		>
+			{modelControl}
 			{(conversationId || draft) && approval && disabledReason === null ? (
 				<ChatSetting label="Approval mode">
 					<ApprovalModePicker
@@ -201,7 +209,6 @@ export function WorkspaceChatSettings({
 					</Select>
 				</ChatSetting>
 			) : null}
-			{modelControl}
 			{effort && (
 				<ChatSetting
 					label="Effort"
@@ -242,6 +249,7 @@ export function WorkspaceChatSettings({
 					</Select>
 				</ChatSetting>
 			)}
+			{routing}
 			<SettingSwitch
 				checked={composerFormattingSetting.use() === "on"}
 				label="Format as you type"

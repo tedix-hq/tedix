@@ -1,4 +1,10 @@
-import { CheckSquare, Plus, Square, UploadSimple } from "@phosphor-icons/react";
+import {
+	CheckSquare,
+	GitBranch,
+	Plus,
+	Square,
+	UploadSimple,
+} from "@phosphor-icons/react";
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
@@ -34,9 +40,11 @@ export function WorkspaceChatResources({
 	onUploadFiles,
 	selectedIds,
 	messageBox,
+	disabled,
+	onPrepareBackgroundTask,
 }: {
 	workspaceId: string;
-	onBrowseResources: () => void;
+	onBrowseResources?: () => void;
 	onSelect: (file: { outputId: string; title: string }) => void;
 	onRemove: (outputId: string) => void;
 	notice: string | null;
@@ -44,13 +52,15 @@ export function WorkspaceChatResources({
 	selectedIds: string[];
 	/** Typing continues here once a file is added or the panel closes. */
 	messageBox?: RefObject<HTMLElement | null>;
+	disabled?: boolean;
+	onPrepareBackgroundTask?: () => void;
 }) {
 	const [open, setOpen] = useState(false);
 	const [multiple, setMultiple] = useState(false);
 	const picker = useRef<HTMLInputElement>(null);
 	const outputs = useQuery({
 		...canvasOutputsQueryOptions(workspaceId),
-		enabled: open,
+		enabled: open && Boolean(onBrowseResources),
 	});
 	const activeFiles = (outputs.data?.items ?? []).filter(
 		(file) => file.status === "active",
@@ -80,14 +90,19 @@ export function WorkspaceChatResources({
 					render={
 						<PopoverTrigger
 							render={
-								<Button aria-label="Add files" size="icon-sm" variant="ghost" />
+								<Button
+									aria-label="Add to your message"
+									disabled={disabled}
+									size="icon-sm"
+									variant="ghost"
+								/>
 							}
 						/>
 					}
 				>
 					<Plus aria-hidden />
 				</TooltipTrigger>
-				<TooltipContent>Add files</TooltipContent>
+				<TooltipContent>Add to your message</TooltipContent>
 			</Tooltip>
 			<PopoverContent
 				align="start"
@@ -100,7 +115,7 @@ export function WorkspaceChatResources({
 					Add up to {CHAT_FILE_LIMIT} files per message. Uploads are saved in
 					this workspace chat.
 				</PopoverDescription>
-				{multiple || activeFiles.length > 0 ? (
+				{onBrowseResources && (multiple || activeFiles.length > 0) ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" aria-live="polite">
 							{selectedIds.length} attached
@@ -119,7 +134,7 @@ export function WorkspaceChatResources({
 						{notice}
 					</Text>
 				) : null}
-				{outputs.isError ? (
+				{!onBrowseResources ? null : outputs.isError ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" tone="error">
 							Files could not be loaded.
@@ -215,15 +230,29 @@ export function WorkspaceChatResources({
 				>
 					Upload files
 				</Button>
+				{onBrowseResources && (
+					<Button
+						onClick={() => {
+							setOpen(false);
+							onBrowseResources();
+						}}
+						size="sm"
+						variant="outline"
+					>
+						Browse all files
+					</Button>
+				)}
 				<Button
 					onClick={() => {
 						setOpen(false);
-						onBrowseResources();
+						onPrepareBackgroundTask?.();
 					}}
 					size="sm"
 					variant="outline"
+					disabled={!onPrepareBackgroundTask}
+					icon={<GitBranch size={14} aria-hidden />}
 				>
-					Browse all files
+					Prepare a background task
 				</Button>
 			</PopoverContent>
 		</PopoverRoot>

@@ -165,6 +165,11 @@ it("waits for the private chat list before declaring Recent chats empty", async 
 const sendButton = (host: HTMLElement) =>
 	host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
 
+const settingsButton = (host: HTMLElement) =>
+	host.querySelector<HTMLButtonElement>(
+		'button[aria-label$=" · Chat settings"]',
+	)!;
+
 async function fillDraft(host: HTMLElement, text = "Fresh question") {
 	const input = host.querySelector("textarea")!;
 	await act(async () => {
@@ -333,7 +338,12 @@ it.each([
 		await click("New");
 		expect(
 			host.querySelector('[aria-label="Send to Preferred tedi"]'),
+		).toBeNull();
+		await act(async () => settingsButton(host).click());
+		expect(
+			document.querySelector('[aria-label="Send to Preferred tedi"]'),
 		).not.toBeNull();
+		await act(async () => settingsButton(host).click());
 		if (status === "paused") expect(fallbackNotice()).toBe(false);
 
 		const legacyId = tediChatConversationId(workspaceId, "legacy");
@@ -345,7 +355,7 @@ it.each([
 		expect(router.state.location.search.conversation).toBe(legacyId);
 		expect(
 			host.querySelector('[aria-label="Send to Preferred tedi"]'),
-		).not.toBeNull();
+		).toBeNull();
 	},
 );
 
@@ -406,6 +416,12 @@ it("opens a blank profile chat for a member and blocks a tedi that becomes unava
 
 	expect(router.state.location.search).toEqual({ tedi: lead.id });
 	expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
+	expect(host.querySelector('[aria-label="Workspace: Chats"]')).toBeNull();
+	await act(async () => settingsButton(host).click());
+	expect(
+		document.querySelector('[aria-label="Workspace: Chats"]'),
+	).not.toBeNull();
+	await act(async () => settingsButton(host).click());
 	expect(host.querySelector("textarea")?.value).toBe("");
 	expect(sendButton(host).disabled).toBe(true);
 
@@ -483,7 +499,7 @@ it.each(["topic click", "direct reload"])(
 			`/chat?workspace=${click ? support.id : desktop.id}`,
 		);
 		const { host, desktopDraft, supportDraft, recipient } = chat;
-		expect(recipient("Loading recipient…")).not.toBeNull();
+		expect(recipient("Loading recipient…")).toBeNull();
 		await act(async () => chat.setPreference());
 		if (click) {
 			const topic = [
@@ -500,7 +516,6 @@ it.each(["topic click", "direct reload"])(
 		}
 
 		await fillDraft(host);
-		expect(recipient("Loading recipient…")).not.toBeNull();
 		// Sent early, the message is held until this workspace's default is known.
 		await act(async () => sendButton(host).click());
 		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual(
@@ -508,12 +523,14 @@ it.each(["topic click", "direct reload"])(
 		);
 
 		await act(async () => chat.setWorkspace(desktop));
-		expect(recipient("Loading recipient…")).not.toBeNull();
 		await act(async () => chat.setTedi(lead));
 		await vi.waitFor(async () => {
 			await act(async () => {});
-			expect(recipient("Send to CTO")).not.toBeNull();
+			expect(desktopDraft.calls.some(([name]) => name === "sendTurn")).toBe(
+				true,
+			);
 		});
+		expect(recipient("Send to CTO")).toBeNull();
 		// With neither answerer field set, a first turn uses this workspace's default.
 		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual([
 			["sendTurn", { text: "Fresh question" }],
@@ -527,7 +544,7 @@ it.each(["topic click", "direct reload"])(
 it.each([
 	{
 		mode: "picked tedi",
-		preference: null,
+		preference: undefined,
 		pick: helper.name,
 		target: { tediId: helper.id },
 	},
@@ -541,6 +558,11 @@ it.each([
 		mode: "remembered tedi",
 		preference: helper.id,
 		target: { tediId: helper.id },
+	},
+	{
+		mode: "remembered tedi matching the workspace default",
+		preference: lead.id,
+		target: { tediId: lead.id },
 	},
 	{
 		mode: "remembered Workspace agent",
@@ -559,15 +581,22 @@ it.each([
 		const { host, recipient, desktopDraft } = chat;
 		await act(async () => {
 			chat.setWorkspace(desktop);
-			if (mode === "unavailable default") {
+			if (preference === undefined) {
 				chat.setPreference();
-				chat.setTedi({ ...lead, status: "paused" });
+				chat.setTedi(
+					mode === "unavailable default" ? { ...lead, status: "paused" } : lead,
+				);
 			}
 		});
 		if (pick) {
-			const trigger = recipient(
-				`Send to ${preference === null ? "Workspace agent" : helper.name}`,
-			)!;
+			if (preference === undefined)
+				await act(async () => settingsButton(host).click());
+			const trigger =
+				preference === undefined
+					? document.querySelector<HTMLButtonElement>(
+							`[aria-label="Send to ${lead.name}"]`,
+						)!
+					: recipient(`Send to ${helper.name}`)!;
 			await act(async () => trigger.click());
 			const option = [
 				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
@@ -576,9 +605,10 @@ it.each([
 		}
 		await vi.waitFor(async () => {
 			await act(async () => {});
-			expect(
-				recipient(`Send to ${target.tediId ? helper.name : "Workspace agent"}`),
-			).not.toBeNull();
+			const label = `Send to ${target.tediId === lead.id ? lead.name : target.tediId ? helper.name : "Workspace agent"}`;
+			if (mode === "unavailable default" || target.tediId === lead.id)
+				expect(recipient(label)).toBeNull();
+			else expect(recipient(label)).not.toBeNull();
 		});
 		await fillDraft(host);
 		await act(async () => sendButton(host).click());
@@ -612,7 +642,7 @@ it("keeps budget edits until Send and sends them to the selected tedi", async ()
 });
 
 it("starts a skill request in chat and sends it only when the person chooses to", async () => {
-	const { host, router, recipient, desktopDraft } = await mountTopics(
+	const { host, router, desktopDraft } = await mountTopics(
 		`/chat?workspace=${desktop.id}`,
 		null,
 	);
@@ -630,7 +660,14 @@ it("starts a skill request in chat and sends it only when the person chooses to"
 		desktopDraft.calls.filter(([name]) => name === "sendTurn");
 	expect(sends()).toEqual([]);
 
-	await act(async () => recipient("Send to Workspace agent")!.click());
+	await act(async () => settingsButton(host).click());
+	await act(async () =>
+		document
+			.querySelector<HTMLButtonElement>(
+				'[aria-label="Send to Workspace agent"]',
+			)!
+			.click(),
+	);
 	const option = [
 		...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
 	].find((item) => item.textContent?.trim() === helper.name)!;

@@ -97,6 +97,7 @@ import { WorkspaceChatGoalStrip } from "./workspace-chat-goal";
 const dismissedSuggestions = new Set<string>();
 /** A sent message handed back to the message box. */
 export type RestoredMessage = Pick<ChatQueuedMessage, "text" | "attachments">;
+export type ComposerRouting = { chips: ReactNode; settings: ReactNode };
 
 export function Composer({
 	client,
@@ -122,6 +123,7 @@ export function Composer({
 	followUpShortcuts,
 	onWaitingToSendChange,
 	modelControl,
+	modelLabel,
 	effort,
 	usage,
 	notice,
@@ -147,7 +149,7 @@ export function Composer({
 	quoteRef?: { current: ((text: string, comment?: string) => void) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
-	slot?: (canChooseWorkspace: boolean) => ReactNode;
+	slot?: (canChooseWorkspace: boolean) => ComposerRouting;
 	newDraftScope?: string;
 	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
@@ -191,6 +193,7 @@ export function Composer({
 	/** Messages this box still holds until the one before them is confirmed. */
 	onWaitingToSendChange?: (count: number) => void;
 	modelControl: ReactNode;
+	modelLabel: string;
 	effort?: ChatEffortSetting;
 }) {
 	const appSelection = useWorkspaceChatFocus();
@@ -261,6 +264,7 @@ export function Composer({
 		disabledReason,
 	});
 	const { setPickedTediId } = recipientPicker;
+	const [preparingBackgroundTask, setPreparingBackgroundTask] = useState(false);
 	const setDraft = (next: string | ((text: string) => string)) =>
 		setDraftText((text) => {
 			const value = typeof next === "function" ? next(text) : next;
@@ -343,6 +347,7 @@ export function Composer({
 			return;
 		}
 		keepWaiting(previous);
+		setPreparingBackgroundTask(false);
 		setSelectedFiles(readDraftAttachments(attachmentKey));
 		setPickedTediId(null);
 		uploads.clear();
@@ -699,8 +704,52 @@ export function Composer({
 		setHeldReady(false);
 		submit(heldAlternate.current);
 	}, [heldReady]);
+	const routing = slot?.(
+		!submitted &&
+			draftConversationId === null &&
+			!uploads.busy &&
+			selected.length === 0 &&
+			dictation.phase === "idle",
+	);
+	const canPrepareBackgroundTask = Boolean(
+		message.trim() &&
+		!disabledReason &&
+		!recipientLoading &&
+		!command &&
+		!parseWorkspaceChatCommand(draft) &&
+		!submitted &&
+		!uploads.busy &&
+		!selected.length &&
+		!appSelection.focus &&
+		dictation.phase === "idle" &&
+		(draftMode ?? state.approvalMode?.mode) !== "read_only",
+	);
+	if (preparingBackgroundTask && !canPrepareBackgroundTask) {
+		setPreparingBackgroundTask(false);
+	}
 	return (
 		<>
+			{canPrepareBackgroundTask && (
+				<BackgroundTask
+					key={attachmentKey}
+					open={preparingBackgroundTask}
+					onOpenChange={setPreparingBackgroundTask}
+					draft={message}
+					mode={
+						draftMode ??
+						state.approvalMode?.backgroundMode ??
+						state.approvalMode?.mode
+					}
+					workspaceId={workspaceId}
+					onStart={(backgroundTask) => {
+						if (!sendSubmission({ text: message, files: [], backgroundTask }))
+							return false;
+						setDraft("");
+						quotes.clear();
+						return true;
+					}}
+				/>
+			)}
 			<ConfirmDialog
 				open={Boolean(shareCheck?.privateWorkspaceIds?.length)}
 				onOpenChange={(open) => {
@@ -782,14 +831,8 @@ export function Composer({
 				label={label}
 				placeholder={placeholder}
 				recipient={
-					slot ? (
-						slot(
-							!submitted &&
-								draftConversationId === null &&
-								!uploads.busy &&
-								selected.length === 0 &&
-								dictation.phase === "idle",
-						)
+					routing ? (
+						routing.chips
 					) : !pinnedTediId &&
 					  disabledReason === null &&
 					  recipientPicker.recipients.length > 0 ? (
@@ -810,6 +853,8 @@ export function Composer({
 					<WorkspaceChatSettings
 						workspaceId={workspaceId}
 						modelControl={modelControl}
+						modelLabel={modelLabel}
+						routing={routing?.settings}
 						effort={effort}
 						client={client}
 						state={state}
@@ -845,6 +890,11 @@ export function Composer({
 							textarea={textarea}
 							attachments={attachments}
 							disabledReason={disabledReason}
+							onPrepareBackgroundTask={
+								canPrepareBackgroundTask
+									? () => setPreparingBackgroundTask(true)
+									: undefined
+							}
 						/>
 						<ComposerStashMenu stash={stash} />
 						{offerWithoutMemory &&
@@ -855,41 +905,6 @@ export function Composer({
 								onChange={(on) =>
 									setWithoutMemoryIn(on ? approvalScope : undefined)
 								}
-							/>
-						) : null}
-						{message.trim() &&
-						!disabledReason &&
-						!recipientLoading &&
-						!command &&
-						!parseWorkspaceChatCommand(draft) &&
-						!submitted &&
-						!uploads.busy &&
-						!selected.length &&
-						!appSelection.focus &&
-						dictation.phase === "idle" &&
-						(draftMode ?? state.approvalMode?.mode) !== "read_only" ? (
-							<BackgroundTask
-								key={attachmentKey}
-								draft={message}
-								mode={
-									draftMode ??
-									state.approvalMode?.backgroundMode ??
-									state.approvalMode?.mode
-								}
-								workspaceId={workspaceId}
-								onStart={(backgroundTask) => {
-									if (
-										!sendSubmission({
-											text: message,
-											files: [],
-											backgroundTask,
-										})
-									)
-										return false;
-									setDraft("");
-									quotes.clear();
-									return true;
-								}}
 							/>
 						) : null}
 					</>
