@@ -10,6 +10,52 @@ import {
 const compactRow = (...args: Parameters<typeof workerLogRow>) =>
 	JSON.stringify(workerLogRow(...args));
 
+test("client reports expose only reviewed labels, even with an attached Worker error", () => {
+	const source = {
+		event: "os.client-error",
+		message: "private message",
+		tenant: "private tenant",
+		reportedUserId: "private user",
+		deployedSha: "a".repeat(40),
+		report: {
+			exception: { type: "TypeError", message: "private text" },
+			pageLocation:
+				"https://private.example/work/items/private?private#private",
+			failureSite: "os.route-boundary",
+		},
+	};
+	const row = () =>
+		JSON.parse(
+			compactRow(
+				{ timestamp: 0, source },
+				{
+					errorName: "private",
+					errorMessage: "private",
+				},
+			),
+		);
+	expect(row()).toEqual({
+		time: new Date(0).toISOString(),
+		event: source.event,
+		deployedSha: source.deployedSha,
+		route: "/work/items/:id",
+		component: "os.route-boundary",
+		errorName: "TypeError",
+	});
+	source.deployedSha =
+		source.report.exception.type =
+		source.report.failureSite =
+			"private";
+	source.report.pageLocation = "https://example.test/private";
+	expect(Object.values(row())).not.toContain("private");
+	expect(row()).toMatchObject({
+		route: "unknown",
+		component: "unknown",
+		errorName: "unknown",
+		deployedSha: "unknown",
+	});
+});
+
 test("searches help-like option values while standalone help never queries", () => {
 	for (const help of ["--help", "-h"]) {
 		for (const args of [

@@ -186,9 +186,11 @@ function keepAboveEmptyChat(area: HTMLElement) {
 			getComputedStyle(frame).display === "contents"
 				? frame.querySelector('[data-slot="empty-title"]')
 				: null;
-		area.style.bottom = title
-			? `${area.offsetParent!.getBoundingClientRect().bottom - title.getBoundingClientRect().top + 12}px`
-			: "";
+		const column = area.offsetParent;
+		area.style.bottom =
+			title && column
+				? `${column.getBoundingClientRect().bottom - title.getBoundingClientRect().top + 12}px`
+				: "";
 	};
 	measure();
 	const observer = new ResizeObserver(measure);

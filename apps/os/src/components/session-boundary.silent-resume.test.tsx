@@ -119,6 +119,14 @@ it.each(["recovers", "fails again"] as const)(
 		} else {
 			expect(container.querySelector('[role="alert"] button')).not.toBeNull();
 			expect(container.querySelector("[data-authenticated-child]")).toBeNull();
+			fetchStatus.mockResolvedValueOnce(Response.json({ authenticated: true }));
+			await act(async () => {
+				queryClient.getQueryCache().onOnline();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(
+				container.querySelector("[data-authenticated-child]"),
+			).not.toBeNull();
 		}
 	},
 );

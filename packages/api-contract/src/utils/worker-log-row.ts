@@ -1,3 +1,5 @@
+import { osClientErrorLogFields } from "./os-client-error-log";
+
 export type LogEvent = {
 	timestamp: number;
 	source?: Record<string, unknown>;
@@ -47,6 +49,16 @@ export function workerErrors(events: LogEvent[]) {
 /** The reviewed fields of one log event. Fields not listed here never leave. */
 export function workerLogRow(event: LogEvent, error?: WorkerError) {
 	const source = event.source ?? {};
+	if (
+		source.event === "os.client-error" ||
+		source.message === "os.client-error"
+	) {
+		return {
+			time: new Date(event.timestamp).toISOString(),
+			event: "os.client-error",
+			...osClientErrorLogFields(source),
+		};
+	}
 	const timing = Object.fromEntries(
 		Object.entries(source).filter(
 			([key, value]) =>

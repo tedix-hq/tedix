@@ -165,6 +165,12 @@ export function CredentialPostLoginScreen({
 				setStalled(true);
 				return;
 			}
+			// The SDK reuses script elements across flow mounts, including ones
+			// whose request failed. Let its normal CDN and integrity checks run again.
+			for (const script of document.querySelectorAll(
+				'script[id^="npmlib-descope_web-components-ui-"][status="error"]',
+			))
+				script.remove();
 			setFailed(false);
 			setRetries(retries + 1);
 		}, SIGN_IN_RETRY_DELAY_MS);

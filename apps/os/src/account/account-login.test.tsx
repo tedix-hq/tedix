@@ -91,8 +91,13 @@ it("starts sign-in again after a failure, but never once an emailed link's code 
 		open();
 		for (let retry = 0; retry < 2; retry += 1) {
 			const before = flow();
+			const script = document.createElement("script");
+			script.id = "npmlib-descope_web-components-ui-1234";
+			script.setAttribute("status", "error");
+			container.append(script);
 			fail();
 			wait();
+			expect(script.isConnected).toBe(false);
 			expect(flow()).not.toBe(before);
 			expect(alert()).toBeNull();
 		}

@@ -106,7 +106,8 @@ export function brokerStatusQueryOptions(brokerPrefix: BrokerPrefix) {
 		retryDelay: 250,
 		retryOnMount: false,
 		refetchOnWindowFocus: false,
-		refetchOnReconnect: false,
+		refetchOnReconnect: (query) =>
+			query.state.status === "error" ? "always" : false,
 	});
 }
 
