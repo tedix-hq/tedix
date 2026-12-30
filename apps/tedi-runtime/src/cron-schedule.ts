@@ -128,6 +128,7 @@ export interface AdminScheduleSnapshot {
 	timeZone?: string;
 	paused?: true;
 	guestReminder?: CronFirePayload["guestReminder"];
+	scheduledBy?: string;
 }
 
 /**
@@ -171,6 +172,9 @@ export function scheduleToAdminSchedule(
 		...(s.timeZone ? { timeZone: s.timeZone } : {}),
 		...(s.paused ? { paused: true as const } : {}),
 		...(payload.guestReminder ? { guestReminder: payload.guestReminder } : {}),
+		...(payload.source === "tool" && typeof payload.scheduledBy === "string"
+			? { scheduledBy: payload.scheduledBy }
+			: {}),
 	};
 }
 

@@ -121,8 +121,13 @@ export function pastScheduleRuns(
 		ChatScheduleRow,
 		"id" | "conversation_id" | "kind" | "repeat_ms" | "calendar_repeat"
 	>,
+	recentRunLimit?: number,
 ): OsChatScheduleRun[] | undefined {
-	if (schedule.kind !== "task" || !isRepeating(schedule)) return undefined;
+	if (
+		schedule.kind !== "task" ||
+		(recentRunLimit === undefined && !isRepeating(schedule))
+	)
+		return undefined;
 	const prefix = scheduleTurnPrefix(schedule.id);
 	// The suffix is a numeric due time. An indexed range avoids workerd's
 	// short LIKE/GLOB pattern limit.
@@ -130,10 +135,11 @@ export function pastScheduleRuns(
 		.exec<Pick<TurnRow, "turn_id" | "started_at" | "status" | "error">>(
 			`SELECT turn_id, started_at, status, error FROM turns
 			 WHERE turn_id >= ? AND turn_id < ? AND conversation_id = ? AND actor_kind = 'service'
-			 ORDER BY started_at DESC, turn_id DESC LIMIT 20`,
+			 ORDER BY started_at DESC, turn_id DESC LIMIT ?`,
 			`${prefix}0`,
 			`${prefix}:`,
 			schedule.conversation_id,
+			Math.min(recentRunLimit ?? 20, 20),
 		)
 		.map((row) => ({
 			turnId: row.turn_id,

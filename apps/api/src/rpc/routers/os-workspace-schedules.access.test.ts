@@ -6,9 +6,10 @@ import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
 import { personalResourceDelegations } from "@tedix/db/schema-pg/tables/sign-ins";
 import {
 	skillEntries,
+	skillRuns,
 	skillSchedules,
 } from "@tedix/db/schema-pg/tables/skills";
-import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { tediCallCosts, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	osWorkspaceAccessEdges,
 	osWorkspaceResources,
@@ -760,6 +761,101 @@ describe("run a linked skill now", () => {
 		).toEqual(["none", "none"]);
 		expect(mocks.runtime).toHaveBeenCalledTimes(1);
 		expect(mocks.validate).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows scheduled run prices and the person only with usage access", async () => {
+		const fixture = await createEnv();
+		const { db } = fixture;
+		fixture.env.ENVIRONMENT = "development";
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: TEDI,
+			organizationId: "org-1",
+			name: "Inbox helper",
+			slug: "inbox-helper",
+			ownerUserId: OWNER,
+		});
+		await db.insert(skillEntries).values({
+			id: FACTORY,
+			organizationId: "org-1",
+			tediId: TEDI,
+			title: "Inbox factory",
+			content: "# Inbox factory",
+		});
+		await db.insert(skillSchedules).values({
+			id: "schedule-1",
+			organizationId: "org-1",
+			skillId: FACTORY,
+			tediId: TEDI,
+			cron: "0 8 * * *",
+			params: {},
+			nextFireAt: "2026-11-25T08:00:00.000Z",
+		});
+		const older = "2026-11-22T08:00:00.000Z";
+		const priced = "2026-11-23T08:00:00.000Z";
+		const missing = "2026-11-24T08:00:00.000Z";
+		const manual = "2026-11-24T09:00:00.000Z";
+		await db.insert(skillRuns).values(
+			[
+				{ id: "older", startedAt: older, createdBy: "schedule" },
+				{ id: "priced", startedAt: priced, createdBy: "schedule" },
+				{ id: "missing", startedAt: missing, createdBy: "schedule" },
+				{ id: "manual", startedAt: manual, createdBy: `user:${OWNER}` },
+			].map((run) => ({
+				organizationId: "org-1",
+				tediId: TEDI,
+				skillId: FACTORY,
+				skillRevision: 1,
+				workflowInstanceId: `workflow-${run.id}`,
+				runtimeEnvironment: "development" as const,
+				status: "completed" as const,
+				...run,
+			})),
+		);
+		await db.insert(tediCallCosts).values(
+			[
+				{ runId: "priced", estimatedCostUsd: 0.125, orgId: "org-1" },
+				{ runId: "older", estimatedCostUsd: 0, orgId: "org-1" },
+				{ runId: "missing", estimatedCostUsd: 1, orgId: "org-1" },
+				{ runId: "missing", estimatedCostUsd: null, orgId: "org-1" },
+				{ runId: "priced", estimatedCostUsd: 9, orgId: "org-2" },
+			].map((call, index) => ({
+				id: `schedule-call-${index}`,
+				gatewayLogId: `schedule-log-${index}`,
+				gatewayId: "gateway",
+				model: "model",
+				snapshotAt: priced,
+				costBasis:
+					call.estimatedCostUsd === null
+						? ("unknown" as const)
+						: ("gateway_reported" as const),
+				...call,
+			})),
+		);
+		const permissions = ["os:read", "tedis:read"];
+		const list = async (grants: string[]) =>
+			(
+				await member(fixture, OWNER, { permissions: grants }).schedules.listAll(
+					{ page: 0 },
+				)
+			).items.find((item) => item.id === FACTORY);
+		const allowed = await list([...permissions, "billing:read"]);
+		expect(allowed).toMatchObject({
+			lastResult: { skillRunId: "manual" },
+			usage: {
+				runsFor: "robin@example.test",
+				recentRuns: [
+					{ at: missing, cost: null },
+					{ at: priced, cost: { providerUsd: 0.125 } },
+					{ at: older, cost: { providerUsd: 0 } },
+				],
+			},
+		});
+		expect(await list(permissions)).toEqual(
+			Object.fromEntries(
+				Object.entries(allowed ?? {}).filter(([key]) => key !== "usage"),
+			),
+		);
 	});
 
 	it("runs a scheduled skill early with exactly its schedule's params", async () => {

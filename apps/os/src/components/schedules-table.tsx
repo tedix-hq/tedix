@@ -14,7 +14,12 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { osTimeZone, useOsFormattingPreferences } from "@/lib/format";
+import {
+	formatCredits,
+	formatUsd,
+	osTimeZone,
+	useOsFormattingPreferences,
+} from "@/lib/format";
 import {
 	calendarRepeatPhrase,
 	repeatPhrase,
@@ -122,6 +127,36 @@ function LastResult({ row }: { row: OsScheduleRow }) {
 				</Text>
 			) : null}
 		</>
+	);
+}
+
+function RecentRunCosts({
+	usage,
+}: {
+	usage: NonNullable<OsScheduleRow["usage"]>;
+}) {
+	if (usage.recentRuns.length === 0) return null;
+	return (
+		<div className="mt-2">
+			<Text as="p" weight="medium">
+				Recent run costs
+			</Text>
+			<ul>
+				{usage.recentRuns.map(({ at, cost }, index) => (
+					<li key={index}>
+						<Text as="span" tone="secondary">
+							{at ? <ScheduleTime at={at} /> : "Run date unknown"}
+							{" · "}
+							{cost === null
+								? "Not known yet"
+								: "credits" in cost
+									? formatCredits(cost.credits)
+									: `${formatUsd(cost.providerUsd)} in provider costs`}
+						</Text>
+					</li>
+				))}
+			</ul>
+		</div>
 	);
 }
 
@@ -247,6 +282,11 @@ export function SchedulesTable({
 										.filter(Boolean)
 										.join(" · ")}
 								</Text>
+								{row.usage && (row.kind !== "task" || row.tediId) && (
+									<Text as="p" tone="secondary">
+										Runs for {row.usage.runsFor ?? "an unnamed person"}
+									</Text>
+								)}
 								{row.kind === "tedi" && row.expiresAt ? (
 									<ScheduleStopDate
 										at={row.expiresAt}
@@ -264,6 +304,7 @@ export function SchedulesTable({
 							) : (
 								<LastResult row={row} />
 							)}
+							{row.usage && <RecentRunCosts usage={row.usage} />}
 						</TableCell>
 						<TableCell label="Next run">
 							{scheduleStatus(row) !== "scheduled" ? (

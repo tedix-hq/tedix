@@ -25988,6 +25988,62 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
+									},
 									"lastResult": {
 										"anyOf": [
 											{
@@ -26106,6 +26162,62 @@
 									},
 									"canManage": {
 										"type": "boolean"
+									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
 									},
 									"lastResult": {
 										"anyOf": [
@@ -26227,6 +26339,62 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
+									},
 									"lastResult": {
 										"anyOf": [
 											{
@@ -26325,6 +26493,62 @@
 									},
 									"canManage": {
 										"type": "boolean"
+									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
 									},
 									"lastResult": {
 										"anyOf": [
@@ -26494,6 +26718,62 @@
 									"canManage": {
 										"type": "boolean"
 									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
+									},
 									"lastResult": {
 										"anyOf": [
 											{
@@ -26589,6 +26869,62 @@
 									},
 									"canManage": {
 										"type": "boolean"
+									},
+									"usage": {
+										"type": "object",
+										"properties": {
+											"runsFor": {
+												"type": ["string", "null"]
+											},
+											"recentRuns": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"at": {
+															"type": ["string", "null"]
+														},
+														"cost": {
+															"anyOf": [
+																{
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"credits": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["credits"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"providerUsd": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": ["providerUsd"],
+																			"additionalProperties": false
+																		}
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": ["at", "cost"],
+													"additionalProperties": false
+												}
+											}
+										},
+										"required": ["runsFor", "recentRuns"],
+										"additionalProperties": false
 									},
 									"lastResult": {
 										"anyOf": [

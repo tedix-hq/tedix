@@ -8,6 +8,10 @@ import type {
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	RECENT_SCHEDULE_RUNS,
+	type ScheduleUsageSource,
+} from "./os-schedule-usage";
 import { signedInActor } from "./os-schedule-actor";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
@@ -42,29 +46,47 @@ export async function readChatSchedules(
 	organizationId: string,
 	workspace: { id: string; name: string },
 	userId: string,
+	usageSources?: Map<OsScheduleRow, ScheduleUsageSource>,
 ): Promise<OsScheduleRow[]> {
 	if (!(await canOpenChat(context, organizationId, workspace.id))) return [];
 	const rows = await requireWorkspaceRuntime(context.env).listPersonSchedules(
 		{ organizationId, workspaceId: workspace.id },
 		userId,
+		undefined,
+		usageSources ? RECENT_SCHEDULE_RUNS : undefined,
 	);
-	return rows.map((row) => ({
-		kind: "chat",
-		id: row.id,
-		workspaceId: workspace.id,
-		conversationId: row.conversationId,
-		name: row.text,
-		source: osWorkspaceDisplayName(workspace.name),
-		enabled: !row.paused,
-		cron: null,
-		repeatMinutes: row.repeatMinutes,
-		calendarRepeat: row.calendarRepeat,
-		timeZone: row.timeZone ?? undefined,
-		scheduledAt: row.nextRunAt,
-		nextRunAt: row.paused ? null : row.nextRunAt,
-		lastResult: row.lastResult,
-		canManage: true,
-	}));
+	return rows.map((row) => {
+		const item: OsScheduleRow = {
+			kind: "chat",
+			id: row.id,
+			workspaceId: workspace.id,
+			conversationId: row.conversationId,
+			name: row.text,
+			source: osWorkspaceDisplayName(workspace.name),
+			enabled: !row.paused,
+			cron: null,
+			repeatMinutes: row.repeatMinutes,
+			calendarRepeat: row.calendarRepeat,
+			timeZone: row.timeZone ?? undefined,
+			scheduledAt: row.nextRunAt,
+			nextRunAt: row.paused ? null : row.nextRunAt,
+			lastResult: row.lastResult,
+			canManage: true,
+		};
+		const recent = row.pastRuns?.map(({ turnId, startedAt }) => ({
+			id: turnId,
+			at: startedAt,
+		}));
+		usageSources?.set(item, {
+			personId: userId,
+			runs: recent?.length
+				? recent
+				: row.lastResult?.at
+					? [{ at: row.lastResult.at }]
+					: [],
+		});
+		return item;
+	});
 }
 
 /** The signed-in person's schedules in a chat they can still open. */

@@ -106,6 +106,7 @@ export async function listSkillSchedulesPage(
 		lifecycleState: SkillEntry["lifecycleState"];
 		pausedTediName: string | null;
 		tediName: string | null;
+		tediOwnerUserId: string | null;
 	})[];
 	total: number;
 }> {
@@ -149,6 +150,7 @@ export async function listSkillSchedulesPage(
 		db
 			.select({
 				...getColumns(skillSchedules),
+				tediOwnerUserId: tedis.ownerUserId,
 				skillContent: linkedSkillContent,
 				pausedTediName: sql<
 					string | null

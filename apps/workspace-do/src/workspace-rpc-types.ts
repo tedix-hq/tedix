@@ -248,6 +248,7 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		userId: string,
 		conversationId?: string,
+		recentRunLimit?: number,
 	): Promise<PersonChatSchedule[]>;
 	changePersonSchedule(
 		scope: WorkspaceScope,

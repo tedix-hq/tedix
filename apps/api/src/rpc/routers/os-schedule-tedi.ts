@@ -26,6 +26,10 @@ import {
 	type ScheduleActor,
 	signedInActor,
 } from "./os-schedule-actor";
+import {
+	RECENT_SCHEDULE_RUNS,
+	type ScheduleUsageSource,
+} from "./os-schedule-usage";
 import { projectTediSchedule } from "./os-schedule-projection";
 import { agentAdminFetch } from "./tedis/runtime-admin";
 
@@ -43,6 +47,7 @@ async function readTediEventTriggers(
 	context: BaseContext,
 	tedi: Tedi,
 	actor: ScheduleActor | null,
+	usageSources?: Map<OsScheduleRow, ScheduleUsageSource>,
 ): Promise<OsScheduleRow[]> {
 	if (!ownsTedi(actor, tedi) && context.tediId !== tedi.id) return [];
 	const rows = await listProviderEventSubscriptions(
@@ -63,28 +68,37 @@ async function readTediEventTriggers(
 	);
 	return rows
 		.filter((row) => row.status !== "disabled" || sentAtByTrigger.has(row.id))
-		.map((row) => ({
-			kind: "event",
-			id: row.id,
-			tediId: tedi.id,
-			name: EVENT_NAMES[row.adapter] ?? row.adapter,
-			source: tedi.displayName ?? tedi.name,
-			filter: row.resourceKey,
-			checkInWakeAt: sentAtByTrigger.get(row.id) ?? undefined,
-			lastResult: row.lastDispatchAt
-				? { status: "delivered", at: row.lastDispatchAt }
-				: null,
-			enabled: row.status === "active",
-			cron: null,
-			nextRunAt: null,
-			canManage: false,
-		}));
+		.map((row) => {
+			const item: OsScheduleRow = {
+				kind: "event",
+				id: row.id,
+				tediId: tedi.id,
+				name: EVENT_NAMES[row.adapter] ?? row.adapter,
+				source: tedi.displayName ?? tedi.name,
+				filter: row.resourceKey,
+				checkInWakeAt: sentAtByTrigger.get(row.id) ?? undefined,
+				lastResult: row.lastDispatchAt
+					? { status: "delivered", at: row.lastDispatchAt }
+					: null,
+				enabled: row.status === "active",
+				cron: null,
+				nextRunAt: null,
+				canManage: false,
+			};
+			const at = row.lastDispatchAt ?? sentAtByTrigger.get(row.id);
+			usageSources?.set(item, {
+				personId: row.personalOwnerUserId ?? tedi.ownerUserId,
+				runs: at ? [{ at }] : [],
+			});
+			return item;
+		});
 }
 
 export async function readTediSchedules(
 	context: BaseContext,
 	tedi: Tedi,
 	actor: ScheduleActor | null,
+	usageSources?: Map<OsScheduleRow, ScheduleUsageSource>,
 ) {
 	const result = await agentAdminFetch(context, tedi, "/__admin/schedules", {
 		method: "GET",
@@ -110,40 +124,69 @@ export async function readTediSchedules(
 			isRecord(raw) && !raw.guestReminder && typeof raw.name === "string"
 				? raw.name.trim()
 				: "";
-		return [{ row, name }];
+		const personId =
+			isRecord(raw) && typeof raw.scheduledBy === "string"
+				? raw.scheduledBy
+				: isRecord(raw) && isRecord(raw.guestReminder)
+					? actor?.userId
+					: tedi.ownerUserId;
+		return [{ row, name, personId }];
 	});
-	const [events, runs] = await Promise.all([
-		readTediEventTriggers(context, tedi, actor).catch(
+	const access = { orgId: tedi.organizationId, tediId: tedi.id };
+	const [events, lastRuns, recentRuns] = await Promise.all([
+		readTediEventTriggers(context, tedi, actor, usageSources).catch(
 			(): OsScheduleRow[] => [],
 		),
 		listLatestNamedTediCronResults(
 			context.db,
-			{
-				orgId: tedi.organizationId,
-				tediId: tedi.id,
-			},
-			[...new Set(visible.flatMap(({ name }) => (name ? [name] : [])))],
+			access,
+			[...new Set(visible.flatMap(({ name }) => (name ? [name] : [])))].map(
+				(name) => ({ name }),
+			),
 		),
+		usageSources
+			? listLatestNamedTediCronResults(
+					context.db,
+					access,
+					visible.flatMap(({ row, name }) =>
+						name ? [{ name, scheduleId: row.id }] : [],
+					),
+					RECENT_SCHEDULE_RUNS,
+				)
+			: [],
 	]);
-	const runsByName = new Map(runs.map((run) => [run.name, run]));
+	const lastByName = new Map(
+		lastRuns.map(({ schedule, runs }) => [schedule.name, runs[0]]),
+	);
+	const recentBySchedule = new Map(
+		recentRuns.map(({ schedule, runs }) => [schedule.scheduleId, runs]),
+	);
 	return {
 		unavailable: !schedules || Boolean(body?.error),
 		items: events.concat(
-			visible.map(({ row, name }) => {
-				const run = runsByName.get(name);
-				if (!run) return row;
-				return {
-					...row,
-					lastResult: {
-						status:
-							run.status === "success"
-								? "completed"
-								: run.status === "failure"
-									? "failed"
-									: "running",
-						at: run.finishedAt ?? run.startedAt,
-					},
-				};
+			visible.map(({ row, name, personId }) => {
+				const run = lastByName.get(name);
+				const item: OsScheduleRow = run
+					? {
+							...row,
+							lastResult: {
+								status:
+									run.status === "success"
+										? "completed"
+										: run.status === "failure"
+											? "failed"
+											: "running",
+								at: run.finishedAt ?? run.startedAt,
+							},
+						}
+					: row;
+				usageSources?.set(item, {
+					personId,
+					runs: (recentBySchedule.get(row.id) ?? []).map(
+						({ runId, startedAt }) => ({ id: runId, at: startedAt }),
+					),
+				});
+				return item;
 			}),
 		),
 	};

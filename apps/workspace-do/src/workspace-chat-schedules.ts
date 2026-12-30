@@ -99,6 +99,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 		scope: WorkspaceScope,
 		userId: string,
 		conversationId?: string,
+		recentRunLimit?: number,
 	): PersonChatSchedule[] {
 		host.bindScope(scope);
 		const personZone =
@@ -162,9 +163,9 @@ export function createWorkspaceChatSchedules(host: Host) {
 					: row.kind === "reminder" && row.last_fired_at
 						? { status: "reminder_posted" as const, at: row.last_fired_at }
 						: null,
-				...(conversationId === undefined
+				...(conversationId === undefined && recentRunLimit === undefined
 					? {}
-					: { pastRuns: pastScheduleRuns(host.store, row) }),
+					: { pastRuns: pastScheduleRuns(host.store, row, recentRunLimit) }),
 			}));
 	}
 

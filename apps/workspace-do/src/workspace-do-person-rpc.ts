@@ -40,11 +40,13 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 		scope: WorkspaceScope,
 		userId: string,
 		conversationId?: string,
+		recentRunLimit?: number,
 	) {
 		return this.svc.chatSchedules.listPersonSchedules(
 			scope,
 			userId,
 			conversationId,
+			recentRunLimit,
 		);
 	}
 

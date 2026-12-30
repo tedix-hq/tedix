@@ -143,15 +143,17 @@ export async function recordCronExecutionFinish(
 export async function listLatestNamedTediCronResults(
 	db: DbClient,
 	access: FlywheelAccess,
-	names: string[],
+	schedules: { name: string; scheduleId?: string }[],
+	limitPerSchedule = 1,
 ) {
-	if (names.length === 0) return [];
+	if (schedules.length === 0) return [];
 	const results = await db.batch(
 		batchNonEmpty(
-			names.map((name) =>
+			schedules.map(({ name, scheduleId }) =>
 				db
 					.select({
 						name: tediCronExecutions.cronName,
+						runId: tediCronExecutions.runId,
 						status: tediCronExecutions.status,
 						startedAt: tediCronExecutions.startedAt,
 						finishedAt: tediCronExecutions.finishedAt,
@@ -162,14 +164,20 @@ export async function listLatestNamedTediCronResults(
 							eq(tediCronExecutions.orgId, access.orgId),
 							eq(tediCronExecutions.tediId, access.tediId),
 							eq(tediCronExecutions.cronName, name),
+							scheduleId
+								? sql`starts_with(${tediCronExecutions.fireKey}, ${`cron:${scheduleId}:`})`
+								: undefined,
 						),
 					)
-					.orderBy(desc(tediCronExecutions.startedAt))
-					.limit(1),
+					.orderBy(
+						desc(tediCronExecutions.startedAt),
+						desc(tediCronExecutions.id),
+					)
+					.limit(limitPerSchedule),
 			),
 		),
 	);
-	return results.flat();
+	return results.map((runs, i) => ({ schedule: schedules[i]!, runs }));
 }
 
 /**

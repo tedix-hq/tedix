@@ -63,13 +63,14 @@ export async function getSkillRun(
 	return rows[0];
 }
 
-/** Read the latest non-test run for each visible schedule. */
+/** Read the latest non-test result, or the recent timer fires, for each visible skill schedule. */
 export async function listLatestSkillScheduleRunResults(
 	db: DbQueryClient,
 	organizationId: string,
 	runtimeEnvironment: SkillRunRuntimeEnvironment,
 	skillIds: string[],
 	excludedProjectId?: string,
+	scheduledRunLimit?: number,
 ) {
 	if (skillIds.length === 0) return [];
 	const params = sql`coalesce(${skillRuns.params}::text, '')`;
@@ -110,6 +111,9 @@ export async function listLatestSkillScheduleRunResults(
 				eq(skillRuns.organizationId, organizationId),
 				skillRunEnvironmentCondition(runtimeEnvironment),
 				sql`${skillRuns.certification} IS NOT TRUE`,
+				scheduledRunLimit === undefined
+					? undefined
+					: eq(skillRuns.createdBy, "schedule"),
 				// bound-params: the skill ids from one ten-row page of schedules
 				inArray(skillRuns.skillId, skillIds),
 				excludedProjectId
@@ -136,7 +140,33 @@ export async function listLatestSkillScheduleRunResults(
 			at: ranked.at,
 		})
 		.from(ranked)
-		.where(eq(ranked.rank, 1));
+		.where(sql`${ranked.rank} <= ${scheduledRunLimit ?? 1}`)
+		.orderBy(asc(ranked.rank));
+}
+
+/** A run has a provider price only when all its retained receipts are priced. */
+export async function listScheduledRunProviderCosts(
+	db: DbQueryClient,
+	organizationId: string,
+	runIds: string[],
+) {
+	if (runIds.length === 0) return [];
+	// This list is at most three runs for each of the ten skill schedules.
+	const ids = sql.join(
+		runIds.map((id) => sql`${id}`),
+		sql`, `,
+	);
+	return db
+		.select({
+			runId: calls.runId,
+			providerUsd: sql<number>`sum(${effectiveCostUsd})`.mapWith(Number),
+		})
+		.from(
+			effectiveCallCostsRelation(undefined, { organizationId, runIds: ids }),
+		)
+		.where(eq(calls.orgId, organizationId))
+		.groupBy(calls.runId)
+		.having(sql`count(*) = count(case when ${effectiveCostKnown} then 1 end)`);
 }
 
 /** Attribute provider receipts by exact workflow run and organization, across restarts. */

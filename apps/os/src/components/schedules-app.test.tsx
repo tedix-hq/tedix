@@ -122,6 +122,61 @@ describe("Schedules empty state", () => {
 		await view.close();
 	});
 
+	it("shows who a schedule runs for and distinguishes a zero price from a missing price", async () => {
+		const view = await mount([
+			{
+				...row,
+				usage: {
+					runsFor: "Robin",
+					recentRuns: [
+						{ at: row.lastResult.at, cost: null },
+						{ at: "2099-12-25T09:00:00Z", cost: { credits: 0 } },
+					],
+				},
+			},
+			{ ...row, id: "another", name: "Another schedule" },
+			{
+				kind: "task",
+				id: "repeat",
+				tediId: "tedi",
+				name: "Repeating digest",
+				source: "Digest tedi",
+				enabled: true,
+				cron: null,
+				afterDoneDays: 2,
+				nextRunAt: row.nextRunAt,
+				canManage: false,
+				lastResult: { status: "completed", at: row.lastResult.at },
+				usage: {
+					runsFor: "Sam",
+					recentRuns: [{ at: row.lastResult.at, cost: null }],
+				},
+			},
+		]);
+		try {
+			const schedule = view.node
+				.querySelector('a[href="/skills/daily"]')
+				?.closest("tr");
+			expect(schedule?.textContent).toContain("Runs for Robin");
+			expect(schedule?.textContent).toContain("Recent run costs");
+			expect(schedule?.textContent).toContain("Not known yet");
+			expect(schedule?.textContent).toContain("0 credits");
+			const restricted = view.node
+				.querySelector('a[href="/skills/another"]')
+				?.closest("tr");
+			expect(restricted?.textContent).toContain("Another schedule");
+			expect(restricted?.textContent).not.toContain("Recent run costs");
+			const repeatingTask = view.node
+				.querySelector('a[href="/work/items/repeat"]')
+				?.closest("tr");
+			expect(repeatingTask?.textContent).toContain("Completed");
+			expect(repeatingTask?.textContent).toContain("Runs for Sam");
+			expect(repeatingTask?.textContent).toContain("Not known yet");
+		} finally {
+			await view.close();
+		}
+	});
+
 	it("lists an enabled schedule under Paused while its tedi is paused", async () => {
 		const reason = "The tedi was paused when this run was due.";
 		const view = await mount([

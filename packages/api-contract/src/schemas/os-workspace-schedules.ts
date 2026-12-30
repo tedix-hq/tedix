@@ -69,6 +69,22 @@ const scheduleRow = {
 	cron: z.string().nullable(),
 	nextRunAt: z.string().nullable(),
 	canManage: z.boolean(),
+	usage: z
+		.strictObject({
+			runsFor: z.string().nullable(),
+			recentRuns: z.array(
+				z.strictObject({
+					at: z.string().nullable(),
+					cost: z
+						.union([
+							z.strictObject({ credits: z.number().nonnegative() }),
+							z.strictObject({ providerUsd: z.number().nonnegative() }),
+						])
+						.nullable(),
+				}),
+			),
+		})
+		.optional(),
 	lastResult: z
 		.strictObject({
 			status: z.enum([

@@ -20,20 +20,29 @@ import { listLatestSkillScheduleRunResults } from "@tedix/db/queries/skill-runs/
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
+	getTediOwnersByIds,
 	listTediDisplayNamesByIds,
 	listTediRoster,
 } from "@tedix/db/queries/tedi-roster";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { readRunsAt } from "../../services/workspace-schedules";
-import { triggersOf } from "../../services/os-app-triggers";
+import { appTriggerActor, triggersOf } from "../../services/os-app-triggers";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { userHoldsPermission } from "../orpc-authorization";
+import {
+	callerReceivesBillingFigures,
+	userHoldsPermission,
+} from "../orpc-authorization";
 import { signedInActor } from "./os-schedule-actor";
 import { readChatSchedules } from "./os-schedule-chat";
 import { readTediSchedules } from "./os-schedule-tedi";
+import {
+	RECENT_SCHEDULE_RUNS,
+	type ScheduleUsageSource,
+	withScheduleUsage,
+} from "./os-schedule-usage";
 import { startFailureOf } from "./work-items/repeating-task";
 import { repeatsOwnTask } from "./work-items/specification-policy";
 
@@ -44,6 +53,8 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 	const actor = await signedInActor(context, organizationId);
 	if (!actor && !context.tediId)
 		throw createError(ErrorCodes.FORBIDDEN, "Sign in to view schedules");
+	const showUsage = actor !== null && callerReceivesBillingFigures(context);
+	const usageSources = new Map<OsScheduleRow, ScheduleUsageSource>();
 	const offset = page * PAGE_SIZE;
 	const excludedProject = await excludedAgentReviewProjectId(
 		context,
@@ -91,13 +102,20 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			limit: PAGE_SIZE + 1,
 		}),
 	]);
-	const runs = await listLatestSkillScheduleRunResults(
-		context.db,
-		organizationId,
-		context.env.ENVIRONMENT,
-		skills.schedules.map((skill) => skill.skillId),
-		excludedProject ?? undefined,
-	);
+	const skillIds = skills.schedules.map((skill) => skill.skillId);
+	const readSkillRuns = (limit?: number) =>
+		listLatestSkillScheduleRunResults(
+			context.db,
+			organizationId,
+			context.env.ENVIRONMENT,
+			skillIds,
+			excludedProject ?? undefined,
+			limit,
+		);
+	const [runs, recentSkillRuns] = await Promise.all([
+		readSkillRuns(),
+		showUsage ? readSkillRuns(RECENT_SCHEDULE_RUNS) : [],
+	]);
 	const runsBySkillId = new Map(runs.map((run) => [run.skillId, run]));
 	const items: OsScheduleRow[] = skills.schedules.map((skill) => {
 		const run = runsBySkillId.get(skill.skillId);
@@ -119,7 +137,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				skillRunId: run.id,
 				...(run.skipReason ? { reason: run.skipReason } : {}),
 			};
-		return {
+		const item: OsScheduleRow = {
 			kind: "skill",
 			id: skill.skillId,
 			name: skill.skillTitle ?? skill.skillId,
@@ -133,6 +151,14 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			lastResult,
 			canManage: actor !== null && userHoldsPermission(context, "tedis:update"),
 		};
+		if (showUsage)
+			usageSources.set(item, {
+				personId: skill.tediOwnerUserId,
+				runs: recentSkillRuns
+					.filter((run) => run.skillId === skill.skillId)
+					.map((run) => ({ id: run.id, at: run.startedAt ?? run.at })),
+			});
+		return item;
 	});
 	const mayEndTasks =
 		actor !== null &&
@@ -143,7 +169,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		tasks.flatMap((task) => humanHandInAssignee(task) ?? []),
 	);
 	const byTedi = tasks.slice(0, PAGE_SIZE).filter((task) => tediRepeat(task));
-	const [tediNames, earlierRuns, starts] = await Promise.all([
+	const [tediNames, earlierRuns, starts, tediOwners] = await Promise.all([
 		listTediDisplayNamesByIds(context.db, {
 			organizationId,
 			ids: byTedi.flatMap((task) => task.executorId ?? []),
@@ -163,6 +189,13 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			orgId: organizationId,
 			workItemIds: byTedi.map((task) => task.id),
 		}),
+		showUsage
+			? getTediOwnersByIds(
+					context.db,
+					organizationId,
+					byTedi.flatMap((task) => task.executorId ?? []),
+				)
+			: undefined,
 	]);
 	for (const task of tasks.slice(0, PAGE_SIZE)) {
 		const repeat = taskRepeat(task.metadata);
@@ -171,7 +204,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		const tedi = tediRepeat(task);
 		const start = starts.get(task.id);
 		const earlier = earlierRuns.get(String(task.metadata?.repeatOf));
-		items.push({
+		const item: OsScheduleRow = {
 			kind: "task",
 			id: task.id,
 			name: task.title,
@@ -200,7 +233,16 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				(!!actor?.memberId &&
 					context.userRole === "member" &&
 					(await repeatsOwnTask(context, task, { id: actor.memberId }))),
-		});
+		};
+		items.push(item);
+		if (showUsage) {
+			usageSources.set(item, {
+				personId: task.executorId
+					? tediOwners?.get(task.executorId)
+					: undefined,
+				runs: earlier?.completedAt ? [{ at: earlier.completedAt }] : [],
+			});
+		}
 	}
 	const access = new Map<string, Promise<boolean>>();
 	for (const { gadget, revision } of apps.slice(0, PAGE_SIZE)) {
@@ -229,20 +271,39 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			access.set(workspaceId, builder);
 		}
 		if (!(await builder)) continue;
-		const appRuns = await lastOsAppTriggerRuns(coreQueryDb(context.env), {
-			organizationId,
-			workspaceId,
-			gadgetId: gadget.id,
-			runtimeEnvironment: context.env.ENVIRONMENT,
-		});
+		const db = coreQueryDb(context.env);
+		const [appRuns, triggerActor] = await Promise.all([
+			lastOsAppTriggerRuns(
+				db,
+				{
+					organizationId,
+					workspaceId,
+					gadgetId: gadget.id,
+					runtimeEnvironment: context.env.ENVIRONMENT,
+				},
+				showUsage ? RECENT_SCHEDULE_RUNS : 1,
+			),
+			showUsage
+				? appTriggerActor(db, {
+						organizationId,
+						workspaceId,
+						gadgetId: gadget.id,
+						revisionId: revision.id,
+						revisionCreatedAt: revision.createdAt,
+						createdByKind: revision.createdByKind,
+						createdById: revision.createdById,
+					})
+				: undefined,
+		]);
 		for (const trigger of triggersOf(revision.manifest)) {
 			const enabled = appTriggerEnabled(trigger, gadget.triggerEnabled);
 			const cron = trigger.kind === "schedule" ? trigger.cron : null;
-			const run = appRuns.find(
+			const triggerRuns = appRuns.filter(
 				(item) =>
 					item.triggerId === trigger.id && item.triggerKind === trigger.kind,
 			);
-			items.push({
+			const [run] = triggerRuns;
+			const item: OsScheduleRow = {
 				kind: "app",
 				id: trigger.id,
 				gadgetId: gadget.id,
@@ -258,12 +319,25 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 						: null,
 				lastResult: run ? { status: run.status, at: run.lastRunAt } : null,
 				canManage: actor !== null && userHoldsPermission(context, "os:author"),
-			});
+			};
+			items.push(item);
+			if (showUsage)
+				usageSources.set(item, {
+					personId: triggerActor?.publisherId,
+					runs: triggerRuns.map(({ id, lastRunAt }) => ({ id, at: lastRunAt })),
+				});
 		}
 	}
 	const [tediSchedules, workspaceSchedules] = await Promise.all([
 		Promise.all(
-			tedis.data.map((tedi) => readTediSchedules(context, tedi, actor)),
+			tedis.data.map((tedi) =>
+				readTediSchedules(
+					context,
+					tedi,
+					actor,
+					showUsage ? usageSources : undefined,
+				),
+			),
 		),
 		actor
 			? Promise.allSettled(
@@ -275,6 +349,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 								organizationId,
 								workspace,
 								actor.userId,
+								showUsage ? usageSources : undefined,
 							),
 						),
 				)
@@ -301,7 +376,9 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			"Some workspace chat schedules could not be read. Reload to try again.",
 		);
 	return {
-		items,
+		items: showUsage
+			? await withScheduleUsage(context, organizationId, items, usageSources)
+			: items,
 		nextPage: more ? page + 1 : null,
 		warnings,
 	};

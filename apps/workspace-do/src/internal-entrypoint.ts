@@ -306,11 +306,13 @@ export class InternalEntrypoint
 		scope: WorkspaceScope,
 		userId: string,
 		conversationId?: string,
+		recentRunLimit?: number,
 	) {
 		return workspaceStub(this.env, scope).listPersonSchedules(
 			scope,
 			userId,
 			conversationId,
+			recentRunLimit,
 		);
 	}
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {

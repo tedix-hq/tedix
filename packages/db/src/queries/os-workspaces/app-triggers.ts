@@ -123,11 +123,13 @@ export async function lastOsAppTriggerRuns(
 		workspaceId?: string;
 		runtimeEnvironment?: string;
 	},
+	limitPerTrigger = 1,
 ) {
 	const triggerId = sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,id}'`;
 	const triggerKind = sql<string>`${osGadgetExecutions.policyDecision}::jsonb #>> '{trigger,kind}'`;
 	const ranked = db
 		.select({
+			id: osGadgetExecutions.id,
 			triggerId: triggerId.as("trigger_id"),
 			triggerKind: triggerKind.as("trigger_kind"),
 			lastRunAt: sql<string>`${osGadgetExecutions.createdAt}`.as("last_run_at"),
@@ -154,13 +156,15 @@ export async function lastOsAppTriggerRuns(
 		.as("ranked_trigger_runs");
 	return db
 		.select({
+			id: ranked.id,
 			triggerId: ranked.triggerId,
 			triggerKind: ranked.triggerKind,
 			lastRunAt: ranked.lastRunAt,
 			status: ranked.status,
 		})
 		.from(ranked)
-		.where(eq(ranked.rank, 1));
+		.where(sql`${ranked.rank} <= ${limitPerTrigger}`)
+		.orderBy(asc(ranked.rank));
 }
 
 /**
