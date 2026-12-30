@@ -86,6 +86,7 @@ export function CanvasResourceFilesSection({
 				outputId={outputId}
 				title={item.output.title}
 				kindLabel="File"
+				canUploadVersion={Boolean(onUpload) && uploadedFiles.has(outputId)}
 				onOpen={() => openFile(outputId)}
 				onGone={() =>
 					onFileGone?.(editorId ? [outputId, editorId] : [outputId])

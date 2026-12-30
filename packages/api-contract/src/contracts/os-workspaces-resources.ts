@@ -71,7 +71,7 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/files/upload",
 			summary: "Request a workspace file upload",
 			description:
-				"Request signed upload URLs (15 min) for up to 200 MiB. Each successful PUT returns a JSON receipt with partNumber and etag. Pass those receipts in order to confirmFileUpload or confirmChatFileUpload for chatOnly.",
+				"Request signed upload URLs (15 min) for up to 200 MiB. Each successful PUT returns a JSON receipt with partNumber and etag. Pass those receipts in order to confirmFileUpload or confirmChatFileUpload for chatOnly. To add a version of an existing upload, pass its Output ID as versionOfOutputId.",
 		})
 		.route({
 			mcp: {
@@ -84,6 +84,12 @@ export const resourcesContract = oc.router({
 			WorkspaceFileMetadataSchema.extend({
 				workspaceId: z.uuid(),
 				chatOnly: z.literal(true).optional(),
+				versionOfOutputId: z
+					.uuid()
+					.optional()
+					.describe(
+						"Append to this uploaded file in the workspace, keeping its title, folder, comments and links. Omit to create a separate file. Incompatible with chatOnly.",
+					),
 				source: WorkspaceFileSourceSchema.optional(),
 			}),
 		)
@@ -107,7 +113,7 @@ export const resourcesContract = oc.router({
 			path: "/workspaces/{workspaceId}/files/confirm",
 			summary: "Confirm a workspace file upload",
 			description:
-				"Confirm with the resourceId from requestFileUpload and the ordered partNumber and etag receipts from the successful PUT responses. Set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
+				"Confirm with the resourceId from requestFileUpload and the ordered partNumber and etag receipts from the successful PUT responses. If requested with versionOfOutputId, append a version and return the original file and Output. Otherwise set document to also create a previewable Output. Safe to retry with the same resourceId and receipts.",
 		})
 		.route({
 			mcp: {
@@ -183,7 +189,16 @@ export const resourcesContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(WorkspaceChatFileInputSchema)
+		.input(
+			WorkspaceChatFileInputSchema.extend({
+				versionOfOutputId: z
+					.uuid()
+					.optional()
+					.describe(
+						"Append the attached file to this uploaded Output instead of creating a separate file.",
+					),
+			}),
+		)
 		.output(z.object({ outputId: z.uuid() })),
 	getFile: oc
 		.route({

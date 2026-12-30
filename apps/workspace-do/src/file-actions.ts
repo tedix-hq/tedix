@@ -99,6 +99,7 @@ export function parseWorkspaceFileAction(
 			kind: "chatFile",
 			method: "save",
 			resourceId: fields.resourceId,
+			versionOfOutputId: fields.versionOfOutputId,
 		});
 	const { title, name, workspaceId, folderPath, pinned, format } = fields;
 	const copy =

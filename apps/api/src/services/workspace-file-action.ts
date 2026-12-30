@@ -342,7 +342,7 @@ export async function workspaceFileAction(
 		};
 	}
 	if (action.kind === "chatFile") {
-		const { chat, resourceId } = action;
+		const { chat, resourceId, versionOfOutputId } = action;
 		if (!chat)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -356,16 +356,44 @@ export async function workspaceFileAction(
 		);
 		if (!manifest)
 			throw createError(ErrorCodes.NOT_FOUND, "Chat attachment not found");
-		const item = namedState({
-			id: resourceId,
-			workspaceId: sourceId,
-			name: manifest.filename,
-			status: "active",
-		});
+		const item = versionOfOutputId
+			? outputState(
+					await requireOutput(context, versionOfOutputId, undefined, sourceId),
+				)
+			: namedState({
+					id: resourceId,
+					workspaceId: sourceId,
+					name: manifest.filename,
+					status: "active",
+				});
 		if (request.phase === "prepare") return { item };
+		if (
+			versionOfOutputId &&
+			expected &&
+			item.revisionId !== expected.revisionId
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The file changed since this action was recorded",
+			);
 		const { saveChatFile } = await import("../rpc/routers/os-workspace-files");
-		await call(saveChatFile, { workspaceId: sourceId, resourceId, chat }, rpc);
-		return { item };
+		await call(
+			saveChatFile,
+			{ workspaceId: sourceId, resourceId, chat, versionOfOutputId },
+			rpc,
+		);
+		return {
+			item: versionOfOutputId
+				? outputState(
+						await requireOutput(
+							context,
+							versionOfOutputId,
+							undefined,
+							sourceId,
+						),
+					)
+				: item,
+		};
 	}
 	const scope = { organizationId, workspaceId: sourceId };
 	const { id } = action;

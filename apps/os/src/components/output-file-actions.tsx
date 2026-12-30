@@ -5,10 +5,11 @@ import {
 	ClockCounterClockwise,
 	Copy,
 	DotsThree,
+	UploadSimple,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -20,20 +21,23 @@ import { toast } from "@/components/kumo/toast";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { OutputVersionHistoryDialog } from "@/components/output-version-history";
 import { ResourceNewsDialog } from "@/components/resource-news-dialog";
+import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useArchiveWorkspaceItem } from "@/lib/workspace-item-archive";
+import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
 
 export interface OutputFile {
 	outputId: string;
 	title: string;
 	/** The workspace the file is in; null for a file outside any workspace. */
 	workspaceId: string | null;
+	canUploadVersion?: boolean;
 }
 
 export interface OutputFileActionEntry {
-	key: "history" | "duplicate" | "move" | "archive" | "news";
+	key: "history" | "upload-version" | "duplicate" | "move" | "archive" | "news";
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
@@ -53,6 +57,23 @@ export function useOutputFileActions(
 	} = {},
 ): { entries: OutputFileActionEntry[]; dialogs: ReactNode } {
 	const queryClient = useQueryClient();
+	const versionPicker = useRef<HTMLInputElement>(null);
+	const uploadVersion = useMutation({
+		mutationFn: (body: File) =>
+			uploadWorkspaceFile(file.workspaceId!, body, undefined, {
+				versionOfOutputId: file.outputId,
+			}),
+		onSuccess: () => {
+			toast.success(`Uploaded a new version of “${file.title}”`);
+			void refreshWorkspaceFileLists(queryClient, file.workspaceId!).catch(
+				() => {},
+			);
+		},
+		onError: (error) =>
+			toast.error(`Could not upload a new version of “${file.title}”`, {
+				description: fileActionRefusal(error, "upload a new version"),
+			}),
+	});
 	const [open, setOpen] = useState<"history" | "move" | "news" | null>(null);
 	const duplicate = useMutation({
 		mutationFn: () =>
@@ -88,6 +109,19 @@ export function useOutputFileActions(
 				icon: <ClockCounterClockwise size={14} />,
 				onSelect: () => setOpen("history"),
 			},
+			...(file.canUploadVersion && file.workspaceId
+				? [
+						{
+							key: "upload-version" as const,
+							label: uploadVersion.isPending
+								? "Uploading new version…"
+								: "Upload new version",
+							icon: <UploadSimple size={14} />,
+							disabled: uploadVersion.isPending,
+							onSelect: () => versionPicker.current?.click(),
+						},
+					]
+				: []),
 			{
 				key: "duplicate",
 				label: "Duplicate",
@@ -103,6 +137,19 @@ export function useOutputFileActions(
 		],
 		dialogs: (
 			<>
+				{file.canUploadVersion && file.workspaceId && (
+					<input
+						ref={versionPicker}
+						type="file"
+						className="hidden"
+						aria-label={`Upload new version of ${file.title}`}
+						onChange={(event) => {
+							const body = event.currentTarget.files?.[0];
+							event.currentTarget.value = "";
+							if (body && !uploadVersion.isPending) uploadVersion.mutate(body);
+						}}
+					/>
+				)}
 				{file.workspaceId && file.outputId ? (
 					<ResourceNewsDialog
 						target={{

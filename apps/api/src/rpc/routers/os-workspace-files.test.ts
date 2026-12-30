@@ -13,12 +13,16 @@ import {
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
-import { describe, it, expect, vi } from "vite-plus/test";
+import { createOsShareLink } from "@tedix/db/queries/os-shares";
+import { describe, it, expect, onTestFinished, vi } from "vite-plus/test";
+import { env as workerEnv } from "cloudflare:workers";
 import type { BaseContext } from "../orpc";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import { osWorkspaceResourceProcedures } from "./os-workspace-resources";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import { uploadImageBytes, deleteCfImage } from "../../lib/cf-images";
+import { handleOsShareFile, serveOsShareFile } from "../../lib/os-share-files";
+import { openOsShareSession } from "../../lib/os-share-redemption";
 import { workspaceFileAction } from "../../services/workspace-file-action";
 import { saveWorkspaceImage } from "../../services/workspace-image";
 import {
@@ -103,11 +107,17 @@ async function fixture() {
 	const bucket = {
 		put: async (
 			key: string,
-			value: string | Uint8Array,
+			value: string | Uint8Array | ReadableStream,
 			options?: R2PutOptions,
 		) => {
 			if (options?.onlyIf && objects.has(key)) return null;
-			objects.set(key, typeof value === "string" ? ascii(value) : value);
+			const bytes =
+				typeof value === "string"
+					? ascii(value)
+					: value instanceof Uint8Array
+						? value
+						: new Uint8Array(await new Response(value).arrayBuffer());
+			objects.set(key, bytes);
 			const metadata = {
 				etag: crypto.randomUUID(),
 				customMetadata: options?.customMetadata,
@@ -130,7 +140,7 @@ async function fixture() {
 				: bytes;
 			return {
 				size: bytes.length,
-				body: slice,
+				body: new Blob([Uint8Array.from(slice)]).stream(),
 				arrayBuffer: () => readArrayBuffer(slice),
 				json: async () => JSON.parse(new TextDecoder().decode(bytes)),
 			};
@@ -224,6 +234,7 @@ async function fixture() {
 		filename = "demo.bin",
 		chatOnly?: true,
 		source?: WorkspaceFileSource,
+		versionOfOutputId?: string,
 	) {
 		const ticket = await request({
 			workspaceId: W,
@@ -232,6 +243,7 @@ async function fixture() {
 			size,
 			...(chatOnly ? { chatOnly } : {}),
 			source,
+			versionOfOutputId,
 		});
 		const receipts = [];
 		for (const part of ticket.parts) {
@@ -437,6 +449,168 @@ describe("workspace file uploads", () => {
 			[destination, confirmed[0]!.outputId],
 		);
 		expect((await search({ search: pdfText })).items).toEqual([]);
+	});
+
+	it("keeps previous PDF bytes, advances a living share, and restores without adding a file", async () => {
+		const f = await fixture();
+		const priorBindings = {
+			AI: workerEnv.AI,
+			SKILL_ARTIFACTS: workerEnv.SKILL_ARTIFACTS,
+		};
+		onTestFinished(() => {
+			Object.assign(workerEnv, priorBindings);
+		});
+		const ai = {
+			toMarkdown: async ({ blob }: { blob: Blob }) => ({
+				format: "markdown",
+				data: (await blob.text()).split("\n")[1],
+				tokens: 8,
+			}),
+		};
+		Object.assign(f.env, { AI: ai });
+		Object.assign(workerEnv, {
+			AI: ai,
+			SKILL_ARTIFACTS: f.env.SKILL_ARTIFACTS,
+		});
+		const upload = async (body: string, versionOfOutputId?: string) => {
+			const bytes = ascii(body);
+			const { ticket, receipts } = await f.upload(
+				bytes.length,
+				"application/pdf",
+				bytes,
+				"rules.pdf",
+				undefined,
+				undefined,
+				versionOfOutputId,
+			);
+			return { workspaceId: W, resourceId: ticket.resourceId, parts: receipts };
+		};
+		const originalText = "The original edition includes security guidelines.";
+		const latestText = "The latest edition includes a travel policy.";
+		const original = `%PDF-1.7\n${originalText}\n%%EOF`;
+		const latest = `%PDF-1.7\n${latestText}\n%%EOF`;
+		const first = await upload(original);
+		const outputId = first.resourceId;
+		await f.confirm({ ...first, document: true, folderPath: "Policies" });
+		const os = createRouterClient(osOutputProcedures, {
+			context: f.context(),
+			interceptors: [workspaceTestRequest],
+		});
+		const sessionToken = await withCoreStore(f.env, async () => {
+			const db = coreDb(f.env);
+			const link = await createOsShareLink(db, {
+				id: crypto.randomUUID(),
+				organizationId: "fictional-a",
+				resourceType: "output",
+				resourceId: outputId,
+				tokenHash: "unused-test-token",
+				role: "viewer",
+				access: "anyone_with_link",
+				revisionMode: "living",
+				createdByKind: "user",
+				createdById: "robin",
+			});
+			const session = await openOsShareSession(
+				db,
+				link,
+				new Date().toISOString(),
+			);
+			return ((await session.json()) as { sessionToken: string }).sessionToken;
+		});
+		const readShare = () =>
+			withCoreStore(f.env, async () => {
+				const db = coreDb(f.env);
+				const response = await handleOsShareFile(
+					f.env,
+					db,
+					sessionToken,
+					outputId,
+				);
+				expect(response.status).toBe(200);
+				const { url } = (await response.json()) as { url: string };
+				const media = new URL(url, f.env.API_URL);
+				const sessionId = media.pathname.split("/").at(-2)!;
+				return (
+					await serveOsShareFile(new Request(media), f.env, db, {
+						sessionId,
+						outputId,
+					})
+				).text();
+			});
+		expect(await readShare()).toBe(original);
+
+		const second = await upload(latest, outputId);
+		await expect(f.get(second)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		for (const saved of await Promise.all([
+			f.confirm(second),
+			f.confirm(second),
+		]))
+			expect(saved).toMatchObject({ outputId, resource: { id: outputId } });
+		expect(count(f.objectSql, "os_outputs")).toBe(1);
+		expect(
+			listWorkspaceResourceSummaries(f.tenant, {
+				organizationId: "fictional-a",
+				workspaceId: W,
+			}),
+		).toHaveLength(1);
+		const { revisions } = await os.history({ outputId });
+		expect(
+			revisions.map(({ revision, createdById }) => [revision, createdById]),
+		).toEqual([
+			[2, "fictional-key"],
+			[1, "fictional-key"],
+		]);
+		expect(await os.get({ outputId })).toMatchObject({
+			output: { title: "rules.pdf", folderPath: "Policies" },
+			currentRevision: { content: { file: { resourceId: second.resourceId } } },
+		});
+		expect(await readShare()).toBe(latest);
+		await expect
+			.poll(async () =>
+				(await os.library({ search: latestText })).items.map(
+					({ output }) => output.id,
+				),
+			)
+			.toEqual([outputId]);
+		expect((await os.library({ search: originalText })).items).toEqual([]);
+		const earlier = (await os.history({ outputId, revision: 1 })).revisions[0]!;
+		expect(earlier.content).toMatchObject({
+			file: { resourceId: first.resourceId },
+		});
+		const older = await f.get(first);
+		const download = f.mediaUrl(older.url);
+		download.searchParams.set("download", "1");
+		const downloaded = await serveWorkspaceFile(
+			new Request(download),
+			f.env,
+			f.params(first.resourceId),
+		);
+		expect(downloaded.headers.get("Content-Disposition")).toMatch(
+			/^attachment/,
+		);
+		expect(await downloaded.text()).toBe(original);
+
+		await os.revise({
+			outputId,
+			expectedRevision: 2,
+			content: earlier.content!,
+			note: "Restored version 1",
+		});
+		await f.confirm(second);
+		expect(await readShare()).toBe(original);
+		await expect
+			.poll(async () =>
+				(await os.library({ search: originalText })).items.map(
+					({ output }) => output.id,
+				),
+			)
+			.toEqual([outputId]);
+		expect((await os.library({ search: latestText })).items).toEqual([]);
+		expect(
+			(await os.history({ outputId })).revisions.map(
+				({ revision }) => revision,
+			),
+		).toEqual([3, 2, 1]);
 	});
 
 	it("refuses a chat file whose receipt is not the one its upload returned", async () => {
@@ -730,6 +904,36 @@ describe("workspace file uploads", () => {
 		await expect(f.saveChat(input)).resolves.toEqual(saved);
 		expect(count(f.objectSql, "os_outputs")).toBe(1);
 		await expect(f.get(file)).resolves.toMatchObject({ filename: "note.txt" });
+
+		vi.stubGlobal(
+			"FixedLengthStream",
+			class extends TransformStream {
+				constructor() {
+					super();
+				}
+			},
+		);
+		try {
+			const replacement = { ...input, versionOfOutputId: saved.outputId };
+			await expect(f.saveChat(replacement)).resolves.toEqual(saved);
+			await expect(f.saveChat(replacement)).resolves.toEqual(saved);
+			expect(count(f.objectSql, "os_outputs")).toBe(1);
+			expect(count(f.objectSql, "os_output_revisions")).toBe(2);
+			const os = createRouterClient(osOutputProcedures, {
+				context: f.context(),
+				interceptors: [workspaceTestRequest],
+			});
+			const content = (await os.get({ outputId: saved.outputId }))
+				.currentRevision.content;
+			if (content.kind !== "document" || !content.file)
+				throw new Error("Expected an uploaded document");
+			expect(content.file.resourceId).not.toBe(file.resourceId);
+			expect(await (await f.serve(content.file.resourceId)).text()).toBe(
+				"Hello",
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("preserves document and resource rows when the store is unavailable", async () => {

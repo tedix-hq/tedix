@@ -5,6 +5,8 @@ import {
 } from "@tedix/api-contract/schemas/workspace-files";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
@@ -17,6 +19,7 @@ import {
 } from "@tedix/api-contract/utils/workspace-file-text";
 import { DataResidencyError } from "../services/data-residency";
 import { DocumentConversionRefusal } from "../services/document-conversion";
+import { readOutputRevisionRow } from "../services/workspace-output-storage-reads";
 import { splitConvertedPdf } from "../workflows/content-ingestion-pdf";
 import {
 	validatedWorkspaceFileMime,
@@ -57,6 +60,43 @@ export async function readWorkspaceFileManifest(
 	)
 		return null;
 	return manifest;
+}
+
+/** Version bytes are published by a revision, without a second resource in Files. */
+export async function readPublishedWorkspaceFile(
+	env: Pick<CloudflareEnv, "SKILL_ARTIFACTS">,
+	db: DbQueryClient,
+	organizationId: string,
+	workspaceId: string,
+	resourceId: string,
+) {
+	const manifest = await readWorkspaceFileManifest(
+		env,
+		organizationId,
+		workspaceId,
+		resourceId,
+	);
+	if (!manifest) return null;
+	const outputId = manifest.versionOfOutputId;
+	const resource = await getOsWorkspaceResourceCopy(db, {
+		organizationId,
+		workspaceId,
+		resourceId: outputId ?? resourceId,
+	});
+	if (
+		!resource ||
+		resource.status !== "active" ||
+		resource.providerId !== "tedix" ||
+		resource.resourceType !== "file"
+	)
+		return null;
+	if (!outputId) return { manifest };
+	const revision = await readOutputRevisionRow(db, {
+		organizationId,
+		workspaceId,
+		revisionId: resourceId,
+	});
+	return revision?.outputId === outputId ? { manifest, revision } : null;
 }
 
 /** Complete a small, single-part file during its PUT. Retries cannot replace its bytes. */

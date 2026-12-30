@@ -2,6 +2,14 @@ import { formatPercentPoints } from "@/lib/format";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { UploadSimple, X } from "@phosphor-icons/react";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -16,40 +24,37 @@ import {
 	pickedFolderFiles,
 } from "@/lib/folder-files";
 import { osQuery } from "@/lib/os-query-options";
+import { WorkspaceFileMetadataSchema } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	canvasOutputsQueryOptions,
-	workspaceOutputFoldersQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
+import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
+import { canEditOutputs } from "@/lib/output-navigation";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { useWorkspaceRole } from "@/lib/workspace-view-only";
 
 const RECONCILIATION_RETRY_MS = 1_000;
 
-/** Reloads every list that shows a workspace's files after one is added. */
+/** Refresh the uploaded resource, then the file lists and revision readers. */
 export async function refreshWorkspaceFileLists(
 	queryClient: QueryClient,
 	workspaceId: string,
 ) {
 	try {
 		// The Files rows need the uploaded type before the output appears.
-		await Promise.all([
-			queryClient.invalidateQueries({
-				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
-			}),
-			queryClient.invalidateQueries({
-				queryKey: osQuery.osWorkspaces.outputs.library.key(),
-			}),
-			queryClient.invalidateQueries({
-				queryKey: workspaceOutputFoldersQueryOptions(workspaceId).queryKey,
-			}),
-		]);
+		await queryClient.invalidateQueries({
+			queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
+		});
 	} finally {
 		await queryClient.invalidateQueries({
-			queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
+			queryKey: osQuery.osWorkspaces.outputs.key(),
 		});
 	}
 }
 
 type FileUpload = FolderFile & {
+	versionOfOutputId?: string;
 	id: number;
 	workspaceId: string;
 	status: "Queued" | "Saving…" | `Uploading ${string}`;
@@ -60,6 +65,81 @@ type FileUpload = FolderFile & {
 
 const uploadPath = ({ file, folderPath }: FolderFile) =>
 	folderPath ? `${folderPath}/${file.name}` : file.name;
+
+type UploadChoice = FolderFile & { versionOfOutputId?: string };
+
+async function findUploadVersions(
+	queryClient: QueryClient,
+	workspaceId: string,
+	files: FolderFile[],
+): Promise<UploadChoice[]> {
+	const [outputs, resources] = await Promise.all([
+		queryClient.fetchQuery(canvasOutputsQueryOptions(workspaceId)),
+		queryClient.fetchQuery(workspaceResourcesQueryOptions(workspaceId)),
+	]);
+	const uploads = workspaceUploadedFiles(resources.items);
+	const byFolderAndName = new Map<string, (typeof outputs.items)[number]>();
+	for (const output of outputs.items) {
+		if (output.status !== "active" || !uploads.has(output.id)) continue;
+		const key = JSON.stringify([output.folderPath ?? null, output.title]);
+		const match = byFolderAndName.get(key);
+		if (!match || output.updatedAt > match.updatedAt)
+			byFolderAndName.set(key, output);
+	}
+	return files.map((item) => {
+		const filename = WorkspaceFileMetadataSchema.shape.filename.parse(
+			item.file.name,
+		);
+		const target = byFolderAndName.get(
+			JSON.stringify([item.folderPath ?? null, filename]),
+		);
+		return { ...item, versionOfOutputId: target?.id };
+	});
+}
+
+function UploadConflictDialog({
+	files,
+	onChoose,
+}: {
+	files: UploadChoice[];
+	onChoose: (choice: "version" | "copy" | "cancel") => void;
+}) {
+	const matches = files.filter((file) => file.versionOfOutputId);
+	return (
+		<Dialog
+			open={matches.length > 0}
+			onOpenChange={(open) => !open && onChoose("cancel")}
+		>
+			<DialogContent size="sm">
+				<DialogHeader>
+					<DialogTitle>
+						{matches.length === 1
+							? "A file with this name already exists"
+							: "Files with these names already exist"}
+					</DialogTitle>
+					<DialogDescription>
+						Choose what to do for all matching files. A new version keeps the
+						existing file and its links.
+					</DialogDescription>
+				</DialogHeader>
+				<ul className="max-h-32 overflow-y-auto break-all">
+					{matches.map((file, index) => (
+						<li key={index}>{uploadPath(file)}</li>
+					))}
+				</ul>
+				<DialogFooter>
+					<Button variant="ghost" onClick={() => onChoose("cancel")}>
+						Cancel
+					</Button>
+					<Button variant="outline" onClick={() => onChoose("copy")}>
+						Keep both
+					</Button>
+					<Button onClick={() => onChoose("version")}>New version</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}
 
 /** Each small file takes a few seconds, nearly all of it waiting. */
 const PARALLEL_UPLOADS = 4;
@@ -77,6 +157,12 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 		failed: [] as { name: string; reason: string }[],
 	});
 	const [uploads, setUploads] = useState<FileUpload[]>([]);
+	const [batches, setBatches] = useState<
+		{ workspaceId: string; files: UploadChoice[] }[]
+	>([]);
+	const batch = batches.find((item) => item.workspaceId === workspaceId);
+	const currentWorkspace = useRef(workspaceId);
+	currentWorkspace.current = workspaceId;
 	const [dragging, setDragging] = useState(false);
 	const depth = useRef(0);
 	const resetDrag = () => {
@@ -120,9 +206,9 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			});
 		}
 	};
-	const addFiles = (files: FolderFile[]) => {
+	const addFiles = (files: UploadChoice[]) => {
 		if (!workspaceId) return;
-		for (const { file, folderPath } of files) {
+		for (const { file, folderPath, versionOfOutputId } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
 			const { signal } = controller;
@@ -134,7 +220,15 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			};
 			setUploads((items) => [
 				...items,
-				{ id, workspaceId, file, folderPath, cancel, status: "Queued" },
+				{
+					id,
+					workspaceId,
+					file,
+					folderPath,
+					versionOfOutputId,
+					cancel,
+					status: "Queued",
+				},
 			]);
 			const update = (change: Partial<FileUpload>) =>
 				setUploads((items) =>
@@ -152,6 +246,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 						{
 							document: true,
 							folderPath,
+							versionOfOutputId,
 							signal,
 							onSaving: () => {
 								saving = true;
@@ -181,9 +276,23 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 		}
 		startNext();
 	};
+	const prepareBatch = async (files: FolderFile[]) => {
+		if (!workspaceId || files.length === 0) return;
+		try {
+			const choices = await findUploadVersions(queryClient, workspaceId, files);
+			if (currentWorkspace.current !== workspaceId) return;
+			if (choices.some((item) => item.versionOfOutputId))
+				setBatches((pending) => [...pending, { workspaceId, files: choices }]);
+			else addFiles(choices);
+		} catch (error) {
+			toast.error("Could not check for files with the same name", {
+				description: errorMessage(error, "Choose the files again to retry."),
+			});
+		}
+	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
-		addFiles(items.map(({ file, folderPath }) => ({ file, folderPath })));
+		addFiles(items);
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");
@@ -200,6 +309,21 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 			: undefined,
 		picker: (
 			<>
+				<UploadConflictDialog
+					files={batch?.files ?? []}
+					onChoose={(choice) => {
+						if (!batch) return;
+						setBatches((pending) => pending.filter((item) => item !== batch));
+						if (choice === "version") addFiles(batch.files);
+						if (choice === "copy")
+							addFiles(
+								batch.files.map(({ file, folderPath }) => ({
+									file,
+									folderPath,
+								})),
+							);
+					}}
+				/>
 				<input
 					ref={input}
 					type="file"
@@ -207,7 +331,9 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 					className="hidden"
 					aria-label="Upload workspace files"
 					onChange={(event) => {
-						addFiles(pickedFolderFiles(event.currentTarget.files ?? []));
+						void prepareBatch(
+							pickedFolderFiles(event.currentTarget.files ?? []),
+						);
 						event.currentTarget.value = "";
 					}}
 				/>
@@ -219,7 +345,9 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 					className="hidden"
 					aria-label="Upload a folder of files"
 					onChange={(event) => {
-						addFiles(pickedFolderFiles(event.currentTarget.files ?? []));
+						void prepareBatch(
+							pickedFolderFiles(event.currentTarget.files ?? []),
+						);
 						event.currentTarget.value = "";
 					}}
 				/>
@@ -347,7 +475,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 				event.preventDefault();
 				event.stopPropagation();
 				resetDrag();
-				void droppedFolderFiles(event.dataTransfer).then(addFiles, () =>
+				void droppedFolderFiles(event.dataTransfer).then(prepareBatch, () =>
 					toast.error("Could not read the dropped folder", {
 						description: "Choose New, then Upload folder.",
 					}),
@@ -391,12 +519,16 @@ export function WorkspaceFileUpload({
 	const latest = useRef({ workspaceId, onUploaded, document });
 	latest.current = { workspaceId, onUploaded, document };
 	const [progress, setProgress] = useState<number | null>(null);
+	const [matching, setMatching] = useState<UploadChoice[]>([]);
 	const queryClient = useQueryClient();
+	const role = useWorkspaceRole(document ? workspaceId : null);
+	const authority = useOsOperationalContext().data?.authority;
 	useEffect(() => {
 		setProgress(null);
+		setMatching([]);
 	}, [workspaceId]);
 	const refresh = () => refreshWorkspaceFileLists(queryClient, workspaceId);
-	async function upload(file: File) {
+	async function upload(file: File, versionOfOutputId?: string) {
 		if (busyRef.current) return;
 		busyRef.current = true;
 		const current = () => latest.current.workspaceId === workspaceId;
@@ -408,7 +540,7 @@ export function WorkspaceFileUpload({
 				(percent) => {
 					if (current()) setProgress(percent);
 				},
-				{ document: latest.current.document },
+				{ document: latest.current.document, versionOfOutputId },
 			);
 			toast.success(`Uploaded ${result.resource.name}`);
 			if (current()) {
@@ -439,17 +571,52 @@ export function WorkspaceFileUpload({
 	}
 	const buttonLabel =
 		progress === null ? label : `Uploading ${formatPercentPoints(progress)}`;
+	async function chooseFile(file: File) {
+		if (
+			!document ||
+			role !== "build" ||
+			!canEditOutputs(authority?.permissions)
+		)
+			return upload(file);
+		try {
+			const choices = await findUploadVersions(queryClient, workspaceId, [
+				{ file },
+			]);
+			if (latest.current.workspaceId !== workspaceId) return;
+			if (choices[0]?.versionOfOutputId) setMatching(choices);
+			else await upload(file);
+		} catch (error) {
+			toast.error("Could not check for files with the same name", {
+				description: errorMessage(error, "Choose the file again to retry."),
+			});
+		}
+	}
 	const picker = (
-		<input
-			ref={input}
-			type="file"
-			className="hidden"
-			aria-label="Upload workspace file"
-			onChange={(event) => {
-				const file = event.currentTarget.files?.[0];
-				if (file) void upload(file);
-			}}
-		/>
+		<>
+			<input
+				ref={input}
+				type="file"
+				className="hidden"
+				aria-label="Upload workspace file"
+				onChange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					event.currentTarget.value = "";
+					if (file) void chooseFile(file);
+				}}
+			/>
+			<UploadConflictDialog
+				files={matching}
+				onChoose={(choice) => {
+					const target = matching[0];
+					setMatching([]);
+					if (target && choice !== "cancel")
+						void upload(
+							target.file,
+							choice === "version" ? target.versionOfOutputId : undefined,
+						);
+				}}
+			/>
+		</>
 	);
 	if (compact)
 		return (

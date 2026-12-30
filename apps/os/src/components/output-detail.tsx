@@ -43,6 +43,7 @@ import { ShareControls } from "@/components/share-controls";
 import {
 	outputDetailQueryOptions,
 	workspaceDetailQueryOptions,
+	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { canEditOutputs, READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
@@ -241,6 +242,12 @@ function OutputDetailActions({
 		output.status === "active" &&
 		!viewOnly &&
 		canEditOutputs(operationalContext.data?.authority.permissions);
+	const fileContent =
+		currentRevision.content.kind === "document" && currentRevision.content.file;
+	const resources = useQuery({
+		...workspaceResourcesQueryOptions(output.workspaceId ?? ""),
+		enabled: Boolean(fileContent && output.workspaceId && canArchive),
+	});
 	const archiveEntry = useOutputArchiveAction(
 		canArchive
 			? {
@@ -256,6 +263,14 @@ function OutputDetailActions({
 			outputId: output.id,
 			title: output.title,
 			workspaceId: output.workspaceId,
+			canUploadVersion:
+				canArchive &&
+				resources.data?.items.some(
+					(resource) =>
+						resource.id === output.id &&
+						resource.providerId === "tedix" &&
+						resource.resourceType === "file",
+				),
 		},
 		{
 			onDuplicated: (copy) =>

@@ -74,6 +74,7 @@ type FileRevision = {
 	workspaceId: string;
 	outputId: string;
 	id: string;
+	resourceId?: string;
 };
 
 async function readSearchText(env: CloudflareEnv, file: WorkspaceFileManifest) {
@@ -116,9 +117,10 @@ export async function indexWorkspaceFileRevision(
 				env,
 				organizationId,
 				workspaceId,
-				outputId,
+				revision.resourceId ?? outputId,
 			));
-		if (!file) return;
+		if (!file || (file.versionOfOutputId ?? file.resourceId) !== outputId)
+			return;
 		if (extracted && extracted.status !== "text") return;
 		const text = extracted?.text ?? (await readSearchText(env, file));
 		if (!text) return;

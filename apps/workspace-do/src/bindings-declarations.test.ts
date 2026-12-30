@@ -369,6 +369,28 @@ test("only an expired personal read can automatically resume after connecting", 
 		undefined,
 	]);
 });
+test("the workspace chat can save an attachment as a version of one file", async () => {
+	const resourceId = "11111111-1111-4111-8111-111111111111";
+	const versionOfOutputId = "22222222-2222-4222-8222-222222222222";
+	const fileAction = mock<NonNullable<BindingDeps["fileAction"]>>(async () => ({
+		item: {
+			id: versionOfOutputId,
+			workspaceId: "workspace",
+			name: "Rules.pdf",
+			status: "active",
+		},
+	}));
+	const { env } = setup({ fileAction });
+	const resources = env.resources as ReturnType<typeof buildResourcesBinding>;
+	await resources.saveChatFile({ resourceId, versionOfOutputId });
+	expect(fileAction).toHaveBeenCalledWith({
+		kind: "chatFile",
+		method: "save",
+		resourceId,
+		versionOfOutputId,
+	});
+});
+
 test("Connect cards are only offered in chat for sources that need an account", async () => {
 	const data = fakeData({
 		listResources: async () => [

@@ -269,6 +269,7 @@ export function VersionView({
 			) : (
 				<div className="grid gap-4">
 					{!isCurrent &&
+						!(content.kind === "document" && content.file) &&
 						(current.isPending ? (
 							<ListSkeleton rows={2} rowClassName="h-4" />
 						) : !base?.content ? (

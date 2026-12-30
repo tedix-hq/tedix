@@ -160,16 +160,13 @@ export async function saveOutputRevision(
 	if (result.revision.id === params.id) {
 		const file =
 			parsedContent?.kind === "document" ? parsedContent.file : undefined;
-		if (
-			file &&
-			file.workspaceId === output.workspaceId &&
-			file.resourceId === output.id
-		) {
+		if (file && file.workspaceId === output.workspaceId) {
 			const indexing = indexWorkspaceFileRevision(env, db, {
 				organizationId: output.organizationId,
 				workspaceId: file.workspaceId,
 				outputId: output.id,
 				id: result.revision.id,
+				resourceId: file.resourceId,
 			});
 			trackCoreStoreWork(indexing);
 			waitUntil(indexing);

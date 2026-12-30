@@ -34,6 +34,7 @@ export function WorkspaceFileCardMenu({
 	outputId,
 	title,
 	kindLabel,
+	canUploadVersion,
 	onOpen,
 	onGone,
 }: {
@@ -41,6 +42,7 @@ export function WorkspaceFileCardMenu({
 	outputId: string;
 	title: string;
 	kindLabel: string;
+	canUploadVersion?: boolean;
 	onOpen: () => void;
 	/** The file moved away; close whatever was showing it. */
 	onGone?: () => void;
@@ -51,7 +53,7 @@ export function WorkspaceFileCardMenu({
 		outputId,
 	});
 	const file = useOutputFileActions(
-		{ outputId, title, workspaceId },
+		{ outputId, title, workspaceId, canUploadVersion },
 		{ onMoved: onGone },
 	);
 	const [draft, setDraft] = useState<string | null>(null);
@@ -91,7 +93,11 @@ export function WorkspaceFileCardMenu({
 						<PencilSimple size={14} /> Rename
 					</DropdownMenuItem>
 					{file.entries.map((entry) => (
-						<DropdownMenuItem key={entry.key} onClick={entry.onSelect}>
+						<DropdownMenuItem
+							key={entry.key}
+							onClick={entry.onSelect}
+							disabled={entry.disabled}
+						>
 							{entry.icon} {entry.label}
 						</DropdownMenuItem>
 					))}

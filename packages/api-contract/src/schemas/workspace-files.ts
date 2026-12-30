@@ -206,6 +206,7 @@ export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({
 	mimeValidated: z.boolean().optional(),
 	chatOnly: z.boolean().optional(),
 	chatReady: z.boolean().optional(),
+	versionOfOutputId: z.uuid().optional(),
 	/** Read once, when a chat upload is confirmed. */
 	ownPlanMisses: OwnPlanMissSchema.optional(),
 	source: WorkspaceFileSourceSchema.optional(),

@@ -4,15 +4,51 @@ import {
 	type WorkspaceFileManifest,
 	type WorkspaceFilePart,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import {
 	validatedWorkspaceFileMime,
 	workspaceFileSignature,
 } from "../../lib/workspace-file-validation";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { resolveCreator } from "./workspace-request-context";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireOutput } from "./workspace-guards";
 
 export function missingWorkspaceFile(): never {
 	throw createError(ErrorCodes.NOT_FOUND, "Workspace file not found");
+}
+
+export async function requireWorkspaceFileVersionTarget(
+	context: BaseContext,
+	workspaceId: string,
+	outputId: string,
+) {
+	const output = await requireOutput(context, outputId, undefined, workspaceId);
+	const db = queryDb(context);
+	const scope = { organizationId: output.organizationId, workspaceId };
+	if (
+		context.authType === "user" &&
+		(!context.user?.sub ||
+			(await readWorkspaceRuntimeRole(db, scope, {
+				actorKind: "user",
+				actorId: context.user.sub,
+			})) !== "build")
+	)
+		missingWorkspaceFile();
+	const resource = await getOsWorkspaceResourceCopy(db, {
+		...scope,
+		resourceId: outputId,
+	});
+	if (
+		output.status !== "active" ||
+		output.kind !== "document" ||
+		!resource ||
+		resource.status !== "active" ||
+		resource.providerId !== "tedix" ||
+		resource.resourceType !== "file"
+	)
+		missingWorkspaceFile();
+	return { output, resource };
 }
 
 export async function createWorkspaceFileUpload(
@@ -20,9 +56,27 @@ export async function createWorkspaceFileUpload(
 	workspace: { organizationId: string; id: string },
 	input: Pick<
 		WorkspaceFileManifest,
-		"workspaceId" | "filename" | "mimeType" | "size" | "chatOnly" | "source"
+		| "workspaceId"
+		| "filename"
+		| "mimeType"
+		| "size"
+		| "chatOnly"
+		| "source"
+		| "versionOfOutputId"
 	>,
 ) {
+	if (input.versionOfOutputId) {
+		if (input.chatOnly)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A chat attachment cannot replace a workspace file",
+			);
+		await requireWorkspaceFileVersionTarget(
+			context,
+			workspace.id,
+			input.versionOfOutputId,
+		);
+	}
 	const creator = resolveCreator(context);
 	const resourceId = crypto.randomUUID();
 	const key = workspaceFileKey(

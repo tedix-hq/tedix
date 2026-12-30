@@ -69,6 +69,7 @@ export function WorkspaceItemMenu({
 	workspaceId,
 	item,
 	canRename = true,
+	canUploadVersion,
 	onOpen,
 	onMoved,
 	onDraftCreated,
@@ -80,6 +81,7 @@ export function WorkspaceItemMenu({
 	workspaceId: string;
 	item: WorkspaceMenuItem;
 	canRename?: boolean;
+	canUploadVersion?: boolean;
 	onOpen: () => void;
 	onMoved?: () => void;
 	onDraftCreated?: (gadgetId: string) => void;
@@ -103,7 +105,12 @@ export function WorkspaceItemMenu({
 	const update = useBlueprintAppUpdate(workspaceId, gadget);
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const file = useOutputFileActions(
-		{ outputId: item.outputId ?? "", title: item.title, workspaceId },
+		{
+			outputId: item.outputId ?? "",
+			title: item.title,
+			workspaceId,
+			canUploadVersion,
+		},
 		{ onMoved },
 	);
 	const queryClient = useQueryClient();
@@ -229,7 +236,11 @@ export function WorkspaceItemMenu({
 				)}
 				{item.outputId &&
 					file.entries.map((entry) => (
-						<Item key={entry.key} onClick={entry.onSelect}>
+						<Item
+							key={entry.key}
+							onClick={entry.onSelect}
+							disabled={entry.disabled}
+						>
 							{entry.icon} {entry.label}
 						</Item>
 					))}

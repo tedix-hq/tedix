@@ -447,6 +447,7 @@ export function WorkspaceOutputsList({
 					<WorkspaceItemMenu
 						workspaceId={workspaceId}
 						canRename={canRename}
+						canUploadVersion={canRename && item.uploadedFile}
 						item={{
 							title: item.title,
 							kindLabel: item.kindLabel,

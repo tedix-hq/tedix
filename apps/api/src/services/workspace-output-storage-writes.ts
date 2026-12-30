@@ -142,6 +142,11 @@ export async function createOutputRevisionRow(
 	);
 	lap?.("commitLocationMs");
 	if (!scope) throw new Error("Workspace output location is missing");
+	if (
+		params.expectedWorkspaceId &&
+		scope.workspaceId !== params.expectedWorkspaceId
+	)
+		return { ok: false, reason: "revision_conflict" } as const;
 	if (!params.bodyR2Key || !params.contentSha256 || params.contentBytes == null)
 		throw new Error("Workspace output revision requires its stored R2 body");
 	const result = await store.outputQuery(scope, {

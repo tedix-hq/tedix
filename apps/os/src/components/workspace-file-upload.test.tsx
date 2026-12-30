@@ -22,10 +22,11 @@ const resources = vi.hoisted(() => ({
 	confirmFileUpload: vi.fn(),
 	list: vi.fn(),
 }));
+const outputs = vi.hoisted(() => ({ list: vi.fn(), library: vi.fn() }));
 vi.mock("@/lib/api", () => ({
 	OS_API_URL: `${window.location.origin}/api`,
 	osApi: {
-		osWorkspaces: { resources, outputs: { list: vi.fn(), library: vi.fn() } },
+		osWorkspaces: { resources, outputs },
 		osShares: { shares: { list: vi.fn() } },
 	},
 }));
@@ -50,6 +51,8 @@ async function flush() {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	resources.list.mockResolvedValue({ items: [], truncated: false });
+	outputs.list.mockResolvedValue({ items: [], truncated: false });
 	resources.confirmFileUpload.mockResolvedValue({
 		outputId: "output-1",
 		resource: { name: "sample.txt" },
@@ -61,7 +64,10 @@ beforeEach(() => {
 	container = document.createElement("div");
 	document.body.append(container);
 	client = new QueryClient({
-		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+		defaultOptions: {
+			queries: { retry: false, staleTime: 30_000 },
+			mutations: { retry: false },
+		},
 	});
 	root = createRoot(container);
 });
@@ -75,7 +81,9 @@ afterEach(() => {
 describe("WorkspaceFileUpload", () => {
 	it("hides the empty prompt while saving and restores Upload after a failure", async () => {
 		const confirmation = Promise.withResolvers<never>();
-		const refreshedFiles = Promise.withResolvers<WorkspaceOutputsPanelItem[]>();
+		const refreshedFiles = Promise.withResolvers<{
+			items: WorkspaceOutputsPanelItem[];
+		}>();
 		resources.requestFileUpload.mockResolvedValue({
 			resourceId: "resource-1",
 			partSize: 4,
@@ -84,10 +92,10 @@ describe("WorkspaceFileUpload", () => {
 		resources.confirmFileUpload.mockReturnValueOnce(confirmation.promise);
 		const queryFn = vi
 			.fn()
-			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce({ items: [] })
 			.mockReturnValue(refreshedFiles.promise);
 		function FilesPanel() {
-			const files = useQuery<WorkspaceOutputsPanelItem[]>({
+			const files = useQuery<{ items: WorkspaceOutputsPanelItem[] }>({
 				queryKey: canvasOutputsQueryOptions(WORKSPACE_ID).queryKey,
 				queryFn,
 			});
@@ -96,7 +104,7 @@ describe("WorkspaceFileUpload", () => {
 					expanded
 					canAuthorWorkspace
 					workspaceId={WORKSPACE_ID}
-					items={files.data ?? []}
+					items={files.data?.items ?? []}
 					loading={files.isPending}
 					error={files.isError}
 					selectedDoc={null}
@@ -159,16 +167,18 @@ describe("WorkspaceFileUpload", () => {
 		expect(toasts.success).toHaveBeenCalledWith("Uploaded sample.txt");
 		expect(empty()).toBeNull();
 
-		refreshedFiles.resolve([
-			{
-				key: "output:output-1",
-				doc: { type: "output", id: "output-1" },
-				title: "sample.txt",
-				kind: "document",
-				kindLabel: "Document",
-				updatedAt: new Date().toISOString(),
-			},
-		]);
+		refreshedFiles.resolve({
+			items: [
+				{
+					key: "output:output-1",
+					doc: { type: "output", id: "output-1" },
+					title: "sample.txt",
+					kind: "document",
+					kindLabel: "Document",
+					updatedAt: new Date().toISOString(),
+				},
+			],
+		});
 		await flush();
 		expect(container.querySelector('[aria-label="File uploads"]')).toBeNull();
 		expect(
@@ -176,6 +186,80 @@ describe("WorkspaceFileUpload", () => {
 		).toContain("sample.txt");
 		expect(empty()).toBeNull();
 	});
+
+	it.each([
+		["New version", true],
+		["Keep both", false],
+	] as const)(
+		"asks once for a batch and applies %s only to same-folder matches",
+		async (label, replace) => {
+			outputs.list.mockResolvedValue({
+				truncated: false,
+				items: [
+					{ id: "first", title: "rules.pdf", status: "active" },
+					{ id: "second", title: "manual.pdf", status: "active" },
+					{
+						id: "elsewhere",
+						title: "budget.pdf",
+						status: "active",
+						folderPath: "Plans",
+					},
+				],
+			});
+			resources.list.mockResolvedValue({
+				truncated: false,
+				items: ["first", "second", "elsewhere"].map((id) => ({
+					id,
+					providerId: "tedix",
+					resourceType: "file",
+					providerResourceId: id,
+					metadata: { mimeType: "application/pdf" },
+				})),
+			});
+			resources.requestFileUpload.mockImplementation(async ({ filename }) => ({
+				resourceId: filename,
+				partSize: 4,
+				parts: [{ partNumber: 1, size: 4, url: "/upload" }],
+			}));
+			function Picker() {
+				return useWorkspaceFileUploads(WORKSPACE_ID).picker;
+			}
+			act(() =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<Picker />
+					</QueryClientProvider>,
+				),
+			);
+			const picker = container.querySelector<HTMLInputElement>(
+				'[aria-label="Upload workspace files"]',
+			)!;
+			Object.defineProperty(picker, "files", {
+				value: ["rules.pdf", "manual.pdf", "budget.pdf"].map(
+					(name) => new File(["demo"], name),
+				),
+			});
+			act(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
+			await flush();
+			expect(resources.requestFileUpload).not.toHaveBeenCalled();
+			const button = [...document.querySelectorAll("button")].filter(
+				(item) => item.textContent === label,
+			);
+			expect(button).toHaveLength(1);
+			act(() => button[0]!.click());
+			await flush();
+			expect(
+				resources.requestFileUpload.mock.calls.map(([input]) => [
+					input.filename,
+					input.versionOfOutputId,
+				]),
+			).toEqual([
+				["rules.pdf", replace ? "first" : undefined],
+				["manual.pdf", replace ? "second" : undefined],
+				["budget.pdf", undefined],
+			]);
+		},
+	);
 
 	it("keeps the rest of a drop queued when the active file is cancelled", async () => {
 		const part = { partNumber: 1, size: 4, url: "/upload" };

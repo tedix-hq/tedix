@@ -26,10 +26,18 @@ async function uploadParts(
 	onProgress?: (percent: number) => void,
 	chatOnly?: true,
 	signal?: AbortSignal,
+	versionOfOutputId?: string,
 ) {
 	const release = holdReload();
 	try {
-		return await sendParts(workspaceId, file, onProgress, chatOnly, signal);
+		return await sendParts(
+			workspaceId,
+			file,
+			onProgress,
+			chatOnly,
+			signal,
+			versionOfOutputId,
+		);
 	} finally {
 		release();
 	}
@@ -41,6 +49,7 @@ async function sendParts(
 	onProgress?: (percent: number) => void,
 	chatOnly?: true,
 	signal?: AbortSignal,
+	versionOfOutputId?: string,
 ) {
 	signal?.throwIfAborted();
 	if (file.size < 1 || file.size > WORKSPACE_FILE_MAX_BYTES)
@@ -52,6 +61,7 @@ async function sendParts(
 		mimeType,
 		size: file.size,
 		...(chatOnly ? { chatOnly } : {}),
+		...(versionOfOutputId ? { versionOfOutputId } : {}),
 	});
 	const parts: { partNumber: number; etag: string }[] = [];
 	for (const part of upload.parts) {
@@ -99,6 +109,7 @@ export async function uploadWorkspaceFile(
 	options?: {
 		document?: boolean;
 		folderPath?: string;
+		versionOfOutputId?: string;
 		signal?: AbortSignal;
 		onSaving?: () => void;
 	},
@@ -109,6 +120,7 @@ export async function uploadWorkspaceFile(
 		onProgress,
 		undefined,
 		options?.signal,
+		options?.versionOfOutputId,
 	);
 	options?.signal?.throwIfAborted();
 	options?.onSaving?.();

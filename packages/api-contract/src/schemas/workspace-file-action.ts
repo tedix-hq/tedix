@@ -103,6 +103,7 @@ export const WorkspaceFileActionSchema = z.union([
 		kind: z.literal("chatFile"),
 		method: z.literal("save"),
 		resourceId: id,
+		versionOfOutputId: z.uuid().optional(),
 		// Filled by the chat from its own record, never by the model.
 		chat: WorkspaceChatFileLocationSchema.optional(),
 	}),

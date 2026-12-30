@@ -15,7 +15,6 @@ import {
 	getLiveOsShareSession,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
-import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -32,7 +31,7 @@ import {
 import { hashOsShareToken, TOKEN_SHAPE } from "./os-share-redemption";
 import { readOsSharedResource } from "./os-share-resource-read";
 import {
-	readWorkspaceFileManifest,
+	readPublishedWorkspaceFile,
 	streamWorkspaceFile,
 } from "./workspace-files";
 
@@ -117,25 +116,16 @@ async function resolveShareFile(
 	)
 		return null;
 	const { resourceId } = content.data.file;
-	const resource = await getOsWorkspaceResourceCopy(db, {
-		organizationId: link.organizationId,
-		workspaceId,
-		resourceId,
-	});
-	if (
-		!resource ||
-		resource.status !== "active" ||
-		resource.providerId !== "tedix" ||
-		resource.resourceType !== "file"
-	)
-		return null;
-	const manifest = await readWorkspaceFileManifest(
+	const file = await readPublishedWorkspaceFile(
 		env,
+		db,
 		link.organizationId,
 		workspaceId,
 		resourceId,
 	);
-	if (!manifest) return null;
+	if (!file || (file.revision && file.revision.outputId !== outputId))
+		return null;
+	const { manifest } = file;
 	return {
 		organizationId: link.organizationId,
 		workspaceId,

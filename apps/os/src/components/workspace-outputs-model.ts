@@ -58,6 +58,7 @@ export type WorkspaceOutputsPanelItem = {
 	kindLabel: string;
 	updatedAt: string;
 	outputId?: string;
+	uploadedFile?: boolean;
 	/** Files only: set while the file is pinned; pinned files lead their group. */
 	pinnedAt?: string | null;
 	/** Files only: the folder path holding the file; null or absent is the root. */
@@ -236,6 +237,7 @@ export function workspaceOutputsPanelItems(
 						: { type: "output", id: output.id },
 				key: `output:${output.id}`,
 				outputId: output.id,
+				uploadedFile: uploadKind !== undefined,
 				pinnedAt: output.pinnedAt,
 				folderPath: output.folderPath,
 				title: output.title,

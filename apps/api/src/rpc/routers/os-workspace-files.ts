@@ -5,8 +5,8 @@ import {
 	workspaceFileReadAction,
 	workspaceMediaTypeFromFilename,
 } from "@tedix/api-contract/schemas/workspace-files";
-import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import {
+	readPublishedWorkspaceFile,
 	readWorkspaceFileManifest,
 	workspaceFileMimeMatches,
 	workspaceFileSignature,
@@ -18,6 +18,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId, withOrg } from "../org-scope";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { requireDerivedRevisionAccess } from "./os-output-access";
 import {
 	createWorkspaceFileUpload,
 	missingWorkspaceFile,
@@ -26,7 +27,10 @@ import {
 	prepareChatFileUpload,
 	requireChatFile,
 } from "./os-workspace-chat-files";
-import { publishWorkspaceFile } from "./os-workspace-file-publish";
+import {
+	publishWorkspaceChatFileVersion,
+	publishWorkspaceFile,
+} from "./os-workspace-file-publish";
 import { queryDb } from "./workspace-request-context";
 import { requireWorkspace } from "./workspace-guards";
 
@@ -98,6 +102,12 @@ export const saveChatFile = author.resources.saveChatFile.handler(
 			workspace.organizationId,
 			input,
 		);
+		if (input.versionOfOutputId)
+			return publishWorkspaceChatFileVersion(
+				context,
+				manifest,
+				input.versionOfOutputId,
+			);
 		await publishWorkspaceFile(context, manifest, true);
 		return { outputId: manifest.resourceId };
 	},
@@ -109,26 +119,16 @@ async function requirePublishedFile(
 	workspaceId: string,
 	resourceId: string,
 ) {
-	const resource = await getOsWorkspaceResourceCopy(queryDb(context), {
-		organizationId,
-		workspaceId,
-		resourceId,
-	});
-	if (
-		!resource ||
-		resource.status !== "active" ||
-		resource.providerId !== "tedix" ||
-		resource.resourceType !== "file"
-	)
-		missingWorkspaceFile();
-	const manifest = await readWorkspaceFileManifest(
+	const file = await readPublishedWorkspaceFile(
 		context.env,
+		queryDb(context),
 		organizationId,
 		workspaceId,
 		resourceId,
 	);
-	if (!manifest) missingWorkspaceFile();
-	return manifest;
+	if (!file) missingWorkspaceFile();
+	if (file.revision) await requireDerivedRevisionAccess(context, file.revision);
+	return file.manifest;
 }
 
 /** Used after the native agent-run evidence read has checked Work access. */

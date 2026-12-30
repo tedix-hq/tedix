@@ -1,28 +1,54 @@
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	workspaceFileMediaKind,
+	workspaceFileKey,
 	type WorkspaceFileManifest,
 	type WorkspaceFilePart,
 } from "@tedix/api-contract/schemas/workspace-files";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { attachOutputEditor } from "../../services/os-output-editor";
 import {
 	indexWorkspaceFileRevision,
 	readWorkspaceFilePreview,
 } from "../../services/os-workspace-file-text";
 import { confirmOsWorkspaceFile } from "../../services/os-workspace-outputs";
-import { getOsOutput } from "../../services/workspace-output-storage-reads";
+import { saveOutputRevision } from "../../services/workspace-output-revisions";
+import {
+	getOsOutput,
+	readOutputRevisionRow,
+} from "../../services/workspace-output-storage-reads";
 import {
 	ensureResourceProjection,
 	queryWorkspaceResource,
 	retryResourceProjection,
 } from "../../services/workspace-resource-storage";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { resolveAccessEnvelope } from "./os-output-access";
+import { requireCurrentOutputRevision } from "./os-output-edit-revisions";
 import {
 	missingWorkspaceFile,
+	requireWorkspaceFileVersionTarget,
 	validateUploadedFile,
 } from "./os-workspace-file-upload";
 import { mapWorkspaceResource } from "./os-workspace-resources";
-import { queryDb } from "./workspace-request-context";
+import {
+	queryDb,
+	resolveCreator,
+	resolveProducer,
+} from "./workspace-request-context";
+
+function fileDocumentContent(
+	workspaceId: string,
+	resourceId: string,
+	extract: OsDocumentBlock[],
+) {
+	return JSON.stringify({
+		kind: "document",
+		blocks: [],
+		file: { workspaceId, resourceId, ...(extract.length ? { extract } : {}) },
+	});
+}
 
 /**
  * The document Output and first revision a confirmed file may publish. The
@@ -59,15 +85,7 @@ function fileDocumentRows(
 			id: resourceId,
 			outputId: resourceId,
 			revision: 1,
-			content: JSON.stringify({
-				kind: "document",
-				blocks: [],
-				file: {
-					workspaceId,
-					resourceId,
-					...(extract.length ? { extract } : {}),
-				},
-			}),
+			content: fileDocumentContent(workspaceId, resourceId, extract),
 			note: "Uploaded workspace file",
 			// Uploaded bytes have no connected-source dependencies; file reads check workspace access.
 			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
@@ -148,6 +166,124 @@ async function attachFileDocumentEditor(
 	else await attached;
 }
 
+async function publishWorkspaceFileVersion(
+	context: BaseContext,
+	manifest: WorkspaceFileManifest,
+	outputId: string,
+	prepare: () => Promise<void>,
+) {
+	const { organizationId, workspaceId, resourceId } = manifest;
+	const db = queryDb(context);
+	const creator = resolveCreator(context);
+	let content: string | undefined;
+	for (let attempt = 0; attempt < 4; attempt++) {
+		const { output, resource } = await requireWorkspaceFileVersionTarget(
+			context,
+			workspaceId,
+			outputId,
+		);
+		const base = await requireCurrentOutputRevision(context, output);
+		const result = { resource: mapWorkspaceResource(resource), outputId };
+		// The upload UUID is also the revision UUID. A retry after a later
+		// upload or restore must not append this upload again.
+		const saved = await readOutputRevisionRow(db, {
+			organizationId,
+			workspaceId,
+			revisionId: resourceId,
+		});
+		if (saved?.outputId === outputId) return result;
+
+		const previous = OsOutputContentSchema.parse(JSON.parse(base.content));
+		if (
+			previous.kind !== "document" ||
+			!previous.file ||
+			previous.file.workspaceId !== workspaceId
+		)
+			missingWorkspaceFile();
+		if (content === undefined) {
+			await prepare();
+			const preview = await readWorkspaceFilePreview(context.env, manifest);
+			content = fileDocumentContent(
+				workspaceId,
+				resourceId,
+				preview?.blocks ?? [],
+			);
+		}
+		const committed = await saveOutputRevision(
+			db,
+			{
+				id: resourceId,
+				organizationId,
+				outputId,
+				expectedWorkspaceId: workspaceId,
+				expectedRevision: base.revision,
+				content,
+				note: "Uploaded workspace file",
+				createdByKind: creator.kind,
+				createdById: creator.id,
+				...resolveProducer(context),
+				accessEnvelope: await resolveAccessEnvelope(context),
+			},
+			undefined,
+			base,
+		);
+		if (committed.ok) return result;
+	}
+	throw createError(
+		ErrorCodes.SERVICE_UNAVAILABLE,
+		"The file changed while saving. Retry this upload.",
+	);
+}
+
+export async function publishWorkspaceChatFileVersion(
+	context: BaseContext,
+	attachment: WorkspaceFileManifest,
+	outputId: string,
+) {
+	const { organizationId, workspaceId } = attachment;
+	// A chat attachment can also be saved on its own. Use a separate,
+	// repeatable ID for publishing it as a version of any particular file.
+	const hash = await sha256Hex(
+		`workspace-chat-file-version:${attachment.resourceId}:${outputId}`,
+	);
+	const resourceId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+	const creator = resolveCreator(context);
+	const manifest: WorkspaceFileManifest = {
+		organizationId,
+		workspaceId,
+		resourceId,
+		versionOfOutputId: outputId,
+		filename: attachment.filename,
+		mimeType: attachment.mimeType,
+		mimeValidated: true,
+		size: attachment.size,
+		source: attachment.source,
+		createdAt: new Date().toISOString(),
+		expiresAt: attachment.expiresAt,
+		createdByKind: creator.kind,
+		createdById: creator.id,
+	};
+	await publishWorkspaceFileVersion(context, manifest, outputId, async () => {
+		const bucket = context.env.SKILL_ARTIFACTS;
+		const key = workspaceFileKey(organizationId, workspaceId, resourceId);
+		if (!(await bucket.head(key))) {
+			const uploaded = await bucket.get(
+				workspaceFileKey(organizationId, workspaceId, attachment.resourceId),
+			);
+			if (!uploaded || uploaded.size !== manifest.size) missingWorkspaceFile();
+			const stream = new FixedLengthStream(uploaded.size);
+			await Promise.all([
+				uploaded.body.pipeTo(stream.writable),
+				bucket.put(key, stream.readable, {
+					httpMetadata: { contentType: manifest.mimeType },
+				}),
+			]);
+		}
+		await bucket.put(`${key}.json`, JSON.stringify(manifest));
+	});
+	return { outputId };
+}
+
 export async function publishWorkspaceFile(
 	context: BaseContext,
 	manifest: WorkspaceFileManifest,
@@ -155,6 +291,20 @@ export async function publishWorkspaceFile(
 	parts?: WorkspaceFilePart[],
 	folderPath?: string,
 ) {
+	if (manifest.versionOfOutputId && parts) {
+		const creator = resolveCreator(context);
+		if (
+			creator.id !== manifest.createdById ||
+			creator.kind !== manifest.createdByKind
+		)
+			missingWorkspaceFile();
+		return publishWorkspaceFileVersion(
+			context,
+			manifest,
+			manifest.versionOfOutputId,
+			() => validateUploadedFile(context, manifest, parts),
+		);
+	}
 	const { organizationId, workspaceId, resourceId } = manifest;
 	const db = queryDb(context);
 	let mark = Date.now();

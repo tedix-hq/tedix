@@ -65,7 +65,8 @@ function groupVersions<T extends VersionRow>(versions: T[]) {
 	let previousSaver: string | null = null;
 	let previousTime = NaN;
 	for (const version of versions) {
-		const saver = saverKey(version);
+		const saver =
+			version.note === "Uploaded workspace file" ? null : saverKey(version);
 		const time = Date.parse(normalizeD1Timestamp(version.createdAt));
 		const gap = previousTime - time;
 		if (saver && saver === previousSaver && gap >= 0 && gap <= 5 * 60_000)
