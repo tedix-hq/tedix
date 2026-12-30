@@ -64,6 +64,9 @@ type Filters = {
 	accountableOwnerId?: string;
 	openOnly?: boolean;
 	overdueBefore?: { day: string };
+	includeReadiness?: boolean;
+	readiness?: "ready" | "not_ready";
+	waitingFor?: string;
 	limit?: number;
 	offset?: number;
 };
@@ -97,7 +100,35 @@ async function useFixture(page: Page) {
 	);
 	await page.route("**/api/rpc/workItems/list", (route) => {
 		const filters = input(route);
-		const result = filtered(filters);
+		const scoped = filtered(filters);
+		const sample =
+			filters.titleContains === "Readiness sample" &&
+			filters.disposition === "accepted";
+		const accepted = sample
+			? Array.from({ length: 501 }, (_, index) => ({
+					...rows[1]!,
+					id: id(4_000 + index),
+					title: `Readiness sample ${index + 1}`,
+				}))
+			: scoped.filter((row) => row.disposition === "accepted");
+		const checked = accepted.slice(0, 500);
+		const isReady = (row: (typeof rows)[number]) =>
+			!row.title.endsWith("blocked") && !sample;
+		const ready = checked.filter(isReady).length;
+		const result =
+			filters.readiness || filters.waitingFor
+				? checked.filter(
+						(row) =>
+							(!filters.readiness ||
+								isReady(row) === (filters.readiness === "ready")) &&
+							(!filters.waitingFor ||
+								(!isReady(row) &&
+									filters.waitingFor ===
+										(row.id === rows[1]!.id ? "capability" : "person"))),
+					)
+				: sample
+					? accepted
+					: scoped;
 		const limit = filters.limit ?? 100;
 		const offset = filters.offset ?? 0;
 		return rpc(route, {
@@ -110,6 +141,16 @@ async function useFixture(page: Page) {
 				offset,
 				hasMore: offset + limit < result.length,
 			},
+			...(offset === 0 &&
+			(filters.includeReadiness || filters.readiness || filters.waitingFor)
+				? {
+						readinessCounts: {
+							ready,
+							notReady: checked.length - ready,
+							truncated: accepted.length > checked.length,
+						},
+					}
+				: {}),
 		});
 	});
 	await page.route("**/api/rpc/workMap/read", (route) => {
@@ -217,6 +258,127 @@ try {
 		await absent("Private moved work");
 		await absent("Maintenance moved");
 		console.log("Planned group and count verified");
+		const scopedPath = `${startPath}&group=${launch}`;
+		const readiness = page.getByRole("group", { name: "Task readiness" });
+		const ready = readiness.getByRole("button", { name: /^Ready to start/ });
+		const cannotStart = readiness.getByRole("button", {
+			name: /^Cannot start yet/,
+		});
+		const bar = readiness.locator('[data-slot="readiness-bar"]');
+		for (const width of [1440, 375]) {
+			await page.setViewportSize({ width, height: 950 });
+			await open(`${server.origin}${scopedPath}&q=Launch`);
+			await readiness
+				.getByRole("button", { name: "Ready to start 1", exact: true })
+				.waitFor();
+			await readiness
+				.getByRole("button", { name: "Cannot start yet 2", exact: true })
+				.waitFor();
+			assert.ok(
+				Math.abs(
+					(await bar
+						.locator("div")
+						.evaluate(
+							(fill) =>
+								fill.getBoundingClientRect().width /
+								fill.parentElement!.getBoundingClientRect().width,
+						)) -
+						1 / 3,
+				) < 0.01,
+			);
+			const noOverflow = async () => {
+				assert.equal(
+					await page.evaluate(() => document.documentElement.scrollWidth),
+					width,
+				);
+			};
+			await noOverflow();
+			await ready.focus();
+			await page.keyboard.press("Space");
+			await visible("1 task");
+			await absent("Launch — inventory blocked");
+			assert.equal(await ready.getAttribute("aria-pressed"), "true");
+			await noOverflow();
+			const proof = process.env.WORK_READINESS_PROOF_DIR;
+			if (proof)
+				await page.screenshot({ path: `${proof}/work-readiness-${width}.png` });
+			await ready.click();
+			await visible("3 tasks");
+			assert.equal(await ready.getAttribute("aria-pressed"), "false");
+			const params = new URL(page.url()).searchParams;
+			assert.equal(params.get("group"), launch);
+			assert.equal(params.get("q"), "Launch");
+			assert.equal(params.get("readiness"), null);
+			await page.goBack();
+			await visible("1 task");
+			assert.equal(await ready.getAttribute("aria-pressed"), "true");
+			await page.goBack();
+			await visible("3 tasks");
+			await page.goForward();
+			await visible("1 task");
+			await page.goForward();
+			await visible("3 tasks");
+		}
+		await page.getByRole("button", { name: /^Filters/ }).click();
+		await page.getByRole("combobox", { name: "Waiting for" }).click();
+		await page.getByRole("option", { name: "Capability", exact: true }).click();
+		await page.keyboard.press("Escape");
+		await visible("1 task");
+		assert.equal(await ready.innerText(), "Ready to start");
+		assert.equal(await bar.count(), 0);
+		await cannotStart.click();
+		await visible("Launch — inventory blocked");
+		assert.equal(
+			new URL(page.url()).searchParams.get("waitingFor"),
+			"capability",
+		);
+		await page
+			.getByRole("button", { name: "Remove filter: Waiting for: Capability" })
+			.click();
+		await visible("2 tasks");
+		assert.equal(await cannotStart.getAttribute("aria-pressed"), "true");
+		await page.getByRole("button", { name: /^Filters/ }).click();
+		await page.getByRole("combobox", { name: "Waiting for" }).click();
+		await page.getByRole("option", { name: "Capability", exact: true }).click();
+		await page.keyboard.press("Escape");
+		await visible("1 task");
+		await ready.click();
+		await visible("Launch — booking moved");
+		assert.equal(new URL(page.url()).searchParams.get("waitingFor"), null);
+		await open(`${server.origin}${startPath}&q=No%20such%20task`);
+		await visible("No tasks match");
+		await readiness
+			.getByRole("button", { name: "Ready to start 0", exact: true })
+			.click();
+		await page.waitForURL(
+			(url) => url.searchParams.get("readiness") === "ready",
+		);
+		await readiness
+			.getByRole("button", { name: "Cannot start yet 0", exact: true })
+			.waitFor();
+		assert.equal(await bar.count(), 0);
+		await open(
+			`${server.origin}${startPath}&q=Readiness%20sample&readiness=ready`,
+		);
+		await visible("First 500 accepted tasks checked");
+		await visible(
+			"No matches among the first 500 accepted tasks checked. Narrow your filters to check a smaller set.",
+		);
+		await readiness
+			.getByRole("button", { name: "Cannot start yet 500" })
+			.waitFor();
+		assert.equal(await bar.count(), 0);
+		await open(
+			`${server.origin}/work?tab=done&group=${launch}&readiness=ready&waitingFor=capability`,
+		);
+		await visible("3 tasks");
+		assert.equal(await readiness.count(), 0);
+		await page.setViewportSize({ width: 1440, height: 1000 });
+		await open(`${server.origin}${scopedPath}`);
+		await visible("3 tasks");
+		console.log(
+			"PASS desktop and 375px: readiness counts and bar, keyboard and click, history, scope, waiting reason, zero, capped results, Done and no horizontal overflow",
+		);
 		await tab(/^Accepted 3$/).click();
 		await visible("Waiting for inventory access.");
 		await visible("Launch — booking moved");

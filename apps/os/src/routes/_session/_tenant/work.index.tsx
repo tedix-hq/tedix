@@ -48,10 +48,20 @@ export const Route = createFileRoute("/_session/_tenant/work/")({
 
 function WorkIndex() {
 	const navigate = Route.useNavigate();
+	const search = Route.useSearch();
 	return (
 		<WorkPage
-			search={Route.useSearch()}
-			navigate={(search) => void navigate({ search, replace: true })}
+			search={search}
+			navigate={(next) =>
+				void navigate({
+					search: next,
+					replace:
+						next.tab !== "planned" ||
+						search.tab !== "planned" ||
+						(next.readiness === search.readiness &&
+							next.waitingFor === search.waitingFor),
+				})
+			}
 		/>
 	);
 }

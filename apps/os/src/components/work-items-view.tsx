@@ -13,15 +13,16 @@ import {
 } from "@/components/work-items-columns";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import {
+	ActiveWorkFilters,
 	MoreFilters,
-	readinessSummary,
+	ReadinessFilters,
 	WorkProjectKindFilters,
 } from "@/components/work-items-filters";
 import { TitleSearch } from "@/components/work-item-filter-controls";
 import { WorkTable } from "@/components/work-items-table";
 import { useWorkPrincipalDirectory } from "@/components/work-operations-hooks";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
@@ -117,6 +118,7 @@ export function WorkItemsView({
 	const filters = done
 		? {
 				...requested,
+				readiness: undefined,
 				waitingFor: undefined,
 				due: undefined,
 				status:
@@ -143,6 +145,14 @@ export function WorkItemsView({
 		? undefined
 		: pages.data?.pages[0]?.readinessCounts;
 	const status = filters.status ?? (filters.due ? "open" : undefined);
+	const showReadiness =
+		!done &&
+		(status === undefined ||
+			status === "accepted" ||
+			status === "open" ||
+			Boolean(filters.readiness));
+	const cappedResults =
+		readinessCounts?.truncated && (filters.readiness || filters.waitingFor);
 	const proposalSelection = {
 		status: "proposed" as const,
 		readiness: undefined,
@@ -247,16 +257,10 @@ export function WorkItemsView({
 		filters.waitingFor ||
 		filters.due,
 	);
-	const summary = [
-		pages.hasNextPage
-			? `Showing ${items.length} of ${total}`
-			: `${total} ${total === 1 ? "task" : "tasks"}`,
-		readinessCounts && status !== "completed" && status !== "cancelled"
-			? readinessSummary(readinessCounts)
-			: null,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const taskCount = `${formatCount(total)} ${total === 1 ? "task" : "tasks"}`;
+	const summary = pages.hasNextPage
+		? `Showing ${formatCount(items.length)} of ${cappedResults ? taskCount : formatCount(total)}`
+		: taskCount;
 	const proposalShortcut =
 		showProposalShortcut || (!done && status === "proposed") ? (
 			<>
@@ -332,6 +336,20 @@ export function WorkItemsView({
 			{!compact && proposalShortcut ? (
 				<PageToolbar appearance="inline">{proposalShortcut}</PageToolbar>
 			) : null}
+			{showReadiness && (
+				<ReadinessFilters
+					filters={filters}
+					counts={pages.isError ? undefined : readinessCounts}
+					mixedStatus={status === "open"}
+					change={change}
+				/>
+			)}
+			<ActiveWorkFilters
+				filters={filters}
+				done={done}
+				owners={owners}
+				change={change}
+			/>
 			<ListState
 				query={{
 					...pages,
@@ -347,7 +365,11 @@ export function WorkItemsView({
 					filtered ? (
 						<ListNoMatches
 							title={OS_COPY.work.noMatch}
-							description="Try another title, project or kind."
+							description={
+								cappedResults
+									? "No matches among the first 500 accepted tasks checked. Narrow your filters to check a smaller set."
+									: "Try another title, project or kind."
+							}
 							onClear={() => onFiltersChange({})}
 						/>
 					) : (
@@ -371,16 +393,8 @@ export function WorkItemsView({
 				<PageToolbar appearance="inline">
 					<Text tone="secondary" aria-live="polite">
 						{summary}
+						{cappedResults ? " among the first 500 accepted tasks checked" : ""}
 					</Text>
-					{filters.goal ? (
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => change({ goal: undefined })}
-						>
-							Clear goal filter
-						</Button>
-					) : null}
 					{pages.hasNextPage && !pages.isFetchNextPageError ? (
 						<Button
 							variant="outline"
