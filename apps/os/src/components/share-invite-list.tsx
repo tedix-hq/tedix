@@ -22,7 +22,7 @@ import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
 import { Prohibit } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInviteSuggestions } from "./workspace-invite-people";
 import type { useShareFile } from "./share-link-create";
 
@@ -162,6 +162,12 @@ export function InviteList(props: {
 	const undo = useUndoOffer(() => void refresh());
 	/** The person about to be removed, with what the server says it does. */
 	const [removal, setRemoval] = useState<InviteeRemoval | null>(null);
+	// The list sits at the bottom of a scrolling dialog: bring the question up.
+	const removalQuestion = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (removal)
+			removalQuestion.current?.scrollIntoView?.({ block: "nearest" });
+	}, [removal]);
 	const previewRemoval = useMutation({
 		mutationFn: async (
 			invitee: Omit<InviteeRemoval, "impact">,
@@ -368,34 +374,36 @@ export function InviteList(props: {
 				</div>
 			) : null}
 			{removal ? (
-				<Alert variant="warning" data-share-remove-invitee>
-					<Prohibit aria-hidden />
-					<AlertTitle>Remove {removal.label}?</AlertTitle>
-					<AlertDescription className="space-y-3">
-						<ImpactSentences
-							impact={removal.impact}
-							noun={props.noun}
-							organization={props.organization}
-						/>
-						<div className="flex flex-wrap gap-2">
-							<Button
-								size="sm"
-								variant="destructive"
-								loading={remove.isPending}
-								onClick={() => remove.mutate(removal)}
-							>
-								Remove
-							</Button>
-							<Button
-								size="sm"
-								variant="ghost"
-								onClick={() => setRemoval(null)}
-							>
-								Keep
-							</Button>
-						</div>
-					</AlertDescription>
-				</Alert>
+				<div ref={removalQuestion}>
+					<Alert variant="warning" data-share-remove-invitee>
+						<Prohibit aria-hidden />
+						<AlertTitle>Remove {removal.label}?</AlertTitle>
+						<AlertDescription className="space-y-3">
+							<ImpactSentences
+								impact={removal.impact}
+								noun={props.noun}
+								organization={props.organization}
+							/>
+							<div className="flex flex-wrap gap-2">
+								<Button
+									size="sm"
+									variant="destructive"
+									loading={remove.isPending}
+									onClick={() => remove.mutate(removal)}
+								>
+									Remove
+								</Button>
+								<Button
+									size="sm"
+									variant="ghost"
+									onClick={() => setRemoval(null)}
+								>
+									Keep
+								</Button>
+							</div>
+						</AlertDescription>
+					</Alert>
+				</div>
 			) : null}
 			<UndoNotice undo={undo} />
 			{remove.isError || previewRemoval.isError ? (
