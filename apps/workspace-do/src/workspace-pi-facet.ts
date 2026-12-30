@@ -997,7 +997,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					),
 				timeoutMs: await this.codeTimeoutMs(plan),
 			},
-			this.#modelForTurn().supportsImages === true,
+			{
+				supportsImages: this.#modelForTurn().supportsImages === true,
+				smallModel: Boolean(plan.smallModel),
+			},
 			code,
 			operationId,
 			replay,

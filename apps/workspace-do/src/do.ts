@@ -303,20 +303,18 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			...(paused
 				? { waitsFor: open.map(({ approval_id }) => approval_id) }
 				: {
-						// What the script's own result may leave out: changes that wait on
-						// the review card, and decisions made while it ran.
-						unread: this.svc.staged
+						waitsOnCard: this.svc.staged
 							.pendingOfTurn(turnId)
-							.map(({ title }) => `${WAITS_ON_CARD} ${title}`)
-							.concat(
-								open
-									.filter(({ status }) => status !== "held")
-									.map(({ tool, result }) =>
-										`Decided while this script ran: ${tool}: ${result ?? unknownActionResult}`.slice(
-											0,
-											2_000,
-										),
-									),
+							.map(({ title }) => `${WAITS_ON_CARD} ${title}`),
+						// Decisions made while the script ran, which its own result may
+						// leave out.
+						unread: open
+							.filter(({ status }) => status !== "held")
+							.map(({ tool, result }) =>
+								`Decided while this script ran: ${tool}: ${result ?? unknownActionResult}`.slice(
+									0,
+									2_000,
+								),
 							),
 					}),
 			files: await Promise.all(run.files.map((read) => read())),

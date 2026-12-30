@@ -29,7 +29,9 @@ export interface CodeRunEffects {
 	unknownCalls?: SandboxRunResult["unknownCalls"];
 	/** Approvals a paused script waits for. */
 	waitsFor?: string[];
-	/** Waiting changes and decisions that its result may not show. */
+	/** Changes on the review card, spelled out for a small model only. */
+	waitsOnCard?: string[];
+	/** Decisions that its result may not show. */
 	unread?: string[];
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];
@@ -38,7 +40,10 @@ export interface CodeRunEffects {
 export async function runTurnCode(
 	sandbox: WorkspaceSandbox,
 	codeRuns: CodeRuns,
-	supportsImages: boolean,
+	{
+		supportsImages,
+		smallModel,
+	}: { supportsImages: boolean; smallModel: boolean },
 	code: string,
 	operationId: string,
 	replay: ScriptReplay,
@@ -80,7 +85,11 @@ export async function runTurnCode(
 		...result,
 		unknownCalls: effects?.unknownCalls,
 		waitsFor: effects?.waitsFor,
-		files: [...(effects?.unread ?? []), ...(effects?.files ?? [])],
+		files: [
+			...((smallModel && effects?.waitsOnCard) || []),
+			...(effects?.unread ?? []),
+			...(effects?.files ?? []),
+		],
 		imageAttachments: effects?.imageAttachments ?? [],
 	};
 }
