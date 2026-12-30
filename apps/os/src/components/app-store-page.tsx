@@ -5,6 +5,7 @@ import { CATALOG_HEALTH } from "@/components/app-store-shared";
 import { AppCard, CatalogDiagnostics } from "./app-store-catalog";
 import { CatalogGridSkeleton, catalogGridClass } from "./catalog-grid-skeleton";
 import { isLocalSession } from "@/lib/local-inference";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useAddedCatalogApps } from "@/lib/use-added-catalog-apps";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
@@ -107,6 +108,10 @@ export function AppStorePage({
 		enabled: browsing,
 	});
 	const added = useAddedCatalogApps();
+	const catalogOperator =
+		useOsOperationalContext().data?.authority.permissions.includes(
+			"catalog:manage",
+		) === true;
 	const readyApps = browsing ? everydayAppsFirst(ready.data?.apps ?? []) : [];
 	const categoriesQuery = useQuery(catalogCategoriesQueryOptions());
 	const categories = categoriesQuery.data ?? [];
@@ -463,7 +468,7 @@ export function AppStorePage({
 					</nav>
 				) : null}
 			</ListLayout>
-			{!isLocalSession() ? (
+			{catalogOperator && !isLocalSession() ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
 						Catalog diagnostics

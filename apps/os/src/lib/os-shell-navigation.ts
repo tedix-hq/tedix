@@ -137,7 +137,10 @@ export function isOsShellNavigationItemActive(
 }
 
 type RouteTitles = Partial<
-	Record<"output" | "skill" | "app" | "workspace" | "site", string>
+	Record<
+		"output" | "skill" | "app" | "catalogApp" | "workspace" | "site",
+		string
+	>
 >;
 type RouteCrumb = { label: string; href?: string };
 

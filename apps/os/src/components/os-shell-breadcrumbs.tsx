@@ -4,7 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
-import { appDetailQueryOptions } from "@/lib/query-options/apps";
+import {
+	appDetailQueryOptions,
+	catalogAppDetailQueryOptions,
+} from "@/lib/query-options/apps";
 import {
 	outputDetailQueryOptions,
 	workspaceDetailQueryOptions,
@@ -32,6 +35,20 @@ function AppBreadcrumbs({ pathname, id }: { pathname: string; id: string }) {
 	const { data } = useQuery(appDetailQueryOptions(id));
 	const context = resolveOsShellRouteContext(pathname, {
 		app: data?.app?.name,
+	});
+	return <RouteBreadcrumbs context={context} pathname={pathname} />;
+}
+
+function CatalogAppBreadcrumbs({
+	pathname,
+	slug,
+}: {
+	pathname: string;
+	slug: string;
+}) {
+	const { data } = useQuery(catalogAppDetailQueryOptions(slug));
+	const context = resolveOsShellRouteContext(pathname, {
+		catalogApp: data?.name,
 	});
 	return <RouteBreadcrumbs context={context} pathname={pathname} />;
 }
@@ -70,6 +87,14 @@ export function OsShellBreadcrumbs({ pathname }: { pathname: string }) {
 	if (skillId) return <SkillBreadcrumbs pathname={pathname} id={skillId} />;
 	const appId = /^\/apps\/([^/]+)/.exec(pathname)?.[1];
 	if (appId) return <AppBreadcrumbs pathname={pathname} id={appId} />;
+	const catalogSlug = /^\/explore\/apps\/([^/]+)$/.exec(pathname)?.[1];
+	if (catalogSlug)
+		return (
+			<CatalogAppBreadcrumbs
+				pathname={pathname}
+				slug={decodeURIComponent(catalogSlug)}
+			/>
+		);
 	const siteId = /^\/sites\/([^/]+)/.exec(pathname)?.[1];
 	if (siteId) return <SiteBreadcrumbs pathname={pathname} id={siteId} />;
 	const context = resolveOsShellRouteContext(pathname);

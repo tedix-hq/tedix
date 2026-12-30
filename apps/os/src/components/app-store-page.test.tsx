@@ -43,6 +43,9 @@ it.each([
 	},
 ])("retries only the failed reads: $label", async ({ failed }) => {
 	for (const read of Object.values(catalog)) read.mockReset();
+	context.mockReturnValue({
+		data: { authority: { permissions: ["catalog:manage"] } },
+	});
 	apps.list.mockResolvedValue({
 		data: [],
 		pagination: { hasMore: false },
@@ -95,6 +98,40 @@ it.each([
 			const twice = read === catalog.list || failed.includes(read);
 			expect(read).toHaveBeenCalledTimes(twice ? 2 : 1);
 		}
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("keeps catalog diagnostics from members who don't run the catalog", async () => {
+	for (const read of Object.values(catalog)) read.mockReset();
+	context.mockReturnValue({
+		data: { authority: { permissions: ["apps:read", "apps:create"] } },
+	});
+	catalog.list.mockResolvedValue({
+		apps: [],
+		total: 0,
+		pagination: { hasMore: false },
+	});
+	catalog.getCategories.mockResolvedValue([]);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppStorePage search={{ offset: 0 }} updateSearch={vi.fn()} />
+				</QueryClientProvider>,
+			);
+		});
+		expect(host.textContent).not.toContain("Catalog diagnostics");
+		expect(catalog.getStats).not.toHaveBeenCalled();
+		expect(catalog.getHealthSummary).not.toHaveBeenCalled();
 	} finally {
 		act(() => root.unmount());
 		host.remove();

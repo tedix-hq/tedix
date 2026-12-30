@@ -15,7 +15,7 @@ export type OsPage = Readonly<{
 	settings?: true;
 	description?: string;
 	surfaceId?: OsSurfaceId;
-	titleKey?: "output" | "skill" | "app" | "workspace" | "site";
+	titleKey?: "output" | "skill" | "app" | "catalogApp" | "workspace" | "site";
 	// Existing resource tabs, Work views and tedi tabs keep their parent crumb.
 	breadcrumb?: "parent" | "section";
 }>;
@@ -181,6 +181,7 @@ export const OS_PAGES: readonly OsPage[] = [
 		path: "/explore/apps/$slug",
 		label: "App",
 		parentId: "explore-apps",
+		titleKey: "catalogApp",
 	},
 	{
 		id: "home",
