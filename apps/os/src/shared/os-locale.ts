@@ -1,4 +1,6 @@
-let locale = "en-US";
+export const DEFAULT_OS_LOCALE = "en-US";
+
+let locale: string = DEFAULT_OS_LOCALE;
 const listeners = new Set<() => void>();
 
 export function readOsLocale() {

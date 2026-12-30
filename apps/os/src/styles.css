@@ -1196,8 +1196,12 @@ html:has(.canvas-route-shell) {
  */
 
 /* Compact density changes layout gaps, never control hit targets. */
+:root {
+	--spacing-tedix-section-compact: 1rem;
+}
+
 :root[data-density="compact"] [data-slot="page"] {
-	gap: 1rem;
+	gap: var(--spacing-tedix-section-compact);
 	padding-block: 0.75rem;
 }
 

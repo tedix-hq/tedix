@@ -1,4 +1,11 @@
-import { Desktop, Moon, Sun } from "@phosphor-icons/react";
+import {
+	CircleHalf,
+	Desktop,
+	Moon,
+	Sparkle,
+	Sun,
+	WaveSine,
+} from "@phosphor-icons/react";
 import {
 	PERSONAL_AGENT_DEFAULTS,
 	PERSONAL_DEFAULT_KEYS,
@@ -10,35 +17,20 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { SettingsSection } from "@/components/kumo/page";
+import { Radio } from "@/components/kumo/radio";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
+import { Switch } from "@/components/kumo/switch";
 import { RegionalSelect } from "@/components/regional-select";
+import { formatNumber } from "@/lib/format";
+import { formatDateTime } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { DEFAULT_OS_LOCALE } from "@/shared/os-locale";
 
 const THEME_OPTIONS = [
-	{
-		value: "system",
-		label: (
-			<>
-				<Desktop size={14} /> System
-			</>
-		),
-	},
-	{
-		value: "light",
-		label: (
-			<>
-				<Sun size={14} /> Light
-			</>
-		),
-	},
-	{
-		value: "dark",
-		label: (
-			<>
-				<Moon size={14} /> Dark
-			</>
-		),
-	},
+	{ value: "system", label: "System", icon: Desktop },
+	{ value: "light", label: "Light", icon: Sun },
+	{ value: "dark", label: "Dark", icon: Moon },
 ] as const;
 
 const DENSITY_OPTIONS = [
@@ -95,6 +87,33 @@ type PreferenceSectionProps = {
 	draft: OsUserPreferences;
 	onChange: (next: Partial<OsUserPreferences>) => void;
 };
+
+const PREVIEW_CHOICE =
+	"min-w-0 rounded-xl p-1 gap-0 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-kumo-focus has-data-checked:border-kumo-brand [&>[role=radio]]:absolute [&>[role=radio]]:end-2 [&>[role=radio]]:top-2";
+
+function AppearancePreview({ mode }: { mode: "light" | "dark" }) {
+	return (
+		<span
+			data-mode={mode}
+			className="grid h-16 grid-cols-[1fr_3fr] overflow-hidden rounded-lg border-(--input) border bg-(--background) [grid-area:1/1]"
+		>
+			<span className="grid content-start gap-1.5 border-e border-(--border) bg-(--background-base) p-1.5">
+				<span className="h-2 w-2 rounded-sm bg-(--primary)" />
+				<span className="h-1 rounded-full bg-(--input)" />
+				<span className="h-1 w-2/3 rounded-full bg-(--input)" />
+			</span>
+			<span className="grid content-center gap-1.5 px-1.5">
+				<span className="h-1 w-1/3 rounded-full bg-(--muted-foreground)" />
+				<span className="grid gap-1 rounded-md border border-(--border) bg-(--card) p-1.5">
+					<span className="h-1 w-2/3 rounded-full bg-(--input)" />
+					<span className="h-1 w-1/2 rounded-full bg-(--input)" />
+				</span>
+			</span>
+		</span>
+	);
+}
+
+const REGION_EXAMPLE_DATE = "2026-08-18T16:30:00Z";
 
 export function AgentDefaultsSection({
 	draft,
@@ -159,51 +178,106 @@ export function DisplayPreferencesSection({
 			heading="Display"
 			description="How Tedix looks and moves on your devices."
 		>
+			<div className="grid min-w-0 gap-4">
+				<Radio.Group<OsUserPreferences["theme"]>
+					className="min-w-0 gap-2 [&>[data-kumo-part=items]]:grid [&>[data-kumo-part=items]]:grid-cols-3"
+					onValueChange={(theme) => onChange({ theme })}
+					value={draft.theme}
+				>
+					<Radio.Legend className="type-tedix-body">Appearance</Radio.Legend>
+					{THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+						<Radio.Item
+							key={value}
+							appearance="card"
+							className={PREVIEW_CHOICE}
+							value={value}
+							label={
+								<>
+									<span aria-hidden="true" className="grid rounded-lg">
+										{value === "system" ? (
+											<>
+												<AppearancePreview mode="light" />
+												<span className="grid [clip-path:inset(0_0_0_50%)] [grid-area:1/1]">
+													<AppearancePreview mode="dark" />
+												</span>
+											</>
+										) : (
+											<AppearancePreview mode={value} />
+										)}
+									</span>
+									<span className="flex min-h-8 items-center justify-center gap-1.5 type-tedix-label">
+										<Icon size={14} aria-hidden="true" />
+										{label}
+									</span>
+								</>
+							}
+						/>
+					))}
+				</Radio.Group>
+				<Radio.Group<OsUserPreferences["density"]>
+					className="min-w-0 gap-2 [&>[data-kumo-part=items]]:grid [&>[data-kumo-part=items]]:grid-cols-2"
+					onValueChange={(density) => onChange({ density })}
+					value={draft.density}
+				>
+					<Radio.Legend className="type-tedix-body">Density</Radio.Legend>
+					{DENSITY_OPTIONS.map(({ value, label }) => (
+						<Radio.Item
+							key={value}
+							appearance="card"
+							className={PREVIEW_CHOICE}
+							value={value}
+							label={
+								<>
+									<span
+										aria-hidden="true"
+										className={cn(
+											"grid h-16 content-center rounded-lg bg-kumo-recessed px-5",
+											value === "comfortable"
+												? "gap-[calc(var(--spacing-tedix-section)/4)]"
+												: "gap-[calc(var(--spacing-tedix-section-compact)/4)]",
+										)}
+									>
+										{["w-3/5", "w-1/2", "w-2/3"].map((width) => (
+											<span
+												key={width}
+												className="flex h-3 items-center rounded-sm border bg-kumo-base px-2"
+											>
+												<span
+													className={cn(
+														"h-1 rounded-full bg-kumo-interact",
+														width,
+													)}
+												/>
+											</span>
+										))}
+									</span>
+									<span className="flex min-h-8 items-center justify-center type-tedix-label">
+										{label}
+									</span>
+								</>
+							}
+						/>
+					))}
+				</Radio.Group>
+			</div>
 			<SettingsRows>
 				<SettingsRow
-					title="Appearance"
-					description="Follow your device or choose light or dark."
-				>
-					<SegmentedControl<OsUserPreferences["theme"]>
-						ariaLabel="Appearance"
-						compact
-						onValueChange={(theme) => onChange({ theme })}
-						options={THEME_OPTIONS}
-						value={draft.theme}
-					/>
-				</SettingsRow>
-				<SettingsRow
-					title="Density"
-					description="Choose how much space appears between items."
-				>
-					<SegmentedControl<OsUserPreferences["density"]>
-						ariaLabel="Density"
-						compact
-						onValueChange={(density) => onChange({ density })}
-						options={DENSITY_OPTIONS}
-						value={draft.density}
-					/>
-				</SettingsRow>
-				<SettingsRow
+					icon={<Sparkle size={18} aria-hidden="true" />}
 					title="Suggest next message"
-					description="After a reply, an empty chat box offers one next message. Tab uses it."
+					description="After a reply, press Tab to use the suggestion."
 				>
-					<SegmentedControl
-						ariaLabel="Suggest next message"
-						compact
-						options={[
-							{ value: "on", label: "On" },
-							{ value: "off", label: "Off" },
-						]}
-						value={draft.suggestNextMessage === false ? "off" : "on"}
-						onValueChange={(choice) =>
-							onChange({ suggestNextMessage: choice === "on" })
+					<Switch
+						aria-label="Suggest next message"
+						checked={draft.suggestNextMessage !== false}
+						onCheckedChange={(suggestNextMessage) =>
+							onChange({ suggestNextMessage })
 						}
 					/>
 				</SettingsRow>
 				<SettingsRow
+					icon={<WaveSine size={18} aria-hidden="true" />}
 					title="Motion"
-					description="System follows your device’s motion preference."
+					description="System follows your device."
 				>
 					<SegmentedControl<OsUserPreferences["accessibility"]["motion"]>
 						ariaLabel="Motion"
@@ -216,8 +290,9 @@ export function DisplayPreferencesSection({
 					/>
 				</SettingsRow>
 				<SettingsRow
+					icon={<CircleHalf size={18} aria-hidden="true" />}
 					title="Contrast"
-					description="Make borders and secondary text easier to see."
+					description="High makes borders and text clearer."
 				>
 					<SegmentedControl<OsUserPreferences["accessibility"]["contrast"]>
 						ariaLabel="Contrast"
@@ -238,27 +313,43 @@ export function RegionalPreferencesSection({
 	draft,
 	onChange,
 }: PreferenceSectionProps) {
+	const locale = draft.locale ?? DEFAULT_OS_LOCALE;
+	const timeZone = draft.timezone ?? undefined;
+	const examples = [
+		{
+			label: "Date",
+			value: formatDateTime(
+				REGION_EXAMPLE_DATE,
+				{ year: "numeric", month: "short", day: "numeric", timeZone },
+				locale,
+			),
+		},
+		{
+			label: "Time",
+			value: formatDateTime(
+				REGION_EXAMPLE_DATE,
+				{ timeStyle: "short", timeZone },
+				locale,
+			),
+		},
+		{ label: "Number", value: formatNumber(12345.67, undefined, locale) },
+	];
 	return (
 		<SettingsSection
 			heading="Language and region"
 			description="How dates, times and numbers are written."
 		>
 			<SettingsRows>
-				<SettingsRow
-					title="Language"
-					description="Used for month names and number formatting."
-				>
+				<SettingsRow title="Language">
 					<RegionalSelect
 						label="Language"
+						defaultLabel="Tedix default (English – US)"
 						value={draft.locale}
 						options={LOCALE_OPTIONS}
 						onValueChange={(locale) => onChange({ locale })}
 					/>
 				</SettingsRow>
-				<SettingsRow
-					title="Time zone"
-					description="Controls how you see times in Tedix."
-				>
+				<SettingsRow title="Time zone">
 					<RegionalSelect
 						label="Time zone"
 						value={draft.timezone}
@@ -267,6 +358,25 @@ export function RegionalPreferencesSection({
 					/>
 				</SettingsRow>
 			</SettingsRows>
+			<div className="grid gap-2 rounded-xl border bg-kumo-recessed px-4 py-3">
+				<h3 className="font-medium text-kumo-default type-tedix-label">
+					Format preview
+				</h3>
+				<dl
+					aria-live="polite"
+					aria-atomic="true"
+					className="grid grid-cols-3 gap-2"
+				>
+					{examples.map(({ label, value }) => (
+						<div key={label} className="min-w-0">
+							<dt className="text-kumo-subtle type-tedix-caption">{label}</dt>
+							<dd className="mt-1 wrap-anywhere text-kumo-default type-tedix-body tabular-nums">
+								{value}
+							</dd>
+						</div>
+					))}
+				</dl>
+			</div>
 		</SettingsSection>
 	);
 }

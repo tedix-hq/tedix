@@ -10,11 +10,13 @@ const FOLLOW_SYSTEM = "__system__";
 
 export function RegionalSelect({
 	label,
+	defaultLabel = "Follow browser",
 	value,
 	options,
 	onValueChange,
 }: {
 	label: string;
+	defaultLabel?: string;
 	value: string | null;
 	options: readonly { value: string; label: string }[];
 	onValueChange: (value: string | null) => void;
@@ -34,14 +36,14 @@ export function RegionalSelect({
 				<SelectValue className="whitespace-normal text-clip [overflow-wrap:anywhere]">
 					{(next) =>
 						next === FOLLOW_SYSTEM
-							? "Follow browser"
+							? defaultLabel
 							: (options.find((option) => option.value === next)?.label ??
 								String(next))
 					}
 				</SelectValue>
 			</SelectTrigger>
 			<SelectContent>
-				<SelectItem value={FOLLOW_SYSTEM}>Follow browser</SelectItem>
+				<SelectItem value={FOLLOW_SYSTEM}>{defaultLabel}</SelectItem>
 				{options.map((option) => (
 					<SelectItem key={option.value} value={option.value}>
 						{option.label}

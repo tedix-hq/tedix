@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { STORAGE_GB_BYTES } from "@tedix/api-contract/utils/billing-meters";
 import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { setOsLocale } from "@/shared/os-locale";
+import { DEFAULT_OS_LOCALE, setOsLocale } from "@/shared/os-locale";
 
 /**
  * The operator's stored locale/timezone, or the platform fallback.
@@ -16,7 +16,7 @@ import { setOsLocale } from "@/shared/os-locale";
  * default, because the OS's date dialect is month-name based on purpose (see
  * ./time) and the platform default stays `en-US` until an operator opts in.
  */
-let resolvedLocale = "en-US";
+let resolvedLocale: string = DEFAULT_OS_LOCALE;
 let preferredLocale: string | undefined;
 let resolvedTimeZone: string | undefined;
 let formattingPreferences: Readonly<{
@@ -73,7 +73,7 @@ export function setOsFormattingPreferences({
 	)
 		return;
 	formattingPreferences = { locale, timezone };
-	resolvedLocale = locale ?? "en-US";
+	resolvedLocale = locale ?? DEFAULT_OS_LOCALE;
 	preferredLocale = locale ?? undefined;
 	resolvedTimeZone = timezone ?? undefined;
 	setOsLocale(resolvedLocale);
