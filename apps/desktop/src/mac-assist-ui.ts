@@ -1940,7 +1940,7 @@ async function access(request: boolean) {
 			)
 		: cloud
 			? wording(
-					`Tedix Cloud receives your request and screenshots of ${scope}. Live voice streams your microphone and the shared screen to Azure and uses Tedix credits.`,
+					`Tedix Cloud gets your task and screenshots of ${scope}. Voice streams your mic and screen to Azure and uses Tedix credits.`,
 					`Tedix Cloud erhält deine Anfrage und Bilder von „${scope}“. Live-Sprache überträgt Mikrofon und Bildschirm an Azure und verbraucht Tedix-Guthaben.`,
 				)
 			: wording(

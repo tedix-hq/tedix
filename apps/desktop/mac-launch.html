@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'none'; style-src 'unsafe-inline'"
+			content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
 		/>
 		<style>
 			body {
@@ -20,16 +20,16 @@
 				gap: 9px;
 				padding: 0 9px;
 				border-radius: 8px;
-				background: light-dark(#e2f4ff, #203c4a);
-				color: light-dark(#103e58, #cdf1ff);
+				background: light-dark(#f0edff, #312944);
+				color: light-dark(#30215b, #efeaff);
 				font: 500 13px system-ui;
 				cursor: pointer;
 				white-space: nowrap;
 			}
 			button:hover {
-				background: light-dark(#cfecff, #285064);
+				background: light-dark(#e5dcff, #443564);
 			}
-			svg {
+			img {
 				flex: none;
 			}
 			small {
@@ -59,17 +59,9 @@
 			aria-label="Control Mac"
 			title="Talk to your Mac (⌥⇧Space)"
 		>
-			<svg
-				width="17"
-				height="17"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-			>
-				<path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" /></svg
-			><span>Control Mac</span><small>⌥⇧Space</small>
+			<img src="assets/control-helmet.svg" width="23" height="23" alt="" /><span
+				>Control Mac</span
+			><small>⌥⇧Space</small>
 		</button>
 	</body>
 </html>

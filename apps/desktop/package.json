@@ -63,6 +63,7 @@
 			"sign-in-import.html",
 			"ui.css",
 			"assets/icon.png",
+			"assets/control-helmet.svg",
 			"package.json"
 		],
 		"asarUnpack": [

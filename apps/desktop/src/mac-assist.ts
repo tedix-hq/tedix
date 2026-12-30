@@ -579,9 +579,13 @@ export function createMacAssist(
 					callout?.url ??
 						"data:text/html," +
 							encodeURIComponent(
-								"<style>body{margin:4px;width:22px;height:22px;border:3px solid " +
-									color +
-									";box-shadow:0 0 0 2px white,0 1px 5px #0007;border-radius:100%}</style>",
+								`<style>body{margin:0;overflow:hidden}svg{filter:drop-shadow(0 1px 1px #20133788)}
+@media(prefers-reduced-motion:no-preference){circle{transform-origin:18px 18px;animation:land 240ms ease-out}@keyframes land{from{transform:scale(.6);opacity:.3}}}</style>
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+<circle cx="18" cy="18" r="11" stroke="white" stroke-width="5"/>
+<circle cx="18" cy="18" r="11" stroke="${color}" stroke-width="2.5"/>
+<path d="M18 18 33 24 27 26 24 33Z" fill="${color}" stroke="white" stroke-linejoin="round" stroke-width="2"/>
+</svg>`,
 							),
 				)
 				.catch(() => {});
@@ -1008,7 +1012,7 @@ export function createMacAssist(
 			if (show) {
 				guiding = true;
 				if (action.action !== "open_app" && !usesKeys(action)) {
-					mark(action.x, action.y, "#037dff", action.text);
+					mark(action.x, action.y, "#7951d6", action.text);
 					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
 				}
 				resize(245);
@@ -1059,7 +1063,7 @@ export function createMacAssist(
 					wrongTarget: true,
 				};
 			if (!background && action.action !== "open_app" && !usesKeys(action))
-				mark(action.x, action.y, "#037dff");
+				mark(action.x, action.y, "#7951d6");
 			if (!background && action.action === "drag")
 				mark(action.x2, action.y2, "#e6487e");
 			const ticket = randomUUID();

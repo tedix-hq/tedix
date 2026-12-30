@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:"
+			content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:"
 		/>
 		<title>Talk to your Mac</title>
 		<style>
@@ -76,19 +76,11 @@
 			header button:hover:enabled {
 				background: var(--line);
 			}
-			#stop,
 			#run,
 			#start,
 			#allow {
-				background: #3058c8;
+				background: #6444c3;
 				color: white;
-			}
-			#stop:after {
-				content: "";
-				width: 12px;
-				height: 12px;
-				background: white;
-				border-radius: 3px;
 			}
 			#mute[aria-pressed="true"] {
 				background: #fee1de;
@@ -212,7 +204,7 @@
 				gap: 8px;
 			}
 			#save {
-				background: #3058c8;
+				background: #6444c3;
 				color: white;
 				padding: 8px 16px;
 			}
@@ -245,7 +237,7 @@
 				width: 16px;
 				height: 16px;
 				margin: 2px 0;
-				accent-color: #3058c8;
+				accent-color: #6444c3;
 			}
 			#settings select {
 				border-color: var(--line);
@@ -284,28 +276,37 @@
 				display: flex;
 				align-items: center;
 				justify-content: center;
-				gap: 2px;
-				width: 22px;
-				height: 22px;
+				gap: 1.5px;
 				flex: none;
-				color: light-dark(#087b60, #65e4bf);
+				color: #e7dcff;
+				width: 34px;
+				height: 34px;
+				background: url("assets/control-helmet.svg") center/contain no-repeat;
 			}
 			#signal i {
-				width: 3px;
-				height: 6px;
+				width: 2px;
+				height: 4px;
 				border-radius: 3px;
 				background: currentColor;
 				transform: scaleY(calc(1 + var(--level, 0) * 0.6));
 				transition: transform 80ms linear;
 			}
 			#signal i:nth-child(even) {
-				height: 10px;
+				height: 7px;
 			}
 			#signal i:nth-child(3) {
-				height: 14px;
+				height: 10px;
 			}
-			[data-state="thinking"] #signal {
-				color: light-dark(#7447cf, #c1a6ff);
+			@media (prefers-reduced-motion: no-preference) {
+				[data-state="listening"] #signal {
+					animation: floatHelmet 3s ease-in-out infinite;
+				}
+				@keyframes floatHelmet {
+					50% {
+						transform: translateY(-1.5px) rotate(-4deg);
+						filter: drop-shadow(0 2px 3px #a37aff88);
+					}
+				}
 			}
 			[data-state="thinking"] #signal i {
 				width: 4px;
@@ -332,7 +333,7 @@
 				content: "";
 				width: 13px;
 				height: 13px;
-				border: 2px solid light-dark(#315ce0, #91baff);
+				border: 2px solid currentColor;
 				border-right-color: transparent;
 				border-radius: 50%;
 				animation: turn 1s linear infinite;
@@ -345,39 +346,50 @@
 			[data-state="needs-you"] #signal::before {
 				content: "!";
 				text-align: center;
-				font: 700 14px/19px system-ui;
-				width: 19px;
+				font: 700 12px/15px system-ui;
+				width: 15px;
 				border-radius: 50%;
 				background: #ffbf47;
 				color: #301f00;
+			}
+
+			#stop {
+				background: light-dark(#15171a, #f8fafc);
+				color: light-dark(white, #15171a);
+			}
+			#stop:after {
+				content: "";
+				border-radius: 3px;
+				background: currentColor;
+				width: 10px;
+				height: 10px;
+			}
+			#info {
+				color: var(--subtle);
+				font-size: 13px;
 			}
 			body[data-state] header {
 				width: fit-content;
 				max-width: 100%;
 				margin-inline: auto;
-				height: 44px;
-				padding: 3px 4px 3px 13px;
+				height: 42px;
+				padding: 4px;
+				gap: 2px;
+				background: light-dark(#f8fbfffa, #1d2027fa);
 				-webkit-app-region: no-drag;
+			}
+			body[data-state] header button {
+				width: 32px;
+				height: 32px;
+				flex: none;
 			}
 			body[data-state] #label {
 				flex: 0 1 auto;
-				padding: 7px 5px;
+				padding: 6px;
 				font-size: 13px;
 			}
 			body[data-state] #signal {
 				-webkit-app-region: drag;
-			}
-			@keyframes idleWave {
-				from {
-					max-width: 24em;
-					opacity: 1;
-				}
-				to {
-					max-width: 0;
-					opacity: 0;
-					padding-inline: 0;
-					margin-left: -6px;
-				}
 			}
 			@keyframes dismissCaption {
 				to {
@@ -388,24 +400,6 @@
 			body:not([data-state="needs-you"])
 				#caption[data-finished="true"]:not(:empty, :hover, :focus-within) {
 				animation: dismissCaption 180ms 6s forwards;
-			}
-			@media (hover: hover) {
-				body[data-state="listening"]:not(:has(#mute[aria-pressed="true"]))
-					header:not(:hover, :focus-within)
-					#label {
-					animation: idleWave 200ms 2s forwards;
-				}
-				body[data-state="listening"] header:not(:hover, :focus-within) {
-					padding-inline: 10px;
-				}
-				body[data-state]:not([data-state="needs-you"])
-					header:not(:hover, :focus-within)
-					button {
-					width: 0;
-					margin-left: -6px;
-					opacity: 0;
-					overflow: hidden;
-				}
 			}
 			/* Keep review actions reachable in the fixed-height approval window. */
 			body:has(section:not([hidden])) :is(#caption, #watch, #open-job) {
