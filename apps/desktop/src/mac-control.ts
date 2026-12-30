@@ -496,6 +496,18 @@ export function screenPlanner(
 			throw Error("Invalid screen context");
 		const context = { task, frame, history, width, height, teach: show };
 		const local = "local" in backend ? backend.local : undefined;
+		// LocalDive's latest-frame loop and MiniSkydive's whole-task check
+		// (agent/prompts.py in each, Apache-2.0), combined in one model call.
+		const acting = local && !show && !look;
+		// Make loops apparent without filling the prompt with copies of an action.
+		const steps: { step: string; count: number }[] = [];
+		if (acting) {
+			for (const step of history) {
+				const last = steps.at(-1);
+				if (last && last.step === step) last.count++;
+				else steps.push({ step, count: 1 });
+			}
+		}
 		let json: string | undefined;
 		if ("cloud" in backend) {
 			json = await backend.cloud(context, signal);
@@ -550,7 +562,10 @@ export function screenPlanner(
 											role: "system",
 											content:
 												instructions +
-												` Follow the current request literally. Use move, not click, if it only asks to move the pointer.${show ? "" : " For a question, answer via done without clicking."} For a key use press with the key name such as enter or tab, never a control character. Output just one flat JSON object, no schema, reasoning or markdown. Include routineEdit (boolean), action (one of ${schema.properties.action.enum.join(", ")}), x, y, x2, y2 (integers) and text (string).`,
+												(acting
+													? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
+													: "") +
+												` For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
 										},
 										{
 											role: "user",
@@ -562,7 +577,11 @@ export function screenPlanner(
 															? task +
 																"\nCurrent step: locate the object to track in this picture. Return action wait, its center x,y in 0-999 and its name as text. No clicks. If hidden or missing, wait at 0,0."
 															: task,
-														previousSteps: history,
+														previousSteps: acting
+															? steps.map((entry) =>
+																	entry.count === 1 ? entry.step : entry,
+																)
+															: history,
 													}),
 												},
 												{ type: "image_url", image_url: { url: frame } },
@@ -599,6 +618,20 @@ export function screenPlanner(
 		}
 		if (!json) throw Error("No next action");
 		const step = JSON.parse(json);
+		// Use the controller's bounded correction path. Never turn a claim
+		// of completion into an input or retry it against the stale frame.
+		if (
+			acting &&
+			step.action === "done" &&
+			(typeof step.text !== "string" ||
+				/^(?:done|goal (?:reached|achieved)|task completed?)?[.!]*$/i.test(
+					step.text.trim(),
+				))
+		)
+			return {
+				message:
+					"invalid: describe the visible final result or choose the next step.",
+			};
 		const scale = (n: number, size: number) =>
 			Number.isInteger(n) ? (local ? n : Math.floor((n * 1000) / size)) : NaN;
 		if (

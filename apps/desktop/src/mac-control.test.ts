@@ -2,7 +2,7 @@ import { macCloud, type MacAccount } from "./mac-cloud";
 import { macInput, screenPlanner } from "./mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
 	describeAction,
 	requestedDestination,
@@ -281,4 +281,45 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	expect(
 		requestedDestination("Terminal", "Open Terminal", true),
 	).toBeUndefined();
+});
+
+test("local planning asks for a fresh frame after an unsupported completion", async () => {
+	const plan = screenPlanner({
+		local: { provider: "compatible", port: 8080, model: "test" },
+	});
+	const signal = new AbortController().signal;
+	const context = {
+		task: "Process the queue until it is empty",
+		history: ["Clicked Run", "waited", "waited"],
+		width: 800,
+		height: 600,
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const step = { action: "done", text: "Goal reached" };
+	const model = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(
+			async () =>
+				Response.json({
+					choices: [{ message: { content: JSON.stringify(step) } }],
+				}),
+			{ preconnect: fetch.preconnect },
+		),
+	);
+	try {
+		expect(await plan(context, signal)).toEqual({
+			message: expect.stringMatching(/^invalid:/),
+		});
+		expect(model).toHaveBeenCalledTimes(1);
+		const body = JSON.parse(String(model.mock.calls[0]![1]!.body));
+		expect(JSON.parse(body.messages[1].content[0].text).previousSteps).toEqual([
+			"Clicked Run",
+			{ step: "waited", count: 2 },
+		]);
+		step.text = "0 remaining";
+		expect(
+			await plan({ ...context, frame: "data:image/jpeg;base64,AQ==" }, signal),
+		).toEqual({ message: "done: 0 remaining" });
+	} finally {
+		model.mockRestore();
+	}
 });
