@@ -55,6 +55,7 @@ import {
 	screenPlanner,
 	parseAction,
 	repeatsInput,
+	afterTyping,
 	actionPlaces,
 	describeAction,
 } from "./mac-control";
@@ -649,6 +650,7 @@ export function createMacAssist(
 						y: number;
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
+					typingTask?: string;
 					navigationTask?: string;
 					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
@@ -663,7 +665,11 @@ export function createMacAssist(
 			  }
 			| undefined;
 		let last:
-			| { taskId: string; action: NonNullable<ReturnType<typeof parseAction>> }
+			| {
+					taskId: string;
+					action: NonNullable<ReturnType<typeof parseAction>>;
+					remaining?: string;
+			  }
 			| undefined;
 		let summary: { text: string; expires: number } | undefined;
 		let writing: { id: string; text: string } | undefined;
@@ -1243,6 +1249,8 @@ export function createMacAssist(
 					? undefined
 					: await usePrepared(command.input.prepared, before);
 			if (signal.aborted) return;
+			const remaining =
+				last?.taskId === command.input.taskId ? last.remaining : undefined;
 			const next = namedWindow
 				? {
 						action: parseAction({
@@ -1273,7 +1281,9 @@ export function createMacAssist(
 											"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
 											command.input.task,
 									}
-								: command.input,
+								: remaining
+									? { ...command.input, task: remaining }
+									: command.input,
 							signal,
 							false,
 							show,
@@ -1526,7 +1536,18 @@ export function createMacAssist(
 									: moved;
 							}
 						: undefined,
-				localCommand: local?.name,
+				localCommand:
+					local?.name ??
+					(remaining &&
+					action.action === "press" &&
+					remaining.replace(/[.!]$/, "").toLowerCase() ===
+						"press " + action.text
+						? "press " + action.text
+						: undefined),
+				typingTask:
+					action.action === "type"
+						? (remaining ?? command.input.task)
+						: undefined,
 				navigationTask: pair && namedWindow ? command.input.task : undefined,
 				fingerprint,
 				frontWindow: target,
@@ -1783,6 +1804,10 @@ export function createMacAssist(
 				)
 					grant = request.resume;
 				last = { taskId: request.taskId, action: a };
+				if (request.typingTask && a.action === "type") {
+					last.remaining = afterTyping(request.typingTask, a.text, said);
+					if (last.remaining === "") return "done: Text inserted.";
+				}
 				if (
 					following &&
 					!place &&
@@ -1813,6 +1838,8 @@ export function createMacAssist(
 					(place || String(error).includes("Control changed"))
 				)
 					return "Moved. Check the latest screen.";
+				if (String(error).includes("Could not verify text"))
+					return "Could not verify the edit. Check the field before trying again.";
 				if (!operation.aborted && String(error).includes("Focus changed"))
 					return "Target changed. Check the window and ask again.";
 				commands.failed();

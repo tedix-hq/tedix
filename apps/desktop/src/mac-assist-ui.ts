@@ -1132,8 +1132,8 @@ async function execute(task: string, version: number, history: string[]) {
 		let invalid = 0;
 		/** The last step changed nothing that can be seen. */
 		let useless = false;
-		/** What a checkbox says since it was clicked in the last step. */
-		let switched = "";
+		/** What macOS verified even if the change is too small to see. */
+		let verifiedChange = "";
 		let refused = 0;
 		const frames = (activeFrames = screenFrames());
 		/** What the model asked to keep an eye on. */
@@ -1146,8 +1146,8 @@ async function execute(task: string, version: number, history: string[]) {
 			label.textContent = "Working…";
 			const unchanged = i && (await frames.after(performance.now(), acted));
 			if (acted) {
-				// The pointer can cover the mark of a checkbox that did change.
-				useless = !switched && !!unchanged;
+				// A caret or checkmark may be invisible in the next frame.
+				useless = !verifiedChange && !!unchanged;
 				if (useless)
 					history.push(history.pop() + "\nNothing changed in the picture.");
 			}
@@ -1271,13 +1271,13 @@ async function execute(task: string, version: number, history: string[]) {
 			waits = 0;
 			// Again what had no effect, or what would only undo it. Say so once,
 			// then the person decides.
-			if (request.repeated && (useless || switched)) {
+			if (request.repeated && (useless || verifiedChange)) {
 				await macVoice.drop(request.ticket);
 				const what = request.description.replace(/^Repeat .*?\? /, "");
 				if (refused++)
 					return `I am stuck at this step: ${what}. What should I do instead?`;
 				history.push(
-					`Not done again: ${what}. ${switched ? `It worked: ${switched} Again would undo it.` : "It changed nothing."}\nGo on with something else.`,
+					`Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`,
 				);
 				continue;
 			}
@@ -1378,7 +1378,10 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
 			const said = outcome.slice("Action sent.".length).trim();
-			switched = / (?:on|off) now\.$/.test(said) ? said : "";
+			verifiedChange =
+				said === "Text inserted." || / (?:on|off) now\.$/.test(said)
+					? said
+					: "";
 			refused = 0;
 			invalid = 0;
 			history.push(request.description + (said && "\n" + said));

@@ -477,6 +477,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
     }
     let dialog = isDialog(hit, read)
+    if request.action == "type" { typingTarget = hit }
     if request.noteBody == true {
         guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
               read(hit, kAXRoleAttribute) as? String == kAXTextAreaRole,
@@ -829,6 +830,40 @@ if let window = r.window {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
     }
 }
+// Only confirm a change in the inspected editor. Never send its contents
+// back to the planner as proof, or retry a possibly partial write.
+func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> Bool)? {
+    let app = AXUIElementCreateApplication(r.pid)
+    func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
+    }
+    func focused() -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid,
+              let current = read(app, kAXFocusedUIElementAttribute) else { return false }
+        return CFEqual(current, field)
+    }
+    guard focused() else { fail("Focus changed") }
+    var range = CFRange()
+    guard let role = read(field, kAXRoleAttribute) as? String,
+          [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role),
+          let selected = read(field, kAXSelectedTextRangeAttribute),
+          CFGetTypeID(selected) == AXValueGetTypeID(),
+          AXValueGetValue(selected as! AXValue, .cfRange, &range),
+          let before = read(field, kAXValueAttribute) as? String,
+          before.utf16.count <= 65536,
+          range.location >= 0, range.length >= 0,
+          range.location <= before.utf16.count - range.length,
+          let span = Range(NSRange(location: range.location, length: range.length), in: before) else { return nil }
+    let expected = before.replacingCharacters(in: span, with: r.text)
+    guard focused() else { fail("Focus changed") }
+    guard !expected.utf8.elementsEqual(before.utf8) else { return nil }
+    return {
+        guard focused(), let after = read(field, kAXValueAttribute) as? String else { return false }
+        return after.utf8.elementsEqual(expected.utf8) && focused()
+    }
+}
+var typingTarget: AXUIElement?
 var noteEditor: AXUIElement?
 var clickLabel: String?
 let fingerprint = identity(r, &clickLabel)
@@ -868,7 +903,16 @@ if let editor = noteEditor {
     }
     fail("Could not verify the note")
 }
+let inserted = typingTarget.flatMap { insertionCheck($0, r) }
+guard cancelled == 0 else { fail("Interrupted") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
     fail(error)
+}
+if let inserted {
+    for _ in 0..<8 {
+        usleep(30000)
+        if inserted() { print("Text inserted."); exit(0) }
+    }
+    fail("Could not verify text")
 }
 if let said = outcome(r) { print(said) }

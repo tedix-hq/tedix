@@ -136,6 +136,28 @@ export function wrongControl(
 	);
 }
 
+// Empty means finished. Leave ambiguous requests with the planner unchanged.
+// A quoted payload can itself contain words like "then press Return".
+export function afterTyping(task: string, text: string, result: string) {
+	if (result !== "Text inserted." || !text) return;
+	const payload = task
+		.trim()
+		.match(/^(?:please\s+)?type\s+(?:exactly\s+)?(.+)$/i)?.[1];
+	if (!payload) return;
+	const quoted = payload.match(
+		/^(?:"([^"]+)"|“([^”]+)”|'([^']+)')(?: once)?(?: at the (?:current )?(?:cursor|insertion point))?(?:,?\s+(?:and )?then\s+(.+)|[.!]?)$/i,
+	);
+	if (quoted) {
+		if ((quoted[1] ?? quoted[2] ?? quoted[3]) === text) return quoted[4] ?? "";
+		return;
+	}
+	if (
+		payload === text &&
+		!/["“”,;:]|\b(?:and|then|after|before|next)\b/i.test(payload)
+	)
+		return "";
+}
+
 // Vision models can move the proposed target slightly when repeating a click.
 export function repeatsInput(previous: Action, next: Action) {
 	if (usesKeys(previous))

@@ -14,6 +14,7 @@ import {
 	overlaps,
 	parseAction,
 	repeatsInput,
+	afterTyping,
 	windowAction,
 } from "./mac-control";
 
@@ -45,6 +46,22 @@ test("reject actions outside the display and text that could submit a form or di
 	).toBeUndefined();
 	expect(
 		parseAction({ ...base, action: "open_app", text: "App\u202efoo" }),
+	).toBeUndefined();
+});
+
+test("only verified standalone dictation ends the task", () => {
+	const ok = "Text inserted.";
+	expect(
+		afterTyping('Type exactly "Lea and Sam" once.', "Lea and Sam", ok),
+	).toBe("");
+	expect(afterTyping("Type hello", "hello", ok)).toBe("");
+	expect(afterTyping("Type hello", "hello", "")).toBeUndefined();
+	expect(afterTyping("Type hello", "Hello", ok)).toBeUndefined();
+	expect(afterTyping('Type "hello" then press Return', "hello", ok)).toBe(
+		"press Return",
+	);
+	expect(
+		afterTyping("Type hello and save", "hello and save", ok),
 	).toBeUndefined();
 });
 
