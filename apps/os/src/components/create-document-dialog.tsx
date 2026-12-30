@@ -23,6 +23,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContentDraft } from "@tedix/api-contract/utils/os-output-content";
 import type { DocumentField } from "@tedix/api-contract/utils/os-document-template";
 import { type ChangeEvent, lazy, Suspense, useState } from "react";
 import {
@@ -43,6 +44,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
+import { Radio } from "@/components/kumo/radio";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -80,6 +82,7 @@ type Props = {
 
 /** The document keeps the look it starts with. */
 const KEEP_LOOK = "keep";
+const starters = documentTemplates.filter(({ id }) => id !== "blank");
 
 type CreationKind = "document" | "sheet" | "presentation";
 
@@ -192,7 +195,7 @@ export function CreateDocumentDialog({
 	const defaultTitle = `Untitled ${label}`;
 	const queryClient = useQueryClient();
 	const [title, setTitle] = useState("");
-	const [templateId, setTemplateId] = useState<string>("blank");
+	const [templateId, setTemplateId] = useState("");
 	const [fields, setFields] = useState<Record<string, string>>({});
 	const [pickedLook, setPickedLook] = useState<string>();
 	const [pickedWorkspace, setPickedWorkspace] = useState<string>();
@@ -228,9 +231,7 @@ export function CreateDocumentDialog({
 	const templates = savedTemplates.data?.saved ?? [];
 	const looks = savedLooks.data?.saved ?? [];
 	const own = templates.find((candidate) => candidate.id === templateId);
-	const template =
-		documentTemplates.find((candidate) => candidate.id === templateId) ??
-		documentTemplates[0]!;
+	const template = starters.find((candidate) => candidate.id === templateId);
 	// A company with one look writes in it unless somebody chooses otherwise; a
 	// template already has its own.
 	const lookId =
@@ -249,9 +250,7 @@ export function CreateDocumentDialog({
 				.filter(Boolean)
 				.join(" ")
 				.slice(0, 120)
-		: kind !== "document" || templateId === "blank"
-			? defaultTitle
-			: template.name;
+		: (template?.name ?? defaultTitle);
 	const created = {
 		onSuccess: ({ output }: { output: OsOutput }) => {
 			// Canvas validates the URL against this list before opening a workpiece.
@@ -286,8 +285,9 @@ export function CreateDocumentDialog({
 		...created,
 	});
 	const create = own ? createFromTemplate : createNew;
+	const needsTemplate = kind === "document" && !own && !template;
 	const createDocument = () => {
-		if (!selectedWorkspace) return;
+		if (!selectedWorkspace || needsTemplate) return;
 		const cleanTitle = title.trim() || suggestedTitle;
 		const lookOutputId = lookId === KEEP_LOOK ? undefined : lookId;
 		if (own) {
@@ -309,20 +309,19 @@ export function CreateDocumentDialog({
 			});
 			return;
 		}
+		const content: OsOutputContentDraft | undefined =
+			kind === "sheet"
+				? { kind, columns: [], rows: [] }
+				: kind === "presentation"
+					? { kind, slides: [{ title: cleanTitle, bullets: [] }] }
+					: template && documentFromTemplate(template.id, cleanTitle);
+		if (!content) return;
 		createNew.mutate({
 			lookOutputId,
 			kind,
 			title: cleanTitle,
 			workspaceId: selectedWorkspace,
-			content:
-				kind === "sheet"
-					? { kind: "sheet", columns: [], rows: [] }
-					: kind === "presentation"
-						? {
-								kind: "presentation",
-								slides: [{ title: cleanTitle, bullets: [] }],
-							}
-						: documentFromTemplate(template.id, cleanTitle),
+			content,
 		});
 	};
 	return (
@@ -337,18 +336,45 @@ export function CreateDocumentDialog({
 					<DialogTitle>New {label}</DialogTitle>
 					<DialogDescription>
 						{kind === "document"
-							? "Start from a blank page or a working template."
+							? "Choose a template to get started."
 							: "Start with an editable blank file."}{" "}
 						You can edit everything afterwards.
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					className="grid gap-4"
+					className="grid grid-cols-1 gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (!create.isPending) createDocument();
 					}}
 				>
+					{kind === "document" && (
+						<Radio.Group
+							legend="Template"
+							appearance="card"
+							className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
+							value={templateId}
+							onValueChange={setTemplateId}
+							disabled={create.isPending}
+						>
+							{templates.map(({ id, title }) => (
+								<Radio.Item
+									key={id}
+									value={id}
+									label={<span className="wrap-anywhere">{title}</span>}
+									description="Kept in this workspace."
+								/>
+							))}
+							{starters.map(({ id, name, description }) => (
+								<Radio.Item
+									key={id}
+									value={id}
+									label={name}
+									description={description}
+								/>
+							))}
+						</Radio.Group>
+					)}
 					<div className="grid gap-2">
 						<Label htmlFor="new-document-title">Title</Label>
 						<Input
@@ -359,33 +385,9 @@ export function CreateDocumentDialog({
 							placeholder={suggestedTitle}
 							maxLength={120}
 							disabled={create.isPending}
-							autoFocus
+							autoFocus={kind !== "document"}
 						/>
 					</div>
-					{kind === "document" && (
-						<KumoSelect
-							id="new-document-template"
-							label="Template"
-							description={
-								own ? "Kept in this workspace." : template.description
-							}
-							value={templateId}
-							items={[
-								...templates.map(({ id, title: label }) => ({
-									value: id,
-									label,
-								})),
-								...documentTemplates.map(({ id, name }) => ({
-									value: id as string,
-									label: name,
-								})),
-							]}
-							onValueChange={(value) => {
-								if (value) setTemplateId(value);
-							}}
-							disabled={create.isPending}
-						/>
-					)}
 					{own?.fields.map((field, index) => {
 						const id = `new-document-field-${index}`;
 						const shared = {
@@ -448,7 +450,7 @@ export function CreateDocumentDialog({
 								void savedLooks.refetch();
 							}}
 							retrying={savedTemplates.isFetching || savedLooks.isFetching}
-							help="You can still start from a blank page."
+							help="You can still choose a built-in template."
 						/>
 					)}
 					{!workspaceId && (
@@ -466,7 +468,8 @@ export function CreateDocumentDialog({
 									if (!value) return;
 									setPickedWorkspace(value);
 									// Looks and templates belong to one workspace.
-									setTemplateId("blank");
+									setTemplateId("");
+									setFields({});
 									setPickedLook(undefined);
 								}}
 								disabled={
@@ -514,7 +517,7 @@ export function CreateDocumentDialog({
 						<Button
 							type="submit"
 							loading={create.isPending}
-							disabled={!selectedWorkspace}
+							disabled={!selectedWorkspace || needsTemplate}
 						>
 							Create {label}
 						</Button>
