@@ -9,6 +9,7 @@ import {
 	createCheckoutContract,
 	createPortalContract,
 	createTopUpCheckoutContract,
+	previewCheckoutContract,
 } from "./billing/checkout";
 import {
 	getAgentUsageContract,
@@ -72,6 +73,7 @@ export const billingContractRouter = os.router({
 	listProviderModelRates: listProviderModelRatesContract,
 	publishProviderModelRate: publishProviderModelRateContract,
 	createCheckout: createCheckoutContract,
+	previewCheckout: previewCheckoutContract,
 	createTopUpCheckout: createTopUpCheckoutContract,
 	createPortal: createPortalContract,
 	getOverview: getOverviewContract,

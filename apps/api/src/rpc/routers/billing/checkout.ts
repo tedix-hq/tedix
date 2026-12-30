@@ -1,9 +1,11 @@
 /** Stripe Checkout and Customer Portal sessions. */
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type * as z from "zod";
 import { checkoutBusinessTermsParams } from "../../../lib/checkout-business-terms";
 import {
 	BillingPlanPricingMetadataSchema,
+	type CheckoutInputSchema,
 	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
 import { billingPlanFitReasons } from "@tedix/api-contract/utils/billing-plan-fit";
@@ -38,7 +40,9 @@ import {
 } from "./authority";
 import { os } from "./shared";
 import {
+	requireStripePrice,
 	requireStripePriceByLookupKey,
+	type StripePrice,
 	topUpCheckoutIdempotencyKey,
 } from "./checkout-stripe";
 
@@ -56,6 +60,170 @@ async function billingOsUrl(context: BaseContext): Promise<string> {
 		context.env.OS_URL
 	);
 }
+
+type SubscriptionLineKind = "plan" | "builder_seat" | "active_agent";
+
+/**
+ * Everything a subscription Checkout sells: the plan, extra builder seats and
+ * active agents, then metered pay-as-you-go. Checkout and its preview both
+ * build on this, so the amount named before payment is the one Stripe asks for.
+ */
+async function resolveSubscriptionCheckout(
+	context: BaseContext,
+	organizationId: string,
+	input: Pick<z.output<typeof CheckoutInputSchema>, "tier" | "interval">,
+) {
+	const stripeEnvironment = resolveStripeEnvironment(context.env);
+	const stripeConfig = getStripeEnvironmentConfig(
+		context.env,
+		stripeEnvironment,
+	);
+	const stripe = await getStripe(stripeConfig.secretKey);
+	const entitlement = await getBillingEntitlement(context.db, organizationId);
+	if (!entitlement) {
+		throw baseErrorConstructors.NOT_FOUND({
+			message: "Billing account not found",
+		});
+	}
+
+	const plan = await getActiveBillingPlanByKey(
+		context.db,
+		input.tier,
+		new Date().toISOString(),
+	);
+	if (!plan) {
+		throw baseErrorConstructors.BAD_REQUEST({
+			message: `Invalid tier: ${input.tier}`,
+		});
+	}
+
+	if (
+		entitlement.account.stripeEnvironment === stripeEnvironment &&
+		entitlement.account.stripeSubscriptionId &&
+		["active", "trial", "past_due"].includes(entitlement.account.status)
+	) {
+		throw baseErrorConstructors.CONFLICT({
+			message:
+				"An existing Stripe subscription is already linked. Use the billing portal to manage it.",
+		});
+	}
+
+	const selfServe = SelfServeCheckoutPlanSchema.safeParse(input.tier).success;
+	if (selfServe && input.interval !== "month") {
+		throw baseErrorConstructors.BAD_REQUEST({
+			message: "Solo, Startup and Agency are billed monthly.",
+		});
+	}
+
+	const lines: Array<{
+		kind: SubscriptionLineKind;
+		price: StripePrice;
+		quantity: number;
+	}> = [
+		{
+			kind: "plan",
+			price: await requireStripePrice(
+				stripe,
+				stripePlanPriceLookupKey(plan, input.interval),
+			),
+			quantity: 1,
+		},
+	];
+	let activeAgents: string[] = [];
+	if (selfServe) {
+		const pricing = BillingPlanPricingMetadataSchema.safeParse(
+			plan.metadata.pricing,
+		);
+		if (!pricing.success) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "This plan is unavailable for checkout.",
+			});
+		}
+		const [builders, agents] = await Promise.all([
+			countActiveBuilderSeats(context.db, organizationId),
+			listActiveBillingAgents(context.db, {
+				organizationId,
+				periodStart: entitlement.account.periodStart,
+				periodEnd: entitlement.account.periodEnd,
+			}),
+		]);
+		const reasons = billingPlanFitReasons(
+			{ name: plan.name, pricing: pricing.data },
+			{ builders, activeAgents: agents.length },
+		);
+		if (reasons.length) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: `${reasons.join(" ")} Choose another plan.`,
+			});
+		}
+		activeAgents = agents.map((agent) => agent.name);
+
+		const quantities = [
+			{
+				kind: "builder_seat",
+				quantity: builders - pricing.data.includedBuilderSeats,
+			},
+			{ kind: "active_agent", quantity: agents.length },
+		] as const;
+		for (const { kind, quantity } of quantities) {
+			if (quantity <= 0) continue;
+			const price = await requireStripePrice(
+				stripe,
+				stripePlanPriceLookupKey(plan, "month", kind),
+			);
+			lines.push({ kind, price, quantity });
+		}
+	}
+
+	const payAsYouGoPriceId = planSellsPayAsYouGo(plan)
+		? await requireStripePriceByLookupKey(stripe, STRIPE_CREDIT_PAYG_LOOKUP_KEY)
+		: null;
+	return {
+		stripe,
+		stripeEnvironment,
+		entitlement,
+		plan,
+		lines,
+		activeAgents,
+		payAsYouGoPriceId,
+	};
+}
+
+export const previewCheckoutContract = os.previewCheckout
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		requireManagedSettlement(context);
+		requireOrganizationBillingAuthority(context);
+		const { organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+		const { plan, lines, activeAgents, payAsYouGoPriceId } =
+			await resolveSubscriptionCheckout(context, organizationId, input);
+		const currency = plan.currency;
+		const priced = lines.map(({ kind, price, quantity }) => {
+			if (
+				price.currency !== currency ||
+				price.billing_scheme !== "per_unit" ||
+				price.unit_amount === null
+			) {
+				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
+					message: "The amount due today could not be worked out.",
+				});
+			}
+			return { kind, quantity, amountMinor: price.unit_amount * quantity };
+		});
+		return {
+			planName: plan.name,
+			currency,
+			dueTodayMinor: priced.reduce((sum, line) => sum + line.amountMinor, 0),
+			lines: priced,
+			activeAgents,
+			payAsYouGo: payAsYouGoPriceId !== null,
+		};
+	});
 
 export const createCheckoutContract = os.createCheckout
 	.use(withAuth)
@@ -79,49 +247,19 @@ export const createCheckoutContract = os.createCheckout
 			"cancelUrl",
 		);
 
-		const stripeEnvironment = resolveStripeEnvironment(env);
-		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
-		const stripe = await getStripe(stripeConfig.secretKey);
-		const entitlement = await getBillingEntitlement(context.db, organizationId);
-		if (!entitlement) {
-			throw baseErrorConstructors.NOT_FOUND({
-				message: "Billing account not found",
-			});
-		}
-
-		const plan = await getActiveBillingPlanByKey(
-			context.db,
-			input.tier,
-			new Date().toISOString(),
-		);
-		if (!plan) {
-			throw baseErrorConstructors.BAD_REQUEST({
-				message: `Invalid tier: ${input.tier}`,
-			});
-		}
-
-		if (
-			entitlement.account.stripeEnvironment === stripeEnvironment &&
-			entitlement.account.stripeSubscriptionId &&
-			["active", "trial", "past_due"].includes(entitlement.account.status)
-		) {
-			throw baseErrorConstructors.CONFLICT({
-				message:
-					"An existing Stripe subscription is already linked. Use the billing portal to manage it.",
-			});
-		}
+		const {
+			stripe,
+			stripeEnvironment,
+			entitlement,
+			plan,
+			lines,
+			payAsYouGoPriceId,
+		} = await resolveSubscriptionCheckout(context, organizationId, input);
 
 		const payAsYouGoMonthlyCapMicros = input.payAsYouGoMonthlyCapMicros ?? null;
-		if (payAsYouGoMonthlyCapMicros !== null && !planSellsPayAsYouGo(plan)) {
+		if (payAsYouGoMonthlyCapMicros !== null && !payAsYouGoPriceId) {
 			throw baseErrorConstructors.BAD_REQUEST({
 				message: `The ${plan.name} plan does not offer pay-as-you-go`,
-			});
-		}
-
-		const selfServe = SelfServeCheckoutPlanSchema.safeParse(input.tier).success;
-		if (selfServe && input.interval !== "month") {
-			throw baseErrorConstructors.BAD_REQUEST({
-				message: "Solo, Startup and Agency are billed monthly.",
 			});
 		}
 
@@ -142,70 +280,16 @@ export const createCheckoutContract = os.createCheckout
 			? undefined
 			: context.user?.email?.trim() || undefined;
 
-		// Base subscription, plus the metered pay-as-you-go credit price on a
-		// plan that offers it. Nothing is metered until an owner opts in, here
-		// with a monthly limit or later under Billing > Limits.
-		const priceId = await requireStripePriceByLookupKey(
-			stripe,
-			stripePlanPriceLookupKey(plan, input.interval),
+		// Nothing is metered until an owner opts in, here with a monthly limit or
+		// later under Billing > Limits.
+		const lineItems: Array<{ price: string; quantity?: number }> = lines.map(
+			({ price, quantity }) => ({ price: price.id, quantity }),
 		);
-		const lineItems: Array<{ price: string; quantity?: number }> = [
-			{ price: priceId, quantity: 1 },
-		];
-		if (selfServe) {
-			const pricing = BillingPlanPricingMetadataSchema.safeParse(
-				plan.metadata.pricing,
-			);
-			if (!pricing.success) {
-				throw baseErrorConstructors.BAD_REQUEST({
-					message: "This plan is unavailable for checkout.",
-				});
-			}
-			const [builders, agents] = await Promise.all([
-				countActiveBuilderSeats(context.db, organizationId),
-				listActiveBillingAgents(context.db, {
-					organizationId,
-					periodStart: entitlement.account.periodStart,
-					periodEnd: entitlement.account.periodEnd,
-				}),
-			]);
-			const reasons = billingPlanFitReasons(
-				{ name: plan.name, pricing: pricing.data },
-				{ builders, activeAgents: agents.length },
-			);
-			if (reasons.length) {
-				throw baseErrorConstructors.BAD_REQUEST({
-					message: `${reasons.join(" ")} Choose another plan.`,
-				});
-			}
-
-			const quantities = [
-				{
-					unit: "builder_seat",
-					quantity: builders - pricing.data.includedBuilderSeats,
-				},
-				{ unit: "active_agent", quantity: agents.length },
-			] as const;
-			for (const { unit, quantity } of quantities) {
-				if (quantity <= 0) continue;
-				const price = await requireStripePriceByLookupKey(
-					stripe,
-					stripePlanPriceLookupKey(plan, "month", unit),
-				);
-				lineItems.push({ price, quantity });
-			}
-		}
 
 		// A plan that costs nothing before any discount (Solo without an active
 		// agent) still needs a card, or its AI use could never be charged.
 		const hasPriceToDiscount =
 			plan.monthlyPriceMicros > 0 || lineItems.length > 1;
-		const payAsYouGoPriceId = planSellsPayAsYouGo(plan)
-			? await requireStripePriceByLookupKey(
-					stripe,
-					STRIPE_CREDIT_PAYG_LOOKUP_KEY,
-				)
-			: null;
 		if (payAsYouGoPriceId) {
 			lineItems.push({ price: payAsYouGoPriceId });
 		}

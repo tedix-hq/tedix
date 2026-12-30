@@ -1,11 +1,18 @@
 /**
  * The one question before Stripe opens for a plan with pay-as-you-go: how much
  * AI use may be charged each month, or none. Without an answer, AI on a plan
- * without included credits would stop as soon as the plan starts.
+ * without included credits would stop as soon as the plan starts. It also names
+ * the amount due today, from the same prices and quantities Checkout uses.
  */
 
+import type {
+	CheckoutPreview,
+	SelfServeCheckoutPlanSchema,
+} from "@tedix/api-contract/schemas/billing";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { MonthlyCapField } from "@/components/billing-pay-as-you-go";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -23,16 +30,46 @@ import {
 	parseEuroCapMicros,
 } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
+import { formatCurrencyMinorUnits, formatNameList } from "@/lib/format";
+import { osQuery } from "@/lib/os-query-options";
 
 const DEFAULT_LIMIT_EUROS = "50";
 
+const count = (quantity: number, one: string, many: string) =>
+	`${quantity} ${quantity === 1 ? one : many}`;
+
+/** "Due today: €15.00 for 1 active agent (My Tedi)." */
+function dueTodayText(preview: CheckoutPreview): string {
+	const amount = formatCurrencyMinorUnits(
+		preview.dueTodayMinor,
+		preview.currency,
+	);
+	const parts = preview.lines.flatMap(({ kind, quantity, amountMinor }) => {
+		if (amountMinor === 0) return [];
+		if (kind === "plan") return [`the ${preview.planName} plan`];
+		if (kind === "builder_seat")
+			return [count(quantity, "builder", "builders")];
+		const agents = count(quantity, "active agent", "active agents");
+		return [
+			preview.activeAgents.length
+				? `${agents} (${formatNameList(preview.activeAgents)})`
+				: agents,
+		];
+	});
+	return parts.length
+		? `Due today: ${amount} for ${formatNameList(parts)}.`
+		: `Due today: ${amount}.`;
+}
+
 export function PlanAiLimitDialog({
+	tier,
 	plan,
 	pending,
 	error,
 	onContinue,
 	onClose,
 }: {
+	tier: (typeof SelfServeCheckoutPlanSchema.options)[number];
 	plan: Pick<CreditPlan, "name" | "includedCredits">;
 	pending: boolean;
 	error: string | null;
@@ -45,6 +82,12 @@ export function PlanAiLimitDialog({
 	const limitMicros = parseEuroCapMicros(limit);
 	const invalid = choice === "limit" && limitMicros === null;
 	const creditPrice = formatBillingAmount(CREDIT_VALUE_MICROS, "eur");
+	const preview = useQuery(
+		osQuery.billing.previewCheckout.queryOptions({
+			input: { tier },
+			staleTime: 0,
+		}),
+	);
 	return (
 		<Dialog
 			open
@@ -65,7 +108,7 @@ export function PlanAiLimitDialog({
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (pending || invalid) return;
+						if (pending || invalid || !preview.isSuccess) return;
 						onContinue(choice === "limit" ? limitMicros : null);
 					}}
 				>
@@ -99,6 +142,25 @@ export function PlanAiLimitDialog({
 							}
 						/>
 					)}
+					{preview.isSuccess ? (
+						<Text weight="medium">
+							{`${dueTodayText(preview.data)} ${
+								!preview.data.payAsYouGo
+									? ""
+									: choice === "limit"
+										? "AI use is charged on top, up to your limit."
+										: "AI use is not charged to this plan."
+							}`.trim()}
+						</Text>
+					) : preview.isError ? (
+						<LoadError
+							title="The amount due today could not be loaded"
+							error={preview.error}
+							onRetry={() => void preview.refetch()}
+						/>
+					) : (
+						<Text tone="secondary">Working out the amount due today…</Text>
+					)}
 					{error && (
 						<div role="alert">
 							<Text tone="error">{error}</Text>
@@ -116,7 +178,7 @@ export function PlanAiLimitDialog({
 						<Button
 							type="submit"
 							loading={pending}
-							disabled={pending || invalid}
+							disabled={pending || invalid || !preview.isSuccess}
 						>
 							Continue to payment
 						</Button>

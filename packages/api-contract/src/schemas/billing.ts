@@ -82,6 +82,37 @@ export const CheckoutResponseSchema = z.object({
 	stripeEnvironment: StripeEnvironmentSchema,
 });
 
+export const CheckoutPreviewInputSchema = CheckoutInputSchema.pick({
+	tier: true,
+	interval: true,
+});
+
+export const CheckoutPreviewSchema = z.object({
+	planName: z.string(),
+	currency: z.string(),
+	dueTodayMinor: z
+		.number()
+		.int()
+		.nonnegative()
+		.describe(
+			"What the Stripe payment page asks for today, in the currency's minor units, before any promotion code. Metered AI use is not included.",
+		),
+	lines: z.array(
+		z.object({
+			kind: z.enum(["plan", "builder_seat", "active_agent"]),
+			quantity: z.number().int().positive(),
+			amountMinor: z.number().int().nonnegative(),
+		}),
+	),
+	activeAgents: z
+		.array(z.string())
+		.describe("Names of the active agents this payment covers."),
+	payAsYouGo: z
+		.boolean()
+		.describe("The payment page also lists pay-as-you-go AI use."),
+});
+export type CheckoutPreview = z.infer<typeof CheckoutPreviewSchema>;
+
 export const PortalResponseSchema = z.object({
 	portalUrl: z.string().url(),
 	stripeEnvironment: StripeEnvironmentSchema,

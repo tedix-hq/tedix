@@ -33,10 +33,15 @@ export async function topUpCheckoutIdempotencyKey(input: {
 	)}`;
 }
 
-export async function requireStripePriceByLookupKey(
-	stripe: Awaited<ReturnType<typeof getStripe>>,
+type StripeClient = Awaited<ReturnType<typeof getStripe>>;
+export type StripePrice = Awaited<
+	ReturnType<StripeClient["prices"]["list"]>
+>["data"][number];
+
+export async function requireStripePrice(
+	stripe: StripeClient,
 	lookupKey: string,
-): Promise<string> {
+): Promise<StripePrice> {
 	const prices = await stripe.prices.list({
 		active: true,
 		lookup_keys: [lookupKey],
@@ -48,5 +53,12 @@ export async function requireStripePriceByLookupKey(
 			message: `Stripe has no active price with lookup key ${lookupKey}`,
 		});
 	}
-	return price.id;
+	return price;
+}
+
+export async function requireStripePriceByLookupKey(
+	stripe: StripeClient,
+	lookupKey: string,
+): Promise<string> {
+	return (await requireStripePrice(stripe, lookupKey)).id;
 }

@@ -29,6 +29,8 @@ import {
 	BillingOverviewSchema,
 	BillingCatalogPlanSchema,
 	CheckoutInputSchema,
+	CheckoutPreviewInputSchema,
+	CheckoutPreviewSchema,
 	CheckoutResponseSchema,
 	PortalResponseSchema,
 	SetBillingServiceCreditControlsInputSchema,
@@ -221,6 +223,22 @@ export const billingContract = oc
 			})
 			.input(CheckoutInputSchema)
 			.output(CheckoutResponseSchema),
+
+		previewCheckout: oc
+			.route({
+				method: "POST",
+				path: "/checkout/preview",
+				summary: "Show what a plan costs today",
+				description:
+					"Before create_checkout: the amount the Stripe payment page will ask for today for this organization and plan, with what it is for (plan fee, builder seats, active agents by name). Uses the same Stripe prices and quantities as create_checkout. Opens no payment page and changes nothing.",
+				mcp: {
+					endpointScope: true,
+					scope: "mcp:settings.admin",
+					metered: false,
+				},
+			})
+			.input(CheckoutPreviewInputSchema)
+			.output(CheckoutPreviewSchema),
 
 		createTopUpCheckout: oc
 			.route({

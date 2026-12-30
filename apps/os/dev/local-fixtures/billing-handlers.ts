@@ -242,6 +242,38 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		};
 	},
 	"billing/listPlans": () => CREDIT_PLANS,
+	"billing/previewCheckout": (input: { tier: string }) => {
+		const plan = CREDIT_PLANS.find((option) => option.key === input.tier);
+		if (!plan) throw new RpcError("BAD_REQUEST", `Invalid tier: ${input.tier}`);
+		const activeAgents = ["Ops", "Research", "Devin local"];
+		const builders = 1 - plan.pricing.includedBuilderSeats;
+		const lines = [
+			{
+				kind: "plan" as const,
+				quantity: 1,
+				amountMinor: plan.priceMicros / 1e4,
+			},
+			{
+				kind: "builder_seat" as const,
+				quantity: builders,
+				amountMinor: (builders * plan.pricing.builderSeatMicros) / 1e4,
+			},
+			{
+				kind: "active_agent" as const,
+				quantity: activeAgents.length,
+				amountMinor:
+					(activeAgents.length * plan.pricing.activeAgentMicros) / 1e4,
+			},
+		].filter((line) => line.quantity > 0);
+		return {
+			planName: plan.name,
+			currency: plan.currency,
+			dueTodayMinor: lines.reduce((sum, line) => sum + line.amountMinor, 0),
+			lines,
+			activeAgents,
+			payAsYouGo: plan.allowOverage,
+		};
+	},
 	"billing/listTopUpPacks": () => CREDIT_TOP_UP_PACKS,
 	"billing/getDailyUsage": (input: { window: "month" | "30d" | "7d" }) => {
 		const end = new Date();

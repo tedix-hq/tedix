@@ -270,6 +270,7 @@ export function SubscriptionSection({
 								)}
 								{choosing && (
 									<PlanAiLimitDialog
+										tier={choosing.tier}
 										plan={choosing.plan}
 										pending={checkout.isPending}
 										error={checkoutError}

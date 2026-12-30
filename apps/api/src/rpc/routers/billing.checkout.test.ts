@@ -255,7 +255,11 @@ describe("subscription checkout", () => {
 				},
 			});
 			storage.builders.mockResolvedValue(builders);
-			storage.agents.mockResolvedValue(Array.from({ length: activeAgents }));
+			storage.agents.mockResolvedValue(
+				Array.from({ length: activeAgents }, (_, i) => ({
+					name: `Agent ${i}`,
+				})),
+			);
 
 			await client("test").createCheckout({ tier });
 
@@ -275,6 +279,70 @@ describe("subscription checkout", () => {
 			]);
 		},
 	);
+
+	// The step before Stripe names what Checkout will ask for today.
+	it("previews the amount due today from the prices and quantities Checkout sends", async () => {
+		storage.plan.mockResolvedValue({
+			...planRow("startup", true),
+			name: "Startup",
+			monthlyPriceMicros: 49_000_000,
+			currency: "eur",
+			metadata: {
+				stripeCatalogVersion: 5,
+				pricing: {
+					perOrganizationMicros: null,
+					builderSeatMicros: 10_000_000,
+					includedBuilderSeats: 0,
+					maxBuilderSeats: null,
+					activeAgentMicros: 15_000_000,
+					activeAgentVolume: null,
+					maxActiveAgents: null,
+					freeRoles: ["approver", "viewer"],
+				},
+			},
+		});
+		storage.builders.mockResolvedValue(2);
+		storage.agents.mockResolvedValue([{ id: "t1", name: "My Tedi" }]);
+		const amounts: Record<string, number> = {
+			tedix_startup_month_v5: 4_900,
+			tedix_startup_builder_seat_month_v5: 1_000,
+			tedix_startup_active_agent_month_v5: 1_500,
+		};
+		stripe.prices.list.mockImplementation(
+			async ({ lookup_keys }: { lookup_keys: string[] }) => ({
+				data: [
+					{
+						id: `price_for_${lookup_keys[0]}`,
+						currency: "eur",
+						billing_scheme: "per_unit",
+						unit_amount: amounts[lookup_keys[0]!] ?? null,
+					},
+				],
+			}),
+		);
+
+		const preview = await client("test").previewCheckout({ tier: "startup" });
+		await client("test").createCheckout({ tier: "startup" });
+
+		expect(preview).toEqual({
+			planName: "Startup",
+			currency: "eur",
+			dueTodayMinor: 8_400,
+			lines: [
+				{ kind: "plan", quantity: 1, amountMinor: 4_900 },
+				{ kind: "builder_seat", quantity: 2, amountMinor: 2_000 },
+				{ kind: "active_agent", quantity: 1, amountMinor: 1_500 },
+			],
+			activeAgents: ["My Tedi"],
+			payAsYouGo: true,
+		});
+		expect(checkoutParams().line_items).toEqual([
+			{ price: "price_for_tedix_startup_month_v5", quantity: 1 },
+			{ price: "price_for_tedix_startup_builder_seat_month_v5", quantity: 2 },
+			{ price: "price_for_tedix_startup_active_agent_month_v5", quantity: 1 },
+			payAsYouGo,
+		]);
+	});
 
 	// Without a card, Solo's AI use up to the chosen limit could not be charged.
 	it.each([
@@ -301,7 +369,11 @@ describe("subscription checkout", () => {
 				},
 			});
 			storage.builders.mockResolvedValue(1);
-			storage.agents.mockResolvedValue(Array.from({ length: activeAgents }));
+			storage.agents.mockResolvedValue(
+				Array.from({ length: activeAgents }, (_, i) => ({
+					name: `Agent ${i}`,
+				})),
+			);
 
 			await client("test").createCheckout({ tier: "solo" });
 

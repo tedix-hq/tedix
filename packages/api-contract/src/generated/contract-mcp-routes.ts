@@ -251,6 +251,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 	},
+	"billing/previewCheckout": {
+		endpointScope: true,
+		scope: "mcp:settings.admin",
+		metered: false,
+	},
 	"billing/createTopUpCheckout": {
 		endpointScope: true,
 		scope: "mcp:settings.admin",

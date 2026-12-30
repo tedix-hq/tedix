@@ -15,11 +15,27 @@ import { BillingCreditUsage } from "./billing-credit-usage";
 import { PlanAiLimitDialog } from "./billing-plan-ai-limit";
 import { SubscriptionSection } from "./billing-subscription-section";
 
-const { createCheckout, createPortal, listPlans } = vi.hoisted(() => ({
-	createCheckout: vi.fn(),
-	createPortal: vi.fn(),
-	listPlans: vi.fn(),
-}));
+const { createCheckout, createPortal, listPlans, previewCheckout } = vi.hoisted(
+	() => ({
+		createCheckout: vi.fn(),
+		createPortal: vi.fn(),
+		listPlans: vi.fn(),
+		previewCheckout: vi.fn(async ({ tier }: { tier: string }) => ({
+			planName: tier === "solo" ? "Solo" : "Startup",
+			currency: "eur",
+			dueTodayMinor: tier === "solo" ? 1_500 : 6_900,
+			lines: [
+				{ kind: "plan", quantity: 1, amountMinor: tier === "solo" ? 0 : 4_900 },
+				...(tier === "solo"
+					? []
+					: [{ kind: "builder_seat", quantity: 2, amountMinor: 2_000 }]),
+				{ kind: "active_agent", quantity: 1, amountMinor: 1_500 },
+			],
+			activeAgents: ["My Tedi"],
+			payAsYouGo: true,
+		})),
+	}),
+);
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -27,6 +43,7 @@ vi.mock("@/lib/api", () => ({
 			createCheckout,
 			createPortal,
 			listPlans,
+			previewCheckout,
 			getPaymentDetails: vi
 				.fn()
 				.mockResolvedValue({ email: null, method: null }),
@@ -427,6 +444,14 @@ describe("the current billing plan", () => {
 				);
 			expect(limit()?.value).toBe("50");
 			expect(dialog().textContent).toContain("€0.01 per credit");
+			// The amount comes from the server's Checkout preview, not this screen.
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(dialog().textContent).toContain(
+					"Due today: €69.00 for the Startup plan, 2 builders, and 1 active agent (My Tedi). AI use is charged on top, up to your limit.",
+				);
+			});
+			expect(previewCheckout.mock.calls[0]?.[0]).toEqual({ tier: "startup" });
 			await press("Continue to payment");
 			expect(createCheckout).toHaveBeenLastCalledWith({
 				tier: "startup",
@@ -446,28 +471,39 @@ describe("the current billing plan", () => {
 		const onContinue = vi.fn();
 		const container = document.createElement("div");
 		const root = createRoot(container);
+		const client = new QueryClient();
 		try {
 			await act(async () => {
 				root.render(
-					<PlanAiLimitDialog
-						plan={CREDIT_PLANS[1]!}
-						pending={false}
-						error={null}
-						onContinue={onContinue}
-						onClose={() => {}}
-					/>,
+					<QueryClientProvider client={client}>
+						<PlanAiLimitDialog
+							tier="solo"
+							plan={CREDIT_PLANS[0]!}
+							pending={false}
+							error={null}
+							onContinue={onContinue}
+							onClose={() => {}}
+						/>
+					</QueryClientProvider>,
 				);
 			});
 			const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
 			const choices = dialog.querySelectorAll<HTMLElement>('[role="radio"]');
 			await act(async () => choices[1]!.click());
 			expect(dialog.querySelector("#plan-ai-limit")).toBeNull();
+			await vi.waitFor(async () => {
+				await act(async () => {});
+				expect(dialog.textContent).toContain(
+					"Due today: €15.00 for 1 active agent (My Tedi). AI use is not charged to this plan.",
+				);
+			});
 			await act(async () =>
 				dialog.querySelector<HTMLElement>('[type="submit"]')!.click(),
 			);
 			expect(onContinue).toHaveBeenCalledWith(null);
 		} finally {
 			await act(async () => root.unmount());
+			client.clear();
 		}
 	});
 });
