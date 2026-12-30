@@ -1613,7 +1613,10 @@ async function share(task?: string) {
 			let transcript = "",
 				reply = "";
 			const seen = new Set<string>();
-			const early = earlyCommands(() => result.apps ?? []);
+			const early = earlyCommands(
+				() => result.apps ?? [],
+				routine.value === "display" && !sharedWindow() && !background.checked,
+			);
 			let sentence = 0;
 			let begun: Promise<string | undefined> | undefined;
 			const disconnect = () => {

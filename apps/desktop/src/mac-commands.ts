@@ -245,12 +245,25 @@ export function macCommand(
  * Back and undo wait for the whole sentence: "undo the last two". So does
  * stopping: "stop when the page has loaded".
  */
-export function earlyCommands(apps: () => readonly string[]) {
+export function earlyCommands(
+	apps: () => readonly string[],
+	acrossApps = false,
+) {
 	let sentence: string | number | undefined;
 	let early: string | undefined;
 	let first = "";
 	const known = (text: string) => {
-		const command = macCommand(text, { apps: apps() });
+		const installed = apps();
+		// A partial app name must never pick a window by prefix. The main
+		// process still checks visibility, scope and focus before activating it.
+		const wanted = acrossApps && requestedWindow(text);
+		if (
+			wanted &&
+			installed.some((app) => app.toLowerCase() === wanted) &&
+			!installed.some((app) => app.toLowerCase().startsWith(wanted + " "))
+		)
+			return "focus " + wanted;
+		const command = macCommand(text, { apps: installed });
 		return command?.type === "action" && command.action.action !== "press"
 			? command.name
 			: undefined;

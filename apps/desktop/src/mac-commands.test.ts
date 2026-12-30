@@ -119,6 +119,21 @@ describe("short spoken Mac commands", () => {
 		expect(early.starts(4, "Please. Open Calculator")).toBe(true);
 		expect(early.whole(4, "Please. Open calculatorculator")).toBe("done");
 		expect(early.whole(4, "Open Calculator and calculate")).toBe("more");
+		expect(early.starts(5, "Focus Chrome")).toBe(false);
+		const ambiguous = earlyCommands(
+			() => ["Google Chrome", "Google Chrome Beta"],
+			true,
+		);
+		expect(ambiguous.starts(1, "Switch to Chrome")).toBe(false);
+		const display = earlyCommands(() => safari.apps, true);
+		expect(display.starts(1, "Switch to Google")).toBe(false);
+		expect(display.starts(1, "Switch to Chrome")).toBe(true);
+		expect(display.whole(1, "Switch to Chrome.")).toBe("done");
+		expect(display.starts(2, "Click on the Notes window")).toBe(true);
+		expect(display.whole(2, "Click on the Notes window and scroll")).toBe(
+			"more",
+		);
+		expect(display.starts(3, "Open a new tab")).toBe(false);
 	});
 
 	test("what this Mac or the live session did is not done again by the other", () => {
