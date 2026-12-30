@@ -114,7 +114,9 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
         partly = Set(chosen.compactMap(pid)).filter { !hidden.apps.contains(bundle($0) ?? "") }
         shown = Set(all.filter { partly.contains(pid($0) ?? 0) }.compactMap(number)).subtracting(hidden.windows)
         let settings = SCStreamConfiguration()
-        let scale = min(CGFloat(NSScreen.screens.first?.backingScaleFactor ?? 2), 1920 / CGFloat(display.width))
+        let mode = CGDisplayCopyDisplayMode(id)
+        let sharp = CGFloat(mode?.pixelWidth ?? display.width) / CGFloat(max(1, mode?.width ?? display.width))
+        let scale = min(sharp, 1920 / CGFloat(display.width))
         settings.width = Int(CGFloat(display.width) * scale)
         settings.height = Int(CGFloat(display.height) * scale)
         settings.minimumFrameInterval = CMTime(value: 1, timescale: 15)

@@ -32,6 +32,7 @@ import { downloadScreenModel, SCREEN_MODEL } from "./local-model-client";
 import { randomUUID } from "node:crypto";
 import {
 	macInput,
+	overlaps,
 	windowAction,
 	controlTool,
 	type LocalScreenModel,
@@ -134,8 +135,9 @@ export function createMacAssist(
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
 		const url = pathToFileURL(page).href;
-		const display = screen.getPrimaryDisplay();
-		const area = display.workArea;
+		/** The one that is shared, or that the shared window is on. */
+		let display = screen.getPrimaryDisplay();
+		let area = display.workArea;
 		const window = new BrowserWindow({
 			frame: false,
 			transparent: true,
@@ -170,9 +172,9 @@ export function createMacAssist(
 		window.setAlwaysOnTop(true, "floating");
 		window.once("ready-to-show", () => window.showInactive());
 		const changed = () => {
-			const next = screen.getPrimaryDisplay();
+			const next = screen.getAllDisplays().find((one) => one.id === display.id);
 			if (
-				next.id !== display.id ||
+				!next ||
 				next.scaleFactor !== display.scaleFactor ||
 				next.rotation !== display.rotation ||
 				JSON.stringify(next.bounds) !== JSON.stringify(display.bounds)
@@ -187,12 +189,24 @@ export function createMacAssist(
 		});
 		const resize = (height: number) => {
 			const { x, y } = window.getBounds();
+			// Control Mac can be on another display than the shared window.
+			const room = screen.getDisplayMatching(window.getBounds()).workArea;
 			window.setBounds({
 				x,
-				y: Math.max(area.y, Math.min(y, area.y + area.height - height)),
+				y: Math.max(room.y, Math.min(y, room.y + room.height - height)),
 				width: 400,
 				height,
 			});
+		};
+		/** Works on this display, and Control Mac goes there. */
+		const useDisplay = (next: Electron.Display) => {
+			if (next.id === display.id) return;
+			display = next;
+			area = next.workArea;
+			window.setPosition(
+				area.x + Math.round((area.width - 400) / 2),
+				area.y + 16,
+			);
 		};
 		const contents = window.webContents;
 		const controller = new AbortController();
@@ -347,6 +361,8 @@ export function createMacAssist(
 		handle("share", async (value) => {
 			const config = value as {
 				windowId: string;
+				/** Of the display. Missing: the main one. */
+				display?: number;
 				background?: boolean;
 				teach: boolean;
 				resource: string;
@@ -357,6 +373,10 @@ export function createMacAssist(
 			)
 				return false;
 			if (connecting || source) return false;
+			const wanted = config.display
+				? screen.getAllDisplays().find((one) => one.id === config.display)
+				: screen.getPrimaryDisplay();
+			if (!wanted) return false;
 			teach = config.teach === true;
 			resourceName = config.resource.trim();
 			if (config.windowId && !availableWindows.has(config.windowId))
@@ -366,6 +386,7 @@ export function createMacAssist(
 			if (background && (!selected || teach)) return false;
 			if (!teach && !systemPreferences.isTrustedAccessibilityClient(false))
 				return false;
+			if (!selected) useDisplay(wanted);
 			const sources = await desktopCapturer
 				.getSources({
 					types: selected ? ["window"] : ["screen"],
@@ -814,6 +835,17 @@ export function createMacAssist(
 						!before.rect.height))
 			)
 				return { message: "Keep the shared window visible and try again." };
+			// The window can be on any display, and be moved between them.
+			if (selected) {
+				const { x, y, width, height } = before.rect;
+				display = screen.getDisplayMatching({
+					x: Math.round(x),
+					y: Math.round(y),
+					width: Math.round(width),
+					height: Math.round(height),
+				});
+				area = display.workArea;
+			}
 			// Words and keys would go to a window that nobody can see here.
 			if (
 				!selected &&
@@ -896,6 +928,16 @@ export function createMacAssist(
 				: next.action;
 			if (!action)
 				return { message: "The action is outside the shared window." };
+			if (
+				!selected &&
+				["press", "type"].includes(action.action) &&
+				before.rect.width &&
+				!overlaps(before.rect, display.bounds)
+			)
+				return {
+					message:
+						"The window in front is on another display. Click into one on the shared display first.",
+				};
 			const {
 				pid,
 				name,
@@ -1045,6 +1087,8 @@ export function createMacAssist(
 					background && next.action.action === "type"
 						? [{ x: next.action.x, y: next.action.y }]
 						: actionPlaces(next.action),
+				// The person may well click in the menu bar, so that one counts.
+				own: selected ? [] : ownAreas().slice(1),
 			};
 		});
 		// The page saw something else where this action would click.
@@ -1128,9 +1172,12 @@ export function createMacAssist(
 				if (request.localCommand)
 					return "done: Requested " + request.localCommand + ".";
 				return "Action sent. Check the latest screen before continuing.";
-			} catch {
+			} catch (error) {
 				// The helper refuses another control than the one that was checked.
-				if (place && !operation.aborted)
+				if (
+					!operation.aborted &&
+					(place || String(error).includes("Control changed"))
+				)
 					return "Moved. Check the latest screen.";
 				commands.failed();
 				return "Action failed. Check the active app and Accessibility permission.";
@@ -1148,6 +1195,8 @@ export function createMacAssist(
 				routine: boolean;
 				teach: boolean;
 				speak: boolean;
+				/** Missing: the main one. */
+				display?: number;
 				hide: HiddenKey[];
 			};
 			if (
@@ -1176,6 +1225,7 @@ export function createMacAssist(
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
 					speak: config.speak,
+					display: config.display ?? "main",
 					hide: [...hiding].filter(([key]) => key.startsWith("app:")),
 					routine: job ? autoRoutine : config.routine,
 				}),
@@ -1270,7 +1320,26 @@ export function createMacAssist(
 			autoRoutine = saved?.routine === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
 			const front = targetApp;
+			const displays = screen.getAllDisplays();
+			const main = screen.getPrimaryDisplay();
+			const work = front?.rect.width
+				? displays.find((one) => overlaps(front.rect, one.bounds, 0.5))
+				: undefined;
+			const wanted =
+				saved?.display === "main"
+					? main
+					: (displays.find((one) => one.id === saved?.display) ?? work ?? main);
 			return {
+				displays:
+					displays.length > 1
+						? displays.map((one, index) => ({
+								id: one.id === main.id ? undefined : one.id,
+								name:
+									(one.label || `Display ${index + 1}`) +
+									(one.id === main.id ? " (main)" : ""),
+								chosen: one.id === wanted.id,
+							}))
+						: [],
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
 				cloud: !!cloud,

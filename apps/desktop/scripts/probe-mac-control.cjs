@@ -197,6 +197,7 @@ async function check(
 					ticket: "stale",
 					description: "Choose a pear",
 					automatic: true,
+					own: [{ x: 480, y: 480, width: 40, height: 40 }],
 				};
 			}
 			return { message: "done: Checked" };

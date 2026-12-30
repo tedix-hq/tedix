@@ -126,6 +126,20 @@ export function describeAction(a: Action, front: string) {
 	}
 }
 type Rect = { x: number; y: number; width: number; height: number };
+/** Whether at least this part of the window is on the display. */
+export function overlaps(window: Rect, display: Rect, part = 0): boolean {
+	const width =
+		Math.min(window.x + window.width, display.x + display.width) -
+		Math.max(window.x, display.x);
+	const height =
+		Math.min(window.y + window.height, display.y + display.height) -
+		Math.max(window.y, display.y);
+	return (
+		width > 0 &&
+		height > 0 &&
+		width * height >= part * window.width * window.height
+	);
+}
 export function windowAction(
 	a: Action,
 	rect: Rect,
@@ -165,7 +179,11 @@ export function macInput(root: string) {
 				file,
 				args,
 				{ signal, timeout: 4000 },
-				(err, out) => (err ? reject(err) : resolve(out.trim())),
+				// The helper prints why it refused.
+				(err, out) =>
+					err
+						? reject(out.trim() ? Error(out.trim(), { cause: err }) : err)
+						: resolve(out.trim()),
 			);
 			child.stdin?.on("error", reject);
 			child.stdin?.end(input);

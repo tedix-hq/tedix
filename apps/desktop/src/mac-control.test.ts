@@ -3,7 +3,12 @@ import { macInput, screenPlanner } from "./mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, test } from "bun:test";
-import { parseAction, repeatsInput, windowAction } from "./mac-control";
+import {
+	overlaps,
+	parseAction,
+	repeatsInput,
+	windowAction,
+} from "./mac-control";
 
 test("reject actions outside the display and text that could submit a form or disguise a launch", () => {
 	const base = {
@@ -77,6 +82,21 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 			display,
 		),
 	).toBeUndefined();
+});
+
+test("maps a window on a display left of and above the main one", () => {
+	const main = { x: 0, y: 0, width: 1440, height: 900 };
+	const second = { x: -1024, y: -200, width: 1024, height: 768 };
+	const window = { x: -900, y: -100, width: 700, height: 500 };
+	const click = { action: "click" as const, x: 686, y: 706, x2: 0, y2: 0 };
+	expect(
+		windowAction({ ...click, text: "Beta" }, window, second),
+	).toMatchObject({ x: 590, y: 590 });
+	expect(overlaps(window, second, 0.5)).toBe(true);
+	expect(overlaps(window, main)).toBe(false);
+	// Only a small part of it hangs over.
+	expect(overlaps({ ...window, x: -600 }, main)).toBe(true);
+	expect(overlaps({ ...window, x: -600 }, main, 0.5)).toBe(false);
 });
 
 test("background requests cannot fall back to global input without a window or for keyboard actions", async () => {

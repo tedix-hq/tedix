@@ -277,7 +277,12 @@ func identity(_ request: Request) -> String {
     }
     var element: AXUIElement?
     if keyboard {
-        if let obj = read(root, kAXFocusedUIElementAttribute), CFGetTypeID(obj) == AXUIElementGetTypeID() { element = (obj as! AXUIElement) }
+        // An Electron app needs about 2.5 seconds after it was asked, once.
+        let wakes = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        for attempt in 0..<(wakes ? 30 : 1) where element == nil {
+            if attempt > 0 { usleep(100_000) }
+            if let obj = read(root, kAXFocusedUIElementAttribute), CFGetTypeID(obj) == AXUIElementGetTypeID() { element = (obj as! AXUIElement) }
+        }
     } else {
         let bounds = CGDisplayBounds(request.display)
         AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + request.x * bounds.width/1000), Float(bounds.minY + request.y * bounds.height/1000), &element)
@@ -305,6 +310,16 @@ func identity(_ request: Request) -> String {
     }
     return Data(SHA256.hash(data: Data(parts.joined(separator:"\u{1f}").utf8))).base64EncodedString()
 }
+/// Apps built on Chromium describe their controls only some time after someone
+/// asked. Ask before the model plans, so that most of it is over by then.
+func wake(_ pid: Int32, _ frame: CGRect?) {
+    let root = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(root, 0.1)
+    AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    guard let frame = frame else { return }
+    var hit: AXUIElement?
+    AXUIElementCopyElementAtPosition(root, Float(frame.midX), Float(frame.midY), &hit)
+}
 guard let app = NSWorkspace.shared.frontmostApplication,
       app.bundleIdentifier != "com.apple.loginwindow",
       let session = CGSessionCopyCurrentDictionary() as? [String:Any],
@@ -327,6 +342,7 @@ if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLi
     print(id)
     print(owner.bundleIdentifier ?? "-")
     print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
+    wake(pid, frame)
     exit(0)
 }
 if CommandLine.arguments.last == "front" {
@@ -338,10 +354,11 @@ if CommandLine.arguments.last == "front" {
     if let frame = rect(id) {
         print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
     }
+    wake(app.processIdentifier, rect(id))
     exit(0)
 }
 guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
-      r.display == CGMainDisplayID(), AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
+      CGDisplayIsActive(r.display) != 0, AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
 // Let an in-flight key or button release finish when the session stops.
 var cancelled: sig_atomic_t = 0
 signal(SIGTERM) { _ in cancelled = 1 }

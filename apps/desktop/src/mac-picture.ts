@@ -119,6 +119,22 @@ function around(canvas: HTMLCanvasElement, { x, y }: Place): Glance {
 	return grey(canvas, place, width, height);
 }
 
+/** Puts these parts of an earlier picture back, in thousandths. */
+export function keepParts(
+	now: HTMLCanvasElement,
+	before: HTMLCanvasElement,
+	parts: (Place & { width: number; height: number })[],
+) {
+	const context = now.getContext("2d")!;
+	for (const part of parts) {
+		const x = Math.floor((part.x / 1000) * now.width);
+		const y = Math.floor((part.y / 1000) * now.height);
+		const width = Math.ceil((part.width / 1000) * now.width) + 1;
+		const height = Math.ceil((part.height / 1000) * now.height) + 1;
+		context.drawImage(before, x, y, width, height, x, y, width, height);
+	}
+}
+
 export type PlaceState =
 	/** Go on. */
 	| "same"

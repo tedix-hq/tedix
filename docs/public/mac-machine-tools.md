@@ -101,10 +101,13 @@ app.
 
 Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
 Choose **Start voice** or type a task. **Settings** saves your model, Azure
-resource and teaching preference on this Mac. Sharing defaults to the main
-display. To limit sharing this session, open **Settings**, choose a window
-from the list and select **Done**. Keep it visible. Stop ends sharing.
-Mute leaves video on.
+resource and teaching preference on this Mac. Stop ends sharing. Mute leaves
+video on.
+
+Control Mac shares one display. With several, it takes the one your front window
+is on, and **Settings** lets you choose another, which it remembers. It moves to
+the display it shares. To share less, choose a window from the same list for this
+session and select **Done**. Keep that window visible, on any display.
 
 To share the display but not everything on it, open **Settings** and choose an
 app or a window under **Keep out of the picture**. Its place is black in every

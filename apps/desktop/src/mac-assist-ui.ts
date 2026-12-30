@@ -9,7 +9,13 @@ import {
 import { screenQuestion, suggestQuestion } from "./mac-suggest";
 import { earlyCommands, macCommand } from "./mac-commands";
 import { listenLocally } from "./mac-audio";
-import { glance, type Glance, macGuard, type Place } from "./mac-picture";
+import {
+	glance,
+	type Glance,
+	keepParts,
+	macGuard,
+	type Place,
+} from "./mac-picture";
 import { follow, type Follow } from "./mac-follow";
 import {
 	macWatch,
@@ -62,6 +68,8 @@ declare const macVoice: {
 				prepared?: boolean;
 				app?: string;
 				places?: Place[];
+				/** Where Control Mac itself is in the picture by now. */
+				own: Area[];
 		  }
 		| { message: string; follow?: Place }
 		| { guide: string; hide: Area[] }
@@ -92,6 +100,8 @@ declare const macVoice: {
 		speak: boolean;
 		/** Keys and names of what stays out of the picture. */
 		hidden?: [string, string][];
+		/** Empty with a single display. The main one has no id. */
+		displays?: { id?: number; name: string; chosen: boolean }[];
 		app?: string;
 	}>;
 	connect: (
@@ -349,6 +359,7 @@ save.onclick = async () => {
 				teach: teach.checked,
 				routine: routine.checked,
 				speak: aloud.checked,
+				display: sharedDisplay(),
 				hide: [...hide.keys()],
 			}))
 		) {
@@ -399,11 +410,19 @@ async function listHideable() {
 	for (const [key, name] of found) hidePicker.add(new Option(name, key));
 	showHidden();
 }
+/** Displays have values of their own, so that a window id is a window. */
+const DISPLAY = "display:";
+const sharedWindow = () =>
+	capture.value.startsWith(DISPLAY) ? "" : capture.value;
+const sharedDisplay = () =>
+	capture.value.startsWith(DISPLAY)
+		? Number(capture.value.slice(DISPLAY.length))
+		: undefined;
 function updateBackground() {
 	// A single shared window shows nothing else anyway.
-	document.getElementById("hiding")!.hidden = !!capture.value;
+	document.getElementById("hiding")!.hidden = !!sharedWindow();
 	const available =
-		!!capture.value && capture.value !== "pick" && !teach.checked;
+		!!sharedWindow() && capture.value !== "pick" && !teach.checked;
 	background.parentElement!.hidden = !available;
 	if (!available) background.checked = false;
 	routine.disabled = teach.checked || background.checked;
@@ -420,7 +439,8 @@ capture.onchange = async () => {
 	capture.disabled = true;
 	try {
 		const options = await macVoice.windows();
-		capture.length = 1;
+		for (const option of [...capture.options])
+			if (option.value && !option.value.startsWith(DISPLAY)) option.remove();
 		for (const [id, title] of options) capture.add(new Option(title, id));
 		capture.add(new Option("Refresh window list…", "pick"));
 		capture.value = "pick";
@@ -683,7 +703,7 @@ async function watchFor(
 		glance: () =>
 			stopped || streams[0]?.getVideoTracks()[0]?.muted
 				? undefined
-				: glance(monitor, capture.value ? 0 : 0.035),
+				: glance(monitor, sharedWindow() ? 0 : 0.035),
 		picture: capturePicture,
 		look: (question, picture) => lookAt(question, picture),
 		show: (line) => {
@@ -1070,11 +1090,10 @@ async function execute(task: string, version: number, history: string[]) {
 					? { x: Math.round(aim.x), y: Math.round(aim.y) }
 					: undefined;
 			if (decision && current() && !moved) {
-				const place = guard.check(
-					canvas,
-					capturePicture(),
-					request.places ?? [],
-				);
+				const now = capturePicture();
+				// The ring around the target is not a change of the screen.
+				keepParts(now, canvas, request.own);
+				const place = guard.check(canvas, now, request.places ?? []);
 				if (place === "changed") {
 					await macVoice.drop(request.ticket);
 					history.push(
@@ -1276,7 +1295,8 @@ async function share(task?: string) {
 
 	try {
 		const shared = await macVoice.share({
-			windowId: capture.value,
+			windowId: sharedWindow(),
+			display: sharedDisplay(),
 			background: background.checked,
 			teach: teach.checked,
 			resource: resource.value.trim(),
@@ -1660,9 +1680,10 @@ async function access(request: boolean) {
 			? "Local voice"
 			: "Start voice"
 		: "Enable Accessibility";
-	const scope = capture.value
-		? capture.selectedOptions[0]?.text
-		: "main display";
+	const scope =
+		capture.value || capture.options[0]!.text !== "Main display"
+			? capture.selectedOptions[0]?.text
+			: "main display";
 	const destination = cloud
 		? "Tedix Cloud"
 		: model.value
@@ -1724,6 +1745,12 @@ void macVoice.options().then((options) => {
 	routine.checked = options.routine;
 	aloud.checked = options.speak;
 	hears = options.hears;
+	for (const { id, name, chosen } of options.displays ?? []) {
+		const option = id ? new Option(name, DISPLAY + id) : capture.options[0]!;
+		option.textContent = name;
+		if (id) capture.options[capture.length - 1]!.before(option);
+		if (chosen) option.selected = true;
+	}
 	for (const [key, name] of options.hidden ?? []) hide.set(key, name);
 	// The live voice of Tedix Cloud answers by itself.
 	document.getElementById("aloud")!.hidden = cloud;
