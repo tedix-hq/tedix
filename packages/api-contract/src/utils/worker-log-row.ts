@@ -144,6 +144,7 @@ export function workerLogRow(event: LogEvent, error?: WorkerError) {
 					cardType: source.cardType,
 					model: source.model,
 					promptChars: source.promptChars,
+					faceKey: source.faceKey,
 					fingerprint: source.fingerprint,
 					generationAttempt: source.generationAttempt,
 				}

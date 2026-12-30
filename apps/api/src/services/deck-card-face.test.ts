@@ -191,6 +191,31 @@ it("keeps a timeout's three-retry limit across manual retries and later provider
 	}
 });
 
+it("logs a repaired draft as recovered only after saving the usable face", async () => {
+	mocks.generate.mockImplementationOnce(async (_context, _source, reject) => {
+		reject("invalid_copy:vague_ask");
+		return copy;
+	});
+	const info = vi.spyOn(console, "info").mockImplementation(() => {});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		expect(await prepareDeckCardFace(context, card)).toEqual(copy);
+		expect(await prepareDeckCardFace(context, card)).toEqual(copy);
+		expect(info).toHaveBeenCalledExactlyOnceWith(
+			expect.any(String),
+			expect.objectContaining({
+				event: "decision_card_face.model_copy_recovered",
+				checks: ["invalid_copy:vague_ask"],
+				faceKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+			}),
+		);
+		expect(warn).not.toHaveBeenCalled();
+	} finally {
+		info.mockRestore();
+		warn.mockRestore();
+	}
+});
+
 it("renders a rejected decision face from its own fields, or the fallback face", async () => {
 	const decided: DeckCard = {
 		...card,

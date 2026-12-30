@@ -14,6 +14,7 @@ import {
 import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import { cardPresentationSourceFingerprint } from "./card-presentation-source";
 import { fallbackDeckCardFace } from "./deck-card-face-fallback";
+import { NEXT_STEP_BODY, nextStepCard } from "./decision-card-subject";
 import {
 	deckCardWritingSource,
 	faceKeepsSubject,
@@ -26,8 +27,14 @@ export function displayDeckCard(
 ): DeckCard {
 	// A card whose writing failed shows its fixed fallback face, never an empty one.
 	presentation ??= unavailable ? fallbackDeckCardFace(card) : null;
-	if (presentation?.version === 2)
-		presentation = decisionAnswerCopy(presentation, card.interaction?.request);
+	if (presentation?.version === 2) {
+		const step = nextStepCard(deckCardWritingSource(card));
+		const fixedEffect = step && presentation.body === NEXT_STEP_BODY[step];
+		presentation = decisionAnswerCopy(
+			presentation,
+			fixedEffect ? undefined : card.interaction?.request,
+		);
+	}
 	const rendered = presentation
 		? renderDecisionCardDates(
 				presentation,

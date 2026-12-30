@@ -1,6 +1,7 @@
 import { decisionAnswerCopy } from "@tedix/api-contract/utils/decision-answer-copy";
 import { laneHoldFace } from "@tedix/api-contract/utils/lane-hold-decision";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
+import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
 import type { BaseContext } from "../rpc/context";
 import { readDraftPreferences } from "./decision-learning";
 import {
@@ -11,6 +12,7 @@ import { validateDecisionCardDraft } from "./decision-card-draft";
 import {
 	buildDecisionCardContext,
 	buildDecisionCardModelPrompt,
+	copyRepairFeedback,
 	type DecisionCardRequest,
 } from "./decision-card-prompt";
 import { cardReaderPreferences } from "./decision-card-reader-preferences";
@@ -62,6 +64,8 @@ export async function generateDecisionCard(
 		requireStory?: boolean;
 		compactPrompt?: boolean;
 		skipRepair?: boolean;
+		// The deck passes the real response route separately from the writing source.
+		answerRequest?: Parameters<typeof decisionAnswerCopy>[1] | null;
 		onModelInput?: (input: DecisionCardModelInput) => void;
 	},
 ) {
@@ -153,18 +157,33 @@ export async function generateDecisionCard(
 				attempt > 0,
 			);
 			if (card) {
-				return {
-					...decisionAnswerCopy(
-						card,
-						request.kind === "handoff" ||
-							request.metadata.source === "work-run-block" ||
-							card.effectStatus === "unknown" ||
-							(request.kind === "question" &&
-								card.effectStatus === "known" &&
-								!request.metadata.decisionDeck)
+				const useWritingRequest =
+					request.kind === "handoff" ||
+					request.metadata.source === "work-run-block" ||
+					card.effectStatus === "unknown" ||
+					(request.kind === "question" &&
+						card.effectStatus === "known" &&
+						!request.metadata.decisionDeck);
+				const answerRequest =
+					options?.answerRequest === undefined
+						? useWritingRequest
 							? request
-							: undefined,
-					),
+							: undefined
+						: (options.answerRequest ?? undefined);
+				const face = decisionAnswerCopy(
+					card,
+					cardContext.nextStep ? undefined : answerRequest,
+				);
+				if (options?.requireStory && face !== card) {
+					const issues = checkDecisionCardCopy(face);
+					if (issues.length) {
+						onFailure?.(`invalid_copy:final_${issues.join(",")}`);
+						repair = copyRepairFeedback(face, issues);
+						continue;
+					}
+				}
+				return {
+					...face,
 					model: modelRef,
 					generatedAt: new Date().toISOString(),
 				};

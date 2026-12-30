@@ -326,7 +326,7 @@ export function validateDecisionCardDraft(
 		const fields = parsed.error.issues
 			.map((issue) =>
 				issue.code === "unrecognized_keys"
-					? `unknown_field:${issue.keys.join("|")}`
+					? "unknown_field"
 					: issue.path.join(".") || issue.code,
 			)
 			.join(",");

@@ -34,7 +34,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
-const FACE_WRITER_REVISION = 8;
+const FACE_WRITER_REVISION = 9;
 
 /** Per-person display projection in the existing personalization store, guarded against duplicate model work. */
 export async function prepareDeckCardFace(
@@ -194,7 +194,6 @@ export async function prepareDeckCardFace(
 		value: { fingerprint, attempts, timedOut, retryAt: Date.now() + 60000 },
 	});
 	if (!claim.ok) return null;
-	// A rejected draft the writer repairs on its second try is not a failure.
 	const rejections: string[] = [];
 	let modelInput: DecisionCardModelInput | undefined;
 	const generated = await generateDecisionCard(
@@ -211,6 +210,7 @@ export async function prepareDeckCardFace(
 			requireStory: true,
 			compactPrompt: true,
 			skipRepair: timedOut,
+			answerRequest: request ?? null,
 			onModelInput: (input) => {
 				modelInput = input;
 			},
@@ -226,26 +226,28 @@ export async function prepareDeckCardFace(
 	const presentation = written ?? deterministicDeckCardFace(card, source);
 	const fallback = presentation ? null : fallbackDeckCardFace(card, source);
 	const rejection = rejections.at(-1);
+	const logFields = async () => ({
+		checks: rejections,
+		cardType: source.metadata.decisionClass,
+		kind: card.kind,
+		faceKey: await sha256Hex(JSON.stringify(key)),
+		fingerprint,
+		generationAttempt: attempts,
+		...modelInput,
+	});
 	if (!written) {
-		const shown = presentation ?? fallback;
-		// Model, input size and retry metadata are safe to log without card copy.
+		const hasUsableCopy = Boolean(presentation ?? fallback);
 		console.warn(
-			shown
-				? "[decision-card-face] model copy rejected; deterministic face shown"
-				: "[decision-card-face] generation failed",
+			hasUsableCopy
+				? "[decision-card-face] model copy rejected; fallback available"
+				: "[decision-card-face] no usable copy",
 			{
-				event: shown
+				event: hasUsableCopy
 					? "decision_card_face.model_copy_rejected"
 					: "decision_card_face.generation_failed",
-				// The last rejection is the one the card ended on; count failures by it.
 				reason:
 					rejection ?? (generated ? "final_copy_check" : "no_draft_returned"),
-				checks: rejections,
-				cardType: source.metadata.decisionClass,
-				kind: card.kind,
-				fingerprint,
-				generationAttempt: attempts,
-				...modelInput,
+				...(await logFields()),
 			},
 		);
 	}
@@ -291,5 +293,13 @@ export async function prepareDeckCardFace(
 		expectedRevision: claim.row.revision,
 		value: toJsonRecord({ fingerprint, presentation }),
 	});
-	return saved.ok ? presentation : null;
+	if (!saved.ok) return null;
+	if (written && (rejections.length || (sameSource && stored.value.failed))) {
+		console.info("[decision-card-face] model copy recovered", {
+			event: "decision_card_face.model_copy_recovered",
+			reason: rejection ?? "previous_generation_rejected",
+			...(await logFields()),
+		});
+	}
+	return presentation;
 }

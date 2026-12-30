@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
 const mocks = vi.hoisted(() => ({
 	preferences: vi.fn(),
 	model: vi.fn(),
@@ -235,6 +236,39 @@ it("keeps the affected person and actual click effect on a consent card", async 
 	expect(result?.story).toContain("This card gives no access.");
 	expect(result?.body).not.toContain("Grants access");
 });
+
+it.each(["known", "unknown"] as const)(
+	"checks the complete reply face after applying the %s answer effect",
+	async (effectStatus) => {
+		const source = { ...request, subject: "Review this MCP workflow" };
+		mocks.model.mockResolvedValue(
+			JSON.stringify({
+				...copy,
+				effectStatus,
+				whyMe: "You own the test account.",
+				recommendedIntent: "approve",
+			}),
+		);
+		const onFailure = vi.fn();
+		const face = await generateDecisionCard(context, source, onFailure, {
+			answerRequest: source,
+			compactPrompt: true,
+			requireStory: true,
+		});
+		expect(face).toMatchObject({
+			title: copy.title,
+			context: copy.context,
+			story: expect.stringContaining(
+				`${copy.context} Your answer goes to the requester.`,
+			),
+			whyMe: "You own the test account.",
+		});
+		expect(face?.story).not.toContain(copy.body);
+		expect(face?.recommendedIntent).toBeUndefined();
+		expect(checkDecisionCardCopy(face!)).toEqual([]);
+		expect(onFailure).not.toHaveBeenCalled();
+	},
+);
 
 it.each([
 	{
