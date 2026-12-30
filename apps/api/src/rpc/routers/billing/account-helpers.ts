@@ -8,11 +8,11 @@ import {
 import {
 	type CreditPoolSnapshot,
 	getCreditPoolSnapshot,
+	unspentCredits,
 } from "@tedix/db/queries/billing/credit-pool";
 import { getCreditSubjectUsedCredits } from "@tedix/db/queries/billing/credit-limits";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
-import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order";
 import { getStripe } from "../../../lib/stripe";
 import {
@@ -20,11 +20,10 @@ import {
 	resolveStripeEnvironment,
 } from "../../../lib/stripe-environment";
 import { type BaseContext } from "../../orpc";
-import {
-	billingOrganization,
-	readPendingCredits,
-	withPendingUse,
-} from "./shared";
+import { billingOrganization, readPendingCredits } from "./shared";
+
+/** A representative AI turn for billing guidance before an exact request exists. */
+export const NOMINAL_TURN_CREDITS = 50;
 
 export function unblockAction(
 	reason: CreditRefusalCode | null,
@@ -110,21 +109,11 @@ async function tooLowForReply(
 		)
 	)
 		return false;
-	const { payAsYouGo } = snapshot;
-	const now = withPendingUse(snapshot, pending);
 	const left =
-		now.remainingIncludedCredits +
-		now.topUpCredits +
-		(payAsYouGo.enabled && payAsYouGo.monthlyCapMicros !== null
-			? Math.max(
-					0,
-					Math.floor(
-						(payAsYouGo.monthlyCapMicros - now.spentMicros) /
-							CREDIT_VALUE_EUR_MICROS,
-					),
-				)
-			: 0);
-	return left <= 0 || (pending.replyCredits ?? 0) > left;
+		unspentCredits(snapshot) - pending.aiCredits - pending.toolRunCredits;
+	// The next prompt and model are unknown. Warn if a typical turn or a
+	// repeat of the last reply might not fit; the actual request decides.
+	return left < Math.max(NOMINAL_TURN_CREDITS, pending.replyCredits ?? 0);
 }
 
 type CreditSubject = { kind: "tedi" | "member"; key: string };

@@ -698,6 +698,7 @@ import {
 				</section>
 				<main class="tedix-thread" aria-live="polite">${homeMarkup()}</main>
 				<footer class="tedix-composer-wrap">
+					<slot name="composer-notice"></slot>
 				<div class="tedix-context"><span class="tedix-page-chip" title="${t("page_chip_can_see")}" hidden><span class="tedix-status-dot" aria-hidden="true"></span><span class="tedix-page-chip-text">${t("this_page")} <strong></strong></span><button class="tedix-page-chip-remove" type="button" aria-label="${t("remove_this_page")}" title="${t("remove_this_page")}">${icon(ICONS.close)}</button></span><button class="tedix-page-add" type="button" title="${t("page_chip_can_see")}" hidden>${icon(ICONS.plus)}<span>${t("add_this_page")}</span></button>${embeddedConnectionMarkup("idle", t)}</div>
 				<div class="tedix-session-recovery" role="alert" hidden><span></span><button class="tedix-session-retry" type="button">${t("retry")}</button></div>
 					<form class="tedix-form">

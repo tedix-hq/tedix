@@ -671,7 +671,7 @@ describe("own-organization billing authorization", () => {
 			tediCap: null,
 			tediUsedCredits: 0,
 			remainingIncludedCredits: 0,
-			topUpCredits: 1,
+			topUpCredits: 3,
 			usedCredits: 98_765,
 			breakdown: { ai: 98_765, toolRuns: 0, services: 0 },
 			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
@@ -680,7 +680,7 @@ describe("own-organization billing authorization", () => {
 			aiCredits: 0,
 			toolRunCredits: 0,
 			setAsideCredits: 0,
-			replyCredits: 6,
+			replyCredits: null,
 		}));
 		creditStorage.getOrganizationRunnerPolicy.mockResolvedValue(undefined);
 		const ctx = context(["os:read"], true);

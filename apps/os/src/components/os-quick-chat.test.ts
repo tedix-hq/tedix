@@ -81,7 +81,8 @@ describe("OsQuickChat mount", () => {
 		api.handlers = {
 			"userSettings.getContext": () => ({
 				organization: { id: org, slug: "acme", name: "Acme" },
-				authority: { permissions: ["os:run"] },
+				authority: { permissions: ["os:run", "billing:manage"], role: "owner" },
+				panelAccess: { myCredits: true },
 			}),
 			"organizations.get": () => ({
 				name: "Acme",
@@ -147,6 +148,31 @@ describe("OsQuickChat mount", () => {
 		};
 		return { shutdown, script, unmount, options, listeners };
 	}
+
+	it("offers the trial owner's credit links when the composer opens before any turn", async () => {
+		const { listeners } = await mount();
+		api.handlers["billing.getMyCredits"] = () => ({
+			accountStatus: "trial",
+			organizationTooLow: true,
+		});
+		const widget = document.createElement("div");
+		widget.dataset.tedixWidget = "acme";
+		document.body.append(widget);
+		try {
+			await act(async () => listeners.get("opened")!({}));
+			await vi.waitFor(() => {
+				const links = widget.querySelectorAll('[slot="composer-notice"] a');
+				expect(Array.from(links, (link) => link.textContent)).toEqual([
+					"Buy credits",
+					"Compare plans",
+					"Use your own AI",
+				]);
+			});
+		} finally {
+			await act(async () => listeners.get("closed")!({}));
+			widget.remove();
+		}
+	});
 
 	it("mints an OS-authenticated embedded session for the configured tedi", async () => {
 		const { options } = await mount();

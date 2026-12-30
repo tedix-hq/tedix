@@ -5,6 +5,8 @@ import type {
 	PortableToolCaller,
 } from "@tedix/webmcp-core/portable-profile";
 import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CreditsLowNotice } from "./credits-low-notice";
 import { osApi } from "@/lib/api";
 import { reportOsIssue } from "@/lib/error-reporting/install";
 import { OsIdentityContext } from "@/lib/os-identity-context";
@@ -204,6 +206,7 @@ export function OsQuickChat() {
 function OsQuickChatWidget() {
 	const identity = useOsIdentity();
 	const queryClient = useQueryClient();
+	const [openHost, setOpenHost] = useState<HTMLElement | null>(null);
 	// Read at session time: re-running the effect when identity resolves tore
 	// the widget down mid-load and stranded its launcher in "loading".
 	const identityRef = useRef(identity);
@@ -330,10 +333,14 @@ function OsQuickChatWidget() {
 					}),
 					window.Tedix.on("opened", () => {
 						recordLifecycle({ event: "opened" });
+						setOpenHost(
+							document.querySelector<HTMLElement>("[data-tedix-widget]"),
+						);
 						preloadQuickChatHome();
 						void getQuickChatTediCandidates().catch(() => {});
 					}),
 					window.Tedix.on("closed", () => {
+						setOpenHost(null);
 						recordLifecycle({ event: "closed" });
 					}),
 					...(
@@ -493,5 +500,13 @@ function OsQuickChatWidget() {
 		};
 	}, [queryClient, wanted]);
 
-	return null;
+	return (
+		openHost &&
+		createPortal(
+			<div slot="composer-notice">
+				<CreditsLowNotice />
+			</div>,
+			openHost,
+		)
+	);
 }

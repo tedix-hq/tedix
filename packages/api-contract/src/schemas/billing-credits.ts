@@ -180,7 +180,7 @@ export const CreditAllowanceSchema = z.object({
 		.boolean()
 		.optional()
 		.describe(
-			"True when the organization's Tedix credits are used up or fewer than the latest chat reply needed to start, so a new reply may not start. False when it has its own API key or Tedix credits are off.",
+			"True when the organization's Tedix credits may not cover a typical turn or the latest reply's needs. False when it has its own API key or Tedix credits are off.",
 		),
 });
 export type CreditAllowance = z.infer<typeof CreditAllowanceSchema>;

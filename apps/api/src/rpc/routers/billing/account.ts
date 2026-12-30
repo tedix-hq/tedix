@@ -35,6 +35,7 @@ import { getRequestOrganizationMembership } from "../../org-membership";
 import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
 import {
 	getStripeBillingCustomer,
+	NOMINAL_TURN_CREDITS,
 	readCreditAllowance,
 	readMyCredits,
 	unblockAction,
@@ -46,13 +47,6 @@ import {
 	requireCreditPool,
 	billingOrganization,
 } from "./shared";
-
-/**
- * Credits a typical AI turn needs. The overview answers "could a turn run
- * right now?", not whether one exact request fits, so it asks about one
- * representative call (EUR 0.50 of credits).
- */
-const NOMINAL_TURN_CREDITS = 50;
 
 export const listTopUpPurchasesContract = os.listTopUpPurchases
 	.use(withAuth)

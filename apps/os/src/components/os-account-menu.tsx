@@ -26,7 +26,8 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { Meter } from "@/components/kumo/meter";
-import { allowanceUsage } from "@/lib/billing-credits";
+import { allowanceUsage, availableCredits } from "@/lib/billing-credits";
+import { formatCredits } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
@@ -171,16 +172,16 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 									}
 								>
 									{OS_COPY.navigation.usage}
-									{usage ? (
+									{usage && balance ? (
 										<span
 											className="ml-auto w-32 shrink-0"
 											data-credit-percent={usage.percent}
 										>
 											<Meter
-												label={`${usage.label} used ${balance?.account.status === "trial" ? "in trial" : "this period"}`}
+												label={`${formatCredits(availableCredits(balance.credits))} left`}
 												showValue={false}
 												value={usage.percent}
-												getAriaValueText={() => usage.label}
+												getAriaValueText={() => `${usage.label} used`}
 												className="gap-1 tabular-nums [&>div:first-child]:justify-end"
 												trackClassName="h-1"
 											/>
