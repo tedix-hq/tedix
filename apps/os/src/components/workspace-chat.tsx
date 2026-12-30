@@ -3,7 +3,7 @@ import { useRefreshChatApprovals } from "@/lib/workspace-unread";
 import { ChatSetting } from "./chat-message-box";
 import { LocalFolderNote } from "@/components/local-folder";
 import { ChatTopbar } from "./chat-topbar";
-import { ChatDetails } from "./chat-details";
+import { ChatDetails, ChatDetailsSheet } from "./chat-details";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
 import {
@@ -399,6 +399,7 @@ export function WorkspaceChat({
 	) : null;
 	const [movingChat, setMovingChat] = useState(false);
 	const [sharingChat, setSharingChat] = useState(false);
+	const [detailsFor, setDetailsFor] = useState<string | null>(null);
 	const poppedChat = conversationId
 		? tediChatConversationId(workspaceId, conversationId)
 		: null;
@@ -598,6 +599,16 @@ export function WorkspaceChat({
 			</div>
 		);
 
+	const details = conversationId ? (
+		<Suspense fallback={null}>
+			<WorkspaceChatDetails
+				workspaceId={workspaceId}
+				conversationId={conversationId}
+				viewOnly={viewOnly}
+				turns={catchingUp ? [] : state.turns}
+			/>
+		</Suspense>
+	) : null;
 	return (
 		<WorkspaceChatDropZone
 			ref={chatPanel}
@@ -623,20 +634,22 @@ export function WorkspaceChat({
 						onMove={() => setMovingChat(true)}
 						running={running !== null}
 						onShare={viewOnly ? undefined : () => setSharingChat(true)}
+						onOpenDetails={
+							embedded || viewOnly
+								? undefined
+								: () => setDetailsFor(conversationId)
+						}
 					/>
 				</ChatTopbar>
 			)}
-			{embedded && conversationId ? (
-				<ChatDetails>
-					<Suspense fallback={null}>
-						<WorkspaceChatDetails
-							workspaceId={workspaceId}
-							conversationId={conversationId}
-							viewOnly={viewOnly}
-							turns={catchingUp ? [] : state.turns}
-						/>
-					</Suspense>
-				</ChatDetails>
+			{embedded && details ? <ChatDetails>{details}</ChatDetails> : null}
+			{!embedded && details ? (
+				<ChatDetailsSheet
+					open={detailsFor === conversationId}
+					onOpenChange={(open) => setDetailsFor(open ? conversationId : null)}
+				>
+					{details}
+				</ChatDetailsSheet>
 			) : null}
 			{currentConversation?.withoutMemory ? (
 				<div className="workspace-chat-notice pt-2">

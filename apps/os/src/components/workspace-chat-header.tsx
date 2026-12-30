@@ -5,6 +5,7 @@ import {
 	ArrowsLeftRight,
 	ChatCircleDots,
 	DownloadSimple,
+	Info,
 	ShareNetwork,
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect } from "react";
@@ -57,6 +58,7 @@ export function WorkspaceChatHeader({
 	onMove,
 	running,
 	onShare,
+	onOpenDetails,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
@@ -74,6 +76,8 @@ export function WorkspaceChatHeader({
 	running: boolean;
 	/** Absent where this chat cannot be shared with a guest. */
 	onShare?: () => void;
+	/** Absent where the chat page's own menu opens the details. */
+	onOpenDetails?: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const saveChat = useSaveWorkspaceChat();
@@ -104,6 +108,15 @@ export function WorkspaceChatHeader({
 	const phone = useMediaQuery("(max-width: 639px)");
 	const actions: ConversationAction[] = conversationId
 		? [
+				...(onOpenDetails
+					? [
+							{
+								label: "Chat details",
+								icon: <Info aria-hidden />,
+								onSelect: onOpenDetails,
+							},
+						]
+					: []),
 				...(onOpenSideChat
 					? [
 							{

@@ -12,6 +12,28 @@ import { Text } from "@/components/kumo/text";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
 
+/** A chat outside the Chat page; it has no side panel, so its details are a sheet. */
+export function ChatDetailsSheet({
+	open,
+	onOpenChange,
+	children,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	children: ReactNode;
+}) {
+	return (
+		<Sheet open={open} onOpenChange={onOpenChange}>
+			<SheetContent>
+				<SheetHeader>
+					<SheetTitle>Chat details</SheetTitle>
+				</SheetHeader>
+				<div className="grid gap-4 p-4">{children}</div>
+			</SheetContent>
+		</Sheet>
+	);
+}
+
 export function ChatDetails({ children }: { children: ReactNode }) {
 	const reading = useContext(ChatReadingContext);
 	const desktop = useMediaQuery(DETAILS_DESKTOP);
