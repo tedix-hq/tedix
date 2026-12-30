@@ -1034,7 +1034,7 @@ describe("chat goes on while changes wait for approval", () => {
 
 		// The person keeps chatting; a slow answer is still streaming.
 		await ws.scriptModel(waitingScope, [
-			{ text: "word ".repeat(40), tokensPerSecond: 40 },
+			{ text: "word ".repeat(40), tokensPerSecond: 8 },
 		]);
 		const chat = await sendUserTurn(
 			ws,
