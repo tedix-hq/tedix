@@ -1,0 +1,469 @@
+import { expect, mock, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Window } from "happy-dom";
+import { encode } from "jpeg-js";
+import type { SpeechEvent } from "./mac-listener";
+
+// Replay the real controller over fake transport, as in ThinkFlowLab/openSkydive
+// qa/replay/duplex_controller.mjs (Apache-2.0, 96055b6). Recheck the target before
+// dispatch, as in owainlewis/skyfall Controller.swift:104-111 (MIT, d934fa9).
+const root = fileURLToPath(new URL("..", import.meta.url));
+const bounds = { x: 0, y: 0, width: 800, height: 600 };
+const display = { id: 1, bounds, workArea: bounds };
+const noop = () => {};
+const handlers = new Map<string, (event: object, value: unknown) => unknown>();
+const mainEvents = new EventEmitter();
+const rendererEvents = new EventEmitter();
+let panel: FakeWindow;
+
+class FakeWindow extends EventEmitter {
+	private url = "";
+	private destroyed = false;
+	webContents = Object.assign(new EventEmitter(), {
+		mainFrame: {},
+		getURL: () => this.url,
+		isDestroyed: () => this.destroyed,
+		setWindowOpenHandler: noop,
+		send: (channel: string, ...args: unknown[]) =>
+			rendererEvents.emit(channel, {}, ...args),
+	});
+
+	constructor(private area: typeof bounds) {
+		super();
+	}
+
+	setVisibleOnAllWorkspaces = noop;
+	setAlwaysOnTop = noop;
+	setFocusable = noop;
+	setIgnoreMouseEvents = noop;
+	getBounds = () => this.area;
+	setBounds = (area: typeof bounds) => (this.area = area);
+	async loadFile(file: string) {
+		this.url = pathToFileURL(file).href;
+		panel = this;
+	}
+	async loadURL(url: string) {
+		this.url = url;
+	}
+	destroy() {
+		this.destroyed = true;
+		this.emit("closed");
+	}
+}
+
+const ipc = mock(async (channel: string, value?: unknown) => {
+	const handler = handlers.get(channel);
+	if (!handler) throw Error(`Missing IPC handler: ${channel}`);
+	return handler(
+		{ sender: panel.webContents, senderFrame: panel.webContents.mainFrame },
+		value,
+	);
+});
+mock.module("electron", () => ({
+	app: Object.assign(new EventEmitter(), {
+		getPath: () => "/synthetic-control-mac-profile",
+		getPreferredSystemLanguages: () => ["en-US"],
+	}),
+	BrowserWindow: FakeWindow,
+	desktopCapturer: {
+		getSources: async () => [{ id: "screen:1:0", display_id: "1" }],
+	},
+	globalShortcut: { register: noop },
+	powerMonitor: new EventEmitter(),
+	ipcMain: Object.assign(mainEvents, {
+		handle: (name: string, fn: (event: object, value: unknown) => unknown) =>
+			handlers.set(name, fn),
+		removeHandler: (name: string) => handlers.delete(name),
+	}),
+	ipcRenderer: Object.assign(rendererEvents, {
+		invoke: ipc,
+		send: (name: string) =>
+			mainEvents.emit(name, { sender: panel.webContents }),
+	}),
+	contextBridge: {
+		exposeInMainWorld: (name: string, value: unknown) =>
+			Object.defineProperty(globalThis, name, { configurable: true, value }),
+	},
+	screen: Object.assign(new EventEmitter(), {
+		getPrimaryDisplay: () => display,
+		getAllDisplays: () => [display],
+		getDisplayMatching: () => display,
+	}),
+	systemPreferences: {
+		isTrustedAccessibilityClient: () => true,
+		getMediaAccessStatus: () => "granted",
+	},
+	session: {
+		fromPartition: () => ({
+			setPermissionCheckHandler: noop,
+			setPermissionRequestHandler: noop,
+			setDisplayMediaRequestHandler: noop,
+		}),
+	},
+}));
+mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
+mock.module("./mac-installed-apps", () => ({
+	installedMacApps: async () => [],
+}));
+mock.module("./local-model-scan", () => ({
+	discoverLocalModels: async () => [
+		{ provider: "compatible", port: 8080, label: "Replay", ids: ["fixture"] },
+	],
+}));
+
+let frontWindow = 30;
+let recognizer: PassThrough;
+const inputs: { x: number; window: number; at: number }[] = [];
+mock.module("node:child_process", () => ({
+	spawn(file: string, [mode]: string[]) {
+		const child = Object.assign(new EventEmitter(), {
+			stdout: new PassThrough(),
+			stdin: new PassThrough(),
+			kill: () => child.emit("close", 0),
+		});
+		if (basename(file) === process.arch && file.includes("/mac-speech/")) {
+			if (mode === "listen") recognizer = child.stdout;
+			else if (mode === "check")
+				queueMicrotask(() => {
+					child.stdout.end('{"languages":{"en-US":"ready"}}\n');
+					child.emit("close", 0);
+				});
+			else throw Error(`Unexpected speech helper mode: ${mode}`);
+		} else if (file.includes("/mac-control/") && mode === "monitor") {
+			queueMicrotask(() => child.stdout.write("ready\n"));
+		} else throw Error(`Unexpected helper spawn: ${file} ${mode}`);
+		return child;
+	},
+	execFile(
+		file: string,
+		[mode]: string[],
+		{ signal }: { signal: AbortSignal },
+		reply: (error: null, result: string) => void,
+	) {
+		if (!file.includes("/mac-control/"))
+			throw Error(`Unexpected helper: ${file}`);
+		return {
+			stdin: {
+				on: noop,
+				end(data: string) {
+					if (mode === "front")
+						return reply(
+							null,
+							`42\nFixture\n${frontWindow}\ntest.fixture\n0,0,800,600`,
+						);
+					if (mode === "inspect") return reply(null, "fixture-control");
+					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
+					// Record every dispatch attempt, even if its signal is already aborted.
+					const { x } = JSON.parse(data) as { x: number };
+					inputs.push({ x, window: frontWindow, at: performance.now() });
+					signal.throwIfAborted();
+					reply(null, "Selected.");
+				},
+			},
+		};
+	},
+}));
+
+async function until(check: () => boolean, description: string) {
+	const deadline = performance.now() + 2500;
+	while (!check()) {
+		if (performance.now() >= deadline)
+			throw Error(`Waiting for ${description}`);
+		await Bun.sleep(5);
+	}
+}
+
+test("delayed speech drives Control Mac without sending input to a stale target", async () => {
+	const browser = new Window({
+		settings: { disableJavaScriptEvaluation: true },
+	});
+	browser.document.write(
+		await readFile(new URL("../mac-assist.html", import.meta.url), "utf8"),
+	);
+	const globals = new Map<PropertyKey, PropertyDescriptor | undefined>();
+	function replace(target: object, key: string, value: unknown) {
+		const previous = Object.getOwnPropertyDescriptor(target, key);
+		if (target === globalThis) globals.set(key, previous);
+		Object.defineProperty(target, key, { configurable: true, value });
+		return () => {
+			if (previous) Object.defineProperty(target, key, previous);
+			else Reflect.deleteProperty(target, key);
+		};
+	}
+	for (const key of ["document", "navigator", "location"] as const)
+		replace(globalThis, key, browser[key]);
+	replace(globalThis, "Option", function (text: string, value: string) {
+		const option = browser.document.createElement("option");
+		option.text = text;
+		option.value = value;
+		return option;
+	});
+	replace(globalThis, "window", browser);
+	replace(
+		globalThis,
+		"ResizeObserver",
+		class {
+			observe = noop;
+		},
+	);
+	replace(globalThis, "speechSynthesis", { cancel: noop });
+	globals.set(
+		"macVoice",
+		Object.getOwnPropertyDescriptor(globalThis, "macVoice"),
+	);
+	const restorePlatform = replace(process, "platform", "darwin");
+	const restoreVersion = replace(process, "getSystemVersion", () => "26.0.0");
+
+	const pixels = (width: number, height: number) =>
+		new Uint8ClampedArray(width * height * 4).fill(160);
+	const jpeg = encode({ width: 64, height: 48, data: pixels(64, 48) });
+	const frame = `data:image/jpeg;base64,${Buffer.from(jpeg.data).toString("base64")}`;
+	class SyntheticCanvas {
+		constructor(
+			public width: number,
+			public height: number,
+		) {}
+		getContext() {
+			return {
+				drawImage: noop,
+				getImageData: () => ({ data: pixels(this.width, this.height) }),
+			};
+		}
+	}
+	replace(globalThis, "OffscreenCanvas", SyntheticCanvas);
+	Object.assign(browser.HTMLCanvasElement.prototype, {
+		getContext: () => ({ drawImage: noop }),
+		toDataURL: () => frame,
+	});
+	const callbacks = new Map<number, VideoFrameRequestCallback>();
+	let callbackId = 0;
+	Object.defineProperties(browser.HTMLVideoElement.prototype, {
+		videoWidth: { value: 64 },
+		videoHeight: { value: 48 },
+		play: { value: async () => {} },
+		requestVideoFrameCallback: {
+			value: (fn: VideoFrameRequestCallback) => {
+				callbacks.set(++callbackId, fn);
+				return callbackId;
+			},
+		},
+		cancelVideoFrameCallback: { value: (id: number) => callbacks.delete(id) },
+	});
+	const tick = setInterval(() => {
+		const ready = [...callbacks.values()];
+		callbacks.clear();
+		const now = performance.now();
+		for (const callback of ready)
+			callback(now, {
+				captureTime: now,
+				presentationTime: now,
+			} as VideoFrameCallbackMetadata);
+	}, 16);
+	const track = Object.assign(new EventTarget(), { stop: noop });
+	Object.defineProperty(browser.navigator, "mediaDevices", {
+		value: {
+			getDisplayMedia: async () =>
+				Object.assign(new browser.MediaStream(), {
+					getTracks: () => [track],
+					getAudioTracks: () => [],
+				}),
+			getUserMedia: async () =>
+				Object.assign(new browser.MediaStream(), {
+					getTracks: () => [track],
+					getAudioTracks: () => [track],
+				}),
+		},
+	});
+	const processor = {
+		connect: noop,
+		disconnect: noop,
+		onaudioprocess: null as ((event: object) => void) | null,
+	};
+	replace(
+		globalThis,
+		"AudioContext",
+		class {
+			createMediaStreamSource = () => ({ connect: noop, disconnect: noop });
+			createScriptProcessor = () => processor;
+			resume = async () => {};
+			close = async () => {};
+		},
+	);
+	const audio = (level = 0) =>
+		processor.onaudioprocess?.({
+			inputBuffer: { getChannelData: () => new Float32Array(1024).fill(level) },
+		});
+	const say = async (...events: SpeechEvent[]) => {
+		for (const event of events) recognizer.write(JSON.stringify(event) + "\n");
+		audio(events.some((event) => event.type === "speech_started") ? 0.1 : 0);
+		await Bun.sleep(0);
+	};
+	const started = (utterance: number): SpeechEvent => ({
+		type: "speech_started",
+		utterance,
+	});
+	const words = (
+		type: "partial" | "final",
+		utterance: number,
+		text: string,
+	): SpeechEvent => ({ type, utterance, text, language: "en-US" });
+	const pear = "Choose the pear";
+	const apple = "Choose the apple";
+	const plum = "Choose the plum";
+	const peach = "Choose the peach";
+	const oldPlan = Promise.withResolvers<void>();
+	const stoppedPlan = Promise.withResolvers<void>();
+	const plans: { task: string; signal?: AbortSignal | null }[] = [];
+	const coordinates = new Map([
+		[pear, 250],
+		[apple, 750],
+		[plum, 500],
+		[peach, 600],
+	]);
+	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
+		const [prompt, picture] = JSON.parse(String(init?.body)).messages[1]
+			.content;
+		expect(picture.image_url.url).toBe(frame);
+		const { request, previousSteps } = JSON.parse(prompt.text) as {
+			request: string;
+			previousSteps: unknown[];
+		};
+		plans.push({ task: request, signal: init?.signal });
+		if (request === pear) await oldPlan.promise;
+		if (request === peach) await stoppedPlan.promise;
+		const step = previousSteps.some(
+			(entry) => typeof entry === "string" && entry.includes("\nSelected."),
+		)
+			? { action: "done", text: "The apple is selected." }
+			: {
+					action: "click",
+					x: coordinates.get(request),
+					y: 600,
+					x2: 0,
+					y2: 0,
+					text: "",
+					routineEdit: true,
+				};
+		return Response.json({
+			choices: [{ message: { content: JSON.stringify(step) } }],
+		});
+	});
+	const element = (id: string) =>
+		browser.document.querySelector<InstanceType<typeof browser.HTMLElement>>(
+			`#${id}`,
+		)!;
+	const calls = (name: string) =>
+		ipc.mock.calls.filter(([channel]) => channel === `mac-assist:${name}`)
+			.length;
+	try {
+		const { createMacAssist } = await import("./mac-assist");
+		const controller = createMacAssist(root);
+		controller.install();
+		controller.open();
+		await import("./mac-assist-preload");
+		await import("./mac-assist-ui");
+		await until(
+			() => !element("start").hasAttribute("disabled"),
+			"voice setup",
+		);
+		element("start").click();
+		await until(() => {
+			if (element("label").textContent === "Sharing stopped")
+				throw Error(element("status").textContent ?? "Sharing stopped");
+			return processor.onaudioprocess !== null;
+		}, "synthetic audio listener");
+		audio();
+
+		// The draft starts speculative planning; the first final enters planStep.
+		await say(started(1), words("partial", 1, pear));
+		await Bun.sleep(310);
+		audio();
+		await until(
+			() => plans.some(({ task }) => task === pear),
+			"pear draft plan",
+		);
+		expect(calls("planStep")).toBe(0);
+		await say(words("final", 1, pear));
+		await until(() => calls("planStep") === 1, "pear final in controller");
+		expect(inputs).toEqual([]);
+
+		// A correction replaces the in-flight plan. Deliver the old final again
+		// after the new onset, and return the old model response after cancellation.
+		await say(started(2), words("partial", 2, apple), words("final", 1, pear));
+		await until(() => plans[0]?.signal?.aborted === true, "old plan cancelled");
+		oldPlan.resolve();
+		expect(calls("planStep")).toBe(1);
+		expect(inputs).toEqual([]);
+		const speechEnd = performance.now();
+		await Bun.sleep(40);
+		await say(words("final", 2, apple), words("final", 2, apple));
+		await until(() => !element("review").hidden, "apple review");
+		expect(element("intent").textContent).toBe(apple);
+		element("allow").click();
+		element("allow").click();
+		await until(
+			() => element("caption").textContent === "The apple is selected.",
+			"apple completed",
+		);
+		expect(inputs).toMatchObject([{ window: 30, x: 750 }]);
+		const elapsed = inputs[0]!.at - speechEnd;
+		expect(elapsed).toBeGreaterThanOrEqual(0);
+		expect(calls("approve")).toBe(1);
+
+		// A window switch in the same process leaves the pixels unchanged. Only
+		// the controller's target recheck can reject the reviewed input.
+		await say(started(3));
+		await Bun.sleep(40);
+		await say(words("final", 3, plum));
+		await until(() => !element("review").hidden, "plum review");
+		frontWindow = 31;
+		element("allow").click();
+		await until(
+			() =>
+				element("caption").textContent?.startsWith("Target changed.") === true,
+			"focus rejection",
+		);
+		expect(inputs).toHaveLength(1);
+
+		// Stop after the draft, before the final is delivered. Both providers
+		// deliberately respond late, even though their session is over.
+		await say(started(4), words("partial", 4, peach));
+		await Bun.sleep(310);
+		audio();
+		await until(
+			() => plans.some(({ task }) => task === peach),
+			"peach draft plan",
+		);
+		const beforeStop = calls("planStep");
+		element("stop").click();
+		await until(
+			() => plans.at(-1)?.signal?.aborted === true,
+			"stop cancelled draft",
+		);
+		await say(words("final", 4, peach));
+		stoppedPlan.resolve();
+		await Bun.sleep(0);
+		expect(calls("planStep")).toBe(beforeStop);
+		expect(inputs).toHaveLength(1);
+		console.log(
+			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
+		);
+	} finally {
+		element("stop").click();
+		oldPlan.resolve();
+		stoppedPlan.resolve();
+		clearInterval(tick);
+		await browser.close();
+		restoreVersion();
+		restorePlatform();
+		for (const [key, descriptor] of globals) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	}
+}, 10000);
