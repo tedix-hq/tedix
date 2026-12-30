@@ -183,27 +183,6 @@ export function ComputersPage() {
 	return (
 		<TooltipProvider>
 			{refreshNotice}
-			<TableSection
-				title="Machines"
-				columns={["Computer", "CLI version", "Last report", "Write tools"]}
-				rows={machineReportGroups(reports).map(
-					({ id, name, cliVersion, latest, writeEnabled }) => ({
-						id,
-						cells: [
-							name,
-							cliVersion ?? "Not reported",
-							<time dateTime={latest.reportedAt}>
-								{absoluteTime(latest.reportedAt)}
-							</time>,
-							writeEnabled == null
-								? "Not reported"
-								: writeEnabled
-									? "On"
-									: "Off",
-						],
-					}),
-				)}
-			/>
 			<PageSection aria-labelledby="computers-headline">
 				<div className="grid gap-1">
 					<Text
@@ -255,6 +234,28 @@ export function ComputersPage() {
 					/>
 				))}
 			</PageSection>
+
+			<TableSection
+				title="Machines"
+				columns={["Computer", "CLI version", "Last report", "Write tools"]}
+				rows={machineReportGroups(reports).map(
+					({ id, name, cliVersion, latest, writeEnabled }) => ({
+						id,
+						cells: [
+							name,
+							cliVersion ?? "Not reported",
+							<time dateTime={latest.reportedAt}>
+								{absoluteTime(latest.reportedAt)}
+							</time>,
+							writeEnabled == null
+								? "Not reported"
+								: writeEnabled
+									? "On"
+									: "Off",
+						],
+					}),
+				)}
+			/>
 
 			<LinkedMacsSection now={now} />
 

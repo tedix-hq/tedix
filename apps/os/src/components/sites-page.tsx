@@ -12,6 +12,7 @@ import {
 	SiteHealthAlerts,
 	SiteHealthMenu,
 } from "@/components/site-reconciliation";
+import { StatusFilters } from "./status-filters";
 import { SitesTable } from "@/components/sites-table";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { getOsSurface } from "@/lib/os-surfaces";
@@ -34,6 +35,20 @@ export function SitesPage() {
 	const sites = useQuery(sitesQueryOptions());
 	const [createOpen, setCreateOpen] = useState(false);
 	const [siteSearch, setSiteSearch] = useState("");
+	const [status, setStatus] = useState("All");
+	const term = siteSearch.trim().toLowerCase();
+	const allSites = sites.data?.sites ?? [];
+	const matches = allSites.filter((site) =>
+		[site.name, site.url, site.customDomain].some((value) =>
+			value?.toLowerCase().includes(term),
+		),
+	);
+	const groups = new Map([
+		["Active", matches.filter((site) => site.status === "active")],
+		["Setting up", matches.filter((site) => site.status === "provisioning")],
+		["Archived", matches.filter((site) => site.status === "paused")],
+	]);
+	const visible = status === "All" ? matches : (groups.get(status) ?? []);
 
 	return (
 		<PageShell
@@ -57,13 +72,24 @@ export function SitesPage() {
 		>
 			<ListLayout
 				toolbar={
-					<SearchInput
-						aria-label="Search sites"
-						placeholder="Search by site or domain"
-						value={siteSearch}
-						onChange={(event) => setSiteSearch(event.target.value)}
-						containerClassName="w-full lg:w-72 lg:shrink-0"
-					/>
+					<>
+						{allSites.length > 0 && (
+							<StatusFilters
+								label="Site status"
+								value={status}
+								onChange={setStatus}
+								total={matches.length}
+								groups={groups}
+							/>
+						)}
+						<SearchInput
+							aria-label="Search sites"
+							placeholder="Search by site or domain"
+							value={siteSearch}
+							onChange={(event) => setSiteSearch(event.target.value)}
+							containerClassName="w-full lg:w-72 lg:shrink-0"
+						/>
+					</>
 				}
 			>
 				{__OS_FIXTURE_API__ ? (
@@ -112,8 +138,8 @@ export function SitesPage() {
 				) : null}
 				{!sites.isError || sites.data ? (
 					<SitesTable
-						sites={sites.data?.sites ?? []}
-						search={siteSearch}
+						sites={visible}
+						filtered={allSites.length > 0}
 						isLoading={sites.isPending}
 						emptyMessage={
 							__OS_FIXTURE_API__

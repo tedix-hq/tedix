@@ -1,3 +1,5 @@
+import { StatusFilters } from "./status-filters";
+import { useState } from "react";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import { TimeWithTooltip, plural } from "@/components/computers-badges";
 import { Badge } from "@/components/kumo/badge";
@@ -109,22 +111,17 @@ export function ComputerCard({
 	const routingBehind =
 		currentRoutingRevision !== undefined &&
 		routingRevisions.some((revision) => revision < currentRoutingRevision);
-	const counts = { working: 0, needsYou: 0, idle: 0, stopped: 0 };
-	for (const row of rows) {
-		const kind =
-			row.kind === "session" ? "busy" : runnerStatus(row.lane, now).kind;
-		if (kind === "busy" && !(row.kind === "lane" && row.unmatched))
-			counts.working++;
-		else if (kind === "needs_you") counts.needsYou++;
-		else if (kind === "idle") counts.idle++;
-		else if (kind === "stopped" || kind === "failed") counts.stopped++;
-	}
-	const summaryParts = [
-		counts.working > 0 ? `${counts.working} working` : null,
-		counts.needsYou > 0 ? `${counts.needsYou} waiting for you` : null,
-		counts.idle > 0 ? `${counts.idle} idle` : null,
-		counts.stopped > 0 ? `${counts.stopped} stopped` : null,
-	].filter(Boolean);
+	const [filter, setFilter] = useState("All");
+	const groups = Map.groupBy(rows, (row) =>
+		row.kind === "session"
+			? "Working"
+			: row.unmatched
+				? "Tool unknown"
+				: runnerStatus(row.lane, now).label,
+	);
+	const visible = groups.get(filter) ?? rows;
+	if (filter !== "All" && (groups.size < 2 || !groups.has(filter)))
+		setFilter("All");
 
 	return (
 		<LayerCard
@@ -143,11 +140,6 @@ export function ComputerCard({
 						>
 							{group.machineName}
 						</Text>
-						{summaryParts.length > 0 ? (
-							<Text role="caption" tone="secondary">
-								{summaryParts.join(" · ")}
-							</Text>
-						) : null}
 					</div>
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 						{group.cliVersion ? (
@@ -212,6 +204,19 @@ export function ComputerCard({
 						)}
 					</ul>
 				) : null}
+				{groups.size > 1 ? (
+					<StatusFilters
+						label={`Agent status on ${group.machineName}`}
+						total={rows.length}
+						groups={groups}
+						value={filter}
+						onChange={setFilter}
+					/>
+				) : rows.length ? (
+					<Text role="caption" tone="secondary">
+						{rows.length} {groups.keys().next().value}
+					</Text>
+				) : null}
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				<Table
@@ -229,7 +234,7 @@ export function ComputerCard({
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{rows.map((row) =>
+						{visible.map((row) =>
 							row.kind === "session" ? (
 								<SessionRow
 									key={row.key}

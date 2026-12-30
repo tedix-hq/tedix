@@ -11,14 +11,7 @@ import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 type SiteSummary = z.infer<typeof SiteSummarySchema>;
 
-function SiteIdentity({
-	site,
-	linkAddress = true,
-}: {
-	site: SiteSummary;
-	/** Phone rows show the address as text; their menu opens the site. */
-	linkAddress?: boolean;
-}) {
+function SiteIdentity({ site }: { site: SiteSummary }) {
 	const siteUrl = parseSiteUrl(site.url);
 	return (
 		<div className="flex min-w-0 items-start gap-3">
@@ -36,7 +29,7 @@ function SiteIdentity({
 					</Link>
 					{site.type === "docs" ? <Badge variant="outline">Docs</Badge> : null}
 				</div>
-				{siteUrl && linkAddress ? (
+				{siteUrl ? (
 					<Link
 						href={siteUrl.href}
 						target="_blank"
@@ -44,11 +37,11 @@ function SiteIdentity({
 						variant="record"
 						className="wrap-anywhere text-kumo-subtle type-tedix-control"
 					>
-						{siteUrl.host}
+						{siteUrl.host} <Link.ExternalIcon />
 					</Link>
 				) : (
 					<span className="wrap-anywhere text-kumo-subtle type-tedix-control">
-						{siteUrl?.host ?? site.url}
+						{site.url}
 					</span>
 				)}
 			</div>
@@ -115,31 +108,26 @@ const siteColumns: TableColumn<SiteSummary>[] = [
 
 export function SitesTable({
 	sites,
-	search,
+	filtered,
 	isLoading,
 	emptyMessage,
 }: {
 	sites: SiteSummary[];
-	search: string;
+	filtered: boolean;
 	isLoading: boolean;
 	emptyMessage: string;
 }) {
-	const searchTerm = search.trim().toLowerCase();
-	const filteredSites = sites.filter((site) =>
-		[site.name, site.url].some((value) =>
-			value.toLowerCase().includes(searchTerm),
-		),
-	);
-
 	return (
 		<DataTable
-			data={filteredSites}
+			data={sites}
 			columns={siteColumns}
 			rowKey="id"
 			scrollLabel="Sites"
 			isLoading={isLoading}
-			emptyTitle={sites.length ? "No matching sites" : "No sites yet"}
-			emptyMessage={sites.length ? "Try another name or domain." : emptyMessage}
+			emptyTitle={filtered ? "No matching sites" : "No sites yet"}
+			emptyMessage={
+				filtered ? "Try another name, domain or status." : emptyMessage
+			}
 			rowActions={siteRowActions}
 			rowActionsLabel={(site) => `More actions for ${site.name}`}
 			collectionItem={(site) => {
@@ -147,7 +135,7 @@ export function SitesTable({
 				return (
 					<li className="flex items-start gap-2 p-3">
 						<div className="grid min-w-0 flex-1 gap-2">
-							<SiteIdentity site={site} linkAddress={false} />
+							<SiteIdentity site={site} />
 							<div className="flex flex-wrap items-center gap-2 ps-8 type-tedix-caption text-kumo-subtle">
 								<SiteStatus site={site} />
 								<SiteLastChanged site={site} />
