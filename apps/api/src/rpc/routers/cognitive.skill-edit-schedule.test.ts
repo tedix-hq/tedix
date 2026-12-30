@@ -588,7 +588,13 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 		expect(
 			await workflow.run(
 				{ payload: dispatch.params },
-				{ do: (_name: string, _options: unknown, run: () => unknown) => run() },
+				{
+					// Cloudflare refuses a step whose retries have no delay.
+					do: (_name: string, options: unknown, run: () => unknown) => {
+						expect(options).toHaveProperty("retries.delay");
+						return run();
+					},
+				},
 				{ REASON: { ask } },
 			),
 		).toMatchObject({

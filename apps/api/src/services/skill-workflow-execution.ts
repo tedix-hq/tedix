@@ -38,7 +38,7 @@ export default {
 		return { status: "eligible", ...evidence };
 	},
 	async run(event, step, env) {
-		const summary = await step.do("Follow skill instructions", { retries: { limit: 0 }, timeout: "4 minutes" }, async () => {
+		const summary = await step.do("Follow skill instructions", { retries: { limit: 0, delay: "1 second" }, timeout: "4 minutes" }, async () => {
 			const params = event.payload ?? {};
 			const prompt = Object.keys(params).length
 				? instructions + "\\n\\nRun inputs (JSON data): " + JSON.stringify(params)
