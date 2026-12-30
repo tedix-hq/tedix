@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { ChoiceEffects } from "@/components/choice-effects";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -38,11 +38,13 @@ export function NeedsYouCard({
 	prioritize = false,
 	inlineHandIns = false,
 	inlineRuleApprovals = false,
+	beforeProposals,
 }: {
 	limit: number;
 	prioritize?: boolean;
 	inlineHandIns?: boolean;
 	inlineRuleApprovals?: boolean;
+	beforeProposals?: ReactElement;
 }) {
 	const list = useNeedsYouList();
 	const { ruleApprovals } = list;
@@ -108,10 +110,72 @@ export function NeedsYouCard({
 	}, []);
 	const failed = list.failed || list.partial;
 	const { total, more } = list;
-	const firstProposed = shown.find((row) => row.type === "proposed")?.key;
+	const firstProposed = shown.findIndex((row) => row.type === "proposed");
 	// One kind of request needs no pill on every row; the heading says it.
 	const mixed = new Set(shown.map((row) => row.type)).size > 1;
-	return (
+	const renderRows = (rows: typeof shown) => (
+		<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
+			{rows.map((row) => {
+				const { label, variant } = actions[row.type];
+				return (
+					<li key={row.key} className="min-w-0">
+						{!beforeProposals && row === shown[firstProposed] && (
+							<Text
+								as="h3"
+								role="caption"
+								tone="secondary"
+								className="px-4 pt-2.5"
+							>
+								Can wait · {formatCount(list.counts.proposed)} proposed
+							</Text>
+						)}
+						<Link
+							className="flex w-full min-w-0 items-center gap-3 rounded-none px-4 py-2.5"
+							href={row.href}
+							variant="collection"
+						>
+							<span className="grid min-w-0 flex-1 wrap-anywhere">
+								<Text as="span" role="control">
+									{sanitizeUntrustedText(row.title)}
+								</Text>
+								{row.type === "proposed" && row.proposalSummary && (
+									<Text
+										as="span"
+										role="caption"
+										tone="secondary"
+										className={prioritize ? "max-sm:line-clamp-2" : undefined}
+									>
+										{row.proposalSummary}
+									</Text>
+								)}
+								{row.detail && (
+									<Text as="span" role="caption" tone="secondary">
+										{sanitizeUntrustedText(row.detail)}
+									</Text>
+								)}
+							</span>
+							{(mixed || row.type === "approvals") && (
+								<Badge className="shrink-0" variant={variant}>
+									{label}
+								</Badge>
+							)}
+						</Link>
+					</li>
+				);
+			})}
+		</ul>
+	);
+	const split = beforeProposals && firstProposed !== -1;
+	const requestRows = split ? shown.slice(0, firstProposed) : shown;
+	const proposalLink = shown.length === 0 &&
+		list.counts.proposed > 0 &&
+		!total && (
+			<Text as="p" className="px-4 py-3" tone="secondary">
+				Open Work to review the waiting proposals.
+			</Text>
+		);
+	const loading = !settled && !failed;
+	const needsYou = (
 		<LayerCard data-needs-you="">
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
@@ -201,7 +265,7 @@ export function NeedsYouCard({
 						</Button>
 					</div>
 				)}
-				{!settled && !failed ? (
+				{loading ? (
 					<div
 						aria-busy="true"
 						aria-label="Loading requests"
@@ -209,63 +273,10 @@ export function NeedsYouCard({
 					>
 						<ListSkeleton rows={limit} rowClassName="h-9" />
 					</div>
-				) : shown.length > 0 ? (
-					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">
-						{shown.map((row) => {
-							const { label, variant } = actions[row.type];
-							return (
-								<li key={row.key} className="min-w-0">
-									{row.key === firstProposed && (
-										<Text
-											as="h3"
-											role="caption"
-											tone="secondary"
-											className="px-4 pt-2.5"
-										>
-											Can wait · {formatCount(list.counts.proposed)} proposed
-										</Text>
-									)}
-									<Link
-										className="flex w-full min-w-0 items-center gap-3 rounded-none px-4 py-2.5"
-										href={row.href}
-										variant="collection"
-									>
-										<span className="grid min-w-0 flex-1 wrap-anywhere">
-											<Text as="span" role="control">
-												{sanitizeUntrustedText(row.title)}
-											</Text>
-											{row.type === "proposed" && row.proposalSummary && (
-												<Text
-													as="span"
-													role="caption"
-													tone="secondary"
-													className={
-														prioritize ? "max-sm:line-clamp-2" : undefined
-													}
-												>
-													{row.proposalSummary}
-												</Text>
-											)}
-											{row.detail && (
-												<Text as="span" role="caption" tone="secondary">
-													{sanitizeUntrustedText(row.detail)}
-												</Text>
-											)}
-										</span>
-										{(mixed || row.type === "approvals") && (
-											<Badge className="shrink-0" variant={variant}>
-												{label}
-											</Badge>
-										)}
-									</Link>
-								</li>
-							);
-						})}
-					</ul>
-				) : list.counts.proposed > 0 && !total ? (
-					<Text as="p" className="px-4 py-3" tone="secondary">
-						Open Work to review the waiting proposals.
-					</Text>
+				) : requestRows.length > 0 ? (
+					renderRows(requestRows)
+				) : !beforeProposals && proposalLink ? (
+					proposalLink
 				) : handIns?.length || rules.length ? null : !failed && !more ? (
 					<Empty
 						appearance="inline"
@@ -280,5 +291,23 @@ export function NeedsYouCard({
 				) : null}
 			</LayerCardPrimary>
 		</LayerCard>
+	);
+	return (
+		<>
+			{needsYou}
+			{beforeProposals}
+			{beforeProposals && !loading && (split || proposalLink) && (
+				<LayerCard>
+					<LayerCardSecondary>
+						<Text as="h2" role="label" weight="semibold" tone="strong">
+							Can wait · {formatCount(list.counts.proposed)} proposed
+						</Text>
+					</LayerCardSecondary>
+					<LayerCardPrimary className="p-0">
+						{split ? renderRows(shown.slice(firstProposed)) : proposalLink}
+					</LayerCardPrimary>
+				</LayerCard>
+			)}
+		</>
 	);
 }

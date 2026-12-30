@@ -15,13 +15,17 @@ import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { runningWorkQueryOptions } from "@/lib/running-work";
 import { absoluteTime } from "@/lib/time";
 import { workHomeSearch } from "@/lib/work-home-search";
-import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
+import {
+	unreadListQueryOptions,
+	workspaceChatApprovalsQueryOptions,
+} from "@/lib/workspace-unread";
 import {
 	orgGraphHealthFor,
 	WORK_GRAPH_HEALTH,
 	WORK_ITEMS,
 } from "../../dev/local-fixtures/work";
 import { NeedsYouCard } from "./needs-you-card";
+import { UnreadPage } from "./unread-page";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkNeedsYouCount } from "./work-needs-you-count";
 import { WorkPage } from "./work-page";
@@ -336,6 +340,71 @@ it("lists a handed-in result once in Work and keeps the Inbox review actions", a
 		expect(host.textContent).toContain("Nothing needs you"),
 	);
 	expect(host.querySelector(`[href="/work/items/${item.id}"]`)).toBeNull();
+});
+
+it("puts unread document comments between Inbox review actions and waiting proposals", async () => {
+	access.role = "admin";
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const occurredAt = "2026-12-28T12:00:00Z";
+	const item = WORK_ITEMS[0]!;
+	const pagination = { total: 1, limit: 50, offset: 0, hasMore: false };
+	client.setQueryData(workItemsAwaitingMyApprovalQueryOptions().queryKey, {
+		data: [
+			{
+				...item,
+				executorType: "human",
+				handedInAt: occurredAt,
+				latestAttempt: null,
+			},
+		],
+		pagination,
+	});
+	client.setQueryData(workTriageQueryOptions().queryKey, {
+		data: [
+			{
+				...item,
+				id: "waiting-proposal",
+				disposition: "proposed",
+				projectId: null,
+				title: "Draft a proposal",
+			},
+		],
+		queues: [{ projectId: null, count: 1 }],
+		snoozed: 0,
+		pagination,
+	});
+	client.setQueryData(workspaceChatApprovalsQueryOptions().queryKey, {
+		chats: [],
+		partial: false,
+	});
+	client.setQueryData(unreadListQueryOptions().queryKey, {
+		total: 1,
+		groups: [
+			{
+				workspaceId: "workspace",
+				workspaceName: "Team workspace",
+				latestAt: occurredAt,
+				items: [
+					{
+						id: "comment",
+						kind: "file_comment",
+						byAgent: false,
+						actorId: "colleague",
+						outputId: "document",
+						title: "Launch notes",
+						occurredAt,
+					},
+				],
+			},
+		],
+	});
+	await render(<UnreadPage />);
+	await vi.waitFor(() => {
+		const text = host.textContent ?? "";
+		expect(text).toMatch(
+			/Finish task.*Unread notices.*Launch notes.*Can wait.*Draft a proposal/s,
+		);
+	});
 });
 
 it.each([

@@ -10,8 +10,12 @@ export function UnreadPage() {
 	return (
 		<PageShell title="Inbox" data-layout="list">
 			<InboxAccessRequests />
-			<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />
-			<UnreadNotices />
+			<NeedsYouCard
+				limit={10}
+				inlineHandIns
+				inlineRuleApprovals
+				beforeProposals={<UnreadNotices />}
+			/>
 		</PageShell>
 	);
 }
