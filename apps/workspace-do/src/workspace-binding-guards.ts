@@ -1,4 +1,7 @@
-import { WorkspaceTeamAccessSchema } from "@tedix/api-contract/schemas/workspace-team";
+import {
+	WorkspaceTeamAccessSchema,
+	WorkspaceTeamChangeSchema,
+} from "@tedix/api-contract/schemas/workspace-team";
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import {
 	BINDING_NAMES,
@@ -198,6 +201,12 @@ export function prepareBindingArguments(
 		return "error" in input
 			? { ok: false, error: input.error }
 			: { ok: true, args: [input.input] };
+	}
+	if (binding === "team" && method === "change") {
+		const request = WorkspaceTeamChangeSchema.safeParse(args[0]);
+		if (!request.success)
+			return { ok: false, error: callFailureText(request.error) };
+		return { ok: true, args: [request.data] };
 	}
 	if (binding === "team" && method === "changeAccess") {
 		const request = WorkspaceTeamAccessSchema.safeParse(args[0]);
