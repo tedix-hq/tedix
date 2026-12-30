@@ -1,0 +1,47 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c3385dec-e72e-4671-95f6-f2ecd4542380",
+	"prevIds": ["940642c5-a5b2-4444-bfe3-1b43ed1848ed"],
+	"footprints": [
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "identity_routing_cache_keys"],
+			"writes": [
+				"s|tbl|public.identity_routing_cache_keys",
+				"n|tbl|public.identity_routing_cache_keys",
+				"e|tbl|public.identity_routing_cache_keys",
+				"n|rel|public.identity_routing_cache_keys",
+				"n|type|public.identity_routing_cache_keys"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"identity_routing_cache_keys\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"identity_routing_cache_keys\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"identity_routing_cache_keys\",\"key\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"identity_routing_cache_keys\",\"expires_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_identity_routing_cache_keys_expiry\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"identity_routing_cache_keys\",\"identity_routing_cache_keys_pkey\"]"
+		}
+	]
+}
