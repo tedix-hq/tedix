@@ -1,4 +1,10 @@
-import { useEffect, useState } from "react";
+import {
+	Component,
+	type ComponentProps,
+	createRef,
+	useEffect,
+	useState,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import {
@@ -40,6 +46,97 @@ export function approvalSubject(approval: ChatApproval): string {
 type Decide = (approvalId: string, decision: ApprovalDecision) => void;
 type DecideAll = (approvalIds: string[], decision: ApprovalDecision) => void;
 
+type TrayCardProps = ComponentProps<typeof ChatCard> & {
+	onFocusComposer?: () => void;
+	hideWhenUnfocused?: boolean;
+};
+
+// Read focus before React removes a row or disables the active button. After
+// the DOM update both cases can look exactly like an unfocused document.
+class TrayCard extends Component<TrayCardProps> {
+	private card = createRef<HTMLElement>();
+	state = { focused: false };
+
+	getSnapshotBeforeUpdate() {
+		const active = document.activeElement;
+		if (!active || !this.card.current?.contains(active)) return null;
+		const rows = Array.from(
+			this.card.current.querySelectorAll<HTMLElement>("[data-tray-row]"),
+		);
+		const currentRow = active.closest("[data-tray-row]");
+		const index = Math.max(
+			0,
+			rows.findIndex((row) => row === currentRow),
+		);
+		const order = [...rows.slice(index), ...rows.slice(0, index).reverse()];
+		return { active, order };
+	}
+
+	componentDidUpdate(
+		_props: TrayCardProps,
+		_state: unknown,
+		snapshot: ReturnType<TrayCard["getSnapshotBeforeUpdate"]>,
+	) {
+		if (!snapshot) return;
+		const { active, order } = snapshot;
+		if (document.activeElement === active && !active.matches(":disabled"))
+			return;
+		if (
+			document.activeElement !== document.body &&
+			document.activeElement !== active
+		)
+			return;
+
+		const rows = Array.from(
+			this.card.current?.querySelectorAll<HTMLElement>("[data-tray-row]") ?? [],
+		);
+		const byId = new Map(rows.map((row) => [row.dataset.trayRow, row]));
+		// When a group becomes a single row (or vice versa), React replaces
+		// its top row. A group that stayed open should not preempt its children.
+		const replacedGroups = new Map(
+			rows
+				.filter((row) => row.dataset.trayTop && !order.includes(row))
+				.map((row) => [row.dataset.trayGroup, row]),
+		);
+		for (const old of order) {
+			const row =
+				byId.get(old.dataset.trayRow) ??
+				replacedGroups.get(old.dataset.trayGroup);
+			const subject = row?.querySelector<HTMLElement>(
+				".workspace-chat-tray-item",
+			);
+			if (subject) {
+				subject.focus();
+				return;
+			}
+		}
+		const target = this.card.current?.querySelector<HTMLElement>(
+			".workspace-chat-tray-item, [role=alert]",
+		);
+		if (target) target.focus();
+		else {
+			this.setState({ focused: false });
+			this.props.onFocusComposer?.();
+		}
+	}
+
+	render() {
+		const { onFocusComposer, hideWhenUnfocused, ...props } = this.props;
+		if (props.hidden || (hideWhenUnfocused && !this.state.focused)) return null;
+		return (
+			<ChatCard
+				{...props}
+				ref={this.card}
+				onFocusCapture={() => this.setState({ focused: true })}
+				onBlurCapture={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget))
+						this.setState({ focused: false });
+				}}
+			/>
+		);
+	}
+}
+
 /**
  * Everything the workspace is waiting on, above the composer and grouped by
  * what each request changes. The chat goes on while they wait. A request
@@ -56,6 +153,7 @@ export function ApprovalTray({
 	onDecideAll,
 	onDismissNotice,
 	onOpenConversation,
+	onFocusComposer,
 	tediNames = {},
 }: {
 	/** The workspace's waiting requests, oldest first. */
@@ -72,6 +170,7 @@ export function ApprovalTray({
 	onDismissNotice: () => void;
 	/** Opens the chat that raised a request. */
 	onOpenConversation?: (conversationId: string) => void;
+	onFocusComposer?: () => void;
 	/** Names of tedis, for who asked. */
 	tediNames?: Record<string, string>;
 }) {
@@ -116,13 +215,12 @@ export function ApprovalTray({
 		observer.observe(controls);
 		return () => observer.disconnect();
 	}, [single, controls]);
-	if (single && single === visible && !notice && !run && !sent.has(single))
-		return null;
 	const alert = notice ? (
 		<div
 			className="workspace-chat-tray-notice"
 			data-focus-ring="inset"
 			role="alert"
+			tabIndex={-1}
 		>
 			<Text as="span" role="caption" tone="error">
 				{approvalNoticeText(notice)}
@@ -134,16 +232,18 @@ export function ApprovalTray({
 	) : null;
 	// A run can empty the tray and still owe the person where it stopped.
 	if (approvals.length === 0)
-		return alert ? (
-			<ChatCard
+		return (
+			<TrayCard
+				hidden={!alert}
+				onFocusComposer={onFocusComposer}
 				aria-label="Waiting for you"
 				className="workspace-chat-tray"
 				data-testid="workspace-chat-tray"
 				title="Waiting for you"
 			>
 				{alert}
-			</ChatCard>
-		) : null;
+			</TrayCard>
+		);
 
 	const mark = (ids: readonly string[], decision: ApprovalDecision) =>
 		setSent((previous) => {
@@ -172,12 +272,19 @@ export function ApprovalTray({
 		(approval) => decisionOf(approval.approvalId) === undefined,
 	);
 
-	const row = (request: WaitingApproval, alone: boolean) => (
+	const row = (
+		request: WaitingApproval,
+		alone: boolean,
+		groupKey: string,
+		position: string,
+	) => (
 		<ApprovalTrayRow
 			key={request.approvalId}
 			request={request}
 			subject={approvalSubject(request)}
 			alone={alone}
+			groupKey={groupKey}
+			position={position}
 			here={request.conversationId === conversationId}
 			decision={decisionOf(request.approvalId)}
 			busy={busy}
@@ -190,16 +297,23 @@ export function ApprovalTray({
 		/>
 	);
 
-	const group = (item: ApprovalGroup) => {
+	const group = (item: ApprovalGroup, index: number) => {
 		const [only] = item.requests;
-		if (item.requests.length === 1 && only) return row(only, true);
+		const position = `${index + 1} of ${groups.length}`;
+		if (item.requests.length === 1 && only)
+			return row(only, true, item.key, position);
 		const open = openGroup === item.key;
 		const left = item.requests.filter(
 			(request) => decisionOf(request.approvalId) === undefined,
 		);
 		return (
 			<li className="workspace-chat-tray-group" key={item.key}>
-				<div className="workspace-chat-tray-row">
+				<div
+					className="workspace-chat-tray-row"
+					data-tray-group={item.key}
+					data-tray-row={`group:${item.key}`}
+					data-tray-top="true"
+				>
 					<Button
 						aria-expanded={open}
 						className="workspace-chat-tray-item"
@@ -212,7 +326,7 @@ export function ApprovalTray({
 							{item.title}
 						</Text>
 						<Text as="span" role="caption" tone="secondary">
-							{item.requests.length} requests
+							{position} · {item.requests.length} requests
 							{item.askedElsewhere ? " · Asked in another chat" : ""}
 						</Text>
 					</Button>
@@ -236,7 +350,14 @@ export function ApprovalTray({
 				</div>
 				{open ? (
 					<ul className="workspace-chat-tray-requests">
-						{item.requests.map((request) => row(request, false))}
+						{item.requests.map((request, i) =>
+							row(
+								request,
+								false,
+								item.key,
+								`${i + 1} of ${item.requests.length}`,
+							),
+						)}
 					</ul>
 				) : null}
 			</li>
@@ -244,7 +365,11 @@ export function ApprovalTray({
 	};
 
 	return (
-		<ChatCard
+		<TrayCard
+			onFocusComposer={onFocusComposer}
+			hideWhenUnfocused={Boolean(
+				single && single === visible && !notice && !run && !sent.has(single),
+			)}
 			aria-label={`Waiting for you: ${approvals.length}`}
 			attention
 			className="workspace-chat-tray"
@@ -286,6 +411,6 @@ export function ApprovalTray({
 		>
 			{alert}
 			<ul className="workspace-chat-tray-list">{groups.map(group)}</ul>
-		</ChatCard>
+		</TrayCard>
 	);
 }

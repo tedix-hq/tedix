@@ -71,6 +71,8 @@ export function ApprovalTrayRow({
 	request,
 	subject,
 	alone,
+	groupKey,
+	position,
 	here,
 	decision,
 	busy,
@@ -81,6 +83,8 @@ export function ApprovalTrayRow({
 	request: WaitingApproval;
 	subject: string;
 	alone: boolean;
+	groupKey: string;
+	position: string;
 	here: boolean;
 	decision: ApprovalDecision | undefined;
 	busy: boolean;
@@ -135,16 +139,19 @@ export function ApprovalTrayRow({
 					tediNames={tediNames}
 				/>
 			) : null}
-			{alone && !here ? (
-				<Text as="span" role="caption" tone="secondary">
-					{request.requester ? " · " : null}
-					Asked in another chat
-				</Text>
-			) : null}
+			<Text as="span" role="caption" tone="secondary">
+				{position}
+				{!here ? " · Asked in another chat" : ""}
+			</Text>
 		</>
 	);
 	return (
-		<li className="workspace-chat-tray-row">
+		<li
+			className="workspace-chat-tray-row"
+			data-tray-row={request.approvalId}
+			data-tray-group={groupKey}
+			data-tray-top={alone || undefined}
+		>
 			{here ? (
 				<Tooltip>
 					<TooltipTrigger
@@ -171,7 +178,9 @@ export function ApprovalTrayRow({
 					{text}
 				</Button>
 			) : (
-				<span className="workspace-chat-tray-item">{text}</span>
+				<span tabIndex={-1} className="workspace-chat-tray-item">
+					{text}
+				</span>
 			)}
 			<Button
 				aria-label={`${no} ${subject}`}

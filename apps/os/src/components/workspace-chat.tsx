@@ -888,6 +888,13 @@ export function WorkspaceChat({
 				<ApprovalTray
 					key={conversationId ?? "new"}
 					approvals={waiting}
+					onFocusComposer={() =>
+						chatPanel.current
+							?.querySelector<HTMLElement>(
+								"[data-workspace-chat-input]:not(:disabled):not([aria-disabled=true])",
+							)
+							?.focus()
+					}
 					// The object names a new chat before the pane's own id follows.
 					conversationId={state.conversationId ?? conversationId}
 					run={state.approvalRun}

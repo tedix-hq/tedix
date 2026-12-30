@@ -41,21 +41,24 @@ async function render(approvals: WaitingApproval[]) {
 	root = createRoot(host);
 	const onDecide = vi.fn<Props["onDecide"]>();
 	const onDecideAll = vi.fn<Props["onDecideAll"]>();
-	await act(async () =>
-		root.render(
-			<ApprovalTray
-				approvals={approvals}
-				conversationId="here"
-				run={null}
-				notice={null}
-				onDecide={onDecide}
-				onDecideAll={onDecideAll}
-				onDismissNotice={vi.fn()}
-				onOpenConversation={vi.fn()}
-			/>,
-		),
-	);
-	return { onDecide, onDecideAll };
+	const update = (waiting: WaitingApproval[], props: Partial<Props> = {}) =>
+		act(async () =>
+			root.render(
+				<ApprovalTray
+					approvals={waiting}
+					conversationId="here"
+					run={null}
+					notice={null}
+					onDecide={onDecide}
+					onDecideAll={onDecideAll}
+					onDismissNotice={vi.fn()}
+					onOpenConversation={vi.fn()}
+					{...props}
+				/>,
+			),
+		);
+	await update(approvals);
+	return { onDecide, onDecideAll, update };
 }
 
 const button = (name: string) =>
@@ -64,6 +67,39 @@ const button = (name: string) =>
 	);
 
 describe("ApprovalTray", () => {
+	it("keeps the next subject focused when the middle request disappears", async () => {
+		const requests = ["Budget", "Forecast", "Plan"].map((title) =>
+			proposal(title, "Creating a new output", title),
+		);
+		const { update, onDecide, onDecideAll } = await render(requests);
+		await act(() => button("Approve creating Forecast")!.focus());
+		await update(
+			requests.filter((request) => request.approvalId !== "Forecast"),
+		);
+		expect(document.activeElement?.getAttribute("href")).toBe("#approval-Plan");
+		expect(onDecide).not.toHaveBeenCalled();
+		expect(onDecideAll).not.toHaveBeenCalled();
+	});
+
+	it("only returns to the composer when the emptying tray owned focus", async () => {
+		const requests = [proposal("a1", "Creating an output", "Plan")];
+		const { update } = await render(requests);
+		const composer = document.createElement("textarea");
+		host.append(composer);
+		composer.value = "unfinished message";
+		const onFocusComposer = vi.fn(() => composer.focus());
+		composer.focus();
+		await update([], { onFocusComposer });
+		await update(requests, { onFocusComposer });
+		expect(document.activeElement).toBe(composer);
+		expect(onFocusComposer).not.toHaveBeenCalled();
+		await act(() => button("Deny creating Plan")!.focus());
+		await update([], { onFocusComposer });
+		expect(onFocusComposer).toHaveBeenCalledOnce();
+		expect(document.activeElement).toBe(composer);
+		expect(composer.value).toBe("unfinished message");
+	});
+
 	it("approves everything still open with Approve all, oldest first", async () => {
 		const { onDecideAll, onDecide } = await render([
 			proposal("a1", "Creating a new output", "Budget"),
