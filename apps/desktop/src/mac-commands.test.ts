@@ -59,6 +59,18 @@ describe("short spoken Mac commands", () => {
 			]),
 		).toBeUndefined();
 		expect(requestedWindow("click on the R2 window and run")).toBeUndefined();
+		// A window and a task in one sentence are the model's.
+		for (const words of [
+			"Switch to Notes and write a shopping list",
+			"Bring up Safari and search for trains",
+			"Focus Notes then paste",
+			"Switch to the R2 window and run",
+			"Switch to Notes. Write hello.",
+		]) {
+			expect(requestedWindow(words)).toBeUndefined();
+			expect(pendingMacCommand(words)).toBe(false);
+		}
+		expect(requestedWindow("Bring up Safari.")).toBe("safari");
 	});
 	test("browser navigation uses only the current browser and a complete request", () => {
 		for (const [words, keys] of [
@@ -158,6 +170,14 @@ describe("short spoken Mac commands", () => {
 			"more",
 		);
 		expect(display.starts(3, "Open a new tab")).toBe(false);
+		// The shorter name waits for the whole sentence, the longer starts.
+		const pair = earlyCommands(() => ["Notion", "Notion Calendar", "Notes"]);
+		expect(pair.starts(1, "Open Notion")).toBe(false);
+		expect(pair.starts(1, "Open Notion Calendar")).toBe(true);
+		expect(pair.whole(1, "Open Notion Calendar.")).toBe("done");
+		expect(pair.starts(2, "Open Notion")).toBe(false);
+		expect(pair.whole(2, "Open Notion.")).toBe("nothing_yet");
+		expect(pair.starts(3, "Open Notes")).toBe(true);
 	});
 
 	test("what this Mac or the live session did is not done again by the other", () => {

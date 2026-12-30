@@ -211,7 +211,9 @@ export function requestedWindow(text: string) {
 		/^(?:switch to|focus|bring up) (?:the )?([\p{L}\p{N} .()-]+)$/u.exec(
 			said,
 		)?.[1];
-	if (!app) return;
+	// "Switch to Notes and write a list" names a window and a task. The
+	// model gets all of it.
+	if (!app || /(?:^| )(?:and|then|und|dann) |\. /.test(app)) return;
 	return (Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app)
 		.toLowerCase()
 		.replace(/^([a-z]) (\d)/, "$1$2");
@@ -290,9 +292,14 @@ export function earlyCommands(
 		)
 			return "focus " + wanted;
 		const command = macCommand(text, { apps: installed });
-		return command?.type === "action" && command.action.action !== "press"
-			? command.name
-			: undefined;
+		if (command?.type !== "action" || command.action.action === "press")
+			return undefined;
+		// "Open Notion" may still become "Open Notion Calendar".
+		const longer = command.action.text.toLowerCase() + " ";
+		return command.action.action === "open_app" &&
+			installed.some((app) => app.toLowerCase().startsWith(longer))
+			? undefined
+			: command.name;
 	};
 	return {
 		/** True once for a sentence: carry out these words now. */
