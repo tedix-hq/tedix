@@ -79,10 +79,12 @@ export function buildChatActions(
 					throw new CallNotApplied("Give the arguments as one object");
 				const name = nameOf(method);
 				await deps.chatAction.check(name);
-				if (
-					chatActionGate(binding, method) !== "ask" &&
-					name !== "sharing.addPerson"
-				)
+				const gate = chatActionGate(binding, method);
+				if (gate !== "read" && Object.keys(input).length === 0)
+					throw new CallNotApplied(
+						`Missing arguments for ${name}. Check the method's required fields before requesting approval.`,
+					);
+				if (gate !== "ask" && name !== "sharing.addPerson")
 					return gated[method]!(input);
 				const title = await deps.chatAction.describe(name, input);
 				try {

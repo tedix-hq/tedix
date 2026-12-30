@@ -90,10 +90,15 @@ export async function useWorkspaceMachine(
 	input: unknown,
 ): Promise<WorkspaceMachineResult> {
 	const parsed = WorkspaceMachineInputSchema.safeParse(input);
-	if (!parsed.success)
+	if (!parsed.success) {
+		if (parsed.error.issues.some((issue) => issue.path[0] === "callId"))
+			return refused(
+				"Use the call ID returned when the machine request was queued.",
+			);
 		return refused(
 			"The machine request is invalid: name a machine, one of the machine tools and that tool's input.",
 		);
+	}
 	const request = parsed.data;
 	const orgId = request.organizationId;
 	const deps = { db: coreDb(env), env };

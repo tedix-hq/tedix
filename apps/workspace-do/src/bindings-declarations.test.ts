@@ -801,6 +801,12 @@ test("publishing, removing and automatic runs always wait for the person, and or
 	}
 	expect(calls).toEqual([]);
 
+	const website = sites({ chatAction: chatAction() });
+	for (const method of ["createWebsite", "buildDocs"]) {
+		await expect(website[method]!({})).rejects.toThrow("Missing arguments");
+	}
+	expect(calls).toEqual([]);
+
 	// What the product would refuse never becomes a card.
 	const sharing = setup(
 		{
