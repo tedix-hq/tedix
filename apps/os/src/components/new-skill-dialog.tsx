@@ -54,7 +54,8 @@ export function NewSkillDialog({
 				<DialogHeader>
 					<DialogTitle>New skill</DialogTitle>
 					<DialogDescription>
-						Write reusable instructions and save a draft.
+						Write reusable instructions and save a draft. Nothing uses a draft.
+						Once you turn it on, every tedi in this organization can use it.
 					</DialogDescription>
 				</DialogHeader>
 				<form
