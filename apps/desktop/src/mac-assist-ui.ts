@@ -1775,7 +1775,7 @@ async function access(request: boolean) {
 				);
 	statusMessage.textContent = !allowed
 		? wording(
-				"Allow Device Control and Data Access in Privacy & Security, or choose “Show me where to click” in Settings.",
+				"Allow Device Control and Data Access in Privacy & Security, or choose “Only show, don't click” in Settings.",
 				"Erlaube Gerätesteuerung und Datenzugriff unter „Datenschutz & Sicherheit“ oder wähle „Nur zeigen, nicht klicken“ in den Einstellungen.",
 			)
 		: agent
