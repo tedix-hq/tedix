@@ -1,4 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	QueryObserver,
+} from "@tanstack/react-query";
+import { activeOutputLibraryQueryOptions } from "@/lib/query-options/workspaces";
 import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,11 +31,13 @@ const sharesApi = vi.hoisted(() => ({
 }));
 
 const getContext = vi.hoisted(() => vi.fn());
+const library = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osShares: { shares: sharesApi },
 		osCollaborators: { suggestPeople: vi.fn() },
+		osWorkspaces: { outputs: { library } },
 		userSettings: { getContext },
 	},
 }));
@@ -88,13 +95,13 @@ async function openDialog(
 				resourceId: string;
 				currentRevisionId?: string;
 		  } = { outputId: OUTPUT_ID },
-): Promise<HTMLElement> {
-	const client = new QueryClient({
+	client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
 			mutations: { retry: false },
 		},
-	});
+	}),
+): Promise<HTMLElement> {
 	const container = document.createElement("div");
 	document.body.appendChild(container);
 	const root = createRoot(container);
@@ -176,8 +183,8 @@ afterEach(() => {
 });
 
 describe("ShareControls", () => {
-	async function enterRecipient(value: string) {
-		const container = await openDialog();
+	async function enterRecipient(value: string, client?: QueryClient) {
+		const container = await openDialog(undefined, client);
 		const form = container.querySelector(
 			"form[aria-label='Share with a person']",
 		)!;
@@ -194,6 +201,24 @@ describe("ShareControls", () => {
 
 	it("shares with the chosen colleague as a commenter without creating a wider link", async () => {
 		const email = "kai@example.test";
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const libraryOptions = activeOutputLibraryQueryOptions({
+			includeMakers: true,
+		});
+		const file = { output: { id: OUTPUT_ID } };
+		library.mockResolvedValue({ items: [file], truncated: false });
+		await client.fetchQuery(libraryOptions);
+		const stopLibrary = new QueryObserver(client, {
+			...libraryOptions,
+			staleTime: Infinity,
+		}).subscribe(() => {});
+		cleanups.push(() => {
+			stopLibrary();
+			client.clear();
+		});
+
 		const { osApi } = await import("@/lib/api");
 		vi.mocked(osApi.osCollaborators.suggestPeople).mockResolvedValue({
 			people: [
@@ -201,6 +226,10 @@ describe("ShareControls", () => {
 			],
 		});
 		sharesApi.people.add.mockImplementation(async () => {
+			library.mockResolvedValue({
+				items: [{ ...file, shared: true }],
+				truncated: false,
+			});
 			sharesApi.list.mockResolvedValue({
 				items: [shareFixture({ access: "invited" })],
 			});
@@ -217,7 +246,7 @@ describe("ShareControls", () => {
 			});
 			return { status: "added", shareId: SHARE_ID };
 		});
-		const form = await enterRecipient("Ka");
+		const form = await enterRecipient("Ka", client);
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 250));
 		});
@@ -257,6 +286,9 @@ describe("ShareControls", () => {
 		});
 		expect(recipient.value).toBe("");
 		expect(note.value).toBe("");
+		expect(client.getQueryData(libraryOptions.queryKey)?.items).toEqual([
+			{ ...file, shared: true },
+		]);
 		expect(sharesApi.create).not.toHaveBeenCalled();
 		const summary = [...document.querySelectorAll("h3")].find(
 			(node) => node.textContent === "Current link access",
