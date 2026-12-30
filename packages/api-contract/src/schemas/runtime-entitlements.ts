@@ -564,7 +564,14 @@ export type RecordProviderKeyUsageInput = z.infer<
  * free the unused part of its hold; the provider's log still charges the call.
  */
 export const ReportEndedCallInputSchema =
-	RecordProviderKeyUsageInputSchema.omit({ callDurationMs: true });
+	RecordProviderKeyUsageInputSchema.omit({ callDurationMs: true }).extend({
+		cacheWriteTokens: z
+			.number()
+			.int()
+			.nonnegative()
+			.max(100_000_000)
+			.optional(),
+	});
 export type ReportEndedCallInput = z.infer<typeof ReportEndedCallInputSchema>;
 
 /**

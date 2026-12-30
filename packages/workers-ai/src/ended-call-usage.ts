@@ -44,6 +44,10 @@ export function reportEndedCallUsage(
 				inputTokens: usage.inputTokens,
 				outputTokens: usage.outputTokens,
 				cachedInputTokens: usage.cacheReadTokens ?? 0,
+				// Cache writes cost more than input; leaving them out under-held.
+				...(usage.cacheWriteTokens
+					? { cacheWriteTokens: usage.cacheWriteTokens }
+					: {}),
 			}).catch((error: unknown) => {
 				// The provider's log still settles the hold within minutes.
 				console.warn("Ended call usage not reported", {

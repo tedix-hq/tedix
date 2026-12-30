@@ -248,3 +248,32 @@ it("reports a paid call's use only once it has ended", async () => {
 		cachedInputTokens: 0,
 	});
 });
+
+it("reports Azure OpenAI cache writes so the hold keeps their premium", async () => {
+	const report = vi.fn(async () => {});
+	const call = { organizationId: "org-1", executionId: "execution-1" };
+	const completed = {
+		type: "response.completed",
+		response: {
+			usage: {
+				input_tokens: 12_399,
+				input_tokens_details: { cache_write_tokens: 12_396, cached_tokens: 0 },
+				output_tokens: 6,
+			},
+		},
+	};
+	await reportEndedCallUsage(
+		new Response(`data: ${JSON.stringify(completed)}\n\n`, {
+			headers: { "content-type": "text/event-stream" },
+		}),
+		call,
+		report,
+	).text();
+	expect(report).toHaveBeenCalledExactlyOnceWith({
+		...call,
+		inputTokens: 12_399,
+		outputTokens: 6,
+		cachedInputTokens: 0,
+		cacheWriteTokens: 12_396,
+	});
+});

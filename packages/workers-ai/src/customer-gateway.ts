@@ -111,8 +111,12 @@ export function nativeProviderUsage(
 		vendor === "anthropic"
 			? (count(usage.cache_read_input_tokens) ?? previous?.cacheReadTokens ?? 0)
 			: (count(details?.cached_tokens) ?? 0);
+	// Azure OpenAI names prompt-cache writes inside input_tokens_details.
 	const cacheWrite =
-		count(usage.cache_creation_input_tokens) ?? previous?.cacheWriteTokens ?? 0;
+		count(usage.cache_creation_input_tokens) ??
+		count(details?.cache_write_tokens) ??
+		previous?.cacheWriteTokens ??
+		0;
 	return {
 		inputTokens:
 			input === null

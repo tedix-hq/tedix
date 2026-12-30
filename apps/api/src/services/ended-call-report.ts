@@ -32,7 +32,8 @@ export async function reportApiCall(
 	routedModel?: string,
 ) {
 	const { organizationId, executionId, billingReservationId } = call;
-	const { inputTokens, outputTokens, cachedInputTokens } = usage;
+	const { inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens } =
+		usage;
 	if (
 		!billingReservationId ||
 		!organizationId ||
@@ -51,9 +52,9 @@ export async function reportApiCall(
 				inputTokens,
 				outputTokens,
 				cachedInputTokens,
+				...(cacheWriteTokens ? { cacheWriteTokens } : {}),
 			},
 			routedModel,
-			cacheWriteTokens: usage.cacheWriteTokens,
 		});
 		trackCoreStoreWork(report);
 		await report;
@@ -95,7 +96,6 @@ export async function reportEndedCall(input: {
 	env: ReportEnv;
 	request: ReportEndedCallInput;
 	routedModel?: string;
-	cacheWriteTokens?: number;
 }): Promise<{ reported: boolean }> {
 	const { request } = input;
 	const [execution] = await getProviderExecutionsByIds(input.db, [
@@ -129,7 +129,7 @@ export async function reportEndedCall(input: {
 				request.cachedInputTokens ?? 0,
 				request.inputTokens,
 			),
-			cacheWriteTokens: input.cacheWriteTokens ?? 0,
+			cacheWriteTokens: request.cacheWriteTokens ?? 0,
 		},
 	);
 	if (price.costUsd === null) return { reported: false };
