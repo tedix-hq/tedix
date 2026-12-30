@@ -34,10 +34,13 @@ import { workInteractions } from "../schema-pg/tables/work-interactions";
 /** `metadata.schema` of the "skill stopped" inbox item. */
 export const SKILL_STOPPED_SCHEMA = "tedix.skill-stopped.v1";
 
-/** A notice for this exact run, even if the streak ended or the owner dismissed it. */
-export async function hasScheduledFailureNotice(
+/**
+ * The owner already knows: a notice for this skill is still open, or one was
+ * made for this exact run, even if the owner has since dismissed it.
+ */
+export async function hasSkillFailureNotice(
 	db: DbQueryClient,
-	input: { organizationId: string; runId: string },
+	input: { organizationId: string; skillId: string; runId: string },
 ): Promise<boolean> {
 	const [notice] = await db
 		.select({ id: workInteractions.id })
@@ -48,7 +51,11 @@ export async function hasScheduledFailureNotice(
 				eq(workInteractions.targetType, "user"),
 				sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${SKILL_STOPPED_SCHEMA}`,
 				sql`${jsonRead(workInteractions.metadata, ["stopCause"])} = 'failed_runs'`,
-				sql`${jsonRead(workInteractions.metadata, ["runId"])} = ${input.runId}`,
+				sql`${jsonRead(workInteractions.metadata, ["skillId"])} = ${input.skillId}`,
+				or(
+					eq(workInteractions.status, "open"),
+					sql`${jsonRead(workInteractions.metadata, ["runId"])} = ${input.runId}`,
+				),
 			),
 		)
 		.limit(1);

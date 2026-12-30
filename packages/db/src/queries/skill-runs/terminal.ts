@@ -10,7 +10,7 @@ import type { PlatformDomainEnv } from "@tedix/worker-kit/platform-hosts";
 import { DEFAULT_COGNITIVE_RUNTIME_BACKEND } from "@tedix/api-contract/utils/runtime-events";
 import { insertTediRuntimeEvent } from "../tedi-runtime-event-writes";
 import { updateTediRuntimeActivity } from "../tedis";
-import { hasScheduledFailureNotice } from "../skill-stop-notice";
+import { hasSkillFailureNotice } from "../skill-stop-notice";
 import { recordSkillRunOutcome } from "../skill-usage";
 
 type RunIdentity = {
@@ -145,14 +145,15 @@ export async function createSkillRunFailedWorkItem(
 				error: error instanceof Error ? error.name : "unknown",
 			});
 		}
-		if (
-			await hasScheduledFailureNotice(context.db, {
-				organizationId: input.orgId,
-				runId: input.run.id,
-			})
-		)
-			return;
 	}
+	if (
+		await hasSkillFailureNotice(context.db, {
+			organizationId: input.orgId,
+			skillId: input.run.skillId,
+			runId: input.run.id,
+		})
+	)
+		return;
 
 	// Dedup key is per skill, not per run or error class: a skill that fails on a
 	// cron cadence (or with shifting error text) would otherwise mint many

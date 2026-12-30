@@ -127,7 +127,7 @@ async function seed(
 
 describe("skill stopped notice", () => {
 	it("files one daily notice when the outcome and proposal recorders run together", async () => {
-		const { recordRun, notices, proposals } = await seed();
+		const { db, recordRun, notices, proposals } = await seed();
 		await recordRun("run-1", "Source unavailable", undefined, "schedule", true);
 		expect(await proposals()).toEqual([]);
 		expect(await notices()).toMatchObject([
@@ -138,6 +138,26 @@ describe("skill stopped notice", () => {
 			},
 		]);
 		expect((await notices())[0]?.prompt).toContain("](/work/runs/run-1)");
+
+		// While that notice is open, the next day and a retry add nothing.
+		await recordRun("run-2", "Still down", undefined, "schedule", true);
+		await recordRun("retry", "Still down", undefined, "user:pat", true);
+		expect(await notices()).toHaveLength(1);
+		expect(await proposals()).toEqual([]);
+
+		await respondToWorkInteraction(db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			interactionId: (await notices())[0]!.id,
+			expectedVersion: 1,
+			responder: { type: "user", id: "u-pat" },
+			responseKind: "coordination_update",
+			body: "Seen",
+			resolvesRequest: true,
+			now: T0,
+		});
+		await recordRun("run-3", "Still down", undefined, "schedule", true);
+		expect(await proposals()).toHaveLength(1);
 	});
 
 	it.each([
