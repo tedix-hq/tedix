@@ -22,43 +22,6 @@ import {
 import { errorMessage } from "@/lib/orpc-error";
 import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
 
-// Making tools discoverable is separate from signing in or granting account access.
-function EnableApp({ appId, name }: { appId: string; name: string }) {
-	const client = useQueryClient();
-	const membership = useQuery(appGatewayMembershipQueryOptions(appId));
-	const enable = useMutation({
-		mutationFn: () => osApi.apps.setGatewayMembership({ appId, enabled: true }),
-		onSuccess: () => client.invalidateQueries({ queryKey: osQueryKeys.apps() }),
-	});
-	const state = membership.data;
-	if (
-		!state?.gateway ||
-		state.gateway.id === appId ||
-		state.enabled ||
-		state.unavailableReason ||
-		membership.isError
-	)
-		return null;
-	return (
-		<div className="flex flex-wrap items-center gap-2">
-			<Text role="caption" tone="secondary">
-				Make {name} tools available in your organization’s chat and connected AI
-				clients. Account permissions still apply.
-			</Text>
-			<Button
-				size="sm"
-				disabled={enable.isPending}
-				onClick={() => enable.mutate()}
-			>
-				Enable {name} for agents
-			</Button>
-			{enable.isError ? (
-				<span role="alert">Could not enable {name}. Try again.</span>
-			) : null}
-		</div>
-	);
-}
-
 /**
  * Where a missing account is connected: a person's own accounts, or the
  * organization's connections. `connect` opens that service's connect step.
@@ -116,10 +79,19 @@ export function ConnectionRequestCard({
 	const [resumed, setResumed] = useState(false);
 	const resumeRead =
 		request.resumeRead &&
-		request.reconnect &&
-		personal &&
-		request.connectionInstanceId;
-	const connect = async () => {
+		(!request.reconnect || (personal && request.connectionInstanceId));
+	// Consent belongs only to this click, this app and this gateway. Never restore it from chat history.
+	const intent = useRef<
+		{ appId: string; gatewayId: string; until: number } | undefined
+	>(undefined);
+	const connect = async (combined = false) => {
+		intent.current = undefined;
+		handled.current = false;
+		setVerifySince(0);
+		const selection =
+			combined && app && gatewayId
+				? { appId: app.appId, gatewayId, until: Date.now() + 600000 }
+				: undefined;
 		setOpening(true);
 		setFailure(undefined);
 		try {
@@ -130,8 +102,11 @@ export function ConnectionRequestCard({
 				registrationMode: provider?.registrationMode,
 			});
 			if (result === "redirect") return;
-			if (result === "external" || resumeRead) setVerifySince(Date.now());
-			else setPopupCompleted(true);
+			intent.current = selection;
+			if (result === "external" || resumeRead || selection) {
+				setVerifySince(Date.now());
+				if (checkExisting) void inventory.refetch();
+			} else setPopupCompleted(true);
 		} catch (error) {
 			setFailure(errorMessage(error, "Could not open the connection window."));
 		} finally {
@@ -156,8 +131,7 @@ export function ConnectionRequestCard({
 			row.provider.appId === request.providerId &&
 			(row.connectionInstanceId ?? null) ===
 				(request.connectionInstanceId ?? null) &&
-			row.connection?.status === "connected" &&
-			row.connection.tokenScope === scope,
+			(row.scope ?? row.connection?.tokenScope) === scope,
 	);
 	const connected =
 		popupCompleted ||
@@ -165,10 +139,12 @@ export function ConnectionRequestCard({
 			!inventory.isFetching &&
 			inventory.isSuccess &&
 			inventory.dataUpdatedAt >= verifySince &&
-			!!account);
+			account?.connection?.status === "connected" &&
+			account.connection.tokenScope === scope);
 	const direct =
 		canManageApps &&
-		connected &&
+		canManage &&
+		(connected || (!personal && !request.reconnect)) &&
 		account?.referencesComplete &&
 		inventory.isSuccess &&
 		!inventory.isFetching
@@ -181,11 +157,86 @@ export function ConnectionRequestCard({
 				)
 			: [];
 	const app = direct.length === 1 ? direct[0] : undefined;
+	const client = useQueryClient();
+	const membership = useQuery({
+		...appGatewayMembershipQueryOptions(app?.appId ?? ""),
+		enabled: !!app,
+	});
+	const state = membership.data;
+	const gatewayId = state?.gateway?.id;
+	const disabledApp =
+		app &&
+		gatewayId &&
+		gatewayId !== app.appId &&
+		!state.enabled &&
+		!state.unavailableReason &&
+		membership.isSuccess &&
+		!membership.isFetching
+			? app
+			: undefined;
+	const enable = useMutation({
+		mutationFn: (appId: string) =>
+			osApi.apps.setGatewayMembership({ appId, enabled: true }),
+		onSuccess: () => client.invalidateQueries({ queryKey: osQueryKeys.apps() }),
+	});
+	const combined =
+		!connected &&
+		canConnect &&
+		disabledApp &&
+		!personal &&
+		!request.reconnect &&
+		!verifySince;
 	useEffect(() => {
-		if (!connected || !resumeRead || handled.current || !onResumeRead) return;
+		if (!connected || !verifySince || handled.current) return;
+		if (Date.now() - verifySince > 600000) {
+			handled.current = true;
+			return;
+		}
+		const pending = intent.current;
+		if (pending) {
+			if (membership.isFetching || (app && membership.isPending)) return;
+			intent.current = undefined;
+			if (
+				Date.now() > pending.until ||
+				pending.appId !== app?.appId ||
+				pending.gatewayId !== gatewayId ||
+				!membership.isSuccess
+			) {
+				handled.current = true;
+				return;
+			}
+			if (disabledApp) {
+				handled.current = true;
+				enable.mutate(pending.appId, {
+					onSuccess: () => {
+						handled.current = false;
+					},
+				});
+				return;
+			}
+			if (!state?.enabled) {
+				handled.current = true;
+				return;
+			}
+		}
+		if (!resumeRead || !onResumeRead || enable.isPending || enable.isError)
+			return;
 		handled.current = true;
 		setResumed(onResumeRead());
-	}, [connected, resumeRead, onResumeRead]);
+	}, [
+		connected,
+		verifySince,
+		app,
+		disabledApp,
+		gatewayId,
+		membership.isFetching,
+		membership.isPending,
+		membership.isSuccess,
+		state,
+		enable,
+		resumeRead,
+		onResumeRead,
+	]);
 	return (
 		<ChatCard
 			data-testid="workspace-chat-connect"
@@ -216,11 +267,33 @@ export function ConnectionRequestCard({
 					<Badge variant="success" aria-live="polite">
 						Connected
 					</Badge>
-				) : checkExisting && inventory.isFetching && !opening ? (
+				) : checkExisting &&
+				  (inventory.isFetching || (app && membership.isFetching)) &&
+				  !opening ? (
 					<span role="status">Checking account…</span>
+				) : verifySince ? (
+					<Button
+						size="sm"
+						variant="ghost"
+						onClick={() => {
+							intent.current = undefined;
+							handled.current = true;
+							setVerifySince(0);
+						}}
+					>
+						Cancel
+					</Button>
 				) : canConnect ? (
-					<Button size="sm" disabled={opening} onClick={connect}>
-						{opening ? "Waiting for sign-in…" : `${verb} account`}
+					<Button
+						size="sm"
+						disabled={opening}
+						onClick={() => connect(!!combined)}
+					>
+						{opening
+							? "Waiting for sign-in…"
+							: combined
+								? "Connect & enable for agents"
+								: `${verb} account`}
 					</Button>
 				) : !canManage || !providers.isPending ? (
 					<Button
@@ -233,16 +306,42 @@ export function ConnectionRequestCard({
 				) : null
 			}
 		>
-			{app ? (
-				<EnableApp
-					key={app.appId}
-					appId={app.appId}
-					name={app.appName || app.appSlug}
-				/>
+			{disabledApp && (combined || connected) && !enable.isSuccess ? (
+				<div className="flex flex-wrap items-center gap-2">
+					<Text role="caption" tone="secondary">
+						{combined ? "Enables" : "Enable"}{" "}
+						{disabledApp.appName || disabledApp.appSlug} tools for your
+						organization’s chat and connected AI clients. Account permissions
+						still apply.
+					</Text>
+					{combined ? (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={opening}
+							onClick={() => connect()}
+						>
+							Connect only
+						</Button>
+					) : (
+						<Button
+							size="sm"
+							disabled={enable.isPending}
+							onClick={() => enable.mutate(disabledApp.appId)}
+						>
+							{enable.isPending
+								? "Enabling…"
+								: `Enable ${disabledApp.appName || disabledApp.appSlug} for agents`}
+						</Button>
+					)}
+					{enable.isError ? (
+						<span role="alert">Could not enable the app. Try again.</span>
+					) : null}
+				</div>
 			) : null}
 			{resumeRead && onResumeRead && !connected ? (
 				<Text role="caption" tone="secondary">
-					After you reconnect, chat will retry the read only.
+					After sign-in, chat will retry the read only.
 				</Text>
 			) : null}
 			{!connected &&
@@ -257,7 +356,7 @@ export function ConnectionRequestCard({
 			) : null}
 			{!connected && verifySince ? (
 				<Text role="caption" tone="secondary">
-					Return here after signing in through your browser.
+					Waiting for browser sign-in…
 				</Text>
 			) : null}
 			{failure ? (

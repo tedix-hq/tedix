@@ -124,17 +124,19 @@ export function workspaceAccounts(deps: {
 						providerId: result.providerId,
 						connectionScope:
 							result.scope === "user" ? "personal" : "organization",
-						...(result.reason === "expired"
-							? {
-									reconnect: true,
-									...(operation === "read" &&
-									result.scope === "user" &&
-									result.connectionInstanceId &&
-									!deps.approvalRequestId
-										? { resumeRead: true as const }
-										: {}),
-									connectionInstanceId: result.connectionInstanceId,
-								}
+						...(result.reason === "expired" ? { reconnect: true } : {}),
+						...(result.connectionInstanceId
+							? { connectionInstanceId: result.connectionInstanceId }
+							: {}),
+						...(operation === "read" &&
+						!deps.approvalRequestId &&
+						(result.reason === "expired"
+							? result.scope === "user" && result.connectionInstanceId
+							: (resource.connectionInstanceId ?? null) ===
+									(result.connectionInstanceId ?? null) &&
+								resource.connectionScope ===
+									(result.scope === "user" ? "personal" : "organization"))
+							? { resumeRead: true as const }
 							: {}),
 					});
 				throw new CallNotApplied(

@@ -326,7 +326,7 @@ const connectionSource = (
 	connectedForYou,
 });
 
-test("only an expired personal read can automatically resume after connecting", async () => {
+test("resume only matching new account reads or expired personal reads", async () => {
 	const requestConnection =
 		mock<NonNullable<BindingDeps["requestConnection"]>>();
 	const accounts = workspaceAccounts({
@@ -337,6 +337,7 @@ test("only an expired personal read can automatically resume after connecting", 
 			listResources: async () => [
 				connectionSource("personal", false),
 				connectionSource("shared", false, "organization"),
+				connectionSource("first", null, "organization"),
 			],
 			describeAccount: unexpectedCall,
 		},
@@ -346,8 +347,12 @@ test("only an expired personal read can automatically resume after connecting", 
 			readLinkedAccount: async ({ resourceId }) => ({
 				status: "not_connected",
 				scope: resourceId === "personal" ? "user" : "tenant",
-				reason: "expired",
-				connectionInstanceId: "account-" + resourceId,
+				...(resourceId === "first"
+					? {}
+					: {
+							reason: "expired" as const,
+							connectionInstanceId: "account-" + resourceId,
+						}),
 				providerId: "drive",
 				connectPath: "/connect",
 			}),
@@ -363,9 +368,15 @@ test("only an expired personal read can automatically resume after connecting", 
 	await expect(accounts.read("shared", "list", {})).rejects.toThrow(
 		"Reconnect",
 	);
+	await expect(accounts.read("first", "list", {})).rejects.toThrow("Connect");
+	await expect(accounts.write("first", "create", {})).rejects.toThrow(
+		"Connect",
+	);
 	expect(requestConnection.mock.calls.map(([r]) => r.resumeRead)).toEqual([
 		true,
 		undefined,
+		undefined,
+		true,
 		undefined,
 	]);
 });

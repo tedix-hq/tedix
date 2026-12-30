@@ -749,7 +749,7 @@ export function WorkspaceChat({
 								)
 									return false;
 								client.sendTurn({
-									text: "The account is reconnected. Retry only the blocked read from my last request. Do not repeat any other actions.",
+									text: "The account is connected. Retry only the blocked read from my last request. Do not repeat any other actions.",
 									resumeReadOfTurnId: turn.turnId,
 									modelId: sentModelId,
 									...(turn.respondingTediId

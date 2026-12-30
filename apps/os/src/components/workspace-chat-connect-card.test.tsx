@@ -24,7 +24,7 @@ vi.mock("@/lib/connections-actions", () => ({
 	startOauthConnect: oauth.start,
 }));
 vi.mock("@/lib/connections-permissions", () => ({
-	useCanManageConnections: () => false,
+	useCanManageConnections: () => !oauth.personal,
 	useCanManagePersonalConnections: () => oauth.personal,
 }));
 vi.mock("@/lib/api", () => ({
@@ -49,6 +49,7 @@ beforeEach(() => {
 	client = new QueryClient();
 	oauth.start.mockReset();
 	oauth.personal = true;
+	vi.clearAllMocks();
 	oauth.canManageApps = false;
 });
 
@@ -78,7 +79,7 @@ function render(request: ChatConnectionRequest, onResumeRead?: () => boolean) {
 				logoUrl: null,
 				connectionType: "oauth",
 				registrationMode: "pre_registered",
-				supportedScopes: ["user"],
+				supportedScopes: ["user", "tenant"],
 				tokenScope: "user",
 				recommendedScope: "user",
 				accountMode: "multiple",
@@ -145,6 +146,68 @@ describe("the Connect card in workspace chat", () => {
 		});
 	});
 
+	it.each(["combined", "only", "changed"])(
+		"binds organization enablement to the selected app: %s",
+		async (mode) => {
+			oauth.personal = false;
+			oauth.canManageApps = true;
+			const resume = vi.fn(() => true);
+			const mock = (method: unknown) => method as ReturnType<typeof vi.fn>;
+			let signedIn = false;
+			mock(osApi.connections.getConnectionsOverview).mockImplementation(
+				async () => ({
+					rows: [
+						{
+							provider: { appId: personal.providerId },
+							scope: "tenant",
+							connection: signedIn
+								? { status: "connected", tokenScope: "tenant" }
+								: null,
+							referencesComplete: true,
+							references: [
+								{
+									source: "app",
+									appId: signedIn && mode === "changed" ? "other" : "calendar",
+									appSlug: "calendar",
+								},
+							],
+						},
+					],
+				}),
+			);
+			mock(osApi.apps.getGatewayMembership).mockResolvedValue({
+				gateway: { id: "gateway" },
+				enabled: false,
+			});
+			mock(osApi.apps.setGatewayMembership).mockResolvedValue({});
+			oauth.start.mockImplementationOnce(async () => {
+				signedIn = true;
+				return "external";
+			});
+			const card = render(
+				{ ...personal, connectionScope: "organization", resumeRead: true },
+				resume,
+			);
+			await vi.waitFor(() =>
+				expect(card.textContent).toContain("Connect & enable"),
+			);
+			expect(osApi.apps.setGatewayMembership).not.toHaveBeenCalled();
+			const action = Array.from(card.querySelectorAll("button")).find((b) =>
+				b.textContent?.includes(
+					mode === "only" ? "Connect only" : "Connect & enable",
+				),
+			);
+			await act(async () => action!.click());
+			await vi.waitFor(() => expect(card.textContent).toContain("Connected"));
+			if (mode === "combined") {
+				await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
+				expect(osApi.apps.setGatewayMembership).toHaveBeenCalledExactlyOnceWith(
+					{ appId: "calendar", enabled: true },
+				);
+			} else expect(osApi.apps.setGatewayMembership).not.toHaveBeenCalled();
+			if (mode === "changed") expect(resume).not.toHaveBeenCalled();
+		},
+	);
 	it.each(["external", "popup"])(
 		"resumes a read once after exact confirmation via %s",
 		async (mode) => {
