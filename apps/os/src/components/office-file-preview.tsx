@@ -84,7 +84,12 @@ function copyNotice(
 		messages.push(
 			"The copy shows data hidden in Excel. Check hidden rows, columns and sheets before sharing.",
 		);
-	if (loss.filters) messages.push("Excel filters are removed from the copy.");
+	if (loss.filters)
+		messages.push(
+			content.kind === "sheet" && content.unsupportedFilters?.length
+				? `The copy leaves out these Excel filters: ${list(...content.unsupportedFilters)}.`
+				: "The copy leaves out unsupported Excel filters.",
+		);
 	if (loss.conditionalFormats)
 		messages.push(
 			"The copy leaves out conditional formatting, including colors based on cell values.",

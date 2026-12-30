@@ -1,5 +1,6 @@
 import type { OsWorkbookCell } from "@tedix/api-contract/schemas/os-output-workbook";
-import { columnLabel, isErrorValue } from "@/lib/sheet-grid";
+import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
+import { columnLabel } from "@/lib/sheet-grid";
 
 /** Inline paint for a cell's own format; the grid's CSS owns everything else. */
 export function sheetCellPaint(cell: OsWorkbookCell | null | undefined) {

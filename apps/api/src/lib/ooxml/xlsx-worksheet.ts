@@ -2,6 +2,7 @@ import type {
 	OsSheetCell,
 	OsWorkbookCell,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
@@ -122,6 +123,46 @@ function literalCellXml(
 	);
 }
 
+function autoFilterXml(
+	sheet: NormalizedSheet,
+	firstDataRow: number,
+	width: number,
+) {
+	const filter = sheet.filter;
+	if (!filter || filter.row > filter.endRow) return "";
+	const columns = new Set(filter.columns.filter((column) => column < width));
+	if (filter.columns.length && !columns.size) return "";
+	const first = columns.size ? Math.min(...columns) : 0;
+	const last = columns.size ? Math.max(...columns) : width - 1;
+	const range = `${columnName(first)}${firstDataRow + filter.row}:${columnName(last)}${firstDataRow + filter.endRow}`;
+	const rules: string[] = [];
+	for (let column = first; column <= last; column++) {
+		const colId = column - first;
+		const tokens = filter.criteria[String(column)];
+		const hideButton =
+			columns.size && !columns.has(column) ? ' hiddenButton="1"' : "";
+		if (!tokens?.length) {
+			if (hideButton)
+				rules.push(`<filterColumn colId="${colId}"${hideButton}/>`);
+			continue;
+		}
+		const blank = tokens.includes("z:") ? ' blank="1"' : "";
+		const values = new Set<string>();
+		for (const token of tokens) {
+			if (token.startsWith("b:"))
+				values.add(token === "b:1" ? "TRUE" : "FALSE");
+			else if (/^[nse]:/.test(token)) values.add(token.slice(2));
+		}
+		const list = [...values]
+			.map((value) => `<filter val="${xmlEscape(value)}"/>`)
+			.join("");
+		rules.push(
+			`<filterColumn colId="${colId}"${hideButton}><filters${blank}>${list}</filters></filterColumn>`,
+		);
+	}
+	return `<autoFilter ref="${range}">${rules.join("")}</autoFilter>`;
+}
+
 export function worksheetXml(
 	sheet: NormalizedSheet,
 	styles: StyleTable,
@@ -149,7 +190,11 @@ export function worksheetXml(
 		rowsXml.push(`<row r="1">${header}</row>`);
 	}
 	const firstDataRow = 1 + headerCount;
-	for (const [rowIndex, row] of sheet.rows.entries()) {
+	const autoFilter = autoFilterXml(sheet, firstDataRow, width);
+	const hiddenRows = autoFilter ? filteredRows(sheet) : new Set<number>();
+	const rowCount = Math.max(sheet.rows.length, sheet.rowHeights?.length ?? 0);
+	for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+		const row = sheet.rows[rowIndex] ?? [];
 		const reference = firstDataRow + rowIndex;
 		// Keep covered cells visible if someone supplies a value or formula
 		// after import. Other anchors also block a merge to avoid overlaps.
@@ -178,10 +223,15 @@ export function worksheetXml(
 				),
 			)
 			.join("");
-		if (cells.length > 0) rowsXml.push(`<row r="${reference}">${cells}</row>`);
+		const height = sheet.rowHeights?.[rowIndex];
+		const size =
+			height === undefined ? "" : ` ht="${(height * 3) / 4}" customHeight="1"`;
+		const hidden = hiddenRows.has(rowIndex) ? ' hidden="1"' : "";
+		if (cells.length || size || hidden)
+			rowsXml.push(`<row r="${reference}"${size}${hidden}>${cells}</row>`);
 	}
 
-	const lastRow = firstDataRow + sheet.rows.length - 1;
+	const lastRow = firstDataRow + rowCount - 1;
 	const dimension = `<dimension ref="A1:${columnName(width - 1)}${Math.max(lastRow, 1)}"/>`;
 
 	const ySplit = sheet.frozenRows + headerCount;
@@ -206,11 +256,13 @@ export function worksheetXml(
 
 	return (
 		`<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+		(hiddenRows.size ? '<sheetPr filterMode="1"/>' : "") +
 		dimension +
 		`<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
 		'<sheetFormatPr defaultRowHeight="15"/>' +
 		cols +
 		`<sheetData>${rowsXml.join("")}</sheetData>` +
+		autoFilter +
 		(merges.length
 			? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
 			: "") +

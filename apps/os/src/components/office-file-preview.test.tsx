@@ -50,6 +50,7 @@ const previews = [
 			kind: "sheet",
 			format: "xlsx",
 			truncated: false,
+			unsupportedFilters: ["Top 10 filters"],
 			copyLosses: {
 				textFormats: 2,
 				filters: 1,
@@ -152,7 +153,7 @@ it.each(previews)(
 					"2 TEXT formulas with unsupported date or time formats",
 				);
 				expect(notice).toContain("data hidden in Excel");
-				expect(notice).toContain("Excel filters");
+				expect(notice).toContain("Excel filters: Top 10 filters");
 				expect(notice).toContain("conditional formatting");
 			}
 		} finally {

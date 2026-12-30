@@ -8,6 +8,8 @@ import type {
 } from "./office-file-read";
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
 import { offsetFormula } from "./os-workbook-pivot";
+import { OS_SHEET_CELL_MAX_LENGTH } from "./os-output-limits";
+import { filterToken, hiddenFilterRows } from "./workbook-filter";
 import {
 	TEXT_FORMULA,
 	unsupportedDateTextFormat,
@@ -526,6 +528,7 @@ export async function readXlsx(
 		? { charts: 0, mergedRanges: 0, pictures: 0 }
 		: undefined;
 	const chartWarnings = new Set<string>();
+	const unsupportedFilters = new Set<string>();
 	let unsupportedTextFormats = 0;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
@@ -546,6 +549,7 @@ export async function readXlsx(
 			date1904,
 			limits,
 			losses,
+			unsupportedFilters,
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
 		const charts = await readSheetCharts(
@@ -576,8 +580,117 @@ export async function readXlsx(
 		truncated,
 		sheets,
 		...(copyLosses ? { copyLosses } : {}),
+		...(unsupportedFilters.size
+			? { unsupportedFilters: [...unsupportedFilters] }
+			: {}),
 		chartWarnings: [...chartWarnings],
 	};
+}
+
+const FILTER_NAMES: ReadonlyMap<string, string> = new Map([
+	["top10", "Top 10 filters"],
+	["colorFilter", "color filters"],
+	["iconFilter", "icon filters"],
+	["dynamicFilter", "dynamic filters"],
+	["customFilters", "custom filters"],
+	["dateGroupItem", "date group filters"],
+]);
+
+function readAutoFilter(
+	element: XmlElement,
+	rows: OfficeCell[][],
+	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	warn: (type: string) => void,
+): OfficeSheet["filter"] {
+	const range = chartCellRange(attr(element, "ref"), "");
+	if (
+		!range ||
+		range.firstRow > limits.rows ||
+		range.firstColumn >= limits.columns
+	) {
+		warn("filters outside the copied range");
+		return;
+	}
+	const row = range.firstRow - 1;
+	const endRow = Math.min(range.lastRow, limits.rows) - 1;
+	const firstColumn = range.firstColumn;
+	const lastColumn = Math.min(range.lastColumn, limits.columns - 1);
+	const columns = Array.from(
+		{ length: lastColumn - firstColumn + 1 },
+		(_, index) => firstColumn + index,
+	);
+	const criteria: NonNullable<OfficeSheet["filter"]>["criteria"] = {};
+	for (const rule of childElements(element, "filterColumn")) {
+		const index = Number(attr(rule, "colId") ?? NaN);
+		const column = firstColumn + index;
+		if (!Number.isInteger(index) || index < 0 || column > lastColumn) {
+			warn("filters outside the copied range");
+			continue;
+		}
+		const [list, ...extra] = childElements(rule);
+		if (!list) continue;
+		if (localName(list.name) !== "filters" || extra.length) {
+			warn(FILTER_NAMES.get(localName(list.name)) ?? "unsupported filters");
+			continue;
+		}
+		const values = new Map<string, string>();
+		const blank = /^(1|true)$/.test(attr(list, "blank") ?? "");
+		let unsupported = false;
+		for (const item of childElements(list)) {
+			const value = attr(item, "val");
+			if (localName(item.name) === "filter" && value !== undefined) {
+				values.set(value.toLowerCase(), value);
+			} else {
+				warn(FILTER_NAMES.get(localName(item.name)) ?? "unsupported filters");
+				unsupported = true;
+			}
+		}
+		if (unsupported) continue;
+		if (
+			values.size + Number(blank) > 500 ||
+			[...values.values()].some(
+				(value) => value.length > OS_SHEET_CELL_MAX_LENGTH,
+			)
+		) {
+			warn("filters with too many or oversized values");
+			continue;
+		}
+		// Excel stores its list as strings; use the actual cell types and spelling
+		// when mapping the list onto the sheet editor's typed choices.
+		const tokens = new Set<string>(blank ? ["z:"] : []);
+		const unmatched = new Map(values);
+		for (
+			let index = row + 1;
+			index <= Math.min(endRow, rows.length - 1);
+			index++
+		) {
+			const value = rows[index]?.[column];
+			if (value == null || value === "") continue;
+			const key = String(value).toLowerCase();
+			if (!values.has(key)) continue;
+			tokens.add(filterToken({ value }));
+			unmatched.delete(key);
+		}
+		for (const value of unmatched.values()) tokens.add(`s:${value}`);
+		if (tokens.size > 500) {
+			warn("filters with too many or oversized values");
+			continue;
+		}
+		criteria[column] = tokens.size ? [...tokens] : ["x:__none__"];
+	}
+	return { row, endRow, columns, criteria, rowOrder: [], sort: null };
+}
+
+function pixelSize(
+	value: string | undefined,
+	scale: number,
+	min: number,
+	max: number,
+) {
+	const size = Number(value);
+	return Number.isFinite(size) && value?.trim()
+		? Math.min(max, Math.max(min, Math.round(size * scale)))
+		: undefined;
 }
 
 function readWorksheet(
@@ -586,13 +699,21 @@ function readWorksheet(
 	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
-	losses?: OfficeFileContent["copyLosses"],
+	losses: OfficeFileContent["copyLosses"],
+	unsupportedFilters: Set<string>,
 ) {
 	const rows: OfficeCell[][] = [];
 	const formulas: OfficeSheet["formulas"] = [];
 	const sharedTextFormulas = new Map<string, OfficeSheet["formulas"][number]>();
 	const columnSpans: NonNullable<OfficeSheet["columnSpans"]> = [];
 	const cellFormats: NonNullable<OfficeSheet["cellFormats"]> = [];
+	const columnWidths: Record<number, number> = {};
+	const rowHeights: number[] = [];
+	const hiddenRows: number[] = [];
+	let defaultColumnWidth: number | undefined;
+	let defaultRowHeight = 20; // Excel's usual 15 points at 96 DPI.
+	let autoFilter: XmlElement | undefined;
+	const filterStack: XmlElement[] = [];
 	let frozenRows = 0;
 	let frozenColumns = 0;
 	let inSheetView = false;
@@ -614,15 +735,41 @@ function readWorksheet(
 	scanXml(xml, {
 		open(name, attrs) {
 			const local = localName(name);
+			if (local === "autoFilter" || filterStack.length) {
+				const element = { name, attrs, children: [] };
+				const parent = filterStack.at(-1);
+				if (parent) parent.children.push(element);
+				else autoFilter = element;
+				filterStack.push(element);
+				return;
+			}
 			if (losses) {
-				if (local === "autoFilter") losses.filters = (losses.filters ?? 0) + 1;
 				if (local === "conditionalFormatting")
 					losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
-				if (
-					(local === "row" || local === "col") &&
-					/^(1|true)$/i.test(attrs.hidden ?? "")
-				)
+				if (local === "col" && /^(1|true)$/i.test(attrs.hidden ?? ""))
 					losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
+			}
+			if (local === "sheetFormatPr") {
+				defaultColumnWidth = pixelSize(attrs.defaultColWidth, 7, 36, 640);
+				defaultRowHeight =
+					pixelSize(attrs.defaultRowHeight, 4 / 3, 20, 600) ?? 20;
+			} else if (local === "col") {
+				const width = pixelSize(attrs.width, 7, 36, 640);
+				const first = Number(attrs.min);
+				const last = Number(attrs.max);
+				if (
+					width !== undefined &&
+					Number.isInteger(first) &&
+					first > 0 &&
+					Number.isInteger(last)
+				) {
+					for (
+						let index = first;
+						index <= Math.min(last, limits.columns);
+						index++
+					)
+						columnWidths[index - 1] = width;
+				}
 			}
 			if (local === "mergeCell" && attrs.ref?.includes(":")) {
 				const range = chartCellRange(attrs.ref, "");
@@ -661,6 +808,10 @@ function readWorksheet(
 				if (rowIndex >= limits.rows) {
 					truncated = true;
 					stopped = true;
+				} else {
+					const height = pixelSize(attrs.ht, 4 / 3, 20, 600);
+					if (height !== undefined) rowHeights[rowIndex] = height;
+					if (/^(1|true)$/i.test(attrs.hidden ?? "")) hiddenRows.push(rowIndex);
 				}
 			} else if (local === "c") {
 				const column = attrs.r ? columnIndex(attrs.r) : columnCursor;
@@ -680,6 +831,10 @@ function readWorksheet(
 			else if (cell && local === "t") capture = "t";
 		},
 		close(name) {
+			if (filterStack.length) {
+				filterStack.pop();
+				return;
+			}
 			if (stopped) return;
 			const local = localName(name);
 			if (local === "sheetView") inSheetView = false;
@@ -741,8 +896,30 @@ function readWorksheet(
 			else cell.inline += text;
 		},
 	});
+	const filter =
+		autoFilter &&
+		readAutoFilter(autoFilter, rows, limits, (type) => {
+			if (!losses) return;
+			losses.filters = (losses.filters ?? 0) + 1;
+			unsupportedFilters.add(type);
+		});
+	let rowCount = Math.max(rows.length, rowHeights.length);
+	if (filter)
+		for (const row of hiddenRows)
+			if (row > filter.row && row <= filter.endRow)
+				rowCount = Math.max(rowCount, row + 1);
+	if (losses && hiddenRows.length) {
+		const filtered =
+			filter &&
+			hiddenFilterRows(filter, rowCount, (row, column) =>
+				filterToken({ value: rows[row]?.[column] }),
+			);
+		for (const row of hiddenRows)
+			if (!filtered?.has(row))
+				losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
+	}
 	const dense: OfficeCell[][] = [];
-	for (let index = 0; index < rows.length; index += 1)
+	for (let index = 0; index < rowCount; index += 1)
 		dense.push(rows[index] ?? []);
 	// A formula without a cached value still occupies its row and column.
 	return {
@@ -750,6 +927,17 @@ function readWorksheet(
 		formulas,
 		...(columnSpans.length ? { columnSpans } : {}),
 		cellFormats,
+		...(Object.keys(columnWidths).length ? { columnWidths } : {}),
+		...(defaultColumnWidth !== undefined ? { defaultColumnWidth } : {}),
+		...(rowHeights.length
+			? {
+					rowHeights: Array.from(
+						rowHeights,
+						(height) => height ?? defaultRowHeight,
+					),
+				}
+			: {}),
+		...(filter ? { filter } : {}),
 		frozenRows,
 		frozenColumns,
 		truncated,

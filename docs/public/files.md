@@ -110,6 +110,11 @@ An uploaded Office file opens as a preview. To work on it in Tedix, choose
 sheet and a PowerPoint file slides, with the same name. The upload stays as it
 is.
 
+An editable copy of an Excel file keeps column widths, custom row heights,
+and filters that let you choose which values to show. Export the sheet to Excel
+to keep those settings and the rows hidden by the filter. Tedix tells you before
+copying if it cannot keep a filter, such as a Top 10 or color filter.
+
 If the Word file has tracked changes, the copy keeps them as suggested changes
 that you accept or refuse, each under the name it has in the file. This also
 works the other way: a Word export of a document with open suggestions has them

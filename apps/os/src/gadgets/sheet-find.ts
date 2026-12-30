@@ -1,15 +1,11 @@
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import {
 	OS_SHEET_CELL_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
-import {
-	filteredRows,
-	parseRangeLabel,
-	rangeLabel,
-	selectedBounds,
-} from "../lib/sheet-grid";
+import { parseRangeLabel, rangeLabel, selectedBounds } from "../lib/sheet-grid";
 import type { Coordinate } from "../lib/sheet-grid";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { SheetState } from "./sheet-state";

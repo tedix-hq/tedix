@@ -468,6 +468,10 @@ export function editableCopyContent(
 				Math.max(
 					1,
 					spanWidth,
+					...Object.keys(sheet.columnWidths ?? {}).map(
+						(key) => Number(key) + 1,
+					),
+					...(sheet.filter?.columns ?? []).map((column) => column + 1),
 					rows.reduce((max, row) => Math.max(max, row.length), 0),
 				),
 			);
@@ -490,7 +494,8 @@ export function editableCopyContent(
 					id: `column-${column + 1}`,
 					label: columnLabel(column),
 					gridLabel: true,
-					width: 120,
+					width:
+						sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 120,
 				})),
 				rows: rows.map((row, rowIndex) =>
 					Array.from({ length: width }, (_, column) => {
@@ -515,6 +520,8 @@ export function editableCopyContent(
 					: {}),
 				frozenRows: Math.min(sheet.frozenRows ?? 0, OS_SHEET_MAX_ROWS),
 				frozenColumns: Math.min(sheet.frozenColumns ?? 0, OS_SHEET_MAX_COLUMNS),
+				...(sheet.rowHeights ? { rowHeights: sheet.rowHeights } : {}),
+				...(sheet.filter ? { filter: sheet.filter } : {}),
 			};
 		});
 		return projectWorkbook({ activeSheetId: sheets[0]!.id, sheets });

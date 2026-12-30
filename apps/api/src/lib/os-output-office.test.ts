@@ -14,6 +14,7 @@ import {
 } from "@tedix/api-contract/utils/os-document-template";
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { XMLParser } from "fast-xml-parser";
@@ -354,6 +355,82 @@ it("exports the Boats chart as a native PowerPoint chart with editable data", as
 });
 
 describe("xlsx export", () => {
+	it("keeps Excel dimensions and value filters through editable copy and export", async () => {
+		const worksheet = (filter: string) =>
+			'<worksheet><sheetFormatPr defaultColWidth="18" defaultRowHeight="15"/>' +
+			'<cols><col min="1" max="1" width="12"/><col min="2" max="2" width="32"/></cols>' +
+			'<sheetData><row r="1"><c r="C1" t="inlineStr"><is><t>Status</t></is></c></row>' +
+			'<row r="2" ht="36" customHeight="1"><c r="C2" t="inlineStr"><is><t>Open &amp; ready</t></is></c></row>' +
+			'<row r="3" hidden="1"><c r="C3" t="inlineStr"><is><t>Closed</t></is></c></row></sheetData>' +
+			`<autoFilter ref="B1:C3"><filterColumn colId="1">${filter}</filterColumn></autoFilter></worksheet>`;
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				'<workbook><sheets><sheet name="Simple" r:id="rId1"/><sheet name="Top" r:id="rId2"/></sheets></workbook>',
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/worksheets/sheet1.xml",
+				worksheet('<filters><filter val="Open &amp; ready"/></filters>'),
+			),
+			xmlPart(
+				"xl/worksheets/sheet2.xml",
+				worksheet('<top10 top="1" percent="0" val="10"/>'),
+			),
+		]);
+		const uploaded = await readOfficeFile(source, "xlsx", {
+			forEditableCopy: true,
+		});
+		expect(uploaded).toMatchObject({
+			unsupportedFilters: ["Top 10 filters"],
+			copyLosses: { filters: 1, hiddenRanges: 1 },
+		});
+		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected an editable workbook");
+		const [sheet, unsupported] = copy.workbook.sheets;
+		expect(sheet!.columns.map((column) => column.width)).toEqual([
+			84, 224, 126,
+		]);
+		expect(sheet!.rowHeights?.[1]).toBe(48);
+		expect([...filteredRows(sheet!)]).toEqual([2]);
+		expect([...filteredRows(unsupported!)]).toEqual([]);
+
+		// The named column makes the export add a header above the imported rows.
+		sheet!.columns[0] = {
+			...sheet!.columns[0]!,
+			gridLabel: false,
+			label: "Item",
+		};
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("xlsx", copy, "Filter"),
+		);
+		const exported = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+		expect(
+			exported.cols.col.map((col: XmlNode) => Number(col["@width"])),
+		).toEqual([12, 32, 18]);
+		expect(exported.sheetData.row[2]).toMatchObject({
+			"@r": "3",
+			"@ht": "36",
+			"@customHeight": "1",
+		});
+		expect(exported.sheetData.row[2]).not.toHaveProperty("@hidden");
+		expect(exported.sheetData.row[3]).toMatchObject({
+			"@r": "4",
+			"@hidden": "1",
+		});
+		expect(exported.autoFilter).toMatchObject({
+			"@ref": "B2:C4",
+			filterColumn: {
+				"@colId": "1",
+				filters: { filter: { "@val": "Open & ready" } },
+			},
+		});
+	});
+
 	it("recalculates imported TEXT year fields and writes fresh string caches", async () => {
 		const cases = [
 			["d-m-y", "11-10-52", "11-10-y"],

@@ -15,6 +15,7 @@
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookChart,
+	OsWorkbookSheet,
 } from "../schemas/os-output-workbook";
 import type {
 	OsPresentationLogo,
@@ -46,6 +47,10 @@ export interface OfficeSheet {
 	}>;
 	frozenRows?: number;
 	frozenColumns?: number;
+	columnWidths?: Record<number, number>;
+	defaultColumnWidth?: number;
+	rowHeights?: number[];
+	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
 }
 
@@ -190,7 +195,12 @@ export type OfficeFileContent = {
 		>
 	>;
 } & (
-	| { kind: "sheet"; format: "csv" | "xlsx"; sheets: OfficeSheet[] }
+	| {
+			kind: "sheet";
+			format: "csv" | "xlsx";
+			sheets: OfficeSheet[];
+			unsupportedFilters?: string[];
+	  }
 	| {
 			kind: "document";
 			format: "docx";

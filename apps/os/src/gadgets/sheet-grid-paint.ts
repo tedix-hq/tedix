@@ -3,12 +3,8 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
-import {
-	columnLabel,
-	filterColumns,
-	isErrorValue,
-	type Bounds,
-} from "../lib/sheet-grid";
+import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
+import { columnLabel, filterColumns, type Bounds } from "../lib/sheet-grid";
 import { resizeColumn } from "../lib/workbook-rows-columns";
 import { createSheetGridCells } from "./sheet-grid-cells";
 import {

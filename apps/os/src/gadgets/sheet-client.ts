@@ -1,5 +1,6 @@
 import { errorMessage } from "@/lib/orpc-error";
-import { columnLabel, filteredRows } from "../lib/sheet-grid";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { columnLabel } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
 import {
 	EDITOR_SAVE_STATUS,

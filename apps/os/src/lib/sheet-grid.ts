@@ -7,6 +7,10 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	filterEnd,
+	filterToken,
+} from "@tedix/api-contract/utils/workbook-filter";
 import { FUNCTION_GROUPS } from "./sheet-function-groups";
 
 export interface Coordinate {
@@ -296,11 +300,6 @@ export function functionGroups(
 		.filter((group) => group.functions.length > 0);
 }
 
-/** A computed spreadsheet error such as `#DIV/0!`, `#REF!` or `#CYCLE!`. */
-export function isErrorValue(value: unknown): boolean {
-	return typeof value === "string" && /^#[A-Z0-9/]+[!?]$/.test(value);
-}
-
 /** What the status bar says about a selection: count, and maths over numbers. */
 export interface SelectionStats {
 	/** Non-empty cells. */
@@ -413,26 +412,6 @@ export function viewRowOrder(
 
 type SheetFilter = NonNullable<OsWorkbookSheet["filter"]>;
 
-/** A cell's value as a filter compares it: n:12, s:text, b:1, e:#N/A, or z: for blank. */
-export function filterToken(
-	cell: { value?: unknown; input?: string } | null | undefined,
-): string {
-	const value = cell?.value;
-	if (value === null || value === undefined || value === "")
-		return cell?.input && !cell.input.startsWith("=")
-			? `s:${cell.input}`
-			: "z:";
-	if (isErrorValue(value)) return `e:${value}`;
-	if (typeof value === "number") return `n:${value}`;
-	if (typeof value === "boolean") return `b:${value ? "1" : "0"}`;
-	return `s:${String(value)}`;
-}
-
-/** The last row a filter's table covers in this sheet. */
-export function filterEnd(sheet: OsWorkbookSheet, filter: SheetFilter): number {
-	return Math.min(filter.endRow, sheet.rows.length - 1);
-}
-
 /** The columns a filter covers: its own list, or every column. */
 export function filterColumns(
 	sheet: OsWorkbookSheet,
@@ -441,25 +420,6 @@ export function filterColumns(
 	return filter.columns.length
 		? filter.columns
 		: sheet.columns.map((_, column) => column);
-}
-
-/** Table rows the sheet's filter hides: a filtered column's value is not chosen. */
-export function filteredRows(sheet: OsWorkbookSheet): Set<number> {
-	const hidden = new Set<number>();
-	const filter = sheet.filter;
-	if (!filter) return hidden;
-	const rules = Object.entries(filter.criteria)
-		.filter(([, tokens]) => tokens.length)
-		.map(([column, tokens]) => [Number(column), new Set(tokens)] as const);
-	if (!rules.length) return hidden;
-	for (let row = filter.row + 1; row <= filterEnd(sheet, filter); row++) {
-		const line = sheet.rows[row];
-		if (
-			rules.some(([column, tokens]) => !tokens.has(filterToken(line?.[column])))
-		)
-			hidden.add(row);
-	}
-	return hidden;
 }
 
 /** Sort order for values: numbers, then text, blanks last. */
@@ -495,7 +455,11 @@ export function filterChoices(
 	const filter = sheet.filter;
 	if (!filter) return [];
 	const found = new Map<string, { label: string; value: unknown }>();
-	for (let row = filter.row + 1; row <= filterEnd(sheet, filter); row++) {
+	for (
+		let row = filter.row + 1;
+		row <= filterEnd(sheet.rows.length, filter);
+		row++
+	) {
 		const cell = sheet.rows[row]?.[column];
 		const token = filterToken(cell);
 		if (!found.has(token))

@@ -1,11 +1,7 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
-import {
-	cellLabel,
-	columnLabel,
-	filterColumns,
-	isErrorValue,
-} from "../lib/sheet-grid";
+import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
+import { cellLabel, columnLabel, filterColumns } from "../lib/sheet-grid";
 import { columnLeft } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 

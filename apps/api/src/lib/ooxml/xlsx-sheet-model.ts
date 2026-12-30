@@ -2,6 +2,7 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-cont
 import type {
 	OsWorkbookCell,
 	OsWorkbookChart,
+	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 
@@ -38,6 +39,8 @@ export interface NormalizedSheet {
 	frozenRows: number;
 	frozenColumns: number;
 	charts: OsWorkbookChart[];
+	rowHeights?: OsWorkbookSheet["rowHeights"];
+	filter?: OsWorkbookSheet["filter"];
 }
 
 /**
@@ -58,6 +61,8 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 			frozenRows: sheet.frozenRows ?? 0,
 			frozenColumns: sheet.frozenColumns ?? 0,
 			charts: sheet.charts ?? [],
+			rowHeights: sheet.rowHeights,
+			filter: sheet.filter,
 		}));
 	}
 	return [
