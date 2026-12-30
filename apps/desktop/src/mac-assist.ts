@@ -1072,7 +1072,7 @@ export function createMacAssist(
 				["cmd+t", "ctrl+tab", "ctrl+shift+tab", "cmd+l", "cmd+f"].includes(
 					local.action.text,
 				);
-			const requested =
+			const named =
 				!localNavigation &&
 				first &&
 				!selected &&
@@ -1080,7 +1080,7 @@ export function createMacAssist(
 				autoRoutine &&
 				acrossApps &&
 				typeof command.input.task === "string"
-					? requestedWindow(command.input.task)
+					? command.input.task
 					: undefined;
 			// Opening an app that's already visible only needs to raise its window.
 			const opening =
@@ -1092,10 +1092,21 @@ export function createMacAssist(
 				local?.action.action === "open_app"
 					? local.action.text.toLowerCase()
 					: undefined;
+			const visible =
+				opening || (named && requestedWindow(named))
+					? await pictures.visibleWindows(signal)
+					: undefined;
+			// "Focus the search field" names no app that is installed or visible.
+			const requested =
+				named && visible
+					? requestedWindow(named, [
+							...(await apps),
+							...visible.map((w) => w.app),
+						])
+					: undefined;
 			const focus = requested ?? opening;
 			let namedWindow;
-			if (focus) {
-				const visible = await pictures.visibleWindows(signal);
+			if (focus && visible) {
 				const found = focusTarget(focus, visible);
 				if (!found && requested)
 					return { message: "I can’t see that app on the shared display." };

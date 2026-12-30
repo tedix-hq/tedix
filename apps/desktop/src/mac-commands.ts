@@ -201,22 +201,36 @@ export function browserCommand(text: string) {
 		return act("find on page", "press", "cmd+f");
 }
 
-/** "Click the Notes window" means focus only. Never match a control inside it. */
-export function requestedWindow(text: string) {
+/**
+ * "Click the Notes window" means focus only. Never match a control inside it.
+ * Without the word "window", "focus the search field" or "switch to dark
+ * mode" may name anything. Given the installed and visible app names, such a
+ * request counts only if one of them has that name.
+ */
+export function requestedWindow(text: string, known?: readonly string[]) {
 	const said = spoken(text);
-	const app =
-		/^(?:click (?:on )?|select |focus |switch to )(?:the )?([\p{L}\p{N} .()-]+?) window$/u.exec(
+	const window =
+		/^(?:click (?:on )?|select |focus |switch to |bring up )(?:the )?([\p{L}\p{N} .()-]+?) window$/u.exec(
 			said,
-		)?.[1] ??
+		)?.[1];
+	const app =
+		window ??
 		/^(?:switch to|focus|bring up) (?:the )?([\p{L}\p{N} .()-]+)$/u.exec(
 			said,
 		)?.[1];
 	// "Switch to Notes and write a list" names a window and a task. The
 	// model gets all of it.
 	if (!app || /(?:^| )(?:and|then|und|dann) |\. /.test(app)) return;
-	return (Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app)
+	const wanted = (Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app)
 		.toLowerCase()
 		.replace(/^([a-z]) (\d)/, "$1$2");
+	if (
+		!window &&
+		known &&
+		!known.some((name) => (name.toLowerCase() + " ").startsWith(wanted + " "))
+	)
+		return;
+	return wanted;
 }
 
 /** A short app name is enough if only one visible app has that prefix. */

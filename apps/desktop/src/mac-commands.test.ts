@@ -72,6 +72,27 @@ describe("short spoken Mac commands", () => {
 		}
 		expect(requestedWindow("Bring up Safari.")).toBe("safari");
 	});
+	test("a general command is a window request only for an installed or visible app", () => {
+		const known = [...safari.apps, "R2 Editor (Beta)"];
+		for (const words of [
+			"Focus the search field",
+			"Switch to dark mode",
+			"Bring up the menu",
+			"Switch to Note",
+		])
+			expect(requestedWindow(words, known)).toBeUndefined();
+		expect(requestedWindow("Switch to Notes", known)).toBe("notes");
+		expect(requestedWindow("Focus Chrome", known)).toBe("google chrome");
+		expect(requestedWindow("Bring up R2", known)).toBe("r2");
+		expect(requestedWindow("Bring up the Notes window", known)).toBe("notes");
+		// A window named in so many words is refused when it is missing.
+		expect(requestedWindow("Bring up the Photoshop window", known)).toBe(
+			"photoshop",
+		);
+		expect(requestedWindow("Focus the search field window", [])).toBe(
+			"search field",
+		);
+	});
 	test("browser navigation uses only the current browser and a complete request", () => {
 		for (const [words, keys] of [
 			["Switch to the next tab", "ctrl+tab"],
