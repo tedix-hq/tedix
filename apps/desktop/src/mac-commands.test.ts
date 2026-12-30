@@ -35,6 +35,24 @@ describe("short spoken Mac commands", () => {
 		}
 		expect(pendingMacCommand("Click the blue button")).toBe(false);
 	});
+	test("a completed focus clause leaves only a whole browser command", () => {
+		const chrome = {
+			...safari,
+			bundle: "com.google.Chrome",
+			frontApp: "Google Chrome",
+		};
+		const task = "Switch to Google Chrome and open a new tab.";
+		expect(name(task, chrome)).toBe("open a new tab");
+		const active = { ...safari, frontApp: "Safari" };
+		expect(name("Focus Safari, then find on this page.", active)).toBe(
+			"find on page",
+		);
+		expect(name(task, active)).toBeUndefined();
+		expect(name(task, safari)).toBeUndefined();
+		expect(
+			name("Switch to Chrome and open a new tab and send it", chrome),
+		).toBeUndefined();
+	});
 	test("new tabs are browser commands and window focus never targets a control", () => {
 		expect(
 			name("Open a new tab.", { ...safari, bundle: "com.google.Chrome" }),

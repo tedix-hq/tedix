@@ -1059,7 +1059,11 @@ export function createMacAssist(
 				first && !note && typeof command.input.task === "string"
 					? commands.hear(
 							command.input.task,
-							{ apps: await apps, bundle: before.bundle },
+							{
+								apps: await apps,
+								bundle: before.bundle,
+								frontApp: !selected && !background ? before.name : undefined,
+							},
 							command.input.by,
 						)
 					: undefined;

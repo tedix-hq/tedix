@@ -26,6 +26,8 @@ export interface MacCommandContext {
 	apps: readonly string[];
 	/** The bundle id of the app the action would go to. */
 	bundle?: string;
+	/** From the same foreground snapshot as bundle, only for whole-display control. */
+	frontApp?: string;
 }
 
 const PAGE = 600;
@@ -250,11 +252,19 @@ export function focusTarget<T extends { app: string; bundle: string }>(
 /** The command that this whole sentence says, or nothing. */
 export function macCommand(
 	text: string,
-	{ apps, bundle }: MacCommandContext,
+	{ apps, bundle, frontApp }: MacCommandContext,
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
-	const navigation = browserCommand(text);
+	// Early speech may have already raised the named browser. Only consume
+	// that clause if it matches the current app and the entire rest is known.
+	const pair =
+		frontApp &&
+		/^(.+?),? (?:and(?: then)?|then|und(?: dann)?|dann) (.+)$/.exec(said);
+	const navigation =
+		pair && requestedWindow(pair[1]!) === frontApp?.toLowerCase()
+			? browserCommand(pair[2]!)
+			: browserCommand(text);
 	if (navigation)
 		return bundle && HAS_BACK.has(bundle) && bundle !== "com.apple.finder"
 			? navigation
