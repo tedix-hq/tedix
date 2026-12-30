@@ -504,7 +504,6 @@ export function ChatThread({
 				context={context}
 				messages={displayMessages}
 				agentRuns={agentRuns}
-				approvals={approvals.approvalCards}
 			/>
 			{conversationId && runReadStatus ? (
 				<p role="status" className="type-tedix-caption text-kumo-subtle">

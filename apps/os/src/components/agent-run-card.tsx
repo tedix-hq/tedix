@@ -23,9 +23,11 @@ export function AgentRunCard({
 	agentRun,
 	children,
 	selectedAttemptId,
+	inPanel = false,
 }: {
 	agentRun: AgentRunRef;
 	selectedAttemptId?: string;
+	inPanel?: boolean;
 	children?: ReactNode;
 }) {
 	const {
@@ -97,7 +99,7 @@ export function AgentRunCard({
 				onStop={stop.mutateAsync}
 				stopping={stop.isPending}
 				stopError={stop.error}
-				onOpenTask={openInPanel(panel, {
+				onOpenTask={openInPanel(inPanel ? null : panel, {
 					kind: "run",
 					id: agentRun.workItemId,
 					title,

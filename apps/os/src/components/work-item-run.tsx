@@ -412,9 +412,9 @@ export function WorkRunStopConfirm({
 /**
  * The newest run of a task, kept current. When the server says new steps
  * arrived it asks for the steps after the last one shown, and it reads once
- * more when the run ends. Also sends a follow-up and a request to stop.
+ * more when the run ends.
  */
-export function useWorkItemRun(itemId: string, attemptId?: string) {
+export function useWorkItemRunRead(itemId: string, attemptId?: string) {
 	const client = useQueryClient();
 	const options = workItemRunStepsQueryOptions(itemId, attemptId);
 	const run = useQuery({
@@ -427,54 +427,6 @@ export function useWorkItemRun(itemId: string, attemptId?: string) {
 		...workItemAttemptsQueryOptions(itemId),
 		meta: LIVE_QUERY_META,
 	});
-	// Already loaded by the shell; this adds a reader, not a request.
-	const viewer = useQuery(userProfileQueryOptions());
-	const [ownMessageIds, setOwnMessageIds] = useState<ReadonlySet<string>>(
-		() => new Set(),
-	);
-	const refreshRun = () =>
-		client.invalidateQueries({ queryKey: options.queryKey });
-	const send = useMutation({
-		networkMode: "always",
-		mutationFn: (followUp: {
-			body: string;
-			interrupt?: boolean;
-			attemptId?: string;
-			clientRequestId?: string;
-			repositoryFeedbackRequestId?: string;
-		}) =>
-			osApi.workItems.sendAttemptMessage({
-				id: itemId,
-				body: followUp.body,
-				...(followUp.attemptId ? { attemptId: followUp.attemptId } : {}),
-				...(followUp.interrupt ? { interrupt: true } : {}),
-				...(followUp.clientRequestId
-					? { clientRequestId: followUp.clientRequestId }
-					: {}),
-				...(followUp.repositoryFeedbackRequestId
-					? {
-							repositoryFeedbackRequestId: followUp.repositoryFeedbackRequestId,
-						}
-					: {}),
-			}),
-		onSuccess: (message) => {
-			setOwnMessageIds((ids) => new Set(ids).add(message.id));
-			void refreshRun();
-		},
-		// Refresh if another answer won or a newer run took over.
-		onError: refreshRun,
-	});
-	const stop = useMutation({
-		networkMode: "always",
-		mutationFn: (target?: string) =>
-			osApi.workItems.stopAttempt({ id: itemId, attemptId: target }),
-		onSuccess: (message) => {
-			setOwnMessageIds((ids) => new Set(ids).add(message.id));
-			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
-		},
-		onError: refreshRun,
-	});
-
 	const live = run.data?.live;
 	const wasLive = useRef(false);
 	useEffect(() => {
@@ -523,6 +475,63 @@ export function useWorkItemRun(itemId: string, attemptId?: string) {
 		retrying: run.isFetching,
 		attempt,
 		attempts: attempts.data?.data ?? [],
+	};
+}
+
+export function useWorkItemRun(itemId: string, attemptId?: string) {
+	const read = useWorkItemRunRead(itemId, attemptId);
+	const client = useQueryClient();
+	// Already loaded by the shell; this adds a reader, not a request.
+	const viewer = useQuery(userProfileQueryOptions());
+	const [ownMessageIds, setOwnMessageIds] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const refreshRun = () =>
+		client.invalidateQueries({
+			queryKey: workItemRunStepsQueryOptions(itemId, attemptId).queryKey,
+		});
+	const send = useMutation({
+		networkMode: "always",
+		mutationFn: (followUp: {
+			body: string;
+			interrupt?: boolean;
+			attemptId?: string;
+			clientRequestId?: string;
+			repositoryFeedbackRequestId?: string;
+		}) =>
+			osApi.workItems.sendAttemptMessage({
+				id: itemId,
+				body: followUp.body,
+				...(followUp.attemptId ? { attemptId: followUp.attemptId } : {}),
+				...(followUp.interrupt ? { interrupt: true } : {}),
+				...(followUp.clientRequestId
+					? { clientRequestId: followUp.clientRequestId }
+					: {}),
+				...(followUp.repositoryFeedbackRequestId
+					? {
+							repositoryFeedbackRequestId: followUp.repositoryFeedbackRequestId,
+						}
+					: {}),
+			}),
+		onSuccess: (message) => {
+			setOwnMessageIds((ids) => new Set(ids).add(message.id));
+			void refreshRun();
+		},
+		// Refresh if another answer won or a newer run took over.
+		onError: refreshRun,
+	});
+	const stop = useMutation({
+		networkMode: "always",
+		mutationFn: (target?: string) =>
+			osApi.workItems.stopAttempt({ id: itemId, attemptId: target }),
+		onSuccess: (message) => {
+			setOwnMessageIds((ids) => new Set(ids).add(message.id));
+			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+		},
+		onError: refreshRun,
+	});
+	return {
+		...read,
 		viewerId: viewer.data?.id,
 		ownMessageIds,
 		send,

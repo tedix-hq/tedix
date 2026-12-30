@@ -1,4 +1,11 @@
-import { createContext, type MouseEvent, useContext } from "react";
+import {
+	createContext,
+	type MouseEvent,
+	useContext,
+	useEffect,
+	useEffectEvent,
+} from "react";
+import type { AgentRunRef } from "@/lib/agent-run-result";
 
 /** What a chat can open in a tab beside itself. */
 export type SavedChatPanelTab =
@@ -11,12 +18,13 @@ export type SavedChatPanelTab =
 
 export type ChatPanelTab =
 	| SavedChatPanelTab
+	| { kind: "subagents"; id: "subagents"; title: "Subagents" }
 	| { kind: "terminal"; id: string; title: string }
 	| { kind: "device"; id: string; title: string };
 
-/** The runs and files of the open chat, for the panel's plus menu. */
+/** The runs and files of the open chat, for the panel. */
 export type ChatPanelItems = {
-	runs: readonly { workItemId: string; title: string; executor: string }[];
+	runs: readonly (AgentRunRef & { delegated?: boolean })[];
 	files: readonly { id: string; title: string }[];
 };
 
@@ -30,6 +38,20 @@ export const ChatPanelContext = createContext<ChatPanel | null>(null);
 
 export function useChatPanel() {
 	return useContext(ChatPanelContext);
+}
+
+export function usePublishChatPanelItems(
+	read: () => ChatPanelItems,
+	enabled: boolean,
+) {
+	const panel = useChatPanel();
+	const items = enabled && panel ? JSON.stringify(read()) : null;
+	const publish = useEffectEvent((next: string) =>
+		panel?.publish(JSON.parse(next) as ChatPanelItems),
+	);
+	useEffect(() => {
+		if (items !== null) publish(items);
+	}, [items]);
 }
 
 export function chatPanelTabHref({ kind, id }: SavedChatPanelTab): string {

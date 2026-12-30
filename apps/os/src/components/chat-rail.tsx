@@ -510,7 +510,11 @@ export function useChatRail({
 			open &&
 			tabShown.kind !== "terminal" &&
 			tabShown.kind !== "device" ? (
-				<ChatPanelTabBody key={chatPanelTabKey(tabShown)} tab={tabShown} />
+				<ChatPanelTabBody
+					key={chatPanelTabKey(tabShown)}
+					tab={tabShown}
+					items={picker.items}
+				/>
 			) : null}
 			{desktop &&
 				chatTabs.tabs.map((tab) =>

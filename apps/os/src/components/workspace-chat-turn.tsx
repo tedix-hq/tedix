@@ -34,6 +34,7 @@ import {
 } from "@/components/workspace-chat-staged-changes";
 import { Text } from "@/components/kumo/text";
 import { AgentRunCard } from "@/components/agent-run-card";
+import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { ChatQuestionCard } from "@/components/chat-question";
 import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions";
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
@@ -608,7 +609,7 @@ export function TurnView({
 				{agentRuns.size > 0 ? (
 					<ul className="m-0 grid list-none gap-2 p-0" aria-label="Coding runs">
 						{[...agentRuns.values()].map((run) => (
-							<AgentRunCard key={run.workItemId} agentRun={run}>
+							<ChatAgentRunRow key={run.workItemId} agentRun={run}>
 								{reports.get(run.workItemId)?.map((report) => (
 									<div key={report.turnId}>
 										{report.turnId === unreadReportTurnId
@@ -629,7 +630,7 @@ export function TurnView({
 										/>
 									</div>
 								))}
-							</AgentRunCard>
+							</ChatAgentRunRow>
 						))}
 					</ul>
 				) : null}

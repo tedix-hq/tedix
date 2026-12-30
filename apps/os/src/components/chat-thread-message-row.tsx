@@ -4,7 +4,7 @@ import { ChatReplyDisclosure } from "./chat-reply-disclosure";
 import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { DelegationSummaryRow } from "@/components/chat-delegation-cards";
-import { AgentRunCard } from "@/components/agent-run-card";
+import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { MachineActivity } from "@/components/machine-activity";
 import type { useChatAgentRuns } from "@/lib/use-chat-agent-runs";
 import type { useTediNames } from "@/lib/use-tedi-names";
@@ -119,7 +119,7 @@ export function ChatThreadMessageRow({
 				onRunInCloud={onRunInCloud}
 			/>
 			{agentRuns.forMessage(message.id).map((agentRun) => (
-				<AgentRunCard key={agentRun.workItemId} agentRun={agentRun} />
+				<ChatAgentRunRow key={agentRun.workItemId} agentRun={agentRun} />
 			))}
 		</>
 	);

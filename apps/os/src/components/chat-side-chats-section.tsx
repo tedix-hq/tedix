@@ -12,7 +12,6 @@ export function ChatSideChatsSection() {
 	return (
 		<ChatDetailsSection
 			title="Side chats"
-			empty="Ask something on the side without interrupting this chat."
 			action={
 				sideChats.onNew ? (
 					<Button

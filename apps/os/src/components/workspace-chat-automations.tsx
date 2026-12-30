@@ -95,7 +95,7 @@ export function WorkspaceChatAutomations({
 					? errorMessage(list.error, "Could not load automations.")
 					: list.isPending
 						? "Loading…"
-						: "No automations yet."
+						: undefined
 			}
 		>
 			{list.data?.items.length ? (

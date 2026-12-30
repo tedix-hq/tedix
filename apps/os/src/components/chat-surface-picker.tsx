@@ -129,8 +129,9 @@ export function ChatSurfacePicker({
 			label: "Subagents",
 			key: "A",
 			icon: Robot,
-			available: !!panel && runs.length > 0,
-			expand: true,
+			available: !!panel && runs.some((run) => run.delegated),
+			action: () =>
+				panel?.open({ kind: "subagents", id: "subagents", title: "Subagents" }),
 			reason: "Agents started from this chat appear here.",
 		},
 		{
@@ -206,7 +207,7 @@ export function ChatSurfacePicker({
 	if (expanded === "F" || expanded === "L")
 		for (const file of [...files].reverse())
 			targets.push({ kind: "file", ...file });
-	if (["A", "L", "D"].includes(expanded))
+	if (expanded === "L" || expanded === "D")
 		for (const run of [...runs].reverse()) {
 			const id = run.workItemId,
 				title = run.title || "Agent run";

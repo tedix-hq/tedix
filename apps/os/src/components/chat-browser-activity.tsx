@@ -16,7 +16,7 @@ export function ChatBrowserActivity({
 		.reverse()
 		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 	return (
-		<ChatDetailsSection title="Browser activity" empty="">
+		<ChatDetailsSection title="Browser activity">
 			<ol className="m-0 grid min-w-0 list-none divide-y divide-kumo-line p-0">
 				{(expanded ? latest : latest.slice(0, 5)).map((row) => (
 					<li key={row.key} className="grid min-w-0 gap-0.5 py-2">

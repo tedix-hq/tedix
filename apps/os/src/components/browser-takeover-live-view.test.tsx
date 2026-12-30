@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 const api = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ vi.mock("@/lib/api", () => ({
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { ChatSurfacePicker } from "./chat-surface-picker";
+import { ChatPanelContext, type ChatPanelTab } from "./chat-panel-context";
+import { ChatPanelTabBody } from "./chat-panel-tabs";
 import { linkedPullRequests, supportsTerminal } from "./chat-panel-connections";
 import { appendTerminalOutput } from "./machine-view-app";
 import { useChatRail } from "./chat-rail";
@@ -25,6 +27,19 @@ vi.mock("@/lib/query-options/approvals", () => ({
 	pendingApprovalsQueryOptions: () => ({
 		queryKey: ["pending"],
 		queryFn: listPending,
+	}),
+}));
+
+vi.mock("./work-item-run", async (original) => ({
+	...(await original<typeof import("./work-item-run")>()),
+	useWorkItemRunRead: () => ({
+		run: { attemptId: "attempt", live: false, steps: [] },
+		attempt: {
+			outcome: "succeeded",
+			runtimeState: "finished",
+			startedAt: "2026-12-30T12:00:00Z",
+			finishedAt: "2026-12-30T12:02:00Z",
+		},
 	}),
 }));
 
@@ -325,33 +340,57 @@ it("moves focus between available choices in the empty chat panel", async () => 
 	}
 });
 
-it("opens the selected subagent from the current chat with the panel shortcut", async () => {
+it("opens the Subagents tab from the picker and the delegated run from its row", async () => {
 	const open = vi.fn();
+	const items = {
+		runs: [
+			{
+				workItemId: "task",
+				title: "Research",
+				executor: "codex",
+				delegated: true,
+			},
+			{ workItemId: "linked", title: "Linked Work", executor: "" },
+		],
+		files: [],
+	};
+	function Panel() {
+		const [tab, setTab] = useState<ChatPanelTab>();
+		const panel = {
+			open: (next: ChatPanelTab) => {
+				open(next);
+				if (next.kind === "subagents") setTab(next);
+			},
+			publish: vi.fn(),
+		};
+		return (
+			<ChatPanelContext.Provider value={panel}>
+				{tab ? (
+					<ChatPanelTabBody tab={tab} items={items} />
+				) : (
+					<ChatSurfacePicker personal={false} panel={panel} items={items} />
+				)}
+			</ChatPanelContext.Provider>
+		);
+	}
 	root = createRoot(host);
-	await act(async () =>
-		root.render(
-			<ChatSurfacePicker
-				personal={false}
-				panel={{ open, publish: vi.fn() }}
-				items={{
-					runs: [{ workItemId: "task", title: "Research", executor: "codex" }],
-					files: [],
-				}}
-			/>,
-		),
-	);
+	await act(async () => root.render(<Panel />));
 	const group = host.querySelector('[aria-label="Open beside this chat"]')!;
 	await act(async () => {
 		group.dispatchEvent(
 			new KeyboardEvent("keydown", { key: "a", bubbles: true }),
 		);
 	});
-	await act(async () =>
-		Array.from(host.querySelectorAll("button"))
-			.find((b) => b.textContent === "Research")!
-			.click(),
+	const list = host.querySelector('[role="tabpanel"][aria-label="Subagents"]');
+	const row = list?.querySelector<HTMLAnchorElement>(
+		'a[href="/work/items/task"]',
 	);
-	expect(open).toHaveBeenCalledWith({
+	expect(list?.querySelectorAll("li")).toHaveLength(1);
+	expect(row?.textContent).toContain("Research");
+	expect(row?.textContent).toContain("Succeeded");
+	expect(row?.textContent).toContain("2m");
+	await act(async () => row!.click());
+	expect(open).toHaveBeenLastCalledWith({
 		kind: "run",
 		id: "task",
 		title: "Research",

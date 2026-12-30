@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MACHINE_VIEW_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { lazy, Suspense, useState } from "react";
 import { AgentRunCard } from "@/components/agent-run-card";
+import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { FileOutputView } from "@/components/file-output-view";
 import { LoadError } from "@/components/kumo/alert";
 import { buttonVariants } from "@/components/kumo/button";
@@ -31,6 +32,7 @@ import {
 	type SavedChatPanelTab,
 	chatPanelTabHref,
 	openInPanel,
+	useChatPanel,
 } from "./chat-panel-context";
 import { PanelTab } from "./side-panel-tabs";
 import { useChatFileTitle } from "./use-chat-file-title";
@@ -71,7 +73,8 @@ function read(chat: string | null): Saved {
 			(tab: Partial<ChatPanelTab> | null) =>
 				(tab?.kind === "run" ||
 					tab?.kind === "changes" ||
-					tab?.kind === "file") &&
+					tab?.kind === "file" ||
+					(tab?.kind === "subagents" && tab.id === "subagents")) &&
 				typeof tab.id === "string" &&
 				typeof tab.title === "string",
 		) as ChatPanelTab[];
@@ -164,6 +167,7 @@ export function useChatPanelTabs(chat: string | null) {
 
 const TAB_ICON = {
 	run: Robot,
+	subagents: Robot,
 	changes: GitDiff,
 	file: FileText,
 	terminal: TerminalWindow,
@@ -281,7 +285,31 @@ function RunMenuItems({
 }
 
 /** What the shown tab holds: the same views their full pages use. */
-export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
+export function ChatPanelTabBody({
+	tab,
+	items,
+}: {
+	tab: ChatPanelTab;
+	items?: ChatPanelItems;
+}) {
+	const panel = useChatPanel();
+	if (tab.kind === "subagents")
+		return (
+			<div
+				role="tabpanel"
+				aria-label={tab.title}
+				className="min-h-0 flex-1 overflow-auto p-3"
+			>
+				<ul aria-label={tab.title} className="m-0 list-none p-0">
+					{items?.runs
+						.filter((run) => run.delegated)
+						.reverse()
+						.map((run) => (
+							<ChatAgentRunRow key={run.workItemId} agentRun={run} />
+						))}
+				</ul>
+			</div>
+		);
 	if (tab.kind === "terminal" || tab.kind === "device")
 		return (
 			<div
@@ -301,8 +329,7 @@ export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
 			</div>
 		);
 	return (
-		// Links inside a tab open their pages; the tab is already beside the chat.
-		<ChatPanelContext.Provider value={null}>
+		<ChatPanelContext.Provider value={tab.kind === "run" ? panel : null}>
 			<div
 				role="tabpanel"
 				aria-label={tabLabel(tab, tab.title)}
@@ -321,6 +348,7 @@ export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
 					<ul className="m-0 list-none p-0">
 						<AgentRunCard
 							key={tab.id}
+							inPanel
 							agentRun={{
 								workItemId: tab.id,
 								title: tab.title,

@@ -53,6 +53,7 @@ export function useChatAgentRuns({
 	forMessage: (messageId: string) => AgentRunRef[];
 	forActive: (childRunId: string | null) => AgentRunRef[];
 	fromStream: AgentRunRef[];
+	all: AgentRunRef[];
 	browserActivity: BrowserEntry[];
 	machineActions: {
 		forMessage: (messageId: string) => MachineAction[];
@@ -148,6 +149,7 @@ export function useChatAgentRuns({
 		(run) => !shown.has(run.workItemId),
 	);
 	return {
+		all: [...byMessage.values(), ...byActive.values(), fromStream].flat(),
 		browserActivity: homeBrowserActivity([
 			...found.flatMap((result) => result.browser),
 			...streamEvents,

@@ -94,10 +94,11 @@ export function ChatDetailsSection({
 	children,
 }: {
 	title: string;
-	empty: string;
+	empty?: string;
 	action?: ReactNode;
 	children?: ReactNode;
 }) {
+	if (!children && !action && !empty) return null;
 	return (
 		<section className="grid min-w-0 gap-1">
 			<div className="flex items-center justify-between gap-2">
@@ -106,11 +107,12 @@ export function ChatDetailsSection({
 				</Text>
 				{action}
 			</div>
-			{children ?? (
-				<Text role="caption" tone="secondary">
-					{empty}
-				</Text>
-			)}
+			{children ??
+				(empty ? (
+					<Text role="caption" tone="secondary">
+						{empty}
+					</Text>
+				) : null)}
 		</section>
 	);
 }

@@ -12,7 +12,7 @@ import {
 	StreamedRationaleRow,
 } from "@/components/chat-streaming";
 import { visibleOverlays } from "@/lib/overlay-state";
-import { AgentRunCard } from "@/components/agent-run-card";
+import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { MachineActivity } from "@/components/machine-activity";
 import { LiveDelegationCard } from "@/components/delegation-live-card";
 import { HomeChildRunsPanel } from "@/components/home-child-runs-panel";
@@ -92,7 +92,7 @@ export function ChatThreadStreamRows({
 				onRunInCloud={onRunInCloud}
 			/>
 			{agentRuns.fromStream.map((agentRun) => (
-				<AgentRunCard key={agentRun.workItemId} agentRun={agentRun} />
+				<ChatAgentRunRow key={agentRun.workItemId} agentRun={agentRun} />
 			))}
 		</>
 	);
@@ -132,7 +132,7 @@ export function ChatThreadDelegationRows({
 						onRunInCloud={onRunInCloud}
 					/>
 					{agentRuns.forActive(work.childRunId).map((agentRun) => (
-						<AgentRunCard key={agentRun.workItemId} agentRun={agentRun} />
+						<ChatAgentRunRow key={agentRun.workItemId} agentRun={agentRun} />
 					))}
 				</Fragment>
 			))}
