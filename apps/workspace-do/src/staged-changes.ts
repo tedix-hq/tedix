@@ -81,7 +81,7 @@ function stagedWork(row: StagedRow): StagedWorkState {
 
 /** A staged Work Item as `work.list` shows it. */
 export function stagedWorkSummary(row: StagedRow): WorkItemSummary {
-	const input = stagedWork(row).input;
+	const { input, destination } = stagedWork(row);
 	return {
 		id: row.target_id,
 		title: row.title,
@@ -89,6 +89,9 @@ export function stagedWorkSummary(row: StagedRow): WorkItemSummary {
 		workKind: typeof input.workKind === "string" ? input.workKind : "other",
 		priority: typeof input.priority === "string" ? input.priority : null,
 		projectId: typeof input.projectId === "string" ? input.projectId : null,
+		...(destination
+			? { project: destination.project, assignee: destination.assignee }
+			: {}),
 		updatedAt: row.staged_at,
 	};
 }

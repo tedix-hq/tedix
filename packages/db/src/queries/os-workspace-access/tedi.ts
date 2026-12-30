@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { tedis } from "../../schema-pg/tables/tedis";
 
@@ -43,4 +43,35 @@ export async function isWorkspaceGuestTediAllowed(
 	...args: Parameters<typeof workspaceGuestTediAccess>
 ) {
 	return (await workspaceGuestTediAccess(...args)) === "allowed";
+}
+
+/** A named Work executor must be active, runnable and selectable by the sender. */
+export async function resolveWorkspaceWorkTedi(
+	database: DbQueryClient,
+	input: { organizationId: string; userId: string } & (
+		| { id: string }
+		| { name: string }
+	),
+) {
+	const label = sql<string>`coalesce(${tedis.displayName}, ${tedis.name})`;
+	const matches = await database
+		.select({ id: tedis.id, label: label.as("label") })
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, input.organizationId),
+				eq(tedis.status, "active"),
+				isNull(tedis.retiredAt),
+				isNotNull(tedis.isolateAgentId),
+				or(
+					eq(tedis.scope, "organization"),
+					eq(tedis.ownerUserId, input.userId),
+				),
+				"id" in input
+					? eq(tedis.id, input.id)
+					: sql`lower(${label}) = lower(${input.name})`,
+			),
+		)
+		.limit(2);
+	return matches.length === 1 ? matches[0] : undefined;
 }

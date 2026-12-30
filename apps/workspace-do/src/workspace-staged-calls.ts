@@ -467,12 +467,23 @@ export function createWorkspaceStagedCalls(host: Host) {
 		const port = host.tenantDataPort(scope, turn.actor.kind, turn, policy);
 		let targetId: string;
 		let targetTitle: string;
+		let destination: StagedWorkState["destination"];
 		let dependsOn: string | null = null;
 		if (method === "create") {
 			const item = input as unknown as CreateWorkInput;
-			await port.checkNewWork(item);
+			const { title, project, assignee } = await port.checkNewWork(item);
+			// Approval rechecks access to these exact IDs; a changed default or
+			// another tedi with the same name cannot redirect the approved task.
+			input.projectId = project.id;
+			delete input.assigneeTedi;
+			if (assignee) input.assigneeTediId = assignee.id;
+			destination = {
+				project: project.name,
+				assignee: item.forMe ? "You" : (assignee?.label ?? null),
+				needsAcceptance: !item.forMe,
+			};
 			targetId = `${STAGED_WORK_PREFIX}${crypto.randomUUID()}`;
-			targetTitle = item.title;
+			targetTitle = title;
 		} else {
 			const named = String(input.workItemId ?? "");
 			const created = named.startsWith(STAGED_WORK_PREFIX)
@@ -507,7 +518,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 			resource: "work",
 			argsHash: await hashArguments(args),
 		});
-		const state: StagedWorkState = { method, input };
+		const state: StagedWorkState = { method, input, destination };
 		host.staged.insert({
 			approval_id: approvalId,
 			conversation_id: turn.conversationId,
@@ -535,6 +546,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 				kind: "work",
 				expiresAt,
 				...(dependsOn ? { dependsOn } : {}),
+				...(destination ? { work: destination } : {}),
 			},
 		});
 		const row = host.staged.get(approvalId)!;
@@ -542,7 +554,17 @@ export function createWorkspaceStagedCalls(host: Host) {
 			ok: true,
 			value:
 				method === "create"
-					? { ...stagedWorkSummary(row), staged: STAGED_NOTE, approvalId }
+					? {
+							...stagedWorkSummary(row),
+							staged: STAGED_NOTE,
+							approvalId,
+							...(destination?.needsAcceptance
+								? {
+										nextStep:
+											"Approving this card files a proposed Work Item. Work must be accepted separately before it can start.",
+									}
+								: {}),
+						}
 					: {
 							workItemId: targetId,
 							change: title,

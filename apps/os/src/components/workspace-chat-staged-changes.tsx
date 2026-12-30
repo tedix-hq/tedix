@@ -15,6 +15,7 @@ import { ChatCard } from "@/components/workspace-chat-card";
 import { OpenChangedFile } from "@/components/workspace-chat-step-detail";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 type Decision = "approve" | "deny";
 
@@ -75,7 +76,7 @@ export function stagedStatus(approval: ChatApproval): {
 
 /** What the person is about to accept: the sheet, the item's text, or the edit. */
 function StagedDetail({ approval }: { approval: ChatApproval }) {
-	const { diff, table, kind } = approval.staged ?? {};
+	const { diff, table, kind, work } = approval.staged ?? {};
 	if (table)
 		return (
 			<div className="grid gap-1">
@@ -105,11 +106,34 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 			</div>
 		);
 	const description = asRecord(approval.input)?.description;
-	if (kind === "work" && typeof description === "string")
+	if (kind === "work")
 		return (
-			<p className="m-0 line-clamp-6 whitespace-pre-line type-tedix-body text-kumo-subtle">
-				{description}
-			</p>
+			<>
+				{typeof description === "string" ? (
+					<p className="m-0 line-clamp-6 whitespace-pre-line type-tedix-body text-kumo-subtle">
+						{description}
+					</p>
+				) : null}
+				{work ? (
+					<>
+						<Text role="caption">
+							Project: {sanitizeUntrustedText(work.project)}
+						</Text>
+						<Text role="caption">
+							Who does it:{" "}
+							{work.assignee === null
+								? "Unassigned"
+								: sanitizeUntrustedText(work.assignee)}
+						</Text>
+						{work.needsAcceptance ? (
+							<Text role="caption" tone="secondary">
+								The proposal follows the project’s access rules. Accept the task
+								separately in Work before it can start.
+							</Text>
+						) : null}
+					</>
+				) : null}
+			</>
 		);
 	if (!diff || !(diff.added.length || diff.removed.length)) return null;
 	return (

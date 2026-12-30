@@ -283,7 +283,13 @@ export function projectConversationWorkStatus({
 	let status: State;
 	let progress: string | null = null;
 	let progressAt: string | null = null;
-	if (
+	if (item.disposition === "proposed") {
+		status = {
+			state: "proposed",
+			explanation: "Work is waiting to be accepted.",
+			nextAction: "Open Work to review and accept the task.",
+		};
+	} else if (
 		item.disposition === "completed" ||
 		item.disposition === "cancelled" ||
 		(outcome && outcome !== "waiting_on_user" && outcome !== "expired" && !wait)
@@ -457,12 +463,9 @@ export function projectConversationWorkStatus({
 			!attempt;
 		status = {
 			state: "queued",
-			explanation:
-				item.disposition !== "accepted"
-					? "Work is waiting to be accepted."
-					: queued
-						? "Waiting for an app to start this task. No run has started yet."
-						: "Waiting for an app. The wait reason is unknown.",
+			explanation: queued
+				? "Waiting for an app to start this task. No run has started yet."
+				: "Waiting for an app. The wait reason is unknown.",
 			nextAction: openWork,
 			...(queued &&
 				describeRunners &&

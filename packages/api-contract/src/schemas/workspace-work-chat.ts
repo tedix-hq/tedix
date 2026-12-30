@@ -5,7 +5,14 @@ import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attem
 export const ConversationWorkStatusSchema = z.object({
 	workItemId: z.string(),
 	attemptId: z.string().nullable(),
-	state: z.enum(["queued", "preparing", "running", "blocked", "terminal"]),
+	state: z.enum([
+		"proposed",
+		"queued",
+		"preparing",
+		"running",
+		"blocked",
+		"terminal",
+	]),
 	outcome: WorkAttemptOutcomeSchema.nullable(),
 	progress: z.string().nullable(),
 	progressAt: z.iso.datetime().nullable(),
@@ -38,6 +45,13 @@ export const ConversationWorkStatusSchema = z.object({
 export type ConversationWorkStatus = z.infer<
 	typeof ConversationWorkStatusSchema
 >;
+
+/** Resolved destination and executor shown before filing a chat task. */
+export interface StagedWorkDestination {
+	project: string;
+	assignee: string | null;
+	needsAcceptance: boolean;
+}
 
 export interface ConversationWorkLink {
 	organizationId: string;

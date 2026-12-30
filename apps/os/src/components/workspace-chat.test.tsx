@@ -514,6 +514,40 @@ it("selects the linked task once while sending and clears it when the workspace 
 });
 
 describe("LinkedWorkCard", () => {
+	it("does not show a queue for a proposed task, even on an old stored card", () => {
+		act(() =>
+			root.render(
+				<LinkedWorkCard
+					card={{
+						workItemId: "proposal",
+						title: "Review the shortlist",
+						disposition: "proposed",
+						attempt: null,
+						landed: false,
+						check: null,
+						waiting: null,
+						status: {
+							workItemId: "proposal",
+							attemptId: null,
+							state: "queued",
+							outcome: null,
+							reason: null,
+							progress: null,
+							progressAt: null,
+							observedAt: at,
+							explanation: "Work is waiting to be accepted.",
+							nextAction: "Open Work",
+							delivery: null,
+							availableSlots: null,
+						},
+					}}
+				/>,
+			),
+		);
+		expect(host.textContent).toContain("Waiting for acceptance");
+		expect(host.textContent).not.toContain("Queued");
+	});
+
 	it("distinguishes a closed Work Item with an unverified landing from one with a passed Check", () => {
 		const card = {
 			workItemId: "desktop-task",
@@ -3003,6 +3037,42 @@ describe("WorkspaceChat", () => {
 		const target = host.querySelector("#approval-target-approval");
 		expect(target?.closest('[data-chat-turn-id="newer"]')).toBeTruthy();
 		expect(document.activeElement).toBe(target);
+	});
+
+	it("shows the resolved project and assignee before a Work proposal is filed", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() =>
+			fake.feed([
+				started,
+				{
+					seq: 2,
+					at,
+					conversationId: "c1",
+					type: "approval.requested",
+					turnId: "t1",
+					stepId: "s1",
+					approvalId: "a1",
+					title: "New Work Item “Review the shortlist”",
+					reason: "staged_for_review",
+					staged: {
+						kind: "work",
+						expiresAt: at,
+						work: {
+							project: "Programme",
+							assignee: "My review tedi",
+							needsAcceptance: true,
+						},
+					},
+				},
+			]),
+		);
+		const card = host.querySelector("#approval-a1");
+		expect(card?.textContent).toContain("Project: Programme");
+		expect(card?.textContent).toContain("Who does it: My review tedi");
+		expect(card?.textContent).toContain(
+			"separately in Work before it can start",
+		);
 	});
 
 	it.each(["applied", "unknown"] as const)(

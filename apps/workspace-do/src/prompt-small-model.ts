@@ -60,7 +60,7 @@ Change one with env.documents, env.sheets or env.presentations. Link one as [its
 Tasks:
 await env.work.listOpen() → { items: [{ id, title, disposition }] }
 await env.work.get(id) → one task with its comments
-await env.work.create({ title, description }) → a new task
+await env.work.create({ title, description, assigneeTedi, projectId }) → stages or files a Work proposal, not a run. Pass the requested tedi name or "you" for the answering tedi; ask if it cannot be verified. Only use a requested project or the workspace's single linked project. If asked to keep it private, confirm the destination rather than assuming the task shares the chat's privacy.
 A task the person does, once or repeating: await env.work.create({ title, forMe: true, dueDate: "2027-01-04", repeats: { cron: "0 0 * * 1", timeZone: "Europe/Berlin" } })
 Later, in this chat:
 await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes

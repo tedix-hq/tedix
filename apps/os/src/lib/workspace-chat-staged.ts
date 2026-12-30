@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { StagedWorkDestination } from "@tedix/api-contract/schemas/workspace-work-chat";
 
 export type StagedOutputPreview = {
 	output: {
@@ -33,4 +34,5 @@ export interface WorkspaceChatStagedCard {
 	suggested?: true;
 	/** The staged change this one builds on. */
 	dependsOn?: string;
+	work?: StagedWorkDestination;
 }

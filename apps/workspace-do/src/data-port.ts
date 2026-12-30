@@ -184,6 +184,8 @@ export interface WorkItemSummary {
 	workKind: string;
 	priority: string | null;
 	projectId: string | null;
+	project?: string | null;
+	assignee?: string | null;
 	updatedAt: string;
 }
 
@@ -339,8 +341,12 @@ export interface WorkItemDetail extends WorkItemSummary {
 export interface CreateWorkInput {
 	title: string;
 	description?: string;
-	/** Required when the workspace links more than one project. */
+	/** Use an explicitly requested project or the workspace's single linked project. */
 	projectId?: string;
+	/** Exact name requested by the sender, or "you" for the answering tedi. */
+	assigneeTedi?: string;
+	/** Canonical executor ID pinned when this create is staged. */
+	assigneeTediId?: string;
 	/** A Work kind such as "coding", "research" or "document"; default "other". */
 	workKind?: string;
 	/** One of WORK_ITEM_PRIORITY_VALUES; default "normal". */

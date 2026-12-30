@@ -1,5 +1,6 @@
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
+import type { StagedWorkDestination } from "@tedix/api-contract/schemas/workspace-work-chat";
 
 export type AuthorKind = "person" | "tedi";
 
@@ -21,6 +22,8 @@ export interface StagedCard {
 	suggested?: true;
 	/** The staged change this one builds on. */
 	dependsOn?: string;
+	/** The actual destination and assignee for a new Work Item. */
+	work?: StagedWorkDestination;
 }
 
 /** Sequence and context shared by ledger replay and the live view. */

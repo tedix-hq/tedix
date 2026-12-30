@@ -1110,6 +1110,121 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	await fixtureSql("DELETE FROM work_items WHERE id = ?", rows[0]?.id).run();
 });
 
+test("private chat reviews an explicit project and named tedi before filing proposed Work", async () => {
+	const { own, ws, run, chatEvents, decide } = await newWorkspace("private");
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const now = new Date().toISOString();
+	const title = `Private review ${crypto.randomUUID()}`;
+	const tediId = crypto.randomUUID();
+	const assignee = "My Tedi";
+	await fixtureSql(
+		`INSERT INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 'personal', 'u1', 'active', 'test-review', ?, ?)`,
+		tediId,
+		own.organizationId,
+		assignee,
+		tediId,
+		now,
+		now,
+	).run();
+	onTestFinished(async () => {
+		await fixtureSql("DELETE FROM work_items WHERE title = ?", title).run();
+		await fixtureSql("DELETE FROM tedis WHERE id = ?", tediId).run();
+	});
+	const file = (input: Record<string, string>) =>
+		`export default async (env) => env.work.create(${JSON.stringify({ title, ...input })}).catch(e => e.message)`;
+	const filed = () =>
+		fixtureSql(
+			"SELECT id, project_id, executor_type, executor_id, disposition, accepted_at FROM work_items WHERE title = ?",
+			title,
+		).first();
+
+	const unspecified = await run(
+		"File a private review task for my tedi",
+		file({ assigneeTedi: assignee }),
+	);
+	expect(await toolResults(ws, own, unspecified.conversationId)).toContain(
+		"Which project is this for?",
+	);
+	expect(
+		ofType(await chatEvents(unspecified.conversationId), "approval.requested"),
+	).toHaveLength(0);
+
+	const unknown = await run(
+		"File it for Unknown Tedi in Programme",
+		file({
+			projectId: "proj1",
+			assigneeTedi: "Unknown Tedi",
+		}),
+	);
+	expect(await toolResults(ws, own, unknown.conversationId)).toContain(
+		"No task was filed",
+	);
+	expect(
+		ofType(await chatEvents(unknown.conversationId), "approval.requested"),
+	).toHaveLength(0);
+
+	const propose = () =>
+		run(
+			"File it for My Tedi in Programme",
+			file({ projectId: "proj1", assigneeTedi: assignee }),
+		);
+	const needsRecheck = await propose();
+	const [stale] = ofType(
+		await chatEvents(needsRecheck.conversationId),
+		"approval.requested",
+	);
+	await fixtureSql(
+		"UPDATE tedis SET owner_user_id = 'u2' WHERE id = ?",
+		tediId,
+	).run();
+	expect(await decide(stale!.approvalId)).toMatchObject({
+		applied: false,
+		stopped: {
+			reason: "failed",
+			error: expect.stringContaining("couldn’t verify"),
+		},
+	});
+	expect(await filed()).toBeNull();
+	await fixtureSql(
+		"UPDATE tedis SET owner_user_id = 'u1' WHERE id = ?",
+		tediId,
+	).run();
+
+	const proposal = await propose();
+	const [card] = ofType(
+		await chatEvents(proposal.conversationId),
+		"approval.requested",
+	);
+	expect(card?.staged?.work).toEqual({
+		project: "Programme",
+		assignee,
+		needsAcceptance: true,
+	});
+	expect(await filed()).toBeNull();
+	await fixtureSql(
+		"UPDATE tedis SET display_name = 'Renamed reviewer' WHERE id = ?",
+		tediId,
+	).run();
+	expect(await decide(card!.approvalId)).toMatchObject({ applied: true });
+	const row = await filed();
+	expect(row).toMatchObject({
+		project_id: "proj1",
+		executor_type: "tedi",
+		executor_id: tediId,
+		disposition: "proposed",
+		accepted_at: null,
+	});
+	expect(
+		ofType(await chatEvents(proposal.conversationId), "work.card").at(-1)?.card,
+	).toMatchObject({
+		workItemId: row?.id,
+		disposition: "proposed",
+		attempt: null,
+		status: { state: "proposed" },
+	});
+});
+
 test("a repeating task the person does is filed as their own Work, not as a schedule", async () => {
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
 	const file = (input: string) =>

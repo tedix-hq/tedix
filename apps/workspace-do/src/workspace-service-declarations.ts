@@ -269,15 +269,16 @@ interface Work {
   /**
    * File a proposed Work Item when the user asks for one. Runs in Auto, stages for review in the asking modes on a person’s turn and is blocked in Read only.
    * Include screenshotIds for the relevant attached images, using their outputId from Selected workspace files.
-   * projectId is required only when the workspace links more than one project. A forMe task in the sender’s own chat never needs one; other items there do when no project is linked.
+   * Use a project the sender asked for, or omit projectId when the workspace has one linked project. If neither applies, ask where to file it. A forMe task in the sender’s own chat may omit projectId.
+   * assigneeTedi: the exact tedi name the sender requested, or "you" for the answering tedi. If it cannot be verified, ask instead of filing unassigned.
    * workKind: ${oneOf(WORK_ITEM_KIND_VALUES)}; default "other".
    * priority: ${oneOf(WORK_ITEM_PRIORITY_VALUES)}; default "normal".
    * forMe: true when the sender does it themselves ("add a task for me", "remind me to pay rent every month" as a task).
    * dueDate: "2027-01-04". repeats, only with forMe: cron "0 0 * * *" every day, "0 0 * * 1,3" chosen weekdays (Sunday is 0),
    * "0 0 15 * *" a day of the month, with dueDate as its first day; or afterDoneDays. Always with the sender's timeZone.
    */
-  create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; workKind?: string; priority?: string; forMe?: true; dueDate?: string; repeats?: { cron: string; timeZone: string } | { afterDoneDays: number; timeZone: string } }): Promise<{
-    id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
+  create(input: { title: string; description?: string; screenshotIds?: string[]; projectId?: string; assigneeTedi?: string; workKind?: string; priority?: string; forMe?: true; dueDate?: string; repeats?: { cron: string; timeZone: string } | { afterDoneDays: number; timeZone: string } }): Promise<{
+    id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; project: string; assignee: string | null; updatedAt: string;
   }>;
   /** The projects a run can be started in for the person who sent this message: the ones linked to this workspace and, in a workspace only they can open, every project of the organization where that person may accept work. */
   listProjects(): Promise<Array<{ id: string; key: string; name: string }>>;

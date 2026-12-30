@@ -399,8 +399,8 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 	}
 
 	/** Refuses an item that could not be filed, before the person is asked. */
-	async checkNewWork(input: CreateWorkInput): Promise<void> {
-		await newWork(this.host, input);
+	checkNewWork(input: CreateWorkInput) {
+		return newWork(this.host, input);
 	}
 
 	async createWork(

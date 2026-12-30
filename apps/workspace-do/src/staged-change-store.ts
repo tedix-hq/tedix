@@ -1,4 +1,5 @@
 import type { OutputDetail } from "./data-port";
+import type { StagedWorkDestination } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceStorage } from "./runtime";
 import { STAGED_SCHEMA } from "./staged-change-schema";
 
@@ -34,6 +35,7 @@ export interface StagedOutputState {
 export interface StagedWorkState {
 	method: "create" | "comment" | "accept";
 	input: Record<string, unknown>;
+	destination?: StagedWorkDestination;
 }
 
 const SELECT = `SELECT s.*, a.status AS status FROM staged_changes s JOIN approvals a ON a.approval_id = s.approval_id`;

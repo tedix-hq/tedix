@@ -42,6 +42,7 @@ export function latestLinkedWork(turns: readonly ChatTurn[]) {
 }
 
 const RUN_STATUS_LABELS = {
+	proposed: "Waiting for acceptance",
 	queued: "Queued",
 	preparing: "Preparing to run",
 	running: "Running",
@@ -69,8 +70,11 @@ export function LinkedWorkCard({
 	children?: React.ReactNode;
 	onResume?: () => void;
 }) {
+	const proposed = card.disposition === "proposed";
 	const status =
-		card.status?.workItemId === card.workItemId ? card.status : undefined;
+		!proposed && card.status?.workItemId === card.workItemId
+			? card.status
+			: undefined;
 	const outcome = status ? status.outcome : card.attempt?.outcome;
 	const landedUnverified = outcome === "landed_unverified";
 	const checkPassed = card.check === "pass";
@@ -153,9 +157,11 @@ export function LinkedWorkCard({
 			aria-label="Linked task"
 		>
 			<div className="grid gap-1">
-				{!succeeded && (status || attemptId) ? (
+				{proposed || (!succeeded && (status || attemptId)) ? (
 					<Text role="caption" tone="secondary">
-						<span role="status">{runLabel}</span>
+						<span role="status">
+							{proposed ? RUN_STATUS_LABELS.proposed : runLabel}
+						</span>
 					</Text>
 				) : null}
 				{!succeeded && status?.progress && status.progressAt ? (

@@ -127,7 +127,8 @@ export async function workProject(
 		host.deps.organizationId,
 		projectId,
 	);
-	if (!project) throw new CallNotApplied("Project not found");
+	if (project?.status !== "active")
+		throw new CallNotApplied("Active project not found");
 	return project;
 }
 
@@ -154,10 +155,10 @@ export async function newWorkProject(
 		return named;
 	}
 	const linked = projects.filter(({ id }) => projectIds.includes(id));
-	const candidates = linked.length ? linked : projects;
+	const candidates = linked.length || !input.forMe ? linked : projects;
 	const project = candidates[0];
 	if (!project || (candidates.length > 1 && !input.forMe))
-		throw new CallNotApplied(whichProject(candidates));
+		throw new CallNotApplied(whichProject(linked.length ? linked : projects));
 	return project;
 }
 

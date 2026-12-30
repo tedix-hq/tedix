@@ -20,6 +20,7 @@ import {
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempt-reads";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
+import { resolveWorkspaceWorkTedi } from "@tedix/db/queries/os-workspace-access/tedi";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
 	addWorkItemComment,
@@ -69,6 +70,7 @@ import {
 	operatesIn,
 	OPERATOR_REFUSAL,
 	newWorkProject,
+	requireActiveWorkMember,
 	workReadScope,
 } from "./data-port-work-projects";
 
@@ -630,6 +632,37 @@ export async function newWork(host: WorkHost, input: CreateWorkInput) {
 		throw new CallNotApplied(
 			"A repeating task needs dueDate, the first day it is due",
 		);
+	let assignee: { id: string; label: string } | undefined;
+	if (input.assigneeTedi !== undefined || input.assigneeTediId !== undefined) {
+		if (
+			input.forMe ||
+			(input.assigneeTedi !== undefined && input.assigneeTediId !== undefined)
+		)
+			throw new CallNotApplied("Choose one assignee for the task.");
+		const { actor } = await runActor(host);
+		await requireActiveWorkMember(
+			host.deps,
+			actor.id,
+			"Assigning a task requires an active organization membership.",
+		);
+		const requested = parseInput(
+			z.string().trim().min(1).max(240),
+			input.assigneeTediId ?? input.assigneeTedi,
+		);
+		const answering =
+			input.assigneeTediId === undefined && requested.toLowerCase() === "you";
+		const id = answering ? host.deps.answeringTediId : input.assigneeTediId;
+		if (!answering || id)
+			assignee = await resolveWorkspaceWorkTedi(host.deps.core, {
+				organizationId: host.deps.organizationId,
+				userId: actor.id,
+				...(id ? { id: id.trim() } : { name: requested }),
+			});
+		if (!assignee)
+			throw new CallNotApplied(
+				"I couldn’t verify the requested tedi as an available assignee. No task was filed. Ask the person to confirm the tedi or whether to leave the task unassigned.",
+			);
+	}
 	return {
 		title,
 		dueDate,
@@ -637,6 +670,7 @@ export async function newWork(host: WorkHost, input: CreateWorkInput) {
 		workKind: workKind as WorkItemKind,
 		priority: priority as WorkItemPriority,
 		project: await newWorkProject(host, input),
+		assignee,
 	};
 }
 
@@ -646,7 +680,7 @@ export async function createWork(
 	tracking?: { id: string; doneWhen: string },
 ): Promise<WorkItemSummary> {
 	const actor = tracking || input.forMe ? (await runActor(host)).actor : null;
-	const { title, workKind, priority, project, dueDate, repeats } =
+	const { title, workKind, priority, project, dueDate, repeats, assignee } =
 		await newWork(host, input);
 	const operates =
 		actor && (await operatesIn(host, actor.id, "acceptance"))(project);
@@ -670,7 +704,9 @@ export async function createWork(
 			: {}),
 		...(input.forMe
 			? { executorType: "human" as const, executorId: "human" }
-			: {}),
+			: assignee
+				? { executorType: "tedi" as const, executorId: assignee.id }
+				: {}),
 		dueDate,
 		...(repeats && actor
 			? { metadata: { repeats, repeatsSetBy: actor.id } }
@@ -716,7 +752,11 @@ export async function createWork(
 			acceptanceContract: { version: 1, doneLooksLike: doneWhen },
 			actor,
 		});
-	return workSummary(item);
+	return {
+		...workSummary(item),
+		project: project.name,
+		assignee: input.forMe ? "You" : (assignee?.label ?? null),
+	};
 }
 
 export async function trackWork(
