@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { diffWords } from "@/lib/diff/diff-core";
+import { KumoTabs } from "./kumo/tabs";
 import type { Rule } from "@tedix/api-contract/schemas/rules";
 import { lessonTriggerLines } from "@tedix/api-contract/utils/lesson-triggers";
 import { Button } from "@/components/kumo/button";
@@ -162,6 +164,67 @@ export function PendingRuleActions({
 	);
 }
 
+function RuleComparison({
+	current,
+	proposed,
+}: {
+	current: string;
+	proposed: string;
+}) {
+	const changes = useMemo(
+		() => diffWords(current, proposed),
+		[current, proposed],
+	);
+	const [view, setView] = useState("changes");
+	const selected = !changes && view === "changes" ? "proposed" : view;
+	return (
+		<div className="grid min-w-0 gap-2">
+			<Text weight="medium">Proposed wording</Text>
+			<KumoTabs
+				aria-label="Compare rule text"
+				value={selected}
+				onValueChange={setView}
+				tabs={[
+					...(changes ? [{ value: "changes", label: "Changes" }] : []),
+					{ value: "proposed", label: "Proposed" },
+					{ value: "current", label: "Current" },
+				]}
+			/>
+			<Text className="whitespace-pre-wrap wrap-anywhere">
+				{selected === "changes" && changes ? (
+					<>
+						{changes.original.map(({ from, to }, i) => {
+							const added = changes.modified[i]!;
+							return (
+								<Fragment key={i}>
+									{current.slice(changes.original[i - 1]?.to ?? 0, from)}
+									{from < to && (
+										<del className="bg-kumo-danger-tint line-through">
+											{current.slice(from, to)}
+										</del>
+									)}
+									{added.from < added.to && (
+										<ins
+											className={`bg-kumo-success-tint underline underline-offset-2 ${from < to ? "ms-1" : ""}`}
+										>
+											{proposed.slice(added.from, added.to)}
+										</ins>
+									)}
+								</Fragment>
+							);
+						})}
+						{current.slice(changes.original.at(-1)?.to ?? 0)}
+					</>
+				) : selected === "current" ? (
+					current
+				) : (
+					proposed
+				)}
+			</Text>
+		</div>
+	);
+}
+
 /** Edit, retire, restore or approve one rule at the revision the page read. */
 export function MemoryRuleActions({ rule }: { rule: Rule }) {
 	const [text, setText] = useState(rule.text);
@@ -206,12 +269,7 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 			{rule.proposal && (
 				<div className="grid gap-2">
 					{newText && (
-						<div className="grid gap-1">
-							<Text weight="medium">New text, waiting for approval</Text>
-							<Text className="whitespace-pre-wrap wrap-anywhere">
-								{rule.proposal.text}
-							</Text>
-						</div>
+						<RuleComparison current={rule.text} proposed={rule.proposal.text} />
 					)}
 					{rule.proposal.triggers && (
 						<>

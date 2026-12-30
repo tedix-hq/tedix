@@ -34,11 +34,17 @@ type MemoryVital = {
 	tone?: TextTone;
 };
 
-function MemoryVitals({ health }: { health: MemoryHealth }) {
+function MemoryVitals({
+	health,
+	overview,
+}: {
+	health: MemoryHealth;
+	overview: boolean;
+}) {
 	useOsFormattingPreferences();
 	const provenanceId = useId();
 	const reviewSize = Math.min(health.staleFacts, MEMORY_PAGE_SIZE);
-	const vitals: MemoryVital[] = [
+	const stats: MemoryVital[] = [
 		{
 			id: "active-facts",
 			label: "Facts",
@@ -55,6 +61,8 @@ function MemoryVitals({ health }: { health: MemoryHealth }) {
 			label: "Average confidence",
 			value: formatPercent(health.avgConfidence),
 		},
+	];
+	const reviews: MemoryVital[] = [
 		{
 			id: "open-gaps",
 			label: "Open questions",
@@ -97,7 +105,7 @@ function MemoryVitals({ health }: { health: MemoryHealth }) {
 				cannot open
 			</Text>
 			<MetricGrid appearance="bounded" aria-label="Memory overview" columns={4}>
-				{vitals.map((vital) => (
+				{(overview ? reviews : stats).map((vital) => (
 					<MetricTile
 						key={vital.id}
 						data-vital={vital.id}
@@ -128,8 +136,14 @@ export function BrainPage() {
 		? { ...routeSearch, tab: "rules" as const, detail: hash.slice(7) }
 		: routeSearch;
 	const navigate = brainRoute.useNavigate();
-	const health = useQuery({ ...memoryHealthQueryOptions(), staleTime: 60_000 });
-	// Before the first fact the list above says what will appear; counts say nothing.
+	const overview = search.tab === "observations";
+	const reports = search.tab === "health";
+	const health = useQuery({
+		...memoryHealthQueryOptions(),
+		staleTime: 60_000,
+		enabled: overview || reports,
+	});
+	// Let the empty list explain what will appear before the first fact.
 	const empty =
 		health.data !== undefined &&
 		!health.data.totalFacts &&
@@ -142,6 +156,28 @@ export function BrainPage() {
 		<PageShell title={surface.label} description={surface.description}>
 			<AskMemoryApp />
 			<MemoryBrowser
+				summary={
+					(overview || reports) && (
+						<>
+							{health.isPending && (
+								<div role="status" aria-label="Loading memory overview">
+									<ListSkeleton rows={1} rowClassName="h-48" />
+								</div>
+							)}
+							{health.isError && (
+								<LoadError
+									title="Memory health is unavailable"
+									error={health.error}
+									onRetry={() => void health.refetch()}
+									retrying={health.isFetching}
+								/>
+							)}
+							{!empty && health.data && (
+								<MemoryVitals health={health.data} overview={overview} />
+							)}
+						</>
+					)
+				}
 				search={search}
 				onSearch={(patch) =>
 					void navigate({
@@ -152,28 +188,18 @@ export function BrainPage() {
 					})
 				}
 			/>
-			{health.isPending && (
-				<div role="status" aria-label="Loading memory overview">
-					<ListSkeleton rows={1} rowClassName="h-48" />
-				</div>
-			)}
-			{health.isError && (
-				<LoadError
-					title="Memory health is unavailable"
-					error={health.error}
-					onRetry={() => void health.refetch()}
-					retrying={health.isFetching}
-				/>
-			)}
-			{empty ? null : (
+			{reports && !empty && (
 				<>
-					{health.data && <MemoryVitals health={health.data} />}
+					<MemoryMaintenanceTasks />
 					<FactLifecycleChart />
 					<MemoryProducerQuality />
-					<MemoryMaintenanceTasks />
+				</>
+			)}
+			{search.tab === "knowledge" && (
+				<>
 					<BrainSharedKnowledge />
-					<MemoryEntityList />
 					<MemoryEntityProposals />
+					<MemoryEntityList />
 				</>
 			)}
 		</PageShell>

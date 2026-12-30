@@ -191,7 +191,9 @@ function MemoryRuleDetails({
 	};
 	return (
 		<div className="grid gap-4">
-			<Text className="whitespace-pre-wrap wrap-anywhere">{lesson.text}</Text>
+			{(!rule.proposal || rule.proposal.text === rule.text) && (
+				<Text className="whitespace-pre-wrap wrap-anywhere">{rule.text}</Text>
+			)}
 			<Text tone="secondary">
 				{rule.scope === "personal" ? "Personal" : "Team"} rule ·{" "}
 				{rule.held && rule.state === "active" ? "held" : rule.state} ·{" "}

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
 	MEMORY_PAGE_SIZE,
 	MEMORY_RECENT_LIMIT,
@@ -39,9 +39,11 @@ import type { RelatedFact } from "./memory-related-facts";
 import { MemoryRuleWriter } from "./memory-rule-editor";
 
 export function MemoryBrowser({
+	summary,
 	search,
 	onSearch,
 }: {
+	summary?: ReactNode;
 	search: MemorySearch;
 	onSearch: (patch: Partial<MemorySearch>) => void;
 }) {
@@ -331,6 +333,7 @@ export function MemoryBrowser({
 					label: tab.label,
 				}))}
 			/>
+			{summary}
 			{search.tab === "health" ? (
 				<MemoryHealthFindingsSection />
 			) : (

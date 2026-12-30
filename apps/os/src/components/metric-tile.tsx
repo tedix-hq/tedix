@@ -2,6 +2,7 @@ import {
 	MetricTileSchema,
 	type MetricTile as MetricTileData,
 } from "@tedix/api-contract/schemas/metric-tile";
+import { cn } from "./kumo/cn";
 import { Link } from "@/components/kumo/link";
 import {
 	MetricItem,
@@ -83,7 +84,17 @@ export function MetricTile({
 		<MetricItem
 			label={data.label}
 			value={
-				data.href ? <Link href={data.href}>{data.value}</Link> : data.value
+				data.href ? (
+					<Link
+						href={data.href}
+						aria-label={`${data.label}, ${data.value}`}
+						className="after:absolute after:inset-0"
+					>
+						{data.value}
+					</Link>
+				) : (
+					data.value
+				)
 			}
 			description={
 				sharedProvenanceId ? (
@@ -101,6 +112,11 @@ export function MetricTile({
 			}
 			aria-describedby={sharedProvenanceId}
 			{...props}
+			className={cn(
+				data.href &&
+					"relative hover:bg-kumo-tint focus-within:ring-2 focus-within:ring-inset focus-within:ring-kumo-focus",
+				props.className,
+			)}
 		/>
 	);
 }

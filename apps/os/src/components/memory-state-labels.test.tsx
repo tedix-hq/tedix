@@ -250,7 +250,20 @@ it("opens the rule editor with the latest text after a prop update", async () =>
 		);
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	try {
-		await renderRule(rule);
+		const proposed = "Link decision records.\nKeep the source.";
+		await renderRule({
+			...rule,
+			scope: "organization",
+			proposal: { text: proposed, triggers: null, reason: null, source: null },
+		});
+		expect(host.querySelector("del")?.textContent).toBe("Keep");
+		const proposedTab = [
+			...host.querySelectorAll<HTMLElement>('[role="tab"]'),
+		].find((tab) => tab.textContent === "Proposed");
+		expect(proposedTab).toBeDefined();
+		await act(async () => proposedTab?.click());
+		expect(host.textContent).toContain(proposed);
+		expect(host.querySelector("del")).toBeNull();
 		await renderRule(updatedRule);
 		await act(async () => {
 			const edit = [...host.querySelectorAll("button")].find(
