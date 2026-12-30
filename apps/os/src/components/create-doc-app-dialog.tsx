@@ -77,7 +77,10 @@ export function CreateOutputAppDialog({
 			? { kind, blocks: [] }
 			: kind === "sheet"
 				? { kind, columns: [], rows: [] }
-				: { kind, slides: [{ title: "Untitled slide", bullets: [] }] };
+				: {
+						kind,
+						slides: [{ title: title.trim() || "Untitled slide", bullets: [] }],
+					};
 	const submitting = useRef(false);
 	const started = useRef(false);
 	const [output, setOutput] = useState<OsOutput | null>(null);
