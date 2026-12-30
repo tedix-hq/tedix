@@ -33,8 +33,8 @@ export class App {
     await this.env.TEDIX.outputsWrite(this.slot,{content:input.content,expectedRevision:input.expectedRevision});return this.readSheet();
   }
   async editSheet(input) {
-    if(!input||!Number.isInteger(input.expectedRevision)||input.expectedRevision<1||!Array.isArray(input.cells)||!input.cells.length)throw new Error("A cell range and its expected revision are required");
-    await this.env.TEDIX.outputsPatch(this.slot,{kind:"sheet",startRow:input.startRow,startColumn:input.startColumn,cells:input.cells,expectedRevision:input.expectedRevision});return this.readSheet();
+    if(!input||!Number.isInteger(input.expectedRevision)||input.expectedRevision<1||(!input.cells?.length&&!input.choiceList))throw new Error("Send cells or a list of choices and the expected revision");
+    await this.env.TEDIX.outputsPatch(this.slot,{kind:"sheet",...input});return this.readSheet();
   }
   async exportCsv() {
     const {output,revision}=await this.readSheet();const content=revision.content;
@@ -111,7 +111,7 @@ export function buildSheetBlueprint(slot = "sheet"): OsBlueprintDefinition {
 	const patch = OsOutputPatchSchema.options.find(
 		(option) => option.shape.kind.value === "sheet",
 	)!;
-	const editInput = z.toJSONSchema(patch);
+	const editInput = z.toJSONSchema(patch, { io: "input" });
 	if ("properties" in editInput && editInput.properties)
 		delete editInput.properties.kind;
 	if ("required" in editInput && Array.isArray(editInput.required))
@@ -143,7 +143,7 @@ export function buildSheetBlueprint(slot = "sheet"): OsBlueprintDefinition {
 						{
 							name: "readSheet",
 							description:
-								"Read sheet input and last-calculated values at the current revision.",
+								"Read sheet inputs, lists of choices and last-calculated values at the current revision.",
 							input: empty,
 							effect: "read",
 							outputSlot: slot,
@@ -167,7 +167,7 @@ export function buildSheetBlueprint(slot = "sheet"): OsBlueprintDefinition {
 						{
 							name: "editSheet",
 							description:
-								"Write a bounded rectangle into the active sheet at an expected revision. Formula inputs are preserved; cached values recalculate in editors.",
+								"Write cells or set or clear a list of choices in the active sheet at an expected revision. Cell edits keep existing lists; cached values recalculate in editors.",
 							input: editInput,
 							effect: "write",
 							outputSlot: slot,

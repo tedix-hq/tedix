@@ -1,4 +1,8 @@
 import type { OsWorkbookCellFormat } from "../schemas/os-output-workbook";
+import {
+	choicesFitExcel,
+	editChoiceLists,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
 import type {
 	OFFICE_READ_LIMITS,
 	OfficeCell,
@@ -862,6 +866,10 @@ function readWorksheet(
 	let defaultRowHeight = 20; // Excel's usual 15 points at 96 DPI.
 	let autoFilter: XmlElement | undefined;
 	const filterStack: XmlElement[] = [];
+	let choiceLists: NonNullable<OfficeSheet["choiceLists"]> = [];
+	let validation:
+		| { refs?: string; formula: string; capturing: boolean }
+		| undefined;
 	let frozenRows = 0;
 	let frozenColumns = 0;
 	let inSheetView = false;
@@ -931,6 +939,14 @@ function readWorksheet(
 				return;
 			}
 			if (losses) {
+				if (local === "dataValidation")
+					validation = {
+						refs: attrs.type === "list" ? attrs.sqref : undefined,
+						formula: "",
+						capturing: false,
+					};
+				else if (local === "formula1" && validation)
+					validation.capturing = true;
 				if (local === "col" && /^(1|true)$/i.test(attrs.hidden ?? ""))
 					losses.hiddenRanges = (losses.hiddenRanges ?? 0) + 1;
 			}
@@ -1030,6 +1046,46 @@ function readWorksheet(
 				addColorRule(rule, colored);
 				rule = null;
 			}
+			if (validation && local === "formula1") validation.capturing = false;
+			if (validation && local === "dataValidation" && losses) {
+				const source = /^"([^"]*)"$/.exec(validation.formula.trim())?.[1];
+				const choices = source?.split(",") ?? [];
+				const supported = choicesFitExcel(choices);
+				const ranges = validation.refs
+					?.trim()
+					.split(/\s+/)
+					.map((ref) => chartCellRange(ref, ""));
+				let omitted = !supported || !ranges?.length;
+				if (supported && ranges) {
+					for (const range of ranges) {
+						if (
+							!range ||
+							range.firstRow > limits.rows ||
+							range.firstColumn >= limits.columns ||
+							choiceLists.length >= 1000
+						) {
+							omitted = true;
+							continue;
+						}
+						if (
+							range.lastRow > limits.rows ||
+							range.lastColumn >= limits.columns
+						)
+							omitted = true;
+						choiceLists = editChoiceLists(choiceLists, {
+							range: {
+								rowStart: range.firstRow - 1,
+								rowEnd: Math.min(range.lastRow, limits.rows) - 1,
+								columnStart: range.firstColumn,
+								columnEnd: Math.min(range.lastColumn, limits.columns - 1),
+							},
+							choices,
+						});
+					}
+				}
+				if (omitted) losses.validationRules = (losses.validationRules ?? 0) + 1;
+				validation = undefined;
+			}
 			if (stopped) return;
 			if (local === "sheetView") inSheetView = false;
 			if (local === "sheetData") inSheetData = false;
@@ -1092,6 +1148,8 @@ function readWorksheet(
 		text(text) {
 			if (rule?.formulas.length)
 				rule.formulas[rule.formulas.length - 1] += text;
+			if (validation?.capturing && validation.formula.length <= 257)
+				validation.formula += text.slice(0, 258);
 			if (!cell || !capture) return;
 			if (capture === "v") cell.value += text;
 			else if (capture === "f") cell.formula += text;
@@ -1147,6 +1205,7 @@ function readWorksheet(
 						.map((entry) => entry.rule),
 				}
 			: {}),
+		...(choiceLists.length ? { choiceLists } : {}),
 		frozenRows,
 		frozenColumns,
 		truncated,

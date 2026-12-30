@@ -526,6 +526,9 @@ export function editableCopyContent(
 							})),
 						}
 					: {}),
+				...(sheet.choiceLists?.length
+					? { choiceLists: sheet.choiceLists }
+					: {}),
 				frozenRows: Math.min(sheet.frozenRows ?? 0, OS_SHEET_MAX_ROWS),
 				frozenColumns: Math.min(sheet.frozenColumns ?? 0, OS_SHEET_MAX_COLUMNS),
 				...(sheet.rowHeights ? { rowHeights: sheet.rowHeights } : {}),

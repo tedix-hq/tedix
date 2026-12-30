@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
 import { OsCreatedByKindSchema } from "./os-collaboration";
 import {
 	OsOutputContentSchema,
@@ -12,7 +11,7 @@ import {
 	OsPresentationLayoutWarningSchema,
 	OsPresentationPatchOpSchema,
 } from "./os-output-presentation";
-import { OsSheetCellSchema } from "./os-output-workbook";
+import { osSheetRangeEditFields } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
 
 /** A patch save that touched parts someone else changed since its base. */
@@ -162,12 +161,7 @@ export const patchSlidesInput = outputIdInput.extend({
 });
 
 export const setSheetRangeInput = outputIdInput.extend({
-	startRow: z.number().int().nonnegative(),
-	startColumn: z.number().int().nonnegative(),
-	cells: z
-		.array(z.array(OsSheetCellSchema).min(1).max(OS_SHEET_MAX_COLUMNS))
-		.min(1)
-		.max(200),
+	...osSheetRangeEditFields,
 	...editOutputFields,
 });
 

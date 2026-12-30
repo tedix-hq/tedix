@@ -16,6 +16,7 @@ import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import { registerWorkbookFunctions } from "./workbook-custom-functions";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import {
 	isFormulaCell,
 	literalCellValue,
@@ -141,7 +142,8 @@ function evaluateWorkbookPass(
 		const input = cell?.input ?? "";
 		if (!input.startsWith("=") || cell?.format?.numberFormat === "text") {
 			const value =
-				cell?.format?.numberFormat === "text"
+				cell?.format?.numberFormat === "text" ||
+				choicesAt(sheet, rowIndex, columnIndex_)?.includes(input)
 					? input
 					: (workbookDateInputSerial(input, cell?.format) ??
 						formulaLiteralValue(input));
@@ -251,7 +253,9 @@ function evaluateWorkbookPass(
 					}
 					const value = isFormulaCell(current)
 						? evaluateCell(sheet, rowIndex, columnIndex_)
-						: literalCellValue(current);
+						: choicesAt(sheet, rowIndex, columnIndex_)?.includes(current.input)
+							? current.input
+							: literalCellValue(current);
 					return {
 						...current,
 						value: scalarResult(value),

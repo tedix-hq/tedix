@@ -1,6 +1,7 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { cellLabel, columnLabel, filterColumns } from "../lib/sheet-grid";
 import { columnLeft } from "./sheet-grid-metrics";
@@ -141,6 +142,22 @@ export function createSheetGridCells(
 					`${active ? "Change filter on column" : "Filter column"} ${columnLabel(col)}`,
 				);
 			}
+			const choices = !s.pivot && choicesAt(s, row, col);
+			let arrow = td.querySelector<HTMLButtonElement>(":scope > .choice-btn");
+			td.classList.toggle("has-choices", !!choices);
+			if (choices && !arrow) {
+				arrow = document.createElement("button");
+				arrow.type = "button";
+				arrow.tabIndex = -1;
+				arrow.className = "choice-btn";
+				arrow.textContent = "▾";
+				arrow.setAttribute(
+					"aria-label",
+					`Choose a value for ${cellLabel({ row, column: col })}`,
+				);
+				arrow.setAttribute("aria-haspopup", "menu");
+				td.append(arrow);
+			} else if (!choices && arrow) arrow.remove();
 		}
 	}
 

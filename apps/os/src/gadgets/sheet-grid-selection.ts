@@ -42,10 +42,16 @@ export function createSheetGridSelection({
 	let viewColumns = 8;
 
 	const bounds = () => state.tabBounds ?? selectedBounds(state.selection);
-	const dimensions = () => ({
-		rows: Math.max(viewRows, sheet().rows.length),
-		columns: Math.max(viewColumns, sheet().columns.length),
-	});
+	const dimensions = () => {
+		const current = sheet();
+		let rows = Math.max(viewRows, current.rows.length);
+		let columns = Math.max(viewColumns, current.columns.length);
+		for (const { range } of current.choiceLists ?? []) {
+			rows = Math.max(rows, range.rowEnd + 1);
+			columns = Math.max(columns, range.columnEnd + 1);
+		}
+		return { rows, columns };
+	};
 
 	function clampSelection() {
 		const d = dimensions();

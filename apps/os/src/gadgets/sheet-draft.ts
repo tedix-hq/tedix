@@ -2,6 +2,7 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { columnLabel } from "../lib/sheet-grid";
 import { COLUMN } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
@@ -64,7 +65,8 @@ export function createSheetDraft(
 			input: value,
 			// A formula keeps its last result until the new one arrives.
 			value:
-				kept?.numberFormat === "text"
+				kept?.numberFormat === "text" ||
+				choicesAt(target, row, column)?.includes(value)
 					? value
 					: value.startsWith("=")
 						? (previous?.value ?? null)

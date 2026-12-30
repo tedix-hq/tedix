@@ -7,6 +7,7 @@ import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { colorRuleValue } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
 	columnName,
@@ -68,10 +69,12 @@ function cellXml(
 	styleIndex: number,
 	cell: OsWorkbookCell | null,
 	shiftFormula: (formula: string) => string,
+	choices?: string[],
 ): string {
 	if (!cell) return "";
 	const style = styleIndex > 0 ? ` s="${styleIndex}"` : "";
 	const input = cell.input ?? "";
+	if (choices?.includes(input)) return literalCellXml(reference, style, input);
 	if (input.startsWith("=") && cell.format?.numberFormat !== "text") {
 		const formula = xmlEscape(shiftFormula(input.slice(1)));
 		// The cached value is what a reader shows before it recalculates; a
@@ -284,6 +287,7 @@ export function worksheetXml(
 					styles.indexFor(cell?.format),
 					cell ?? null,
 					shiftFormula,
+					choicesAt(sheet, rowIndex, columnIndex),
 				),
 			)
 			.join("");
@@ -317,6 +321,12 @@ export function worksheetXml(
 					)
 					.join("")}</cols>`
 			: "";
+	const validations = sheet.choiceLists?.map(({ range, choices }) => {
+		const start = `${columnName(range.columnStart)}${range.rowStart + firstDataRow}`;
+		const end = `${columnName(range.columnEnd)}${range.rowEnd + firstDataRow}`;
+		const ref = start === end ? start : `${start}:${end}`;
+		return `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${ref}"><formula1>${xmlEscape(`"${choices.join(",")}"`)}</formula1></dataValidation>`;
+	});
 
 	return (
 		`<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
@@ -331,6 +341,9 @@ export function worksheetXml(
 			? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
 			: "") +
 		colorRulesXml(sheet, styles, headerCount) +
+		(validations?.length
+			? `<dataValidations count="${validations.length}">${validations.join("")}</dataValidations>`
+			: "") +
 		(hasDrawing ? '<drawing r:id="rId1"/>' : "") +
 		"</worksheet>"
 	);

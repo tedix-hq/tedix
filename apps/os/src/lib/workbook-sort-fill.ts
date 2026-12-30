@@ -1,7 +1,9 @@
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
+import { subtractChoiceRange } from "@tedix/api-contract/utils/sheet-choice-lists";
 import type {
 	OsWorkbook,
 	OsWorkbookCell,
+	OsWorkbookChoiceList,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { compareSortValues } from "./sheet-grid";
@@ -9,6 +11,40 @@ import { changeSheet, columnLabel, emptyCell } from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
 
 export { dragFill, fillRange, fillSeries } from "./workbook-fill";
+
+/** The sorted part of each list follows the cells; the rest stays in place. */
+function sortedChoiceLists(
+	lists: OsWorkbookChoiceList[] | undefined,
+	range: WorkbookRange,
+	sourceRows: number[],
+) {
+	return lists?.flatMap((list) => {
+		const from = list.range;
+		const columnStart = Math.max(from.columnStart, range.columnStart);
+		const columnEnd = Math.min(from.columnEnd, range.columnEnd);
+		if (
+			columnStart > columnEnd ||
+			from.rowEnd < range.rowStart ||
+			from.rowStart > range.rowEnd
+		)
+			return [list];
+		const parts = subtractChoiceRange(from, range);
+		let run: WorkbookRange | undefined;
+		for (const [index, source] of sourceRows.entries()) {
+			if (source < from.rowStart || source > from.rowEnd) {
+				run = undefined;
+				continue;
+			}
+			const row = range.rowStart + index;
+			if (run) run.rowEnd = row;
+			else {
+				run = { rowStart: row, rowEnd: row, columnStart, columnEnd };
+				parts.push(run);
+			}
+		}
+		return parts.map((part) => ({ range: part, choices: list.choices }));
+	});
+}
 
 /** Expand a one-column sort to the table bounded by empty rows and columns. */
 function tableSortRange(
@@ -83,11 +119,14 @@ export function sortRange(
 		const start = range.rowStart + (hasHeader ? 1 : 0);
 		const source = sheet.rows
 			.slice(start, range.rowEnd + 1)
-			.map((row) => row.slice(range.columnStart, range.columnEnd + 1));
+			.map((row, index) => ({
+				cells: row.slice(range.columnStart, range.columnEnd + 1),
+				row: start + index,
+			}));
 		const key = column - range.columnStart;
 		const empty = (row: (OsWorkbookCell | null)[]) =>
 			row.every((cell) => !cell?.input.trim());
-		source.sort((a, b) => {
+		source.sort(({ cells: a }, { cells: b }) => {
 			if (empty(a) !== empty(b)) return empty(a) ? 1 : -1;
 			const av = a[key]?.value ?? a[key]?.input ?? "",
 				bv = b[key]?.value ?? b[key]?.input ?? "";
@@ -102,15 +141,27 @@ export function sortRange(
 		});
 		return {
 			...sheet,
-			rows: sheet.rows.map((row, i) =>
-				i < start || i > range.rowEnd
-					? row
-					: row.map((cell, col) =>
-							col < range.columnStart || col > range.columnEnd
-								? cell
-								: (source[i - start]?.[col - range.columnStart] ?? null),
+			...(sheet.choiceLists && source.length
+				? {
+						choiceLists: sortedChoiceLists(
+							sheet.choiceLists,
+							{ ...range, rowStart: start, rowEnd: start + source.length - 1 },
+							source.map(({ row }) => row),
 						),
-			),
+					}
+				: {}),
+			rows: sheet.rows.map((row, i) => {
+				const moved = source[i - start]?.cells;
+				if (!moved) return row;
+				const next = [...row];
+				const end = Math.min(
+					range.columnEnd + 1,
+					Math.max(next.length, range.columnStart + moved.length),
+				);
+				for (let col = range.columnStart; col < end; col++)
+					next[col] = moved[col - range.columnStart] ?? null;
+				return next;
+			}),
 		};
 	});
 }
@@ -194,6 +245,7 @@ export function sortFilter(
 			const row = filter.row + 1 + index;
 			return {
 				cells: (sheet.rows[row] ?? []).slice(first, last + 1),
+				row,
 				origin: baseline[index]!,
 				key:
 					sheet.rows[row]?.[column]?.value ??
@@ -217,6 +269,20 @@ export function sortFilter(
 		return {
 			...sheet,
 			rows,
+			...(sheet.choiceLists && count
+				? {
+						choiceLists: sortedChoiceLists(
+							sheet.choiceLists,
+							{
+								rowStart: filter.row + 1,
+								rowEnd: end,
+								columnStart: first,
+								columnEnd: last,
+							},
+							entries.map(({ row }) => row),
+						),
+					}
+				: {}),
 			filter: {
 				...filter,
 				rowOrder: entries.map((entry) => entry.origin),

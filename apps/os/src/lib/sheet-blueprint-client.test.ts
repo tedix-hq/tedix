@@ -344,6 +344,47 @@ async function saved() {
 	await vi.waitFor(() => expect(saveStatus().dataset.state).toBe("saved"));
 }
 
+it("picks allowed sheet values and keeps the list with the cells after a row insert and reload", async () => {
+	const app = await editor({ blank: true });
+	range("A2:A10");
+	click("#more");
+	click('[data-action="choice-list"]');
+	q<HTMLInputElement>("#command-value").value = "Open, Waiting, Done";
+	click("#command-apply");
+
+	click('td[aria-label="A2"] .choice-btn');
+	click('[data-action="choose-value"]:nth-child(2)');
+	expect(display("A2")).toBe("Waiting");
+
+	select("A3");
+	key("ArrowDown", { altKey: true });
+	key("ArrowDown", {}, document.activeElement as HTMLElement);
+	key("ArrowDown", {}, document.activeElement as HTMLElement);
+	key("Enter", {}, document.activeElement as HTMLElement);
+	// Synthetic key events have no native button activation.
+	(document.activeElement as HTMLElement).click();
+	expect(display("A3")).toBe("Done");
+
+	select("A4");
+	key("ArrowDown", { altKey: true });
+	key("Escape", {}, document.activeElement as HTMLElement);
+	expect(document.querySelector('[aria-label="List of choices"]')).toBeNull();
+	edit("A4", "Other");
+	expect(q(".status").textContent).toContain("Choose a value from the list");
+	expect(display("A4")).toBe("");
+
+	select("A1");
+	click("#more");
+	click('[data-action="insert-row"]');
+	await saved();
+	await app.reopen();
+	expect(cell("A2").querySelector(".choice-btn")).toBeNull();
+	expect(cell("A11").querySelector(".choice-btn")).not.toBeNull();
+	expect(display("A3")).toBe("Waiting");
+	expect(display("A4")).toBe("Done");
+	expect(display("A5")).toBe("");
+});
+
 it.each([
 	'=DATE("x",1,1)',
 	'=DATE(2026,"x",1)',

@@ -168,6 +168,15 @@ export async function invokeOutputCapability({
 		const patch = OsOutputPatchSchema.parse(input.args);
 		if (patch.kind !== output.kind)
 			throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
+		if (
+			patch.kind === "sheet" &&
+			patch.cells.length &&
+			(patch.startRow === undefined || patch.startColumn === undefined)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Send the starting row and column when writing cells.",
+			);
 		const { outputsPatchDocument, outputsPatchSlides, outputsSetSheetRange } =
 			await import("./os-output-edits");
 		const base = {
@@ -191,9 +200,10 @@ export async function invokeOutputCapability({
 							outputsSetSheetRange,
 							{
 								...base,
-								startRow: patch.startRow,
-								startColumn: patch.startColumn,
+								startRow: patch.startRow ?? 0,
+								startColumn: patch.startColumn ?? 0,
 								cells: patch.cells,
+								choiceList: patch.choiceList,
 							},
 							{ context: acting },
 						);

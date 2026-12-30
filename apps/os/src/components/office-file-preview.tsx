@@ -84,6 +84,10 @@ function copyNotice(
 		messages.push(
 			"The copy leaves out some conditional formatting, such as color scales, data bars or rules with their own formulas.",
 		);
+	if (loss.validationRules)
+		messages.push(
+			"The copy leaves out unsupported cell rules, including lists that take their choices from other cells.",
+		);
 	if (loss.textFormats)
 		messages.push(
 			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,

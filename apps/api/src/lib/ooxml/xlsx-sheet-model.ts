@@ -43,6 +43,7 @@ export interface NormalizedSheet {
 	rowHeights?: OsWorkbookSheet["rowHeights"];
 	filter?: OsWorkbookSheet["filter"];
 	colorRules: OsWorkbookColorRule[];
+	choiceLists?: OsWorkbookSheet["choiceLists"];
 }
 
 /**
@@ -66,6 +67,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 			rowHeights: sheet.rowHeights,
 			filter: sheet.filter,
 			colorRules: sheet.colorRules ?? [],
+			choiceLists: sheet.choiceLists,
 		}));
 	}
 	return [

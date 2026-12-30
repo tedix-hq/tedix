@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { type OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import { SheetChoiceInputError } from "@tedix/api-contract/utils/sheet-choice-lists";
 import {
 	applyOutputPatch,
 	diffOutputContent,
@@ -193,7 +194,11 @@ export async function saveSheetCellPatch(
 					)
 				: applyOutputPatch(before, input.patch);
 		} catch (error) {
-			if (!(error instanceof OutputPatchError)) throw error;
+			if (!(
+				error instanceof OutputPatchError ||
+				error instanceof SheetChoiceInputError
+			))
+				throw error;
 			throw new ORPCError("BAD_REQUEST", { message: error.message });
 		}
 		const merged =

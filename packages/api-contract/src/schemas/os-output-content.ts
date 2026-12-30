@@ -23,7 +23,11 @@ import {
 	OsPresentationPatchOpSchema,
 	OsPresentationSlideSchema,
 } from "./os-output-presentation";
-import { OsSheetCellSchema, OsWorkbookSchema } from "./os-output-workbook";
+import {
+	OsSheetCellSchema,
+	OsWorkbookSchema,
+	osSheetRangeEditFields,
+} from "./os-output-workbook";
 
 export const OsOutputKindSchema = z.enum([
 	"document",
@@ -161,12 +165,10 @@ export const OsOutputPatchSchema = z.discriminatedUnion("kind", [
 	}),
 	z.strictObject({
 		kind: z.literal("sheet"),
-		startRow: z.number().int().nonnegative(),
-		startColumn: z.number().int().nonnegative(),
-		cells: z
-			.array(z.array(OsSheetCellSchema).min(1).max(OS_SHEET_MAX_COLUMNS))
-			.min(1)
-			.max(200),
+		...osSheetRangeEditFields,
+		startRow: osSheetRangeEditFields.startRow.optional(),
+		startColumn: osSheetRangeEditFields.startColumn.optional(),
+		cells: osSheetRangeEditFields.cells.default([]),
 		expectedRevision: z.number().int().positive(),
 	}),
 ]);

@@ -4,6 +4,10 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
+	allowsSheetInput,
+	SHEET_CHOICE_ERROR,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
+import {
 	createLandedChanges,
 	watchForInput,
 	LANDED_SHOWN_MS,
@@ -109,7 +113,44 @@ export function createSheetLand(s: SheetSync): SheetLand {
 		s.ctx.commitCell();
 		s.ctx.commitFormula();
 		const before = step();
+		const lists = sheet().choiceLists;
 		change();
+		const current = sheet();
+		if (lists?.length && current.choiceLists === lists) {
+			const previous = before.content!.workbook!.sheets.find(
+				(item) => item.id === current.id,
+			);
+			const invalid =
+				previous &&
+				lists.some(({ range }) => {
+					for (
+						let row = range.rowStart;
+						row <= range.rowEnd && row < current.rows.length;
+						row++
+					) {
+						const line = current.rows[row]!;
+						for (
+							let col = range.columnStart;
+							col <= range.columnEnd && col < line.length;
+							col++
+						) {
+							const input = line[col]?.input ?? "";
+							if (
+								input !== (previous.rows[row]?.[col]?.input ?? "") &&
+								!allowsSheetInput(current, row, col, input)
+							)
+								return true;
+						}
+					}
+					return false;
+				});
+			if (invalid) {
+				state.draft = before.content!;
+				syncGrid();
+				s.note(SHEET_CHOICE_ERROR, true);
+				return;
+			}
+		}
 		before.cells = changedCells(before.content!, state.draft!);
 		// A cell step needs only its cells, not the whole earlier copy.
 		if (before.cells) delete before.content;

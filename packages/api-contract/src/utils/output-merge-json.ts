@@ -10,6 +10,8 @@ import {
 	type Conflicts,
 } from "@tedix/api-contract/utils/output-merge-preference";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { OsWorkbookChoiceList } from "../schemas/os-output-workbook";
+import { mergeChoiceLists } from "@tedix/api-contract/utils/sheet-choice-lists";
 
 /** Keys that record what one viewer had open, never content worth a conflict. */
 const VIEW_STATE_KEYS = new Set(["activeSheetId", "activeSlideId"]);
@@ -23,6 +25,16 @@ export function mergeJson(
 ): Json {
 	if (same(mine, theirs) || same(base, theirs)) return mine;
 	if (same(base, mine)) return theirs;
+	if (path.startsWith("/workbook/sheets/") && path.endsWith("/choiceLists")) {
+		const { lists, conflicted } = mergeChoiceLists(
+			(base ?? []) as OsWorkbookChoiceList[],
+			(mine ?? []) as OsWorkbookChoiceList[],
+			(theirs ?? []) as OsWorkbookChoiceList[],
+			conflicts.prefer ?? "mine",
+		);
+		if (conflicted) conflicts.push(path);
+		return lists.length ? lists : undefined;
+	}
 	if (isRecord(base) && isRecord(mine) && isRecord(theirs))
 		return mergeObject(base, mine, theirs, path, conflicts);
 	if (Array.isArray(base) && Array.isArray(mine) && Array.isArray(theirs))

@@ -1,5 +1,8 @@
 import type { createSheetFormulaEditor } from "./sheet-formula-editor";
 import type { SheetState } from "./sheet-state";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
+import type { MenusContext } from "./sheet-menu-context";
+import type { createSheetMenuPopover } from "./sheet-menu-popover";
 
 interface GridEventContext {
 	state: Pick<
@@ -11,12 +14,20 @@ interface GridEventContext {
 	tbody: HTMLElement;
 	editor: Pick<
 		ReturnType<typeof createSheetFormulaEditor>,
-		"pickTarget" | "placePick" | "commitCell" | "startEdit" | "clearPickMarks"
+		| "pickTarget"
+		| "placePick"
+		| "commitCell"
+		| "startEdit"
+		| "clearPickMarks"
+		| "commitInput"
 	>;
 	choose: (row: number, column: number, extend?: boolean) => void;
 	selectRow: (row: number, extend?: boolean) => void;
 	selectionChanged: () => void;
 	openFilter: (button: HTMLButtonElement, column: number) => void;
+	sheet: MenusContext["sheet"];
+	editable: MenusContext["editable"];
+	openMenu: ReturnType<typeof createSheetMenuPopover>["openMenu"];
 	follow: () => void;
 	frame: (run: () => void) => unknown;
 }
@@ -31,13 +42,62 @@ export function bindSheetGridEvents({
 	selectRow,
 	selectionChanged,
 	openFilter,
+	sheet,
+	editable,
+	openMenu,
 	follow,
 	frame,
 }: GridEventContext) {
 	let dragging = false;
 	let scrollQueued = false;
 
+	function openChoices(button: HTMLElement, row: number, column: number) {
+		if (!editable()) return;
+		const id = sheet().id;
+		const choices = choicesAt(sheet(), row, column);
+		if (!choices) return;
+		const box = button.getBoundingClientRect();
+		openMenu(
+			{ x: box.left, y: box.bottom + 4 },
+			"List of choices",
+			choices.map((choice) => ({
+				label: choice,
+				action: "choose-value",
+				run: () => {
+					if (editable() && sheet().id === id)
+						editor.commitInput({ row, column }, choice);
+				},
+			})),
+		);
+	}
+
+	grid.addEventListener(
+		"keydown",
+		(event) => {
+			if (
+				event.target !== grid ||
+				!event.altKey ||
+				event.key !== "ArrowDown" ||
+				!state.draft
+			)
+				return;
+			const { row, column } = state.selection.focus;
+			const button = table.querySelector<HTMLElement>(
+				`td[data-row="${row}"][data-column="${column}"] .choice-btn`,
+			);
+			if (!button) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			openChoices(button, row, column);
+		},
+		true,
+	);
+
 	table.addEventListener("mousedown", (event) => {
+		if ((event.target as Element).closest(".choice-btn")) {
+			event.preventDefault();
+			return;
+		}
 		const td = (event.target as Element).closest<HTMLElement>("td[data-row]");
 		if (!td || event.button !== 0 || event.target === state.editing) return;
 		// Writing a formula: a click adds the cell to it instead of moving there.
@@ -87,12 +147,24 @@ export function bindSheetGridEvents({
 		selectionChanged();
 	});
 	table.addEventListener("click", (event) => {
+		const arrow = (event.target as Element).closest<HTMLElement>(".choice-btn");
+		const td = arrow?.closest<HTMLElement>("td[data-row]");
+		if (arrow && td && editable()) {
+			const row = Number(td.dataset.row);
+			const column = Number(td.dataset.column);
+			editor.commitCell();
+			choose(row, column);
+			grid.focus();
+			openChoices(arrow, row, column);
+			return;
+		}
 		const button = (event.target as Element).closest<HTMLButtonElement>(
 			".filter-btn",
 		);
 		if (button) openFilter(button, Number(button.dataset.column));
 	});
 	table.addEventListener("dblclick", (event) => {
+		if ((event.target as Element).closest(".choice-btn")) return;
 		if ((event.target as Element).closest("td[data-row]")) editor.startEdit();
 	});
 	tbody.addEventListener("click", (event) => {

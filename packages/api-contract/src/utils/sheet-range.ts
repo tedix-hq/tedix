@@ -1,4 +1,11 @@
 import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookChoiceEdit } from "../schemas/os-output-workbook";
+import {
+	allowsSheetInput,
+	choicesAt,
+	editChoiceLists,
+	SheetChoiceInputError,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
 
 type Cell = SheetContent["rows"][number][number];
 
@@ -14,9 +21,10 @@ export function applySheetRange(
 	startRow: number,
 	startColumn: number,
 	cells: readonly (readonly Cell[])[],
+	choiceList?: OsWorkbookChoiceEdit,
 ) {
 	const columnCount = content.columns.length;
-	const endRow = startRow + cells.length;
+	const endRow = cells.length ? startRow + cells.length : 0;
 	const rows = content.rows.map((row) => [...row]);
 	while (rows.length < endRow) {
 		rows.push(Array.from({ length: columnCount }, () => null));
@@ -32,6 +40,11 @@ export function applySheetRange(
 		...content.workbook,
 		sheets: content.workbook.sheets.map((sheet) => {
 			if (sheet.id !== content.workbook.activeSheetId) return sheet;
+			const next = { ...sheet };
+			if (choiceList) {
+				next.choiceLists = editChoiceLists(sheet.choiceLists ?? [], choiceList);
+				if (!next.choiceLists.length) delete next.choiceLists;
+			}
 			const richRows = sheet.rows.map((row) => [...row]);
 			while (richRows.length < endRow) {
 				richRows.push(
@@ -49,14 +62,26 @@ export function applySheetRange(
 				for (const [columnOffset, cell] of sourceRow.entries()) {
 					const index = startColumn + columnOffset;
 					const previous = target[index];
+					const input = cell === null ? "" : String(cell);
+					if (
+						input !== previous?.input &&
+						!allowsSheetInput(next, startRow + rowOffset, index, input)
+					)
+						throw new SheetChoiceInputError();
+					const value = choicesAt(next, startRow + rowOffset, index)?.includes(
+						input,
+					)
+						? input
+						: cell;
+					rows[startRow + rowOffset]![index] = value;
 					target[index] = {
-						input: cell === null ? "" : String(cell),
-						value: cell,
+						input,
+						value,
 						...(previous?.format ? { format: previous.format } : {}),
 					};
 				}
 			}
-			return { ...sheet, rows: richRows };
+			return { ...next, rows: richRows };
 		}),
 	};
 	return {

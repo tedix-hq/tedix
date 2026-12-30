@@ -54,6 +54,7 @@ export interface OfficeSheet {
 	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
 	colorRules?: OfficeColorRule[];
+	choiceLists?: OsWorkbookSheet["choiceLists"];
 }
 
 export interface OfficePicture {
@@ -191,6 +192,7 @@ export type OfficeFileContent = {
 			| "filters"
 			| "hiddenRanges"
 			| "conditionalFormats"
+			| "validationRules"
 			| "tables"
 			| "backgrounds"
 			| "listItems"

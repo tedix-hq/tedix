@@ -7,6 +7,7 @@ const SHORTCUTS: [string, string][] = [
 	["Arrows", "Move; hold Shift to select a range"],
 	["Ctrl/⌘ Arrows", "Jump to the edge of the data"],
 	["F2 or typing", "Edit the cell; Escape cancels"],
+	["Alt/⌥+Down", "Open the cell’s list of choices; Escape closes it"],
 	["Tab / Shift+Tab", "Leave the grid when not editing a cell"],
 	["Tab / Shift+Tab while editing", "Save and move right or left"],
 	[
@@ -90,6 +91,12 @@ export function createSheetMenuDefinitions(
 		run: clear,
 		disabled: !ctx.editable(),
 	});
+	const choiceItems = (): MenuItem[] => [
+		act("List of choices…", "choice-list"),
+		...(sheet().choiceLists?.length
+			? [act("Remove list of choices", "choice-list-remove")]
+			: []),
+	];
 	const commentItems = (): MenuItem[] => {
 		const show = ctx.comments.here();
 		return [
@@ -191,6 +198,7 @@ export function createSheetMenuDefinitions(
 			? act("Remove filter", "filter-remove")
 			: act("Create a filter", "filter-create"),
 		colorRulesItem(),
+		...choiceItems(),
 		"-",
 		act("Add sheet", "add-sheet"),
 		...sheetItems(),
@@ -235,6 +243,7 @@ export function createSheetMenuDefinitions(
 		...columnItems(),
 		"-",
 		colorRulesItem(),
+		...choiceItems(),
 		clearItem(),
 	];
 	const row = (): MenuItem[] => [
@@ -245,6 +254,7 @@ export function createSheetMenuDefinitions(
 		act("Row height", "row-height"),
 		act("Freeze up to the selection", "freeze"),
 		"-",
+		...choiceItems(),
 		clearItem(),
 	];
 	const column = (): MenuItem[] => [
@@ -258,6 +268,7 @@ export function createSheetMenuDefinitions(
 		"-",
 		...sortItems(),
 		"-",
+		...choiceItems(),
 		clearItem(),
 	];
 

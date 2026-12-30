@@ -6,6 +6,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 
 export function isFormulaCell(cell: OsWorkbookCell): boolean {
 	return cell.input.startsWith("=") && cell.format?.numberFormat !== "text";
@@ -45,9 +46,13 @@ export function evaluateLiteralWorkbook(
 	)
 		return null;
 	const copy = structuredClone(workbook);
-	for (const { rows } of copy.sheets)
-		for (const row of rows)
-			for (const cell of row) if (cell) cell.value = literalCellValue(cell);
+	for (const sheet of copy.sheets)
+		for (const [row, line] of sheet.rows.entries())
+			for (const [column, cell] of line.entries())
+				if (cell)
+					cell.value = choicesAt(sheet, row, column)?.includes(cell.input)
+						? cell.input
+						: literalCellValue(cell);
 	return copy;
 }
 

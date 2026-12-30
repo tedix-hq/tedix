@@ -1,5 +1,10 @@
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
+	choicesAt,
+	choicesFitExcel,
+	editChoiceLists,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
+import {
 	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS as MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
@@ -77,9 +82,50 @@ export function createSheetStructureActions(ctx: MenusContext) {
 			id = s.id,
 			countRows = b.rowEnd - b.rowStart + 1,
 			countCols = b.columnEnd - b.columnStart + 1;
+		let rows = s.rows.length;
+		let columns = s.columns.length;
+		for (const { range } of s.choiceLists ?? []) {
+			rows = Math.max(rows, range.rowEnd + 1);
+			columns = Math.max(columns, range.columnEnd + 1);
+		}
 		const apply = (change: (w: OsWorkbook) => OsWorkbook) =>
 			ctx.workbook(change);
 		switch (action) {
+			case "choice-list":
+			case "choice-list-remove": {
+				const setList = (choices: string[] | null) => {
+					ctx.edit(() => {
+						const target = state.draft!.workbook!.sheets.find(
+							(item) => item.id === id,
+						);
+						if (target) {
+							target.choiceLists = editChoiceLists(target.choiceLists ?? [], {
+								range: b,
+								choices,
+							});
+							if (!target.choiceLists.length) delete target.choiceLists;
+						}
+					});
+				};
+				if (action === "choice-list-remove") setList(null);
+				else
+					command(
+						"Choices, separated by commas",
+						choicesAt(s, b.rowStart, b.columnStart)?.join(", ") ?? "",
+						(value) => {
+							const choices = [
+								...new Set(value.split(",").map((choice) => choice.trim())),
+							];
+							if (choicesFitExcel(choices)) setList(choices);
+							else
+								ctx.note(
+									"Enter 1 to 100 choices without quotes or formulas, using at most 255 characters including commas.",
+									true,
+								);
+						},
+					);
+				break;
+			}
 			case "add-sheet":
 				if (state.draft!.workbook!.sheets.length >= 32) {
 					ctx.note("A workbook can hold up to 32 sheets.", true);
@@ -151,32 +197,25 @@ export function createSheetStructureActions(ctx: MenusContext) {
 				break;
 			}
 			case "insert-row":
-				if (s.rows.length + countRows > MAX_ROWS) {
+				if (rows + countRows > MAX_ROWS) {
 					ctx.note(
 						`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
 						true,
 					);
 					return;
 				}
-				apply((w) =>
-					insertRows(w, id, Math.min(b.rowStart, s.rows.length), countRows),
-				);
+				apply((w) => insertRows(w, id, Math.min(b.rowStart, rows), countRows));
 				break;
 			case "delete-row":
 				apply((w) => deleteRows(w, id, b.rowStart, countRows));
 				break;
 			case "insert-column":
-				if (s.columns.length + countCols > MAX_COLUMNS) {
+				if (columns + countCols > MAX_COLUMNS) {
 					ctx.note(`A sheet can hold up to ${MAX_COLUMNS} columns.`, true);
 					return;
 				}
 				apply((w) =>
-					insertColumns(
-						w,
-						id,
-						Math.min(b.columnStart, s.columns.length),
-						countCols,
-					),
+					insertColumns(w, id, Math.min(b.columnStart, columns), countCols),
 				);
 				break;
 			case "delete-column":

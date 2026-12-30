@@ -2,6 +2,10 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	allowsSheetInput,
+	SHEET_CHOICE_ERROR,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
 import { cellLabel, functionGroups } from "../lib/sheet-grid";
 import {
 	FUNCTION_HELP,
@@ -495,6 +499,21 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		if (initial === undefined)
 			input.setSelectionRange(input.value.length, input.value.length);
 	}
+	function commitInput({ row, column }: Coordinate, value: string) {
+		const current = sheet();
+		if (value === (current.rows[row]?.[column]?.input ?? "")) {
+			syncChrome();
+			ctx.syncRetainedDraft();
+			return;
+		}
+		if (!allowsSheetInput(current, row, column, value)) {
+			syncChrome();
+			ctx.syncRetainedDraft();
+			ctx.note(SHEET_CHOICE_ERROR, true);
+			return;
+		}
+		ctx.edit(() => put(row, column, value));
+	}
 	function commitCell() {
 		if (!state.editing) return;
 		const input = state.editing,
@@ -502,12 +521,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			point = { ...state.selection.focus };
 		state.editing = undefined;
 		input.remove();
-		if (value !== (sheet().rows[point.row]?.[point.column]?.input ?? ""))
-			ctx.edit(() => put(point.row, point.column, value));
-		else {
-			syncChrome();
-			ctx.syncRetainedDraft();
-		}
+		commitInput(point, value);
 	}
 	function advance(axis: "horizontal" | "vertical", direction: 1 | -1) {
 		const b = bounds();
@@ -554,11 +568,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		const p = state.selection.focus,
 			value = formula.value;
 		state.formulaDirty = false;
-		if (value === (sheet().rows[p.row]?.[p.column]?.input ?? "")) {
-			ctx.syncRetainedDraft();
-			return;
-		}
-		ctx.edit(() => put(p.row, p.column, value));
+		commitInput(p, value);
 	}
 
 	function bindFormulaBar() {
@@ -585,6 +595,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		clearPickMarks,
 		startEdit,
 		commitCell,
+		commitInput,
 		advance,
 		commitFormula,
 	};

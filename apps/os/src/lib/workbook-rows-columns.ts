@@ -65,7 +65,12 @@ function structure(
 ): OsWorkbook {
 	const sheet = workbook.sheets.find((item) => item.id === sheetId);
 	if (!sheet) return workbook;
-	const size = axis === "row" ? sheet.rows.length : sheet.columns.length;
+	const startKey = axis === "row" ? "rowStart" : "columnStart";
+	const endKey = axis === "row" ? "rowEnd" : "columnEnd";
+	const storedSize = axis === "row" ? sheet.rows.length : sheet.columns.length;
+	let size = storedSize;
+	for (const { range } of sheet.choiceLists ?? [])
+		size = Math.max(size, range[endKey] + 1);
 	if (
 		!Number.isInteger(at) ||
 		!Number.isInteger(count) ||
@@ -73,12 +78,14 @@ function structure(
 		at < 0 ||
 		at > size ||
 		(remove && (at + count > size || size - count < 1)) ||
+		(remove && axis === "column" && at === 0 && count >= storedSize) ||
 		(!remove &&
 			size + count >
 				(axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS))
 	)
 		return workbook;
 	const splice = <T>(items: T[], create: (index: number) => T): T[] => {
+		if (at > items.length) return items;
 		const next = [...items];
 		next.splice(
 			at,
@@ -89,6 +96,25 @@ function structure(
 	};
 	const freeze = (n: number) =>
 		remove ? n - Math.max(0, Math.min(count, n - at)) : at < n ? n + count : n;
+	const last = (axis === "row" ? OS_SHEET_MAX_ROWS : OS_SHEET_MAX_COLUMNS) - 1;
+	const choiceLists = sheet.choiceLists?.flatMap(({ range, choices }) => {
+		const start = range[startKey];
+		const end = range[endKey];
+		const nextStart = remove
+			? start - Math.max(0, Math.min(count, start - at))
+			: start + (start >= at ? count : 0);
+		const nextEnd = remove
+			? end - Math.max(0, Math.min(count, end - at + 1))
+			: Math.min(last, end + (end >= at ? count : 0));
+		return nextStart <= nextEnd
+			? [
+					{
+						range: { ...range, [startKey]: nextStart, [endKey]: nextEnd },
+						choices,
+					},
+				]
+			: [];
+	});
 	const next = changeSheet(workbook, sheetId, (current) =>
 		axis === "row"
 			? {
@@ -164,6 +190,7 @@ function structure(
 					: owner.pivot?.sourceRange;
 			return {
 				...owner,
+				...(owner.id === sheetId && choiceLists ? { choiceLists } : {}),
 				...(charts ? { charts } : {}),
 				...(colorRules ? { colorRules } : {}),
 				...(owner.pivot && pivotRange

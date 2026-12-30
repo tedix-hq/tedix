@@ -8,6 +8,7 @@ import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import { SheetChoiceInputError } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
@@ -309,6 +310,17 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 	async ({ input, context }) => {
 		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
+		if (!input.cells.length && !input.choiceList)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Send cells or a list of choices.",
+			);
+		if (input.choiceList && input.expectedRevision === undefined)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Send the expected revision when changing a list of choices.",
+			);
+		const { startRow, startColumn } = input;
 		const output = await requireOutput(
 			context,
 			input.outputId,
@@ -321,24 +333,26 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 				`outputs.setSheetRange edits sheets; this output is a ${output.kind}`,
 			);
 		}
-		const blockSave = await saveSheetCellPatch(
-			queryDb(context),
-			{
-				output,
-				reloadOutput: () =>
-					requireOutput(context, input.outputId, "outputs.write"),
-				currentRevision: (row) => requireCurrentOutputRevision(context, row),
-				canReadRevision: (revision) =>
-					canReadDerivedRevision(context, revision),
-				baseRevision: input.expectedRevision ?? 0,
-				patch: { kind: "sheet", ops: [] },
-				note: input.note,
-				creator: resolveCreator(context),
-				producer: resolveProducer(context),
-				accessEnvelope: await resolveAccessEnvelope(context),
-			},
-			input,
-		);
+		const blockSave =
+			!input.choiceList &&
+			(await saveSheetCellPatch(
+				queryDb(context),
+				{
+					output,
+					reloadOutput: () =>
+						requireOutput(context, input.outputId, "outputs.write"),
+					currentRevision: (row) => requireCurrentOutputRevision(context, row),
+					canReadRevision: (revision) =>
+						canReadDerivedRevision(context, revision),
+					baseRevision: input.expectedRevision ?? 0,
+					patch: { kind: "sheet", ops: [] },
+					note: input.note,
+					creator: resolveCreator(context),
+					producer: resolveProducer(context),
+					accessEnvelope: await resolveAccessEnvelope(context),
+				},
+				input,
+			));
 		if (blockSave) {
 			lap("saveMs");
 			// Range callers retain the full response; editor patch saves return only a receipt.
@@ -370,23 +384,34 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 			);
 		}
 		const columnCount = content.columns.length;
-		const width = Math.max(...input.cells.map((row) => row.length));
-		if (input.startColumn + width > columnCount) {
+		const width = Math.max(0, ...input.cells.map((row) => row.length));
+		if (width && startColumn + width > columnCount) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`The rectangle spans columns ${input.startColumn}..${input.startColumn + width - 1} but the sheet has ${columnCount} columns; columns are added by editors, not by range writes. Declare the column headers first with revise_os_output (content.columns), then write the cells`,
+				`The rectangle spans columns ${startColumn}..${startColumn + width - 1} but the sheet has ${columnCount} columns; columns are added by editors, not by range writes. Declare the column headers first with revise_os_output (content.columns), then write the cells`,
 			);
 		}
-		const endRow = input.startRow + input.cells.length;
-		if (endRow > OS_SHEET_MAX_ROWS) {
+		const endRow = startRow + input.cells.length;
+		if (input.cells.length && endRow > OS_SHEET_MAX_ROWS) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				`The rectangle ends at row ${endRow}, beyond the ${OS_SHEET_MAX_ROWS}-row sheet cap`,
 			);
 		}
-		const next = OsOutputContentSchema.safeParse(
-			applySheetRange(content, input.startRow, input.startColumn, input.cells),
-		);
+		let updated;
+		try {
+			updated = applySheetRange(
+				content,
+				startRow,
+				startColumn,
+				input.cells,
+				input.choiceList,
+			);
+		} catch (error) {
+			if (!(error instanceof SheetChoiceInputError)) throw error;
+			throw createError(ErrorCodes.BAD_REQUEST, error.message);
+		}
+		const next = OsOutputContentSchema.safeParse(updated);
 		if (!next.success) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

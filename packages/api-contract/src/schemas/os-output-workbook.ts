@@ -4,6 +4,10 @@ import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "../utils/os-output-limits";
+import {
+	choicesFitExcel,
+	SHEET_CHOICE_PATTERN,
+} from "@tedix/api-contract/utils/sheet-choice-lists";
 import { OsLocaleSchema } from "./user-settings";
 
 export const OsSheetCellSchema = z.union([
@@ -191,6 +195,70 @@ export const OsWorkbookColorRuleSchema = z.object({
 	bold: z.boolean().optional(),
 });
 
+export const OsWorkbookRangeSchema = z
+	.object({
+		rowStart: z
+			.number()
+			.int()
+			.min(0)
+			.max(OS_SHEET_MAX_ROWS - 1),
+		rowEnd: z
+			.number()
+			.int()
+			.min(0)
+			.max(OS_SHEET_MAX_ROWS - 1),
+		columnStart: z
+			.number()
+			.int()
+			.min(0)
+			.max(OS_SHEET_MAX_COLUMNS - 1),
+		columnEnd: z
+			.number()
+			.int()
+			.min(0)
+			.max(OS_SHEET_MAX_COLUMNS - 1),
+	})
+	.refine(
+		(range) =>
+			range.rowStart <= range.rowEnd && range.columnStart <= range.columnEnd,
+		{
+			message: "The end of the list must be at or after its start.",
+		},
+	);
+
+export const OsWorkbookChoicesSchema = z
+	.array(z.string().min(1).max(255).regex(SHEET_CHOICE_PATTERN))
+	.min(1)
+	.max(100)
+	.refine(choicesFitExcel, {
+		message: "Choices must fit in 255 characters including separators.",
+	})
+	.describe(
+		"1 to 100 typed choices, without commas, quotes, line breaks or formulas; at most 255 characters including separators",
+	);
+
+export const OsWorkbookChoiceListSchema = z.object({
+	range: OsWorkbookRangeSchema,
+	choices: OsWorkbookChoicesSchema,
+});
+
+export const OsWorkbookChoiceEditSchema = OsWorkbookChoiceListSchema.extend({
+	choices: OsWorkbookChoicesSchema.nullable().describe(
+		"Pass null to remove lists from this range",
+	),
+});
+
+export const osSheetRangeEditFields = {
+	startRow: z.number().int().nonnegative(),
+	startColumn: z.number().int().nonnegative(),
+	cells: z
+		.array(z.array(OsSheetCellSchema).min(1).max(OS_SHEET_MAX_COLUMNS))
+		.max(200),
+	choiceList: OsWorkbookChoiceEditSchema.optional().describe(
+		"Set or clear a list of choices in the active sheet. Can be sent without cells.",
+	),
+};
+
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
@@ -199,6 +267,12 @@ export const OsWorkbookSheetSchema = z.object({
 		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
 		.max(OS_SHEET_MAX_ROWS),
 	charts: z.array(OsWorkbookChartSchema).max(100).optional(),
+	choiceLists: z
+		.array(OsWorkbookChoiceListSchema)
+		.optional()
+		.describe(
+			"Typed lists for zero-based, inclusive cell ranges. A later list takes precedence where ranges overlap.",
+		),
 	pivot: OsWorkbookPivotSchema.optional(),
 	rowHeights: z
 		.array(z.number().int().min(20).max(600))
@@ -286,5 +360,8 @@ export type OsWorkbookCell = z.infer<typeof OsWorkbookCellSchema>;
 export type OsWorkbookChart = z.infer<typeof OsWorkbookChartSchema>;
 export type OsWorkbookColorRule = z.infer<typeof OsWorkbookColorRuleSchema>;
 export type OsWorkbookPivot = z.infer<typeof OsWorkbookPivotSchema>;
+export type OsWorkbookRange = z.infer<typeof OsWorkbookRangeSchema>;
+export type OsWorkbookChoiceList = z.infer<typeof OsWorkbookChoiceListSchema>;
+export type OsWorkbookChoiceEdit = z.infer<typeof OsWorkbookChoiceEditSchema>;
 export type OsWorkbookSheet = z.infer<typeof OsWorkbookSheetSchema>;
 export type OsWorkbook = z.infer<typeof OsWorkbookSchema>;

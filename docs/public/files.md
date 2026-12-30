@@ -144,6 +144,20 @@ other sites. The copy uses the whole file, even when the preview shows only
 the start. If the file is too large for one document, split it and upload the
 smaller files.
 
+## Give sheet cells a list of choices
+
+Select the cells, then choose **More → List of choices…**. Enter choices
+separated by commas, such as `Open, Waiting, Done`. You can enter up to 100
+choices, using at most 255 characters including the commas. Select the cells
+again to change the list or choose **Remove list of choices**.
+
+Click the arrow in a cell, or select the cell and press **Alt+Down** (Option+Down
+on a Mac). Use the arrow keys and Enter to choose, or Escape to close the
+list. You can clear the cell, but typing a value outside the list is refused.
+Excel downloads keep these lists. Editable copies of Excel files keep lists
+whose choices are typed directly; Tedix tells you when other cell rules are
+left out, including lists that read their choices from other cells.
+
 ## Comment on a file
 
 Choose what the comment is about:
