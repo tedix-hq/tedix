@@ -1,0 +1,298 @@
+// Diagnostic for the local screen planner. Game decisions come only from
+// screenshots and transcribed sound. Never send input to the host desktop.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium, type Page } from "playwright";
+import { heldKeys, screenPlanner, type parseAction } from "../src/mac-control";
+import { macSpeech } from "../src/mac-listener";
+
+const games =
+	"cups penguin that chorus foley stop studio courier festival duet desk mask robot".split(
+		" ",
+	);
+const [arena, output, model, port, ...subset] = process.argv.slice(2);
+const tasks = subset.length ? subset : games;
+if (
+	!arena ||
+	!output ||
+	!model ||
+	!Number.isInteger(Number(port)) ||
+	Number(port) < 1 ||
+	Number(port) > 65535 ||
+	tasks.some((id) => !games.includes(id)) ||
+	new Set(tasks).size !== tasks.length
+)
+	throw Error(
+		"Expected Arena directory, new output directory, model, localhost port and optional task names",
+	);
+const url = pathToFileURL(resolve(arena, "index.html")).href + "?lang=en";
+const speech = macSpeech(join(import.meta.dirname, ".."));
+if ((await speech.languages(["en-US"]))["en-US"] !== "ready")
+	throw Error("Build mac-speech and enable on-device US English");
+mkdirSync(output);
+const plan = screenPlanner({
+	local: { provider: "compatible", port: Number(port), model },
+});
+const width = 1366,
+	height = 768;
+const browser = await chromium.launch({
+	executablePath: process.env.CHROMIUM,
+	args: ["--enable-unsafe-swiftshader"],
+});
+
+// Mirror the rendered mix once per AudioContext, including overlapping cues.
+// The game keeps its own output. No access to clips or the microphone.
+function capture() {
+	const connect = AudioNode.prototype.connect;
+	const taps = new WeakMap<BaseAudioContext, ScriptProcessorNode>();
+	AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+		const result = Reflect.apply(connect, this, args);
+		if (args[0] instanceof AudioDestinationNode) {
+			const ctx = this.context;
+			let tap = taps.get(ctx);
+			if (!tap) {
+				tap = ctx.createScriptProcessor(4096, 1, 1);
+				taps.set(ctx, tap);
+				tap.onaudioprocess = (e) => {
+					const x = e.inputBuffer.getChannelData(0),
+						v = new Int16Array(Math.floor((x.length * 16000) / ctx.sampleRate));
+					for (let i = 0; i < v.length; i++)
+						v[i] =
+							Math.max(
+								-1,
+								Math.min(1, x[Math.floor((i * ctx.sampleRate) / 16000)]!),
+							) * 32767;
+					void (window as Window & { pcm?: (s: string) => Promise<void> }).pcm!(
+						btoa(String.fromCharCode(...new Uint8Array(v.buffer))),
+					);
+				};
+				Reflect.apply(connect, tap, [ctx.destination]);
+			}
+			Reflect.apply(connect, this, [tap]);
+		}
+		return result;
+	} as typeof connect;
+}
+
+function keys(name: string) {
+	const names: Record<string, string> = {
+		cmd: "Meta",
+		command: "Meta",
+		ctrl: "Control",
+		control: "Control",
+		shift: "Shift",
+		alt: "Alt",
+		option: "Alt",
+		enter: "Enter",
+		return: "Enter",
+		space: "Space",
+		tab: "Tab",
+		escape: "Escape",
+		delete: "Delete",
+		backspace: "Backspace",
+		up: "ArrowUp",
+		left: "ArrowLeft",
+		right: "ArrowRight",
+		down: "ArrowDown",
+	};
+	return name
+		.toLowerCase()
+		.split("+")
+		.map((k) => names[k] ?? k)
+		.join("+");
+}
+async function apply(
+	page: Page,
+	a: NonNullable<ReturnType<typeof parseAction>>,
+) {
+	const { mouse, keyboard } = page;
+	const x = (a.x * width) / 1000,
+		y = (a.y * height) / 1000;
+	const modifiers = heldKeys(a) ? keys(a.text).split("+") : [];
+	for (const key of modifiers) await keyboard.down(key);
+	try {
+		switch (a.action) {
+			case "click":
+			case "double_click":
+			case "right_click":
+				return await mouse.click(x, y, {
+					button: a.action === "right_click" ? "right" : "left",
+					clickCount: a.action === "double_click" ? 2 : 1,
+				});
+			case "move":
+				return await mouse.move(x, y);
+			case "drag":
+				await mouse.move(x, y);
+				await mouse.down();
+				await mouse.move((a.x2 * width) / 1000, (a.y2 * height) / 1000, {
+					steps: 10,
+				});
+				return await mouse.up();
+			case "press":
+				return await keyboard.press(keys(a.text));
+			case "type":
+				return await keyboard.insertText(a.text);
+			case "scroll":
+				await mouse.move(x, y);
+				return await mouse.wheel(0, a.x2);
+			case "hold":
+				if (a.text) return await keyboard.press(keys(a.text), { delay: a.x2 });
+				await mouse.move(x, y);
+				await mouse.down();
+				await sleep(a.x2);
+				return await mouse.up();
+			case "open_app":
+				throw Error("Cannot launch apps from the isolated arena");
+		}
+	} finally {
+		for (const key of modifiers.reverse()) await keyboard.up(key);
+	}
+}
+
+async function play(page: Page, id: string) {
+	const cups = id === "cups";
+	page.setDefaultTimeout(8000);
+	let words = "",
+		audio = 0,
+		closed = false;
+	const listener = speech.listen(["en-US"], (e) => {
+		if (e.type === "final" && e.text)
+			words = (words + " " + e.text).slice(-600);
+		if (e.type === "closed") closed = true;
+	});
+	try {
+		await page.exposeFunction("pcm", (s: string) => {
+			audio++;
+			listener.write(Buffer.from(s, "base64"));
+		});
+		await page.addInitScript(capture);
+		await page.goto(url);
+		await page
+			.locator(
+				cups ? '[href^="cups.html"],[href="#cups"]' : '[href="#' + id + '"]',
+			)
+			.click();
+		const ui =
+			cups && (await page.locator("#cupGame").count())
+				? page.frameLocator("#cupGame")
+				: page;
+		for (const selector of cups
+			? [
+					"#btnSettings",
+					"#segPlayer [data-v=agent]",
+					"#modes [data-v=survival]",
+					"#btnCloseSettings",
+				]
+			: [
+					"#choose",
+					"#role [data-value=agent]",
+					"#mode [data-value=survival]",
+					"#seedMode [data-value=official]",
+					"#save",
+				])
+			await ui.locator(selector).click();
+		await ui.locator("#agentGuide").click();
+		const prompt = await ui.locator("#prompt").inputValue();
+		await ui.locator(cups ? "#guideClose" : "#close").click();
+		await ui.locator(cups ? "#btnStart" : "#start").click();
+		const start = Date.now(),
+			history = ["Clicked Start. The timed task is running."],
+			out = ui.locator(cups ? "#rDownload" : "#download");
+		const times: number[] = [];
+		let earlyDone = 0,
+			inputs = 0;
+		while (!(await out.isVisible())) {
+			if (closed || Date.now() - start > 180000)
+				throw Error(
+					closed ? "Speech helper closed" : "No result within three minutes",
+				);
+			const frame =
+				"data:image/jpeg;base64," +
+				(await page.screenshot({ type: "jpeg" })).toString("base64");
+			const t = Date.now();
+			const step = await plan(
+				{
+					frame,
+					task: prompt + (words ? "\nHeard in game:" + words : ""),
+					history: history.slice(-15),
+					width,
+					height,
+				},
+				AbortSignal.timeout(30000),
+			);
+			times.push(Date.now() - t);
+			if (await out.isVisible()) break;
+			if (step.action) {
+				await apply(page, step.action);
+				inputs++;
+				history.push(JSON.stringify(step.action));
+			} else {
+				// Arena, not the planner, determines the end of a timed round.
+				if (step.message.startsWith("done:")) earlyDone++;
+				history.push(step.message);
+				await sleep(200);
+			}
+		}
+		const download = page.waitForEvent("download");
+		await out.click();
+		const path = join(output!, id + ".json");
+		await (await download).saveAs(path);
+		const report = JSON.parse(readFileSync(path, "utf8"));
+		const score = cups ? report.summary.score : report.average;
+		if (
+			report.mode !== "survival" ||
+			(!audio && id !== "penguin") ||
+			!Number.isFinite(score) ||
+			(cups
+				? report.player.type !== "agent" || !report.endedAt
+				: report.id !== id ||
+					report.role !== "agent" ||
+					!report.complete ||
+					!report.valid ||
+					report.valid !== report.rounds.length)
+		)
+			throw Error("Invalid or incomplete Arena export");
+		return {
+			id,
+			score,
+			ms: Date.now() - start,
+			audio,
+			inputs,
+			earlyDone,
+			times,
+		};
+	} finally {
+		listener.close();
+	}
+}
+const results = [];
+try {
+	for (const id of tasks) {
+		const page = await browser.newPage({
+			offline: true,
+			viewport: { width, height },
+		});
+		try {
+			const result = await play(page, id);
+			results.push(result);
+			console.log(id, result.score, result.times.length);
+		} catch (e) {
+			console.error(id, e);
+			process.exitCode = 1;
+		} finally {
+			await page.close();
+		}
+	}
+} finally {
+	await browser.close();
+}
+const average =
+	results.length === games.length
+		? results.reduce((n, r) => n + r.score, 0) / games.length
+		: null;
+writeFileSync(
+	join(output, "results.json"),
+	JSON.stringify({ model, tasks, results, average }, null, 2),
+);

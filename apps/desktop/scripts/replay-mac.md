@@ -48,3 +48,34 @@ This checks local speech and actual Mac input. It does not evaluate a vision
 model, the packaged app, microphone hardware or an Arena score. Run
 `probe-mac-control.cjs` separately for interruption races and
 `check-control-mac.ts` for pointer and keyboard accuracy.
+
+## Replay MiniSkydive Arena with the local planner
+
+Use this optional diagnostic to compare changes to the screen planner. It
+runs the original offline games in headless Chromium and sends screenshots
+and the on-device transcript to a local OpenAI-compatible vision server.
+Use a trusted checkout of MiniSkydive and a local-only server. No microphone
+or host desktop input is used.
+
+From apps/desktop, compile the helpers as above, enable US English on-device
+recognition and install the repository's Playwright Chromium build. Start the
+vision server, then supply the Arena directory, a new output directory, model
+name and loopback port. Replace the sample paths and model name.
+
+```sh
+bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-before model-name 8080 stop that
+```
+
+Omit the task names to run all 13. The runner selects English, Agent and
+Survival from level one, starts each game and uses its prompt and score
+download. Keep the same Arena revision, model, browser and machine between
+runs. Repeat trials to measure variation. An invalid export or timeout fails
+the command. Only a complete suite gets an average in results.json. Each
+task records elapsed milliseconds, the audio buffer count, input count,
+completion messages before the result appeared and individual planning
+times in milliseconds. Each game has a three-minute diagnostic limit.
+
+Compare these results only with other planner runs. The adapter keeps
+sampling until the game ends, even when the planner reports completion.
+It does not exercise Desktop approvals, native input, pointer tracking or
+interruptions. Speech recognition misses nonverbal cues such as rhythm.
