@@ -42,10 +42,18 @@ export function WorkViewControls({
 		>
 			{search.tab !== "insights" && (
 				<>
-					<WorkGroupSelect
-						value={search.group}
-						onChange={(group) => changeScope({ group })}
-					/>
+					<div
+						className={
+							search.tab === "planned" && !search.plan
+								? "hidden sm:contents"
+								: "contents"
+						}
+					>
+						<WorkGroupSelect
+							value={search.group}
+							onChange={(group) => changeScope({ group })}
+						/>
+					</div>
 					<div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
 						<TitleSearch
 							includeReason={

@@ -74,6 +74,8 @@ export function MoreFilters({
 	statuses,
 	owners,
 	sharedFilters,
+	compact,
+	onClear,
 	change,
 }: {
 	filters: WorkItemsFilters;
@@ -81,6 +83,8 @@ export function MoreFilters({
 	statuses: readonly WorkItem["disposition"][];
 	owners: Record<string, string>;
 	sharedFilters: boolean;
+	compact: boolean;
+	onClear?: () => void;
 	change: (next: Partial<WorkItemsFilters>) => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -89,7 +93,10 @@ export function MoreFilters({
 		filters.priority,
 		filters.owner,
 		filters.executor,
-		sharedFilters ? undefined : filters.group,
+		!sharedFilters || compact ? filters.group : undefined,
+		compact ? filters.project : undefined,
+		compact ? filters.kind : undefined,
+		compact ? filters.goal : undefined,
 		done ? undefined : filters.readiness,
 		done ? undefined : filters.waitingFor,
 		done ? undefined : filters.due,
@@ -100,14 +107,37 @@ export function MoreFilters({
 				render={
 					<Button
 						variant={active ? "secondary" : "outline"}
-						className="max-lg:col-span-2 max-lg:w-full"
+						className={compact ? "w-full" : "max-lg:col-span-2 max-lg:w-full"}
 					/>
 				}
 			>
 				<FunnelSimple aria-hidden size={14} />
 				{active ? `Filters (${active})` : "Filters"}
 			</PopoverTrigger>
-			<PopoverContent align="end" className="grid w-72 gap-3 p-3">
+			<PopoverContent
+				align={compact ? "start" : "end"}
+				className="grid w-72 gap-3 p-3"
+			>
+				{compact && (
+					<>
+						<WorkProjectKindFilters
+							project={filters.project}
+							kind={filters.kind}
+							onChange={change}
+						/>
+						{onClear && (
+							<Button
+								variant="outline"
+								onClick={() => {
+									onClear();
+									setOpen(false);
+								}}
+							>
+								Clear filters
+							</Button>
+						)}
+					</>
+				)}
 				<FilterSelect
 					showLabel
 					label={OS_COPY.work.status}
@@ -153,12 +183,12 @@ export function MoreFilters({
 						}
 					/>
 				)}
-				{sharedFilters ? null : (
+				{!sharedFilters || compact ? (
 					<WorkGroupSelect
 						value={filters.group}
 						onChange={(group) => change({ group })}
 					/>
-				)}
+				) : null}
 				<FilterSelect
 					showLabel
 					label="Priority"

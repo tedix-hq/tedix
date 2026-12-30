@@ -23,6 +23,7 @@ import { useWorkPrincipalDirectory } from "@/components/work-operations-hooks";
 import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
+import { useMediaQuery } from "@/lib/use-media-query";
 import {
 	workItemPagesQueryOptions,
 	workItemListQueryOptions,
@@ -110,6 +111,8 @@ export function WorkItemsView({
 	sharedFilters?: boolean;
 }) {
 	useOsFormattingPreferences();
+	const phone = useMediaQuery("(width < 40rem)");
+	const compact = !done && phone;
 	const now = useNow(!done && Boolean(requested.due), 60_000);
 	const filters = done
 		? {
@@ -254,6 +257,37 @@ export function WorkItemsView({
 	]
 		.filter(Boolean)
 		.join(" · ");
+	const proposalShortcut =
+		showProposalShortcut || (!done && status === "proposed") ? (
+			<>
+				<Text
+					tone="secondary"
+					aria-live="polite"
+					className={compact ? "sr-only" : undefined}
+				>
+					{status === "proposed"
+						? "Proposed tasks are waiting for acceptance."
+						: proposalCount === 1
+							? "1 matching proposed task is hidden."
+							: proposalCount > 1
+								? `${proposalCount} matching proposed tasks are hidden.`
+								: "This list excludes proposed tasks."}
+				</Text>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() =>
+						status === "proposed"
+							? change({ status: filters.due ? "accepted" : undefined })
+							: change(proposalSelection)
+					}
+				>
+					{status === "proposed"
+						? "Hide proposed tasks"
+						: "Show proposed tasks"}
+				</Button>
+			</>
+		) : null;
 	return (
 		<ListLayout
 			toolbarProps={{
@@ -262,53 +296,41 @@ export function WorkItemsView({
 			}}
 			filters={toolbarLead}
 			toolbar={
-				<div className="grid w-full grid-cols-2 items-center gap-2 lg:ms-auto lg:flex lg:w-auto">
+				<div
+					className={
+						compact
+							? `grid w-full items-center gap-2 ${proposalShortcut ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1"}`
+							: "grid w-full grid-cols-2 items-center gap-2 lg:ms-auto lg:flex lg:w-auto"
+					}
+				>
 					{sharedFilters ? null : (
-						<div className="col-span-2 min-w-0 lg:w-52">
+						<div className="col-span-full min-w-0 lg:w-52">
 							<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
 						</div>
 					)}
-					<WorkProjectKindFilters
-						project={filters.project}
-						kind={filters.kind}
-						onChange={(next) => change(next)}
-					/>
+					{!compact && (
+						<WorkProjectKindFilters
+							project={filters.project}
+							kind={filters.kind}
+							onChange={(next) => change(next)}
+						/>
+					)}
 					<MoreFilters
 						filters={filters}
 						done={done}
 						statuses={statuses}
 						owners={owners}
 						sharedFilters={sharedFilters}
+						compact={compact}
+						onClear={filtered ? () => onFiltersChange({}) : undefined}
 						change={change}
 					/>
+					{compact && proposalShortcut}
 				</div>
 			}
 		>
-			{showProposalShortcut || (!done && status === "proposed") ? (
-				<PageToolbar appearance="inline">
-					<Text tone="secondary" aria-live="polite">
-						{status === "proposed"
-							? "Proposed tasks are waiting for acceptance."
-							: proposalCount === 1
-								? "1 matching proposed task is hidden."
-								: proposalCount > 1
-									? `${proposalCount} matching proposed tasks are hidden.`
-									: "This list excludes proposed tasks."}
-					</Text>
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={() =>
-							status === "proposed"
-								? change({ status: filters.due ? "accepted" : undefined })
-								: change(proposalSelection)
-						}
-					>
-						{status === "proposed"
-							? "Hide proposed tasks"
-							: "Show proposed tasks"}
-					</Button>
-				</PageToolbar>
+			{!compact && proposalShortcut ? (
+				<PageToolbar appearance="inline">{proposalShortcut}</PageToolbar>
 			) : null}
 			<ListState
 				query={{
