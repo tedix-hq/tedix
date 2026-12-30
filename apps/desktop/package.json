@@ -32,6 +32,7 @@
 		"happy-dom": "^21.0.4",
 		"ignore": "^7.0.18",
 		"ipaddr.js": "2.5.0",
+		"jpeg-js": "0.4.4",
 		"typescript": "catalog:"
 	},
 	"build": {

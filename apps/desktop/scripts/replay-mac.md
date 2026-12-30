@@ -76,22 +76,16 @@ It uses your Azure CLI session and does not require an API key.
 AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure stop
 ```
 
-Use `azure-sequence` in place of `azure` to test up to eight short commands
-per prediction in the isolated game. This experiment uses MiniSkydive's
-line format for a subset of inputs. It cannot launch apps or send input to
-macOS. Compare it separately from the standard single-step planner. A new
-cue can arrive before a sequence finishes.
-
-Desktop itself asks for at most three follow-up steps after an action
-(`src/mac-sequence.ts`): a click, text or a key. Each one runs only right
-after the step before it was delivered, in the same task and window, with
-the same picture where it clicks, and passes the same review rules as a
-single step. Anything else drops the rest and plans from a new picture.
-The replay does not exercise that path.
+Use `azure-desktop` to run the Desktop planner with recent pictures and up
+to three follow-ups. The replay uses the same response schema, action parser,
+follow-up rules and click target comparison as Desktop. It drops the queue
+if the screenshot is unchanged. Each game has one fixed browser page.
+There is no Mac control identity or text-field evidence, so a queued type
+after a click requires another model call. The replay counts reused actions
+in results.json. Test permissions, interruptions and focus in the packaged app.
 
 Use `azure-recall` to exercise the Desktop planner with recent pictures
-and one action per request. Use `azure-history` to combine that same memory
-with experimental sequences. Up to seven earlier pictures from the last
+and one action per request. Up to seven earlier pictures from the last
 minute go to the model at low detail. This costs more input tokens.
 History stays in memory and resets at the start of each game. Desktop
 also resets it on window or task changes and interruption. Neither run
