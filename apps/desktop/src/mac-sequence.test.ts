@@ -5,11 +5,14 @@ import { parseAction, screenPlanner } from "./mac-control";
 import {
 	acceptsControl,
 	arrived,
+	deliveryWindow,
 	followUps,
 	nextInSequence,
 	patch,
 	sameTarget,
 	sameTargets,
+	sequenceNow,
+	waitForDelivery,
 	type Sequence,
 } from "./mac-sequence";
 
@@ -20,6 +23,8 @@ const act = (action: string, text = "", x = 0, y = 0) => ({
 
 test("only asked-for follow-ups are planned, and an invalid one ends the list", async () => {
 	const inputs: Parameters<typeof screenRequest>[0][] = [];
+	const firstTiming = { offsetMs: 280, expiryMs: 330 };
+	const laterTiming = { offsetMs: 500, expiryMs: 550 };
 	const plan = screenPlanner({
 		cloud: async (input) => {
 			inputs.push(ScreenContextSchema.parse(input));
@@ -32,9 +37,17 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 					x2: 0,
 					y2: 0,
 					text: "Name",
+					...(input.timedSteps ? { timing: firstTiming } : {}),
 				},
 				then: Promise.resolve([
-					{ routineEdit: true, action: "type", x: 9, y: 9, text: "Ada" },
+					{
+						routineEdit: true,
+						action: "type",
+						x: 9,
+						y: 9,
+						text: "Ada",
+						timing: laterTiming,
+					},
 					{ routineEdit: false, action: "click", x: 60, y: 40, text: "Save" },
 					{ routineEdit: true, action: "click", x: 60, y: 40, text: "Allow" },
 					{ routineEdit: true, action: "press", x: 0, y: 0, text: "tab" },
@@ -49,17 +62,28 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		height: 160,
 		history: [],
 		frame: "data:image/jpeg;base64,/9j/AQ==",
+		capturedAt: 100,
 	};
 	const single = await plan(input, signal);
 	expect("then" in single && (await single.then)).toEqual([]);
 	const several = await plan(input, signal, false, false, undefined, true);
+	expect(several).toMatchObject({ timing: firstTiming });
 	expect("then" in several && (await several.then)).toEqual([
-		{ action: act("type", "Ada").action, routineEdit: true },
+		{
+			action: act("type", "Ada").action,
+			routineEdit: true,
+			timing: laterTiming,
+		},
 		{ action: act("click", "Save", 250, 250).action, routineEdit: false },
 	]);
 	// Teaching points at one step for the person and never asks for more.
 	await plan(input, signal, false, true, undefined, true);
 	expect(inputs.map((one) => one.steps)).toEqual([undefined, true, undefined]);
+	expect(inputs.map((one) => one.timedSteps)).toEqual([
+		undefined,
+		true,
+		undefined,
+	]);
 	const formats = inputs.map(
 		(one) => screenRequest(one).text.format.schema.required,
 	);
@@ -70,6 +94,15 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 	]);
 	// In parts, the first action has to close before the follow-ups start.
 	const framed = screenRequest(inputs[1]!, undefined, true);
+	const legacy = screenRequest(
+		{ ...inputs[1]!, timedSteps: undefined },
+		undefined,
+		true,
+	);
+	expect(framed.instructions).toContain("offsetMs");
+	expect(legacy.instructions).not.toContain("offsetMs");
+	expect(JSON.stringify(framed.text.format.schema)).toContain('"timing"');
+	expect(JSON.stringify(legacy.text.format.schema)).not.toContain('"timing"');
 	expect(framed.stream).toBe(true);
 	expect(Object.keys(framed.text.format.schema.properties)).toEqual([
 		"step",
@@ -185,7 +218,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 		pid: 7,
 		window: 9,
 		bounds: "0,0,10,10",
-		at: Date.now(),
+		at: sequenceNow(),
 		action: act("click", "Name", 5, 5).action,
 		said: "“Name” is empty now.",
 	};
@@ -206,7 +239,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 	const now = () => ({
 		taskId: "task",
 		revision: 3,
-		time: Date.now(),
+		time: sequenceNow(),
 		pid: 7,
 		window: 9,
 		bounds: "0,0,10,10",
@@ -236,9 +269,73 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 	const never = arrived({
 		...bound,
 		tail: new Promise(() => {}),
-		sent: { ...sent, at: Date.now() - 7990 },
+		sent: { ...sent, at: sequenceNow() - 7990 },
 	});
 	expect((await never).steps).toEqual([]);
+});
+
+test("capture-relative delivery tolerates planner jitter and drops stale actions", async () => {
+	const capturedAt = 1000;
+	const timing = { offsetMs: 450, expiryMs: 500 };
+	const step = { ...act("press", "tab"), timing };
+	const scope = {
+		taskId: "task",
+		revision: 3,
+		pid: 7,
+		window: 9,
+		width: 240,
+		height: 160,
+	};
+	const waiting: Sequence = {
+		...scope,
+		ticket: "t",
+		frame: "",
+		capturedAt,
+		history: 0,
+		steps: [step],
+		sent: {
+			...scope,
+			at: 1250,
+			action: act("click", "Name", 5, 5).action,
+			said: "",
+		},
+	};
+	const history = ["Clicked Name"];
+	for (const scenario of [
+		{ arrival: 1300, timerJitter: 4, deliveredAt: 1454 },
+		{ arrival: 1420, timerJitter: 9, deliveredAt: 1459 },
+		{ arrival: 1478, deliveredAt: 1478 },
+		{ arrival: 1500 },
+		{ arrival: 1340, timerJitter: 50 },
+		{ arrival: 1340, focusChanged: true },
+		{ arrival: 1340, stopped: true },
+	]) {
+		let time = scenario.arrival;
+		let front = scope.window;
+		const stop = new AbortController();
+		const sample = () => ({ ...scope, history, time, window: front });
+		const eligible = nextInSequence(waiting, sample());
+		const window =
+			eligible?.timing && deliveryWindow(capturedAt, eligible.timing, time);
+		const posted: number[] = [];
+		if (
+			window &&
+			(await waitForDelivery(
+				window,
+				stop.signal,
+				() => time,
+				async (ms) => {
+					time += ms + (scenario.timerJitter ?? 0);
+					if (scenario.focusChanged) front++;
+					if (scenario.stopped) stop.abort();
+				},
+			)) &&
+			// Simulate the native delivery check against the current window.
+			nextInSequence(waiting, sample())
+		)
+			posted.push(time);
+		expect(posted).toEqual(scenario.deliveredAt ? [scenario.deliveredAt] : []);
+	}
 });
 
 test("a waiting click is dropped when other content is drawn at its place", () => {

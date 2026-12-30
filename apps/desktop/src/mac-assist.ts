@@ -62,9 +62,14 @@ import {
 import {
 	acceptsControl,
 	arrived,
+	canTime,
+	deliveryWindow,
 	followUps,
 	nextInSequence,
 	sameTargets,
+	sequenceNow,
+	waitForDelivery,
+	type DeliveryWindow,
 	type Sequence,
 } from "./mac-sequence";
 import {
@@ -680,6 +685,7 @@ export function createMacAssist(
 					pid: number;
 					expires: number;
 					revision: number;
+					delivery?: DeliveryWindow;
 			  }
 			| undefined;
 		let last:
@@ -928,7 +934,10 @@ export function createMacAssist(
 		handle("waitFocus", async (taskId) =>
 			Boolean(await waitFront(taskId, actionController.signal)),
 		);
-		type Preview = Pick<Sequence, "frame" | "width" | "height"> & {
+		type Preview = Pick<
+			Sequence,
+			"frame" | "width" | "height" | "capturedAt"
+		> & {
 			task: string;
 		};
 		let prepared:
@@ -1382,6 +1391,7 @@ export function createMacAssist(
 			const seen = command.input as unknown as {
 				history: unknown;
 				frame: unknown;
+				capturedAt?: number;
 				width: number;
 				height: number;
 			};
@@ -1416,14 +1426,16 @@ export function createMacAssist(
 			// Follow-ups can arrive from Tedix Cloud after the step before them
 			// was reviewed and sent. They still belong to that ticket only.
 			const due =
-				waiting && stepwise && !first ? await arrived(waiting) : undefined;
+				waiting && stepwise && !first
+					? await arrived(waiting, signal)
+					: undefined;
 			if (signal.aborted || command.revision !== revision) return;
 			const turn =
 				due && listed
 					? nextInSequence(due, {
 							taskId: command.input.taskId,
 							revision,
-							time: Date.now(),
+							time: sequenceNow(),
 							pid: before.pid,
 							window: before.window,
 							bounds: before.bounds,
@@ -1759,6 +1771,27 @@ export function createMacAssist(
 				}
 				if (signal.aborted || !grant) return;
 			}
+			const capturedAt = queued
+				? queued.rest.capturedAt
+				: ready
+					? ready.preview.capturedAt
+					: seen.capturedAt;
+			let delivery: DeliveryWindow | undefined;
+			if ("timing" in next && next.timing) {
+				if (
+					!stepwise ||
+					!canTime(action) ||
+					!bounds ||
+					destination ||
+					launch ||
+					fingerprint === "unknown" ||
+					fingerprint.startsWith("dialog:")
+				)
+					return { message: "This action can’t run at a scheduled time." };
+				delivery = deliveryWindow(capturedAt, next.timing, sequenceNow());
+				if (!delivery)
+					return { message: "The action’s scheduled time passed." };
+			}
 			pending = {
 				resume,
 				destination,
@@ -1798,6 +1831,7 @@ export function createMacAssist(
 				pid,
 				revision,
 				expires: Math.min(Date.now() + 30000, grant?.expires ?? Infinity),
+				delivery,
 				window: routine ? target : 0,
 				taskId,
 			};
@@ -1828,6 +1862,7 @@ export function createMacAssist(
 						taskId,
 						revision,
 						frame: ready?.preview.frame ?? (seen.frame as string),
+						capturedAt,
 						width: seen.width,
 						height: seen.height,
 					}),
@@ -1957,6 +1992,31 @@ export function createMacAssist(
 			)
 				return "Move the toolbar out of the way first.";
 			try {
+				let timing: { expiryUptimeMs: number; bounds: string } | undefined;
+				if (request.delivery) {
+					if (place || !request.bounds)
+						return "Target changed. Check the window and ask again.";
+					if (!(await waitForDelivery(request.delivery, operation)))
+						return operation.aborted
+							? "Cancelled. Ask again."
+							: "The action’s scheduled time passed.";
+					if (
+						operation.aborted ||
+						!watching ||
+						!connected ||
+						request.revision !== revision ||
+						request.expires < Date.now()
+					)
+						return "Cancelled. Ask again.";
+					// Node and the helper use the same boot-relative continuous clock.
+					const uptimeMs = Number(process.hrtime.bigint()) / 1e6;
+					const remainingMs = request.delivery.expiry - sequenceNow();
+					if (remainingMs <= 0) return "The action’s scheduled time passed.";
+					timing = {
+						expiryUptimeMs: uptimeMs + remainingMs,
+						bounds: request.bounds,
+					};
+				}
 				if (watching && allowTask === true && request.window)
 					grant = {
 						window: request.window,
@@ -2040,8 +2100,9 @@ export function createMacAssist(
 					display.id,
 					operation,
 					request.fingerprint,
-					selected || grant?.window,
+					timing ? request.frontWindow : selected || grant?.window,
 					background,
+					timing,
 				);
 				if (
 					request.resume &&
@@ -2074,7 +2135,7 @@ export function createMacAssist(
 							fingerprint: request.fingerprint,
 							window: request.frontWindow,
 							bounds: request.bounds,
-							at: Date.now(),
+							at: sequenceNow(),
 							action: a,
 							said,
 						},
@@ -2084,6 +2145,8 @@ export function createMacAssist(
 					return "done: Requested " + request.localCommand + ".";
 				return `Action sent.${said ? ` ${said}` : ""}`;
 			} catch (error) {
+				if (String(error).includes("Scheduled action expired"))
+					return "The action’s scheduled time passed.";
 				// The helper refuses another control than the one that was checked.
 				if (
 					!operation.aborted &&

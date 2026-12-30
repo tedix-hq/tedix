@@ -1,5 +1,23 @@
 import * as z from "zod";
-import { actions, followUpActions } from "../utils/mac-control";
+import {
+	actions,
+	followUpActions,
+	MAX_ACTION_LATENESS_MS,
+	MAX_SEQUENCE_OFFSET_MS,
+} from "../utils/mac-control";
+
+export const StepTimingSchema = z
+	.strictObject({
+		offsetMs: z.int().min(0).max(MAX_SEQUENCE_OFFSET_MS),
+		expiryMs: z
+			.int()
+			.min(1)
+			.max(MAX_SEQUENCE_OFFSET_MS + MAX_ACTION_LATENESS_MS),
+	})
+	.refine(
+		({ offsetMs, expiryMs }) =>
+			expiryMs > offsetMs && expiryMs - offsetMs <= MAX_ACTION_LATENESS_MS,
+	);
 
 const jpeg = z
 	.string()
@@ -22,6 +40,7 @@ export const ScreenContextSchema = z.strictObject({
 	history: z.array(z.string().max(5000)).max(24),
 	teach: z.boolean(),
 	steps: z.boolean().optional(),
+	timedSteps: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
@@ -30,6 +49,7 @@ export const ScreenReplySchema = z.object({
 const record = {
 	routineEdit: z.boolean(),
 	text: z.string().max(8192),
+	timing: StepTimingSchema.nullish(),
 };
 /** One closed record of a plan that arrives in parts. */
 export const ScreenRecordSchema = z.discriminatedUnion("type", [

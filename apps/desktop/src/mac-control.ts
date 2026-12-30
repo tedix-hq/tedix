@@ -5,7 +5,9 @@ import {
 	screenInstructions,
 	screenRequest,
 	type ScreenContext,
+	type StepTiming,
 } from "@tedix/api-contract/utils/mac-control";
+import { StepTimingSchema } from "@tedix/api-contract/schemas/mac-control";
 import {
 	ollamaChatRequest,
 	ollamaChatResponse,
@@ -575,6 +577,7 @@ export function macInput(root: string) {
 			target: string,
 			window?: number,
 			background = false,
+			timing?: { expiryUptimeMs: number; bounds: string },
 		) {
 			if (
 				background &&
@@ -595,6 +598,7 @@ export function macInput(root: string) {
 					background,
 					window,
 					target,
+					timing,
 				}),
 				action.action === "hold" ? action.x2 : 0,
 			);
@@ -642,6 +646,15 @@ export function recentScreens() {
 	};
 }
 
+type PlannedInput = {
+	action: Action;
+	routineEdit: boolean;
+	timing?: StepTiming;
+};
+type ScreenPlan =
+	| (PlannedInput & { then: Promise<PlannedInput[]>; message?: undefined })
+	| { action?: undefined; message: string; region?: Area };
+
 export function screenPlanner(
 	backend:
 		| {
@@ -665,13 +678,14 @@ export function screenPlanner(
 		remember?: ReturnType<typeof recentScreens>,
 		/** Also ask for the few steps that may follow without another look. */
 		sequence = false,
-	) => {
-		const { task, frame, history, width, height } = value as {
+	): Promise<ScreenPlan> => {
+		const { task, frame, history, width, height, capturedAt } = value as {
 			task: string;
 			frame: string;
 			history: string[];
 			width: number;
 			height: number;
+			capturedAt?: number;
 		};
 		if (
 			typeof task !== "string" ||
@@ -698,7 +712,10 @@ export function screenPlanner(
 			if (recent.length) context.recent = recent;
 		}
 		const local = "local" in backend ? backend.local : undefined;
-		if (sequence && !show && !look && !local) context.steps = true;
+		if (sequence && !show && !look && !local) {
+			context.steps = true;
+			if (Number.isFinite(capturedAt)) context.timedSteps = true;
+		}
 		// LocalDive's latest-frame loop and MiniSkydive's whole-task check
 		// (agent/prompts.py in each, Apache-2.0), combined in one model call.
 		const acting = local && !show && !look;
@@ -880,9 +897,12 @@ export function screenPlanner(
 			};
 		const stuck = checked && unsupportedStep(history, action);
 		if (stuck) return { message: "invalid: " + stuck };
+		const timing = StepTimingSchema.nullish().safeParse(step.timing);
+		if (!timing.success || (timing.data && !context.timedSteps))
+			return { message: "invalid: timing is not valid for this action" };
 		// Only what was asked for. Ends at the first follow-up that is not valid.
 		const followUps = (items: unknown) => {
-			const then: { action: Action; routineEdit: boolean }[] = [];
+			const then: PlannedInput[] = [];
 			for (const item of context.steps && Array.isArray(items)
 				? (items as Record<string, unknown>[])
 				: []) {
@@ -899,14 +919,21 @@ export function screenPlanner(
 						y2: drag ? scale(item.y2 as number, height) : 0,
 						text: item.text,
 					});
-				if (!follow) break;
-				then.push({ action: follow, routineEdit: item.routineEdit === true });
+				const timing = StepTimingSchema.nullish().safeParse(item.timing);
+				if (!follow || !timing.success || (timing.data && !context.timedSteps))
+					break;
+				then.push({
+					action: follow,
+					routineEdit: item.routineEdit === true,
+					...(timing.data ? { timing: timing.data } : {}),
+				});
 			}
 			return then;
 		};
 		return {
 			action,
 			routineEdit: step.routineEdit === true,
+			...(timing.data ? { timing: timing.data } : {}),
 			// Tedix Cloud sends them after the action: it can be checked and
 			// reviewed meanwhile. Never rejects.
 			then: reply

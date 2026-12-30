@@ -38,14 +38,29 @@ export function macCloud(account: () => MacAccount) {
 		 */
 		async plan(input: ScreenContext, signal: AbortSignal) {
 			const { session, origin } = current();
-			const records = osStream<ScreenRecord>(
-				session,
-				origin,
-				"voice/streamMacStep",
-				input,
-				signal,
-			);
-			const first = await records.next();
+			const { timedSteps, ...untimed } = input;
+			const stream = (request: ScreenContext) =>
+				osStream<ScreenRecord>(
+					session,
+					origin,
+					"voice/streamMacStep",
+					request,
+					signal,
+				);
+			let records = stream(input);
+			const first = await records.next().catch((error: unknown) => {
+				if (
+					!timedSteps ||
+					signal.aborted ||
+					!(error instanceof OsCallError) ||
+					error.code !== "BAD_REQUEST"
+				)
+					throw error;
+				// Older servers reject the capability field before opening a stream.
+				current();
+				records = stream(untimed);
+				return records.next();
+			});
 			if (first.done || first.value.type !== "step") {
 				await records.return();
 				throw new OsCallError(

@@ -135,6 +135,7 @@ export const voiceContractRouter = voiceOs.router({
 				await startMacPlan(context, input, { stream: true, signal }),
 				Boolean(input.steps && !input.teach),
 				noAction,
+				Boolean(input.steps && input.timedSteps && !input.teach),
 			),
 		),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply

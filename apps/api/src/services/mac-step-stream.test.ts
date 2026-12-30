@@ -47,9 +47,14 @@ function model() {
 	};
 }
 const incomplete = () => Error("incomplete");
-async function all(text: string, framed = true, finish = completed) {
+async function all(
+	text: string,
+	framed = true,
+	finish = completed,
+	timed = false,
+) {
 	const { response, send, end, report } = model();
-	const records = macStepRecords(response, framed, incomplete);
+	const records = macStepRecords(response, framed, incomplete, timed);
 	// Parts that split inside a record, a string and an event.
 	const wire = delta(text.slice(0, 9)) + delta(text.slice(9)) + finish;
 	send(wire.slice(0, 70));
@@ -98,6 +103,22 @@ it("gives out the first action while the follow-ups still arrive, and reports th
 		}),
 	);
 	expect(cancelled).not.toHaveBeenCalled();
+});
+
+it("only sends timed input to clients that can enforce its window", async () => {
+	const step = { ...click, timing: { offsetMs: 1500, expiryMs: 1550 } };
+	const plan = JSON.stringify({ step, then: [] });
+	expect((await all(plan)).seen).toEqual([]);
+	expect((await all(plan, true, completed, true)).seen).toEqual([
+		{ type: "step", step },
+	]);
+	const invalid = JSON.stringify({
+		step: click,
+		then: [{ ...key, timing: { offsetMs: 1500, expiryMs: 1551 } }, key],
+	});
+	const result = await all(invalid, true, completed, true);
+	expect(result.seen).toEqual([{ type: "step", step: click }]);
+	expect(result.error).toBeTruthy();
 });
 
 it("gives out no part of a record that is malformed or not closed, and nothing after it", async () => {

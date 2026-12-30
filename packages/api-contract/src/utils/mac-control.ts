@@ -28,10 +28,41 @@ export const stepSchema = {
 export const followUpActions = ["click", "type", "press", "drag"] as const;
 /** At most this many follow-ups count. The Mac drops the rest. */
 export const FOLLOW_UPS = 3;
+export const MAX_SEQUENCE_OFFSET_MS = 8000;
+export const MAX_ACTION_LATENESS_MS = 50;
+export type StepTiming = { offsetMs: number; expiryMs: number };
+const timingSchema = {
+	anyOf: [
+		{
+			type: "object",
+			properties: {
+				offsetMs: {
+					type: "integer",
+					minimum: 0,
+					maximum: MAX_SEQUENCE_OFFSET_MS,
+				},
+				expiryMs: {
+					type: "integer",
+					minimum: 1,
+					maximum: MAX_SEQUENCE_OFFSET_MS + MAX_ACTION_LATENESS_MS,
+				},
+			},
+			required: ["offsetMs", "expiryMs"],
+			additionalProperties: false,
+		},
+		{ type: "null" },
+	],
+};
+const timedStepSchema = {
+	...stepSchema,
+	properties: { ...stepSchema.properties, timing: timingSchema },
+	required: [...stepSchema.required, "timing"],
+};
 // Follow-ups only need the coordinates that Desktop will check and use.
 function followUp(
 	action: (typeof followUpActions)[number][],
 	coordinates: ("x" | "y" | "x2" | "y2")[],
+	timed: boolean,
 ) {
 	const { routineEdit, text } = stepSchema.properties;
 	const properties = {
@@ -41,6 +72,7 @@ function followUp(
 			coordinates.map((key) => [key, stepSchema.properties[key]]),
 		),
 		text,
+		...(timed ? { timing: timingSchema } : {}),
 	};
 	return {
 		type: "object",
@@ -50,33 +82,35 @@ function followUp(
 	};
 }
 /** One action and the few that may follow it. Only asked for with `steps`. */
-export const sequenceSchema = {
-	...stepSchema,
-	properties: {
-		...stepSchema.properties,
-		then: {
-			type: "array",
-			items: {
-				anyOf: [
-					followUp(["type", "press"], []),
-					followUp(["click"], ["x", "y"]),
-					followUp(["drag"], ["x", "y", "x2", "y2"]),
-				],
-			},
+function sequenceFormat(timed: boolean) {
+	const step = timed ? timedStepSchema : stepSchema;
+	const then = {
+		type: "array",
+		items: {
+			anyOf: [
+				followUp(["type", "press"], [], timed),
+				followUp(["click"], ["x", "y"], timed),
+				followUp(["drag"], ["x", "y", "x2", "y2"], timed),
+			],
 		},
-	},
-	required: [...stepSchema.required, "then"],
-};
-/**
- * The same plan for a reply that arrives in parts: the first action closes as
- * a record of its own before the follow-ups start.
- */
-export const framedSequenceSchema = {
-	type: "object",
-	properties: { step: stepSchema, then: sequenceSchema.properties.then },
-	required: ["step", "then"],
-	additionalProperties: false,
-};
+	};
+	return {
+		flat: {
+			...step,
+			properties: { ...step.properties, then },
+			required: [...step.required, "then"],
+		},
+		// In a streamed reply the first action closes before the follow-ups start.
+		framed: {
+			type: "object",
+			properties: { step, then },
+			required: ["step", "then"],
+			additionalProperties: false,
+		},
+	};
+}
+const sequences = sequenceFormat(false);
+const timedSequences = sequenceFormat(true);
 /** One closed record of a plan that arrives in parts. The Mac checks each. */
 export type ScreenRecord = { type: "step" | "then"; step: unknown };
 
@@ -86,13 +120,15 @@ export interface ScreenContext {
 	recent?: { frame: string; ageMs: number }[];
 	/** The Mac can check and run a few follow-ups after the first action. */
 	steps?: boolean;
+	/** This client can enforce capture-relative delivery windows. */
+	timedSteps?: boolean;
 	history: string[];
 	width: number;
 	height: number;
 	teach: boolean;
 }
 export function screenInstructions(
-	{ teach, width, height, steps }: ScreenContext,
+	{ teach, width, height, steps, timedSteps }: ScreenContext,
 	local = false,
 	/** The reply names the first action `step`, as `framedSequenceSchema` does. */
 	framed = false,
@@ -117,7 +153,10 @@ export function screenInstructions(
 					? " Return compact JSON with the action in step. For a single action leave then empty. Otherwise list in then up to "
 					: ' Return compact JSON. For a single action end the object with ,"then":[]}. Otherwise list up to ') +
 				FOLLOW_UPS +
-				" follow-up steps that are certain without seeing the result of the step before: click, type or press, each with its own routineEdit. After a drag you may instead include one independent drag with its own routineEdit when both its source and destination are already visible and will stay fixed. Never chain dependent drags or drags with modifiers. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Follow-up type and press use the current focus and omit coordinates. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or shifts the next target, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs."
+				" follow-up steps that are certain without seeing the result of the step before: click, type or press, each with its own routineEdit. After a drag you may instead include one independent drag with its own routineEdit when both its source and destination are already visible and will stay fixed. Never chain dependent drags or drags with modifiers. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Follow-up type and press use the current focus and omit coordinates. Good: a field, its text, then tab, or several keys of one keypad. Leave then empty before anything that opens, closes, loads, scrolls, submits or shifts the next target, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs." +
+				(timedSteps
+					? ` Set timing to null unless a click, type, press or plain drag must start at a specific time. Use integer offsetMs and expiryMs measured from capture of the current picture, never from the previous action. offsetMs is at most ${MAX_SEQUENCE_OFFSET_MS} and expiryMs must be greater than offsetMs by at most ${MAX_ACTION_LATENESS_MS}. An expired action and the rest of its sequence are dropped.`
+					: "")
 			: "")
 	);
 }
@@ -131,6 +170,7 @@ export function screenRequest(
 	const { task, frame, history } = context;
 	const recent = context.recent?.slice().sort((a, b) => b.ageMs - a.ageMs);
 	const sequence = context.steps && !context.teach;
+	const formats = context.timedSteps ? timedSequences : sequences;
 	const instructions =
 		screenInstructions(context, false, stream) +
 		(recent?.length
@@ -180,11 +220,7 @@ export function screenRequest(
 				type: "json_schema",
 				name: "step",
 				strict: true,
-				schema: !sequence
-					? stepSchema
-					: stream
-						? framedSequenceSchema
-						: sequenceSchema,
+				schema: !sequence ? stepSchema : stream ? formats.framed : formats.flat,
 			},
 		},
 	};

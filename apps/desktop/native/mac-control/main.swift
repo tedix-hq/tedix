@@ -76,16 +76,17 @@ public final class QuartzActionExecutor: @unchecked Sendable {
     }
 
     /// Clicks and drags with only these keys as their text keep them down.
-    func perform(_ action: WireGUIAction, text: String, bounds: CGRect, pid: Int32) -> String? {
+    func perform(_ action: WireGUIAction, text: String, bounds: CGRect, pid: Int32, timed: Bool) -> String? {
         let keys = text.lowercased().components(separatedBy: "+")
         var pointing = false
         if case .click = action { pointing = true }
         if case .drag = action { pointing = true }
         let size = CGSize(width: 1000, height: 1000)
         guard pointing, keys.allSatisfy({ Self.modifiers[$0] != nil }) else {
-            return performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid)
+            return performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid, timed: timed)
         }
-        return holding(keys) { performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid) }
+        if timed { return "Unsupported scheduled action" }
+        return holding(keys) { performQuartz(action: action, frameSize: size, bounds: bounds, pid: pid, timed: false) }
     }
 
     /// Map frame-space coordinates `(x, y)` in `frameSize` to macOS logical display coordinates.
@@ -116,7 +117,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         (-dy, -dx)
     }
 
-    func performQuartz(action: WireGUIAction, frameSize: CGSize, bounds: CGRect, pid: Int32) -> String? {
+    func performQuartz(action: WireGUIAction, frameSize: CGSize, bounds: CGRect, pid: Int32, timed: Bool) -> String? {
         switch action {
         case .move(let x, let y):
             let pt = Self.mapToDisplayPoint(x: x, y: y, frameSize: frameSize, displayBounds: bounds)
@@ -125,8 +126,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
 
         case .click(let x, let y, let btn, let clicks):
             let pt = Self.mapToDisplayPoint(x: x, y: y, frameSize: frameSize, displayBounds: bounds)
-            postMouse(.mouseMoved, at: pt, button: .left)
-            usleep(12_000)
+            if !timed {
+                postMouse(.mouseMoved, at: pt, button: .left)
+                usleep(12_000)
+            }
             let (downType, upType, cgBtn): (CGEventType, CGEventType, CGMouseButton) = {
                 switch btn {
                 case "right": return (.rightMouseDown, .rightMouseUp, .right)
@@ -146,8 +149,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         case .drag(let x1, let y1, let x2, let y2):
             let p1 = Self.mapToDisplayPoint(x: x1, y: y1, frameSize: frameSize, displayBounds: bounds)
             let p2 = Self.mapToDisplayPoint(x: x2, y: y2, frameSize: frameSize, displayBounds: bounds)
-            postMouse(.mouseMoved, at: p1, button: .left)
-            usleep(15_000)
+            if !timed {
+                postMouse(.mouseMoved, at: p1, button: .left)
+                usleep(15_000)
+            }
             if cancelled != 0 { return "Interrupted" }
             postMouse(.leftMouseDown, at: p1, button: .left)
             usleep(25_000)
@@ -259,6 +264,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
 }
 
 struct Request: Decodable {
+    struct Timing: Decodable {
+        let expiryUptimeMs: Double
+        let bounds: String
+    }
     let action: String
     let x, y, x2, y2: Double
     let text: String
@@ -268,6 +277,7 @@ struct Request: Decodable {
     let target: String?
     let background: Bool?
     let noteBody: Bool?
+    let timing: Timing?
 }
 
 func fail(_ reason: String) -> Never {
@@ -649,6 +659,17 @@ if let bundle = NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier
 // Let an in-flight key or button release finish when the session stops.
 var cancelled: sig_atomic_t = 0
 signal(SIGTERM) { _ in cancelled = 1 }
+func checkDeadline() {
+    if let timing = r.timing,
+       Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000 >= timing.expiryUptimeMs {
+        fail("Scheduled action expired")
+    }
+}
+checkDeadline()
+if r.timing != nil {
+    guard r.background != true, r.noteBody != true, r.window != nil,
+          ["click", "drag", "type", "press"].contains(r.action) else { fail("Unsupported scheduled action") }
+}
 // Adapted from Freefall Executor.axClick and replaceSelection (97f98bf, MIT).
 // Never focus a field or fall through to global input.
 if r.background == true {
@@ -936,8 +957,17 @@ if let editor = noteEditor {
     fail("Could not verify the note")
 }
 let inserted = typingTarget.flatMap { insertionCheck($0, r) }
+let displayBounds = CGDisplayBounds(r.display)
+if let timing = r.timing {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid,
+          let window = r.window, frontWindow(r.pid) == window,
+          let frame = rect(window),
+          [frame.minX,frame.minY,frame.width,frame.height].map({ String(Double($0)) }).joined(separator:",") == timing.bounds
+    else { fail("Focus changed") }
+}
 guard cancelled == 0 else { fail("Interrupted") }
-if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {
+checkDeadline()
+if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
     fail(error)
 }
 if let inserted {

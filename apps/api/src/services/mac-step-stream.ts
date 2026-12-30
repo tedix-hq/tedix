@@ -76,6 +76,7 @@ export function macStepRecords(
 	response: Response,
 	framed: boolean,
 	incomplete: () => Error,
+	timed = false,
 ): AsyncGenerator<ScreenRecord, void, void> {
 	const queue: ScreenRecord[] = [];
 	let ended: { error?: unknown } | undefined;
@@ -118,7 +119,7 @@ export function macStepRecords(
 					} catch {}
 					const checked = ScreenRecordSchema.safeParse({ type, step });
 					// Read on without it: the usage of the call is still to come.
-					if (!checked.success) {
+					if (!checked.success || (checked.data.step.timing && !timed)) {
 						valid = false;
 						break;
 					}

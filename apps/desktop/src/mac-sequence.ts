@@ -6,17 +6,78 @@
  * and the next step is planned from a new picture. Nothing here sends input or
  * decides whether the person has to review a step.
  */
-import { FOLLOW_UPS } from "@tedix/api-contract/utils/mac-control";
+import {
+	FOLLOW_UPS,
+	MAX_ACTION_LATENESS_MS,
+	MAX_SEQUENCE_OFFSET_MS,
+	type StepTiming,
+} from "@tedix/api-contract/utils/mac-control";
+import { setTimeout as sleep } from "node:timers/promises";
 import { actionPlaces, heldKeys, type parseAction } from "./mac-control";
 import { otherContent, type Glance, type Place } from "./mac-picture";
 
 type Action = NonNullable<ReturnType<typeof parseAction>>;
-export type SequenceStep = { action: Action; routineEdit: boolean };
+export type SequenceStep = {
+	action: Action;
+	routineEdit: boolean;
+	timing?: StepTiming;
+};
 
 /** The next step has to be asked for this soon after the one before it. */
 const NEXT_WITHIN_MS = 8000;
 const simple = (a: Action) =>
 	["click", "type", "press"].includes(a.action) && !heldKeys(a);
+
+export const canTime = (action: Action) =>
+	simple(action) ||
+	(action.action === "drag" &&
+		!heldKeys(action) &&
+		(action.x !== action.x2 || action.y !== action.y2));
+
+/** Same timestamp basis as the renderer's picture capture. */
+export const sequenceNow = () => performance.timeOrigin + performance.now();
+export type DeliveryWindow = { due: number; expiry: number };
+
+/** See the packaged native input LICENSE for the timing adaptations. */
+export function deliveryWindow(
+	capturedAt: number | undefined,
+	{ offsetMs, expiryMs }: StepTiming,
+	now: number,
+): DeliveryWindow | undefined {
+	if (
+		capturedAt === undefined ||
+		!Number.isFinite(capturedAt) ||
+		capturedAt > now ||
+		!Number.isInteger(offsetMs) ||
+		!Number.isInteger(expiryMs) ||
+		offsetMs < 0 ||
+		offsetMs > MAX_SEQUENCE_OFFSET_MS ||
+		expiryMs <= offsetMs ||
+		expiryMs - offsetMs > MAX_ACTION_LATENESS_MS ||
+		now >= capturedAt + expiryMs
+	)
+		return;
+	return { due: capturedAt + offsetMs, expiry: capturedAt + expiryMs };
+}
+
+/** Wait only for the scheduled time; stop can interrupt the wait immediately. */
+export async function waitForDelivery(
+	window: DeliveryWindow,
+	signal: AbortSignal,
+	now = sequenceNow,
+	pause = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal }),
+) {
+	while (!signal.aborted) {
+		const time = now();
+		if (time >= window.due) return time < window.expiry;
+		await pause(Math.ceil(window.due - time), signal).catch(
+			(error: unknown) => {
+				if (!signal.aborted) throw error;
+			},
+		);
+	}
+	return false;
+}
 
 /** The follow-ups that may wait for their turn. Ends at the first that may not. */
 export function followUps(first: Action, then: SequenceStep[]) {
@@ -61,6 +122,7 @@ export type Sequence = {
 	revision: number;
 	/** The picture the model planned all of them on, and its size. */
 	frame: string;
+	capturedAt?: number;
 	width: number;
 	height: number;
 	/** How many steps the page had listed when that step was planned. */
@@ -89,24 +151,28 @@ export type Sequence = {
  * planned. Waits for them only while they could still get their turn, and
  * only after exactly that action was delivered: otherwise there are none.
  */
-export async function arrived(sequence: Sequence): Promise<Sequence> {
+export async function arrived(
+	sequence: Sequence,
+	signal?: AbortSignal,
+): Promise<Sequence> {
 	const { tail, sent } = sequence;
 	if (!tail) return sequence;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const steps = sent
-		? await Promise.race([
-				tail,
-				new Promise<SequenceStep[]>((resolve) => {
-					timer = setTimeout(
-						resolve,
-						Math.max(0, sent.at + NEXT_WITHIN_MS - Date.now()),
-						[],
-					);
-				}),
-			])
-		: [];
-	clearTimeout(timer);
-	return { ...sequence, steps, tail: undefined };
+	const timer = new AbortController();
+	try {
+		const steps = sent
+			? await Promise.race([
+					tail,
+					sleep(Math.max(0, sent.at + NEXT_WITHIN_MS - sequenceNow()), [], {
+						signal: signal
+							? AbortSignal.any([signal, timer.signal])
+							: timer.signal,
+					}).catch(() => []),
+				])
+			: [];
+		return { ...sequence, steps, tail: undefined };
+	} finally {
+		timer.abort();
+	}
 }
 
 /**
@@ -136,6 +202,8 @@ export function nextInSequence(
 		sequence.revision !== now.revision ||
 		now.time - sent.at > NEXT_WITHIN_MS ||
 		now.time < sent.at ||
+		(step.timing &&
+			!deliveryWindow(sequence.capturedAt, step.timing, now.time)) ||
 		!now.window ||
 		sent.pid !== now.pid ||
 		sent.window !== now.window ||

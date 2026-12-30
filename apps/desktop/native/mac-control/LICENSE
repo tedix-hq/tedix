@@ -200,6 +200,15 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 
+Capture-relative delivery windows and interruptible waits adapted for Tedix in
+src/mac-sequence.ts under Apache-2.0 (license above):
+
+Copyright (c) 2026 DeskDive contributors (MIT OR Apache-2.0; Apache-2.0 selected)
+https://github.com/lymvista/DeskDive/blob/68349a83f7df0d822dd96dd9ac20d9a7d2ed553c/src/control/block.rs
+
+MiG-NJU/MiniSkydive contributors (Apache-2.0)
+https://github.com/MiG-NJU/MiniSkydive/blob/534249bbfd4bccb3e56d906384c21806aca17037/src/skydive_agent/agent/runtime.py
+
 Input monitor, background presses, text and drags adapted from Freefall (97f98bf),
 src/freefall/act/interrupt.py, app/Sources/FreefallClient/Executor.swift and
 app/Sources/FreefallClient/EventPoster.swift.

@@ -1012,6 +1012,10 @@ async function makeRoom() {
 		monitor.requestVideoFrameCallback(next);
 	});
 }
+function captureTimedPicture() {
+	const capturedAt = performance.timeOrigin + performance.now();
+	return { canvas: capturePicture(), capturedAt };
+}
 function capturePicture() {
 	const canvas = document.createElement("canvas");
 	const scale = Math.min(
@@ -1074,7 +1078,7 @@ function prepare() {
 	)
 		return;
 	const history = conversation.slice();
-	const canvas = capturePicture();
+	const { canvas, capturedAt } = captureTimedPicture();
 	prepared = {
 		id: crypto.randomUUID(),
 		words,
@@ -1086,6 +1090,7 @@ function prepare() {
 			id: prepared.id,
 			task: text.trim(),
 			history,
+			capturedAt,
 			width: canvas.width,
 			height: canvas.height,
 			frame: canvas.toDataURL("image/jpeg", 0.88),
@@ -1172,7 +1177,7 @@ async function execute(task: string, version: number, history: string[]) {
 		let kept: { what: string; follow: Follow } | undefined;
 		/** Something was done, and what in the picture is ours. */
 		let acted: Reaction | undefined;
-		let wakeFrame: HTMLCanvasElement | undefined;
+		let wakeFrame: ReturnType<typeof captureTimedPicture> | undefined;
 		moving = motion(frames);
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
@@ -1187,7 +1192,8 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			acted = undefined;
 			if (!current()) break;
-			let canvas = wakeFrame ?? capturePicture();
+			const picture = wakeFrame ?? captureTimedPicture();
+			let canvas = picture.canvas;
 			wakeFrame = undefined;
 			const before = glance(monitor);
 			const ready = i ? undefined : prepared;
@@ -1203,6 +1209,7 @@ async function execute(task: string, version: number, history: string[]) {
 					taskId,
 					task,
 					show,
+					capturedAt: picture.capturedAt,
 					by: version === liveRevision ? "live" : undefined,
 					history: kept
 						? [
@@ -1296,13 +1303,13 @@ async function execute(task: string, version: number, history: string[]) {
 							monitor.srcObject.getVideoTracks()[0]?.muted
 						)
 							return;
-						const frame = capturePicture();
+						const frame = captureTimedPicture();
 						if (
-							frame.width !== planned.width ||
-							frame.height !== planned.height
+							frame.canvas.width !== planned.width ||
+							frame.canvas.height !== planned.height
 						)
 							return;
-						const seen = glance(frame, 0, 480);
+						const seen = glance(frame.canvas, 0, 480);
 						if (seen) return { frame, glance: seen };
 					},
 					deadline,
