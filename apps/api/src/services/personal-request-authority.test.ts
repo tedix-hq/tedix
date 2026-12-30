@@ -506,6 +506,44 @@ describe("a message sent in a workspace chat", () => {
 		mocks.permissions.mockResolvedValue(nobodyElse);
 	});
 
+	it("reads a Gmail attachment only at the fixed mailbox endpoint", async () => {
+		const ctx = chat();
+		ctx.headers.set("X-Tedix-Mcp-Tool-Id", "get_attachment");
+		const config = {
+			transport: "external",
+			method: "GET",
+			baseUrl: "https://gmail.googleapis.com",
+			endpoint:
+				"gmail/v1/users/me/messages/{messageId}/attachments/{attachmentId}",
+			paramMap: { messageId: "messageId", attachmentId: "attachmentId" },
+			auth: {
+				type: "connection",
+				connectionId: "google-gmail",
+				scope: "user",
+				credentialScope: "user",
+				scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+			},
+			connectionReadOnly: true,
+		};
+		mocks.tool.mockResolvedValueOnce({
+			enabled: true,
+			config: {
+				...config,
+				baseUrl: "https://other.example",
+				mcpToolName: "get_message",
+			},
+		});
+		await expect(resolveRequestPersonalCredential(ctx, input)).rejects.toThrow(
+			"not a reviewed",
+		);
+		expect(mocks.token).not.toHaveBeenCalled();
+		mocks.tool.mockResolvedValueOnce({ enabled: true, config });
+		expect(await resolveRequestPersonalCredential(ctx, input)).toHaveProperty(
+			"accessToken",
+			"private-token",
+		);
+	});
+
 	it("reads the sender's own account and audits it with the chat", async () => {
 		expect(
 			await resolveRequestPersonalCredential(chat(), input),

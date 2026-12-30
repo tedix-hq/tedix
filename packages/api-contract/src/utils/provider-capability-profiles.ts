@@ -261,7 +261,7 @@ const onAccount = (
 
 const GMAIL_PROFILE: PersonalAccountCapabilityProfile = {
 	id: "google-gmail",
-	version: 1,
+	version: 2,
 	displayName: "Gmail",
 	accountTools: {
 		...Object.fromEntries(
@@ -285,6 +285,42 @@ const GMAIL_PROFILE: PersonalAccountCapabilityProfile = {
 		values: new Set(["TRASH", "SPAM"]),
 	},
 };
+
+// Gmail MCP only returns attachment metadata. Private requests may also
+// read bytes through this exact account-bound GET. No custom headers,
+// alternate origins, parameter transforms or background authority.
+const attachmentRead = z.strictObject({
+	transport: z.literal("external"),
+	method: z.literal("GET"),
+	baseUrl: z.literal("https://gmail.googleapis.com"),
+	endpoint: z.literal(
+		"gmail/v1/users/me/messages/{messageId}/attachments/{attachmentId}",
+	),
+	paramMap: z.strictObject({
+		messageId: z.literal("messageId"),
+		attachmentId: z.literal("attachmentId"),
+	}),
+	connectionReadOnly: z.literal(true),
+	auth: z.strictObject({
+		type: z.literal("connection"),
+		connectionId: z.literal("google-gmail"),
+		scope: z.literal("user"),
+		credentialScope: z.literal("user"),
+		scopes: z.tuple([
+			z.literal("https://www.googleapis.com/auth/gmail.readonly"),
+		]),
+	}),
+});
+
+export function privateAttachmentReadScopes(
+	providerId: string,
+	config: unknown,
+) {
+	return providerId === GMAIL_PROFILE.id &&
+		attachmentRead.safeParse(config).success
+		? [...GMAIL_PROFILE.readScopes]
+		: undefined;
+}
 
 const GOOGLE_CALENDAR_PROFILE: PersonalAccountCapabilityProfile = {
 	id: "google-calendar",

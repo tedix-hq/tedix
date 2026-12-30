@@ -1,3 +1,4 @@
+import { privateAttachmentReadScopes } from "@tedix/api-contract/utils/provider-capability-profiles";
 import { enforceConnectionConsumerGrants } from "../rpc/routers/connections/consumer-grant-resolution";
 import {
 	personalResourceScopesCover,
@@ -379,10 +380,12 @@ export async function resolveRequestPersonalCredential(
 		toolId,
 	});
 	const scopes = tool?.enabled
-		? reviewedPersonalResourceReadScopes(
-				input.providerId,
-				tool.config?.mcpToolName,
-			)
+		? tool.config?.transport === "external"
+			? privateAttachmentReadScopes(input.providerId, tool.config)
+			: reviewedPersonalResourceReadScopes(
+					input.providerId,
+					tool.config?.mcpToolName,
+				)
 		: undefined;
 	// Custom installed bindings never expand the server-reviewed read allowlist.
 	if (!scopes) {
