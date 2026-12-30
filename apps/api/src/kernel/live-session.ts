@@ -121,6 +121,10 @@ export class LiveSession {
 		sdp: string,
 	): Promise<{ sdp: string }> {
 		const { ports } = this;
+		if (this.#over) {
+			await ports.finish(receipt, { reason: "unused" });
+			throw new Error("The live session already ended");
+		}
 		let opened: { sessionId: string; sdp: string };
 		try {
 			opened = await ports.open(sdp);
@@ -168,11 +172,11 @@ export class LiveSession {
 	}
 
 	/** Runs every few seconds: an unfinished end, silence, and old holds. */
-	tick(): void {
+	tick(): Promise<void> | undefined {
 		if (!this.#state) return;
-		if (this.#over) this.#endSoon(this.#over);
-		else if (this.#idle()) this.#endSoon("idle");
-		else this.#renewCredits();
+		if (this.#over) return this.#endSoon(this.#over);
+		if (this.#idle()) return this.#endSoon("idle");
+		this.#renewCredits();
 	}
 
 	/** True while a session at the provider may still need closing. */
@@ -268,7 +272,7 @@ export class LiveSession {
 			this.#closed?.();
 			if (this.#state && !this.#over && !this.#confirmed)
 				void this.#connect().then((connected) => {
-					if (!connected) this.#endSoon("connection_lost");
+					if (!connected) void this.#endSoon("connection_lost");
 				});
 		});
 	}
@@ -294,15 +298,15 @@ export class LiveSession {
 		if (event.type === "session.closed") {
 			this.#confirmed = true;
 			this.#closed?.();
-			if (!this.#over) this.#endSoon("provider_ended");
+			if (!this.#over) void this.#endSoon("provider_ended");
 			return;
 		}
 		this.ports.tell({ type: "usage", seconds: state.usedSeconds });
 		this.#renewCredits();
 	}
 
-	#endSoon(reason: LiveEndReason): void {
-		this.end(reason).catch((error: unknown) =>
+	#endSoon(reason: LiveEndReason): Promise<void> {
+		return this.end(reason).catch((error: unknown) =>
 			this.ports.fail("live_session.end_failed", error),
 		);
 	}
@@ -324,14 +328,14 @@ export class LiveSession {
 				await this.#settlePart(state, state.usedSeconds, true);
 				state.receipt = await admit();
 				// Not awaited: ending waits for this very step.
-				if (!state.receipt) return this.#endSoon("credits");
+				if (!state.receipt) return void this.#endSoon("credits");
 				state.heldAt = now();
 				await save(state);
 			} catch (error) {
 				// A failed read or write is tried again on the next tick.
 				fail("live_session.credits_failed", error);
 				if (now() - state.heldAt >= LIVE_PART_LIMIT_MS)
-					this.#endSoon("credits");
+					void this.#endSoon("credits");
 			}
 		});
 	}

@@ -171,6 +171,17 @@ describe("live session", () => {
 		expect(ended.at(-1)?.reason).toBe("connection_lost");
 	});
 
+	it("releases the hold without opening a session if the person already left", async () => {
+		const { live, ports, charged, stored } = setup();
+		await live.end("connection_lost");
+		await expect(live.start(receipt(1), "v=0")).rejects.toThrow(
+			"already ended",
+		);
+		expect(ports.open).not.toHaveBeenCalled();
+		expect(charged).toEqual([{ hold: "hold-1" }]);
+		expect(stored.state).toBeNull();
+	});
+
 	it("keeps an unconfirmed session and closes it on a later try", async () => {
 		const { live, provider, charged, stored, usage } = setup({
 			confirms: false,
@@ -183,8 +194,7 @@ describe("live session", () => {
 		expect(stored.state?.sessionId).toBe("sess_1");
 		expect(charged).toEqual([]);
 		provider.confirms = true;
-		live.tick();
-		await vi.advanceTimersByTimeAsync(0);
+		await live.tick();
 		expect(charged).toEqual([{ hold: "hold-1", seconds: 50 }]);
 		expect(stored.state).toBeNull();
 	});

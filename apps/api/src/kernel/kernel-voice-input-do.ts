@@ -75,9 +75,14 @@ export class KernelVoiceInputDO extends DurableObject<CloudflareEnv> {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** The object restarted while a session ran: end and charge it. */
+	/** Retry unfinished closes even after the Mac's socket and timer are gone. */
 	override async alarm(): Promise<void> {
-		if (this.#running?.live.open) return this.#wakeLater();
+		const live = this.#running?.live;
+		if (live?.open) {
+			await this.#wakeLater();
+			await live.tick();
+			return;
+		}
 		await this.#recover();
 	}
 
@@ -164,7 +169,7 @@ export class KernelVoiceInputDO extends DurableObject<CloudflareEnv> {
 			const now = Date.now();
 			if (now - heardAt >= LIVE_CLIENT_TIMEOUT_MS) void stop("connection_lost");
 			else if (now >= accessUntil) void stop("signed_out");
-			else live.tick();
+			else void live.tick();
 		}, TICK_MS);
 		socket.addEventListener("close", () => void stop("connection_lost"));
 		socket.addEventListener("error", () => void stop("connection_lost"));
@@ -216,12 +221,11 @@ export class KernelVoiceInputDO extends DurableObject<CloudflareEnv> {
 			teach = message.teach === true;
 			void (async () => {
 				try {
-					if (!(await ready)) return;
-					const [receipt] = await Promise.all([
-						this.#admit(person),
-						this.#provider().prepare(),
-					]);
+					if (!(await ready) || finished) return;
+					await this.#provider().prepare();
 					await this.#wakeLater();
+					if (finished) return;
+					const receipt = await this.#admit(person);
 					tell({
 						type: "ready",
 						...(await live.start(receipt, message.sdp)),
