@@ -43,6 +43,39 @@ it("only shows a private guest reminder to its recorded sender", () => {
 	expect(projectTediSchedule(legacy, tedi, tediOwner, false)).toBeNull();
 });
 
+it("only offers tedi schedule edits to people with update permission", () => {
+	const tedi = { id: "tedi", name: "Tedi", displayName: null };
+	const runtimeRow = {
+		id: "job",
+		callback: "onCronFire",
+		message: "Check the board",
+	};
+	const owner = { userId: "owner", ownsTedi: true };
+	const editor = { ...owner, canEdit: true };
+	expect(projectTediSchedule(runtimeRow, tedi, owner, false)).toMatchObject({
+		canControl: true,
+	});
+	expect(
+		projectTediSchedule(runtimeRow, tedi, owner, false),
+	).not.toHaveProperty("edit");
+	expect(projectTediSchedule(runtimeRow, tedi, editor, false)).toMatchObject({
+		edit: { message: "Check the board" },
+	});
+	expect(
+		projectTediSchedule(
+			{ ...runtimeRow, source: "template" },
+			tedi,
+			editor,
+			false,
+		),
+	).toMatchObject({
+		canManage: false,
+	});
+	expect(projectTediSchedule(runtimeRow, tedi, null, true)).toMatchObject({
+		canManage: false,
+	});
+});
+
 const TEDI_ID = "11111111-1111-4111-8111-111111111111";
 const context = (extra: object = {}) =>
 	({ db: {}, organizationId: "org-1", ...extra }) as unknown as BaseContext;

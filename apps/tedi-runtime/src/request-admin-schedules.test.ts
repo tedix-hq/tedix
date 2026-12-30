@@ -39,6 +39,8 @@ const host = {
 	cronTool: async (input: { action: string }, session?: string) => {
 		calls.push({ input, session });
 		if (input.action === "remove") return { removed: true };
+		if (input.action === "run")
+			return { ok: true, outcome: { status: "dispatched" } };
 		return { ok: true, job: { id: "wake" } };
 	},
 	ctx: {
@@ -104,6 +106,34 @@ assert.deepEqual(
 	{ status: 200, body: { removed: true } },
 );
 assert.deepEqual(calls.pop()?.input, { action: "remove", id: "saved" });
+
+const control = "/__admin/schedules/control";
+const operator = { id: "wake", userId: "u", ownsTedi: true };
+assert.equal(
+	(await post(control, { ...operator, action: "pause", ownsTedi: false }))
+		.status,
+	404,
+);
+assert.equal(
+	(await post(control, { ...operator, action: "run_now", id: "guest" })).status,
+	404,
+);
+assert.equal(
+	(await post(control, { ...operator, action: "remove" })).status,
+	400,
+);
+assert.equal(calls.length, 0);
+for (const [action, clockAction] of [
+	["pause", "pause"],
+	["resume", "resume"],
+	["run_now", "run"],
+]) {
+	assert.deepEqual(await post(control, { ...operator, action }), {
+		status: 200,
+		body: { ok: true },
+	});
+	assert.deepEqual(calls.pop()?.input, { action: clockAction, id: "wake" });
+}
 
 const job = {
 	name: "supervise",

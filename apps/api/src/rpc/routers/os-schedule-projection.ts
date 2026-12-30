@@ -9,6 +9,7 @@ export function projectTediSchedule(
 	actor: {
 		userId: string;
 		ownsTedi: boolean;
+		canEdit?: boolean;
 	} | null,
 	isSelf: boolean,
 ): OsScheduleRow | null {
@@ -24,6 +25,9 @@ export function projectTediSchedule(
 	const ownedGuest = actor && reminder?.userId === actor.userId;
 	if (guest ? !ownedGuest : !actor?.ownsTedi && !isSelf) return null;
 	const name = guest ? (reminder?.text ?? "Reminder from chat") : raw.name;
+	const canManage = actor !== null && raw.source !== "template";
+	const canControl =
+		canManage && !guest && !reminder && tedi.status !== "paused";
 	return {
 		kind: "tedi",
 		id: raw.id,
@@ -43,6 +47,10 @@ export function projectTediSchedule(
 		...(tedi.status === "paused"
 			? { pausedTediName: tedi.displayName ?? tedi.name }
 			: {}),
-		canManage: actor !== null && raw.source !== "template",
+		canManage,
+		...(canControl ? { canControl: true as const } : {}),
+		...(canControl && actor?.canEdit && typeof raw.message === "string"
+			? { edit: { message: raw.message } }
+			: {}),
 	};
 }

@@ -6,6 +6,7 @@ import {
 	AllowWorkspaceSchedulePersonalReadResultSchema,
 	CancelOsChatScheduleInputSchema,
 	CancelOsTediScheduleInputSchema,
+	ControlOsTediScheduleInputSchema,
 	CreateOsTediScheduleInputSchema,
 	OsTediScheduleResultSchema,
 	UpdateOsTediScheduleInputSchema,
@@ -53,6 +54,22 @@ export const schedulesContract = oc.router({
 		})
 		.input(CancelOsTediScheduleInputSchema)
 		.output(z.strictObject({ removed: z.boolean() })),
+	controlTedi: oc
+		.route({
+			method: "POST",
+			path: "/schedules/tedis/{tediId}/{id}/control",
+			summary: "Pause, resume or run a scheduled tedi task",
+			description:
+				"Requires a signed-in person who owns the tedi or can update tedis. Private chat reminders and policy-managed jobs are excluded. Manual runs follow the scheduler's normal limits.",
+			mcp: {
+				tool: "control_tedi_schedule",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: [],
+			},
+		})
+		.input(ControlOsTediScheduleInputSchema)
+		.output(z.strictObject({ updated: z.literal(true) })),
 	createTedi: oc
 		.route({
 			method: "POST",

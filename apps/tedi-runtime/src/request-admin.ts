@@ -327,6 +327,7 @@ export async function manageAgentState(
 	if (
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||
+		url.pathname === "/__admin/schedules/control" ||
 		url.pathname === "/__admin/schedules/create" ||
 		url.pathname === "/__admin/schedules/update"
 	)

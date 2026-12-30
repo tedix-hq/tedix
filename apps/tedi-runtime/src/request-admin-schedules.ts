@@ -18,14 +18,24 @@ export async function manageSchedules(
 	request: Request,
 	url: URL,
 ): Promise<Response> {
-	if (url.pathname === "/__admin/schedules/cancel") {
+	const cancel = url.pathname === "/__admin/schedules/cancel";
+	if (cancel || url.pathname === "/__admin/schedules/control") {
 		if (request.method !== "POST")
 			return new Response("Method Not Allowed", { status: 405 });
 		const input = host.unknownRecord(await request.json().catch(() => null));
+		const action = cancel
+			? "remove"
+			: input?.action === "run_now"
+				? "run"
+				: input?.action;
 		if (
 			typeof input?.id !== "string" ||
 			typeof input.userId !== "string" ||
-			typeof input.ownsTedi !== "boolean"
+			typeof input.ownsTedi !== "boolean" ||
+			(!(cancel && action === "remove") &&
+				action !== "pause" &&
+				action !== "resume" &&
+				action !== "run")
 		)
 			return Response.json(
 				{ error: "Invalid schedule request" },
@@ -42,14 +52,28 @@ export async function manageSchedules(
 			return Response.json({ removed: false }, { status: 404 });
 		const guest = schedule.sessionTarget?.startsWith("workspace-reminder:");
 		const ownsGuest = schedule.guestReminder?.userId === input.userId;
-		if (guest ? !ownsGuest : !input.ownsTedi)
+		if (
+			(guest ? !ownsGuest : !input.ownsTedi) ||
+			(!cancel && (guest || schedule.guestReminder))
+		)
 			return Response.json({ removed: false }, { status: 404 });
 		const result = host.unknownRecord(
-			await host.cronTool({ action: "remove", id: schedule.id }),
+			await host.cronTool({ action, id: schedule.id }),
 		);
 		if (result?.protected)
 			return Response.json({ removed: false }, { status: 409 });
-		return Response.json({ removed: result?.removed === true });
+		if (cancel) return Response.json({ removed: result?.removed === true });
+		const outcome = host.unknownRecord(result?.outcome);
+		if (action === "run" && result?.ok && outcome?.status !== "dispatched") {
+			return Response.json({
+				ok: false,
+				error: "The scheduler did not start a run.",
+			});
+		}
+		return Response.json({
+			ok: result?.ok === true,
+			...(typeof result?.error === "string" ? { error: result.error } : {}),
+		});
 	}
 	if (
 		url.pathname === "/__admin/schedules/create" ||

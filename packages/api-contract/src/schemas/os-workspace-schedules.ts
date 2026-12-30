@@ -101,6 +101,8 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		timeZone: z.string().optional(),
 		// Set for a job that runs at a fixed gap; it has no `cron`.
 		repeatMinutes: z.number().positive().optional(),
+		canControl: z.literal(true).optional(),
+		edit: z.strictObject({ message: z.string() }).optional(),
 	}),
 	z.strictObject({
 		...scheduleRow,
@@ -120,6 +122,7 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		...scheduleRow,
 		kind: z.literal("chat"),
 		workspaceId: z.uuid(),
+		conversationId: z.string(),
 		// Null runs once.
 		repeatMinutes: z.number().positive().nullable(),
 	}),
@@ -154,6 +157,14 @@ export const CancelOsChatScheduleInputSchema = z.strictObject({
 	workspaceId: z.uuid(),
 	id: z.uuid(),
 });
+
+export const ControlOsTediScheduleInputSchema =
+	CancelOsTediScheduleInputSchema.extend({
+		action: z.enum(["pause", "resume", "run_now"]),
+	});
+export type OsTediScheduleAction = z.infer<
+	typeof ControlOsTediScheduleInputSchema
+>["action"];
 
 export const ListOsChatSchedulesInputSchema = z.strictObject({
 	workspaceId: z.uuid(),

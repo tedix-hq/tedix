@@ -2285,6 +2285,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 		approvedMachineScopes: [],
 	},
+	"osWorkspaces/schedules/controlTedi": {
+		tool: "control_tedi_schedule",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
+	},
 	"osWorkspaces/schedules/createTedi": {
 		tool: "create_tedi_schedule",
 		renameFrom: "schedules_create_tedi",

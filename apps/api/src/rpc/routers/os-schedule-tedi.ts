@@ -1,6 +1,7 @@
 import type {
 	CreateOsTediScheduleInputSchema,
 	OsScheduleRow,
+	OsTediScheduleAction,
 	OsTediScheduleResultSchema,
 	UpdateOsTediScheduleInputSchema,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -93,13 +94,13 @@ export async function readTediSchedules(
 		"ok" in result && result.ok && isRecord(result.json) ? result.json : null;
 	const schedules =
 		body?.ok === true && Array.isArray(body.schedules) ? body.schedules : null;
-	const owner =
-		ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update");
+	const canEdit = userHoldsPermission(context, "tedis:update");
+	const owner = ownsTedi(actor, tedi) || canEdit;
 	const visible = (schedules ?? []).flatMap((raw) => {
 		const row = projectTediSchedule(
 			raw,
 			tedi,
-			actor && { userId: actor.userId, ownsTedi: owner },
+			actor && { userId: actor.userId, ownsTedi: owner, canEdit },
 			context.tediId === tedi.id,
 		);
 		if (!row) return [];
@@ -148,16 +149,17 @@ export async function readTediSchedules(
 	};
 }
 
-export async function cancelTediSchedule(
+async function operateTediSchedule(
 	context: BaseContext,
 	input: { tediId: string; id: string },
+	action?: OsTediScheduleAction,
 ) {
 	const organizationId = requireOrgId(context);
 	const actor = await signedInActor(context, organizationId);
 	if (!actor)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Only a signed-in person can cancel a tedi schedule",
+			"Only a signed-in person can operate a tedi schedule",
 		);
 	const tedi = await getTediByIdForOrganization(
 		context.db,
@@ -168,33 +170,57 @@ export async function cancelTediSchedule(
 	const result = await agentAdminFetch(
 		context,
 		tedi,
-		"/__admin/schedules/cancel",
+		action ? "/__admin/schedules/control" : "/__admin/schedules/cancel",
 		{
 			method: "POST",
 			body: {
 				id: input.id,
+				...(action ? { action } : {}),
 				userId: actor.userId,
 				ownsTedi:
 					ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update"),
 			},
-			timeoutMs: RUNTIME_TIMEOUT_MS,
+			// A manual fire can wait up to 30 seconds for the session to be ready.
+			timeoutMs: action === "run_now" ? 45_000 : RUNTIME_TIMEOUT_MS,
 		},
 	);
 	if ("status" in result && result.status === 404)
 		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
 	if ("status" in result && result.status === 409)
 		throw createError(ErrorCodes.CONFLICT, "This schedule is protected");
-	if (
-		!("ok" in result) ||
-		!result.ok ||
-		!isRecord(result.json) ||
-		typeof result.json.removed !== "boolean"
-	)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"The tedi scheduler is unavailable",
-		);
-	return { removed: result.json.removed };
+	if ("ok" in result && result.ok && isRecord(result.json)) return result.json;
+	throw unavailableScheduler();
+}
+
+function unavailableScheduler() {
+	return createError(
+		ErrorCodes.SERVICE_UNAVAILABLE,
+		"The tedi scheduler is unavailable",
+	);
+}
+
+export async function cancelTediSchedule(
+	context: BaseContext,
+	input: { tediId: string; id: string },
+) {
+	const result = await operateTediSchedule(context, input);
+	if (typeof result.removed !== "boolean") throw unavailableScheduler();
+	return { removed: result.removed };
+}
+
+export async function controlTediSchedule(
+	context: BaseContext,
+	input: { tediId: string; id: string; action: OsTediScheduleAction },
+) {
+	const result = await operateTediSchedule(context, input, input.action);
+	if (result.ok === true) return { updated: true as const };
+	if (result.ok !== false) throw unavailableScheduler();
+	throw createError(
+		ErrorCodes.CONFLICT,
+		typeof result.error === "string"
+			? result.error
+			: "The tedi scheduler refused this change.",
+	);
 }
 
 type TediScheduleResult = z.infer<typeof OsTediScheduleResultSchema>;

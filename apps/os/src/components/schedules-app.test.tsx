@@ -4,7 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({ listAll: vi.fn(), role: "member" }));
+const mocks = vi.hoisted(() => ({
+	listAll: vi.fn(),
+	updateChat: vi.fn(),
+	controlTedi: vi.fn(),
+	updateTedi: vi.fn(),
+	role: "member",
+}));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
 		data: {
@@ -21,9 +27,14 @@ vi.mock("./skill-schedule-add-dialog", () => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		osWorkspaces: { schedules: { listAll: mocks.listAll } },
-		tedis: { list: vi.fn(async () => ({ data: [] })) },
-		skills: { listByOrg: vi.fn(async () => ({ entries: [] })) },
+		osWorkspaces: { schedules: mocks },
+		tedis: { list: vi.fn(async () => ({ data: [] })), listSchedules: vi.fn() },
+		skills: {
+			listByOrg: vi.fn(async () => ({ entries: [] })),
+			listWorkflowSchedules: vi.fn(),
+		},
+		workItems: {},
+		osAppRuntime: { listTriggers: vi.fn() },
 		connections: { getConnectionsOverview: vi.fn(async () => ({ rows: [] })) },
 	},
 }));
@@ -51,7 +62,11 @@ beforeEach(() => {
 });
 
 async function mount(items: OsScheduleRow[]) {
-	mocks.listAll.mockResolvedValue({ items, nextPage: null, warnings: [] });
+	mocks.listAll.mockImplementation(async () => ({
+		items: [...items],
+		nextPage: null,
+		warnings: [],
+	}));
 	const node = document.createElement("div");
 	document.body.appendChild(node);
 	const root = createRoot(node);
@@ -165,4 +180,136 @@ describe("Schedules empty state", () => {
 		);
 		await view.close();
 	});
+});
+
+const workspaceId = "11111111-1111-4111-8111-111111111111";
+const jobId = "22222222-2222-4222-8222-222222222222";
+const chatJob = {
+	kind: "chat",
+	id: jobId,
+	workspaceId,
+	conversationId: "talk/one",
+	name: "Check the build",
+	source: "Workspace",
+	enabled: true,
+	cron: null,
+	repeatMinutes: 60,
+	nextRunAt: row.nextRunAt,
+	canManage: true,
+} satisfies OsScheduleRow;
+const tediJob = {
+	kind: "tedi",
+	id: jobId,
+	tediId: workspaceId,
+	name: "Check the build",
+	source: "Scout",
+	enabled: true,
+	cron: "0 9 * * 1",
+	nextRunAt: row.nextRunAt,
+	canManage: true,
+	canControl: true,
+	edit: { message: "Check the build" },
+} satisfies OsScheduleRow;
+
+it.each([chatJob, tediJob])(
+	"runs, pauses, resumes and edits a $kind job from the row",
+	async (job) => {
+		const items: OsScheduleRow[] = [job];
+		const update = (action: string, text?: string) => {
+			items[0] = {
+				...items[0]!,
+				...(action === "pause" ? { enabled: false, nextRunAt: null } : {}),
+				...(action === "resume"
+					? { enabled: true, nextRunAt: row.nextRunAt }
+					: {}),
+				...(action === "run_now"
+					? { lastResult: { status: "running", at: null } }
+					: {}),
+				...(action === "edit" ? { name: text! } : {}),
+			};
+			return { updated: true };
+		};
+		mocks.updateChat.mockImplementation(async ({ change }) =>
+			update(change.action, change.text),
+		);
+		mocks.controlTedi.mockImplementation(async ({ action }) => update(action));
+		mocks.updateTedi.mockImplementation(async ({ name }) =>
+			update("edit", name),
+		);
+		const view = await mount(items);
+		const openAction = async (label: string) => {
+			const trigger = view.node.querySelector<HTMLElement>(
+				'[aria-label="Actions for Check the build"]',
+			)!;
+			await act(async () =>
+				trigger.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+				),
+			);
+			const action = await vi.waitFor(() => {
+				const item = [
+					...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+				].find((element) => element.textContent === label);
+				expect(item).toBeDefined();
+				return item!;
+			});
+			await act(async () => action.click());
+		};
+		try {
+			if (job.kind === "chat") {
+				expect(view.node.querySelector("tbody a")?.getAttribute("href")).toBe(
+					`/workspace/${workspaceId}?conversation=talk%2Fone&pane=chat`,
+				);
+			}
+			await openAction("Pause");
+			await vi.waitFor(() =>
+				expect(view.node.querySelector("tbody")?.textContent).toContain(
+					"Paused",
+				),
+			);
+			await openAction("Resume");
+			await vi.waitFor(() =>
+				expect(view.node.querySelector("tbody")?.textContent).toContain(
+					"Active",
+				),
+			);
+			await openAction("Run now");
+			await vi.waitFor(() =>
+				expect(view.node.querySelector("tbody")?.textContent).toContain(
+					"Running",
+				),
+			);
+			await openAction("Edit");
+			const form = document.querySelector<HTMLFormElement>(
+				'[role="dialog"] form',
+			)!;
+			const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+				job.kind === "tedi" ? '[name="name"]' : '[name="message"]',
+			)!;
+			field.value = "Check the release";
+			await act(async () => form.requestSubmit());
+			await vi.waitFor(() =>
+				expect(view.node.querySelector("tbody")?.textContent).toContain(
+					"Check the release",
+				),
+			);
+		} finally {
+			await view.close();
+		}
+	},
+);
+
+it("does not offer job actions to a reader", async () => {
+	const view = await mount([
+		{ ...chatJob, canManage: false },
+		{ ...tediJob, canManage: false },
+	]);
+	try {
+		expect(view.node.querySelectorAll("tbody tr")).toHaveLength(2);
+		expect(
+			view.node.querySelector('[aria-label="Actions for Check the build"]'),
+		).toBeNull();
+	} finally {
+		await view.close();
+	}
 });

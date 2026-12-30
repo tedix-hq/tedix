@@ -51,6 +51,7 @@ export async function readChatSchedules(
 		kind: "chat",
 		id: row.id,
 		workspaceId: workspace.id,
+		conversationId: row.conversationId,
 		name: row.text,
 		source: osWorkspaceDisplayName(workspace.name),
 		enabled: !row.paused,

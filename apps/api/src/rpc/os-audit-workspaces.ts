@@ -316,6 +316,15 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputTediId,
 		metadata: scheduleCancellationMetadata,
 	},
+	"schedules.controlTedi": {
+		action: "os.tedi_schedule.controlled",
+		resourceType: "tedi",
+		resourceId: inputTediId,
+		metadata: ({ input }) => ({
+			scheduleId: optionalString(input.id) ?? null,
+			change: optionalString(input.action) ?? null,
+		}),
+	},
 	"schedules.createTedi": {
 		action: "os.tedi_schedule.created",
 		resourceType: "tedi",

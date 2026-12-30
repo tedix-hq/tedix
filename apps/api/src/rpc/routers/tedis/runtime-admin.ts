@@ -28,6 +28,7 @@ export async function agentAdminFetch(
 		| "/__admin/dequeue"
 		| "/__admin/schedules"
 		| "/__admin/schedules/cancel"
+		| "/__admin/schedules/control"
 		| "/__admin/schedules/create"
 		| "/__admin/schedules/update"
 		| "/__admin/private-delegation-check"

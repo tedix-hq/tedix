@@ -33,6 +33,7 @@ import {
 import { listAllSchedules } from "./os-schedule-inventory";
 import {
 	cancelTediSchedule,
+	controlTediSchedule,
 	createTediSchedule,
 	updateTediSchedule,
 } from "./os-schedule-tedi";
@@ -211,6 +212,9 @@ export const osWorkspaceScheduleProcedures = {
 	),
 	cancelTedi: readOs.schedules.cancelTedi.handler(({ context, input }) =>
 		cancelTediSchedule(context, input),
+	),
+	controlTedi: readOs.schedules.controlTedi.handler(({ context, input }) =>
+		controlTediSchedule(context, input),
 	),
 	createTedi: adminOs.schedules.createTedi.handler(({ context, input }) =>
 		createTediSchedule(context, input),

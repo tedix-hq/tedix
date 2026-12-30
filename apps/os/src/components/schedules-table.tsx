@@ -20,7 +20,12 @@ import { scheduleInWords, scheduleText } from "@/lib/skill-schedule-words";
 import { repeatText } from "@tedix/api-contract/utils/task-repeat";
 import { formatDateTime } from "@/lib/time";
 import { plainWorkText, workDate } from "@/lib/work-detail";
+import type {
+	ScheduledJob,
+	ScheduledJobChange,
+} from "@/lib/scheduled-job-actions";
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
+import { ScheduledJobMenuItems } from "./scheduled-job-menu-items";
 
 export const scheduleKinds = {
 	tedi: "Tedi",
@@ -156,11 +161,15 @@ export function SchedulesTable({
 	items,
 	changing,
 	onToggle,
+	onChangeJob,
+	onEditJob,
 	onRequestDelete,
 }: {
 	items: OsScheduleRow[];
 	changing: boolean;
 	onToggle: (row: OsScheduleRow) => void;
+	onChangeJob: (change: ScheduledJobChange) => void;
+	onEditJob: (row: ScheduledJob) => void;
 	onRequestDelete: (row: OsScheduleRow) => void;
 }) {
 	useOsFormattingPreferences();
@@ -198,6 +207,18 @@ export function SchedulesTable({
 											}
 										>
 											{plainWorkText(row.name)}
+										</Link>
+									) : row.kind === "chat" && row.conversationId ? (
+										<Link
+											variant="record"
+											href={`/workspace/${row.workspaceId}?${new URLSearchParams(
+												{
+													conversation: row.conversationId,
+													pane: "chat",
+												},
+											)}`}
+										>
+											{row.name}
 										</Link>
 									) : (
 										row.name
@@ -266,9 +287,14 @@ export function SchedulesTable({
 												</DropdownMenuLinkItem>
 											</>
 										) : null}
-										{row.kind === "tedi" ||
-										row.kind === "chat" ||
-										row.kind === "task" ? null : (
+										{row.kind === "tedi" || row.kind === "chat" ? (
+											<ScheduledJobMenuItems
+												row={row}
+												changing={changing}
+												onChange={onChangeJob}
+												onEdit={onEditJob}
+											/>
+										) : row.kind === "task" ? null : (
 											<DropdownMenuItem
 												disabled={changing}
 												onClick={() => onToggle(row)}

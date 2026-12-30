@@ -16,10 +16,16 @@ import { osApi } from "@/lib/api";
 import { osTimeZone } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import {
+	changeScheduledJob,
+	type ScheduledJob,
+	type ScheduledJobChange,
+} from "@/lib/scheduled-job-actions";
 import { useCanManageConnections } from "@/lib/connections-permissions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { DeleteScheduleDialog } from "./delete-schedule-dialog";
 import { NewTriggerDialog } from "./new-trigger-dialog";
+import { ScheduledJobEditDialog } from "./scheduled-job-edit-dialog";
 import { AddSkillScheduleDialog } from "./skill-schedule-add-dialog";
 import {
 	scheduleKinds,
@@ -45,22 +51,25 @@ export function SchedulesApp() {
 	const [kindFilter, setKindFilter] = useState<KindFilter>("all");
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
+	const [editing, setEditing] = useState<ScheduledJob | null>(null);
+	const [followRunUntil, setFollowRunUntil] = useState(0);
 	const [creating, setCreating] = useState(false);
 	const list = useInfiniteQuery(
 		osQuery.osWorkspaces.schedules.listAll.infiniteOptions({
 			input: (page: number) => ({ page }),
 			initialPageParam: 0,
 			getNextPageParam: (page) => page.nextPage ?? undefined,
+			refetchInterval: () => (Date.now() < followRunUntil ? 2000 : false),
 		}),
 	);
 	const change = useMutation({
-		mutationFn: async ({
-			row,
-			remove,
-		}: {
-			row: OsScheduleRow;
-			remove?: boolean;
-		}) => {
+		mutationFn: async (
+			request:
+				| { row: OsScheduleRow; remove?: boolean }
+				| { job: ScheduledJobChange },
+		) => {
+			if ("job" in request) return changeScheduledJob(request.job);
+			const { row, remove } = request;
 			if (row.kind === "skill" && remove) {
 				await osApi.skills.removeSchedule({ id: row.id });
 				return;
@@ -108,8 +117,12 @@ export function SchedulesApp() {
 					break;
 			}
 		},
-		onSuccess: (_, { remove }) => {
-			if (remove) setConfirm(null);
+		onSuccess: (_, request) => {
+			if ("job" in request) {
+				if (!("action" in request.job)) setEditing(null);
+				else if (request.job.action === "run_now")
+					setFollowRunUntil(Date.now() + 12_000);
+			} else if (request.remove) setConfirm(null);
 		},
 		onSettled: () =>
 			Promise.all([
@@ -228,7 +241,7 @@ export function SchedulesApp() {
 					<AlertDescription>{warning}</AlertDescription>
 				</Alert>
 			))}
-			{changeError !== null && !confirm ? (
+			{changeError !== null && !confirm && !editing ? (
 				<Alert variant="warning">
 					<AlertDescription>{changeError}</AlertDescription>
 				</Alert>
@@ -238,6 +251,11 @@ export function SchedulesApp() {
 					items={items}
 					changing={change.isPending}
 					onToggle={(row) => change.mutate({ row })}
+					onChangeJob={(job) => change.mutate({ job })}
+					onEditJob={(row) => {
+						change.reset();
+						setEditing(row);
+					}}
 					onRequestDelete={(row) => {
 						change.reset();
 						// Ending a task's repeat keeps the open task, so nothing to confirm.
@@ -296,6 +314,18 @@ export function SchedulesApp() {
 				}}
 				onDelete={(row) => change.mutate({ row, remove: true })}
 			/>
+			{editing ? (
+				<ScheduledJobEditDialog
+					row={editing}
+					changing={change.isPending}
+					error={changeError}
+					onClose={() => {
+						setEditing(null);
+						change.reset();
+					}}
+					onSave={(job) => change.mutate({ job })}
+				/>
+			) : null}
 		</section>
 	);
 }
