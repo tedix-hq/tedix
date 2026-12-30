@@ -1,4 +1,4 @@
-import type { Glance, Place } from "./mac-picture";
+import { type Course, courseTo, type Glance, type Place } from "./mac-picture";
 
 /**
  * Follows what a step points at while the model still thinks about it, so that
@@ -27,8 +27,23 @@ const SPEED_MS = 60;
 const PUSH_MS = 55;
 /** Avoid inferring a large initial speed from a small timestamp difference. */
 const FIRST_SPEED_MS = 16;
-/** A curve is only known for this far ahead. */
-const CURVE_MS = 150;
+/** A path is fitted to where it was during this long. */
+const PATH_MS = 300;
+/** Fewer places than this say nothing about a bend. */
+const PATH_PLACES = 6;
+/** Further than this from the places, in points, and the path is not theirs. */
+const PATH_OFF = 1.5;
+/** Circling or swinging has to leave at most this part of what a bend misses. */
+const TURN_BETTER = 0.85;
+/** What was said this long ago is compared with where it is now. */
+const JUDGE_MS = 90;
+/** How much the newest comparison counts. */
+const JUDGE_SHARE = 0.3;
+/** Turns and swings a second that are looked for. */
+const TURNS = Array.from(
+	{ length: 20 },
+	(_, i) => (0.3 * 1.12 ** i * 2 * Math.PI) / 1000,
+);
 
 interface Spot {
 	x: number;
@@ -112,11 +127,102 @@ function contrast(wanted: Float32Array): number {
 	return spread;
 }
 
+interface Seen extends Spot {
+	at: number;
+}
+
+/**
+ * The path through the last places in one direction, as seen from the newest:
+ * straight, a steady bend, or a circle or swing at `turn`. Something that
+ * circles or swings changes its speed against its own direction, in step. A
+ * steady bend alone falls behind such a path within 100 ms.
+ */
+function path(seen: Seen[], of: (one: Seen) => number, turn: number) {
+	const newest = seen.at(-1)!.at;
+	// Three parts: where it is, its speed, and how the speed changes.
+	const parts = seen.map(({ at }) => {
+		const ms = at - newest;
+		return turn
+			? [1, Math.sin(turn * ms) / turn, (1 - Math.cos(turn * ms)) / turn ** 2]
+			: [1, ms, (ms * ms) / 2];
+	});
+	const rows = [0, 1, 2].map((i) => [
+		...[0, 1, 2].map((j) =>
+			parts.reduce((sum, part) => sum + part[i]! * part[j]!, 0),
+		),
+		seen.reduce((sum, one, n) => sum + parts[n]![i]! * of(one), 0),
+	]);
+	for (let i = 0; i < 3; i++) {
+		let pivot = i;
+		for (let r = i + 1; r < 3; r++)
+			if (Math.abs(rows[r]![i]!) > Math.abs(rows[pivot]![i]!)) pivot = r;
+		[rows[i], rows[pivot]] = [rows[pivot]!, rows[i]!];
+		if (Math.abs(rows[i]![i]!) < 1e-12) return undefined;
+		for (let r = 0; r < 3; r++) {
+			if (r === i) continue;
+			const by = rows[r]![i]! / rows[i]![i]!;
+			for (let c = i; c < 4; c++) rows[r]![c]! -= by * rows[i]![c]!;
+		}
+	}
+	const [place, speed, push] = rows.map((row, i) => row[3]! / row[i]!);
+	let off = 0;
+	seen.forEach((one, n) => {
+		const [a, b, c] = parts[n]!;
+		off += (place! * a! + speed! * b! + push! * c! - of(one)) ** 2;
+	});
+	return {
+		place: place!,
+		speed: speed!,
+		push: push!,
+		turn,
+		off: Math.sqrt(off / seen.length),
+	};
+}
+
+/** The best path through the newest places that fit one. */
+function course(seen: Seen[]): Course | undefined {
+	for (let from = 0; seen.length - from >= PATH_PLACES; from += 2) {
+		const places = seen.slice(from);
+		const fit = (turn: number) => {
+			const x = path(places, (place) => place.x, turn);
+			const y = path(places, (place) => place.y, turn);
+			return x && y && { x, y, off: Math.hypot(x.off, y.off) };
+		};
+		const plain = fit(0);
+		if (!plain) return undefined;
+		// One turn for both directions is a circle. Each its own is a figure of
+		// eight, and has to fit that much better again.
+		let round = plain;
+		let apart = plain;
+		for (const turn of TURNS) {
+			const one = fit(turn);
+			if (!one) continue;
+			if (one.off < round.off) round = one;
+			const x = one.x.off < apart.x.off ? one.x : apart.x;
+			const y = one.y.off < apart.y.off ? one.y : apart.y;
+			apart = { x, y, off: Math.hypot(x.off, y.off) };
+		}
+		let best = round.off > plain.off * TURN_BETTER ? plain : round;
+		if (apart.off < best.off * TURN_BETTER) best = apart;
+		if (best.off <= PATH_OFF)
+			return {
+				x: best.x.place,
+				y: best.y.place,
+				speed: { x: best.x.speed, y: best.y.speed },
+				push: { x: best.x.push, y: best.y.push },
+				turn: { x: best.x.turn, y: best.y.turn },
+			};
+	}
+	return undefined;
+}
+
 export interface Follow {
 	/** The next picture and when it was taken, in milliseconds. */
 	next(picture: Glance, at: number): void;
 	/** Where it is `ahead` milliseconds after the last picture, if known. */
 	place(ahead?: number): Place | undefined;
+	/** Where it is at the last picture and how it moves on, if known. */
+	course(): Course | undefined;
 }
 
 /** Follows what is at `place` in `picture`. Nothing if it is a plain area. */
@@ -145,6 +251,16 @@ export function follow(
 	let before = at;
 	let missing = 0;
 	let covered = 0;
+	/** Where it was lately, while it kept to one path. */
+	let seen: Seen[] = [{ ...spot, at }];
+	/** The path through those places, if they fit one. */
+	let fitted: Course | undefined;
+	/**
+	 * What each way of going on said earlier, and how far off that was by
+	 * now. The path through its places is only used while it says it better.
+	 */
+	let said: { at: number; fitted?: Course; plain: Course }[] = [];
+	const missed = { fitted: 0, plain: 0 };
 	return {
 		next(now, time) {
 			if (missing > HIDDEN_PICTURES) return;
@@ -236,7 +352,26 @@ export function follow(
 			// Off its path and not quite like it: something is in front of it,
 			// for a moment.
 			covered = jolt && !gap && best.alike > other / 3 ? covered + 1 : 0;
-			if (covered && covered <= COVERED_PICTURES) push = { x: 0, y: 0 };
+			const hidden = covered > 0 && covered <= COVERED_PICTURES;
+			if (!hidden && (gap || jolt)) {
+				seen = [];
+				said = [];
+			}
+			if (!hidden) seen.push({ ...found, at: time });
+			while (seen[0] && time - seen[0].at > PATH_MS) seen.shift();
+			const earlier = said.findLast((one) => time - one.at >= JUDGE_MS);
+			if (earlier && !hidden) {
+				said = said.filter((one) => one.at > earlier.at);
+				const wrong = (course: Course) => {
+					const there = courseTo(course, time - earlier.at);
+					return Math.hypot(there.x - found.x, there.y - found.y);
+				};
+				missed.plain += (wrong(earlier.plain) - missed.plain) * JUDGE_SHARE;
+				if (earlier.fitted)
+					missed.fitted +=
+						(wrong(earlier.fitted) - missed.fitted) * JUDGE_SHARE;
+			}
+			if (hidden) push = { x: 0, y: 0 };
 			else if (gap || jolt || firstStep) {
 				// Start with measured speed when there is no useful prior motion.
 				speed = {
@@ -256,6 +391,8 @@ export function follow(
 				push = { x: push.x + off.x * bend, y: push.y + off.y * bend };
 			}
 			spot = found;
+			fitted = hidden ? undefined : course(seen);
+			said.push({ at: time, fitted, plain: { ...spot, speed, push } });
 			const cut = { x: Math.round(spot.x), y: Math.round(spot.y) };
 			const taken = piece(now, cut);
 			if (taken) {
@@ -263,14 +400,31 @@ export function follow(
 				slip = { x: spot.x - cut.x, y: spot.y - cut.y };
 			}
 		},
-		place(ahead = 0) {
+		course() {
 			if (missing) return undefined;
-			const curve = Math.min(ahead, CURVE_MS) ** 2 / 2;
-			const x = spot.x + speed.x * ahead + push.x * curve;
-			const y = spot.y + speed.y * ahead + push.y * curve;
-			return x < 0 || y < 0 || x > width || y > height
-				? undefined
-				: { x: (x * 1000) / width, y: (y * 1000) / height };
+			const here =
+				fitted && seen.at(-1)?.at === before && missed.fitted <= missed.plain
+					? // Where it was seen, not where the path puts it.
+						{ ...fitted, ...spot }
+					: { ...spot, speed, push };
+			if (here.x < 0 || here.y < 0 || here.x > width || here.y > height)
+				return undefined;
+			const scaled = ({ x, y }: Spot) => ({
+				x: (x * 1000) / width,
+				y: (y * 1000) / height,
+			});
+			return {
+				...scaled(here),
+				speed: scaled(here.speed),
+				push: here.push && scaled(here.push),
+				turn: here.turn,
+			};
+		},
+		place(ahead = 0) {
+			const here = this.course();
+			if (!here) return undefined;
+			const { x, y } = courseTo(here, ahead);
+			return x < 0 || y < 0 || x > 1000 || y > 1000 ? undefined : { x, y };
 		},
 	};
 }

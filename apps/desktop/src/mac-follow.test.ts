@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { follow, followedPosition } from "./mac-follow";
-import type { Glance } from "./mac-picture";
+import { headingTo, type Glance } from "./mac-picture";
 
 /** Cups that look the same, on a striped table. */
 function table(
@@ -151,9 +151,54 @@ const scenarios = [
 		intervals: [17, 53, 24, 46, 32],
 		maxMeanError: 2,
 	},
+	// Straight on from its speed misses these by 4 to 17 points.
+	{
+		name: "a circle a second",
+		ms: 1500,
+		maxMeanError: 4,
+		targets: (ms: number) => [
+			{
+				x: 240 + 45 * Math.cos((ms * Math.PI) / 500),
+				y: 135 + 45 * Math.sin((ms * Math.PI) / 500),
+			},
+		],
+	},
+	{
+		name: "a swing 1.2 times a second",
+		ms: 1500,
+		maxMeanError: 4,
+		targets: (ms: number) => [
+			{ x: 240 + 70 * Math.sin((ms * Math.PI * 2.4) / 1000), y: 135 },
+		],
+	},
+	{
+		name: "a figure of eight",
+		ms: 2000,
+		maxMeanError: 4,
+		targets: (ms: number) => [
+			{
+				x: 240 + 80 * Math.sin((ms * Math.PI * 1.2) / 1000),
+				y: 135 + 45 * Math.sin((ms * Math.PI * 2.4) / 1000),
+			},
+		],
+	},
+	{
+		name: "a throw",
+		ms: 1100,
+		maxMeanError: 2,
+		targets: (ms: number) => [
+			{ x: 60 + ms * 0.3, y: 200 - ms * 0.5 + ms * ms * 0.00042 },
+		],
+	},
 ];
 
-for (const { name, targets, maxMeanError, intervals = [33] } of scenarios) {
+for (const {
+	name,
+	targets,
+	maxMeanError,
+	intervals = [33],
+	ms = 1000,
+} of scenarios) {
 	test(`predicts synthetic motion: ${name}`, () => {
 		const initial = targets(0)[0]!;
 		const tracker = follow(table(targets(0)), place(initial.x, initial.y), 0)!;
@@ -162,10 +207,13 @@ for (const { name, targets, maxMeanError, intervals = [33] } of scenarios) {
 		let time = 0;
 		for (let frame = 0; ; frame++) {
 			time += intervals[frame % intervals.length]!;
-			if (time > 1000) break;
+			if (time > ms) break;
 			tracker.next(table(targets(time)), time);
-			if (time < 100) continue;
-			const forecast = tracker.place(100);
+			// The fit of a circle or swing needs a few pictures.
+			if (time < (ms > 1000 ? 250 : 100)) continue;
+			// As a click gets there: from the course, to a whole thousandth.
+			const course = tracker.course();
+			const forecast = course && headingTo({ ...course, at: time }, time + 100);
 			if (!forecast) {
 				missed++;
 				continue;

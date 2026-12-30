@@ -78,19 +78,54 @@ export interface Place {
 	y: number;
 }
 
-/** Where something was, when, and how fast it moves. */
-export interface Heading extends Place {
+/** How something moves from where it is: straight on, bending, or round. */
+export interface Course extends Place {
 	/** Thousandths in a millisecond. */
 	speed: Place;
+	/** How the speed changes in a millisecond. Without it, it goes straight on. */
+	push?: Place;
+	/**
+	 * It circles or swings this fast, in radians a millisecond. Across and
+	 * down can differ, as in a figure of eight.
+	 */
+	turn?: Place;
+}
+
+/** Where something was, when, and how it moves. */
+export interface Heading extends Course {
 	/** `Date.now()` of the picture that showed it there. */
 	at: number;
 }
 
-/** Where it is at this time, if it goes on like that. */
-export const headingTo = ({ x, y, speed, at }: Heading, time: number) => ({
-	x: Math.round(x + speed.x * (time - at)),
-	y: Math.round(y + speed.y * (time - at)),
+/** A bend is only known for this far ahead. After that it goes straight on. */
+const BEND_MS = 220;
+
+/** How far it gets in one direction in `ms`. */
+function along(speed: number, push: number, turn: number, ms: number): number {
+	const bend = Math.min(ms, BEND_MS);
+	const straight = ms - bend;
+	if (!turn) return speed * ms + push * ((bend * bend) / 2 + bend * straight);
+	const swing = Math.sin(turn * bend) / turn;
+	return (
+		speed * (swing + Math.cos(turn * bend) * straight) +
+		push * ((1 - Math.cos(turn * bend)) / turn ** 2 + swing * straight)
+	);
+}
+
+/** Where it is `ms` later, if it goes on like that. */
+export const courseTo = (
+	{ x, y, speed, push, turn }: Course,
+	ms: number,
+): Place => ({
+	x: x + along(speed.x, push?.x ?? 0, turn?.x ?? 0, ms),
+	y: y + along(speed.y, push?.y ?? 0, turn?.y ?? 0, ms),
 });
+
+/** Where it is at this time, if it goes on like that. */
+export function headingTo(heading: Heading, time: number): Place {
+	const { x, y } = courseTo(heading, time - heading.at);
+	return { x: Math.round(x), y: Math.round(y) };
+}
 
 const PLACE_WIDTH = 0.08;
 const NEARBY = 30;

@@ -1103,15 +1103,12 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		},
 		/** Where it is going. No new picture for a while: it has stopped. */
 		heading(one?: Follow): Heading | undefined {
-			const place = one?.place();
-			if (!place) return undefined;
-			const later =
-				performance.now() - newest > 250 ? place : (one?.place(1) ?? place);
-			return {
-				...place,
-				speed: { x: later.x - place.x, y: later.y - place.y },
-				at: performance.timeOrigin + newest,
-			};
+			const course = one?.course();
+			if (!course) return undefined;
+			const at = performance.timeOrigin + newest;
+			return performance.now() - newest > 250
+				? { x: course.x, y: course.y, speed: { x: 0, y: 0 }, at }
+				: { ...course, at };
 		},
 		forget(one?: Follow) {
 			if (one) followed.delete(one);
