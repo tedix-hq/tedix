@@ -47,7 +47,7 @@ export default {
 				prompt,
 				system: "Follow the skill instructions and return the answer for this run. You have no tools or external sources in this run. Say when a step needs access you do not have.",
 			});
-			if (!answer.text?.trim()) throw new Error("The tedi did not return an answer.");
+			if (!answer.text?.trim()) throw new Error(answer.error || "The tedi did not return an answer.");
 			return answer.text;
 		});
 		return { summary, backgroundOutcome: { schemaVersion: 1, classification: "observation", ...evidence } };

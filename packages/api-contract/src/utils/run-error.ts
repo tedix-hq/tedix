@@ -28,6 +28,10 @@ const LONE_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,}$/;
 /** The platform's refusal marker, whose recorded text names internals. */
 const TOOLS_REFUSED = /\bWORKFLOW_TOOLS_REFUSED\b|\bWorkflowToolsRefused\b/;
 
+/** A credit stop. Its text goes on to list calls an agent may still make. */
+const CREDITS_USED_UP =
+	/\(monthly_credit_limit_reached\)|month['’]s Tedix credits are used up/;
+
 /** JSON fields that carry a human-readable reason, best first. */
 const REASON_FIELDS = [
 	"message",
@@ -156,6 +160,8 @@ export function plainRunErrorReason(
 	const raw = error?.trim();
 	if (!raw) return null;
 	if (TOOLS_REFUSED.test(raw)) return "Access to a tool it needs was refused.";
+	if (CREDITS_USED_UP.test(raw))
+		return "This month's Tedix credits are used up. An organization owner can add credits in Billing.";
 	const failure = FAILURES_ENVELOPE.exec(raw);
 	if (failure) {
 		const detail = stripFraming(
