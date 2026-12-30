@@ -225,6 +225,10 @@ async function setOutputArchived(
 			acknowledgeDependents,
 			queryDb(context),
 		);
+	if (archived && !expectedActive && output.status === "archived") {
+		await setOutputEditorArchived(context, output, true);
+		return { output: mapOsOutputRow(output) };
+	}
 	const row = await updateOsOutput(
 		queryDb(context),
 		{

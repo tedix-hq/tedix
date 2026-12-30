@@ -1283,6 +1283,75 @@ describe("outputs", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
+	it("shows the member and archive time in both libraries, even after a rename", async () => {
+		await c.env.engine.exec(`
+			UPDATE organization_members SET role = 'owner' WHERE id = 'member-1';
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status)
+			VALUES ('member-2', 'org-1', 'user-2', 'member@example.test', 'Alex Reader', 'member', 'active');
+		`);
+		const member = workspaceClient({
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				sub: "user-2",
+				userId: "user-2",
+			}),
+		});
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Shared files",
+			visibility: "org",
+		});
+		const create = (title: string) =>
+			c.org1.outputs.create({
+				workspaceId: workspace.id,
+				kind: "document",
+				title,
+			});
+		const { output: older } = await create("Older archive");
+		const { output: newer } = await create("Newer archive");
+		const { output: legacy } = await create("Unattributed archive");
+		const { output: archived } = singleOutputResult(
+			await member.outputs.archive({ outputId: older.id }),
+		);
+		await c.org1.outputs.archive({ outputId: newer.id });
+		await c.org1.outputs.rename({ outputId: older.id, title: "Renamed later" });
+		await c.org1.outputs.archive({ outputId: older.id });
+		await c.env.db
+			.update(workspaceOutputIndex)
+			.set({ status: "archived" })
+			.where(eq(workspaceOutputIndex.outputId, legacy.id));
+		const library = await c.org1.outputs.library({ status: "archived" });
+		expect(library.items.map(({ output }) => output.id)).toEqual([
+			newer.id,
+			older.id,
+			legacy.id,
+		]);
+		expect(library.items[1]).toMatchObject({
+			archivedByName: "Alex Reader",
+			archivedAt: archived.updatedAt,
+			output: { title: "Renamed later" },
+			scope: "mine",
+		});
+		expect(library.items[2]).not.toHaveProperty("archivedAt");
+		expect(library.items[2]).not.toHaveProperty("archivedByName");
+		expect(
+			(await c.org1.outputs.library({ workspaceId: workspace.id })).items,
+		).toContainEqual(library.items[1]);
+		await c.org1.outputs.restore({ outputId: older.id });
+		const active = (
+			await c.org1.outputs.library({ workspaceId: workspace.id })
+		).items.find(({ output }) => output.id === older.id);
+		expect(active?.output.status).toBe("active");
+		expect(active).not.toHaveProperty("archivedAt");
+		await c.org1.outputs.archive({ outputId: older.id });
+		expect(
+			(await c.org1.outputs.library({ status: "archived" })).items[0],
+		).toMatchObject({
+			output: { id: older.id },
+			archivedByName: "Member",
+		});
+	});
+
 	it("repairs an archived library entry whose source file was already deleted", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const { output } = await c.org1.outputs.create({

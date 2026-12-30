@@ -12,6 +12,7 @@ import {
 	WORKSPACE_UPLOAD_TYPES,
 } from "@/components/output-workshop";
 import { OutputPreview } from "@/components/output-preview";
+import { OutputArchiveLabel } from "@/components/output-archive-label";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { SAVED_AS_LABELS } from "@/components/outputs-labels";
@@ -132,7 +133,8 @@ export function FileSummaryPreview({
 	const Icon = uploadKind
 		? WORKSPACE_UPLOAD_TYPES[uploadKind].icon
 		: OUTPUT_KIND_ICONS[item.output.kind];
-	const updated = relativeTime(item.output.updatedAt);
+	const updated =
+		item.output.status === "active" && relativeTime(item.output.updatedAt);
 	return (
 		<div className="relative grid h-full content-center justify-items-center gap-2 bg-kumo-tint px-4 text-center">
 			<Icon
@@ -221,6 +223,11 @@ export function CanvasResourceFileCard({
 				)}
 				{children}
 			</div>
+			{item.output.status === "archived" && (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					<OutputArchiveLabel item={item} />
+				</Text>
+			)}
 		</ResourceCard>
 	);
 }

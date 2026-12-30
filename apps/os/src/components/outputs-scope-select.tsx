@@ -39,8 +39,12 @@ const SORT_LABELS: Record<FileSort, string> = {
 
 export function SortSelect(props: {
 	value: FileSort;
+	archived: boolean;
 	onChange: (value: FileSort) => void;
 }) {
+	const labels = props.archived
+		? { ...SORT_LABELS, updated: "Last archived" }
+		: SORT_LABELS;
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -48,18 +52,18 @@ export function SortSelect(props: {
 					<Button
 						variant="secondary"
 						className="shrink-0 justify-between"
-						aria-label={`Sort by: ${SORT_LABELS[props.value]}`}
+						aria-label={`Sort by: ${labels[props.value]}`}
 					/>
 				}
 			>
 				<ArrowsDownUp aria-hidden size={14} />
-				<span className="hidden sm:inline">{SORT_LABELS[props.value]}</span>
+				<span className="hidden sm:inline">{labels[props.value]}</span>
 				<CaretDown aria-hidden size={12} className="hidden sm:inline" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
 				{(["updated", "title"] as const).map((sort) => (
 					<DropdownMenuItem key={sort} onClick={() => props.onChange(sort)}>
-						{SORT_LABELS[sort]}
+						{labels[sort]}
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuContent>

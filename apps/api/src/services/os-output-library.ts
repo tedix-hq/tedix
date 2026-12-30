@@ -22,6 +22,7 @@ import {
 	listWorkspaceOutputMakers,
 	indexSheetCells,
 	type WorkspaceOutputLibraryRow,
+	type ListWorkspaceOutputLibraryOptions,
 } from "@tedix/db/queries/workspace-feed/read";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
 import type { OsWorkspaceViewer } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -201,7 +202,7 @@ export async function buildOsOutputLibrary(
 		? await listWorkspaceOutputMakers(db, access, params)
 		: undefined;
 	const pageSize = params.limit + 1;
-	let before: { updatedAt: string; outputId: string } | undefined;
+	let before: ListWorkspaceOutputLibraryOptions["before"];
 	do {
 		const indexed = await listWorkspaceOutputLibrary(db, access, {
 			workspaceId: params.workspaceId,
@@ -210,6 +211,7 @@ export async function buildOsOutputLibrary(
 			search: params.search,
 			maker: params.maker,
 			includeCreatorName: true,
+			includeArchive: true,
 			limit: pageSize,
 			before,
 		});
@@ -235,6 +237,8 @@ export async function buildOsOutputLibrary(
 				...(cellLocation ? { cellLocation } : {}),
 				output: { ...output, currentRevisionId: revision.id },
 				...(row.creatorName ? { creatorName: row.creatorName } : {}),
+				...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
+				...(row.archivedByName ? { archivedByName: row.archivedByName } : {}),
 				workspace: row.workspace
 					? {
 							id: row.workspace.id,
@@ -267,8 +271,12 @@ export async function buildOsOutputLibrary(
 			if (items.length > params.limit) break;
 		}
 		if (items.length > params.limit || indexed.length < pageSize) break;
-		const last = indexed[indexed.length - 1]!.index;
-		before = { updatedAt: last.updatedAt, outputId: last.outputId };
+		const last = indexed[indexed.length - 1]!;
+		before = {
+			archivedAt: last.archivedAt,
+			updatedAt: last.index.updatedAt,
+			outputId: last.index.outputId,
+		};
 	} while (true);
 	const truncated = items.length > params.limit;
 	if (truncated) items.pop();

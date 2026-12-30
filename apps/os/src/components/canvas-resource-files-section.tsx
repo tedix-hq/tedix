@@ -13,6 +13,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { byArchiveTime } from "@/components/outputs-labels";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
 import {
@@ -71,7 +72,14 @@ export function CanvasResourceFilesSection({
 		latestCandidate,
 		earlierIterations,
 		references,
-	} = groupDeliverables(shownOutputs);
+	} = stateFilter === "archived"
+		? {
+				approved: null,
+				latestCandidate: null,
+				earlierIterations: [],
+				references: shownOutputs.sort(byArchiveTime),
+			}
+		: groupDeliverables(shownOutputs);
 	const visibleHistory = showHistory
 		? earlierIterations
 		: earlierIterations.slice(0, 5);

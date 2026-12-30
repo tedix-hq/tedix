@@ -322,6 +322,8 @@ export type OsOutputMaker = z.infer<typeof OsOutputMakerSchema>;
 export const OsOutputLibraryItemSchema = z.object({
 	output: OsOutputSchema,
 	creatorName: z.string().optional(),
+	archivedAt: z.string().optional(),
+	archivedByName: z.string().optional(),
 	workspace: z
 		.object({
 			id: z.string().uuid(),

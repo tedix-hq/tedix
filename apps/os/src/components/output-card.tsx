@@ -10,6 +10,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { FileSummaryPreview } from "@/components/canvas-resource-file-card";
+import { OutputArchiveLabel } from "@/components/output-archive-label";
 import { OutputPreview } from "@/components/output-preview";
 import {
 	creatorLabel,
@@ -217,6 +218,7 @@ export function OutputCard(
 				{item.output.title}
 			</Text>
 		);
+	const archived = item.output.status === "archived";
 	if (layout === "list") {
 		return (
 			<ResourceCard
@@ -238,12 +240,15 @@ export function OutputCard(
 						tone="secondary"
 						className="wrap-anywhere"
 					>
-						{type.label} · {provenance} · {creatorLabel(item)}
+						{type.label} · {provenance} ·{" "}
+						{archived ? <OutputArchiveLabel item={item} /> : creatorLabel(item)}
 						<PublicLinkNote item={item} />
-						<span className="md:hidden">
-							{" "}
-							· {relativeTime(item.output.updatedAt)}
-						</span>
+						{!archived && (
+							<span className="md:hidden">
+								{" "}
+								· {relativeTime(item.output.updatedAt)}
+							</span>
+						)}
 					</Text>
 					{!contentAvailable ? (
 						<Text
@@ -256,13 +261,15 @@ export function OutputCard(
 						</Text>
 					) : null}
 				</span>
-				<time
-					dateTime={item.output.updatedAt}
-					title={`Updated ${absoluteTime(item.output.updatedAt)}`}
-					className="hidden shrink-0 text-kumo-subtle tabular-nums type-tedix-label md:block"
-				>
-					{relativeTime(item.output.updatedAt)}
-				</time>
+				{!archived && (
+					<time
+						dateTime={item.output.updatedAt}
+						title={`Updated ${absoluteTime(item.output.updatedAt)}`}
+						className="hidden shrink-0 text-kumo-subtle tabular-nums type-tedix-label md:block"
+					>
+						{relativeTime(item.output.updatedAt)}
+					</time>
+				)}
 				{controls}
 			</ResourceCard>
 		);
@@ -294,17 +301,23 @@ export function OutputCard(
 						role="label"
 						className="line-clamp-2 wrap-anywhere"
 					>
-						{provenance} · {creatorLabel(item)}
-						<PublicLinkNote item={item} /> ·{" "}
-						<span className="sr-only">
-							{outputMetric(item.preview)}, updated{" "}
-						</span>
-						<time
-							dateTime={item.output.updatedAt}
-							title={`Updated ${absoluteTime(item.output.updatedAt)}`}
-						>
-							{relativeTime(item.output.updatedAt)}
-						</time>
+						{provenance} ·{" "}
+						{archived ? <OutputArchiveLabel item={item} /> : creatorLabel(item)}
+						<PublicLinkNote item={item} />
+						{!archived && (
+							<>
+								{" · "}
+								<span className="sr-only">
+									{outputMetric(item.preview)}, updated{" "}
+								</span>
+								<time
+									dateTime={item.output.updatedAt}
+									title={`Updated ${absoluteTime(item.output.updatedAt)}`}
+								>
+									{relativeTime(item.output.updatedAt)}
+								</time>
+							</>
+						)}
 					</Text>
 				</span>
 			</>

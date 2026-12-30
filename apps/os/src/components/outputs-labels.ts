@@ -121,6 +121,14 @@ export function creatorLabel(item: OsOutputLibraryItem): string {
 	return "Shared by a teammate";
 }
 
+export function byArchiveTime(a: OsOutputLibraryItem, b: OsOutputLibraryItem) {
+	return (
+		(b.archivedAt ?? "").localeCompare(a.archivedAt ?? "") ||
+		b.output.updatedAt.localeCompare(a.output.updatedAt) ||
+		b.output.id.localeCompare(a.output.id)
+	);
+}
+
 export function workspaceLabel(item: OsOutputLibraryItem): string {
 	if (!item.workspace) return "Organization output";
 	const location = fileLocationLabel(

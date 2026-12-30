@@ -376,6 +376,66 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 	}
 });
 
+it("shows archive attribution instead of edit time and orders dated archives first", async () => {
+	const archivedAt = new Date(Date.now() - 180_000).toISOString();
+	const legacy = file("legacy", "Legacy archive");
+	const attributed = file("attributed", "Shared archive");
+	library.mockImplementation(({ status }) => ({
+		items:
+			status === "archived"
+				? [
+						{
+							...legacy,
+							output: {
+								...legacy.output,
+								status,
+								updatedAt: new Date().toISOString(),
+							},
+						},
+						{
+							...attributed,
+							output: { ...attributed.output, status },
+							archivedAt,
+							archivedByName: "Alex Reader",
+						},
+					]
+				: [],
+		truncated: false,
+	}));
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			);
+		});
+		const archivedTab = [
+			...host.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+		].find((tab) => tab.textContent?.startsWith("Archived"))!;
+		act(() => archivedTab.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain("Archived by Alex Reader · 3m ago");
+		});
+		const links = [...host.querySelectorAll("[data-file-open]")];
+		expect(links.map((link) => link.textContent)).toEqual([
+			"Shared archive",
+			"Legacy archive",
+		]);
+		expect(
+			[...host.querySelectorAll("time")].map((time) => time.dateTime),
+		).toEqual([archivedAt]);
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
 it("only offers New once a viewer has an explicit author grant", async () => {
 	const client = new QueryClient();
 	const host = document.createElement("div");

@@ -14,6 +14,7 @@ import {
 	lt,
 	or,
 	sql,
+	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
@@ -165,6 +166,8 @@ export interface WorkspaceOutputLibraryRow {
 	/** Anyone with the file's link can open it right now. */
 	publicLink?: boolean;
 	creatorName?: string;
+	archivedAt?: string;
+	archivedByName?: string;
 }
 
 export interface ListWorkspaceOutputLibraryOptions {
@@ -173,9 +176,10 @@ export interface ListWorkspaceOutputLibraryOptions {
 	status?: WorkspaceOutputIndexRow["status"];
 	maker?: OsOutputMakerFilter;
 	includeCreatorName?: boolean;
+	includeArchive?: boolean;
 	/** Every word occurs in the title or searchable body, in any order. */
 	search?: string;
-	before?: { updatedAt: string; outputId: string };
+	before?: { archivedAt?: string; updatedAt: string; outputId: string };
 	/** Exactly this title, ignoring spaces around either one. */
 	title?: string;
 	limit?: number;
@@ -237,6 +241,7 @@ function libraryCreatorName(
 	{ organizationId, viewer }: LibraryAccess,
 	kind: SQLWrapper,
 	id: SQLWrapper,
+	showUnnamedMember = true,
 ) {
 	const safeName = (name: SQLWrapper) =>
 		sql`nullif(btrim(case when strpos(${name}, '@') = 0 then ${name} end, ${TRIMMED_CHARACTERS}), '')`;
@@ -248,7 +253,7 @@ function libraryCreatorName(
 						? sql`coalesce(
 							${safeName(organizationMembers.name)},
 							${safeName(users.name)},
-							'Teammate'
+							${showUnnamedMember ? "Teammate" : null}
 						)`.as("member_label")
 						: organizationMembers.name,
 			})
@@ -339,8 +344,8 @@ export async function listWorkspaceOutputMakers(
 }
 
 /**
- * Current-revision rows for the output library and search, newest change
- * first. The workspace join only decorates the card; an output whose
+ * Current-revision rows for the output library and search, newest archive
+ * first in the Archived view and newest change first otherwise. An output whose
  * workspace is archived stays listed.
  */
 export async function listWorkspaceOutputLibrary(
@@ -349,6 +354,57 @@ export async function listWorkspaceOutputLibrary(
 	options: ListWorkspaceOutputLibraryOptions = {},
 ): Promise<WorkspaceOutputLibraryRow[]> {
 	const conditions = libraryConditions(db, params, options);
+	const includeArchive = options.includeArchive && options.status !== "active";
+	const action = sql`${workspaceFeedLedger.summary}::jsonb -> 'action'`;
+	const lifecycle = sql<string>`(${action} ->> 'operation')`;
+	const lastLifecycle = db
+		.select({
+			operation: lifecycle.as("operation"),
+			at: workspaceActivity.occurredAt,
+			actorKind: workspaceActivity.actorKind,
+			actorId: workspaceActivity.actorId,
+		})
+		.from(workspaceActivity)
+		.innerJoin(
+			workspaceFeedLedger,
+			eq(workspaceFeedLedger.id, workspaceActivity.id),
+		)
+		.where(
+			and(
+				eq(workspaceActivity.organizationId, params.organizationId),
+				eq(workspaceActivity.entityId, workspaceOutputIndex.outputId),
+				eq(workspaceActivity.kind, "run"),
+				eq(workspaceOutputIndex.status, "archived"),
+				sql`${action} ->> 'resource' = 'outputs'`,
+				sql`${action} ->> 'outcome' = 'applied'`,
+				sql`${action} ->> 'surface' in ('output_metadata', 'workspace_object')`,
+				inArray(lifecycle, ["archive", "restore"]),
+			),
+		)
+		.orderBy(desc(workspaceActivity.occurredAt), desc(workspaceActivity.seq))
+		.limit(1);
+	const isArchive = sql`last_output_lifecycle.operation = 'archive'`;
+	const archivedAt = includeArchive
+		? sql<
+				string | null
+			>`case when ${isArchive} then last_output_lifecycle.occurred_at end`
+		: sql<null>`null`;
+	const archivedByName = includeArchive
+		? sql<string | null>`case when ${isArchive} then ${libraryCreatorName(
+				db,
+				params,
+				sql`last_output_lifecycle.actor_kind`,
+				sql`last_output_lifecycle.actor_id`,
+				false,
+			)} end`
+		: sql<null>`null`;
+	const orderByArchive = includeArchive && options.status === "archived";
+	const archiveSortAt = sql`coalesce(${archivedAt}, '')`;
+	const order: SQL[] = [
+		desc(workspaceOutputIndex.updatedAt),
+		desc(workspaceOutputIndex.outputId),
+	];
+	if (orderByArchive) order.unshift(desc(archiveSortAt));
 	const creatorName =
 		options.includeCreatorName || options.maker
 			? libraryCreatorName(
@@ -381,7 +437,9 @@ export async function listWorkspaceOutputLibrary(
 		then coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText}) else '' end`;
 	if (options.before)
 		conditions.push(
-			sql`(${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.updatedAt}, ${options.before.outputId})`,
+			orderByArchive
+				? sql`(${archiveSortAt}, ${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.archivedAt ?? ""}, ${options.before.updatedAt}, ${options.before.outputId})`
+				: sql`(${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.updatedAt}, ${options.before.outputId})`,
 		);
 	const currentCellIndex = eq(
 		workspaceOutputIndex.sheetCellIndexVersion,
@@ -411,10 +469,12 @@ export async function listWorkspaceOutputLibrary(
 		sheetCellIndexVersion: _cellVersion,
 		...metadata
 	} = prefixedColumns(workspaceOutputIndex, "index");
-	const rows = await db
+	const query = db
 		.select({
 			index: metadata,
 			creatorName: creatorName.as("output_creator_name"),
+			archivedAt: archivedAt.as("output_archived_at"),
+			archivedByName: archivedByName.as("output_archived_by_name"),
 			match: (contextWord
 				? sql<WorkspaceOutputLibraryRow["match"] | null>`(
 					select jsonb_build_object(
@@ -477,16 +537,22 @@ export async function listWorkspaceOutputLibrary(
 			),
 		)
 		.leftJoin(uploadedFile, libraryUploadJoin(params.organizationId))
+		.$dynamic();
+	if (includeArchive)
+		query.leftJoin(
+			sql`lateral (${lastLifecycle}) as last_output_lifecycle`,
+			sql`true`,
+		);
+	const rows = await query
 		.where(and(...conditions))
-		.orderBy(
-			desc(workspaceOutputIndex.updatedAt),
-			desc(workspaceOutputIndex.outputId),
-		)
+		.orderBy(...order)
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
 	return rows.map((row) => ({
 		index: row.index as WorkspaceOutputLibraryRow["index"],
 		...(row.creatorName ? { creatorName: row.creatorName } : {}),
+		...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
+		...(row.archivedByName ? { archivedByName: row.archivedByName } : {}),
 		...(row.match ? { match: row.match } : {}),
 		publicLink: row.publicLink,
 		cellLocation: row.location ?? undefined,

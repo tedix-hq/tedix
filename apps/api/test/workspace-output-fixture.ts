@@ -22,6 +22,7 @@ import {
 	retireWorkspaceOutputIndex,
 } from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
+import { publishWorkspaceChange } from "../src/services/workspace-feed";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
 import { repointDocumentTransferIndex } from "@tedix/db/queries/workspace-feed/document-transfer";
 import {
@@ -236,8 +237,34 @@ export function workspaceOutputFixture(
 			});
 			if (query.op === "revise")
 				await runtime.refreshOutputProjection(scope, query.params.outputId);
-			if (query.op === "update")
+			if (query.op === "update") {
 				await runtime.refreshOutputProjection(scope, query.outputId);
+				const row = result as OutputQueryResult<"update">;
+				if (row?.currentRevisionId && query.patch.status && query.activity)
+					await publishWorkspaceChange(
+						{ db: core },
+						{
+							...scope,
+							kind: "run",
+							id: row.id,
+							revision: 1,
+							actor: query.activity.actor,
+							changeRecordId: crypto.randomUUID(),
+							at: row.updatedAt,
+							summary: {
+								title: row.title,
+								action: {
+									resource: "outputs",
+									operation:
+										query.patch.status === "archived" ? "archive" : "restore",
+									outcome: "applied",
+									surface: "output_metadata",
+									revisionId: row.currentRevisionId,
+								},
+							},
+						},
+					);
+			}
 			return result;
 		},
 		refreshOutputProjection: async (scope, outputId) => {

@@ -16,6 +16,7 @@ import { DeleteOutputDialog, RenameDialog } from "@/components/output-dialogs";
 import { MoveToFolderDialog } from "@/components/output-folder-dialog";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
 import {
+	byArchiveTime,
 	creatorLabel,
 	type FileSort,
 	fileTab,
@@ -231,6 +232,7 @@ export function OutputsPage() {
 				numeric: true,
 			}),
 		);
+	else if (kind === "archived") visibleOutputs.sort(byArchiveTime);
 	useEffect(() => {
 		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 	}, [kind, normalizedQuery, scope, sort]);
@@ -482,6 +484,7 @@ export function OutputsPage() {
 							/>
 							<SortSelect
 								value={sort}
+								archived={kind === "archived"}
 								onChange={(value) => {
 									selection.clear();
 									setSort(value);
@@ -642,7 +645,7 @@ export function OutputsPage() {
 										hasFilters
 											? "Try a different search or file filter."
 											: kind === "archived"
-												? "Files you archive appear here."
+												? "Archived files you can access appear here."
 												: "Use New to create a file, or open a workspace to browse what’s there."
 									}
 									action={
