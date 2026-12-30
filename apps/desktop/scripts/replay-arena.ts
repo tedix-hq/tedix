@@ -2,11 +2,14 @@
 // screenshots and transcribed sound. Never send input to the host desktop.
 import { decode } from "jpeg-js";
 import {
+	arrived,
 	followUps,
 	nextInSequence,
 	sameTargets,
 	type Sequence,
 } from "../src/mac-sequence";
+import { macStepRecords } from "../../api/src/services/mac-step-stream";
+import { tapGatewayUsage } from "../../../packages/workers-ai/src/customer-gateway";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import { execFileSync } from "node:child_process";
 import {
@@ -99,49 +102,86 @@ function bitmap(frame: string) {
 	}
 	return { pixels, width: image.width, height: image.height };
 }
-const plan = screenPlanner(
-	deployment
-		? {
-				async cloud(context, signal) {
-					const request = screenRequest(context, deployment);
-					const response = await fetch(
-						"https://" + resource + ".openai.azure.com/openai/v1/responses",
-						{
-							method: "POST",
-							redirect: "error",
-							signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-							headers: {
-								"Content-Type": "application/json",
-								Authorization: "Bearer " + token(),
+const planner = (track: (stream: Promise<unknown>) => void) =>
+	screenPlanner(
+		deployment
+			? {
+					async cloud(context, signal) {
+						const request = screenRequest(context, deployment, true);
+						const response = await fetch(
+							"https://" + resource + ".openai.azure.com/openai/v1/responses",
+							{
+								method: "POST",
+								redirect: "error",
+								signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+								headers: {
+									"Content-Type": "application/json",
+									Authorization: "Bearer " + token(),
+								},
+								body: JSON.stringify(request),
 							},
-							body: JSON.stringify(request),
-						},
-					);
-					if (!response.ok)
-						throw Error(
-							"Azure screen analysis failed (" + response.status + ")",
 						);
-					const result = (await response.json()) as {
-						model: string;
-						usage: unknown;
-						output: { content?: { type: string; text: string }[] }[];
-					};
-					appendFileSync(
-						join(output!, "usage.jsonl"),
-						JSON.stringify({ model: result.model, usage: result.usage }) + "\n",
-					);
-					if (result.model !== model) throw Error("Unexpected Azure model");
-					const text = result.output
-						.flatMap((o) => o.content ?? [])
-						.find((c) => c.type === "output_text")?.text;
-					if (!text) throw Error("No next action");
-					return text;
+						if (!response.ok)
+							throw Error(
+								"Azure screen analysis failed (" + response.status + ")",
+							);
+						let actual: string | undefined;
+						let usage: unknown;
+						let status: string | undefined;
+						const observed = tapGatewayUsage(
+							response,
+							(_, end) => {
+								if (end === "eof") {
+									if (!usage)
+										throw Error("Missing usage or changed Azure model");
+									appendFileSync(
+										join(output!, "usage.jsonl"),
+										JSON.stringify({ model: actual, usage, status }) + "\n",
+									);
+								}
+							},
+							(body) => {
+								const event = body as {
+									type?: string;
+									response?: { model?: string; usage?: unknown };
+								};
+								if (event.type === "response.created")
+									actual = event.response?.model;
+								if (
+									(event.type === "response.completed" ||
+										event.type === "response.incomplete") &&
+									actual === model &&
+									actual === event.response?.model
+								) {
+									usage = event.response?.usage;
+									status = event.type;
+								}
+								return null;
+							},
+						);
+						const records = macStepRecords(
+							observed,
+							Boolean(context.steps && !context.teach),
+							() => new SyntaxError("Incomplete Azure action stream"),
+						);
+						const first = await records.next();
+						if (first.done || first.value.type !== "step" || actual !== model) {
+							await records.return();
+							throw Error("Missing first action or unexpected Azure model");
+						}
+						const then = (async () => {
+							const steps: unknown[] = [];
+							for await (const record of records) steps.push(record.step);
+							return steps;
+						})();
+						track(then);
+						return { step: first.value.step, then };
+					},
+				}
+			: {
+					local: { provider: "compatible", port: Number(port), model },
 				},
-			}
-		: {
-				local: { provider: "compatible", port: Number(port), model },
-			},
-);
+	);
 const width = 1366,
 	height = 768;
 const browser = await chromium.launch({
@@ -266,6 +306,22 @@ async function apply(
 }
 
 async function play(page: Page, id: string) {
+	// Count malformed model replies even after a usable first action.
+	// Missing usage, transport failures and model changes invalidate the run.
+	let invalidResponses = 0;
+	const receipts: Promise<void>[] = [];
+	let failure: unknown;
+	const plan = planner((stream) =>
+		receipts.push(
+			stream.then(
+				() => {},
+				(error) => {
+					if (error instanceof SyntaxError) invalidResponses++;
+					else failure = error;
+				},
+			),
+		),
+	);
 	let pending: Sequence | undefined;
 	let previousFrame = "";
 	let previousAudio = "";
@@ -340,21 +396,22 @@ async function play(page: Page, id: string) {
 		const history = ["Clicked Start. The timed task is running."],
 			out = ui.locator(cups ? "#rDownload" : "#download");
 		const times: number[] = [];
-		let invalidResponses = 0,
-			earlyDone = 0,
+		let earlyDone = 0,
 			inputs = 0;
 		while (!(await out.isVisible())) {
 			if (closed || Date.now() - start > 15 * 60_000)
 				throw Error(
 					closed ? "Speech helper closed" : "No result within fifteen minutes",
 				);
+			const waiting: Sequence | undefined = pending && (await arrived(pending));
+			if (failure) throw failure;
 			const frame =
 				"data:image/jpeg;base64," +
 				(await page.screenshot({ type: "jpeg" })).toString("base64");
 			const t = Date.now();
 			const heard =
 				words + (partial ? "\n" + heardAt + "ms (partial): " + partial : "");
-			const waiting = pending;
+
 			pending = undefined;
 			const candidate =
 				waiting && nextInSequence(waiting, { ...scope, time: t, history });
@@ -366,6 +423,7 @@ async function play(page: Page, id: string) {
 				sameTargets(candidate.action, waiting.frame, frame, bitmap)
 					? candidate
 					: undefined;
+
 			const step =
 				queued ??
 				(await plan(
@@ -402,19 +460,19 @@ async function play(page: Page, id: string) {
 				if (queued) reused++;
 				previousAudio = heard;
 				previousFrame = frame;
-				const steps =
-					queued && waiting
-						? waiting.steps.slice(1)
-						: followUps(
-								step.action,
-								"then" in step && Array.isArray(step.then) ? step.then : [],
-							);
-				if (steps.length)
+				const action = step.action;
+				const steps = queued && waiting ? waiting.steps.slice(1) : [];
+				const tail =
+					"then" in step && step.then instanceof Promise
+						? step.then.then((items) => followUps(action, items))
+						: undefined;
+				if (steps.length || tail)
 					pending = {
 						...scope,
 						ticket: String(inputs),
 						history: history.length,
 						steps,
+						tail,
 						frame: queued && waiting ? waiting.frame : frame,
 						sent: {
 							pid: scope.pid,
@@ -432,6 +490,8 @@ async function play(page: Page, id: string) {
 				await sleep(200);
 			}
 		}
+		await Promise.all(receipts);
+		if (failure) throw failure;
 		const download = page.waitForEvent("download");
 		await out.click();
 		const path = join(output!, id + ".json");
@@ -499,7 +559,16 @@ const average =
 writeFileSync(
 	join(output, "results.json"),
 	JSON.stringify(
-		{ mode: "ladder", model, sequence, recall, tasks, results, average },
+		{
+			mode: "ladder",
+			model,
+			stream: azure,
+			sequence,
+			recall,
+			tasks,
+			results,
+			average,
+		},
 		null,
 		2,
 	),

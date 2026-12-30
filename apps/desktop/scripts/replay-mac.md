@@ -79,8 +79,9 @@ AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSky
 ```
 
 Use `azure-desktop` to run the Desktop planner with recent pictures and up
-to three follow-ups. The replay uses the same response schema, action parser,
-follow-up rules and click target comparison as Desktop. It drops the queue
+to three follow-ups. Azure runs measure time to the first complete action,
+including the network round trip. The replay uses the Cloud stream parser
+and Desktop’s follow-up rules and click target checks. It drops the queue
 if the screenshot is unchanged. Each game has one fixed browser page.
 There is no Mac control identity or text-field evidence, so a queued type
 after a click requires another model call. The replay counts reused actions
