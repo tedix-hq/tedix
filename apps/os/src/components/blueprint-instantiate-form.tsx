@@ -16,7 +16,7 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import { Button } from "@/components/kumo/button";
+import { Button, buttonVariants } from "@/components/kumo/button";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { Link } from "@/components/kumo/link";
 import { FormField } from "@/components/kumo/forms/form-field";
@@ -38,15 +38,16 @@ export {
 } from "./blueprint-instantiate-preview";
 
 interface InstantiateSuccess {
-	workspaceId: string;
+	workspaceHref: string;
 	workspaceName: string;
 	gadgetCount: number;
+	singleAppId?: string;
 }
 
 /** The instantiate result subset the form reports back; both blueprint verbs return it. */
 interface InstantiateResult {
 	workspace: { id: string; name: string };
-	gadgets: unknown[];
+	gadgets: { gadget: { id: string } }[];
 }
 
 export function TemplateWorkspaceCreation({
@@ -239,9 +240,13 @@ export function InstantiateForm({
 		},
 		onSuccess: (result) => {
 			setSuccess({
-				workspaceId: result.workspace.id,
+				workspaceHref: `/workspace/${encodeURIComponent(result.workspace.id)}`,
 				workspaceName: result.workspace.name,
 				gadgetCount: result.gadgets.length,
+				singleAppId:
+					result.gadgets.length === 1
+						? result.gadgets[0]?.gadget.id
+						: undefined,
 			});
 			form.reset();
 			setCalendarSelections({});
@@ -253,7 +258,6 @@ export function InstantiateForm({
 		!preflightBlocksInstantiation &&
 		inputsReady &&
 		!instantiate.isPending;
-
 	return (
 		<form
 			className="grid gap-3"
@@ -388,13 +392,25 @@ export function InstantiateForm({
 						<strong className="text-kumo-strong">
 							{success.workspaceName}
 						</strong>{" "}
-						({success.workspaceId}) with {formatCount(success.gadgetCount)}{" "}
+						with {formatCount(success.gadgetCount)}{" "}
 						{success.gadgetCount === 1 ? "app" : "apps"}.
 						{successNote ? ` ${successNote}` : ""}
 					</Text>
-					<Link href={`/workspace/${success.workspaceId}`} className="w-fit">
-						Open workspace
-					</Link>
+					<div className="flex flex-wrap items-center gap-2">
+						{success.singleAppId && (
+							<Link
+								href={`${success.workspaceHref}?${new URLSearchParams({
+									workpiece: `gadget:${success.singleAppId}`,
+									pane: "workpiece",
+								})}`}
+								variant="plain"
+								className={buttonVariants({ size: "sm" })}
+							>
+								Open app
+							</Link>
+						)}
+						<Link href={success.workspaceHref}>Open workspace</Link>
+					</div>
 				</div>
 			)}
 		</form>

@@ -522,6 +522,7 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 			gadget.currentRevisionId = gadgetRevision.id;
 			state.gadgets.push(gadget);
 			state.gadgetRevisions.push(gadgetRevision);
+			if (declared.files) state.gadgetCode[gadgetRevision.id] = declared.files;
 			return { gadget, revision: gadgetRevision };
 		});
 		return { workspace, blueprint, revision, preflight, resources, gadgets };

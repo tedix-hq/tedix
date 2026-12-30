@@ -321,38 +321,59 @@ it("does not offer the app path for a one-app template that requires a whole wor
 	expect(container.querySelector('a[href="/workspaces"]')).toBeNull();
 });
 
-it("keeps the workspace form available to a user with publish permission", async () => {
-	blueprintsApi.galleryPage.mockResolvedValue({
-		blueprint: {
-			apps: galleryItem.previewApps,
-			needs: { outputs: [], skills: [], resources: [] },
+it.each(
+	[[], ["copied-app"], ["copied-app", "another-app"]].map((ids) => ({ ids })),
+)(
+	"links to the workspace after installing apps $ids, with a direct app link only for one copy",
+	async ({ ids }) => {
+		blueprintsApi.galleryPage.mockResolvedValue({
+			blueprint: {
+				apps: galleryItem.previewApps,
+				needs: { outputs: [], skills: [], resources: [] },
+				sheetInputs: [],
+			},
+		});
+		blueprintsApi.instantiateFromGallery.mockResolvedValue({
+			workspace: { id: "new-workspace", name: "Weekly report" },
+			gadgets: ids.map((id) => ({ gadget: { id } })),
+		});
+		const container = renderPage({ initialView: "explore" });
+		await flush();
+
+		setFieldValue(
+			container,
+			`Workspace name for ${galleryItem.name}`,
+			"Weekly report",
+		);
+		act(() => findButton(container, "Create workspace").click());
+		await flush();
+
+		expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledWith({
+			blueprintId: BLUEPRINT_ID,
+			workspaceName: "Weekly report",
 			sheetInputs: [],
-		},
-	});
-	blueprintsApi.instantiateFromGallery.mockResolvedValue({
-		workspace: { id: "new-workspace", name: "Weekly report" },
-		gadgets: [{}],
-	});
-	const container = renderPage({ initialView: "explore" });
-	await flush();
-
-	setFieldValue(
-		container,
-		`Workspace name for ${galleryItem.name}`,
-		"Weekly report",
-	);
-	act(() => findButton(container, "Create workspace").click());
-	await flush();
-
-	expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledWith({
-		blueprintId: BLUEPRINT_ID,
-		workspaceName: "Weekly report",
-		sheetInputs: [],
-	});
-	expect(
-		container.querySelector('a[href="/workspace/new-workspace"]')?.textContent,
-	).toBe("Open workspace");
-});
+		});
+		expect(
+			container.querySelector('a[href="/workspace/new-workspace"]')
+				?.textContent,
+		).toBe("Open workspace");
+		expect(container.textContent).not.toContain("new-workspace");
+		const appLink = [...container.querySelectorAll("a")].find(
+			(link) => link.textContent === "Open app",
+		);
+		if (ids.length === 1) {
+			expect(appLink?.pathname).toBe("/workspace/new-workspace");
+			expect(new URLSearchParams(appLink?.search).get("workpiece")).toBe(
+				"gadget:copied-app",
+			);
+			expect(new URLSearchParams(appLink?.search).get("pane")).toBe(
+				"workpiece",
+			);
+		} else {
+			expect(appLink).toBeUndefined();
+		}
+	},
+);
 
 it.each([true, false])(
 	"opens sheet setup before installing a workspace starter (sample available: %s)",
@@ -370,7 +391,7 @@ it.each([true, false])(
 		});
 		blueprintsApi.instantiateFromGallery.mockResolvedValue({
 			workspace: { id: "new-workspace", name: "Weekly report" },
-			gadgets: [{}],
+			gadgets: [{ gadget: { id: "copied-app" } }],
 		});
 		const list = render(<WorkspaceTemplateStarters onCreated={vi.fn()} />);
 		await flush();
@@ -398,7 +419,7 @@ it.each([true, false])(
 		await flush();
 
 		if (sampleAvailable) {
-			expect(setup.textContent).toContain("Open workspace");
+			expect(setup.textContent).toContain("Open app");
 			expect(
 				blueprintsApi.instantiateFromGallery,
 			).toHaveBeenCalledExactlyOnceWith({

@@ -30,7 +30,8 @@ a workspace you started from a template.
    connection needs consent after creation, connect it before using
    the app that needs it.
 3. Enter a workspace name and click **Create workspace**. When Tedix
-   confirms it was created, click **Open workspace**.
+   confirms it was created, click **Open app** to go straight to the app
+   if the template installed one app. **Open workspace** is always available.
 
 ### What a template adds
 

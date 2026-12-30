@@ -123,24 +123,45 @@ try {
 						path: `${process.env.TEDIX_GALLERY_PROOF_DIR}/explore-${width}.png`,
 					});
 				await name.fill(`Dashboard ${width}`);
+				const install = page.waitForResponse(
+					(response) =>
+						new URL(response.url()).pathname ===
+						"/api/rpc/osWorkspaces/blueprints/instantiateFromGallery",
+				);
 				await create.click();
+				const receipt = await install;
+				assert(receipt.ok(), await receipt.text());
+				const { workspace, gadgets } = (await receipt.json()).json;
 				const link = form.getByRole("link", { name: "Open workspace" });
 				await link.waitFor();
-				const workspaceId = (await link.getAttribute("href"))
-					?.split("/")
-					.at(-1);
-				assert(workspaceId);
+				assert.equal(
+					await link.getAttribute("href"),
+					`/workspace/${workspace.id}`,
+				);
+				assert(!(await form.innerText()).includes(workspace.id));
 				const { items: sheets } = await rpc<{ items: { title: string }[] }>(
 					"outputs/list",
-					{ workspaceId, kind: "sheet" },
+					{ workspaceId: workspace.id, kind: "sheet" },
 				);
 				assert.deepEqual(sheets.map(({ title }) => title).sort(), [
 					"Activity sheet (sample)",
 					`October ${width}`,
 				]);
 				assert.equal(await countWorkspaces(), before + 1);
+				await form.getByRole("link", { name: "Open app" }).click();
+				await page
+					.frameLocator('iframe[title="Dashboard"]')
+					.frameLocator("iframe")
+					.getByText("Dashboard", { exact: true })
+					.waitFor();
+				const opened = new URL(page.url());
+				assert.equal(opened.pathname, `/workspace/${workspace.id}`);
+				assert.equal(
+					opened.searchParams.get("workpiece"),
+					`gadget:${gadgets[0].gadget.id}`,
+				);
 				console.log(
-					`Explore at ${width}px: sample and existing sheets created, name kept on refusal, no extra workspace.`,
+					`Explore at ${width}px: opened the copied dashboard, copied both sheets, and preserved the form on refusal.`,
 				);
 			} finally {
 				await page.close();
