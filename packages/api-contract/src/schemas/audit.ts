@@ -70,9 +70,15 @@ export const AuditActorTypeSchema = z.enum([
 	"anonymous",
 	"external_agent",
 	"kernel",
+	"system",
 ]);
 
 export type AuditActorType = z.infer<typeof AuditActorTypeSchema>;
+
+export const AuditActorTypeOutputSchema = z.enum([
+	...AuditActorTypeSchema.options,
+	"unknown",
+]);
 
 export const McpAuditBatchInputSchema = z.object({
 	organizationId: z.uuid(),

@@ -139,6 +139,64 @@ describe("audit export", () => {
 		]);
 	});
 
+	it("keeps every row in search and export when a stored actor type is unknown", async () => {
+		const { main, logs } = await stores();
+		await insertAuditEvent(main.db, {
+			...base,
+			id: "person-event",
+			action: "app.created",
+			occurredAt: new Date("2026-01-01T00:00:00Z"),
+		});
+		await insertAuditEvent(main.db, {
+			...base,
+			id: "system-event",
+			actorId: "tedix",
+			actorType: "system",
+			action: "work.interaction.condition_cleared",
+			resourceType: "work_interaction",
+			occurredAt: new Date("2026-01-03T00:00:00Z"),
+		});
+		// Seed the stored value directly to model a writer newer than this reader.
+		logs
+			.prepare(
+				`INSERT INTO audit_events
+				(id, organization_id, actor_id, actor_type, action, resource_type, timestamp)
+			 VALUES (?, ?, 'agent-example', 'future_actor', 'mcp.tool.execute', 'mcp_tool', ?)`,
+			)
+			.run("future-event", ORG_ID, Date.UTC(2026, 0, 2) / 1000);
+		const client = createClient(main.db);
+		const expected = [
+			expect.objectContaining({ id: "system-event", actorType: "system" }),
+			expect.objectContaining({ id: "future-event", actorType: "unknown" }),
+			expect.objectContaining({ id: "person-event", actorType: "user" }),
+		];
+
+		const [page, jsonl, csv] = await Promise.all([
+			client.search({ limit: 10 }),
+			client.export({ format: "jsonl" }),
+			client.export({ format: "csv" }),
+		]);
+		expect(page.data).toEqual(expected);
+		expect(
+			(await jsonl.text())
+				.trimEnd()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		).toEqual(expected);
+		expect(
+			lines(await csv.text())
+				.slice(1)
+				.map((line) => line.split(",").slice(1, 3)),
+		).toEqual([
+			["system-event", "system"],
+			["future-event", "unknown"],
+			["person-event", "user"],
+		]);
+		expect(logs.prepare("SELECT actor_type FROM audit_events").get()).toEqual({
+			actor_type: "future_actor",
+		});
+	});
+
 	it("escapes CSV cells, neutralises formulas and flattens attribution keys", async () => {
 		const { main } = await stores();
 		await insertAuditEvent(main.db, {

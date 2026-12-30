@@ -5,7 +5,7 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 export type BenchmarkActor = {
-	type: Exclude<AuditActorType, "anonymous" | "kernel" | "m2m">;
+	type: Exclude<AuditActorType, "anonymous" | "kernel" | "m2m" | "system">;
 	id: string;
 };
 

@@ -4,6 +4,7 @@ import {
 } from "../../schema-pg/tables/billing";
 /** Canonical billing stripe-webhooks queries. */
 
+import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
 import { and, eq, exists, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
@@ -241,14 +242,18 @@ export async function applyStripeBillingWebhook(
 		},
 	);
 	const auditEvents = coreAuditWriteTable(db);
+	const actor = {
+		id: "stripe-webhook",
+		type: "system" satisfies AuditActorType,
+	};
 	// Runs before the account update, so it sees the opt-in being ended.
 	const auditEndedPayAsYouGo = db.insert(auditEvents).select(
 		db
 			.select({
 				id: sql<string>`${crypto.randomUUID()}`.as("id"),
 				organizationId: billingAccounts.organizationId,
-				actorId: sql<string>`'stripe-webhook'`.as("actor_id"),
-				actorType: sql<"system">`'system'`.as("actor_type"),
+				actorId: sql<string>`${actor.id}`.as("actor_id"),
+				actorType: sql<AuditActorType>`${actor.type}`.as("actor_type"),
 				action: sql<string>`'billing.pay_as_you_go_set'`.as("action"),
 				resourceType: sql<string>`'billing_account'`.as("resource_type"),
 				resourceId: sql<string>`${billingAccounts.organizationId}`.as(
@@ -260,7 +265,7 @@ export async function applyStripeBillingWebhook(
 						monthlyCapMicros: null,
 						reason: "plan_downgraded",
 						stripeEventId: receipt.eventId,
-						actor: { id: "stripe-webhook", type: "system" },
+						actor,
 					},
 					auditEvents.metadata,
 				)}::jsonb || jsonb_build_object('previousMonthlyCapMicros', ${billingAccounts.hardSpendLimitMicros})`.as(
@@ -307,7 +312,7 @@ export async function applyStripeBillingWebhook(
 						organizationId,
 						enabled: true,
 						monthlyCapMicros: startCapMicros,
-						actor: { id: "stripe-webhook", type: "system" },
+						actor,
 						auditDetails: {
 							reason: "chosen_at_checkout",
 							stripeEventId: receipt.eventId,

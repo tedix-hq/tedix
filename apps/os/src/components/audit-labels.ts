@@ -48,6 +48,7 @@ export const ACTOR_TYPE_LABELS: Partial<Record<AuditActorType, string>> = {
 	kernel: "Tedix",
 	api_key: "API key",
 	m2m: "M2M",
+	unknown: "Unknown actor",
 };
 
 /** Words for the parts of Tedix whose stored names people never see. */

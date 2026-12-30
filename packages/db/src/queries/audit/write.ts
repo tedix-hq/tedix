@@ -1,3 +1,4 @@
+import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
@@ -7,17 +8,7 @@ import { auditDeliveryBindings } from "../audit-delivery-context";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { compactAuditMetadata } from "./metadata";
 
-export type AuditActorType =
-	| "user"
-	| "service"
-	| "tedi"
-	| "m2m"
-	| "api_key"
-	| "anonymous"
-	| "external_agent"
-	// Tenant control-plane actor (Kernel direct tool calls). TS-type only;
-	// the audit_events.actor_type D1 column is plain text — no schema change.
-	| "kernel";
+export type { AuditActorType };
 
 export interface InsertAuditEventParams {
 	id?: string;

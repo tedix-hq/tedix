@@ -15,6 +15,7 @@ import {
 	SuccessResponseSchema,
 } from "../schemas/common";
 import {
+	AuditActorTypeOutputSchema,
 	AuditActorTypeSchema,
 	PoppyDoorRequestSchema,
 	RecordPoppyDoorRequestInputSchema,
@@ -41,7 +42,7 @@ const AuditEventSchema = z.object({
 	id: z.string(),
 	organizationId: z.string(),
 	actorId: z.string(),
-	actorType: AuditActorTypeSchema,
+	actorType: AuditActorTypeOutputSchema,
 	action: z.string(),
 	resourceType: z.string(),
 	resourceId: z.string().nullable(),

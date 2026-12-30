@@ -1,4 +1,4 @@
-import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
+import { AuditActorTypeSchema } from "@tedix/api-contract/schemas/audit";
 import type { searchAuditEvents } from "@tedix/db/queries/audit/search";
 
 export type AuditEventRow = Awaited<
@@ -7,6 +7,7 @@ export type AuditEventRow = Awaited<
 
 /** The audit event as the API returns and exports it. */
 export function toAuditEventOutput(e: AuditEventRow) {
+	const actorType = AuditActorTypeSchema.safeParse(e.actorType);
 	let metadata = e.metadata;
 	if (
 		e.action === "approval.executed" ||
@@ -35,10 +36,7 @@ export function toAuditEventOutput(e: AuditEventRow) {
 		id: e.id,
 		organizationId: e.organizationId,
 		actorId: e.actorId,
-		// `external_agent` is in the contract's output enum and rows now carry
-		// it — every OS write through the MCP gateway is one. The cast must name
-		// every value this reader actually returns.
-		actorType: e.actorType as AuditActorType,
+		actorType: actorType.success ? actorType.data : ("unknown" as const),
 		action: e.action,
 		resourceType: e.resourceType,
 		resourceId: e.resourceId,

@@ -10,6 +10,7 @@ import {
 	interactionJsonType,
 } from "./interaction-store";
 import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
+import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
@@ -62,6 +63,7 @@ function clearedInteractionStatements(
 	fence: string,
 ) {
 	const auditEvents = auditWriteTable(db);
+	const actorType = "system" satisfies AuditActorType;
 	const receipt = and(
 		eq(workInteractions.orgId, row.orgId),
 		eq(workInteractions.id, row.id),
@@ -74,7 +76,7 @@ function clearedInteractionStatements(
 					id: sql<string>`${crypto.randomUUID()}`.as("id"),
 					organizationId: sql<string>`${row.orgId}`.as("organizationId"),
 					actorId: sql<string>`'tedix'`.as("actorId"),
-					actorType: sql<string>`'system'`.as("actorType"),
+					actorType: sql<AuditActorType>`${actorType}`.as("actorType"),
 					action: sql<string>`'work.interaction.condition_cleared'`.as(
 						"action",
 					),

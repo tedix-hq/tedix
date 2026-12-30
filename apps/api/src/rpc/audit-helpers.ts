@@ -95,7 +95,7 @@ export function auditActor(context: {
 	browserAgentSeat?: BrowserAgentSeat;
 }): {
 	actorId: string;
-	actorType: AuditActorType;
+	actorType: Exclude<AuditActorType, "system">;
 	platformAdmin: boolean;
 	actorMetadata: Record<string, unknown>;
 } {

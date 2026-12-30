@@ -1,4 +1,3 @@
-import { AuditActorTypeSchema } from "@tedix/api-contract/schemas/audit";
 import { MCP_TELEMETRY_ACTIONS } from "@tedix/db/utils/audit-telemetry";
 import type { AuditEventRow } from "../lib/audit-event-output";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -66,6 +65,7 @@ function collectBatchLine(
 			event?.event !== "mcp.telemetry" ||
 			event.organizationId !== filters.organizationId ||
 			typeof event.id !== "string" ||
+			typeof event.actorType !== "string" ||
 			typeof event.action !== "string" ||
 			!MCP_TELEMETRY_ACTIONS.has(event.action) ||
 			typeof event.resourceType !== "string" ||
@@ -74,8 +74,6 @@ function collectBatchLine(
 			!/^[a-f0-9]{16}$/.test(event.actorHash)
 		)
 			continue;
-		const actorType = AuditActorTypeSchema.safeParse(event.actorType);
-		if (!actorType.success) continue;
 		const timestampMs = Date.parse(event.occurredAt);
 		const resourceId =
 			event.resourceType === "mcp_tool" && typeof event.toolName === "string"
@@ -109,7 +107,7 @@ function collectBatchLine(
 			id: event.id,
 			organizationId: filters.organizationId,
 			actorId: archivedActorId,
-			actorType: actorType.data,
+			actorType: event.actorType,
 			action: event.action,
 			resourceType: event.resourceType,
 			resourceId,
