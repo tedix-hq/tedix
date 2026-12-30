@@ -476,6 +476,10 @@ func identity(_ request: Request, _ label: inout String?) -> String {
 func wake(_ pid: Int32, _ frame: CGRect?) {
     let root = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(root, 0.1)
+    // Chrome activates native accessibility when the application role is read.
+    // Request it during observation, before checking the actual focused field.
+    var role: CFTypeRef?
+    AXUIElementCopyAttributeValue(root, kAXRoleAttribute as CFString, &role)
     AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     guard let frame = frame else { return }
     var hit: AXUIElement?
