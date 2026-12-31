@@ -1,8 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+} from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { workHomeSearch, workHref } from "@/lib/work-home-search";
+import {
+	workHomeSearch,
+	workHref,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
 import { insightWindow } from "@/lib/work-insight-window";
 import { WorkInsights } from "./work-insights";
 
@@ -156,4 +166,24 @@ it("never silently substitutes a day for a missing or stale last visit", () => {
 	expect(insightWindow(search, now, now - 60000)?.from).toBe(
 		"2026-12-25T05:29:00.000Z",
 	);
+});
+
+it("keeps an unknown tab in a Work link from reaching the page", () => {
+	const root = createRootRoute();
+	const work = createRoute({
+		getParentRoute: () => root,
+		path: "/work",
+		validateSearch: workHomeSearch,
+	});
+	const router = createRouter({
+		routeTree: root.addChildren([work]),
+		history: createMemoryHistory(),
+	});
+	const tab = (value: string) =>
+		(
+			router.matchRoutes("/work", { tab: value }).at(-1)
+				?.search as WorkHomeSearch
+		).tab;
+	expect(tab("accepted")).toBeUndefined();
+	expect(tab("in-progress")).toBe("in-progress");
 });

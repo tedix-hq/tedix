@@ -123,7 +123,11 @@ function shortText(value: unknown): string | undefined {
 		: undefined;
 }
 
-/** Every Work URL parameter, validated; anything else is dropped. */
+/**
+ * Every Work URL parameter, validated. A rejected one is returned as undefined,
+ * not left out: the router lays this result over the raw URL values, so a
+ * missing key would let the unknown value through to the page.
+ */
 export function workHomeSearch(
 	search: Record<string, unknown>,
 ): WorkHomeSearch {
@@ -182,9 +186,7 @@ export function workHomeSearch(
 				? search.owner
 				: undefined,
 	};
-	return Object.fromEntries(
-		Object.entries(values).filter(([, value]) => value !== undefined),
-	) as WorkHomeSearch;
+	return values;
 }
 
 export function workGroupScopeFilters(group: WorkHomeSearch["group"]): {
