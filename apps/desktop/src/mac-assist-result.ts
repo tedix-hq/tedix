@@ -9,6 +9,19 @@ export const screenRequestTimedOut =
 export const firstStepTimedOut =
 	"Screen analysis timed out. Check the screen before retrying.";
 
+export const localPlanFailure = {
+	localTimeout:
+		"The local model didn’t finish screen analysis within 60 seconds. Check that the model is loaded and try again.",
+	localConnection:
+		"The connection to the local model failed. Check that the server is running.",
+	localHttpError:
+		"The local server returned an error. Check the loaded model and server log.",
+	localEmpty:
+		"The local model returned no text. Check that the model supports images and structured output.",
+	localMalformed:
+		"The local model returned an unreadable response. Check that it supports structured output.",
+} as const;
+
 export function turnResult(
 	result: string,
 	stopped: boolean,
@@ -18,6 +31,11 @@ export function turnResult(
 	if (result === approvalDeclined) return "declined";
 	if (stopped) return "stopped";
 	if (interrupted) return "interrupted";
+	if (result === localPlanFailure.localTimeout) return "localTimeout";
+	if (result === localPlanFailure.localConnection) return "localConnection";
+	if (result === localPlanFailure.localHttpError) return "localHttpError";
+	if (result === localPlanFailure.localEmpty) return "localEmpty";
+	if (result === localPlanFailure.localMalformed) return "localMalformed";
 	if (result === frameTimedOut) return "frameTimeout";
 	if (result === screenRequestTimedOut) return "requestTimeout";
 	if (result === firstStepTimedOut) return "firstStepTimeout";

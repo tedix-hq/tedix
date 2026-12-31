@@ -14,6 +14,12 @@ type Stage = (typeof stages)[number];
 const results = [
 	"reportedDone",
 	"wrongWindow",
+	"localTimeout",
+	"localConnection",
+	"localHttpError",
+	"localEmpty",
+	"localMalformed",
+
 	"stopped",
 	"interrupted",
 	"reviewExpired",

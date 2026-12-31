@@ -1,3 +1,4 @@
+import { localPlanFailure } from "./mac-assist-result";
 import {
 	actions,
 	followUpActions,
@@ -860,7 +861,7 @@ export function screenPlanner(
 				else steps.push({ step, count: 1 });
 			}
 		}
-		let json: string | undefined;
+		let localStep;
 		let reply: { step: unknown; then: Promise<unknown[]> } | undefined;
 		if ("cloud" in backend) {
 			reply = await backend.cloud(context, signal);
@@ -980,27 +981,60 @@ export function screenPlanner(
 					},
 				},
 			};
-			const answer = await fetch(
-				`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
-				{
-					method: "POST",
-					redirect: "error",
-					headers: { "Content-Type": "application/json" },
-					signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
-					body: JSON.stringify(ollama ? ollamaChatRequest(request) : request),
-				},
-			);
-			const response = ollama
-				? await ollamaChatResponse(answer, false)
-				: answer;
-			if (!response.ok)
-				throw Error("Screen analysis failed (" + response.status + ")");
-			const result = (await response.json()) as {
-				choices?: { message: { content: string } }[];
-			};
-			json = result.choices?.[0]?.message.content;
+			const deadline = AbortSignal.timeout(60_000);
+			const operation = AbortSignal.any([signal, deadline]);
+			try {
+				const answer = await fetch(
+					`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
+					{
+						method: "POST",
+						redirect: "error",
+						headers: { "Content-Type": "application/json" },
+						signal: operation,
+						body: JSON.stringify(ollama ? ollamaChatRequest(request) : request),
+					},
+				);
+
+				operation.throwIfAborted();
+				if (!answer.ok) {
+					void answer.body?.cancel().catch(() => {});
+					return { message: localPlanFailure.localHttpError };
+				}
+				const response = ollama
+					? await ollamaChatResponse(answer, false)
+					: answer;
+				const result = (await response.json()) as {
+					choices?: { message?: { content?: unknown } }[];
+				};
+				operation.throwIfAborted();
+				const message = result?.choices?.[0]?.message;
+				const content = message?.content;
+				if (
+					message &&
+					(content == null || (typeof content === "string" && !content.trim()))
+				)
+					return { message: localPlanFailure.localEmpty };
+				if (typeof content !== "string")
+					return { message: localPlanFailure.localMalformed };
+				localStep = JSON.parse(content);
+				if (
+					!localStep ||
+					typeof localStep !== "object" ||
+					Array.isArray(localStep)
+				)
+					return { message: localPlanFailure.localMalformed };
+			} catch (error) {
+				signal.throwIfAborted();
+				if (deadline.aborted) return { message: localPlanFailure.localTimeout };
+				return {
+					message:
+						error instanceof SyntaxError
+							? localPlanFailure.localMalformed
+							: localPlanFailure.localConnection,
+				};
+			}
 		}
-		const step = reply ? reply.step : json && JSON.parse(json);
+		const step = reply ? reply.step : localStep;
 		if (!step || typeof step !== "object") throw Error("No next action");
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.

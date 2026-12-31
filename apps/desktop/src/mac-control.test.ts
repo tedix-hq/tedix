@@ -1,3 +1,5 @@
+import { turnResult } from "./mac-assist-result";
+import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
 import { macCloud, type MacAccount } from "./mac-cloud";
 import {
@@ -682,6 +684,81 @@ test("Cmd+N after Allow once goes back to the reviewed Notes window, never to Te
 		result: "changed",
 		activated: 1,
 	});
+});
+
+test("local vision distinguishes a stalled body, Stop and empty or broken replies without leaking content", async () => {
+	const plan = screenPlanner({
+		local: { provider: "lmstudio", port: 1234, model: "fixture" },
+	});
+	const input = {
+		task: "private fixture",
+		history: [],
+		width: 800,
+		height: 600,
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const stop = new AbortController();
+	let deadline = new AbortController();
+	const clock = spyOn(AbortSignal, "timeout").mockImplementation(
+		() => deadline.signal,
+	);
+	let respond: () => Response = () =>
+		Response.json({ choices: [{ message: { content: "", tool_calls: [] } }] });
+	const server = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(async () => respond(), { preconnect: fetch.preconnect }),
+	);
+	async function check(expected: string) {
+		const result = await plan(input, stop.signal);
+		expect(result.action).toBeUndefined();
+		expect(result.message).not.toContain("private");
+		const report = safeMacTurnTiming({
+			result: turnResult(result.message ?? "", false, false),
+			totalMs: 1,
+			samples: [],
+		});
+		expect(report?.result).toBe(expected);
+	}
+	try {
+		await check("localEmpty");
+		const [url, options] = server.mock.calls[0]!;
+		expect(url).toBe("http://127.0.0.1:1234/v1/chat/completions");
+		const body = JSON.parse(String(options?.body));
+		expect(body.messages[1].content[1].image_url.url).toBe(input.frame);
+		expect(body.response_format.json_schema.schema.required).toContain(
+			"action",
+		);
+		respond = () =>
+			Response.json({
+				choices: [{ message: { content: "private invalid JSON" } }],
+			});
+		await check("localMalformed");
+		respond = () => new Response("private error", { status: 503 });
+		await check("localHttpError");
+		respond = () => {
+			throw new TypeError("private network failure");
+		};
+		await check("localConnection");
+		respond = () => {
+			const response = new Response();
+			response.json = async () => {
+				deadline.abort();
+				throw new TypeError("body interrupted");
+			};
+			return response;
+		};
+		await check("localTimeout");
+		expect(clock).toHaveBeenCalledWith(60000);
+		deadline = new AbortController();
+		respond = () => {
+			stop.abort(new Error("stopped"));
+			deadline.abort();
+			throw new Error("private");
+		};
+		await expect(plan(input, stop.signal)).rejects.toThrow("stopped");
+	} finally {
+		server.mockRestore();
+		clock.mockRestore();
+	}
 });
 
 test("local planning asks for a fresh frame after an unsupported completion", async () => {
