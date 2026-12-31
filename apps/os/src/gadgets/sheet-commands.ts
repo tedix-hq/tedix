@@ -527,6 +527,9 @@ export function createSheetCommands(ctx: CommandsContext) {
 	const pivotColumn = q<HTMLSelectElement>("#pivot-column");
 	const pivotValue = q<HTMLSelectElement>("#pivot-value");
 	const pivotAggregate = q<HTMLSelectElement>("#pivot-aggregate");
+	const pivotCombineCurrencies = q<HTMLInputElement>(
+		"#pivot-combine-currencies",
+	);
 	const pivotError = q("#pivot-error");
 	pivotButton.setAttribute("aria-haspopup", "dialog");
 	q("#pivot-cancel").onclick = () => pivotDialog.close();
@@ -549,6 +552,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 		pivotHeaders.disabled = selected.rowStart === selected.rowEnd;
 		pivotHeaders.checked = !pivotHeaders.disabled;
 		pivotAggregate.value = "sum";
+		pivotCombineCurrencies.checked = false;
 		pivotError.hidden = true;
 		const fillFields = (preserve: boolean) => {
 			const fields = osWorkbookPivotFields(
@@ -604,6 +608,9 @@ export function createSheetCommands(ctx: CommandsContext) {
 				aggregate: pivotAggregate.value as OsWorkbookPivot["aggregate"],
 				showRowTotals: true,
 				showColumnTotals: true,
+				...(pivotCombineCurrencies.checked && {
+					allowMixedCurrencyTotals: true,
+				}),
 				filterField: "",
 				filterValues: [],
 			};

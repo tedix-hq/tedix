@@ -338,6 +338,7 @@ export async function mountSheetClient(
 			<option value="min">Minimum</option>
 			<option value="max">Maximum</option>
 		</select></label>
+		<label><input id="pivot-combine-currencies" type="checkbox"> Combine currencies in totals (no conversion)</label>
 		<p id="pivot-error" role="alert" hidden></p>
 		<footer><button type="button" id="pivot-cancel">Cancel</button><button type="submit">Create pivot</button></footer>
 	</form>

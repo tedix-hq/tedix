@@ -197,6 +197,21 @@ function aggregateValue(
 	}
 }
 
+const currencyCodes = new Set(Intl.supportedValuesOf("currency"));
+
+function hasMixedCurrencies(label: string, keys: Set<string>): boolean {
+	if (keys.size < 2) return false;
+	const namedCurrencyField = /\bcurrenc(?:y|ies)\b/i.test(label);
+	const currencies = new Set<string>();
+	for (const key of keys) {
+		if (key === "(Blank)") continue;
+		const currency = key.trim();
+		if (!namedCurrencyField && !currencyCodes.has(currency)) return false;
+		if (currency) currencies.add(currency.toUpperCase());
+	}
+	return currencies.size > 1;
+}
+
 export function buildOsWorkbookPivotRows(
 	workbook: OsWorkbook,
 	pivot: OsWorkbookPivot,
@@ -270,6 +285,17 @@ export function buildOsWorkbookPivotRows(
 			addAggregate(grandTotal, row[valueField.column], pivot.aggregate);
 		}
 	}
+	const keepCurrenciesSeparate =
+		pivot.aggregate !== "count" && !pivot.allowMixedCurrencyTotals;
+	const mixedColumnCurrencies =
+		keepCurrenciesSeparate &&
+		!!columnField &&
+		hasMixedCurrencies(columnField.label, columnKeys);
+	const mixedRowCurrencies =
+		keepCurrenciesSeparate && hasMixedCurrencies(rowField.label, rowKeys);
+	const showRowTotals =
+		!!columnField && pivot.showRowTotals && !mixedColumnCurrencies;
+	const showColumnTotals = pivot.showColumnTotals && !mixedRowCurrencies;
 	const sortedRows = [...rowKeys].sort((a, b) =>
 		a.localeCompare(b, undefined, { numeric: true }),
 	);
@@ -281,9 +307,9 @@ export function buildOsWorkbookPivotRows(
 	const columns = [
 		rowField.label,
 		...sortedColumns,
-		...(columnField && pivot.showRowTotals ? ["Grand Total"] : []),
+		...(showRowTotals ? ["Grand Total"] : []),
 	];
-	const outputRows = sortedRows.length + Number(pivot.showColumnTotals);
+	const outputRows = sortedRows.length + Number(showColumnTotals);
 	if (
 		columns.length > OS_SHEET_MAX_COLUMNS ||
 		outputRows > OS_SHEET_MAX_ROWS ||
@@ -303,15 +329,15 @@ export function buildOsWorkbookPivotRows(
 					),
 				),
 			);
-		if (columnField && pivot.showRowTotals)
+		if (showRowTotals)
 			rowCells.push(
 				pivotCell(aggregateValue(rowTotals.get(rowKey), pivot.aggregate)),
 			);
 		return rowCells;
 	});
-	if (pivot.showColumnTotals) {
+	if (showColumnTotals) {
 		const totals = [
-			pivotCell("Grand Total"),
+			pivotCell(mixedColumnCurrencies ? "Total by currency" : "Grand Total"),
 			...sortedColumns.map((columnKey) =>
 				pivotCell(
 					aggregateValue(
@@ -321,7 +347,7 @@ export function buildOsWorkbookPivotRows(
 				),
 			),
 		];
-		if (columnField && pivot.showRowTotals)
+		if (showRowTotals)
 			totals.push(pivotCell(aggregateValue(grandTotal, pivot.aggregate)));
 		rows.push(totals);
 	}

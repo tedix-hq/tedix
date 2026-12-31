@@ -8,6 +8,11 @@ const expenses = [
 	["Travel", "Ada", 3],
 	["Travel", "Ben", 4],
 ] as const;
+const invoices = [
+	["Aster", "EUR", 275.65],
+	["Aster", "USD", 200.5],
+	["Birch", "EUR", 100],
+] as const;
 const tabs = await startEditorTabs({
 	kind: "sheet",
 	ready: "#formula:enabled",
@@ -15,12 +20,30 @@ const tabs = await startEditorTabs({
 		kind: "sheet",
 		columns: [..."ABCDEFGHIJKL"],
 		rows: [
-			["ID", "Date", "Category", "Person", "Amount", "Notes"],
+			[
+				"ID",
+				"Date",
+				"Category",
+				"Person",
+				"Amount",
+				"Notes",
+				"Customer",
+				"Currency",
+				"Balance",
+			],
 			...Array.from({ length: 500 }, (_, index) => {
 				const [category, person, amount] = expenses[index % expenses.length]!;
 				// The last two Ada travel expenses leave a noisy Travel row total.
 				const cost = index === 490 ? 3.1 : index === 494 ? 3.2 : amount;
-				return [index + 1, "2026-12-01", category, person, cost];
+				return [
+					index + 1,
+					"2026-12-01",
+					category,
+					person,
+					cost,
+					null,
+					...(invoices[index] ?? []),
+				];
 			}),
 		],
 	},
@@ -135,8 +158,86 @@ try {
 	await formula.fill("11");
 	await formula.press("Enter");
 	await refreshed;
+
+	const combine = dialog.getByRole("checkbox", {
+		name: "Combine currencies in totals (no conversion)",
+	});
+	const openInvoicePivot = async () => {
+		await frame.getByRole("tab", { name: "Sheet1" }).click();
+		await selectRange("G1:I4");
+		await openPivot();
+		await row.selectOption({ label: "Customer · G" });
+		await column.selectOption({ label: "Currency · H" });
+		await value.selectOption({ label: "Balance · I" });
+		assert.equal(await combine.isChecked(), false);
+	};
+	let previousBalance = 200.5;
+	for (const [width, name, balanceAfterPayment] of [
+		[1024, "Pivot 3", 150.5],
+		[375, "Pivot 4", 125.5],
+	] as const) {
+		await page.setViewportSize({ width, height: 800 });
+		await openInvoicePivot();
+		const created = waitForPivot(name);
+		await create();
+		await created;
+		saved = await savedSheet();
+		assert.deepEqual(saved.columns, ["Customer", "EUR", "USD"]);
+		assert.deepEqual(saved.rows, [
+			["Aster", 275.65, previousBalance],
+			["Birch", 100, 0],
+			["Total by currency", 375.65, previousBalance],
+		]);
+
+		await frame.getByRole("tab", { name: "Sheet1" }).click();
+		await selectRange("I3");
+		const updated = tabs.waitForSave(
+			page,
+			(content) =>
+				(content as SheetContent).workbook?.sheets.find(
+					(sheet) => sheet.name === name,
+				)?.rows[2]?.[2]?.value === balanceAfterPayment,
+		);
+		await formula.fill(String(balanceAfterPayment));
+		await formula.press("Enter");
+		await updated;
+		await frame.getByRole("tab", { name, exact: true }).click();
+		const sheet = (await savedSheet()).workbook?.sheets.find(
+			(sheet) => sheet.name === name,
+		);
+		assert.deepEqual(
+			sheet?.columns.map(({ label }) => label),
+			["Customer", "EUR", "USD"],
+		);
+		assert.deepEqual(
+			sheet?.rows.map((row) => row.map((cell) => cell?.value)),
+			[
+				["Aster", 275.65, balanceAfterPayment],
+				["Birch", 100, 0],
+				["Total by currency", 375.65, balanceAfterPayment],
+			],
+		);
+		await frame
+			.getByRole("gridcell", { name: /^C3:/ })
+			.filter({ hasText: String(balanceAfterPayment) })
+			.waitFor();
+		previousBalance = balanceAfterPayment;
+	}
+
+	await openInvoicePivot();
+	await combine.check();
+	const combined = waitForPivot("Pivot 5");
+	await create();
+	await combined;
+	saved = await savedSheet();
+	assert.deepEqual(saved.columns, ["Customer", "EUR", "USD", "Grand Total"]);
+	assert.deepEqual(saved.rows, [
+		["Aster", 275.65, 125.5, 401.15],
+		["Birch", 100, 0, 100],
+		["Grand Total", 375.65, 125.5, 501.15],
+	]);
 	console.log(
-		"PASS Sheet pivot: selected fields, optional columns, Sum and Count, header selection, and refresh after a source edit",
+		"PASS Sheet pivot: same-unit totals, currency subtotals and payment updates at 1024 px and 375 px, and explicit cross-currency totals",
 	);
 } finally {
 	await tabs.stop();

@@ -207,6 +207,10 @@ export const OsWorkbookPivotSchema = z.object({
 	aggregate: z.enum(["sum", "count", "average", "min", "max"]).default("sum"),
 	showRowTotals: z.boolean().default(true),
 	showColumnTotals: z.boolean().default(true),
+	allowMixedCurrencyTotals: z
+		.literal(true)
+		.optional()
+		.describe("Allow totals across currencies without converting amounts"),
 	filterField: z.string().max(200).default(""),
 	filterValues: z.array(z.string().max(200)).max(500).default([]),
 });
