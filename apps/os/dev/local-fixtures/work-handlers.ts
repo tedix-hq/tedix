@@ -2,7 +2,7 @@
  * Local fixture handlers: Work item, interaction and attention procedures.
  */
 
-import type * as z from "zod";
+import * as z from "zod";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
@@ -95,6 +95,7 @@ const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 /** Tasks given a project in this local session, by Work Item id. */
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
+const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
 
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
@@ -117,6 +118,11 @@ export function createLocalTask(
 		: undefined;
 	const saved = key && LOCAL_TASK_SENDS.get(key);
 	if (saved) return saved;
+	if (
+		task.dueDate !== undefined &&
+		!localDueDate.safeParse(task.dueDate).success
+	)
+		throw new RpcError("BAD_REQUEST", "Enter a valid due date");
 
 	const id = crypto.randomUUID();
 	const item: WorkItem = {
@@ -704,14 +710,29 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			id: string;
 			projectId?: string;
 			executorReference?: { type: string; id: string };
+			expectedWorkItemVersion?: number;
 		} & Parameters<typeof changeLocalRepeat>[0],
 	) => {
+		if (input.dueDate != null && !localDueDate.safeParse(input.dueDate).success)
+			throw new RpcError("BAD_REQUEST", "Enter a valid due date");
 		const repeating = changeLocalRepeat(input);
 		if (repeating) return repeating;
 		const item = WORK_ITEMS.find((row) => row.id === input.id);
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
 		if (input.projectId && !PROJECTS.some((row) => row.id === input.projectId))
 			throw new RpcError("NOT_FOUND", "Project not found");
+		if (input.dueDate !== undefined) {
+			if (
+				input.expectedWorkItemVersion !== undefined &&
+				input.expectedWorkItemVersion !== item.version
+			)
+				throw new RpcError(
+					"CONFLICT",
+					"The task changed before the due date could be saved",
+				);
+			item.dueDate = input.dueDate;
+			item.version += 1;
+		}
 		if (input.executorReference)
 			LOCAL_EXECUTORS.set(item.id, input.executorReference);
 		if (input.accountableOwnerType && input.accountableOwnerId) {

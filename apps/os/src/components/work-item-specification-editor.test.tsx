@@ -281,3 +281,16 @@ it("clears the saved due date without writing the schedule or hard deadline", as
 	});
 	expect(view.host.textContent).toContain("No due date");
 });
+
+it("shows a save error if the response still has the old due date", async () => {
+	const value = { ...item, dueDate: "2027-01-16" };
+	const view = await mount(value);
+	const clear = view.host.querySelector<HTMLButtonElement>(
+		'[aria-label="Clear Due date"]',
+	)!;
+	await act(async () => clear.click());
+	updateSpecification.mockResolvedValueOnce(value);
+	await submit(view.host);
+	expect(view.host.textContent).toContain("The due date could not be saved.");
+	expect(view.host.textContent).not.toContain("Task details saved.");
+});

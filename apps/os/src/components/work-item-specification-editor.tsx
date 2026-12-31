@@ -81,6 +81,8 @@ export function WorkItemSpecificationEditor({
 		!!item.acceptanceContract;
 	const save = useMutation({
 		mutationFn: async () => {
+			const requestedDueDate =
+				dueDate === undefined ? undefined : dueDate || null;
 			const updated = await osApi.workItems.updateSpecification({
 				id: item.id,
 				title: title.trim(),
@@ -96,13 +98,21 @@ export function WorkItemSpecificationEditor({
 						? { doneLooksLike: title.trim() }
 						: {}),
 				priority,
-				...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
+				...(requestedDueDate !== undefined
+					? { dueDate: requestedDueDate }
+					: {}),
 				...(start !== undefined
 					? { startAt: start ? `${start}T00:00:00.000Z` : null }
 					: {}),
 				...(chosen !== undefined ? { planning: { repeats: chosen } } : {}),
 				expectedWorkItemVersion: baseVersion,
 			});
+			if (
+				requestedDueDate !== undefined &&
+				requestedDueDate !==
+					(updated.dueDate === null ? null : workCalendarDay(updated.dueDate))
+			)
+				throw new Error("The due date could not be saved. Try again.");
 			const agentUsesEarlierText =
 				tediRunActive &&
 				(updated.title !== item.title ||

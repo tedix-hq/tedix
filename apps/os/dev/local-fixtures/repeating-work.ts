@@ -156,7 +156,7 @@ export function changeLocalRepeat(input: {
 	id: string;
 	accountableOwnerType?: "user" | "tedi";
 	accountableOwnerId?: string;
-	dueDate?: string;
+	dueDate?: string | null;
 	planning?: { repeats?: TaskRepeat | null; repeatsPaused?: true | null };
 }): WorkItem | undefined {
 	const item = find(input.id);

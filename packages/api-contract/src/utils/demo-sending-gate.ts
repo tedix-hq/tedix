@@ -87,8 +87,17 @@ export function demoSendingBlock(
 	}
 	if (leaf === "respond" || leaf === "create") {
 		const body = object(input);
+		// A standalone, non-repeating Work proposal can have a due date
+		// without committing anyone to start it or sending a notice.
+		const proposedTask =
+			parts.join("/") === "workItems/create" &&
+			body.repeats == null &&
+			body.startAt == null &&
+			body.parentWorkItemId == null &&
+			body.factoryCycle == null &&
+			body.factoryCard == null;
 		if (
-			hasScheduleDate(body) ||
+			hasScheduleDate(proposedTask ? { ...body, dueDate: undefined } : body) ||
 			(leaf === "respond" && hasScheduleDate(object(body.metadata)))
 		)
 			return block("schedule");
