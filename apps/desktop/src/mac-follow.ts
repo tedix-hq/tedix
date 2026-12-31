@@ -239,6 +239,8 @@ export interface Follow {
 	place(ahead?: number): Place | undefined;
 	/** Where it is at the last picture and how it moves on, if known. */
 	course(): Course | undefined;
+	/** Our own windows are in these areas of later pictures from now on. */
+	cover(ours: Area[]): void;
 }
 
 /** The points of a picture that these areas cover, in thousandths. */
@@ -276,18 +278,20 @@ export function follow(
 	ours: Area[] = [],
 ): Follow | undefined {
 	const { width, height } = picture;
-	const masked = covering(ours, width, height);
+	let masked = covering(ours, width, height);
 	/** The first picture shows through where ours would be in the way. */
-	const uncovered = (now: Glance): Glance =>
-		masked
+	const uncovered = (now: Glance): Glance => {
+		const hidden = masked;
+		return hidden
 			? {
 					width,
 					height,
 					light: now.light.map((shade, i) =>
-						masked[i] ? picture.light[i]! : shade,
+						hidden[i] ? picture.light[i]! : shade,
 					),
 				}
 			: now;
+	};
 	let spot: Spot = {
 		x: (place.x * width) / 1000,
 		y: (place.y * height) / 1000,
@@ -567,6 +571,9 @@ export function follow(
 				push: here.push && scaled(here.push),
 				turn: here.turn,
 			};
+		},
+		cover(ours) {
+			masked = covering(ours, width, height);
 		},
 		place(ahead = 0) {
 			const here = this.course();

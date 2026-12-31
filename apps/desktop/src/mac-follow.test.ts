@@ -469,3 +469,38 @@ test("among look-alike keys it follows the right one or says it is lost", () => 
 		expect(followed).toBeGreaterThanOrEqual(18);
 	}
 });
+
+test("a callout that goes along with it is not taken for the screen", () => {
+	// The callout sits right of the cup, in each picture where it was moved to.
+	const scene = (x: number, callout: number) => {
+		const picture = table([{ x, y: 140 }]);
+		for (let y = 135; y < 146; y++)
+			picture.light.fill(255, y * 480 + callout + 6, y * 480 + callout + 70);
+		return picture;
+	};
+	const ours = (x: number) => ({
+		x: ((x + 6) * 1000) / 480,
+		y: (135 * 1000) / 270,
+		width: (64 * 1000) / 480,
+		height: (11 * 1000) / 270,
+	});
+	const run = (covers: boolean) => {
+		const cup = follow(table([{ x: 100, y: 140 }]), place(100, 140), 0, [
+			ours(100),
+		])!;
+		let callout = 100;
+		for (let i = 1; i <= 30; i++) {
+			const x = 100 + Math.min(i, 20) * 5;
+			cup.next(scene(x, callout), i * 33);
+			const found = cup.place();
+			if (!found) continue;
+			const next = Math.round((found.x * 480) / 1000);
+			if (covers) cup.cover([ours(callout), ours(next)]);
+			callout = next;
+		}
+		const found = cup.place();
+		return found && Math.round((found.x * 480) / 1000);
+	};
+	expect(run(true)).toBe(200);
+	expect(run(false)).not.toBe(200);
+});

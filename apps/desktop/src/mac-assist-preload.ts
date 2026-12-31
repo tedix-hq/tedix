@@ -32,6 +32,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		drop: (ticket: string) => ipcRenderer.invoke("mac-assist:drop", ticket),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
 		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
+		aim: (place?: object) => ipcRenderer.invoke("mac-assist:aim", place),
 		save: (config: unknown) => ipcRenderer.invoke("mac-assist:save", config),
 		windows: () => ipcRenderer.invoke("mac-assist:windows"),
 		done: () => ipcRenderer.invoke("mac-assist:done"),

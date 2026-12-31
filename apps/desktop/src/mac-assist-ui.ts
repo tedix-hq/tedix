@@ -26,6 +26,7 @@ import {
 	type Place,
 } from "./mac-picture";
 import { follow, followedPosition, type Follow } from "./mac-follow";
+import { keepPointing } from "./mac-teach";
 import {
 	macWatch,
 	waitForRegion,
@@ -48,6 +49,11 @@ declare const macVoice: {
 	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string][]>;
 	ink: (enabled: boolean) => Promise<void>;
+	/**
+	 * Moves the callout of the shown step, or removes it without a place.
+	 * Answers where Control Mac is in the picture by now.
+	 */
+	aim: (place?: Place) => Promise<Area[] | undefined>;
 	done: () => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
@@ -93,7 +99,7 @@ declare const macVoice: {
 				prepared?: boolean;
 				wrongTarget?: boolean;
 		  }
-		| { guide: string; hide: Area[] }
+		| { guide: string; hide: Area[]; place?: Place }
 		| undefined
 	>;
 	waitFocus: (taskId: string) => Promise<boolean>;
@@ -1177,6 +1183,8 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 async function execute(task: string, version: number, history: string[]) {
 	const current = () => !stopped && !muted && revision === version;
 	let moving: ReturnType<typeof motion> | undefined;
+	/** The callout of a shown step is kept on its target until the next plan. */
+	let pointing: AbortController | undefined;
 	// Include setup so a failed screen observation cannot reject the task
 	// queue and end an otherwise healthy voice session.
 	try {
@@ -1245,6 +1253,7 @@ async function execute(task: string, version: number, history: string[]) {
 				},
 				version,
 			);
+			pointing?.abort();
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
@@ -1265,6 +1274,44 @@ async function execute(task: string, version: number, history: string[]) {
 							"\nCheck in the picture whether it is done. If not, return it again with the same text.",
 					);
 				}
+				const atLeast = Math.min(1000 * 2 ** repeats, 30_000);
+				const began = performance.now();
+				const target =
+					request.place && moving.target(request.place, request.hide);
+				if (target && request.place) {
+					const watch = (pointing = new AbortController());
+					const follows = moving;
+					watch.signal.addEventListener("abort", () => follows.forget(target), {
+						once: true,
+					});
+					let ours = request.hide;
+					void keepPointing({
+						from: request.place,
+						place: () => target.place(),
+						async move(to) {
+							const now = await macVoice.aim(to);
+							if (!now || watch.signal.aborted) return;
+							// The picture can still show the callout where it was.
+							target.cover([...ours, ...now]);
+							ours = now;
+						},
+						gone() {
+							void macVoice.aim();
+							const go = nextStep;
+							// Only while this step is still waiting for the person.
+							if (!go || watch.signal.aborted) return;
+							label.textContent = "That moved out of view · Looking again";
+							history.push(
+								"What this step pointed at is no longer visible there. Check in the picture whether the step is done. If not, point at where it is now, or at what leads back to it.",
+							);
+							setTimeout(
+								() => nextStep === go && go(),
+								Math.max(0, began + atLeast - performance.now()),
+							);
+						},
+						signal: watch.signal,
+					}).catch(() => {});
+				}
 				await new Promise<void>((resolve) => {
 					const waiting = new AbortController();
 					nextStep = () => {
@@ -1280,7 +1327,7 @@ async function execute(task: string, version: number, history: string[]) {
 						glance: () => (inking ? undefined : glance(monitor)),
 						acted: () => actedAt,
 						ignore: request.hide,
-						atLeast: Math.min(1000 * 2 ** repeats, 30_000),
+						atLeast,
 						signal: waiting.signal,
 					}).then(() => nextStep === go && go());
 				});
@@ -1484,6 +1531,7 @@ async function execute(task: string, version: number, history: string[]) {
 	} finally {
 		activeFrames = undefined;
 		stopScreenWait = undefined;
+		pointing?.abort();
 		moving?.stop();
 		await macVoice.done().catch(() => {});
 	}

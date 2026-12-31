@@ -586,24 +586,45 @@ export function createMacAssist(
 			);
 		let plan: ReturnType<typeof screenPlanner> | undefined;
 		const markers: BrowserWindow[] = [];
+		/** Moves the callout of a shown step to where its target went. */
+		let aimCallout: ((place: { x: number; y: number }) => void) | undefined;
 		function clearMarkers() {
+			aimCallout = undefined;
 			for (const marker of markers.splice(0)) marker.destroy();
 		}
+		/** Returns how to move it. Places are thousandths of the display. */
 		function mark(x: number, y: number, color: string, label = "") {
-			const dot = {
-				x:
-					display.bounds.x + Math.round((x * display.bounds.width) / 1000) - 18,
-				y:
-					display.bounds.y +
-					Math.round((y * display.bounds.height) / 1000) -
-					18,
-				width: 36,
-				height: 36,
+			const at = (x: number, y: number) => {
+				const dot = {
+					x:
+						display.bounds.x +
+						Math.round((x * display.bounds.width) / 1000) -
+						18,
+					y:
+						display.bounds.y +
+						Math.round((y * display.bounds.height) / 1000) -
+						18,
+					width: 36,
+					height: 36,
+				};
+				const callout = macCallout(dot, label, area, window.getBounds());
+				return { bounds: callout?.bounds ?? dot, url: callout?.url ?? ring };
 			};
-			const callout = macCallout(dot, label, area, window.getBounds());
+			const ring =
+				"data:text/html," +
+				encodeURIComponent(
+					`<style>body{margin:0;overflow:hidden}svg{filter:drop-shadow(0 1px 1px #20133788)}
+@media(prefers-reduced-motion:no-preference){circle{transform-origin:18px 18px;animation:land 240ms ease-out}@keyframes land{from{transform:scale(.6);opacity:.3}}}</style>
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+<circle cx="18" cy="18" r="11" stroke="white" stroke-width="5"/>
+<circle cx="18" cy="18" r="11" stroke="${color}" stroke-width="2.5"/>
+<path d="M18 18 33 24 27 26 24 33Z" fill="${color}" stroke="white" stroke-linejoin="round" stroke-width="2"/>
+</svg>`,
+				);
+			let shown = at(x, y);
 			const marker = new BrowserWindow({
 				type: "panel",
-				...(callout?.bounds ?? dot),
+				...shown.bounds,
 				frame: false,
 				transparent: true,
 				show: false,
@@ -626,22 +647,33 @@ export function createMacAssist(
 			marker.once("ready-to-show", () => {
 				if (!marker.isDestroyed()) marker.showInactive();
 			});
-			void marker
-				.loadURL(
-					callout?.url ??
-						"data:text/html," +
-							encodeURIComponent(
-								`<style>body{margin:0;overflow:hidden}svg{filter:drop-shadow(0 1px 1px #20133788)}
-@media(prefers-reduced-motion:no-preference){circle{transform-origin:18px 18px;animation:land 240ms ease-out}@keyframes land{from{transform:scale(.6);opacity:.3}}}</style>
-<svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-<circle cx="18" cy="18" r="11" stroke="white" stroke-width="5"/>
-<circle cx="18" cy="18" r="11" stroke="${color}" stroke-width="2.5"/>
-<path d="M18 18 33 24 27 26 24 33Z" fill="${color}" stroke="white" stroke-linejoin="round" stroke-width="2"/>
-</svg>`,
-							),
-				)
-				.catch(() => {});
+			void marker.loadURL(shown.url).catch(() => {});
+			return (x: number, y: number) => {
+				if (marker.isDestroyed()) return;
+				const next = at(x, y);
+				marker.setBounds(next.bounds);
+				// Near an edge the callout changes sides.
+				if (next.url !== shown.url)
+					void marker.loadURL(next.url).catch(() => {});
+				shown = next;
+			};
 		}
+		// A shown step's target went elsewhere on the screen, or is gone. This
+		// only moves or removes our own callout.
+		handle("aim", (place) => {
+			if (!guiding) return;
+			const to = place as { x?: unknown; y?: unknown } | undefined;
+			if (
+				!aimCallout ||
+				typeof to?.x !== "number" ||
+				typeof to.y !== "number" ||
+				!Number.isFinite(to.x) ||
+				!Number.isFinite(to.y)
+			)
+				return clearMarkers();
+			aimCallout({ x: to.x, y: to.y });
+			return selected ? [] : ownAreas();
+		});
 
 		/** What the shared picture shows of Control Mac, and the menu bar's clock. */
 		function ownAreas(): Area[] {
@@ -1647,13 +1679,32 @@ export function createMacAssist(
 			clearMarkers();
 			if (show) {
 				guiding = true;
+				/** In the shared picture, for the page to follow it there. */
+				let place: { x: number; y: number } | undefined;
 				if (action.action !== "open_app" && !usesKeys(action)) {
-					mark(action.x, action.y, "#7951d6", action.text);
+					const move = mark(action.x, action.y, "#7951d6", action.text);
 					if (action.action === "drag") mark(action.x2, action.y2, "#e6487e");
+					else {
+						place = { x: next.action.x, y: next.action.y };
+						const from = place;
+						// A shared window is a part of the display.
+						const scale = selected
+							? {
+									x: before.rect.width / display.bounds.width,
+									y: before.rect.height / display.bounds.height,
+								}
+							: { x: 1, y: 1 };
+						aimCallout = (to) =>
+							move(
+								action.x + (to.x - from.x) * scale.x,
+								action.y + (to.y - from.y) * scale.y,
+							);
+					}
 				}
 				resize(245);
 				return {
 					hide: selected ? [] : ownAreas(),
+					place,
 					guide:
 						action.text &&
 						["click", "move", "right_click", "double_click"].includes(
