@@ -13,6 +13,8 @@ import {
 } from "@tedix/api-contract/utils/workspace-file-text";
 import { indexCurrentOutputBody } from "@tedix/db/queries/workspace-feed/output-body-search";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { localPdfReader } from "#local-pdf-reader";
+import { isCredentialFreeLocalDemo } from "../lib/organization-mcp-gateway-local-demo";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { readWorkspaceFileManifest } from "../lib/workspace-file-manifest";
 import {
@@ -30,6 +32,7 @@ function pdfConverter(
 	env: CloudflareEnv,
 	organizationId: string,
 ): PdfToMarkdown {
+	if (localPdfReader && isCredentialFreeLocalDemo(env)) return localPdfReader;
 	return async (bytes, name, signal) => {
 		try {
 			const converted = await convertDocumentToMarkdown(

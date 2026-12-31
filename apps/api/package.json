@@ -5,6 +5,9 @@
 	"description": "Cloudflare Worker for the tenant control plane: oRPC/OpenAPI API, Home conversations, D1 access, jobs, and admin endpoints.",
 	"license": "AGPL-3.0-only",
 	"type": "module",
+	"imports": {
+		"#local-pdf-reader": "./src/services/no-local-pdf-reader.ts"
+	},
 	"exports": {
 		"./rpc": "./src/rpc/routers/index.ts"
 	},
@@ -72,6 +75,7 @@
 		"jsonc-parser": "3.3.1",
 		"parse5": "8.1.1",
 		"stripe": "^23.4.0",
+		"unpdf": "3.1.1",
 		"yaml": "^2.9.1",
 		"zod": "catalog:"
 	},

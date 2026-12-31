@@ -427,6 +427,10 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		);
 	}
 	if (isApi) {
+		config.alias = {
+			...(isObject(config.alias) ? config.alias : {}),
+			"#local-pdf-reader": "./src/services/local-pdf-reader.ts",
+		};
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
 		vars.SECRETS_MASTER_KEY = localMasterKey(dirname(configPath));

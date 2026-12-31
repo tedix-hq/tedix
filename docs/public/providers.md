@@ -210,7 +210,11 @@ the list, and dictation still works when the model does not take one.
 
 ## PDF text: content sources, workspace files and Drive PDFs
 
-Reading text from a PDF, whether from a content source, a file uploaded to
+On a local copy started with `bun run-local`, PDFs uploaded to a chat or
+workspace are read on your computer. Selectable text keeps its page numbers.
+No provider key is needed to read the file; chat replies still need a model.
+
+In Tedix Cloud, reading text from a PDF, whether from a content source, a file uploaded to
 a workspace or a Google Drive PDF, uses Workers AI document conversion. With
 a **Cloudflare Workers AI** key on, the PDF is converted on your Cloudflare
 account with that key, in the order the page shows. Without one, it is
