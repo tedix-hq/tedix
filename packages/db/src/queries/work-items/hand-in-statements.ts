@@ -18,7 +18,7 @@ import {
 import {
 	WorkFactoryError,
 	getScopedWorkItem,
-	isRunStopHeld,
+	personStartHold,
 } from "./factory-state";
 import { liveReviewOpening, liveReviewReceiptOf } from "./deploy-blocks";
 import { buildHandInItemStatements } from "./hand-in-item-statements";
@@ -92,7 +92,7 @@ export async function buildHandInStatements(
 				)
 			: undefined;
 	if (
-		isRunStopHeld(item) &&
+		personStartHold(item) &&
 		(item.metadata?.shipAndVerify || item.metadata?.liveReviewSurface)
 	)
 		return { statements: [] };

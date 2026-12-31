@@ -173,6 +173,16 @@ export const proposalStartTestHooks = {
 
 const quote = (text: string) => `"${text.replace(/["\\]/g, "\\$&")}"`;
 
+/** What tells one start of a task apart from another. */
+function startKey(input: {
+	occurrence?: { day: string };
+	reopenedVersion?: number;
+}) {
+	return `${input.occurrence ? `:${input.occurrence.day}` : ""}${
+		input.reopenedVersion ? `:reopened-${input.reopenedVersion}` : ""
+	}`;
+}
+
 async function run(
 	context: BaseContext,
 	input: {
@@ -182,6 +192,7 @@ async function run(
 		responder: WorkActor;
 		acceptedVersion?: number;
 		occurrence?: { day: string; rule: string };
+		reopenedVersion?: number;
 		refusal?: string;
 	},
 ): Promise<ProposalStartReceipt> {
@@ -259,7 +270,7 @@ async function run(
 			].join("\n"),
 			tediId: tedi.id,
 			idempotencyKey: await seededUuid(
-				`work-proposal-start:${workItem.id}${occurrence ? `:${occurrence.day}` : ""}`,
+				`work-proposal-start:${workItem.id}${startKey(input)}`,
 			),
 			workItemId: workItem.id,
 		});
@@ -339,13 +350,15 @@ export async function startAcceptedProposal(
 		acceptedVersion?: number;
 		/** A repeating task starts once for each due day instead of once. */
 		occurrence?: { day: string; rule: string };
+		/** Set when a person starts a reopened task, which may have run before. */
+		reopenedVersion?: number;
 		/** Record that it cannot start, and why, instead of starting it. */
 		refusal?: string;
 	},
 ): Promise<ProposalStartReceipt> {
 	const now = () => new Date().toISOString();
 	// listTediTasksToStart and latestStartReceipts read these ids.
-	const ending = input.occurrence ? `:${input.occurrence.day}` : "";
+	const ending = startKey(input);
 	const latchId = `${input.workItemId}:proposal-start${ending}`;
 	const doneId = `${input.workItemId}:proposal-started${ending}`;
 	const workItem = await getWorkItemById(

@@ -332,6 +332,18 @@ export const LaneDispatchPlanSchema = z
 	});
 export type LaneDispatchPlan = z.infer<typeof LaneDispatchPlanSchema>;
 
+export const REOPENED_HOLD_REASON =
+	"This task was reopened. It waits until someone starts it.";
+
+/** A reopened tedi or agent task, held until a person starts it. */
+export function isReopenedHold(item: {
+	dispatchState?: string | null;
+	metadata?: Record<string, unknown> | null;
+}) {
+	const plan = item.metadata?.laneDispatch as { reason?: unknown } | null;
+	return item.dispatchState === "held" && plan?.reason === REOPENED_HOLD_REASON;
+}
+
 /**
  * The exact executor+model a dispatch plan demands of the admitting external
  * Agent-Session, read leniently from a stored `metadata.laneDispatch`

@@ -4,7 +4,7 @@ import type {
 	WorkNoticeLink,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkPersonNeed } from "@tedix/db/queries/work-items/person-needs";
-import { isRunStopHeld } from "@tedix/db/queries/work-items/factory-state";
+import { personStartHold } from "@tedix/db/queries/work-items/factory-state";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { SURFACE_NAME } from "@tedix/api-contract/utils/finished-work-reply";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -27,9 +27,9 @@ export function liveRunUpdate(
 	const place = SURFACE_NAME[surface] ?? surface;
 	if (
 		item.disposition === "cancelled" ||
-		isRunStopHeld(item) ||
+		personStartHold(item) ||
 		review?.disposition === "cancelled" ||
-		(review && isRunStopHeld(review))
+		(review && personStartHold(review))
 	)
 		return {
 			text: `Stopped ${title} before it was confirmed live. You can ask here to start it again.`,

@@ -25,7 +25,7 @@ import { updateSpecificationProcedure } from "./work-item-update-specification";
 import {
 	cancelFactoryWorkItemProcedure,
 	handInHumanTaskProcedure,
-	reopenHumanTaskProcedure,
+	reopenTaskProcedure,
 	sendBackHandInProcedure,
 } from "./work-item-review";
 import { projectsContractRouter } from "../projects";
@@ -204,7 +204,7 @@ describe("project member Work operators", () => {
 		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
 	});
-	it("reopens only an accepted human cancellation, once, without changing its review or starting a run", async () => {
+	it("reopens only an accepted cancellation, for an admin, once, without changing its review or starting a run", async () => {
 		const { context, sql, setRole } = await fixture();
 		await setRole("admin");
 		await sql.exec(
@@ -215,18 +215,14 @@ describe("project member Work operators", () => {
 			reason: "Mistake",
 		});
 		const reopen = () =>
-			call(reopenHumanTaskProcedure, context, {
+			call(reopenTaskProcedure, context, {
 				id,
 				expectedWorkItemVersion: cancelled.version,
 			});
 		await setRole("member");
 		await expect(reopen()).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await setRole("admin");
-		await sql.exec("UPDATE work_items SET executor_type='external_agent'");
-		await expect(reopen()).rejects.toThrow();
-		await sql.exec(
-			"UPDATE work_items SET executor_type='human', accepted_at=NULL",
-		);
+		await sql.exec("UPDATE work_items SET accepted_at=NULL");
 		await expect(reopen()).rejects.toThrow();
 		await sql.exec("UPDATE work_items SET accepted_at='2026-10-19'");
 		await expect(reopen()).resolves.toMatchObject({

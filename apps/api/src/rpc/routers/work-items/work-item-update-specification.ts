@@ -9,6 +9,7 @@ import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work
 import { createError, ErrorCodes } from "../../orpc";
 import { assertWorkItemAccess } from "./access-guards";
 import { assertOwnerSetLaneExecution } from "./owner-lane-policy";
+import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { personStartsTedi, startAssignedTedi } from "./proposal-start-helpers";
 import { validateSpecificationGovernance } from "./specification-governance";
 import { resolveSpecificationPurposeUpdate } from "./specification-purpose-update";
@@ -162,10 +163,16 @@ export const updateSpecificationProcedure =
 				input.stewardId === undefined
 					? laneProject?.leadTediId
 					: undefined;
+			// A person who starts a reopened task starts its tedi again.
+			const startsReopened =
+				isReopenedHold(workItem) &&
+				!workItem.handedInAt &&
+				input.laneDispatch?.state === "ready";
 			const startsTedi =
-				executorReference?.type === "tedi" &&
-				(workItem.executorType !== "tedi" ||
-					workItem.executorId !== executorReference.id) &&
+				(startsReopened ||
+					(executorReference?.type === "tedi" &&
+						(workItem.executorType !== "tedi" ||
+							workItem.executorId !== executorReference.id))) &&
 				personStartsTedi(context, actor);
 			// The person who gave the task hears when the one who does it moves it.
 			const movesOwnDates =
@@ -221,7 +228,14 @@ export const updateSpecificationProcedure =
 					budgetShareMicros: input.budgetShareMicros,
 					updatedAt: new Date().toISOString(),
 				});
-				if (startsTedi) await startAssignedTedi(context, updated, actor);
+				if (startsTedi)
+					await startAssignedTedi(
+						context,
+						updated,
+						actor,
+						undefined,
+						isReopenedHold(workItem),
+					);
 				return updated;
 			})();
 			// As on acceptance: a closed page must not strand the task unstarted.

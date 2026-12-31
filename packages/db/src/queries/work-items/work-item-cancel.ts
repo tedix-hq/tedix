@@ -1,5 +1,7 @@
 import { announceApprovalChange } from "../../core-store/work-change";
 import { creatorWithdrawalGuard } from "./creator-withdrawal";
+import { reopenedPins } from "./reopened-plan";
+import { REOPENED_HOLD_REASON } from "@tedix/api-contract/schemas/work-execution";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	workAttempts,
@@ -29,7 +31,12 @@ import {
 	refusedWorkWriteReason,
 } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 
-export async function reopenHumanTask(
+/**
+ * Back to Accepted, held. A person's task needs no more. A tedi's or agent's
+ * task also gets a reason only a person can lift, so no sweep or runner starts
+ * it; the runner pins stay and the earlier hold reason and note go.
+ */
+export async function reopenTask(
 	db: DbQueryClient,
 	item: WorkItem,
 	userId: string,
@@ -37,10 +44,21 @@ export async function reopenHumanTask(
 ) {
 	const at = new Date().toISOString();
 	const revision = crypto.randomUUID();
+	const metadata =
+		item.executorType === "human"
+			? undefined
+			: {
+					...item.metadata,
+					laneDispatch: {
+						...reopenedPins(item.metadata?.laneDispatch),
+						reason: REOPENED_HOLD_REASON,
+					},
+				};
 	const [rows] = await db.batch([
 		db
 			.update(workItems)
 			.set({
+				metadata,
 				disposition: "accepted",
 				cancelledAt: null,
 				dispatchState: "held",
@@ -54,7 +72,7 @@ export async function reopenHumanTask(
 					eq(workItems.id, item.id),
 					eq(workItems.version, expectedVersion),
 					eq(workItems.disposition, "cancelled"),
-					eq(workItems.executorType, "human"),
+					inArray(workItems.executorType, ["human", "tedi", "external_agent"]),
 					isNotNull(workItems.acceptedAt),
 				),
 			)
@@ -74,7 +92,7 @@ export async function reopenHumanTask(
 	if (!rows[0])
 		throw new WorkFactoryError(
 			"NOT_READY",
-			"Only a previously accepted, cancelled human task at the expected version can be reopened.",
+			"Only a previously accepted, cancelled task with someone to do it, at the expected version, can be reopened.",
 		);
 	return normalizeWorkItemRow(rows[0]);
 }

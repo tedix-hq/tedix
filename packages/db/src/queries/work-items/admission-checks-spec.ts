@@ -15,7 +15,7 @@ import { type LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execu
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { WorkControlError } from "./factory-validation";
-import { isRunStopHeld, RUN_STOP_HOLD_REASON } from "./factory-state";
+import { personStartHold } from "./factory-state";
 import {
 	type Eligibility,
 	type PreviewWorkAdmissionParams,
@@ -67,12 +67,13 @@ export async function checkSpecification(
 				reason: WAITING_FOR_CHILDREN_DETAIL,
 			},
 		};
-	if (isRunStopHeld(item) && !item.runningAttemptId)
+	const personHold = personStartHold(item);
+	if (personHold && !item.runningAttemptId)
 		return {
 			...empty,
 			rejection: {
 				code: "evaluation_required",
-				reason: RUN_STOP_HOLD_REASON,
+				reason: personHold,
 			},
 		};
 	const reviewWait = workReviewWaitDetail(item);

@@ -8,40 +8,54 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { offerUndo } from "@/lib/undo-toast";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { plainWorkText } from "@/lib/work-detail";
 
 type Task = Pick<WorkItem, "id" | "title" | "disposition" | "executorType"> &
 	Partial<Pick<WorkItem, "metadata">>;
 
-/** Only an accepted task that a person does can come back after a cancel. */
-const canReopen = (task: Task) =>
-	task.disposition === "accepted" && task.executorType === "human";
+/** Only an accepted task with someone to do it can come back after a cancel. */
+const comesBack = (task: Task) =>
+	task.disposition === "accepted" && Boolean(task.executorType);
 
-function wayBack(task: Task): string {
+const reopenedNotice = (task: Pick<Task, "executorType">) =>
+	task.executorType === "human"
+		? undefined
+		: "Nothing runs until someone starts it.";
+
+function wayBack(task: Task, mayReopen: boolean): string {
 	const repeats = taskRepeat(task.metadata)
 		? " It also stops repeating. To leave out only this one, skip it instead."
 		: "";
+	const after = reopenedNotice(task);
 	return `${
-		canReopen(task)
-			? "You can reopen it from its page: search for its title."
-			: "You can’t undo this. Its runs and history stay on its page: search for its title."
+		!comesBack(task)
+			? "You can’t undo this. Its runs and history stay on its page: search for its title."
+			: mayReopen
+				? `You can reopen it from its page: search for its title.${after ? ` ${after}` : ""}`
+				: "Only an organization owner or admin can reopen it."
 	}${repeats}`;
 }
 
 /** Cancelling one task, after asking: from a list row or the task's page. */
 export function useCancelTask() {
 	const client = useQueryClient();
+	const role = useOsOperationalContext().data?.authority?.role;
+	const mayReopen = role === "owner" || role === "admin";
 	const [task, setTask] = useState<Task | null>(null);
 	const [withdraw, setWithdraw] = useState(false);
 	const [open, setOpen] = useState(false);
 	const reopen = useMutation({
-		mutationFn: (cancelled: Pick<WorkItem, "id" | "version">) =>
-			osApi.workItems.reopenHumanTask({
+		mutationFn: (
+			cancelled: Pick<WorkItem, "id" | "version" | "executorType">,
+		) =>
+			osApi.workItems.reopenTask({
 				id: cancelled.id,
 				expectedWorkItemVersion: cancelled.version,
 			}),
-		onSuccess: () => {
-			toast.success("Task reopened");
+		onSuccess: (reopened) => {
+			const description = reopenedNotice(reopened);
+			toast.success("Task reopened", description ? { description } : undefined);
 			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 		onError: (error) =>
@@ -58,7 +72,11 @@ export function useCancelTask() {
 		onSuccess: async (cancelled, cancelledTask) => {
 			setOpen(false);
 			if (withdraw) toast.success("Proposal withdrawn");
-			else if (canReopen(cancelledTask) && !taskRepeat(cancelledTask.metadata))
+			else if (
+				mayReopen &&
+				comesBack(cancelledTask) &&
+				!taskRepeat(cancelledTask.metadata)
+			)
 				offerUndo("Task cancelled", () => reopen.mutate(cancelled));
 			else toast.success("Task cancelled");
 			await client.invalidateQueries({ queryKey: osQuery.workItems.key() });
@@ -80,7 +98,7 @@ export function useCancelTask() {
 					task
 						? withdraw
 							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. You can propose it again later.`
-							: `“${plainWorkText(task.title)}” stops and leaves the open list. ${wayBack(task)}`
+							: `“${plainWorkText(task.title)}” stops and leaves the open list. ${wayBack(task, mayReopen)}`
 						: ""
 				}
 				confirmLabel={withdraw ? "Withdraw proposal" : "Cancel task"}

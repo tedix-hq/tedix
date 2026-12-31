@@ -558,12 +558,12 @@ it("waits for confirmation before reopening the displayed cancelled human task",
 		await act(async () => action!.click());
 		const dialog = document.querySelector('[role="alertdialog"]')!;
 		expect(dialog.textContent).toContain("No run will start");
-		expect(mutations("workItems.reopenHumanTask")).toEqual([]);
+		expect(mutations("workItems.reopenTask")).toEqual([]);
 		const confirm = [...dialog.querySelectorAll("button")].find(
 			(el) => el.textContent === "Reopen task",
 		);
 		await act(async () => confirm!.click());
-		expect(mutations("workItems.reopenHumanTask")).toEqual([
+		expect(mutations("workItems.reopenTask")).toEqual([
 			{ id, expectedWorkItemVersion: 3 },
 		]);
 	} finally {

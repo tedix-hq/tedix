@@ -13,7 +13,7 @@ import {
 } from "@tedix/db/queries/work-items/purpose";
 import {
 	cancelWorkItem,
-	reopenHumanTask,
+	reopenTask,
 } from "@tedix/db/queries/work-items/work-item-cancel";
 import { restoreWorkItemFiling } from "@tedix/db/queries/work-items/work-item-specification";
 import {
@@ -259,12 +259,12 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 	},
 );
 
-export const reopenHumanTaskProcedure = authOs.reopenHumanTask
+export const reopenTaskProcedure = authOs.reopenTask
 	.use(
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Only an organization owner or admin can reopen a cancelled human task",
+					"Only an organization owner or admin can reopen a cancelled task",
 			},
 			"mcp:work.write",
 		),
@@ -280,10 +280,10 @@ export const reopenHumanTaskProcedure = authOs.reopenHumanTask
 		const userId = await requireOwnerAdminWorkItemAuthor(
 			context,
 			item.orgId,
-			"Reopening a human task",
+			"Reopening a task",
 		);
 		try {
-			return await reopenHumanTask(
+			return await reopenTask(
 				context.db,
 				item,
 				userId,

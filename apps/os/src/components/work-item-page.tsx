@@ -58,6 +58,8 @@ import {
 	WorkItemCompletion,
 } from "./work-item-status";
 import { useCancelTask } from "./use-cancel-task";
+import { StartReopenedTask } from "./work-start-reopened";
+import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { useWorkItemWebMcpTools } from "./work-item-webmcp-tools";
 import {
 	PageControls,
@@ -164,7 +166,7 @@ export function WorkItemPage({
 	} | null>(null);
 	const reopen = useMutation({
 		mutationFn: (task: { id: string; version: number }) =>
-			osApi.workItems.reopenHumanTask({
+			osApi.workItems.reopenTask({
 				id: task.id,
 				expectedWorkItemVersion: task.version,
 			}),
@@ -297,7 +299,11 @@ export function WorkItemPage({
 			? verdict.recommendation
 			: undefined;
 	const primaryAction =
-		workDetail.canHandIn && latestAttempts.isSuccess && !hasActiveAttempt ? (
+		mayDecide && item.disposition === "accepted" && isReopenedHold(item) ? (
+			<StartReopenedTask key={`${item.id}:${item.version}`} item={item} />
+		) : workDetail.canHandIn &&
+		  latestAttempts.isSuccess &&
+		  !hasActiveAttempt ? (
 			<WorkHumanHandIn
 				key={`${item.id}:${item.version}`}
 				id={item.id}
@@ -392,7 +398,7 @@ export function WorkItemPage({
 					{mayDecide &&
 						item.disposition === "cancelled" &&
 						item.acceptedAt &&
-						item.executorType === "human" && (
+						item.executorType && (
 							<DropdownMenuItem
 								onClick={() => {
 									reopen.reset();
@@ -520,7 +526,7 @@ export function WorkItemPage({
 					if (!open) setReopenVersion(null);
 				}}
 				title="Reopen this task?"
-				description={`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. No run will start.`}
+				description={`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. ${item.executorType === "human" ? "No run will start." : "No run will start until someone chooses Start task."}`}
 				confirmLabel="Reopen task"
 				cancelLabel="Keep cancelled"
 				pendingLabel="Reopening…"

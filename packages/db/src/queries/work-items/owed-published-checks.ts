@@ -9,6 +9,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
+import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
@@ -195,6 +196,8 @@ async function openOwedCheck(
 	checks: RunnerChecks,
 	at: string,
 ): Promise<boolean> {
+	// A Check is a run too: a reopened task asks for none until it is started.
+	if (isReopenedHold(original)) return false;
 	const items = workItems;
 	const comments = workItemComments;
 	const { orgId, reviewWorkItemId: awaitedId } = original;

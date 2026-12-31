@@ -1,3 +1,5 @@
+import { reopenedPlan } from "./reopened-plan";
+import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
@@ -35,7 +37,7 @@ import {
 } from "@tedix/db/queries/work-items/work-review-policy";
 import {
 	getScopedWorkItem,
-	isRunStopHeld,
+	personStartHold,
 	selectedStoredColumns,
 	type WorkActor,
 	WorkFactoryError,
@@ -256,7 +258,7 @@ export async function updateWorkItemSpecification(
 						: ("held" as const),
 				}
 			: undefined);
-	const stopped = isRunStopHeld(prior);
+	const stopped = personStartHold(prior);
 	if (stopped && requestedDispatch && params.actor.type !== "user")
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -266,7 +268,13 @@ export async function updateWorkItemSpecification(
 	const priorDispatch = prior.metadata?.laneDispatch as
 		| LaneDispatchPlan
 		| undefined;
+	// Starting a reopened task keeps the runner pins the reopen kept.
+	const reopenedStart =
+		isReopenedHold(prior) && requestedDispatch?.state === "ready";
 	const laneDispatch =
+		(reopenedStart
+			? reopenedPlan(priorDispatch, requestedDispatch)
+			: undefined) ??
 		requestedDispatch ??
 		(!params.runtimeAppProof &&
 		!stopped &&

@@ -124,6 +124,8 @@ export async function startAssignedTedi(
 	actor: { id: string },
 	/** Set when a repeating task may no longer be started, in words for people. */
 	refusal?: string,
+	/** The task was reopened: an earlier start of it does not count. */
+	reopened?: boolean,
 ): Promise<ProposalStartReceipt | undefined> {
 	if (
 		item.disposition !== "accepted" ||
@@ -146,6 +148,7 @@ export async function startAssignedTedi(
 	const { startAcceptedProposal } = await import("./proposal-start");
 	return startAcceptedProposal(context, {
 		refusal,
+		...(reopened ? { reopenedVersion: item.version } : {}),
 		...(repeats && day
 			? { occurrence: { day, rule: repeatText(repeats.repeat) } }
 			: {}),

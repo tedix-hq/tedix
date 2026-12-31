@@ -11,6 +11,7 @@ import {
 	WorkPlanStop,
 } from "./work-credit-stop";
 import { tediRepeat } from "@tedix/api-contract/utils/task-repeat";
+import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { chatTaskResultOutputId } from "@tedix/api-contract/schemas/work-item-detail";
 import type {
 	GetWorkItemResult,
@@ -352,7 +353,7 @@ export function WorkItemOverview({
 								dispatchFailed
 								retryItemId={readiness?.ready ? item.id : undefined}
 							/>
-						) : detail.tediStart?.failure ? (
+						) : detail.tediStart?.failure && !isReopenedHold(item) ? (
 							<Text as="p" tone="error">
 								{detail.tediStart.failure}
 							</Text>

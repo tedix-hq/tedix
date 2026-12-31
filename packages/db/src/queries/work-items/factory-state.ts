@@ -1,3 +1,7 @@
+import {
+	isReopenedHold,
+	REOPENED_HOLD_REASON,
+} from "@tedix/api-contract/schemas/work-execution";
 import { workItems } from "../../schema-pg/tables/work";
 import { and, eq, getColumns, type Table } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -15,17 +19,15 @@ export const ACTIVE_ATTEMPT_STATES = [
 export const RUN_STOP_HOLD_REASON =
 	"Someone asked to stop this run. Choose a runner to start the task again.";
 
-export function isRunStopHeld(
+/** The reason of a hold that only a person may lift: a stop or a reopen. */
+export function personStartHold(
 	item: Pick<WorkItem, "dispatchState" | "metadata">,
 ) {
-	const plan = item.metadata?.laneDispatch;
-	return (
-		item.dispatchState === "held" &&
-		plan != null &&
-		typeof plan === "object" &&
-		!Array.isArray(plan) &&
-		plan.reason === RUN_STOP_HOLD_REASON
-	);
+	if (isReopenedHold(item)) return REOPENED_HOLD_REASON;
+	const plan = item.metadata?.laneDispatch as { reason?: unknown } | null;
+	return item.dispatchState === "held" && plan?.reason === RUN_STOP_HOLD_REASON
+		? RUN_STOP_HOLD_REASON
+		: undefined;
 }
 
 export type WorkActor = {

@@ -4453,8 +4453,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:work.read",
 	},
 	"workItems/cancel": { tool: "cancel_work_item", kind: "write" },
-	"workItems/reopenHumanTask": {
-		tool: "reopen_human_task",
+	"workItems/reopenTask": {
+		tool: "reopen_task",
 		kind: "write",
 		scope: "mcp:work.write",
 	},

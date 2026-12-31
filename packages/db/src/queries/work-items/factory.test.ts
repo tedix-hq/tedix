@@ -11,7 +11,9 @@ import type { DbQueryClient } from "../../query-client";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
-import { cancelWorkItem } from "./work-item-cancel";
+import { cancelWorkItem, reopenTask } from "./work-item-cancel";
+import { releaseReasonlessPlanHolds } from "./lane-plan-hold-recovery";
+import { getScopedWorkItem } from "./factory-state";
 import { completeWorkItem } from "./work-item-complete";
 import { getGoalLoopWorkItemSnapshot } from "./work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
@@ -767,6 +769,47 @@ describe("artifact-neutral work factory", () => {
 		await expect(
 			startWorkItemAttempt(db, tediAttemptInput("work", "two", at("12:03"))),
 		).rejects.toThrow();
+	});
+
+	it("reopens an agent's task on a hold that no sweep or runner lifts", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			`UPDATE work_items SET executor_type='external_agent', executor_id='agent', dispatch_state='ready', metadata='{"laneDispatch":{"reason":"Old failure","repository":"example/repo"}}' WHERE id='work'`,
+		);
+		await cancelWorkItem(db, {
+			orgId: "org",
+			workItemId: "work",
+			actor: { type: "user", id: "owner" },
+			cancelledAt: NOW,
+		});
+		const cancelled = await getScopedWorkItem(db, "org", "work");
+		const reopened = await reopenTask(
+			db,
+			cancelled,
+			"owner",
+			cancelled.version,
+		);
+		expect(reopened).toMatchObject({
+			disposition: "accepted",
+			dispatchState: "held",
+			metadata: {
+				laneDispatch: {
+					reason: expect.stringContaining("until someone starts it"),
+					repository: "example/repo",
+				},
+			},
+		});
+		expect(
+			await releaseReasonlessPlanHolds(db, "2026-09-20T12:00:00.000Z", 10),
+		).toBe(0);
+		await expect(readinessAt(db)).resolves.toMatchObject({
+			ready: false,
+			reasons: [
+				expect.objectContaining({
+					detail: expect.stringContaining("until someone starts it"),
+				}),
+			],
+		});
 	});
 
 	it("fails readiness closed for unevaluated budget and resources", async () => {

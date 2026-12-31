@@ -125,15 +125,15 @@ export const workItemTriageProcedures = {
 		)
 		.output(WorkItemSchema),
 
-	reopenHumanTask: oc
+	reopenTask: oc
 		.route({
 			method: "POST",
-			path: "/{id}/reopen-human-task",
-			summary: "Reopen a cancelled human task",
+			path: "/{id}/reopen",
+			summary: "Reopen a cancelled task",
 			description:
-				"An organization owner or admin can return a previously accepted human task to Accepted. Its assignment, review requirements and history stay in place. No run starts.",
+				"An organization owner or admin can return a previously accepted, cancelled task of a person, tedi or agent to Accepted. Its assignment, brief, review requirements and history stay in place. No run starts: a tedi's or agent's task stays on hold until a person starts it.",
 			mcp: {
-				tool: "reopen_human_task",
+				tool: "reopen_task",
 				kind: "write",
 				scope: "mcp:work.write",
 			},
