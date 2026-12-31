@@ -86,6 +86,7 @@ function sequenceFormat(timed: boolean) {
 	const step = timed ? timedStepSchema : stepSchema;
 	const then = {
 		type: "array",
+		maxItems: FOLLOW_UPS,
 		items: {
 			anyOf: [
 				followUp(["type", "press"], [], timed),
