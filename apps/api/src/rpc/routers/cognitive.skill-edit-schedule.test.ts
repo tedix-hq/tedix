@@ -558,8 +558,13 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 			cron: "0 8 * * 1",
 			runsAt,
 			createOnly: true,
+			// Saved paused, so it can be tried once before it repeats.
+			enabled: false,
 		}),
-	).resolves.toMatchObject({ scheduleEnabled: true, runsAt });
+	).resolves.toMatchObject({ scheduleEnabled: false, runsAt });
+	expect(
+		await mocks.getSkillSchedule(h.context.db, draft.id, ORG_ID),
+	).toMatchObject({ enabled: false });
 	expect(await entry(draft.id)).toMatchObject({ tediId: OWNER, files: null });
 	const { schedules } = await client.listWorkflowSchedules({
 		skillId: draft.id,
@@ -623,6 +628,9 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 			confirmDestructive: false,
 		}),
 	).resolves.toMatchObject({ runId: "monday-run" });
+	await expect(client.resumeSchedule({ id: draft.id })).resolves.toMatchObject({
+		scheduleEnabled: true,
+	});
 	const schedule = await mocks.getSkillSchedule(h.context.db, draft.id, ORG_ID);
 	await expect(
 		admitScheduledRun(env, h.context.db, schedule, {

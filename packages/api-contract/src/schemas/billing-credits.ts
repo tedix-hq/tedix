@@ -158,6 +158,9 @@ export const BillingCreditsSchema = z.object({
 });
 export type BillingCredits = z.infer<typeof BillingCreditsSchema>;
 
+/** A representative AI turn for billing guidance before an exact request exists. */
+export const NOMINAL_TURN_CREDITS = 50;
+
 /**
  * One member's or one tedi's own monthly allowance. Readable without
  * billing access: it shows only that subject's cap, never the organization's

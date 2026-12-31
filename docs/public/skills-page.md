@@ -173,7 +173,11 @@ Each change is saved as a new version of the skill. A skill with no schedule
 shows **No schedule**: it runs only when someone starts it. To run it every
 morning, choose **Add schedule**, then pick the days and the time. The skill
 has to be turned on and have an owner first; the page says which one is
-missing. If every tedi shares the skill, choose **Choose an owner** in the same
+missing. The **Time zone** starts as your computer's; search by city to change
+it. To try a schedule before it repeats, choose **Save paused**, then **Run
+now** in **Skills > Schedules**, and resume it when the result looks right. The
+form says about how many credits a run uses, and warns when your organization
+has too few. If every tedi shares the skill, choose **Choose an owner** in the same
 tab and pick the tedi that does the runs.
 
 To stop all scheduled runs and keep the skill, open **More skill actions** and

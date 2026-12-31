@@ -21,9 +21,7 @@ import {
 } from "../../../lib/stripe-environment";
 import { type BaseContext } from "../../orpc";
 import { billingOrganization, readPendingCredits } from "./shared";
-
-/** A representative AI turn for billing guidance before an exact request exists. */
-export const NOMINAL_TURN_CREDITS = 50;
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 
 export function unblockAction(
 	reason: CreditRefusalCode | null,

@@ -201,9 +201,6 @@ export function SchedulesApp() {
 			<AddSkillScheduleDialog
 				key={skillForm}
 				open={addingSkill && canSchedule}
-				initialTimeZone={
-					osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-				}
 				close={() => setAddingSkill(false)}
 			/>
 			<NewTriggerDialog

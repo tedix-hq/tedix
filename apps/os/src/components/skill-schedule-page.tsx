@@ -363,7 +363,6 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 				key={skillForm}
 				open={adding && canDelete}
 				skill={skill}
-				initialTimeZone={timezone}
 				close={() => setAdding(false)}
 			/>
 			{editing ? (

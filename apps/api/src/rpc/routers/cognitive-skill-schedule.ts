@@ -122,7 +122,7 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 				ErrorCodes.CONFLICT,
 				"This skill already has a schedule.",
 			);
-		if (!before && (cron === undefined || input.enabled === false))
+		if (!before && cron === undefined)
 			throw createError(
 				ErrorCodes.NOT_FOUND,
 				"This skill has no schedule yet. Give a cron to add one.",
@@ -280,6 +280,9 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 					localized,
 					followInstructions,
 				);
+				// A first schedule can be saved paused, so it can be tried once.
+				if (input.enabled === false)
+					content = setFactoryScheduleEnabled(content, false);
 			}
 		} catch (error) {
 			throw createError(

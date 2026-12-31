@@ -4,6 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import {
 	type SkillReportDelivery,
@@ -36,10 +37,16 @@ import {
 	SkillSchedulePreview,
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
+import { TimeZoneSelect } from "@/components/time-zone-select";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { isLocalSession } from "@/lib/local-inference";
 import { formatScheduleTimestamp } from "@/lib/time";
+import { formatCurrencyMinorUnits } from "@/lib/format";
+import { canManageCredits } from "@/lib/credit-stop-guidance";
+import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
+import { myCreditsQueryOptions } from "@/lib/query-options/billing";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
@@ -83,17 +90,17 @@ export function skillScheduleBlocker(skill: SkillEntry) {
 export function AddSkillScheduleDialog({
 	skill,
 	open,
-	initialTimeZone,
 	close,
 }: {
 	skill?: SkillEntry;
 	open: boolean;
-	initialTimeZone: string;
 	close: () => void;
 }) {
 	const [choice, setChoice] = useState(skill ? "every" : "1");
 	const [time, setTime] = useState("09:00");
-	const [timeZone, setTimeZone] = useState(initialTimeZone);
+	const [timeZone, setTimeZone] = useState(
+		() => Intl.DateTimeFormat().resolvedOptions().timeZone,
+	);
 	const [startDate, setStartDate] = useState("");
 	const [search, setSearch] = useState("");
 	const [selectedId, setSelectedId] = useState("");
@@ -105,6 +112,13 @@ export function AddSkillScheduleDialog({
 	const [delivery, setDelivery] = useState<SkillReportDelivery | null>(null);
 	const [writtenDraftId, setWrittenDraftId] = useState<string | null>(null);
 	const queryClient = useQueryClient();
+	const local = isLocalSession();
+	const context = useOsOperationalContext();
+	const credits = useQuery({
+		...myCreditsQueryOptions(),
+		enabled: open && !local && context.data?.panelAccess?.myCredits === true,
+		retry: false,
+	});
 	const writing = !skill && mode === "write";
 	const workspaceId = delivery?.workspaceId ?? "";
 	const catalog = useInfiniteQuery({
@@ -163,10 +177,12 @@ export function AddSkillScheduleDialog({
 	const catalogEntries =
 		catalog.data?.pages.flatMap((page) => page.entries) ?? [];
 	const add = useUpdateSkillSchedule((result) => {
-		toast.success("Schedule added", {
-			description: result.nextFireAt
-				? `Next run ${formatScheduleTimestamp(result.nextFireAt, result.runsAt?.timeZone)}${result.runsAt ? ` (${result.runsAt.timeZone})` : ""}.`
-				: undefined,
+		toast.success(result.scheduleEnabled ? "Schedule added" : "Saved paused", {
+			description: !result.scheduleEnabled
+				? "Nothing runs until you resume it. To try it once, choose Run now in Schedules."
+				: result.nextFireAt
+					? `Next run ${formatScheduleTimestamp(result.nextFireAt, result.runsAt?.timeZone)}${result.runsAt ? ` (${result.runsAt.timeZone})` : ""}.`
+					: undefined,
 		});
 		close();
 	});
@@ -185,9 +201,11 @@ export function AddSkillScheduleDialog({
 		mutationFn: async ({
 			cron,
 			runsAt,
+			paused,
 		}: {
 			cron: string;
 			runsAt: NonNullable<typeof slots.data>;
+			paused: boolean;
 		}) => {
 			let id = selected?.id;
 			if (writing) {
@@ -216,6 +234,7 @@ export function AddSkillScheduleDialog({
 				cron,
 				runsAt,
 				createOnly: true,
+				...(paused ? { enabled: false } : {}),
 				...(writing ? { activateDraft: true } : {}),
 				...(!writing && !selected?.tediId ? { tediId } : {}),
 				...(delivery ? { reportDelivery: delivery } : {}),
@@ -288,7 +307,7 @@ export function AddSkillScheduleDialog({
 					className="contents"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (canSave) save.mutate({ cron, runsAt });
+						if (canSave) save.mutate({ cron, runsAt, paused: false });
 					}}
 				>
 					{!skill ? (
@@ -458,11 +477,9 @@ export function AddSkillScheduleDialog({
 						onChange={(event) => setTime(event.target.value)}
 						disabled={saving}
 					/>
-					<Input
-						label="Time zone"
+					<TimeZoneSelect
 						value={timeZone}
-						placeholder="Europe/Berlin"
-						onChange={(event) => setTimeZone(event.target.value)}
+						onChange={setTimeZone}
 						disabled={saving}
 					/>
 					<Input
@@ -515,12 +532,30 @@ export function AddSkillScheduleDialog({
 							) : null}
 						</>
 					) : null}
+					{credits.data?.organizationTooLow ? (
+						<Alert variant="warning" role="status">
+							<AlertTitle>Your credit balance is too low for a run</AlertTitle>
+							<AlertDescription>
+								A run needs about {NOMINAL_TURN_CREDITS} credits. You can save
+								it paused and resume it after credits are added.{" "}
+								<span className="inline-flex flex-wrap gap-x-3 gap-y-1">
+									{outOfCreditsLinks({
+										trial: credits.data.accountStatus === "trial",
+										canManage: canManageCredits(context.data?.authority),
+										forTask: true,
+									}).map(({ label, href }) => (
+										<Link key={href} href={href} variant="prose">
+											{label}
+										</Link>
+									))}
+								</span>
+							</AlertDescription>
+						</Alert>
+					) : null}
 					<Text role="label" tone="secondary">
-						{isLocalSession()
+						{local
 							? null
-							: usesModel
-								? "Each run uses your credits. "
-								: "Runs that use AI use your credits. "}
+							: `${usesModel ? "Each run uses your credits" : "Runs that use AI use your credits"}: plan on about ${NOMINAL_TURN_CREDITS} credits (${formatCurrencyMinorUnits(NOMINAL_TURN_CREDITS, "eur")}) a run. The exact amount depends on the model and the length. `}
 						You can pause the schedule at any time.
 					</Text>
 					{missing ? (
@@ -554,6 +589,16 @@ export function AddSkillScheduleDialog({
 							onClick={close}
 						>
 							Cancel
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={!canSave}
+							onClick={() => {
+								if (canSave) save.mutate({ cron, runsAt, paused: true });
+							}}
+						>
+							Save paused
 						</Button>
 						<Button type="submit" disabled={!canSave}>
 							{saving

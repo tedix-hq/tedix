@@ -32,6 +32,7 @@ import {
 	SkillReportDeliveryFields,
 	useReportRecipients,
 } from "@/components/skill-report-delivery-fields";
+import { TimeZoneSelect } from "@/components/time-zone-select";
 import { osApi } from "@/lib/api";
 import { osLocale } from "@/lib/format";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -318,10 +319,9 @@ export function SkillScheduleDialog({
 							))}
 							{local ? (
 								<>
-									<Input
-										label="Time zone"
+									<TimeZoneSelect
 										value={zone}
-										onChange={(event) => setZone(event.target.value)}
+										onChange={setZone}
 										disabled={update.isPending}
 									/>
 									<Input

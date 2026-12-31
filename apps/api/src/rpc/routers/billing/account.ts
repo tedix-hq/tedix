@@ -35,11 +35,11 @@ import { getRequestOrganizationMembership } from "../../org-membership";
 import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
 import {
 	getStripeBillingCustomer,
-	NOMINAL_TURN_CREDITS,
 	readCreditAllowance,
 	readMyCredits,
 	unblockAction,
 } from "./account-helpers";
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { requireManagedSettlement } from "./authority";
 import {
 	os,
