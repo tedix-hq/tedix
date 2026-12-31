@@ -95,10 +95,14 @@ function pinnedRevision(runId: string) {
 }
 
 export const skillHandlers: Record<string, (input: never) => unknown> = {
-	"tedis/list": (input: (Pagination & { search?: string }) | undefined) => {
+	"tedis/list": (
+		input: (Pagination & { search?: string; status?: string }) | undefined,
+	) => {
 		const terms = input?.search?.toLowerCase().trim().split(/\s+/) ?? [];
 		return paginate(
 			TEDIS.filter((tedi) => {
+				if (input?.status && (tedi.status ?? "unknown") !== input.status)
+					return false;
 				const role =
 					tedi.id === TEDI_MILES ? delegationProfile(tedi.id).activeRole : null;
 				const fields = [

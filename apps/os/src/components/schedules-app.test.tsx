@@ -110,6 +110,25 @@ describe("Schedules empty state", () => {
 		await view.close();
 	});
 
+	it("can isolate active schedules whose last run failed", async () => {
+		const view = await mount([
+			row,
+			{
+				...row,
+				id: "weekly",
+				name: "Weekly digest",
+				lastResult: { ...row.lastResult, status: "completed" },
+			},
+			{ ...row, id: "paused", name: "Paused digest", enabled: false },
+		]);
+		await act(async () => view.button("Active")?.click());
+		await act(async () => view.button("Failed or blocked")?.click());
+		expect(view.node.textContent).toContain("Daily digest");
+		expect(view.node.textContent).not.toContain("Weekly digest");
+		expect(view.node.textContent).not.toContain("Paused digest");
+		await view.close();
+	});
+
 	it("shows the recorded result and next run on the same row", async () => {
 		const view = await mount([row]);
 		const result = view.node.querySelector('a[href="/work/runs/last-run"]');

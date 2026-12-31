@@ -9,7 +9,9 @@ import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ListNoMatches, ListEmpty } from "@/components/list-state";
 import { Link } from "@/components/kumo/link";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { SearchInput } from "@/components/kumo/search-input";
+import { FilterButtons } from "./status-filters";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
@@ -38,6 +40,8 @@ import {
 type KindFilter = "all" | keyof typeof scheduleKinds;
 type StatusFilter = "all" | keyof typeof scheduleStatuses;
 
+type ResultFilter = "all" | "problem" | "awaiting_approval";
+
 export function SchedulesApp() {
 	const queryClient = useQueryClient();
 	const canAddTrigger = useCanManageConnections();
@@ -51,6 +55,8 @@ export function SchedulesApp() {
 	};
 	const [kindFilter, setKindFilter] = useState<KindFilter>("all");
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+	const [search, setSearch] = useState("");
+	const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
 	const [editing, setEditing] = useState<ScheduledJob | null>(null);
 	const [followRunUntil, setFollowRunUntil] = useState(0);
@@ -156,12 +162,38 @@ export function SchedulesApp() {
 			]),
 	});
 	const loaded = list.data?.pages.flatMap((page) => page.items) ?? [];
-	const items = loaded.filter(
-		(row) =>
-			(kindFilter === "all" || row.kind === kindFilter) &&
-			(statusFilter === "all" || scheduleStatus(row) === statusFilter),
-	);
-	const filtered = kindFilter !== "all" || statusFilter !== "all";
+	const term = search.trim().toLowerCase();
+	const filtered =
+		kindFilter !== "all" ||
+		statusFilter !== "all" ||
+		resultFilter !== "all" ||
+		!!term;
+	useLoadRemainingPages({ ...list, hasNextPage: filtered && list.hasNextPage });
+	const items = loaded.filter((row) => {
+		if (kindFilter !== "all" && row.kind !== kindFilter) return false;
+		if (statusFilter !== "all" && scheduleStatus(row) !== statusFilter)
+			return false;
+		const result = row.lastResult?.status;
+		if (
+			resultFilter === "problem" &&
+			result !== "failed" &&
+			result !== "denied" &&
+			result !== "budget_blocked"
+		)
+			return false;
+		if (resultFilter === "awaiting_approval" && result !== resultFilter)
+			return false;
+		return (
+			!term ||
+			[
+				row.name,
+				row.source,
+				row.usage?.runsFor,
+				row.pausedTediName,
+				row.lastResult?.reason,
+			].some((field) => field?.toLowerCase().includes(term))
+		);
+	});
 	const warnings = new Set(list.data?.pages.flatMap((page) => page.warnings));
 	const changeError = change.isError
 		? errorMessage(change.error, "Could not save that change. Try again.")
@@ -213,11 +245,18 @@ export function SchedulesApp() {
 				}
 			/>
 			{loaded.length || list.isPending ? (
-				<div className="flex flex-wrap gap-3">
-					<SegmentedControl
-						ariaLabel="Schedule type"
+				<div className="grid grid-cols-1 gap-2">
+					<SearchInput
+						aria-label="Search schedules"
+						placeholder="Search schedules by name, source or person"
+						containerClassName="w-full sm:max-w-md"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
+					/>
+					<FilterButtons<KindFilter>
+						label="Schedule type"
 						value={kindFilter}
-						onValueChange={setKindFilter}
+						onChange={setKindFilter}
 						options={[
 							{ value: "all", label: "All types" },
 							...(
@@ -225,10 +264,10 @@ export function SchedulesApp() {
 							).map((kind) => ({ value: kind, label: scheduleKinds[kind] })),
 						]}
 					/>
-					<SegmentedControl
-						ariaLabel="Schedule status"
+					<FilterButtons<StatusFilter>
+						label="Schedule status"
 						value={statusFilter}
-						onValueChange={setStatusFilter}
+						onChange={setStatusFilter}
 						options={[
 							{ value: "all", label: "Any status" },
 							{ value: "scheduled", label: scheduleStatuses.scheduled },
@@ -236,6 +275,23 @@ export function SchedulesApp() {
 							{ value: "finished", label: scheduleStatuses.finished },
 						]}
 					/>
+					<FilterButtons<ResultFilter>
+						label="Last run result"
+						value={resultFilter}
+						onChange={setResultFilter}
+						options={[
+							{ value: "all", label: "Any result" },
+							{ value: "problem", label: "Failed or blocked" },
+							{ value: "awaiting_approval", label: "Awaiting approval" },
+						]}
+					/>
+					{filtered && list.hasNextPage && (
+						<Text aria-live="polite" tone="secondary">
+							{list.isError
+								? "Only loaded schedules are shown."
+								: "Searching more schedules…"}
+						</Text>
+					)}
 				</div>
 			) : null}
 			{list.isPending ? <ListSkeleton /> : null}
@@ -279,8 +335,10 @@ export function SchedulesApp() {
 				filtered ? (
 					<ListNoMatches
 						title="No schedules match these filters"
-						description="Try another schedule type or status."
+						description="Try another search or clear the filters."
 						onClear={() => {
+							setSearch("");
+							setResultFilter("all");
 							setKindFilter("all");
 							setStatusFilter("all");
 						}}
@@ -305,7 +363,7 @@ export function SchedulesApp() {
 					/>
 				)
 			) : null}
-			{list.hasNextPage ? (
+			{list.hasNextPage && (!filtered || list.isError) ? (
 				<div>
 					<Button
 						variant="secondary"

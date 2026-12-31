@@ -13,13 +13,7 @@ import { DataTable, type DataTableSort } from "@/components/kumo/data-table";
 import { toast } from "@/components/kumo/toast";
 import { ListLayout, PageAction } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
+import { FilterButtons } from "./status-filters";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { TediLimitNotice, useTediLimit } from "@/components/tedi-limit-notice";
 import {
@@ -140,8 +134,7 @@ export function TediRosterPanel({
 			)}
 			<ListLayout
 				toolbarProps={{
-					className:
-						"grid grid-cols-[minmax(0,1fr)_9.5rem] items-center gap-2 lg:flex",
+					className: "grid w-full grid-cols-1 gap-2",
 				}}
 				toolbar={
 					<>
@@ -151,43 +144,33 @@ export function TediRosterPanel({
 									aria-label="Search tedis"
 									placeholder="Search by name or role"
 									maxLength={200}
-									containerClassName="w-full max-sm:col-span-2 lg:max-w-md"
+									containerClassName="w-full sm:max-w-md"
 									value={search}
 									onChange={(event) => {
 										setSearch(event.target.value);
 										onPageChange?.(1);
 									}}
 								/>
-								<Select
-									value={status}
-									onValueChange={(value) => {
-										setStatus(value as TediStatusFilter);
-										onPageChange?.(1);
-									}}
-								>
-									<SelectTrigger
-										aria-label="Filter by status"
-										className="w-full lg:w-44"
-									>
-										<SelectValue>
-											{
-												STATUS_FILTERS.find((entry) => entry.value === status)
-													?.label
-											}
-										</SelectValue>
-									</SelectTrigger>
-									<SelectContent>
-										{STATUS_FILTERS.map((entry) => (
-											<SelectItem key={entry.value} value={entry.value}>
-												{entry.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<FilterButtons<TediStatusFilter>
+										label="Filter by status"
+										options={STATUS_FILTERS}
+										value={status}
+										onChange={(value) => {
+											setStatus(value);
+											onPageChange?.(1);
+										}}
+									/>
+									{tedis.isSuccess && search.trim() === debouncedSearch && (
+										<Text tone="secondary" aria-live="polite">
+											{formatCount(total)} {total === 1 ? "tedi" : "tedis"}
+										</Text>
+									)}
+								</div>
 							</>
 						) : null}
 						{!canCreate && (
-							<Text className="col-span-2" tone="secondary">
+							<Text tone="secondary">
 								To add a tedi, ask an organization owner or admin.
 							</Text>
 						)}
