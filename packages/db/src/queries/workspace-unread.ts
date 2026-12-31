@@ -109,26 +109,67 @@ export function parseWorkspaceReadMarker(value: unknown): WorkspaceReadMarker {
 	};
 }
 
+function workspaceReadMarkerRows(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+) {
+	return (
+		db
+			.select({
+				key: userConfigs.key,
+				value: userConfigs.value,
+				updatedAt: userConfigs.updatedAt,
+			})
+			.from(userConfigs)
+			.where(
+				and(
+					eq(userConfigs.userId, scope.userId),
+					eq(userConfigs.namespace, markerNamespace(scope.organizationId)),
+				),
+			)
+			// Past the limit, keep the workspaces the person read most recently,
+			// not whichever ids happen to sort first.
+			.orderBy(desc(userConfigs.updatedAt), asc(userConfigs.key))
+			.limit(WORKSPACE_READ_MARKER_LIMIT)
+	);
+}
+
 export async function listWorkspaceReadMarkers(
 	db: DbQueryClient,
 	scope: WorkspaceUnreadScope,
 ): Promise<Map<string, WorkspaceReadMarker>> {
-	const rows = await db
-		.select({ key: userConfigs.key, value: userConfigs.value })
-		.from(userConfigs)
-		.where(
-			and(
-				eq(userConfigs.userId, scope.userId),
-				eq(userConfigs.namespace, markerNamespace(scope.organizationId)),
-			),
-		)
-		// Past the limit, keep the workspaces the person read most recently,
-		// not whichever ids happen to sort first.
-		.orderBy(desc(userConfigs.updatedAt), asc(userConfigs.key))
-		.limit(WORKSPACE_READ_MARKER_LIMIT);
+	const rows = await workspaceReadMarkerRows(db, scope);
 	return new Map(
 		rows.map((row) => [row.key, parseWorkspaceReadMarker(row.value)]),
 	);
+}
+
+/** Read the bounded marker window and its feed positions in one statement. */
+export async function listWorkspaceReadMarkersWithPositions(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+) {
+	const markers = workspaceReadMarkerRows(db, scope).as("markers");
+	const rows = await db
+		.select({
+			workspaceId: markers.key,
+			value: markers.value,
+			lastSeq: workspaceFeedCursors.lastSeq,
+		})
+		.from(markers)
+		.leftJoin(
+			workspaceFeedCursors,
+			and(
+				eq(workspaceFeedCursors.workspaceId, markers.key),
+				eq(workspaceFeedCursors.organizationId, scope.organizationId),
+			),
+		)
+		.orderBy(desc(markers.updatedAt), asc(markers.key));
+	return rows.map(({ workspaceId, value, lastSeq }) => ({
+		workspaceId,
+		marker: parseWorkspaceReadMarker(value),
+		lastSeq: lastSeq ?? 0,
+	}));
 }
 
 export async function getWorkspaceReadMarker(

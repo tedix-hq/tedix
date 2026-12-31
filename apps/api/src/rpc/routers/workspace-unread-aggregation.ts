@@ -13,8 +13,7 @@ import { createLogger } from "@tedix/worker-kit/logger";
 import { listWorkspaceOutputIndexCurrentAccess } from "@tedix/db/queries/workspace-feed/read";
 import { listFileNewsChoices } from "@tedix/db/queries/resource-news";
 import {
-	listWorkspaceFeedPositions,
-	listWorkspaceReadMarkers,
+	listWorkspaceReadMarkersWithPositions,
 	listWorkspaceUnreadFeed,
 	listWorkspaceUnreadFeeds,
 	WORKSPACE_READ_MARKER_LIMIT,
@@ -164,18 +163,13 @@ export async function unreadByWorkspace(context: BaseContext) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
 	const [markers, [saved]] = await Promise.all([
-		listWorkspaceReadMarkers(db, scope),
+		listWorkspaceReadMarkersWithPositions(db, scope),
 		listPushConfigs(db, scope, "preferences"),
 	]);
 	const entries: Array<{ workspace: OsWorkspaceRow; unread: WorkspaceUnread }> =
 		[];
-	let partial = markers.size === WORKSPACE_READ_MARKER_LIMIT;
-	const positions = await listWorkspaceFeedPositions(db, scope.organizationId, [
-		...markers.keys(),
-	]);
-	const moved = [...markers].filter(
-		([id, marker]) => (positions.get(id) ?? 0) > marker.floor,
-	);
+	let partial = markers.length === WORKSPACE_READ_MARKER_LIMIT;
+	const moved = markers.filter(({ marker, lastSeq }) => lastSeq > marker.floor);
 	if (moved.length === 0) return { entries, partial };
 	const preferences = WebPushPreferencesSchema.safeParse(saved?.value);
 	// Read markers do not move while a workspace is muted, so what arrived in
@@ -188,19 +182,19 @@ export async function unreadByWorkspace(context: BaseContext) {
 	let fileBudget = UNREAD_FILE_LIMIT;
 	for (let offset = 0; offset < moved.length; offset += UNREAD_BATCH_SIZE) {
 		const batch = moved.slice(offset, offset + UNREAD_BATCH_SIZE);
-		const ids = batch.map(([id]) => id);
+		const ids = batch.map(({ workspaceId }) => workspaceId);
 		const [results, follows] = await Promise.all([
 			listWorkspaceUnreadFeeds(db, {
 				organizationId: scope.organizationId,
 				readerIds,
-				workspaces: batch.map(([workspaceId, marker]) => ({
+				workspaces: batch.map(({ workspaceId, marker }) => ({
 					workspaceId,
 					afterSeq: marker.floor,
 				})),
 			}),
 			chatFollowsByWorkspace(db, { scope, readerIds }, ids),
 		]);
-		const feeds = batch.map(([workspaceId, marker], index) => {
+		const feeds = batch.map(({ workspaceId, marker }, index) => {
 			const rows = results[index] ?? [];
 			const unread = unreadFromFeed(
 				rows,

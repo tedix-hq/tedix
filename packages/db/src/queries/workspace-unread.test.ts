@@ -9,6 +9,7 @@ import {
 	getWorkspaceReadMarker,
 	listWorkspaceFeedPositions,
 	listWorkspaceReadMarkers,
+	listWorkspaceReadMarkersWithPositions,
 	listWorkspaceUnreadFeed,
 	listWorkspaceUnreadFeeds,
 	parseWorkspaceReadMarker,
@@ -109,9 +110,22 @@ describe("workspace read markers", () => {
 			"UPDATE user_configs SET updated_at = '2026-01-01T00:00:00.000Z'",
 		);
 		await saveWorkspaceReadMarker(db, a, "zz-read-today", marker);
+		await engine.exec(`
+			INSERT INTO workspace_feed_cursors
+				(workspace_id, organization_id, last_seq, applied_at, last_event_at)
+			VALUES ('zz-read-today', 'org-a', 4, '2026-01-02', '2026-01-02'),
+				('ws-000', 'org-b', 9, '2026-01-02', '2026-01-02')
+		`);
 		const markers = await listWorkspaceReadMarkers(db, a);
 		expect(markers.size).toBe(WORKSPACE_READ_MARKER_LIMIT);
 		expect(markers.has("zz-read-today")).toBe(true);
+		expect(await listWorkspaceReadMarkersWithPositions(db, a)).toEqual(
+			[...markers].map(([workspaceId, marker]) => ({
+				workspaceId,
+				marker,
+				lastSeq: workspaceId === "zz-read-today" ? 4 : 0,
+			})),
+		);
 	});
 
 	it("reads damaged stored values as nothing read", () => {
