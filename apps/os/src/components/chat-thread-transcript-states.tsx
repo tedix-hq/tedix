@@ -1,4 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Empty,
 	EmptyDescription,
@@ -38,9 +39,14 @@ export function ChatThreadTranscriptStates({
 			{conversationId === null && !hasContent ? (
 				<Empty appearance="inline">
 					<EmptyHeader className="w-full max-w-none">
-						<EmptyTitle>What can I help with?</EmptyTitle>
+						<EmptyTitle>
+							{germanCopy("What can I help with?", "Wobei kann ich helfen?")}
+						</EmptyTitle>
 						<EmptyDescription>
-							Ask a question, or ask for a doc, sheet, deck or app.
+							{germanCopy(
+								"Ask a question, or ask for a doc, sheet, deck or app.",
+								"Stelle eine Frage oder bitte um ein Dokument, eine Tabelle, eine Präsentation oder eine App.",
+							)}
 						</EmptyDescription>
 						<ChatStarterPrompts onChoose={updateDraft} />
 					</EmptyHeader>
@@ -67,9 +73,14 @@ export function ChatThreadTranscriptStates({
 			{conversationId !== null && transcript.isSuccess && !hasContent ? (
 				<Empty appearance="inline">
 					<EmptyHeader className="w-full max-w-none">
-						<EmptyTitle>No messages yet</EmptyTitle>
+						<EmptyTitle>
+							{germanCopy("No messages yet", "Noch keine Nachrichten")}
+						</EmptyTitle>
 						<EmptyDescription>
-							Type a message below to get started.
+							{germanCopy(
+								"Type a message below to get started.",
+								"Schreib unten eine Nachricht, um loszulegen.",
+							)}
 						</EmptyDescription>
 						<ChatStarterPrompts onChoose={updateDraft} />
 					</EmptyHeader>

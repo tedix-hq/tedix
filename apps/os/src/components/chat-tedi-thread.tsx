@@ -36,6 +36,7 @@ import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { StartSideChat } from "./start-side-chat-button";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const ChatMoveDialog = lazy(async () => ({
 	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
@@ -49,11 +50,24 @@ const ChatMoveDialog = lazy(async () => ({
  * replies.
  */
 /** What an empty chat offers to ask, away from any one workspace. */
-const CHAT_STARTERS = [
-	{ label: "Plan my week", text: "Plan my week: " },
-	{ label: "Draft an email…", text: "Draft an email to " },
+const chatStarters = () => [
+	{
+		label: germanCopy("Plan my week", "Meine Woche planen"),
+		text: germanCopy("Plan my week: ", "Plane meine Woche: "),
+	},
+	{
+		label: germanCopy("Draft an email…", "E-Mail entwerfen …"),
+		text: germanCopy("Draft an email to ", "Entwirf eine E-Mail an "),
+	},
 	SAMPLE_BUDGET_STARTER,
-	{ label: "Import from ChatGPT or Claude", text: "", run: openChatImport },
+	{
+		label: germanCopy(
+			"Import from ChatGPT or Claude",
+			"Aus ChatGPT oder Claude importieren",
+		),
+		text: "",
+		run: openChatImport,
+	},
 ];
 
 const NEW_SKILL_PROMPT =
@@ -233,15 +247,18 @@ export function ChatTediThread({
 		(displayedTediId
 			? "Tedi"
 			: loadingRecipient
-				? "Loading recipient…"
-				: "Workspace agent");
+				? germanCopy("Loading recipient…", "Empfänger wird geladen …")
+				: germanCopy("Workspace agent", "Arbeitsbereichsagent"));
 	if (briefRecipient?.fromProfile && recipientUnavailable) {
 		return (
 			<Alert
 				className="workspace-chat-notice"
 				role="status"
 				variant="warning"
-				description="This tedi is unavailable for chat."
+				description={germanCopy(
+					"This tedi is unavailable for chat.",
+					"Dieser Tedi ist im Chat nicht verfügbar.",
+				)}
 			/>
 		);
 	}
@@ -267,10 +284,16 @@ export function ChatTediThread({
 					className="workspace-chat-notice"
 					role="status"
 					variant="info"
-					description="This draft quotes an answer from another chat. Nothing is sent until you press Send. If you go back, the draft is kept with that answer."
+					description={germanCopy(
+						"This draft quotes an answer from another chat. Nothing is sent until you press Send. If you go back, the draft is kept with that answer.",
+						"Dieser Entwurf zitiert eine Antwort aus einem anderen Chat. Erst wenn du auf „Senden“ klickst, wird die Nachricht gesendet. Wenn du zurückgehst, bleibt der Entwurf bei der Antwort erhalten.",
+					)}
 					action={
 						<Button onClick={carried.onBack} size="sm" variant="outline">
-							Back to source chat
+							{germanCopy(
+								"Back to source chat",
+								"Zurück zum ursprünglichen Chat",
+							)}
 						</Button>
 					}
 				/>
@@ -280,7 +303,10 @@ export function ChatTediThread({
 					className="workspace-chat-notice"
 					role="status"
 					variant="warning"
-					description="The previous tedi is unavailable. This chat will use the Workspace agent unless you choose another tedi."
+					description={germanCopy(
+						"The previous tedi is unavailable. This chat will use the Workspace agent unless you choose another tedi.",
+						"Der bisherige Tedi ist nicht verfügbar. Der Arbeitsbereichsagent übernimmt, sofern du keinen anderen Tedi auswählst.",
+					)}
 				/>
 			)}
 			<WorkspaceChat
@@ -323,13 +349,19 @@ export function ChatTediThread({
 				placeholder={chatComposerPlaceholder(conversationId !== null)}
 				emptyText={
 					draftSkill
-						? "Pick a tedi and describe the task you want it to repeat."
+						? germanCopy(
+								"Pick a tedi and describe the task you want it to repeat.",
+								"Wähle einen Tedi und beschreibe die Aufgabe, die er wiederholen soll.",
+							)
 						: (chatOff ??
-							"Ask a question, or ask for a doc, sheet, deck or app.")
+							germanCopy(
+								"Ask a question, or ask for a doc, sheet, deck or app.",
+								"Stelle eine Frage oder bitte um ein Dokument, eine Tabelle, eine Präsentation oder eine App.",
+							))
 				}
 				// Outside a workspace: nothing here is "this workspace".
-				starters={draftSkill || chatOff ? [] : CHAT_STARTERS}
-				composerLabel="Message Tedix"
+				starters={draftSkill || chatOff ? [] : chatStarters()}
+				composerLabel={germanCopy("Message Tedix", "Nachricht an Tedix")}
 				newDraftScope={
 					draftSkill
 						? `${draftScope}:new-skill`
@@ -361,8 +393,14 @@ export function ChatTediThread({
 						<ChatRecipientMenu
 							name={name}
 							loading={loadingRecipient}
-							defaultLabel="Workspace agent"
-							defaultHint={WORKSPACE_AGENT_HINT}
+							defaultLabel={germanCopy(
+								"Workspace agent",
+								"Arbeitsbereichsagent",
+							)}
+							defaultHint={germanCopy(
+								WORKSPACE_AGENT_HINT,
+								"Der allgemeine Agent für beliebige Fragen",
+							)}
 							tedis={tedis}
 							onPick={pick}
 						/>
@@ -377,10 +415,16 @@ export function ChatTediThread({
 						settings: (
 							<>
 								{workspaceIsDefault && (
-									<ChatSetting label="Workspace">{workspacePicker}</ChatSetting>
+									<ChatSetting
+										label={germanCopy("Workspace", "Arbeitsbereich")}
+									>
+										{workspacePicker}
+									</ChatSetting>
 								)}
 								{!recipientIsOverride && (
-									<ChatSetting label="Recipient">{recipientPicker}</ChatSetting>
+									<ChatSetting label={germanCopy("Recipient", "Empfänger")}>
+										{recipientPicker}
+									</ChatSetting>
 								)}
 							</>
 						),

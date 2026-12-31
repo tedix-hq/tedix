@@ -1,4 +1,5 @@
 import { ConversationsEmpty } from "@/components/conversations-empty";
+import { germanCopy } from "@/shared/os-copy-de";
 import { useConversationActions } from "@/components/chat-sidebar-actions";
 import { useConversationList } from "@/components/chat-sidebar-list";
 import { EndOfList } from "@/components/end-of-list";
@@ -142,7 +143,9 @@ export function ChatSidebar({
 		const label =
 			topics.known.get(key)?.name ??
 			list.extras.get(row.id)?.workspaceName ??
-			(row.workspaceId ? "Workspace" : "Other chats");
+			(row.workspaceId
+				? germanCopy("Workspace", "Arbeitsbereich")
+				: germanCopy("Other chats", "Weitere Chats"));
 		const group = groups.get(key) ?? { key, label, rows: [] };
 		group.rows.push(row);
 		groups.set(key, group);
@@ -158,7 +161,10 @@ export function ChatSidebar({
 			<>
 				{messageSearch.isError && (
 					<LoadError
-						title="Messages could not be searched"
+						title={germanCopy(
+							"Messages could not be searched",
+							"Nachrichten konnten nicht durchsucht werden",
+						)}
 						error={messageSearch.error}
 						onRetry={() => void messageSearch.refetch()}
 						retrying={messageSearch.isFetching}
@@ -166,7 +172,10 @@ export function ChatSidebar({
 				)}
 				{conversations.isError && (
 					<LoadError
-						title="Chats are unavailable"
+						title={germanCopy(
+							"Chats are unavailable",
+							"Chats sind nicht verfügbar",
+						)}
 						error={conversations.error}
 						onRetry={() => {
 							void conversations.refetch();
@@ -181,9 +190,19 @@ export function ChatSidebar({
 		<ConversationListView
 			empty={
 				readOnly ? (
-					<ConversationsEmpty description="Chats shared with you will appear here." />
+					<ConversationsEmpty
+						description={germanCopy(
+							"Chats shared with you will appear here.",
+							"Hier erscheinen Chats, die mit dir geteilt wurden.",
+						)}
+					/>
 				) : planEnded ? (
-					<ConversationsEmpty description="Chats start again once a plan is chosen." />
+					<ConversationsEmpty
+						description={germanCopy(
+							"Chats start again once a plan is chosen.",
+							"Sobald ein Tarif ausgewählt ist, kannst du wieder chatten.",
+						)}
+					/>
 				) : undefined
 			}
 			chatGroups={{
@@ -206,7 +225,9 @@ export function ChatSidebar({
 			}}
 			placeholder={
 				listPending || conversations.isPending || messageSearch.isFetching ? (
-					<SidebarLoading label="Loading chats" />
+					<SidebarLoading
+						label={germanCopy("Loading chats", "Chats werden geladen")}
+					/>
 				) : (
 					failure
 				)
@@ -244,19 +265,27 @@ export function ChatSidebar({
 							tone="secondary"
 							weight="medium"
 						>
-							Recent chats
+							{germanCopy("Recent chats", "Letzte Chats")}
 						</Text>
 						{/* Conversations have no create verb — a thread exists once its first
 					    message is enqueued, so New is a synthetic unselected state. */}
 						<div className="flex shrink-0 items-center gap-1">
 							<DropdownMenu>
-								<WithTooltip label="Chat list options">
+								<WithTooltip
+									label={germanCopy(
+										"Chat list options",
+										"Optionen für die Chatliste",
+									)}
+								>
 									<DropdownMenuTrigger
 										render={
 											<Button
 												size="icon-sm"
 												variant="ghost"
-												aria-label="Chat list options"
+												aria-label={germanCopy(
+													"Chat list options",
+													"Optionen für die Chatliste",
+												)}
 												icon={<DotsThree size={16} />}
 											/>
 										}
@@ -266,7 +295,7 @@ export function ChatSidebar({
 									<DropdownMenuItem
 										onClick={() => afterMenuCloses(() => setNamingGroup(true))}
 									>
-										New folder…
+										{germanCopy("New folder…", "Neuer Ordner …")}
 									</DropdownMenuItem>
 									<DropdownMenuItem
 										onClick={() => {
@@ -274,14 +303,28 @@ export function ChatSidebar({
 											onShowArchived?.(!showArchived);
 										}}
 									>
-										{showArchived ? "Hide archived" : "Show archived"}
+										{showArchived
+											? germanCopy(
+													"Hide archived",
+													"Archivierte Chats ausblenden",
+												)
+											: germanCopy(
+													"Show archived",
+													"Archivierte Chats anzeigen",
+												)}
 									</DropdownMenuItem>
 									<DropdownMenuItem
 										onClick={() => setShowAutomated((value) => !value)}
 									>
 										{showAutomated
-											? "Hide automated chats"
-											: "Show automated chats"}
+											? germanCopy(
+													"Hide automated chats",
+													"Automatische Chats ausblenden",
+												)
+											: germanCopy(
+													"Show automated chats",
+													"Automatische Chats anzeigen",
+												)}
 									</DropdownMenuItem>
 								</DropdownMenuContent>
 							</DropdownMenu>
@@ -294,11 +337,16 @@ export function ChatSidebar({
 										variant="ghost"
 										icon={<Plus size={14} />}
 										aria-label={
-											topicName ? `New chat in ${topicName}` : "New chat"
+											topicName
+												? germanCopy(
+														`New chat in ${topicName}`,
+														`Neuer Chat in „${topicName}“`,
+													)
+												: germanCopy("New chat", "Neuer Chat")
 										}
 										onClick={() => onSelect(null)}
 									>
-										New
+										{germanCopy("New", "Neu")}
 									</Button>
 								</>
 							)}
@@ -317,19 +365,29 @@ export function ChatSidebar({
 							loading={conversations.isFetchingNextPage}
 							onClick={() => conversations.fetchNextPage()}
 						>
-							{normalizedSearch ? "Search older chats" : "Show older chats"}
+							{normalizedSearch
+								? germanCopy("Search older chats", "Ältere Chats durchsuchen")
+								: germanCopy("Show older chats", "Ältere Chats anzeigen")}
 						</Button>
 					)}
 					{older?.error ? (
 						<LoadError
-							title="Older chats could not be loaded"
+							title={germanCopy(
+								"Older chats could not be loaded",
+								"Ältere Chats konnten nicht geladen werden",
+							)}
 							error={older.error}
 							onRetry={older.retry}
 							retrying={older.loading}
 						/>
 					) : null}
 					{older?.loading ? (
-						<SidebarLoading label="Loading older chats" />
+						<SidebarLoading
+							label={germanCopy(
+								"Loading older chats",
+								"Ältere Chats werden geladen",
+							)}
+						/>
 					) : null}
 					<EndOfList
 						onReach={

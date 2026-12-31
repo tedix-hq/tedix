@@ -43,9 +43,9 @@ export function ChatActionsMenu({
 		<>
 			{reading?.sidePanel ? (
 				<Button
-					aria-label="Side panel"
+					aria-label={germanCopy("Side panel", "Seitenleiste")}
 					aria-pressed={reading.sidePanel.open}
-					title="Side panel (⌥⌘B)"
+					title={germanCopy("Side panel (⌥⌘B)", "Seitenleiste (⌥⌘B)")}
 					onClick={() => reading.sidePanel?.setOpen(!reading.sidePanel.open)}
 					size="icon-sm"
 					variant="ghost"
@@ -62,7 +62,7 @@ export function ChatActionsMenu({
 								if (showDetails && reading)
 									reading.detailsTrigger.current = node;
 							}}
-							aria-label="Chat actions"
+							aria-label={germanCopy("Chat actions", "Chat-Aktionen")}
 							// Cmd or Ctrl+F looks for it, and Find hands focus back here.
 							data-chat-find-trigger={showDetails || undefined}
 							size="icon-sm"
@@ -76,7 +76,7 @@ export function ChatActionsMenu({
 					{catchUp ? (
 						<DropdownMenuItem onClick={() => setTimeout(openCatchUp)}>
 							<Notebook aria-hidden />
-							Catch up
+							{germanCopy("Catch up", "Zusammenfassung")}
 						</DropdownMenuItem>
 					) : null}
 					{reading ? (
@@ -84,7 +84,7 @@ export function ChatActionsMenu({
 							{showDetails ? (
 								<DropdownMenuItem onClick={() => reading.setFindOpen(true)}>
 									<MagnifyingGlass aria-hidden />
-									Find in chat
+									{germanCopy("Find in chat", "Im Chat suchen")}
 								</DropdownMenuItem>
 							) : null}
 							{reading.openBrowser ? (
@@ -98,7 +98,9 @@ export function ChatActionsMenu({
 									onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}
 								>
 									<Info aria-hidden />
-									{reading.detailsOpen ? "Close chat details" : "Chat details"}
+									{reading.detailsOpen
+										? germanCopy("Close chat details", "Chatdetails schließen")
+										: germanCopy("Chat details", "Chatdetails")}
 								</DropdownMenuItem>
 							) : null}
 							{/* Both widths are the same on a phone. */}
@@ -108,18 +110,18 @@ export function ChatActionsMenu({
 									onValueChange={(value) => reading.setWide(value === "wide")}
 								>
 									<DropdownMenuRadioItem value="standard">
-										Standard reading width
+										{germanCopy("Standard reading width", "Normale Lesebreite")}
 										<DropdownMenuRadioItemIndicator />
 									</DropdownMenuRadioItem>
 									<DropdownMenuRadioItem value="wide">
-										Wide reading width
+										{germanCopy("Wide reading width", "Breite Leseansicht")}
 										<DropdownMenuRadioItemIndicator />
 									</DropdownMenuRadioItem>
 								</DropdownMenuRadioGroup>
 							)}
 							{reading.onResumeSideChat ? (
 								<DropdownMenuItem onClick={reading.onResumeSideChat}>
-									Resume side chat
+									{germanCopy("Resume side chat", "Nebenchat fortsetzen")}
 								</DropdownMenuItem>
 							) : null}
 							{children ? <DropdownMenuSeparator /> : null}
@@ -131,3 +133,4 @@ export function ChatActionsMenu({
 		</>
 	);
 }
+import { germanCopy } from "@/shared/os-copy-de";

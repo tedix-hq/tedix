@@ -9,6 +9,7 @@ import {
 	ShareNetwork,
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect } from "react";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	BRING_BACK_LABEL,
 	canPopOutChat,
@@ -186,7 +187,7 @@ export function WorkspaceChatHeader({
 				<ChatSidebarToggle onClick={onOpenList} />
 			) : (
 				<Button
-					aria-label="All chats"
+					aria-label={germanCopy("All chats", "Alle Chats")}
 					onClick={onOpenList}
 					size="icon-sm"
 					variant="ghost"
@@ -194,10 +195,18 @@ export function WorkspaceChatHeader({
 					<ArrowLeft aria-hidden />
 				</Button>
 			)}
-			<UnreadBadge count={unreadElsewhere} label="unread in other chats" />
+			<UnreadBadge
+				count={unreadElsewhere}
+				label={germanCopy(
+					"unread in other chats",
+					"ungelesen in anderen Chats",
+				)}
+			/>
 			<ConversationTitle
 				key={conversationId ?? "new"}
-				fallback={conversationId ? "Chat" : "New chat"}
+				fallback={
+					conversationId ? "Chat" : germanCopy("New chat", "Neuer Chat")
+				}
 				maxLength={TITLE_LIMIT}
 				onRename={
 					conversationId && changeConversation

@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { Button } from "@/components/kumo/button";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ChatReadingContext } from "./chat-reading-context";
 
 export function ChatSidebarToggle({ onClick }: { onClick: () => void }) {
@@ -17,7 +18,11 @@ export function ChatSidebarToggle({ onClick }: { onClick: () => void }) {
 			onClick={onClick}
 			variant="ghost"
 			size="icon-sm"
-			aria-label={desktop ? "Toggle chat list" : "Chats"}
+			aria-label={
+				desktop
+					? germanCopy("Toggle chat list", "Chatliste ein- oder ausblenden")
+					: "Chats"
+			}
 		>
 			<SidebarSimple aria-hidden />
 		</Button>

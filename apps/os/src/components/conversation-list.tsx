@@ -39,6 +39,7 @@ import { useChatNavigationShortcuts } from "@/components/use-chat-navigation-sho
 import type { ChatGroupsControl } from "@/lib/chat-groups";
 import { cn } from "@/lib/utils";
 import type { ChatGroup } from "@tedix/api-contract/schemas/chat-groups";
+import { germanCopy } from "@/shared/os-copy-de";
 
 type ConversationGroupLabel =
 	| "Pinned"
@@ -46,6 +47,14 @@ type ConversationGroupLabel =
 	| "Yesterday"
 	| "Previous 7 days"
 	| "Older";
+
+const GERMAN_GROUP_LABELS: Record<ConversationGroupLabel, string> = {
+	Pinned: "Angeheftet",
+	Today: "Heute",
+	Yesterday: "Gestern",
+	"Previous 7 days": "Letzte 7 Tage",
+	Older: "Älter",
+};
 
 const DAY_MS = 86_400_000;
 /** More rows than a tall screen shows; more of them are drawn right after. */
@@ -261,7 +270,11 @@ export function ConversationListView({
 			...groupConversationRows(
 				ungrouped.filter((row) => !folded(row)),
 				now,
-			).map((group) => ({ ...group, key: group.label })),
+			).map((group) => ({
+				...group,
+				key: group.label,
+				label: germanCopy(group.label, GERMAN_GROUP_LABELS[group.label]),
+			})),
 			...(ungrouped.some(folded)
 				? [
 						{
@@ -467,10 +480,10 @@ export function ConversationListView({
 			{onQueryChange && (rows.length > 0 || query) ? (
 				<SearchInput
 					aria-busy={searching}
-					aria-label="Search chats"
+					aria-label={germanCopy("Search chats", "Chats durchsuchen")}
 					maxLength={200}
 					onChange={(event) => onQueryChange(event.target.value)}
-					placeholder="Search chats…"
+					placeholder={germanCopy("Search chats…", "Chats durchsuchen …")}
 					value={query ?? ""}
 				/>
 			) : null}
@@ -483,13 +496,19 @@ export function ConversationListView({
 						role="label"
 						weight="medium"
 					>
-						{selected.length} selected
+						{germanCopy(
+							`${selected.length} selected`,
+							`${selected.length} ausgewählt`,
+						)}
 					</Text>
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
 								<Button
-									aria-label="Actions for the selected chats"
+									aria-label={germanCopy(
+										"Actions for the selected chats",
+										"Aktionen für ausgewählte Chats",
+									)}
 									disabled={menusDisabled}
 									icon={<DotsThree size={16} weight="bold" />}
 									size="icon"
@@ -502,7 +521,7 @@ export function ConversationListView({
 						</DropdownMenuContent>
 					</DropdownMenu>
 					<Button
-						aria-label="Clear selection"
+						aria-label={germanCopy("Clear selection", "Auswahl aufheben")}
 						icon={<X size={14} />}
 						onClick={clearSelection}
 						size="icon"
@@ -522,9 +541,9 @@ export function ConversationListView({
 					size="sm"
 					variant="ghost"
 				>
-					<span>New folder</span>
+					<span>{germanCopy("New folder", "Neuer Ordner")}</span>
 					<span className="min-w-0 truncate text-kumo-subtle">
-						Only you see it
+						{germanCopy("Only you see it", "Nur für dich sichtbar")}
 					</span>
 				</Button>
 			) : null}
@@ -533,8 +552,11 @@ export function ConversationListView({
 			) : rows.length === 0 ? (
 				searched ? (
 					<ConversationsEmpty
-						description={`No chats match “${searched}”.`}
-						title="No chats found"
+						description={germanCopy(
+							`No chats match “${searched}”.`,
+							`Keine Chats passen zu „${searched}“.`,
+						)}
+						title={germanCopy("No chats found", "Keine Chats gefunden")}
 					>
 						{onQueryChange ? (
 							<Button

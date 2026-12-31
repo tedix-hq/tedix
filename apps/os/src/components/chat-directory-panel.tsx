@@ -11,6 +11,7 @@ import { ChatSidebar } from "@/components/chat-sidebar";
 import { ChatTediListFeed } from "@/components/chat-tedi-thread";
 import { Button } from "@/components/kumo/button";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const WorkspaceAppRenderer = lazy(async () => ({
 	default: (await import("@/components/workspace-app-renderer"))
@@ -77,7 +78,7 @@ export function ChatDirectoryPanel({
 			className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-76 md:flex-none md:border-r md:border-kumo-hairline md:px-3 md:py-4`}
 		>
 			<Button
-				aria-label="Return to chat"
+				aria-label={germanCopy("Return to chat", "Zurück zum Chat")}
 				ref={back}
 				className="md:hidden"
 				onClick={onCloseMobileList}

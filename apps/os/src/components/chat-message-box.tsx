@@ -40,6 +40,8 @@ import type { FollowUpBehavior } from "@/lib/browser-setting";
 import { hasOpenShortcutOverlay, isTypingEvent } from "@/lib/keyboard";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
+import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { ComposerInput } from "./composer-input";
 import { DesktopNewChat, inDesktopApp } from "./desktop-new-chat";
 import { ComposerStopButton } from "./composer-stop-button";
@@ -94,6 +96,7 @@ export function ChatMessageBox({
 	sendBlocked?: boolean;
 	onSubmit: (alternate?: boolean) => void;
 }) {
+	useOsLocale();
 	const { draft, dictation, disabledReason, readOnly, hasAttachments } = input;
 	const [canDictate] = useState(dictationSupported);
 	const form = useRef<HTMLFormElement>(null);
@@ -235,7 +238,10 @@ export function ChatMessageBox({
 						{localAiRoute ? (
 							<span
 								className="type-tedix-caption text-kumo-subtle"
-								title="Model requests are billed to your Cloudflare account"
+								title={germanCopy(
+									"Model requests are billed to your Cloudflare account",
+									"Modellanfragen werden über dein Cloudflare-Konto abgerechnet",
+								)}
 							>
 								{localAiRoute}
 							</span>
@@ -247,9 +253,11 @@ export function ChatMessageBox({
 						{canDictate &&
 						dictation.phase === "idle" &&
 						disabledReason === null ? (
-							<WithTooltip label="Dictate a message">
+							<WithTooltip
+								label={germanCopy("Dictate a message", "Nachricht diktieren")}
+							>
 								<Button
-									aria-label="Start dictation"
+									aria-label={germanCopy("Start dictation", "Diktat starten")}
 									disabled={readOnly}
 									onClick={() => void dictation.start().catch(() => undefined)}
 									size="icon-sm"
@@ -276,22 +284,37 @@ export function ChatMessageBox({
 										return;
 									stopReply();
 								}}
-								tooltip="Stop. Messages the agent has not read come back here."
+								tooltip={germanCopy(
+									"Stop. Messages the agent has not read come back here.",
+									"Anhalten. Ungelesene Nachrichten erscheinen wieder hier.",
+								)}
 							/>
 						) : (
 							<WithTooltip
 								label={
 									!steering
-										? "Send (Enter). Shift+Enter adds a line."
+										? germanCopy(
+												"Send (Enter). Shift+Enter adds a line.",
+												"Senden (Eingabe). Umschalt+Eingabe fügt eine neue Zeile ein.",
+											)
 										: followUp === "queue"
-											? "Queue for after this reply (Enter). Ctrl or ⌘+Enter sends it into the reply now."
+											? germanCopy(
+													"Queue for after this reply (Enter). Ctrl or ⌘+Enter sends it into the reply now.",
+													"Nach der Antwort senden (Eingabe). Mit Strg oder ⌘+Eingabe sofort senden.",
+												)
 											: followUp === "steer"
-												? "Send to the agent while it works (Enter). Ctrl or ⌘+Enter queues it for after this reply."
-												: "Send to the agent while it works (Enter). It reads this at its next step."
+												? germanCopy(
+														"Send to the agent while it works (Enter). Ctrl or ⌘+Enter queues it for after this reply.",
+														"Sofort an den Agenten senden (Eingabe). Mit Strg oder ⌘+Eingabe erst nach der Antwort senden.",
+													)
+												: germanCopy(
+														"Send to the agent while it works (Enter). It reads this at its next step.",
+														"Sofort an den Agenten senden (Eingabe). Er liest die Nachricht beim nächsten Schritt.",
+													)
 								}
 							>
 								<Button
-									aria-label="Send"
+									aria-label={germanCopy("Send", "Senden")}
 									disabled={
 										disabledReason !== null ||
 										input.uploadsBusy ||
@@ -411,6 +434,7 @@ export function ChatSettingsPopover({
 }) {
 	const [open, setOpen] = useState(false);
 	const settingsId = useId();
+	const settingsLabel = germanCopy("Chat settings", "Chat-Einstellungen");
 	const trigger = useRef<HTMLButtonElement>(null);
 	const openSetting = useEffectEvent((event: KeyboardEvent) => {
 		const key = event.key.toLowerCase();
@@ -457,7 +481,7 @@ export function ChatSettingsPopover({
 							render={
 								<Button
 									ref={trigger}
-									aria-label={`${modelLabel} · Chat settings`}
+									aria-label={`${modelLabel} · ${settingsLabel}`}
 									className="workspace-chat-meta-button workspace-chat-meta-model"
 									size="sm"
 									type="button"
@@ -469,14 +493,16 @@ export function ChatSettingsPopover({
 				>
 					<span className="truncate">{modelLabel}</span>
 				</TooltipTrigger>
-				<TooltipContent>{modelLabel} · Chat settings</TooltipContent>
+				<TooltipContent>
+					{modelLabel} · {settingsLabel}
+				</TooltipContent>
 			</Tooltip>
 			<PopoverContent
 				align="end"
 				side="top"
 				className="grid w-80 max-w-[calc(100vw-1rem)] gap-3 p-3"
 			>
-				<PopoverTitle className="sr-only">Chat settings</PopoverTitle>
+				<PopoverTitle className="sr-only">{settingsLabel}</PopoverTitle>
 				<div id={settingsId} className="contents">
 					{children}
 				</div>

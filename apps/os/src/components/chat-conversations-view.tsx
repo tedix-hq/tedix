@@ -43,6 +43,8 @@ import { osQuery } from "@/lib/os-query-options";
 import { ConversationsEmpty } from "@/components/conversations-empty";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OsIdentityContext } from "@/lib/os-identity-context";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 
 // A side chat and a chat from the older Home open less often than a chat.
 const ChatSideChat = lazy(async () => ({
@@ -58,6 +60,7 @@ const ChatThread = lazy(async () => ({
 const ignoreConversations = () => {};
 
 export function ChatConversations() {
+	useOsLocale();
 	const navigate = useNavigate();
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });
 	const profileDraftKey = useLocation({
@@ -364,7 +367,7 @@ export function ChatConversations() {
 					onTediConversations={setTediConversations}
 				/>
 				<section
-					aria-label="Active chat"
+					aria-label={germanCopy("Active chat", "Aktiver Chat")}
 					ref={activePanel}
 					tabIndex={-1}
 					data-slot="chat-active-conversation"
@@ -434,8 +437,14 @@ export function ChatConversations() {
 						{showTediChat ? (
 							readOnly && !activeConversationId && !search.workspace ? (
 								<ConversationsEmpty
-									title="You have read-only access"
-									description="You can read chats shared with you. To start a chat, ask an owner or admin for Member access."
+									title={germanCopy(
+										"You have read-only access",
+										"Du hast nur Lesezugriff",
+									)}
+									description={germanCopy(
+										"You can read chats shared with you. To start a chat, ask an owner or admin for Member access.",
+										"Du kannst freigegebene Chats lesen. Um einen Chat zu starten, bitte die Organisationsleitung oder einen Admin um Mitgliedszugriff.",
+									)}
 								/>
 							) : tediWorkspaceId && !(carriedFrom && personal.isPending) ? (
 								<ChatTediThread
@@ -508,28 +517,46 @@ export function ChatConversations() {
 								/>
 							) : personal.isError || ensurePersonal.isError ? (
 								<LoadError
-									title="This chat couldn't be opened"
+									title={germanCopy(
+										"This chat couldn't be opened",
+										"Dieser Chat konnte nicht geöffnet werden",
+									)}
 									error={personal.error ?? ensurePersonal.error}
-									help="The private workspace your new chats run in is not available."
+									help={germanCopy(
+										"The private workspace your new chats run in is not available.",
+										"Dein privater Arbeitsbereich für neue Chats ist nicht verfügbar.",
+									)}
 									onRetry={() => {
 										ensurePersonal.reset();
 										void personal.refetch();
 									}}
 								/>
 							) : (
-								<LoadingArea className="flex-1" label="Opening the chat" />
+								<LoadingArea
+									className="flex-1"
+									label={germanCopy("Opening the chat", "Chat wird geöffnet")}
+								/>
 							)
 						) : activeConversationId && conversationLookup.isPending ? (
-							<LoadingArea className="flex-1" label="Loading chat" />
+							<LoadingArea
+								className="flex-1"
+								label={germanCopy("Loading chat", "Chat wird geladen")}
+							/>
 						) : activeConversationId &&
 						  (conversationLookup.isError || !activeConversation) ? (
 							<LoadError
-								title="This chat couldn't be loaded"
+								title={germanCopy(
+									"This chat couldn't be loaded",
+									"Dieser Chat konnte nicht geladen werden",
+								)}
 								error={conversationLookup.error}
 								help={
 									conversationLookup.isError
 										? undefined
-										: "It may have been removed, or you may no longer have access."
+										: germanCopy(
+												"It may have been removed, or you may no longer have access.",
+												"Möglicherweise wurde er entfernt oder du hast keinen Zugriff mehr.",
+											)
 								}
 								onRetry={() => conversationLookup.refetch()}
 								retrying={conversationLookup.isFetching}
@@ -537,7 +564,10 @@ export function ChatConversations() {
 						) : (
 							<Suspense
 								fallback={
-									<LoadingArea className="flex-1" label="Loading chat" />
+									<LoadingArea
+										className="flex-1"
+										label={germanCopy("Loading chat", "Chat wird geladen")}
+									/>
 								}
 							>
 								<ChatThread

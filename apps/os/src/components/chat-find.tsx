@@ -19,7 +19,7 @@ export function ChatFindButton({ className }: { className?: string }) {
 	if (!reading) return null;
 	return (
 		<Button
-			aria-label="Find in chat"
+			aria-label={germanCopy("Find in chat", "Im Chat suchen")}
 			className={className}
 			aria-expanded={reading.findOpen}
 			data-chat-find-trigger
@@ -143,8 +143,11 @@ function OpenChatFind({
 				ref={input}
 				size="sm"
 				data-chat-find-input
-				aria-label="Find in loaded messages"
-				placeholder="Find in chat"
+				aria-label={germanCopy(
+					"Find in loaded messages",
+					"Geladene Nachrichten durchsuchen",
+				)}
+				placeholder={germanCopy("Find in chat", "Im Chat suchen")}
 				type="search"
 				onChange={(event) => {
 					setQuery(event.target.value);
@@ -174,7 +177,11 @@ function OpenChatFind({
 					: `${matches.length} ${countLabel}`}
 			</Text>
 			<Button
-				aria-label={needle ? "Previous match" : "Previous prompt"}
+				aria-label={
+					needle
+						? germanCopy("Previous match", "Vorheriger Treffer")
+						: germanCopy("Previous prompt", "Vorherige Nachricht")
+				}
 				disabled={!matches.length}
 				onClick={() => move(-1)}
 				size="icon-sm"
@@ -183,7 +190,11 @@ function OpenChatFind({
 				<CaretUp aria-hidden />
 			</Button>
 			<Button
-				aria-label={needle ? "Next match" : "Next prompt"}
+				aria-label={
+					needle
+						? germanCopy("Next match", "Nächster Treffer")
+						: germanCopy("Next prompt", "Nächste Nachricht")
+				}
 				disabled={!matches.length}
 				onClick={() => move(1)}
 				size="icon-sm"
@@ -192,7 +203,7 @@ function OpenChatFind({
 				<CaretDown aria-hidden />
 			</Button>
 			<Button
-				aria-label="Close find"
+				aria-label={germanCopy("Close find", "Suche schließen")}
 				onClick={close}
 				size="icon-sm"
 				variant="ghost"
@@ -202,3 +213,4 @@ function OpenChatFind({
 		</div>
 	);
 }
+import { germanCopy } from "@/shared/os-copy-de";

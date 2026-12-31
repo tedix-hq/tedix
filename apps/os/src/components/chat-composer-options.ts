@@ -141,6 +141,13 @@ export function rememberNextChatStarterSet(shown: number): void {
 /** A new conversation invites a question or a hand-off; an open thread, a follow-up. */
 export function chatComposerPlaceholder(hasMessages: boolean): string {
 	return hasMessages
-		? OS_COPY.chatComposerPlaceholder.followUp
-		: OS_COPY.chatComposerPlaceholder.newConversation;
+		? germanCopy(
+				OS_COPY.chatComposerPlaceholder.followUp,
+				"Stelle eine Rückfrage …",
+			)
+		: germanCopy(
+				OS_COPY.chatComposerPlaceholder.newConversation,
+				"Stelle eine Frage oder gib eine Aufgabe ab …",
+			);
 }
+import { germanCopy } from "@/shared/os-copy-de";

@@ -3,6 +3,7 @@ import { BrowserViewApp } from "@/components/browser-view-app";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ArrowDown } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { UserBubble } from "./chat-user-message";
@@ -331,13 +332,13 @@ export function Thread({
 				>
 					{hasEarlier && firstDrawn === 0 && !holding ? (
 						<Button onClick={onLoadEarlier} size="xs" variant="ghost">
-							Load earlier
+							{germanCopy("Load earlier", "Ältere Nachrichten laden")}
 						</Button>
 					) : null}
 					{loading ? (
 						<LoadingArea
 							className="app-loading-late min-h-40 flex-1"
-							label="Loading the chat"
+							label={germanCopy("Loading the chat", "Chat wird geladen")}
 						/>
 					) : null}
 					{turns.length === 0 && !pendingSend && !loading ? (
@@ -419,8 +420,11 @@ export function Thread({
 							<Working
 								label={
 									sendConnectionOpen
-										? "Sending"
-										: "No connection. Your message is kept and goes out by itself"
+										? germanCopy("Sending", "Wird gesendet")
+										: germanCopy(
+												"No connection. Your message is kept and goes out by itself",
+												"Keine Verbindung. Deine Nachricht bleibt erhalten und wird automatisch gesendet.",
+											)
 								}
 								since={pendingSend.sentAt}
 							/>
