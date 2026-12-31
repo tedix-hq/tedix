@@ -199,7 +199,7 @@ export async function createSupportTicket(
 				acceptanceContract: {
 					version: 1,
 					doneLooksLike:
-						"Provide a cited answer or a clear next step; record the reporter's retest separately.",
+						"Provide a cited answer or a clear next step in the language specified by the report; record the reporter's retest separately.",
 				},
 				sourceIntentId: `support:${ticket.id}`,
 				createdAt: ticket.createdAt,

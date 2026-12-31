@@ -220,7 +220,7 @@ interface Settings {
   setRoutingProfile(input: { scope: "organization" | "project" | "owner"; scopeId?: string; patch: { defaultRoute?: { tool: string; model: string | null; effort: string | null } | null; routes?: Array<{ tool: string; model: string | null; effort: string | null; enabled: boolean }>; maxRouteShare?: number } | null }): Promise<unknown>;
   promoteAgentVersion(input: { versionId: string }): Promise<{ nextStatus: string; advanced: boolean; reasons: string[] }>;
   /** To add to an open request pass its ticketId and version as expectedVersion; retest says whether the answer helped. */
-  requestSupport(input: { title: string; expected: string; actual: string; steps?: string; impact?: string; page?: string; lastError?: string; language?: "en" | "es"; ticketId?: string; expectedVersion?: number; retest?: "unblocked" | "still-blocked" }): Promise<{ ticketId: string; status: string; url: string }>;
+  requestSupport(input: { title: string; expected: string; actual: string; steps?: string; impact?: string; page?: string; lastError?: string; language?: "en" | "es" | "de"; ticketId?: string; expectedVersion?: number; retest?: "unblocked" | "still-blocked" }): Promise<{ ticketId: string; status: string; url: string }>;
 }`.trim(),
 	team: `
 /**

@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+const SupportLanguageSchema = z.enum(["en", "es", "de"]).default("en");
+
 export const SupportReportSchema = z.strictObject({
 	title: z.string().min(1).max(200),
 	expected: z.string().min(1).max(2000),
@@ -10,7 +12,7 @@ export const SupportReportSchema = z.strictObject({
 	lastError: z.string().max(500).default(""),
 	observedAt: z.iso.datetime(),
 	origin: z.enum(["os", "agent", "email"]),
-	language: z.enum(["en", "es"]).default("en"),
+	language: SupportLanguageSchema,
 	// Only bounded device state can be attached. Free text belongs to the reviewed report.
 	diagnostics: z
 		.strictObject({
@@ -46,6 +48,7 @@ export const SupportStatusSchema = z.enum([
 	"resolved",
 	"closed-without-confirmation",
 ]);
+export type SupportStatus = z.infer<typeof SupportStatusSchema>;
 export const SupportAnswerSchema = z.strictObject({
 	body: z.string().min(1).max(4000),
 	evidence: z.array(z.string().min(1).max(500)).min(1).max(10),
@@ -61,6 +64,7 @@ export const SupportPublicUpdateSchema = z.strictObject({
 export const SupportReceiptSchema = z.strictObject({
 	diagnosticsUntil: z.iso.datetime().optional(),
 	title: z.string(),
+	language: SupportLanguageSchema,
 	owner: z.string(),
 	waitingOn: z.enum(["support", "admin", "reporter", "none"]),
 	lastPublicUpdateAt: z.string().nullable(),
@@ -76,6 +80,7 @@ export const SupportReceiptSchema = z.strictObject({
 	publicUpdates: z.array(SupportPublicUpdateSchema),
 	nextPollMs: z.number(),
 });
+export type SupportReceipt = z.infer<typeof SupportReceiptSchema>;
 export const SupportConfigurationSchema = z.strictObject({
 	platformOrgId: z.uuid(),
 	supportTediId: z.uuid(),

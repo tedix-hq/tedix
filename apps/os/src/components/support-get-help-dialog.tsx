@@ -1,7 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "@/lib/orpc-error";
-import type { SupportReport } from "@tedix/api-contract/schemas/support";
+import type {
+	SupportReceipt,
+	SupportReport,
+} from "@tedix/api-contract/schemas/support";
 import {
 	redactSupportReport,
 	SUPPORT_DIAGNOSTIC_WINDOW_MS,
@@ -24,7 +27,10 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { Link } from "@/components/kumo/link";
 import type { HelpPrefill } from "@/components/support-get-help";
-import { germanCopy } from "@/shared/os-copy-de";
+import { SupportReportPreview } from "@/components/support-report-preview";
+import { supportStatusLabel } from "@/lib/support-copy";
+import { germanCopy, isGermanOsLocale } from "@/shared/os-copy-de";
+import { readOsLocale } from "@/shared/os-locale";
 
 /** The help form. Mounted anew each time it opens, so it starts empty. */
 export function SupportGetHelpDialog({
@@ -54,18 +60,23 @@ export function SupportGetHelpDialog({
 			lastError: "",
 			observedAt: new Date().toISOString(),
 			origin: "os",
-			language: document.documentElement.lang.startsWith("es") ? "es" : "en",
+			language: isGermanOsLocale()
+				? "de"
+				: readOsLocale().split("-")[0] === "es"
+					? "es"
+					: "en",
 		};
 	});
 	const [preview, setPreview] = useState<SupportReport | null>(null);
+	const previewRegion = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (preview) previewRegion.current?.focus();
+	}, [preview]);
 	const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
 	const [approved, setApproved] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
-	const [receipt, setReceipt] = useState<{
-		ticketId: string;
-		statusUrl: string;
-	} | null>(null);
+	const [receipt, setReceipt] = useState<SupportReceipt | null>(null);
 	const [key] = useState(() => crypto.randomUUID());
 	function update(field: keyof SupportReport, value: string) {
 		setReport({ ...report, [field]: value });
@@ -119,7 +130,11 @@ export function SupportGetHelpDialog({
 				{receipt ? (
 					<Text as="p" role="body" tone="secondary" aria-live="polite">
 						{germanCopy("Request filed:", "Anfrage gesendet:")}{" "}
-						<Link href={receipt.statusUrl}>{receipt.ticketId}</Link>.{" "}
+						{supportStatusLabel(receipt.status)}.{" "}
+						<Link href={receipt.statusUrl}>
+							{germanCopy("Open request", "Anfrage öffnen")}
+						</Link>
+						.{" "}
 						{germanCopy(
 							"Support will review it; this receipt is not an answer.",
 							"Der Support prüft deine Anfrage. Du erhältst die Antwort später.",
@@ -265,9 +280,9 @@ export function SupportGetHelpDialog({
 						</Text>
 						{preview ? (
 							<>
-								<pre className="whitespace-pre-wrap break-words type-tedix-body">
-									{JSON.stringify(preview, null, 2)}
-								</pre>
+								<div ref={previewRegion} tabIndex={-1} className="min-w-0">
+									<SupportReportPreview report={preview} />
+								</div>
 								<Checkbox
 									label={germanCopy(
 										"I approve sharing this exact report with my organization and Tedix Support",

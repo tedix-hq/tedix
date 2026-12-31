@@ -43,7 +43,7 @@ export async function deliverSupportMirror(
 				acceptanceContract: {
 					version: 1,
 					doneLooksLike:
-						"Triage this consented support ticket. Draft a cited answer or escalate with a clear next step. Human replies require the designated admin to publish.",
+						"Triage this consented support ticket. Draft a cited answer and next step in the language specified by report.language, or escalate with a clear next step. Human replies require the designated admin to publish.",
 				},
 				sourceIntentId: `support-mirror:${ticket.id}`,
 				createdAt: ticket.createdAt,

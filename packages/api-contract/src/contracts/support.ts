@@ -114,7 +114,8 @@ export const supportContract = oc.errors(baseErrors).router({
 		.route({
 			method: "POST",
 			path: "/support/draft",
-			summary: "Draft a cited support answer; never sends",
+			summary:
+				"Draft a cited support answer in the ticket's report.language; never sends",
 			mcp: { tool: "draft_support_answer", scope: "mcp:work.write" },
 		})
 		.input(

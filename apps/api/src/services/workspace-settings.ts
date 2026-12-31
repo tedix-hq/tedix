@@ -439,6 +439,7 @@ async function readSettings(
 
 function supportStatus(receipt: {
 	title: string;
+	language: WorkspaceSupportRequest["language"];
 	ticketId: string;
 	version: number;
 	status: string;
@@ -454,6 +455,7 @@ function supportStatus(receipt: {
 }) {
 	return {
 		title: receipt.title,
+		language: receipt.language,
 		ticketId: receipt.ticketId,
 		version: receipt.version,
 		status: receipt.status,

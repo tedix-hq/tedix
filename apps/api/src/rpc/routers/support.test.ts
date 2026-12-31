@@ -272,9 +272,19 @@ describe("Support intake authorization and human publication", () => {
 			hasProject: true,
 		});
 	});
-	it("lets only the designated Support tedi draft, keeps the draft private, and requires the designated human to publish", async () => {
-		const { client, engine } = await fixture(),
-			receipt = await client().file(await request());
+	it("carries a German report through private drafting, human publication and reporter status", async () => {
+		const { client, engine } = await fixture();
+		const input = await request();
+		input.report.language = "de";
+		input.report.title = "Die Verbindung klappt nicht";
+		await expect(client().file(input)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message:
+				"Öffne die Vorschau erneut und bestätige genau den Bericht, der dort angezeigt wird.",
+		});
+		input.consent.payloadDigest = await supportPayloadDigest(input.report);
+		const receipt = await client().file(input);
+		expect(receipt.language).toBe("de");
 		await expect(
 			client(asAdmin).publish({
 				ticketId: receipt.ticketId,
@@ -289,7 +299,11 @@ describe("Support intake authorization and human publication", () => {
 			ticketId: receipt.ticketId,
 			expectedVersion: 1,
 			idempotencyKey: "answer-1",
-			answer,
+			answer: {
+				...answer,
+				body: "Folge der Anleitung zur Verbindung.",
+				nextStep: "Versuche den ersten Lesezugriff.",
+			},
 		};
 		await expect(
 			client({
@@ -298,6 +312,7 @@ describe("Support intake authorization and human publication", () => {
 			}).draft(edit),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const drafted = await client(asWorker).draft(edit);
+		expect(drafted.report.language).toBe("de");
 		expect(drafted.draft?.body).toBe(edit.answer.body);
 		const [card] = (
 			await engine.query<{
@@ -340,21 +355,21 @@ describe("Support intake authorization and human publication", () => {
 			idempotencyKey: "publish",
 		});
 		expect(published.status).toBe("answered");
-		expect(
-			(await client().status({ ticketId: receipt.ticketId })).publicUpdates[0]
-				?.body,
-		).toBe(edit.answer.body);
+		const status = await client().status({ ticketId: receipt.ticketId });
+		expect(status.language).toBe("de");
+		expect(status.publicUpdates[0]).toMatchObject(edit.answer);
 		await expect(
 			client(asWorker).draft({ ...edit, idempotencyKey: "stale" }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		const retest = await client().file({
-			...(await request()),
+			...input,
 			ticketId: receipt.ticketId,
 			expectedVersion: 3,
 			idempotencyKey: "retest",
 			retest: "unblocked",
 		});
 		expect(retest.status).toBe("resolved");
+		expect(retest.language).toBe("de");
 		expect(retest.reporterVerification).toBe("unblocked");
 	});
 

@@ -76,6 +76,7 @@ export async function supportStaff(context: BaseContext, humanOnly = false) {
 export function supportReceipt(row: SupportTicketRow, afterVersion = 0) {
 	return {
 		title: row.report.title,
+		language: row.report.language ?? "en",
 		diagnosticsUntil:
 			row.status !== "resolved" &&
 			row.status !== "closed-without-confirmation" &&

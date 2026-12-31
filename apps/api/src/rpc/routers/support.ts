@@ -259,21 +259,29 @@ export const supportContractRouter = {
 		const orgId = requireOrgId(context),
 			reporterKey = supportReporter(context),
 			config = await supportConfig(context);
+		const german = input.report.language === "de";
 		let report;
 		try {
 			report = redactSupportReport(input.report);
 		} catch (error) {
 			if (!(error instanceof ZodError)) throw error;
+			const fields = error.issues
+				.map((issue) => issue.path.join("."))
+				.join(", ");
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`Redacted support report is invalid: ${error.issues.map((issue) => issue.path.join(".")).join(", ")}. Preview and approve a valid redacted report.`,
+				german
+					? `Einige Angaben sind nach dem Entfernen sensibler Daten ungültig (${fields}). Prüfe den Bericht erneut in der Vorschau und bestätige ihn.`
+					: `Redacted support report is invalid: ${fields}. Preview and approve a valid redacted report.`,
 			);
 		}
 		const digest = await supportPayloadDigest(report);
 		if (digest !== input.consent.payloadDigest)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Preview the redacted payload and approve its exact digest before filing",
+				german
+					? "Öffne die Vorschau erneut und bestätige genau den Bericht, der dort angezeigt wird."
+					: "Preview the redacted payload and approve its exact digest before filing",
 			);
 		if (
 			report.diagnostics &&
@@ -282,7 +290,9 @@ export const supportContractRouter = {
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Diagnostic access cannot exceed 72 hours. Preview the report again.",
+				german
+					? "Der Zugriff auf die Diagnosedaten ist auf 72 Stunden begrenzt. Öffne die Vorschau erneut."
+					: "Diagnostic access cannot exceed 72 hours. Preview the report again.",
 			);
 		if (report.origin === "email")
 			throw createError(
