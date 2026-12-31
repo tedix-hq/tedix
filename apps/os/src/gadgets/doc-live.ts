@@ -277,16 +277,15 @@ export class LiveDocSync {
 			version = row.version + row.steps.length;
 			look();
 		}
-		return (
-			found && {
-				doc: found.doc,
-				at: { epoch, version: found.version },
-				unsent: mine.slice(found.index).map(({ step, key }) => ({
-					k: key,
-					s: step.toJSON() as LiveSteps["steps"][number]["s"],
-				})),
-			}
-		);
+		if (!found) return null;
+		return {
+			doc: found.doc,
+			at: { epoch, version: found.version },
+			unsent: mine.slice(found.index).map(({ step, key }) => ({
+				k: key,
+				s: step.toJSON() as LiveSteps["steps"][number]["s"],
+			})),
+		};
 	}
 
 	#parseDoc(nodes: OsRichTextNode[]) {
