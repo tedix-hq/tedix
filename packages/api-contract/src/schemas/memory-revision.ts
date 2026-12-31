@@ -5,6 +5,11 @@ import { MemoryPolicySchema } from "./memory-policy";
 export const AREA_BRIEF_KEY = "area.brief";
 export const AREA_LESSON_PREFIX = "area.lesson.";
 
+/** An outcome emitted by the workspace memory operation, never by reply prose. */
+export type WorkspaceChatMemoryReceipt =
+	| { status: "saved" | "retired"; revisionId: string; sourceId: string }
+	| { status: "pending" | "no_change" };
+
 export const MemoryRevisionIdSchema = z.string().min(1).max(512);
 
 export const MemoryRevisionReceiptSchema = z.object({

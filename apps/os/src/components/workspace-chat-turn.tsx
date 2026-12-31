@@ -16,6 +16,7 @@ import {
 } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { ChatInsightReply } from "@/components/chat-insight-reply";
+import { WorkspaceChatMemoryReceipt } from "./workspace-chat-memory-receipt";
 import {
 	ImportedChatReply,
 	ImportedPartLink,
@@ -161,6 +162,7 @@ export function TurnView({
 	onFork,
 	onOpenChat,
 	onStopPart,
+	onInspectMemory,
 }: {
 	latest: boolean;
 	searchMatch?: boolean;
@@ -211,6 +213,7 @@ export function TurnView({
 	onOpenChat?: (conversationId: string) => void;
 	/** Stops the part a tedi works on; missing for a reader. */
 	onStopPart?: (turnId: string) => void;
+	onInspectMemory?: (command: string) => void;
 }) {
 	const stopped = isTurnStopped(turn);
 	const settled = turn.status === "done" || stopped;
@@ -528,6 +531,18 @@ export function TurnView({
 				) : null}
 				{turn.ownKeyFallback && turn.reply ? (
 					<OwnKeyFallbackNotice fallback={turn.ownKeyFallback} />
+				) : null}
+				{turn.replyDone &&
+				!foldedReply &&
+				(turn.memoryReceipt ||
+					(turn.text &&
+						turn.authorKind === "person" &&
+						!turn.runReport &&
+						!turn.plainNotice)) ? (
+					<WorkspaceChatMemoryReceipt
+						receipt={turn.memoryReceipt}
+						onInspect={turn.authorId === viewerId ? onInspectMemory : undefined}
+					/>
 				) : null}
 				<WorkReportHistory reports={repeatedReports.get(turn.turnId)} />
 				{Object.values(turn.parts ?? {}).map((part) => (

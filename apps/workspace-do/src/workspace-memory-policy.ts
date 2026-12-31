@@ -170,7 +170,7 @@ export function curatedMemoryKey(topic: string) {
 
 export type MemoryChatRequest =
 	| { action: "remember"; text: string }
-	| { action: "inspect"; scope: string }
+	| { action: "inspect"; scope: string; revisionId?: string }
 	| {
 			action: "undo" | "restore" | "correct";
 			revisionId: string;
@@ -187,10 +187,11 @@ export function parseMemoryRequest(
 	);
 	if (remember) return { action: "remember", text: remember[1]! };
 	const inspect =
-		/^(?:show|inspect) workspace memory from ([\w./-]+)[.?]?$/i.exec(
+		/^(?:show|inspect) workspace memory(?: ([\da-f-]{36}))? from ([\w./-]+?)[.?]?$/i.exec(
 			text.trim(),
 		);
-	if (inspect) return { action: "inspect", scope: inspect[1]! };
+	if (inspect)
+		return { action: "inspect", revisionId: inspect[1], scope: inspect[2]! };
 	const edit =
 		/^(undo|restore|correct) workspace memory ([\da-f-]{36}) from ([\w./-]+?)(?:: (.+)|[.?]?)$/i.exec(
 			text.trim(),

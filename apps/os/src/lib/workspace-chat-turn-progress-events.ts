@@ -75,6 +75,7 @@ export function reduceTurnProgressEvent(
 				replyMessageId: event.messageId,
 				replyDone: true,
 				replyDoneSeq: event.seq,
+				memoryReceipt: event.memoryReceipt,
 				replyCompletedAt: event.at,
 				replyDeltas: undefined,
 				...(event.usage ? { usage: event.usage, usageSeq: event.seq } : {}),

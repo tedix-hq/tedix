@@ -116,6 +116,7 @@ type TurnListProps = Pick<
 	| "questionAtComposer"
 	| "onOpenChat"
 	| "onStopPart"
+	| "onInspectMemory"
 > & {
 	firstDrawn: number;
 	firstUnread?: WorkspaceUnreadAnchor;

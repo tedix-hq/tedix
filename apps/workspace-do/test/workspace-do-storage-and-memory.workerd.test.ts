@@ -748,13 +748,20 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	const ws = workspace(own);
 	const brief = () => ws.readBrief(own, "u1");
 	let commandChat = "";
+	let commandTurn = "";
 	const command = async (text: string) => {
 		const { turnId, conversationId } = await sendUserTurn(ws, own, text);
 		commandChat = conversationId;
+		commandTurn = turnId;
 		const result = await ws.awaitTurn(own, turnId, 20_000);
 		expect(result.status).toBe("finished");
 		return result.text;
 	};
+	const receipt = async () =>
+		(await conversationEvents(ws, own, commandChat)).find(
+			(event) =>
+				event.type === "assistant.done" && event.turnId === commandTurn,
+		);
 	const recalled = async (target = own) => {
 		const object = workspace(target);
 		await runSettledTurn(
@@ -776,6 +783,9 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	);
 	const glossaryChat = commandChat;
 	const pending = (await brief()).pending[0]!;
+	expect(await receipt()).toMatchObject({
+		memoryReceipt: { status: "pending" },
+	});
 	expect(pending.value).toEqual({
 		lesson: "glossary: Use plain language in product copy.",
 	});
@@ -796,6 +806,13 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	).toContain("Saved to workspace memory.");
 	const first = (await brief()).memoryLessons[0]!;
 	expect(first).toMatchObject({ lesson, active: true, author: "u1" });
+	expect(await receipt()).toMatchObject({
+		memoryReceipt: {
+			status: "saved",
+			sourceId: first.sourceId,
+			revisionId: first.revisionId,
+		},
+	});
 	const crossChat = await recalled();
 	expect(crossChat).toContain(lesson);
 	expect(crossChat).toContain(
@@ -821,13 +838,21 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	expect(
 		await command(`Undo workspace memory ${first.revisionId} from 2001-01-01`),
 	).toContain("No workspace memory revision matched");
+	expect(await receipt()).toMatchObject({
+		memoryReceipt: { status: "no_change" },
+	});
 	expect(
-		await command(`Show workspace memory from ${first.sourceId}`),
-	).toContain(first.revisionId);
+		await command(
+			`Show workspace memory ${first.revisionId} from ${first.sourceId}`,
+		),
+	).toContain(lesson);
 
 	await command(
 		`Undo workspace memory ${first.revisionId} from ${first.sourceId}`,
 	);
+	expect(await receipt()).toMatchObject({
+		memoryReceipt: { status: "retired", sourceId: commandTurn },
+	});
 	expect(await recalled()).not.toContain(lesson);
 	expect((await brief()).memoryDigest).toEqual(
 		expect.arrayContaining([
@@ -851,6 +876,13 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 
 	// Advance this revision to its expiry boundary without advancing the Worker clock.
 	const corrected = (await brief()).memoryLessons[0]!;
+	expect(await receipt()).toMatchObject({
+		memoryReceipt: {
+			status: "saved",
+			sourceId: corrected.sourceId,
+			revisionId: corrected.revisionId,
+		},
+	});
 	await runInDurableObject(ws, (_instance, state) => {
 		state.storage.sql.exec(
 			"UPDATE workspace_memory_revisions SET record = json_set(record, '$.value.expiresAt', ?) WHERE revision_id = ?",

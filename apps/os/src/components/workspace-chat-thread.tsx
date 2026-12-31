@@ -110,6 +110,7 @@ export function Thread({
 	onFork,
 	onOpenChat,
 	onStopPart,
+	onInspectMemory,
 	onStarter,
 	onInput,
 	onQuote,
@@ -164,6 +165,7 @@ export function Thread({
 	/** Opens the chat a fork came from. */
 	onOpenChat?: (conversationId: string) => void;
 	onStopPart?: (turnId: string) => void;
+	onInspectMemory?: (command: string) => void;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: Starter["text"]) => void) | null;
 	onInput: (text: string) => boolean;
@@ -396,6 +398,7 @@ export function Thread({
 								onFork,
 								onOpenChat,
 								onStopPart,
+								onInspectMemory,
 							})}
 					{pendingSend && !isGoalClearCommand(pendingSend.text) ? (
 						<div className="workspace-chat-turn" data-pending="true">

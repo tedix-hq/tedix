@@ -9,6 +9,7 @@ import type {
 	ChatImportProvider,
 } from "@tedix/api-contract/schemas/chat-import";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
+import type { WorkspaceChatMemoryReceipt } from "@tedix/api-contract/schemas/memory-revision";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	WorkspaceChatGoal,
@@ -207,6 +208,7 @@ export type WireEventBody =
 			text: string;
 			usage?: TurnUsage;
 			model?: string;
+			memoryReceipt?: WorkspaceChatMemoryReceipt;
 	  }
 	| {
 			type: "step.started";

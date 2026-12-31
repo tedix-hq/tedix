@@ -14,6 +14,7 @@ import type {
 	WorkspaceChatGoalEnd,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
+import type { WorkspaceChatMemoryReceipt } from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
@@ -224,6 +225,7 @@ export type ChatTurn = {
 	/** Cut-off attempts at the reply: text between the two events is dropped. */
 	replyRestarts?: Array<{ afterSeq: number; seq: number }>;
 	replyDoneSeq?: number;
+	memoryReceipt?: WorkspaceChatMemoryReceipt;
 	/** When the completed reply arrived. */
 	replyCompletedAt?: string;
 	replyMessageId: string | null;

@@ -372,9 +372,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						const model = memoryRequest
 							? "workspace-memory"
 							: "workspace-approval";
-						const text = memoryRequest
+						const memoryReply = memoryRequest
 							? chatWithoutMemory(host.store, conversationId)
-								? CHAT_WITHOUT_MEMORY
+								? {
+										text: CHAT_WITHOUT_MEMORY,
+										memoryReceipt: { status: "no_change" as const },
+									}
 								: await host.memoryCuration.respond(
 										scope,
 										input.actorId,
@@ -384,6 +387,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 										input.tediId,
 										input.memberChat,
 									)
+							: undefined;
+						const text = memoryRequest
+							? memoryReply?.text
 							: typeof input.denialAcknowledgment === "object"
 								? input.denialAcknowledgment.reply
 								: "Denied. Nothing you denied was run.";
@@ -439,6 +445,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							messageId: turnId,
 							text,
 							model,
+							...(memoryReply
+								? { memoryReceipt: memoryReply.memoryReceipt }
+								: {}),
 						});
 						host.events.append(conversationId, {
 							type: "turn.finished",

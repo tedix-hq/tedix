@@ -1,6 +1,12 @@
-import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
+import {
+	AREA_LESSON_PREFIX,
+	type WorkspaceChatMemoryReceipt,
+} from "@tedix/api-contract/schemas/memory-revision";
 import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
-import type { MemoryProvenance } from "@tedix/agent-governance/types";
+import type {
+	MemoryProvenance,
+	MemoryRevision,
+} from "@tedix/agent-governance/types";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { memberAgentDefaults } from "./member-agent-defaults";
@@ -38,6 +44,22 @@ const HELP = [
 	"To see changes, say `Show workspace memory from YYYY-MM-DD` (UTC) or use a source ID from Brief.",
 	"To change a specific revision, say `Undo workspace memory REVISION from SOURCE`, `Restore workspace memory REVISION from SOURCE`, or `Correct workspace memory REVISION from SOURCE: New decision`. The source can also be the revision’s UTC date.",
 ].join("\n\n");
+
+function memoryReply(
+	text: string,
+	memoryReceipt: WorkspaceChatMemoryReceipt = { status: "no_change" },
+) {
+	return { text, memoryReceipt };
+}
+
+function revisionReply(text: string, revision: MemoryRevision) {
+	const { lesson, sourceId } = curatedValue(revision);
+	return memoryReply(text, {
+		status: lesson === null ? "retired" : "saved",
+		revisionId: revision.revisionId,
+		sourceId,
+	});
+}
 
 export function createWorkspaceMemoryCuration(
 	memory: SqlMemoryAdapter,
@@ -200,7 +222,13 @@ export function createWorkspaceMemoryCuration(
 		);
 	}
 
-	function inspect(ownerId: string, scope: string) {
+	function inspect(ownerId: string, scope: string, revisionId?: string) {
+		if (revisionId) {
+			const revision = memory.curatedRevision(ownerId, revisionId);
+			return revision && matchesMemoryScope(revision, scope)
+				? formatLessonRevision(revision)
+				: "No workspace memory revision matched that ID and source or date.";
+		}
 		const midnight = /^\d{4}-\d{2}-\d{2}$/.test(scope) ? new Date(scope) : null;
 		if (midnight && Number.isNaN(midnight.getTime())) return HELP;
 		const history = memory.curatedHistory(
@@ -227,18 +255,26 @@ export function createWorkspaceMemoryCuration(
 	) {
 		const revision = memory.curatedRevision(ownerId, request.revisionId);
 		if (!revision || !matchesMemoryScope(revision, request.scope))
-			return "No workspace memory revision matched that ID and source or date.";
+			return memoryReply(
+				"No workspace memory revision matched that ID and source or date.",
+			);
 		const current = memory
 			.curatedHeads()
 			.find((head) => head.key === revision.key);
 		if (!current || curatedValue(current).ownerId !== ownerId)
-			return "No workspace memory revision matched that ID and source or date.";
+			return memoryReply(
+				"No workspace memory revision matched that ID and source or date.",
+			);
 		const prior = curatedValue(revision);
 		const { action } = request;
 		if (action !== "restore" && revision.revisionId !== current.revisionId)
-			return "That revision has changed. Check Brief or inspect the source for the current revision.";
+			return memoryReply(
+				"That revision has changed. Check Brief or inspect the source for the current revision.",
+			);
 		if (action === "restore" && isCuratedActive(current))
-			return "Restore needs a lesson whose current revision is retired or expired.";
+			return memoryReply(
+				"Restore needs a lesson whose current revision is retired or expired.",
+			);
 		const previous =
 			action === "undo" ? memory.curatedPrevious(revision) : undefined;
 		const restored =
@@ -256,11 +292,13 @@ export function createWorkspaceMemoryCuration(
 						? curatedValue(previous).lesson
 						: null;
 		if (action === "restore" && lesson === null)
-			return "This revision has no lesson to restore.";
+			return memoryReply("This revision has no lesson to restore.");
 		if (lesson !== null && !safeLesson(lesson, policy))
-			return "That text cannot be saved as a durable workspace lesson.";
+			return memoryReply(
+				"That text cannot be saved as a durable workspace lesson.",
+			);
 		if (action === "correct" && prior.lesson === null)
-			return "Restore the retired lesson before correcting it.";
+			return memoryReply("Restore the retired lesson before correcting it.");
 		const reason = {
 			undo: "Undone by the workspace owner.",
 			restore: "Restored by the workspace owner.",
@@ -287,11 +325,16 @@ export function createWorkspaceMemoryCuration(
 			revision.revisionId,
 		);
 		if (!saved)
-			return action === "restore" &&
-				memory.activeCuratedCount(policy) >= policy.activeNoteLimit
-				? `Workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one before restoring another.`
-				: "The revision changed, or workspace learning is off. No change was made.";
-		return `${reason} ${lesson ?? "This lesson is out of recall."} Revision ${saved.revisionId}.`;
+			return memoryReply(
+				action === "restore" &&
+					memory.activeCuratedCount(policy) >= policy.activeNoteLimit
+					? `Workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one before restoring another.`
+					: "The revision changed, or workspace learning is off. No change was made.",
+			);
+		return revisionReply(
+			`${reason} ${lesson ?? "This lesson is out of recall."} Revision ${saved.revisionId}.`,
+			saved,
+		);
 	}
 
 	async function respond(
@@ -304,27 +347,34 @@ export function createWorkspaceMemoryCuration(
 		memberChat = false,
 	) {
 		if (!(await onlyOpenableBy(scope, ownerId)))
-			return "Only the owner can manage memory in a workspace that only they can open.";
+			return memoryReply(
+				"Only the owner can manage memory in a workspace that only they can open.",
+			);
 		if (!stillRunning()) return;
-		if (request.action === "help") return HELP;
-		if (request.action === "inspect") return inspect(ownerId, request.scope);
+		if (request.action === "help") return memoryReply(HELP);
+		if (request.action === "inspect")
+			return memoryReply(inspect(ownerId, request.scope, request.revisionId));
 		const origin = provenance(scope, ownerId, turnId, false);
 		const policy = await readWorkspaceMemoryPolicy(env, scope, tediId);
 		if (request.action !== "remember")
 			return revise(ownerId, turnId, request, origin, stillRunning, policy);
 		if (!policy.learnFromOwnerChat)
-			return "This workspace's memory policy does not save decisions from chat.";
+			return memoryReply(
+				"This workspace's memory policy does not save decisions from chat.",
+			);
 		const candidate = parseLesson(request.text, policy);
 		if (!candidate)
-			return splitLesson(request.text)
-				? `That lesson cannot be saved. Keep it between ${policy.minLessonChars} and ${policy.maxLessonChars} characters, without personal details, temporary status or words this workspace's memory policy excludes.`
-				: HELP;
+			return memoryReply(
+				splitLesson(request.text)
+					? `That lesson cannot be saved. Keep it between ${policy.minLessonChars} and ${policy.maxLessonChars} characters, without personal details, temporary status or words this workspace's memory policy excludes.`
+					: HELP,
+			);
 		const privateLearning =
 			memberChat &&
 			(await memberAgentDefaults(env, scope, ownerId).catch(() => undefined))
 				?.privateLearning === true;
 		const mode = memory.memoryMode(privateLearning);
-		if (mode === "off") return "Workspace memory learning is off.";
+		if (mode === "off") return memoryReply("Workspace memory learning is off.");
 		if (mode === "manual" || policy.reviewOwnerChat) {
 			const pending = await memory.writeFirstProposal(
 				{
@@ -341,11 +391,14 @@ export function createWorkspaceMemoryCuration(
 						policy,
 					),
 			);
-			return pending
-				? policy.reviewOwnerChat
-					? "Workspace policy requires review of lessons from chat. The lesson is waiting for your review in Brief."
-					: "The lesson is waiting for your review in Brief."
-				: "No new proposal was saved. Check Brief for the current mode and decisions.";
+			return memoryReply(
+				pending
+					? policy.reviewOwnerChat
+						? "Workspace policy requires review of lessons from chat. The lesson is waiting for your review in Brief."
+						: "The lesson is waiting for your review in Brief."
+					: "No new proposal was saved. Check Brief for the current mode and decisions.",
+				{ status: pending ? "pending" : "no_change" },
+			);
 		}
 		const saved = await saveNew(
 			ownerId,
@@ -358,10 +411,15 @@ export function createWorkspaceMemoryCuration(
 			privateLearning,
 		);
 		if (saved)
-			return `Saved to workspace memory. It stays in recall until ${curatedValue(saved).expiresAt.slice(0, 10)}. Source ${turnId}. Revision ${saved.revisionId}.`;
-		return memory.activeCuratedCount(policy) >= policy.activeNoteLimit
-			? `No lesson was added: workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one first.`
-			: "No lesson was added. Check Brief for the current mode or inspect the existing lesson before correcting it.";
+			return revisionReply(
+				`Saved to workspace memory. It stays in recall until ${curatedValue(saved).expiresAt.slice(0, 10)}. Source ${turnId}. Revision ${saved.revisionId}.`,
+				saved,
+			);
+		return memoryReply(
+			memory.activeCuratedCount(policy) >= policy.activeNoteLimit
+				? `No lesson was added: workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one first.`
+				: "No lesson was added. Check Brief for the current mode or inspect the existing lesson before correcting it.",
+		);
 	}
 
 	return { learnFromReport, respond };

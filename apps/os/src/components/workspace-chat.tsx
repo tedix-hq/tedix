@@ -1007,6 +1007,9 @@ export function WorkspaceChat({
 				}
 				onFork={!client || viewOnly ? null : history.fork}
 				onOpenChat={onSelectConversation}
+				onInspectMemory={
+					composerOff ? undefined : (command) => void send(command)
+				}
 				onStopPart={
 					client && !viewOnly
 						? (turnId) => client.cancelTurn(turnId)
