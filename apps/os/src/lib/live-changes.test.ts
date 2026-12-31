@@ -194,6 +194,45 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 	}
 });
 
+it("reads again after a change announced while the first read is on its way", async () => {
+	vi.useFakeTimers();
+	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+	const publish = mockNotices();
+	const client = new QueryClient();
+	let stored = "first";
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const read = vi.fn(async () => {
+		const answer = stored;
+		await held;
+		return answer;
+	});
+	const queryKey = osQuery.workItems.listAttemptProjection.key();
+	const uninstall = installLiveQueryUpdates(client);
+	const stop = new QueryObserver(client, {
+		queryKey,
+		queryFn: read,
+		meta: LIVE_QUERY_META,
+	}).subscribe(() => {});
+	try {
+		await vi.advanceTimersByTimeAsync(1_000);
+		stored = "second";
+		publish("changed");
+		await vi.advanceTimersByTimeAsync(30_000);
+		release();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(client.getQueryData(queryKey)).toBe("second");
+	} finally {
+		uninstall();
+		stop();
+		client.clear();
+		hidden.mockRestore();
+		vi.useRealTimers();
+	}
+});
+
 it("waits a full rate limit window before retrying a refused read", () => {
 	expect(
 		workRetryDelay(0, { code: "TOO_MANY_REQUESTS" }),

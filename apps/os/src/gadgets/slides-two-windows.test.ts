@@ -85,7 +85,9 @@ function workspace(text: string, more = false) {
 				}),
 			);
 	};
-	async function open(name: string) {
+	async function open(name: string, held?: Promise<void>) {
+		let gate = held;
+		let reads = 0;
 		const slot = `${name} ${++opened}`;
 		slots.push(slot);
 		let offline = false;
@@ -107,16 +109,21 @@ function workspace(text: string, more = false) {
 			await wait(20);
 			if (offline) throw new Error("offline");
 			const current = revisions.length;
-			if (method === "outputs.readRevision") {
+			if (method === "outputs.readRevision" || method === "outputs.changes") {
 				const revision = input.revision ?? current;
-				return { output, revision: { revision, content: at(revision) } };
+				// The answer is what was stored when the read got there.
+				const answer =
+					method === "outputs.readRevision"
+						? { output, revision: { revision, content: at(revision) } }
+						: {
+								output,
+								revision: { revision: current, createdByKind: "user" },
+								patch: diffOutputContent(at(input.sinceRevision), at(current)),
+							};
+				reads++;
+				await gate;
+				return answer;
 			}
-			if (method === "outputs.changes")
-				return {
-					output,
-					revision: { revision: current, createdByKind: "user" },
-					patch: diffOutputContent(at(input.sinceRevision), at(current)),
-				};
 			if (method !== "outputs.patch") throw new Error(method);
 			const base = at(input.baseRevision);
 			const mine = applyOutputPatch(base, input.patch, projections);
@@ -140,22 +147,40 @@ function workspace(text: string, more = false) {
 		};
 		const root = document.createElement("div");
 		document.body.append(root);
-		const app = await mountSlidesClient(root, {
+		const mounting = mountSlidesClient(root, {
 			call,
-		} as unknown as SlidesClientBridge);
-		cleanups.push(() => {
-			app.destroy();
-			root.remove();
+		} as unknown as SlidesClientBridge).then((app) => {
+			cleanups.push(() => {
+				app.destroy();
+				root.remove();
+			});
+			root
+				.querySelector<HTMLButtonElement>('#mode[aria-pressed="false"]')
+				?.click();
 		});
-		root
-			.querySelector<HTMLButtonElement>('#mode[aria-pressed="false"]')
-			?.click();
+		// A tab opened on a held read is shown once the read is let go.
+		if (!held) await mounting;
 		const box = () =>
 			root.querySelector<HTMLElement>(
 				'.slides-stage [data-element-id="title-1"]',
 			)!;
 		return {
 			root,
+			mounting,
+			get reads() {
+				return reads;
+			},
+			/** Keep later reads from answering until the returned function is called. */
+			hold() {
+				let release = () => {};
+				gate = new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				return () => {
+					gate = undefined;
+					release();
+				};
+			},
 			offline: (on: boolean) => {
 				offline = on;
 				if (!on) window.dispatchEvent(new Event("online"));
@@ -198,7 +223,14 @@ function workspace(text: string, more = false) {
 				box().querySelector("textarea")?.dispatchEvent(new Event("blur")),
 		};
 	}
-	return { open, deck: () => revisions.at(-1)!.deck };
+	/** Someone else's save from outside these tabs, announced to them. */
+	async function save(title: string) {
+		const next = at(revisions.length);
+		next.deck.slides[0]!.elements[0]!.text = title;
+		revisions.push(next);
+		await notify();
+	}
+	return { open, save, deck: () => revisions.at(-1)!.deck };
 }
 
 const sentences = ["Alpha river in September", "Bravo garden in December"];
@@ -244,6 +276,34 @@ describe.concurrent("two people in one presentation", () => {
 		},
 		15_000,
 	);
+
+	it("shows a save announced while the one before it is being read", async () => {
+		const file = workspace("Plan");
+		const tab = await file.open("watching");
+		const release = tab.hold();
+		const before = tab.reads;
+		await file.save("First save");
+		await vi.waitFor(() => expect(tab.reads).toBeGreaterThan(before));
+		await file.save("First save, then second");
+		release();
+		await vi.waitFor(() => expect(tab.text).toBe("First save, then second"));
+	});
+
+	it("shows a save announced while the presentation is first being read", async () => {
+		const file = workspace("Plan");
+		let release = () => {};
+		const tab = await file.open(
+			"opening",
+			new Promise<void>((resolve) => {
+				release = resolve;
+			}),
+		);
+		await vi.waitFor(() => expect(tab.reads).toBe(1));
+		await file.save("Saved while opening");
+		release();
+		await tab.mounting;
+		await vi.waitFor(() => expect(tab.text).toBe("Saved while opening"));
+	});
 
 	it("keeps two sentences whole when one is typed over the selected text", async () => {
 		const file = workspace("Untitled slide");

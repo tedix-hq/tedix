@@ -69,6 +69,7 @@ function fixture({
 	let denied = false;
 	let refusal: string | undefined;
 	let gate: Promise<void> | undefined;
+	let readGate: Promise<void> | undefined;
 	let retained: { revision: number; content: DocumentContent } | null =
 		kept === undefined
 			? null
@@ -152,10 +153,13 @@ function fixture({
 			const requested = input.revision ?? revision;
 			const saved = stored.get(requested);
 			if (!saved) throw new Error("That version is no longer available");
-			return {
+			// The answer is what was stored when the read got there.
+			const answer = {
 				output,
 				revision: { revision: requested, content: structuredClone(saved) },
 			};
+			await readGate;
+			return answer;
 		},
 	);
 	let navigate: ((anchor: string) => void) | undefined;
@@ -192,6 +196,17 @@ function fixture({
 		},
 		refuseSaves: (code?: string) => {
 			refusal = code;
+		},
+		/** Hold the next whole reads open until the returned function is called. */
+		holdReads() {
+			let open = () => {};
+			readGate = new Promise<void>((resolve) => {
+				open = resolve;
+			});
+			return () => {
+				readGate = undefined;
+				open();
+			};
 		},
 		/** Hold the next saves open until the returned function is called. */
 		hold() {
@@ -662,6 +677,23 @@ describe("portable rich Doc client", () => {
 		expect(test.savedText()[0]).toBe("My draft Newer saved version");
 		expect(test.retained()).toBeNull();
 	});
+	it("shows a save announced while the document is first being read", async () => {
+		const test = fixture({ role: "build" });
+		const release = test.holdReads();
+		const mounting = test.mount();
+		await vi.waitFor(() =>
+			expect(test.calls.mock.calls.map(([method]) => method)).toContain(
+				"outputs.readRevision",
+			),
+		);
+		test.external("Saved while opening");
+		release();
+		const { editor } = await mounting;
+		await vi.waitFor(() =>
+			expect(editor.getText()).toContain("Saved while opening"),
+		);
+	});
+
 	it("ignores updates from outside the parent and preserves the caret on refresh", async () => {
 		const test = fixture(),
 			{ root, editor } = await test.mount();

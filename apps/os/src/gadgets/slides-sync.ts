@@ -480,16 +480,25 @@ export function createSlidesSync(ctx: SlidesContext) {
 		render();
 		refreshExternal();
 	}
+	/**
+	 * A read is over: the save it was `asked` for, and any up to the `revision`
+	 * it returned, need no other. A newer save announced while it was on its
+	 * way stays pending, or nobody would fetch it until the next change.
+	 */
+	function noticesRead(asked: number, revision = 0) {
+		if (pendingRevision <= Math.max(asked, revision)) pendingRevision = 0;
+	}
 	/** Bring someone else's newer save into the canvas, with any unsaved edits on top. */
 	async function catchUp() {
 		if (!loaded || !state.deck) return;
 		reading = true;
+		const asked = pendingRevision;
 		let done = false;
 		try {
 			const latest = await sync.latest();
 			if (state.destroyed) return;
 			if (latest.revision.revision <= basis) {
-				pendingRevision = 0;
+				noticesRead(asked, latest.revision.revision);
 				return;
 			}
 			const base = await sync.baseContent(loaded, basis);
@@ -497,7 +506,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			// comes back here when that ends.
 			if (state.destroyed || state.pointer || composing) return;
 			// Never retry in a loop: the next change notice or save tries again.
-			pendingRevision = 0;
+			noticesRead(asked, latest.revision.revision);
 			if (!base) {
 				// The revision these edits started from is gone: only a choice
 				// between the two whole versions is left.
@@ -519,7 +528,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			if (state.editing && !state.editing.isConnected) commitText();
 			if (dirty) void draft.write();
 		} catch (error) {
-			pendingRevision = 0;
+			noticesRead(asked);
 			if (!dirty || isSlidesAccessDenied(error)) await unavailable(error);
 			else
 				message(
@@ -552,7 +561,8 @@ export function createSlidesSync(ctx: SlidesContext) {
 		for (const row of event.data.params.outputs)
 			if (
 				row.slot === slot &&
-				row.outputId === loaded?.output.id &&
+				// Still opening: the read on its way may predate this save.
+				(!loaded || row.outputId === loaded.output.id) &&
 				Number.isInteger(row.revision)
 			)
 				pendingRevision = Math.max(pendingRevision, row.revision);

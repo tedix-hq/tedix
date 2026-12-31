@@ -146,6 +146,8 @@ export function createDocSessionSync({
 				.call("app.draft.clear", { ...draftArgs(), lost })
 				.catch(() => undefined);
 	};
+	/** The last save announced before the document was first read. */
+	let early: unknown;
 	/** One save or refresh at a time, in the order they were asked for. */
 	const queue = <T>(work: () => Promise<T>): Promise<T> => {
 		const next = tail.then(work, work);
@@ -403,6 +405,10 @@ export function createDocSessionSync({
 			);
 			if (session.destroyed) return;
 			session.loaded = value;
+			// A save announced while this read was on its way; reading it waits
+			// for the opening to end.
+			if (hasNewerDocRevision(early, slot, value)) void sync();
+			early = undefined;
 			const savedContent = value.revision.content;
 			if (savedContent.file && savedContent.blocks.length === 0) {
 				// The host renders the attached file outside the editor frame.
@@ -692,10 +698,12 @@ export function createDocSessionSync({
 
 	const onSavedMessage = (event: MessageEvent) => {
 		if (
-			event.source === window.parent &&
-			hasNewerDocRevision(event.data, slot, session.loaded)
+			event.source !== window.parent ||
+			!hasNewerDocRevision(event.data, slot, session.loaded)
 		)
-			void sync();
+			return;
+		if (session.loaded) void sync();
+		else early = event.data;
 	};
 	const onOnline = () => {
 		mark();

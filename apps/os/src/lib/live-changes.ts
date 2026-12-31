@@ -366,17 +366,32 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		const reading = cache
 			.getAll()
 			.some((query) => query.isActive() && shouldRefresh(query));
-		await Promise.all([
-			client.invalidateQueries({
-				predicate: (query) =>
-					shouldRefresh(query) &&
-					!matchQuery({ queryKey: attentionKey }, query),
-			}),
-			client.invalidateQueries(
-				{ queryKey: attentionKey, predicate: shouldRefresh },
-				{ cancelRefetch: false },
-			),
-		]);
+		const attention = (query: Query) =>
+			matchQuery({ queryKey: attentionKey }, query);
+		// A first read, and any attention read, is joined rather than started
+		// again. It began before this change, so read once more after it.
+		const joined = new Set(
+			cache
+				.getAll()
+				.filter(
+					(query) =>
+						query.state.fetchStatus === "fetching" &&
+						(query.state.data === undefined || attention(query)) &&
+						shouldRefresh(query),
+				),
+		);
+		const invalidate = (matches: (query: Query) => boolean) =>
+			Promise.all([
+				client.invalidateQueries({
+					predicate: (query) => matches(query) && !attention(query),
+				}),
+				client.invalidateQueries(
+					{ queryKey: attentionKey, predicate: matches },
+					{ cancelRefetch: false },
+				),
+			]);
+		await invalidate(shouldRefresh);
+		if (joined.size) await invalidate((query) => joined.has(query));
 		return reading;
 	};
 	const reads = throttledNotices(

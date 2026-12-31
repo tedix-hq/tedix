@@ -37,16 +37,17 @@ export function hasNewerDocRevision(
 	if (
 		frame?.jsonrpc !== "2.0" ||
 		frame.method !== "tedix/outputs-changed" ||
-		!Array.isArray(frame.params?.outputs) ||
-		!loaded
+		!Array.isArray(frame.params?.outputs)
 	)
 		return false;
 	for (const output of frame.params.outputs)
 		if (
 			output.slot === slot &&
-			output.outputId === loaded.output.id &&
 			Number.isInteger(output.revision) &&
-			output.revision > loaded.revision.revision
+			// Before the first read is back, any save of this file may be newer.
+			(!loaded ||
+				(output.outputId === loaded.output.id &&
+					output.revision > loaded.revision.revision))
 		)
 			return true;
 	return false;
