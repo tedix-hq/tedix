@@ -13,6 +13,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -44,13 +45,21 @@ export function WorkspaceBlueprintDialog({
 					</DialogTitle>
 					<DialogDescription>
 						{save.isSuccess
-							? "Your draft is in Templates. Publish it there when it is ready to install."
-							: "Save this workspace's apps and setup as a draft others can install. Your app data, documents and chats stay here and are not copied."}
+							? "Review your draft in Templates before publishing it."
+							: "Save the apps and their setup for a new workspace. Files, tasks, comments, chats, and workspace access stay here. Check app settings for names, dates, or private details before publishing."}
 					</DialogDescription>
 				</DialogHeader>
 				{save.isSuccess ? (
 					<DialogFooter>
-						<Button onClick={() => onOpenChange(false)}>Done</Button>
+						<Button variant="outline" onClick={() => onOpenChange(false)}>
+							Done
+						</Button>
+						<Button
+							render={<OsRouterLink to="/blueprints" />}
+							nativeButton={false}
+						>
+							Open Templates
+						</Button>
 					</DialogFooter>
 				) : (
 					<form
