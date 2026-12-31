@@ -33,6 +33,24 @@ export const GetWorkInteractionResultSchema = z.strictObject({
 	effectiveState: WorkInteractionStateSchema,
 	canRespond: z.boolean(),
 	canCancel: z.boolean(),
+	questionGroup: z
+		.strictObject({
+			id: z.uuid(),
+			decisionRecorded: z.boolean(),
+			recipients: z.array(
+				z.strictObject({
+					requestId: WorkInteractionRequestSchema.shape.id,
+					userId: z.string().min(1),
+					hasReplied: z.boolean(),
+					delegated: z.literal(true).optional(),
+					state: WorkInteractionStateSchema,
+				}),
+			),
+		})
+		.optional()
+		.describe(
+			"The sender's view of each recipient's independent reply and request state.",
+		),
 	ownershipRecipients: z
 		.array(
 			z.object({

@@ -20,7 +20,9 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { Badge } from "@/components/kumo/badge";
 import { sentenceCase } from "@/lib/format";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	workInteractionsQueryOptions,
 	workUrgentInteractionsQueryOptions,
@@ -65,7 +67,7 @@ export function WorkInteractionsList({
 		listView,
 		search.state === "open" ? ["open"] : undefined,
 	);
-	const query = useQuery(interactionOptions);
+	const query = useQuery({ ...interactionOptions, meta: LIVE_QUERY_META });
 	const urgentQuery = useQuery({
 		...workUrgentInteractionsQueryOptions(),
 		enabled: listView === "inbox",
@@ -96,10 +98,21 @@ export function WorkInteractionsList({
 	const expiredRows = visibleRows.filter(
 		(row) => row.effectiveState === "expired",
 	);
-	const toTableRows = (rows: InteractionRow[]) =>
-		requestRows(rows, groups, listView === "inbox").map(
-			({ row, earlierCount }) => {
+	const toTableRows = (rows: InteractionRow[]) => {
+		const shown = new Set<string>();
+		return requestRows(rows, groups, listView === "inbox")
+			.filter(({ row }) => {
+				const groupId = row.request.metadata.questionGroupId;
+				if (listView !== "outbox" || typeof groupId !== "string") return true;
+				if (shown.has(groupId)) return false;
+				shown.add(groupId);
+				return true;
+			})
+			.map(({ row, earlierCount }) => {
 				const { request, effectiveState, workItem, responseCount } = row;
+				const sharedQuestion =
+					listView === "outbox" &&
+					typeof request.metadata.questionGroupId === "string";
 				const sender = requestSender(row, names);
 				const reply =
 					effectiveState === "open" && replyOnly(request)
@@ -147,14 +160,18 @@ export function WorkInteractionsList({
 				return {
 					row,
 					context,
-					target,
+					target: sharedQuestion ? "See recipients" : target,
 					toggle,
 					sender,
-					responseCount,
-					state: requestStatus(request, effectiveState),
+					responseCount: sharedQuestion ? null : responseCount,
+					state: sharedQuestion ? (
+						<Badge>Shared question</Badge>
+					) : (
+						requestStatus(request, effectiveState)
+					),
 				};
-			},
-		);
+			});
+	};
 	const columns: TableColumn<ReturnType<typeof toTableRows>[number]>[] = [
 		{
 			header: "Request",
@@ -172,7 +189,10 @@ export function WorkInteractionsList({
 		{ header: "State", accessor: "state" },
 		{ header: "From", accessor: "sender" },
 		{ header: "To", accessor: "target" },
-		{ header: "Responses", accessor: "responseCount" },
+		{
+			header: "Responses",
+			accessor: ({ responseCount }) => responseCount ?? "—",
+		},
 	];
 	const requestTable = (rows: InteractionRow[], label: string) => (
 		<DataTable
@@ -210,8 +230,17 @@ export function WorkInteractionsList({
 					</div>
 					{context}
 					<Text as="p" role="label" tone="secondary" className="break-words">
-						From {sender} · To {target} ·{" "}
-						{responseCount === 1 ? "1 response" : `${responseCount} responses`}
+						From {sender} ·{" "}
+						{responseCount === null ? (
+							target
+						) : (
+							<>
+								To {target} ·{" "}
+								{responseCount === 1
+									? "1 response"
+									: `${responseCount} responses`}
+							</>
+						)}
 					</Text>
 					{toggle}
 				</li>

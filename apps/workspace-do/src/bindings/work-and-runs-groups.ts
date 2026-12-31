@@ -120,6 +120,12 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				answer: WorkspaceWorkAnswerSchema.parse(answer),
 			});
 		},
+		askTeammates: (input: unknown) =>
+			workAction("question.askTeammates", input),
+		readTeammateReplies: (input: unknown) =>
+			workAction("question.replies", input),
+		recordTeammateDecision: (input: unknown) =>
+			workAction("question.recordChoice", input),
 		editComment: (input: unknown) => workAction("comment.edit", input),
 		deleteComment: (input: unknown) => workAction("comment.delete", input),
 		relations: (workItemId: string) =>
@@ -281,6 +287,15 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		methods: {
 			listInteractions: { riskTier: "read", blastRadius: "none" },
 			respondInteraction: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			askTeammates: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			readTeammateReplies: { riskTier: "read", blastRadius: "none" },
+			recordTeammateDecision: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},

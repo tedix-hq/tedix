@@ -38,6 +38,9 @@ export function validateCreationMetadata(input: CreateInput) {
 		returnedFromLead: _untrustedReturn,
 		createGate: _untrustedGate,
 		connectionAccess: _untrustedConnectionAccess,
+		questionGroupId: _untrustedQuestionGroup,
+		questionGroupUserId: _untrustedQuestionRecipient,
+		questionGroupKey: _untrustedQuestionGroupKey,
 		...creationMetadata
 	} = input.metadata ?? {};
 	if (input.metadata?.schema === "tedix.row-review.v1") {

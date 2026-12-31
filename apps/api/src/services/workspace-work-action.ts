@@ -4,6 +4,10 @@ import {
 	WorkspaceWorkActionRequestSchema,
 } from "@tedix/api-contract/schemas/workspace-work-action";
 import { workspaceSenderContext } from "./workspace-sender-context";
+import {
+	SHARED_QUESTION_DECISION_PREFIX,
+	sharedQuestionDecisionBody,
+} from "@tedix/api-contract/utils/work-interaction-text";
 
 /**
  * Runs one Work, project or schedule change as the person who sent the turn.
@@ -44,6 +48,64 @@ async function run(
 	rpc: { context: Awaited<ReturnType<typeof workspaceSenderContext>> },
 ) {
 	switch (action.type) {
+		case "question.askTeammates": {
+			const { workInteractionsContractRouter: interactions } =
+				await import("../rpc/routers/work-interactions");
+			const {
+				workItemId,
+				subject,
+				prompt,
+				reason,
+				questionGroup,
+				firstUserId,
+			} = action;
+			const request = await call(
+				interactions.create,
+				{
+					kind: "question",
+					workItemId,
+					subject,
+					prompt,
+					reason,
+					questionGroup,
+					requestedFrom: { type: "user", id: firstUserId },
+				},
+				rpc,
+			);
+			return { requestId: request.id, url: `/work/interactions/${request.id}` };
+		}
+		case "question.replies": {
+			const { workInteractionsContractRouter: interactions } =
+				await import("../rpc/routers/work-interactions");
+			const detail = await call(
+				interactions.get,
+				{ requestId: action.requestId },
+				rpc,
+			);
+			if (
+				detail.request.workItemId !== action.workItemId ||
+				!detail.questionGroup
+			)
+				throw new ORPCError("NOT_FOUND", {
+					message: "Shared question not found on this task.",
+				});
+			return detail.questionGroup;
+		}
+		case "question.recordChoice": {
+			const { addCommentProcedure } =
+				await import("../rpc/routers/work-items/lifecycle-marketing");
+			const { workItemId, questionGroupId, choice, reason } = action;
+			const comment = await call(
+				addCommentProcedure,
+				{
+					id: workItemId,
+					idempotencyKey: `${SHARED_QUESTION_DECISION_PREFIX}${questionGroupId}`,
+					body: sharedQuestionDecisionBody(questionGroupId, choice, reason),
+				},
+				rpc,
+			);
+			return { commentId: comment.id, workItemId };
+		}
 		case "comment.edit":
 		case "comment.delete":
 		case "relations.list":

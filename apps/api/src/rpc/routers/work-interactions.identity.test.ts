@@ -17,6 +17,7 @@ import {
 import type { BaseContext } from "../orpc";
 import { workspaceWorkInbox } from "./work-interactions-delegation";
 import { workInteractionsContractRouter } from "./work-interactions";
+import { addCommentProcedure } from "./work-items/lifecycle-marketing";
 
 const ranking = vi.hoisted(() => ({ fail: false }));
 vi.mock("@tedix/db/queries/work-items/deck-sweep", async (importOriginal) => {
@@ -84,34 +85,36 @@ async function fixture(publish?: (request: Request) => Promise<Response>) {
 				headers: new Headers({ "X-Service-Binding": "true", ...headers }),
 			} as BaseContext,
 		});
-	const clientFor = (
+	const userContext = (
 		name: string,
 		role: "owner" | "admin" | "member",
 		organizationId = ORG_ID,
-	) =>
+	): BaseContext =>
+		({
+			...context,
+			authType: "user",
+			env: {
+				...context.env,
+				...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
+			} as CloudflareEnv,
+			headers: new Headers(),
+			organizationId,
+			userId: `${name}-id`,
+			userRole: role,
+			user: {
+				aud: "test",
+				dct: "tenant-1",
+				exp: 2,
+				iat: 1,
+				iss: "https://auth.tedix.test",
+				permissions: [],
+				roles: [],
+				sub: `${name}-sub`,
+			},
+		}) as BaseContext;
+	const clientFor = (...args: Parameters<typeof userContext>) =>
 		createRouterClient(workInteractionsContractRouter, {
-			context: {
-				...context,
-				authType: "user",
-				env: {
-					...context.env,
-					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
-				} as CloudflareEnv,
-				headers: new Headers(),
-				organizationId,
-				userId: `${name}-id`,
-				userRole: role,
-				user: {
-					aud: "test",
-					dct: "tenant-1",
-					exp: 2,
-					iat: 1,
-					iss: "https://auth.tedix.test",
-					permissions: [],
-					roles: [],
-					sub: `${name}-sub`,
-				},
-			} as BaseContext,
+			context: userContext(...args),
 		});
 	return {
 		core,
@@ -127,6 +130,13 @@ async function fixture(publish?: (request: Request) => Promise<Response>) {
 		target: clientFor("target", "admin"),
 		other: clientFor("other", "member"),
 		crossTenant: clientFor("foreign", "member", OTHER_ORG_ID),
+		addCommentAs: (name: string, role: "owner" | "member") =>
+			createRouterClient(
+				{ addComment: addCommentProcedure },
+				{
+					context: userContext(name, role),
+				},
+			).addComment,
 	};
 }
 
@@ -216,6 +226,88 @@ function seedSystemQuestion(
 }
 
 describe("Work interaction canonical actor projections", () => {
+	it("collects independent replies and records the sender's choice without answering for anyone", async () => {
+		const { owner, target, other, addCommentAs } = await fixture();
+		const addOwnerComment = addCommentAs("owner", "owner");
+		const id = crypto.randomUUID();
+		const input = {
+			subject: "Which label is clearer?",
+			reason: "You work with customers who use this screen.",
+			prompt: "Which label would you expect to see here and why?",
+			questionGroup: { id, additionalUserIds: ["other-id"] },
+		};
+		await expect(
+			ask(owner, {
+				...input,
+				questionGroup: { id, additionalUserIds: ["other-id", "foreign-id"] },
+			}),
+		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+		expect(await openIds(target)).toEqual([]);
+		expect(await openIds(other)).toEqual([]);
+		const first = await ask(owner, input);
+		expect(first.id).toBe(id);
+		const [secondId] = await openIds(other);
+		expect(secondId).toBeDefined();
+		const second = await other.get({ requestId: secondId! });
+		expect(second.questionGroup).toBeUndefined();
+		expect(second.canRespond).toBe(true);
+		await expect(other.get({ requestId: id })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			other.respond(answer(first, "Use Edit")),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await target.respond(answer(first, "Use Rename"));
+
+		await expect(ask(owner, input)).resolves.toMatchObject({
+			id,
+			state: "resolved",
+		});
+		expect(await openIds(other)).toEqual([secondId]);
+		const result = await owner.get({ requestId: id });
+		expect(result.questionGroup).toEqual({
+			id,
+			decisionRecorded: false,
+			recipients: expect.arrayContaining([
+				{
+					requestId: id,
+					userId: "target-id",
+					hasReplied: true,
+					state: "resolved",
+				},
+				{
+					requestId: secondId,
+					userId: "other-id",
+					hasReplied: false,
+					state: "open",
+				},
+			]),
+		});
+		expect(result.resolvingResponse?.respondedById).toBe("target-id");
+		const comment = {
+			id: WORK_ITEM_ID,
+			idempotencyKey: `shared-question-decision:${id}`,
+			body: `Final choice: Rename\n\nReason: It names the action.\n\n[Question and replies](/work/interactions/${id})`,
+		};
+		await expect(
+			addCommentAs("other", "member")(comment),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const saved = await addOwnerComment(comment);
+		expect(saved).toMatchObject({ body: comment.body, authorId: "owner-id" });
+		expect((await addOwnerComment(comment)).id).toBe(saved.id);
+		const updated = await owner.get({ requestId: secondId! });
+		expect(updated.questionGroup?.decisionRecorded).toBe(true);
+		expect(updated.effectiveState).toBe("open");
+		await other.respond(answer(second.request, "Use Edit"));
+		const complete = await owner.get({ requestId: secondId! });
+		expect(
+			complete.questionGroup?.recipients.filter(({ hasReplied }) => hasReplied),
+		).toHaveLength(2);
+		expect(complete.resolvingResponse?.respondedById).toBe("other-id");
+	});
+
 	it("names the app on a saved connection request only the member receives", async () => {
 		const { core, other, owner } = await fixture();
 		const id = crypto.randomUUID();

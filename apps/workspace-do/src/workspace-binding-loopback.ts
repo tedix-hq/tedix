@@ -122,6 +122,15 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	respondInteraction(...args: unknown[]) {
 		return this.#call("respondInteraction", args);
 	}
+	askTeammates(...args: unknown[]) {
+		return this.#call("askTeammates", args);
+	}
+	readTeammateReplies(...args: unknown[]) {
+		return this.#call("readTeammateReplies", args);
+	}
+	recordTeammateDecision(...args: unknown[]) {
+		return this.#call("recordTeammateDecision", args);
+	}
 	listProjects(...args: unknown[]) {
 		return this.#call("listProjects", args);
 	}

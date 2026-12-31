@@ -241,6 +241,16 @@ export const WorkInteractionResponseSchema = z.strictObject({
 	metadata: metadataSchema,
 });
 
+export const WORK_QUESTION_RECIPIENT_LIMIT = 10;
+
+export const WorkQuestionGroupInputSchema = z.strictObject({
+	id: z.uuid().describe("Reuse this ID to retry the same question."),
+	additionalUserIds: z
+		.array(z.string().trim().min(1).max(300))
+		.min(1)
+		.max(WORK_QUESTION_RECIPIENT_LIMIT - 1),
+});
+
 export const CreateWorkInteractionInputSchema = z
 	.strictObject({
 		workItemId: z
@@ -300,6 +310,9 @@ export const CreateWorkInteractionInputSchema = z
 				id: z.string().trim().min(1).max(300),
 			})
 			.describe("Concrete principal requested to respond."),
+		questionGroup: WorkQuestionGroupInputSchema.optional().describe(
+			"Ask several named people one plain question about a Work Item. Set requestedFrom to the first person and list the other user IDs here. Each person answers separately. The result is the first request; read it to track replies. Does not support card effects or custom metadata.",
+		),
 		dueAt: z.iso
 			.datetime()
 			.optional()
@@ -315,6 +328,26 @@ export const CreateWorkInteractionInputSchema = z
 		metadata: metadataSchema.default({}),
 	})
 	.superRefine((value, context) => {
+		if (value.questionGroup) {
+			const recipients = [
+				value.requestedFrom.id,
+				...value.questionGroup.additionalUserIds,
+			];
+			if (
+				!value.workItemId ||
+				value.requestedFrom.type !== "user" ||
+				value.kind !== "question" ||
+				Object.keys(value.metadata).length ||
+				new Set(recipients).size !== recipients.length
+			) {
+				context.addIssue({
+					code: "custom",
+					message:
+						"A shared question needs a task, distinct people, and no custom metadata.",
+					path: ["questionGroup"],
+				});
+			}
+		}
 		const contextCount = [
 			value.workItemId,
 			value.caseId,

@@ -134,8 +134,11 @@ export function requestOutput(
 			"Stored Work interaction is missing its required target principal",
 		);
 	}
-	const { cardPresentation: legacyPresentation, ...sourceMetadata } =
-		row.metadata;
+	const {
+		cardPresentation: legacyPresentation,
+		questionGroupKey: _questionGroupKey,
+		...sourceMetadata
+	} = row.metadata;
 	const triage = sourceMetadata.triage;
 	if (
 		sourceMetadata.source === "work-run-block" &&

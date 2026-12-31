@@ -16,6 +16,7 @@ import {
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import { sentenceCase } from "@/lib/format";
+import { WORK_QUESTION_RECIPIENT_LIMIT } from "@tedix/api-contract/schemas/work-interactions";
 import {
 	namedWorkPrincipal,
 	groupSessionQuestions,
@@ -30,6 +31,7 @@ export const interactionRequestSchema = z.object({
 	prompt: z.string().trim().min(1, "Enter the requested input."),
 	targetType: z.enum(["user", "tedi", "external_agent"]),
 	targetId: z.string().trim().min(1, "Choose who should answer."),
+	additionalUserIds: z.array(z.string()).max(WORK_QUESTION_RECIPIENT_LIMIT - 1),
 });
 
 /** The quiet toggle under a session's newest question. */

@@ -29,6 +29,7 @@ import {
 	validateNativeProviderApproval,
 } from "./work-interaction-create-helpers";
 import { verifiedActiveWorkActor } from "./work-items-principal";
+import { createSharedQuestion } from "./work-shared-question";
 import {
 	writeOs,
 	rethrowInteractionError,
@@ -77,6 +78,21 @@ export const createProcedure = writeOs.create.handler(
 				reservedDataOrApproval(decisionText) ||
 				humanOnlyAskReasons(decisionText).length > 0);
 		if (ownerRequired) creationMetadata.protected = true;
+		if (input.questionGroup) {
+			try {
+				return requestOutput(
+					await createSharedQuestion(context, {
+						orgId,
+						actor,
+						input,
+						work,
+						ownerRequired,
+					}),
+				);
+			} catch (error) {
+				rethrowInteractionError(error);
+			}
+		}
 		const { internalDecisionRouting } =
 			await import("../../services/internal-decision-routing");
 		const internalRoute =

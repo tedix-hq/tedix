@@ -1,10 +1,14 @@
 /** Read Work interaction requests. */
 import { isMemberSubject } from "../member-subject";
 import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
+import { WORK_QUESTION_RECIPIENT_LIMIT } from "@tedix/api-contract/schemas/work-interactions";
 import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema-pg/tables/access";
-import { workInteractions } from "../../schema-pg/tables/work-interactions";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
 import { interactionColumns } from "./interaction-store";
 
 export async function getWorkInteraction(
@@ -43,6 +47,54 @@ export async function getWorkInteractions(
 				anyIds(workInteractions.id, interactionIds),
 			),
 		);
+}
+
+export async function listWorkQuestionRecipients(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		creatorType: (typeof workInteractions.$inferSelect)["creatorType"];
+		creatorId: string;
+		groupId: string;
+	},
+) {
+	const requests = workInteractions;
+	const responses = workInteractionResponses;
+	const recipientId = jsonRead(requests.metadata, ["questionGroupUserId"]);
+	return db
+		.select({
+			...interactionColumns(db),
+			originalRecipientId: sql<string | null>`${recipientId}`.as(
+				"original_recipient_id",
+			),
+			hasReplied: sql<boolean>`${exists(
+				db
+					.select({ id: responses.id })
+					.from(responses)
+					.where(
+						and(
+							eq(responses.orgId, requests.orgId),
+							eq(responses.interactionId, requests.id),
+							eq(responses.responderType, "user"),
+							sql`${responses.responderId} = ${recipientId}`,
+						),
+					),
+			)}`.as("has_replied"),
+		})
+		.from(requests)
+		.where(
+			and(
+				eq(requests.orgId, p.orgId),
+				eq(requests.workItemId, p.workItemId),
+				eq(requests.creatorType, p.creatorType),
+				eq(requests.creatorId, p.creatorId),
+				eq(requests.kind, "question"),
+				sql`${jsonRead(requests.metadata, ["questionGroupId"])} = ${p.groupId}`,
+			),
+		)
+		.orderBy(requests.id)
+		.limit(WORK_QUESTION_RECIPIENT_LIMIT);
 }
 
 /** Canonical state only, including cards that no longer appear in the open inbox. */

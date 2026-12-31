@@ -9,6 +9,7 @@ import { interactionSubject } from "@/lib/work-interaction-display";
 import { resolvingResponseOf } from "@/lib/decision-outcome";
 import { useQuery } from "@tanstack/react-query";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
+import { SharedQuestionSummary } from "@/components/shared-question-summary";
 import { Link } from "@/components/kumo/link";
 import {
 	DetailFact,
@@ -79,6 +80,7 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 			}
 			status={
 				detail &&
+				!detail.questionGroup &&
 				requestStatus(
 					detail.request,
 					detail.effectiveState,
@@ -145,7 +147,16 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 			}
 		>
 			{request ? (
-				<div className="feed-deck fd-deck mx-auto grid w-full min-w-0">
+				<div className="feed-deck fd-deck mx-auto grid w-full min-w-0 gap-4">
+					{detail?.questionGroup && request.workItemId && (
+						<SharedQuestionSummary
+							group={detail.questionGroup}
+							workItemId={request.workItemId}
+							requestId={requestId}
+							senderId={request.creatorId}
+							names={names}
+						/>
+					)}
 					<WorkInteractionDecisionCard
 						deliveryText={answerDeliveryLine(request.metadata)?.text}
 						requestId={requestId}

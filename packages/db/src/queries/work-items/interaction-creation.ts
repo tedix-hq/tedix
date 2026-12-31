@@ -1,5 +1,6 @@
 /** Create Work interaction requests and validate who acts on them. */
 import { WORK_INTERACTION_PROMPT_MAX } from "@tedix/api-contract/utils/work-interaction-text";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { jsonParameter } from "../../core-store/pg-sql";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
@@ -76,6 +77,151 @@ export interface CreateWorkInteractionParams {
 }
 export const PROVIDER_SPEND_NOTICE_SCHEMA = "tedix.provider-spend-notice.v1";
 
+async function validateRecipient(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		targetType: WorkInteractionTargetType;
+		targetId: string;
+	},
+) {
+	try {
+		await requireActivePrincipal(db, {
+			orgId: p.orgId,
+			type: p.targetType,
+			id: p.targetId,
+		});
+	} catch (error) {
+		if (error instanceof WorkControlError && error.code === "INVALID_PRINCIPAL")
+			throw new WorkControlError(
+				"NOT_ELIGIBLE",
+				`requestedFrom ${p.targetType}:${p.targetId} is not an active member of this organization`,
+			);
+		throw error;
+	}
+}
+
+/** Each recipient owns a normal question. A single insert saves all of them or none. */
+export async function createWorkQuestionGroup(
+	db: DbQueryClient,
+	p: {
+		id: string;
+		orgId: string;
+		workItemId: string;
+		creator: InteractionActor;
+		subject: string;
+		prompt: string;
+		reason: string;
+		dueAt?: string;
+		expiresAt?: string;
+		now: string;
+		recipients: {
+			id: string;
+			userId: string;
+			expiresAt?: string;
+			metadata: Record<string, JsonValue>;
+		}[];
+	},
+) {
+	const fingerprint = JSON.stringify([
+		p.creator.type,
+		p.creator.id,
+		p.creator.sessionId,
+		p.creator.externalSessionKey,
+		p.workItemId,
+		p.subject,
+		p.prompt,
+		p.reason,
+		p.dueAt,
+		p.expiresAt,
+		p.recipients[0]?.userId,
+		p.recipients
+			.slice(1)
+			.map(({ userId }) => userId)
+			.sort(),
+	]);
+	const key = await sha256Hex(fingerprint);
+	const readRetry = async () => {
+		const existing = await getWorkInteraction(db, {
+			orgId: p.orgId,
+			interactionId: p.id,
+		});
+		if (!existing) return;
+		if (
+			existing.metadata.questionGroupId !== p.id ||
+			existing.metadata.questionGroupKey !== key
+		)
+			throw new WorkControlError(
+				"CONFLICT",
+				"This question ID already belongs to another request.",
+			);
+		return { primary: existing, inserted: [] };
+	};
+	const existing = await readRetry();
+	if (existing) return existing;
+	await validateActor(db, p.orgId, p.creator);
+	const work = await requireWorkItem(db, p.orgId, p.workItemId);
+	await Promise.all(
+		p.recipients.map(({ userId }) =>
+			validateRecipient(db, {
+				orgId: p.orgId,
+				targetType: "user",
+				targetId: userId,
+			}),
+		),
+	);
+
+	const inserted = await db
+		.insert(workInteractions)
+		.values(
+			p.recipients.map(({ id, userId, expiresAt, metadata }) => ({
+				id,
+				orgId: p.orgId,
+				workItemId: p.workItemId,
+				kind: "question" as const,
+				subject: p.subject,
+				prompt: p.prompt,
+				creatorType: p.creator.type,
+				creatorId: p.creator.id,
+				creatorSessionId: p.creator.sessionId,
+				creatorExternalSessionKey: p.creator.externalSessionKey,
+				targetType: "user" as const,
+				targetId: userId,
+				dueAt: p.dueAt,
+				expiresAt,
+				createdAt: p.now,
+				metadata: {
+					...metadata,
+					reason: p.reason,
+					questionGroupId: p.id,
+					questionGroupUserId: userId,
+					...(id === p.id ? { questionGroupKey: key } : {}),
+				},
+			})),
+		)
+		.returning(interactionColumns(db))
+		.catch(async (error: unknown) => {
+			// A concurrent retry can win between the first read and the insert.
+			const retry = await readRetry();
+			if (retry) return [];
+			throw error;
+		});
+	if (!inserted.length) {
+		const retry = await readRetry();
+		if (retry) return retry;
+	}
+	const primary = inserted.find((row) => row.id === p.id);
+	if (!primary)
+		throw new WorkControlError(
+			"CONFLICT",
+			"Could not save the shared question.",
+		);
+	noteWorkItemChange(p.orgId, p.workItemId);
+	for (const request of inserted)
+		await recordCardCreationEdges(db, request, work);
+	return { primary, inserted };
+}
+
 export async function createWorkInteraction(
 	db: DbQueryClient,
 	p: CreateWorkInteractionParams,
@@ -102,19 +248,7 @@ export async function createWorkInteraction(
 			`Request prompt has ${p.prompt.trim().length} characters; the limit is ${WORK_INTERACTION_PROMPT_MAX}`,
 		);
 	await validateActor(db, p.orgId, p.creator);
-	await requireActivePrincipal(db, {
-		orgId: p.orgId,
-		type: p.targetType,
-		id: p.targetId,
-	}).catch((error: unknown) => {
-		// A missing recipient is a bad request field, not a permission denial.
-		if (error instanceof WorkControlError && error.code === "INVALID_PRINCIPAL")
-			throw new WorkControlError(
-				"NOT_ELIGIBLE",
-				`requestedFrom ${p.targetType}:${p.targetId} is not an active member of this organization`,
-			);
-		throw error;
-	});
+	await validateRecipient(db, p);
 	const [work] = await Promise.all([
 		p.workItemId
 			? requireWorkItem(db, p.orgId, p.workItemId)

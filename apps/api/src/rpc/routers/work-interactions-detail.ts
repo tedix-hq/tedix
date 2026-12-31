@@ -1,10 +1,13 @@
 import type { GetWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import { SHARED_QUESTION_DECISION_PREFIX } from "@tedix/api-contract/utils/work-interaction-text";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
+import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
+import { listWorkQuestionRecipients } from "@tedix/db/queries/work-items/interaction-reads";
 import type { InteractionActor } from "@tedix/db/queries/work-items/interaction-creation";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
@@ -13,6 +16,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type * as z from "zod";
 import type { BaseContext } from "../orpc";
 import { connectionAccessPrompts } from "./work-interaction-connection-copy";
+import { keyedCommentId } from "./work-items/comment-helpers";
 import {
 	effectiveState,
 	type InteractionRow,
@@ -114,6 +118,29 @@ export async function readWorkInteractionDetail(
 	const last = data.at(-1);
 	const observedAt = new Date().toISOString();
 	const state = effectiveState(request, observedAt);
+	const groupId = request.metadata.questionGroupId;
+	const groupRows =
+		isCreator && request.workItemId && typeof groupId === "string"
+			? await listWorkQuestionRecipients(db, {
+					orgId,
+					workItemId: request.workItemId,
+					groupId,
+					creatorType: actor.type,
+					creatorId: actor.id,
+				})
+			: [];
+	const decision =
+		groupRows.length && request.workItemId
+			? await getWorkItemCommentById(
+					db,
+					await keyedCommentId(
+						orgId,
+						request.workItemId,
+						`${SHARED_QUESTION_DECISION_PREFIX}${groupId}`,
+					),
+					{ orgId, workItemId: request.workItemId },
+				)
+			: null;
 	// The person asked can close a request its finished Work no longer needs.
 	const closedWork =
 		state === "open" &&
@@ -175,6 +202,32 @@ export async function readWorkInteractionDetail(
 			presentations[0]?.presentation,
 		),
 		effectiveState: state,
+		...(groupRows.length && typeof groupId === "string"
+			? {
+					questionGroup: {
+						id: groupId,
+						decisionRecorded:
+							decision?.authorType === actor.type &&
+							decision.authorId === actor.id,
+						recipients: groupRows.flatMap((row) =>
+							row.originalRecipientId
+								? [
+										{
+											requestId: row.id,
+											userId: row.originalRecipientId,
+											hasReplied: row.hasReplied,
+											state: effectiveState(row, observedAt),
+											...(row.targetType !== "user" ||
+											row.targetId !== row.originalRecipientId
+												? { delegated: true as const }
+												: {}),
+										},
+									]
+								: [],
+						),
+					},
+				}
+			: {}),
 		canRespond:
 			isTarget &&
 			(state === "open" || correctable) &&

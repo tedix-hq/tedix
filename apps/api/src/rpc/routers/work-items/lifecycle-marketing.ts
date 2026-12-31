@@ -1,4 +1,5 @@
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
+import { SHARED_QUESTION_DECISION_PREFIX } from "@tedix/api-contract/utils/work-interaction-text";
 import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
@@ -9,6 +10,7 @@ import {
 	getWorkItemCommentById,
 } from "@tedix/db/queries/work-items/comments";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { mentionedExecutor } from "../../../services/lane-dispatch-plan";
 import { ErrorCodes, createError } from "../../orpc";
@@ -31,6 +33,32 @@ import { rethrowWorkItemWriteError } from "./work-item-errors";
 export const addCommentProcedure = authOs.addComment.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		const questionKey = input.idempotencyKey?.startsWith(
+			SHARED_QUESTION_DECISION_PREFIX,
+		)
+			? input.idempotencyKey.slice(SHARED_QUESTION_DECISION_PREFIX.length)
+			: undefined;
+		if (questionKey !== undefined) {
+			const question = await getWorkInteraction(context.db, {
+				orgId: workItem.orgId,
+				interactionId: questionKey,
+			});
+			const author = await verifiedWorkItemCommentAuthor(
+				context,
+				workItem.orgId,
+				input.metadata,
+			);
+			if (
+				question?.workItemId !== workItem.id ||
+				question.metadata.questionGroupId !== questionKey ||
+				question.creatorType !== author.authorType ||
+				question.creatorId !== author.authorId
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the sender can record the choice for this shared question.",
+				);
+		}
 		const commentId = input.idempotencyKey
 			? await keyedCommentId(workItem.orgId, workItem.id, input.idempotencyKey)
 			: crypto.randomUUID();

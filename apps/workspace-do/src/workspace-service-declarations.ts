@@ -128,6 +128,12 @@ interface Work {
   }>;
   /** Propose an exact answer for the sender to review and approve. Only use a listed request with canAnswer=true. */
   respondInteraction(answer: { requestId: string; expectedRequestVersion: number; body: string }): Promise<{ requestId: string; responseId: string }>;
+  /** At the sender's request, ask named teammates one plain question on a reachable task. Reuse questionGroup.id (a UUID) only for a retry. Each person answers independently. */
+  askTeammates(input: { workItemId: string; firstUserId: string; questionGroup: { id: string; additionalUserIds: string[] }; subject: string; prompt: string; reason: string }): Promise<{ requestId: string; url: string }>;
+  /** Read who replied to a shared question the sender sent. One reply is never group agreement. Open the request link to read the reply. */
+  readTeammateReplies(input: { workItemId: string; requestId: string }): Promise<{ id: string; decisionRecorded: boolean; recipients: Array<{ requestId: string; userId: string; hasReplied: boolean; state: "open" | "resolved" | "cancelled" | "expired" }> }>;
+  /** Record the sender's explicit final choice and reason on the task. Never infer the choice from teammate replies. */
+  recordTeammateDecision(input: { workItemId: string; questionGroupId: string; choice: string; reason: string }): Promise<{ commentId: string; workItemId: string }>;
   /** Newest first, at most 100. disposition: "proposed" | "accepted" | "completed" | "cancelled"; omit for all. query: words in the title. */
   list(options?: { disposition?: string; limit?: number; projectId?: string; query?: string }): Promise<Array<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;

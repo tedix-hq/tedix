@@ -626,6 +626,9 @@ export async function restoreExpiredWorkInteraction(
 		restoredFrom: { id: row.id, receiptId: p.receiptId },
 		refreshedAt: p.now,
 	};
+	delete metadata.questionGroupId;
+	delete metadata.questionGroupUserId;
+	delete metadata.questionGroupKey;
 	// A restored FYI gets a fresh window rather than inheriting its old refresh clock.
 	if (
 		metadata.notification &&

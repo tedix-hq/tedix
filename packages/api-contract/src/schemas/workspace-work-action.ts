@@ -6,6 +6,11 @@ import {
 } from "./calendar-coordinator";
 import { CreateFactoryInputSchema } from "./factories";
 import { WorkItemRelationTypeSchema } from "./work-item-record";
+import {
+	WorkInteractionRequestSchema,
+	WorkQuestionGroupInputSchema,
+} from "./work-interactions";
+import { WORK_INTERACTION_PROMPT_MAX } from "../utils/work-interaction-text";
 
 const id = z.uuid();
 const commentId = z.string().min(1).max(200);
@@ -68,6 +73,29 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 		requestId: id,
 		expectedVersion: z.number().int().positive(),
 		until: time,
+	}),
+	z.strictObject({
+		type: z.literal("question.askTeammates"),
+		workItemId: id,
+		questionGroup: WorkQuestionGroupInputSchema,
+		firstUserId: z.string().trim().min(1).max(300),
+		subject: WorkInteractionRequestSchema.shape.subject,
+		prompt: WorkInteractionRequestSchema.shape.prompt.max(
+			WORK_INTERACTION_PROMPT_MAX,
+		),
+		reason: z.string().trim().min(1).max(300),
+	}),
+	z.strictObject({
+		type: z.literal("question.replies"),
+		workItemId: id,
+		requestId: id,
+	}),
+	z.strictObject({
+		type: z.literal("question.recordChoice"),
+		workItemId: id,
+		questionGroupId: id,
+		choice: z.string().trim().min(1).max(300),
+		reason: z.string().trim().min(1).max(3000),
 	}),
 	z.strictObject({
 		type: z.literal("project.create"),
