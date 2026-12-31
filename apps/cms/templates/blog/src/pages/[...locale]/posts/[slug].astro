@@ -4,29 +4,30 @@ import {
 	getEmDashCollection,
 	getTermsForEntries,
 	getSeoMeta,
-	decodeSlug,
 	getSiteSettings,
 } from "emdash";
 import { Image, PortableText, WidgetArea } from "emdash/ui";
 import { Comments, CommentForm } from "emdash/ui/comments";
-import Base from "../../layouts/Base.astro";
-import Byline from "../../components/Byline.astro";
-import PostCard from "../../components/PostCard.astro";
-import { formatDate } from "../../utils/locale";
-import { getReadingTime } from "../../utils/reading-time";
-import { resolveBlogSiteIdentity } from "../../utils/site-identity";
-import "../../styles/prose.css";
+import Base from "../../../layouts/Base.astro";
+import Byline from "../../../components/Byline.astro";
+import PostCard from "../../../components/PostCard.astro";
+import { contentRouteLocale, contentRouteSlug } from "../../../utils/content-route-locale";
+import { formatDate } from "../../../utils/locale";
+import { getReadingTime } from "../../../utils/reading-time";
+import { resolveBlogSiteIdentity } from "../../../utils/site-identity";
+import "../../../styles/prose.css";
 
-const slug = decodeSlug(Astro.params.slug);
+const slug = contentRouteSlug(Astro.params.slug);
+const locale = contentRouteLocale(Astro.params.locale);
 
-if (!slug) {
+if (!slug || !locale) {
 	return Astro.rewrite("/404");
 }
 
-const { entry: post, cacheHint } = await getEmDashEntry("posts", slug);
+const { entry: post, cacheHint, fallbackLocale } = await getEmDashEntry("posts", slug, { locale });
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 
-if (!post) {
+if (!post || fallbackLocale) {
 	return Astro.rewrite("/404");
 }
 
@@ -75,6 +76,7 @@ const tags = post.data.terms?.tag ?? [];
 // Fetch a few extra recent posts in case the current post is among them.
 const { entries: recentPosts, cacheHint: recentPostsCacheHint } =
 	await getEmDashCollection("posts", {
+		locale: contentRouteLocale(),
 		orderBy: { published_at: "desc" },
 		limit: 4,
 	});

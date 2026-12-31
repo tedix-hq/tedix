@@ -1,15 +1,15 @@
 ---
 import {
-	decodeSlug,
 	getEmDashEntry,
 	getMenuWithCacheHint,
 	getSeoMeta,
 } from "emdash";
-import Base from "../layouts/Base.astro";
-import EditorNote from "../components/EditorNote.astro";
-import PageView from "../components/PageView.astro";
-import { layoutDescription } from "../utils/page";
-import { getSelectedWork } from "../utils/selected-work";
+import Base from "../../layouts/Base.astro";
+import EditorNote from "../../components/EditorNote.astro";
+import PageView from "../../components/PageView.astro";
+import { contentRouteLocale, contentRouteSlug } from "../../utils/content-route-locale";
+import { layoutDescription } from "../../utils/page";
+import { getSelectedWork } from "../../utils/selected-work";
 
 // The seeded menu links to these pages. While the menu links to one that
 // doesn't exist, as on a site set up without sample content, the link shows a
@@ -20,14 +20,16 @@ const PLACEHOLDER_TITLES = new Map([
 ]);
 const TRAILING_SLASHES = /\/+$/;
 
-const slug = decodeSlug(Astro.params.slug);
+const slug = contentRouteSlug(Astro.params.slug);
+const locale = contentRouteLocale(Astro.params.locale);
 // Page slugs never contain dots, so requests for files such as /favicon.ico
 // or /wp-login.php go to the 404 page without a database lookup.
-if (!slug || slug.includes(".")) return Astro.rewrite("/404");
+if (!slug || slug.includes(".") || !locale) return Astro.rewrite("/404");
 
-const { entry: page, error, cacheHint } = await getEmDashEntry("pages", slug);
+const { entry: page, error, cacheHint, fallbackLocale } = await getEmDashEntry("pages", slug, { locale });
 if (error) return new Response("Could not load the page", { status: 500 });
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+if (fallbackLocale || (!page && Astro.params.locale)) return Astro.rewrite("/404");
 
 async function menuLinksTo(path: string): Promise<boolean> {
 	const { data: menu } = await getMenuWithCacheHint("primary");
@@ -65,7 +67,7 @@ const placeholderNote =
 const seo = page
 	? getSeoMeta(page, {
 			siteUrl: Astro.url.origin,
-			path: `/${page.id}`,
+			path: Astro.url.pathname.replace(TRAILING_SLASHES, ""),
 			defaultDescription: layoutDescription(page.data.layout),
 		})
 	: null;

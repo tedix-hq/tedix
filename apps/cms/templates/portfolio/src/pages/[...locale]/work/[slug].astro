@@ -1,28 +1,30 @@
 ---
 import {
-	decodeSlug,
 	getEmDashCollection,
 	getEmDashEntry,
 	getSeoMeta,
 } from "emdash";
 import { Image, PortableText } from "emdash/ui";
-import Base from "../../layouts/Base.astro";
-import { absoluteImageUrl } from "../../utils/media";
+import Base from "../../../layouts/Base.astro";
+import { contentRouteLocale, contentRouteSlug } from "../../../utils/content-route-locale";
+import { absoluteImageUrl } from "../../../utils/media";
 
-const slug = decodeSlug(Astro.params.slug);
+const slug = contentRouteSlug(Astro.params.slug);
+const locale = contentRouteLocale(Astro.params.locale);
 
-if (!slug) {
+if (!slug || !locale) {
 	return Astro.rewrite("/404");
 }
 
 const {
 	entry: project,
 	error,
+	fallbackLocale,
 	cacheHint: projectCacheHint,
-} = await getEmDashEntry("projects", slug);
+} = await getEmDashEntry("projects", slug, { locale });
 
 if (error) return new Response("Could not load the project", { status: 500 });
-if (!project) {
+if (!project || fallbackLocale) {
 	if (Astro.cache?.enabled) Astro.cache.set(projectCacheHint);
 	return Astro.rewrite("/404");
 }
@@ -34,6 +36,7 @@ if (!project) {
 // the next is the newest project.
 const publishedAt = project.data.publishedAt;
 const olderResult = await getEmDashCollection("projects", {
+	locale: contentRouteLocale(),
 	orderBy: { published_at: "desc" },
 	limit: 4,
 	...(publishedAt
@@ -69,7 +72,7 @@ function safeExternalUrl(value: string | undefined): string | undefined {
 const projectUrl = safeExternalUrl(project.data.url);
 const seo = getSeoMeta(project, {
 	siteUrl: Astro.url.origin,
-	path: `/work/${slug}`,
+	path: Astro.url.pathname.replace(/\/$/, ""),
 	defaultDescription: project.data.summary,
 	defaultOgImage: project.data.featured_image
 		? absoluteImageUrl(project.data.featured_image, Astro.url.origin)

@@ -2,23 +2,24 @@
 import {
 	getEmDashEntry,
 	getSeoMeta,
-	decodeSlug,
 	getSiteSettings,
 } from "emdash";
 import { Image, PortableText, WidgetArea } from "emdash/ui";
-import Base from "../../layouts/Base.astro";
-import { resolveStarterSiteIdentity } from "../../utils/site-identity";
+import Base from "../../../layouts/Base.astro";
+import { contentRouteLocale, contentRouteSlug } from "../../../utils/content-route-locale";
+import { resolveStarterSiteIdentity } from "../../../utils/site-identity";
 
-const slug = decodeSlug(Astro.params.slug);
+const slug = contentRouteSlug(Astro.params.slug);
+const locale = contentRouteLocale(Astro.params.locale);
 
-if (!slug) {
+if (!slug || !locale) {
 	return Astro.rewrite("/404");
 }
 
-const { entry: post, cacheHint } = await getEmDashEntry("posts", slug);
+const { entry: post, cacheHint, fallbackLocale } = await getEmDashEntry("posts", slug, { locale });
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 
-if (!post) {
+if (!post || fallbackLocale) {
 	return Astro.rewrite("/404");
 }
 const { siteTitle } = resolveStarterSiteIdentity(await getSiteSettings());

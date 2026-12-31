@@ -16,8 +16,8 @@ export function rewriteTenantLocaleConfig(
 ): string {
 	const literal = JSON.stringify(safeCmsLocale(locale));
 	const withDefaultLocale = content.replace(
-		/^(\t+)defaultLocale:\s*["'][^"']+["']/m,
-		(_match, indent: string) => `${indent}defaultLocale: ${literal}`,
+		/^([ \t]*(?:i18n: *\{ *\.\.\.platform\.i18n, *)?defaultLocale: *)["'][^"']+["']/m,
+		(_match, prefix: string) => `${prefix}${literal}`,
 	);
 	return withDefaultLocale.replace(/fallback:\s*\{[^}]*\}/, "fallback: {}");
 }

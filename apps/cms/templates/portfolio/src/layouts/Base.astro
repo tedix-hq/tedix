@@ -3,6 +3,7 @@ import { getMenuWithCacheHint, getSiteSettingsWithCacheHint } from "emdash";
 import { EmDashBodyEnd, EmDashBodyStart, EmDashHead } from "emdash/ui";
 import { createPublicPageContext } from "emdash/page";
 import { Font } from "astro:assets";
+import { contentRouteLocale } from "../utils/content-route-locale";
 import { getSocialLinks } from "../utils/social";
 import "../styles/tokens.css";
 import "../styles/prose.css";
@@ -132,7 +133,7 @@ const year = new Date().getFullYear();
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={contentRouteLocale(Astro.params.locale) ?? contentRouteLocale()}>
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />

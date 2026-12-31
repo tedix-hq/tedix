@@ -1,0 +1,1 @@
+../../../tedix/src/utils/content-route-locale.ts

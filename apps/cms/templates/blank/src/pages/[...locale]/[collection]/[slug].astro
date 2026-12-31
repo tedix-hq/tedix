@@ -1,0 +1,51 @@
+---
+import { getEmDashEntry, getSeoMeta } from "emdash";
+import { createPublicPageContext } from "emdash/page";
+import { EmDashBodyEnd, EmDashBodyStart, EmDashHead, PortableText } from "emdash/ui";
+import { contentRouteLocale, contentRouteSlug } from "../../../utils/content-route-locale";
+
+const { collection } = Astro.params;
+const slug = contentRouteSlug(Astro.params.slug);
+const locale = contentRouteLocale(Astro.params.locale);
+if ((collection !== "pages" && collection !== "posts") || !slug || !locale)
+	return new Response("Page not found", { status: 404 });
+
+const { entry, error, cacheHint, fallbackLocale } = await getEmDashEntry(collection, slug, { locale });
+if (error) return new Response("Could not load the page", { status: 500 });
+if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+if (!entry || fallbackLocale) return new Response("Page not found", { status: 404 });
+
+const seo = getSeoMeta(entry, {
+	siteUrl: Astro.url.origin,
+	path: Astro.url.pathname.replace(/\/$/, ""),
+});
+const page = createPublicPageContext({
+	Astro,
+	kind: "content",
+	pageType: collection === "posts" ? "article" : "website",
+	title: seo.title,
+	pageTitle: entry.data.title,
+	description: seo.description,
+	canonical: seo.canonical,
+	image: seo.ogImage,
+	content: { collection, id: entry.data.id, slug },
+});
+---
+
+<!doctype html>
+<html lang={locale}>
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>{seo.title}</title>
+		<EmDashHead page={page} />
+	</head>
+	<body>
+		<EmDashBodyStart page={page} />
+		<main>
+			<h1 {...entry.edit.title}>{entry.data.title}</h1>
+			<div {...entry.edit.content}><PortableText value={entry.data.content} /></div>
+		</main>
+		<EmDashBodyEnd page={page} />
+	</body>
+</html>

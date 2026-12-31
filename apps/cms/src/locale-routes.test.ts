@@ -37,6 +37,10 @@ function starterRoutes(starter = "tedix") {
 			const result = router.match(path);
 			return result.type === "match" ? result.route.route : null;
 		},
+		params(path: string) {
+			const result = router.match(path);
+			return result.type === "match" ? result.params : null;
+		},
 	};
 }
 
@@ -79,3 +83,25 @@ it("gives translated pages of the marketing starter an address", () => {
 	expect(match("/de/contact")).toBe("/[locale]/[slug]");
 	expect(match("/de")).toBe("/[slug]");
 });
+
+it.each([
+	["starter", "/about", "/posts/example", "/posts"],
+	["blog", "/pages/about", "/posts/example", "/posts"],
+	["portfolio", "/about", "/work/example", "/work"],
+	["blank", "/pages/about", "/posts/example", "/"],
+])(
+	"keeps original and translated content routes distinct in %s",
+	(starter, page, detail, index) => {
+		const { match, params } = starterRoutes(starter);
+		for (const path of [page, detail]) {
+			const translated = `/de${path}`;
+			expect(match(translated)).toBe(match(path));
+			expect(params(path)).toMatchObject({
+				locale: undefined,
+				slug: path.split("/").pop(),
+			});
+			expect(params(translated)).toEqual({ ...params(path), locale: "de" });
+		}
+		expect(match(index)).toBe(index);
+	},
+);

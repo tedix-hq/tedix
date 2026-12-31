@@ -10,18 +10,19 @@ import type { PageLayoutBlock } from "../../emdash-env";
 import Base from "../layouts/Base.astro";
 import EditorNote from "../components/EditorNote.astro";
 import PageBlocks from "../components/PageBlocks.astro";
+import { contentRouteLocale } from "../utils/content-route-locale";
 import { layoutDescription, startsWithHeading } from "../utils/page";
 import { getSelectedWork } from "../utils/selected-work";
 
 const [settings, homeResult, projectsResult] = await Promise.all([
 	getSiteSettings(),
-	getEmDashEntry("pages", "home"),
+	getEmDashEntry("pages", "home", { locale: contentRouteLocale() }),
 	getSelectedWork(),
 ]);
 if (homeResult.error || projectsResult.error) {
 	return new Response("Could not load the portfolio", { status: 500 });
 }
-const home = homeResult.entry;
+const home = homeResult.fallbackLocale ? null : homeResult.entry;
 if (Astro.cache?.enabled) {
 	Astro.cache.set(homeResult.cacheHint);
 	Astro.cache.set(projectsResult.cacheHint);

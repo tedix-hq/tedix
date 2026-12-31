@@ -181,10 +181,29 @@ to put it back on the site.
 
 For another language, select **Translate** next to that language in the page's
 settings. This copies the page so you can write the translation, which has its
-own draft and its own address, such as `/de/contact`. To find it again, choose
-the language at the top of **Pages**. Sites built from the **Marketing** and
-**Tedix** starters show translated pages. The other starters, and Marketing
-sites created before 31 December 2026, need a theme change first.
+own draft and its own address. For example, `/contact` becomes `/de/contact`,
+and `/pages/about` becomes `/de/pages/about`. To find the translation again,
+choose its language at the top of **Pages**. Publishing the translation
+leaves the original page at its existing address.
+
+An older site may need a theme update before those addresses work. Ask your
+connected agent to compare the starter update with your site using
+`theme_starter_diff`. Have the agent merge any conflicts into your site's
+files so your design changes are kept. Once you authorize it,
+`theme_starter_apply` stages the update as a private preview.
+
+If an older Marketing site has no matching starter history, ask the agent
+to merge the [Marketing translation changes](https://github.com/tedix-hq/tedix/commit/efb1afd0e674c23f31db003e19ba5cb7d437a1e9)
+into the site's own theme and stage that commit instead. Use only the
+Marketing `src/` files from that change; the sample content is separate.
+For a site built with the retired Tedix Marketing starter, apply the same
+language routing to its existing page renderers rather than copying over
+the newer Marketing theme.
+
+The agent can check both language addresses in the private preview before
+you decide whether to publish through the
+[theme approval flow](#preview-a-theme-before-activation). Your live site
+stays as it is until you approve publication.
 
 A new site is marked **Staging**: visitors can open it, but search engines are
 asked not to list it. When it is ready to be found, a site administrator

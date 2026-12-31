@@ -651,6 +651,14 @@ i18n: {
 			expect(patched).not.toContain("process.exit");
 		},
 	);
+
+	it("sets the root locale in starters that extend the shared config inline", () => {
+		const config =
+			'\ti18n: { ...platform.i18n, defaultLocale: "en", fallback: {} },';
+		expect(rewriteTenantLocaleConfig(config, "de")).toBe(
+			'\ti18n: { ...platform.i18n, defaultLocale: "de", fallback: {} },',
+		);
+	});
 });
 
 describe("deployment health activation fence", () => {
