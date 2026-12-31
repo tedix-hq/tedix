@@ -89,6 +89,7 @@ function workbookCell(
 	const readsAsOther =
 		format?.numberFormat === "date" ||
 		text.startsWith("=") ||
+		(text !== "" && trimmed === "") ||
 		/^(true|false)$/i.test(trimmed) ||
 		(trimmed !== "" && Number.isFinite(Number(trimmed)));
 	return {

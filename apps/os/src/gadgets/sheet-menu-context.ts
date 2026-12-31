@@ -49,6 +49,7 @@ export interface MenusContext {
 	renameColumn: (column: number) => void;
 	choose: (row: number, column: number, extend?: boolean) => void;
 	commitCell: () => void;
+	commitFormula: () => void;
 	clear: () => void;
 	openReplace: () => void;
 	comments: {

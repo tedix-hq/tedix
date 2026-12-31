@@ -74,19 +74,20 @@ export function EditableFileCopy({
 				);
 				outputId = output.id;
 				createdId.current = outputId;
-				void Promise.all([
-					queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-					queryClient.invalidateQueries({
-						queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
-					}),
-				]);
+				void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			}
 			const { gadget } = await install.mutateAsync({
 				workspaceId,
 				outputId,
 				kind,
 			});
-			await queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+			// Installation creates the editor's file binding. Refresh it before opening the app.
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
+				queryClient.invalidateQueries({
+					queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
+				}),
+			]);
 			return { gadgetId: gadget.id, outputId };
 		},
 		onSuccess: ({ gadgetId, outputId }) => {
