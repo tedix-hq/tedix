@@ -1,4 +1,5 @@
 import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
+import { setSheetRangeInput } from "@tedix/api-contract/schemas/os-output-patch-procedures";
 import { SheetCellSourceSchema } from "@tedix/api-contract/schemas/os-sheet-source";
 import type {
 	WebMcpToolDef,
@@ -40,6 +41,7 @@ const SET_SHEET_RANGE_SCHEMA = deriveToolSchema(
 			"startColumn",
 			"cells",
 			"source",
+			"convert",
 			"expectedRevision",
 			"note",
 		],
@@ -71,7 +73,7 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 			consequentialHint: true,
 		},
 		description:
-			"Write a rectangle of cells or attach an original file version and location to one figure at zero-based coordinates. Pass read_output's revision as expectedRevision. For a source-only edit send cells: [].",
+			"Write a rectangle of cells or attach an original file version and location to one figure at zero-based coordinates. Pass read_output's revision as expectedRevision. For a source-only edit send cells: []. To convert a column of text amounts or dates, send convert with cells: [], startRow: 0 and startColumn: 0: it works as the Clean up columns button does, including the date format, adds a new column and keeps the original text. The result lists values left unchanged in conversion.unchanged with their cell; name each cell to the person and ask which reading is right instead of guessing.",
 		inputSchema: SET_SHEET_RANGE_SCHEMA,
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
@@ -95,9 +97,16 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 					return webMcpError(
 						"Enter a file version and a valid source location.",
 					);
+				const convert = setSheetRangeInput.shape.convert.safeParse(
+					args["convert"],
+				);
+				if (!convert.success)
+					return webMcpError(
+						"convert needs a zero-based column and a format: de-DE, en-US, dmy, mdy or ymd.",
+					);
 				const rawCells = args["cells"];
 				const cells =
-					source.data !== undefined &&
+					(source.data !== undefined || convert.data !== undefined) &&
 					Array.isArray(rawCells) &&
 					rawCells.length === 0
 						? []
@@ -112,6 +121,7 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 						startColumn,
 						cells,
 						source: source.data,
+						...(convert.data ? { convert: convert.data } : {}),
 						expectedRevision,
 						...(note ? { note } : {}),
 					},
@@ -129,6 +139,7 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 						revision: result.revision.revision,
 						...refreshStatus,
 						rowsWritten: cells.length,
+						...(result.conversion ? { conversion: result.conversion } : {}),
 						...(content.kind === "sheet"
 							? { rowCount: content.rows.length }
 							: {}),

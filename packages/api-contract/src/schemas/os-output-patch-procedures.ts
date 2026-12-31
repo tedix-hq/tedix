@@ -19,6 +19,8 @@ import {
 	osSheetRangeEditFields,
 } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
+import { CONVERSION_FORMATS } from "../utils/sheet-column-conversion";
+import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
 import { SheetCellSourceSchema } from "./os-sheet-source";
 
 /** A patch save that touched parts someone else changed since its base. */
@@ -184,12 +186,55 @@ export const setSheetRangeInput = outputIdInput.extend({
 	visibility: OsSheetVisibilityEditSchema.optional().describe(
 		"Hide or show a sheet by id, or an inclusive zero-based row or column range on that sheet. The last visible sheet cannot be hidden.",
 	),
+	convert: z
+		.object({
+			column: z
+				.number()
+				.int()
+				.min(0)
+				.max(OS_SHEET_MAX_COLUMNS - 1)
+				.describe("Zero-based column holding the text to convert"),
+			format: z
+				.enum(CONVERSION_FORMATS)
+				.describe(
+					"How the text is written: de-DE (1.234,56), en-US (1,234.56), dmy, mdy or ymd for dates",
+				),
+			firstRowIsHeader: z
+				.boolean()
+				.default(false)
+				.describe("True when row 1 holds column headings, not values"),
+		})
+		.optional()
+		.describe(
+			"Convert amounts or dates in one column the way the Clean up columns button does. Results, with the date format, go in a new column at the end; the source column stays. Send the expected revision, cells: [], startRow: 0 and startColumn: 0. Values that are not clear stay unchanged and come back in conversion.unchanged with their cell. Do not guess them: ask the person which reading is right.",
+		),
 	...editOutputFields,
 });
 
 export const editOutputResult = z.object({
 	output: OsOutputSchema,
 	revision: OsOutputRevisionSchema,
+});
+
+export const setSheetRangeResult = editOutputResult.extend({
+	conversion: z
+		.object({
+			resultColumn: z.number().int().describe("Zero-based column written"),
+			converted: z.number().int(),
+			blank: z.number().int(),
+			unchanged: z
+				.array(
+					z.object({
+						cell: z.string().describe("The cell, such as B3"),
+						text: z.string().describe("The original text, left in place"),
+						reason: z.enum(["ambiguous", "invalid", "format", "leadingZero"]),
+					}),
+				)
+				.describe(
+					"Values left as entered because their reading is not clear. Name each cell to the person and ask which reading is right.",
+				),
+		})
+		.optional(),
 });
 
 export const patchSlidesResult = editOutputResult.extend({

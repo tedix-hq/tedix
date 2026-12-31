@@ -3,13 +3,13 @@ import { OS_SHEET_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-limits
 import type { DateOrder } from "@tedix/api-contract/utils/workbook-dates";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { germanCopy as copy } from "@/shared/os-copy-de";
-import { columnLabel } from "../lib/sheet-grid";
 import {
 	appendCleanupColumns,
 	type ConversionFormat,
+	conversionSourceLabel as sourceLabel,
 	planColumnConversion,
-	planSheetCleanup,
-} from "./sheet-cleanup-plan";
+} from "@tedix/api-contract/utils/sheet-column-conversion";
+import { planSheetCleanup } from "./sheet-cleanup-plan";
 import type { MenusContext } from "./sheet-menu-context";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
@@ -91,19 +91,6 @@ function showConversionRows(
 	};
 	more.onclick = showMore;
 	return details;
-}
-
-function sourceLabel(
-	sheet: OsWorkbookSheet,
-	index: number,
-	hasHeaders: boolean,
-) {
-	const { label, gridLabel } = sheet.columns[index]!;
-	const letter = columnLabel(index);
-	const heading =
-		hasHeaders && String(sheet.rows[0]?.[index]?.value ?? "").trim();
-	if (heading) return `${letter} — ${heading}`;
-	return gridLabel || letter === label ? letter : `${letter} — ${label}`;
 }
 
 export function openSheetCleanup(ctx: MenusContext) {

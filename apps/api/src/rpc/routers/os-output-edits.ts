@@ -11,6 +11,10 @@ import {
 	applySheetRange,
 	SheetSourceEditError,
 } from "@tedix/api-contract/utils/sheet-range";
+import {
+	applySheetColumnConversion,
+	SheetConversionError,
+} from "@tedix/api-contract/utils/sheet-column-conversion";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { SheetChoiceInputError } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -360,19 +364,34 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 			!input.cells.length &&
 			!input.choiceList &&
 			!input.visibility &&
+			!input.convert &&
 			input.source === undefined
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send cells, a cell source, a list of choices, or a visibility change.",
+				"Send cells, a cell source, a list of choices, a visibility change or a column to convert.",
 			);
 		if (
-			(input.choiceList || input.visibility || input.source !== undefined) &&
+			(input.choiceList ||
+				input.visibility ||
+				input.convert ||
+				input.source !== undefined) &&
 			input.expectedRevision === undefined
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send the expected revision when changing a cell source, a list of choices or visibility.",
+				"Send the expected revision when changing a cell source, a list of choices, visibility or converting a column.",
+			);
+		if (
+			input.convert &&
+			(input.cells.length ||
+				input.choiceList ||
+				input.visibility ||
+				input.source !== undefined)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Converting a column cannot be combined with cells, a source, a list of choices or visibility.",
 			);
 		if (
 			input.source !== undefined &&
@@ -398,6 +417,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		const blockSave =
 			!input.choiceList &&
 			!input.visibility &&
+			!input.convert &&
 			input.source === undefined &&
 			(await saveSheetCellPatch(
 				queryDb(context),
@@ -446,6 +466,32 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 				ErrorCodes.INTERNAL_SERVER_ERROR,
 				"Sheet output carries a non-sheet current revision body",
 			);
+		}
+		if (input.convert) {
+			let converted: ReturnType<typeof applySheetColumnConversion>;
+			try {
+				converted = applySheetColumnConversion(content, input.convert);
+			} catch (error) {
+				if (!(error instanceof SheetConversionError)) throw error;
+				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			}
+			const parsed = OsOutputContentSchema.safeParse(converted.content);
+			if (!parsed.success)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					`The converted sheet violates the content schema: ${parsed.error.issues[0]?.message ?? "invalid"}`,
+				);
+			lap("editMs");
+			const saved = await persistEditedOutputRevision(
+				context,
+				output,
+				base,
+				parsed.data,
+				input.note,
+				{ lap, waitUntil: context.waitUntil },
+			);
+			log("os_output_sheet_range_saved");
+			return { ...saved, conversion: converted.conversion };
 		}
 		const columnCount = content.columns.length;
 		const width = Math.max(0, ...input.cells.map((row) => row.length));
