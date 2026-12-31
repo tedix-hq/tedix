@@ -216,6 +216,7 @@ export const saveWorkspaceBlueprint = os
 		const carriedSlugs = new Set(carried.skills.map((skill) => skill.slug));
 		const definition = OsBlueprintDefinitionSchema.parse({
 			gadgets,
+			starterContent: input.starterContent,
 			// Absent, not empty, when there are none.
 			...(carried.skills.length ? { skills: carried.skills } : {}),
 			requirements: {

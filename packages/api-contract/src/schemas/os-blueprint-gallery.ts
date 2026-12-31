@@ -103,6 +103,13 @@ export type OsBlueprintPublicPage = z.infer<typeof OsBlueprintPublicPageSchema>;
 
 /** The signed-in landing page: the public page plus the publisher's display name. */
 export const OsBlueprintGalleryPageSchema = OsBlueprintPublicPageSchema.extend({
+	starterPreview: z
+		.strictObject({
+			revisionId: z.uuid(),
+			documents: z.array(z.string()),
+			tasks: z.array(z.string()),
+		})
+		.optional(),
 	organizationName: z
 		.string()
 		.describe("Display name of the organization that published the blueprint"),

@@ -60,7 +60,9 @@ export async function confirmOsWorkspaceFile(
 /** Object documents commit before shared provisioning and its replay receipt. */
 export async function instantiateOsBlueprint(
 	db: Parameters<typeof instantiateBlueprint>[0],
-	params: Parameters<typeof instantiateBlueprint>[1],
+	params: Parameters<typeof instantiateBlueprint>[1] & {
+		discardOnFailure?: boolean;
+	},
 	bucket: OutputStorageBucket = env.R2_BUCKET,
 ) {
 	const documents = [
@@ -132,15 +134,16 @@ export async function instantiateOsBlueprint(
 			workspace,
 		);
 	} catch (error) {
-		// Gallery requests use fresh workspace IDs on retry, unlike instance-key
-		// apply. Remove an uncommitted gallery workspace before releasing its name.
+		// Requests with fresh IDs discard failed preparation; instance-key apply
+		// retains it for retry at the same ID.
 		const copy = params.blueprintCopy;
 		if (
-			copy &&
-			!(await getOsBlueprint(db, {
-				organizationId: scope.organizationId,
-				blueprintId: copy.blueprint.id,
-			}))
+			(!copy && params.discardOnFailure) ||
+			(copy &&
+				!(await getOsBlueprint(db, {
+					organizationId: scope.organizationId,
+					blueprintId: copy.blueprint.id,
+				})))
 		)
 			await deleteWorkspaceWithDocuments(db, workspace, env.SKILL_ARTIFACTS);
 		throw error;

@@ -5,6 +5,7 @@ import { APP_RUNTIME_ENTRY, AppRuntimeFilesSchema } from "./os-app-runtime";
 import { OsBlueprintRequirementsSchema } from "./os-blueprint-requirements";
 import { WorkItemExecutionPreflightDecisionSchema } from "@tedix/api-contract/schemas/work-execution";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsBlueprintStarterContentSchema } from "./os-blueprint-starter-content";
 
 /**
  * The declared content of one blueprint revision: the gadgets it instantiates
@@ -93,6 +94,7 @@ export type OsBlueprintSkillAsset = z.infer<typeof OsBlueprintSkillAssetSchema>;
 
 export const OsBlueprintDefinitionSchema = z
 	.object({
+		starterContent: OsBlueprintStarterContentSchema.optional(),
 		provisioning: BlueprintProvisioningSchema.optional(),
 		factory: FactoryBlueprintSchema.optional().describe(
 			"Optional portable factory operating contract; installation never accepts Work, enables schedules, or grants authority",
@@ -112,6 +114,12 @@ export const OsBlueprintDefinitionSchema = z
 			),
 	})
 	.superRefine((definition, ctx) => {
+		if (definition.starterContent && definition.provisioning)
+			ctx.addIssue({
+				code: "custom",
+				path: ["starterContent"],
+				message: "Use either starter content or project provisioning",
+			});
 		const slugs = (definition.skills ?? []).map((skill) => skill.slug);
 		const duplicate = slugs.find(
 			(slug, index) => slugs.indexOf(slug) !== index,

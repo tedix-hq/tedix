@@ -333,7 +333,7 @@ export const outputHandlers: Record<
 			),
 			note: input.note ?? null,
 			producedBy: null,
-			accessEnvelope: null,
+			accessEnvelope: { version: 1, sources: [] },
 			createdByKind: "user",
 			createdById: "dev-operator",
 			createdAt,

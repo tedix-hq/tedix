@@ -45,6 +45,11 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import type { OsBlueprintStarterSetup } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
+import {
+	buildBlueprintStarterRows,
+	requireStarterSetup,
+} from "./blueprint-starter-content";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -77,6 +82,7 @@ export async function materializeBlueprintWorkspace(
 		revision: OsBlueprintRevisionRow;
 		inputSheets: BlueprintInputSheet[];
 	},
+	starterSetup?: OsBlueprintStarterSetup,
 ) {
 	if (definition.provisioning)
 		throw createError(
@@ -188,20 +194,30 @@ export async function materializeBlueprintWorkspace(
 		gadgetRows,
 		blueprintCopy?.inputSheets,
 	);
+	const workspace = {
+		...accountability,
+		id: workspaceId,
+		name: workspaceName,
+		description,
+		status: "active" as const,
+		sourceBlueprintId: blueprint.id,
+		sourceBlueprintRevisionId: revisionRow.id,
+		sourceBlueprintRevisionNumber: revisionRow.revision,
+		instantiationPreflight: JSON.stringify(preflight),
+		updatedAt: now,
+	};
 	const result = await instantiateOsBlueprint(queryDb(context), {
 		blueprintCopy,
-		workspace: {
-			...accountability,
-			id: workspaceId,
-			name: workspaceName,
-			description,
-			status: "active",
-			sourceBlueprintId: blueprint.id,
-			sourceBlueprintRevisionId: revisionRow.id,
-			sourceBlueprintRevisionNumber: revisionRow.revision,
-			instantiationPreflight: JSON.stringify(preflight),
-			updatedAt: now,
-		},
+		workspace,
+		discardOnFailure: Boolean(starterSetup),
+		provisioning:
+			definition.starterContent && starterSetup
+				? buildBlueprintStarterRows(
+						workspace,
+						definition.starterContent,
+						starterSetup,
+					)
+				: undefined,
 		...outputRows,
 		resources: [...resourceRows, ...outputRows.resources],
 		code: codeRows,
@@ -262,6 +278,11 @@ export const blueprintsInstantiate = publishOs.blueprints.instantiate.handler(
 			);
 		}
 		const definition = parseStoredOsBlueprintDefinition(revisionRow.definition);
+		requireStarterSetup(
+			definition.starterContent,
+			input.starterSetup,
+			revisionRow.id,
+		);
 
 		const preflight = await resolveBlueprintPreflight(
 			context,
@@ -285,6 +306,8 @@ export const blueprintsInstantiate = publishOs.blueprints.instantiate.handler(
 				input.workspaceName,
 				input.description ?? null,
 				input.stewardTediId,
+				undefined,
+				input.starterSetup,
 			);
 		} catch (error) {
 			rethrowNameConflict(

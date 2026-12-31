@@ -388,6 +388,11 @@ export function BlueprintDetail({
 							<InstantiateForm
 								blueprintId={blueprintId}
 								revisionId={currentRevision?.id}
+								starterRevisionId={
+									currentRevision?.definition.starterContent
+										? currentRevision.id
+										: undefined
+								}
 								resourceRequirements={
 									currentRevision?.definition.requirements?.resources
 								}
@@ -398,10 +403,11 @@ export function BlueprintDetail({
 											)
 										: undefined
 								}
-								request={(workspaceName, resourceBindings) =>
+								request={(workspaceName, resourceBindings, starterSetup) =>
 									osApi.osWorkspaces.blueprints.instantiate({
 										blueprintId,
 										workspaceName,
+										...(starterSetup && { starterSetup }),
 										...(resourceBindings.length > 0
 											? { resourceBindings }
 											: {}),

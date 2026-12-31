@@ -4,6 +4,10 @@ import {
 } from "./calendar-resource-picker";
 import type { OsWorkspaceResourceSelection } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import {
+	type OsBlueprintStarterSetup,
+	OsBlueprintStarterSetupSchema,
+} from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
@@ -19,6 +23,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button, buttonVariants } from "@/components/kumo/button";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { Link } from "@/components/kumo/link";
+import { Input } from "@/components/kumo/input";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -116,6 +121,7 @@ export function InstantiateForm({
 	nameFieldLabel = "Workspace name",
 	successNote,
 	additions,
+	starterRevisionId,
 	inputs,
 	inputsReady = true,
 	describeFailure,
@@ -123,6 +129,7 @@ export function InstantiateForm({
 	request: (
 		workspaceName: string,
 		resourceBindings: OsBlueprintResourceBinding[],
+		starterSetup?: OsBlueprintStarterSetup,
 	) => Promise<InstantiateResult>;
 	blueprintId?: string;
 	revisionId?: string;
@@ -132,12 +139,20 @@ export function InstantiateForm({
 	nameFieldLabel?: string;
 	successNote?: string;
 	additions?: BlueprintAdditions;
+	starterRevisionId?: string;
 	inputs?: ReactNode;
 	inputsReady?: boolean;
 	describeFailure?: (error: unknown) => string;
 }) {
 	useOsFormattingPreferences();
 	const [success, setSuccess] = useState<InstantiateSuccess | null>(null);
+	const [startDate, setStartDate] = useState("");
+	const [buddy, setBuddy] = useState("");
+	const starterSetup = OsBlueprintStarterSetupSchema.safeParse({
+		revisionId: starterRevisionId,
+		startDate,
+		buddy,
+	});
 	const [calendarSelections, setCalendarSelections] = useState<
 		Record<
 			string,
@@ -236,7 +251,11 @@ export function InstantiateForm({
 					},
 				}),
 			);
-			return request(value.workspaceName.trim(), submittedBindings);
+			return request(
+				value.workspaceName.trim(),
+				submittedBindings,
+				starterSetup.data,
+			);
 		},
 		onSuccess: (result) => {
 			setSuccess({
@@ -250,6 +269,8 @@ export function InstantiateForm({
 			});
 			form.reset();
 			setCalendarSelections({});
+			setStartDate("");
+			setBuddy("");
 		},
 	});
 	const canSubmit =
@@ -257,6 +278,7 @@ export function InstantiateForm({
 		resourcesComplete &&
 		!preflightBlocksInstantiation &&
 		inputsReady &&
+		(!starterRevisionId || starterSetup.success) &&
 		!instantiate.isPending;
 	return (
 		<form
@@ -268,6 +290,39 @@ export function InstantiateForm({
 			}}
 		>
 			{additions && <BlueprintWillAdd additions={additions} />}
+			{starterRevisionId && (
+				<fieldset
+					className="grid min-w-0 gap-2"
+					disabled={instantiate.isPending}
+				>
+					<legend>Onboarding setup</legend>
+					<Text role="label" tone="secondary">
+						The new workspace records the start date and buddy in an onboarding
+						document. Naming a buddy doesn’t grant access.
+					</Text>
+					<label className="grid min-w-0 gap-1">
+						Start date
+						<Input
+							type="date"
+							aria-label="Start date"
+							className="min-w-0"
+							required
+							value={startDate}
+							onChange={(event) => setStartDate(event.target.value)}
+						/>
+					</label>
+					<label className="grid min-w-0 gap-1">
+						Buddy
+						<Input
+							aria-label="Buddy"
+							required
+							value={buddy}
+							maxLength={120}
+							onChange={(event) => setBuddy(event.target.value)}
+						/>
+					</label>
+				</fieldset>
+			)}
 			{inputs && (
 				<fieldset
 					className="grid min-w-0 gap-2"

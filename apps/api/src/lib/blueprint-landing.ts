@@ -73,6 +73,15 @@ export async function readGalleryBlueprintPage(
 			})),
 		},
 		organizationName: source.organizationName,
+		...(definition.starterContent && {
+			starterPreview: {
+				revisionId: revision.id,
+				documents: definition.starterContent.documents.map(
+					({ title }) => title,
+				),
+				tasks: definition.starterContent.tasks,
+			},
+		}),
 		sheetInputs: gallerySheetInputs(definition).map(
 			({ slot, label, columns }) => ({
 				slot,
@@ -90,6 +99,7 @@ function toPublicBlueprintPage(
 	const {
 		organizationName: _publisher,
 		sheetInputs: _sheetInputs,
+		starterPreview: _starterPreview,
 		...rest
 	} = page;
 	try {

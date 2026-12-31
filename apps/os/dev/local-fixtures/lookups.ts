@@ -405,6 +405,15 @@ export function localGalleryPage(blueprintId: string) {
 			})),
 		},
 		organizationName: "Tedix local",
+		...(revision?.definition.starterContent && {
+			starterPreview: {
+				revisionId: revision.id,
+				documents: revision.definition.starterContent.documents.map(
+					({ title }) => title,
+				),
+				tasks: revision.definition.starterContent.tasks,
+			},
+		}),
 		sheetInputs: revision
 			? gallerySheetInputs(revision.definition).map(
 					({ slot, label, columns }) => ({

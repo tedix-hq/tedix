@@ -63,7 +63,11 @@ export function WorkspaceTemplateStarters({
 				retry: false,
 				staleTime: 0,
 			});
-			if (blueprint.sheetInputs.length || blueprint.needs.resources.length)
+			if (
+				blueprint.sheetInputs.length ||
+				blueprint.needs.resources.length ||
+				blueprint.starterPreview
+			)
 				return null;
 			return osApi.osWorkspaces.blueprints.instantiateFromGallery({
 				blueprintId: item.id,

@@ -69,6 +69,7 @@ export function BlueprintSetupCheck({
 export interface BlueprintAdditions {
 	apps: string[];
 	documents: string[];
+	tasks?: string[];
 	skills: string[];
 	steward?: string;
 }
@@ -81,7 +82,12 @@ export function blueprintAdditionsFromDefinition(
 	const pinned = (requirements?.skills ?? []).map((skill) => skill.slug);
 	return {
 		apps: definition.gadgets.map((gadget) => gadget.name),
-		documents: (requirements?.outputs ?? []).map((output) => output.title),
+		documents: [
+			...(requirements?.outputs ?? []).map((output) => output.title),
+			...(definition.starterContent?.documents.map(({ title }) => title) ?? []),
+			...(definition.starterContent ? ["Onboarding setup"] : []),
+		],
+		tasks: definition.starterContent?.tasks,
 		skills: [...new Set([...carried, ...pinned])],
 		steward: requirements?.steward?.tediSlug,
 	};
@@ -95,6 +101,7 @@ export function BlueprintWillAdd({
 	const groups: Array<[string, string[]]> = [
 		["Apps", additions.apps],
 		["Documents", additions.documents],
+		["New tasks", additions.tasks ?? []],
 		["Skills", additions.skills],
 		["Maintained by", additions.steward ? [additions.steward] : []],
 	];
@@ -109,7 +116,12 @@ export function BlueprintWillAdd({
 			) : (
 				<Surface className="grid gap-1 p-3">
 					{shown.map(([label, names]) => (
-						<Text key={label} role="label" tone="secondary" className="m-0">
+						<Text
+							key={label}
+							role="label"
+							tone="secondary"
+							className="m-0 [overflow-wrap:anywhere]"
+						>
 							<strong className="text-kumo-strong">{label}:</strong>{" "}
 							{names.join(", ")}
 						</Text>

@@ -11,12 +11,18 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { OsBlueprintStarterContentSchema } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
+import {
+	type StarterSelection,
+	WorkspaceBlueprintContent,
+} from "./workspace-blueprint-content";
 
 export function WorkspaceBlueprintDialog({
 	workspace,
@@ -26,12 +32,25 @@ export function WorkspaceBlueprintDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const [name, setName] = useState(workspace.name);
+	const [includeContent, setIncludeContent] = useState(false);
+	const [selection, setSelection] = useState<StarterSelection>({
+		documents: {},
+		tasks: {},
+	});
+	const starterContent = OsBlueprintStarterContentSchema.safeParse({
+		documents: Object.values(selection.documents),
+		tasks: Object.values(selection.tasks),
+	});
+	const canSave =
+		Boolean(name.trim()) && (!includeContent || starterContent.success);
 	const queryClient = useQueryClient();
 	const save = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.blueprints.saveWorkspace({
 				workspaceId: workspace.id,
 				name: name.trim(),
+				...(includeContent &&
+					starterContent.success && { starterContent: starterContent.data }),
 			}),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.blueprints() }),
@@ -46,7 +65,7 @@ export function WorkspaceBlueprintDialog({
 					<DialogDescription>
 						{save.isSuccess
 							? "Review your draft in Templates before publishing it."
-							: "Save the apps and their setup for a new workspace. Files, tasks, comments, chats, and workspace access stay here. Check app settings for names, dates, or private details before publishing."}
+							: "Save the apps and their setup for a new workspace. You can also choose starter documents and tasks. Check app settings for names, dates, or private details before publishing."}
 					</DialogDescription>
 				</DialogHeader>
 				{save.isSuccess ? (
@@ -66,7 +85,7 @@ export function WorkspaceBlueprintDialog({
 						className="grid gap-4"
 						onSubmit={(event) => {
 							event.preventDefault();
-							save.mutate();
+							if (canSave) save.mutate();
 						}}
 					>
 						<Label className="grid gap-2">
@@ -80,6 +99,21 @@ export function WorkspaceBlueprintDialog({
 								onChange={(event) => setName(event.target.value)}
 							/>
 						</Label>
+						<Checkbox
+							label="Choose starter documents and tasks"
+							checked={includeContent}
+							onCheckedChange={(checked) => {
+								setIncludeContent(checked);
+								setSelection({ documents: {}, tasks: {} });
+							}}
+						/>
+						{includeContent && (
+							<WorkspaceBlueprintContent
+								workspaceId={workspace.id}
+								selection={selection}
+								onChange={setSelection}
+							/>
+						)}
 						{save.isError ? (
 							<Alert variant="destructive">
 								<AlertTitle>Template not saved</AlertTitle>
@@ -99,7 +133,7 @@ export function WorkspaceBlueprintDialog({
 							<Button
 								type="submit"
 								loading={save.isPending}
-								disabled={!name.trim()}
+								disabled={!canSave}
 							>
 								Save template
 							</Button>

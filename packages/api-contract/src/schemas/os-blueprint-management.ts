@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { OsBlueprintStatusSchema } from "@tedix/api-contract/schemas/os-blueprint-lineage";
 import { OsBlueprintRevisionSchema } from "@tedix/api-contract/schemas/os-blueprints";
+import { OsBlueprintStarterContentSchema } from "./os-blueprint-starter-content";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	blueprintIdInput,
@@ -22,6 +23,7 @@ import {
 export const saveWorkspaceBlueprintInput = workspaceIdInput.extend({
 	name: nameSchema,
 	description: descriptionSchema,
+	starterContent: OsBlueprintStarterContentSchema.optional(),
 	seedSheetSlots: z
 		.array(OsWorkspaceResourceSlotSchema)
 		.max(50)

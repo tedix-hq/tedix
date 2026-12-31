@@ -25,6 +25,7 @@ import {
 	OsWorkspaceResourceSlotSchema,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsWorkspaceSchema } from "@tedix/api-contract/schemas/os-workspaces";
+import { OsBlueprintStarterSetupSchema } from "./os-blueprint-starter-content";
 
 const dependencyInput = {
 	stewardTediId: OsBlueprintStewardTediIdSchema,
@@ -66,6 +67,7 @@ export const blueprintPreflightOutput = z.object({
 export const instantiateBlueprintInput = blueprintIdInput.extend({
 	workspaceName,
 	description: descriptionSchema,
+	starterSetup: OsBlueprintStarterSetupSchema.optional(),
 	tediId: z
 		.string()
 		.uuid()
@@ -78,6 +80,7 @@ export const instantiateBlueprintInput = blueprintIdInput.extend({
 
 export const instantiateGalleryBlueprintInput = blueprintIdInput.extend({
 	workspaceName,
+	starterSetup: OsBlueprintStarterSetupSchema.optional(),
 	sheetInputs: z
 		.array(
 			z.strictObject({

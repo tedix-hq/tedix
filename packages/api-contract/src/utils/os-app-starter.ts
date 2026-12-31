@@ -99,7 +99,12 @@ export function singleAppStarter(
 	definition: OsBlueprintDefinition,
 ): { app: OsAppStarterApp; resources: OsAppStarterSlot[] } | null {
 	if (definition.gadgets.length !== 1) return null;
-	if (definition.provisioning || definition.factory) return null;
+	if (
+		definition.provisioning ||
+		definition.factory ||
+		definition.starterContent
+	)
+		return null;
 	const requirements = definition.requirements;
 	if (
 		requirements &&

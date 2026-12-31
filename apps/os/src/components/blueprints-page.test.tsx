@@ -453,3 +453,72 @@ it("creates and opens a starter workspace in one click when no inputs are requir
 	expect(onCreated).toHaveBeenCalledWith("new-workspace");
 	expect(navigate).not.toHaveBeenCalled();
 });
+
+it("previews starter content and asks for a start date and buddy before creating", async () => {
+	const starterPreview = {
+		revisionId: REVISION_ID,
+		documents: ["First-week checklist"],
+		tasks: ["Set up your tools"],
+	};
+	blueprintsApi.galleryPage.mockResolvedValue({
+		blueprint: {
+			apps: [],
+			needs: { outputs: [], skills: [], resources: [] },
+			sheetInputs: [],
+			starterPreview,
+		},
+	});
+	blueprintsApi.instantiateFromGallery.mockResolvedValue({
+		workspace: { id: "new-workspace", name: "Next onboarding" },
+		gadgets: [],
+	});
+	const list = render(<WorkspaceTemplateStarters onCreated={vi.fn()} />);
+	await flush();
+	act(() => findButton(list, "Use this template").click());
+	await flush();
+	expect(blueprintsApi.instantiateFromGallery).not.toHaveBeenCalled();
+
+	const setup = renderPage({ install: BLUEPRINT_ID });
+	await flush();
+	setFieldValue(
+		setup,
+		`Workspace name for ${galleryItem.name}`,
+		"Next onboarding",
+	);
+	expect(setup.textContent).toContain("First-week checklist");
+	expect(setup.textContent).toContain("Onboarding setup");
+	expect(setup.textContent).toContain("New tasks:");
+	expect(setup.textContent).toContain("Set up your tools");
+	const create = findButton(setup, "Create workspace");
+	expect(create.disabled).toBe(true);
+
+	const fill = (label: string, value: string) => {
+		const input = [...setup.querySelectorAll("label")]
+			.find((element) => element.textContent?.startsWith(label))
+			?.querySelector("input");
+		if (!input) throw new Error(`field not found: ${label}`);
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set;
+		act(() => {
+			setter?.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	};
+	fill("Start date", "2027-01-11");
+	fill("Buddy", "Jamie");
+	expect(create.disabled).toBe(false);
+	act(() => create.click());
+	await flush();
+	expect(blueprintsApi.instantiateFromGallery).toHaveBeenCalledExactlyOnceWith({
+		blueprintId: BLUEPRINT_ID,
+		workspaceName: "Next onboarding",
+		starterSetup: {
+			revisionId: REVISION_ID,
+			startDate: "2027-01-11",
+			buddy: "Jamie",
+		},
+		sheetInputs: [],
+	});
+});

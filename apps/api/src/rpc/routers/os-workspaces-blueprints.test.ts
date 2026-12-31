@@ -1,4 +1,7 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { createRouterClient } from "@orpc/server";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
+import { workItemsContractRouter } from "./work-items";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { osGadgetCode } from "@tedix/db/schema-pg/tables/os-apps";
 import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
@@ -2395,6 +2398,138 @@ describe("blueprint upgrade preview and decision", () => {
 });
 
 describe("save workspace as blueprint", () => {
+	it("installs reviewed starter content as fresh documents and workspace tasks", async () => {
+		const c = await clients();
+		const organizationId = crypto.randomUUID();
+		await c.env.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Starter content', 'starter-content')",
+			[organizationId],
+		);
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('starter-owner', $1, 'user-1', 'owner@example.test', 'owner', 'active')",
+			[organizationId],
+		);
+		const context = userContext({ env: c.env, organizationId });
+		const org1 = workspaceClient({ context });
+		const work = createRouterClient(workItemsContractRouter, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const { workspace } = await org1.workspaces.create({
+			name: "Previous onboarding",
+		});
+		const { output: original } = await org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "First-week checklist for Alex",
+			content: {
+				kind: "document",
+				blocks: [
+					{
+						type: "checklist",
+						items: [{ text: "Meet Alex on 2026-12-01", checked: true }],
+					},
+				],
+			},
+		});
+		await org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Private manager notes",
+		});
+		const oldTask = await work.create({
+			workspaceId: workspace.id,
+			title: "Review the starter guide with Alex",
+			accountableOwnerType: "user",
+			accountableOwnerId: "user-1",
+			dueDate: "2026-12-01",
+		});
+		const { blueprint } = await org1.blueprints.saveWorkspace({
+			workspaceId: workspace.id,
+			name: "First week",
+			starterContent: {
+				documents: [
+					{ title: "First-week checklist", text: "- [x] Meet your buddy" },
+					{ title: "Welcome guide", text: "Read about your first week." },
+				],
+				tasks: [
+					"Review the starter guide",
+					"Set up your tools",
+					"Meet the team",
+				],
+			},
+		});
+		const { revision } = await org1.blueprints.publish({
+			blueprintId: blueprint.id,
+		});
+		const create = {
+			blueprintId: blueprint.id,
+			workspaceName: "Next onboarding",
+		};
+		await expect(org1.blueprints.instantiate(create)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		const next = await org1.blueprints.instantiate({
+			...create,
+			starterSetup: {
+				revisionId: revision.id,
+				startDate: "2027-01-11",
+				buddy: "Jamie",
+			},
+		});
+		const { items } = await org1.outputs.list({
+			workspaceId: next.workspace.id,
+		});
+		expect(items.map(({ title }) => title).sort()).toEqual([
+			"First-week checklist",
+			"Onboarding setup",
+			"Welcome guide",
+		]);
+		const checklist = items.find(
+			({ title }) => title === "First-week checklist",
+		)!;
+		expect(checklist.id).not.toBe(original.id);
+		const { currentRevision } = await org1.outputs.get({
+			outputId: checklist.id,
+		});
+		expect(currentRevision).toMatchObject({
+			revision: 1,
+			accessEnvelope: { version: 1, sources: [] },
+			content: {
+				kind: "document",
+				blocks: [
+					{
+						type: "checklist",
+						items: [{ text: "Meet your buddy", checked: false }],
+					},
+				],
+			},
+		});
+		const setup = items.find(({ title }) => title === "Onboarding setup")!;
+		expect(
+			(await org1.outputs.get({ outputId: setup.id })).currentRevision.content,
+		).toMatchObject({
+			blocks: [{ text: "Start date: 2027-01-11" }, { text: "Buddy: Jamie" }],
+		});
+		const { data } = await work.list({
+			workspaceId: next.workspace.id,
+			openOnly: true,
+		});
+		expect(data.map(({ title }) => title).sort()).toEqual([
+			"Meet the team",
+			"Review the starter guide",
+			"Set up your tools",
+		]);
+		for (const task of data) {
+			expect(task.id).not.toBe(oldTask.id);
+			expect(task).toMatchObject({
+				disposition: "proposed",
+				accountableOwnerId: null,
+				dueDate: null,
+			});
+		}
+	});
+
 	it("freezes committed runtime files and installs independent apps without workspace data", async () => {
 		mocks.resolveConnectionAvailability.mockResolvedValue({
 			connected: false,

@@ -261,20 +261,30 @@ function GalleryWorkspaceForm({ item }: { item: OsBlueprintGalleryItem }) {
 					blueprint
 						? {
 								apps: blueprint.apps.map((app) => app.name),
-								documents: blueprint.needs.outputs.map(
-									(output) => output.title,
-								),
+								documents: blueprint.needs.outputs
+									.map((output) => output.title)
+									.concat(
+										blueprint.starterPreview
+											? [
+													...blueprint.starterPreview.documents,
+													"Onboarding setup",
+												]
+											: [],
+									),
+								tasks: blueprint.starterPreview?.tasks,
 								skills: blueprint.needs.skills.map((skill) => skill.slug),
 							}
 						: undefined
 				}
 				nameFieldLabel={`Workspace name for ${item.name}`}
 				successNote="The template was copied into your organization."
-				request={async (workspaceName) => {
+				starterRevisionId={blueprint?.starterPreview?.revisionId}
+				request={async (workspaceName, _resourceBindings, starterSetup) => {
 					const result =
 						await osApi.osWorkspaces.blueprints.instantiateFromGallery({
 							blueprintId: item.id,
 							workspaceName,
+							...(starterSetup && { starterSetup }),
 							sheetInputs: sheetFields.map(({ slot, source }) => ({
 								slot,
 								source,

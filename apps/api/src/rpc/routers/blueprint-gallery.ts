@@ -1,4 +1,5 @@
 import { singleAppStarter } from "@tedix/api-contract/utils/os-app-starter";
+import { requireStarterSetup } from "./blueprint-starter-content";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
@@ -182,6 +183,11 @@ export const blueprintsInstantiateFromGallery =
 			const definition = parseStoredOsBlueprintDefinition(
 				sourceRevision.definition,
 			);
+			requireStarterSetup(
+				definition.starterContent,
+				input.starterSetup,
+				sourceRevision.id,
+			);
 			const inputSheets = await resolveGallerySheets(
 				context,
 				definition,
@@ -320,6 +326,7 @@ export const blueprintsInstantiateFromGallery =
 						null,
 						input.stewardTediId,
 						{ blueprint: copyBlueprint, revision: copyRevision, inputSheets },
+						input.starterSetup,
 					);
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) throw error;

@@ -691,6 +691,7 @@
 		"./schemas/os-blueprint-gallery": "./src/schemas/os-blueprint-gallery.ts",
 		"./schemas/os-blueprint-installation": "./src/schemas/os-blueprint-installation.ts",
 		"./schemas/os-blueprint-management": "./src/schemas/os-blueprint-management.ts",
+		"./schemas/os-blueprint-starter-content": "./src/schemas/os-blueprint-starter-content.ts",
 		"./schemas/os-workspace-procedure-schemas": "./src/schemas/os-workspace-procedure-schemas.ts",
 		"./schemas/os-workspace-change-records": "./src/schemas/os-workspace-change-records.ts",
 		"./schemas/os-collaborators": "./src/schemas/os-collaborators.ts",

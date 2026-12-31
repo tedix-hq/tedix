@@ -33,11 +33,12 @@ export const CHAT_ACTION_DECLARATIONS = {
 interface Template { id: string; name: string; description: string | null; status: "draft" | "published" | "archived"; visibility: "org" | "catalog"; currentRevisionId: string | null; updatedAt: string }
 interface ResourceBinding { slot: string; selection: { providerId: string; connectionScope: "tenant" | "personal"; connectionInstanceId?: string; resourceType: string; providerResourceId: string; name: string; requiredScopes: string[]; metadata: Record<string, unknown> } }
 interface InstalledTemplate { workspace: { id: string; name: string }; blueprintId: string; apps: Array<{ id: string; name: string }>; installed: unknown; preflight: { status: string; blockingReasons: string[]; consentReasons: string[] } }
+interface StarterSetup { revisionId: string; startDate: string; buddy: string }
 interface Blueprints {
   /** Templates every organization can use. */
   gallery(input?: { limit?: number }): Promise<Array<{ id: string; name: string; description: string | null; gadgetCount: number; organizationName: string; featured: boolean }>>;
   /** One gallery template: its apps and the accounts, resources and skills it needs. */
-  galleryPage(input: { blueprintId: string }): Promise<{ id: string; name: string; description: string | null; organizationName: string; apps: Array<{ name: string }>; needs: { connections: Array<{ providerId: string }>; resources: Array<{ label: string; providerId: string }>; skills: Array<{ slug: string }>; outputs: Array<{ title: string; kind: string }> } }>;
+  galleryPage(input: { blueprintId: string }): Promise<{ id: string; name: string; description: string | null; organizationName: string; apps: Array<{ name: string }>; starterPreview?: { revisionId: string; documents: string[]; tasks: string[] }; needs: { connections: Array<{ providerId: string }>; resources: Array<{ label: string; providerId: string }>; skills: Array<{ slug: string }>; outputs: Array<{ title: string; kind: string }> } }>;
   /** The organization's own templates. */
   list(input?: { status?: "draft" | "published" | "archived"; limit?: number }): Promise<{ items: Template[]; truncated: boolean }>;
   get(input: { blueprintId: string }): Promise<{ blueprint: Template; currentRevision: { id: string; revision: number; publishedAt: string | null; definition: unknown } | null }>;
@@ -45,12 +46,12 @@ interface Blueprints {
   versions(input: { blueprintId: string }): Promise<{ currentRevisionId: string | null; revisions: Array<{ id: string; revision: number; createdAt: string; publishedAt: string | null }> }>;
   /** What one of the organization's templates still needs before install. */
   check(input: { blueprintId: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<{ status: "not_configured" | "ready" | "needs_consent" | "needs_configuration" | "blocked"; instantiateAllowed: boolean; blockingReasons: string[]; consentReasons: string[] }>;
-  /** Create a new workspace from one of the organization's published templates. Run check first. An account that needs consent is connected by the person afterwards. */
-  install(input: { blueprintId: string; workspaceName: string; description?: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
+  /** Create a new workspace from one of the organization's published templates. Run check first. Preview starter content and obtain the new start date (YYYY-MM-DD) and buddy before installing any template with starter content. Naming a buddy grants no access. */
+  install(input: { blueprintId: string; workspaceName: string; description?: string; starterSetup?: StarterSetup; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
   /** Create a new workspace from a gallery template. Say who published it and what it adds. */
-  installFromGallery(input: { blueprintId: string; workspaceName: string; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
-  /** Save this workspace's apps as a new draft template. Sheet rows stay out unless the person asks to copy them: name those slots in seedSheetSlots. */
-  saveWorkspace(input: { name: string; description?: string; seedSheetSlots?: string[] }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
+  installFromGallery(input: { blueprintId: string; workspaceName: string; starterSetup?: StarterSetup; tediId?: string; stewardTediId?: string; resourceBindings?: ResourceBinding[] }): Promise<InstalledTemplate>;
+  /** Save this workspace's apps as a new draft template. Include only starter text the person selected and reviewed. Remove personal details, links and dates; use '- [ ]' lines for checklists. Sheet rows stay out unless requested through seedSheetSlots. */
+  saveWorkspace(input: { name: string; description?: string; seedSheetSlots?: string[]; starterContent?: { documents: Array<{ title: string; text: string }>; tasks: string[] } }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
   /** Publish a new draft for this organization only. No setVisibility call is needed. */
   publish(input: { blueprintId: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;
   /** Only after publication. "catalog" lists a published template for every organization; "org" takes the listing down. */
@@ -60,7 +61,7 @@ interface Blueprints {
   restore(input: { blueprintId: string }): Promise<Template>;
   /** Permanently delete an archived template and its versions. */
   deleteArchived(input: { blueprintId: string }): Promise<{ deleted: true }>;
-  /** A portable copy of one version, without accounts, chats or files. Save it to a file only when asked. */
+  /** A portable copy of one version, including reviewed starter text when declared, without accounts, chats or original files. Save it to a file only when asked. */
   exportFile(input: { blueprintId: string; revisionId?: string }): Promise<Record<string, unknown>>;
   /** Import such a copy as a private draft. */
   importFile(input: { export: Record<string, unknown>; name?: string }): Promise<{ blueprint: Template; revisionId: string; revision: number }>;

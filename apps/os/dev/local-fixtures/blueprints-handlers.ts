@@ -1,7 +1,10 @@
 /** Local fixture handlers: Blueprint procedures. */
 
 import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type {
+	OsBlueprintDefinition,
+	OsBlueprintPreflight,
+} from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintExport } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import type {
@@ -276,6 +279,7 @@ export const blueprintHandlers: Record<
 		workspaceId: string;
 		name: string;
 		description?: string;
+		starterContent?: OsBlueprintDefinition["starterContent"];
 	}) => {
 		findWorkspace(input.workspaceId);
 		if (state.blueprints.some((row) => row.name === input.name)) {
@@ -332,7 +336,11 @@ export const blueprintHandlers: Record<
 			organizationId: ORG_ID,
 			blueprintId: blueprint.id,
 			revision: 1,
-			definition: { gadgets, requirements: null },
+			definition: {
+				gadgets,
+				requirements: null,
+				...(input.starterContent && { starterContent: input.starterContent }),
+			},
 			createdByKind: "user",
 			createdById: "dev-operator",
 			createdAt,
@@ -692,6 +700,14 @@ export const blueprintHandlers: Record<
 			)
 		)
 			throw new RpcError("CONFLICT", "Workspace name already taken");
+		if (
+			Boolean(sourceRevision.definition.starterContent) !==
+			Boolean(input.starterSetup)
+		)
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Review the current template and enter a start date and buddy before creating the workspace.",
+			);
 		const choices = new Map(
 			input.sheetInputs?.map(({ slot, source }) => [slot, source]),
 		);
