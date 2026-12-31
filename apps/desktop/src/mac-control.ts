@@ -7,6 +7,7 @@ import {
 	type ScreenContext,
 	type StepTiming,
 } from "@tedix/api-contract/utils/mac-control";
+import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
 import { StepTimingSchema } from "@tedix/api-contract/schemas/mac-control";
 import {
 	ollamaChatRequest,
@@ -655,6 +656,36 @@ type ScreenPlan =
 	| (PlannedInput & { then: Promise<PlannedInput[]>; message?: undefined })
 	| { action?: undefined; message: string; region?: Area };
 
+function azureRetryAt(headers: Headers, now: number) {
+	const milliseconds = headers.get("retry-after-ms");
+	if (milliseconds && /^\d+$/.test(milliseconds)) {
+		const at = now + Number(milliseconds);
+		if (Number.isSafeInteger(at)) return at;
+	}
+	const retry = headers.get("retry-after");
+	if (!retry) return;
+	const at = /^\d+$/.test(retry)
+		? now + Number(retry) * 1000
+		: /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(retry)
+			? Date.parse(retry)
+			: NaN;
+	if (Number.isSafeInteger(at)) return at;
+}
+
+function azureBusy(retryAt: number | undefined, now: number): ScreenPlan {
+	const seconds =
+		retryAt === undefined ? undefined : Math.ceil((retryAt - now) / 1000);
+	return {
+		message:
+			"Azure screen analysis is busy. " +
+			(seconds === undefined
+				? "Azure didn’t say when to retry. Try again shortly."
+				: seconds > 0
+					? `Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`
+					: "You can try again now."),
+	};
+}
+
 export function screenPlanner(
 	backend:
 		| {
@@ -668,6 +699,7 @@ export function screenPlanner(
 		| { local: LocalScreenModel },
 	teach = false,
 ) {
+	let retryAt: number | undefined;
 	return async (
 		value: unknown,
 		signal: AbortSignal,
@@ -732,94 +764,130 @@ export function screenPlanner(
 		let reply: { step: unknown; then: Promise<unknown[]> } | undefined;
 		if ("cloud" in backend) {
 			reply = await backend.cloud(context, signal);
+		} else if ("resource" in backend) {
+			const now = Date.now();
+			if (retryAt !== undefined && now < retryAt)
+				return azureBusy(retryAt, now);
+			const requestSignal = AbortSignal.any([
+				signal,
+				AbortSignal.timeout(25000),
+			]);
+			const response = await fetch(
+				`https://${backend.resource}.openai.azure.com/openai/v1/responses`,
+				{
+					method: "POST",
+					redirect: "error",
+					headers: {
+						"Content-Type": "application/json",
+						Authorization: "Bearer " + backend.key,
+					},
+					signal: requestSignal,
+					body: JSON.stringify(screenRequest(context, undefined, true)),
+				},
+			);
+			if (!response.ok) {
+				void response.body?.cancel().catch(() => {});
+				if (response.status !== 429)
+					throw Error("Screen analysis failed (" + response.status + ")");
+				const rejectedAt = Date.now();
+				retryAt = azureRetryAt(response.headers, rejectedAt);
+				return azureBusy(retryAt, rejectedAt);
+			}
+			const records = macStepRecords(
+				response,
+				!!context.steps,
+				() => Error("Incomplete Azure screen plan"),
+				!!context.timedSteps,
+			);
+			const first = await records.next().catch((error: unknown) => {
+				requestSignal.throwIfAborted();
+				throw error;
+			});
+			if (first.done || first.value.type !== "step") {
+				await records.return();
+				throw Error("No next action");
+			}
+			reply = {
+				step: first.value.step,
+				then: (async () => {
+					const steps: unknown[] = [];
+					try {
+						for await (const record of records) steps.push(record.step);
+						return steps;
+					} catch {
+						return [];
+					}
+				})(),
+			};
 		} else {
-			const instructions = screenInstructions(context, !!local);
-			const ollama = local?.provider === "ollama";
+			const { local } = backend;
+			const instructions = screenInstructions(context, true);
+			const ollama = local.provider === "ollama";
 			const schema = look ? answerSchema : stepSchema;
 			// Small local models sometimes report readiness as completion. Ask for
 			// the initial position while the object is still visible.
 			const locate =
-				local &&
 				!show &&
 				!look &&
 				!history.length &&
 				/\b(?:track|follow) (?:that|this|the|a|an) [^.!?\n]{0,80}\b(?:mov(?:es?|ing)|across|through|around|shuffle|disappears?)\b/i.test(
 					task,
 				);
-			const request = (body: object) =>
-				JSON.stringify(ollama ? ollamaChatRequest(body) : body);
+			const request = {
+				model: local.model,
+				temperature: 0,
+				max_tokens: 1000,
+				// Thinking first takes seconds a step and can use up the answer.
+				...(ollama ? { reasoning_effort: "none" } : {}),
+				stream: false,
+				messages: [
+					{
+						role: "system",
+						content:
+							instructions +
+							(acting
+								? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
+								: "") +
+							` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
+					},
+					{
+						role: "user",
+						content: [
+							{
+								type: "text",
+								text: JSON.stringify({
+									request: locate
+										? task +
+											"\nCurrent step: locate the object to track in this picture. Return wait with a tight rectangle around it and its name as text. No clicks. If hidden or missing, return blocked."
+										: task,
+									previousSteps: acting
+										? steps.map((entry) =>
+												entry.count === 1 ? entry.step : entry,
+											)
+										: history,
+								}),
+							},
+							{ type: "image_url", image_url: { url: frame } },
+						],
+					},
+				],
+				response_format: {
+					type: "json_schema",
+					json_schema: {
+						name: "step",
+						strict: true,
+						schema,
+					},
+				},
+			};
 			const answer = await fetch(
-				"resource" in backend
-					? "https://" +
-							backend.resource +
-							".openai.azure.com/openai/v1/responses"
-					: "http://127.0.0.1:" +
-							backend.local.port +
-							(ollama ? "/api/chat" : "/v1/chat/completions"),
+				`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
 				{
 					method: "POST",
 					redirect: "error",
-					headers: {
-						"Content-Type": "application/json",
-						...("key" in backend
-							? { Authorization: "Bearer " + backend.key }
-							: {}),
-					},
-					signal: AbortSignal.any([
-						signal,
-						AbortSignal.timeout(local ? 60000 : 25000),
-					]),
-					body: request(
-						local
-							? {
-									model: local.model,
-									temperature: 0,
-									max_tokens: 1000,
-									// Thinking first takes seconds a step and can use up the answer.
-									...(ollama ? { reasoning_effort: "none" } : {}),
-									stream: false,
-									messages: [
-										{
-											role: "system",
-											content:
-												instructions +
-												(acting
-													? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
-													: "") +
-												` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
-										},
-										{
-											role: "user",
-											content: [
-												{
-													type: "text",
-													text: JSON.stringify({
-														request: locate
-															? task +
-																"\nCurrent step: locate the object to track in this picture. Return wait with a tight rectangle around it and its name as text. No clicks. If hidden or missing, return blocked."
-															: task,
-														previousSteps: acting
-															? steps.map((entry) =>
-																	entry.count === 1 ? entry.step : entry,
-																)
-															: history,
-													}),
-												},
-												{ type: "image_url", image_url: { url: frame } },
-											],
-										},
-									],
-									response_format: {
-										type: "json_schema",
-										json_schema: {
-											name: "step",
-											strict: true,
-											schema,
-										},
-									},
-								}
-							: screenRequest(context),
-					),
+					headers: { "Content-Type": "application/json" },
+					signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+					body: JSON.stringify(ollama ? ollamaChatRequest(request) : request),
 				},
 			);
 			const response = ollama
@@ -829,13 +897,8 @@ export function screenPlanner(
 				throw Error("Screen analysis failed (" + response.status + ")");
 			const result = (await response.json()) as {
 				choices?: { message: { content: string } }[];
-				output?: { content?: { type: string; text: string }[] }[];
 			};
-			json = local
-				? result.choices?.[0]?.message.content
-				: result.output
-						?.flatMap((o) => o.content ?? [])
-						.find((c) => c.type === "output_text")?.text;
+			json = result.choices?.[0]?.message.content;
 		}
 		const step = reply ? reply.step : json && JSON.parse(json);
 		if (!step || typeof step !== "object") throw Error("No next action");

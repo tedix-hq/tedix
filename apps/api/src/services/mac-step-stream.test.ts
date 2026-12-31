@@ -1,6 +1,9 @@
 import { reportEndedCallUsage } from "@tedix/workers-ai/ended-call-usage";
 import { expect, it, vi } from "vite-plus/test";
-import { closedRecords, macStepRecords } from "./mac-step-stream";
+import {
+	closedRecords,
+	macStepRecords,
+} from "@tedix/api-contract/utils/mac-step-stream";
 
 const click = {
 	routineEdit: true,

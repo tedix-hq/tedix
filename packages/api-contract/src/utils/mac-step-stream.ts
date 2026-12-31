@@ -1,6 +1,5 @@
-import { ScreenRecordSchema } from "@tedix/api-contract/schemas/mac-control";
-import { FOLLOW_UPS } from "@tedix/api-contract/utils/mac-control";
-import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
+import { ScreenRecordSchema } from "../schemas/mac-control";
+import { FOLLOW_UPS } from "./mac-control";
 import type { z } from "zod";
 
 type ScreenRecord = z.infer<typeof ScreenRecordSchema>;
@@ -77,6 +76,7 @@ export function macStepRecords(
 	framed: boolean,
 	incomplete: () => Error,
 	timed = false,
+	trackRead?: (read: Promise<void>) => void,
 ): AsyncGenerator<ScreenRecord, void, void> {
 	const queue: ScreenRecord[] = [];
 	let ended: { error?: unknown } | undefined;
@@ -139,7 +139,7 @@ export function macStepRecords(
 			ended = { error };
 		},
 	);
-	trackCoreStoreWork(read);
+	trackRead?.(read);
 	void read.then(() => wake?.());
 	return (async function* () {
 		try {

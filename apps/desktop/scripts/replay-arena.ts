@@ -8,7 +8,7 @@ import {
 	sameTargets,
 	type Sequence,
 } from "../src/mac-sequence";
-import { macStepRecords } from "../../api/src/services/mac-step-stream";
+import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
 import { tapGatewayUsage } from "../../../packages/workers-ai/src/customer-gateway";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import { execFileSync } from "node:child_process";

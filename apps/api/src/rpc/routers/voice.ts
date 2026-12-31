@@ -1,6 +1,5 @@
 import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
 import { fetchLedgerGatewayCompletion } from "../../services/ledger-gateway-completion";
-import { macStepRecords } from "../../services/mac-step-stream";
 import { createVoiceBilling } from "../../services/voice-billing";
 import { VoiceCreditRefusal } from "../../services/voice-credit-pricing";
 import { implement } from "@orpc/server";
@@ -9,6 +8,8 @@ import type {
 	ScreenContext,
 	ScreenModel,
 } from "@tedix/api-contract/utils/mac-control";
+import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import {
 	getTediById,
 	getTediByIdForOrganization,
@@ -136,6 +137,7 @@ export const voiceContractRouter = voiceOs.router({
 				Boolean(input.steps && !input.teach),
 				noAction,
 				Boolean(input.steps && input.timedSteps && !input.teach),
+				trackCoreStoreWork,
 			),
 		),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply

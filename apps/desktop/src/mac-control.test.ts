@@ -676,6 +676,99 @@ test("only the current picture can supply coordinates and a new task starts with
 	).toBe(false);
 });
 
+const azureInput = {
+	task: "Could you work out seven plus eight?",
+	width: 800,
+	height: 600,
+	frame: "data:image/jpeg;base64,/9j/a",
+	history: [],
+};
+
+test("direct Azure rate limits explain the retry window without asking again during it", async () => {
+	const clock = spyOn(Date, "now").mockReturnValue(0);
+	const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(
+		new Response(null, {
+			status: 429,
+			headers: { "retry-after-ms": "1500", "retry-after": "30" },
+		}),
+	);
+	try {
+		const plan = screenPlanner({ resource: "test", key: "not-a-key" });
+		const signal = new AbortController().signal;
+		expect(await plan(azureInput, signal)).toEqual({
+			message: "Azure screen analysis is busy. Try again in 2 seconds.",
+		});
+		clock.mockReturnValue(750);
+		expect(await plan(azureInput, signal, true)).toEqual({
+			message: "Azure screen analysis is busy. Try again in 1 second.",
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
+		clock.mockReturnValue(1500);
+		fetch.mockResolvedValueOnce(
+			new Response(null, {
+				status: 429,
+				headers: { "Retry-After": new Date(5000).toUTCString() },
+			}),
+		);
+		expect((await plan(azureInput, signal)).message).toEndWith(
+			"Try again in 4 seconds.",
+		);
+		clock.mockReturnValue(5000);
+		fetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+		expect((await plan(azureInput, signal)).message).toContain(
+			"didn’t say when to retry",
+		);
+		expect(fetch).toHaveBeenCalledTimes(3);
+	} finally {
+		fetch.mockRestore();
+		clock.mockRestore();
+	}
+});
+
+test("direct Azure yields a complete first action before the rest and drops cut-off follow-ups", async () => {
+	let stream!: ReadableStreamDefaultController<string>;
+	const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(
+		new Response(
+			new ReadableStream<string>({
+				start: (controller) => (stream = controller),
+			}).pipeThrough(new TextEncoderStream()),
+			{ headers: { "Content-Type": "text/event-stream" } },
+		),
+	);
+	try {
+		const send = (delta: string) =>
+			stream.enqueue(
+				`data: ${JSON.stringify({ type: "response.output_text.delta", delta })}\n\n`,
+			);
+		const plan = screenPlanner({ resource: "test", key: "not-a-key" });
+		const planned = plan(
+			azureInput,
+			new AbortController().signal,
+			false,
+			false,
+			undefined,
+			true,
+		);
+		send(
+			'{"step":{"action":"click","routineEdit":true,"x":400,"y":300,"x2":0,"y2":0,"text":"7"}',
+		);
+		const first = await planned;
+		expect(first.action).toEqual({
+			action: "click",
+			x: 500,
+			y: 500,
+			x2: 0,
+			y2: 0,
+			text: "7",
+		});
+		send(',"then":[{"action":"press","routineEdit":true,"text":"+"}');
+		stream.close();
+		expect(first.action && (await first.then)).toEqual([]);
+	} finally {
+		fetch.mockRestore();
+	}
+});
+
 test("completion and repeats need support from the recorded steps", async () => {
 	const act = (action: string, text = "", x = 0, y = 0) =>
 		parseAction({ action, text, x, y, x2: 0, y2: 0 })!;
