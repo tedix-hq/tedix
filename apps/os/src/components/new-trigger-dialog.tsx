@@ -21,17 +21,17 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 const events = {
-	pull_request_opened: {
-		label: "New pull request",
-		providerIds: ["github", "github-pat-key"],
-		field: "Repository (owner/name)",
-		placeholder: "acme/website",
-	},
 	new_email: {
 		label: "New email in Gmail Inbox",
 		providerIds: ["google-gmail"],
 		field: null,
 		placeholder: "",
+	},
+	pull_request_opened: {
+		label: "New pull request",
+		providerIds: ["github", "github-pat-key"],
+		field: "Repository (owner/name)",
+		placeholder: "acme/website",
 	},
 	new_channel_message: {
 		label: "New Slack channel message",
@@ -98,7 +98,7 @@ export function NewTriggerDialog({
 	onCreated: () => Promise<unknown>;
 }) {
 	const [tediId, setTediId] = useState("");
-	const [event, setEvent] = useState<EventKind>("pull_request_opened");
+	const [event, setEvent] = useState<EventKind>("new_email");
 	const [accountId, setAccountId] = useState("");
 	const [skillKey, setSkillKey] = useState("");
 	const [target, setTarget] = useState("");
@@ -178,7 +178,7 @@ export function NewTriggerDialog({
 			onOpenChangeComplete={(next) => {
 				if (next) return;
 				setTediId("");
-				setEvent("pull_request_opened");
+				setEvent("new_email");
 				setAccountId("");
 				setSkillKey("");
 				setTarget("");
@@ -235,7 +235,7 @@ export function NewTriggerDialog({
 							value: row.connectionInstanceId!,
 							label: `${row.provider.name} · ${row.instanceLabel ?? row.accountLabel ?? "Account"}`,
 						}))}
-						empty="Connect an organization account for this event in Accounts."
+						empty="Connect an account for this event under Apps first."
 						onChange={setAccountId}
 					/>
 					{spec.field && (

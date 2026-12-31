@@ -128,8 +128,8 @@ export function WorkflowsEmpty() {
 				</EmptyMedia>
 				<EmptyTitle>No workflows yet</EmptyTitle>
 				<EmptyDescription>
-					A skill becomes a workflow when a tedi adds a script to it. Its runs
-					appear in Activity.
+					A workflow is a skill whose steps a tedi has written down, so they run
+					the same way each time. Its runs show on the skill's page.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>

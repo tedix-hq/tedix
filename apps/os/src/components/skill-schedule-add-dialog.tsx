@@ -369,7 +369,7 @@ export function AddSkillScheduleDialog({
 								<Text role="label" tone="secondary">
 									{search.trim()
 										? "No matching skills. Try a different name."
-										: "No active skills yet. Turn on a skill in Skills, then come back."}
+										: "No active skills yet. Turn on a skill in Skills, or choose “Write a project report skill” above."}
 								</Text>
 							) : null}
 							{catalog.isError || skillDetails.isError || schedules.isError ? (
