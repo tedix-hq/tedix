@@ -562,6 +562,35 @@ it("selects high-priority and due Work before paging", async () => {
 	});
 });
 
+it("counts open project tasks due in an inclusive calendar range before paging", async () => {
+	const { db, insert } = await fixture();
+	for (const row of [
+		{ id: "first-day", dueDate: "2026-12-28" },
+		{ id: "last-day", dueDate: "2027-01-03T23:00:00-03:00" },
+		{ id: "outside", dueDate: "2027-01-04" },
+		{ id: "undated", deadline: "2026-12-30" },
+		{ id: "invalid", dueDate: "2026-12-30 later" },
+		{ id: "closed", dueDate: "2026-12-30", disposition: "completed" },
+		{ id: "elsewhere", dueDate: "2026-12-30", projectId: "private-project" },
+	])
+		await insert({ projectId: PROJECT, ...row });
+	const filters = {
+		orgId: ORG,
+		projectId: PROJECT,
+		openOnly: true,
+		dueDays: { from: "2026-12-28", through: "2027-01-03" },
+		limit: 1,
+	};
+	const first = await listWorkItemsPage(db, filters);
+	const second = await listWorkItemsPage(db, { ...filters, offset: 1 });
+	expect(first.total).toBe(2);
+	expect(second.total).toBe(2);
+	expect([...first.data, ...second.data].map(({ id }) => id).sort()).toEqual([
+		"first-day",
+		"last-day",
+	]);
+});
+
 it("keeps only overdue open Work before paging, using the viewer's calendar day", async () => {
 	const { db, insert } = await fixture();
 	for (const row of [

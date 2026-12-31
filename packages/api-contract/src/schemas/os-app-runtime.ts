@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import { ToolJsonSchemaSchema } from "./tools";
+import { WorkDueDaysSchema } from "./work-item-list-input";
 import { nextSkillScheduleFireAt } from "../utils/cron-schedule";
 import { stableStringify } from "../utils/stable-json";
 
@@ -468,6 +469,11 @@ const AppRuntimeWorkPageSchema = z.strictObject({
 
 export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
+	AppRuntimeWorkPageSchema.extend({
+		view: z.literal("dueTasks"),
+		dueDays: WorkDueDaysSchema,
+		offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+	}),
 	z.strictObject({
 		view: z.literal("groups"),
 		// The first picker read discovers the bound project. A supplied ID remains a guard.

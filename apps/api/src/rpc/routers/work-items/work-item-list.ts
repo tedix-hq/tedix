@@ -80,6 +80,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				customerVisiblePreFilter: input?.customerVisibleOnly,
 				mattersThrough: input?.mattersThrough,
 				overdueBefore: input?.overdueBefore,
+				dueDays: input?.dueDays,
 				needsProject: input?.needsProject,
 				awaitingApprovalBy:
 					input?.awaitingApprovalBy === "me"

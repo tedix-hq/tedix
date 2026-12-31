@@ -61,6 +61,7 @@ export interface ListWorkItemsPageOptions {
 	/** Critical or high priority, or own due date or deadline no later than this instant. */
 	mattersThrough?: string;
 	overdueBefore?: { day: string; instant: string };
+	dueDays?: { from: string; through: string };
 	/** Only work marked as unfiled that still has no project. */
 	needsProject?: boolean;
 	/** Accepted Work handed in for this user's approval. */

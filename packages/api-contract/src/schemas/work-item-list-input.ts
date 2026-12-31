@@ -39,6 +39,13 @@ export const SearchWorkItemContentResultSchema = z.array(
 	}),
 );
 
+export const WorkDueDaysSchema = z
+	.strictObject({ from: z.iso.date(), through: z.iso.date() })
+	.refine(({ from, through }) => from <= through, {
+		message: "The last due day cannot be before the first.",
+		path: ["through"],
+	});
+
 export const ListWorkItemsInputSchema = z
 	.object({
 		disposition: WorkItemDispositionSchema.optional().describe(
@@ -179,6 +186,9 @@ export const ListWorkItemsInputSchema = z
 			.describe(
 				"Open Work due before today. Pass the local calendar day and the UTC instant at its start. A deadline is used when no due date is set.",
 			),
+		dueDays: WorkDueDaysSchema.optional().describe(
+			"Keep tasks whose recorded due date falls between these calendar days, inclusive. Undated tasks are excluded.",
+		),
 		needsProject: z
 			.literal(true)
 			.optional()

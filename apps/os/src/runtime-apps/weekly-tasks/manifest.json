@@ -1,0 +1,47 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Compare open tasks due this week by owner in a linked project.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"slot": "project",
+			"copy": {
+				"title": "Weekly tasks",
+				"description": "Open tasks by owner and due date. Counts show tasks, not effort.",
+				"ownerHelp": "Open a task to see its details or change its owner if you have access.",
+				"week": "Choose a day in the week",
+				"previous": "Previous week",
+				"next": "Next week",
+				"reload": "Reload",
+				"loading": "Reading open tasks…",
+				"empty": "No open tasks are due this week.",
+				"unavailable": "Could not read the project’s tasks. Check the project connection and try Reload.",
+				"linkFailed": "Could not open the task.",
+				"unassigned": "Unassigned",
+				"unknownOwner": "Unknown owner",
+				"oneTask": "{count} open task",
+				"manyTasks": "{count} open tasks"
+			}
+		}
+	},
+	"resourceGrants": [{ "slot": "project", "operations": ["work.read"] }],
+	"operations": [
+		{
+			"name": "dueTasks",
+			"description": "Read a page of open tasks, with owners, due in the inclusive date range in this app’s linked project.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"from": { "type": "string", "format": "date" },
+					"through": { "type": "string", "format": "date" },
+					"offset": { "type": "integer", "minimum": 0 }
+				},
+				"required": ["from", "through"],
+				"additionalProperties": false
+			},
+			"effect": "read"
+		}
+	]
+}

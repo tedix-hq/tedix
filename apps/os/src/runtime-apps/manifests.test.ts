@@ -1,5 +1,6 @@
 import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { describe, expect, it } from "vite-plus/test";
+import weeklyTasks from "./weekly-tasks/manifest.json";
 import workOutcomes from "./work-outcomes/manifest.json";
 import workProgress from "./work-progress/manifest.json";
 
@@ -7,6 +8,7 @@ import workProgress from "./work-progress/manifest.json";
 // manifest that fails here cannot be installed in any workspace.
 describe("bundled runtime app manifests", () => {
 	it.each([
+		["weekly-tasks", weeklyTasks],
 		["work-outcomes", workOutcomes],
 		["work-progress", workProgress],
 	])("%s is accepted as an app revision", (_name, manifest) => {

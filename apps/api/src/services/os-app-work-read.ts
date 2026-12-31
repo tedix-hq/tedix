@@ -54,9 +54,14 @@ export async function readWorkspaceAppWork(
 			resource.resourceType !== "project" ||
 			resource.connectionScope !== "tenant" ||
 			("view" in args &&
-				!["progress", "ship", "groups", "group", "groupChanges"].includes(
-					args.view,
-				)) ||
+				![
+					"progress",
+					"ship",
+					"groups",
+					"group",
+					"groupChanges",
+					"dueTasks",
+				].includes(args.view)) ||
 			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
 				resource.providerResourceId
 		)
@@ -139,6 +144,28 @@ async function readWorkData(
 	);
 	if (!project) throw workReadForbidden();
 	const projectSummary = { id: project.id, name: project.name };
+	if ("view" in args && args.view === "dueTasks") {
+		if (
+			resource.connectionScope !== "tenant" ||
+			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
+				project.id
+		)
+			throw workReadForbidden();
+		const { readAppDueTasks } = await import("./os-app-due-tasks");
+		const page = await readAppDueTasks(context, {
+			projectId: project.id,
+			dueDays: args.dueDays,
+			limit: args.limit,
+			offset: args.offset,
+		});
+		return {
+			data: { project: projectSummary, ...page },
+			receipt: {
+				toolId: "list_work_items",
+				output: { rows: page.rows.length, total: page.pagination.total },
+			},
+		};
+	}
 	if (
 		"view" in args &&
 		(args.view === "groups" ||

@@ -188,6 +188,7 @@ export function buildWorkItemBoardClauses(
 ) {
 	const items = workItems;
 	const due = sql`coalesce(${items.dueDate}, ${items.deadline})`;
+	const dueDay = sql`left(${items.dueDate}, 10)`;
 	return [
 		options.workKind ? eq(items.workKind, options.workKind) : undefined,
 		options.objectiveId
@@ -239,6 +240,18 @@ export function buildWorkItemBoardClauses(
 						THEN ${due}::timestamptz < ${options.overdueBefore.instant}::timestamptz
 					ELSE false
 				END`
+			: undefined,
+		options.dueDays
+			? and(
+					sql`${dueDay} between ${options.dueDays.from} and ${options.dueDays.through}`,
+					sql`CASE
+						WHEN ${items.dueDate} ~ '^\\d{4}-\\d{2}-\\d{2}$'
+							THEN pg_input_is_valid(${items.dueDate}, 'date')
+						WHEN ${items.dueDate} ~ '^\\d{4}-\\d{2}-\\d{2}T.*(Z|[+-]\\d{2}:\\d{2})$'
+							THEN pg_input_is_valid(${items.dueDate}, 'timestamptz')
+						ELSE false
+					END`,
+				)
 			: undefined,
 		options.needsProject
 			? and(
