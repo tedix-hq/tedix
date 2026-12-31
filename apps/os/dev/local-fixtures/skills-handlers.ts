@@ -14,7 +14,6 @@ import { hasWords } from "@tedix/api-contract/utils/search-words";
 import {
 	memoryBrowseFixture,
 	memoryLifecycleFixture,
-	memoryDomainFixture,
 } from "../memory-page-fixtures";
 import {
 	type ApprovalRow,
@@ -988,8 +987,6 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		tedis: [],
 		caveats: ["Sample data has no recorded skill usage."],
 	}),
-	"memoryGraph/browse": memoryBrowseFixture,
-	"memoryGraph/listDomains": () => memoryDomainFixture,
 	"memoryGraph/optimize/backlog": () => ({
 		curiosityItems: [],
 		optimizationSignals: [],
@@ -1024,11 +1021,24 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		const fact = memoryBrowseFixture({
 			view: "observations",
 			factId: "fixture-memory-47",
-		}).facts[0]!;
+		}).facts[0];
+		const earlierNode = {
+			id: earlier!.id,
+			type: "decision",
+			label: earlier!.action,
+			depth: 1,
+		};
+		const precedingEdge = {
+			source: decisionId,
+			target: earlier!.id,
+			relationType: "preceded_by",
+		};
+		if (!fact)
+			return { decisionId, nodes: [earlierNode], edges: [precedingEdge] };
 		return {
 			decisionId,
 			nodes: [
-				{ id: earlier!.id, type: "decision", label: earlier!.action, depth: 1 },
+				earlierNode,
 				{
 					id: fact.id,
 					type: "fact",
@@ -1037,11 +1047,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 				},
 			],
 			edges: [
-				{
-					source: decisionId,
-					target: earlier!.id,
-					relationType: "preceded_by",
-				},
+				precedingEdge,
 				{ source: earlier!.id, target: fact.id, relationType: "informed_by" },
 			],
 		};

@@ -13,6 +13,10 @@
  */
 
 import { resetAttentionFixtures } from "./attention-fixtures";
+import {
+	memoryPageHandlers,
+	resetMemoryPageFixtures,
+} from "./memory-page-fixtures";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { applyDemoPack, demoPackIsStale } from "./demo-pack";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
@@ -103,6 +107,7 @@ const handlers: Record<string, (input: never, origin: string) => unknown> = {
 	...sharingHandlers,
 	...workHandlers,
 	...skillHandlers,
+	...memoryPageHandlers,
 	...tediMemoryHandlers,
 	...runtimeHandlers,
 	...appHandlers,
@@ -145,6 +150,7 @@ export function resetLocalFixtures(): void {
 	setLocalPolicyRows([]);
 	setLocalProfileRows([]);
 	resetAttentionFixtures();
+	resetMemoryPageFixtures();
 	resetLocalWorkItems();
 	resetLocalFiles();
 	setState(seedState());
