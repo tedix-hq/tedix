@@ -24,6 +24,7 @@ import {
 } from "@tedix/document-model/suggestions";
 import { personColor } from "@tedix/document-model/person-color";
 import type { Editor } from "./doc-engine";
+import { PHONE_WIDTH } from "./doc-layout";
 import { editorIcon } from "./editor-icons";
 
 export const DOC_SUGGEST_CSS = `
@@ -298,7 +299,10 @@ export function mountDocSuggestions({
 	const count = button("", () => step(1), "doc-suggest-count");
 	count.hidden = true;
 	count.setAttribute("aria-haspopup", "dialog");
-	toolbar.querySelector(".doc-pinned")?.prepend(count, mode);
+	const pinned = toolbar.querySelector(".doc-pinned");
+	const phone = innerWidth < PHONE_WIDTH;
+	if (phone) pinned?.before(count, mode);
+	else pinned?.prepend(count, mode);
 	const card = document.createElement("div");
 	card.className = "doc-suggestion";
 	card.setAttribute("role", "dialog");
@@ -334,6 +338,11 @@ export function mountDocSuggestions({
 				: "Your changes are suggestions. Click to edit directly."
 			: "Suggest changes instead of making them";
 		mode.setAttribute("aria-pressed", String(suggesting.on));
+		// A phone keeps the switch in view only while it is on.
+		if (phone && suggesting.on !== (mode.parentElement === pinned)) {
+			if (suggesting.on) pinned?.prepend(mode);
+			else pinned?.before(mode);
+		}
 		mode.disabled = !suggesting.me || (!only && !editor.isEditable);
 		mode.hidden = only && !suggesting.me;
 		const note = only && toolbar.querySelector(".doc-readonly");

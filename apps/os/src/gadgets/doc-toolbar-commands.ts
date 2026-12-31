@@ -6,6 +6,7 @@ import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
 import { insertPageBreak } from "./doc-insert";
+import { PHONE_WIDTH } from "./doc-layout";
 import type { DocPopovers } from "./doc-popovers";
 import { clearFormatting, textSizeField } from "./doc-text-style";
 
@@ -183,14 +184,16 @@ export function buildDocToolbarCommands(
 			["underline", "Underline" + keys("U"), "underline"],
 			["strike", "Strikethrough" + keys("X", true), "strike"],
 			["code", "Code" + keys("E"), "code"],
-		] as const)
-			button(
+		] as const) {
+			const mark = button(
 				toolbar,
 				label,
 				icon,
 				() => run().toggleMark(name).run(),
 				() => context.editor!.isActive(name),
 			);
+			if (name === "bold") mark.dataset.phoneFirst = "";
+		}
 		// Text color and highlight from one small palette.
 		const paint = button(toolbar, "Text color and highlight", undefined, () => {
 			if (isPopOpen(colors)) return closePop(colors);
@@ -271,14 +274,16 @@ export function buildDocToolbarCommands(
 			["bulletList", "Bulleted list" + keys("8", true), "bullets"],
 			["orderedList", "Numbered list" + keys("7", true), "numbers"],
 			["taskList", "To-do list" + keys("9", true), "todo"],
-		] as const)
-			button(
+		] as const) {
+			const list = button(
 				toolbar,
 				label,
 				icon,
 				() => addList(name),
 				() => context.editor!.isActive(name),
 			);
+			if (name !== "orderedList") list.dataset.phoneFirst = "";
+		}
 		divider();
 		const linkButton = button(
 			toolbar,
@@ -291,6 +296,7 @@ export function buildDocToolbarCommands(
 		const tableButton = button(toolbar, "Table", "table", () =>
 			openTablePicker(tableButton),
 		);
+		tableButton.dataset.phoneFirst = "";
 		const row = document.createElement("div");
 		row.setAttribute("role", "group");
 		menu.append(row);
@@ -366,7 +372,7 @@ export function buildDocToolbarCommands(
 	const words = document.createElement("span");
 	words.className = "doc-words";
 	menu.append(words);
-	// These stay in view however narrow the window is.
+	// These stay in view however narrow the window is, except Headings on a phone.
 	const pinned = document.createElement("span");
 	pinned.className = "doc-pinned";
 	toolbar.append(pinned);
@@ -375,6 +381,7 @@ export function buildDocToolbarCommands(
 	);
 	buttons.pop();
 	headings.setAttribute("aria-haspopup", "true");
+	if (innerWidth < PHONE_WIDTH) toolbar.insertBefore(headings, pinned);
 	const more = button(pinned, "More", "more", () => {
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();

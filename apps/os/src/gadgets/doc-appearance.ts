@@ -1,5 +1,6 @@
 import { canonicalJsonText } from "../lib/diff/canonical-json";
 import type { DocumentContent } from "./doc-client-types";
+import { PHONE_WIDTH } from "./doc-layout";
 import type { DocPopovers } from "./doc-popovers";
 
 export const sameAppearance = (a?: DocumentContent, b?: DocumentContent) =>
@@ -93,7 +94,8 @@ export function mountDocAppearance(options: {
 	};
 	const pinned = toolbar.querySelector(".doc-pinned");
 	// A phone has no room to keep it in view; there it scrolls with the rest.
-	if (pinned && innerWidth >= 480) pinned.lastChild!.before(appearanceButton);
+	if (pinned && innerWidth >= PHONE_WIDTH)
+		pinned.lastChild!.before(appearanceButton);
 	else toolbar.insertBefore(appearanceButton, pinned);
 	const appearanceGrid = document.createElement("div");
 	appearanceGrid.className = "doc-appearance-grid";
