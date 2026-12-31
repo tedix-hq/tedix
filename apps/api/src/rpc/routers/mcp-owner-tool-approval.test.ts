@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { issueWorkspaceViewerToken } from "@tedix/auth/workspace-viewer-token";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
@@ -103,13 +104,16 @@ const input = {
 	args: { body: "Approved content" },
 };
 let fixture: Awaited<ReturnType<typeof createApiPostgresFixture>>;
-function client(authType: BaseContext["authType"] = "service-binding") {
+function client(
+	authType: BaseContext["authType"] = "service-binding",
+	env: Partial<CloudflareEnv> = {},
+) {
 	return createRouterClient(procedures, {
 		context: {
 			authType,
 			organizationId: "org-1",
 			db: fixture.db,
-			env: { ENVIRONMENT: "production" } as CloudflareEnv,
+			env: { ENVIRONMENT: "production", ...env } as CloudflareEnv,
 			headers: new Headers(
 				authType === "service-binding" ? { "X-Service-Binding": "true" } : {},
 			),
@@ -880,6 +884,106 @@ describe("owner gateway approvals", () => {
 			actorType: "tedi",
 			metadata: { resolvedBy: "policy" },
 		});
+	});
+});
+
+describe("a tedi's own call from a workspace chat", () => {
+	const secret = "fixture-signing-secret";
+	const viewer = {
+		organizationId: "org-1",
+		tediId: "tedi-1",
+		viewerSubject: "owner-1",
+		workspaceId: "ws-1",
+		conversationId: "conv-1",
+	};
+	const target = { ...input.target, dispatchHash: "dispatch-1" };
+	const { userId: _userId, ...toolCall } = { ...input, target };
+	const ask = async (patch: object = {}, signed: object = {}, key = secret) =>
+		client("service-binding", {
+			SECRETS_MASTER_KEY: secret,
+		}).requestOwnerToolApproval({
+			...toolCall,
+			requestingTedi: {
+				tediId: "tedi-1",
+				scopes: ["connections.execute"],
+				workspaceViewer: await issueWorkspaceViewerToken(key, {
+					...viewer,
+					...signed,
+				}),
+			},
+			...patch,
+		});
+	beforeEach(() =>
+		fixture.seed(tedis, [
+			{
+				id: "tedi-1",
+				organizationId: "org-1",
+				name: "Mail tedi",
+				slug: "mail",
+			},
+		]),
+	);
+
+	it("parks one card for the person who asked and runs it once, only as the tedi", async () => {
+		const first = await ask();
+		expect(first).toMatchObject({ approved: false, status: "pending" });
+		expect(await ask()).toMatchObject({
+			approvalRequestId: first.approvalRequestId,
+		});
+		expect(await cardIds()).toHaveLength(1);
+		const stored = await card();
+		expect(stored.payload).toMatchObject({
+			initiatedByUserId: "owner-1",
+			initiatedByTediId: "tedi-1",
+			requestingTedi: { tediId: "tedi-1", conversationId: "conv-1" },
+		});
+		expect(JSON.stringify(stored.payload)).not.toContain("workspaceViewer");
+		expect(stored.description).toContain("Mail tedi, asked by");
+		expect(await auditFor(stored.id)).toMatchObject({
+			actorType: "tedi",
+			actorId: "tedi-1",
+		});
+
+		const replay = {
+			...toolCall,
+			userId: "owner-1",
+			replayUserId: "owner-1",
+			approvalRequestId: first.approvalRequestId,
+		};
+		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
+			approved: false,
+		});
+		await decide(first.approvalRequestId, "approved", "user:owner-2");
+		// The person cannot run the tedi's approved call as their own.
+		expect(
+			await client().requestOwnerToolApproval({
+				...replay,
+				replayUserId: undefined,
+			}),
+		).toMatchObject({ approved: false });
+		expect(await consumedAt()).toBeUndefined();
+		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
+			approved: true,
+			replayTedi: { tediId: "tedi-1", scopes: ["connections.execute"] },
+		});
+		expect(await client().requestOwnerToolApproval(replay)).toMatchObject({
+			approved: false,
+		});
+	});
+
+	it("creates no card for an unproven asker, a plain member or a mixed request", async () => {
+		for (const attempt of [
+			() => ask({}, {}, "another-secret"),
+			() => ask({}, { tediId: "tedi-2" }),
+			() => ask({}, { organizationId: "org-2" }),
+			() => ask({ userId: "owner-1" }),
+			() => ask({ directUserCall: true }),
+			() => ask({ approvalRequestId: crypto.randomUUID() }),
+		])
+			await expect(attempt()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		mocks.member.mockResolvedValue({ role: "member", status: "active" });
+		await expect(ask()).rejects.toThrow(/only an owner or admin can ask/);
+		expect(await cardIds()).toEqual([]);
 	});
 });
 

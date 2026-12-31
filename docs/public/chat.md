@@ -404,12 +404,16 @@ If a card says **Your account cannot decide this approval**, ask an owner or
 admin in your organization to review it. Sign-in and consent requests are
 always for you, never for an agent.
 
-Some cards in a workspace chat say **Open approval** instead. That request is
-answered on the Work page, by you or someone else who may decide it. The chat
-hears the answer by itself, usually within a few minutes:
+Some cards in a workspace chat say **Open approval** instead. A tedi shows one
+when an action with its own tools needs a person's decision. That request is
+answered on the Work page by an owner or admin, and the tedi can never answer it
+itself. Only an owner or admin can ask a tedi for such an action. For anyone
+else no card appears, and the tedi says whom to ask. The chat hears the answer
+by itself, usually within a few minutes:
 
-- **Approved.** Tedix runs the action once. The agent then says whether it
-  worked and continues with the rest of what you asked.
+- **Approved.** Tedix runs the action once, using only the access the tedi still
+  has. The agent then says whether it worked and continues with the rest of what
+  you asked.
 - **Refused or expired.** The agent says what it will not do, with the reason if
   one was given. It does not ask again by itself.
 

@@ -52,7 +52,7 @@ export async function assertApprovalReviewAuthority(
 		!(await isActiveOwnerOrAdmin(
 			context,
 			request.orgId,
-			requireSkillToolCallReviewer(context, request.orgId),
+			requireSignedInReviewer(context, request.orgId),
 		))
 	)
 		throw createError(
@@ -70,7 +70,7 @@ export function approvalAuditActorType(
 }
 
 /** A signed-in person decides; no agent, tedi, key or policy stands in. */
-function requireSkillToolCallReviewer(
+function requireSignedInReviewer(
 	context: Pick<
 		BaseContext,
 		| "authType"
@@ -82,6 +82,7 @@ function requireSkillToolCallReviewer(
 		| "organizationId"
 	>,
 	organizationId: string | undefined,
+	what = "a skill's destructive call",
 ): string {
 	if (
 		context.authType !== "user" ||
@@ -95,7 +96,7 @@ function requireSkillToolCallReviewer(
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Only a signed-in organization owner or admin can decide a skill's destructive call",
+			`Only a signed-in organization owner or admin can decide ${what}`,
 		);
 	return context.user.sub;
 }
@@ -122,7 +123,7 @@ export function resolveApprovalPrincipal(
 	if (isWorkGmailDraftApproval(request.payload) && request.orgId)
 		return `user:${requireWorkGmailDraftReviewer(context, { orgId: request.orgId, payload: request.payload })}`;
 	if (isSkillToolCallApproval(request.payload))
-		return `user:${requireSkillToolCallReviewer(context, request.orgId)}`;
+		return `user:${requireSignedInReviewer(context, request.orgId)}`;
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
 		if (
 			context.authType !== "user" ||
@@ -177,6 +178,11 @@ export function resolveApprovalPrincipal(
 			);
 		return `user:${context.user.sub}`;
 	}
+	if (
+		request.payload.kind === "mcp_tool_call" &&
+		request.payload.requestingTedi
+	)
+		return `user:${requireSignedInReviewer(context, request.orgId, "a tedi's own call")}`;
 	// A tedi never decides its own request: someone else has to. The embedded
 	// chat is the one place its runtime relays a person's click, shown by the
 	// host user it carries or by the confirmation it asked that person for.

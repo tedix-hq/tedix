@@ -189,11 +189,10 @@ export async function approvalBlocker(
 	)
 		return "The Work changed after this request. Reject it and ask the agent to submit a new request for the current Work.";
 	if (call.target.transport !== "mcp") return;
-	const actor = call.requestingAgent
-		? context.user?.sub
-		: call.initiatedByUserId;
+	const decidedForAgent = call.requestingAgent || call.requestingTedi;
+	const actor = decidedForAgent ? context.user?.sub : call.initiatedByUserId;
 	if (!actor || !hasVerifiedRequesterGrant(context, call, actor, row.orgId))
-		return call.requestingAgent
+		return decidedForAgent
 			? "This session cannot use the connection. Open this request in Tedix OS as an owner with connection access."
 			: "The person who requested this action must approve it in Tedix OS with access to the connection.";
 }

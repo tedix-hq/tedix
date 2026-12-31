@@ -615,6 +615,69 @@ describe("owner tool approval settlement", () => {
 			}
 		},
 	);
+	it.each([
+		{ transport: "rpc", scopes: [], outcome: "succeeded" },
+		{
+			transport: "mcp",
+			scopes: ["connections.execute"],
+			outcome: "succeeded",
+		},
+		{ transport: "mcp", scopes: [], outcome: "failed" },
+	])(
+		"runs a tedi's approved $transport call as the tedi, without the approver's token: $scopes",
+		async ({ transport, scopes, outcome }) => {
+			const row = approval({
+				resolvedBy: "user:reviewer",
+				payload: {
+					...payload,
+					requestingTedi: { tediId: "tedi-1", scopes: ["mcp:*"] },
+					target: { ...payload.target, transport },
+				},
+			});
+			expect(
+				await settleOwnerToolCallApproval(
+					{ ...context, user: { sub: "reviewer", scopes } } as BaseContext,
+					{ approval: row, status: "approved" },
+				),
+			).toBe(outcome);
+			if (outcome === "failed") {
+				expect(mocks.executor).not.toHaveBeenCalled();
+				return;
+			}
+			const [run] = mocks.executor.mock.calls[0]!;
+			expect(run.payload.initiatedByUserId).toBe("owner-1");
+			expect(run.verifiedConnectionExecute).toBe(false);
+			expect(run.verifiedHumanBearerToken).toBeUndefined();
+			expect(mocks.audit).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ actorType: "tedi", actorId: "tedi-1" }),
+			);
+		},
+	);
+	it("lets only a signed-in person decide a tedi's own call", () => {
+		const request = {
+			orgId: "org-1",
+			tediId: "anchor",
+			actionType: "mcp.tool_call",
+			payload: { ...payload, requestingTedi: { tediId: "tedi-1" } },
+		};
+		const person = { ...context, organizationId: "org-1" } as BaseContext;
+		expect(resolveApprovalPrincipal(person, request)).toBe("user:owner-1");
+		for (const patch of [
+			{ authType: "tedi", tediId: "tedi-1", user: undefined },
+			{ authType: "tedi", tediId: "tedi-2", user: undefined },
+			{ tediId: "tedi-1" },
+			{ externalAgentPrincipalId: "agent" },
+			{ ownerHostSessionId: "host" },
+			{ organizationId: "org-2" },
+		])
+			expect(() =>
+				resolveApprovalPrincipal(
+					{ ...person, ...patch } as BaseContext,
+					request,
+				),
+			).toThrow(/Only a signed-in/);
+	});
 	it.each([false, true])(
 		"uses the authenticated approver token for direct and gateway approvals: %s",
 		async (forwarded) => {

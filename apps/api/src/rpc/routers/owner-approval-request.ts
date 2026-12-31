@@ -23,6 +23,7 @@ import {
 	reusePendingApproval,
 } from "./owner-approval-reuse";
 import { settleRequestedApproval } from "./owner-approval-settle";
+import { resolveRequestingTedi } from "./owner-approval-tedi";
 import {
 	ownerApprovalUrl,
 	type OwnerApprovalCall,
@@ -30,6 +31,7 @@ import {
 	type OwnerApprovalInput,
 	type OwnerApprovalResponse,
 	type RequestingAgentWork,
+	type RequestingTedi,
 	type StageResult,
 } from "./owner-approval-types";
 import { workApprovalScopeDigest } from "./owner-tool-call-identity";
@@ -51,6 +53,7 @@ export async function handleOwnerToolApprovalRequest(
 		);
 	await assertGatewayOrganization(context, input.organizationId);
 	const agent = await resolveRequestingAgentWork(context, input);
+	const tedi = await resolveRequestingTedi(context, input);
 	const caller = await checkOwnerApprovalCaller(context, input);
 	const readAllowed = await checkWorkspaceConnectionRead(
 		context,
@@ -65,6 +68,7 @@ export async function handleOwnerToolApprovalRequest(
 		context,
 		input,
 		agent,
+		tedi,
 		caller,
 		enrollment,
 	);
@@ -213,7 +217,9 @@ async function checkOwnerApprovalCaller(
 			ErrorCodes.FORBIDDEN,
 			workspaceConnection
 				? "Tool approval requests require an active organization member"
-				: "Tool approval requests require an active organization owner or admin",
+				: input.requestingTedi
+					? "This action needs an owner's or admin's approval, and only an owner or admin can ask a tedi for it. Ask one of them to request it"
+					: "Tool approval requests require an active organization owner or admin",
 		);
 	const origin =
 		organization &&
@@ -308,6 +314,7 @@ async function buildOwnerApprovalCall(
 	context: BaseContext,
 	input: OwnerApprovalInput,
 	agent: RequestingAgentWork,
+	tedi: RequestingTedi | undefined,
 	caller: OwnerApprovalCaller,
 	enrollment: boolean,
 ): Promise<OwnerApprovalCall> {
@@ -335,11 +342,13 @@ async function buildOwnerApprovalCall(
 						principalId: input.requestingAgent.principalId,
 					}
 				: {}),
+			...(tedi ? { requestingTediId: tedi.tediId } : {}),
 		});
 	return {
 		context,
 		input,
 		agent,
+		tedi,
 		caller,
 		enrollment,
 		requestingUserId,

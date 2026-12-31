@@ -5,6 +5,7 @@ import * as gateway from "./gateway-guard";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { withLegacyNamespaceAliases } from "./codemode-namespace-aliases";
 import { buildNamespaceGroups } from "./codemode-namespace-groups";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import type { AppTool, ServerContext } from "./server-context";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
@@ -158,6 +159,62 @@ describe("platform product namespaces in Code Mode", () => {
 		} finally {
 			admit.mockRestore();
 		}
+	});
+
+	it("asks for the person in a workspace chat when a tedi's Code Mode call needs approval", async () => {
+		const tool = {
+			...row("tedix__remove_member", "organizations/removeMember"),
+			annotations: { destructiveHint: true },
+			writeCapability: "destructive",
+		} as AppTool;
+		const approvalRequestId = "11111111-1111-4111-8111-111111111111";
+		const requestOwnerToolApproval = vi.fn(async (_input: unknown) => ({
+			approved: false,
+			status: "pending",
+			approvalRequestId,
+			url: `https://os.example.test/work?approval=${approvalRequestId}`,
+		}));
+		const refs = createExecutionRefs();
+		refs.approvalExtra = { _meta: { "tedix/workspace-viewer": "signed" } };
+		const groups = buildNamespaceGroups(
+			{
+				...context,
+				app: { organizationId: "example-org" },
+				env: {},
+				appMetadata: {},
+				callerIdentity: {
+					authType: "tedi",
+					tediId: "tedi-1",
+					userId: "machine-client",
+					organizationId: "example-org",
+					scopes: ["mcp:*"],
+				},
+				apiClient: {
+					mcpGovernance: {
+						requestOwnerToolApproval,
+						resolveAgentTransportPolicy: agentTransportPolicyStub({
+							autonomy: { version: 1, maxRisk: "medium" },
+						}),
+					},
+				},
+				loadedTools: new Map([[tool.toolId, tool]]),
+			} as unknown as ServerContext,
+			undefined,
+			refs,
+		);
+		const [group] = [...groups.values()].filter((g) => g.fns.remove_member);
+		const outcome = await group!.fns.remove_member!({}).then(
+			(result) => JSON.stringify(result),
+			(error: Error) => error.message,
+		);
+		expect(outcome).toContain(
+			`Human approval required. Request ${approvalRequestId} (pending): https://`,
+		);
+		expect(requestOwnerToolApproval).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				requestingTedi: expect.objectContaining({ workspaceViewer: "signed" }),
+			}),
+		);
 	});
 
 	it("rejects inputs nested under args and names the wrapper", async () => {

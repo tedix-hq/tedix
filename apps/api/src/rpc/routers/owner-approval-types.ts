@@ -31,6 +31,15 @@ export interface RequestingAgentWork {
 	approverUserId: string | undefined;
 }
 
+/** The tedi whose own workspace chat call asks, and the chat it answers. */
+export interface RequestingTedi {
+	tediId: string;
+	name: string;
+	scopes: string[];
+	workspaceId: string;
+	conversationId: string;
+}
+
 /** Who is asking and where the approval is shown, after the caller checks. */
 export interface OwnerApprovalCaller {
 	egress: z.infer<typeof SensitiveDataEgressApprovalSchema> | null;
@@ -45,6 +54,7 @@ export interface OwnerApprovalCall {
 	context: BaseContext;
 	input: OwnerApprovalInput;
 	agent: RequestingAgentWork;
+	tedi: RequestingTedi | undefined;
 	caller: OwnerApprovalCaller;
 	enrollment: boolean;
 	requestingUserId: string;

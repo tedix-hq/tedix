@@ -12,6 +12,8 @@ export interface OwnerToolCallPayload {
 	args: Record<string, unknown>;
 	fingerprint: string;
 	requestingAgent?: Record<string, unknown>;
+	/** A tedi's own call: the gateway runs it as this tedi, never as a person. */
+	requestingTedi?: Record<string, unknown>;
 	workItemId?: string;
 	execution?: OwnerToolApprovalExecution;
 }

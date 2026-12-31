@@ -51,6 +51,9 @@ export function parseOwnerToolCallPayload(
 		...(isRecord(value.requestingAgent)
 			? { requestingAgent: value.requestingAgent }
 			: {}),
+		...(isRecord(value.requestingTedi)
+			? { requestingTedi: value.requestingTedi }
+			: {}),
 		...(typeof value.workItemId === "string"
 			? { workItemId: value.workItemId }
 			: {}),

@@ -325,14 +325,23 @@ export async function runOwnerToolCall(
 			typeof requestingPrincipal === "string"
 				? requestingPrincipal
 				: undefined;
+		const replayTediId =
+			typeof payload.requestingTedi?.tediId === "string"
+				? payload.requestingTedi.tediId
+				: undefined;
 		await insertAuditEvent(context.db, {
 			organizationId,
 			actorId:
 				replayAgentId ??
+				replayTediId ??
 				payload.initiatedByUserId ??
 				approvingUserId(approval.resolvedBy) ??
 				"approvals",
-			actorType: replayAgentId ? "external_agent" : "user",
+			actorType: replayAgentId
+				? "external_agent"
+				: replayTediId
+					? "tedi"
+					: "user",
 			action:
 				observed.outcome === "succeeded"
 					? "approval.executed"
@@ -467,23 +476,30 @@ export async function runOwnerToolCall(
 		const actingUserId = agentConnectionCall
 			? approvedBy
 			: payload.initiatedByUserId;
-		const verifiedConnectionExecute = hasVerifiedRequesterGrant(
+		// The approver's own grant allows an agent's or a tedi's connection call.
+		// The tedi then uses its own connection, so no person's token is sent.
+		const approverConnectionCall =
+			agentConnectionCall ||
+			(payload.target.transport === "mcp" && Boolean(payload.requestingTedi));
+		const connectionGrant = hasVerifiedRequesterGrant(
 			context,
 			payload,
-			actingUserId,
+			approverConnectionCall ? approvedBy : actingUserId,
 			organizationId,
 		);
+		const verifiedConnectionExecute =
+			connectionGrant && !payload.requestingTedi;
 		const verifiedConnectionAdmin =
 			verifiedConnectionExecute &&
 			Array.isArray(context.user?.scopes) &&
 			context.user.scopes.includes("connections.admin");
-		if (payload.target.transport === "mcp" && !verifiedConnectionExecute)
+		if (payload.target.transport === "mcp" && !connectionGrant)
 			return fail(
-				agentConnectionCall
+				approverConnectionCall
 					? "The approving owner must execute with their own verified connections.execute grant; no provider call was made"
 					: "The requester must retry with a verified connections.execute grant; no provider call was made",
 				false,
-				agentConnectionCall ? undefined : "requester",
+				approverConnectionCall ? undefined : "requester",
 			);
 		const timings: KernelWriteExecutorTimings = {};
 		const result = await activeOwnerToolExecutor({

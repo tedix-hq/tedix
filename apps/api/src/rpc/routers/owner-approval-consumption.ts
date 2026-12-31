@@ -14,6 +14,7 @@ import type {
 	OwnerApprovalRecord,
 	OwnerApprovalResponse,
 } from "./owner-approval-types";
+import { approvedReplayTedi } from "./owner-approval-tedi";
 import { consumedApprovalEvidence } from "./owner-tool-call-identity";
 import { resolveTenantToolPolicyForGateway } from "./tenant-policy-resolution";
 
@@ -126,8 +127,10 @@ export async function consumeApprovedOwnerCall(
 				};
 		}
 	}
+	const replayTedi = approvedReplayTedi(input, approval, stored, now);
 	const approved =
 		approval.status === "approved" &&
+		(!stored.requestingTedi || Boolean(replayTedi)) &&
 		(!stored.requestingAgent ||
 			(typeof stored.requestingAttemptId === "string" &&
 				approverId === stored.approverUserId &&
@@ -166,6 +169,7 @@ export async function consumeApprovedOwnerCall(
 			? {
 					approvedUserId: approverId!,
 					...(replayAgent ? { replayAgent } : {}),
+					...(replayTedi ? { replayTedi } : {}),
 					evidence: await consumedApprovalEvidence(
 						approval,
 						{

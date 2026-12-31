@@ -38,7 +38,8 @@ function isSkillStart(target: Record<string, unknown>): boolean {
 export async function createOwnerApprovalRequest(
 	call: OwnerApprovalCall,
 ): Promise<OwnerApprovalResponse> {
-	const { context, input, agent, caller, enrollment, fingerprint, now } = call;
+	const { context, input, agent, tedi, caller, enrollment, fingerprint, now } =
+		call;
 	const {
 		workItemId,
 		requestingAttemptId,
@@ -72,7 +73,9 @@ export async function createOwnerApprovalRequest(
 		? workspaceTedi?.displayName || workspaceTedi?.name || "a tedi"
 		: workspaceReadActor?.kind === "schedule"
 			? "a scheduled workspace read"
-			: requester?.name || "the requesting organization member";
+			: tedi
+				? `${tedi.name}, asked by ${requester?.name || "an organization member"} in a workspace chat`
+				: requester?.name || "the requesting organization member";
 	// The anchor supplies the existing approval queue's FK, never tedi authority.
 	const anchor = await getApprovalAnchor(
 		context.db,
@@ -121,6 +124,17 @@ export async function createOwnerApprovalRequest(
 				args: input.args,
 				fingerprint,
 				...agentCall,
+				...(tedi
+					? {
+							initiatedByTediId: tedi.tediId,
+							requestingTedi: {
+								tediId: tedi.tediId,
+								scopes: tedi.scopes,
+								workspaceId: tedi.workspaceId,
+								conversationId: tedi.conversationId,
+							},
+						}
+					: {}),
 				...(delegationRule ? { delegationRule } : {}),
 				...(workItemId ? { workItemId } : {}),
 			},
@@ -131,16 +145,19 @@ export async function createOwnerApprovalRequest(
 			organizationId: input.organizationId,
 			actorId:
 				input.requestingAgent?.principalId ??
+				tedi?.tediId ??
 				input.userId ??
 				workspaceTediId ??
 				`workspace-agent:${input.target.conversationId}`,
 			actorType: input.requestingAgent
 				? "external_agent"
-				: input.userId
-					? "user"
-					: workspaceTediId
-						? "tedi"
-						: "service",
+				: tedi
+					? "tedi"
+					: input.userId
+						? "user"
+						: workspaceTediId
+							? "tedi"
+							: "service",
 			action: "approval.requested",
 			resourceType: "approval_request",
 			resourceId: id,
@@ -148,6 +165,7 @@ export async function createOwnerApprovalRequest(
 				source: "mcp.gateway",
 				appSlug: input.appSlug,
 				toolId: input.toolId,
+				...(tedi ? { requestedByUserId: input.userId } : {}),
 				...(egress ? { sensitiveDataEgress: egress } : {}),
 				...(delegationRule ? { delegationRule } : {}),
 			},

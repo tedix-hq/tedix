@@ -510,6 +510,12 @@ export const OwnerToolRequestingAgentSchema = z.object({
 	clientRecordId: z.string().min(1),
 });
 
+/** A tedi and the scopes it held when it asked. */
+export const OwnerToolRequestingTediSchema = z.object({
+	tediId: z.string().min(1),
+	scopes: z.array(z.string().min(1)).max(500),
+});
+
 /** Gateway-attested caller and resolved target; never a public tool input. */
 export const RequestOwnerToolApprovalInputSchema = z.object({
 	/** Gateway attestation of the acting human on a kernel approval replay. */
@@ -519,6 +525,13 @@ export const RequestOwnerToolApprovalInputSchema = z.object({
 	organizationId: z.string().min(1),
 	userId: z.string().min(1).optional(),
 	requestingAgent: OwnerToolRequestingAgentSchema.optional(),
+	/**
+	 * A tedi's own call from a workspace chat. The signed viewer names the
+	 * person who asked; the API verifies it and uses no other user id.
+	 */
+	requestingTedi: OwnerToolRequestingTediSchema.extend({
+		workspaceViewer: z.string().min(1).max(4096),
+	}).optional(),
 	workItemId: z.uuid().optional(),
 	appSlug: z.string().min(1),
 	toolId: z.string().min(1),
@@ -538,6 +551,8 @@ export const RequestOwnerToolApprovalResponseSchema = z.object({
 		clientId: z.string().min(1),
 		mcpServerId: z.string().min(1),
 	}).optional(),
+	/** Stored requester of a consumed tedi approval; the call runs as this tedi. */
+	replayTedi: OwnerToolRequestingTediSchema.optional(),
 	status: z.string(),
 	url: z.string().url(),
 	/** Present when a parked request was consumed by this call. */

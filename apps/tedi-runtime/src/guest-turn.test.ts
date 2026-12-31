@@ -252,6 +252,26 @@ const memoryRefusal = await guestToolRun.call(
 );
 assert.equal(memoryRefusal.status, "refused");
 
+// The gateway's sentence for a parked call becomes the chat's approval card.
+const approvalId = "11111111-1111-4111-8111-111111111111";
+const approvalUrl = `https://os.example.test/work?tab=needs-you&type=approvals&approval=${approvalId}`;
+const parked = await guestToolRun.call(
+	{
+		...host,
+		signWorkspaceViewer: async () => "signed",
+		getMcpRuntime: async () => ({
+			executeTool: async () => {
+				throw new Error(
+					`Human approval required. Request ${approvalId} (pending): ${approvalUrl}. Approving in Tedix OS runs this exact call once. No side effect was executed.`,
+				);
+			},
+		}),
+	},
+	{ ...turn, tool: "mail.send_message" },
+);
+assert.ok(parked.status === "needsApproval");
+assert.deepEqual([parked.approvalId, parked.url], [approvalId, approvalUrl]);
+
 const describePoppy = { ...turn, describe: POPPY_CALL_TOOL_NAME };
 const poppyCall = {
 	...turn,

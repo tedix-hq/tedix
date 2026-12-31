@@ -11,6 +11,7 @@ import {
 	parseToolPolicyMetadata,
 	type ToolAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -30,6 +31,7 @@ import {
 	emitGovernanceAuditEvent,
 	callerIsUserPrincipalPath,
 } from "./governance";
+import { restoreApprovedTedi } from "./owner-tool-replay-tedi";
 import {
 	isTedixOwnedChannelPublishBoundary,
 	readApprovalPolicy,
@@ -186,17 +188,32 @@ export async function ownerToolApproval(
 					clientRecordId: identity.externalAgentClientRecordId,
 				}
 			: undefined;
+	// A tedi answering a workspace chat asks for the person who wrote to it. The
+	// API checks the chat's signature; without one there is nobody to ask for.
+	const workspaceViewer = options?.extra?._meta?.[WORKSPACE_VIEWER_META_KEY];
+	const requestingTedi =
+		identity?.authType === "tedi" &&
+		identity.tediId &&
+		typeof workspaceViewer === "string" &&
+		!options?.sensitiveDataEgress
+			? {
+					tediId: identity.tediId,
+					scopes: identity.scopes ?? [],
+					workspaceViewer,
+				}
+			: undefined;
 	if (
 		!(
 			callerIsUserPrincipalPath(agent) ||
 			requestingAgent ||
+			requestingTedi ||
 			(options?.sensitiveDataEgress &&
 				agent.callerIdentity?.kernel === true &&
 				agent.callerIdentity.authType === "service") ||
 			isOwnerApprovalReplayCall(agent, options)
 		) ||
 		!agent.callerIdentity ||
-		(!agent.callerIdentity.userId && !requestingAgent) ||
+		(!agent.callerIdentity.userId && !requestingAgent && !requestingTedi) ||
 		!agent.app?.organizationId ||
 		!agent.apiClient?.mcpGovernance?.requestOwnerToolApproval
 	)
@@ -206,8 +223,9 @@ export async function ownerToolApproval(
 		tool.meta as Record<string, unknown>,
 	)?.requiredRole;
 	try {
-		const approvalRequestId =
-			options?.extra?._meta?.["com.tedix/approvalRequestId"];
+		const approvalRequestId = requestingTedi
+			? undefined
+			: options?.extra?._meta?.["com.tedix/approvalRequestId"];
 		const approvalRequesterUserId =
 			options?.extra?._meta?.["com.tedix/approvalRequesterUserId"];
 		if (!replay && !approvalRequestId) {
@@ -247,10 +265,15 @@ export async function ownerToolApproval(
 		const approval =
 			await agent.apiClient.mcpGovernance.requestOwnerToolApproval({
 				organizationId: agent.app.organizationId,
-				userId:
-					replay && typeof approvalRequesterUserId === "string"
-						? approvalRequesterUserId
-						: agent.callerIdentity.userId,
+				// A tedi's own user id is its machine credential, never a person.
+				...(requestingTedi
+					? { requestingTedi }
+					: {
+							userId:
+								replay && typeof approvalRequesterUserId === "string"
+									? approvalRequesterUserId
+									: agent.callerIdentity.userId,
+						}),
 				...(replay ? { replayUserId: agent.callerIdentity.userId } : {}),
 				...(requestingAgent ? { requestingAgent } : {}),
 				directUserCall:
@@ -347,6 +370,18 @@ export async function ownerToolApproval(
 						"The requesting agent no longer has the scope for this tool.",
 					);
 				options.onOwnerToolAgentVerified(caller);
+			} else if (approval.replayTedi) {
+				if (!replay || !agent.env || !options?.onOwnerToolAgentVerified)
+					return approvalFailure("The requesting tedi could not be restored.");
+				const restored = await restoreApprovedTedi(
+					{ env: agent.env, appMetadata: agent.appMetadata ?? {} },
+					tool,
+					approval.replayTedi,
+					agent.app.organizationId,
+					options.args,
+				);
+				if ("refusal" in restored) return approvalFailure(restored.refusal);
+				options.onOwnerToolAgentVerified(restored.caller);
 			} else if (replay && approval.approvedUserId)
 				options?.onOwnerToolVerified?.(approval.approvedUserId);
 			const candidate = options?.tenantPolicyCandidate;
@@ -412,15 +447,20 @@ export async function ownerToolApproval(
 								externalAgentPrincipalId: approval.replayAgent.principalId,
 								externalAgentSessionId: approval.replayAgent.sessionId,
 							}
-						: replay
+						: approval.replayTedi
 							? {
-									actor: `kernel on behalf of user:${agent.callerIdentity.userId}`,
-									delegationMode: "kernel",
+									actor: `tedi:${approval.replayTedi.tediId}`,
 									subjectUserId: agent.callerIdentity.userId,
 								}
-							: {}),
+							: replay
+								? {
+										actor: `kernel on behalf of user:${agent.callerIdentity.userId}`,
+										delegationMode: "kernel",
+										subjectUserId: agent.callerIdentity.userId,
+									}
+								: {}),
 				},
-				replay && !approval.replayAgent
+				replay && !approval.replayAgent && !approval.replayTedi
 					? agent.callerIdentity.userId
 					: undefined,
 			);

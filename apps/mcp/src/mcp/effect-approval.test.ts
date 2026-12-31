@@ -9,7 +9,16 @@ import {
 } from "./tool-registration-policy";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
+import {
+	resolveTediProfileAuth,
+	type TediProfileAuth,
+} from "../tedi-profile-auth";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
+
+vi.mock("../tedi-profile-auth", async (load) => ({
+	...(await load<object>()),
+	resolveTediProfileAuth: vi.fn(),
+}));
 
 function context(callerIdentity: ServerContext["callerIdentity"]) {
 	return {
@@ -81,6 +90,120 @@ describe("effect-based gateway approval", () => {
 		).toBeNull();
 		const refused = await call("DELETE", "/zones/z/dns_records/r");
 		expect(refused?.isError).toBe(true);
+	});
+
+	it("asks a person for a tedi's own call only when a signed chat names who asked", async () => {
+		const ctx = context({
+			authType: "tedi",
+			tediId: "tedi-1",
+			userId: "machine-client-1",
+			organizationId: "org-1",
+			scopes: ["mcp:tools.execute"],
+		});
+		const request = ctx.apiClient.mcpGovernance.requestOwnerToolApproval;
+		const args = { operation: "DeleteAccessKey" };
+		const call = (_meta: Record<string, unknown>) =>
+			requireDestructiveToolApproval(ctx, descope, descope.annotations, {
+				args,
+				extra: { _meta },
+			});
+
+		expect(JSON.stringify(await call({}))).toContain(
+			"No approval request was created",
+		);
+		expect(request).not.toHaveBeenCalled();
+
+		const parked = await call({ "tedix/workspace-viewer": "signed-viewer" });
+		expect(JSON.stringify(parked)).toContain(
+			"Human approval required. Request approval-1",
+		);
+		// The tedi's user id is its machine credential, so it is never sent.
+		const sent = vi.mocked(request).mock.calls[0]![0];
+		expect(sent).toMatchObject({
+			requestingTedi: {
+				tediId: "tedi-1",
+				scopes: ["mcp:tools.execute"],
+				workspaceViewer: "signed-viewer",
+			},
+			directUserCall: false,
+			args,
+		});
+		expect(sent.userId).toBeUndefined();
+	});
+
+	it("runs an approved tedi call only as that tedi, with access it still has", async () => {
+		const ctx = context({
+			authType: "service",
+			kernel: true,
+			userId: "owner-1",
+			tediId: "tedi-primary-1",
+		});
+		Object.assign(ctx, {
+			env: {},
+			appMetadata: {
+				mcpConfig: {
+					toolScopes: { [descope.toolId]: ["connections.execute"] },
+				},
+			},
+		});
+		vi.mocked(
+			ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
+		).mockResolvedValue({
+			approved: true,
+			status: "consumed",
+			approvalRequestId: "approval-1",
+			approvedUserId: "owner-2",
+			url: "https://os.example/work",
+			replayTedi: {
+				tediId: "tedi-1",
+				scopes: ["connections.execute", "connections.admin", "mcp:tedis.write"],
+			},
+		});
+		const live = {
+			status: "active" as const,
+			orgId: "org-1",
+			selfSkillTediSlug: "mail",
+			scopes: [
+				"connections.execute",
+				"connections.admin",
+				"mcp:settings.admin",
+			],
+		};
+		const replay = async (profile: TediProfileAuth) => {
+			vi.mocked(resolveTediProfileAuth).mockResolvedValueOnce(profile);
+			const ranAs = vi.fn();
+			const refusal = await requireDestructiveToolApproval(
+				ctx,
+				descope,
+				descope.annotations,
+				{
+					args: { operation: "DeleteAccessKey" },
+					extra: { _meta: { "com.tedix/approvalRequestId": "approval-1" } },
+					onOwnerToolAgentVerified: ranAs,
+				},
+			);
+			return { refusal, ranAs };
+		};
+
+		const ok = await replay(live);
+		expect(ok.refusal).toBeNull();
+		expect(ok.ranAs).toHaveBeenCalledExactlyOnceWith({
+			authType: "tedi",
+			tediId: "tedi-1",
+			organizationId: "org-1",
+			selfSkillTediSlug: "mail",
+			scopes: ["connections.execute", "connections.admin"],
+		});
+		for (const profile of [
+			{ ...live, scopes: ["mcp:tedis.write"] },
+			{ ...live, orgId: "org-2" },
+			{ ...live, selfSkillTediSlug: undefined },
+			{ status: "missing" as const },
+		]) {
+			const refused = await replay(profile as TediProfileAuth);
+			expect(refused.refusal?.isError).toBe(true);
+			expect(refused.ranAs).not.toHaveBeenCalled();
+		}
 	});
 
 	it("refuses an expired owner approval when the kernel replays it through the primary tedi", async () => {
