@@ -8,6 +8,7 @@ import {
 } from "@tedix/db/queries/work-items/cloud-push-handoff";
 import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { CREDIT_STOP_MARKER } from "@tedix/api-contract/utils/work-credit-stop";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { PendingWorkReview } from "@tedix/api-contract/schemas/work-item-verification";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
@@ -408,7 +409,13 @@ export async function disposeDelegationWorkItem(
 					attemptId: attempt.id,
 					executor: { type: "tedi", id: input.delegatedTediId },
 					outcome,
-					summary: body,
+					// The comment stays plain. The task page and the Work map find a
+					// credit stop by this marker in the run summary.
+					summary:
+						outcome === "failed" &&
+						/\bmonthly_credit_limit_reached\b/.test(input.delegationError ?? "")
+							? `${body} ${CREDIT_STOP_MARKER}`
+							: body,
 					metadata: toJsonRecord({
 						...proofMetadata,
 						feedSentence: delegationFeedSentence(
