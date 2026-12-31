@@ -600,6 +600,13 @@ export function createMacAssist(
 		});
 		let compacted = false;
 		// As tall as what it shows. The rest would be invisible and take clicks.
+		// A DOM caret in an inactive macOS panel does not make it the key
+		// window. Only an explicit click in the editor asks us to take focus.
+		handle("focus-prompt", () => {
+			if (job || source || compacted) return;
+			window.show();
+			contents.focus();
+		});
 		handle("height", (pixels) => {
 			if (typeof pixels !== "number" || !Number.isFinite(pixels)) return;
 			if (compacted && (pending || teach || guiding)) return;

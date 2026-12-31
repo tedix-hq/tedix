@@ -74,6 +74,7 @@ declare const macVoice: {
 	listen: (wav: Uint8Array) => Promise<string>;
 
 	compact: () => Promise<boolean>;
+	focusPrompt: () => Promise<void>;
 	height: (pixels: number) => void;
 	prepareStep: (input: object) => Promise<void>;
 	planStep: (
@@ -296,6 +297,17 @@ mute.onclick = () => {
 };
 const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+prompt.addEventListener("pointerdown", (event) => {
+	if (
+		!event.isTrusted ||
+		event.button !== 0 ||
+		prompt.readOnly ||
+		prompt.disabled
+	)
+		return;
+	void macVoice.focusPrompt().catch(() => {});
+});
+
 let cloud = false;
 const model = document.querySelector<HTMLSelectElement>("#model")!;
 const background = document.querySelector<HTMLInputElement>("#background")!;

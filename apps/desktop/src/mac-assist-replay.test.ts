@@ -29,6 +29,7 @@ class FakeWindow extends EventEmitter {
 		getURL: () => this.url,
 		isDestroyed: () => this.destroyed,
 		setWindowOpenHandler: noop,
+		focus: mock(noop),
 		send: (channel: string, ...args: unknown[]) =>
 			rendererEvents.emit(channel, {}, ...args),
 	});
@@ -39,6 +40,7 @@ class FakeWindow extends EventEmitter {
 
 	setVisibleOnAllWorkspaces = noop;
 	setAlwaysOnTop = noop;
+	show = mock(noop);
 	setFocusable = noop;
 	setIgnoreMouseEvents = noop;
 	getBounds = () => this.area;
@@ -450,10 +452,20 @@ async function replay(mode: "voice" | "timeout" | "stop") {
 			const prompt = browser.document.querySelector(
 				"textarea#prompt, input#prompt",
 			)!;
+			prompt.dispatchEvent(
+				new browser.PointerEvent("pointerdown", { button: 0 }),
+			);
+			expect(calls("focus-prompt")).toBe(0);
+			await ipc("mac-assist:focus-prompt");
+			expect(panel.show).toHaveBeenCalledTimes(1);
+			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
 			Object.assign(prompt, { value: apple });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
 			await until(() => !!expireReview, "typed action awaiting review");
+			await ipc("mac-assist:focus-prompt");
+			expect(panel.show).toHaveBeenCalledTimes(1);
+
 			if (mode === "stop") element("stop").click();
 			else expireReview!();
 			await until(() => calls("end") === 1, "typed task ended");

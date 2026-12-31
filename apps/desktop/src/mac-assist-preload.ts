@@ -19,6 +19,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		screenRefused: () => ipcRenderer.invoke("mac-assist:screenRefused"),
 		screenSettings: () => ipcRenderer.invoke("mac-assist:screenSettings"),
 		compact: () => ipcRenderer.invoke("mac-assist:compact"),
+		focusPrompt: () => ipcRenderer.invoke("mac-assist:focus-prompt"),
 		height: (pixels: number) =>
 			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
 		planStep: (input: unknown, revision: number) =>
