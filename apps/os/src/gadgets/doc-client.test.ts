@@ -652,7 +652,7 @@ describe("portable rich Doc client", () => {
 		vi.spyOn(editor.state.doc, "toJSON").mockImplementationOnce(() => {
 			throw new Error("Could not read the editor");
 		});
-		find(root, "Export as PDF")!.click();
+		find(root, "PDF preview")!.click();
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(statusText(root)).toBe("Could not read the editor");
@@ -1109,7 +1109,7 @@ describe("portable rich Doc client", () => {
 			}),
 			{ root, editor } = await test.mount();
 		expect(editor.isEditable).toBe(false);
-		expect(find(root, "Export as PDF")).toBeDefined();
+		expect(find(root, "PDF preview")).toBeDefined();
 		expect(editor.getText()).toContain("Original");
 		expect(test.retained()).toBeNull();
 	});

@@ -43,6 +43,13 @@ export function createDocExport(context: {
 		try {
 			await save(false);
 			if (context.destroyed) return;
+			if (format === "pdf") {
+				if (context.dirty) {
+					say("Save your changes before previewing pages.", true);
+					return;
+				}
+				say("Preparing page preview…");
+			}
 			if (format === "md") {
 				// The text itself: Markdown has no way to show suggestions.
 				const { richText } = readableDocument(
@@ -93,13 +100,18 @@ export function createDocExport(context: {
 				return;
 			}
 			const result = await bridge.call<
-				{ commentCounts?: WordExportCommentCounts } | undefined
+				| { commentCounts?: WordExportCommentCounts; previewed?: boolean }
+				| undefined
 			>("app.exportOutput", {
 				slot,
 				format,
 				...options,
 				expectedRevision: context.loaded.revision.revision,
 			});
+			if (result?.previewed) {
+				say("Page preview ready.");
+				return;
+			}
 			say(
 				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${result?.commentCounts ? ` ${wordExportCommentNotice(result.commentCounts)}` : ""}${
 					format === "docx" &&

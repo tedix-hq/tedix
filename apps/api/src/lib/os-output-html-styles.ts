@@ -4,6 +4,7 @@ import {
 	DOCUMENT_LETTER_CSS,
 	documentLookCss,
 	documentPageCss,
+	documentTextArea,
 } from "@tedix/api-contract/utils/os-document-look";
 import { parseSlideText } from "@tedix/api-contract/utils/presentation-style";
 
@@ -126,7 +127,20 @@ function documentAppearanceCss(content: OsOutputContent): string {
 	const printSize = Math.round((Number(size) * 500) / 6) / 100;
 	const printLineHeight = Math.round((Number(lineHeight) - 0.2) * 100) / 100;
 	const footer = documentPageCss(content.appearance, String(family));
-	const print = `@page{size:A4;margin:2cm}${footer}@media print{body{--document-scale:.8333;padding:0;font-size:${printSize}px;line-height:${printLineHeight}}article{line-height:${printLineHeight}}.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}article,header.export-header{max-width:none}article th,article td{padding:5px 9px}}`;
+	const { height } = documentTextArea(look);
+	const print = `@page{size:A4;margin:2cm}${footer}
+@media print {
+	body{--document-scale:.8333;padding:0;font-size:${printSize}px;line-height:${printLineHeight}}
+	article{line-height:${printLineHeight}}
+	.doc-contents i{display:block;flex:1;border-bottom:1px dotted currentColor;opacity:.5}
+	.doc-contents b{display:block;min-width:1.6em;text-align:right;font-weight:400}
+	article,header.export-header{max-width:none}
+	/* Let long tables fragment between rows. Screen column widths can be wider than paper. */
+	article table{overflow:visible}
+	article :is(th,td){padding:5px 6px;min-width:0;width:auto!important;overflow-wrap:anywhere}
+	/* Reserve space for a caption or the padding of the containing block. */
+	article img,.doc-letterhead img{max-height:calc(${height} - 3em);break-inside:avoid}
+}`;
 	const letter = look
 		? `${DOCUMENT_LETTER_CSS}.doc-letterhead,.doc-letterfoot{max-width:${width}px;margin-left:auto;margin-right:auto}@media print{.doc-letterhead{max-width:none}}${documentLookCss(look, "body")}`
 		: "";

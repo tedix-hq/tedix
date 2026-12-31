@@ -298,6 +298,30 @@ it("uses the open Doc's live text for print and removes it when the bound source
 	expect(view.host.querySelector(".document-print")).toBeNull();
 });
 
+it("refuses PDF preview for a different slot or a denied document", async () => {
+	const view = setup("readDocument", false, "document-v3");
+	const preview = (slot: string) =>
+		lifecycle.onCall!("app.exportOutput", {
+			slot,
+			format: "pdf",
+			expectedRevision: 7,
+		});
+	expect(await preview("another-file")).toEqual({
+		ok: false,
+		error: "not_permitted",
+	});
+	await settle(() =>
+		view.client
+			.getQueryCache()
+			.find({ queryKey: view.outputKey })!
+			.setState({
+				status: "error",
+				error: Object.assign(new Error("Denied"), { code: "FORBIDDEN" }),
+			}),
+	);
+	expect(view.host.querySelector("[data-office-frame]")).toBeNull();
+});
+
 it("opens a task draft for the bound Doc and closes it when editing access is lost", async () => {
 	const view = setup("readDocument", false, "document-v3");
 	await act(async () => {

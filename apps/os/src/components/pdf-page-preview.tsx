@@ -15,7 +15,15 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 const pdfAssets = `${import.meta.env.BASE_URL}pdfjs/`;
 const MAX_CANVAS_SIDE = 1800;
 
-export function PdfPagePreview({ url, page }: { url: string; page: number }) {
+export function PdfPagePreview({
+	url,
+	page,
+	onPageCount,
+}: {
+	url: string;
+	page: number;
+	onPageCount?: (count: number) => void;
+}) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const [status, setStatus] = useState<"loading" | "ready" | "failed">(
 		"loading",
@@ -53,6 +61,7 @@ export function PdfPagePreview({ url, page }: { url: string; page: number }) {
 				await render.promise;
 				if (disposed) return;
 				setStatus("ready");
+				onPageCount?.(document.numPages);
 
 				// Scans still show the page image even when there is no text to reflow.
 				const { items } = await pdfPage.getTextContent();
@@ -77,7 +86,7 @@ export function PdfPagePreview({ url, page }: { url: string; page: number }) {
 			render?.cancel();
 			void loading.destroy().catch(() => {});
 		};
-	}, [url, page]);
+	}, [url, page, onPageCount]);
 
 	return (
 		<div className="min-w-0 space-y-2" aria-busy={status === "loading"}>

@@ -2,17 +2,20 @@ import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-output
 import type { OsSlideSheetView } from "@tedix/api-contract/schemas/os-output-presentation";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 
-export async function exportAppRuntimeOutput(input: {
-	workspaceId: string;
-	outputId: string;
-	format: OsOutputExportFormat;
-	expectedRevision: number;
-	sheetId?: string;
-	revisionHeader?: boolean;
-	includeComments?: boolean;
-	downloadName?: string;
-	linkedSheetView?: OsSlideSheetView;
-}) {
+export async function exportAppRuntimeOutput(
+	input: {
+		workspaceId: string;
+		outputId: string;
+		format: OsOutputExportFormat;
+		expectedRevision: number;
+		sheetId?: string;
+		revisionHeader?: boolean;
+		includeComments?: boolean;
+		downloadName?: string;
+		linkedSheetView?: OsSlideSheetView;
+	},
+	previewPdf?: (href: string, filename: string) => Promise<void>,
+) {
 	const { osApi, OS_API_URL } = await import("./api");
 	const { workspaceId, downloadName: requestedName, ...request } = input;
 	const title = requestedName
@@ -53,8 +56,18 @@ export async function exportAppRuntimeOutput(input: {
 		throw new Error("The export download is unavailable.");
 	const filename =
 		downloadName ?? url.pathname.split("/").pop() ?? `export.${input.format}`;
+	const href = `${OS_API_URL}${url.pathname}${url.search}`;
+	if (previewPdf) {
+		await previewPdf(href, filename);
+		return {
+			filename,
+			revision: result.revision,
+			format: result.format,
+			previewed: true,
+		};
+	}
 	const download = document.createElement("a");
-	download.href = `${OS_API_URL}${url.pathname}${url.search}`;
+	download.href = href;
 	download.download = filename;
 	download.click();
 	return {

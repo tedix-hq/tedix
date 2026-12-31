@@ -449,7 +449,9 @@ export function buildDocToolbarCommands(
 	for (const [format, name, options] of exports)
 		button(
 			menu,
-			germanCopy(`Export as ${name}`, `Als ${name} exportieren`),
+			format === "pdf"
+				? germanCopy(`${name} preview`, `${name}-Vorschau`)
+				: germanCopy(`Export as ${name}`, `Als ${name} exportieren`),
 			undefined,
 			() => exportAs(format, name, options),
 		);

@@ -728,6 +728,15 @@ export async function mountDocClient(
 			if (!openPop) return;
 			closePop(openPop.pop, true);
 		} else if (mod && key === "s") void save();
+		else if (
+			!visitor &&
+			session.loaded &&
+			mod &&
+			key === "p" &&
+			!event.shiftKey &&
+			!event.altKey
+		)
+			void docExport.exportAs("pdf", "PDF");
 		else if (mod && key === "f" && !event.shiftKey && !event.altKey)
 			find.show(false);
 		else if (mod && event.shiftKey && key === "h") find.show(true);

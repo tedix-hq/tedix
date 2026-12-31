@@ -17,6 +17,8 @@ import {
 	type AppRuntimeFiles,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { z } from "zod";
 import {
 	OsDocumentAppearanceSchema,
@@ -37,6 +39,7 @@ import {
 import { cn } from "@/components/kumo/cn";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
+import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { PresentationPrint } from "@/components/presentation-print";
 import { SheetPrint, sheetPrintContent } from "@/components/sheet-print";
 import { AppRuntimeExportActions } from "@/components/app-runtime-export-actions";
@@ -82,6 +85,18 @@ import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation
 import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 
 import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "@/lib/doc-task-draft";
+
+const DocumentPdfPreview = lazy(() =>
+	import("./document-pdf-preview").then((module) => ({
+		default: module.DocumentPdfPreview,
+	})),
+);
+const docPdfRequest = z.object({
+	slot: z.string(),
+	format: z.literal("pdf"),
+	expectedRevision: z.number().int().positive(),
+	revisionHeader: z.boolean().optional(),
+});
 
 const docTaskDraftInput = z.union([
 	z.strictObject({ title: z.string().trim().min(1).max(500) }),
@@ -195,6 +210,11 @@ export function AppRuntimeSandbox({
 		outputId: string;
 		content: z.infer<typeof docPrintContent>;
 	}>();
+	const [pdfPreview, setPdfPreview] = useState<{
+		outputId: string;
+		file: File;
+	}>();
+	const pdfRequest = useRef<AbortController | undefined>(undefined);
 	const [printDeck, setPrintDeck] = useState<{
 		outputId: string;
 		deck: z.infer<typeof OsPresentationDeckSchema>;
@@ -215,12 +235,14 @@ export function AppRuntimeSandbox({
 	useEffect(() => {
 		setFileLayout(undefined);
 		setPrintContent(undefined);
+		setPdfPreview(undefined);
 		setPrintDeck(undefined);
 		setSheetPrint(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		setTaskDraft(undefined);
 		return () => {
+			pdfRequest.current?.abort();
 			filePick.current?.(null);
 			filePick.current = null;
 		};
@@ -313,6 +335,11 @@ export function AppRuntimeSandbox({
 		outputReads.some(
 			(read) => read.isError && isWorkspaceAccessDenied(read.error),
 		);
+	useEffect(() => {
+		if (!sourceDenied) return;
+		pdfRequest.current?.abort();
+		setPdfPreview(undefined);
+	}, [sourceDenied]);
 	const couldEdit = useRef(false);
 	useEffect(() => {
 		if (
@@ -571,6 +598,52 @@ export function AppRuntimeSandbox({
 					return { ok: true, value: null };
 				}
 				if (method === "doc.comments") return comments.onCall(args);
+				if (
+					method === "app.exportOutput" &&
+					portableDoc &&
+					isRecord(args) &&
+					args.format === "pdf"
+				) {
+					const parsed = docPdfRequest.safeParse(args);
+					if (!parsed.success) return { ok: false, error: "bad_arguments" };
+					const { slot, ...request } = parsed.data;
+					if (
+						!legacyResource ||
+						slot !== legacyResource.slot ||
+						boundContent?.kind !== "document" ||
+						attachedFile ||
+						sourceDenied ||
+						!appRuntimePermission({
+							role,
+							grants: context.grants,
+							slot,
+							operation: "outputs.read",
+						}).allowed
+					)
+						return { ok: false, error: "not_permitted" };
+					const outputId = legacyResource.providerResourceId;
+					pdfRequest.current?.abort();
+					const controller = new AbortController();
+					pdfRequest.current = controller;
+					const value = await exportAppRuntimeOutput(
+						{ ...request, workspaceId, outputId },
+						async (href, filename) => {
+							const response = await fetch(href, {
+								credentials: "include",
+								signal: controller.signal,
+							});
+							if (!response.ok)
+								throw new Error("The saved PDF could not be read.");
+							const blob = await response.blob();
+							controller.signal.throwIfAborted();
+							setPdfPreview({
+								outputId,
+								file: new File([blob], filename, { type: "application/pdf" }),
+							});
+						},
+					);
+					return { ok: true, value };
+				}
 				if (method === "doc.printContent") {
 					if (
 						!portableDoc ||
@@ -732,6 +805,17 @@ export function AppRuntimeSandbox({
 						outputId={printContent.outputId}
 						{...printContent.content}
 					/>
+				)}
+			{portableDoc &&
+				!sourceDenied &&
+				pdfPreview &&
+				pdfPreview.outputId === legacyResource?.providerResourceId && (
+					<Suspense fallback={null}>
+						<DocumentPdfPreview
+							file={pdfPreview.file}
+							onClose={() => setPdfPreview(undefined)}
+						/>
+					</Suspense>
 				)}
 			{/* The Doc, Sheet and Slides editors are not apps the agent fixes. */}
 			{!officeEditor && (
