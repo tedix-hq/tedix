@@ -89,8 +89,10 @@ function stagedReview(turns: readonly ChatTurn[]): StagedReview | null {
 		turn.approvals.filter((approval) => approval.staged),
 	);
 	if (!approvals.length) return null;
-	const last = turns.findLast((turn) =>
-		turn.approvals.some((approval) => approval.staged),
+	// Another edit of a waiting change brings the card down to that answer.
+	const last = turns.findLast(
+		(turn) =>
+			turn.restaged || turn.approvals.some((approval) => approval.staged),
 	);
 	return last ? { turnId: last.turnId, approvals } : null;
 }

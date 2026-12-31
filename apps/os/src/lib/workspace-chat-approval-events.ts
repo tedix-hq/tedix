@@ -149,6 +149,16 @@ export function applyApprovalTurnEvent(
 		case "approval.restaged":
 			turns = turns.map((turn) => ({
 				...turn,
+				...(turn.turnId === event.turnId
+					? {
+							restaged: true,
+							steps: turn.steps.map((step) =>
+								step.stepId === event.stepId
+									? { ...step, prepared: true }
+									: step,
+							),
+						}
+					: {}),
 				approvals: turn.approvals.map((approval) =>
 					approval.approvalId === event.approvalId
 						? {

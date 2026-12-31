@@ -42,6 +42,7 @@ export const DOC_SUGGEST_CSS = `
 .tiptap :is(table,tr,img,hr,div,details)[data-suggest]{outline:2px solid var(--who);outline-offset:2px}
 .tiptap :is(table,tr,img,hr,div,details)[data-suggest~=delete]{outline-style:dashed;opacity:.5}
 .doc-suggest-count{font-size:12px;font-weight:600}
+@media(max-width:${PHONE_WIDTH - 1}px){.doc-toolbar>.doc-suggest-count{order:-2}.doc-toolbar[data-suggested]>[aria-label^=Undo]{order:-1}}
 .doc-toolbar .doc-suggest-mode{display:inline-flex;gap:5px;font-size:12.5px;font-weight:550}
 .doc-suggestion{position:fixed;z-index:6;width:min(300px,calc(100vw - 16px));padding:10px;border:1px solid var(--edge);border-radius:10px;background:var(--card);box-shadow:0 6px 22px #0002;font-size:13px;line-height:1.45}
 .doc-suggestion header{display:flex;align-items:baseline;gap:6px;font-weight:600}.doc-suggestion header::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--who)}.doc-suggestion header small{margin-left:auto;font-weight:400;color:var(--mut);white-space:nowrap}
@@ -352,6 +353,9 @@ export function mountDocSuggestions({
 			seen = doc;
 			list = hasSuggestions(doc) ? suggestionsIn(doc) : [];
 			count.hidden = !list.length;
+			// On a phone the count and Undo then lead the toolbar. Undo stays there
+			// after the last decision, which is when it is wanted.
+			if (list.length) toolbar.dataset.suggested = "";
 			count.textContent = `${list.length} ${list.length === 1 ? "suggestion" : "suggestions"}`;
 			if (shown) {
 				const { by, at, from } = shown;

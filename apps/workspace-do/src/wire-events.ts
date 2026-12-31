@@ -284,6 +284,9 @@ export type WireEventBody =
 			/** More edits folded into a staged change: its card row updates in place. */
 			type: "approval.restaged";
 			approvalId: string;
+			/** Where the newest edit was made; absent on events saved before. */
+			turnId?: string;
+			stepId?: string;
 			title: string;
 			input?: unknown;
 			staged: StagedCard;

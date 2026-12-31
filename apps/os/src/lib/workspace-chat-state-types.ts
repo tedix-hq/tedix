@@ -42,6 +42,8 @@ import type { WorkRunChange } from "./workspace-chat-run-updates";
 import type { WorkspaceChatStagedCard } from "./workspace-chat-staged";
 
 export type ChatStep = {
+	/** It edited a change that still waits on the review card. */
+	prepared?: boolean;
 	stepId: string;
 	label: string;
 	kind: StepKind;
@@ -179,6 +181,8 @@ export type ChatTurnPart = {
 };
 
 export type ChatTurn = {
+	/** It edited a change from an earlier turn that still waits on the review card. */
+	restaged?: boolean;
 	retryOfTurnId?: string;
 	importedFrom?: ChatImportProvider;
 	/** Another agent, not a person, sent this imported prompt. */

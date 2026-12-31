@@ -4,7 +4,10 @@ import { OS_OUTPUT_COMMENTS_PER_THREAD_MAX } from "@tedix/api-contract/schemas/o
 import {
 	addOutputComment,
 	listOutputComments,
+	listOutputCommentThread,
+	type OutputCommentRow,
 } from "@tedix/db/queries/output-comments";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { fileMentionRequestId } from "../../jobs/tedi-context-wake";
 import { announceOutputComments } from "../../services/os-output-comments";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
@@ -75,28 +78,76 @@ export async function recordFileMentionOutcome(
 		return;
 	const output = await getOsOutput(db, scope);
 	if (!output) return;
+	await answer(context, output, thread, tedi, {
+		id,
+		body:
+			event.kind === "run.failed"
+				? failure(tedi, payload)
+				: String(payload?.content).trim().slice(0, COMMENT_MAX_CHARS),
+		createdAt: event.createdAt,
+	});
+}
+
+type Tedi = Parameters<typeof recordWorkMentionOutcome>[1];
+
+const failure = (
+	tedi: Pick<Tedi, "displayName" | "name">,
+	payload: Parameters<typeof mentionFailureExplanation>[0],
+) =>
+	`${(tedi.displayName || tedi.name).replace(/\s+/g, " ").trim()} couldn’t answer because ${mentionFailureExplanation(payload)}`;
+
+/** Writes in the thread as the tedi, and tells the people in it. */
+async function answer(
+	context: BaseContext,
+	output: OsOutputRow,
+	thread: OutputCommentRow[],
+	tedi: Pick<Tedi, "id">,
+	comment: { id: string; body: string; createdAt: string },
+) {
+	const db = queryDb(context);
 	const people = new Set(
 		thread.flatMap(({ authorType, authorId }) =>
 			authorType === "user" ? [authorId] : [],
 		),
 	);
-	const name = (tedi.displayName || tedi.name).replace(/\s+/g, " ").trim();
 	await addOutputComment(
 		db,
 		{
-			...scope,
-			id,
-			threadId: asked.threadId,
+			...comment,
+			organizationId: output.organizationId,
+			outputId: output.id,
+			threadId: thread[0]!.threadId,
 			authorType: "tedi",
 			authorId: tedi.id,
-			body:
-				event.kind === "run.failed"
-					? `${name} couldn’t answer because ${mentionFailureExplanation(payload)}`
-					: String(payload?.content).trim().slice(0, COMMENT_MAX_CHARS),
-			createdAt: event.createdAt,
 			anchor: null,
 		},
 		[...people].map((userId) => ({ userId, mentioned: false })),
 	);
 	announceOutputComments(db, output, context.waitUntil);
+}
+
+/** The tedi was never reached, so no run will report why there is no answer. */
+export async function recordFileMentionNotSent(
+	context: BaseContext,
+	output: OsOutputRow,
+	comment: { id: string; threadId: string },
+	tedi: Pick<Tedi, "id" | "displayName" | "name">,
+) {
+	const scope = { organizationId: output.organizationId, outputId: output.id };
+	const thread = await listOutputCommentThread(queryDb(context), {
+		...scope,
+		threadId: comment.threadId,
+	});
+	// The question was deleted meanwhile.
+	if (!thread.some(({ id }) => id === comment.id)) return;
+	await answer(context, output, thread, tedi, {
+		// Its own place: should the run start after all, its answer still fits.
+		id: await keyedCommentId(
+			scope.organizationId,
+			scope.outputId,
+			`file-mention-not-sent:${comment.id}:${tedi.id}`,
+		),
+		body: failure(tedi, { reason: "dispatch_failed" }),
+		createdAt: new Date().toISOString(),
+	});
 }

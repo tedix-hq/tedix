@@ -231,7 +231,9 @@ export function Activity({
 	// A staged change is on the review card; nothing was changed yet.
 	const waiting = (step: ChatStep) => {
 		const request = approvalByStep.get(step.stepId);
-		return Boolean(request?.staged) && request?.decision === null;
+		return (
+			step.prepared || (Boolean(request?.staged) && request?.decision === null)
+		);
 	};
 	if (
 		hideFinished &&

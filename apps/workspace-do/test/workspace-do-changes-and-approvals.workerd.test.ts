@@ -854,6 +854,7 @@ test("staged Doc edits stand in the Doc as suggestions and apply together", asyn
 	expectMatch(before, {
 		type: "approval.restaged",
 		approvalId: card!.approvalId,
+		stepId: expect.any(String),
 	});
 	const suggested = await current();
 	expect(await readAsOther()).not.toContain("Second staged line");

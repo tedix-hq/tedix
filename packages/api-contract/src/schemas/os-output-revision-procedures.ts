@@ -62,7 +62,13 @@ export const outputHistoryResult = z.strictObject({
 				})
 				.optional()
 				.describe(
-					"Present when a signed-in person saved this version and is still known: their name, or their email when they have set no name, and whether they are the caller. Absent for versions an agent or an automation saved.",
+					"Present when a person, a tedi or an identified agent saved this version and is still known: their name, or the email of a person who has set no name, and whether they are the caller. Absent for versions an automation saved.",
+				),
+			throughAgent: z
+				.literal(true)
+				.optional()
+				.describe(
+					"The workspace agent wrote this version in a chat, for the person named as its author.",
 				),
 		}),
 	),

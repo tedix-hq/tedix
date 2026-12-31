@@ -951,7 +951,7 @@ export function suggestBetween(
 	let left = 0;
 	// These steps go from the end to the start, so what became a suggestion
 	// never moves the place of the next one.
-	for (const step of editsBetween(before, after)) {
+	for (const step of editsBetween(before, after, true)) {
 		try {
 			const edit = suggestEdit(state, state.tr.step(step), person);
 			if (edit) state = state.apply(edit);

@@ -40,6 +40,7 @@ interface VersionRow {
 	createdById: string;
 	createdByKind: "user" | "tedi" | "external_agent" | "service";
 	author?: { name: string; self: boolean };
+	throughAgent?: true;
 	savedBy?: { name: string | null; email: string };
 }
 
@@ -47,7 +48,10 @@ interface VersionRow {
 export function versionSavedBy(version: VersionRow): string {
 	if (version.savedBy)
 		return `${version.savedBy.name ?? version.savedBy.email} (share link)`;
-	if (version.author) return version.author.self ? "You" : version.author.name;
+	const { author, throughAgent } = version;
+	if (throughAgent)
+		return `${author?.self === false ? author.name : author ? "You" : "A person"}, through the workspace agent`;
+	if (author) return author.self ? "You" : author.name;
 	if (version.createdByKind === "user") return "A person";
 	if (version.createdByKind === "service") return "An automation";
 	return "An agent";
@@ -56,7 +60,7 @@ export function versionSavedBy(version: VersionRow): string {
 function saverKey(version: VersionRow) {
 	if (version.savedBy) return `share:${version.savedBy.email}`;
 	if (version.createdByKind === "user" && version.createdById)
-		return `user:${version.createdById}`;
+		return `user:${version.createdById}:${version.throughAgent ? "agent" : ""}`;
 	return null;
 }
 

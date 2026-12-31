@@ -1,6 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type KeyboardEvent,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
@@ -115,6 +122,8 @@ export function CommentComposer({
 	const [dismissed, setDismissed] = useState(false);
 	const [index, setIndex] = useState(0);
 	const textarea = useRef<HTMLTextAreaElement>(null);
+	/** Where writing goes on after a name was picked. */
+	const picked = useRef<number | null>(null);
 	const listId = useId();
 	const tedis = usePickableTedis();
 	const found = caret === null ? null : workspaceChatCommand(body, caret);
@@ -150,13 +159,16 @@ export function CommentComposer({
 		setCaret(next.caret);
 		setDismissed(true);
 		setIndex(0);
-		const field = textarea.current;
-		if (field)
-			requestAnimationFrame(() => {
-				field.focus();
-				field.setSelectionRange(next.caret, next.caret);
-			});
+		picked.current = next.caret;
 	};
+	// At once: a letter typed before the caret is back would land at the end.
+	useLayoutEffect(() => {
+		const at = picked.current;
+		if (at === null) return;
+		picked.current = null;
+		textarea.current?.focus();
+		textarea.current?.setSelectionRange(at, at);
+	});
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (event.nativeEvent.isComposing) return;
 		if (!open) {

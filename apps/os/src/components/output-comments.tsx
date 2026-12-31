@@ -299,11 +299,11 @@ export function useOutputComments({
 }
 
 type PanelProps = NonNullable<ReturnType<typeof useOutputComments>["panel"]>;
-type TediMentionWarnings = NonNullable<
-	Awaited<
-		ReturnType<typeof osApi.osWorkspaces.outputs.addComment>
-	>["tedisCannotOpen"]
+type PostResult = Awaited<
+	ReturnType<typeof osApi.osWorkspaces.outputs.addComment>
 >;
+type TediMentionWarnings = NonNullable<PostResult["tedisCannotOpen"]>;
+type TedisAsked = NonNullable<PostResult["tedisAsked"]>;
 
 /** Beside the file on a wide screen, below it on a phone. */
 export function OutputCommentsPanel(props: PanelProps) {
@@ -312,6 +312,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 	const [mentionWarnings, setMentionWarnings] = useState<
 		Record<string, TediMentionWarnings>
 	>({});
+	const [tedisAsked, setTedisAsked] = useState<Record<string, TedisAsked>>({});
 	const people = useChatMentionPeople(props.canComment);
 	const accessOptions = osQuery.osWorkspaces.outputs.listComments.queryOptions({
 		input: { outputId, mentionUserIds: people.map(({ id }) => id).sort() },
@@ -345,13 +346,20 @@ export function OutputCommentsPanel(props: PanelProps) {
 		{ text, pickedMentions }: PostedComment,
 		about: { threadId: string } | Pick<Writing, "passage" | "cells" | "slide">,
 	) => {
-		const { threadId, commentId, cannotOpen, canShareFile, tedisCannotOpen } =
-			await osApi.osWorkspaces.outputs.addComment({
-				outputId: props.outputId,
-				...about,
-				body: text,
-				...(pickedMentions.length ? { pickedMentions } : {}),
-			});
+		const {
+			threadId,
+			commentId,
+			cannotOpen,
+			canShareFile,
+			tedisAsked: asked,
+			tedisCannotOpen,
+		} = await osApi.osWorkspaces.outputs.addComment({
+			outputId: props.outputId,
+			...about,
+			body: text,
+			...(pickedMentions.length ? { pickedMentions } : {}),
+		});
+		if (asked) setTedisAsked((current) => ({ ...current, [commentId]: asked }));
 		if (tedisCannotOpen?.length)
 			setMentionWarnings((current) => ({
 				...current,
@@ -496,6 +504,7 @@ export function OutputCommentsPanel(props: PanelProps) {
 								active={thread.id === props.active}
 								panel={props}
 								mentionWarnings={mentionWarnings}
+								tedisAsked={tedisAsked}
 								mentionPeople={mentionPeople}
 								reply={(comment) => add(comment, { threadId: thread.id })}
 							/>
@@ -566,6 +575,7 @@ function Thread({
 	active,
 	panel,
 	mentionWarnings,
+	tedisAsked,
 	mentionPeople,
 	reply,
 }: {
@@ -576,6 +586,7 @@ function Thread({
 	active: boolean;
 	panel: PanelProps;
 	mentionWarnings: Record<string, TediMentionWarnings>;
+	tedisAsked: Record<string, TedisAsked>;
 	mentionPeople: NonNullable<
 		React.ComponentProps<typeof CommentComposer>["mentionPeople"]
 	>;
@@ -629,6 +640,12 @@ function Thread({
 					comment={comment}
 					outputId={panel.outputId}
 					mentionWarnings={mentionWarnings[comment.id]}
+					waitingFor={tedisAsked[comment.id]?.filter(
+						({ tediId }) =>
+							!thread.comments
+								.slice(index + 1)
+								.some(({ authorId }) => authorId === tediId),
+					)}
 					canDelete={
 						panel.canComment && !!comment.own && (index > 0 || onlyMine)
 					}
@@ -738,12 +755,15 @@ function Comment({
 	comment,
 	outputId,
 	mentionWarnings,
+	waitingFor,
 	canDelete,
 	refresh,
 }: {
 	comment: OsOutputComment;
 	outputId: string;
 	mentionWarnings?: TediMentionWarnings;
+	/** Tedis this comment asked that have not answered yet. */
+	waitingFor?: TedisAsked;
 	canDelete: boolean;
 	refresh: () => Promise<unknown>;
 }) {
@@ -788,6 +808,19 @@ function Comment({
 				<Text as="p" className="m-0 whitespace-pre-wrap wrap-anywhere">
 					{sanitizeUntrustedText(comment.body)}
 				</Text>
+				{waitingFor?.map(({ tediId, name }) => (
+					<Text
+						as="p"
+						key={tediId}
+						role="caption"
+						tone="secondary"
+						className="m-0"
+						aria-live="polite"
+					>
+						{sanitizeUntrustedText(name)} was asked. Its answer will appear
+						here.
+					</Text>
+				))}
 				{mentionWarnings?.map((warning) => (
 					<TediMentionWarning key={warning.tediId} warning={warning} />
 				))}

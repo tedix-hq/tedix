@@ -4,7 +4,7 @@ import {
 	workspaceRoomName,
 } from "@tedix/api-contract/utils/workspace-room";
 import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { trackCoreStoreWork, withCoreStore } from "@tedix/db/core-store/scope";
 import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
 	kernelConversationGrants,
@@ -1922,6 +1922,7 @@ describe("outputs", () => {
 		const asked = await ask("@Nova how many steps?");
 		const failed = await ask("@Nova and how tall?");
 		expect(asked.tedisCannotOpen).toBeUndefined();
+		expect(asked.tedisAsked).toEqual([{ tediId, name: "Nova" }]);
 		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
 		const requests = await Promise.all(
 			fetch.mock.calls.map(([request]) => (request as Request).json()),
@@ -1955,6 +1956,30 @@ describe("outputs", () => {
 				.find((thread) => thread.id === id)!
 				.comments.map(({ authorType, body }) => [authorType, body]);
 		expect(bodies(plain.threadId)).toEqual([["user", "How many steps?"]]);
+
+		// The tedi was never reached: no run reports it, so the thread does.
+		fetch.mockResolvedValueOnce(new Response("no", { status: 503 }));
+		const unsent = await workspaceClient({
+			context: { ...context, waitUntil: trackCoreStoreWork },
+		}).outputs.addComment({
+			outputId,
+			passage: "41 steps",
+			body: "@Nova are you there?",
+		});
+		await vi.waitFor(async () => {
+			const { threads } = await c.org1.outputs.listComments({ outputId });
+			expect(
+				threads
+					.find(({ id }) => id === unsent.threadId)!
+					.comments.map(({ authorType, body }) => [authorType, body]),
+			).toEqual([
+				["user", "@Nova are you there?"],
+				[
+					"tedi",
+					"Nova couldn’t answer because its run couldn’t start. Mention the tedi again to retry.",
+				],
+			]);
+		});
 		expect(bodies(blocked.threadId)).toEqual([
 			["user", "@Nova can you read this?"],
 		]);
@@ -1975,7 +2000,7 @@ describe("outputs", () => {
 				{ organizationId: "org-1", userId: "user-1" },
 				10,
 			),
-		).toMatchObject([{ outputId }, { outputId }]);
+		).toMatchObject([{ outputId }, { outputId }, { outputId }]);
 	});
 
 	it("reopens an imported Word review on its original occurrence without impersonation or notices", async () => {
@@ -4270,6 +4295,13 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			revision: { createdByKind: "user", byAgent: true },
 			patch: text("s1", "b", "Second"),
 		});
+		// Version history says so too, so nobody takes it for the person's own.
+		const { revisions } = await c.org1.outputs.history({ outputId: output.id });
+		expect(revisions.map(({ throughAgent }) => throughAgent)).toEqual([
+			true,
+			undefined,
+			undefined,
+		]);
 	});
 
 	it("keeps two people's changes to different words of one paragraph and refuses the same word", async () => {

@@ -351,6 +351,8 @@ export function createWorkspaceStagedCalls(host: Host) {
 			host.events.append(turn.conversationId, {
 				type: "approval.restaged",
 				approvalId: existing.approval_id,
+				turnId: turn.turnId,
+				stepId: call.stepId,
 				title,
 				input,
 				staged: card,

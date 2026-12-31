@@ -264,7 +264,8 @@ export function StagedChangesCard({
 							{waiting && approval.staged?.suggested ? (
 								<Text role="caption" tone="secondary">
 									Shown in the document as suggestions. You can also accept or
-									refuse them there, one by one.
+									refuse them there, one by one. The buttons here settle those
+									still open, or close this card once none are.
 								</Text>
 							) : null}
 							{waiting ? <StagedDetail approval={approval} /> : null}

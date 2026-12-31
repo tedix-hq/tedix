@@ -1305,7 +1305,14 @@ describe("WorkspaceChat", () => {
 			button.textContent?.startsWith("Catch up"),
 		)!;
 		await act(async () => brief.click());
-		const work = document.querySelector('[aria-label="Tasks from this chat"]')!;
+		// The panel loads on demand, which takes longer on a busy machine.
+		const work = await vi.waitFor(() => {
+			const panel = document.querySelector(
+				'[aria-label="Tasks from this chat"]',
+			);
+			if (!panel) throw new Error("The panel is still loading");
+			return panel;
+		});
 		const recent = document.querySelector('[aria-label="Recently updated"]')!;
 		expect(work.querySelectorAll('[aria-label="Linked task"]')).toHaveLength(2);
 		expect(

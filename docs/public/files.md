@@ -254,6 +254,10 @@ their [Inbox](./notifications.md). They must be able to open the workspace; if
 they cannot, and the file is not shared with them to comment or edit, Tedix
 tells you so.
 
+A tedi you name answers under your comment. Until then the comment says it was
+asked, and if its run could not start, the answer says so. To have a change
+suggested in the text of a document, ask in the workspace's chat instead.
+
 Commented text is marked, a commented cell has a corner, and a slide has a
 pin. Select **Comments** in the toolbar to read the comments beside the file.
 On a phone they open below it. You can answer a comment, and everyone who
@@ -408,9 +412,11 @@ readable.
 
 To see them, open the file and choose **Version history** from the file's
 menu. The list shows each version with its time, and marks the current one
-with a **Current** badge. Select a version to see **Changes from the current
-version**, which lists the changed parts. In a document, the unchanged text in
-between is folded away; select it to read it.
+with a **Current** badge. Each version also names who made it. Work you asked
+the workspace agent for reads **You, through the workspace agent**. Select a
+version to see **Changes from the current version**, which lists the changed
+parts. In a document, the unchanged text in between is folded away; select it
+to read it.
 
 To go back to an earlier version, choose **Restore this version** and
 confirm. Restoring does not delete anything. The old content is saved as a

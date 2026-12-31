@@ -84,8 +84,7 @@ async function until(ready: () => boolean) {
 	for (let turn = 0; turn < 200 && !ready(); turn++) await settle();
 }
 
-async function setup(body = content) {
-	let listedVersions = versions;
+async function setup(body = content, listedVersions = versions) {
 	api.history.mockImplementation(async (input: { revision?: number }) =>
 		input.revision
 			? {
@@ -339,3 +338,18 @@ it.each([
 		});
 	},
 );
+
+it("keeps what the workspace agent wrote apart from the person's own versions", async () => {
+	const saved = [3, 2, 1].map((revision) => ({
+		...version(revision),
+		createdAt: `2026-11-17T01:0${revision}:00.000Z`,
+		author: { name: "Ana", self: true },
+		...(revision === 2 ? { throughAgent: true } : {}),
+	}));
+	await setup(content, saved);
+	expect(
+		[...document.querySelectorAll("[data-version]")].map((row) =>
+			/You[^·]*/.exec(row.textContent ?? "")?.[0].trim(),
+		),
+	).toEqual(["You", "You, through the workspace agent", "You"]);
+});

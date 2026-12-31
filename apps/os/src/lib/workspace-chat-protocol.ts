@@ -547,6 +547,8 @@ export type WorkspaceChatLedgerEvent =
 			/** More edits folded into a staged change; its row updates in place. */
 			type: "approval.restaged";
 			approvalId: string;
+			turnId?: string;
+			stepId?: string;
 			title: string;
 			input?: unknown;
 			staged: WorkspaceChatStagedCard;

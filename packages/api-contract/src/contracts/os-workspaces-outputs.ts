@@ -742,6 +742,10 @@ export const outputsContract = oc.router({
 				cannotOpen: z.array(z.string()).optional(),
 				/** Whether the writer can invite a person to this file. */
 				canShareFile: z.boolean().optional(),
+				/** Mentioned tedis that were asked; each answers in this thread. */
+				tedisAsked: z
+					.array(z.object({ tediId: z.string(), name: z.string() }))
+					.optional(),
 				/** Mentioned tedis that were not started because they cannot read the file. */
 				tedisCannotOpen: z
 					.array(

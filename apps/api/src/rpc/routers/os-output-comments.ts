@@ -63,6 +63,7 @@ import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-col
 import { requireAudience, requireResource } from "./share-link-guards";
 import { suggesterOf } from "../../services/suggested-changes";
 import { verifiedWorkItemCommentAuthor } from "./work-items-principal";
+import { recordFileMentionNotSent } from "./os-output-mention-reply";
 import { mentionedTedisIn } from "./work-items/comment-helpers";
 import type { z } from "zod";
 import { requireSharedOutput } from "./workspace-guards";
@@ -498,12 +499,14 @@ async function canAddTediToWorkspace(
 	}
 }
 
-/** Best effort: the comment is saved either way. `recordFileMentionOutcome` posts the answer. */
+type MentionedTedi = Awaited<ReturnType<typeof mentionedTedisIn>>[number];
+
+/** The comment is saved either way. `recordFileMentionOutcome` posts the answer. */
 function wakeTedi(
 	context: BaseContext,
 	output: OsOutputRow,
 	comment: { id: string; threadId: string; body: string; about: string },
-	tedi: { id: string; slug: string },
+	tedi: MentionedTedi,
 ) {
 	const service = context.env.TEDI_SERVICE;
 	if (!service) return;
@@ -530,11 +533,18 @@ function wakeTedi(
 			)}`,
 		}),
 		send: (request) => service.fetch(request),
-	}).catch((error) => {
+	}).catch(async (error) => {
 		console.warn("output comment mention wake failed", {
 			outputId: output.id,
 			error: error instanceof Error ? error.name : "unknown",
 		});
+		await recordFileMentionNotSent(context, output, comment, tedi).catch(
+			(error) =>
+				console.error("output comment mention failure not posted", {
+					outputId: output.id,
+					error: error instanceof Error ? error.name : "unknown",
+				}),
+		);
 	});
 	context.waitUntil?.(wake);
 }
@@ -668,18 +678,28 @@ export const outputsAddComment = authorOs.outputs.addComment.handler(
 					.filter(Boolean)
 					.join(": ")
 			: "";
-		for (const { tedi, access } of tediAccess)
-			if (access === "readable")
-				wakeTedi(
-					context,
-					output,
-					{ id, threadId, body: input.body, about: quoted },
-					tedi,
-				);
+		const asked = tediAccess.flatMap(({ tedi, access }) =>
+			access === "readable" ? [tedi] : [],
+		);
+		for (const tedi of asked)
+			wakeTedi(
+				context,
+				output,
+				{ id, threadId, body: input.body, about: quoted },
+				tedi,
+			);
 		return {
 			threadId,
 			commentId: id,
 			...(cannotOpen.length ? { cannotOpen, canShareFile } : {}),
+			...(asked.length && context.env.TEDI_SERVICE
+				? {
+						tedisAsked: asked.map((tedi) => ({
+							tediId: tedi.id,
+							name: tedi.displayName || tedi.name,
+						})),
+					}
+				: {}),
 			...(tedisCannotOpen.length ? { tedisCannotOpen } : {}),
 		};
 	},

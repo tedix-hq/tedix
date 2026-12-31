@@ -1,3 +1,4 @@
+import { authorNames } from "../../services/author-names";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OsOutputSchema } from "@tedix/api-contract/schemas/os-output-content";
@@ -256,10 +257,28 @@ export const outputsHistory = readOs.outputs.history.handler(
 				)
 			).map((person) => [person.userId, person.name?.trim() || person.email]),
 		);
+		const agents = await authorNames(
+			context,
+			output.organizationId,
+			rows.flatMap(({ createdByKind, createdById }) =>
+				createdByKind === "tedi" || createdByKind === "external_agent"
+					? [{ authorType: createdByKind, authorId: createdById }]
+					: [],
+			),
+		);
 		const callerId =
 			context.authType === "user" ? context.user?.sub : undefined;
+		const byAgent = new Set(
+			rows.flatMap((row) =>
+				row.createdByKind === "user" && row.agentTurnId ? [row.id] : [],
+			),
+		);
 		const named = <
-			Revision extends { createdByKind: string; createdById: string },
+			Revision extends {
+				id: string;
+				createdByKind: string;
+				createdById: string;
+			},
 		>(
 			revision: Revision,
 		) => {
@@ -272,13 +291,14 @@ export const outputsHistory = readOs.outputs.history.handler(
 			const name =
 				revision.createdByKind === "user"
 					? authors.get(revision.createdById)
-					: undefined;
-			return name
-				? {
-						...revision,
-						author: { name, self: revision.createdById === callerId },
-					}
-				: revision;
+					: agents.get(revision.createdById);
+			return {
+				...revision,
+				...(name
+					? { author: { name, self: revision.createdById === callerId } }
+					: {}),
+				...(byAgent.has(revision.id) ? { throughAgent: true as const } : {}),
+			};
 		};
 		return {
 			revisions: exact

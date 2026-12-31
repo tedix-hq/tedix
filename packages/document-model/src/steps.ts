@@ -354,12 +354,20 @@ export function stepsBetween(before: DocNode, after: DocNode): Step[] {
 	return editsBetween(before, after);
 }
 
-/** The same, from the end of the document to its start. */
-export function editsBetween(before: DocNode, after: DocNode): Step[] {
+/**
+ * The same, from the end of the document to its start. With `readable`, words
+ * that become others are replaced whole, and those next to each other together,
+ * as a person reads the change.
+ */
+export function editsBetween(
+	before: DocNode,
+	after: DocNode,
+	readable = false,
+): Step[] {
 	const tr = new Transform(before);
 	try {
-		if (before.inlineContent) changeText(tr, before, after, 0);
-		else changeChildren(tr, before, after, 0);
+		if (before.inlineContent) changeText(tr, before, after, 0, readable);
+		else changeChildren(tr, before, after, 0, readable);
 		if (tr.doc.eq(after)) return tr.steps;
 	} catch {
 		// A change these small steps cannot express: replace the content.
@@ -377,6 +385,7 @@ function changeChildren(
 	before: DocNode,
 	after: DocNode,
 	start: number,
+	readable: boolean,
 ): void {
 	const origins = pairChildren(before, after);
 	const starts: number[] = [];
@@ -401,20 +410,26 @@ function changeChildren(
 		const pos = starts[origin]!;
 		end = pos;
 		last = origin - 1;
-		if (!node.eq(next)) changeNode(tr, node, next, pos);
+		if (!node.eq(next)) changeNode(tr, node, next, pos, readable);
 	}
 	removeAfter(-1);
 }
 
-function changeNode(tr: Transform, node: DocNode, next: DocNode, pos: number) {
+function changeNode(
+	tr: Transform,
+	node: DocNode,
+	next: DocNode,
+	pos: number,
+	readable: boolean,
+) {
 	const alike =
 		node.type === next.type || (node.isTextblock && next.isTextblock);
 	if (!alike || node.isLeaf) {
 		tr.replaceWith(pos, pos + node.nodeSize, next);
 		return;
 	}
-	if (node.isTextblock) changeText(tr, node, next, pos + 1);
-	else changeChildren(tr, node, next, pos + 1);
+	if (node.isTextblock) changeText(tr, node, next, pos + 1, readable);
+	else changeChildren(tr, node, next, pos + 1, readable);
 	if (node.sameMarkup(next)) return;
 	const { suggest } = next.attrs;
 	// Deciding on a suggestion leaves the line itself alone.
@@ -482,7 +497,13 @@ function difference(before: Fragment, after: Fragment) {
 	return { start, a: ends.a + overlap, b: ends.b + overlap };
 }
 
-function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
+function changeText(
+	tr: Transform,
+	node: DocNode,
+	next: DocNode,
+	at: number,
+	readable: boolean,
+) {
 	const replace = (from: number, to: number, start: number, end: number) => {
 		// Only the letters that differ: text added to a word is an addition, so
 		// a caret at the end of that word stays there.
@@ -491,6 +512,14 @@ function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
 			next.content.cut(start, end),
 		);
 		if (!found) return;
+		if (readable && found.start !== found.a && found.start !== found.b) {
+			tr.replace(
+				at + from,
+				at + to,
+				new Slice(next.content.cut(start, end), 0, 0),
+			);
+			return;
+		}
 		tr.replace(
 			at + from + found.start,
 			at + from + found.a,
@@ -519,9 +548,22 @@ function changeText(tr: Transform, node: DocNode, next: DocNode, at: number) {
 				place(a, end, node.content.size),
 				place(b, from, next.content.size),
 				place(b, from + items.length, next.content.size),
-			] as const;
+			] as [from: number, to: number, start: number, end: number];
 		});
-		for (const edit of edits.reverse()) replace(...edit);
+		const joined: typeof edits = [];
+		for (const edit of edits) {
+			const last = joined.at(-1);
+			// Changed words with only a space between them read as one phrase.
+			if (
+				readable &&
+				last &&
+				/^\s+$/.test(node.textBetween(last[1], edit[0], "", "\ufffc"))
+			) {
+				last[1] = edit[1];
+				last[3] = edit[3];
+			} else joined.push(edit);
+		}
+		for (const edit of joined.reverse()) replace(...edit);
 	}
 	changeSuggestions(tr, next, at);
 }

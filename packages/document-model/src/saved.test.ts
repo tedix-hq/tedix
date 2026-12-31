@@ -7,6 +7,7 @@ import {
 	withTextSuggested,
 	withThoseDecided,
 } from "./saved";
+import { suggestionsIn } from "./suggestions";
 
 type SavedDocument = Extract<OsOutputContent, { kind: "document" }>;
 const file = (markdown: string) =>
@@ -65,6 +66,17 @@ describe("a text an agent wants, as suggestions in the saved document", () => {
 			text(file(wanted.replace("The end.", "The very end."))),
 		);
 		expect(withThoseDecided(accepted, AGENT.by, true)).toBeNull();
+	});
+
+	it("replaces whole phrases, and only adds to a word that stays", () => {
+		const before = file("The team has twelve people for five years.");
+		const wanted = file("The team of us moved for five years, or more.");
+		const { suggested } = withTextSuggested(before, wanted, AGENT)!;
+		const parts = suggestionsIn(documentSchema().nodeFromJSON(suggested));
+		expect(parts.map(({ removed, added }) => [removed, added])).toEqual([
+			["has twelve people", "of us moved"],
+			["", ", or more"],
+		]);
 	});
 
 	it("says when suggestions cannot hold the change", () => {
