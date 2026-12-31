@@ -1,4 +1,5 @@
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
+import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import {
 	isFormulaCell,
@@ -31,6 +32,17 @@ export function sharedSheetContent(workbook: OsWorkbook) {
 			frozenColumns: sheet.frozenColumns,
 			hiddenRows: [...rows],
 			hiddenColumns: sheet.hiddenColumns,
+			// A chart can also carry labels saved before its source was hidden.
+			charts: sheet.charts?.filter(({ range }) => {
+				const source = parseWorkbookRange(range);
+				if (!source) return false;
+				for (const row of rows)
+					if (row >= source.rowStart && row <= source.rowEnd) return false;
+				for (const column of columns)
+					if (column >= source.columnStart && column <= source.columnEnd)
+						return false;
+				return true;
+			}),
 			columns: sheet.columns.map((column, index) =>
 				columns.has(index)
 					? { id: `hidden-${index}`, label: "Hidden", width: 120 }

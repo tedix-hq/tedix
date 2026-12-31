@@ -8,6 +8,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
+import {
+	chartData,
+	chartSvg,
+} from "@tedix/api-contract/utils/os-workbook-charts";
 import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
 import { frozenCellStyle } from "@/lib/workbook-rows-columns";
@@ -194,8 +198,17 @@ export function WorkbookView({
 					: null,
 		);
 
+	const charts = useMemo(
+		() =>
+			activeSheet.charts?.map((chart) => ({
+				chart,
+				svg: chartSvg(chart, chartData(activeSheet, chart)),
+			})),
+		[activeSheet],
+	);
+
 	return (
-		<div className="grid gap-2">
+		<div className="grid min-w-0 gap-2">
 			<div className="sheet-read-desk">
 				<div className="sheet-page sheet-read-page" data-sheet-view="">
 					{filterable && !empty ? (
@@ -522,6 +535,25 @@ export function WorkbookView({
 						</div>
 					) : null}
 				</div>
+				{charts?.length ? (
+					<div className="mt-3 flex flex-wrap gap-3">
+						{charts.map(({ chart, svg }) => (
+							<figure
+								key={chart.id}
+								className="m-0 min-w-0 max-w-full rounded-lg border border-kumo-line bg-kumo-base p-3"
+								style={{ width: chart.width }}
+							>
+								<figcaption className="mb-2 wrap-anywhere type-tedix-label">
+									{chart.title || chart.range}
+								</figcaption>
+								<div
+									className="[&>svg]:block [&>svg]:w-full"
+									dangerouslySetInnerHTML={{ __html: svg }}
+								/>
+							</figure>
+						))}
+					</div>
+				) : null}
 			</div>
 		</div>
 	);

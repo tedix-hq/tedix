@@ -1,3 +1,4 @@
+import { OsWorkbookChartSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
@@ -52,4 +53,47 @@ it("opens a search hit on a different tab at the matched cell", () => {
 	expect(html).toMatch(
 		/<td\b[^>]*aria-current="true"[^>]*>Amber whirlpool<\/td>/,
 	);
+});
+
+it("renders saved chart labels and calculated values for the selected sheet", () => {
+	const content = {
+		kind: "sheet" as const,
+		columns: ["Region", "Revenue"],
+		rows: [
+			["North", 150],
+			["South", 100],
+			["Total", 0],
+		],
+	};
+	const workbook = workbookFromProjection(content);
+	const sheet = workbook.sheets[0]!;
+	sheet.rows[2]![1] = { input: "=SUM(B1:B2)", value: 0 };
+	const chart = OsWorkbookChartSchema.parse({
+		id: "revenue",
+		title: "Revenue <by region>",
+		type: "column",
+		range: "A1:B3",
+		showValues: true,
+	});
+	sheet.charts = [chart];
+	workbook.sheets.push({
+		...sheet,
+		id: "other",
+		name: "Other",
+		charts: [{ ...chart, title: "Other sheet chart" }],
+	});
+	const html = renderToStaticMarkup(
+		<WorkbookView content={{ ...content, workbook }} />,
+	);
+	const svg = html.match(/<svg[^>]+role="img"[^>]+>.*?<\/svg>/)?.[0];
+	expect(svg).toContain('aria-label="Revenue &lt;by region&gt;"');
+	for (const [label, value] of [
+		["North", 150],
+		["South", 100],
+		["Total", 250],
+	]) {
+		expect(svg).toContain(`>${label}</tspan>`);
+		expect(svg).toMatch(new RegExp(`<text[^>]*>${value}</text>`));
+	}
+	expect(html).not.toContain("Other sheet chart");
 });

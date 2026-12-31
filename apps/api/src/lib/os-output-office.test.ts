@@ -571,9 +571,21 @@ describe("xlsx export", () => {
 		});
 		const calculated = evaluateWorkbook(copy.workbook);
 		expect(calculated.sheets[0]?.rows[0]?.[0]?.value).toBe(30);
+		const chart = (id: string, range: string) =>
+			OsWorkbookChartSchema.parse({ id, title: id, range, type: "column" });
+		calculated.sheets[0]!.charts = [
+			chart("Visible total", "A1"),
+			chart("Private column chart", "A1:C1"),
+			chart("Private row chart", "A1:A4"),
+			chart("Closed rows chart", "C2:C3"),
+		];
+		calculated.sheets[1]!.charts = [chart("Private sheet chart", "A1")];
 		const visibleCopy = projectWorkbook(calculated);
 		const reader = sharedSheetContent(calculated);
 		expect(JSON.stringify(reader)).not.toMatch(/Private|Closed|SUM/);
+		expect(reader.workbook.sheets[0]?.charts?.map(({ id }) => id)).toEqual([
+			"Visible total",
+		]);
 		expect(reader.workbook.sheets[0]?.rows[0]?.[0]?.value).toBe(30);
 		const linked = structuredClone(calculated);
 		const url = "https://example.com/";

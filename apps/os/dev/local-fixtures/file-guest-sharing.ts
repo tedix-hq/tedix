@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-share-links";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
+import { sharedSheetContent } from "../../../api/src/lib/os-share-sheet";
 import { RpcError } from "./core";
 import { latestRevision, localEditorDefinition } from "./lookups";
 import {
@@ -141,6 +142,7 @@ function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
 			? revisions.find((row) => row.id === link.pinnedRevisionId)
 			: latestRevision(revisions);
 	if (!revision) return null;
+	const content = revision.content;
 	return {
 		organization,
 		access: link.access,
@@ -167,7 +169,10 @@ function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
 			revision: {
 				id: revision.id,
 				revision: revision.revision,
-				content: revision.content,
+				content:
+					content.kind === "sheet"
+						? { ...content, ...sharedSheetContent(content.workbook) }
+						: content,
 			},
 		},
 	};

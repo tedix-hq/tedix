@@ -335,10 +335,10 @@ async function readOutput(
 			})
 		: null;
 	if (!revision || revision.outputId !== output.id) return null;
-	// An open tab may still have an unfiltered copy of this exact revision.
+	// Refresh cached content when the reader projection changes.
 	const contentKey =
 		output.kind === "sheet"
-			? `shared-sheet-v1:${revision.id}`
+			? `shared-sheet-v2:${revision.id}`
 			: link.access === "anyone_with_link" && output.kind === "presentation"
 				? `public-slides-v1:${revision.id}`
 				: undefined;
