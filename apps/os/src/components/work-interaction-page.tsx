@@ -8,6 +8,8 @@ import { latestDraftOf } from "@/components/work-interaction-draft";
 import { interactionSubject } from "@/lib/work-interaction-display";
 import { resolvingResponseOf } from "@/lib/decision-outcome";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
 import { SharedQuestionSummary } from "@/components/shared-question-summary";
 import { Link } from "@/components/kumo/link";
@@ -43,6 +45,13 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 	});
 	const detail = query.data;
 	const request = detail?.request;
+	const openRequest = useRef<string | undefined>(undefined);
+	const state = detail?.effectiveState;
+	useEffect(() => {
+		const wasOpen = openRequest.current === requestId;
+		openRequest.current = state === "open" ? requestId : undefined;
+		if (wasOpen && state && state !== "open") return focusWhenDropped();
+	}, [requestId, state]);
 	const names = useWorkPrincipalNames(request?.orgId);
 	const draft = latestDraftOf(detail);
 	const title = request ? interactionSubject(request) : undefined;
