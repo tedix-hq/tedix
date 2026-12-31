@@ -63,6 +63,7 @@ const proc = Bun.spawnSync(
 		"src/preload.ts",
 		"src/mac-voice-preload.ts",
 		"src/mac-assist-preload.ts",
+		"src/mac-tour-preload.ts",
 		"src/browser-passkeys-preload.ts",
 		"src/sign-in-preload.ts",
 		"--outdir",

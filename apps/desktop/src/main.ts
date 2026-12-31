@@ -31,6 +31,7 @@ import {
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
 import { createMacAssist } from "./mac-assist";
+import { macTour } from "./mac-tour";
 import { isOsPage } from "./navigation";
 import {
 	placesWindows,
@@ -290,7 +291,7 @@ else {
 	void app.whenReady().then(async () => {
 		// Not ready for Stable yet.
 		if (isolatedDesktop) {
-			macAssist.install();
+			macAssist.install(macTour(root));
 		}
 		if (placesWindows())
 			startDesktopBrowser(windowState, log, {

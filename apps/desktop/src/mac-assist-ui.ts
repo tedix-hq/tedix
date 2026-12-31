@@ -40,6 +40,7 @@ type JobNews = { text: string; job?: string };
 declare const macVoice: {
 	desktopName: string;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
+	tour: () => Promise<void>;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	screenRefused: () => Promise<boolean>;
@@ -393,6 +394,8 @@ document.getElementById("draft")!.onclick = async () => {
 			"Could not fill chat. Copy this draft into a new conversation.";
 };
 const settings = document.getElementById("settings")!;
+const tour = document.querySelector<HTMLButtonElement>("#tour")!;
+tour.onclick = () => void macVoice.tour();
 const home = document.getElementById("home")!;
 const hint = document.getElementById("hint")!;
 const customize = document.querySelector<HTMLButtonElement>("#customize")!;
@@ -2286,6 +2289,7 @@ void macVoice.options().then((options) => {
 	}
 	if (options.task) {
 		agent = true;
+		tour.hidden = true;
 		if (options.app) {
 			document.getElementById("scopeChoice")!.hidden = false;
 			document.getElementById("scopeName")!.textContent =

@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+		/>
+		<title>Control Mac</title>
+		<style>
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				background: #252525;
+				color: white;
+				font:
+					500 2.5vw/1.35 -apple-system,
+					BlinkMacSystemFont,
+					sans-serif;
+				text-align: center;
+				user-select: none;
+			}
+			[hidden] {
+				display: none !important;
+			}
+			button {
+				font: inherit;
+				border: 0;
+				color: white;
+				cursor: pointer;
+				background: #ffffff19;
+				border-radius: 40px;
+				padding: 5px 15px;
+				font-size: 14px;
+				font-weight: 550;
+				-webkit-app-region: no-drag;
+			}
+			button:hover {
+				filter: brightness(1.2);
+				background-color: #ffffff30;
+			}
+			button.primary {
+				background: #087fff;
+				box-shadow: 0 2px 13px #007aff44;
+			}
+			button:disabled {
+				background: #ffffff10;
+				box-shadow: none;
+				color: #ffffff60;
+				cursor: default;
+			}
+			button:focus-visible {
+				outline: 3px solid #80c8ff;
+				outline-offset: 3px;
+			}
+			#close {
+				position: absolute;
+				left: 10px;
+				top: 10px;
+				z-index: 3;
+				border-radius: 50%;
+				background: #ff6058;
+				width: 14px;
+				height: 14px;
+				padding: 0;
+				box-shadow: inset 0 1px 2px #ffffff80;
+			}
+			#close:hover:after {
+				content: "×";
+				color: #601312;
+				line-height: 13px;
+				display: block;
+			}
+			header {
+				position: absolute;
+				top: 0;
+				width: 100%;
+				height: 42px;
+				-webkit-app-region: drag;
+				z-index: 2;
+			}
+			section {
+				animation: enter 0.32s ease-out;
+			}
+			.hero {
+				height: 65.8vw;
+				background:
+					radial-gradient(ellipse at bottom right, #ffd697, transparent 50%),
+					linear-gradient(165deg, #040824, #28356d 44%, #9d77af 89%, #faaf96);
+				position: relative;
+				overflow: hidden;
+				display: grid;
+				place-items: center;
+			}
+			h1 {
+				font-size: 3.8vw;
+				letter-spacing: -0.02em;
+				margin: 0 0 1.6vw;
+				font-weight: 600;
+			}
+			p {
+				margin: 0 auto;
+				max-width: 76vw;
+				text-wrap: balance;
+			}
+			.copy {
+				height: 25vw;
+				display: grid;
+				place-content: center;
+			}
+			footer {
+				position: absolute;
+				bottom: 12px;
+				left: 12px;
+				right: 12px;
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				justify-content: flex-end;
+			}
+			#back,
+			#return {
+				width: 29px;
+				height: 29px;
+				padding: 0;
+				font: 25px/25px -apple-system;
+				margin-right: auto;
+			}
+			.pill,
+			.dock {
+				display: flex;
+				align-items: center;
+				gap: 2vw;
+				border: 1px solid #ffffff50;
+				background: #202135a8;
+				border-radius: 40px;
+				box-shadow:
+					0 6px 20px #13133940,
+					inset 0 2px 6px #ffffff20;
+				color: white;
+				padding: 1.3vw 2.4vw;
+				font-size: 2.5vw;
+			}
+			.pill {
+				width: 41vw;
+				justify-content: space-between;
+			}
+			.pill img {
+				width: 4vw;
+			}
+			#intro .pill {
+				position: absolute;
+				top: 7vw;
+			}
+			.window {
+				background: #191e32;
+				border: 1px solid #ffffff45;
+				border-radius: 3vw;
+				box-shadow: 0 16px 34px #0f164a66;
+				text-align: left;
+				width: 74vw;
+				padding: 2vw 3vw 6vw;
+				position: absolute;
+				top: 21vw;
+			}
+			.lights {
+				letter-spacing: 0.5vw;
+				color: #ff6357;
+				text-shadow:
+					2.3vw 0 #ffca35,
+					4.6vw 0 #44da66;
+			}
+			.window h2 {
+				margin: 3vw 0 2vw;
+				font-size: 3.6vw;
+			}
+			.row {
+				padding: 1.9vw 0;
+				border-bottom: 1px solid #ffffff24;
+				display: flex;
+				gap: 2vw;
+				align-items: center;
+				font-weight: 400;
+			}
+			.row:before {
+				content: "";
+				border: 1px solid #ffffff66;
+				width: 2.8vw;
+				height: 2.8vw;
+				border-radius: 50%;
+				animation: check 5s infinite both;
+			}
+			.row:last-child:before {
+				animation-delay: 0.65s;
+			}
+			.pointer {
+				position: absolute;
+				width: 7vw;
+				filter: drop-shadow(0 4px 5px #0006);
+				left: 14vw;
+				top: 37vw;
+				animation: move 5s infinite;
+			}
+			#permissions {
+				padding: 7vw 8vw;
+			}
+			#permissions h1,
+			#intro h1 {
+				font-size: 4.3vw;
+				font-weight: 680;
+			}
+			.gear {
+				font-size: 9vw;
+				line-height: 1.2;
+				margin-bottom: 2vw;
+			}
+			.grant {
+				background: #ffffff08;
+				border: 1px solid #ffffff16;
+				border-radius: 4vw;
+				margin: 2vw 0;
+				display: flex;
+				align-items: center;
+				gap: 2vw;
+				text-align: left;
+				padding: 3vw;
+				box-shadow: 0 5px 16px #0002;
+				font-size: 2.6vw;
+			}
+			.grant:first-of-type {
+				margin-top: 5vw;
+			}
+			.grant span {
+				margin-right: auto;
+			}
+			.grant small {
+				display: block;
+				color: #ccc;
+				font-size: 2.15vw;
+			}
+			.grant i {
+				font-style: normal;
+				font-size: 4.7vw;
+			}
+			.grant button {
+				font-size: 2.2vw;
+				padding: 4px 11px;
+			}
+			.grant button:disabled {
+				background: none;
+				color: white;
+			}
+			#permissions p {
+				font-size: 2.25vw;
+			}
+			#permissions .privacy {
+				font-size: 2.1vw;
+				color: #bbb;
+				margin-top: 6vw;
+			}
+			.dock {
+				border-radius: 5vw;
+				background: #292929c9;
+				padding: 2vw;
+				gap: 2vw;
+			}
+			.dock span,
+			.dock button {
+				font-size: 7vw;
+				background: #fff2;
+				border-radius: 2vw;
+				width: 10vw;
+				height: 10vw;
+				padding: 0;
+				display: grid;
+				place-items: center;
+			}
+			.dock button {
+				background: #f5f2ff;
+				animation: float 2.6s ease-in-out infinite;
+				box-shadow: 0 0 24px #dbd2ff90;
+			}
+			.dock img {
+				width: 9vw;
+			}
+			#practice .hero {
+				display: flex;
+				align-items: flex-start;
+				justify-content: center;
+				gap: 5vw;
+				padding-top: 7vw;
+				color: #1b222c;
+			}
+			.receipt,
+			.expense {
+				background: white;
+				text-align: left;
+				padding: 3.5vw;
+				box-shadow: 0 8px 25px #10163330;
+				height: 65vw;
+			}
+			.receipt {
+				width: 36vw;
+				background: #faf7ef;
+				font:
+					2vw/1.7 ui-monospace,
+					monospace;
+				text-align: center;
+			}
+			.receipt strong {
+				display: block;
+				font-size: 2.6vw;
+			}
+			.receipt hr {
+				border: 0;
+				border-top: 1px dashed #999;
+				margin: 1.8vw 0;
+			}
+			.expense {
+				width: 44vw;
+				border-radius: 3vw;
+				font-size: 2.3vw;
+			}
+			.expense strong {
+				font-size: 3.2vw;
+			}
+			.expense output {
+				display: block;
+				border: 1px solid #ddd;
+				border-radius: 1vw;
+				margin: 1vw 0 2vw;
+				height: 6vw;
+				padding: 1vw;
+				color: #324b88;
+			}
+			.expense button {
+				margin: 2vw 0;
+				font-size: 2.25vw;
+			}
+			#stop .hero {
+				background: linear-gradient(165deg, #132453, #7698dd 60%, #fff4d0);
+			}
+			#stop .pill {
+				font-size: 3.7vw;
+				width: 57vw;
+				padding: 2vw 4vw;
+			}
+			#stop img {
+				width: 8vw;
+			}
+			#stop .pill b {
+				background: white;
+				color: #172149;
+				border-radius: 50%;
+				width: 5vw;
+				line-height: 5vw;
+			}
+			#ready .hero {
+				background:
+					radial-gradient(ellipse at bottom left, #ede3ff80, transparent 54%),
+					linear-gradient(170deg, #111e58, #2769be 52%, #9af2f8);
+			}
+			#ready img {
+				width: 32vw;
+				filter: drop-shadow(0 14px 20px #3063bf80);
+				animation: float 3s ease-in-out infinite;
+			}
+			#helper {
+				padding: 10px 16px;
+				display: flex;
+				align-items: center;
+				gap: 14px;
+				text-align: left;
+				font-size: 14px;
+			}
+			#helper div {
+				flex: 1;
+			}
+			#drag {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				padding: 8px;
+				border: 1px solid #ffffff30;
+				border-radius: 12px;
+				cursor: grab;
+				margin-top: 6px;
+			}
+			#drag img {
+				width: 32px;
+				pointer-events: none;
+			}
+			@keyframes enter {
+				from {
+					opacity: 0;
+					transform: translateY(6px);
+				}
+			}
+			@keyframes float {
+				50% {
+					transform: translateY(-1.5vw) rotate(4deg);
+				}
+			}
+			@keyframes move {
+				0%,
+				100% {
+					transform: translate(28vw, -9vw);
+				}
+				25%,
+				34% {
+					transform: translate(0, 0);
+				}
+				45%,
+				70% {
+					transform: translate(0, 7vw);
+				}
+			}
+			@keyframes check {
+				0%,
+				25%,
+				95%,
+				100% {
+					background: transparent;
+				}
+				30%,
+				85% {
+					background: #a791ff;
+					box-shadow: inset 0 0 0 3px #222942;
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				*,
+				:before {
+					animation: none !important;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header><button id="close" aria-label="Close tour"></button></header>
+			<section id="intro">
+				<div class="hero">
+					<div class="pill">
+						Mark both tasks done <img src="assets/control-helmet.svg" alt="" />
+					</div>
+					<div class="window">
+						<span class="lights">●</span>
+						<h2>Launch checklist</h2>
+						<div class="row">Check the flight plan</div>
+						<div class="row">Pack the space suit</div>
+					</div>
+					<img class="pointer" src="assets/control-helmet.svg" alt="" />
+				</div>
+				<div class="copy">
+					<h1>Welcome to Control Mac</h1>
+					<p>Tell Tedix what to do by speaking or typing.</p>
+				</div>
+			</section>
+			<section id="permissions" hidden>
+				<div class="gear">⚙️</div>
+				<h1>Tedix works with macOS</h1>
+				<p>
+					Turn on both permissions in System Settings to let Tedix control your
+					Mac.
+				</p>
+				<article class="grant">
+					<i>🎛️</i
+					><span
+						><strong id="access">Accessibility</strong
+						><small>Let Tedix click and type when you ask.</small></span
+					><button id="control">Allow</button>
+				</article>
+				<article class="grant">
+					<i>📷</i
+					><span
+						><strong>Screen Recording</strong
+						><small>Let Tedix see your screen while you work.</small></span
+					><button id="screen">Allow</button>
+				</article>
+				<p class="privacy">
+					Your chosen model receives screenshots during a task. Other windows
+					and notifications may be visible. Voice also uses your microphone when
+					you start it.
+				</p>
+			</section>
+			<section id="launch" hidden>
+				<div class="hero">
+					<div class="dock">
+						<span>🗂️</span><span>🧭</span><span>💬</span><span>📝</span
+						><button id="helmet" aria-label="Show Control Mac">
+							<img src="assets/control-helmet.svg" alt="" />
+						</button>
+					</div>
+				</div>
+				<div class="copy">
+					<h1>Click the astronaut</h1>
+					<p>In Tedix, choose Control Mac. From any app, press ⌥ ⇧ Space.</p>
+				</div>
+			</section>
+			<section id="practice" hidden>
+				<div class="hero">
+					<div class="receipt">
+						<span style="font-size: 6vw">☕</span
+						><strong>ORBIT CAFÉ</strong>Berlin
+						<hr />
+						Customer copy<br />Dec 14, 2026
+						<hr />
+						Latte　 €4.50<br />Bagel　 €5.00
+						<hr />
+						Total　 €9.50
+					</div>
+					<div class="expense">
+						<strong>New expense</strong><br /><button id="fill" class="primary">
+							Play example</button
+						><br />Merchant<output></output>City<output></output>Total<output
+						></output>
+					</div>
+				</div>
+				<div class="copy">
+					<h1>Try “Fill out the expense form”</h1>
+					<p id="demo" aria-live="polite">
+						This example runs here without sharing your screen or using your
+						microphone.
+					</p>
+				</div>
+			</section>
+			<section id="stop" hidden>
+				<div class="hero">
+					<button class="pill" id="end">
+						<img src="assets/control-helmet.svg" alt="" />Listening <b>■</b>
+					</button>
+				</div>
+				<div class="copy">
+					<h1>Stop at any time</h1>
+					<p>
+						Click the square or press ⌥ ⇧ Space to stop actions, listening and
+						screen sharing.
+					</p>
+				</div>
+			</section>
+			<section id="ready" hidden>
+				<div class="hero"><img src="assets/control-helmet.svg" alt="" /></div>
+				<div class="copy">
+					<h1 id="readyTitle"></h1>
+					<p></p>
+				</div>
+			</section>
+			<footer>
+				<button id="back" aria-label="Back">‹</button
+				><button id="skip">Skip tour</button
+				><button id="next" class="primary">Continue</button>
+			</footer>
+		</main>
+		<aside id="helper" hidden>
+			<button id="return" aria-label="Back to permissions">‹</button>
+			<div>
+				<strong>⬆ Drag the app into the list, then turn it on.</strong>
+				<div id="drag" draggable="true">
+					<img src="assets/icon.png" alt="" /><span id="name"></span>
+				</div>
+			</div>
+		</aside>
+	</body>
+</html>

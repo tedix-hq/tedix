@@ -12,6 +12,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		desktopName,
 		pcm: (data: Uint8Array | null) =>
 			ipcRenderer.invoke("mac-assist:pcm", data),
+		tour: () => ipcRenderer.invoke("mac-assist:tour"),
 		openTedix: () => ipcRenderer.invoke("mac-assist:openTedix"),
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),

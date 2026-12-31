@@ -151,7 +151,9 @@ export function createMacAssist(
 				: cloudPlace(account, request, (path) => openOsPage?.(path)),
 		(job) => panel?.webContents.send("mac-assist:told", handoffNews(job)),
 	);
-	function install() {
+	let tour: ReturnType<typeof import("./mac-tour").macTour> | undefined;
+	function install(guide?: typeof tour) {
+		tour = guide;
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close("stopped");
@@ -185,6 +187,12 @@ export function createMacAssist(
 	) {
 		if (process.platform !== "darwin") return;
 		if (panel) return close("stopped");
+		if (tour?.visible()) {
+			if (job) return job.finish("Mac busy or locked.");
+			return tour.focus();
+		}
+		if (!job && tour?.first() && account() !== "signed-out")
+			return tour.show(open);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
 		const url = pathToFileURL(page).href;
@@ -346,6 +354,11 @@ export function createMacAssist(
 		handle("hideable", async () => {
 			hideableNow = await pictures.windows(controller.signal);
 			return [...hideableNow];
+		});
+		handle("tour", () => {
+			if (!tour || job || connected || connecting) return;
+			close("opened guide");
+			tour.show(open);
 		});
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
