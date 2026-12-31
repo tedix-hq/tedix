@@ -31,7 +31,11 @@ import {
 	type RepeatChoice,
 	repeatChoice,
 } from "@/lib/task-repeat-words";
-import { workCalendarDay, workStartDay } from "@/lib/work-detail";
+import {
+	describedDoneWhen,
+	workCalendarDay,
+	workStartDay,
+} from "@/lib/work-detail";
 
 export function WorkItemSpecificationEditor({
 	item,
@@ -49,9 +53,7 @@ export function WorkItemSpecificationEditor({
 }) {
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
-	const [doneWhen, setDoneWhen] = useState(
-		item.acceptanceContract?.doneLooksLike ?? "",
-	);
+	const [doneWhen, setDoneWhen] = useState(describedDoneWhen(item) ?? "");
 	const [priority, setPriority] = useState(item.priority);
 	const [savedDueDate, setSavedDueDate] = useState(item.dueDate);
 	const [dueDate, setDueDate] = useState<string>();
@@ -87,7 +89,12 @@ export function WorkItemSpecificationEditor({
 				doneWhen.trim() &&
 				doneWhen.trim() !== item.acceptanceContract?.doneLooksLike
 					? { doneLooksLike: doneWhen.trim() }
-					: {}),
+					: // An undescribed result is saved as the title, so it follows it.
+						showDoneWhen &&
+						  !doneWhen.trim() &&
+						  title.trim() !== item.title.trim()
+						? { doneLooksLike: title.trim() }
+						: {}),
 				priority,
 				...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
 				...(start !== undefined
@@ -106,7 +113,7 @@ export function WorkItemSpecificationEditor({
 		},
 		onSuccess: ({ updated }) => {
 			setBaseVersion(updated.version);
-			setDoneWhen(updated.acceptanceContract?.doneLooksLike ?? "");
+			setDoneWhen(describedDoneWhen(updated) ?? "");
 			setSavedDueDate(updated.dueDate);
 			setDueDate(undefined);
 			setSavedStart(updated.startAt);
@@ -122,7 +129,7 @@ export function WorkItemSpecificationEditor({
 	const showLatest = () => {
 		setTitle(item.title);
 		setDescription(item.description ?? "");
-		setDoneWhen(item.acceptanceContract?.doneLooksLike ?? "");
+		setDoneWhen(describedDoneWhen(item) ?? "");
 		setPriority(item.priority);
 		setSavedDueDate(item.dueDate);
 		setDueDate(undefined);
@@ -182,7 +189,7 @@ export function WorkItemSpecificationEditor({
 								value={doneWhen}
 								onChange={(event) => setDoneWhen(event.target.value)}
 								maxLength={2000}
-								required={Boolean(item.acceptanceContract?.doneLooksLike)}
+								required={Boolean(describedDoneWhen(item))}
 								disabled={save.isPending}
 							/>
 						</>

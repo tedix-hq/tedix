@@ -301,7 +301,6 @@ export function SkillToolCoverage() {
 							rows={data.skillsWithoutToolCoverage.map((skill) => ({
 								key: skill.id,
 								title: skill.title,
-								detail: skill.slug ?? undefined,
 								href: `/skills/${skill.id}`,
 								chips: skill.hasWorkflow ? undefined : ["No script"],
 							}))}
@@ -313,7 +312,9 @@ export function SkillToolCoverage() {
 							rows={data.skillsWithUnresolvedToolMetadata.map((skill) => ({
 								key: skill.id,
 								title: skill.title,
-								detail: skill.toolNames.join(", "),
+								detail: skill.toolNames
+									.map((name) => liveToolLabel({ name }))
+									.join(", "),
 								href: `/skills/${skill.id}`,
 							}))}
 						/>
@@ -323,10 +324,8 @@ export function SkillToolCoverage() {
 							description="No skill names these actions yet."
 							rows={data.toolsWithoutSkillCoverage.map((tool) => ({
 								key: tool.id,
-								title: tool.title,
-								detail: tool.readOnly
-									? `${tool.toolId} · only looks things up`
-									: tool.toolId,
+								title: liveToolLabel({ name: tool.toolId, title: tool.title }),
+								detail: tool.readOnly ? "Only looks things up" : undefined,
 								chips: tool.hasOutputSchema
 									? undefined
 									: ["Doesn't say what it returns"],
@@ -339,8 +338,10 @@ export function SkillToolCoverage() {
 								description="Without this, it's harder to know what a look-up gives back."
 								rows={data.readOnlyToolsMissingOutputSchema.map((tool) => ({
 									key: tool.id,
-									title: tool.title,
-									detail: tool.toolId,
+									title: liveToolLabel({
+										name: tool.toolId,
+										title: tool.title,
+									}),
 									chips: ["Doesn't say what it returns"],
 								}))}
 							/>

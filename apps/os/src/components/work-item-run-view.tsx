@@ -106,8 +106,7 @@ export function WorkItemRunView({
 					data-stale-notification="true"
 					className="type-tedix-body m-0 rounded border border-kumo-hairline px-3 py-2 text-kumo-subtle"
 				>
-					This notification is for an earlier or finished run (
-					{focusAttemptId?.slice(0, 8)})
+					This notification is for an earlier or finished run
 					{focusFilePath ? ` · ${focusFilePath}` : ""}. Review the current run
 					or earlier runs below.
 				</p>

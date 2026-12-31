@@ -5,7 +5,11 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { chatComposerPlaceholder } from "@/components/chat-composer-options";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { ChatRecipientMenu, ChatSetting } from "./chat-message-box";
+import {
+	ChatRecipientMenu,
+	ChatSetting,
+	WORKSPACE_AGENT_HINT,
+} from "./chat-message-box";
 import {
 	NoPersonBrowserChat,
 	PersonBrowserChat,
@@ -357,6 +361,7 @@ export function ChatTediThread({
 							name={name}
 							loading={loadingRecipient}
 							defaultLabel="Workspace agent"
+							defaultHint={WORKSPACE_AGENT_HINT}
 							tedis={tedis}
 							onPick={pick}
 						/>

@@ -120,7 +120,11 @@ export function RunHeader({
 				? null
 				: attempt?.outcome === "succeeded"
 					? "Review the result and its supporting records below."
-					: "Next: read the result and the steps below before starting another run.";
+					: run.steps.length || run.messages.length
+						? "Next: read the result and the steps below before starting another run."
+						: attempt?.summary
+							? "Next: read the result before starting another run."
+							: "Next: read the task's Activity before starting another run.";
 	return (
 		<>
 			{state ? (

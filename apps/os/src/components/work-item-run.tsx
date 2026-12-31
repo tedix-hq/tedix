@@ -388,7 +388,7 @@ export function WorkRunStopConfirm({
 			title={target ? `Stop ${target.title}?` : "Stop this run?"}
 			description={
 				target
-					? `Ask the agent to stop run ${target.attemptId.slice(0, 8)}. Saved work stays. The task status will update when the run ends.`
+					? "Ask the agent to stop this run. Saved work stays. The task status will update when the run ends."
 					: "The agent stops working on this task and the run is recorded as cancelled. Work it has already saved stays."
 			}
 			confirmLabel="Stop run"

@@ -28,17 +28,27 @@ export function useTediLimit(canCreate: boolean) {
 			plan &&
 			maxTedis !== undefined &&
 			(maxTedis === 0 || (total !== undefined && total >= maxTedis))
-				? { planName: plan.planName, maxTedis }
+				? {
+						planName: plan.planName,
+						trial: plan.status === "trial",
+						maxTedis,
+					}
 				: undefined,
 	};
 }
 
 export function TediLimitNotice({
 	planName,
+	trial,
 	maxTedis,
+	onTeamPage = false,
 }: {
 	planName: string;
+	/** Billing calls this organization a trial, so the notice does too. */
+	trial: boolean;
 	maxTedis: number;
+	/** The tedis to retire are listed on this page. */
+	onTeamPage?: boolean;
 }) {
 	const context = useOsOperationalContext();
 	const permissions = context.data?.authority.permissions ?? [];
@@ -50,15 +60,15 @@ export function TediLimitNotice({
 			role="status"
 			title={
 				maxTedis > 0
-					? "You’re using every tedi in your plan"
-					: "Your plan doesn’t include tedis"
+					? `You’re using every tedi in your ${trial ? "trial" : "plan"}`
+					: `Your ${trial ? "trial" : "plan"} doesn’t include tedis`
 			}
 			description={
 				<>
-					Your {planName} plan includes {formatCount(maxTedis)}{" "}
-					{maxTedis === 1 ? "tedi" : "tedis"}.{" "}
+					Your {trial ? "trial" : `${planName} plan`} includes{" "}
+					{formatCount(maxTedis)} {maxTedis === 1 ? "tedi" : "tedis"}.{" "}
 					{canRetire &&
-						"To add another, retire one in Team or change your plan. "}
+						`To add another, retire one ${onTeamPage ? "below" : "in Team"} or ${trial ? "choose a" : "change your"} plan. `}
 					{canManageBilling ? (
 						<>
 							<Link href="/admin/billing?tab=plan" variant="prose">

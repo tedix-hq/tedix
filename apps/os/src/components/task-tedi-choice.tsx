@@ -15,6 +15,23 @@ export const useTaskTedis = (enabled: boolean) =>
 		staleTime: 60_000,
 	});
 
+/**
+ * The choice "a tedi" in a list of who does a task, by the tedi's own name:
+ * the chosen one, else the one the task goes to by default.
+ */
+export function taskTediLabel(
+	tedis: ReturnType<typeof useTaskTedis>["data"],
+	tediId: string | null,
+	chosen: boolean,
+): string {
+	const shownId = tediId ?? tedis?.defaultTediId;
+	const shown = tedis?.data.find((tedi) => tedi.id === shownId);
+	if (!shown) return "Tedi";
+	return chosen || tedis?.data.length === 1
+		? shown.name
+		: `${shown.name} or another tedi`;
+}
+
 /** Which tedi does a task once this person accepts it, and a way to change it. */
 export function TaskTediChoice({
 	tediId,

@@ -38,7 +38,11 @@ import {
 } from "@/lib/work-executor-reference";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { TaskTediChoice } from "@/components/task-tedi-choice";
+import {
+	TaskTediChoice,
+	taskTediLabel,
+	useTaskTedis,
+} from "@/components/task-tedi-choice";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
 import {
@@ -219,6 +223,8 @@ export function NewTaskDialog({
 	const assignedToTedi = assignee === tediAssignee;
 	/** The tedi the person chose; null leaves the task to the default one. */
 	const [tediId, setTediId] = useState<string | null>(null);
+	const taskTedis = useTaskTedis(canAssign).data;
+	const tediName = taskTediLabel(taskTedis, tediId, assignedToTedi);
 	const unavailable =
 		!!assignee &&
 		(!canAssign ||
@@ -623,7 +629,7 @@ export function NewTaskDialog({
 												options={[
 													{ value: "", label: "Decide later" },
 													...(list === undefined && tediDoesTasks()
-														? [{ value: tediAssignee, label: "Tedi" }]
+														? [{ value: tediAssignee, label: tediName }]
 														: []),
 													...people,
 												]}
@@ -652,7 +658,7 @@ export function NewTaskDialog({
 														? "This person will own the task and can start once it’s accepted."
 														: isLocalSession()
 															? "You can also choose who does it after you create it."
-															: "Choose Tedi or a teammate to do the task, or decide after you create it."}
+															: "Choose a tedi or a teammate to do the task, or decide after you create it."}
 											</Text>
 											{assignedToTedi && !isLocalSession() ? (
 												<TaskTediChoice tediId={tediId} onChange={setTediId} />
@@ -674,7 +680,7 @@ export function NewTaskDialog({
 									<Text role="label" tone="secondary">
 										{isLocalSession()
 											? "Tedi does this task once."
-											: "Tedi does this task once. When it’s done, you can make it repeat from its page."}
+											: `${tediName} does this task once. When it’s done, you can make it repeat from its page.`}
 									</Text>
 								) : (
 									<TaskRepeatField

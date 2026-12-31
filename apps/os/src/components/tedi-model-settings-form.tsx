@@ -72,7 +72,7 @@ export function ModelSettingsForm({
 				form={form}
 				name="model"
 				label="Primary model"
-				description="What this tedi answers with, also in its repeating tasks."
+				description="What this tedi does its tasks with, also repeating ones. In chat, the model chosen in the message box answers."
 			>
 				{(field, meta) => (
 					<ModelField

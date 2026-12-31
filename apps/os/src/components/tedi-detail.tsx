@@ -93,6 +93,12 @@ function TediSummary({ tedi }: { tedi: TediType }) {
 			<DetailFact label="Owner">{tediOwnerLabel(tedi)}</DetailFact>
 			<DetailFact label="Model">
 				{modelLine ?? tedi.primaryModel?.label ?? "Default model"}
+				{local ? null : (
+					<Text as="span" tone="secondary" className="block">
+						Used for its tasks. In chat, the model chosen in the message box
+						answers.
+					</Text>
+				)}
 			</DetailFact>
 			<DetailFact label="Last activity">
 				{local ? "Does not run in local mode" : <TediLastActive tedi={tedi} />}

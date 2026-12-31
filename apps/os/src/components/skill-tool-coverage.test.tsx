@@ -145,7 +145,9 @@ it("retries the first app's failed audit and shows the reported gaps", async () 
 	const text = container.textContent;
 	expect(text).toContain("Your skills use 2 of the 4 things Mail can do");
 	expect(text).toContain("Triage inbox");
-	expect(text).toContain("mail_digest");
+	expect(text).toContain("Mail digest");
+	// People see what an action does, not its ID.
+	expect(text).not.toMatch(/mail_(digest|list|read)/);
 	expect(text).toContain("List mail");
 	expect(text).toContain("Read mail");
 	expect(harness.health).not.toHaveBeenCalled();

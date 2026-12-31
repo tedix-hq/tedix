@@ -55,7 +55,11 @@ import {
 	useComposerAttachments,
 	writeDraftAttachments,
 } from "./composer-attachments";
-import { ChatMessageBox, ChatRecipientMenu } from "./chat-message-box";
+import {
+	ChatMessageBox,
+	ChatRecipientMenu,
+	WORKSPACE_AGENT_HINT,
+} from "./chat-message-box";
 import { composerPromptHistory } from "./composer-history";
 import {
 	type FillComposer,
@@ -840,6 +844,7 @@ export function Composer({
 						<ChatRecipientMenu
 							compactName={recipientPicker.pickedTedi ? undefined : "Agent"}
 							defaultLabel="Workspace agent"
+							defaultHint={WORKSPACE_AGENT_HINT}
 							loading={false}
 							name={recipientPicker.pickedTedi?.name ?? "Workspace agent"}
 							onPick={(id) => setPickedTediId(id ?? WORKSPACE_AGENT)}

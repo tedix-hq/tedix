@@ -122,7 +122,7 @@ export function TediRosterPanel({
 	return (
 		<div className="grid min-w-0 gap-8">
 			{!isLocalSession() && <RuntimeGateNotice />}
-			{limit && <TediLimitNotice {...limit} />}
+			{limit && <TediLimitNotice {...limit} onTeamPage />}
 
 			{showAddTedi && (
 				<PageAction>

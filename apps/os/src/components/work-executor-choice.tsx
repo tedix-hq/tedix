@@ -55,7 +55,11 @@ import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
 import { ChatMarkdown } from "./chat-markdown";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { reporting } from "./host-agent-updates";
-import { TaskTediChoice } from "./task-tedi-choice";
+import {
+	TaskTediChoice,
+	taskTediLabel,
+	useTaskTedis,
+} from "./task-tedi-choice";
 import { workRunStateLabel } from "./work-executor-labels";
 import { executorReference, localTediGap } from "@/lib/work-executor-reference";
 import { WorkExecutorSelect } from "./work-executor-select";
@@ -261,6 +265,11 @@ export function WorkExecutorChoice({
 		!locked &&
 		!required &&
 		(!choices || choices.some((choice) => choice.executor === "tedi"));
+	const tediName = taskTediLabel(
+		useTaskTedis(offerTedi && noComputer).data,
+		null,
+		true,
+	);
 	const noComputerNote =
 		noComputer && wanted !== null ? (
 			<div className="grid justify-items-start gap-2">
@@ -277,8 +286,8 @@ export function WorkExecutorChoice({
 				{offerTedi ? (
 					<>
 						<Text tone="secondary">
-							No computer set up? Tedi can do this in the cloud. It uses your
-							credits.
+							No computer set up? {tediName} can do this in the cloud. It uses
+							your credits.
 						</Text>
 						<Button
 							type="button"
@@ -289,7 +298,7 @@ export function WorkExecutorChoice({
 								update.mutate("tedi");
 							}}
 						>
-							Give it to Tedi
+							Give it to {tediName}
 						</Button>
 					</>
 				) : null}
@@ -331,6 +340,7 @@ export function WorkExecutorChoice({
 			) : null}
 			<WorkExecutorSelect
 				value={executor}
+				tediId={workTediId(item)}
 				onChange={(value) => update.mutate(value)}
 				disabled={!editable || update.isPending || start.isPending}
 				describedBy={assignmentHelp ? assignmentHelpId : undefined}

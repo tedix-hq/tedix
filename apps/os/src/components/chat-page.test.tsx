@@ -600,7 +600,7 @@ it.each([
 			await act(async () => trigger.click());
 			const option = [
 				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-			].find((item) => item.textContent?.trim() === pick)!;
+			].find((item) => item.textContent?.startsWith(pick))!;
 			await act(async () => option.click());
 		}
 		await vi.waitFor(async () => {

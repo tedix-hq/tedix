@@ -18,6 +18,7 @@ import {
 import { isLocalSession } from "@/lib/local-inference";
 import { tediDoesTasks } from "@/lib/work-executor-reference";
 import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
+import { taskTediLabel, useTaskTedis } from "./task-tedi-choice";
 
 /** What can do a task in Tedix on this Mac; other apps need Tedix Cloud. */
 const LOCAL_EXECUTORS: readonly WorkExecutor[] = [
@@ -30,6 +31,7 @@ const LOCAL_EXECUTORS: readonly WorkExecutor[] = [
 
 export function WorkExecutorSelect({
 	value,
+	tediId = null,
 	onChange,
 	disabled,
 	describedBy,
@@ -38,6 +40,8 @@ export function WorkExecutorSelect({
 	localAppsOptional = false,
 }: {
 	value: WorkExecutor | null;
+	/** The one tedi on the task, once someone chose it. */
+	tediId?: string | null;
 	onChange: (value: WorkExecutor) => void;
 	disabled?: boolean;
 	describedBy?: string;
@@ -65,10 +69,14 @@ export function WorkExecutorSelect({
 						workExecutorReference(executor).type !== "external_agent"),
 			);
 	if (value && !choices.includes(value)) choices.push(value);
+	const tedis = useTaskTedis(choices.includes("tedi")).data;
 	const items = Object.fromEntries(
 		choices.map((executor) => [
 			executor,
-			labels.get(executor) ?? workExecutorLabel(executor),
+			labels.get(executor) ??
+				(executor === "tedi"
+					? taskTediLabel(tedis, tediId, value === "tedi")
+					: workExecutorLabel(executor)),
 		]),
 	);
 	return (

@@ -445,6 +445,9 @@ export function WorkspaceChat({
 				? "Runs on your own AI."
 				: "Uses Tedix credits."
 			: "",
+		tediId && !isLocalSession()
+			? "Only for this chat. The tedi does its tasks with the model on its own page."
+			: "",
 		state.models.some(({ id }) => isOwnComputerModelId(id))
 			? `A model on your computer needs Tedix open and online there. ${ownPlans.length ? OWN_PLAN_LIMITS : LOCAL_MODEL_LIMITS}${ownPlans.length && state.models.some(({ id }) => isLocalChatModelId(id)) ? " Models in LM Studio and Ollama can’t see pictures." : ""}`
 			: "",

@@ -18,6 +18,7 @@ import {
 import { attemptCommits } from "@/components/work-attempt-commits";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { SectionCollection } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import {
@@ -55,8 +56,11 @@ function workAttemptSessionLabel(session: string): string {
 
 export function WorkAttemptActivity({
 	attempt,
+	runId,
 }: {
 	attempt: WorkAttemptActivityFields;
+	/** Set where a person may need to copy the run's ID. */
+	runId?: string;
 }) {
 	useOsFormattingPreferences();
 	const session = attempt.externalSessionKey || attempt.executorSessionId;
@@ -109,13 +113,23 @@ export function WorkAttemptActivity({
 					{telemetry.routingReason}
 				</Text>
 			) : null}
-			{session ? (
+			{session || runId ? (
 				<>
-					<CollapsibleDefaultTrigger>Session details</CollapsibleDefaultTrigger>
-					<CollapsibleDefaultContent keepMounted>
-						<Text as="span" role="label" tone="secondary" className="break-all">
-							{workAttemptSessionLabel(session)}
-						</Text>
+					<CollapsibleDefaultTrigger>
+						Technical details
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						{session ? (
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="break-all"
+							>
+								{workAttemptSessionLabel(session)}
+							</Text>
+						) : null}
+						{runId ? <CopyableId value={runId} label="Run ID" /> : null}
 					</CollapsibleDefaultContent>
 				</>
 			) : null}

@@ -65,7 +65,7 @@ export function RunSteps({
 		<p className="m-0 border-kumo-hairline border-t py-3 text-kumo-subtle type-tedix-body">
 			{run.live
 				? "No steps received yet. The agent may still be starting or may not report steps."
-				: "No steps were recorded for this run. Its result above and the task's Activity say what happened."}
+				: "No steps were recorded for this run. The task's Activity says what happened."}
 		</p>
 	);
 }

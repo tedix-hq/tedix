@@ -15,6 +15,18 @@ export function plainWorkText(text: string): string {
 		);
 }
 
+/**
+ * What the result should be, when someone described it. Accepting a task
+ * without a description saves its title there, which says nothing new.
+ */
+export function describedDoneWhen(item: {
+	title: string;
+	acceptanceContract: { doneLooksLike?: string } | null;
+}): string | undefined {
+	const doneWhen = item.acceptanceContract?.doneLooksLike?.trim();
+	return doneWhen && doneWhen !== item.title.trim() ? doneWhen : undefined;
+}
+
 export function workDate(value: string, withTime = false): string {
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return "Date unavailable";

@@ -7,6 +7,7 @@ import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
+	describedDoneWhen,
 	plainWorkText,
 	workDate,
 	workDue,
@@ -48,7 +49,7 @@ export function WorkItemFacts({
 		enabled: Boolean(item.parentWorkItemId),
 	}).data?.workItem;
 	const role = useOsOperationalContext().data?.authority?.role;
-	const doneWhen = item.acceptanceContract?.doneLooksLike;
+	const doneWhen = describedDoneWhen(item);
 	const dueOn = item.dueDate;
 	const reminders = workReminders(item.metadata, item.description ?? "");
 	const mayAccept = role === "owner" || role === "admin";
@@ -96,7 +97,7 @@ export function WorkItemFacts({
 				)}
 				{modelLine ? (
 					<Text as="span" tone="secondary" className="block">
-						Answers with {modelLine}
+						Does this task with {modelLine}
 					</Text>
 				) : null}
 				{tediId ? (

@@ -26,7 +26,6 @@ import type { osApi } from "@/lib/api";
 import type { WorkFactoryCursor } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
-import { workDate } from "@/lib/work-detail";
 import { lookingAtTab } from "@/lib/workspace-unread";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
@@ -193,7 +192,7 @@ export function WorkItemActivity({
 													dateTime={comment.createdAt}
 													title={absoluteTime(comment.createdAt)}
 												>
-													{workDate(comment.createdAt, true)}
+													{absoluteTime(comment.createdAt)}
 												</time>
 											</Text>
 											<WorkItemCommentBody

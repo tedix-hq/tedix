@@ -231,7 +231,7 @@ describe("Set up task", () => {
 			executorReference: { type: "tedi", id: "tedi" },
 		});
 	});
-	it("keeps the task assignment when the picker reports no choice", async () => {
+	it("names the tedi, and keeps the assignment when the picker reports no choice", async () => {
 		using picker = vi.spyOn(select, "Select");
 		const chosen = vi.fn();
 		function Picker() {
@@ -254,7 +254,20 @@ describe("Set up task", () => {
 			await act(async () => root.unmount());
 			container.remove();
 		};
-		await act(async () => root.render(<Picker />));
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity } },
+		});
+		client.setQueryData<unknown>(
+			osQuery.workItems.listTaskTedis.queryOptions().queryKey,
+			{ data: [{ id: "tedi-1", name: "My Tedi" }], defaultTediId: "tedi-1" },
+		);
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<Picker />
+				</QueryClientProvider>,
+			),
+		);
 		const onValueChange = picker.mock.lastCall![0].onValueChange!;
 		Reflect.apply(onValueChange, undefined, [null]);
 		Reflect.apply(onValueChange, undefined, []);
@@ -263,10 +276,10 @@ describe("Set up task", () => {
 		await act(async () => assignment(container).click());
 		const tedi = [
 			...document.querySelectorAll<HTMLElement>('[role="option"]'),
-		].find((option) => option.textContent === "Tedi");
+		].find((option) => option.textContent === "My Tedi");
 		await act(async () => tedi!.click());
 		expect(chosen).toHaveBeenCalledExactlyOnceWith("tedi");
-		expect(assignment(container).textContent).toContain("Tedi");
+		expect(assignment(container).textContent).toContain("My Tedi");
 	});
 	it("says that no computer can pick the task up instead of ready to start", async () => {
 		const container = await render({ noComputers: true });

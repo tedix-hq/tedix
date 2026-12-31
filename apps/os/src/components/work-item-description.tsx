@@ -16,6 +16,17 @@ import {
 	type WorkChecklistUpdate,
 } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
+import { resolveOsTenant } from "@/shared/os-tenant";
+
+/** A bare link into Tedix says what it opens; any other shows its site. */
+function osLinkLabel(url: URL): string {
+	const { kind } = resolveOsTenant(url.hostname);
+	if (kind === "invalid" && url.origin !== window.location.origin)
+		return url.hostname;
+	if (url.pathname === "/chat") return "Open the chat";
+	if (url.pathname.startsWith("/outputs/")) return "Open the document";
+	return "Open in Tedix";
+}
 
 function WorkLink({
 	href,
@@ -57,7 +68,7 @@ function WorkLink({
 					? "Email conversation"
 					: workId
 						? "Linked task"
-						: url.hostname;
+						: osLinkLabel(url);
 		} catch {
 			label = "Open link";
 		}

@@ -18,7 +18,9 @@ import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
+	DropdownMenuGroup,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import {
@@ -313,12 +315,16 @@ export function ChatMessageBox({
 	);
 }
 
+/** What the general agent is for, where a person picks it or a tedi. */
+export const WORKSPACE_AGENT_HINT = "The general agent, for any question";
+
 /** The quiet button that names who answers and lets the person change it. */
 export function ChatRecipientMenu({
 	compactName,
 	name,
 	loading,
 	defaultLabel,
+	defaultHint,
 	tedis,
 	onPick,
 }: {
@@ -327,6 +333,8 @@ export function ChatRecipientMenu({
 	loading: boolean;
 	/** The choice that names no tedi. */
 	defaultLabel: string;
+	/** What that choice is for, beside the tedis. */
+	defaultHint?: string;
 	tedis: readonly { id: string; name: string }[];
 	onPick: (tediId: string | null) => void;
 }) {
@@ -349,20 +357,36 @@ export function ChatRecipientMenu({
 			/>
 			<DropdownMenuContent>
 				<DropdownMenuItem onClick={() => onPick(null)}>
-					{defaultLabel}
+					{defaultHint ? (
+						<span className="grid min-w-0">
+							<span>{defaultLabel}</span>
+							<Text as="span" role="caption" tone="secondary">
+								{defaultHint}
+							</Text>
+						</span>
+					) : (
+						defaultLabel
+					)}
 				</DropdownMenuItem>
-				{tedis.map((tedi) => (
-					<DropdownMenuItem key={tedi.id} onClick={() => onPick(tedi.id)}>
-						<EntityAvatar
-							kind="tedi"
-							id={tedi.id}
-							name={tedi.name}
-							image={directory.get("tedi:" + tedi.id)?.image}
-							className="size-5"
-						/>
-						{tedi.name}
-					</DropdownMenuItem>
-				))}
+				<DropdownMenuGroup>
+					{defaultHint && tedis.length > 0 ? (
+						<DropdownMenuLabel>
+							Tedis: each set up for a specific job
+						</DropdownMenuLabel>
+					) : null}
+					{tedis.map((tedi) => (
+						<DropdownMenuItem key={tedi.id} onClick={() => onPick(tedi.id)}>
+							<EntityAvatar
+								kind="tedi"
+								id={tedi.id}
+								name={tedi.name}
+								image={directory.get("tedi:" + tedi.id)?.image}
+								className="size-5"
+							/>
+							{tedi.name}
+						</DropdownMenuItem>
+					))}
+				</DropdownMenuGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

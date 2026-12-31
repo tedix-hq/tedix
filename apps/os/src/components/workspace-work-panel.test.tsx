@@ -93,6 +93,7 @@ vi.mock("@/lib/api", () => ({
 			create: createWork,
 			list: listWork,
 			listCases,
+			listTaskTedis: async () => ({ data: [], defaultTediId: null }),
 			getById: getWork,
 			attachCaseWorkItem: attachGroup,
 			detachCaseWorkItem: detachGroup,

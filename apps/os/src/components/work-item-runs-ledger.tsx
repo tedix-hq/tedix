@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { SectionCollection } from "@/components/kumo/page";
-import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import {
 	PROJECTION_FAILURE_FALLBACK,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
-import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { workPrincipalTooltip } from "@/lib/work-display";
 import {
+	attemptOutcomeLabel,
 	WorkAttemptActivity,
 	type WorkAttemptActivityFields,
 } from "./work-item-attempts";
@@ -19,12 +19,13 @@ import type { PrincipalNames } from "./work-item-status";
 type WorkAttemptLedgerRow = {
 	id: string;
 	runtimeState: string;
+	outcome: string | null;
 	executorType: string;
 	executorId: string;
 	attemptNumber: number;
 } & WorkAttemptActivityFields;
 
-/** Every run on this page of the ledger, with a copyable run ID. */
+/** Every run on this page of the ledger, with its ID under Technical details. */
 export function WorkRunsLedger({
 	workItemId,
 	attempts,
@@ -82,12 +83,9 @@ export function WorkRunsLedger({
 									principalNames,
 								)}
 							</Text>
-							<WorkAttemptActivity attempt={attempt} />
-							<CopyableId value={attempt.id} label="Run ID" />
+							<WorkAttemptActivity attempt={attempt} runId={attempt.id} />
 						</div>
-						<Badge variant="outline">
-							{sentenceCase(attempt.runtimeState)}
-						</Badge>
+						<Badge variant="outline">{attemptOutcomeLabel(attempt)}</Badge>
 						{attempt.metadata?.repository ? (
 							<WorkRepositoryReview
 								workItemId={workItemId}
