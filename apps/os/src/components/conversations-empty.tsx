@@ -7,10 +7,14 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/kumo/empty";
+import { isLocalAiUnavailable } from "@/lib/local-inference";
 
 export function ConversationsEmpty({
 	title = "No chats yet",
-	description = "Send your first message to start a chat.",
+	// Nothing can answer with AI off on this Mac, so do not ask for a message.
+	description = isLocalAiUnavailable()
+		? undefined
+		: "Send your first message to start a chat.",
 	children,
 }: {
 	title?: string;
@@ -24,7 +28,9 @@ export function ConversationsEmpty({
 					<ChatCircle size={20} />
 				</EmptyMedia>
 				<EmptyTitle>{title}</EmptyTitle>
-				<EmptyDescription>{description}</EmptyDescription>
+				{description ? (
+					<EmptyDescription>{description}</EmptyDescription>
+				) : null}
 			</EmptyHeader>
 			{children}
 		</Empty>

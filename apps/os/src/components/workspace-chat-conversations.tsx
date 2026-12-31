@@ -27,7 +27,7 @@ import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { useChatGroups } from "@/lib/chat-groups";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
 import { errorMessage } from "@/lib/orpc-error";
-import { isLocalSession } from "@/lib/local-inference";
+import { isLocalAiUnavailable, isLocalSession } from "@/lib/local-inference";
 import { planHasEnded } from "@/lib/plan-ended";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
@@ -408,7 +408,9 @@ export function ConversationList({
 						description={
 							planEnded
 								? "Chats start again once a plan is chosen."
-								: "Send a message to start one."
+								: isLocalAiUnavailable()
+									? undefined
+									: "Send a message to start one."
 						}
 						title="No chats in this workspace yet"
 					/>
