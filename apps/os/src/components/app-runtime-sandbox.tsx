@@ -435,6 +435,8 @@ export function AppRuntimeSandbox({
 		!sharedFile
 			? legacyResource?.providerResourceId
 			: undefined;
+	const canCompareFigures =
+		!!sourceTasksOutput && (role === "build" || role === "owner");
 	const canDraftDocTask =
 		portableDoc &&
 		legacyResource &&
@@ -546,6 +548,7 @@ export function AppRuntimeSandbox({
 							...context,
 							documentUrl,
 							canReadSourceTasks: !!sourceTasksOutput,
+							canCompareFigures,
 						},
 					};
 				}
@@ -557,6 +560,18 @@ export function AppRuntimeSandbox({
 						return { ok: false, error: "not_permitted" };
 					setSourceTasksOutputId(sourceTasksOutput);
 					return { ok: true, value: null };
+				}
+				if (typeof method === "string" && method.startsWith("doc.figures.")) {
+					const client = files["client.js"];
+					if (
+						!canCompareFigures ||
+						!client ||
+						!isKnownOfficeEditorClient("document", await sha256Hex(client))
+					)
+						return { ok: false, error: "not_permitted" };
+					const { callReportFigures } =
+						await import("@/lib/app-runtime-report-figures");
+					return callReportFigures(workspaceId, method, args);
 				}
 				if (method === "slides.printContent") {
 					if (

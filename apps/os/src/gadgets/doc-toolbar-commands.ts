@@ -35,6 +35,7 @@ export type DocToolbarCommandsContext = {
 	openLink: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
 	openFind: (replace: boolean) => void;
+	openReportFigures?: () => void;
 	docExport: ReturnType<typeof createDocExport>;
 	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
@@ -83,6 +84,7 @@ export function buildDocToolbarCommands(
 		openLink,
 		openTablePicker,
 		openFind,
+		openReportFigures,
 		docExport: { exportAs, exports },
 		toggleHeadings,
 		taskDraft,
@@ -411,6 +413,16 @@ export function buildDocToolbarCommands(
 			undefined,
 			() => openFind(true),
 		);
+		if (openReportFigures)
+			button(
+				menu,
+				germanCopy(
+					"Check figures against a sheet",
+					"Zahlen mit einer Tabelle abgleichen",
+				),
+				undefined,
+				openReportFigures,
+			);
 		if (taskDraft)
 			button(
 				menu,

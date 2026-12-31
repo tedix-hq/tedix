@@ -30,6 +30,7 @@ import { mountDocLook } from "./doc-look";
 import { createDocOutline } from "./doc-outline";
 import { pastedPictures } from "./doc-paste";
 import { createDocPopovers } from "./doc-popovers";
+import { mountDocReportFigures } from "./doc-report-figures";
 import { createDocSession } from "./doc-session";
 import { createDocSlashMenu } from "./doc-slash-menu";
 import { mountDocSuggestions } from "./doc-suggest";
@@ -42,6 +43,7 @@ import { mountPeoplePlaces } from "./people-places";
 type Context = {
 	documentUrl?: string;
 	canReadSourceTasks?: boolean;
+	canCompareFigures?: boolean;
 	workspaceId: string;
 	role: string;
 	capabilities?: string[];
@@ -273,6 +275,11 @@ export async function mountDocClient(
 			return session.editor;
 		},
 	});
+	const reportFigures = context.canCompareFigures
+		? mountDocReportFigures(root, bridge, () =>
+				session.available ? session.editor : undefined,
+			)
+		: undefined;
 	/** The link's card: its address, and what can be done with it. */
 	function openLink(owner?: HTMLElement, clicked?: string) {
 		const { editor } = session;
@@ -443,6 +450,12 @@ export async function mountDocClient(
 			openLink,
 			openTablePicker: (anchor) => openTablePicker(anchor),
 			openFind: find.show,
+			openReportFigures: reportFigures
+				? () => {
+						closePop(menu, true);
+						void reportFigures.show();
+					}
+				: undefined,
 			docExport,
 			toggleHeadings,
 			openSourceTasks: context.canReadSourceTasks
@@ -941,6 +954,7 @@ export async function mountDocClient(
 			suggestions?.stop();
 			const { openPop } = popovers;
 			stopOutline();
+			reportFigures?.stop();
 			cancelAnimationFrame(frame);
 			workspaceFiles.stop();
 			session.editor?.destroy();

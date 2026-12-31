@@ -5,8 +5,8 @@ import {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import { z } from "zod";
 import { osApi } from "@/lib/api";
-import { everyPage } from "@/lib/query-options/workspaces";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
+import { listWorkspaceSheets } from "./app-runtime-report-figures";
 import { isWorkspaceAccessDenied } from "./workspace-verification";
 
 export async function callSlidesSheetChart(
@@ -15,7 +15,7 @@ export async function callSlidesSheetChart(
 	method: string,
 	args: unknown,
 ): Promise<AppRuntimeHostResult> {
-	const { list, get } = osApi.osWorkspaces.outputs;
+	const { get } = osApi.osWorkspaces.outputs;
 	if (method === "slides.sheetChart.values") {
 		const request = z
 			.object({
@@ -64,19 +64,7 @@ export async function callSlidesSheetChart(
 		}
 	}
 	if (method === "slides.sheetChart.sheets") {
-		const input = {
-			workspaceId,
-			kind: "sheet",
-			status: "active",
-			limit: 100,
-		} as const;
-		const { items } = await everyPage(await list(input), (offset) =>
-			list({ ...input, offset }),
-		);
-		return {
-			ok: true,
-			value: items.map(({ id, title }) => ({ id, title })),
-		};
+		return { ok: true, value: await listWorkspaceSheets(workspaceId) };
 	}
 	if (method === "slides.sheetChart.charts") {
 		const outputId = z.uuid().safeParse(args);

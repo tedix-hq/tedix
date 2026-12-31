@@ -129,8 +129,9 @@ export async function startEditorTabs(options: {
 				await route.fulfill({ response });
 			},
 		);
-		const saved = async () =>
-			(await rpc("osWorkspaces/outputs/get", { outputId })).currentRevision as {
+		const saved = async (id = outputId) =>
+			(await rpc("osWorkspaces/outputs/get", { outputId: id }))
+				.currentRevision as {
 				id: string;
 				revision: number;
 				// oxlint-disable-next-line typescript/no-explicit-any
@@ -138,6 +139,13 @@ export async function startEditorTabs(options: {
 			};
 		return {
 			outputId,
+			createOutput: (kind: EditorKind, title: string, content: unknown) =>
+				rpc("osWorkspaces/outputs/create", {
+					workspaceId,
+					kind,
+					title,
+					content,
+				}),
 			async waitForSave(page: Page, matches: (content: unknown) => boolean) {
 				await page.waitForResponse(
 					async (response) =>
