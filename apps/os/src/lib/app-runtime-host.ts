@@ -11,6 +11,8 @@ import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
 import { workspaceDocumentLook } from "./app-runtime-doc-look";
 import { readAppRuntimeFont } from "./app-runtime-font";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { workspaceSlidesBrand } from "./app-runtime-slides-brand";
 import {
 	readOutput,
@@ -45,6 +47,49 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["context", readRuntimeContext],
 	["billing.platformCosts", readPlatformCosts],
 	["app.openLink", openAppLink],
+	[
+		"outputs.open",
+		(deps, args) => {
+			if (!isRecord(args) || typeof args.slot !== "string")
+				return { ok: false, error: "bad_arguments" };
+			const { slot } = args;
+			const { workspaceId, role, grants } = deps.context;
+			if (
+				deps.serverResolvesSlots ||
+				!appRuntimePermission({ role, grants, slot, operation: "outputs.read" })
+					.allowed
+			)
+				return { ok: false, error: "not_permitted" };
+			const resource = deps.resources.find(
+				(row) =>
+					row.workspaceId === workspaceId &&
+					row.slot === slot &&
+					row.status === "active" &&
+					row.providerId === "tedix" &&
+					row.resourceType === "output",
+			);
+			if (!resource) return { ok: false, error: "slot_unbound" };
+			const url = new URL(`/workspace/${workspaceId}`, window.location.origin);
+			url.searchParams.set("pane", "workpiece");
+			url.searchParams.set(
+				"workpiece",
+				`output:${resource.providerResourceId}`,
+			);
+			return openAppLink(deps, { url: url.href });
+		},
+	],
+	[
+		"app.replyLink",
+		async ({ context, readReplyLink }) => {
+			if (
+				context.settings.acceptsShareInput !== true ||
+				(context.role !== "owner" && context.role !== "build") ||
+				!readReplyLink
+			)
+				return { ok: false, error: "not_permitted" };
+			return { ok: true, value: await readReplyLink() };
+		},
+	],
 	["agent.ask", handleAgentCall],
 	["agent.status", handleAgentCall],
 	["app.call", callAppServer],

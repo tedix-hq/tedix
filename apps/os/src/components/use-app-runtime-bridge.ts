@@ -214,6 +214,31 @@ export function useAppRuntimeBridge({
 							});
 						}, LIST_REFRESH_AFTER_SAVE_MS);
 					},
+					readReplyLink:
+						fileOnly || appRevisionId
+							? undefined
+							: async () => {
+									const links = await osApi.osShares.shares.list({
+										resourceType: "gadget",
+										resourceId: context.gadget.id,
+									});
+									if (links.guestRefusal) return null;
+									return (
+										links.items.find(
+											(link) =>
+												link.access === "anyone_with_link" &&
+												link.role === "use" &&
+												(link.policyMaxRole === null ||
+													link.policyMaxRole === "use") &&
+												link.revisionMode === "living" &&
+												!link.revokedAt &&
+												!link.disabledAt &&
+												!link.stoppedByPrivateWorkspace &&
+												(!link.expiresAt ||
+													Date.parse(link.expiresAt) > Date.now()),
+										)?.url ?? null
+									);
+								},
 					resources: resourceRows ?? [],
 					refreshResources: fileOnly
 						? undefined

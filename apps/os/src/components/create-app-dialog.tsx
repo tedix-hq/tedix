@@ -7,16 +7,12 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import {
-	freeSlot,
 	isLinkedArea,
-	isSheetLink,
-	remapManifestSlots,
-	withProjectSlot,
+	starterPrivateOutputSlots,
 } from "@tedix/api-contract/utils/os-app-starter-slots";
 import {
 	Alert,
@@ -203,9 +199,9 @@ export function CreateAppDialog({
 				? areas[0]
 				: undefined;
 	};
-	const created = useRef(new Map<string, OsGadget>());
 	const sampleSheets = useRef(new Map<string, OsOutput>());
 	const sampleSends = useRef(new Map<string, ReturnType<typeof sendKeys>>());
+	const hostApp = useRef<OsGadget | undefined>(undefined);
 
 	// A retry reuses the sheet an earlier try made.
 	const sampleSheet = async (
@@ -237,122 +233,46 @@ export function CreateAppDialog({
 
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
-			// A new file is connected to its workspace as it is made, so the
-			// sample sheets come before the list of what is connected.
-			const samples = new Map<string, OsOutput>();
-			for (const { slot, label, resourceType } of chosen.slots)
-				if (
-					resourceType === "output" &&
-					sheetFor(chosen, slot) === SAMPLE_SHEET
-				)
-					samples.set(slot, await sampleSheet(chosen, slot, label));
-			// Every slot ever used in this workspace, removed ones included:
-			// slot names stay reserved after a sheet is disconnected.
-			const existing = await osApi.osWorkspaces.resources.list({
-				workspaceId,
-				limit: 200,
-			});
-			const taken = new Set(
-				existing.items.flatMap((row) => (row.slot ? [row.slot] : [])),
-			);
-			const slotMap = new Map<string, string>();
-			const projectSlot = chosen.slots.find(
-				({ resourceType }) => resourceType === "project",
-			)?.slot;
-			let projectId: string | undefined;
-			if (projectSlot) {
-				const selected = areaFor(chosen, projectSlot);
-				const area = existing.items.find(
-					(row) => row.id === selected?.id && isLinkedArea(row),
-				);
-				if (!area) {
-					void resources.refetch();
-					throw new Error("Choose an area that is linked to this workspace.");
-				}
-				const assigned = await bindExisting(area, projectSlot);
-				taken.add(assigned);
-				slotMap.set(projectSlot, assigned);
-				projectId = area.providerResourceId;
-			}
-			for (const { slot, resourceType } of chosen.slots) {
-				if (resourceType !== "output") continue;
-				const sheet =
-					samples.get(slot) ??
-					sheets.find((row) => row.id === sheetFor(chosen, slot));
-				const target = sheet ? await bindSheet(sheet, slot) : null;
-				const assigned = target ?? freeSlot(slot, taken);
-				taken.add(assigned);
-				slotMap.set(slot, assigned);
-			}
-
-			async function bindExisting(row: OsWorkspaceResource, preferred: string) {
-				if (row.slot) return row.slot;
-				const slot = freeSlot(preferred, taken);
-				await osApi.osWorkspaces.resources.rename({
-					workspaceId,
-					resourceId: row.id,
-					slot,
-					expectedUpdatedAt: row.updatedAt,
-				});
-				return slot;
-			}
-
-			async function bindSheet(
-				sheet: { id: string; title: string },
-				preferred: string,
-			) {
-				const row = existing.items.find((candidate: OsWorkspaceResource) =>
-					isSheetLink(candidate, sheet.id),
-				);
-				if (row?.status === "active") return bindExisting(row, preferred);
-				const slot = freeSlot(preferred, taken);
-				const { resource } = await osApi.osWorkspaces.resources.create({
-					workspaceId,
-					slot,
-					selection: {
-						providerId: "tedix",
-						connectionScope: "tenant",
-						resourceType: "output",
-						providerResourceId: sheet.id,
-						name: sheet.title,
-						requiredScopes: [],
-						metadata: {},
-					},
-				});
-				return resource.slot ?? slot;
-			}
-
-			// A retry after a failed first revision reuses the app it made.
-			const gadget =
-				created.current.get(chosen.id) ??
-				(
-					await osApi.osWorkspaces.gadgets.create({
+			if (!chosen.from) {
+				const gadget =
+					hostApp.current ??
+					(
+						await osApi.osWorkspaces.gadgets.create({
+							workspaceId,
+							name: chosen.app.name,
+							description: chosen.description ?? undefined,
+						})
+					).gadget;
+				hostApp.current = gadget;
+				return (
+					await osApi.osWorkspaces.gadgets.revise({
 						workspaceId,
-						name: chosen.app.name,
-						description:
-							chosen.app.manifest.description ??
-							chosen.description ??
-							undefined,
+						gadgetId: gadget.id,
+						manifest: chosen.app.manifest,
+						expectedRevision: 0,
 					})
 				).gadget;
-			created.current.set(chosen.id, gadget);
-			const remapped = remapManifestSlots(chosen.app.manifest, slotMap);
-			const manifest =
-				projectSlot && projectId
-					? withProjectSlot(remapped, {
-							slot: slotMap.get(projectSlot)!,
-							projectId,
-							baseUrl: window.location.origin,
-						})
-					: remapped;
-			const { gadget: revised } = await osApi.osWorkspaces.gadgets.revise({
+			}
+			const project = chosen.slots.find(
+				({ resourceType }) => resourceType === "project",
+			);
+			const privateSlots = starterPrivateOutputSlots(chosen.app.manifest);
+			const selected: Record<string, string> = {};
+			for (const { slot, label, resourceType } of chosen.slots) {
+				if (resourceType !== "output" || privateSlots.includes(slot)) continue;
+				const choice = sheetFor(chosen, slot);
+				if (choice === SAMPLE_SHEET)
+					selected[slot] = (await sampleSheet(chosen, slot, label)).id;
+				else if (choice !== CONNECT_LATER) selected[slot] = choice;
+			}
+			const { gadget } = await osApi.osWorkspaces.gadgets.addTemplate({
 				workspaceId,
-				gadgetId: gadget.id,
-				manifest,
-				...(chosen.app.files ? { files: chosen.app.files } : {}),
-				expectedRevision: 0,
+				blueprintId: chosen.id,
+				from: chosen.from,
+				sheets: selected,
+				areaResourceId: project ? areaFor(chosen, project.slot)?.id : undefined,
 			});
-			return revised;
+			return gadget;
 		},
 		onSuccess: (gadget) => {
 			client.setQueryData(
@@ -467,8 +387,12 @@ export function CreateAppDialog({
 								({ resourceType }) => resourceType === "project",
 							);
 							const columns = starterSlotColumns(starter.app.manifest);
+							const privateSlots = starterPrivateOutputSlots(
+								starter.app.manifest,
+							);
 							const sheetSlots = starter.slots.filter(
-								({ resourceType }) => resourceType === "output",
+								({ slot, resourceType }) =>
+									resourceType === "output" && !privateSlots.includes(slot),
 							);
 							return (
 								<li
@@ -506,6 +430,12 @@ export function CreateAppDialog({
 										{starter.slots.length > 0 && (
 											<CardContent className="grid gap-3">
 												{starter.slots.map(({ slot, label, resourceType }) => {
+													if (privateSlots.includes(slot))
+														return (
+															<Text key={slot} role="label">
+																Creates a new {label.toLowerCase()} sheet.
+															</Text>
+														);
 													const isArea = resourceType === "project";
 													return (
 														<KumoSelect

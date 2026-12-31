@@ -107,3 +107,8 @@ export const AddAppTemplateInputSchema = AppTemplateRefSchema.extend({
 	/** The linked Work area's source id, for a template that shows one. */
 	areaResourceId: z.uuid().optional(),
 });
+
+export const AddWorkspaceAppTemplateInputSchema =
+	AddAppTemplateInputSchema.extend({
+		workspaceId: z.uuid(),
+	});

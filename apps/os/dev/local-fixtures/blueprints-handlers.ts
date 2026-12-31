@@ -11,6 +11,16 @@ import type {
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
+	appStarterSlots,
+	freeSlot,
+	isLinkedArea,
+	isSheetLink,
+	remapManifestSlots,
+	starterPrivateOutputSlots,
+	withProjectSlot,
+} from "@tedix/api-contract/utils/os-app-starter-slots";
+import type { AddWorkspaceAppTemplateInputSchema } from "@tedix/api-contract/schemas/workspace-chat-action";
+import {
 	gallerySheetInputs,
 	singleAppStarter,
 } from "@tedix/api-contract/utils/os-app-starter";
@@ -23,6 +33,8 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-content";
 import type { z } from "zod";
 import { outputHandlers } from "./outputs-handlers";
+import { gadgetHandlers } from "./gadgets-handlers";
+import { workspaceHandlers } from "./workspaces-handlers";
 import {
 	APP_RUNTIME_ENTRY,
 	nextId,
@@ -39,7 +51,141 @@ import {
 } from "./lookups";
 import { state } from "./state";
 
-export const blueprintHandlers: Record<string, (input: never) => unknown> = {
+export const blueprintHandlers: Record<
+	string,
+	(input: never, origin: string) => unknown
+> = {
+	"osWorkspaces/gadgets/addTemplate": (
+		input: z.input<typeof AddWorkspaceAppTemplateInputSchema>,
+		origin,
+	) => {
+		const {
+			workspaceId,
+			blueprintId,
+			from = "gallery",
+			sheets = {},
+			areaResourceId,
+			name,
+		} = input;
+		const blueprint = findBlueprint(blueprintId);
+		if (from === "gallery") localGalleryPage(blueprintId);
+		const definition = state.blueprintRevisions.find(
+			(row) => row.id === blueprint.currentRevisionId,
+		)?.definition;
+		const starter =
+			blueprint.status === "published" && definition
+				? singleAppStarter(definition)
+				: null;
+		if (!starter)
+			throw new RpcError(
+				"UNPROCESSABLE_CONTENT",
+				"This template does not add a single app",
+			);
+		const appName = name ?? starter.app.name;
+		if (
+			state.gadgets.some(
+				(row) => row.workspaceId === workspaceId && row.name === appName,
+			)
+		)
+			throw new RpcError(
+				"CONFLICT",
+				"An app with this name already exists in the workspace",
+			);
+		const slots = appStarterSlots(starter.app, starter.resources);
+		const privateSlots = starterPrivateOutputSlots(starter.app.manifest);
+		const resources = state.workspaceResources.filter(
+			(row) => row.workspaceId === workspaceId,
+		);
+		const taken = new Set(
+			resources.flatMap(({ slot }) => (slot ? [slot] : [])),
+		);
+		const area = resources.find(
+			(row) => row.id === areaResourceId && isLinkedArea(row),
+		);
+		const project = slots.find(
+			({ resourceType }) => resourceType === "project",
+		);
+		if (project && !area)
+			throw new RpcError("BAD_REQUEST", "Choose a linked Work area");
+		const slotMap = new Map<string, string>();
+		const openSlots: { slot: string; label: string }[] = [];
+		for (const { slot, label, resourceType } of slots) {
+			let linked = resourceType === "project" ? area : undefined;
+			let outputId = sheets[slot];
+			if (privateSlots.includes(slot)) {
+				if (outputId)
+					throw new RpcError(
+						"BAD_REQUEST",
+						"This template creates its own sheet",
+					);
+				const { output } = outputHandlers["osWorkspaces/outputs/create"]!({
+					workspaceId,
+					kind: "sheet",
+					title: label,
+					content: { kind: "sheet", columns: [], rows: [] },
+				} as never) as { output: OsOutput };
+				outputId = output.id;
+			}
+			if (outputId && resourceType === "output")
+				linked = resources.find(
+					(row) => row.status === "active" && isSheetLink(row, outputId),
+				);
+			const assigned = linked?.slot ?? freeSlot(slot, taken);
+			if (linked && !linked.slot) linked.slot = assigned;
+			if (!linked && outputId && resourceType === "output") {
+				const output = state.outputs.find(
+					(row) =>
+						row.id === outputId &&
+						row.workspaceId === workspaceId &&
+						row.kind === "sheet" &&
+						row.status === "active",
+				);
+				if (!output)
+					throw new RpcError(
+						"BAD_REQUEST",
+						"Choose an active sheet in this workspace",
+					);
+				workspaceHandlers["osWorkspaces/resources/create"]!({
+					workspaceId,
+					slot: assigned,
+					selection: {
+						providerId: "tedix",
+						connectionScope: "tenant",
+						resourceType: "output",
+						providerResourceId: output.id,
+						name: output.title,
+						requiredScopes: [],
+						metadata: {},
+					},
+				} as never);
+			}
+			if (!linked && !outputId) openSlots.push({ slot, label });
+			taken.add(assigned);
+			slotMap.set(slot, assigned);
+		}
+		const remapped = remapManifestSlots(starter.app.manifest, slotMap);
+		const manifest =
+			project && area
+				? withProjectSlot(remapped, {
+						slot: slotMap.get(project.slot)!,
+						projectId: area.providerResourceId,
+						baseUrl: origin,
+					})
+				: remapped;
+		const { gadget } = gadgetHandlers["osWorkspaces/gadgets/create"]!({
+			workspaceId,
+			name: appName,
+			description: starter.app.manifest.description ?? blueprint.description,
+		} as never) as { gadget: OsGadget };
+		const revised = gadgetHandlers["osWorkspaces/gadgets/revise"]!({
+			workspaceId,
+			gadgetId: gadget.id,
+			manifest,
+			files: starter.app.files,
+			expectedRevision: 0,
+		} as never) as { gadget: OsGadget; revision: OsGadgetRevision };
+		return { ...revised, openSlots };
+	},
 	"osWorkspaces/blueprints/list": (
 		input: { status?: OsBlueprint["status"] } | undefined,
 	) => ({
@@ -601,11 +747,14 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		};
 		state.blueprints.push(blueprint);
 		state.blueprintRevisions.push(revision);
-		const result = blueprintHandlers["osWorkspaces/blueprints/instantiate"]!({
-			blueprintId,
-			workspaceName: input.workspaceName,
-			resourceBindings: input.resourceBindings,
-		} as never) as z.output<typeof instantiateBlueprintOutput>;
+		const result = blueprintHandlers["osWorkspaces/blueprints/instantiate"]!(
+			{
+				blueprintId,
+				workspaceName: input.workspaceName,
+				resourceBindings: input.resourceBindings,
+			} as never,
+			"",
+		) as z.output<typeof instantiateBlueprintOutput>;
 		for (const { slot, title, content } of sheets) {
 			const { output } = outputHandlers["osWorkspaces/outputs/create"]!({
 				kind: "sheet",

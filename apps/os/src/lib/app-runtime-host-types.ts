@@ -121,6 +121,7 @@ export interface AppRuntimeHostDeps {
 		sinceRevision: number;
 	}) => Promise<unknown>;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
+	readReplyLink?: () => Promise<string | null>;
 	operations?: OsGadgetManifest["operations"];
 	/** Something was written; `patchedOutputId` names a file saved by patch. */
 	onWrite?: (patchedOutputId?: string) => void;

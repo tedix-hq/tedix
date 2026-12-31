@@ -5,6 +5,14 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsAppStarterApp } from "@tedix/api-contract/utils/os-app-starter";
 
+/** App-owned sheets are created empty, never bound to an existing file. */
+export function starterPrivateOutputSlots(manifest: OsGadgetManifest) {
+	const slots = manifest.config?.privateOutputSlots;
+	return manifest.entry === "tedix:runtime/v1" && Array.isArray(slots)
+		? slots.filter((slot): slot is string => typeof slot === "string")
+		: [];
+}
+
 export const isSheetResource = (resource: {
 	providerId: string;
 	resourceType: string;
@@ -69,7 +77,9 @@ export function remapManifestSlots(
 				typeof entry === "string" &&
 				slots.has(entry)
 					? slots.get(entry)
-					: rename(entry),
+					: key === "privateOutputSlots" && Array.isArray(entry)
+						? entry.map((slot) => slots.get(slot) ?? slot)
+						: rename(entry),
 			]),
 		);
 	};

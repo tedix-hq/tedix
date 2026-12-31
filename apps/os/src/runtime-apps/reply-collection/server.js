@@ -1,5 +1,4 @@
 const STATE = "collection";
-const SLOT = "replies";
 const MAX_RECIPIENTS = 50;
 const CODE = /^[0-9a-f-]{36}$/;
 
@@ -131,7 +130,7 @@ export class App {
 			person.deliveries += 1;
 			count += 1;
 		}
-		// This is the demo outbox. There is no transport or connection grant.
+		// Confirmation makes the personal links usable. The organizer sends them.
 		this.kv.put(STATE, state);
 		this.kv.delete("review");
 		return { count };
@@ -139,7 +138,7 @@ export class App {
 
 	form(code) {
 		const { state, recipient } = this.#recipient(code);
-		return { questions: state.questions, answered: Boolean(recipient.answers) };
+		return { questions: state.questions, answers: recipient.answers };
 	}
 
 	submit(code, answers) {
@@ -158,8 +157,9 @@ export class App {
 			throw new Error("Sheet write requires build access");
 		const storage = this.kv;
 		const capability = this.env.TEDIX;
+		const slot = this.env.CONFIG.settings.replySlot;
 		for (let attempt = 0; attempt < 4; attempt += 1) {
-			const { revision } = await capability.outputsRead(SLOT, {});
+			const { revision } = await capability.outputsRead(slot, {});
 			const state = storage.get(STATE);
 			if (!state || storage.get("sheetVersion") === state.version) return null;
 			const columns = ["Recipient", "Reply", ...state.questions];
@@ -170,7 +170,7 @@ export class App {
 			]);
 			const sheetId = "sheet-1";
 			try {
-				await capability.outputsWrite(SLOT, {
+				await capability.outputsWrite(slot, {
 					expectedRevision: revision.revision,
 					content: {
 						kind: "sheet",

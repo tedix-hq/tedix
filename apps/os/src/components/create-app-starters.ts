@@ -20,6 +20,7 @@ export type AppStarter = {
 	id: string;
 	name: string;
 	description: string | null;
+	from?: "gallery" | "organization";
 	app: OsAppStarterApp;
 	slots: OsAppStarterSlot[];
 };
@@ -44,11 +45,13 @@ function starterWithSlots(
 	template: { id: string; name: string; description: string | null },
 	app: OsAppStarterApp,
 	declared: OsAppStarterSlot[],
+	from: AppStarter["from"],
 ): AppStarter {
 	return {
 		id: template.id,
 		name: template.name,
 		description: template.description,
+		from,
 		app,
 		slots: appStarterSlots(app, declared),
 	};
@@ -60,7 +63,12 @@ export function appStarterFrom(
 ): AppStarter | null {
 	const starter = definition ? singleAppStarter(definition) : null;
 	return starter
-		? starterWithSlots(blueprint, starter.app, starter.resources)
+		? starterWithSlots(
+				blueprint,
+				starter.app,
+				starter.resources,
+				"organization",
+			)
 		: null;
 }
 
@@ -68,7 +76,7 @@ export function appStarterFrom(
 export function galleryAppStarter(
 	starter: OsBlueprintGalleryStarter,
 ): AppStarter {
-	return starterWithSlots(starter, starter.app, starter.resources);
+	return starterWithSlots(starter, starter.app, starter.resources, "gallery");
 }
 
 /**

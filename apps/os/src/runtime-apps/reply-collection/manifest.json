@@ -53,6 +53,7 @@
 		],
 		"settings": {
 			"locale": "en",
+			"replySlot": "replies",
 			"acceptsShareInput": true,
 			"questions": [
 				"What is your role in the project?",
@@ -60,16 +61,6 @@
 				"What should we cover at kickoff?",
 				"What might block your part of the work?",
 				"Is there anything else we should know?"
-			],
-			"sampleRecipients": [
-				"north@team.example",
-				"river@team.example",
-				"stone@team.example",
-				"cloud@team.example",
-				"fern@guest.example",
-				"birch@guest.example",
-				"moss@guest.example",
-				"clover@guest.example"
 			],
 			"copy": {
 				"title": "Collect replies",
@@ -79,6 +70,14 @@
 				"emails": "Recipient email addresses (one per line)",
 				"save": "Save collection",
 				"demo": "Demo delivery is simulated. No email leaves this copy.",
+				"shareHelp": "In this app's Share menu, create a living Anyone with the link share with Can use access. Return here and refresh status. The share link alone doesn't show a form.",
+				"sendHelp": "Open an email for each recipient and send it from your mail app. Tedix doesn't track whether it was sent.",
+				"inviteDescription": "Make personal reply links for:",
+				"confirmLinks": "Confirm invitations",
+				"linksReady": "Reply links are ready. Open an email for each recipient to send their invitation.",
+				"openEmail": "Open invitation email",
+				"mailSubject": "Please reply to these questions",
+				"mailBody": "Please use your personal link to reply. Don't forward it.",
 				"refresh": "Refresh status",
 				"sheet": "Open response sheet",
 				"sheetPending": "The sheet is catching up.",

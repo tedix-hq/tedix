@@ -5,6 +5,7 @@ const { role, settings, shareInput } = await tedix.call("context");
 const copy = settings.copy;
 const call = (method, ...args) => tedix.call("app.call", { method, args });
 const organizer = role === "owner" || role === "build";
+const demo = Boolean(settings.shareUrl);
 const notice = ui.el("p", { class: "notice", attrs: { role: "status" } });
 const body = ui.el("main", { class: "collection" });
 const style = ui.el("style", {
@@ -97,7 +98,9 @@ function setup(status) {
 	const emails = field(
 		copy.emails,
 		(
-			status?.recipients.map(({ email }) => email) ?? settings.sampleRecipients
+			status?.recipients.map(({ email }) => email) ??
+			settings.sampleRecipients ??
+			[]
 		).join("\n"),
 		13_000,
 		true,
@@ -109,7 +112,7 @@ function setup(status) {
 				.pop()
 				.split(/[\s,;]+/)
 				.filter(Boolean);
-			renderStatus(
+			await renderStatus(
 				await call("prepareCollection", {
 					questions: values,
 					recipients: addresses,
@@ -123,7 +126,7 @@ function openLink(url, newTab) {
 	return tedix.call("app.openLink", { url, newTab });
 }
 
-function recipientRow(person) {
+function recipientRow(person, shareUrl) {
 	const children = [
 		ui.el("strong", { text: person.email, attrs: { translate: "no" } }),
 		ui.tag(
@@ -131,18 +134,30 @@ function recipientRow(person) {
 			person.answered ? "success" : "warning",
 		),
 	];
-	if (person.code) {
-		const url = `${settings.shareUrl}#appInput=${encodeURIComponent(person.code)}`;
-		children.push(
-			ui.el("span", { text: `${copy.deliveries}: ${person.deliveries}` }),
-			button(copy.openReply, () => openLink(url, true)),
-		);
+	if (person.code && shareUrl) {
+		const url = `${shareUrl}#appInput=${encodeURIComponent(person.code)}`;
+		if (demo)
+			children.push(
+				ui.el("span", { text: `${copy.deliveries}: ${person.deliveries}` }),
+				button(copy.openReply, () => openLink(url, true)),
+			);
+		else if (!person.answered) {
+			const address = encodeURIComponent(person.email).replace("%40", "@");
+			const subject = encodeURIComponent(copy.mailSubject);
+			const message = encodeURIComponent(`${copy.mailBody}\n\n${url}`);
+			children.push(
+				button(copy.openEmail, () =>
+					openLink(`mailto:${address}?subject=${subject}&body=${message}`),
+				),
+			);
+		}
 	}
 	return ui.el("li", { class: "recipient" }, ...children);
 }
 
-function renderStatus(status) {
+async function renderStatus(status) {
 	if (!status) return setup(status);
+	const shareUrl = settings.shareUrl ?? (await tedix.call("app.replyLink"));
 	const { recipients } = status;
 	const answered = recipients.filter((person) => person.answered).length;
 	const sent = recipients.some((person) => person.deliveries);
@@ -150,18 +165,20 @@ function renderStatus(status) {
 		"div",
 		{ class: "actions" },
 		button(copy.refresh, async () => renderStatus(await call("status"))),
-		button(copy.sheet, () => openLink(settings.sheetUrl, true)),
+		button(copy.sheet, () =>
+			tedix.call("outputs.open", { slot: settings.replySlot }),
+		),
 	);
 	if (status.sheetPending)
 		actions.append(
 			button(copy.sync, async () => {
 				await call("syncSheet");
-				renderStatus(await call("status"));
+				await renderStatus(await call("status"));
 			}),
 		);
 	if (!sent) actions.append(button(copy.edit, () => setup(status)));
 	const review = ui.el("div", {});
-	if (!sent || answered < recipients.length) {
+	if (shareUrl && (!sent || (demo && answered < recipients.length))) {
 		const kind = sent ? "remind" : "invite";
 		actions.prepend(
 			button(
@@ -171,14 +188,16 @@ function renderStatus(status) {
 					review.replaceChildren(
 						ui.confirm({
 							label: sent ? copy.reviewReminders : copy.reviewInvites,
-							question: `${copy.confirmDescription} ${batch.emails.join(", ")}`,
-							confirmLabel: copy.confirm,
+							question: `${demo ? copy.confirmDescription : copy.inviteDescription} ${batch.emails.join(", ")}`,
+							confirmLabel: demo ? copy.confirm : copy.confirmLinks,
 							cancelLabel: copy.cancel,
 							onConfirm: (event) => {
 								void run(event.currentTarget, async () => {
 									const result = await call("confirm", batch.id);
-									notice.textContent = `${copy.simulated}: ${result.count}`;
-									renderStatus(await call("status"));
+									await renderStatus(await call("status"));
+									notice.textContent = demo
+										? `${copy.simulated}: ${result.count}`
+										: copy.linksReady;
 								});
 							},
 							onCancel: () => review.replaceChildren(),
@@ -190,7 +209,9 @@ function renderStatus(status) {
 		);
 	}
 	content.replaceChildren(
-		ui.el("p", { text: copy.demo }),
+		ui.el("p", {
+			text: demo ? copy.demo : shareUrl ? copy.sendHelp : copy.shareHelp,
+		}),
 		ui.el("p", {
 			text: `${copy.answered}: ${answered} · ${copy.outstanding}: ${recipients.length - answered}`,
 		}),
@@ -198,7 +219,11 @@ function renderStatus(status) {
 		actions,
 		review,
 		ui.el("h2", { text: copy.recipients }),
-		ui.el("ul", {}, ...recipients.map(recipientRow)),
+		ui.el(
+			"ul",
+			{},
+			...recipients.map((person) => recipientRow(person, shareUrl)),
+		),
 	);
 }
 
@@ -206,11 +231,21 @@ async function load() {
 	notice.textContent = copy.loading;
 	try {
 		if (organizer) {
-			renderStatus(await call("status"));
+			await renderStatus(await call("status"));
 		} else {
 			const reply = await call("form", shareInput ?? "");
-			if (reply.answered) {
-				content.replaceChildren(ui.el("p", { text: copy.received }));
+			if (reply.answers) {
+				content.replaceChildren(
+					ui.el("p", { text: copy.received }),
+					ui.el(
+						"dl",
+						{},
+						...reply.questions.flatMap((question, index) => [
+							ui.el("dt", { text: question }),
+							ui.el("dd", { text: reply.answers[index] }),
+						]),
+					),
+				);
 			} else {
 				content.replaceChildren(
 					ui.el("p", { text: copy.private }),

@@ -17,6 +17,10 @@ import * as namedVault from "./connections/connection-candidates";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import replyCollectionClient from "../../../../os/src/runtime-apps/reply-collection/client.js?raw";
+import replyCollectionManifest from "../../../../os/src/runtime-apps/reply-collection/manifest.json";
+import replyCollectionServer from "../../../../os/src/runtime-apps/reply-collection/server.js?raw";
 import {
 	workspaceClient,
 	apiKeyContext,
@@ -1308,6 +1312,110 @@ describe("blueprint gallery", () => {
 			value: { enabled: true },
 		});
 		expect(await enabled()).toEqual([true]);
+	});
+
+	it("adds Collect replies from the shared gallery with a fresh, guest-hidden sheet", async () => {
+		const { workspaceChatAction } =
+			await import("../../services/workspace-chat-action");
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Project replies",
+		});
+		const { output } = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Existing answers",
+		});
+		const { items: files } = await c.org1.resources.list({
+			workspaceId: workspace.id,
+		});
+		await c.org1.resources.rename({
+			workspaceId: workspace.id,
+			resourceId: files[0]!.id,
+			slot: "replies",
+			expectedUpdatedAt: files[0]!.updatedAt,
+		});
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
+			"Collect replies",
+			{
+				gadgets: [
+					{
+						name: "Collect replies",
+						manifest: OsGadgetManifestWriteSchema.parse(
+							replyCollectionManifest,
+						),
+						files: {
+							"client.js": replyCollectionClient,
+							"server.js": replyCollectionServer,
+						},
+					},
+				],
+			},
+		);
+		const blueprintId = blueprint.id;
+		await c.org2.blueprints.setVisibility({
+			blueprintId,
+			visibility: "catalog",
+		});
+		const add = (
+			input: Omit<
+				Parameters<typeof c.org1.gadgets.addTemplate>[0],
+				"workspaceId" | "blueprintId"
+			>,
+		) =>
+			c.org1.gadgets.addTemplate({
+				workspaceId: workspace.id,
+				blueprintId,
+				...input,
+			});
+		await expect(add({ sheets: { replies: output.id } })).rejects.toMatchObject(
+			{ code: "BAD_REQUEST" },
+		);
+		const { gadget, revision, openSlots } = await add({});
+		expect(openSlots).toEqual([]);
+		const slot = revision.manifest.resourceGrants![0]!.slot;
+		expect(slot).not.toBe("replies");
+		expect(revision.manifest).toMatchObject({
+			config: { privateOutputSlots: [slot], settings: { replySlot: slot } },
+		});
+		const { items } = await c.org1.resources.list({
+			workspaceId: workspace.id,
+			slots: [slot],
+		});
+		expect(items).toHaveLength(1);
+		expect(items[0]!.providerResourceId).not.toBe(output.id);
+		const { currentRevision } = await c.org1.gadgets.get({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+		});
+		expect(currentRevision?.id).toBe(revision.id);
+
+		const { workspace: chatWorkspace } = await c.org1.workspaces.create({
+			name: "Chat replies",
+		});
+		const chat = (phase: "describe" | "run") =>
+			withCoreStore(c.env, () =>
+				workspaceChatAction(c.env, {
+					organizationId: "org-1",
+					workspaceId: chatWorkspace.id,
+					turnId: crypto.randomUUID(),
+					userId: "user-1",
+					phase,
+					action: "apps.addTemplate",
+					input: { blueprintId },
+				}),
+			);
+		expect(await chat("describe")).toEqual({
+			status: "ok",
+			value: "Add Collect replies to this workspace",
+		});
+		expect(await chat("run")).toMatchObject({
+			status: "ok",
+			value: { name: "Collect replies", openSlots: [] },
+		});
+		expect(
+			(await c.org1.outputs.list({ workspaceId: chatWorkspace.id })).items,
+		).toMatchObject([{ kind: "sheet", title: "Replies" }]);
 	});
 
 	it("lets only a platform admin curate the Featured set", async () => {

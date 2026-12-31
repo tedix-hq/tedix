@@ -11,12 +11,19 @@ import {
 	isLinkedArea,
 	isSheetLink,
 	remapManifestSlots,
+	starterPrivateOutputSlots,
 	withProjectSlot,
 } from "@tedix/api-contract/utils/os-app-starter-slots";
 import type { z } from "zod";
+import { findOsWorkspaceTenantResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
+import { queryDb } from "../rpc/routers/workspace-request-context";
 import { organizationOsOrigins } from "../rpc/organization-os-origin";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
-import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
+import { gadgetsList } from "../rpc/routers/gadget-reads";
+import { gadgetsCreate, gadgetsRevise } from "../rpc/routers/gadget-writes";
+import { outputsCreate } from "../rpc/routers/os-output-content-writes";
+import { outputsGet } from "../rpc/routers/os-output-reads";
+import { osWorkspaceResourceProcedures as resources } from "../rpc/routers/os-workspace-resources";
 import { blueprintRouter } from "../rpc/routers/os-workspace-blueprint-router";
 
 type TemplateRef = z.infer<typeof AppTemplateRefSchema>;
@@ -63,9 +70,11 @@ async function readStarter(context: BaseContext, input: TemplateRef) {
 /** What a template's app needs, without its source. */
 export async function describeAppTemplate(context: BaseContext, raw: unknown) {
 	const input = AppTemplateRefSchema.parse(raw);
-	const { app, ...starter } = await readStarter(context, input);
+	const { app, slots, ...starter } = await readStarter(context, input);
+	const privateSlots = starterPrivateOutputSlots(app.manifest);
 	return {
 		...starter,
+		slots: slots.filter(({ slot }) => !privateSlots.includes(slot)),
 		app: {
 			name: app.name,
 			description: app.manifest.description ?? null,
@@ -85,11 +94,16 @@ export async function addAppTemplate(
 ) {
 	const input = AddAppTemplateInputSchema.parse(raw);
 	const rpc = { context };
-	const { resources, gadgets, outputs } = osWorkspacesContractRouter;
 	const [starter, existing] = await Promise.all([
 		readStarter(context, input),
 		call(resources.list, { workspaceId, limit: 200 }, rpc),
 	]);
+	const privateSlots = new Set(starterPrivateOutputSlots(starter.app.manifest));
+	if (Object.keys(input.sheets).some((slot) => privateSlots.has(slot)))
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"This template creates its own response sheet. Do not choose an existing sheet for it.",
+		);
 	const unknownSlot = Object.keys(input.sheets).find(
 		(slot) =>
 			!starter.slots.some(
@@ -116,7 +130,7 @@ export async function addAppTemplate(
 		);
 	const sheets = await Promise.all(
 		Object.entries(input.sheets).map(async ([slot, outputId]) => {
-			const { output } = await call(outputs.get, { outputId }, rpc);
+			const { output } = await call(outputsGet, { outputId }, rpc);
 			if (
 				output.workspaceId !== workspaceId ||
 				output.kind !== "sheet" ||
@@ -132,7 +146,7 @@ export async function addAppTemplate(
 
 	const name = input.name ?? starter.app.name;
 	const { items: apps } = await call(
-		gadgets.list,
+		gadgetsList,
 		{ workspaceId, limit: 200 },
 		rpc,
 	);
@@ -171,7 +185,10 @@ export async function addAppTemplate(
 			taken.add(assigned);
 			slotMap.set(slot, assigned);
 		};
-		const bind = async (row: OsWorkspaceResource, preferred: string) => {
+		const bind = async (
+			row: Pick<OsWorkspaceResource, "id" | "slot" | "updatedAt">,
+			preferred: string,
+		) => {
 			if (row.slot) return row.slot;
 			const slot = freeSlot(preferred, taken);
 			wrote(
@@ -219,6 +236,49 @@ export async function addAppTemplate(
 			);
 			assign(sheet.slot, resource.slot ?? slot);
 		}
+		// An app an earlier try created but never gave a version is used again.
+		const app =
+			sameName ??
+			wrote(
+				await call(
+					gadgetsCreate,
+					{
+						workspaceId,
+						name,
+						description:
+							starter.app.manifest.description ??
+							starter.description ??
+							undefined,
+					},
+					rpc,
+				),
+			).gadget;
+		for (const { slot, label } of starter.slots) {
+			if (!privateSlots.has(slot)) continue;
+			const { output } = wrote(
+				await call(
+					outputsCreate,
+					{
+						workspaceId,
+						kind: "sheet",
+						title: label,
+						idempotencyKey: `app-template:${app.id}:${slot}`,
+					},
+					rpc,
+				),
+			);
+			// The standard file creation path already adds the workspace link.
+			const link = await findOsWorkspaceTenantResourceCopy(queryDb(context), {
+				organizationId: output.organizationId,
+				workspaceId,
+				providerId: "tedix",
+				resourceType: "output",
+				providerResourceId: output.id,
+			});
+			if (link?.status !== "active")
+				throw new Error("Could not find the new sheet in the workspace");
+			assign(slot, await bind(link, slot));
+		}
 		const open = starter.slots.filter(({ slot }) => !slotMap.has(slot));
 		for (const { slot } of open) assign(slot, freeSlot(slot, taken));
 
@@ -232,26 +292,9 @@ export async function addAppTemplate(
 							(await organizationOsOrigins(context))[0] ?? context.env.OS_URL,
 					})
 				: remapped;
-		// An app an earlier try created but never gave a version is used again.
-		const app =
-			sameName ??
-			wrote(
-				await call(
-					gadgets.create,
-					{
-						workspaceId,
-						name,
-						description:
-							starter.app.manifest.description ??
-							starter.description ??
-							undefined,
-					},
-					rpc,
-				),
-			).gadget;
-		const { revision } = wrote(
+		const { gadget, revision } = wrote(
 			await call(
-				gadgets.revise,
+				gadgetsRevise,
 				{
 					workspaceId,
 					gadgetId: app.id,
@@ -263,10 +306,8 @@ export async function addAppTemplate(
 			),
 		);
 		return {
-			id: app.id,
-			name: app.name,
-			revision: revision.revision,
-			revisionId: revision.id,
+			gadget,
+			revision,
 			/** Sheets the person still has to choose. */
 			openSlots: open.map(({ slot, label }) => ({ slot, label })),
 		};

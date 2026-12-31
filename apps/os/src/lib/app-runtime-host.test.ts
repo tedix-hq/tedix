@@ -97,6 +97,39 @@ const draftContent = {
 };
 
 describe("app runtime host", () => {
+	it("only gives an opted-in app's organizer its reply link", async () => {
+		const url = "https://workspace.example/s/abcdefghijklmnopqrstuv";
+		const readReplyLink = vi.fn(async () => url);
+		const call = (role: AppRuntimeContext["role"], optedIn: boolean) => {
+			const host = deps(role);
+			return handleAppRuntimeCall(
+				{
+					...host,
+					context: {
+						...host.context,
+						settings: { acceptsShareInput: optedIn },
+					},
+					readReplyLink,
+				},
+				"app.replyLink",
+				{},
+			);
+		};
+		await expect(call("use", true)).resolves.toMatchObject({
+			ok: false,
+			error: "not_permitted",
+		});
+		await expect(call("owner", false)).resolves.toMatchObject({
+			ok: false,
+			error: "not_permitted",
+		});
+		expect(readReplyLink).not.toHaveBeenCalled();
+		await expect(call("build", true)).resolves.toEqual({
+			ok: true,
+			value: url,
+		});
+	});
+
 	it("passes a requested PDF download name to the authorized output export", async () => {
 		const exportOutput = vi.fn(async () => ({
 			filename: "Launch canvas (rev 2).pdf",

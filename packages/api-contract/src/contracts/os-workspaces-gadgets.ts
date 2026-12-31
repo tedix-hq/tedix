@@ -6,6 +6,7 @@ import {
 	AcknowledgeDependentsSchema,
 	JsonValueSchema,
 } from "../schemas/common";
+import { AddWorkspaceAppTemplateInputSchema } from "../schemas/workspace-chat-action";
 import {
 	AppRuntimeCodeSchema,
 	AppRuntimeFilesSha256Schema,
@@ -39,6 +40,24 @@ const executionIdInput = gadgetIdInput.extend({
 });
 
 export const gadgetsContract = oc.router({
+	addTemplate: oc
+		.route({ method: "POST", summary: "Add a template app to a workspace" })
+		.route({
+			mcp: {
+				tool: "add_workspace_app_template",
+				kind: "write",
+				endpointScope: true,
+				scope: "mcp:apps.write",
+			},
+		})
+		.input(AddWorkspaceAppTemplateInputSchema)
+		.output(
+			z.object({
+				gadget: OsGadgetSchema,
+				revision: OsGadgetRevisionSchema,
+				openSlots: z.array(z.object({ slot: z.string(), label: z.string() })),
+			}),
+		),
 	installOutputEditor: oc
 		.route({
 			method: "POST",

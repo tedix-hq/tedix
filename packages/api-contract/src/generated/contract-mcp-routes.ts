@@ -2399,6 +2399,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "work_remove_project",
 		scope: "mcp:apps.admin",
 	},
+	"osWorkspaces/gadgets/addTemplate": {
+		tool: "add_workspace_app_template",
+		kind: "write",
+		endpointScope: true,
+		scope: "mcp:apps.write",
+	},
 	"osWorkspaces/gadgets/installOutputEditor": {
 		tool: "install_workspace_output_editor",
 		renameFrom: "gadgets_install_output_editor",

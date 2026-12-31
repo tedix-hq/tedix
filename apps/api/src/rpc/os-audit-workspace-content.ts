@@ -55,6 +55,16 @@ const outputMutationTitle: OsAuditSpec["metadata"] = ({ output }, id) => {
 
 /** Gadget, output, collaboration and blueprint verbs of `OS_WORKSPACES_AUDIT`. */
 export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
+	"gadgets.addTemplate": {
+		action: "os.gadget.template_added",
+		resourceType: "os_gadget",
+		resourceId: outputGadgetId,
+		metadata: ({ input, output }) => ({
+			workspaceId: input.workspaceId,
+			blueprintId: input.blueprintId,
+			revisionId: nestedId(output, "revision"),
+		}),
+	},
 	"gadgets.installWorkDefaults": {
 		action: "os.work_defaults.installed",
 		resourceType: "os_workspace",

@@ -63,8 +63,19 @@ async function appAction(name: WorkspaceChatActionName, request: ActionCall) {
 			return describeAppTemplate(context, input);
 		}
 		case "apps.addTemplate": {
-			const { addAppTemplate } = await import("./workspace-app-template");
-			return addAppTemplate(context, workspaceId, input);
+			const { osWorkspacesContractRouter } =
+				await import("../rpc/routers/os-workspaces");
+			const { gadget, revision, openSlots } = await run(
+				osWorkspacesContractRouter.gadgets.addTemplate,
+				{ ...input, workspaceId },
+			);
+			return {
+				id: gadget.id,
+				name: gadget.name,
+				revision: revision.revision,
+				revisionId: revision.id,
+				openSlots,
+			};
 		}
 		case "apps.templateUpdate":
 		case "apps.prepareTemplateUpdate": {
@@ -508,6 +519,14 @@ async function describeAction(
 		});
 		if (name !== "apps.setTrigger") return gadget.name;
 		return `${gadget.name}: turn ${input.enabled ? "on" : "off"} "${String(input.triggerId)}"`;
+	}
+	if (name === "apps.addTemplate") {
+		const { describeAppTemplate } = await import("./workspace-app-template");
+		const { app } = await describeAppTemplate(context, {
+			blueprintId: input.blueprintId,
+			from: input.from,
+		});
+		return `Add ${app.name} to this workspace`;
 	}
 	if (typeof input.blueprintId === "string") {
 		const { blueprintRouter } =

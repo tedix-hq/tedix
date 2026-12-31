@@ -393,6 +393,14 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	),
 	work: workspaceWork.osWorkspaceWorkProcedures,
 	gadgets: {
+		addTemplate: authorOs.gadgets.addTemplate.handler(
+			async ({ context, input }) => {
+				const { addAppTemplate } =
+					await import("../../services/workspace-app-template");
+				const { workspaceId, ...selection } = input;
+				return addAppTemplate(context, workspaceId, selection);
+			},
+		),
 		installDocument: deferred(
 			async () => (await import("./os-editor-blueprints")).installDocument,
 		),
