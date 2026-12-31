@@ -328,14 +328,23 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 	const apple = "Choose the apple";
 	const plum = "Choose the plum";
 	const peach = "Choose the peach";
+	const fig = "Choose the fig, then confirm";
+	const lime = "No, the lime";
 	const oldPlan = Promise.withResolvers<void>();
 	const stoppedPlan = Promise.withResolvers<void>();
-	const plans: { task: string; signal?: AbortSignal | null }[] = [];
+	const figNext = Promise.withResolvers<void>();
+	const plans: {
+		task: string;
+		steps: unknown[];
+		signal?: AbortSignal | null;
+	}[] = [];
 	const coordinates = new Map([
 		[pear, 250],
 		[apple, 750],
 		[plum, 500],
 		[peach, 600],
+		[fig, 400],
+		[lime, 300],
 	]);
 	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
@@ -346,13 +355,19 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			request: string;
 			previousSteps: unknown[];
 		};
-		plans.push({ task: request, signal: init?.signal });
+		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
 		if (request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
-		const step = previousSteps.some(
+		const selected = previousSteps.filter(
 			(entry) => typeof entry === "string" && entry.includes("\nSelected."),
-		)
-			? { action: "done", text: "The apple is selected." }
+		).length;
+		if (request === fig && selected) await figNext.promise;
+		// The lime starts with the fig's step already in its history.
+		const step = (request === lime ? selected > 1 : selected)
+			? {
+					action: "done",
+					text: `The ${request === lime ? "lime" : "apple"} is selected.`,
+				}
 			: {
 					action: "click",
 					x: coordinates.get(request),
@@ -443,6 +458,44 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		);
 		expect(inputs).toHaveLength(1);
 
+		// A correction after a sent step stops the step being planned and keeps
+		// what was done, but its own input still waits for a new review.
+		await say(started(5));
+		await Bun.sleep(40);
+		await say(words("final", 5, fig));
+		await until(() => !element("review").hidden, "fig review");
+		element("allow").click();
+		await until(
+			() => plans.filter(({ task }) => task === fig).length === 2,
+			"fig second step",
+		);
+		expect(inputs).toHaveLength(2);
+		const approved = calls("approve");
+		await say(started(6), words("partial", 6, lime));
+		await until(() => plans.at(-1)?.signal?.aborted === true, "fig cancelled");
+		figNext.resolve();
+		await Bun.sleep(40);
+		await say(words("final", 6, lime));
+		await until(
+			() => !element("review").hidden && element("intent").textContent === lime,
+			"lime review",
+		);
+		const corrected = plans.at(-1)!;
+		expect(corrected.task).toBe(lime);
+		expect(corrected.steps.at(-1)).toContain(`interrupted “${fig}”`);
+		expect(
+			corrected.steps.filter((step) => String(step).includes("\nSelected.")),
+		).toHaveLength(1);
+		expect(inputs).toHaveLength(2);
+		expect(calls("approve")).toBe(approved);
+		element("allow").click();
+		await until(
+			() => element("caption").textContent === "The lime is selected.",
+			"lime completed",
+		);
+		expect(inputs).toHaveLength(3);
+		expect(inputs[2]).toMatchObject({ x: 300 });
+
 		// Stop after the draft, before the final is delivered. Both providers
 		// deliberately respond late, even though their session is over.
 		await say(started(4), words("partial", 4, peach));
@@ -462,7 +515,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		stoppedPlan.resolve();
 		await Bun.sleep(0);
 		expect(calls("planStep")).toBe(beforeStop);
-		expect(inputs).toHaveLength(1);
+		expect(inputs).toHaveLength(3);
 		console.log(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
@@ -470,6 +523,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		element("stop").click();
 		oldPlan.resolve();
 		stoppedPlan.resolve();
+		figNext.resolve();
 		clearInterval(tick);
 		await browser.close();
 		restoreVersion();

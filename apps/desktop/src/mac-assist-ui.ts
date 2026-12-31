@@ -930,7 +930,12 @@ async function watchFor(
 	});
 	return "Watching. I'll tell you here.";
 }
-async function drive(task: string, version: number, conversing = false) {
+async function drive(
+	task: string,
+	version: number,
+	conversing = false,
+	done?: string[],
+) {
 	if (stopsWatching(task)) {
 		if (!watching) return "Nothing is being watched.";
 		watching.stop();
@@ -974,7 +979,19 @@ async function drive(task: string, version: number, conversing = false) {
 		).catch(() => undefined);
 		if (said?.startsWith("done:")) return said;
 	}
-	return runTask(task, version);
+	return runTask(task, version, done);
+}
+/**
+ * What a task that new words interrupted had already done, for the task that
+ * replaces it. "No, the blue one" means little without it. Only steps that
+ * were sent are in the history; the picture decides what still holds.
+ */
+function interrupted(paused: { task: string; history: string[] }) {
+	return [
+		// The loop ends at 24 entries. Leave room for the new steps.
+		...paused.history.slice(-8),
+		`The person interrupted “${paused.task.slice(0, 300)}” with new words. The steps above were done for it. Check in the picture what is still true, and do not repeat what is done. Follow the new words where they differ.`,
+	];
 }
 function runTask(task: string, version: number, done = conversation.slice()) {
 	// Wait for the old task's done IPC before starting the replacement.
@@ -1062,6 +1079,8 @@ function prepare() {
 		muted ||
 		teach.checked ||
 		revision !== version ||
+		// A correction is planned with what the task already did.
+		running ||
 		!words ||
 		pendingMacCommand(text) ||
 		prepared?.words === words ||
@@ -1869,7 +1888,7 @@ async function share(task?: string) {
 									v,
 									paused.history,
 								)
-							: drive(words, v, true));
+							: drive(words, v, true, paused && interrupted(paused)));
 						if (sentenceDone) {
 							await sentenceDone;
 							if (!remote) return;
