@@ -531,7 +531,11 @@ it("accepts live edits in two windows on an imported Word document", async () =>
  * shows the first letters of the other's, while that one is still being typed
  * and saved. Delays differ from file to file but not from run to run.
  */
-async function typeTogether(round: number, agent: boolean) {
+async function typeTogether(
+	round: number,
+	agent: boolean,
+	onTestFinished: (close: () => void) => void,
+) {
 	let seed = round * 7919 + 1;
 	const some = (n: number) => {
 		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -539,7 +543,9 @@ async function typeTogether(round: number, agent: boolean) {
 	};
 	const file = workspace();
 	const a = await file.open(`left ${round}`);
+	onTestFinished(a.close);
 	const b = await file.open(`right ${round}`);
+	onTestFinished(b.close);
 	await wait(60);
 	Object.assign(file.lag, {
 		up: 2 + some(30),
@@ -662,17 +668,20 @@ describe.concurrent("two windows typing in one document", () => {
 		expect(file.stored()).toContain("alpha line");
 	}, 30_000);
 
-	it.each([
-		["", false],
-		[" while an agent saves too", true],
-	])(
-		"keeps every overlapping line once in both windows and in the file%s",
-		async (_, agent) => {
-			await Promise.all(
-				Array.from({ length: 10 }, (_, round) => typeTogether(round, agent)),
-			);
-		},
-		30_000,
+	// Give the runner a case per pair so its concurrency limit covers these editors.
+	it.for(
+		[false, true].flatMap((agent) =>
+			Array.from({ length: 10 }, (_, round) => ({
+				round,
+				agent,
+				writer: agent ? "with an agent save" : "with two writers",
+			})),
+		),
+	)(
+		"keeps every overlapping line once in both windows and in the file ($writer, round $round)",
+		{ timeout: 30_000 },
+		({ round, agent }, { onTestFinished }) =>
+			typeTogether(round, agent, onTestFinished),
 	);
 
 	it("shows the other window's line to someone who has typed since the file opened", async () => {
