@@ -224,6 +224,12 @@ async function read(
 			);
 			return { members: data.map(memberView), total: pagination.total };
 		}
+		case "memberRemoval":
+			return call(
+				(await routers.members()).removalPreview,
+				{ organizationId, memberId: input.memberId },
+				rpc,
+			);
 		case "tedis": {
 			const { data, pagination } = await call(
 				(await routers.tedis()).list,
@@ -701,9 +707,20 @@ async function changeAccess(
 		}
 		case "removeMember": {
 			await namedMember(input.memberId, input.memberEmail);
+			if (input.transfer) {
+				await namedMember(
+					input.transfer.newOwnerMemberId,
+					input.transfer.newOwnerEmail,
+				);
+			}
 			return call(
 				(await routers.members()).removeMember,
-				{ organizationId, memberId: input.memberId },
+				{
+					organizationId,
+					memberId: input.memberId,
+					newOwnerMemberId: input.transfer?.newOwnerMemberId,
+					reviewedInventory: input.transfer?.reviewedInventory,
+				},
 				rpc,
 			);
 		}

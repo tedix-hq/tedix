@@ -11,18 +11,31 @@ import { TeamMembersPanel } from "./team-members";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { listMembers, inviteMember, removeMember, permissions, refetch } =
-	vi.hoisted(() => ({
-		permissions: ["team:read", "team:manage"] as Permission[],
-		refetch: vi.fn(),
-		listMembers: vi.fn(),
-		inviteMember: vi.fn(),
-		removeMember: vi.fn(),
-	}));
+const {
+	listMembers,
+	inviteMember,
+	removeMember,
+	removalPreview,
+	permissions,
+	refetch,
+} = vi.hoisted(() => ({
+	permissions: ["team:read", "team:manage"] as Permission[],
+	refetch: vi.fn(),
+	listMembers: vi.fn(),
+	inviteMember: vi.fn(),
+	removeMember: vi.fn(),
+	removalPreview: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		members: { listMembers, inviteMember, removeMember, getMember: vi.fn() },
+		members: {
+			listMembers,
+			inviteMember,
+			removeMember,
+			removalPreview,
+			getMember: vi.fn(),
+		},
 	},
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
@@ -135,6 +148,20 @@ it.each([
 			};
 		});
 		removeMember.mockReset().mockResolvedValue({});
+		removalPreview.mockResolvedValue({
+			counts: {
+				openTasks: 0,
+				privateWorkspaces: 0,
+				privateFiles: 0,
+				tedis: 0,
+				connections: 0,
+				shareLinks: 0,
+				repeatingTasks: 0,
+			},
+			recipients: [],
+			blockedByRepeatingTasks: false,
+			reviewedInventory: "empty-inventory",
+		});
 
 		function MembersWithPagination() {
 			const [page, setPage] = useState(2);
@@ -174,11 +201,16 @@ it.each([
 				await act(async () => remove!.click());
 			}
 			expect(removeMember).not.toHaveBeenCalled();
-			const confirm = [
-				...document.querySelectorAll<HTMLButtonElement>(
-					'[role="alertdialog"] button',
-				),
-			].find((button) => button.textContent?.trim() === action);
+			const confirm = await vi.waitFor(async () => {
+				await act(async () => {});
+				const button = [
+					...document.querySelectorAll<HTMLButtonElement>(
+						'[role="alertdialog"] button',
+					),
+				].find((item) => item.textContent?.trim() === action);
+				expect(button?.disabled).toBe(false);
+				return button!;
+			});
 			await act(async () => confirm!.click());
 
 			await vi.waitFor(async () => {

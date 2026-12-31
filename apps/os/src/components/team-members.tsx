@@ -52,6 +52,7 @@ import {
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
 import { ListLayout, PageAction } from "@/components/kumo/page-shell";
+import { KumoSelect } from "@/components/kumo/select";
 import { ListNoMatches, ListEmpty } from "@/components/list-state";
 import { Loader } from "@/components/kumo/loader";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -70,10 +71,21 @@ import {
 	MEMBERS_PAGE_SIZE,
 	membersListQueryOptions,
 } from "@/lib/query-options/admin";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { formatNumber } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+const ownershipLabels = {
+	openTasks: "Open tasks",
+	privateWorkspaces: "Private workspaces",
+	privateFiles: "Files in private workspaces",
+	tedis: "Tedis",
+	connections: "Organization connections",
+	shareLinks: "Share links",
+	repeatingTasks: "Repeating tasks",
+} as const;
 
 function MembersPanelPending() {
 	return (
@@ -224,6 +236,18 @@ function TeamMembersPanelBody({
 		if (inviting) onInviteClose?.();
 	};
 	const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
+	const [newOwnerMemberId, setNewOwnerMemberId] = useState<string | null>(null);
+	const withdrawingInvitation = memberToRemove?.status === "invited";
+	const removalPreview = useQuery({
+		...osQuery.members.removalPreview.queryOptions({
+			input: { organizationId, memberId: memberToRemove?.id ?? "" },
+		}),
+		enabled: Boolean(memberToRemove) && !withdrawingInvitation,
+		retry: false,
+	});
+	const inventory = removalPreview.data;
+	const needsNewOwner =
+		inventory && Object.values(inventory.counts).some((count) => count > 0);
 	const [memberToAudit, setMemberToAudit] = useState<Member | null>(null);
 	const [accessOpen, setAccessOpen] = useState(false);
 	const accessOpener = useRef<HTMLElement | null>(null);
@@ -307,15 +331,34 @@ function TeamMembersPanelBody({
 	});
 
 	const removeMutation = useMutation({
-		mutationFn: (member: Member) =>
-			osApi.members.removeMember({ organizationId, memberId: member.id }),
-		onSuccess: async (_result, member) => {
+		mutationFn: ({
+			member,
+			recipient,
+			reviewedInventory,
+		}: {
+			member: Member;
+			recipient?: string;
+			reviewedInventory?: string;
+		}) =>
+			osApi.members.removeMember({
+				organizationId,
+				memberId: member.id,
+				...(recipient
+					? { newOwnerMemberId: recipient, reviewedInventory }
+					: {}),
+			}),
+		onError: () => {
+			if (!withdrawingInvitation) void removalPreview.refetch();
+		},
+		onSuccess: async (result, { member }) => {
 			setMemberToRemove(null);
 			await invalidateMembers();
 			setNotice(
 				member.status === "invited"
 					? `Invitation withdrawn for ${member.email}`
-					: `${member.email} was removed from the team`,
+					: result.providerSyncPending
+						? `${member.email} was removed from Tedix. Sign-in provider synchronization is pending.`
+						: `${member.email} was removed from the team`,
 			);
 		},
 	});
@@ -360,7 +403,6 @@ function TeamMembersPanelBody({
 		memberToAudit !== null &&
 		memberToAudit.role !== "owner" &&
 		memberToAudit.email.toLowerCase() !== identityEmail.trim().toLowerCase();
-	const withdrawingInvitation = memberToRemove?.status === "invited";
 
 	return (
 		<>
@@ -492,7 +534,11 @@ function TeamMembersPanelBody({
 							}}
 							onIdentify={setMemberToIdentify}
 							onInviteAgain={(member) => inviteAgainMutation.mutate(member)}
-							onRemove={setMemberToRemove}
+							onRemove={(member) => {
+								setNewOwnerMemberId(null);
+								removeMutation.reset();
+								setMemberToRemove(member);
+							}}
 							sendingInvitation={inviteAgainMutation.isPending}
 							page={page}
 							onPageChange={onPageChange}
@@ -570,20 +616,115 @@ function TeamMembersPanelBody({
 				description={
 					withdrawingInvitation
 						? `The invitation for ${memberToRemove.email} will no longer work.`
-						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Nothing they own moves to anyone else: their tasks stay assigned to them, their tedis keep running, tasks they set to repeat stop, and links they shared keep working. Reassign their open tasks first.`
+						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Nothing they own is deleted.`
 				}
 				confirmLabel={
-					withdrawingInvitation ? "Withdraw invitation" : "Remove member"
+					withdrawingInvitation
+						? "Withdraw invitation"
+						: needsNewOwner
+							? "Hand over and remove"
+							: "Remove member"
 				}
 				pendingLabel={withdrawingInvitation ? "Withdrawing…" : "Removing…"}
 				destructive
 				isPending={removeMutation.isPending}
-				confirmDisabled={!memberToRemove}
+				confirmDisabled={
+					!memberToRemove ||
+					(!withdrawingInvitation &&
+						(!inventory ||
+							removalPreview.isFetching ||
+							removalPreview.isError ||
+							inventory.blockedByRepeatingTasks ||
+							(Boolean(needsNewOwner) &&
+								!inventory.recipients.some(
+									(recipient) => recipient.memberId === newOwnerMemberId,
+								))))
+				}
 				error={removeMutation.isError ? removeMutation.error : undefined}
 				onConfirm={() => {
-					if (memberToRemove) removeMutation.mutate(memberToRemove);
+					if (memberToRemove)
+						removeMutation.mutate({
+							member: memberToRemove,
+							recipient: needsNewOwner
+								? (newOwnerMemberId ?? undefined)
+								: undefined,
+							reviewedInventory: inventory?.reviewedInventory,
+						});
 				}}
-			/>
+			>
+				{memberToRemove && !withdrawingInvitation && (
+					<div className="grid gap-3" aria-busy={removalPreview.isFetching}>
+						{removalPreview.isError ? (
+							<LoadError
+								title="Couldn’t check what this person owns"
+								error={removalPreview.error}
+								onRetry={() => void removalPreview.refetch()}
+								retrying={removalPreview.isFetching}
+							/>
+						) : inventory ? (
+							<>
+								<dl className="grid gap-1.5 rounded-lg bg-kumo-tint p-3 type-tedix-body">
+									{Object.entries(ownershipLabels).map(([kind, label]) => (
+										<div key={kind} className="flex justify-between gap-4">
+											<dt>{label}</dt>
+											<dd>
+												{formatNumber(
+													inventory.counts[
+														kind as keyof typeof ownershipLabels
+													],
+												)}
+											</dd>
+										</div>
+									))}
+								</dl>
+								{needsNewOwner && (
+									<>
+										<Text role="caption" tone="secondary">
+											Private workspaces and their files stay private. Personal
+											app accounts don’t move.
+										</Text>
+										{inventory.recipients.length > 0 ? (
+											<KumoSelect<string>
+												label="New owner"
+												placeholder="Choose an active member"
+												value={newOwnerMemberId}
+												onValueChange={setNewOwnerMemberId}
+												disabled={removeMutation.isPending}
+											>
+												{inventory.recipients.map((recipient) => (
+													<KumoSelect.Option
+														key={recipient.memberId}
+														value={recipient.memberId}
+													>
+														{recipient.name === recipient.email
+															? recipient.email
+															: `${recipient.name} (${recipient.email})`}
+													</KumoSelect.Option>
+												))}
+											</KumoSelect>
+										) : (
+											<Text role="body">
+												Add another active member before handing these things
+												over.
+											</Text>
+										)}
+									</>
+								)}
+								{inventory.blockedByRepeatingTasks && (
+									<Alert>
+										<AlertDescription>
+											Some repeating tasks use this person’s authorization. They
+											need new authorization before this person can be removed.
+										</AlertDescription>
+									</Alert>
+								)}
+							</>
+						) : (
+							<Text role="body">Checking what this person owns…</Text>
+						)}
+					</div>
+				)}
+			</ConfirmDialog>
 		</>
 	);
 }

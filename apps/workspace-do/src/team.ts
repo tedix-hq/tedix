@@ -98,6 +98,7 @@ function accessLabel(input: unknown): string | undefined {
 	const tedi = named("tediName");
 	const app = named("appName");
 	const skill = named("skillTitle");
+	const transfer = call.transfer as { newOwnerEmail?: string } | undefined;
 	const labels: Record<string, [needs: string[], label: string]> = {
 		inviteMember: [
 			["email", "role"],
@@ -109,7 +110,9 @@ function accessLabel(input: unknown): string | undefined {
 		],
 		removeMember: [
 			["memberEmail"],
-			`Removing ${named("memberEmail")} from the organization`,
+			typeof transfer?.newOwnerEmail === "string" && transfer.newOwnerEmail
+				? `Removing ${named("memberEmail")} and handing their things to ${transfer.newOwnerEmail.slice(0, 80)}`
+				: `Removing ${named("memberEmail")} from the organization`,
 		],
 		createTedi: [["name"], `Creating the tedi ${named("name")}`],
 		assignApp: [

@@ -228,6 +228,9 @@ interface Settings {
  * read returns up to 50 rows; pass offset for more. change follows the chat's approval mode.
  * changeAccess always waits for the person's decision on a card and runs once: do not call it again. Copy the
  * name or email from read(); a name that does not match the ID is refused.
+ * Before removeMember, use read({ what: "memberRemoval", memberId }). Show the counts, ask who should
+ * take ownership, and use that recipient and the reviewedInventory value in transfer. Do not offer
+ * removal when the preview says repeating tasks still need authorization.
  * proposeSkill saves a draft; the person turns it on from the Skills page. runSkill refuses skills that delete or
  * overwrite; the person starts those from the skill's page. reasons are decisions a tedi recorded with why; decisions
  * are the ones agents made on their own; decisionHistory takes a Decisions card's ID. setSkillSchedule takes a UTC
@@ -239,6 +242,7 @@ interface Settings {
  */
 interface Team {
   read(input: { what: "members" | "tedis" | "apps"; search?: string; offset?: number }
+    | { what: "memberRemoval"; memberId: string }
     | { what: "tedi" | "assignments" | "tediMemory" | "tediEmail"; tediId: string }
     | { what: "tediSchedules"; page?: number }
     | { what: "skills"; search?: string; tediId?: string; offset?: number }
@@ -272,7 +276,7 @@ interface Team {
     | { action: "giveFeedback"; verdict: "accepted" | "edited" | "rejected"; targetType: "tedi" | "skill" | "skill_run" | "work_item"; targetId: string; tediId?: string; note: string }): Promise<any>;
   changeAccess(input: { action: "inviteMember"; email: string; role: "owner" | "admin" | "member" | "viewer" }
     | { action: "changeMemberRole"; memberId: string; memberEmail: string; role: "owner" | "admin" | "member" | "viewer" }
-    | { action: "removeMember"; memberId: string; memberEmail: string }
+    | { action: "removeMember"; memberId: string; memberEmail: string; transfer?: { newOwnerMemberId: string; newOwnerEmail: string; reviewedInventory: string } }
     | { action: "createTedi"; name: string; personality?: string; scope: "personal" | "organization" }
     | { action: "assignApp"; tediId: string; tediName: string; appId: string; appName: string; role: "operator" | "observer" }
     | { action: "unassignApp"; tediId: string; tediName: string; appId: string; appName: string }

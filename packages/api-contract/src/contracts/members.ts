@@ -17,6 +17,10 @@ import {
 } from "../schemas/common";
 import { OrganizationPermissionSchema } from "../schemas/user-settings";
 import {
+	MemberRemovalChoiceSchema,
+	MemberRemovalPreviewSchema,
+} from "../schemas/member-removal";
+import {
 	MembershipReconciliationSchema,
 	RepairMembershipInputSchema,
 	MemberRoleSchema,
@@ -304,6 +308,21 @@ export const membersContract = oc
 				}),
 			),
 
+		removalPreview: oc
+			.route({
+				method: "GET",
+				path: "/{organizationId}/members/{memberId}/removal-preview",
+				summary: "Count what an organization member owns before removal",
+				description:
+					"Return ownership counts and eligible recipients without exposing private content.",
+				mcp: {
+					tool: "preview_member_removal",
+					scope: "mcp:settings.admin",
+				},
+			})
+			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape))
+			.output(MemberRemovalPreviewSchema),
+
 		/**
 		 * Remove a member from the organization
 		 * DELETE /organizations/{organizationId}/members/{memberId}
@@ -316,14 +335,20 @@ export const membersContract = oc
 				path: "/{organizationId}/members/{memberId}",
 				summary: "Remove a member from the organization",
 				description:
-					"Remove an organization member (requires admin/owner role, cannot remove owner)",
+					"Remove an organization member. If they own anything, first review the inventory and supply an active member as the new owner. Requires admin/owner role; cannot remove an owner.",
 				successStatus: 200,
 			})
-			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape))
+			.input(
+				OrgIdParamSchema.extend({
+					...MemberIdParamSchema.shape,
+					...MemberRemovalChoiceSchema.shape,
+				}),
+			)
 			.output(
 				z.object({
 					success: z.boolean(),
 					message: z.string(),
+					providerSyncPending: z.boolean().optional(),
 				}),
 			),
 

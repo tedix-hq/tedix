@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	getManagementClient: vi.fn(),
 	setTenantRoles: vi.fn(),
 	removeTenant: vi.fn(),
-	removeMember: vi.fn(),
+	commitMemberRemoval: vi.fn(),
 	getOwnMember: vi.fn(),
 	leaveOrganizationMembership: vi.fn(),
 	countActiveOrganizationOwners: vi.fn(),
@@ -28,10 +28,16 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/organization-members")
 	>()),
-	removeMember: mocks.removeMember,
 	updateMemberRole: mocks.updateMemberRole,
 	leaveOrganizationMembership: mocks.leaveOrganizationMembership,
 	countActiveOrganizationOwners: mocks.countActiveOrganizationOwners,
+}));
+vi.mock("@tedix/db/queries/member-removal", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/member-removal")
+	>()),
+	commitMemberRemoval: mocks.commitMemberRemoval,
+	listMemberRemovalScheduleHosts: vi.fn(async () => []),
 }));
 
 vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
@@ -58,6 +64,7 @@ const member = {
 	id: MEMBER_ID,
 	organizationId: ORG_ID,
 	descopeUserId: DESCOPE_USER_ID,
+	userId: "canonical-member",
 	email: "member@example.com",
 	name: null,
 	avatarUrl: null,
@@ -79,6 +86,7 @@ function context(managementKey = "test-key"): BaseContext {
 		env: {
 			DESCOPE_PROJECT_ID: "test-project",
 			DESCOPE_MANAGEMENT_KEY: managementKey,
+			WORKSPACE_RUNTIME: { listPersonChatWorkspaces: async () => [] },
 		} as CloudflareEnv,
 		headers: new Headers(),
 		organizationId: ORG_ID,
@@ -175,24 +183,24 @@ describe("members.updateMemberRole Descope synchronization", () => {
 		expect(mocks.updateMemberRole).toHaveBeenCalledOnce();
 	});
 
-	it("retains membership after provider removal fails, then deletes it on retry", async () => {
+	it("keeps a committed departure inactive when provider synchronization fails", async () => {
 		const client = createRouterClient(membersContractRouter, { context });
+		mocks.commitMemberRemoval.mockResolvedValue(true);
 		mocks.removeTenant.mockResolvedValueOnce({
 			ok: false,
 			error: { errorCode: "E_TEST" },
 		});
 		const removal = { organizationId: ORG_ID, memberId: MEMBER_ID };
-		await expect(client.removeMember(removal)).rejects.toThrow("E_TEST");
-		expect(mocks.removeMember).not.toHaveBeenCalled();
 		await expect(client.removeMember(removal)).resolves.toMatchObject({
 			success: true,
+			providerSyncPending: true,
 		});
-		expect(mocks.removeMember).toHaveBeenCalledWith(
+		expect(mocks.commitMemberRemoval).toHaveBeenCalledWith(
 			expect.anything(),
-			MEMBER_ID,
+			expect.objectContaining({ memberId: MEMBER_ID, userId: member.userId }),
 		);
-		expect(mocks.removeTenant.mock.invocationCallOrder[1]).toBeLessThan(
-			mocks.removeMember.mock.invocationCallOrder[0]!,
+		expect(mocks.commitMemberRemoval.mock.invocationCallOrder[0]).toBeLessThan(
+			mocks.removeTenant.mock.invocationCallOrder[0]!,
 		);
 	});
 

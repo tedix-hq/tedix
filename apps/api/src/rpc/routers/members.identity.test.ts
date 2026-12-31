@@ -4,6 +4,14 @@ import {
 	organizations,
 } from "@tedix/db/schema-pg/tables/access";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
+import {
+	osWorkspaceResources,
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/tables/workspaces";
+import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
+import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { createRouterClient } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
@@ -13,11 +21,23 @@ import type { BaseContext } from "../orpc";
 import { membersContractRouter } from "./members";
 
 const provider = vi.hoisted(() => ({ logout: vi.fn(), management: vi.fn() }));
+const schedules = vi.hoisted(() => ({
+	list: vi.fn(),
+	workspaces: vi.fn(),
+	chat: vi.fn(),
+}));
+vi.mock("./tedis/runtime-admin", () => ({ agentAdminFetch: schedules.list }));
 vi.mock("../../lib/descope-management", () => ({
 	getDescopeManagement: provider.management,
 }));
 beforeEach(() => {
 	vi.resetAllMocks();
+	schedules.list.mockResolvedValue({
+		ok: true,
+		json: { ok: true, schedules: [] },
+	});
+	schedules.workspaces.mockResolvedValue([]);
+	schedules.chat.mockResolvedValue([]);
 	provider.logout.mockResolvedValue({ ok: true });
 	provider.management.mockImplementation((_env, required) =>
 		required
@@ -96,7 +116,12 @@ async function fixture(role = "owner") {
 		userId: "river",
 		userRole: role,
 		headers: new Headers(),
-		env: {},
+		env: {
+			WORKSPACE_RUNTIME: {
+				listPersonChatWorkspaces: schedules.workspaces,
+				listPersonSchedules: schedules.chat,
+			},
+		},
 		url: new URL("https://api.example.test/rpc/members"),
 		user: {
 			sub: "river-provider",
@@ -184,6 +209,222 @@ describe("member avatars resolve from identity data", () => {
 			await client.getMember({ organizationId: org, memberId: tediMember })
 		).data;
 		expect(member).toMatchObject({ tediId: null, avatarUrl: null });
+	});
+});
+
+describe("member removal handover", () => {
+	it("shows only counts, refuses stale or foreign handovers, and keeps private files with the workspace", async () => {
+		const { db, client, agentRow } = await fixture();
+		const target = { organizationId: org, memberId: agent };
+		const workspaceId = crypto.randomUUID();
+		const fileId = crypto.randomUUID();
+		const uploadOnlyId = crypto.randomUUID();
+		const taskId = crypto.randomUUID();
+		const time = new Date().toISOString();
+		const fileTitle = "Contents only the new owner should be able to see";
+		await db.insert(osWorkspaces).values({
+			id: workspaceId,
+			organizationId: org,
+			name: "Confidential workspace",
+			visibility: "private",
+			ownerUserId: "juniper",
+			createdByKind: "user",
+			createdById: "juniper",
+		});
+		await db.insert(workspaceOutputIndex).values({
+			id: crypto.randomUUID(),
+			organizationId: org,
+			workspaceId,
+			outputId: fileId,
+			revisionId: crypto.randomUUID(),
+			revision: 1,
+			isCurrent: 1,
+			outputKind: "document",
+			title: fileTitle,
+			status: "active",
+			outputCreatedByKind: "user",
+			outputCreatedById: "juniper",
+			outputCreatedAt: time,
+			revisionCreatedByKind: "user",
+			revisionCreatedById: "juniper",
+			revisionCreatedAt: time,
+			updatedAt: time,
+		});
+		await db.insert(osWorkspaceResources).values(
+			[fileId, uploadOnlyId].map((id) => ({
+				id,
+				organizationId: org,
+				workspaceId,
+				providerId: "tedix",
+				connectionScope: "tenant",
+				resourceType: "file",
+				providerResourceId: id,
+				name: "Confidential upload",
+				createdByKind: "user",
+				createdById: "juniper",
+			})),
+		);
+		await db.insert(workItems).values({
+			id: taskId,
+			orgId: org,
+			title: "Confidential task",
+			disposition: "accepted",
+			executorType: "human",
+			executorId: "juniper",
+			accountableOwnerType: "user",
+			accountableOwnerId: "juniper",
+			admissionSpecRevision: "fixture",
+			metadata: { repeats: { frequency: "daily" }, repeatsSetBy: "juniper" },
+			createdAt: time,
+		});
+		const [before] = await db
+			.select()
+			.from(osWorkspaces)
+			.where(eq(osWorkspaces.id, workspaceId));
+		expect(isOsWorkspaceVisibleTo(before!, { userIds: ["river"] })).toBe(false);
+		const preview = await client.removalPreview(target);
+		expect(preview.counts).toMatchObject({
+			openTasks: 1,
+			privateWorkspaces: 1,
+			privateFiles: 2,
+			connections: 0,
+			repeatingTasks: 1,
+		});
+		expect(JSON.stringify(preview)).not.toMatch(
+			/Confidential|Contents only|juniper-provider/,
+		);
+		await expect(client.removeMember(target)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+
+		const connection = {
+			id: crypto.randomUUID(),
+			ownerUserId: "juniper",
+			organizationId: org,
+			providerId: "fixture",
+			label: "Organization account",
+			tokenIds: ["bound-provider-grant"],
+			createdAt: time,
+			updatedAt: time,
+		};
+		const personal = {
+			...connection,
+			id: crypto.randomUUID(),
+			organizationId: null,
+		};
+		await db.insert(connectionInstances).values([connection, personal]);
+		await expect(
+			client.removeMember({
+				...target,
+				newOwnerMemberId: person,
+				reviewedInventory: preview.reviewedInventory,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(await agentRow()).toMatchObject({ status: "active" });
+		const fresh = await client.removalPreview(target);
+		await expect(
+			client.removeMember({
+				...target,
+				newOwnerMemberId: otherOrg,
+				reviewedInventory: fresh.reviewedInventory,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			client.removeMember({
+				...target,
+				newOwnerMemberId: person,
+				reviewedInventory: fresh.reviewedInventory,
+			}),
+		).resolves.toMatchObject({ success: true });
+		expect(await agentRow()).toMatchObject({ status: "left" });
+		const [after] = await db
+			.select()
+			.from(osWorkspaces)
+			.where(eq(osWorkspaces.id, workspaceId));
+		expect(after).toMatchObject({
+			ownerUserId: "river",
+			visibility: "private",
+			createdById: "juniper",
+		});
+		expect(isOsWorkspaceVisibleTo(after!, { userIds: ["river"] })).toBe(true);
+		expect(
+			isOsWorkspaceVisibleTo(after!, { userIds: ["another-member"] }),
+		).toBe(false);
+		expect(
+			await db
+				.select({ title: workspaceOutputIndex.title })
+				.from(workspaceOutputIndex)
+				.where(eq(workspaceOutputIndex.workspaceId, workspaceId)),
+		).toEqual([{ title: fileTitle }]);
+		const [task] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, taskId));
+		expect(task).toMatchObject({
+			accountableOwnerId: "river",
+			executorId: "river",
+			metadata: { repeats: { frequency: "daily" }, repeatsSetBy: "river" },
+		});
+		expect(
+			await db
+				.select({ id: osWorkspaceResources.id })
+				.from(osWorkspaceResources)
+				.where(eq(osWorkspaceResources.workspaceId, workspaceId)),
+		).toHaveLength(2);
+		const accounts = await db.select().from(connectionInstances);
+		expect(accounts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: connection.id,
+					ownerUserId: "river",
+					tokenIds: connection.tokenIds,
+				}),
+				expect.objectContaining({ id: personal.id, ownerUserId: "juniper" }),
+			]),
+		);
+	});
+
+	it("counts person-authorized jobs without revealing their prompts or removing the member", async () => {
+		const { client, agentRow } = await fixture();
+		schedules.list.mockResolvedValue({
+			ok: true,
+			json: {
+				ok: true,
+				schedules: [
+					{
+						callback: "onCronFire",
+						kind: "every",
+						scheduledBy: "juniper",
+						message: "Private tedi instructions",
+					},
+				],
+			},
+		});
+		schedules.workspaces.mockResolvedValue(["fixture-workspace"]);
+		schedules.chat.mockImplementation(async (_scope, userId) =>
+			userId === "juniper"
+				? [
+						{
+							repeatMinutes: 60,
+							calendarRepeat: null,
+							text: "Private chat instructions",
+						},
+					]
+				: [],
+		);
+		const target = { organizationId: org, memberId: agent };
+		const preview = await client.removalPreview(target);
+		expect(preview.counts.repeatingTasks).toBe(2);
+		expect(preview.blockedByRepeatingTasks).toBe(true);
+		expect(JSON.stringify(preview)).not.toContain("instructions");
+		await expect(
+			client.removeMember({
+				...target,
+				newOwnerMemberId: person,
+				reviewedInventory: preview.reviewedInventory,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(await agentRow()).toMatchObject({ status: "active" });
 	});
 });
 

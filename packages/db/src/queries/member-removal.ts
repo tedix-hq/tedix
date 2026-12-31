@@ -1,0 +1,272 @@
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { pgTextArray } from "../core-store/pg-sql";
+import { announceCommittedSupervisorChange } from "../core-store/work-change";
+import type { DbQueryClient } from "../query-client";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
+import type { MemberRole, MemberStatus } from "../schema/organization-members";
+import { announceOsWorkspaceChange } from "./os-workspace-events";
+
+type RemovalScope = {
+	organizationId: string;
+	memberId: string;
+	userIds: string[];
+};
+
+function ownershipInventory(
+	{ organizationId, userIds }: RemovalScope,
+	forHandoff = false,
+) {
+	const person = pgTextArray(userIds);
+	const lock = forHandoff ? sql`FOR UPDATE` : sql``;
+	return sql`
+		owned_tasks AS (
+			SELECT id FROM work_items
+			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
+				AND (
+					(accountable_owner_type = 'user' AND accountable_owner_id = ANY(${person}::text[]))
+					OR (executor_type = 'human' AND executor_id <> 'human' AND executor_id = ANY(${person}::text[]))
+				)
+			${lock}
+		),
+		owned_repeating_work AS (
+			SELECT id, executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
+			FROM work_items
+			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
+				AND jsonb_typeof(metadata->'repeats') = 'object'
+				AND (id IN (SELECT id FROM owned_tasks) OR metadata->>'repeatsSetBy' = ANY(${person}::text[]))
+			${lock}
+		),
+		owned_workspaces AS (
+			SELECT id FROM os_workspaces
+			WHERE organization_id = ${organizationId}
+				AND visibility = 'private' AND owner_user_id = ANY(${person}::text[])
+			${lock}
+		),
+		owned_files AS (
+			SELECT output_id AS id FROM workspace_output_index
+			WHERE organization_id = ${organizationId} AND is_current = 1
+				AND workspace_id IN (SELECT id FROM owned_workspaces)
+			UNION
+			SELECT id FROM os_workspace_resources
+			WHERE organization_id = ${organizationId} AND status = 'active'
+				AND provider_id = 'tedix' AND resource_type = 'file'
+				AND workspace_id IN (SELECT id FROM owned_workspaces)
+		),
+		owned_tedis AS (
+			SELECT id FROM tedis
+			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
+			${lock}
+		),
+		owned_connections AS (
+			SELECT id FROM connection_instances
+			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
+			${lock}
+		),
+		owned_links AS (
+			SELECT id FROM os_share_links
+			WHERE organization_id = ${organizationId} AND created_by_kind = 'user'
+				AND created_by_id = ANY(${person}::text[]) AND revoked_at IS NULL
+				AND (expires_at IS NULL OR expires_at > to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+			${lock}
+		),
+		owned_workspace_links AS (
+			SELECT id FROM os_workspace_share_links
+			WHERE organization_id = ${organizationId} AND creator_user_id = ANY(${person}::text[])
+				AND revoked_at IS NULL
+			${lock}
+		),
+		owned_schedule_rows AS (
+			SELECT id, report_delivery->>'authorizedBy' = ANY(${person}::text[]) AS needs_authorization
+			FROM skill_schedules
+			WHERE organization_id = ${organizationId}
+				AND (tedi_id IN (SELECT id FROM owned_tedis) OR report_delivery->>'authorizedBy' = ANY(${person}::text[]))
+			${lock}
+		),
+		inventory AS (
+			SELECT
+				(SELECT count(*)::int FROM owned_tasks) AS "openTasks",
+				(SELECT count(*)::int FROM owned_workspaces) AS "privateWorkspaces",
+				(SELECT count(*)::int FROM owned_files) AS "privateFiles",
+				(SELECT count(*)::int FROM owned_tedis) AS "tedis",
+				(SELECT count(*)::int FROM owned_connections) AS "connections",
+				(SELECT (count(*) + (SELECT count(*) FROM owned_workspace_links))::int FROM owned_links) AS "shareLinks",
+				(SELECT (count(*) + (SELECT count(*) FROM owned_repeating_work))::int FROM owned_schedule_rows) AS "repeatingTasks",
+				(EXISTS (SELECT 1 FROM owned_schedule_rows WHERE needs_authorization)
+					OR EXISTS (SELECT 1 FROM owned_repeating_work WHERE needs_authorization)) AS "needsScheduleAuthorization",
+				md5(jsonb_build_array(
+					ARRAY(SELECT id FROM owned_tasks ORDER BY id),
+					ARRAY(SELECT id FROM owned_repeating_work ORDER BY id),
+					ARRAY(SELECT id FROM owned_workspaces ORDER BY id),
+					ARRAY(SELECT id FROM owned_files ORDER BY id),
+					ARRAY(SELECT id FROM owned_tedis ORDER BY id),
+					ARRAY(SELECT id FROM owned_connections ORDER BY id),
+					ARRAY(SELECT id FROM owned_links ORDER BY id),
+					ARRAY(SELECT id FROM owned_workspace_links ORDER BY id),
+					ARRAY(SELECT id FROM owned_schedule_rows ORDER BY id)
+				)::text) AS "reviewedInventory"
+		)`;
+}
+
+export async function readMemberRemovalInventory(
+	db: DbQueryClient,
+	scope: RemovalScope,
+) {
+	const [result] = await db.all<{
+		openTasks: number;
+		privateWorkspaces: number;
+		privateFiles: number;
+		tedis: number;
+		connections: number;
+		shareLinks: number;
+		repeatingTasks: number;
+		needsScheduleAuthorization: boolean;
+		reviewedInventory: string;
+	}>(sql`WITH ${ownershipInventory(scope)} SELECT * FROM inventory`);
+	if (!result) throw new Error("Member removal inventory is unavailable");
+	return result;
+}
+
+export function listMemberRemovalRecipients(
+	db: DbQueryClient,
+	scope: RemovalScope,
+) {
+	return db
+		.select({
+			memberId: organizationMembers.id,
+			name: sql<string>`coalesce(${organizationMembers.name}, ${organizationMembers.email})`,
+			email: organizationMembers.email,
+		})
+		.from(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, scope.organizationId),
+				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
+				isNotNull(organizationMembers.userId),
+				ne(organizationMembers.id, scope.memberId),
+			),
+		)
+		.orderBy(asc(organizationMembers.name), asc(organizationMembers.id));
+}
+
+export function listMemberRemovalScheduleHosts(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return db
+		.select({ slug: tedis.slug, ownerUserId: tedis.ownerUserId })
+		.from(tedis)
+		.where(eq(tedis.organizationId, organizationId));
+}
+
+export async function commitMemberRemoval(
+	db: DbQueryClient,
+	scope: RemovalScope & {
+		role: MemberRole;
+		status: MemberStatus | null;
+		userId: string | null;
+		newOwnerMemberId?: string;
+		reviewedInventory?: string;
+	},
+) {
+	const {
+		organizationId,
+		memberId,
+		role,
+		status,
+		userId,
+		newOwnerMemberId,
+		reviewedInventory,
+	} = scope;
+	const now = new Date().toISOString();
+	const person = pgTextArray(scope.userIds);
+	const [, [result]] = await db.batch([
+		// Use the same organization lock as self-departure and owner demotion.
+		db.run(
+			sql`SELECT id FROM ${organizations} WHERE id = ${organizationId} FOR NO KEY UPDATE`,
+		),
+		db.all<{
+			removed: boolean;
+			workspace_ids: string[];
+			moved_tasks: boolean;
+		}>(sql`
+			WITH ${ownershipInventory(scope, true)},
+			recipient AS (
+				SELECT user_id FROM ${organizationMembers}
+				WHERE organization_id = ${organizationId} AND id = ${newOwnerMemberId ?? null}
+					AND id <> ${memberId} AND user_id IS NOT NULL AND user_id IS DISTINCT FROM ${userId}
+					AND kind = 'human' AND status = 'active'
+				FOR NO KEY UPDATE
+			),
+			departure AS (
+				UPDATE ${organizationMembers}
+				SET status = 'left', custom_permissions = NULL, updated_at = ${now}
+				FROM inventory
+				WHERE organization_id = ${organizationId} AND id = ${memberId}
+					AND user_id IS NOT DISTINCT FROM ${userId} AND role = ${role} AND role <> 'owner'
+					AND status IS NOT DISTINCT FROM ${status} AND status IS DISTINCT FROM 'left'
+					AND NOT inventory."needsScheduleAuthorization"
+					AND (
+						(${newOwnerMemberId ?? null}::text IS NOT NULL AND EXISTS (SELECT 1 FROM recipient)
+							AND inventory."reviewedInventory" = ${reviewedInventory ?? null})
+						OR (${newOwnerMemberId ?? null}::text IS NULL AND inventory."openTasks" = 0
+							AND inventory."privateWorkspaces" = 0 AND inventory."tedis" = 0
+							AND inventory."connections" = 0 AND inventory."shareLinks" = 0
+							AND inventory."repeatingTasks" = 0)
+					)
+				RETURNING id
+			),
+			handoff AS (
+				SELECT user_id FROM recipient CROSS JOIN departure
+			),
+			moved_tasks AS (
+				UPDATE work_items
+				SET accountable_owner_id = CASE
+						WHEN accountable_owner_type = 'user' AND accountable_owner_id = ANY(${person}::text[])
+						THEN handoff.user_id ELSE accountable_owner_id END,
+					executor_id = CASE
+						WHEN executor_type = 'human' AND executor_id <> 'human' AND executor_id = ANY(${person}::text[])
+						THEN handoff.user_id ELSE executor_id END,
+					metadata = CASE
+						WHEN executor_type = 'human' AND jsonb_typeof(metadata->'repeats') = 'object'
+							AND metadata->>'repeatsSetBy' = ANY(${person}::text[])
+						THEN jsonb_set(metadata, '{repeatsSetBy}', to_jsonb(handoff.user_id))
+						ELSE metadata END,
+					updated_at = ${now}, version = version + 1
+				FROM handoff
+				WHERE id IN (SELECT id FROM owned_tasks)
+					OR id IN (SELECT id FROM owned_repeating_work)
+				RETURNING id
+			),
+			moved_workspaces AS (
+				UPDATE os_workspaces SET owner_user_id = handoff.user_id, updated_at = ${now}
+				FROM handoff WHERE id IN (SELECT id FROM owned_workspaces) RETURNING id
+			),
+			moved_tedis AS (
+				UPDATE tedis SET owner_user_id = handoff.user_id, updated_at = ${now}
+				FROM handoff WHERE id IN (SELECT id FROM owned_tedis) RETURNING id
+			),
+			moved_connections AS (
+				UPDATE connection_instances SET owner_user_id = handoff.user_id
+				FROM handoff WHERE id IN (SELECT id FROM owned_connections) RETURNING id
+			),
+			moved_links AS (
+				UPDATE os_share_links SET created_by_id = handoff.user_id
+				FROM handoff WHERE id IN (SELECT id FROM owned_links) RETURNING id
+			),
+			moved_workspace_links AS (
+				UPDATE os_workspace_share_links SET creator_user_id = handoff.user_id
+				FROM handoff WHERE id IN (SELECT id FROM owned_workspace_links) RETURNING id
+			)
+			SELECT EXISTS (SELECT 1 FROM departure) AS removed,
+				ARRAY(SELECT id FROM moved_workspaces) AS workspace_ids,
+				EXISTS (SELECT 1 FROM moved_tasks) AS moved_tasks
+		`),
+	]);
+	if (!result?.removed) return false;
+	for (const workspaceId of result.workspace_ids)
+		await announceOsWorkspaceChange(db, workspaceId, "access");
+	if (result.moved_tasks) announceCommittedSupervisorChange(organizationId);
+	return true;
+}

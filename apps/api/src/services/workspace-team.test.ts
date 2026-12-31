@@ -28,9 +28,12 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		ENVIRONMENT: "development",
 		SECRETS_MASTER_KEY: "test-admin-token",
+		WORKSPACE_RUNTIME: { listPersonChatWorkspaces: async () => [] },
 		TEDI_SERVICE: {
 			fetch: async (url: string, init: RequestInit) => {
 				const path = new URL(url).pathname;
+				if (path === "/__admin/schedules" && init.method === "GET")
+					return Response.json({ ok: true, schedules: [] });
 				const body = JSON.parse(String(init.body));
 				tediScheduleWrites.push([path, body]);
 				if (body.ownsTedi === false)
@@ -383,4 +386,47 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		result: { removed: true },
 	});
 	expect(await schedules()).toEqual([]);
+
+	const removal: Request = {
+		kind: "read",
+		input: { what: "memberRemoval", memberId: member(2) },
+	};
+	expect(await ask("robin", "ws-robin", removal)).toMatchObject({
+		status: "refused",
+	});
+	const preview = await ask("admin", "ws-admin", removal);
+	expect(preview).toMatchObject({
+		status: "ok",
+		result: { counts: { privateWorkspaces: 1 } },
+	});
+	if (preview.status !== "ok") throw new Error("The inventory was refused");
+	const { reviewedInventory } = preview.result as { reviewedInventory: string };
+	const remove = (newOwnerEmail: string): Request => ({
+		kind: "access",
+		input: {
+			action: "removeMember",
+			memberId: member(2),
+			memberEmail: "robin@example.test",
+			transfer: {
+				newOwnerMemberId: member(3),
+				newOwnerEmail,
+				reviewedInventory,
+			},
+		},
+	});
+	expect(
+		await ask("admin", "ws-admin", remove("admin@example.test")),
+	).toMatchObject({ status: "refused" });
+	expect(
+		await ask("admin", "ws-admin", remove("owner@example.test")),
+	).toMatchObject({
+		status: "ok",
+		result: { success: true },
+	});
+	const { rows } = await engine.query(
+		"SELECT owner_user_id, visibility FROM os_workspaces WHERE id = 'ws-robin'",
+	);
+	expect(rows).toEqual([
+		{ owner_user_id: "canonical-owner", visibility: "private" },
+	]);
 }, 60_000);

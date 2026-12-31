@@ -1031,7 +1031,50 @@ export function applyDemoPack(
 		if (!member) throw new Error("Member not found");
 		return { data: member };
 	};
-	h["members/removeMember"] = (input: { memberId: string }) => {
+	const demoOwnership = new Map([
+		[
+			members[1]!.id,
+			{
+				openTasks: 2,
+				privateWorkspaces: 1,
+				privateFiles: 3,
+				tedis: 1,
+				connections: 1,
+				shareLinks: 2,
+				repeatingTasks: 1,
+			},
+		],
+	]);
+	h["members/removalPreview"] = (input: { memberId: string }) => {
+		const member = members.find((row) => row.id === input.memberId);
+		if (!member || member.status === "left")
+			throw new Error("Member not found");
+		return {
+			counts: demoOwnership.get(member.id) ?? {
+				openTasks: 0,
+				privateWorkspaces: 0,
+				privateFiles: 0,
+				tedis: 0,
+				connections: 0,
+				shareLinks: 0,
+				repeatingTasks: 0,
+			},
+			reviewedInventory: `sample-${member.id}`,
+			recipients: members
+				.filter((row) => row.id !== member.id && row.status === "active")
+				.map((row) => ({
+					memberId: row.id,
+					name: row.name ?? row.email,
+					email: row.email,
+				})),
+			blockedByRepeatingTasks: false,
+		};
+	};
+	h["members/removeMember"] = (input: {
+		memberId: string;
+		newOwnerMemberId?: string;
+		reviewedInventory?: string;
+	}) => {
 		const index = members.findIndex((row) => row.id === input.memberId);
 		const member = members[index];
 		if (!member) throw new Error("Member not found");
@@ -1039,6 +1082,19 @@ export function applyDemoPack(
 			throw new Error(
 				"Cannot remove organization owner. Transfer ownership first.",
 			);
+		const counts = demoOwnership.get(member.id);
+		if (counts) {
+			const recipient = members.find(
+				(row) =>
+					row.id === input.newOwnerMemberId &&
+					row.id !== member.id &&
+					row.status === "active",
+			);
+			if (!recipient || input.reviewedInventory !== `sample-${member.id}`)
+				throw new Error("Review the inventory and choose a new owner.");
+			demoOwnership.set(recipient.id, counts);
+			demoOwnership.delete(member.id);
+		}
 		members.splice(index, 1);
 		return {
 			success: true,

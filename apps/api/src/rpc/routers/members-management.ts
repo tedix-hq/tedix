@@ -1,9 +1,15 @@
 import { assertDescopeOk } from "@tedix/auth/descope";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	commitMemberRemoval,
+	listMemberRemovalRecipients,
+	listMemberRemovalScheduleHosts,
+	readMemberRemovalInventory,
+} from "@tedix/db/queries/member-removal";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
 import {
-	removeMember as removeMemberD1,
 	setMemberPermissions as setMemberPermissionsD1,
 	updateMemberRole as updateMemberRoleD1,
 } from "@tedix/db/queries/organization-members";
@@ -14,8 +20,9 @@ import {
 } from "../../lib/member-roles";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { descopeTenantRolesForMemberRole } from "../../services/membership-reconciliation";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { createError, ErrorCodes } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import {
 	authedMembersOs,
@@ -23,6 +30,7 @@ import {
 	getDescopeTenantId,
 } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
+import { agentAdminFetch } from "./tedis/runtime-admin";
 
 export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 	.use(withAuthorization("team:manage", "team:write"))
@@ -194,53 +202,215 @@ export const setMemberPermissionsContract = authedMembersOs.setMemberPermissions
 		return { data: formatMemberResponse(updated) };
 	});
 
+async function memberRemovalTarget(
+	context: BaseContext,
+	{ organizationId, memberId }: { organizationId: string; memberId: string },
+) {
+	const organization = await requireOrganizationAccess(context, organizationId);
+	requireAdminOrOwner(context);
+	const member = await getMemberByIdForOrganization(context.db, {
+		organizationId,
+		memberId,
+	});
+	if (!member) throw createError(ErrorCodes.NOT_FOUND, "Member not found");
+	assertCanManageTarget(context, member.role);
+	if (member.status === "left") {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This member has already left the organization.",
+		);
+	}
+	if (member.role === "owner") {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Cannot remove organization owner. Transfer ownership first.",
+		);
+	}
+	const userIds = [member.userId, member.descopeUserId].filter(
+		(id): id is string => Boolean(id),
+	);
+	return {
+		member,
+		scope: { organizationId, memberId, userIds },
+		descopeTenantId: organization.descopeTenantId,
+	};
+}
+
+// The runtime stores person-bound jobs separately from skill schedules. The
+// scheduler's authorization is not an ownership field and must not be reassigned.
+async function readRepeatingTasks(
+	context: BaseContext,
+	{ organizationId, userIds }: { organizationId: string; userIds: string[] },
+) {
+	let inherited = 0;
+	let needsAuthorization = 0;
+	if (userIds.length === 0) return { inherited, needsAuthorization };
+	const hosts = await listMemberRemovalScheduleHosts(
+		context.db,
+		organizationId,
+	);
+	for (let offset = 0; offset < hosts.length; offset += 6) {
+		await Promise.all(
+			hosts.slice(offset, offset + 6).map(async (host) => {
+				const result = await agentAdminFetch(
+					context,
+					host,
+					"/__admin/schedules",
+					{
+						method: "GET",
+						timeoutMs: 5_000,
+					},
+				);
+				if (!(
+					"ok" in result &&
+					result.ok &&
+					isRecord(result.json) &&
+					result.json.ok === true &&
+					!result.json.scheduleError &&
+					Array.isArray(result.json.schedules)
+				))
+					throw createError(
+						ErrorCodes.SERVICE_UNAVAILABLE,
+						"Repeating tasks could not be checked. Try again before removing this member.",
+					);
+				for (const job of result.json.schedules as unknown[]) {
+					if (
+						!isRecord(job) ||
+						job.callback !== "onCronFire" ||
+						(job.kind !== "cron" && job.kind !== "every") ||
+						job.source === "template" ||
+						(typeof job.expiresAt === "string" &&
+							Date.parse(job.expiresAt) <= Date.now())
+					)
+						continue;
+					if (typeof job.scheduledBy === "string") {
+						if (userIds.includes(job.scheduledBy)) needsAuthorization += 1;
+					} else if (host.ownerUserId && userIds.includes(host.ownerUserId)) {
+						inherited += 1;
+					}
+				}
+			}),
+		);
+	}
+
+	const runtime = requireWorkspaceRuntime(context.env);
+	for (const userId of userIds) {
+		const workspaceIds = await runtime.listPersonChatWorkspaces({
+			organizationId,
+			userId,
+		});
+		for (let offset = 0; offset < workspaceIds.length; offset += 6) {
+			await Promise.all(
+				workspaceIds.slice(offset, offset + 6).map(async (workspaceId) => {
+					const rows = await runtime.listPersonSchedules(
+						{ organizationId, workspaceId },
+						userId,
+					);
+					needsAuthorization += rows.filter(
+						(row) => row.repeatMinutes !== null || row.calendarRepeat !== null,
+					).length;
+				}),
+			);
+		}
+	}
+	return { inherited, needsAuthorization };
+}
+
+export const removalPreviewContract = authedMembersOs.removalPreview
+	.use(withAuthorization("team:manage", "team:write"))
+	.handler(async ({ input, context }) => {
+		const { scope } = await memberRemovalTarget(context, input);
+		const [
+			{ reviewedInventory, needsScheduleAuthorization, ...counts },
+			recipients,
+			repeatingTasks,
+		] = await Promise.all([
+			readMemberRemovalInventory(context.db, scope),
+			listMemberRemovalRecipients(context.db, scope),
+			readRepeatingTasks(context, scope),
+		]);
+		return {
+			counts: {
+				...counts,
+				repeatingTasks:
+					counts.repeatingTasks +
+					repeatingTasks.inherited +
+					repeatingTasks.needsAuthorization,
+			},
+			reviewedInventory: `${reviewedInventory}:${repeatingTasks.inherited}`,
+			recipients,
+			blockedByRepeatingTasks:
+				needsScheduleAuthorization || repeatingTasks.needsAuthorization > 0,
+		};
+	});
+
 export const removeMemberContract = authedMembersOs.removeMember
 	.use(withAuthorization("team:manage", "team:write"))
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const { organizationId, memberId } = input;
-
-		await requireOrganizationAccess(context, organizationId);
-		requireAdminOrOwner(context);
-
-		const member = await getMemberByIdForOrganization(db, {
-			organizationId,
-			memberId,
-		});
-		if (!member) {
-			throw createError(ErrorCodes.NOT_FOUND, "Member not found");
-		}
-
-		// Cannot act on a member who outranks you; and cannot remove an owner
-		// (transfer ownership first — preserves the last-owner invariant).
-		assertCanManageTarget(context, member.role);
-		if (member.status === "left") {
+		const { organizationId, memberId, newOwnerMemberId, reviewedInventory } =
+			input;
+		const { member, scope, descopeTenantId } = await memberRemovalTarget(
+			context,
+			input,
+		);
+		const repeatingTasks = await readRepeatingTasks(context, scope);
+		if (repeatingTasks.needsAuthorization) {
 			throw createError(
 				ErrorCodes.CONFLICT,
-				"This member has already left the organization.",
+				"This person has repeating tasks that need new authorization before removal.",
 			);
 		}
-		if (member.role === "owner") {
+		const [coreInventory, inheritedCount] = reviewedInventory?.split(":") ?? [];
+		if (
+			newOwnerMemberId &&
+			inheritedCount !== String(repeatingTasks.inherited)
+		) {
 			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Cannot remove organization owner. Transfer ownership first.",
+				ErrorCodes.CONFLICT,
+				"Repeating tasks changed. Review what this person owns again before removing them.",
 			);
 		}
 
-		// Retain the local member until provider removal succeeds.
-		const descopeTenantId = await getDescopeTenantId(db, organizationId);
-		if (descopeTenantId && member.descopeUserId) {
-			const mgmt = getDescopeManagement(context.env, true);
-			assertDescopeOk(
-				await mgmt.management.user.removeTenant(
-					member.descopeUserId,
-					descopeTenantId,
-				),
-				"user.removeTenant",
+		const providerSubject = member.descopeUserId;
+		const mgmt =
+			descopeTenantId && providerSubject
+				? getDescopeManagement(context.env, true)
+				: null;
+		const removed = await commitMemberRemoval(db, {
+			...scope,
+			role: member.role,
+			status: member.status,
+			userId: member.userId,
+			newOwnerMemberId,
+			reviewedInventory: coreInventory,
+		});
+		if (!removed) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Review what this person owns again and choose an eligible new owner before removing them.",
 			);
 		}
 
-		await removeMemberD1(db, memberId);
+		// As with self-departure, keep the inactive row if the provider cannot be
+		// reached. Membership reconciliation can retry without repeating the handoff.
+		let providerSyncPending = false;
+		if (mgmt && descopeTenantId && providerSubject) {
+			try {
+				assertDescopeOk(
+					await mgmt.management.user.removeTenant(
+						providerSubject,
+						descopeTenantId,
+					),
+					"user.removeTenant",
+				);
+			} catch (error) {
+				providerSyncPending = true;
+				console.error("[Teams] Departure provider sync failed", {
+					exception: safeExceptionTopology(error),
+				});
+			}
+		}
 
 		const actor = auditActor(context);
 		await emitAuditEvent(db, {
@@ -256,11 +426,14 @@ export const removeMemberContract = authedMembersOs.removeMember
 			metadata: {
 				...actor.actorMetadata,
 				email: member.email,
+				newOwnerMemberId,
+				providerSyncPending,
 			},
 		});
 
 		return {
 			success: true,
 			message: `Member ${member.email} removed from organization`,
+			providerSyncPending,
 		};
 	});

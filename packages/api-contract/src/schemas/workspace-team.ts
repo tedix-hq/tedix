@@ -73,6 +73,7 @@ export type WorkspaceTeamRecordRead = z.infer<
 export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
 	...WorkspaceTeamRecordReadSchema.options,
 	z.strictObject({ what: what("members"), search, offset }),
+	z.strictObject({ what: what("memberRemoval"), memberId: id }),
 	z.strictObject({ what: what("tedis"), search, offset }),
 	z.strictObject({ what: what("tedi"), tediId: id }),
 	OsScheduleListInputSchema.extend({ what: what("tediSchedules") }),
@@ -213,6 +214,13 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 		action: action("removeMember"),
 		memberId: id,
 		memberEmail: z.email(),
+		transfer: z
+			.strictObject({
+				newOwnerMemberId: id,
+				newOwnerEmail: z.email(),
+				reviewedInventory: z.string().min(1).max(128),
+			})
+			.optional(),
 	}),
 	z.strictObject({
 		action: action("createTedi"),
