@@ -30,6 +30,8 @@ export const DeckRetirementReasonSchema = z.enum([
 	"superseded",
 	"no_longer_relevant",
 	"duplicate",
+	"reviewed",
+	"not_useful",
 ]);
 export type DeckRetirementReason = z.infer<typeof DeckRetirementReasonSchema>;
 export const DeckRetirementSchema = z.strictObject({

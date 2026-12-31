@@ -27,6 +27,7 @@ import tediData from "./demo-pack/tedis.json";
 import workspaceData from "./demo-pack/workspaces.json";
 import opportunityCardsApp from "./demo-pack/opportunity-cards-app.json";
 import opportunityCardsManifest from "./demo-pack/opportunity-cards-manifest.json";
+import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
 
 type Row = Record<string, unknown>;
 
@@ -164,7 +165,8 @@ export function demoDecisionEnvelope(
 			: "Review the diagnosis and recommendation, then mark it reviewed.",
 		preview: { body: card.story },
 		reversibility: card.protected ? "one_way" : "two_way",
-		tasteOrStrategy: true,
+		informational: card.informational,
+		tasteOrStrategy: !card.informational,
 		protectedEffects: card.protected ? ["production"] : [],
 		blastRadius:
 			"Sample data only. No message is sent, no money moves and no system changes.",
@@ -747,14 +749,82 @@ export function applyDemoPack(
 			revisions.set(id, [revisionFor(row, row.card.story, 1, "initial", null)]);
 		return revisions.get(id)!;
 	};
+	h["attention/retireDeckCard"] = (input: {
+		requestId: string;
+		expectedRequestVersion: number;
+		reason: "reviewed" | "not_useful";
+		note: string;
+	}) => {
+		const row = find(input.requestId);
+		if (
+			!row.canRespond ||
+			row.request.version !== input.expectedRequestVersion ||
+			!row.card.informational
+		)
+			throw new Error("Sample card changed or needs individual review");
+		const trail = history(row);
+		const revision = trail.length + 1;
+		const curation: DeckCurationState = {
+			schema: "tedix.deck-curation.v1",
+			status: "cancelled",
+			revision,
+			draftBody: row.card.story,
+			successorId: null,
+			penalty: 0,
+			reason: input.note,
+			evidenceRefs: [],
+			model: null,
+			exampleIds: [],
+			retirement: { reason: input.reason, workItemId: null },
+		};
+		trail.push(
+			revisionFor(
+				row,
+				row.card.story,
+				revision,
+				"agent_rewrite",
+				JSON.stringify(curation),
+			),
+		);
+		metadataOf(row).curation = curation;
+		row.request.state = row.effectiveState = "cancelled";
+		row.request.resolvedAt = stamp();
+		row.request.version = input.expectedRequestVersion + 1;
+		row.canRespond = false;
+		return {
+			requestId: input.requestId,
+			reason: input.reason,
+			revision,
+			undo: {
+				requestId: input.requestId,
+				expectedRequestVersion: row.request.version,
+				expectedRevision: revision,
+				restoreRevision: revision - 1,
+			},
+		};
+	};
 	const revise = (input: {
 		requestId: string;
+		expectedRequestVersion?: number;
+		expectedRevision?: number;
 		body?: string;
 		restoreRevision?: number;
 		summary?: string;
 	}) => {
 		const row = find(input.requestId);
 		const trail = history(row);
+		if (row.effectiveState === "cancelled") {
+			if (
+				!input.restoreRevision ||
+				row.request.version !== input.expectedRequestVersion ||
+				trail.length !== input.expectedRevision
+			)
+				throw new Error("Sample card cannot be restored at this revision");
+			row.request.state = row.effectiveState = "open";
+			row.request.resolvedAt = null;
+			row.canRespond = true;
+			delete metadataOf(row).curation;
+		}
 		const body =
 			input.body ??
 			(trail.find((item) => item.revision === input.restoreRevision)?.body as

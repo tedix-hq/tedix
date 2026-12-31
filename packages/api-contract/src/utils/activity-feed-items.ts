@@ -309,6 +309,8 @@ const RETIREMENT_LABELS: Record<DeckRetirementReason, string> = {
 	superseded: "Superseded",
 	no_longer_relevant: "No longer relevant",
 	duplicate: "Duplicate",
+	reviewed: "Reviewed",
+	not_useful: "Not useful",
 };
 
 /** Deck cards retired without an answer in the last day, shown as handled updates. */

@@ -6,13 +6,20 @@ import {
 } from "@tedix/api-contract/schemas/deck-curation";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
+import {
+	isBulkReviewableDecision,
+	isBulkReviewReason,
+} from "@tedix/api-contract/utils/bulk-decision-review";
 import { deckCardExpired } from "@tedix/api-contract/utils/deck-ask";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
+import { listWorkBlockedByInteractions } from "@tedix/db/queries/work-items/human-wait";
+import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
+import { isPersonInTedix } from "../rpc/orpc-authorization";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { cardOriginalBody, cardOwningTedi } from "./card-revisions";
 import { appendCuration, criticalDeckRequest } from "./deck-curation";
@@ -61,6 +68,35 @@ export async function retireDeckCard(context: BaseContext, raw: RetireInput) {
 	if (!request || request.targetType !== "user")
 		throw createError(ErrorCodes.NOT_FOUND, "Card not found");
 	const recipient = actor.type === "user" && request.targetId === actor.id;
+	const bulkReview = isBulkReviewReason(input.reason);
+	if (bulkReview) {
+		if (
+			!recipient ||
+			!isPersonInTedix(context) ||
+			!input.expectedRequestVersion ||
+			input.successorId ||
+			input.workItemId ||
+			!isBulkReviewableDecision(request)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the recipient can file an open, low-stakes notice this way",
+			);
+		const [blocked, outbound] = await Promise.all([
+			listWorkBlockedByInteractions(
+				context.db,
+				orgId,
+				[request.id],
+				new Date().toISOString(),
+			),
+			outboundInteractionOverlays(context.db, orgId, [request.id]),
+		]);
+		if (blocked.get(request.id)?.size || outbound.length)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This card needs individual review",
+			);
+	}
 	const creator =
 		request.creatorType === actor.type && request.creatorId === actor.id;
 	const owningTedi =
@@ -181,6 +217,7 @@ export async function retireDeckCard(context: BaseContext, raw: RetireInput) {
 		expectedRevision: Number(request.metadata.cardRevision ?? 0),
 		body: cardOriginalBody(request),
 		state,
+		unanswered: bulkReview,
 	});
 	if (
 		(input.reason === "duplicate" || input.reason === "superseded") &&

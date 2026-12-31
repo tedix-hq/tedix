@@ -48,6 +48,7 @@ import {
 	type useNeedsYouList,
 } from "./use-needs-you-list";
 import { WorkRoleApp } from "./work-role-app";
+import { useNeedsYouBulkReview } from "./needs-you-bulk-review";
 
 export { useNeedsYouList } from "./use-needs-you-list";
 
@@ -87,6 +88,7 @@ function NeedsYouTable({
 			: list.rows;
 	const now = new Date(useNow(ordered.length > 0, 60000));
 	const rows = ordered.map((row) => needsYouPriority(row, now));
+	const bulkReview = useNeedsYouBulkReview(list.rows);
 	if (sort === "priority")
 		rows.sort(
 			(a, b) =>
@@ -99,148 +101,160 @@ function NeedsYouTable({
 			? Math.min(3, rows.filter((item) => item.priority).length)
 			: 0;
 	return (
-		<ListState
-			query={{
-				isPending: !list.ready && !list.failed && !rows.length,
-				isError: list.failed,
-				error: undefined,
-				// A failed first read has nothing to show; a failed refresh keeps its rows.
-				data: rows.length || !list.failed ? rows : undefined,
-				refetch: list.retry,
-			}}
-			label="what needs you"
-			rows={6}
-			rowClassName="h-11"
-			isEmpty={!rows.length}
-			empty={
-				<ListEmpty
-					title={
-						list.scoped
-							? germanCopy(
-									"No matching work needs you",
-									"Keine passenden Anfragen",
-								)
-							: germanCopy("Nothing needs you", "Nichts wartet auf dich")
-					}
-					description={
-						list.scoped
-							? germanCopy(
-									"Try another title, project or work group.",
-									"Versuche es mit einem anderen Titel, Projekt oder einer anderen Aufgabengruppe.",
-								)
-							: germanCopy(
-									"Decisions, approvals, questions and proposed work appear here when someone asks you. Open Accepted to see which tasks are running.",
-									"Hier findest du Entscheidungen, Freigaben, Fragen und vorgeschlagene Aufgaben, die auf dich warten. Unter „Angenommen“ siehst du, welche Aufgaben gerade laufen.",
-								)
-					}
-				/>
-			}
-		>
-			<Table
-				scrollLabel={germanCopy("Needs you", "Wartet auf dich")}
-				mobileLayout="stacked"
+		<div className="relative grid min-w-0 gap-2">
+			<ListState
+				query={{
+					isPending: !list.ready && !list.failed && !rows.length,
+					isError: list.failed,
+					error: undefined,
+					// A failed first read has nothing to show; a failed refresh keeps its rows.
+					data: rows.length || !list.failed ? rows : undefined,
+					refetch: list.retry,
+				}}
+				label="what needs you"
+				rows={6}
+				rowClassName="h-11"
+				isEmpty={!rows.length}
+				empty={
+					<ListEmpty
+						title={
+							list.scoped
+								? germanCopy(
+										"No matching work needs you",
+										"Keine passenden Anfragen",
+									)
+								: germanCopy("Nothing needs you", "Nichts wartet auf dich")
+						}
+						description={
+							list.scoped
+								? germanCopy(
+										"Try another title, project or work group.",
+										"Versuche es mit einem anderen Titel, Projekt oder einer anderen Aufgabengruppe.",
+									)
+								: germanCopy(
+										"Decisions, approvals, questions and proposed work appear here when someone asks you. Open Accepted to see which tasks are running.",
+										"Hier findest du Entscheidungen, Freigaben, Fragen und vorgeschlagene Aufgaben, die auf dich warten. Unter „Angenommen“ siehst du, welche Aufgaben gerade laufen.",
+									)
+						}
+					/>
+				}
 			>
-				<TableHeader>
-					<TableRow>
-						<TableHead>{germanCopy("What", "Was")}</TableHead>
-						<TableHead>{germanCopy("Type", "Typ")}</TableHead>
-						<TableHead>{germanCopy("Waiting since", "Wartet seit")}</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{rows.map(({ row, canWait, reason }, index) => {
-						const label = row.handoff
-							? germanCopy("Handoff", "Übergabe")
-							: TYPE_LABELS[row.type];
-						const group =
-							sort !== "priority"
-								? null
-								: canWait
-									? germanCopy("Can wait", "Kann warten")
-									: index < firstCount
-										? germanCopy("Check first", "Zuerst prüfen")
-										: germanCopy("Other requests", "Weitere Anfragen");
-						const start =
-							group &&
-							(index === 0
-								? firstCount > 0 || canWait
-								: index === firstCount ||
-									(canWait && !rows[index - 1]?.canWait));
-						return (
-							<TableRow key={row.key}>
-								<TableCell className="whitespace-normal">
-									{/* One block child: a stacked cell is a flex row. */}
-									<div className="min-w-0 w-full">
-										{start ? (
-											<h3 className="mb-2 font-semibold">{group}</h3>
-										) : null}
-										<div className="mb-1 flex items-center gap-2 text-kumo-subtle type-tedix-label">
-											{reason ? (
-												<Badge variant="warning">{reason}</Badge>
+				<Table
+					scrollLabel={germanCopy("Needs you", "Wartet auf dich")}
+					mobileLayout="stacked"
+				>
+					<TableHeader>
+						<TableRow>
+							<TableHead>{germanCopy("What", "Was")}</TableHead>
+							<TableHead>{germanCopy("Type", "Typ")}</TableHead>
+							<TableHead>
+								{germanCopy("Waiting since", "Wartet seit")}
+							</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{rows.map(({ row, canWait, reason }, index) => {
+							const label = row.handoff
+								? germanCopy("Handoff", "Übergabe")
+								: TYPE_LABELS[row.type];
+							const group =
+								sort !== "priority"
+									? null
+									: canWait
+										? germanCopy("Can wait", "Kann warten")
+										: index < firstCount
+											? germanCopy("Check first", "Zuerst prüfen")
+											: germanCopy("Other requests", "Weitere Anfragen");
+							const start =
+								group &&
+								(index === 0
+									? firstCount > 0 || canWait
+									: index === firstCount ||
+										(canWait && !rows[index - 1]?.canWait));
+							return (
+								<TableRow key={row.key}>
+									<TableCell className="whitespace-normal">
+										{/* One block child: a stacked cell is a flex row. */}
+										<div className="min-w-0 w-full">
+											{start ? (
+												<h3 className="mb-2 font-semibold">{group}</h3>
 											) : null}
-											<span className="sm:hidden">{label}</span>
-											{row.at ? (
-												<time className="ms-auto sm:hidden" dateTime={row.at}>
-													{relativeTime(row.at, now)}
-												</time>
-											) : null}
-										</div>
-										<Link variant="record" href={row.href}>
-											{row.title}
-										</Link>
-										{row.proposalSummary ? (
-											<Text as="p" role="caption" tone="secondary">
-												{row.proposalSummary}
-											</Text>
-										) : null}
-										{row.detail ? (
-											<Text as="p" role="caption" tone="secondary">
-												{row.detail}
-											</Text>
-										) : null}
-										{row.blockedWorkItems ? (
-											<div className="mt-1">
-												<Text as="p" role="caption" tone="secondary">
-													{germanCopy(
-														`Blocks ${row.blockedWorkItems.length} Work ${row.blockedWorkItems.length === 1 ? "Item" : "Items"}`,
-														`Blockiert ${row.blockedWorkItems.length} ${row.blockedWorkItems.length === 1 ? "Aufgabe" : "Aufgaben"}`,
-													)}
-												</Text>
-												{row.blockedWorkItems.length > 0 ? (
-													<ul className="list-disc ps-4 type-tedix-body">
-														{row.blockedWorkItems.map((item) => (
-															<li key={item.id}>
-																<Link href={`/work/items/${item.id}`}>
-																	{item.title}
-																</Link>
-															</li>
-														))}
-													</ul>
+											<div className="mb-1 flex items-center gap-2 text-kumo-subtle type-tedix-label">
+												{reason ? (
+													<Badge variant="warning">{reason}</Badge>
+												) : null}
+												<span className="sm:hidden">{label}</span>
+												{row.at ? (
+													<time className="ms-auto sm:hidden" dateTime={row.at}>
+														{relativeTime(row.at, now)}
+													</time>
 												) : null}
 											</div>
+											<div className="flex items-start gap-2">
+												{canWait && bulkReview.checkbox(row)}
+												<Link
+													variant="record"
+													href={row.href}
+													className="min-w-0 wrap-break-word"
+												>
+													{row.title}
+												</Link>
+											</div>
+											{row.proposalSummary ? (
+												<Text as="p" role="caption" tone="secondary">
+													{row.proposalSummary}
+												</Text>
+											) : null}
+											{row.detail ? (
+												<Text as="p" role="caption" tone="secondary">
+													{row.detail}
+												</Text>
+											) : null}
+											{row.blockedWorkItems ? (
+												<div className="mt-1">
+													<Text as="p" role="caption" tone="secondary">
+														{germanCopy(
+															`Blocks ${row.blockedWorkItems.length} Work ${row.blockedWorkItems.length === 1 ? "Item" : "Items"}`,
+															`Blockiert ${row.blockedWorkItems.length} ${row.blockedWorkItems.length === 1 ? "Aufgabe" : "Aufgaben"}`,
+														)}
+													</Text>
+													{row.blockedWorkItems.length > 0 ? (
+														<ul className="list-disc ps-4 type-tedix-body">
+															{row.blockedWorkItems.map((item) => (
+																<li key={item.id}>
+																	<Link href={`/work/items/${item.id}`}>
+																		{item.title}
+																	</Link>
+																</li>
+															))}
+														</ul>
+													) : null}
+												</div>
+											) : null}
+										</div>
+									</TableCell>
+									<TableCell
+										className="max-sm:hidden!"
+										label={germanCopy("Type", "Typ")}
+									>
+										<Badge variant={TYPE_BADGE[row.type]}>{label}</Badge>
+									</TableCell>
+									<TableCell
+										className="tabular-nums max-sm:hidden!"
+										label={germanCopy("Waiting since", "Wartet seit")}
+									>
+										{row.at ? (
+											<time dateTime={row.at}>{relativeTime(row.at)}</time>
 										) : null}
-									</div>
-								</TableCell>
-								<TableCell
-									className="max-sm:hidden!"
-									label={germanCopy("Type", "Typ")}
-								>
-									<Badge variant={TYPE_BADGE[row.type]}>{label}</Badge>
-								</TableCell>
-								<TableCell
-									className="tabular-nums max-sm:hidden!"
-									label={germanCopy("Waiting since", "Wartet seit")}
-								>
-									{row.at ? (
-										<time dateTime={row.at}>{relativeTime(row.at)}</time>
-									) : null}
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
-		</ListState>
+									</TableCell>
+								</TableRow>
+							);
+						})}
+					</TableBody>
+				</Table>
+			</ListState>
+			{bulkReview.controls}
+		</div>
 	);
 }
 

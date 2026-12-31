@@ -10,6 +10,7 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useOmitRefused } from "@/lib/use-omit-refused";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
+import { isBulkReviewableDecision } from "@tedix/api-contract/utils/bulk-decision-review";
 import { useMemo } from "react";
 import { plainAskerName } from "@/lib/plain-decision-text";
 import { projectNameQueryOptions } from "@/lib/query-options/projects";
@@ -112,6 +113,7 @@ type NeedsYouRow = {
 	handoff?: boolean;
 	handIn?: boolean;
 	blockedWorkItems?: { id: string; title: string }[];
+	reviewTarget?: { requestId: string; expectedRequestVersion: number };
 };
 
 /** Use recorded urgency and deadlines, never guess from the wording or age. */
@@ -299,6 +301,15 @@ export function useNeedsYouList(
 				continue;
 			const kind = deckInteractionKind(row.request.kind, row.request.metadata);
 			const project = projectId ? projectNames.get(projectId) : undefined;
+			const reviewable =
+				!badge &&
+				row.canRespond &&
+				row.request.requestedFromType === "user" &&
+				!row.responseCount &&
+				!row.blockedWorkItems?.length &&
+				!row.latestDraft &&
+				!row.outbound &&
+				isBulkReviewableDecision(row.request);
 			list.push({
 				key: `request:${row.request.id}`,
 				// An approval-kind request opens in the Decisions deck, not on the
@@ -311,7 +322,15 @@ export function useNeedsYouList(
 					row.request.metadata?.schema !== "tedix.work-proposal.v1",
 				dueAt: row.request.dueAt,
 				expiresAt: row.request.expiresAt,
-				urgency: decisionCaptureSummary(row.request.metadata)?.urgency,
+				urgency: reviewable
+					? "later"
+					: decisionCaptureSummary(row.request.metadata)?.urgency,
+				reviewTarget: reviewable
+					? {
+							requestId: row.request.id,
+							expectedRequestVersion: row.request.version,
+						}
+					: undefined,
 				// The project says what it is about; who asked only when there is none.
 				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
 				at: row.request.requestedAt,
@@ -458,6 +477,7 @@ export function useNeedsYouList(
 		});
 	}, [
 		queue.requests,
+		badge,
 		queue.work,
 		queue.pendingRuntimeApprovals,
 		authority,

@@ -2,6 +2,7 @@ import { dayKey, formatDateTime } from "@/lib/time";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import { osTimeZone } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import type * as z from "zod";
 
@@ -54,6 +55,17 @@ export function decisionOutcome(
 	response?: ResolvingResponse,
 ): { label: string; line: string; note?: string } | null {
 	const copy = OS_COPY.decisionDeck.outcome;
+	const retirement = DeckCurationStateSchema.safeParse(
+		(request.metadata as Record<string, unknown> | undefined)?.curation,
+	).data?.retirement?.reason;
+	if (effectiveState === "cancelled" && retirement === "reviewed") {
+		const label = germanCopy("Reviewed", "Geprüft");
+		return { label, line: label };
+	}
+	if (effectiveState === "cancelled" && retirement === "not_useful") {
+		const label = germanCopy("Not useful", "Nicht hilfreich");
+		return { label, line: label };
+	}
 	const notUseful = notUsefulAnswer(request.metadata);
 	if (notUseful)
 		return {

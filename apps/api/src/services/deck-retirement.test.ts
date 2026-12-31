@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 import { mergeDeckCards, retireDeckCard } from "./deck-retirement";
+import { reviseCardContent } from "./card-revisions";
 
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
@@ -20,7 +21,7 @@ async function fixture() {
 		id: string,
 		subject: string,
 		metadata: Record<string, unknown> = {},
-		workItemId = work,
+		workItemId: string | null = work,
 	) =>
 		engine.query(
 			`INSERT INTO work_interactions
@@ -121,5 +122,64 @@ it("refuses merges that would drop protection or join different asks", async () 
 			evidenceRefs: evidence,
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(await f.state(twin)).toMatchObject({ status: "open" });
+});
+
+it("files an informational card without answering and lets only its recipient undo it", async () => {
+	const f = await fixture();
+	const option = {
+		label: "Review",
+		consequence: "Files the notice",
+		cost: "None",
+	};
+	const decisionDeck = {
+		version: 1,
+		kind: "decision",
+		classId: "status",
+		proposal: "Retry recovered",
+		whyNow: "For your information",
+		recommendation: "No action needed",
+		reversibility: "two_way",
+		informational: true,
+		blastRadius: "None",
+		confidence: null,
+		costOfWaiting: "None",
+		reasoning: "The second attempt worked",
+		options: [
+			{ ...option, id: "review", intent: "approve" },
+			{ ...option, id: "later", intent: "later" },
+		],
+	};
+	await f.insert(card, "Retry recovered", { decisionDeck }, null);
+	await f.insert(
+		twin,
+		"A payment needs review",
+		{
+			decisionDeck: { ...decisionDeck, protectedEffects: ["money"] },
+		},
+		null,
+	);
+	const input = {
+		requestId: card,
+		expectedRequestVersion: 1,
+		reason: "reviewed" as const,
+		note: "Reviewed",
+	};
+	await expect(retireDeckCard(f.agentContext, input)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await expect(
+		retireDeckCard(f.owner, { ...input, requestId: twin }),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	const result = await retireDeckCard(f.owner, input);
+	expect(await f.state(card)).toMatchObject({ status: "cancelled" });
+	await expect(retireDeckCard(f.owner, input)).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
+	await expect(reviseCardContent(f.other, result.undo)).rejects.toBeDefined();
+	await reviseCardContent(f.owner, result.undo);
+	expect(await f.state(card)).toMatchObject({ status: "open" });
 	expect(await f.state(twin)).toMatchObject({ status: "open" });
 });

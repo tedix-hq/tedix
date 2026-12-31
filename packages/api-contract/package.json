@@ -245,6 +245,7 @@
 		"./utils/email-trusted-recipients": "./src/utils/email-trusted-recipients.ts",
 		"./utils/deck-qualification": "./src/utils/deck-qualification.ts",
 		"./utils/deck-ask": "./src/utils/deck-ask.ts",
+		"./utils/bulk-decision-review": "./src/utils/bulk-decision-review.ts",
 		"./utils/deck-priority": "./src/utils/deck-priority.ts",
 		"./schemas/deck-priority": "./src/schemas/deck-priority.ts",
 		"./utils/deck-card-ranking": "./src/utils/deck-card-ranking.ts",
