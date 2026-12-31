@@ -4,6 +4,7 @@
  */
 
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,
@@ -259,7 +260,15 @@ export const appHandlers: Record<string, (input: never) => unknown> = {
 		for (const provider of providers) provider.accountMode = input.accountMode;
 		return input;
 	},
-	"apps/list": (input: Pagination | undefined) => paginate(APPS, input),
+	"apps/list": (input?: Pagination & { query?: string }) =>
+		paginate(
+			APPS.filter(
+				(app) =>
+					!input?.query ||
+					hasWords(`${app.name} ${app.slug} ${app.description}`, input.query),
+			),
+			input,
+		),
 	"apps/listComposerCommands": () => ({ commands: [] }),
 	"apps/getByIdWithTools": (input: { appId: string }) => {
 		const item = APPS.find((row) => row.id === input.appId);

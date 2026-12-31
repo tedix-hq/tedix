@@ -10,6 +10,7 @@ import {
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import {
 	memoryBrowseFixture,
 	memoryLifecycleFixture,
@@ -994,6 +995,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	"rationaleRecords/list": (
 		input:
 			| {
+					search?: string;
 					tediId?: string;
 					outcomeStatus?: string;
 					limit?: number;
@@ -1004,6 +1006,8 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		paginate(
 			RATIONALES.filter(
 				(row) =>
+					(!input?.search ||
+						hasWords(`${row.action} ${row.rationale}`, input.search)) &&
 					(input?.tediId === undefined || row.tediId === input.tediId) &&
 					(input?.outcomeStatus === undefined ||
 						row.outcomeStatus === input.outcomeStatus),

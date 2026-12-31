@@ -1,6 +1,12 @@
 /** Local fixture handlers: Output and collaboration-proposal procedures. */
 
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
+import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	blocksFromRichText,
+	documentBlockText,
+} from "@tedix/api-contract/utils/os-document";
 import {
 	canonicalizeOutputContent,
 	type OsOutputContentDraft,
@@ -120,6 +126,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/outputs/library": (
 		input:
 			| {
+					search?: string;
 					kind?: OsOutput["kind"];
 					status?: OsOutput["status"];
 					limit?: number;
@@ -127,19 +134,60 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			| undefined,
 	) => {
 		const limit = input?.limit ?? 50;
+		const search = input?.search?.trim();
 		const rows = state.outputs
 			.filter(
 				(output) =>
 					(input?.kind === undefined || output.kind === input.kind) &&
 					(input?.status === undefined || output.status === input.status),
 			)
-			.map((output) => {
+			.flatMap((output) => {
 				const revision = latestRevision(
 					state.outputRevisions.filter((row) => row.outputId === output.id),
 				);
 				if (!revision)
 					throw new RpcError("NOT_FOUND", "Output revision not found");
-				return localOutputLibraryItem(output, revision);
+				const item = localOutputLibraryItem(output, revision);
+				if (!search) return [item];
+				const content = revision.content;
+				if (content.kind === "sheet") {
+					for (const [tab, sheet] of content.workbook.sheets.entries()) {
+						for (const [row, cells] of sheet.rows.entries()) {
+							const column = cells.findIndex((cell) =>
+								hasWords(formatWorkbookNumber(cell, content.workbook), search),
+							);
+							if (column >= 0)
+								return [{ ...item, cellLocation: `${tab}:${row}:${column}` }];
+						}
+					}
+				}
+				const passages =
+					content.kind === "document" && !content.file
+						? content.richText.content.map((node) =>
+								blocksFromRichText({ type: "doc", content: [node] })
+									.flatMap(documentBlockText)
+									.join(" "),
+							)
+						: content.kind === "presentation"
+							? content.slides.map((slide) =>
+									[slide.title, ...slide.bullets].join(" "),
+								)
+							: [];
+				const index = passages.findIndex((line) => hasWords(line, search));
+				if (index >= 0) {
+					const line = passages[index]!;
+					const start = Math.max(
+						0,
+						line.toLowerCase().indexOf(searchWords(search)[0] ?? "") - 72,
+					);
+					return [
+						{
+							...item,
+							match: { index, snippet: line.slice(start, start + 280) },
+						},
+					];
+				}
+				return hasWords(output.title, search) ? [item] : [];
 			});
 		return { items: rows.slice(0, limit), truncated: rows.length > limit };
 	},

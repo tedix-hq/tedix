@@ -212,7 +212,9 @@ export function useCommandPaletteGroups({
 				title: output.title,
 				description: match
 					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : type.label} · ${match.snippet}`
-					: `${type.label}${item.cellLocation ? " · found in a cell" : ""}`,
+					: item.cellLocation
+						? `${type.label} · Row ${Number(item.cellLocation.split(":")[1]) + 1}`
+						: type.label,
 				target: item.workspace
 					? fileLocationLabel(item.workspace.name, output.folderPath)
 					: undefined,

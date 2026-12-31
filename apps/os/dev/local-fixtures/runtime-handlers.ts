@@ -8,6 +8,8 @@ import type {
 	ListHomeConversationsInput,
 } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
+import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
 	CHILD_RUN_AGENT_RUN,
@@ -78,14 +80,28 @@ export const runtimeHandlers: Record<string, (input: never) => unknown> = {
 					(!input.workspaceId || row.workspaceId === input.workspaceId) &&
 					(!input.channel || row.channel === input.channel) &&
 					(input.includeArchived || row.status !== "archived") &&
-					(!input.excludeAutomated || row.origin !== "agent") &&
-					(!input.search ||
-						[row.id, row.title, row.channel].some((value) =>
-							value?.toLowerCase().includes(input.search!.toLowerCase()),
-						)),
+					(!input.excludeAutomated || row.origin !== "agent"),
 			)
-			.slice(0, input.limit ?? 100)
-			.map(({ hidden: _hidden, ...conversation }) => conversation),
+			.flatMap(({ hidden: _hidden, ...conversation }) => {
+				const search = input.search?.trim();
+				if (!search) return [conversation];
+				for (const row of state.messages) {
+					if (
+						row.conversationId !== conversation.id ||
+						(row.role !== "assistant" && row.role !== "user")
+					)
+						continue;
+					const match = matchingChatSentence(row.content, search);
+					if (match)
+						return [{ ...conversation, match, matchMessageId: row.id }];
+				}
+				return [conversation.id, conversation.title, conversation.channel].some(
+					(value) => value && hasWords(value, search),
+				)
+					? [conversation]
+					: [];
+			})
+			.slice(0, input.limit ?? 100),
 		nextCursor: null,
 	}),
 	"kernelRuntime/renameConversation": (input: {
