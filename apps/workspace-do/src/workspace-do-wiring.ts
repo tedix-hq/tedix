@@ -4,6 +4,8 @@ import { initializeWorkspaceStorage } from "./workspace-do-storage";
 import { createWorkspaceTurnReads } from "./workspace-turn-reads";
 import { createWorkspaceAlarm } from "./workspace-alarm";
 import { createWorkspaceDataPorts } from "./workspace-data-ports";
+import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
+import { createDocumentSuggestionFollow } from "./document-suggestion-follow";
 import { createWorkspaceToolServices } from "./workspace-do-tools";
 import type {
 	HandOff,
@@ -161,6 +163,21 @@ export function wireWorkspaceDo(
 	});
 	const staged = new StagedChanges(store);
 	const followFile = createFollowFile(events, running);
+	const followDocumentSave = createDocumentSuggestionFollow({
+		staged,
+		events,
+		card: (approvalId) =>
+			store.exec<{ turn_id: string; step_id: string }>(
+				"SELECT turn_id, step_id FROM approvals WHERE approval_id = ?",
+				approvalId,
+			)[0],
+		close: (scope, approvalId, by) =>
+			approvals.decideApprovals(scope, {
+				approvalIds: [approvalId],
+				decision: "approve",
+				by,
+			}),
+	});
 
 	// Wrappers the modules receive before their target exists; each runs at
 	// call time, once the service it forwards to has been built.
@@ -207,6 +224,34 @@ export function wireWorkspaceDo(
 			turnId,
 			conversationId,
 			approvalRequestId,
+		);
+	}
+	function documentSaved(
+		scope: WorkspaceScope,
+		save: { outputId: string; by: string; revision: number },
+	) {
+		const read = (revision: number) =>
+			dataPorts
+				.tenantDataPort(scope, "user")
+				.readStagedOutputBase(save.outputId, revision);
+		trackWorkspaceWaitUntil(
+			ctx,
+			withWorkspaceCoreStore(env, ctx, () =>
+				followDocumentSave(scope, {
+					outputId: save.outputId,
+					by: save.by,
+					contents: async () => ({
+						before: await read(save.revision - 1),
+						after: await read(save.revision),
+						latest:
+							(
+								await dataPorts
+									.tenantDataPort(scope, "user")
+									.getOutput(save.outputId)
+							)?.content ?? null,
+					}),
+				}),
+			),
 		);
 	}
 	function waitingApprovals(): WaitingApproval[] {
@@ -420,6 +465,7 @@ export function wireWorkspaceDo(
 		tenantDataPort: dataPorts.tenantDataPort,
 		diagnostics,
 		control,
+		documentSaved,
 		keepaliveMs: KEEPALIVE_MS,
 		flushActivity: () => activity.flushActivity(),
 		events,

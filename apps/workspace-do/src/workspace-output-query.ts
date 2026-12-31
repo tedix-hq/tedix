@@ -13,6 +13,7 @@ import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import type { SqlActivityRecords } from "./activity-records";
 import { withWorkspaceCoreStore } from "./core-store";
+import type { DocumentSave } from "./document-suggestion-follow";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { gadgetExecutionReceiptPrefix } from "./gadget-execution-archive";
 import { gadgetStatePrefix } from "./gadget-state";
@@ -34,6 +35,11 @@ interface Host {
 		| "published"
 	>;
 	bindScope(scope: WorkspaceScope): void;
+	/** A person saved a file; the chat's cards follow what they decided. */
+	documentSaved(
+		scope: WorkspaceScope,
+		save: Omit<DocumentSave, "contents"> & { revision: number },
+	): void;
 	initializeOutputs(scope: WorkspaceScope): Promise<void>;
 	outputTransfers(): Record<string, unknown>;
 }
@@ -218,11 +224,29 @@ export function createWorkspaceOutputQuery(host: Host) {
 				}
 				return result as OutputQueryResult<K>;
 			};
-			const committed = outputId
+			let committed = outputId
 				? host.projection.commitOutput(scope, outputId, write)
 				: operation.op === "rebody" || operation.op === "rejectProposal"
 					? host.projection.writeOutputs(write)
 					: write();
+			if (operation.op === "revise") {
+				const { params } = operation;
+				committed = committed.then((value) => {
+					const saved = value as OutputQueryResult<"revise">;
+					if (
+						saved.ok &&
+						saved.revision.id === params.id &&
+						params.createdByKind === "user" &&
+						!params.agentTurnId
+					)
+						host.documentSaved(scope, {
+							outputId: params.outputId,
+							by: params.createdById,
+							revision: saved.revision.revision,
+						});
+					return value;
+				});
+			}
 			if (!excerptRevisionId) return committed;
 			// Publishing a revision clears its text. A save that stored no revision
 			// under this id is never published, so its text is cleared here.

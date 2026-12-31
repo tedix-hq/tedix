@@ -16,6 +16,7 @@ import {
 } from "./suggestion-marks";
 import {
 	carrySuggestions,
+	decideEach,
 	decideSuggestions,
 	type Suggestion,
 	suggestBetween,
@@ -178,3 +179,87 @@ export function savedSuggestionDecisions(
 		return { by, decision: accepts ? "accepted" : "refused", index };
 	});
 }
+
+const SHOWN = 80;
+const quoted = (text: string) => {
+	const words = text.replace(/\s+/g, " ").trim();
+	return `“${words.length > SHOWN ? `${words.slice(0, SHOWN)}…` : words}”`;
+};
+
+/** One suggestion in a few words. */
+function described({ added, removed, formatted }: Suggestion): string {
+	const gone = removed.trim();
+	const come = added.trim();
+	if (gone && come) return `${quoted(gone)} → ${quoted(come)}`;
+	if (come) return `added ${quoted(come)}`;
+	if (gone) return `removed ${quoted(gone)}`;
+	if (formatted.trim()) return `formatting of ${quoted(formatted)}`;
+	return "a line break";
+}
+
+/** More choices than this at once are not told apart. */
+const TOLD_APART = 8;
+
+/**
+ * What one save did to the suggestions of `by`, in words: which were accepted
+ * or refused, and which came back, as after Undo. `unclear` says some went
+ * away in a way that neither choice explains, such as by typing over them.
+ */
+export function suggestionChanges(
+	before: SavedDocument,
+	after: SavedDocument,
+	by: string,
+): {
+	accepted: string[];
+	refused: string[];
+	returned: string[];
+	unclear: boolean;
+} {
+	const was = opened(before);
+	const now = opened(after);
+	const theirs = (doc: DocNode) =>
+		suggestionsIn(doc).filter((item) => item.by === by);
+	const missing = (list: Suggestion[], from: Suggestion[]) => {
+		const key = ({ added, removed, formatted, styles }: Suggestion) =>
+			JSON.stringify([added, removed, formatted, styles]);
+		const left = from.map(key);
+		return list.filter((item) => {
+			const at = left.indexOf(key(item));
+			if (at < 0) return true;
+			left.splice(at, 1);
+			return false;
+		});
+	};
+	const open = theirs(was);
+	const still = theirs(now);
+	const gone = missing(open, still);
+	const result = {
+		accepted: [] as string[],
+		refused: [] as string[],
+		returned: missing(still, open).map(described),
+		unclear: false,
+	};
+	if (!gone.length) return result;
+	// Replay the choices the editor offers until one gives the saved document.
+	const all = (1 << Math.min(gone.length, TOLD_APART)) - 1;
+	const masks =
+		gone.length > TOLD_APART
+			? [-1, 0]
+			: [all, ...Array.from({ length: all }, (_, mask) => mask)];
+	for (const mask of masks) {
+		const taken = (_: Suggestion, index: number) =>
+			mask < 0 || !!(mask & (1 << index));
+		const accept = gone.filter(taken);
+		const refuse = gone.filter((item, index) => !taken(item, index));
+		if (!decideEach(new Transform(was), accept, refuse).doc.eq(now)) continue;
+		result.accepted = accept.map(described);
+		result.refused = refuse.map(described);
+		return result;
+	}
+	result.unclear = true;
+	return result;
+}
+
+/** Whether anything `by` suggests is still open. */
+export const hasOpenSuggestions = (content: SavedDocument, by: string) =>
+	hasThoseOf(opened(content), by);

@@ -30,6 +30,7 @@ import {
 import type { CreateWorkInput } from "./data-port";
 import {
 	openedByOthers,
+	openPreview,
 	suggestedBy,
 	suggesterName,
 	suggestInDocument,
@@ -304,10 +305,25 @@ export function createWorkspaceStagedCalls(host: Host) {
 					},
 				];
 		const argsHash = await hashArguments(applyArgs);
+		const real = creates
+			? null
+			: await host
+					.tenantDataPort(scope, turn.actor.kind)
+					.getOutput(write.outputId)
+					.catch(() => null);
+		const preview =
+			suggested && real?.content?.kind === "document"
+				? await openPreview(real.content, suggested.by)
+				: null;
+		const earlier = existing
+			? (JSON.parse(existing.state) as StagedOutputState).decided
+			: undefined;
 		const state: StagedOutputState = {
 			output: write.output,
 			taskResultVersion,
 			...(suggested ? { suggestedBy: suggested.by } : {}),
+			...(preview ? { preview: JSON.stringify(preview) } : {}),
+			...(suggested && earlier ? { decided: earlier } : {}),
 		};
 		const title =
 			stagedTitle({
@@ -316,19 +332,15 @@ export function createWorkspaceStagedCalls(host: Host) {
 				output: write.output,
 				edits: (existing?.edits ?? 0) + 1,
 			}) + (taskResultVersion === undefined ? "" : " · Hand in as task result");
-		const real = creates
-			? null
-			: await host
-					.tenantDataPort(scope, turn.actor.kind)
-					.getOutput(write.outputId)
-					.catch(() => null);
 		const card = {
 			kind: "output" as const,
 			expiresAt,
 			...(suggested ? { suggested: true as const } : {}),
 			...(creates && write.output.content?.kind === "sheet"
 				? { table: sheetTable(write.output.content) }
-				: { diff: contentDiff(real?.content, write.output.content) }),
+				: {
+						diff: preview ?? contentDiff(real?.content, write.output.content),
+					}),
 		};
 		const input = boundedEventInput({
 			title: write.output.title,

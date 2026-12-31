@@ -329,6 +329,21 @@ export function decideSuggestions<T extends Transform>(
 	return tr;
 }
 
+/** Accept the first of these and refuse the second, in one change. */
+export function decideEach<T extends Transform>(
+	tr: T,
+	accept: readonly Place[],
+	refuse: readonly Place[],
+): T {
+	const accepted = chosen(true, accept);
+	const refused = chosen(false, refusable(tr.doc, refuse));
+	settle(tr, (kind, who, from, to) => {
+		const first = accepted(kind, who, from, to);
+		return first === "leave" ? refused(kind, who, from, to) : first;
+	});
+	return tr;
+}
+
 /**
  * These suggestions, with those they cannot be refused without: where a line
  * was in a nested list means nothing while the line around it is elsewhere.

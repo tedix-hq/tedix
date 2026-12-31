@@ -654,7 +654,9 @@ skill runs. Its changes show in Files the same way a person's do:
 - **A change to a document waits in the document too.** You see it there as
   suggestions under the agent's name, next to the text it would change. Accept
   or refuse all of it on the card in the chat, or go through it in the document
-  one by one. Other people can keep writing meanwhile. If the document is
+  one by one. The card shows what is still open, and once nothing is, it
+  closes and lists what was accepted and refused. **Undo** in the document
+  brings a suggestion back to decide there. Other people can keep writing meanwhile. If the document is
   shared outside its workspace, or suggestions cannot show the change, such as
   a new table column, only the card in the chat shows it.
 - **The workspace Activity view lists recent file changes.** It is not a full

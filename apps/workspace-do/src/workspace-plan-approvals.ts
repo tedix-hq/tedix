@@ -4,8 +4,8 @@ import type { ActorKind, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { PendingApproval, ReviewedChange } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
-import type { StagedChanges } from "./staged-change-store";
-import { suggestedBy } from "./document-suggestions";
+import type { StagedChanges, StagedOutputState } from "./staged-change-store";
+import { decidedWords, suggestedBy } from "./document-suggestions";
 import { stepLabel } from "./step-labels";
 import type { WaitingApproval } from "./wire-control-frames";
 import {
@@ -124,12 +124,19 @@ export function createWorkspacePlanApprovals(host: ApprovalsHost) {
 	function reviewedChanges(conversationId: string): ReviewedChange[] {
 		return host.staged
 			.decided(conversationId, REVIEWED_CHANGES_LIMIT)
-			.map((row) => ({
-				action: row.title,
-				outcome:
-					REVIEW_OUTCOME[row.status] ??
-					"accepted; whether it was applied is not known",
-			}));
+			.map((row) => {
+				const inDocument =
+					row.status === "applied" && row.kind === "output"
+						? decidedWords((JSON.parse(row.state) as StagedOutputState).decided)
+						: "";
+				return {
+					action: row.title,
+					outcome: inDocument
+						? `decided in the document. ${inDocument}`
+						: (REVIEW_OUTCOME[row.status] ??
+							"accepted; whether it was applied is not known"),
+				};
+			});
 	}
 
 	/** The newest pending approval in each active chat asked by this person. */

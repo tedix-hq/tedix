@@ -7,7 +7,10 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { readOutputBody } from "../src/data-port-outputs";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import { withWorkspaceCoreStore } from "../src/core-store";
@@ -46,6 +49,7 @@ import {
 	newWorkspaceScope,
 	privateTo,
 	seedOutputs,
+	storeOutputFixture,
 	seedCore,
 	coreSql,
 	testEnv,
@@ -335,6 +339,112 @@ describe("approval modes and computer access", () => {
 			"deny",
 		);
 		expect(await saved()).toEqual(accepted);
+	}, 60_000);
+
+	test("a chat card follows what people decide in the document", async () => {
+		const { own, ws } = await setup("private");
+		await seedOutputs(ws, own);
+		const { conversationId } = await runCode(
+			ws,
+			own,
+			"Edit the doc",
+			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:"First line"}},{op:"insert",index:3,block:{type:"paragraph",text:"Second line"}}]}); }`,
+		);
+		const events = () => conversationEvents(ws, own, conversationId);
+		const [card] = ofType(await events(), "approval.requested");
+		expect(card!.staged).toMatchObject({
+			diff: { added: ["First line", "Second line"], removed: [] },
+		});
+
+		const current = async () => {
+			const output = (await readOutput(ws, own, "out-doc"))!;
+			const revision = (await ws.outputQuery(own, {
+				op: "revision",
+				revisionId: output.currentRevisionId!,
+			}))!;
+			const content = JSON.parse(
+				await readOutputBody(testEnv.R2_BUCKET, revision),
+			) as Extract<OsOutputContent, { kind: "document" }>;
+			return { content, revision: revision.revision };
+		};
+		/** A person's save from the document editor. */
+		const save = async (content: unknown) => {
+			const saved = await ws.outputQuery(own, {
+				op: "revise",
+				params: {
+					id: crypto.randomUUID(),
+					organizationId: own.organizationId,
+					outputId: "out-doc",
+					...(await storeOutputFixture(own, content)),
+					createdByKind: "user",
+					createdById: "u1",
+					accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+					expectedRevision: (await current()).revision,
+				},
+			});
+			expect(saved.ok).toBe(true);
+		};
+		/** The editor's "refuse": the suggested line goes. */
+		const refuse = async (text: string) => {
+			const { content } = await current();
+			await save({
+				...content,
+				suggested: {
+					...content.suggested!,
+					content: content.suggested!.content.filter(
+						(node) => !JSON.stringify(node).includes(text),
+					),
+				},
+			});
+		};
+		/** The editor's "accept" of all that is left: it becomes the text. */
+		const acceptRest = async () => {
+			const { content } = await current();
+			const richText = JSON.parse(
+				JSON.stringify(content.suggested, (key, value) =>
+					key === "suggest"
+						? undefined
+						: key === "marks"
+							? (value as { type: string }[]).filter(
+									(mark) => !mark.type.startsWith("suggest"),
+								)
+							: value,
+				),
+			) as NonNullable<typeof content.suggested>;
+			await save({
+				...content,
+				richText,
+				suggested: null,
+				blocks: blocksFromRichText(richText),
+			});
+		};
+
+		await refuse("Second line");
+		await vi.waitFor(
+			async () =>
+				expect(
+					ofType(await events(), "approval.restaged").at(-1),
+				).toMatchObject({
+					staged: { diff: { added: ["First line"], removed: [] } },
+				}),
+			{ timeout: 10_000 },
+		);
+		expect(ofType(await events(), "approval.decided")).toEqual([]);
+
+		const beforeLast = (await current()).content;
+		await acceptRest();
+		await vi.waitFor(async () =>
+			expectMatch(await events(), {
+				type: "approval.executed",
+				status: "applied",
+				error: "Accepted: added “First line”. Refused: added “Second line”.",
+			}),
+		);
+		expect((await ws.listConversations(own))[0]?.pendingApprovals ?? 0).toBe(0);
+
+		// Undo in the document: the suggestion is back and stays decidable there.
+		await save(beforeLast);
+		expect((await current()).content.suggested).toEqual(beforeLast.suggested);
 	}, 60_000);
 
 	test("a staged edit is not force-applied once its file moved, and a later Auto write cannot overwrite it", async () => {

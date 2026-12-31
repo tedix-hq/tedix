@@ -15,7 +15,12 @@ import { withWorkspaceCoreStore } from "./core-store";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { SqlComplianceAdapter } from "./adapters";
 import { isChatSchedulerChange } from "./approval-modes";
-import type { StagedChanges, StagedRow } from "./staged-change-store";
+import type {
+	StagedChanges,
+	StagedOutputState,
+	StagedRow,
+} from "./staged-change-store";
+import { decidedWords } from "./document-suggestions";
 import type { AccountService } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
 import { CommandRules, commandRuleScope } from "./command-rules";
@@ -249,6 +254,13 @@ export function createWorkspaceApprovals(host: Host) {
 				pending: false,
 				resumedAt: Date.now(),
 			});
+		const settled = decidedWords(
+			(JSON.parse(staged.state) as StagedOutputState).decided,
+		);
+		if (approval.status === "applied" && settled)
+			return {
+				text: `The person decided the staged change in the document. ${settled}`,
+			};
 		if (approval.status === "applied")
 			return {
 				text: `Approved. The staged change was applied.${staged.result_id ? ` Saved output ID: ${staged.result_id}.` : ""}`,
@@ -954,7 +966,7 @@ export function createWorkspaceApprovals(host: Host) {
 			summary = staged
 				? outcome.ok
 					? settled
-						? `Accepted by ${input.by}, with nothing left to apply for ${staged.title}. ${settled} Read the document to see what was kept.`
+						? `${input.by} decided the staged change ${staged.title} in the document. ${settled} Read the document to see what was kept.`
 						: `Accepted by ${input.by}; the staged change ${staged.title} is now applied: ${resultText.slice(0, 2_000)}`
 					: `Accepted by ${input.by}, but the staged change ${staged.title} was not applied: ${outcome.error} Nothing was changed. Fix the cause and stage it again if you can; otherwise tell the person in plain words what to do first.`
 				: outcome.ok

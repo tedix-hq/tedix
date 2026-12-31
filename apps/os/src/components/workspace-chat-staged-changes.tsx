@@ -38,7 +38,11 @@ export function stagedStatus(approval: ChatApproval): {
 		approval.staged?.suggested &&
 		approval.execution.error
 	)
-		return { label: "Decided in the document", variant: "secondary" };
+		return {
+			label: "Decided in the document",
+			variant: "secondary",
+			note: approval.execution.error,
+		};
 	if (approval.execution?.status === "applied")
 		return approval.execution.error
 			? {
@@ -265,7 +269,7 @@ export function StagedChangesCard({
 								<Text role="caption" tone="secondary">
 									Shown in the document as suggestions. You can also accept or
 									refuse them there, one by one. The buttons here settle those
-									still open, or close this card once none are.
+									still open.
 								</Text>
 							) : null}
 							{waiting ? <StagedDetail approval={approval} /> : null}

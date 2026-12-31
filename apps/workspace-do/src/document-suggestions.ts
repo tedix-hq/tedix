@@ -6,7 +6,12 @@ import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import type { OutputDetail } from "./data-port";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
-import type { StagedOutputState, StagedRow } from "./staged-change-store";
+import { contentDiff } from "./staged-change-review";
+import type {
+	DecidedInDocument,
+	StagedOutputState,
+	StagedRow,
+} from "./staged-change-store";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
 type Files = Pick<TenantDataPort, "getOutput" | "reviseOutput">;
@@ -31,6 +36,28 @@ export async function withOwnSuggestions(
 	if (output.content?.kind !== "document") return output;
 	const { textAsSuggestedBy } = await model();
 	return { ...output, content: textAsSuggestedBy(output.content, by) };
+}
+
+/** The card's preview: only what is still open, in the words there now. */
+export async function openPreview(content: DocumentContent, by: string) {
+	const { textAsSuggestedBy } = await model();
+	return contentDiff(content, textAsSuggestedBy(content, by));
+}
+
+/** What became of the suggestions people decided in the document. */
+export function decidedWords(decided: DecidedInDocument | undefined): string {
+	const { accepted = [], refused = [], unclear } = decided ?? {};
+	const listed = (label: string, items: string[]) =>
+		items.length
+			? `${label}: ${items.slice(0, 6).join("; ")}${items.length > 6 ? ` and ${items.length - 6} more` : ""}.`
+			: null;
+	return [
+		listed("Accepted", accepted),
+		listed("Refused", refused),
+		unclear ? "The document shows what became of the rest." : null,
+	]
+		.filter(Boolean)
+		.join(" ");
 }
 
 /**

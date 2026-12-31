@@ -1,13 +1,22 @@
 import { hashArguments } from "@tedix/agent-governance/hash";
 import type { TenantDataPort } from "./data-port-tenant";
-import { decidedDocument, suggestedBy } from "./document-suggestions";
+import {
+	decidedDocument,
+	decidedWords,
+	suggestedBy,
+} from "./document-suggestions";
 import type { ActorKind, WorkspaceScope } from "./env";
-import type { StagedChanges, StagedRow } from "./staged-change-store";
+import type {
+	StagedChanges,
+	StagedOutputState,
+	StagedRow,
+} from "./staged-change-store";
 import type { ApprovalRow } from "./workspace-chat-rows";
 
-/** Accepted on the card after people settled it all in the document. */
-const DECIDED_IN_DOCUMENT =
-	"Already decided in the document: every suggestion was accepted or refused there.";
+/** Nothing is open: people settled it all in the document. */
+const decidedInDocument = (staged: StagedRow) =>
+	decidedWords((JSON.parse(staged.state) as StagedOutputState).decided) ||
+	"Every suggestion was accepted or refused there.";
 
 /** What accepting a staged change runs, or why it runs nothing. */
 export type StagedReady =
@@ -55,7 +64,7 @@ export function createWorkspaceStagedReady(host: WorkspaceStagedReadyHost) {
 					by,
 					true,
 				);
-				if (!content) return { settled: DECIDED_IN_DOCUMENT };
+				if (!content) return { settled: decidedInDocument(staged) };
 				const accepting = [
 					{
 						outputId: staged.target_id,

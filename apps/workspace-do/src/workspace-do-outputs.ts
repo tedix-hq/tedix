@@ -12,7 +12,10 @@ type OutputDependencies = Omit<
 	"initializeOutputs" | "outputTransfers"
 > &
 	Pick<WorkspaceOutputAdminDeps, "events" | "importRowsSync"> &
-	Pick<Parameters<typeof createWorkspaceOutputQuery>[0], "activityRecords">;
+	Pick<
+		Parameters<typeof createWorkspaceOutputQuery>[0],
+		"activityRecords" | "documentSaved"
+	>;
 
 export function createWorkspaceOutputServices(deps: OutputDependencies) {
 	const { env, ctx, store, bindScope, db, scheduleAlarm, keepaliveMs } = deps;
@@ -26,6 +29,7 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 		...workspace,
 		db,
 		activityRecords: deps.activityRecords,
+		documentSaved: deps.documentSaved,
 		projection,
 		initializeOutputs,
 		outputTransfers,

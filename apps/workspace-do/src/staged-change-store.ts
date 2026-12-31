@@ -29,6 +29,16 @@ export interface StagedOutputState {
 	taskResultVersion?: number;
 	/** The change stands in the document itself, as suggestions by this key. */
 	suggestedBy?: string;
+	/** What the card shows of the suggestions still open, as last told. */
+	preview?: string;
+	/** What people did with the suggestions in the document itself. */
+	decided?: DecidedInDocument;
+}
+
+export interface DecidedInDocument {
+	accepted: string[];
+	refused: string[];
+	unclear?: boolean;
 }
 
 /** A staged Work call: the input as the agent asked. */
@@ -153,6 +163,23 @@ export class StagedChanges {
 			update.state,
 			update.expiresAt,
 			update.baseRevision,
+			approvalId,
+		);
+	}
+
+	/** Waiting changes of one file, in any conversation. */
+	pendingOn(targetId: string): StagedRow[] {
+		return this.storage.exec<StagedRow>(
+			`${SELECT} WHERE s.target_id = ? AND s.kind = 'output' AND s.creates = 0 AND a.status = 'pending' ORDER BY s.rowid ASC`,
+			targetId,
+		);
+	}
+
+	/** What moved in the document; the change and its expiry stay as they were. */
+	setState(approvalId: string, state: string): void {
+		this.storage.run(
+			"UPDATE staged_changes SET state = ? WHERE approval_id = ?",
+			state,
 			approvalId,
 		);
 	}

@@ -3,6 +3,7 @@ import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-inpu
 import { describe, expect, it } from "vite-plus/test";
 import { documentSchema } from "./schema";
 import {
+	suggestionChanges,
 	textAsSuggestedBy,
 	withTextSuggested,
 	withThoseDecided,
@@ -83,4 +84,27 @@ describe("a text an agent wants, as suggestions in the saved document", () => {
 		const [one, five] = ["1. first", "5. first"].map((line) => file(line));
 		expect(withTextSuggested(one!, five!, AGENT)).toBeNull();
 	});
+});
+
+it("tells accepted from refused when one save holds both", () => {
+	const before = withTextSuggested(
+		file(PLAN),
+		file(PLAN.replace("in May", "in June").replace("The end.", "Done.")),
+		AGENT,
+	)!;
+	const month = withThoseDecided(before, AGENT.by, true)!;
+	const mixed = {
+		...month,
+		richText: {
+			...month.richText,
+			content: [
+				...month.richText.content.slice(0, -1),
+				before.richText.content.at(-1)!,
+			],
+		},
+	};
+	const changes = suggestionChanges(before, mixed, AGENT.by);
+	expect(changes.accepted).toEqual([expect.stringContaining("June")]);
+	expect(changes.refused).toEqual([expect.stringContaining("Done")]);
+	expect(suggestionChanges(mixed, before, AGENT.by).returned).toHaveLength(2);
 });
