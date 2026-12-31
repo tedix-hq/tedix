@@ -1,4 +1,5 @@
 import type { OsWorkbookSheet } from "../schemas/os-output-workbook";
+import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 
 type SheetFilter = NonNullable<OsWorkbookSheet["filter"]>;
 
@@ -43,16 +44,66 @@ export function hiddenFilterRows(
 	return hidden;
 }
 
-/** Table rows the sheet's filter hides: a filtered column's value is not chosen. */
+type Cell = OsWorkbookSheet["rows"][number][number] | undefined;
+
+/** Only explicit spreadsheet dates and unambiguous ISO dates are comparable. */
+export function filterDateDay(cell: Cell): number | undefined {
+	const value = cell?.value ?? cell?.input;
+	if (typeof value === "string")
+		return workbookDateInputSerial(value, { numberFormat: "date" });
+	if (
+		typeof value !== "number" ||
+		!["date", "datetime"].includes(cell?.format?.numberFormat ?? "")
+	)
+		return undefined;
+	const day = Math.floor(value);
+	return day >= 1 && day !== 60 && day <= 2958465 ? day : undefined;
+}
+
+function filterAmount(cell: Cell, blank: number): number {
+	const value = cell?.value ?? cell?.input;
+	if (value == null || value === "") return blank;
+	if (typeof value === "number") return value;
+	return typeof value === "string" &&
+		/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim())
+		? Number(value)
+		: NaN;
+}
+
 export function filteredRows({
 	filter,
 	rows,
 }: Pick<OsWorkbookSheet, "filter" | "rows">): Set<number> {
-	return filter
-		? hiddenFilterRows(filter, rows.length, (row, column) =>
-				filterToken(rows[row]?.[column]),
-			)
-		: new Set();
+	if (!filter) return new Set();
+	const hidden = hiddenFilterRows(filter, rows.length, (row, column) =>
+		filterToken(rows[row]?.[column]),
+	);
+	for (const [key, rule] of Object.entries(filter.conditions ?? {})) {
+		const column = Number(key);
+		const cutoff =
+			rule.kind === "dateBefore"
+				? workbookDateInputSerial(rule.day, { numberFormat: "date" })
+				: undefined;
+		for (
+			let row = filter.row + 1;
+			row <= filterEnd(rows.length, filter);
+			row++
+		) {
+			const cell = rows[row]?.[column];
+			if (rule.kind === "openBalance") {
+				const paid =
+					rule.paidColumn === undefined
+						? 0
+						: filterAmount(rows[row]?.[rule.paidColumn], 0);
+				if (!(filterAmount(cell, NaN) > paid)) hidden.add(row);
+			} else {
+				const day = filterDateDay(cell);
+				if (day !== undefined && cutoff !== undefined && day >= cutoff)
+					hidden.add(row);
+			}
+		}
+	}
+	return hidden;
 }
 
 /** Both manually hidden rows and rows omitted by the current filter. */

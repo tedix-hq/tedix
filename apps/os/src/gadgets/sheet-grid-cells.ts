@@ -4,7 +4,10 @@ import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
-import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	filterDateDay,
+	isErrorValue,
+} from "@tedix/api-contract/utils/workbook-filter";
 import { cellLabel, columnLabel, filterColumns } from "../lib/sheet-grid";
 import { errorHelp } from "../lib/workbook-table";
 import { columnLeft } from "./sheet-grid-metrics";
@@ -76,7 +79,14 @@ export function createSheetGridCells(
 				shown = formatWorkbookNumber(cell, numberContext, Boolean(s.pivot)),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			const link = workbookCellLink(cell);
-			const text = shown || link || "";
+			const reviewDate =
+				s.filter?.conditions?.[col]?.kind === "dateBefore" &&
+				row > s.filter.row &&
+				row <= s.filter.endRow &&
+				filterDateDay(cell) === undefined;
+			const text = reviewDate
+				? `Review date: ${shown || "blank"}`
+				: shown || link || "";
 			if (output.textContent !== text) output.textContent = text;
 			const label = `${cellLabel({ row, column: col })}: ${text.trim() ? text : "blank"}`;
 			if (td.getAttribute("aria-label") !== label)
@@ -160,7 +170,9 @@ export function createSheetGridCells(
 				td.append(button);
 			} else if (!header && button) button.remove();
 			if (button) {
-				const active = !!s.filter?.criteria[String(col)]?.length;
+				const active = !!(
+					s.filter?.criteria[String(col)]?.length || s.filter?.conditions?.[col]
+				);
 				button.dataset.column = String(col);
 				button.toggleAttribute("data-active", active);
 				button.setAttribute(

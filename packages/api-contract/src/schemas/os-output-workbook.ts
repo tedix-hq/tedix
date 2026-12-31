@@ -453,6 +453,32 @@ export const OsWorkbookSheetSchema = z.object({
 					.describe(
 						"Per column (by position), the value tokens that show: n:12, s:text, b:1, e:#N/A, z: for blank, x:__none__ for none. A column without an entry shows everything",
 					),
+				conditions: z
+					.record(
+						z
+							.string()
+							.regex(/^(0|[1-9]\d{0,2})$/)
+							.refine((key) => Number(key) < OS_SHEET_MAX_COLUMNS),
+						z.discriminatedUnion("kind", [
+							z.object({
+								kind: z.literal("dateBefore"),
+								day: z.iso.date().refine((day) => day >= "1900-01-01"),
+							}),
+							z.object({
+								kind: z.literal("openBalance"),
+								paidColumn: z
+									.number()
+									.int()
+									.min(0)
+									.lt(OS_SHEET_MAX_COLUMNS)
+									.optional(),
+							}),
+						]),
+					)
+					.optional()
+					.describe(
+						"Per column: dates before a day (unknown dates stay visible for review), or positive amount less payments (blank payments count as zero)",
+					),
 				rowOrder: z
 					.array(z.number().int().min(0))
 					.max(OS_SHEET_MAX_ROWS)

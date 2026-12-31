@@ -4,6 +4,7 @@ import {
 	columnLabel,
 	detectFilterRange,
 	filterChoices,
+	filterColumns,
 } from "../lib/sheet-grid";
 import { sortFilter } from "../lib/workbook-sort-fill";
 import type { Bounds } from "../lib/sheet-grid";
@@ -25,6 +26,7 @@ interface FiltersContext {
 		label: string,
 		role: string,
 		fill: (panel: HTMLElement, close: () => void) => void,
+		options?: { form: boolean },
 	) => void;
 }
 
@@ -127,6 +129,51 @@ export function createSheetFilters(ctx: FiltersContext) {
 				apply.textContent = "Apply";
 				apply.disabled = !ctx.editable();
 				panel.append(heading, sorts, document.createElement("hr"));
+				const condition = filter.conditions?.[column];
+				const mode = document.createElement("select");
+				mode.setAttribute("aria-label", "Filter by");
+				mode.add(new Option("Choose values", "values"));
+				mode.add(new Option("Date before", "dateBefore"));
+				mode.add(new Option("Open balance", "openBalance"));
+				mode.value = condition?.kind ?? "values";
+				const day = document.createElement("input");
+				day.type = "date";
+				day.min = "1900-01-01";
+				day.max = "9999-12-31";
+				day.required = true;
+				day.value = condition?.kind === "dateBefore" ? condition.day : "";
+				const dateField = document.createElement("label");
+				dateField.append("Before day ", day);
+				const hint = document.createElement("small");
+				hint.textContent =
+					"Missing or unrecognized dates stay visible for review.";
+				dateField.append(document.createElement("br"), hint);
+				const paid = document.createElement("select");
+				paid.add(new Option("None (already a balance)", ""));
+				for (const index of filterColumns(s, filter)) {
+					if (index === column) continue;
+					const label =
+						s.rows[filter.row]?.[index]?.input || s.columns[index]?.label || "";
+					paid.add(
+						new Option(`${columnLabel(index)}: ${label}`, String(index)),
+					);
+				}
+				if (
+					condition?.kind === "openBalance" &&
+					condition.paidColumn !== undefined
+				)
+					paid.value = String(condition.paidColumn);
+				const balanceField = document.createElement("label");
+				balanceField.append("Subtract payments in ", paid);
+				const values = document.createElement("div");
+				panel.append(mode, dateField, balanceField, values);
+				const showFields = () => {
+					values.hidden = mode.value !== "values";
+					dateField.hidden = mode.value !== "dateBefore";
+					balanceField.hidden = mode.value !== "openBalance";
+				};
+				mode.onchange = showFields;
+				showFields();
 				if (boxes.length > 6) {
 					const search = document.createElement("input");
 					search.type = "search";
@@ -145,8 +192,8 @@ export function createSheetFilters(ctx: FiltersContext) {
 							apply.click();
 						}
 					};
-					panel.append(search);
-					requestAnimationFrame(() => search.focus());
+					values.append(search);
+					if (!condition) requestAnimationFrame(() => search.focus());
 				}
 				if (boxes.length > 1) {
 					const links = document.createElement("div");
@@ -162,28 +209,49 @@ export function createSheetFilters(ctx: FiltersContext) {
 					none.onclick = () =>
 						boxes.forEach((entry) => (entry.box.checked = false));
 					links.append(all, none);
-					panel.append(links);
+					values.append(links);
 				}
-				panel.append(list);
+				values.append(list);
+				type Condition = NonNullable<typeof filter.conditions>[string];
+				function saveColumn(tokens: string[], rule?: Condition) {
+					close();
+					const now = sheet().filter;
+					if (!now || !ctx.editable()) return;
+					const criteria = { ...now.criteria };
+					const conditions = { ...now.conditions };
+					if (tokens.length) criteria[column] = tokens;
+					else delete criteria[column];
+					if (rule) conditions[column] = rule;
+					else delete conditions[column];
+					setFilter({
+						...now,
+						criteria,
+						conditions: Object.keys(conditions).length ? conditions : undefined,
+					});
+				}
 				const actions = document.createElement("div");
 				actions.className = "filter-actions";
-				if (current.length) {
+				if (current.length || condition) {
 					const reset = document.createElement("button");
 					reset.type = "button";
 					reset.textContent = "Reset";
-					reset.onclick = () => {
-						close();
-						const now = sheet().filter;
-						if (!now) return;
-						const criteria = { ...now.criteria };
-						delete criteria[String(column)];
-						setFilter({ ...now, criteria });
-					};
+					reset.disabled = !ctx.editable();
+					reset.onclick = () => saveColumn([]);
 					actions.append(reset);
 				}
 				apply.onclick = () => {
-					const now = sheet().filter;
-					if (!now) return close();
+					if (mode.value === "dateBefore") {
+						if (day.reportValidity())
+							saveColumn([], { kind: "dateBefore", day: day.value });
+						return;
+					}
+					if (mode.value === "openBalance") {
+						saveColumn([], {
+							kind: "openBalance",
+							...(paid.value && { paidColumn: Number(paid.value) }),
+						});
+						return;
+					}
 					const chosen = boxes
 						.filter((entry) => entry.box.checked)
 						.map((entry) => entry.token);
@@ -197,16 +265,18 @@ export function createSheetFilters(ctx: FiltersContext) {
 						);
 						return;
 					}
-					close();
-					const criteria = { ...now.criteria };
-					if (chosen.length === boxes.length) delete criteria[String(column)];
-					else
-						criteria[String(column)] = chosen.length ? chosen : ["x:__none__"];
-					setFilter({ ...now, criteria });
+					saveColumn(
+						chosen.length === boxes.length
+							? []
+							: chosen.length
+								? chosen
+								: ["x:__none__"],
+					);
 				};
 				actions.append(apply);
 				panel.append(actions);
 			},
+			{ form: true },
 		);
 	}
 
