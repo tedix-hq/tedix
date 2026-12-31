@@ -414,6 +414,7 @@ export function useCanvasDocuments({
 		selectedOutput,
 		outputs,
 		selectedEditedOutputId,
+		selectedMediaKind,
 		canAuthorWorkspace,
 		workspaceId,
 		selectedDoc,

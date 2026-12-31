@@ -23,7 +23,10 @@ import {
 	DropdownMenuLinkItem,
 } from "@/components/kumo/dropdown-menu";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
-import { useOutputArchiveAction } from "@/components/output-file-actions";
+import {
+	presentationFromDocumentAction,
+	useOutputArchiveAction,
+} from "@/components/output-file-actions";
 import {
 	WorkspaceItemRenameInput,
 	type WorkspaceMenuItem,
@@ -59,6 +62,7 @@ export function useCanvasWorkspaceMenu({
 	selectedOutput,
 	outputs,
 	selectedEditedOutputId,
+	selectedMediaKind,
 	canAuthorWorkspace,
 	workspaceId,
 	selectedDoc,
@@ -69,6 +73,9 @@ export function useCanvasWorkspaceMenu({
 	selectedEditedOutputId: ReturnType<
 		typeof useCanvasWorkpieceEditor
 	>["selectedEditedOutputId"];
+	selectedMediaKind: ReturnType<
+		typeof useCanvasWorkspaceData
+	>["selectedMediaKind"];
 	canAuthorWorkspace: boolean;
 	workspaceId: string | null;
 	selectedDoc: CanvasWorkpieceSelection | null;
@@ -84,8 +91,24 @@ export function useCanvasWorkspaceMenu({
 			? { outputId: openFile.id, title: openFile.title, workspaceId }
 			: null,
 	);
+	const presentation =
+		openFile?.kind === "document" &&
+		openFile.status === "active" &&
+		!selectedMediaKind &&
+		canAuthorWorkspace
+			? presentationFromDocumentAction({
+					outputId: openFile.id,
+					title: openFile.title,
+					workspaceId,
+				})
+			: null;
 	return selectedDoc ? (
 		<>
+			{presentation && (
+				<DropdownMenuItem onClick={presentation.onSelect}>
+					{presentation.icon} {presentation.label}
+				</DropdownMenuItem>
+			)}
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("connections")}>
 				<Plugs size={14} /> Connections
 			</DropdownMenuItem>

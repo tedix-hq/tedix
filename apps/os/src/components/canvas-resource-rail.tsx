@@ -209,6 +209,7 @@ export function CanvasResourceRail({
 						<WorkspaceRunners workspaceId={workspaceId} />
 						<CanvasResourceFilesSection
 							workspaceId={workspaceId}
+							canAuthorWorkspace={canAuthorWorkspace}
 							outputs={outputs}
 							searchedOutputs={searchedOutputs}
 							uploadedFiles={uploadedFiles}

@@ -67,6 +67,7 @@ export type WorkspaceItemMenuProps = {
 	item: WorkspaceMenuItem;
 	canRename?: boolean;
 	canUploadVersion?: boolean;
+	canStartPresentation?: boolean;
 	onOpen: () => void;
 	/** Swaps the row for a name field. */
 	onRename: () => void;
@@ -275,6 +276,7 @@ function ItemMenu({
 	item,
 	canRename = true,
 	canUploadVersion,
+	canStartPresentation,
 	onOpen,
 	onRename,
 	onMoved,
@@ -292,6 +294,7 @@ function ItemMenu({
 			title: item.title,
 			workspaceId,
 			canUploadVersion,
+			canStartPresentation,
 		},
 		{ onMoved },
 	);

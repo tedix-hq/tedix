@@ -392,6 +392,7 @@ export function WorkspaceOutputsList({
 			workspaceId,
 			canRename,
 			canUploadVersion: canRename && item.uploadedFile,
+			canStartPresentation: canRename && item.kind === "document",
 			item: menuItem(item),
 			onMoveToFolder: item.outputId ? () => moveToFolder(item) : undefined,
 			bulkActions: selection.has(key) ? bulkActions : undefined,

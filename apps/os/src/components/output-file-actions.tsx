@@ -5,6 +5,7 @@ import {
 	ClockCounterClockwise,
 	Copy,
 	DotsThree,
+	Presentation,
 	UploadSimple,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +25,9 @@ import { ResourceNewsDialog } from "@/components/resource-news-dialog";
 import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import { localChatOffHint } from "@/lib/local-inference";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { offerWorkspaceChatDraft } from "@/lib/workspace-chat-draft-handoff";
 import { useArchiveWorkspaceItem } from "@/lib/workspace-item-archive";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
 
@@ -34,14 +37,49 @@ export interface OutputFile {
 	/** The workspace the file is in; null for a file outside any workspace. */
 	workspaceId: string | null;
 	canUploadVersion?: boolean;
+	canStartPresentation?: boolean;
 }
 
 export interface OutputFileActionEntry {
-	key: "history" | "upload-version" | "duplicate" | "move" | "archive" | "news";
+	key:
+		| "presentation"
+		| "history"
+		| "upload-version"
+		| "duplicate"
+		| "move"
+		| "archive"
+		| "news";
 	label: string;
 	icon: ReactNode;
 	onSelect: () => void;
 	disabled?: boolean;
+}
+
+export function presentationFromDocumentAction({
+	outputId,
+	title,
+	workspaceId,
+}: OutputFile): OutputFileActionEntry | null {
+	if (!workspaceId || !outputId) return null;
+	return {
+		key: "presentation",
+		label: "Create presentation from document",
+		icon: <Presentation size={14} />,
+		onSelect: () => {
+			const aiOff = localChatOffHint();
+			if (aiOff) {
+				toast.message("Creating a presentation from a document needs AI", {
+					description: aiOff,
+				});
+				return;
+			}
+			const prompt = `Read the document ${JSON.stringify(title)} (file ID: ${outputId}) and use it to create a short presentation. Prepare it for my review without changing the source document.`;
+			if (!offerWorkspaceChatDraft(workspaceId, prompt))
+				toast.message(
+					"Open this document in its workspace to start a presentation.",
+				);
+		},
+	};
 }
 
 /**
@@ -91,8 +129,12 @@ export function useOutputFileActions(
 				description: fileActionRefusal(error, "duplicate this file"),
 			}),
 	});
+	const presentation = file.canStartPresentation
+		? presentationFromDocumentAction(file)
+		: null;
 	return {
 		entries: [
+			...(presentation ? [presentation] : []),
 			...(file.workspaceId && file.outputId
 				? [
 						{

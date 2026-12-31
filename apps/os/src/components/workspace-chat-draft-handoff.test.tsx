@@ -13,6 +13,7 @@ import {
 	hostWorkspaceChatDrafts,
 	offerWorkspaceChatDraft,
 } from "@/lib/workspace-chat-draft-handoff";
+import { presentationFromDocumentAction } from "./output-file-actions";
 
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -101,6 +102,20 @@ describe("text handed to the workspace chat's message box", () => {
 		expect(textarea().value).toBe(
 			`While you are at it, rename the button.\n\n${ERRORS}`,
 		);
+		expect(sends(fake)).toEqual([]);
+	});
+
+	it("offers the selected document by ID for review without sending the draft", () => {
+		const fake = fakeWorkspaceChatClient("c1");
+		mount(fake);
+		const action = presentationFromDocumentAction({
+			workspaceId: "ws-1",
+			outputId: "brief-2",
+			title: "Launch brief",
+		});
+		act(() => action!.onSelect());
+		expect(textarea().value).toContain('"Launch brief" (file ID: brief-2)');
+		expect(textarea().value).toContain("Prepare it for my review");
 		expect(sends(fake)).toEqual([]);
 	});
 });

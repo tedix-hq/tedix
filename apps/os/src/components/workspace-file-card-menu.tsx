@@ -35,6 +35,7 @@ export function WorkspaceFileCardMenu({
 	title,
 	kindLabel,
 	canUploadVersion,
+	canStartPresentation,
 	onOpen,
 	onGone,
 }: {
@@ -43,6 +44,7 @@ export function WorkspaceFileCardMenu({
 	title: string;
 	kindLabel: string;
 	canUploadVersion?: boolean;
+	canStartPresentation?: boolean;
 	onOpen: () => void;
 	/** The file moved away; close whatever was showing it. */
 	onGone?: () => void;
@@ -53,7 +55,7 @@ export function WorkspaceFileCardMenu({
 		outputId,
 	});
 	const file = useOutputFileActions(
-		{ outputId, title, workspaceId, canUploadVersion },
+		{ outputId, title, workspaceId, canUploadVersion, canStartPresentation },
 		{ onMoved: onGone },
 	);
 	const [draft, setDraft] = useState<string | null>(null);

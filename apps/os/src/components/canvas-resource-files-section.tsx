@@ -34,6 +34,7 @@ import type { ResourceListQuery } from "./canvas-resource-list-query";
 
 export function CanvasResourceFilesSection({
 	workspaceId,
+	canAuthorWorkspace,
 	outputs,
 	searchedOutputs,
 	uploadedFiles,
@@ -49,6 +50,7 @@ export function CanvasResourceFilesSection({
 	onFileGone,
 }: {
 	workspaceId: string;
+	canAuthorWorkspace: boolean;
 	outputs: ResourceListQuery<OsOutputLibraryItem>;
 	searchedOutputs: OsOutputLibraryItem[];
 	uploadedFiles: ReadonlyMap<string, WorkspaceUploadKind>;
@@ -94,6 +96,11 @@ export function CanvasResourceFilesSection({
 				outputId={outputId}
 				title={item.output.title}
 				kindLabel="File"
+				canStartPresentation={
+					canAuthorWorkspace &&
+					item.output.kind === "document" &&
+					!uploadedFiles.has(outputId)
+				}
 				canUploadVersion={Boolean(onUpload) && uploadedFiles.has(outputId)}
 				onOpen={() => openFile(outputId)}
 				onGone={() =>
