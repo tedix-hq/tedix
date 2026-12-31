@@ -1,5 +1,8 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
-import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
+import {
+	documentRoomName,
+	workspaceRoomName,
+} from "@tedix/api-contract/utils/workspace-room";
 import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
@@ -3074,10 +3077,13 @@ describe("output patch verbs", () => {
 				},
 			},
 		});
-		const fetch = vi.fn(
-			async (_request: Request) => new Response(null, { status: 204 }),
-		);
-		const getByName = vi.fn(() => ({ fetch }));
+		const notices: { room: string; notice: unknown }[] = [];
+		const getByName = (room: string) => ({
+			fetch: async (request: Request) => {
+				notices.push({ room, notice: await request.json() });
+				return new Response(null, { status: 204 });
+			},
+		});
 		const binding = workerEnv.APP_DRAFT_ROOM;
 		workerEnv.APP_DRAFT_ROOM = { getByName } as unknown as typeof binding;
 		const warn = vi.spyOn(console, "warn");
@@ -3114,15 +3120,24 @@ describe("output patch verbs", () => {
 				warn.mockRestore();
 			});
 		expect(waitUntil).not.toHaveBeenCalled();
-		expect(getByName).toHaveBeenCalledWith(
-			workspaceRoomName({ tenantSlug: "example", workspaceId }),
-		);
-		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(await fetch.mock.calls[0]![0].json()).toEqual({
+		// One save tells two rooms: everyone in the workspace, and the people
+		// editing just this document, who may have no access to the workspace.
+		const notice = {
 			outputId: output.id,
 			revisionId: patched.revision.id,
 			revision: 2,
-		});
+		};
+		const scope = { tenantSlug: "example", workspaceId };
+		expect(notices).toHaveLength(2);
+		expect(notices).toEqual(
+			expect.arrayContaining([
+				{ room: workspaceRoomName(scope), notice },
+				{
+					room: documentRoomName({ ...scope, outputId: output.id }),
+					notice,
+				},
+			]),
+		);
 		await expect(
 			c.org1.outputs.patchDocument({
 				outputId: output.id,
