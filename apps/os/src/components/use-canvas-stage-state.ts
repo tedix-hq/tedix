@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	canvasDocKey,
+	type CanvasMobilePane,
 	type CanvasWorkpieceMode,
 	type CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
@@ -13,6 +14,7 @@ export function useCanvasStageState(
 	requestedWorkspaceId: string,
 	requestedDoc: CanvasWorkpieceSelection | null,
 	requestedView: CanvasWorkpieceMode | undefined,
+	requestedPane: CanvasMobilePane | undefined,
 ) {
 	const [selectedDoc, setSelectedDoc] =
 		useState<CanvasWorkpieceSelection | null>(null);
@@ -43,9 +45,14 @@ export function useCanvasStageState(
 		);
 		return (
 			closedOn === null ||
-			(requestedDoc !== null && canvasDocKey(requestedDoc) !== closedOn)
+			(requestedDoc !== null &&
+				(requestedPane === "workpiece" ||
+					canvasDocKey(requestedDoc) !== closedOn))
 		);
 	});
+	// Closing the pane takes `pane` out of the URL, so a URL that asks for the
+	// item again (a link from Home or Search) opens it, while a reload does not.
+	const paneAskedRef = useRef(false);
 	// The item the URL last asked for. A different one opens the pane; the same
 	// one (a reload, a conversation change) leaves the pane as the person set it.
 	const paneRequestKeyRef = useRef<string | null>(
@@ -66,20 +73,20 @@ export function useCanvasStageState(
 		setStagePaneOpen(true);
 		persistCanvasStageClosed(window.localStorage, requestedWorkspaceId, null);
 	}, [requestedWorkspaceId]);
-	/** An item the page selected by itself; it never opens a closed pane. */
+	/**
+	 * An item the page selected by itself; it never opens a closed pane.
+	 * Returns the `pane` its URL may carry.
+	 */
 	const noteUnaskedSelection = useCallback(
-		(key: string) => {
+		(key: string): "workpiece" | undefined => {
 			paneRequestKeyRef.current = key;
 			if (
-				restoreCanvasStageClosed(window.localStorage, requestedWorkspaceId) !==
+				restoreCanvasStageClosed(window.localStorage, requestedWorkspaceId) ===
 				null
-			) {
-				persistCanvasStageClosed(
-					window.localStorage,
-					requestedWorkspaceId,
-					key,
-				);
-			}
+			)
+				return "workpiece";
+			persistCanvasStageClosed(window.localStorage, requestedWorkspaceId, key);
+			return undefined;
 		},
 		[requestedWorkspaceId],
 	);
@@ -115,6 +122,7 @@ export function useCanvasStageState(
 			requestedWorkspaceId,
 		);
 		paneRequestKeyRef.current = closedOn;
+		paneAskedRef.current = false;
 		setStagePaneOpen(closedOn === null);
 	}, [cancelPendingClose, requestedWorkspaceId]);
 	const primaryWorkpieceWorkspaceRef = useRef<string | null>(null);
@@ -153,6 +161,7 @@ export function useCanvasStageState(
 		setClosedTabs,
 		stagePaneOpen,
 		setStagePaneOpen,
+		paneAskedRef,
 		paneRequestKeyRef,
 		pendingCloseRef,
 		cancelPendingClose,

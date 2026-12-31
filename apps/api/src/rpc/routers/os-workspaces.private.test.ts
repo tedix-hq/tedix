@@ -192,11 +192,14 @@ describe("private OS workspaces", () => {
 		};
 		const privateApp = await install(workspace.id, "Dashboard");
 		const teamApp = await install(team.id, "Regional Dashboard");
-		const search = async (sub: string) =>
-			(
-				await member(env, sub).gadgets.search({ query: "dashboard", limit: 10 })
-			).items.map((row) => row.id);
-		expect(await search(OWNER)).toEqual([privateApp, teamApp]);
+		const search = async (sub: string, query?: string) =>
+			(await member(env, sub).gadgets.search({ query, limit: 10 })).items.map(
+				(row) => row.id,
+			);
+		expect(await search(OWNER, "dashboard")).toEqual([privateApp, teamApp]);
+		expect(await search(OTHER, "dashboard")).toEqual([teamApp]);
+		// Home lists recent apps without a query; the same people see the same apps.
+		expect(await search(OWNER)).toEqual([teamApp, privateApp]);
 		expect(await search(OTHER)).toEqual([teamApp]);
 	});
 

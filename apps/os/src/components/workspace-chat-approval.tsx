@@ -289,11 +289,15 @@ export function ApprovalCard({
 					<Text role="body" className="wrap-anywhere">
 						{mayRead.length > 0 ? (
 							<>
-								<strong>May read</strong> {mayRead.join(", ")}
+								<strong>May read</strong> {mayRead.join(", ")}. It can’t change
+								workspace files.
 							</>
 						) : input?.kind === "app.create" ? (
-							"It won’t have access to workspace files."
-						) : null}
+							"It can’t read or change workspace files."
+						) : null}{" "}
+						{input?.kind === "app.create"
+							? "What people enter is saved in the app."
+							: null}
 					</Text>
 					{previewFiles ? (
 						<Suspense

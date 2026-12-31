@@ -273,6 +273,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 									organization,
 									shares.data.publicFileSenderName,
 								)}
+						{resourceType === "gadget" &&
+							access !== "invited" &&
+							(link?.role ?? defaultRole) !== "viewer" &&
+							" They can use the app, and what they add or change in it is saved."}
 						{resourceType !== "folder" &&
 							!link &&
 							" Nothing changes until you create the link."}

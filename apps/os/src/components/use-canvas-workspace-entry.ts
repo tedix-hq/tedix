@@ -49,7 +49,7 @@ export function useCanvasWorkspaceEntry({
 	gadgets: ReturnType<typeof useCanvasWorkspaceData>["gadgets"]["data"];
 	mountedRef: RefObject<boolean>;
 	narrow: boolean;
-	noteUnaskedSelection: (key: string) => void;
+	noteUnaskedSelection: (key: string) => "workpiece" | undefined;
 	outputEditors: ReadonlyMap<string, string>;
 	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"]["data"];
 	preferredAppId: string | undefined;
@@ -126,17 +126,14 @@ export function useCanvasWorkspaceEntry({
 		primaryWorkpieceWorkspaceRef.current = workspaceId;
 		if (!primary) return;
 		selectionRequestRef.current += 1;
-		noteUnaskedSelection(canvasDocKey(primary));
+		const pane = noteUnaskedSelection(canvasDocKey(primary));
 		setSelectedDoc(primary);
 		updateOpenedDocs(() => [primary]);
 		setWorkpieceMode("workpiece");
 		setFocusMode(false);
 		setResourceRailOpen(false);
 		setMobilePane("workpiece");
-		writeCanvasSearch(
-			{ workpiece: canvasDocKey(primary), pane: "workpiece" },
-			true,
-		);
+		writeCanvasSearch({ workpiece: canvasDocKey(primary), pane }, true);
 		if (primary.type !== "gadget") return;
 		// An app whose entry is one of this workspace's outputs opens in that
 		// output's editor, exactly as clicking it in Resources does.
@@ -159,13 +156,10 @@ export function useCanvasWorkspaceEntry({
 				const doc: CanvasWorkpieceSelection = editorId
 					? { type: "gadget", id: editorId }
 					: { type: "output", id: linked.id, linkedGadgetId: primary.id };
-				noteUnaskedSelection(canvasDocKey(doc));
+				const pane = noteUnaskedSelection(canvasDocKey(doc));
 				setSelectedDoc(doc);
 				updateOpenedDocs(() => [doc]);
-				writeCanvasSearch(
-					{ workpiece: canvasDocKey(doc), pane: "workpiece" },
-					true,
-				);
+				writeCanvasSearch({ workpiece: canvasDocKey(doc), pane }, true);
 			})
 			.catch(() => {
 				// The app's own view stays open; its detail query surfaces the failure.

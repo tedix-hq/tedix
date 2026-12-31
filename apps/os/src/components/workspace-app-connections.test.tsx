@@ -87,7 +87,7 @@ describe("Used by this app loading and error states", () => {
 				'[role="status"][aria-label="Loading what this app uses"]',
 			),
 		).not.toBeNull();
-		expect(host.textContent).not.toContain("This app uses no external");
+		expect(host.textContent).not.toContain("No files or accounts");
 		act(() => root.unmount());
 	});
 
@@ -98,9 +98,11 @@ describe("Used by this app loading and error states", () => {
 		await settle();
 		expect(host.textContent).toContain("could not be loaded");
 		expect(host.querySelector('[role="status"]')).toBeNull();
-		expect(host.textContent).not.toContain("This app uses no external");
+		expect(host.textContent).not.toContain("No files or accounts");
 
-		detailFn.mockResolvedValue({ currentRevision: { manifest: {} } });
+		detailFn.mockResolvedValue({
+			currentRevision: { manifest: { entry: "main.ts" } },
+		});
 		const retry = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Try again",
 		);
@@ -109,7 +111,9 @@ describe("Used by this app loading and error states", () => {
 		expect(detailFn).toHaveBeenCalledTimes(2);
 		expect(resourcesFn).toHaveBeenCalledTimes(2);
 		expect(host.textContent).not.toContain("could not be loaded");
-		expect(host.textContent).toContain("This app uses no external resources");
+		expect(host.textContent).toContain(
+			"No files or accounts are connected to this app",
+		);
 		act(() => root.unmount());
 	});
 });

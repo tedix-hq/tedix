@@ -62,6 +62,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		requestedWorkspaceId,
 		requestedDoc,
 		requestedView,
+		requestedPane,
 	);
 	const closePreviewForFolder = useEffectEvent(() =>
 		stage.closeStagedPreview?.(),

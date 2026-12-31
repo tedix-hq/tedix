@@ -10,6 +10,7 @@ import { Text } from "@/components/kumo/text";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { availabilityLabel } from "@/components/workspace-resource-labels";
 import { WorkspaceListRow } from "@/components/workspace-list-row";
+import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { osApi } from "@/lib/api";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
@@ -137,7 +138,9 @@ export function WorkspaceAppConnections({
 			) : null}
 			{!loadError && !loading && detail.data && rows.length === 0 ? (
 				<Text as="p" role="body" tone="secondary" className="m-0">
-					This app uses no external resources.
+					{manifest && isAppRuntimeManifest(manifest) && !capabilities.length
+						? "This app can’t read or change workspace files or connected accounts. What people enter is saved in the app."
+						: "No files or accounts are connected to this app."}
 				</Text>
 			) : null}
 			{rows.length > 0 ? (

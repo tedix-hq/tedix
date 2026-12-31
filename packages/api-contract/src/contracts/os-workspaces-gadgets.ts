@@ -143,7 +143,11 @@ export const gadgetsContract = oc.router({
 			}),
 		),
 	search: oc
-		.route({ method: "GET", summary: "Search apps in visible workspaces" })
+		.route({
+			method: "GET",
+			summary:
+				"Search apps in visible workspaces, or list the most recently changed ones",
+		})
 		.route({
 			mcp: {
 				tool: "search_workspace_apps",
@@ -161,7 +165,9 @@ export const gadgetsContract = oc.router({
 					.refine(
 						(value) => value.split(/\s+/).length <= 12,
 						"Use at most 12 search terms",
-					),
+					)
+					.optional()
+					.describe("Omit to list apps by their last change, newest first"),
 				limit: listLimitSchema,
 			}),
 		)

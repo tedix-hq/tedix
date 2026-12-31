@@ -171,7 +171,9 @@ export function InviteList(props: {
 	const undo = useUndoOffer(() => void refresh());
 	/** The person about to be removed, with what the server says it does. */
 	const [removal, setRemoval] = useState<InviteeRemoval | null>(null);
-	// The list sits at the bottom of a scrolling dialog: bring the question up.
+	// The list sits at the bottom of a scrolling dialog: bring the question and
+	// the suggested colleagues up.
+	const suggestionList = useRef<HTMLDivElement>(null);
 	const removalQuestion = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (removal)
@@ -236,6 +238,17 @@ export function InviteList(props: {
 		onSettled: () => void refresh(),
 	});
 	const items = invitees.data?.items ?? [];
+	const suggestions = useInviteSuggestions(
+		props.hideForm ? "" : email,
+		new Set(items.flatMap((item) => (item.userId ? [item.userId] : []))),
+	).people.filter(
+		(person) =>
+			person.principalKind === "user" && person.email !== email.trim(),
+	);
+	useEffect(() => {
+		if (suggestions.length)
+			suggestionList.current?.scrollIntoView?.({ block: "nearest" });
+	}, [suggestions.length]);
 	return (
 		<section
 			className="grid gap-2"
@@ -263,7 +276,7 @@ export function InviteList(props: {
 							aria-label="Email address to invite"
 							type="email"
 							autoComplete="off"
-							placeholder="name@company.com"
+							placeholder="Colleague’s name, or any email address"
 							value={email}
 							onChange={(event) => setEmail(event.target.value)}
 							className="min-w-0 flex-1"
@@ -277,6 +290,21 @@ export function InviteList(props: {
 							Add
 						</Button>
 					</form>
+					<div ref={suggestionList} className="grid empty:hidden">
+						{suggestions.map((person) => (
+							<Button
+								key={person.userId}
+								type="button"
+								variant="ghost"
+								className="justify-start truncate"
+								onClick={() => setEmail(person.email)}
+							>
+								{person.name
+									? `${person.name} · ${person.email}`
+									: person.email}
+							</Button>
+						))}
+					</div>
 					{add.isError ? (
 						<Text role="label" tone="error" className="m-0" aria-live="polite">
 							{shareErrorText(add.error, "Couldn't add that person.")}

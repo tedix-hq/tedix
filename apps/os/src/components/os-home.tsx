@@ -2,6 +2,7 @@ import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { useFirstStep } from "@/components/get-started";
 import { isLocalAiUnavailable } from "@/lib/local-inference";
 import {
+	AppWindow,
 	ChatCenteredText,
 	MagnifyingGlass,
 	SquaresFour,
@@ -35,6 +36,7 @@ import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
 	activeOutputLibraryQueryOptions,
 	activeWorkspacesQueryOptions,
+	recentWorkspaceAppsQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
@@ -69,7 +71,7 @@ function greeting(now: Date): string {
 	return "Good evening";
 }
 
-/** Workspaces you opened, chats you took part in and files that changed, newest first. */
+/** Workspaces you opened, chats you took part in, and files and apps that changed, newest first. */
 function useRecentItems() {
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const preferences = useQuery(workspacePreferencesQueryOptions());
@@ -80,6 +82,7 @@ function useRecentItems() {
 		}),
 	);
 	const files = useQuery(activeOutputLibraryQueryOptions());
+	const apps = useQuery(recentWorkspaceAppsQueryOptions(PER_KIND_LIMIT));
 
 	const recentWorkspaces = groupWorkspaceLibrary(
 		workspaces.data?.items ?? [],
@@ -121,10 +124,25 @@ function useRecentItems() {
 			href: `/outputs/${item.output.id}`,
 		}));
 
-	const items = [...recentWorkspaces, ...recentChats, ...recentFiles]
+	const recentApps = (apps.data?.items ?? []).map((app): RecentItem => ({
+		id: `app:${app.id}`,
+		label: "App",
+		icon: AppWindow,
+		title: app.name,
+		context: app.workspaceName,
+		at: app.updatedAt,
+		href: `/workspace/${app.workspaceId}?workpiece=gadget:${app.id}&pane=workpiece`,
+	}));
+
+	const items = [
+		...recentWorkspaces,
+		...recentChats,
+		...recentFiles,
+		...recentApps,
+	]
 		.sort((a, b) => b.at.localeCompare(a.at))
 		.slice(0, RECENT_LIMIT);
-	const sources = [workspaces, preferences, chats, files];
+	const sources = [workspaces, preferences, chats, files, apps];
 	const failed = sources.filter((query) => query.isError && !query.data);
 	return {
 		items,

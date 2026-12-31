@@ -139,15 +139,19 @@ export async function getOsWorkspaceDefaultAppId(
 	return row?.id ?? null;
 }
 
+/** Apps matching every search term, best name match first; without a query, the last changed first. */
 export function searchOsWorkspaceApps(
 	db: DbQueryClient,
 	organizationId: string,
 	viewer: OsWorkspaceViewer,
-	options: { query: string; limit: number },
+	options: { query?: string; limit: number },
 ) {
 	const name = sql`lower(${osGadgets.name})`;
 	const text = sql`lower(${osGadgets.name} || ' workspace app ' || ${osWorkspaces.name} || ' ' || coalesce(${osGadgets.description}, ''))`;
-	const terms = options.query.toLowerCase().split(/\s+/).filter(Boolean);
+	const terms = (options.query ?? "")
+		.toLowerCase()
+		.split(/\s+/)
+		.filter(Boolean);
 	const nameMatch = and(...terms.map((term) => containsText(name, term)));
 	return db
 		.select({
@@ -155,6 +159,7 @@ export function searchOsWorkspaceApps(
 			name: osGadgets.name,
 			description: osGadgets.description,
 			workspaceId: osGadgets.workspaceId,
+			updatedAt: osGadgets.updatedAt,
 			workspaceName: sql<string>`${osWorkspaces.name}`.as("workspace_name"),
 		})
 		.from(osGadgets)
@@ -188,7 +193,9 @@ export function searchOsWorkspaceApps(
 		)
 		.orderBy(
 			desc(
-				sql`case when ${name} = ${terms.join(" ")} then 2 when ${nameMatch} then 1 else 0 end`,
+				terms.length
+					? sql`case when ${name} = ${terms.join(" ")} then 2 when ${nameMatch} then 1 else 0 end`
+					: osGadgets.updatedAt,
 			),
 			asc(osGadgets.name),
 			asc(osGadgets.id),

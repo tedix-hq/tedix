@@ -316,9 +316,7 @@ export function CanvasStagePane({
 						className="canvas-workpiece-bar @container/file-bar"
 						data-wraps={
 							canvasView === "doc" &&
-							((selectedFileEditorKind
-								? !phone
-								: phone && showSelectedGadget) ||
+							((selectedFileEditorKind ? !phone : showSelectedGadget) ||
 								personBrowser.available ||
 								(rail && panel.tabs.length > 0))
 								? ""

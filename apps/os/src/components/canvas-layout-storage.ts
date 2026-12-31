@@ -89,8 +89,8 @@ export function persistCanvasChatCollapsed(
 /**
  * Whether the person closed the item pane in this workspace; remembered per
  * workspace and browser. The stored value is the item that was selected at
- * the time ("" for none), so a reload stays closed while a link to a
- * different item opens the pane.
+ * the time ("" for none), so a reload stays closed while a link that asks
+ * for an item (`pane=workpiece`) opens the pane.
  */
 export const CANVAS_STAGE_CLOSED_KEY_PREFIX = "tedix-os:canvas-stage-closed:";
 

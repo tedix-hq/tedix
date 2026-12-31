@@ -338,6 +338,7 @@ export const OsWorkspaceAppSearchItemSchema = OsGadgetSchema.pick({
 	name: true,
 	description: true,
 	workspaceId: true,
+	updatedAt: true,
 }).extend({ workspaceName: z.string() });
 
 /** One immutable gadget revision; `revision` is a per-gadget 1-based counter. */

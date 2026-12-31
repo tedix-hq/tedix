@@ -936,6 +936,31 @@ it("keeps a docked live browser loaded behind a file and in a closed panel", asy
 	expect(page()).toBe(loaded);
 });
 
+it("keeps a closed item closed on reload and opens it from a link", async () => {
+	routing.search = { workpiece: `gadget:${GADGET_ID}`, pane: "workpiece" };
+	routing.navigate.mockImplementation(({ search }) => {
+		if (search) routing.search = search;
+	});
+	const container = renderPage();
+	await flush();
+	const closed = (page: ParentNode) =>
+		page.querySelector(".canvas-stage")?.hasAttribute("inert");
+	expect(closed(container)).toBe(false);
+	click(container.querySelector('.canvas-stage [aria-label="Close"]')!);
+	await flush();
+	expect(closed(container)).toBe(true);
+
+	const reloaded = renderPage();
+	await flush();
+	expect(closed(reloaded)).toBe(true);
+
+	// Home, Search and chat cards link to the item with its pane.
+	routing.search = { workpiece: `gadget:${GADGET_ID}`, pane: "workpiece" };
+	const linked = renderPage();
+	await flush();
+	expect(closed(linked)).toBe(false);
+});
+
 it("docks the selected personal browser beside an open workspace file", async () => {
 	const attribute = "data-tedix-person-browser";
 	const root = document.documentElement;

@@ -124,7 +124,7 @@ export function AppDraftActions({
 			)}
 			<Text as="p" role="label" tone="secondary" className="m-0">
 				Publishing updates the app for everyone in this workspace. Earlier
-				versions stay in History.
+				versions stay in Version history.
 			</Text>
 		</>
 	);

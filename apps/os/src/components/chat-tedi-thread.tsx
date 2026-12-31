@@ -324,7 +324,8 @@ export function ChatTediThread({
 				emptyText={
 					draftSkill
 						? "Pick a tedi and describe the task you want it to repeat."
-						: (chatOff ?? "Ask a question, or ask for a doc, sheet or deck.")
+						: (chatOff ??
+							"Ask a question, or ask for a doc, sheet, deck or app.")
 				}
 				// Outside a workspace: nothing here is "this workspace".
 				starters={draftSkill || chatOff ? [] : CHAT_STARTERS}

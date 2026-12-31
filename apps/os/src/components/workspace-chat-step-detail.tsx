@@ -272,7 +272,9 @@ export function OpenCreatedApp({
 	const { openEditor } = useContext(ChatOutputLinkContext);
 	return (
 		<Button
-			aria-label={`Open preview for ${name}`}
+			aria-label={
+				readWaitingChange ? `Open preview for ${name}` : `Open app ${name}`
+			}
 			onClick={async () => {
 				await readWaitingChange?.();
 				if (openEditor)
@@ -285,7 +287,7 @@ export function OpenCreatedApp({
 			size="sm"
 			variant="outline"
 		>
-			Open preview
+			{readWaitingChange ? "Open preview" : "Open app"}
 		</Button>
 	);
 }

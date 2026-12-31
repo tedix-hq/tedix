@@ -283,8 +283,8 @@ export function FreshLink(props: {
 }
 
 /**
- * Whether the people invited to an app may change its files or only look.
- * Narrowing to view takes effect on their next save.
+ * Whether the people invited to an app may change its files or only use it.
+ * Narrowing to use takes effect on their next save.
  */
 export function InvitedRole(props: {
 	role: "use" | "edit";
@@ -299,7 +299,7 @@ export function InvitedRole(props: {
 			hint={
 				props.role === "edit"
 					? `They can change this ${props.noun}'s files after confirming their email. Each change is saved under the link they used.`
-					: `They can open this ${props.noun} but not change its files.`
+					: `They can use this ${props.noun}, and what they add or change in it is saved. They can’t change how it works.`
 			}
 		>
 			<div data-share-invited-role={props.role}>
@@ -311,7 +311,7 @@ export function InvitedRole(props: {
 						if (role !== props.role && !props.pending) props.onChange(role);
 					}}
 					options={[
-						{ value: "use", label: "View" },
+						{ value: "use", label: "Use" },
 						{ value: "edit", label: "Edit" },
 					]}
 				/>

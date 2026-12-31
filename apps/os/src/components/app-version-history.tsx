@@ -61,7 +61,11 @@ export function AppVersionHistoryDialog({
 				description: fileActionRefusal(error, "restore this version"),
 			}),
 		onSuccess: async () => {
-			toast.success(`Restored a version of “${title}”`);
+			toast.success(
+				asked
+					? `Restored version ${asked.revision} of “${title}”`
+					: `Restored a version of “${title}”`,
+			);
 			setAsked(null);
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
@@ -143,7 +147,7 @@ export function AppVersionHistoryDialog({
 					open={asked !== null}
 					onOpenChange={(open) => !open && setAsked(null)}
 					title={`Restore version ${asked?.revision ?? ""}?`}
-					description={`“${title}” goes back to its code and settings from version ${asked?.revision ?? ""}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
+					description={`“${title}” goes back to its code and settings from version ${asked?.revision ?? ""}, saved as a new version. What people entered in the app stays. Every version stays in the history too, so you can return to today's version the same way.`}
 					confirmLabel={restore.isError ? "Try again" : "Restore"}
 					pendingLabel="Restoring…"
 					isPending={restore.isPending}

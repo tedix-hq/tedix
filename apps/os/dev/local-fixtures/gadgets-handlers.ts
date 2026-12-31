@@ -161,7 +161,10 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			truncated: items.length > input.limit,
 		};
 	},
-	"osWorkspaces/gadgets/search": (input: { query: string; limit?: number }) => {
+	"osWorkspaces/gadgets/search": (input: {
+		query?: string;
+		limit?: number;
+	}) => {
 		const workspaces = new Map(
 			state.workspaces
 				.filter(
@@ -172,7 +175,10 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 				)
 				.map((workspace) => [workspace.id, workspace.name]),
 		);
-		const terms = input.query.toLowerCase().trim().split(/\s+/);
+		const terms = (input.query ?? "")
+			.toLowerCase()
+			.split(/\s+/)
+			.filter(Boolean);
 		const items = state.gadgets.flatMap((gadget) => {
 			const workspaceName = workspaces.get(gadget.workspaceId);
 			if (
@@ -181,13 +187,15 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 				!gadget.currentRevisionId
 			)
 				return [];
-			const { id, name, description, workspaceId } = gadget;
+			const { id, name, description, workspaceId, updatedAt } = gadget;
 			const text =
 				`${name} workspace app ${workspaceName} ${description ?? ""}`.toLowerCase();
 			return terms.every((term) => text.includes(term))
-				? [{ id, name, description, workspaceId, workspaceName }]
+				? [{ id, name, description, workspaceId, updatedAt, workspaceName }]
 				: [];
 		});
+		if (!terms.length)
+			items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		return { items: items.slice(0, input.limit ?? 50) };
 	},
 	"osWorkspaces/gadgets/list": (input: {

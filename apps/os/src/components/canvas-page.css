@@ -444,7 +444,7 @@
 
 @media (min-width: 960px) {
 	/* Give the open tab room for its title before fitting the controls, for an
-	   Office file and beside a Browser or Side chat tab. */
+	   app or Office file and beside a Browser or Side chat tab. */
 	.canvas-workpiece-bar[data-wraps] {
 		height: auto;
 		flex: none;

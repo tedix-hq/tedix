@@ -326,8 +326,9 @@ export function AppDraftCard({
 			{previewing && (
 				<div className="grid min-w-0 gap-2" data-app-draft-preview>
 					<Text as="p" role="label" tone="secondary" className="m-0">
-						This is the app with the change applied. The preview keeps its own
-						app storage, so what you save here stays out of the live app.
+						This is the app with the change applied. Entries saved in the app
+						stay safe but are not shown here, and what you enter here is not
+						added to them.
 					</Text>
 					<Surface className="min-w-0 overflow-hidden">
 						<AppRuntimeSandbox

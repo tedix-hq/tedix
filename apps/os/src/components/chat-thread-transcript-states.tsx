@@ -40,7 +40,7 @@ export function ChatThreadTranscriptStates({
 					<EmptyHeader className="w-full max-w-none">
 						<EmptyTitle>What can I help with?</EmptyTitle>
 						<EmptyDescription>
-							Ask a question, or ask for a doc, sheet or deck.
+							Ask a question, or ask for a doc, sheet, deck or app.
 						</EmptyDescription>
 						<ChatStarterPrompts onChoose={updateDraft} />
 					</EmptyHeader>

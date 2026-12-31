@@ -51,6 +51,7 @@ export function useCanvasDocReconciliation({
 	closedTabs,
 	setClosedTabs,
 	narrow,
+	paneAskedRef,
 	paneRequestKeyRef,
 	cancelPendingClose,
 	openStagePane,
@@ -97,10 +98,11 @@ export function useCanvasDocReconciliation({
 		SetStateAction<ReadonlyMap<string, readonly CanvasWorkpieceSelection[]>>
 	>;
 	narrow: boolean;
+	paneAskedRef: RefObject<boolean>;
 	paneRequestKeyRef: RefObject<string | null>;
 	cancelPendingClose: () => void;
 	openStagePane: () => void;
-	noteUnaskedSelection: (key: string) => void;
+	noteUnaskedSelection: (key: string) => "workpiece" | undefined;
 	setWorkpieceMode: Dispatch<SetStateAction<CanvasWorkpieceMode>>;
 	selectionRequestRef: RefObject<number>;
 	mountedRef: RefObject<boolean>;
@@ -257,6 +259,7 @@ export function useCanvasDocReconciliation({
 		if (!requestedDoc) {
 			const pane = requestedPane ?? "chat";
 			paneRequestKeyRef.current = null;
+			paneAskedRef.current = false;
 			setSelectedDoc(null);
 			setWorkpieceMode("workpiece");
 			setFocusMode(false);
@@ -330,10 +333,15 @@ export function useCanvasDocReconciliation({
 			: "workpiece";
 		const pane = requestedFocus ? "workpiece" : (requestedPane ?? "workpiece");
 
-		if (paneRequestKeyRef.current !== canvasDocKey(resolvedDoc)) {
+		const asked = requestedPane === "workpiece";
+		if (
+			paneRequestKeyRef.current !== canvasDocKey(resolvedDoc) ||
+			(asked && !paneAskedRef.current)
+		) {
 			paneRequestKeyRef.current = canvasDocKey(resolvedDoc);
 			openStagePane();
 		}
+		paneAskedRef.current = asked;
 		setMissingWorkpiece(null);
 		setSelectedDoc(resolvedDoc);
 		const unavailableUrlKeys = new Set(

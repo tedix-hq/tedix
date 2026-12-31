@@ -351,6 +351,13 @@ export const commandPaletteWorkspaceAppsQueryOptions = (workspaceId: string) =>
 export const workspaceAppSearchQueryOptions = (query: string, limit: number) =>
 	osQuery.osWorkspaces.gadgets.search.queryOptions({ input: { query, limit } });
 
+/** Apps in the workspaces this person can see, the last changed first. */
+export const recentWorkspaceAppsQueryOptions = (limit: number) =>
+	osQuery.osWorkspaces.gadgets.search.queryOptions({
+		input: { limit },
+		meta: LIVE_QUERY_META,
+	});
+
 /** Change records for a time range, paged by `nextAfterSequence`. */
 export const workspaceChangeRecordsInfiniteOptions = (
 	workspaceId: string,

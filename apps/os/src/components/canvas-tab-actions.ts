@@ -108,10 +108,9 @@ export function createCanvasStageActions({
 		) {
 			setResourceRailOpen(false);
 			setMobilePane(selectedDoc ? "workpiece" : "chat");
-			writeCanvasSearch({
-				...canvasSearch,
-				pane: selectedDoc ? "workpiece" : undefined,
-			});
+			writeCanvasSearch({ ...canvasSearch, pane: undefined });
+		} else if (selectedDoc) {
+			writeCanvasSearch({ ...canvasSearch, pane: undefined }, true);
 		}
 		if (selectedDoc) closeStagePane(canvasDocKey(selectedDoc));
 		setChatFocusRequest((request) => request + 1);
