@@ -430,6 +430,10 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
 		vars.SECRETS_MASTER_KEY = localMasterKey(dirname(configPath));
+		// Signs what a tedi shows the local MCP gateway. Without the launcher
+		// there is no key, and a tedi then has no tools.
+		if (process.env.TEDIX_LOCAL_TEDI_KEY)
+			vars.TEDIX_LOCAL_TEDI_KEY = process.env.TEDIX_LOCAL_TEDI_KEY;
 	}
 	if (localInferenceBackend && isApi) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};

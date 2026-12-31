@@ -68,6 +68,7 @@
 		"./desktop-sign-in-code": "./src/desktop-sign-in-code.ts",
 		"./external-identity": "./src/principal-identity.ts",
 		"./local-demo": "./src/local-demo.ts",
+		"./local-tedi-token": "./src/local-tedi-token.ts",
 		"./app-assignment-policy": "./src/app-assignment-policy.ts",
 		"./aih-client": "./src/aih-client.ts",
 		"./aih-config": "./src/aih-config.ts",

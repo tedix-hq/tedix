@@ -68,6 +68,8 @@ export async function buildLocalApps(options: {
  */
 export function configureLocalApps(options: {
 	coreDatabaseUrl: string;
+	/** The API signs a tedi's gateway credential with it. New at each start. */
+	tediKey: string;
 	/** Read by `apps/os/src/lib/local-inference.ts`. */
 	aiMode: "" | "local" | "direct" | "gateway";
 	root?: string;
@@ -80,6 +82,7 @@ export function configureLocalApps(options: {
 	config.env.API_URL.value = LOCAL_API_URL;
 	config.env.MCP_URL.value = LOCAL_MCP_URL;
 	config.env.MCP_UI_URL.value = LOCAL_MCP_UI_URL;
+	config.env.TEDIX_LOCAL_TEDI_KEY = { type: "text", value: options.tediKey };
 	writeFileSync(gateway, JSON.stringify(config));
 	const skills = join(root, SKILL_CONFIG);
 	const skillConfig = JSON.parse(readFileSync(skills, "utf8"));

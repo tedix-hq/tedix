@@ -619,8 +619,10 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	}
 	console.log("→ Preparing the database");
 	installLocalCoreSchema(coreDatabaseUrl);
+	const tediKey = randomBytes(32).toString("hex");
 	const localEnvironment = {
 		...inferenceEnvironment,
+		TEDIX_LOCAL_TEDI_KEY: tediKey,
 		TEDIX_LOCAL_PERSIST_TO: statePath,
 		TEDIX_LOCAL_RUN_MODE: runMode,
 		[LOCAL_CORE_DATABASE_URL_ENV]: coreDatabaseUrl,
@@ -662,6 +664,7 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 	await buildApps(options, localEnvironment);
 	configureLocalApps({
 		coreDatabaseUrl,
+		tediKey,
 		aiMode:
 			options.inference === "workers-ai"
 				? inferenceEnvironment.TEDIX_LOCAL_AI_GATEWAY_ID

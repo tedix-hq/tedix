@@ -2,6 +2,10 @@ import { isDelegatedMcpToken } from "@tedix/auth/delegated-mcp-token";
 import { isTokenExpired, validateToken } from "@tedix/auth/jwt";
 import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
+import {
+	isLocalTediToken,
+	type LocalTediClaims,
+} from "@tedix/auth/local-tedi-token";
 import { mcpAccessTokenDigest } from "@tedix/auth/mcp-installation-revocation";
 import {
 	DESCOPE_MANAGEMENT_BASE_URL,
@@ -34,6 +38,8 @@ export interface OAuthUserContext {
 	type: "oauth";
 	/** Set only by verified credential-free loopback authentication, never headers. */
 	localDemo?: true;
+	/** A tedi in a local copy of Tedix, from its verified credential only. */
+	localTedi?: LocalTediClaims;
 	userId?: string;
 	organizationId?: string;
 	email?: string;
@@ -173,10 +179,11 @@ export function rejectExpiredJwt(
 ): Response | null {
 	if (!env.DESCOPE_PROJECT_ID || isServiceBinding(request.headers)) return null;
 	const token = parseBearerToken(readAuthHeader(request.headers));
-	// Exchanged and delegated tokens have their own verifiers and responses.
+	// Exchanged, delegated and local tokens have their own verifiers.
 	if (
 		!token?.startsWith("eyJ") ||
 		isDelegatedMcpToken(token) ||
+		isLocalTediToken(token) ||
 		isExchangedToken(token) ||
 		isTokenExpired(token) !== true ||
 		resolveLocalDemoUser({

@@ -95,7 +95,8 @@ export function extractAppFromHostname(
 	) {
 		if (host === "localhost") return { type: "base_domain" };
 		if (host.endsWith(".localhost")) {
-			const slug = host.slice(0, -".localhost".length);
+			// The API and tedis write `{app}.mcp.localhost`, as in a deployment.
+			const slug = host.replace(/(?:\.mcp)?\.localhost$/, "");
 			if (slug.length <= 63 && SURFACE_SLUG_PATTERN.test(slug)) {
 				return { type: "subdomain", appSlug: slug };
 			}

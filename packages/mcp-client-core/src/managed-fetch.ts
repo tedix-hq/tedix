@@ -54,9 +54,19 @@ export function guardedMcpFetch(
 	let allowHttp = false;
 	let allowInternalHosts = false;
 	try {
-		const hostname = new URL(url).hostname.toLowerCase();
+		const target = new URL(url);
+		const hostname = target.hostname.toLowerCase();
 		allowHttp = LOCAL_MANAGED_MCP_HOST_RE.test(hostname);
 		allowInternalHosts = isManagedMcpHostname(hostname);
+		if (allowHttp) {
+			// Not every computer resolves names under localhost, so call localhost
+			// itself and name the app in the gateway's local routing header.
+			target.hostname = "localhost";
+			url = target.href;
+			const headers = new Headers(init.headers);
+			headers.set("X-Tedix-Host", hostname);
+			init = { ...init, headers };
+		}
 	} catch {
 		/* guardedFetch reports the invalid URL */
 	}

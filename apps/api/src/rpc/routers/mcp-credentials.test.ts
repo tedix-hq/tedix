@@ -14,7 +14,8 @@ import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 vi.mock("@tedix/auth/jwt", { spy: true });
 
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
-	getTediById: async () => ({
+	getTediById: async (_db: unknown, id: string) => ({
+		id,
 		organizationId: "org-a",
 		descopeUserId: "user-a",
 	}),
@@ -25,7 +26,19 @@ vi.mock("@tedix/db/queries/tedi-slug-lookups", () => ({
 	},
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
-	getAppsByOrganization: async () => [{ id: "app-a", slug: "calendar" }],
+	getAppsByOrganization: async () => [
+		{
+			id: "app-a",
+			slug: "calendar",
+			metadata: {
+				mcpConfig: {
+					descopeResourceId: "local-calendar",
+					assignmentConfig: { mode: "profile-default" },
+				},
+			},
+		},
+		{ id: "app-b", slug: "unassigned", metadata: { mcpConfig: {} } },
+	],
 	getAppByUniqueSlug: async () => {
 		throw new Error("D1_ERROR: database unavailable");
 	},
@@ -140,6 +153,56 @@ it.each([
 );
 
 const tuple = { tediId: "tedi-cto", runId: "child-run", workItemId: "work-1" };
+
+it("gives a tedi in a local copy only its assigned apps, and a supervised child nothing", async () => {
+	const handler = new RPCHandler({ mcpCredentials: { resolve } });
+	const resolveFor = async (slug: string, delegatedTurn?: object) => {
+		const { response } = await handler.handle(
+			new Request("https://api.example.test/rpc/mcpCredentials/resolve", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					json: {
+						tediId: resolveTediId,
+						serverUrl: `http://${slug}.mcp.localhost:3000/mcp`,
+						delegatedTurn,
+					},
+				}),
+			}),
+			{
+				prefix: "/rpc",
+				context: {
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Id": resolveTediId,
+					}),
+					organizationId: "org-a",
+					env: {
+						ENVIRONMENT: "development",
+						DESCOPE_PROJECT_ID: "local-development-disabled",
+						TEDIX_LOCAL_DEMO_ENABLED: "true",
+						TEDIX_LOCAL_TEDI_KEY: "key-of-this-start",
+						MCP_URL: "http://localhost:3000",
+					},
+					db: {},
+				} as unknown as BaseContext,
+			},
+		);
+		return (await response!.json()) as { json: { headers?: object } };
+	};
+
+	expect((await resolveFor("calendar")).json).toMatchObject({
+		appSlug: "calendar",
+		headers: { Authorization: expect.stringMatching(/^Bearer ey/) },
+	});
+	expect((await resolveFor("unassigned")).json.headers).toEqual({});
+	const supervised = await resolveFor("calendar", {
+		runId: "child-run",
+		homeRunId: "home-run",
+		workItemId: resolveTediId,
+	});
+	expect(supervised.json.headers ?? {}).toEqual({});
+});
 
 describe("delegated MCP credential issuer fence", () => {
 	it("retains only Work read from an admin tedi profile", () => {

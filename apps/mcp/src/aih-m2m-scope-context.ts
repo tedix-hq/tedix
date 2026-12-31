@@ -1,5 +1,6 @@
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { isDescopeUserSubject } from "@tedix/auth/external-identity";
+import type { LocalTediClaims } from "@tedix/auth/local-tedi-token";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { extractJwtScopes, type JWTPayload } from "@tedix/auth/types";
 import { federatedWorkloadCredentialId } from "@tedix/auth/workload-identity";
@@ -62,12 +63,49 @@ function shouldAttemptAihM2mScopeHydration(
 export interface ResolveAihM2mClientScopeOptions {
 	/** The exact bearer already authenticated by validateAuth. Never cached. */
 	bearerToken?: string;
+	/** A local copy's verified credential, which carries its own registration. */
+	localTedi?: LocalTediClaims;
 	/**
 	 * Resolve the tedi's current D1 capability-profile scopes on each request.
 	 * If the profile is missing, return `[]`; the client registration cannot
 	 * stand in for live D1 authority.
 	 */
 	resolveTediProfileScopes?: (tediId: string) => Promise<readonly string[]>;
+}
+
+function localTediRegistration({
+	tediId,
+	scopes,
+}: LocalTediClaims): AihM2mClientScopeContext {
+	return {
+		clientRecordId: `local-tedi:${tediId}`,
+		tags: [`tedi:${tediId}`],
+		scopes,
+		tediId,
+	};
+}
+
+async function readRegisteredClient(
+	env: CloudflareEnv,
+	payload: Record<string, unknown>,
+	mcpServerId: string,
+): Promise<AihM2mClientScopeContext | null> {
+	if (!shouldAttemptAihM2mScopeHydration(payload)) {
+		return null;
+	}
+
+	const subject = getPayloadString(payload, "sub");
+	// `azp` is canonical; some SDK-normalized issuers use `client_id`.
+	const authorizedParty =
+		getPayloadString(payload, "azp") ?? getPayloadString(payload, "client_id");
+	if (!subject && !authorizedParty) return null;
+
+	return readAihM2mClientRegistration(
+		env,
+		mcpServerId,
+		subject,
+		authorizedParty,
+	);
 }
 
 /**
@@ -150,22 +188,9 @@ export async function resolveAihM2mClientScopeContext(
 		};
 	}
 
-	if (!shouldAttemptAihM2mScopeHydration(payload)) {
-		return null;
-	}
-
-	const subject = getPayloadString(payload, "sub");
-	// `azp` is canonical; some SDK-normalized issuers use `client_id`.
-	const authorizedParty =
-		getPayloadString(payload, "azp") ?? getPayloadString(payload, "client_id");
-	if (!subject && !authorizedParty) return null;
-
-	const registration = await readAihM2mClientRegistration(
-		env,
-		mcpServerId,
-		subject,
-		authorizedParty,
-	);
+	const registration = options?.localTedi
+		? localTediRegistration(options.localTedi)
+		: await readRegisteredClient(env, payload, mcpServerId);
 	if (!registration?.tediId || !options?.resolveTediProfileScopes) {
 		return registration;
 	}

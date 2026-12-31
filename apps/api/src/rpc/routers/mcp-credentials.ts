@@ -31,6 +31,7 @@ import { getCatalogAppByMcpEndpointHash } from "@tedix/db/queries/catalog/endpoi
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { isCredentialFreeLocalDemo } from "../../lib/organization-mcp-gateway-local-demo";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 import { requireTediRequestIdentity } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -44,6 +45,10 @@ import {
 	delegatedMcpScopes,
 	matchesPersistedHomeDelegation,
 } from "./mcp-credential-delegation";
+import {
+	issueLocalTediCredential,
+	listLocalTediServers,
+} from "./mcp-credential-local";
 import { authorizeTediCredentialExchange } from "./mcp-credential-policy";
 import {
 	getMcpBaseDomain,
@@ -110,6 +115,12 @@ export const listServers = os.listServers
 				outcome = "empty";
 				reason = "missing_tedi_or_org";
 				return { servers: [] };
+			}
+
+			if (isCredentialFreeLocalDemo(context.env)) {
+				const servers = await listLocalTediServers(context, tedi);
+				serverCount = servers.length;
+				return { servers };
 			}
 
 			if (!tedi.descopeUserId || !context.env.DESCOPE_MANAGEMENT_KEY) {
@@ -240,6 +251,19 @@ export const resolve = os.resolve
 			appSlug: null as string | null,
 			expiresAt: null as number | null,
 		};
+
+		// A supervised child keeps to the path below, which refuses it here: it
+		// must never get a credential without its Home run's limits.
+		if (isCredentialFreeLocalDemo(context.env) && !delegatedTurn) {
+			const tedi = await getTediById(context.db, tediId);
+			const credential =
+				tedi && (await issueLocalTediCredential(context, tedi, serverUrl));
+			return finish(credential ?? emptyResult, {
+				outcome: credential ? "ok" : "empty",
+				reason: credential ? undefined : "no_local_assignment",
+				headersReturned: Boolean(credential),
+			});
+		}
 
 		let resolvedApp: Awaited<ReturnType<typeof resolveAppForServerUrl>>;
 		let resolvedTedi: Awaited<ReturnType<typeof resolveTediForServerUrl>>;

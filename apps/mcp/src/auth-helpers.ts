@@ -4,6 +4,10 @@ import {
 	type DelegatedMcpClaims,
 } from "@tedix/auth/delegated-mcp-token";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
+import {
+	isLocalTediToken,
+	verifyLocalTediToken,
+} from "@tedix/auth/local-tedi-token";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { getTenantId } from "@tedix/auth/types";
 import {
@@ -189,6 +193,30 @@ export async function validateAuth(
 					status: 401,
 					headers: { "Content-Type": "application/json" },
 				},
+			);
+		}
+	}
+	if (isLocalTediToken(token)) {
+		try {
+			if (!options?.expectedAudience) throw new Error("Missing MCP audience");
+			const localTedi = await verifyLocalTediToken(env, token, {
+				audience: options.expectedAudience,
+				url: request.url,
+			});
+			return {
+				type: "oauth",
+				localTedi,
+				payload: {
+					iss: localTedi.issuer,
+					sub: localTedi.tediId,
+					aud: localTedi.audience,
+					exp: localTedi.expiresAt,
+				},
+			};
+		} catch {
+			return Response.json(
+				{ error: "invalid_local_tedi_token" },
+				{ status: 401 },
 			);
 		}
 	}

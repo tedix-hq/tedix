@@ -66,6 +66,7 @@ export async function resolveRequestAihClient({
 							?.match(/^Bearer\s+(.+)$/i)?.[1] ??
 						request.headers.get("X-API-Key") ??
 						undefined,
+					localTedi: authResult.localTedi,
 					// Defense in depth (audit CC-2): bound a tedi client's
 					// baked registration scopes to its current live D1
 					// capability profile at request time, so a stale-broad

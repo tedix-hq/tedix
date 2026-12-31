@@ -4,6 +4,10 @@ import {
 	LOCAL_DEMO_PROJECT_ID,
 	LOCAL_DEMO_TENANT_ID,
 } from "@tedix/auth/local-demo";
+import {
+	issueLocalTediToken,
+	type LocalTediClaims,
+} from "@tedix/auth/local-tedi-token";
 import { CAPABILITY_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -389,6 +393,48 @@ describe("local demo MCP identity", () => {
 		});
 		expect(result).not.toHaveProperty("kernel");
 		expect(result).not.toHaveProperty("approvedWorkResponderUserId");
+	});
+
+	it("accepts a tedi's local credential only in that local copy and for that app", async () => {
+		const hostname = "demo-unified.mcp.localhost";
+		const tediEnv = { ...localEnv, TEDIX_LOCAL_TEDI_KEY: "key-of-this-start" };
+		const { token } = await issueLocalTediToken(tediEnv, {
+			tediId: "tedi-1",
+			scopes: ["mcp:apps.read", "mcp:apps.write"],
+			audience: `https://${hostname}/mcp`,
+		});
+		const check = (
+			env: object = tediEnv,
+			url = "http://localhost:3000/mcp",
+			host = hostname,
+		) =>
+			validateAuth(
+				new Request(url, { headers: { Authorization: `Bearer ${token}` } }),
+				env as CloudflareEnv,
+				{ hostname: host, expectedAudience: `https://${host}/mcp` },
+			);
+
+		const accepted = await check();
+		expect(accepted).toMatchObject({ localTedi: { tediId: "tedi-1" } });
+		expect(accepted).not.toHaveProperty("userId");
+		const { localTedi } = accepted as { localTedi: LocalTediClaims };
+		// The tedi's live profile still decides what the credential can do.
+		await expect(
+			resolveAihM2mClientScopeContext(tediEnv as never, {}, "local-server", {
+				localTedi,
+				resolveTediProfileScopes: async () => ["mcp:apps.read"],
+			}),
+		).resolves.toMatchObject({ tediId: "tedi-1", scopes: ["mcp:apps.read"] });
+
+		for (const refused of [
+			check({ ...tediEnv, ENVIRONMENT: "production" }),
+			check({ ...tediEnv, DESCOPE_PROJECT_ID: "Preal" }),
+			check({ ...tediEnv, TEDIX_LOCAL_TEDI_KEY: "key-of-another-start" }),
+			check(localEnv),
+			check(tediEnv, "https://demo-unified.mcp.tedix.dev/mcp"),
+			check(tediEnv, undefined, "other-app.mcp.localhost"),
+		])
+			expect(await refused).toMatchObject({ status: 401 });
 	});
 });
 

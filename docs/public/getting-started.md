@@ -142,8 +142,9 @@ requires a bearer key. This mode needs no Tedix or Cloudflare account.
 
 Tedis use the default model too, unless you choose another one for a tedi.
 Mention a tedi in a comment on a file or a task, and it answers there.
-It sees the comment and the text you commented on, but cannot open the file or
-task itself yet.
+It can open that file or task, and suggest changes to a document. The access
+rules are the same as in Tedix Cloud: a tedi cannot open files or tasks in a
+private workspace that neither it nor its owner has access to.
 
 Models on your computer get a short prompt. Home first picks what to do, then
 writes the reply in a second request. This lets small models such as Qwen2.5
