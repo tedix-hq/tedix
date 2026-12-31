@@ -15,7 +15,7 @@ export function macTour(root: string) {
 	const completed = join(app.getPath("userData"), "control-mac-tour");
 	let finished = false;
 	let current: BrowserWindow | undefined;
-	function show(open: () => void) {
+	function show(open: () => void, hasShortcut: boolean) {
 		const area = screen.getPrimaryDisplay().workArea;
 		const size = Math.min(600, area.width - 16, area.height - 16);
 		const win = (current = new BrowserWindow({
@@ -41,6 +41,7 @@ export function macTour(root: string) {
 			screen: systemPreferences.getMediaAccessStatus("screen") === "granted",
 			device: Number.parseInt(process.getSystemVersion()) >= 27,
 			name: desktopName,
+			hasShortcut,
 		});
 		let help: "control" | "screen" | undefined;
 		function layout(kind?: typeof help) {

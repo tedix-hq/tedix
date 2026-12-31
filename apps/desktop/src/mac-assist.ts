@@ -158,13 +158,14 @@ export function createMacAssist(
 		(job) => panel?.webContents.send("mac-assist:told", handoffNews(job)),
 	);
 	let tour: ReturnType<typeof import("./mac-tour").macTour> | undefined;
+	let hasShortcut = false;
 	function install(guide?: typeof tour) {
 		tour = guide;
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close("stopped");
 		});
-		globalShortcut.register(shortcut, () => open());
+		hasShortcut = globalShortcut.register(shortcut, () => open());
 		listenForMacTasks(async (job) => {
 			if (panel || powerMonitor.getSystemIdleState(300) === "locked")
 				return job.finish("Mac busy or locked.");
@@ -175,7 +176,7 @@ export function createMacAssist(
 			open(job, front);
 		});
 		app.once("will-quit", () => {
-			globalShortcut.unregister(shortcut);
+			if (hasShortcut) globalShortcut.unregister(shortcut);
 			close("app quit");
 		});
 		powerMonitor.on("lock-screen", () => close("screen locked"));
@@ -190,6 +191,7 @@ export function createMacAssist(
 	function open(
 		job?: MacJob,
 		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
+		retryText?: string,
 	) {
 		if (process.platform !== "darwin") return;
 		if (panel) return close("stopped");
@@ -198,7 +200,7 @@ export function createMacAssist(
 			return tour.focus();
 		}
 		if (!job && tour?.first() && account() !== "signed-out")
-			return tour.show(open);
+			return tour.show(open, hasShortcut);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
 		const url = pathToFileURL(page).href;
@@ -328,6 +330,7 @@ export function createMacAssist(
 			""
 		).trim();
 		const availableWindows = new Map<string, string>();
+		let windowOnly = false;
 		let connecting = false;
 		let connected = false;
 		const active = () => panel === window && !controller.signal.aborted;
@@ -349,7 +352,9 @@ export function createMacAssist(
 					!(
 						trustedPage() ||
 						// Still used when the session is over.
-						(["draft", "height", "screenSettings", "timing"].includes(name) &&
+						(["draft", "height", "screenSettings", "timing", "resume"].includes(
+							name,
+						) &&
 							controller.signal.aborted &&
 							panel === window &&
 							contents.getURL() === url)
@@ -370,7 +375,7 @@ export function createMacAssist(
 		handle("tour", () => {
 			if (!tour || job || connected || connecting) return;
 			close("opened guide");
-			tour.show(open);
+			tour.show(open, hasShortcut);
 		});
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
@@ -464,10 +469,15 @@ export function createMacAssist(
 		});
 		handle("windows", async () => {
 			availableWindows.clear();
-			for (const target of await desktopCapturer.getSources({
-				types: ["window"],
-				thumbnailSize: { width: 0, height: 0 },
-			})) {
+			const [targets, visible] = await Promise.all([
+				desktopCapturer.getSources({
+					types: ["window"],
+					thumbnailSize: { width: 0, height: 0 },
+				}),
+				pictures.visibleWindows(controller.signal).catch(() => []),
+			]);
+			const owners = new Map(visible.map((w) => [w.window, w.app]));
+			for (const target of targets) {
 				if (
 					/^window:[1-9]\d*:/.test(target.id) &&
 					target.name &&
@@ -476,7 +486,11 @@ export function createMacAssist(
 				)
 					availableWindows.set(target.id, target.name);
 			}
-			return [...availableWindows];
+			// Keep the original title for the identity check at capture time.
+			return [...availableWindows].map(([id, title]) => {
+				const owner = owners.get(Number(id.split(":")[1]));
+				return [id, owner && owner !== title ? owner + " · " + title : title];
+			});
 		});
 		handle("share", async (value) => {
 			const config = value as {
@@ -489,6 +503,7 @@ export function createMacAssist(
 			};
 			if (
 				typeof config.windowId !== "string" ||
+				(windowOnly && !config.windowId) ||
 				typeof config.resource !== "string"
 			)
 				return false;
@@ -620,7 +635,7 @@ export function createMacAssist(
 			const most = compacted ? 264 : Math.min(600, area.height - 16);
 			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
 		});
-		handle("compact", async (typed) => {
+		async function compact(typed: unknown): Promise<boolean | "wrongWindow"> {
 			guiding = false;
 			clearInk();
 			clearMarkers();
@@ -668,6 +683,27 @@ export function createMacAssist(
 					),
 				)
 			);
+		}
+		let retryable = false;
+		handle("compact", async (typed) => {
+			const ready = await compact(typed);
+			retryable =
+				!job && typed === true && ready !== true && !controller.signal.aborted;
+			return ready;
+		});
+		// A failed handoff can reopen an editable draft, never a running session.
+		handle("resume", (text) => {
+			if (
+				!retryable ||
+				!controller.signal.aborted ||
+				typeof text !== "string" ||
+				!text.trim() ||
+				text.length > 2000
+			)
+				return;
+			retryable = false;
+			window.once("closed", () => open(undefined, undefined, text));
+			window.destroy();
 		});
 		let initial: typeof targetApp;
 		let autoRoutine = false,
@@ -2434,8 +2470,8 @@ export function createMacAssist(
 				teach: boolean;
 				speak: boolean;
 				sound: boolean;
-				/** Missing: the main one. */
-				display?: number;
+				/** Never persist a window ID or title across sessions. */
+				display?: number | "window";
 				hide: HiddenKey[];
 			};
 			if (
@@ -2480,6 +2516,7 @@ export function createMacAssist(
 				}),
 				{ mode: 0o600 },
 			);
+			windowOnly = config.display === "window";
 			if (!job) {
 				preferred = { browser: config.browser, editor: config.editor };
 				autoRoutine = config.routine;
@@ -2580,6 +2617,7 @@ export function createMacAssist(
 				: "";
 			const editor = choices.editor.includes(saved?.editor) ? saved.editor : "";
 			if (!job) preferred = { browser, editor };
+			windowOnly = saved?.display === "window";
 			autoRoutine = saved?.routine === true;
 			acrossApps = saved?.acrossApps === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
@@ -2594,6 +2632,7 @@ export function createMacAssist(
 					? main
 					: (displays.find((one) => one.id === saved?.display) ?? work ?? main);
 			return {
+				pickWindow: windowOnly,
 				displays:
 					displays.length > 1
 						? displays.map((one, index) => ({
@@ -2606,7 +2645,9 @@ export function createMacAssist(
 						: [],
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
+				retryText,
 				cloud: !!cloud,
+				hasShortcut,
 				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
 				needsSignIn: cloud?.ready === false,
 				resource: cloud ? "" : resourceName,
@@ -2642,7 +2683,7 @@ export function createMacAssist(
 				}
 			}
 			compacted = false;
-			window.setFocusable(true);
+			window.setFocusable(!retryable);
 		});
 		handle("connect", async (value) => {
 			const { sdp, model, automatic } = value as {

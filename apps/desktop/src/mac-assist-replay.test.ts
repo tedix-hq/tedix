@@ -1,7 +1,8 @@
 import { expect, mock, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
@@ -19,6 +20,7 @@ const handlers = new Map<string, (event: object, value: unknown) => unknown>();
 const mainEvents = new EventEmitter();
 const rendererEvents = new EventEmitter();
 let panel: FakeWindow;
+let shortcutAvailable = false;
 
 class FakeWindow extends EventEmitter {
 	static getFocusedWindow = () => null;
@@ -66,9 +68,10 @@ const ipc = mock(async (channel: string, value?: unknown) => {
 		value,
 	);
 });
+let profile: string;
 mock.module("electron", () => ({
 	app: Object.assign(new EventEmitter(), {
-		getPath: () => "/synthetic-control-mac-profile",
+		getPath: () => profile,
 		getPreferredSystemLanguages: () => ["en-US"],
 	}),
 	BrowserWindow: FakeWindow,
@@ -78,7 +81,7 @@ mock.module("electron", () => ({
 			{ id: "window:31:0", name: "Fixture B" },
 		],
 	},
-	globalShortcut: { register: noop },
+	globalShortcut: { register: () => shortcutAvailable },
 	powerMonitor: new EventEmitter(),
 	ipcMain: Object.assign(mainEvents, {
 		handle: (name: string, fn: (event: object, value: unknown) => unknown) =>
@@ -252,6 +255,7 @@ async function until(check: () => boolean, description: string) {
 async function replay(
 	mode:
 		| "voice"
+		| "noTarget"
 		| "timeout"
 		| "stop"
 		| "obscured"
@@ -269,7 +273,7 @@ async function replay(
 	heldActivation = undefined;
 	ipc.mockClear();
 	log.mockClear();
-	frontPid = 42;
+	frontPid = mode === "noTarget" ? process.pid : 42;
 	frontWindow = 30;
 	inputs.length = restored.length = 0;
 	const browser = new Window({
@@ -484,17 +488,48 @@ async function replay(
 	const calls = (name: string) =>
 		ipc.mock.calls.filter(([channel]) => channel === `mac-assist:${name}`)
 			.length;
+	profile = await mkdtemp(join(tmpdir(), "mac-assist-replay-"));
+	const preferences = join(profile, "mac-assist.json");
 	try {
+		if (activation)
+			await writeFile(preferences, JSON.stringify({ display: "window" }));
 		const { createMacAssist } = await import("./mac-assist");
 		const controller = createMacAssist(root);
+		shortcutAvailable = mode === "voice";
 		controller.install();
 		controller.open();
 		await import(`./mac-assist-preload.ts?${mode}`);
 		await import(`./mac-assist-ui.ts?${mode}`);
+		if (activation) {
+			const capture =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLSelectElement>
+				>("select#capture")!;
+			await until(
+				() => calls("windows") > 0 && !capture.disabled,
+				"window picker",
+			);
+			expect(capture.value).toBe("pick");
+			element("save").click();
+			expect(calls("save")).toBe(0);
+			expect(calls("share")).toBe(0);
+			expect(
+				await ipc("mac-assist:share", { windowId: "", resource: "" }),
+			).toBe(false);
+			capture.value = "window:31:0";
+			capture.dispatchEvent(new browser.Event("change"));
+			element("save").click();
+			await until(() => element("settings").hidden, "window saved");
+			expect(JSON.parse(await readFile(preferences, "utf8")).display).toBe(
+				"window",
+			);
+		}
 		await until(
 			() => !element("start").hasAttribute("disabled"),
 			"panel setup",
 		);
+		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
+		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		activateFixture(process.pid);
 		if (mode !== "voice") {
 			const schedule = globalThis.setTimeout;
@@ -513,14 +548,6 @@ async function replay(
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
-			if (activation) {
-				const capture = browser.document.querySelector("select#capture")!;
-				await ipc("mac-assist:windows");
-				const option = browser.document.createElement("option");
-				option.value = "window:31:0";
-				capture.append(option);
-				Object.assign(capture, { value: option.value });
-			}
 			Object.assign(prompt, { value: apple });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
@@ -538,9 +565,9 @@ async function replay(
 				expect(panel.webContents.isDestroyed()).toBe(true);
 				return;
 			}
-			if (mode === "obscured" || mode === "ambiguous") {
+			if (mode === "obscured" || mode === "ambiguous" || mode === "noTarget") {
 				await until(() => calls("end") === 1, "wrong window refusal");
-				expect(plans).toHaveLength(mode === "obscured" ? 0 : 1);
+				expect(plans).toHaveLength(mode === "ambiguous" ? 1 : 0);
 				expect(calls("planStep")).toBe(plans.length);
 				expect(
 					log.mock.calls
@@ -550,6 +577,20 @@ async function replay(
 				expect(calls("approve")).toBe(0);
 				expect(inputs).toHaveLength(0);
 				expect(element("status").textContent).toContain("front");
+				expect(element("resume").hidden).toBe(mode === "ambiguous");
+				if (mode !== "ambiguous") {
+					const shares = calls("share");
+					activateFixture(42);
+					const original = panel;
+					element("resume").click();
+					await until(() => panel !== original, "fresh request panel");
+					expect(await ipc("mac-assist:options")).toMatchObject({
+						retryText: apple,
+						pickWindow: mode === "obscured",
+					});
+					expect(calls("share")).toBe(shares);
+					expect(calls("planStep")).toBe(0);
+				}
 				return;
 			}
 			await until(() => !!expireReview, "typed action awaiting review");
@@ -761,6 +802,7 @@ async function replay(
 		mainEvents.removeAllListeners();
 		rendererEvents.removeAllListeners();
 		await browser.close();
+		await rm(profile, { recursive: true, force: true });
 		restoreVersion();
 		restorePlatform();
 		for (const [key, descriptor] of globals) {
@@ -780,6 +822,8 @@ test("an unanswered typed task explains the timeout and cannot send the action",
 test("Stop cancels a typed task with an open approval immediately", () =>
 	replay("stop"));
 
+test("Tedix still in front offers the typed draft without resuming sharing", () =>
+	replay("noTarget"));
 test("obscured selected window stops before review", () => replay("obscured"));
 test("unresolved activation still requires the post-plan target check", () =>
 	replay("ambiguous"));

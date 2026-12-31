@@ -2,11 +2,16 @@ import { contextBridge, ipcRenderer } from "electron";
 import { desktopName } from "./channel";
 
 if (location.pathname.endsWith("/mac-launch.html")) {
-	window.addEventListener("DOMContentLoaded", () =>
-		document
-			.getElementById("launch")
-			?.addEventListener("click", () => ipcRenderer.send("mac-assist:launch")),
-	);
+	window.addEventListener("DOMContentLoaded", () => {
+		const launch = document.getElementById("launch")!;
+		launch.title = `Talk to your Mac with ${desktopName}`;
+		launch.setAttribute("aria-label", `Control Mac in ${desktopName}`);
+		launch.querySelector("small")!.textContent =
+			desktopName.split(" ")[1] ?? desktopName;
+		launch.addEventListener("click", () =>
+			ipcRenderer.send("mac-assist:launch"),
+		);
+	});
 } else
 	contextBridge.exposeInMainWorld("macVoice", {
 		desktopName,
@@ -18,6 +23,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:access", request),
 		screenRefused: () => ipcRenderer.invoke("mac-assist:screenRefused"),
 		screenSettings: () => ipcRenderer.invoke("mac-assist:screenSettings"),
+		resume: (text: string) => ipcRenderer.invoke("mac-assist:resume", text),
 		compact: (typed = false) => ipcRenderer.invoke("mac-assist:compact", typed),
 		focusPrompt: () => ipcRenderer.invoke("mac-assist:focus-prompt"),
 		height: (pixels: number) =>

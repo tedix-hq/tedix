@@ -80,6 +80,7 @@ declare const macVoice: {
 	notice: (cb: (text: string) => void) => void;
 	listen: (wav: Uint8Array) => Promise<string>;
 
+	resume: (text: string) => Promise<void>;
 	compact: (typed: boolean) => Promise<boolean | "wrongWindow">;
 	focusPrompt: () => Promise<void>;
 	height: (pixels: number) => void;
@@ -124,7 +125,9 @@ declare const macVoice: {
 	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
+		hasShortcut: boolean;
 		task?: string;
+		retryText?: string;
 		cloud: boolean;
 		needsSignIn: boolean;
 		models: string[];
@@ -148,6 +151,7 @@ declare const macVoice: {
 		hidden?: [string, string][];
 		/** Empty with a single display. The main one has no id. */
 		displays?: { id?: number; name: string; chosen: boolean }[];
+		pickWindow?: boolean;
 		app?: string;
 	}>;
 	connect: (
@@ -204,6 +208,9 @@ if (german) {
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
 }
 const label = document.getElementById("label")!;
+const build = document.getElementById("build")!;
+build.textContent = macVoice.desktopName.replace(/^Tedix /, "");
+build.title = macVoice.desktopName;
 const caption = document.getElementById("caption")!;
 const openJob = document.querySelector<HTMLButtonElement>("#open-job")!;
 let shownJob: string | undefined;
@@ -536,7 +543,7 @@ save.onclick = async () => {
 				acrossApps: routine.value === "display",
 				speak: aloud.checked,
 				sound: sound.checked,
-				display: sharedDisplay(),
+				display: sharedWindow() ? "window" : sharedDisplay(),
 				hide: [...hide.keys()],
 			}))
 		) {
@@ -597,7 +604,7 @@ hidePicker.onchange = () => {
 };
 async function listHideable() {
 	const found = await macVoice.hideable().catch(() => []);
-	hidePicker.length = 1;
+	for (const option of [...hidePicker.options].slice(1)) option.remove();
 	for (const [key, name] of found) hidePicker.add(new Option(name, key));
 	showHidden();
 }
@@ -633,7 +640,11 @@ async function screenRefusal(place: HTMLElement) {
 	);
 }
 background.onchange = () => void access(false);
-capture.onchange = async () => {
+capture.onchange = () => {
+	if (capture.value === "refresh") capture.value = "pick";
+	void chooseCapture();
+};
+async function chooseCapture() {
 	background.checked = false;
 	screenSettings.hidden = true;
 	updateBackground();
@@ -647,13 +658,19 @@ capture.onchange = async () => {
 		const options = await macVoice.windows();
 		for (const option of [...capture.options])
 			if (option.value && !option.value.startsWith(DISPLAY)) option.remove();
-		for (const [id, title] of options) capture.add(new Option(title, id));
+		const prompt = new Option(
+			wording("Choose a window…", "Fenster auswählen…"),
+			"pick",
+		);
+		prompt.disabled = true;
+		capture.add(prompt);
 		capture.add(
 			new Option(
 				wording("Refresh window list…", "Fensterliste aktualisieren…"),
-				"pick",
+				"refresh",
 			),
 		);
+		for (const [id, title] of options) capture.add(new Option(title, id));
 		capture.value = "pick";
 		hint.textContent = options.length
 			? wording("Choose a window to share.", "Wähle ein Fenster zum Teilen.")
@@ -669,7 +686,7 @@ capture.onchange = async () => {
 	} finally {
 		capture.disabled = false;
 	}
-};
+}
 let activeFrames: ReturnType<typeof screenFrames> | undefined;
 let stopScreenWait: (() => void) | undefined;
 macVoice.takeover((v) => {
@@ -1073,10 +1090,26 @@ function runTask(
 }
 /** The shared picture as the model gets it. */
 /** Makes the panel small, and waits until the picture shows what was behind. */
-async function makeRoom(onWrongWindow?: () => void) {
+async function makeRoom(onWrongWindow?: () => void, draft?: string) {
 	const ready = await macVoice.compact(!!onWrongWindow);
+	if (ready === "wrongWindow") onWrongWindow?.();
+	if (ready !== true && draft && !agent && !stopped) {
+		const resume = document.getElementById("resume")!;
+		resume.hidden = false;
+		resume.onclick = () => void macVoice.resume(draft).catch(() => {});
+		throw Error(
+			ready === "wrongWindow"
+				? wording(
+						"Bring the shared window to the front, then review your request and select the window again.",
+						"Hole das geteilte Fenster nach vorne. Prüfe deine Anfrage und wähle das Fenster erneut aus.",
+					)
+				: wording(
+						"Bring the app you want to the front, then review your request and press Run text.",
+						"Hole die gewünschte App nach vorne. Prüfe deine Anfrage und klicke auf Ausführen.",
+					),
+		);
+	}
 	if (ready === "wrongWindow") {
-		onWrongWindow?.();
 		throw Error("Bring the shared window to the front before continuing.");
 	}
 	if (!ready)
@@ -1830,7 +1863,7 @@ async function share(task?: string) {
 					void macVoice
 						.timing(typedTiming.report("wrongWindow"))
 						.catch(() => {});
-			});
+			}, task);
 			screenReady?.();
 			const outcome = await drive(
 				task,
@@ -2304,6 +2337,16 @@ window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	if (options.hasShortcut) {
+		document.getElementById("stop")!.title = "Stop sharing (⌥⇧Space)";
+	} else {
+		const note = document.getElementById("shortcutNote")!;
+		note.textContent = wording(
+			`⌥⇧Space is unavailable in ${macVoice.desktopName}. Use the square here to stop.`,
+			`⌥⇧Leertaste ist in ${macVoice.desktopName} nicht verfügbar. Klicke zum Stoppen auf das Quadrat.`,
+		);
+		note.hidden = false;
+	}
 	if (options.needsSignIn) {
 		statusMessage.hidden =
 			start.hidden =
@@ -2365,6 +2408,7 @@ void macVoice.options().then((options) => {
 			model.add(new Option("Offline · " + options.model, options.model));
 		model.value = options.model;
 	}
+	if (options.retryText) prompt.value = options.retryText;
 	if (options.task) {
 		agent = true;
 		tour.hidden = true;
@@ -2381,6 +2425,11 @@ void macVoice.options().then((options) => {
 		document.getElementById("info")!.textContent =
 			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";
 		run.textContent = "Run request";
+	}
+	if (options.pickWindow) {
+		capture.value = "pick";
+		configure();
+		return chooseCapture();
 	}
 	if (options.model && !options.models.includes(options.model)) {
 		configure();

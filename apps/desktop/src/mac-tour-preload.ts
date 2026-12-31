@@ -48,6 +48,8 @@ window.addEventListener("DOMContentLoaded", () => {
 			document
 				.querySelectorAll("output")
 				.forEach((field) => (field.value = ""));
+			document.getElementById("demoTitle")!.textContent =
+				"Try “Fill out the expense form”";
 			document.getElementById("demo")!.textContent =
 				"This example runs here without sharing your screen or using your microphone.";
 		}
@@ -72,10 +74,15 @@ window.addEventListener("DOMContentLoaded", () => {
 				screen: boolean;
 				device: boolean;
 				name: string;
+				hasShortcut: boolean;
 			},
 		) => {
 			if (index !== 1) return;
 			document.getElementById("name")!.textContent = state.name;
+			document.querySelector("#launch p")!.textContent = state.hasShortcut
+				? `In ${state.name}, choose Control Mac. From any app, press ⌥ ⇧ Space.`
+				: `Choose Control Mac in ${state.name}. ⌥ ⇧ Space is unavailable in this copy.`;
+			document.getElementById("stopShortcut")!.hidden = !state.hasShortcut;
 			document.getElementById("access")!.textContent = state.device
 				? "Device Control and Data Access"
 				: "Accessibility";
@@ -142,6 +149,8 @@ window.addEventListener("DOMContentLoaded", () => {
 			outputs[i]!.value = values[i]!;
 			if (++i === values.length) {
 				clearInterval(timer);
+				document.getElementById("demoTitle")!.textContent =
+					"The form is filled in";
 				document.getElementById("demo")!.textContent =
 					"Example complete. Check the details before submitting a real expense.";
 				next.hidden = false;

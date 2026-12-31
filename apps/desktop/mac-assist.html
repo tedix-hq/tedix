@@ -41,6 +41,17 @@
 				justify-content: center;
 				-webkit-app-region: drag;
 			}
+			#build {
+				flex: none;
+				color: var(--subtle);
+				font-size: 11px;
+				font-weight: 550;
+				padding-inline: 4px;
+			}
+			#shortcutNote {
+				font-size: 13px;
+				color: var(--subtle);
+			}
 			#label {
 				flex: 1;
 				overflow: hidden;
@@ -591,6 +602,7 @@
 				><i></i><i></i><i></i><i></i><i></i
 			></span>
 			<span id="label" role="status">Control Mac</span>
+			<small id="build"></small>
 			<span id="sound-on" hidden
 				><svg
 					aria-hidden="true"
@@ -645,11 +657,7 @@
 				</svg>
 			</button>
 			<button id="customize" data-de="Einstellungen" disabled>Settings</button>
-			<button
-				id="stop"
-				title="Stop sharing (⌥⇧Space)"
-				aria-label="Stop sharing"
-			></button>
+			<button id="stop" title="Stop sharing" aria-label="Stop sharing"></button>
 		</header>
 		<div id="watch" hidden>
 			<span role="status" dir="auto"></span>
@@ -661,6 +669,7 @@
 		<section id="setup">
 			<div id="home">
 				<h1 id="agent-title" hidden>Agent request</h1>
+				<p id="shortcutNote" hidden></p>
 				<p id="info"></p>
 				<button id="start" disabled>Start voice</button>
 				<textarea
@@ -848,6 +857,9 @@
 				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
 			></label>
 			<p id="status" role="status">Checking Mac permissions…</p>
+			<button id="resume" data-de="Anfrage prüfen" hidden>
+				Review request
+			</button>
 			<button id="screen-settings" data-de="Systemeinstellungen öffnen" hidden>
 				Open System Settings
 			</button>
