@@ -245,6 +245,31 @@ describe("modelCatalog.list — authz", () => {
 		});
 	});
 
+	it("offers Workers AI models when a local copy has Workers AI", async () => {
+		await seedEntitledOrganization(ORG);
+		await query("UPDATE policy_packs SET definition=$1", [
+			JSON.stringify({
+				modelCatalog: modelCatalogConfig([
+					modelCatalogEntry("workers-ai/@cf/example/chat"),
+				]),
+			}),
+		]);
+		const env = {
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+			AI: {},
+		} as unknown as CloudflareEnv;
+		await expect(client(ORG, { env }).list({})).resolves.toMatchObject({
+			models: [
+				{
+					ref: "workers-ai/@cf/example/chat",
+					allowed: true,
+					selectable: true,
+				},
+			],
+		});
+	});
+
 	it("offers this computer's models that can use tools", async () => {
 		await seedEntitledOrganization(ORG);
 		const ids = ["does-tasks", "chat-only"];

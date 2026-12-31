@@ -8,7 +8,11 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { ModelField } from "@/components/model-field";
 import { Text } from "@/components/kumo/text";
 import type { CreateTediForm } from "@/components/create-tedi-form";
-import { isDesktopTry } from "@/lib/local-inference";
+import {
+	isDesktopTry,
+	isLocalAiUnavailable,
+	LOCAL_AI_UNAVAILABLE,
+} from "@/lib/local-inference";
 import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 
@@ -86,7 +90,9 @@ export function CreateTediModelField({
 					No models are available.{" "}
 					{isDesktopTry()
 						? "Choose a model that can do tasks in Options at the top of the Tedix window."
-						: "Ask an organization admin to enable a model."}
+						: isLocalAiUnavailable()
+							? LOCAL_AI_UNAVAILABLE
+							: "Ask an organization admin to enable a model."}
 				</Text>
 			) : null}
 		</div>

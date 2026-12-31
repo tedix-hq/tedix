@@ -62,7 +62,9 @@ const list = os.list
 			context.env.ENVIRONMENT === "development" &&
 			isLocalDemoProject(context.env.DESCOPE_PROJECT_ID);
 		const local = localStack ? localModelConfig(context.env) : null;
-		if (localStack && !local) {
+		// A local copy runs models on this computer or on Workers AI. It binds
+		// Workers AI only when that was chosen.
+		if (localStack && !local && !context.env.AI) {
 			return {
 				catalogVersion: 0,
 				models: [],
