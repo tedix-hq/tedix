@@ -5,6 +5,7 @@ import type { DbQueryClient } from "../query-client";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { tedis } from "../schema-pg/tables/tedis";
 import type { MemberRole, MemberStatus } from "../schema/organization-members";
+import { buildMemberDepartureEffects } from "./member-departure";
 import { announceOsWorkspaceChange } from "./os-workspace-events";
 
 type RemovalScope = {
@@ -181,7 +182,7 @@ export async function commitMemberRemoval(
 	} = scope;
 	const now = new Date().toISOString();
 	const person = pgTextArray(scope.userIds);
-	const [, [result]] = await db.batch([
+	const [, [result], notices] = await db.batch([
 		// Use the same organization lock as self-departure and owner demotion.
 		db.run(
 			sql`SELECT id FROM ${organizations} WHERE id = ${organizationId} FOR NO KEY UPDATE`,
@@ -263,10 +264,20 @@ export async function commitMemberRemoval(
 				ARRAY(SELECT id FROM moved_workspaces) AS workspace_ids,
 				EXISTS (SELECT 1 FROM moved_tasks) AS moved_tasks
 		`),
+		// Apply departure safeguards only to records still tied to this person.
+		...(userId && status !== "invited"
+			? buildMemberDepartureEffects(db, {
+					organizationId,
+					memberId,
+					userId,
+					now,
+				})
+			: ([] as const)),
 	]);
 	if (!result?.removed) return false;
 	for (const workspaceId of result.workspace_ids)
 		await announceOsWorkspaceChange(db, workspaceId, "access");
-	if (result.moved_tasks) announceCommittedSupervisorChange(organizationId);
+	if (result.moved_tasks || notices?.length)
+		announceCommittedSupervisorChange(organizationId);
 	return true;
 }

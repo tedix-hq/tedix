@@ -98,6 +98,10 @@ function documentWithFile(workspaceId: string, resourceId: string) {
 async function fixture(verifiedEmail?: string) {
 	const { db, engine } = await createWorkspaceTestCore(ORG);
 	await engine.query(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('share-author', $1, $2, 'author@example.test', 'member', 'active')",
+		[ORG, accountability.createdById],
+	);
+	await engine.query(
 		"UPDATE organizations SET name = 'Example', slug = 'example', descope_tenant_id = 'tenant-1' WHERE id = $1",
 		[ORG],
 	);

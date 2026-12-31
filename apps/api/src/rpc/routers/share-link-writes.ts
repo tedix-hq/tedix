@@ -7,6 +7,7 @@ import {
 	updateOsShareLinkSettings,
 } from "@tedix/db/queries/os-shares";
 import { countActiveOsShareSessions } from "@tedix/db/queries/os-share-guests";
+import { hasActiveHumanMembership } from "@tedix/db/queries/member-reads";
 import { linkWorkspaceId } from "../../lib/os-share-guest-access";
 import {
 	generateOsSharePublicId,
@@ -149,6 +150,15 @@ export const sharesSetDisabled = authorOs.shares.setDisabled.handler(
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"This link was deleted. Make a new link instead.",
+			);
+		if (
+			!input.disabled &&
+			current.createdByKind === "user" &&
+			!(await hasActiveHumanMembership(db, organizationId, current.createdById))
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The person who made this link is no longer a member. Make a replacement link to share this again.",
 			);
 		const disabledAt = input.disabled
 			? (current.disabledAt ?? new Date().toISOString())

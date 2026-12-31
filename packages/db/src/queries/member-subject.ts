@@ -6,7 +6,14 @@
  * people in with the user id itself, so a person without a Descope identity
  * has that id as their subject.
  */
-import { getColumns, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+	and,
+	eq,
+	getColumns,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
 import { pgTextArray } from "../core-store/pg-sql";
 import { organizationMembers } from "../schema-pg/tables/access";
 
@@ -59,6 +66,20 @@ export function isMember(
 	id: string | null | SQLWrapper,
 ): SQL<boolean> {
 	return sql<boolean>`(${userId} = ${id}::text OR ${isMemberSubject(userId, id)})`;
+}
+
+/** Correlated membership check for records that name an accountable person. */
+export function activeHumanMembership(
+	organizationId: string | SQLWrapper,
+	userId: string | SQLWrapper,
+): SQL<boolean> {
+	const match = and(
+		eq(organizationMembers.organizationId, organizationId),
+		eq(organizationMembers.status, "active"),
+		eq(organizationMembers.kind, "human"),
+		isMember(organizationMembers.userId, userId),
+	);
+	return sql<boolean>`exists (select 1 from ${organizationMembers} where ${match})`;
 }
 
 /** Adds `descopeUserId` to a relational membership read. */

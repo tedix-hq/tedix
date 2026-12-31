@@ -21,6 +21,8 @@ import type {
 	OrganizationMember,
 } from "../schema/organization-members";
 import { getMemberById } from "./member-reads";
+import { buildMemberDepartureEffects } from "./member-departure";
+import { noteWorkItemChange } from "../core-store/work-change";
 
 // ============================================================================
 // Write Operations
@@ -384,15 +386,24 @@ export async function leaveOrganizationMembership(
 	db: DbQueryClient,
 	input: { organizationId: string; memberId: string; userId: string },
 ) {
+	return endHumanMembership(db, input, "active");
+}
+
+async function endHumanMembership(
+	db: DbQueryClient,
+	input: { organizationId: string; memberId: string; userId: string },
+	status: NonNullable<OrganizationMember["status"]>,
+) {
 	const { organizationId, memberId, userId } = input;
-	const [, updated] = await db.batch([
+	const now = new Date().toISOString();
+	const [, updated, notices] = await db.batch([
 		lockOwnerChanges(db, organizationId),
 		db
 			.update(organizationMembers)
 			.set({
 				status: "left",
 				customPermissions: null,
-				updatedAt: new Date().toISOString(),
+				updatedAt: now,
 			})
 			.where(
 				and(
@@ -400,12 +411,14 @@ export async function leaveOrganizationMembership(
 					eq(organizationMembers.organizationId, organizationId),
 					eq(organizationMembers.userId, userId),
 					eq(organizationMembers.kind, "human"),
-					eq(organizationMembers.status, "active"),
+					eq(organizationMembers.status, status),
 					canReduceOwners(db, organizationId),
 				),
 			)
 			.returning({ id: organizationMembers.id }),
+		...buildMemberDepartureEffects(db, { ...input, now }),
 	]);
+	if (notices.length > 0) noteWorkItemChange(organizationId, null);
 	return updated.length > 0;
 }
 
@@ -433,12 +446,31 @@ export async function setMemberPermissions(
 }
 
 /**
- * Remove a member (hard delete)
- * Use deactivateMember for soft-delete
- *
- * @param db - Database client
- * @param id - Member ID
+ * Retain a departed person's membership history. Unclaimed invitations and
+ * machine seats have no human-owned work to pause.
  */
-export async function removeMember(db: DbClient, id: string): Promise<void> {
-	await db.delete(organizationMembers).where(eq(organizationMembers.id, id));
+export async function removeMember(db: DbClient, id: string): Promise<boolean> {
+	const member = await getMemberById(db, id);
+	if (!member || !member.status || member.status === "left") return false;
+	if (member.kind === "human" && member.userId && member.status !== "invited") {
+		return endHumanMembership(
+			db,
+			{
+				organizationId: member.organizationId,
+				memberId: member.id,
+				userId: member.userId,
+			},
+			member.status,
+		);
+	}
+	const deleted = await db
+		.delete(organizationMembers)
+		.where(
+			and(
+				eq(organizationMembers.id, id),
+				eq(organizationMembers.status, member.status),
+			),
+		)
+		.returning({ id: organizationMembers.id });
+	return deleted.length > 0;
 }

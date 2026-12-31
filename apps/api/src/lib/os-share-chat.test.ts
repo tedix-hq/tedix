@@ -16,6 +16,9 @@ async function shared() {
 	await engine.exec(
 		"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-1', 'Example', 'example', 'tenant-1');",
 	);
+	await engine.exec(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('member-1','org-1','user-1','user@example.test','member','active')",
+	);
 	const token = generateOsShareToken();
 	await createOsShareLink(db, {
 		id: "00000000-0000-4000-8000-000000000001",

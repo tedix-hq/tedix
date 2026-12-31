@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
-import { memberWithSubject } from "./member-subject";
+import { activeHumanMembership, memberWithSubject } from "./member-subject";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
 import {
@@ -27,6 +27,15 @@ export interface OsShareResourceScopeParams {
 	resourceId: string;
 }
 
+export const shareCreatorIsActive = () =>
+	or(
+		sql`${osShareLinks.createdByKind} <> 'user'`,
+		activeHumanMembership(
+			osShareLinks.organizationId,
+			osShareLinks.createdById,
+		),
+	);
+
 export function buildActiveShareCountStatement(
 	db: DbQueryClient,
 	params: OsShareResourceScopeParams,
@@ -41,6 +50,7 @@ export function buildActiveShareCountStatement(
 				eq(osShareLinks.resourceId, params.resourceId),
 				isNull(osShareLinks.revokedAt),
 				isNull(osShareLinks.disabledAt),
+				shareCreatorIsActive(),
 				or(
 					isNull(osShareLinks.expiresAt),
 					gt(osShareLinks.expiresAt, new Date().toISOString()),
@@ -513,7 +523,7 @@ export async function getOsShareLinkByTokenHash(
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
-		.where(eq(osShareLinks.tokenHash, tokenHash))
+		.where(and(eq(osShareLinks.tokenHash, tokenHash), shareCreatorIsActive()))
 		.limit(1);
 	return row;
 }
@@ -530,7 +540,7 @@ export async function getOsShareLinkByPublicId(
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
-		.where(eq(osShareLinks.publicId, publicId))
+		.where(and(eq(osShareLinks.publicId, publicId), shareCreatorIsActive()))
 		.limit(1);
 	return row;
 }
@@ -543,7 +553,7 @@ export async function getOsShareLinkById(
 	const [row] = await db
 		.select()
 		.from(osShareLinks)
-		.where(eq(osShareLinks.id, shareLinkId))
+		.where(and(eq(osShareLinks.id, shareLinkId), shareCreatorIsActive()))
 		.limit(1);
 	return row;
 }
@@ -626,6 +636,7 @@ export async function createOsShareSession(
 						eq(osShareLinks.id, params.linkId),
 						isNull(osShareLinks.revokedAt),
 						isNull(osShareLinks.disabledAt),
+						shareCreatorIsActive(),
 						sql`(${osShareLinks.expiresAt} is null or ${osShareLinks.expiresAt} > ${params.now})`,
 						sql`${SHARE_ROLE_RANK[params.expectedEffectiveRole]} = ${effectiveShareRoleRankSql()}`,
 					),

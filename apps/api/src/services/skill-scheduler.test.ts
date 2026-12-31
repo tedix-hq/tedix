@@ -103,6 +103,29 @@ it("skips a paused tedi's slot and dispatches its next slot after resume", async
 	expect(await dispatch(6)).toMatchObject({ dispatched: 1 });
 });
 
+it("pauses a scheduled skill before dispatch when its tedi's member is gone", async () => {
+	const { db, engine, bindings, seedSchedule } = await schedulerFixture([
+		"tedi",
+	]);
+	await seedSchedule("skill", "tedi", "tedi", "2026-12-16T04:00:00.000Z");
+	await engine.exec(
+		"UPDATE tedis SET owner_user_id='former-member' WHERE id='tedi'",
+	);
+	const fetch = vi.fn();
+	const env = {
+		...bindings,
+		SKILL_RUNTIME: { fetch },
+	} as unknown as CloudflareEnv;
+	await withCoreStore(env, () =>
+		dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4)),
+	);
+	expect(fetch).not.toHaveBeenCalled();
+	expect(await getSkillSchedule(db, "skill", "org-1")).toMatchObject({
+		enabled: false,
+		lastError: expect.stringContaining("no longer a member"),
+	});
+});
+
 it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
 	const { db, bindings, seedSchedule } = await schedulerFixture([
 		"current-owner",

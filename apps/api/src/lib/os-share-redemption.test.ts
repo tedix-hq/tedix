@@ -535,6 +535,7 @@ describe("signed-in access to an invited file link", () => {
 		await seedShare(db, {
 			access: "invited",
 			standalone: true,
+			createdById: LOCAL_DEMO_USER_ID,
 		});
 		const env = {
 			CORE_STORE: "postgres",

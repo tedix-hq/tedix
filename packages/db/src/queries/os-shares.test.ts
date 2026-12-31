@@ -16,6 +16,9 @@ async function fixture() {
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org 1','org-1'),('org-2','Org 2','org-2')",
 	);
+	await engine.exec(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('member-1','org-1','user-1','user@example.test','member','active')",
+	);
 	return { db };
 }
 

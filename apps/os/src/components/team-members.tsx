@@ -616,7 +616,7 @@ function TeamMembersPanelBody({
 				description={
 					withdrawingInvitation
 						? `The invitation for ${memberToRemove.email} will no longer work.`
-						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Nothing they own is deleted.`
+						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Share links and tedi schedules still tied to them will stop. An admin will see how to follow up on anything left behind in Needs you. Their work and files stay saved.`
 				}
 				confirmLabel={
 					withdrawingInvitation

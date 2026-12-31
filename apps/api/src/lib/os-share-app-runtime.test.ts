@@ -143,11 +143,14 @@ async function seedSheet(
 }
 
 async function fixture() {
-	const { db, url } = await createWorkspaceTestCore();
+	const { db, engine, url } = await createWorkspaceTestCore();
 	const { tenant: outputDb } = workspaceOutputFixture(db);
 	await db
 		.insert(organizations)
 		.values({ id: "org-1", name: "Fictional Org", slug: "fictional" });
+	await engine.exec(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('owner-member','org-1','user-1','owner@example.test','owner','active')",
+	);
 	await db.insert(osWorkspaces).values({
 		id: workspaceId,
 		organizationId: "org-1",
@@ -763,7 +766,10 @@ it("runs an organization link's app for a member and stops once they leave", asy
 	expect(await useOutput(env, session)).toMatchObject({
 		output: { id: outputId },
 	});
-	await db.update(organizationMembers).set({ status: "deactivated" });
+	await db
+		.update(organizationMembers)
+		.set({ status: "deactivated" })
+		.where(eq(organizationMembers.id, "member-1"));
 	await expect(useOutput(env, session)).rejects.toMatchObject(forbidden);
 	expect((await open("member-user")).status).toBe(404);
 });
@@ -773,14 +779,6 @@ describe("owner-approved guest skill reads", () => {
 
 	async function researchFixture() {
 		const f = await fixture();
-		await f.db.insert(organizationMembers).values({
-			id: "owner-member",
-			organizationId: "org-1",
-			userId: "user-1",
-			email: "owner@example.test",
-			role: "owner",
-			status: "active",
-		});
 		await f.db.run(sql.raw(signInIdentities({ "user-1": "provider-owner" })));
 		await setGrants(f.db, [researchGrant]);
 		await f.db.insert(osWorkspaceResources).values({

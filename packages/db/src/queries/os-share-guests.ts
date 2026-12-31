@@ -23,7 +23,7 @@ import {
 	consumeOsShareEmailCode as consumeEmailCode,
 	reserveOsShareEmailCode as reserveEmailCode,
 } from "./os-share-email-codes";
-import type { OsShareLinkScopeParams } from "./os-shares";
+import { shareCreatorIsActive, type OsShareLinkScopeParams } from "./os-shares";
 
 /** Resolve a live session and advance its last-seen timestamp. */
 export async function touchOsShareSession(
@@ -164,6 +164,7 @@ export function listOsShareFileRoles(
 				eq(osShareLinks.resourceId, params.outputId),
 				eq(osShareLinks.access, "invited"),
 				isNull(osShareLinks.revokedAt),
+				shareCreatorIsActive(),
 				isNotNull(osShareLinkInvitees.role),
 				sql`(${osShareLinkInvitees.userId} = ${params.userId} or ${osShareLinkInvitees.email} = ${params.email.trim().toLowerCase()})`,
 			),

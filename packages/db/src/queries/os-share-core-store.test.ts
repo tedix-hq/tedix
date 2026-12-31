@@ -67,6 +67,9 @@ describe("share and approval core store", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await fixture.engine.exec(seedOrganizations);
+		await fixture.engine.exec(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('share-owner','org','owner','owner@example.test','owner','active')",
+		);
 
 		await db.insert(osWorkspaces).values({
 			id: workspace.workspaceId,

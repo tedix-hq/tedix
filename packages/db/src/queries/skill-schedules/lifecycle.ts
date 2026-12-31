@@ -12,6 +12,9 @@ import { skillSchedules } from "../../schema-pg/tables/skills";
 import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 import { toJsonRecord } from "../../utils/json";
 
+export const DEPARTED_TEDI_SCHEDULE_REASON =
+	"The tedi's owner is no longer a member. Give the tedi to an active member or invite its owner back, then turn the schedule on.";
+
 /** Persist the pause in the manifest so restoring a skill cannot resume it. */
 export function disableSkillScheduleInContent(content: string): string {
 	const match = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/.exec(content);
@@ -134,10 +137,15 @@ export async function pauseSkillSchedule(
 	db: DbClient,
 	skillId: string,
 	organizationId: string,
+	reason?: string,
 ): Promise<void> {
 	await db
 		.update(skillSchedules)
-		.set({ enabled: false, updatedAt: new Date().toISOString() })
+		.set({
+			enabled: false,
+			lastError: reason,
+			updatedAt: new Date().toISOString(),
+		})
 		.where(
 			and(
 				eq(skillSchedules.skillId, skillId),

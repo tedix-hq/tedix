@@ -43,6 +43,9 @@ beforeAll(async () => {
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','org-example'),('org-other','Other','org-other')",
 	);
+	await engine.exec(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('share-owner','org-example','owner','owner@example.test','owner','active')",
+	);
 }, 30_000);
 afterAll(async () => {
 	await close?.();

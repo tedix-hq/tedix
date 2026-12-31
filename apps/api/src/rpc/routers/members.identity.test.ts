@@ -13,6 +13,7 @@ import {
 import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
 import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
+import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { createRouterClient } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -273,6 +274,8 @@ describe("member removal handover", () => {
 			executorId: "juniper",
 			accountableOwnerType: "user",
 			accountableOwnerId: "juniper",
+			stewardType: "user",
+			stewardId: "juniper",
 			admissionSpecRevision: "fixture",
 			metadata: { repeats: { frequency: "daily" }, repeatsSetBy: "juniper" },
 			createdAt: time,
@@ -365,6 +368,22 @@ describe("member removal handover", () => {
 			executorId: "river",
 			metadata: { repeats: { frequency: "daily" }, repeatsSetBy: "river" },
 		});
+		const inbox = await listWorkInteractionInbox(db, {
+			orgId: org,
+			targetType: "user",
+			targetId: "river",
+			states: ["open"],
+			observedAt: new Date().toISOString(),
+		});
+		expect(inbox.data).toEqual([
+			expect.objectContaining({
+				request: expect.objectContaining({
+					prompt: expect.stringContaining(
+						`[Open task 1](/work/items/${taskId})`,
+					),
+				}),
+			}),
+		]);
 		expect(
 			await db
 				.select({ id: osWorkspaceResources.id })

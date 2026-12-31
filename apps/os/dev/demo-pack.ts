@@ -691,11 +691,11 @@ export function applyDemoPack(
 	const deckCard = (row: Request) => ({
 		presentation: metadataOf(row).cardPresentation,
 		id: row.request.id,
-		kind: "decision",
+		kind: row.request.kind === "coordination" ? "question" : "decision",
 		label: row.request.subject,
 		project: row.request.projectId,
-		urgency: "later",
-		decision: metadataOf(row).decisionDeck,
+		urgency: row.request.kind === "coordination" ? "now" : "later",
+		decision: metadataOf(row).decisionDeck ?? null,
 		source: "sample-data",
 		requestedAt: row.request.requestedAt,
 		dueAt: null,
@@ -1096,6 +1096,32 @@ export function applyDemoPack(
 			demoOwnership.delete(member.id);
 		}
 		members.splice(index, 1);
+		if (member.status === "active" && counts) {
+			const sample = requests[0]!;
+			requests.unshift({
+				...sample,
+				effectiveState: "open",
+				canRespond: true,
+				responseCount: 0,
+				askedBy: "Tedix",
+				rank: cardsData.length + 1,
+				request: {
+					...sample.request,
+					id: member.id,
+					projectId: null,
+					kind: "coordination",
+					subject: `Review what ${member.name ?? member.email} left behind`,
+					prompt:
+						"This person is no longer a member. Their work and files are still saved.\n\nAn open task still lists them as steward. Check [Planned Work](/work?tab=planned) to review the assignment.",
+					creatorType: "system",
+					creatorId: "tedix",
+					requestedAt: stamp(),
+					state: "open",
+					resolvedAt: null,
+					metadata: { schema: "tedix.member-departure.v1", sampleData: true },
+				},
+			});
+		}
 		return {
 			success: true,
 			message: `Member ${member.email} removed from organization`,

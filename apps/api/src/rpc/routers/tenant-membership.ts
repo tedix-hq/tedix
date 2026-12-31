@@ -151,7 +151,7 @@ export const removeTenantMembershipContract = authedTenantMembershipOs.remove
 			);
 		}
 
-		// D1 projection cleanup — delete the organization_members row, if any.
+		// End the local membership too, pausing any work left behind.
 		let removedD1Row = false;
 		const org = await getOrganizationByDescopeId(
 			context.db,
@@ -160,8 +160,7 @@ export const removeTenantMembershipContract = authedTenantMembershipOs.remove
 		if (org) {
 			const member = await getMemberByUserId(context.db, org.id, user.userId);
 			if (member) {
-				await removeMember(context.db, member.id);
-				removedD1Row = true;
+				removedD1Row = await removeMember(context.db, member.id);
 			}
 		}
 

@@ -4,6 +4,7 @@ import {
 	osShareEmailCodes,
 	osShareLinks,
 } from "../schema-pg/tables/workspaces";
+import { shareCreatorIsActive } from "./os-shares";
 
 export async function reserveOsShareEmailCode(
 	db: DbQueryClient,
@@ -32,6 +33,7 @@ export async function reserveOsShareEmailCode(
 						eq(osShareLinks.access, "invited"),
 						isNull(osShareLinks.revokedAt),
 						isNull(osShareLinks.disabledAt),
+						shareCreatorIsActive(),
 						sql`(${osShareLinks.expiresAt} is null or ${osShareLinks.expiresAt} > ${code.createdAt})`,
 						sql`(select count(*) from ${osShareEmailCodes} where share_link_id = ${code.shareLinkId} and email = ${code.email} and created_at > ${windowStart}) < 3`,
 						sql`(select count(*) from ${osShareEmailCodes} where ip_hash = ${code.ipHash} and created_at > ${windowStart}) < 20`,

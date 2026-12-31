@@ -1,4 +1,7 @@
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { skillEntries, skillSchedules } from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
@@ -8,8 +11,21 @@ import { getMemberById } from "./member-reads";
 import {
 	countActiveOrganizationOwners,
 	leaveOrganizationMembership,
+	removeMember,
 	updateMemberRole,
 } from "./organization-members";
+import {
+	createOsShareLink,
+	createOsShareSession,
+	getOsShareLinkByTokenHash,
+	getScopedOsShareLink,
+} from "./os-shares";
+import { getLiveOsShareSession } from "./os-share-guests";
+import {
+	createOsWorkspaceShareLink,
+	getActiveOsWorkspaceShareLinkByKeyHash,
+} from "./os-collaborators/share-links";
+import { listWorkInteractionInbox } from "./work-items/interaction-inbox";
 
 const ORG = "org-roles";
 
@@ -111,6 +127,132 @@ describe("updateMemberRole", () => {
 });
 
 describe("leaving an organization", () => {
+	it("keeps what a removed member left, stops access and schedules, and asks an active owner to review the open task", async () => {
+		const db = await setup();
+		const userId = "member";
+		const now = new Date().toISOString();
+		await db.insert(organizationMembers).values(
+			[ORG, "other-org"].map((organizationId) => ({
+				id: `${organizationId}-member`,
+				organizationId,
+				userId,
+				email: "member@example.test",
+				role: "member" as const,
+				status: "active" as const,
+			})),
+		);
+		for (const organizationId of [ORG, "other-org"]) {
+			await createOsShareLink(db, {
+				id: `${organizationId}-link`,
+				organizationId,
+				resourceType: "output",
+				resourceId: "file",
+				tokenHash: `token-${organizationId}`,
+				createdByKind: "user",
+				createdById: userId,
+				createdAt: now,
+			});
+		}
+		const shareLinkId = `${ORG}-link`;
+		expect(
+			await createOsShareSession(db, {
+				id: "guest",
+				linkId: shareLinkId,
+				sessionTokenHash: "session-token",
+				createdAt: now,
+				lastSeenAt: now,
+				expiresAt: new Date(Date.now() + 60_000).toISOString(),
+				now,
+				expectedEffectiveRole: "viewer",
+			}),
+		).toBeDefined();
+		const space = { workspaceId: "workspace", keyHash: "key" };
+		await createOsWorkspaceShareLink(db, {
+			...space,
+			id: "workspace-link",
+			organizationId: ORG,
+			creatorUserId: userId,
+			role: "use",
+			label: null,
+			now,
+		});
+		await db.insert(tedis).values({
+			id: "tedi",
+			name: "Tedi",
+			slug: "tedi",
+			organizationId: ORG,
+			runtimeProfileId: "fixture-runtime",
+			ownerUserId: userId,
+		});
+		await db.insert(skillEntries).values({
+			id: "skill",
+			organizationId: ORG,
+			tediId: "tedi",
+			title: "Scheduled skill",
+			content: "",
+		});
+		await db.insert(skillSchedules).values({
+			id: "schedule",
+			organizationId: ORG,
+			skillId: "skill",
+			tediId: "tedi",
+			cron: "0 * * * *",
+			params: {},
+			nextFireAt: now,
+		});
+		await db.insert(workItems).values({
+			id: "open-task",
+			orgId: ORG,
+			title: "Open task",
+			disposition: "accepted",
+			accountableOwnerType: "user",
+			accountableOwnerId: userId,
+			admissionSpecRevision: "test",
+			createdAt: now,
+			updatedAt: now,
+		});
+
+		expect(await removeMember(db, `${ORG}-member`)).toBe(true);
+		expect(await removeMember(db, `${ORG}-member`)).toBe(false);
+		expect(await getLiveOsShareSession(db, "guest", now)).toBeUndefined();
+		expect(await getOsShareLinkByTokenHash(db, `token-${ORG}`)).toBeUndefined();
+		expect(
+			await getOsShareLinkByTokenHash(db, "token-other-org"),
+		).toBeDefined();
+		expect(
+			await getScopedOsShareLink(db, { organizationId: ORG, shareLinkId }),
+		).toMatchObject({ disabledAt: expect.any(String), revokedAt: null });
+		expect(
+			await getActiveOsWorkspaceShareLinkByKeyHash(db, space),
+		).toBeUndefined();
+		expect(await db.select().from(skillSchedules)).toMatchObject([
+			{
+				enabled: false,
+				lastError: expect.stringContaining("no longer a member"),
+			},
+		]);
+		expect(await db.select().from(workItems)).toMatchObject([
+			{ id: "open-task", disposition: "accepted", accountableOwnerId: userId },
+		]);
+		const inbox = (targetId: string) =>
+			listWorkInteractionInbox(db, {
+				orgId: ORG,
+				targetType: "user",
+				targetId,
+				states: ["open"],
+				observedAt: new Date().toISOString(),
+			});
+		const { data: notices } = await inbox("first");
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.request).toMatchObject({
+			subject: "Review what member@example.test left behind",
+			prompt: expect.stringContaining("[Open task 1](/work/items/open-task)"),
+		});
+		expect(notices[0]?.request.prompt).toContain("create a replacement link");
+		expect(notices[0]?.request.prompt).toContain("turn back on the schedules");
+		expect((await inbox(userId)).data).toHaveLength(0);
+	});
+
 	it.each(["leave", "demote"])(
 		"preserves an active owner when the other owner tries to %s concurrently",
 		async (otherAction) => {

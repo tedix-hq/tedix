@@ -46,6 +46,7 @@ const PERSON_ASK_KINDS = new Set(["question", "input", "handoff"]);
 const OWNER_NOTICES = new Set<unknown>([
 	"tedix.skill-stopped.v1",
 	"tedix.account-refused.v1",
+	"tedix.member-departure.v1",
 ]);
 
 /**

@@ -52,6 +52,9 @@ async function harness() {
 	await engine.exec(
 		"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-1', 'First Org', 'first', 'tenant-1'), ('org-2', 'Second Org', 'second', 'tenant-2');",
 	);
+	await engine.exec(
+		"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('share-author','org-1','user-1','author@example.test','admin','active')",
+	);
 	workspaceOutputFixture(db);
 	const env = {
 		ENVIRONMENT: "test",
@@ -236,16 +239,10 @@ describe("shares.create", () => {
 	])(
 		"previews the public sender and returns the same attribution signed out for %s",
 		async (name, expected) => {
-			await h.db.insert(organizationMembers).values({
-				id: "sender",
-				organizationId: "org-1",
-				userId: "user-1",
-				email: "maya@example.test",
-				name,
-				role: "member",
-				kind: "human",
-				status: "active",
-			});
+			await h.db
+				.update(organizationMembers)
+				.set({ name, email: "maya@example.test" })
+				.where(eq(organizationMembers.id, "share-author"));
 			expect((await h.org1.shares.list(input)).publicFileSenderName).toBe(
 				expected,
 			);
@@ -1198,15 +1195,10 @@ describe("shares.invitees", () => {
 		])
 			await rejects(suggest(refused, 2), "FORBIDDEN");
 		const maker = { organizationId: "org-1", userId: "user-1" };
-		await h.db.insert(organizationMembers).values({
-			id: "m-maker",
-			...maker,
-			email: "maker@example.test",
-			name: "Mira",
-			role: "member",
-			status: "active",
-			kind: "human",
-		});
+		await h.db
+			.update(organizationMembers)
+			.set({ name: "Mira", email: "maker@example.test", role: "member" })
+			.where(eq(organizationMembers.id, "share-author"));
 		const notices = () => listUnreadOutputCommentNotices(h.db, maker, 10);
 		const inbox = createRouterClient(workspaceUnreadRouter, {
 			interceptors: [workspaceTestRequest],

@@ -1,4 +1,5 @@
 import {
+	activeHumanMembership,
 	isAnyMemberSubject,
 	isMemberSubject,
 	memberSubject,
@@ -12,6 +13,17 @@ import type { DbQueryClient } from "../query-client";
 import { anyIds, pgTextArray } from "../core-store/pg-sql";
 import { and, eq, or, sql, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
+
+export async function hasActiveHumanMembership(
+	db: DbQueryClient,
+	organizationId: string,
+	userId: string,
+): Promise<boolean> {
+	const [row] = await db
+		.select({ active: activeHumanMembership(organizationId, userId) })
+		.from(sql`(select 1) as membership_check`);
+	return row?.active === true;
+}
 
 // ============================================================================
 // Read Operations

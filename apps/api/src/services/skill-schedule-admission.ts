@@ -4,6 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { readWorkspaceTedi } from "@tedix/db/queries/os-workspace-access/tedi";
+import { hasActiveHumanMembership } from "@tedix/db/queries/member-reads";
 import {
 	advanceSkillScheduleToSlot,
 	recordPausedSkillScheduleSlot,
@@ -11,7 +12,10 @@ import {
 	recordSkillScheduleRetry,
 	recordSkillScheduleSuppressed,
 } from "@tedix/db/queries/skill-schedules/dispatch";
-import { pauseSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
+import {
+	DEPARTED_TEDI_SCHEDULE_REASON,
+	pauseSkillSchedule,
+} from "@tedix/db/queries/skill-schedules/lifecycle";
 import { raiseSkillStoppedNotice } from "@tedix/db/queries/skill-stop-notice";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
@@ -121,6 +125,18 @@ export async function admitScheduledRun(
 			"Scheduled tedi no longer exists",
 			runsAt,
 		);
+	if (
+		owner.ownerUserId &&
+		!(await hasActiveHumanMembership(
+			db,
+			schedule.organizationId,
+			owner.ownerUserId,
+		))
+	) {
+		const error = DEPARTED_TEDI_SCHEDULE_REASON;
+		await pauseSkillSchedule(db, skill.id, schedule.organizationId, error);
+		return { status: "suppressed", error };
+	}
 	const nextFireAt = () =>
 		nextSkillScheduleFireAt(
 			schedule.cron,
