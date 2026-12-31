@@ -32,6 +32,10 @@ export function createSheetMenuPopover({
 			Date.now() < reopenGuard.until
 		)
 			return;
+		// A menu opened on a cell or heading closes when the grid scrolls away from
+		// it. A toolbar menu stays put, so a grid still coasting from a flick must
+		// not close it; only a new touch on the grid does.
+		const leave = anchor && !grid.contains(anchor) ? "touchstart" : "scroll";
 		const panel = document.createElement("div");
 		panel.className = "menu";
 		panel.setAttribute("role", role);
@@ -41,6 +45,7 @@ export function createSheetMenuPopover({
 			panel.remove();
 			document.removeEventListener("mousedown", outside, true);
 			window.removeEventListener("blur", close);
+			grid.removeEventListener(leave, close);
 			anchor?.setAttribute("aria-expanded", "false");
 			state.closeMenu = undefined;
 		};
@@ -88,6 +93,7 @@ export function createSheetMenuPopover({
 		anchor?.setAttribute("aria-expanded", "true");
 		document.addEventListener("mousedown", outside, true);
 		if (!form) window.addEventListener("blur", close);
+		grid.addEventListener(leave, close, { passive: true });
 		state.closeMenu = close;
 		panel.tabIndex = -1;
 		const firstButton = form

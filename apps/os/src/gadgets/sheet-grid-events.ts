@@ -8,7 +8,7 @@ import type { createSheetMenuPopover } from "./sheet-menu-popover";
 interface GridEventContext {
 	state: Pick<
 		SheetState,
-		"editing" | "picking" | "selection" | "closeMenu" | "draft" | "destroyed"
+		"editing" | "picking" | "selection" | "draft" | "destroyed"
 	>;
 	grid: HTMLElement;
 	table: HTMLTableElement;
@@ -201,7 +201,6 @@ export function bindSheetGridEvents({
 	grid.addEventListener(
 		"scroll",
 		() => {
-			state.closeMenu?.();
 			if (scrollQueued) return;
 			scrollQueued = true;
 			// One window update per frame, however many scroll events arrive.
