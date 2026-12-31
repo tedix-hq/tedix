@@ -10,9 +10,12 @@
  */
 
 import { readFileSync } from "node:fs";
+import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { sheetContent } from "./local-output-content";
 import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.json";
+import holidayHandoffManifest from "../src/runtime-apps/holiday-handoff/manifest.json";
+import { RpcError } from "./local-fixtures/core";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
 import documentsData from "./demo-pack/documents.json";
@@ -134,6 +137,7 @@ export const uid = (family: number, n: number): string =>
 	`${family.toString(16).padStart(8, "0")}-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
 export const demoWorkOutcomesId = uid(49, 42);
+export const demoHolidayHandoffId = uid(49, 43);
 export const demoRevenueSheetId = uid(64, 21);
 export const demoRevenueRevisionId = uid(65, 21);
 
@@ -209,7 +213,15 @@ export function demoDecisionEnvelope(
 /** The fixture module's mutable pieces; typed loosely because the pack replaces them wholesale. */
 export interface DemoFixtureContext {
 	state: Row;
-	handlers: Record<string, (input: never) => unknown>;
+	handlers: Record<
+		string,
+		(
+			input: never,
+			origin: string,
+			userId?: string,
+			samplePerson?: string,
+		) => unknown
+	>;
 	tedis: Row[];
 	skills: Row[];
 	knowledge: Row[];
@@ -555,6 +567,7 @@ export function applyDemoPack(
 		};
 	});
 	type Request = (typeof requests)[number];
+	const coverageRows = new Map<string, Request>();
 	const find = (id: string): Request => {
 		const row = requests.find((item) => item.request.id === id);
 		if (!row) throw new Error("Sample card not found");
@@ -604,6 +617,114 @@ export function applyDemoPack(
 		workItem: null,
 		responseCount: row.responseCount,
 	});
+	const isCoverage = (row: Request) => coverageRows.has(String(row.request.id));
+	const viewerId = (samplePerson?: string) => samplePerson ?? "dev-operator";
+	const canRead = (row: Request, samplePerson?: string) =>
+		isCoverage(row)
+			? [row.request.creatorId, row.request.requestedFromId].includes(
+					viewerId(samplePerson),
+				)
+			: !samplePerson;
+	const openRequest = (id: string, samplePerson?: string) => {
+		const row =
+			coverageRows.get(id) ?? requests.find((item) => item.request.id === id);
+		if (!row || !canRead(row, samplePerson))
+			throw new RpcError("NOT_FOUND", "Sample request not found");
+		return row;
+	};
+	h["workInteractions/create"] = (
+		value: {
+			kind: string;
+			projectId: string;
+			requestedFrom: { type: string; id: string };
+			subject: string;
+			prompt: string;
+			metadata: Row;
+		},
+		_origin,
+		_guest,
+		samplePerson,
+	) => {
+		const packet = CoverageHandoffSchema.safeParse(
+			value?.metadata?.coverageHandoff,
+		).data;
+		if (
+			!packet ||
+			value.kind !== "coordination" ||
+			value.requestedFrom?.type !== "user" ||
+			!ctx.projects.some(({ id }) => id === value.projectId)
+		)
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Choose a sample project and valid coverage links",
+			);
+		const creator = members.find(
+			({ userId }) => userId === viewerId(samplePerson),
+		);
+		const recipient = members.find(
+			({ userId }) => userId === value.requestedFrom.id,
+		);
+		if (
+			!creator ||
+			!recipient ||
+			creator === recipient ||
+			recipient.status !== "active"
+		)
+			throw new RpcError(
+				"FORBIDDEN",
+				"Choose a different active sample teammate",
+			);
+		const old = coverageRows.get(packet.id);
+		if (old) {
+			const oldPacket = CoverageHandoffSchema.parse(
+				metadataOf(old).coverageHandoff,
+			);
+			if (
+				old.request.creatorId !== creator.userId ||
+				old.request.requestedFromId !== recipient.userId ||
+				old.request.projectId !== value.projectId ||
+				old.request.subject !== value.subject ||
+				old.request.prompt !== value.prompt ||
+				JSON.stringify(oldPacket) !== JSON.stringify(packet)
+			)
+				throw new RpcError(
+					"CONFLICT",
+					"Sample handoff already exists with different details",
+				);
+			return old.request;
+		}
+		const row: Request = {
+			...requests[0]!,
+			request: {
+				id: packet.id,
+				orgId,
+				workItemId: null,
+				caseId: null,
+				projectId: value.projectId,
+				kind: "coordination",
+				subject: value.subject,
+				prompt: value.prompt,
+				requestedFromType: "user",
+				requestedFromId: recipient.userId,
+				creatorType: "user",
+				creatorId: creator.userId,
+				creatorSessionId: null,
+				state: "open",
+				requestedAt: stamp(),
+				dueAt: null,
+				expiresAt: null,
+				resolvedAt: null,
+				version: 1,
+				metadata: { coverageHandoff: packet },
+			},
+			effectiveState: "open",
+			canRespond: true,
+			responseCount: 0,
+			askedBy: String(creator.name),
+		};
+		coverageRows.set(packet.id, row);
+		return row.request;
+	};
 
 	h["workInteractions/snooze"] = (input: {
 		requestId: string;
@@ -624,14 +745,22 @@ export function applyDemoPack(
 		};
 		return row.request;
 	};
-	h["workInteractions/listInbox"] = (input: {
-		projectId?: string;
-		states?: string[];
-		decisionKind?: string;
-	}) => ({
-		data: requests
+	h["workInteractions/listInbox"] = (
+		input: {
+			projectId?: string;
+			states?: string[];
+			decisionKind?: string;
+		},
+		_origin,
+		_guest,
+		samplePerson,
+	) => ({
+		data: [...coverageRows.values(), ...requests]
 			.filter(
 				(row) =>
+					(isCoverage(row)
+						? row.request.requestedFromId === viewerId(samplePerson)
+						: !samplePerson) &&
 					visibleInInbox(row) &&
 					(!input?.projectId || row.request.projectId === input.projectId) &&
 					(!input?.states || input.states.includes(row.effectiveState)) &&
@@ -642,13 +771,36 @@ export function applyDemoPack(
 		hasMore: false,
 		observedAt: stamp(),
 	});
-	h["workInteractions/get"] = ({ requestId }: { requestId: string }) => {
-		const row = find(requestId);
+	h["workInteractions/listOutbox"] = (
+		input: { states?: string[] },
+		_origin,
+		_guest,
+		samplePerson,
+	) => ({
+		...empty(),
+		data: [...coverageRows.values()]
+			.filter(
+				(row) =>
+					row.request.creatorId === viewerId(samplePerson) &&
+					(!input?.states || input.states.includes(row.effectiveState)),
+			)
+			.map((row) => ({ ...view(row), canRespond: false })),
+	});
+	h["workInteractions/get"] = (
+		{ requestId }: { requestId: string },
+		_origin,
+		_guest,
+		samplePerson,
+	) => {
+		const row = openRequest(requestId, samplePerson);
 		const saved = responses.get(requestId) ?? response(row);
 		return {
 			request: row.request,
 			effectiveState: row.effectiveState,
-			canRespond: row.canRespond,
+			canRespond:
+				row.canRespond &&
+				(!isCoverage(row) ||
+					row.request.requestedFromId === viewerId(samplePerson)),
 			canCancel: false,
 			latestDraft: null,
 			responses: {
@@ -658,15 +810,31 @@ export function applyDemoPack(
 			},
 		};
 	};
-	h["workInteractions/respond"] = (input: {
-		requestId: string;
-		expectedRequestVersion?: number;
-		responseKind: string;
-		body: string;
-		resolvesRequest: boolean;
-		metadata?: Row;
-	}) => {
-		const row = find(input.requestId);
+	h["workInteractions/respond"] = (
+		input: {
+			requestId: string;
+			expectedRequestVersion?: number;
+			responseKind: string;
+			body: string;
+			resolvesRequest: boolean;
+			metadata?: Row;
+		},
+		_origin,
+		_guest,
+		samplePerson,
+	) => {
+		const row = openRequest(input.requestId, samplePerson);
+		if (
+			isCoverage(row) &&
+			(!row.canRespond ||
+				row.request.requestedFromId !== viewerId(samplePerson) ||
+				input.responseKind !== "coordination_update" ||
+				!input.resolvesRequest)
+		)
+			throw new RpcError(
+				"FORBIDDEN",
+				"Only the sample recipient can acknowledge this handoff",
+			);
 		if (
 			input.expectedRequestVersion !== undefined &&
 			input.expectedRequestVersion !== row.request.version
@@ -678,6 +846,7 @@ export function applyDemoPack(
 			body: input.body,
 			resolvesRequest: input.resolvesRequest,
 			respondedAt: stamp(),
+			respondedById: viewerId(samplePerson),
 			metadata: input.metadata ?? {},
 		});
 		responses.set(row.request.id as string, saved);
@@ -1304,14 +1473,14 @@ export function applyDemoPack(
 			message: `Member ${member.email} removed from organization`,
 		};
 	};
-	h["userProfile/getMine"] = () => ({
+	h["userProfile/getMine"] = (_input, _origin, _guest, samplePerson) => ({
 		welcomeCompleted: true,
 		revision: 1,
 		updatedAt: stamp(),
-		id: "dev-operator",
-		name: owner.name,
-		displayName: owner.name,
-		email: owner.email,
+		id: viewerId(samplePerson),
+		name: samplePerson ? members[1]!.name : owner.name,
+		displayName: samplePerson ? members[1]!.name : owner.name,
+		email: samplePerson ? members[1]!.email : owner.email,
 		avatarUrl: null,
 	});
 
@@ -1455,9 +1624,39 @@ export function applyDemoPack(
 		gadgetId: demoWorkOutcomesId,
 		manifest: workOutcomesManifest,
 	});
+	list(state, "gadgets").push({
+		...gadgetTemplate,
+		id: demoHolidayHandoffId,
+		name: "Holiday handoff",
+		description: holidayHandoffManifest.description,
+		workspaceId: workspaces[0]!.id,
+		currentRevisionId: uid(50, 43),
+	});
+	list(state, "gadgetRevisions").push({
+		...gadgetRevisionTemplate,
+		id: uid(50, 43),
+		gadgetId: demoHolidayHandoffId,
+		manifest: holidayHandoffManifest,
+	});
 	(state.gadgetCode as Record<string, unknown>) = {
 		...((state.gadgetCode as Record<string, unknown>) ?? {}),
 		[uid(50, 14)]: opportunityCardsApp,
+		[uid(50, 43)]: {
+			"client.js": readFileSync(
+				new URL(
+					"../src/runtime-apps/holiday-handoff/client.js",
+					import.meta.url,
+				),
+				"utf8",
+			),
+			"server.js": readFileSync(
+				new URL(
+					"../src/runtime-apps/holiday-handoff/server.js",
+					import.meta.url,
+				),
+				"utf8",
+			),
+		},
 		[uid(50, 42)]: {
 			"client.js": readFileSync(
 				new URL("../src/runtime-apps/work-outcomes/client.js", import.meta.url),

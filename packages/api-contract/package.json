@@ -552,6 +552,7 @@
 		"./schemas/cognitive-runtime-terminal": "./src/schemas/cognitive-runtime-terminal.ts",
 		"./schemas/turn-memory": "./src/schemas/turn-memory.ts",
 		"./schemas/common": "./src/schemas/common.ts",
+		"./schemas/coverage-handoff": "./src/schemas/coverage-handoff.ts",
 		"./schemas/config": "./src/schemas/config.ts",
 		"./schemas/connection-provider-templates": "./src/schemas/connection-provider-templates.ts",
 		"./schemas/connections": "./src/schemas/connections.ts",

@@ -8,6 +8,7 @@ import { createOsShareLink } from "@tedix/db/queries/os-shares";
 import { createKnowledgeEntry } from "@tedix/db/queries/cognitive/knowledge-entries";
 import { createMemoryEntity } from "@tedix/db/queries/memory-entities";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { createProject } from "@tedix/db/queries/projects/crud";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
@@ -1091,6 +1092,86 @@ describe("Work interaction canonical actor projections", () => {
 			resolvingResponse: response,
 			responses: { data: [] },
 		});
+	});
+
+	it("delivers a holiday handoff only to its teammate and keeps retries on the same receipt", async () => {
+		const { core, owner, target, other } = await fixture();
+		const projectId = crypto.randomUUID();
+		await createProject(core.db, {
+			id: projectId,
+			orgId: ORG_ID,
+			key: "COVERAGE",
+			name: "Coverage",
+			status: "active",
+			createdAt: new Date().toISOString(),
+		});
+		const packet = {
+			id: crypto.randomUUID(),
+			from: "2027-01-01",
+			through: "2027-01-05",
+			items: [
+				{
+					kind: "task",
+					title: "Recent task",
+					path: `/work/items/${WORK_ITEM_ID}`,
+					status: "ready",
+				},
+				{
+					kind: "draft",
+					title: "Draft reply",
+					path: "/work?tab=needs-you&type=decisions",
+					status: "needs_decision",
+				},
+			],
+		};
+		const input = {
+			projectId,
+			kind: "coordination" as const,
+			subject: "Holiday coverage",
+			prompt: "Here are the links for your coverage dates.",
+			requestedFrom: { type: "user" as const, id: "target-id" },
+			metadata: { coverageHandoff: packet },
+		};
+		await expect(
+			owner.create({
+				...input,
+				metadata: {
+					...input.metadata,
+					approvalOperation: "send",
+				},
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const [saved, retry] = await Promise.all([
+			owner.create(input),
+			owner.create(input),
+		]);
+		expect(saved.id).toBe(packet.id);
+		expect(retry.id).toBe(saved.id);
+		await expect(
+			owner.create({ ...input, subject: "Different coverage" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(await openIds(target)).toEqual([saved.id]);
+		expect(await openIds(owner)).toEqual([]);
+		expect(await openIds(other)).toEqual([]);
+		await expect(other.get({ requestId: saved.id })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(target.get({ requestId: saved.id })).resolves.toMatchObject({
+			canRespond: true,
+			request: { metadata: { coverageHandoff: packet } },
+		});
+		await expect(
+			target.respond({
+				requestId: saved.id,
+				expectedRequestVersion: saved.version,
+				responseKind: "coordination_update",
+				body: "Received.",
+				resolvesRequest: true,
+				metadata: { delivery: "none" },
+			}),
+		).resolves.toMatchObject({ request: { state: "resolved" } });
+		expect(await openIds(target)).toEqual([]);
+		expect((await owner.create(input)).state).toBe("resolved");
 	});
 
 	it("saves a plain coordination reply once and refuses a stale or reused one", async () => {

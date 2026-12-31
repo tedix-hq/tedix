@@ -9,6 +9,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import type { OsOutputContentPatch } from "@tedix/api-contract/schemas/os-output-patch";
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
+import type { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { output } from "zod";
 
 export interface AppRuntimeContext {
 	workspaceId: string;
@@ -122,6 +124,12 @@ export interface AppRuntimeHostDeps {
 	}) => Promise<unknown>;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
 	readReplyLink?: () => Promise<string | null>;
+	coverageHandoff?: {
+		options: () => Promise<unknown>;
+		send: (
+			input: output<typeof CreateWorkInteractionInputSchema>,
+		) => Promise<{ id: string }>;
+	};
 	operations?: OsGadgetManifest["operations"];
 	/** Something was written; `patchedOutputId` names a file saved by patch. */
 	onWrite?: (patchedOutputId?: string) => void;

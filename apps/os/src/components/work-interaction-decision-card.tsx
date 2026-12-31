@@ -119,6 +119,7 @@ export function WorkInteractionDecisionCard(
 			detail={detail}
 			readNotice={readNotice}
 			responsePending={respond.isPending}
+			responseError={respond.error}
 			onDecision={(feedback) => respond.mutateAsync(feedback)}
 			onAnswered={() => {
 				if (!optimistic) void refresh();

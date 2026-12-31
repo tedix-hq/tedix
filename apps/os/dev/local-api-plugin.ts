@@ -232,6 +232,9 @@ async function serveLocalApi(
 			typeof sampleShareToken === "string"
 				? sampleShareToken
 				: sampleShareToken?.[0],
+			req.headers["x-tedix-sample-person"] === "demo-alex"
+				? "demo-alex"
+				: undefined,
 		);
 		if (result) {
 			sendJson(res, result.status, result.body);

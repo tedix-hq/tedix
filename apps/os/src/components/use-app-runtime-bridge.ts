@@ -10,6 +10,12 @@ import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";
 import { readOutputPlace } from "@/lib/output-places";
+import { activeMemberOptions } from "@/components/work-form-pickers";
+import {
+	membersListQueryOptions,
+	operationalContextQueryOptions,
+} from "@/lib/query-options/admin";
+import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import {
 	outputDetailQueryOptions,
 	outputImageQueryOptions,
@@ -136,6 +142,47 @@ export function useAppRuntimeBridge({
 							: { ok: reply.ok, version: reply.version };
 					},
 					readOutputChanges,
+					coverageHandoff:
+						fileOnly || appRevisionId
+							? undefined
+							: {
+									options: async () => {
+										const [{ organization }, viewer, portfolio] =
+											await Promise.all([
+												queryClient.fetchQuery(
+													operationalContextQueryOptions(),
+												),
+												osApi.userProfile.getMine({}),
+												queryClient.fetchQuery(projectPortfolioQueryOptions()),
+											]);
+										const { data } = await queryClient.fetchQuery(
+											membersListQueryOptions({
+												organizationId: organization.id,
+												status: "active",
+												limit: 100,
+												offset: 0,
+											}),
+										);
+										return {
+											origin: window.location.origin,
+											teammates: activeMemberOptions(
+												data.filter(({ kind }) => !kind || kind === "human"),
+												viewer.id,
+											),
+											projects: portfolio.data.map(({ project }) => ({
+												value: project.id,
+												label: project.name,
+											})),
+										};
+									},
+									send: async (input) => {
+										const request = await osApi.workInteractions.create(input);
+										void queryClient.invalidateQueries({
+											queryKey: osQueryKeys.workInteractions(),
+										});
+										return request;
+									},
+								},
 					askAgent: (input) =>
 						askWorkspaceChat(workspaceId, { ...input, fromAppId: gadgetId }),
 					agentStatus: (turnId) => askedTurnStatus(gadgetId, turnId),

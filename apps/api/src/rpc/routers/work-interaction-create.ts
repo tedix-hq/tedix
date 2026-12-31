@@ -1,4 +1,5 @@
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
+import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -249,7 +250,10 @@ export const createProcedure = writeOs.create.handler(
 				});
 				if (existing) return requestOutput(existing);
 			}
-			const id = crypto.randomUUID();
+			const coverage = CoverageHandoffSchema.safeParse(
+				creationMetadata.coverageHandoff,
+			).data;
+			const id = coverage?.id ?? crypto.randomUUID();
 			const metadata = {
 				...creationMetadata,
 				...(toLeadAgent ? { leadQuestionOwner: input.requestedFrom.id } : {}),

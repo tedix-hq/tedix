@@ -8,6 +8,7 @@ import {
 	removeInteractionPaths,
 } from "./interaction-store";
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -460,6 +461,9 @@ export async function createWorkInteraction(
 			orgId: p.orgId,
 			interactionId: p.id,
 		});
+		const coverage = CoverageHandoffSchema.safeParse(
+			metadata.coverageHandoff,
+		).data;
 		if (
 			!existing ||
 			existing.creatorType !== p.creator.type ||
@@ -467,7 +471,19 @@ export async function createWorkInteraction(
 			existing.kind !== p.kind ||
 			existing.workItemId !== (p.workItemId ?? null) ||
 			existing.caseId !== (p.caseId ?? null) ||
-			existing.projectId !== (p.projectId ?? null)
+			existing.projectId !== (p.projectId ?? null) ||
+			(coverage !== undefined &&
+				(existing.targetType !== p.targetType ||
+					existing.targetId !== p.targetId ||
+					existing.creatorSessionId !== creatorSessionId ||
+					existing.creatorExternalSessionKey !==
+						(p.creator.externalSessionKey ?? null) ||
+					existing.subject !== p.subject ||
+					existing.prompt !== p.prompt ||
+					JSON.stringify(
+						CoverageHandoffSchema.safeParse(existing.metadata.coverageHandoff)
+							.data,
+					) !== JSON.stringify(coverage)))
 		)
 			throw new WorkControlError(
 				"CONFLICT",

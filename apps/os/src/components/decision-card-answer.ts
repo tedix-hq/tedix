@@ -33,6 +33,15 @@ export function decisionAnswerInput({
 	feedback: DecisionCardFeedback;
 	shownAt: number;
 }) {
+	if (request.kind === "coordination" && feedback.action === "received")
+		return {
+			requestId,
+			expectedRequestVersion: request.version,
+			responseKind: "coordination_update" as const,
+			body: feedback.body,
+			resolvesRequest: true,
+			metadata: { delivery: "none" },
+		};
 	const proposal = request.kind === "handoff";
 	const replyHandoff =
 		proposal && !WorkProposalMetadataSchema.safeParse(request.metadata).success;

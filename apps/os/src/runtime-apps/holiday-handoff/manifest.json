@@ -1,0 +1,48 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Send one teammate dated coverage links in their Work Inbox.",
+	"capabilities": ["work.coverageHandoff"],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"copy": {
+				"title": "Holiday handoff",
+				"intro": "Send one teammate a list of links for the days they’re covering. This does not change permissions, task ownership, or who can approve anything.",
+				"subject": "Handoff title",
+				"teammate": "Teammate",
+				"project": "File the handoff under",
+				"choose": "Choose…",
+				"from": "First coverage day",
+				"through": "Last coverage day",
+				"link": "Source link",
+				"linkTitle": "Link title",
+				"kind": "Type",
+				"status": "Readiness",
+				"ready": "Ready — I’ve checked their access",
+				"needs_access": "Needs access — missing or unconfirmed",
+				"needs_decision": "Needs a decision by an authorized person",
+				"needs_access_and_decision": "Needs both access and a decision",
+				"task": "Task",
+				"schedule": "Schedule",
+				"draft": "Draft",
+				"chat": "Chat",
+				"item": "Item",
+				"add": "Add another link",
+				"remove": "Remove link",
+				"send": "Send to Work Inbox",
+				"sending": "Sending…",
+				"sent": "Handoff sent to your teammate’s Work Inbox.",
+				"open": "Open saved handoff",
+				"new": "Start another handoff",
+				"loadError": "Could not load teammates and projects.",
+				"noChoices": "An active teammate and a project are needed to send a handoff.",
+				"retry": "Try again",
+				"sendError": "Could not send the handoff. Your entries are still here.",
+				"dateError": "The last coverage day must be on or after the first.",
+				"linkError": "Use a link to an existing page in this Tedix organization.",
+				"duplicate": "Add each source link once."
+			}
+		}
+	}
+}

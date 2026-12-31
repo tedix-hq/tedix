@@ -9,6 +9,7 @@ import { exportOutput, downloadText } from "./app-runtime-download";
 import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
+import { handleCoverageHandoff } from "./app-runtime-coverage";
 import { workspaceDocumentLook } from "./app-runtime-doc-look";
 import { readAppRuntimeFont } from "./app-runtime-font";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -103,6 +104,8 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	],
 	["agent.ask", handleAgentCall],
 	["agent.status", handleAgentCall],
+	["work.coverageHandoff.options", handleCoverageHandoff],
+	["work.coverageHandoff.send", handleCoverageHandoff],
 	["app.call", callAppServer],
 
 	["outputs.read", readOutput],

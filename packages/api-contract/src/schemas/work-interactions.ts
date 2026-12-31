@@ -6,6 +6,7 @@ import {
 import { WORK_INTERACTION_PROMPT_MAX } from "../utils/work-interaction-text";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import { BoundedJsonObjectSchema } from "./bounded-json";
+import { CoverageHandoffSchema } from "./coverage-handoff";
 import { DECISION_CAPTURE_SCHEMA } from "./work-interaction-decisions";
 import { CredentialWorkActorTypeSchema } from "./work-item-fields";
 
@@ -325,9 +326,34 @@ export const CreateWorkInteractionInputSchema = z
 			.describe(
 				"Optional hard expiry after which the open request is no longer actionable.",
 			),
-		metadata: metadataSchema.default({}),
+		metadata: metadataSchema
+			.describe(
+				`${metadataSchema.description} For a holiday handoff, set kind to coordination, scope it to a project, address one user, and supply only metadata.coverageHandoff: {id: UUID (reuse on retry), from: YYYY-MM-DD, through: YYYY-MM-DD, items: [{kind: task|schedule|draft|chat, title, path: relative OS path, status: ready|needs_access|needs_decision|needs_access_and_decision}]}. This shares references only.`,
+			)
+			.default({}),
 	})
 	.superRefine((value, context) => {
+		if (value.metadata.coverageHandoff !== undefined) {
+			const packet = CoverageHandoffSchema.safeParse(
+				value.metadata.coverageHandoff,
+			);
+			if (
+				!packet.success ||
+				value.kind !== "coordination" ||
+				value.requestedFrom.type !== "user" ||
+				!value.projectId ||
+				value.questionGroup ||
+				value.expiresAt ||
+				value.dueAt ||
+				Object.keys(value.metadata).length !== 1
+			)
+				context.addIssue({
+					code: "custom",
+					message:
+						"A holiday handoff needs valid dates and links, one teammate, and a project. It cannot carry decision or access effects.",
+					path: ["metadata", "coverageHandoff"],
+				});
+		}
 		if (value.questionGroup) {
 			const recipients = [
 				value.requestedFrom.id,

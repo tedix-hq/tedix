@@ -50,6 +50,10 @@ import { latestDraftOf } from "@/components/work-interaction-draft";
 import { setUnsavedAnswer } from "@/lib/unsaved-answers";
 import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";
+import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
+import { Badge } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
 import {
 	decisionCaptureSummary,
 	interactionSubject,
@@ -80,6 +84,7 @@ export function WorkInteractionDecisionContent({
 	detail,
 	readNotice,
 	responsePending,
+	responseError,
 	onDecision,
 	onAnswered,
 	cancelPending,
@@ -89,6 +94,7 @@ export function WorkInteractionDecisionContent({
 	detail: z.infer<typeof GetWorkInteractionResultSchema>;
 	readNotice: ReactNode;
 	responsePending: boolean;
+	responseError?: Error | null;
 	onDecision: (feedback: DecisionCardFeedback) => Promise<unknown>;
 	onAnswered: () => void;
 	cancelPending: boolean;
@@ -116,6 +122,93 @@ export function WorkInteractionDecisionContent({
 			response={resolvingResponseOf(detail)}
 		/>
 	);
+	const coverage =
+		request.kind === "coordination"
+			? CoverageHandoffSchema.safeParse(request.metadata.coverageHandoff).data
+			: undefined;
+	if (coverage)
+		return (
+			<CardFaceContext.Provider value={null}>
+				{readNotice}
+				<WorkDecisionCard
+					kind="question"
+					title={request.subject}
+					pageTitle={pageTitle}
+					askedBy={askedBy ?? preview?.askedBy ?? OS_COPY.feed.actors.user}
+					actor={interactionActorReference(request, preview?.creatorHarness)}
+					at={request.requestedAt}
+					faceContent={
+						<div className="grid min-w-0 gap-3">
+							<Text role="label">
+								Coverage: <time dateTime={coverage.from}>{coverage.from}</time>
+								{" through "}
+								<time dateTime={coverage.through}>{coverage.through}</time>
+							</Text>
+							<Text role="body">
+								The sender marked each item below. Opening a link uses your own
+								access. Only the authorized person can make a pending decision.
+							</Text>
+							<ul className="grid min-w-0 gap-3">
+								{coverage.items.map(({ path, title, kind, status }) => (
+									<li
+										key={path}
+										className="flex min-w-0 flex-wrap items-center gap-x-2"
+									>
+										<Link
+											href={path}
+											variant="record"
+											className="min-w-0 wrap-anywhere tap-target-y"
+										>
+											{title}
+										</Link>
+										<Text
+											role="caption"
+											tone="secondary"
+											className="capitalize"
+										>
+											{kind}
+										</Text>
+										{status === "ready" && (
+											<Badge variant="success">Ready</Badge>
+										)}
+										{status.startsWith("needs_access") && (
+											<Badge variant="warning">Needs access</Badge>
+										)}
+										{status.endsWith("decision") && (
+											<Badge variant="warning">Needs a decision</Badge>
+										)}
+									</li>
+								))}
+							</ul>
+							{closed && resolvingResponseOf(detail) ? (
+								<Text role="label">Receipt acknowledged</Text>
+							) : null}
+							{!closed && canRespond && (
+								<Button
+									className="w-fit"
+									disabled={responsePending}
+									onClick={() => {
+										void onDecision({
+											action: "received",
+											signal: "answer",
+											body: "Received.",
+										}).then(onAnswered, () => {});
+									}}
+								>
+									Acknowledge receipt
+								</Button>
+							)}
+							{responseError && (
+								<p role="alert">Could not acknowledge receipt. Try again.</p>
+							)}
+						</div>
+					}
+					onDecision={onDecision}
+					onNext={onNext}
+					onPrevious={onPrevious}
+				/>
+			</CardFaceContext.Provider>
+		);
 	if (
 		request.creatorType === "system" &&
 		request.metadata.source === "lane-failure-limit"
