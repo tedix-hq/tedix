@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
+import { cn } from "@/components/kumo/cn";
 import {
 	WorkspaceChatCommandMenu,
 	chatMentionMatches,
@@ -206,6 +207,7 @@ export function CommentComposer({
 
 	return (
 		<form
+			data-comment-composer=""
 			className={
 				reply
 					? "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2"
@@ -278,9 +280,11 @@ export function CommentComposer({
 				}}
 				maxLength={10000}
 				disabled={comment.isPending}
-				className={
-					reply ? "min-h-11 max-h-32 rounded-2xl text-base" : undefined
-				}
+				className={cn(
+					reply && "min-h-11 max-h-32 rounded-2xl text-base",
+					"pointer-coarse:text-base",
+					"[[data-touch-keyboard]_&]:max-h-[max(4rem,calc(var(--viewport-tedix-height)*0.28))] [[data-touch-keyboard]_&]:resize-none",
+				)}
 				rows={reply ? 1 : undefined}
 				placeholder={placeholder}
 				autoFocus={autoFocus}
@@ -296,6 +300,7 @@ export function CommentComposer({
 			) : null}
 			<div className="flex items-center gap-2">
 				<Button
+					data-comment-submit=""
 					className={reply ? "size-11 shrink-0 rounded-full p-0" : undefined}
 					loading={comment.isPending}
 					type="submit"

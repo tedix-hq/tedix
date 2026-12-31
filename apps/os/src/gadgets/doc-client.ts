@@ -849,9 +849,31 @@ export async function mountDocClient(
 		updateOutlineCurrent();
 		session.followAgentCaret();
 	};
+	let previousHeight = window.innerHeight;
+	let caretFrame = 0;
 	const onResize = () => {
 		scheduleOutline();
 		reportFileSlots();
+		const height = window.innerHeight;
+		const shrinking = height < previousHeight;
+		previousHeight = height;
+		if (!shrinking || caretFrame) return;
+		// The parent sizes the sandbox to the visible viewport. Reveal the
+		// actual selection head in this frame, below its sticky toolbar.
+		caretFrame = requestAnimationFrame(() => {
+			caretFrame = 0;
+			const { editor } = session;
+			if (!editor?.isFocused) return;
+			const caret = editor.view.coordsAtPos(editor.state.selection.head);
+			const top = toolbar.getBoundingClientRect().bottom + 8;
+			const bottom = window.innerHeight - 8;
+			if (bottom <= top) return;
+			const delta =
+				caret.bottom > bottom
+					? caret.bottom - bottom
+					: Math.min(0, caret.top - top);
+			if (delta) window.scrollBy({ top: delta, behavior: "instant" });
+		});
 	};
 	window.addEventListener("message", onMessage);
 	window.addEventListener("online", onOnline);
@@ -956,6 +978,7 @@ export async function mountDocClient(
 			stopOutline();
 			reportFigures?.stop();
 			cancelAnimationFrame(frame);
+			cancelAnimationFrame(caretFrame);
 			workspaceFiles.stop();
 			session.editor?.destroy();
 			style.remove();

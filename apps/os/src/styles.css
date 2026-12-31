@@ -480,8 +480,9 @@ a {
  * outside the shell and still follow the keyboard; Work pages with a field get
  * keyboard scroll room below.
  */
-.os-shell:has(.fd-work-shell) {
-	--viewport-tedix-height: 100dvh;
+.os-shell:has(.fd-work-shell),
+.os-shell:has(.fd-work-shell) .os-main {
+	height: 100dvh;
 }
 
 /*

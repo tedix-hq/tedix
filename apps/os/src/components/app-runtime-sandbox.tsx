@@ -903,12 +903,12 @@ export function AppRuntimeSandbox({
 			) : officeEditor ? (
 				<div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[860px]:flex-row">
-						{/* Beside comments the file gives up its minimum height: with a
-						    phone's keyboard open it would cover the comment box. */}
+						{/* Keep the editor frame inside the space left by the
+						    keyboard or comments so it can scroll its own caret. */}
 						<div
 							className={cn(
 								"flex min-h-0 min-w-0 flex-1 flex-col",
-								comments.panel && "[&_iframe]:min-h-0!",
+								(portableDoc || comments.panel) && "[&_iframe]:min-h-0!",
 							)}
 						>
 							{fileParticipants.length > 0 && (
