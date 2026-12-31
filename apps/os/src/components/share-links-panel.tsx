@@ -185,6 +185,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			{shares.isSuccess && directInvite && formMode.kind === "closed" && (
 				<FileInviteForm
 					key={resourceId}
+					outputId={resourceId}
 					share={shareFile}
 					disabled={busy || !!pending}
 				/>

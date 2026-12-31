@@ -19,25 +19,46 @@ import { FILE_ROLE_LABEL } from "./share-limit-access";
 import { KumoSelect } from "@/components/kumo/select";
 import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
 import { osApi, OS_USES_FIXTURES } from "@/lib/api";
-import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	outputDetailQueryOptions,
+	shareInviteesQueryOptions,
+} from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
 import { Prohibit } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useInviteSuggestions } from "./workspace-invite-people";
 import type { useShareFile } from "./share-link-create";
 
 export function FileInviteForm({
+	outputId,
 	share,
 	disabled,
 }: {
+	outputId: string;
 	share: ReturnType<typeof useShareFile>;
 	disabled: boolean;
 }) {
 	const [text, setText] = useState("");
 	const [note, setNote] = useState("");
 	const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
-	const [fileRole, setRole] = useState<OsShareFileRole>("view");
+	const [sampleOutput] = useQueries({
+		queries: (OS_USES_FIXTURES ? [outputId] : []).map(outputDetailQueryOptions),
+	});
+	const content = sampleOutput?.data?.currentRevision.content;
+	const sampleCanEdit = Boolean(
+		sampleOutput?.data?.output.workspaceId &&
+		content?.kind === "document" &&
+		!content.file,
+	);
+	const sampleViewOnly = OS_USES_FIXTURES && !sampleCanEdit;
+	const [selectedRole, setRole] = useState<OsShareFileRole>("view");
+	const fileRole = sampleViewOnly ? "view" : selectedRole;
 	const [shared, setShared] = useState("");
 	const person = selectedEmail ?? text.trim();
 	const selected = selectedEmail !== null;
@@ -125,9 +146,16 @@ export function FileInviteForm({
 			<div className="flex flex-wrap gap-2">
 				<KumoSelect
 					aria-label={germanCopy("File access", "Dateizugriff")}
-					items={FILE_ROLE_LABEL}
+					items={
+						OS_USES_FIXTURES
+							? {
+									view: FILE_ROLE_LABEL.view,
+									...(sampleCanEdit ? { edit: FILE_ROLE_LABEL.edit } : {}),
+								}
+							: FILE_ROLE_LABEL
+					}
 					value={fileRole}
-					disabled={disabled}
+					disabled={disabled || sampleViewOnly}
 					onValueChange={(role) => {
 						if (role) setRole(role);
 					}}
@@ -145,7 +173,10 @@ export function FileInviteForm({
 			</div>
 			<Text role="caption" tone="secondary">
 				{OS_USES_FIXTURES
-					? "Sample data: give kai@example.test Can edit on a workspace doc. Copy and open the link, then use Kai’s sample code. No invitations are emailed."
+					? germanCopy(
+							"Try kai@example.test. Copy the link and open it with Kai’s sample code. Only workspace documents can be edited in sample data. No email is sent.",
+							"Probiere kai@example.test aus. Kopiere den Link und öffne ihn mit Kais Beispielcode. Nur Workspace-Dokumente lassen sich in den Beispieldaten bearbeiten. Es wird keine E-Mail versendet.",
+						)
 					: germanCopy(
 							"Colleagues sign in. Outside guests can only view with an email code.",
 							"Teammitglieder melden sich an. Gäste können die Datei nur mit einem E-Mail-Code ansehen.",

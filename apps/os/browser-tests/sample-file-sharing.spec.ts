@@ -201,7 +201,9 @@ try {
 					.click();
 				const share = owner.getByRole("dialog", { name: "Share this file" });
 				const invite = share.getByRole("form", { name: "Share with a person" });
-				await invite.getByText(/No invitations are emailed/).waitFor();
+				const role = invite.getByRole("combobox", { name: "File access" });
+				await role.getByText("Can view").waitFor();
+				assert(await role.isDisabled());
 				const linkCreated = owner.waitForResponse(
 					(response) =>
 						response.url().endsWith("/osShares/shares/create") && response.ok(),
