@@ -65,6 +65,7 @@ type FileUpload = UploadChoice & {
 	status:
 		| "Queued"
 		| "Saving…"
+		| "Uploaded"
 		| `Uploading ${string}`
 		| typeof WAITING_FOR_CONNECTION;
 	/** Its bytes arrived, so it can no longer be cancelled. */
@@ -81,7 +82,7 @@ type UploadChoice = FolderFile & {
 	versionOfOutputId?: string;
 };
 
-export async function findUploadVersions(
+async function findUploadVersions(
 	queryClient: QueryClient,
 	workspaceId: string,
 	files: FolderFile[],
@@ -111,7 +112,7 @@ export async function findUploadVersions(
 	});
 }
 
-export function UploadConflictDialog({
+function UploadConflictDialog({
 	files,
 	onChoose,
 }: {
@@ -159,7 +160,14 @@ export function UploadConflictDialog({
 const PARALLEL_UPLOADS = 4;
 
 /** One queue and one picker for the Files pane, its New menu, or Overview. */
-export function useWorkspaceFileUploads(workspaceId: string | null) {
+export function useWorkspaceFileUploads(
+	workspaceId: string | null,
+	options?: {
+		keepCompleted?: boolean;
+		onStarted?: () => void;
+		onUploaded?: (outputId: string) => void;
+	},
+) {
 	const queryClient = useQueryClient();
 	const input = useRef<HTMLInputElement>(null);
 	const folderInput = useRef<HTMLInputElement>(null);
@@ -221,7 +229,8 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 		}
 	};
 	const addFiles = (files: UploadChoice[]) => {
-		if (!workspaceId) return;
+		if (!workspaceId || files.length === 0) return;
+		options?.onStarted?.();
 		for (const { file, folderPath, versionOfOutputId } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
@@ -281,6 +290,8 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 						},
 					);
 					finished.current.uploaded.push(result.resource.name);
+					if (options?.keepCompleted)
+						update({ status: "Uploaded", saving: false });
 					const refresh = () =>
 						refreshWorkspaceFileLists(queryClient, workspaceId);
 					// Keep the pending row until the file list has caught up.
@@ -291,7 +302,10 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 								RECONCILIATION_RETRY_MS,
 							);
 						})
-						.finally(() => remove(id));
+						.finally(() => {
+							if (!options?.keepCompleted) remove(id);
+						});
+					if (result.outputId) options?.onUploaded?.(result.outputId);
 				} catch (error) {
 					if (signal.aborted) return;
 					const reason = errorMessage(error, "File upload failed.");
@@ -306,7 +320,11 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	 * Look for files of the same name, waiting for a connection if there is
 	 * none; the waiting files are listed and can be taken off meanwhile.
 	 */
-	const lookUp = async (workspaceId: string, files: FolderFile[]) => {
+	const lookUp = async (
+		workspaceId: string,
+		files: FolderFile[],
+		signal?: AbortSignal,
+	) => {
 		const cancelled = new Set<FolderFile>();
 		const rows = new Map(files.map((item) => [++nextId.current, item]));
 		const unlist = () =>
@@ -338,25 +356,27 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 					if (!navigator.onLine) throw new TypeError("Failed to fetch");
 					return findUploadVersions(queryClient, workspaceId, files);
 				},
-				{ onWaiting: (waiting) => waiting && list() },
+				{ signal, onWaiting: (waiting) => waiting && list() },
 			);
+			signal?.throwIfAborted();
 			return choices.filter((_, index) => !cancelled.has(files[index]!));
 		} finally {
 			unlist();
 			release?.();
 		}
 	};
-	const prepareBatch = async (files: FolderFile[]) => {
+	const prepareBatch = async (files: FolderFile[], signal?: AbortSignal) => {
 		if (!workspaceId || files.length === 0) return;
 		try {
-			const choices = await lookUp(workspaceId, files);
+			const choices = await lookUp(workspaceId, files, signal);
 			if (currentWorkspace.current !== workspaceId) return;
 			if (choices.some((item) => item.versionOfOutputId))
 				setBatches((pending) => [...pending, { workspaceId, files: choices }]);
 			else addFiles(choices);
 		} catch (error) {
+			if (signal?.aborted) return;
 			toast.error("Could not check for files with the same name", {
-				description: errorMessage(error, "Choose the files again to retry."),
+				description: errorMessage(error, "Try again."),
 			});
 		}
 	};
@@ -370,8 +390,14 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 		(item) => item.workspaceId === workspaceId,
 	);
 	const failedUploads = activeUploads.filter((item) => item.failure);
-	const openUploads = activeUploads.length - failedUploads.length;
+	const completedUploads = activeUploads.filter(
+		(item) => item.status === "Uploaded",
+	).length;
+	const openUploads =
+		activeUploads.length - failedUploads.length - completedUploads;
 	return {
+		prepareBatch,
+		conflictPending: Boolean(batch),
 		pick: () => input.current?.click(),
 		/** Missing where the browser cannot choose a folder. */
 		pickFolder: canPickFolder()
@@ -432,6 +458,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 						<Text as="p" role="label" className="m-0" aria-live="polite">
 							{[
 								openUploads > 0 && `${openUploads} uploading`,
+								completedUploads > 0 && `${completedUploads} uploaded`,
 								failedUploads.length > 0 &&
 									`${failedUploads.length} not uploaded`,
 							]
@@ -444,20 +471,21 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 								variant="ghost"
 								onClick={() => {
 									for (const item of activeUploads)
-										if (!item.failure) item.cancel();
+										if (!item.failure && item.status !== "Uploaded")
+											item.cancel();
 								}}
 							>
 								Cancel all
 							</Button>
-						) : (
+						) : failedUploads.length > 0 ? (
 							<Button
 								size="sm"
 								variant="ghost"
 								onClick={() => retry(failedUploads)}
 							>
-								Try all again
+								Try failed uploads again
 							</Button>
-						)}
+						) : null}
 					</div>
 				) : null}
 				<ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto px-2 py-1">
@@ -506,7 +534,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 											<X size={14} aria-hidden="true" />
 										</Button>
 									</div>
-								) : !item.saving ? (
+								) : !item.saving && item.status !== "Uploaded" ? (
 									<Button
 										size="sm"
 										variant="ghost"

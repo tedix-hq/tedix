@@ -159,7 +159,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	);
 	const [allShared, setAllShared] = useState(entry?.allShared ?? false);
 	const uploadInput = useRef<HTMLInputElement>(null);
-	const [uploadFile, setUploadFile] = useState<File | null>(null);
+	const [uploadFiles, setUploadFiles] = useState<File[]>([]);
 	const selection = useOutputLibrarySelection();
 	const [move, setMove] = useState<{
 		destination: "folder" | "workspace";
@@ -636,24 +636,25 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 						};
 					}}
 					type="file"
+					multiple
 					className="hidden"
 					aria-label={germanCopy(
-						"Choose a file to upload",
-						"Datei zum Hochladen auswählen",
+						"Choose files to upload",
+						"Dateien zum Hochladen auswählen",
 					)}
 					onChange={(event) => {
-						const file = event.currentTarget.files?.[0];
+						const files = Array.from(event.currentTarget.files ?? []);
 						event.currentTarget.value = "";
-						if (file) setUploadFile(file);
+						if (files.length) setUploadFiles(files);
 					}}
 				/>
 			)}
-			{canEdit && uploadFile && (
+			{canEdit && uploadFiles.length > 0 && (
 				<FilesUploadDialog
-					file={uploadFile}
-					onClose={() => setUploadFile(null)}
+					files={uploadFiles}
+					onClose={() => setUploadFiles([])}
 					onUploaded={(outputId) => {
-						setUploadFile(null);
+						setUploadFiles([]);
 						void navigate({ to: "/outputs/$outputId", params: { outputId } });
 					}}
 				/>

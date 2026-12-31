@@ -1,4 +1,3 @@
-import { germanCopy } from "@/shared/os-copy-de";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -11,22 +10,15 @@ import {
 } from "@/components/kumo/dialog";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import { toast } from "@/components/kumo/toast";
-import {
-	findUploadVersions,
-	refreshWorkspaceFileLists,
-	UploadConflictDialog,
-} from "@/components/workspace-file-upload";
-import { formatPercentPoints } from "@/lib/format";
-import { errorMessage } from "@/lib/orpc-error";
+import { useWorkspaceFileUploads } from "@/components/workspace-file-upload";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
-import {
-	uploadWorkspaceFile,
-	WAITING_FOR_CONNECTION,
-} from "@/lib/workspace-file-upload";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
+import { germanCopy } from "@/shared/os-copy-de";
+import { useQuery } from "@tanstack/react-query";
+import {
+	WORKSPACE_FILE_MAX_BYTES,
+	WorkspaceFileMetadataSchema,
+} from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
 import { useEffect, useRef, useState } from "react";
 
@@ -41,6 +33,11 @@ function fileProblem(file: File) {
 			"This file is empty. Choose a file with content.",
 			"Diese Datei ist leer. Wähle eine Datei mit Inhalt.",
 		);
+	if (!WorkspaceFileMetadataSchema.shape.filename.safeParse(file.name).success)
+		return germanCopy(
+			"This file name is invalid. Rename the file and choose it again.",
+			"Dieser Dateiname ist ungültig. Benenne die Datei um und wähle sie erneut aus.",
+		);
 	if (workspaceUploadKind(file.type, file.name) === "file")
 		return germanCopy(
 			"This file type cannot be previewed in Files. Choose an Office file (.docx, .xlsx or .pptx), PDF, text, image, audio or video.",
@@ -49,124 +46,79 @@ function fileProblem(file: File) {
 }
 
 export function FilesUploadDialog({
-	file,
+	files,
 	onClose,
 	onUploaded,
 }: {
-	file: File;
+	files: File[];
 	onClose: () => void;
 	onUploaded: (outputId: string) => void;
 }) {
-	const problem = fileProblem(file);
+	const [open, setOpen] = useState(true);
+	const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+	const [started, setStarted] = useState(false);
+	const [preparing, setPreparing] = useState(false);
+	const lookup = useRef<AbortController | null>(null);
+	useEffect(() => () => lookup.current?.abort(), []);
+
+	const single = files.length === 1;
+	const selected = files.map((file) => ({ file, problem: fileProblem(file) }));
+	const ready = selected.filter(({ problem }) => !problem);
 	const workspaces = useQuery({
 		...activeWorkspacesQueryOptions(),
-		enabled: !problem,
+		enabled: ready.length > 0,
 	});
-	const client = useQueryClient();
-	const [workspaceId, setWorkspaceId] = useState<string>();
-	const role = useWorkspaceRole(workspaceId ?? null);
-	const [status, setStatus] = useState<string | null>(null);
-	const [failure, setFailure] = useState<string>();
-	const [match, setMatch] = useState<string>();
-	const transfer = useRef<{
-		controller: AbortController;
-		saving: boolean;
-	} | null>(null);
-	useEffect(() => () => transfer.current?.controller.abort(), []);
-
-	const [waiting, setWaiting] = useState(false);
-	const saving = status === "Saving file…";
+	const role = useWorkspaceRole(workspaceId);
 	const readOnly = role === "use";
 	const noWorkspaces =
 		workspaces.isSuccess && workspaces.data.items.length === 0;
-	const cancel = () => {
-		if (transfer.current?.saving) return;
-		transfer.current?.controller.abort();
-		if (!problem)
-			toast.info(germanCopy("Upload cancelled", "Upload abgebrochen"));
-		onClose();
+	const uploads = useWorkspaceFileUploads(workspaceId, {
+		keepCompleted: true,
+		onStarted: () => setStarted(true),
+		onUploaded: single ? onUploaded : undefined,
+	});
+	const pending = preparing || uploads.conflictPending;
+	const cannotClose = uploads.uploading && !preparing;
+	const close = () => {
+		if (cannotClose) return;
+		lookup.current?.abort();
+		setOpen(false);
 	};
-
-	async function upload(choice?: { versionOfOutputId?: string }) {
-		if (!workspaceId || readOnly || problem || transfer.current) return;
-		const attempt = { controller: new AbortController(), saving: false };
-		transfer.current = attempt;
-		const { signal } = attempt.controller;
-		setFailure(undefined);
-		setStatus(
-			choice
-				? germanCopy("Uploading 0%", "Upload: 0 %")
-				: germanCopy(
-						"Checking for files with the same name…",
-						"Gleichnamige Dateien werden gesucht …",
-					),
-		);
+	const start = async () => {
+		if (lookup.current) return;
+		const controller = new AbortController();
+		lookup.current = controller;
+		setPreparing(true);
 		try {
-			if (!choice) {
-				const [target] = await findUploadVersions(client, workspaceId, [
-					{ file },
-				]);
-				signal.throwIfAborted();
-				if (target?.versionOfOutputId) {
-					setMatch(target.versionOfOutputId);
-					return;
-				}
-			}
-			const result = await uploadWorkspaceFile(
-				workspaceId,
-				file,
-				(percent) => setStatus(`Uploading ${formatPercentPoints(percent)}`),
-				{
-					document: true,
-					versionOfOutputId: choice?.versionOfOutputId,
-					signal,
-					onWaiting: setWaiting,
-					onSaving: () => {
-						attempt.saving = true;
-						setStatus(germanCopy("Saving file…", "Datei wird gespeichert …"));
-					},
-				},
-			);
-			void refreshWorkspaceFileLists(client, workspaceId).catch(() => {});
-			if (signal.aborted) return;
-			if (!result.outputId)
-				throw new Error(
-					germanCopy(
-						"The file was saved, but it could not be opened.",
-						"Die Datei wurde gespeichert, konnte aber nicht geöffnet werden.",
-					),
-				);
-			toast.success(`Uploaded ${result.resource.name}`);
-			onUploaded(result.outputId);
-		} catch (error) {
-			if (!signal.aborted)
-				setFailure(
-					errorMessage(
-						error,
-						germanCopy(
-							"The file could not be uploaded. Try again.",
-							"Die Datei konnte nicht hochgeladen werden. Versuche es erneut.",
-						),
-					),
-				);
+			await uploads.prepareBatch(ready, controller.signal);
 		} finally {
-			transfer.current = null;
-			if (!signal.aborted) setStatus(null);
+			lookup.current = null;
+			if (!controller.signal.aborted) setPreparing(false);
 		}
-	}
+	};
+	const shown = selected.filter(({ problem }) => problem || !started);
 
 	return (
-		<Dialog open onOpenChange={(open) => !open && cancel()}>
-			<DialogContent size="sm">
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && close()}
+			onOpenChangeComplete={(next) => !next && onClose()}
+		>
+			<DialogContent size="sm" showCloseButton={!cannotClose}>
 				<DialogHeader>
 					<DialogTitle>
-						{germanCopy("Upload file", "Datei hochladen")}
+						{single
+							? germanCopy("Upload file", "Datei hochladen")
+							: germanCopy("Upload files", "Dateien hochladen")}
 					</DialogTitle>
-					<DialogDescription className="wrap-anywhere">
-						{file.name}
+					<DialogDescription>
+						{germanCopy(
+							"Choose where to upload your selection.",
+							"Wähle aus, wohin du deine Auswahl hochladen möchtest.",
+						)}
 					</DialogDescription>
 				</DialogHeader>
-				{!problem && (
+				{ready.length > 0 && (
 					<KumoSelect
 						label={germanCopy("Workspace", "Arbeitsbereich")}
 						placeholder={
@@ -182,14 +134,13 @@ export function FilesUploadDialog({
 							value: id,
 							label: name,
 						}))}
-						disabled={workspaces.isPending || noWorkspaces || status !== null}
-						onValueChange={(value) => {
-							setWorkspaceId(value ?? undefined);
-							setFailure(undefined);
-						}}
+						disabled={
+							workspaces.isPending || noWorkspaces || pending || started
+						}
+						onValueChange={setWorkspaceId}
 					/>
 				)}
-				{!problem && workspaces.isError && (
+				{ready.length > 0 && workspaces.isError && (
 					<LoadError
 						title={germanCopy(
 							"Workspaces could not be loaded",
@@ -200,55 +151,64 @@ export function FilesUploadDialog({
 						retrying={workspaces.isFetching}
 					/>
 				)}
-				{(problem || failure || readOnly || noWorkspaces) && (
+				{ready.length > 0 && (readOnly || noWorkspaces) && (
 					<Alert variant="destructive" role="alert">
-						<AlertDescription className="wrap-anywhere">
-							{problem ??
-								failure ??
-								(readOnly
-									? germanCopy(
-											"You can view this workspace. Choose one where you have build access.",
-											"Diesen Arbeitsbereich kannst du ansehen. Wähle einen, in dem du Dateien erstellen darfst.",
-										)
-									: germanCopy(
-											"Create a workspace before uploading a file.",
-											"Erstelle zuerst einen Arbeitsbereich, um eine Datei hochzuladen.",
-										))}
+						<AlertDescription>
+							{readOnly
+								? germanCopy(
+										"You can view this workspace. Choose one where you have build access.",
+										"Diesen Arbeitsbereich kannst du ansehen. Wähle einen, in dem du Dateien erstellen darfst.",
+									)
+								: germanCopy(
+										"Create a workspace before uploading files.",
+										"Erstelle zuerst einen Arbeitsbereich, um Dateien hochzuladen.",
+									)}
 						</AlertDescription>
 					</Alert>
 				)}
-				{status && (
+				{shown.length > 0 && (
+					<ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto px-2 py-1">
+						{shown.map(({ file, problem }, index) => (
+							<li key={index} className="wrap-anywhere">
+								<Text as="p" role="label">
+									{file.name}
+								</Text>
+								{problem && (
+									<Text as="p" role="label" tone="error">
+										{problem}
+									</Text>
+								)}
+							</li>
+						))}
+					</ul>
+				)}
+				{preparing && !uploads.uploading && (
 					<Text as="p" role="body" aria-live="polite">
-						{waiting ? WAITING_FOR_CONNECTION : status}
+						{germanCopy(
+							"Checking for files with the same name…",
+							"Gleichnamige Dateien werden gesucht …",
+						)}
 					</Text>
 				)}
+				{uploads.picker}
+				{uploads.progress}
 				<DialogFooter>
-					<Button variant="outline" disabled={saving} onClick={cancel}>
-						{problem
+					<Button variant="outline" disabled={cannotClose} onClick={close}>
+						{started || ready.length === 0
 							? germanCopy("Close", "Schließen")
 							: germanCopy("Cancel", "Abbrechen")}
 					</Button>
-					{!problem && (
+					{!started && ready.length > 0 && (
 						<Button
-							disabled={!workspaceId || readOnly || status !== null}
-							onClick={() => void upload()}
+							disabled={!workspaceId || readOnly || pending}
+							onClick={() => void start()}
 						>
-							{germanCopy("Upload and open", "Hochladen und öffnen")}
+							{single
+								? germanCopy("Upload and open", "Hochladen und öffnen")
+								: germanCopy("Upload files", "Dateien hochladen")}
 						</Button>
 					)}
 				</DialogFooter>
-				<UploadConflictDialog
-					files={match ? [{ file, versionOfOutputId: match }] : []}
-					onChoose={(choice) => {
-						setMatch(undefined);
-						if (choice === "cancel")
-							toast.info(germanCopy("Upload cancelled", "Upload abgebrochen"));
-						else
-							void upload({
-								versionOfOutputId: choice === "version" ? match : undefined,
-							});
-					}}
-				/>
 			</DialogContent>
 		</Dialog>
 	);
