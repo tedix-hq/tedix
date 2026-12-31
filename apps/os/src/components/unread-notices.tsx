@@ -259,8 +259,8 @@ export function UnreadNotices() {
 							</DropdownMenuItem>
 							<DropdownMenuLinkItem href={settingsPagePath("notifications")}>
 								{germanCopy(
-									"Choose what you get",
-									"Benachrichtigungen auswählen",
+									"Notification settings",
+									"Benachrichtigungseinstellungen",
 								)}
 							</DropdownMenuLinkItem>
 						</RowActionsMenu>
@@ -337,6 +337,19 @@ export function UnreadNotices() {
 										)}
 									</div>
 								</div>
+								{group.workspaceId === TASK_NEWS_GROUP ? (
+									<Text
+										as="p"
+										role="caption"
+										tone="secondary"
+										className="px-4 pb-2"
+									>
+										{germanCopy(
+											"To mute a task, open it and choose More task actions → Task updates. Mentions and review requests still reach you.",
+											"Um eine Aufgabe stummzuschalten, öffne sie und wähle „Weitere Aufgabenaktionen“ → „Aufgabenmeldungen“. Erwähnungen und Prüfanfragen erhältst du weiterhin.",
+										)}
+									</Text>
+								) : null}
 								{rows.length > 0 ? (
 									<NoticeTable
 										workspaceId={group.workspaceId}
