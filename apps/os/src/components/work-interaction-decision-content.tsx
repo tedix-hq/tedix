@@ -203,10 +203,14 @@ export function WorkInteractionDecisionContent({
 		decision?.kind === "outbound" ? decision.preview?.body : undefined;
 	const runner = laneRunnerAsker(request.metadata);
 	const source = decisionCardAsker(request, capture, runner, askedBy);
-	// A card whose answers do the thing offers exactly those answers wherever
-	// it is opened; a typed answer would run none of them.
+	// A card whose answers do the thing, or a prepared decision, offers exactly
+	// those answers wherever it is opened, as the Needs you deck does.
 	if (
-		decision?.options.some((option) => option.effect) &&
+		decision &&
+		(decision.kind === "approval" ||
+			decision.kind === "adr" ||
+			decision.kind === "decision" ||
+			decision.options.some((option) => option.effect)) &&
 		effectiveState === "open" &&
 		canRespond
 	)

@@ -230,8 +230,7 @@ export function deckPriority(
 		score: Math.round(score * 100) / 100,
 		band,
 		factor: top[1] > 0 ? top[0] : "none",
-		reason:
-			top[1] > 0 ? top[2] : neededNow ? "Needs you now" : "Nothing waits on it",
+		reason: top[1] > 0 ? top[2] : neededNow ? "Needs you now" : "Can wait",
 		deadline,
 	};
 }

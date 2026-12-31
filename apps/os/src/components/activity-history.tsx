@@ -141,7 +141,7 @@ export function ActivityHistory({
 			{!attentionOnly ? (
 				<Text as="p" className="m-0 px-4 pt-3" role="caption" tone="secondary">
 					{workspaceId === null
-						? "Approval decisions and app actions across your organization."
+						? "Approval decisions and app actions across your organization. Your answers to questions and review cards are in Work → Needs you → Filter → Decision history."
 						: "Decisions on requests made in this workspace. App tool calls are listed under Everywhere."}
 				</Text>
 			) : null}

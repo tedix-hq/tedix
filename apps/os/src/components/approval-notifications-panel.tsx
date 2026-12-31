@@ -113,7 +113,7 @@ export function ActivityPanel({
 					<div className="grid min-w-0 gap-0.5">
 						{heading(
 							tab === "history"
-								? "Review recent decisions and app actions."
+								? "Review recent approvals and app actions."
 								: tab === "unread"
 									? "Updates you haven’t read."
 									: tab === "auto"

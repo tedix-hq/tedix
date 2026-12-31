@@ -78,6 +78,16 @@ export function DecisionEnvelopeCard({
 		decision.kind !== "approval" &&
 		decision.kind !== "outbound" &&
 		decision.options.some((option) => option.intent === "delegate");
+	const preview = decision.preview && !delegation ? decision.preview.body : "";
+	const shownQuestion =
+		question && ![decision.proposal, decision.preview?.body].includes(question)
+			? question
+			: "";
+	// A request often quotes its own preview; show that text once.
+	const previewInQuestion =
+		shownQuestion !== "" &&
+		preview.trim() !== "" &&
+		shownQuestion.includes(preview.trim());
 	return (
 		<WorkDecisionCard
 			autoFocus
@@ -159,12 +169,9 @@ export function DecisionEnvelopeCard({
 			}
 			content={
 				<div className="grid min-w-0 gap-3 break-words">
-					{question &&
-						![decision.proposal, decision.preview?.body].includes(question) && (
-							<DecisionProposalBody body={question} />
-						)}
-					{decision.preview && !delegation && (
-						<DecisionProposalBody body={decision.preview.body} />
+					{shownQuestion && <DecisionProposalBody body={shownQuestion} />}
+					{preview && !previewInQuestion && (
+						<DecisionProposalBody body={preview} />
 					)}
 					{(!decision.preview || delegation) && (
 						<Text className="fd-card-summary">

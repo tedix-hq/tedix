@@ -50,6 +50,34 @@ it("shows the exact source reply before approving its effect and keeps edits out
 	}
 });
 
+it("shows a preview once when the request already quotes it", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const decision = structuredClone(DECISION_DECK_EXAMPLES[0]!);
+	decision.kind = "decision";
+	decision.preview = { body: "No credit note arrived." };
+	try {
+		await act(async () =>
+			root.render(
+				<DecisionEnvelopeCard
+					decision={decision}
+					question={"Return RT-14 · €560\n\nNo credit note arrived."}
+					askedBy="Reconciler"
+					defaultLowStakesToDelegate={false}
+					onDecision={vi.fn()}
+				/>,
+			),
+		);
+		expect(
+			[...host.querySelectorAll(".chat-markdown p")].map((p) => p.textContent),
+		).toEqual(["Return RT-14 · €560", "No credit note arrived."]);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 it("lets the owner narrow a delegation's scope sentence and sends it with Allow", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
