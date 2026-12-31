@@ -208,12 +208,16 @@ export function buildMemberDepartureEffects(
 				and(
 					departed,
 					isNull(osShareSessions.revokedAt),
-					inArray(
-						osShareSessions.shareLinkId,
+					exists(
 						db
 							.select({ id: osShareLinks.id })
 							.from(osShareLinks)
-							.where(publicLinks),
+							.where(
+								and(
+									eq(osShareLinks.id, osShareSessions.shareLinkId),
+									publicLinks,
+								),
+							),
 					),
 				),
 			),
