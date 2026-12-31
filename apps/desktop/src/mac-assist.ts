@@ -370,6 +370,17 @@ export function createMacAssist(
 			const timing = safeMacTurnTiming(value);
 			if (timing) log(`Control Mac turn timing: ${JSON.stringify(timing)}`);
 		});
+		// Where the picture differed, as numbers only: step, compared size and its
+		// left top, the changed area (left, top, width, height, pixels), then the same for
+		// what was still moving a moment later.
+		handle("stale", (value) => {
+			if (
+				Array.isArray(value) &&
+				value.length <= 16 &&
+				value.every((n) => Number.isFinite(n))
+			)
+				log(`Control Mac proposal planned again: ${value.join(" ")}`);
+		});
 		handle("hideable", async () => {
 			hideableNow = await pictures.windows(controller.signal);
 			return [...hideableNow];
@@ -817,12 +828,17 @@ export function createMacAssist(
 				{ x, y, width, height: display.workArea.y - y },
 				window.getBounds(),
 				...markers.map((marker) => marker.getBounds()),
-			].map((area) => ({
+			].map(inPicture);
+		}
+		/** A screen area in thousandths of the shared display's picture. */
+		function inPicture(area: Area): Area {
+			const { x, y, width, height } = display.bounds;
+			return {
 				x: ((area.x - x) * 1000) / width,
 				y: ((area.y - y) * 1000) / height,
 				width: (area.width * 1000) / width,
 				height: (area.height * 1000) / height,
-			}));
+			};
 		}
 
 		let grant:
@@ -1095,6 +1111,7 @@ export function createMacAssist(
 					AbortSignal.any([signal, AbortSignal.timeout(remaining)]),
 					0,
 					false,
+					true,
 				)
 				.catch(() => undefined);
 			if (
@@ -1147,7 +1164,7 @@ export function createMacAssist(
 				signal.aborted
 			)
 				return;
-			const front = input.snapshot(signal, selected);
+			const front = input.snapshot(signal, selected, true, true);
 			// Speech can finish while the first plan is in flight. Ask for the
 			// same follow-ups as text, but keep the picture they were based on.
 			prepared = {
@@ -1176,7 +1193,8 @@ export function createMacAssist(
 				ready.preview.height !== size.height ||
 				front?.pid !== now.pid ||
 				front.window !== now.window ||
-				front.bounds !== now.bounds
+				front.bounds !== now.bounds ||
+				front.focus !== now.focus
 			) {
 				ready?.replace.abort();
 				return;
@@ -1216,9 +1234,12 @@ export function createMacAssist(
 				};
 			job?.progress("observing");
 			const continuingWait = Boolean(screenWait);
+			const checkFocus = !show && !background;
 			const before = continuingWait
 				? await waitFront(command.input.taskId, signal)
-				: await input.snapshot(signal, selected).catch(() => undefined);
+				: await input
+						.snapshot(signal, selected, true, checkFocus)
+						.catch(() => undefined);
 			if (signal.aborted) return;
 			if (continuingWait) {
 				if (!before)
@@ -1807,18 +1828,35 @@ export function createMacAssist(
 				window: target,
 				bundle,
 				bounds,
-			} = await input.snapshot(signal, background ? selected : 0);
+				focus: currentFocus,
+			} = await input.snapshot(
+				signal,
+				background ? selected : 0,
+				true,
+				checkFocus,
+			);
 			if (selected && target !== selected)
 				return {
 					message: "Bring the shared window to the front before continuing.",
 				};
 			if (!active() || command.revision !== revision || pending) return;
-			if (
-				before.pid !== pid ||
-				before.window !== target ||
-				before.bounds !== bounds
-			)
+			if (before.pid !== pid)
 				return { message: "The foreground app changed. Ask again." };
+			// The same app shows another window or moved it while the model
+			// answered, as when a save sheet opens: plan from a new picture.
+			if (before.window !== target || before.bounds !== bounds) {
+				log("Control Mac proposal planned again: window changed");
+				return { message: "The window changed.", stale: true };
+			}
+			// The same window, but the cursor or selection moved while the model
+			// answered, as after the person's own edit: plan from a new picture.
+			// An app without a readable focus is left to the picture check.
+			if (checkFocus && before.focus !== currentFocus && currentFocus)
+				log("Control Mac proposal planned again: cursor moved");
+			if (checkFocus && before.focus !== currentFocus)
+				return currentFocus
+					? { message: "The cursor or selection moved.", stale: true }
+					: { message: "The foreground app changed. Ask again." };
 			clearMarkers();
 			if (show) {
 				guiding = true;
@@ -2159,6 +2197,19 @@ export function createMacAssist(
 						: actionPlaces(next.action),
 				// The person may well click in the menu bar, so that one counts.
 				own: selected ? [] : ownAreas().slice(1),
+				// The pointer is drawn into the picture, or not, wherever it was
+				// when the picture was taken and wherever it is by now.
+				pointers: [
+					pointer,
+					pointerArea(
+						screen.getCursorScreenPoint(),
+						selected ? before.rect : display.bounds,
+					),
+				],
+				scope:
+					!selected && before.rect.width > 0 && before.rect.height > 0
+						? inPicture(before.rect)
+						: undefined,
 			};
 		});
 		// The page saw something else where this action would click.

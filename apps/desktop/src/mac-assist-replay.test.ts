@@ -142,6 +142,7 @@ function readActivation() {
 }
 let frontWindow = 30;
 let frontPid = 42;
+let fixtureFocus = "field-a";
 let frontMonitor: PassThrough;
 const restored: number[] = [];
 function activateFixture(pid: number) {
@@ -185,10 +186,10 @@ mock.module("node:child_process", () => ({
 			stdin: {
 				on: noop,
 				end(data: string) {
-					if (mode === "front" || mode === "focus")
+					if (mode === "front" || mode === "focus" || mode === "plan-front")
 						return reply(
 							null,
-							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600`,
+							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600\n${fixtureFocus}`,
 						);
 					if (mode === "activate") {
 						expect(args[0]).toBe("31");
@@ -213,8 +214,11 @@ mock.module("node:child_process", () => ({
 						}
 						return finish();
 					}
-					if (mode === "window")
-						return reply(null, "42\nFixture\n31\ntest.fixture\n0,0,800,600");
+					if (mode === "window" || mode === "plan-window")
+						return reply(
+							null,
+							`42\nFixture\n31\ntest.fixture\n0,0,800,600\n${fixtureFocus}`,
+						);
 					if (mode === "restore") {
 						const [own, pid, window, bounds] = args;
 						if (
@@ -269,8 +273,25 @@ async function replay(
 		| "ambiguous"
 		| "panel"
 		| "stopActivation",
+	delayed?: {
+		step: "click" | "type" | "press";
+		change:
+			| "focus"
+			| "content"
+			| "same"
+			| "noise"
+			| "stop"
+			| "noFocus"
+			| "noFrame"
+			| "stopFrame"
+			| "neverFocus";
+	},
 ) {
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
+	fixtureFocus = delayed?.change === "neverFocus" ? "-" : "field-a";
+	let shade = 160;
+	let freeze = false;
+	let frameTimer: (() => void) | undefined;
 	activation =
 		mode === "ambiguous" || mode === "panel" || mode === "stopActivation"
 			? mode
@@ -347,11 +368,18 @@ async function replay(
 	Object.defineProperty(browser.document, "createElement", {
 		value(tag: string, options?: { is?: string }) {
 			const element = create(tag, options);
-			if (tag === "canvas")
+			if (tag === "canvas") {
+				const image = pixels(64, 48);
 				Object.assign(element, {
-					getContext: () => ({ drawImage: noop }),
+					getContext: () => ({
+						drawImage: () => {
+							image.fill(shade, 400, 656);
+						},
+						getImageData: () => ({ data: image }),
+					}),
 					toDataURL: () => frame,
 				});
+			}
 			if (tag === "video")
 				Object.defineProperties(element, {
 					videoWidth: { value: 64 },
@@ -371,6 +399,7 @@ async function replay(
 		},
 	});
 	const tick = setInterval(() => {
+		if (freeze) return;
 		const ready = [...callbacks.values()];
 		callbacks.clear();
 		const now = performance.now();
@@ -480,7 +509,7 @@ async function replay(
 				choices: [{ message: { content: JSON.stringify(step) } }],
 			});
 		}
-		if (request === pear) await oldPlan.promise;
+		if (delayed || request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
 		const selected = previousSteps.filter(
 			(entry) => typeof entry === "string" && entry.includes("\nSelected."),
@@ -493,12 +522,17 @@ async function replay(
 					text: `The ${request === lime ? "lime" : "apple"} is selected.`,
 				}
 			: {
-					action: request === fig ? "type" : "click",
+					action: delayed?.step ?? (request === fig ? "type" : "click"),
 					x: coordinates.get(request),
 					y: 600,
 					x2: 0,
 					y2: 0,
-					text: request === fig ? "7+8=" : "",
+					text:
+						delayed?.step === "press"
+							? "enter"
+							: request === fig || delayed?.step === "type"
+								? "7+8="
+								: "",
 					routineEdit: true,
 				};
 		return Response.json({
@@ -522,8 +556,9 @@ async function replay(
 		shortcutAvailable = mode === "voice";
 		controller.install();
 		controller.open();
-		await import(`./mac-assist-preload.ts?${mode}`);
-		await import(`./mac-assist-ui.ts?${mode}`);
+		const run = delayed ? `${delayed.step}-${delayed.change}` : mode;
+		await import(`./mac-assist-preload.ts?${run}`);
+		await import(`./mac-assist-ui.ts?${run}`);
 		if (activation) {
 			const capture =
 				browser.document.querySelector<
@@ -559,6 +594,7 @@ async function replay(
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
 			replace(globalThis, "setTimeout", (callback: () => void, ms: number) => {
+				if (freeze && ms === 2500) frameTimer = callback;
 				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
 				return schedule(callback, ms);
 			});
@@ -575,6 +611,51 @@ async function replay(
 			Object.assign(prompt, { value: typedTask });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
+			if (delayed) {
+				await until(() => plans.length === 1, "inference in flight");
+				expect([frontPid, frontWindow]).toEqual([42, 31]);
+				expect(expireReview).toBeUndefined();
+				if (delayed.change === "noFocus") fixtureFocus = "-";
+				freeze = delayed.change === "noFrame" || delayed.change === "stopFrame";
+				if (delayed.change === "focus") fixtureFocus = "field-b";
+				if (delayed.change === "content") shade = 32;
+				if (delayed.change === "noise") shade = 161;
+				if (delayed.change === "stop") element("stop").click();
+				oldPlan.resolve();
+				if (freeze) {
+					await until(() => !!frameTimer, "post-plan frame wait");
+					if (delayed.change === "stopFrame") element("stop").click();
+					else frameTimer!();
+					await until(() => calls("drop") === 1, "pending ticket dropped");
+					if (delayed.change === "stopFrame") {
+						await until(() => calls("end") === 1, "Stop ended sharing");
+						expect(element("status").textContent).toContain("Stop button");
+					}
+				}
+				if (delayed.change === "stopFrame") await Bun.sleep(20);
+				else if (delayed.change === "stop") {
+					await until(() => !!plans[0]?.signal?.aborted, "planner aborted");
+					await Bun.sleep(20);
+				} else
+					await until(
+						() => !!expireReview || calls("end") > 0,
+						"review or refusal",
+					);
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(0);
+				// Changed content or a moved cursor is planned again from the new
+				// picture, and only that plan is reviewed. Lost focus ends the task.
+				expect(!!expireReview).toBe(
+					["same", "noise", "content", "focus", "neverFocus"].includes(
+						delayed.change,
+					),
+				);
+				expect(plans).toHaveLength(
+					delayed.change === "content" || delayed.change === "focus" ? 2 : 1,
+				);
+				if (delayed.change === "content") expect(calls("drop")).toBe(1);
+				return;
+			}
 			if (mode === "stopActivation") {
 				await until(() => !!heldActivation, "native activation started");
 				const pending = readActivation();
@@ -886,3 +967,22 @@ test("Stop aborts pending activation and ignores a late refusal", () =>
 
 test("the selected window can recover focus from Tedix before planning and after Allow once", () =>
 	replay("panel"));
+
+for (const step of ["type", "press", "click"] as const) {
+	for (const change of ["same", "focus", "content"] as const)
+		test(`delayed ${step} proposal with ${change} fixture`, () =>
+			replay("panel", { step, change }));
+}
+test("delayed typing ignores low amplitude image noise", () =>
+	replay("panel", { step: "type", change: "noise" }));
+test("delayed typing cannot return after Stop", () =>
+	replay("panel", { step: "type", change: "stop" }));
+
+for (const change of ["noFocus", "noFrame", "stopFrame"] as const)
+	test(`delayed typing fails closed on ${change}`, () =>
+		replay("panel", { step: "type", change }));
+
+// Apps without accessibility support have no focus to compare. The picture
+// check still runs, so they must not be refused outright.
+test("delayed typing is reviewed when the app never reports a focus", () =>
+	replay("panel", { step: "type", change: "neverFocus" }));

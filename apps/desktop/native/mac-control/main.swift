@@ -435,7 +435,30 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination"
 }
 // A window capture remains valid when the toolbar is the active app.
 // Never substitute the foreground window for a missing capture target.
-if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLine.arguments[1]) {
+// Ephemeral planning identity only. Never read field values or selected text.
+func planningFocus(_ pid: pid_t, _ window: UInt32) -> String {
+    guard window != 0, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          frontWindow(pid) == window else { return "-" }
+    let root = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(root, 0.3)
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(root, kAXFocusedUIElementAttribute as CFString, &raw) == .success,
+          let raw, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return "-" }
+    let field = raw as! AXUIElement
+    var owner: pid_t = 0
+    guard AXUIElementGetPid(field, &owner) == .success, owner == pid else { return "-" }
+    var stamp = String(CFHash(field))
+    var selection: CFTypeRef?
+    AXUIElementSetMessagingTimeout(field, 0.3)
+    let status = AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selection)
+    if status == .success, let selection, CFGetTypeID(selection) == AXValueGetTypeID() {
+        var range = CFRange()
+        guard AXValueGetValue(selection as! AXValue, .cfRange, &range) else { return "-" }
+        stamp += ":\(range.location):\(range.length)"
+    } else if status != .attributeUnsupported && status != .noValue { return "-" }
+    return Data(SHA256.hash(data: Data(stamp.utf8))).base64EncodedString()
+}
+if CommandLine.arguments.count == 3 && ["window", "plan-window", "activate"].contains(CommandLine.arguments[1]) {
     guard let id = UInt32(CommandLine.arguments[2]),
           let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == id }),
           let pid = entry[kCGWindowOwnerPID as String] as? Int32,
@@ -454,9 +477,10 @@ if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLi
     print(owner.bundleIdentifier ?? "-")
     print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
     wake(pid, frame)
+    if CommandLine.arguments[1] == "plan-window" { print(planningFocus(pid, id)) }
     exit(0)
 }
-if let command = CommandLine.arguments.last, command == "front" || command == "focus" {
+if let command = CommandLine.arguments.last, ["front", "focus", "plan-front", "plan-focus"].contains(command) {
     print(app.processIdentifier)
     print(app.localizedName ?? "Active app")
     let id = frontWindow(app.processIdentifier) ?? 0
@@ -465,7 +489,8 @@ if let command = CommandLine.arguments.last, command == "front" || command == "f
     if let frame = rect(id) {
         print(windowBounds(frame))
     }
-    if command == "front" { wake(app.processIdentifier, rect(id)) }
+    if command == "front" || command == "plan-front" { wake(app.processIdentifier, rect(id)) }
+    if command.hasPrefix("plan-") { print(planningFocus(app.processIdentifier, id)) }
     exit(0)
 }
 /// Where keys go now. A non-activating panel can have them while another app is in front.

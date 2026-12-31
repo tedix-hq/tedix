@@ -51,6 +51,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		done: () => ipcRenderer.invoke("mac-assist:done"),
 		timing: (report: unknown) =>
 			ipcRenderer.invoke("mac-assist:timing", report),
+		stale: (numbers: number[]) =>
+			ipcRenderer.invoke("mac-assist:stale", numbers),
 		live: (sdp: string) => ipcRenderer.invoke("mac-assist:live", sdp),
 		disconnect: () => ipcRenderer.invoke("mac-assist:disconnect"),
 		liveEnded: (callback: (reason: string, message: string) => void) =>

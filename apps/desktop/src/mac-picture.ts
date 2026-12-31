@@ -244,3 +244,139 @@ export function macGuard(
 		},
 	};
 }
+
+type Box = {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+	count: number;
+};
+
+/** The area where two pictures differ by more than one level of capture noise. */
+export function changedBox(
+	a: Uint8ClampedArray,
+	b: Uint8ClampedArray,
+	width: number,
+) {
+	let box: Box | undefined;
+	for (let i = 0; i < a.length; i += 4) {
+		if (
+			Math.abs(a[i]! - b[i]!) <= 1 &&
+			Math.abs(a[i + 1]! - b[i + 1]!) <= 1 &&
+			Math.abs(a[i + 2]! - b[i + 2]!) <= 1
+		)
+			continue;
+		const x = (i / 4) % width;
+		const y = Math.floor(i / 4 / width);
+		if (!box) box = { left: x, top: y, right: x, bottom: y, count: 0 };
+		box.left = Math.min(box.left, x);
+		box.right = Math.max(box.right, x);
+		box.bottom = y;
+		box.count++;
+	}
+	return box;
+}
+
+const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number) =>
+	Math.abs(a[i]! - b[i]!) > 1 ||
+	Math.abs(a[i + 1]! - b[i + 1]!) > 1 ||
+	Math.abs(a[i + 2]! - b[i + 2]!) > 1;
+
+/**
+ * Whether the picture a proposal was planned from still shows the same thing.
+ * `later` are pictures taken after `now`, a moment apart. A pixel that is
+ * back to the planned picture in one of them was blinking, like a text
+ * cursor. A pixel next to something that keeps changing between them runs on
+ * its own, like a spinner or a video. Whatever else differs is a change, down
+ * to one digit. "unsettled" asks for one more picture: a cursor blinks about
+ * twice a second, so a small difference may still go back.
+ */
+export function proposalPictureState(
+	width: number,
+	planned: Uint8ClampedArray,
+	now: Uint8ClampedArray,
+	...later: Uint8ClampedArray[]
+): "same" | "changed" | "unsettled" {
+	if (!width || planned.length !== now.length) return "changed";
+	if (later.some((look) => look.length !== now.length)) return "changed";
+	const changed = changedBox(planned, now, width);
+	if (!changed) return "same";
+	const wide = changed.right - changed.left + 1;
+	const high = changed.bottom - changed.top + 1;
+	// One solid thin bar is a cursor that went on or off.
+	if (wide <= 2 && high >= 8 && high <= 96 && changed.count === wide * high)
+		return "same";
+	if (!later.length) return "unsettled";
+	// Cells of 8 by 8 pixels where anything moved between two looks.
+	const across = Math.ceil(width / 8);
+	const down = Math.ceil(planned.length / 4 / width / 8);
+	const moving = new Uint8Array(across * down);
+	const looks = [now, ...later];
+	for (let k = 1; k < looks.length; k++)
+		for (let i = 0; i < now.length; i += 4)
+			if (differs(looks[k - 1]!, looks[k]!, i))
+				moving[
+					(((i / 4 / width) | 0) >> 3) * across + (((i / 4) % width) >> 3)
+				] = 1;
+	const near = (x: number, y: number) => {
+		for (let v = Math.max(0, y - 1); v <= Math.min(down - 1, y + 1); v++)
+			for (let h = Math.max(0, x - 1); h <= Math.min(across - 1, x + 1); h++)
+				if (moving[v * across + h]) return true;
+		return false;
+	};
+	let stays = 0;
+	for (let i = 0; i < now.length; i += 4) {
+		if (!differs(planned, now, i)) continue;
+		if (later.some((look) => !differs(planned, look, i))) continue;
+		if (near(((i / 4) % width) >> 3, ((i / 4 / width) | 0) >> 3)) continue;
+		stays++;
+	}
+	if (!stays) return "same";
+	// More than a cursor can cover will not go back.
+	return stays > 1200 ? "changed" : "unsettled";
+}
+
+/**
+ * Pixels stay in memory for the comparison only. Never keep or send them.
+ * With `scope`, only that part of the picture, in thousandths of it, without
+ * its edge and rounded corners: those show what is behind a window.
+ */
+export function picturePixels(
+	canvas: HTMLCanvasElement,
+	scope?: Place & { width: number; height: number },
+) {
+	const edge = scope ? 2 : 0;
+	const left = Math.max(
+		0,
+		Math.ceil(((scope?.x ?? 0) / 1000) * canvas.width) + edge,
+	);
+	const top = Math.max(
+		0,
+		Math.ceil(((scope?.y ?? 0) / 1000) * canvas.height) + edge,
+	);
+	const right = scope
+		? Math.min(
+				canvas.width,
+				Math.floor(((scope.x + scope.width) / 1000) * canvas.width) - edge,
+			)
+		: canvas.width;
+	const bottom = scope
+		? Math.min(
+				canvas.height,
+				Math.floor(((scope.y + scope.height) / 1000) * canvas.height) - edge,
+			)
+		: canvas.height;
+	const width = Math.max(1, right - left);
+	const height = Math.max(1, bottom - top);
+	const data = canvas
+		.getContext("2d")!
+		.getImageData(left, top, width, height).data;
+	const corner = scope ? Math.min(32, width >> 2, height >> 2) : 0;
+	for (let y = 0; y < corner; y++)
+		for (const row of [y, height - 1 - y]) {
+			data.fill(0, row * width * 4, (row * width + corner) * 4);
+			data.fill(0, (row * width + width - corner) * 4, (row + 1) * width * 4);
+		}
+	return { width, left, top, data };
+}

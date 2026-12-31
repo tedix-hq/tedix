@@ -30,6 +30,9 @@ import {
 	headingTo,
 	keepParts,
 	macGuard,
+	changedBox,
+	picturePixels,
+	proposalPictureState,
 	type Place,
 } from "./mac-picture";
 import { follow, followedPosition, type Follow } from "./mac-follow";
@@ -66,6 +69,7 @@ declare const macVoice: {
 	aim: (place?: Place) => Promise<Area[] | undefined>;
 	done: () => Promise<void>;
 	timing: (report: unknown) => Promise<void>;
+	stale: (numbers: number[]) => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
 	hideable: () => Promise<[string, string][]>;
@@ -105,12 +109,21 @@ declare const macVoice: {
 				places?: Place[];
 				/** Where Control Mac itself is in the picture by now. */
 				own: Area[];
+				/** Where the pointer was and is. It is not part of the screen. */
+				pointers?: Area[];
+				/**
+				 * The reviewed window in a picture of the whole display. Other
+				 * windows and the menu bar change on their own.
+				 */
+				scope?: Area;
 		  }
 		| {
 				message: string;
 				wait?: { region: Area; deadline: number };
 				prepared?: boolean;
 				wrongTarget?: boolean;
+				/** The window is the same but no longer as planned. Plan again. */
+				stale?: boolean;
 		  }
 		| { guide: string; hide: Area[]; place?: Place }
 		| undefined
@@ -1321,6 +1334,7 @@ async function execute(
 		let acted: Reaction | undefined;
 		let wakeFrame: ReturnType<typeof captureTimedPicture> | undefined;
 		moving = motion(frames);
+		let staleProposals = 0;
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
 			label.textContent = "Working…";
@@ -1476,6 +1490,15 @@ async function execute(
 					history.push("Not done, " + request.message.slice(9));
 					continue;
 				}
+				if (request.stale) {
+					if (staleProposals++ >= 4)
+						return "The screen keeps changing. Ask again when it is still.";
+					// A sheet or window that is opening needs a moment.
+					await new Promise((resolve) => setTimeout(resolve, 300));
+					if (!current()) break;
+					history.push("Not done, the screen changed first.");
+					continue;
+				}
 				if (!request.wait) return request.message;
 				const { region, deadline } = request.wait;
 				const planned = request.prepared && ready ? ready.canvas : canvas;
@@ -1537,6 +1560,97 @@ async function execute(
 				continue;
 			}
 			if (request.prepared && ready) canvas = ready.canvas;
+			// The picture was taken before the model answered. Review only a
+			// proposal whose window still shows what the model saw.
+			if (!background.checked) {
+				let fresh = false;
+				try {
+					await frames.after(performance.now());
+					if (!current()) break;
+					const look = () => {
+						const latest = capturePicture();
+						keepParts(latest, canvas, [
+							...request.own,
+							...(request.pointers ?? []),
+						]);
+						return latest.width === canvas.width &&
+							latest.height === canvas.height
+							? picturePixels(latest, request.scope).data
+							: new Uint8ClampedArray();
+					};
+					const part = picturePixels(canvas, request.scope);
+					const planned = part.data;
+					const now = look();
+					let state = proposalPictureState(part.width, planned, now);
+					const later: Uint8ClampedArray[] = [];
+					// A cursor blinks about twice a second: look for that long.
+					for (let n = 0; state === "unsettled" && n < 5; n++) {
+						await new Promise((resolve) => setTimeout(resolve, 150));
+						if (!current()) break;
+						later.push(look());
+						state = proposalPictureState(part.width, planned, now, ...later);
+					}
+					if (!current()) break;
+					fresh = state === "same";
+					if (!fresh) {
+						const area = (box?: ReturnType<typeof changedBox>) =>
+							box
+								? [
+										box.left,
+										box.top,
+										box.right - box.left + 1,
+										box.bottom - box.top + 1,
+										box.count,
+									]
+								: [];
+						const same = planned.length === now.length;
+						void macVoice.stale([
+							i,
+							part.width,
+							planned.length / 4 / part.width,
+							part.left,
+							part.top,
+							...area(same ? changedBox(planned, now, part.width) : undefined),
+							...area(
+								later.at(-1)?.length === now.length
+									? changedBox(now, later.at(-1)!, part.width)
+									: undefined,
+							),
+						]);
+					}
+				} finally {
+					if (!fresh) await macVoice.drop(request.ticket);
+				}
+				if (!fresh) {
+					// Never act on a plan from a picture that is gone: plan again
+					// from a new one. The first time at once. After that the view
+					// is still loading or moving, so wait until it holds still.
+					if (staleProposals >= 4)
+						return "The screen keeps changing. Ask again when it is still.";
+					if (staleProposals++) {
+						const width = picturePixels(canvas, request.scope).width;
+						const view = () =>
+							picturePixels(capturePicture(), request.scope).data;
+						const until = performance.now() + 6000;
+						for (let last = view(); performance.now() < until;) {
+							await new Promise((resolve) => setTimeout(resolve, 250));
+							const next = view();
+							await new Promise((resolve) => setTimeout(resolve, 250));
+							if (!current()) break;
+							const later = view();
+							if (proposalPictureState(width, last, next, later) === "same")
+								break;
+							last = later;
+						}
+						if (!current()) break;
+					}
+					history.push(
+						"Not done, the screen changed first: " + request.description,
+					);
+					continue;
+				}
+				staleProposals = 0;
+			}
 			const [point, second] = request.places ?? [];
 			const target =
 				point && !second && !request.prepared

@@ -693,11 +693,19 @@ export function macInput(root: string) {
 			);
 			return answer.trim() === "1";
 		},
-		async snapshot(signal: AbortSignal, selected = 0, wake = true) {
-			const [pid, name, window, bundle, bounds] = (
+		async snapshot(
+			signal: AbortSignal,
+			selected = 0,
+			wake = true,
+			planning = false,
+		) {
+			const prefix = planning ? "plan-" : "";
+			const [pid, name, window, bundle, bounds, focus] = (
 				await run(
 					helper,
-					selected ? ["window", String(selected)] : [wake ? "front" : "focus"],
+					selected
+						? [prefix + "window", String(selected)]
+						: [prefix + (wake ? "front" : "focus")],
 					signal,
 				)
 			).split("\n");
@@ -712,6 +720,7 @@ export function macInput(root: string) {
 				window: Number(window),
 				bundle,
 				bounds,
+				focus: focus === "-" ? undefined : focus,
 				rect: { x, y, width, height },
 			};
 		},
