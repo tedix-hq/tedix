@@ -38,7 +38,7 @@ export async function bindForwardedOwnerHostSession(
 	if (!resolved) {
 		throw createError(
 			ErrorCodes.UNAUTHORIZED,
-			"agentSessionId is not an active owner-host Agent-Session of this user in this organization",
+			"The named owner-host Agent-Session cannot be used for this request. It must be valid for the caller and the requested organization.",
 		);
 	}
 	context.ownerHostSessionId = resolved.session.id;

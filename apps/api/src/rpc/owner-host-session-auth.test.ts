@@ -53,17 +53,30 @@ describe("forwarded owner-host session binding", () => {
 		});
 	});
 
-	it.each([
-		["a malformed id", "not-a-uuid", ACTIVE, null],
-		["an unresolved session", SESSION, ACTIVE, null],
-		["an inactive member", SESSION, { ...ACTIVE, status: "suspended" }, {}],
-		["a missing member", SESSION, undefined, {}],
-	])("fails closed for %s", async (_label, header, member, resolved) => {
-		resolveOwnerHostSession.mockResolvedValue(resolved);
-		const ctx = context(header);
+	it("rejects malformed ids before looking up the session", async () => {
 		await expect(
-			bindForwardedOwnerHostSession(ctx, ORG, member),
+			bindForwardedOwnerHostSession(context("not-a-uuid"), ORG, ACTIVE),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-		expect(ctx.ownerHostSessionId).toBeUndefined();
+		expect(resolveOwnerHostSession).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		["an unresolved session", ACTIVE],
+		["an inactive member", { ...ACTIVE, status: "suspended" }],
+		["a missing member", undefined],
+	] as const)(
+		"denies %s without disclosing membership or claiming expiry",
+		async (_label, member) => {
+			resolveOwnerHostSession.mockResolvedValue(null);
+			const ctx = context(SESSION);
+			await expect(
+				bindForwardedOwnerHostSession(ctx, ORG, member),
+			).rejects.toMatchObject({
+				code: "UNAUTHORIZED",
+				message:
+					"The named owner-host Agent-Session cannot be used for this request. It must be valid for the caller and the requested organization.",
+			});
+			expect(ctx.ownerHostSessionId).toBeUndefined();
+		},
+	);
 });

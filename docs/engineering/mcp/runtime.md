@@ -162,6 +162,27 @@ the allowlist, ids, annotations, and widget overlays.
 Agents with platform access can propose and list earned delegation decisions.
 An independent owner or admin approves or rejects the proposal in Tedix OS.
 
+### Hand off a QA credit grant to a platform operator
+
+`platform.grant_top_up_credits` can be discoverable even when the API cannot
+bind a named owner-host Agent-Session to the requested organization. A session
+can be active in its source organization and still be unusable for this request.
+Renewing it does not change its organization. The agent should stop and record
+the request on the Work Item with the target organization ID, credit amount,
+reason and a stable idempotency key for that grant.
+
+For an approved request, a human platform billing operator uses their own
+authorized platform-admin login in a personal terminal and runs `tedix code`
+against the `tedix-unified` operator gateway. Discover and describe
+`platform.grant_top_up_credits` there, then call it with `organizationId`,
+`credits`, `reason` and `idempotencyKey`. This is a separate operator action
+under the human's identity; an agent must keep its session attached to its own
+calls. The billing record stores the operator identity and reason. Record the
+returned `topUpId`, credits and expiry on the Work Item, and reuse the same
+idempotency key if the same grant needs a retry.
+
+### Gateway provisioning and credentials
+
 `apps.provision` registers a Descope AIH MCP server only with
 `registerDescopeAih: true`: use it for endpoints clients connect to directly
 (aggregators, the admin app), not for base apps and proxies. New organizations
