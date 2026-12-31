@@ -251,6 +251,8 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 		});
 		/** Extra delay on this window alone, as a stalled one has. */
 		const stall = { up: 0, read: 0, stamp: 0, reply: Promise.resolve() };
+		/** The next `reads` reads of the file fail, as a server that is struggling does. */
+		const flaky = { reads: 0 };
 		let confirmed = 0;
 		let sending: Promise<unknown> = Promise.resolve();
 		const send = (frame: CollabClientFrame) =>
@@ -294,6 +296,15 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 					return void (draft = structuredClone(input));
 				if (method === "app.draft.clear") return void (draft = null);
 				if (offline) throw new Error("offline");
+				if (
+					flaky.reads > 0 &&
+					(method === "outputs.changes" || method === "outputs.readRevision")
+				) {
+					flaky.reads--;
+					throw Object.assign(new Error("Service Unavailable"), {
+						code: "SERVICE_UNAVAILABLE",
+					});
+				}
 				if (method === "outputs.patch") {
 					const result = await patch(input as never);
 					await stall.reply;
@@ -370,6 +381,7 @@ function workspace(second = "Intro", initial?: OsOutputContent) {
 			editor,
 			root,
 			stall,
+			flaky,
 			get confirmed() {
 				return confirmed;
 			},
@@ -1020,6 +1032,97 @@ describe("a window without its room", () => {
 		},
 		30_000,
 	);
+});
+
+describe("a window cut off for longer than the room waits", () => {
+	it.each([
+		["briefly", 3_000],
+		["for longer than the room waits", 12_000],
+	])(
+		"saves both people's words after the connection returns %s, and says Saved only then",
+		async (_, away) => {
+			const file = workspace();
+			const a = await file.open("left");
+			const b = await file.open("right");
+			await wait(60);
+			Object.assign(file.lag, { up: 10, down: 15, commit: 40, notice: 20 });
+			for (const tab of [a, b])
+				tab.editor.commands.setTextSelection(
+					tab.editor.state.doc.content.size - 1,
+				);
+			a.offline(true);
+			a.room(false);
+			let early = "";
+			const watch = setInterval(() => {
+				for (const [name, tab, word] of [
+					["a", a, /alpha/],
+					["b", b, /bravo/],
+				] as const)
+					if (
+						tab.status === "Saved" &&
+						!early &&
+						word.test(tab.lines[1] ?? "") &&
+						!word.test(file.stored()[1]!)
+					)
+						early = `${name} said Saved with ${tab.lines[1]} while the file held ${file.stored()[1]}`;
+			}, 5);
+			await Promise.all([
+				a.type(" alpha one two three", 60),
+				b.type(" bravo one two three", 70),
+			]);
+			await wait(away);
+			a.offline(false);
+			a.room(true);
+			window.dispatchEvent(new Event("online"));
+			const copies = () => [a.lines[1], b.lines[1], file.stored()[1]];
+			const both = (text?: string) =>
+				!!text &&
+				/alpha one two three/.test(text) &&
+				/bravo one two three/.test(text);
+			await until(
+				() =>
+					copies().every(both) && a.status === "Saved" && b.status === "Saved",
+				40_000,
+			);
+			await wait(600);
+			clearInterval(watch);
+			const [shown] = copies();
+			expect(early).toBe("");
+			expect(copies()).toEqual([shown, shown, shown]);
+			expect(both(shown)).toBe(true);
+			expect([a.status, b.status]).toEqual(["Saved", "Saved"]);
+		},
+		90_000,
+	);
+
+	it("keeps a window open and up to date when the server fails to read the file for a moment", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		await wait(60);
+		b.flaky.reads = 3;
+		await a.typeLine("alpha line", 5);
+		await until(() => file.stored().includes("alpha line"));
+		await wait(300);
+		expect(
+			b.root.querySelector("[hidden] .tiptap, .tiptap[hidden]"),
+		).toBeNull();
+		expect(b.editor.isEditable).toBe(true);
+		await until(() => b.lines.includes("alpha line"), 15_000);
+		expect(b.lines).toEqual(["Heading", "Intro", "alpha line"]);
+		await b.typeLine("bravo line", 5);
+		await until(
+			() =>
+				file.stored().includes("bravo line") &&
+				a.lines.includes("bravo line") &&
+				b.status === "Saved",
+		);
+		expect([a.lines, b.lines, file.stored()]).toEqual([
+			["Heading", "Intro", "alpha line", "bravo line"],
+			["Heading", "Intro", "alpha line", "bravo line"],
+			["Heading", "Intro", "alpha line", "bravo line"],
+		]);
+	}, 40_000);
 });
 
 describe("suggested changes in two windows", () => {

@@ -1,5 +1,6 @@
 import { savedByAgent } from "../lib/landed-changes";
 import { createOutputSync } from "../lib/output-sync";
+import { isAuthorizationError, isNotFoundError } from "../lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { sameAppearance } from "./doc-appearance";
 import { blockSelectionPlugin } from "./doc-blocks";
@@ -94,7 +95,7 @@ export function createDocSessionSync({
 	slashSync: () => void;
 	removeSkeleton: () => void;
 }) {
-	const { say, changed, land } = commands;
+	const { say, changed, land, settled } = commands;
 	const writes = editable || suggestOnly;
 	const suggesting = () => session.editor?.storage.suggesting;
 	const pace = draftPace(DRAFT_MS);
@@ -110,7 +111,9 @@ export function createDocSessionSync({
 		// The page is being hidden or closed: there may be no later save.
 		leaving = false;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined,
-		draftTimer: typeof saveTimer;
+		draftTimer: typeof saveTimer,
+		syncTimer: typeof saveTimer;
+	let syncTries = 0;
 
 	/** The steady save state: there is no Save button, so this always answers "is it saved?". */
 	function mark() {
@@ -384,18 +387,42 @@ export function createDocSessionSync({
 			if (session.destroyed) return false;
 			absorb(latest, from);
 		} catch (error) {
-			if (session.dirty) throw error;
+			// Only a refusal means this person may no longer read the file; a
+			// server or connection that fails for a moment does not.
+			if (
+				session.dirty ||
+				!(isAuthorizationError(error) || isNotFoundError(error))
+			)
+				throw error;
 			close(error);
 		}
 		return true;
 	}
-	const sync = () =>
-		queue(refresh).catch((error) =>
-			say(
-				`${reason(error, "The newer version could not be loaded")}. Your changes are kept here.`,
-				true,
-			),
+	/** Fold in the newest saved copy, and try again while it cannot be read. */
+	const sync = (): Promise<void> => {
+		clearTimeout(syncTimer);
+		return queue(refresh).then(
+			() => {
+				if (syncTries) settled();
+				syncTries = 0;
+			},
+			(error) => {
+				say(
+					`${reason(error, "The newer version could not be loaded")}. ${
+						session.dirty
+							? "Your changes are kept here."
+							: "You see the last saved copy; trying again."
+					}`,
+					true,
+				);
+				if (!session.destroyed)
+					syncTimer = setTimeout(
+						() => void sync(),
+						Math.min(SAVE_RETRY_MAX_MS, 500 * 2 ** syncTries++),
+					);
+			},
 		);
+	};
 	async function load() {
 		try {
 			// Opening reads the whole document once; after that, changes only.
@@ -708,6 +735,8 @@ export function createDocSessionSync({
 	const onOnline = () => {
 		mark();
 		if (session.dirty && !busy) void save(false);
+		// Notices of saves may have been missed while offline.
+		if (session.loaded) void sync();
 	};
 
 	return {
@@ -725,6 +754,7 @@ export function createDocSessionSync({
 		onOnline,
 		start: () => queue(load),
 		stop() {
+			clearTimeout(syncTimer);
 			clearTimeout(saveTimer);
 			clearTimeout(draftTimer);
 		},

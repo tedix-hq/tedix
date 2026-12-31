@@ -104,7 +104,7 @@ function fixture({
 					],
 				};
 			if (denied && method !== "app.draft.clear")
-				throw new Error("Source denied");
+				throw Object.assign(new Error("Source denied"), { code: "FORBIDDEN" });
 			if (method === "app.draft.read") return structuredClone(retained);
 			if (method === "app.draft.write") {
 				retained = structuredClone({
