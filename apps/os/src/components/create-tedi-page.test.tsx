@@ -136,7 +136,8 @@ function clientWithAllowedModels(refs = ["m/default", "m/source"]) {
 it.each([
 	{
 		local: true,
-		guidance: "Choose a model in Options at the top of the Tedix window.",
+		guidance:
+			"Choose a model that can do tasks in Options at the top of the Tedix window.",
 	},
 	{ local: false, guidance: "Ask an organization admin to enable a model." },
 ])(

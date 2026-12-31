@@ -85,7 +85,7 @@ export function CreateTediModelField({
 				<Text role="label" tone="secondary">
 					No models are available.{" "}
 					{isDesktopTry()
-						? "Choose a model in Options at the top of the Tedix window."
+						? "Choose a model that can do tasks in Options at the top of the Tedix window."
 						: "Ask an organization admin to enable a model."}
 				</Text>
 			) : null}

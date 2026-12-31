@@ -1,3 +1,7 @@
+import {
+	localModelConfig,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
@@ -13,7 +17,7 @@ import {
 	type BedrockEnv,
 } from "@tedix/workers-ai/gateway-transport";
 
-export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
+export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI">, LocalModelEnv {
 	AI?: unknown;
 	AZURE_OPENAI_RESOURCE?: string;
 	AZURE_OPENAI_BASE_URL?: string;
@@ -50,6 +54,7 @@ export function wiredProviders(
 	}
 	if (resolveBedrockGateway(env as BedrockEnv)) wired.add("aws-bedrock");
 	if (env.AI) wired.add("workers-ai");
+	if (localModelConfig(env)) wired.add("local-openai");
 	if (gatewayByok) wired.add("cloudflare");
 	if (
 		Object.values(providers).some(

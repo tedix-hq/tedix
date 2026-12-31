@@ -245,6 +245,42 @@ describe("modelCatalog.list — authz", () => {
 		});
 	});
 
+	it("offers this computer's models that can use tools", async () => {
+		await seedEntitledOrganization(ORG);
+		const ids = ["does-tasks", "chat-only"];
+		await query("UPDATE policy_packs SET definition=$1", [
+			JSON.stringify({
+				modelCatalog: modelCatalogConfig(
+					ids.map((id) => modelCatalogEntry(`local-openai/${id}`)),
+				),
+			}),
+		]);
+		vi.stubGlobal("fetch", async (url: URL, init?: RequestInit) =>
+			Response.json(
+				url.pathname === "/api/version"
+					? { version: "1" }
+					: {
+							capabilities: String(init?.body).includes("chat-only")
+								? ["completion"]
+								: ["completion", "tools"],
+						},
+			),
+		);
+		const env = {
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+			TEDIX_LOCAL_DEMO_ENABLED: "true",
+			TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+			TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:11434/v1",
+			TEDIX_LOCAL_MODEL_IDS: ids.join(","),
+		} as unknown as CloudflareEnv;
+		const { models } = await client(ORG, { env }).list({});
+		vi.unstubAllGlobals();
+		expect(models).toMatchObject([
+			{ ref: "local-openai/does-tasks", allowed: true, selectable: true },
+		]);
+	});
+
 	it("rejects a user with no os:read grant", async () => {
 		await seedOrganization(ORG);
 		await expect(
