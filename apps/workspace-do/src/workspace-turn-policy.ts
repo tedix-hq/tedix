@@ -28,6 +28,7 @@ import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceGuestProfile } from "./workspace-guest-profile";
+import { followsTediApproval } from "./workspace-tedi-approval-answers";
 
 /** How long an object reuses the workspace's chat settings before rereading them. */
 const SETTINGS_TTL_MS = 60_000;
@@ -354,7 +355,9 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		return (
 			started?.type === "turn.started" &&
 			!started.fromAppId &&
-			!started.handedFrom
+			!started.handedFrom &&
+			// Another tedi would not know which calls were already decided.
+			!followsTediApproval(host.store, turnId)
 		);
 	}
 

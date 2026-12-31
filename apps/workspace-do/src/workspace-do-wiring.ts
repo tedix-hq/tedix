@@ -16,6 +16,7 @@ import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationHistory } from "./workspace-conversation-history";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
+import { createTediApprovalAnswers } from "./workspace-tedi-approval-answers";
 import { createInvestigationOffers } from "./workspace-investigation-offers";
 import {
 	assertWorkspaceGuestTedi,
@@ -324,6 +325,25 @@ export function wireWorkspaceDo(
 		scheduleAlarm,
 		sendTurn: host.sendTurn,
 	});
+	/** Whether the person can still open the workspace and use this tedi. */
+	async function mayAnswerFor(
+		scope: WorkspaceScope,
+		actorId: string,
+		tediId: string | null,
+	) {
+		const session = {
+			scope,
+			actorId,
+			actorKind: "user" as const,
+			scopes: null,
+		};
+		const access = await workspaceSessionAccess(env, session, true);
+		if (access === "unknown")
+			throw new Error("Workspace access could not be checked");
+		if (access !== "allowed") return false;
+		await assertWorkspaceGuestTedi(env, session, tediId ?? undefined);
+		return true;
+	}
 	const runReports = createWorkspaceRunReports({
 		ctx,
 		store,
@@ -338,25 +358,24 @@ export function wireWorkspaceDo(
 		assertConversationWritable: conversations.assertConversationWritable,
 		machineService: () => host.machineService(),
 		onlyOpenableBy,
-		canReportCommand: async (scope, actorId, tediId) => {
-			const session = {
-				scope,
-				actorId,
-				actorKind: "user" as const,
-				scopes: null,
-			};
-			const access = await workspaceSessionAccess(env, session, true);
-			if (access === "unknown")
-				throw new Error("Workspace access could not be checked");
-			if (access !== "allowed") return false;
-			await assertWorkspaceGuestTedi(env, session, tediId ?? undefined);
-			return true;
-		},
+		canReportCommand: mayAnswerFor,
 		scheduleAlarm,
 		sendTurn: host.sendTurn,
 		execute,
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
+	});
+	const tediApprovalAnswers = createTediApprovalAnswers({
+		...workspace,
+		events,
+		diagnostics,
+		turn: host.turn,
+		runningTurnIn,
+		hasConversation: conversations.hasConversation,
+		conversationRow: conversations.conversationRow,
+		mayAnswerFor,
+		scheduleAlarm,
+		sendTurn: host.sendTurn,
 	});
 	const investigationOffers = createInvestigationOffers({
 		store,
@@ -436,6 +455,7 @@ export function wireWorkspaceDo(
 		personChats,
 	});
 	const goals = createWorkspaceGoals({
+		ctx,
 		env,
 		store,
 		events,
@@ -496,6 +516,7 @@ export function wireWorkspaceDo(
 			followFile,
 			subscribeCommand: runReports.subscribeCommand,
 			subscribeContinuation: runReports.subscribeContinuation,
+			awaitTediApproval: tediApprovalAnswers.awaitAnswer,
 			combineBackgroundResults: runReports.combineBackgroundResults,
 			blockInvestigation: investigationOffers.blockInvestigation,
 			memory,
@@ -737,6 +758,7 @@ export function wireWorkspaceDo(
 		projection,
 		queue,
 		runReports,
+		tediApprovalAnswers,
 		transfers,
 		staged,
 		keepaliveMs: KEEPALIVE_MS,

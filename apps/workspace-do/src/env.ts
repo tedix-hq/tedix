@@ -54,8 +54,11 @@ export interface TurnRequest {
 	control?: WorkspaceChatCommand;
 	/** Internal: intake already cleared the goal on the interrupted turn. */
 	goalClearedAtIntake?: true;
-	/** Internal reply to a decision that denied all the actions it resolved. */
-	denialAcknowledgment?: true;
+	/**
+	 * Internal reply to a decision that denied all the actions it resolved. No
+	 * model runs; `reply` replaces the standard sentence.
+	 */
+	denialAcknowledgment?: true | { reply: string };
 	/**
 	 * Internal: a turn that runs for a person who did not write it, as its own
 	 * turn with service permissions. `schedule` names the task they set; without
@@ -97,7 +100,10 @@ export interface TurnRequest {
 	commandReport?: true;
 	/** Internal: an agent test chat that restarts itself during a fixed script. */
 	interruptionCheck?: true;
-	/** Internal continuation of a person's request after a checkout opens. */
+	/**
+	 * Internal continuation of a person's request after a checkout opened, or
+	 * after its request in Tedix's approvals was answered.
+	 */
 	checkoutContinuation?: true;
 	/** Internal, already scoped to the successful command and the original turn. */
 	commandFileRead?: {

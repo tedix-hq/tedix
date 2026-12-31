@@ -61,7 +61,11 @@ export function workspaceTedi(deps: {
 		scope: GuestTurnScope;
 		service: TediGuestService;
 	} | null>;
-	requestApproval: (request: TediApprovalRequest) => void;
+	/** `args` as the agent sent them, before any account was filled in. */
+	requestApproval: (
+		request: TediApprovalRequest,
+		args: unknown,
+	) => void | Promise<void>;
 	personalGmail?: (email: string) => Promise<string | undefined>;
 	browserViewer?: () => GuestBrowserViewer;
 }) {
@@ -200,17 +204,20 @@ export function workspaceTedi(deps: {
 					};
 				}
 				case "needsApproval":
-					deps.requestApproval({
-						approvalId: result.approvalId,
-						tediId: scope.tediId,
-						tool,
-						description: result.description,
-						url: result.url,
-					});
+					await deps.requestApproval(
+						{
+							approvalId: result.approvalId,
+							tediId: scope.tediId,
+							tool,
+							description: result.description,
+							url: result.url,
+						},
+						input?.args,
+					);
 					return {
 						status: "needsApproval" as const,
 						message:
-							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals. Approval runs this exact call once. Do not call it again. Say in one sentence what is waiting.",
+							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals. Approval runs this exact call once, and this chat then continues by itself with the decision. Do not call it again. Say in one sentence what is waiting.",
 					};
 				case "refused":
 					throw new CallNotApplied(result.reason);

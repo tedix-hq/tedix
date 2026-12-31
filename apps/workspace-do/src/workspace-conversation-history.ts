@@ -11,6 +11,7 @@ import type { WorkspaceStorage } from "./runtime";
 import type { WireEvent } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
 import { parentChatAddress, personalReadIn } from "./workspace-side-chat";
+import { forgetDecidedCalls } from "./workspace-tedi-approval-answers";
 import { visibleTurnReply } from "./workspace-turn-history";
 import {
 	privateMemoryKey,
@@ -289,6 +290,7 @@ export function createWorkspaceConversationHistory(host: Host) {
 				);
 				storage.run("DELETE FROM turns WHERE turn_id = ?", id);
 				storage.delete(`create-origins:${id}`);
+				forgetDecidedCalls(storage, id);
 			}
 			storage.delete(`decision-notes:${conversationId}`);
 			storage.run(

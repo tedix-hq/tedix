@@ -31,6 +31,7 @@ import {
 	PRIVATE_MEMORY_CHAT,
 } from "./workspace-private-memory";
 import { workspaceLog } from "./log";
+import { assertCallNotDecided } from "./workspace-tedi-approval-answers";
 
 export function createWorkspaceBindingInvoker(
 	host: WorkspaceBindingHost,
@@ -143,6 +144,13 @@ export function createWorkspaceBindingInvoker(
 			assertChatUsesMemory(
 				host.store,
 				turn.conversationId,
+				binding,
+				method,
+				args[0],
+			);
+			await assertCallNotDecided(
+				host.store,
+				turn.turnId,
 				binding,
 				method,
 				args[0],

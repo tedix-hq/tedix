@@ -9,6 +9,10 @@ import type { WorkspaceStorage } from "./runtime";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import { workspaceSessionAccess } from "./session-access";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import {
+	chatAwaitsTediApproval,
+	keepDecidedCalls,
+} from "./workspace-tedi-approval-answers";
 
 /** `/goal`: a criterion the agent keeps working toward across turns. */
 export interface StoredGoal {
@@ -51,6 +55,7 @@ Do the next useful step now, within the access and approvals you already have; t
 
 interface Host {
 	readonly env: Parameters<typeof workspaceSessionAccess>[0];
+	readonly ctx: DurableObjectState;
 	readonly store: Pick<WorkspaceStorage, "delete" | "exec" | "get" | "put">;
 	readonly events: Pick<SqlEventLedger, "append">;
 	runningTurnIn(conversationId: string): unknown;
@@ -113,10 +118,12 @@ export function createWorkspaceGoals(host: Host) {
 		if (goalMet(reply)) return void end(conversationId, turnId, "met");
 		if (next.turns >= WORKSPACE_GOAL_TURN_LIMIT)
 			return void end(conversationId, turnId, "turn_limit");
-		const waiting = host.store.exec(
-			"SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending' LIMIT 1",
-			conversationId,
-		).length;
+		const waiting =
+			chatAwaitsTediApproval(host.ctx, conversationId) ||
+			host.store.exec(
+				"SELECT 1 FROM approvals WHERE conversation_id = ? AND status = 'pending' LIMIT 1",
+				conversationId,
+			).length;
 		if (!waiting && !goalPaused(reply)) next.due = true;
 		host.store.put(goalKey(conversationId), next);
 		announce(conversationId, turnId, next);
@@ -147,8 +154,10 @@ export function createWorkspaceGoals(host: Host) {
 			);
 		// The person's next message picks the goal up again.
 		if (access === "unknown") return;
+		const turnId = crypto.randomUUID();
+		keepDecidedCalls(host.store, current.lastTurnId!, turnId);
 		const request: TurnRequest = {
-			turnId: crypto.randomUUID(),
+			turnId,
 			conversationId,
 			actorId: current.actorId,
 			actorKind: "user",

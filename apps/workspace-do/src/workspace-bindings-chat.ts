@@ -376,7 +376,7 @@ export function workspaceChatBindingDeps(
 								approvalRequestId,
 							),
 						// One card per request, also when the agent asks again.
-						requestApproval: (request) => {
+						requestApproval: async (request, args) => {
 							const shown = host.events
 								.ofTurn(turn.turnId, "tedi_approval.requested")
 								.some(
@@ -390,6 +390,7 @@ export function workspaceChatBindingDeps(
 									turnId: turn.turnId,
 									...request,
 								});
+							await host.awaitTediApproval(turn, request, args);
 						},
 					})
 				: undefined,

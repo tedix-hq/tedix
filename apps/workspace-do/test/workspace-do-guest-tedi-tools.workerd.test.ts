@@ -654,6 +654,192 @@ describe("a guest tedi's own skills and tools", () => {
 		]);
 	});
 
+	describe("the answer to a request in Tedix's approvals", () => {
+		const approvalId = "11111111-2222-4333-8444-555555555555";
+		const send = `tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } })`;
+		/** The chat asked for `mail.send`; its request now waits in Tedix. */
+		const waitingChat = async () => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			const asked = await ask(
+				ws,
+				own,
+				`export default ({tedi}) => ${send}`,
+				"Waiting for approval.",
+				"Send Sam the notes, then tell me which mail tools you have.",
+				"tedi1",
+			);
+			const { conversationId } = asked;
+			const [card] = ofType(asked.events, "approval.requested");
+			if (card) {
+				await ws.scriptModel(own, [{ text: "Waiting for approval." }]);
+				const decided = await decideAsSender(ws, own, card.approvalId);
+				if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+			}
+			await fixtureSql(
+				"INSERT INTO tedi_approval_requests (id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at) VALUES (?, 'tedi1', ?, 'mcp.tool_call', 'Send', '{}'::jsonb, 'pending', ?, ?)",
+				approvalId,
+				own.organizationId,
+				new Date().toISOString(),
+				new Date(Date.now() + 3_600_000).toISOString(),
+			).run();
+			const answer = (assignments: string, ...values: unknown[]) =>
+				fixtureSql(
+					`UPDATE tedi_approval_requests SET ${assignments} WHERE id = '${approvalId}'`,
+					...values,
+				).run();
+			/** Let the next check be due now, then wait for any reply. */
+			const check = async () => {
+				await runInDurableObject(ws, async (instance, state) => {
+					for (const [key, value] of state.storage.kv.list<{ due: number }>({
+						prefix: "tedi-approval:",
+					}))
+						state.storage.kv.put(key, { ...value, due: 0 });
+					await (instance as WorkspaceDO).alarm();
+				});
+				const started = ofType(
+					await ws.readEvents(own, { conversationId }),
+					"turn.started",
+				);
+				await ws.awaitTurn(own, started.at(-1)!.turnId, 20_000);
+				return started;
+			};
+			const before = await check();
+			return { own, ws, conversationId, answer, check, before };
+		};
+		const lastReply = async (
+			ws: Stub,
+			own: WorkspaceScope,
+			conversationId: string,
+		) =>
+			ofType(await ws.readEvents(own, { conversationId }), "assistant.done").at(
+				-1,
+			);
+		const sends = async (conversationId: string) =>
+			(await guestCalls(conversationId)).filter(
+				(call) => call.input.tool === "mail.send",
+			).length;
+
+		test("a refusal gives its reason once, without a model", async () => {
+			const { own, ws, conversationId, answer, check, before } =
+				await waitingChat();
+			await answer(
+				"status = 'rejected', resolved_by = 'user:owner', resolution = 'Sam left the project.', resolved_at = ?",
+				new Date().toISOString(),
+			);
+			const after = await check();
+			expect(after).toHaveLength(before.length + 1);
+			expect(after.at(-1)).toMatchObject({ authorId: "u1" });
+			const reply = await lastReply(ws, own, conversationId);
+			expect(reply).toMatchObject({ model: "workspace-approval" });
+			expect(reply?.text).toContain("Sam left the project.");
+			expect(reply?.text).toContain("It did not run.");
+			expect(await check()).toHaveLength(after.length);
+			expect(await sends(conversationId)).toBe(1);
+
+			// The agent knows it when the person writes again.
+			await ask(
+				ws,
+				own,
+				"export default async () => 1",
+				"No.",
+				"Was it sent?",
+				"tedi1",
+				conversationId,
+			);
+			const stored = await runInDurableObject(ws, (_instance, state) =>
+				JSON.stringify(
+					state.storage.sql
+						.exec(
+							"SELECT * FROM messages WHERE conversation_id = ?",
+							conversationId,
+						)
+						.toArray(),
+				),
+			);
+			expect(stored).toContain("Refused by a person; it did not run");
+		});
+
+		test("an approval continues the job once its call ran, and the call cannot repeat", async () => {
+			const { own, ws, conversationId, answer, check, before } =
+				await waitingChat();
+			await answer(
+				`status = 'approved', resolved_by = 'user:owner', resolved_at = ?, payload = '{"execution":{"status":"running"}}'::jsonb`,
+				new Date().toISOString(),
+			);
+			expect(await check()).toHaveLength(before.length);
+			await answer(
+				`payload = '{"execution":{"status":"executed","summary":"Message sent"}}'::jsonb`,
+			);
+			const cards = async () =>
+				(await ws.readEvents(own, { conversationId })).filter((event) =>
+					["approval.requested", "tedi_approval.requested"].includes(
+						event.type,
+					),
+				).length;
+			const asked = await cards();
+			await scriptTool(
+				ws,
+				own,
+				`export default async ({tedi}) => [
+					await ${send}.catch(e => e.message),
+					(await tedi.list({ query: "mail" })).tools.map(t => t.tool),
+				]`,
+				"Sent. You have mail.send.",
+			);
+			const after = await check();
+			expect(after).toHaveLength(before.length + 1);
+			expect(after.at(-1)).toMatchObject({
+				authorId: "u1",
+				respondingTediId: "tedi1",
+				displayText: "Request approved: mail.send",
+			});
+			expect(after.at(-1)?.text).toContain("Message sent");
+			const events = await ws.readEvents(own, { conversationId });
+			expect(
+				JSON.stringify(
+					ofType(events, "step.finished").filter(
+						(step) => step.turnId === after.at(-1)?.turnId,
+					),
+				),
+			).toContain("already approved and handled");
+			expect((await lastReply(ws, own, conversationId))?.text).toBe(
+				"Sent. You have mail.send.",
+			);
+			expect(await sends(conversationId)).toBe(1);
+			expect(await cards()).toBe(asked);
+			expect(await check()).toHaveLength(after.length);
+		});
+
+		test("an expired request says so, and a closed chat stays quiet", async () => {
+			const expired = await waitingChat();
+			await expired.answer(
+				"expires_at = ?",
+				new Date(Date.now() - 1_000).toISOString(),
+			);
+			expect(await expired.check()).toHaveLength(expired.before.length + 1);
+			expect(
+				(await lastReply(expired.ws, expired.own, expired.conversationId))
+					?.text,
+			).toContain("expired");
+
+			await fixtureSql("DELETE FROM tedi_approval_requests").run();
+			const closed = await waitingChat();
+			await runInDurableObject(closed.ws, (_instance, state) => {
+				state.storage.sql.exec(
+					"UPDATE conversations SET archived_at = ? WHERE id = ?",
+					new Date().toISOString(),
+					closed.conversationId,
+				);
+			});
+			await closed.answer(
+				`status = 'approved', resolved_at = ?, payload = '{"execution":{"status":"executed"}}'::jsonb`,
+				new Date().toISOString(),
+			);
+			expect(await closed.check()).toHaveLength(closed.before.length);
+		});
+	});
+
 	test("approving a chat reminder cancellation updates the original step", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

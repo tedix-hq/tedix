@@ -26,6 +26,10 @@ import {
 } from "./workspace-conversation-helpers";
 import { deleteWorkspacePiFacet } from "./workspace-pi-alarm";
 import {
+	forgetDecidedCalls,
+	forgetTediApprovals,
+} from "./workspace-tedi-approval-answers";
+import {
 	canReadPrivateMemoryChat,
 	privateMemoryKey,
 	privateMemoryViewer,
@@ -347,8 +351,11 @@ export function createWorkspaceConversations(host: Host) {
 			for (const turn of host.store.exec<{ turn_id: string }>(
 				"SELECT turn_id FROM turns WHERE conversation_id = ?",
 				conversationId,
-			))
+			)) {
 				host.store.delete(`create-origins:${turn.turn_id}`);
+				forgetDecidedCalls(host.store, turn.turn_id);
+			}
+			forgetTediApprovals(host.store, conversationId);
 			host.store.delete(`goal:${conversationId}`);
 			for (const approval of host.store.exec<{ approval_id: string }>(
 				"SELECT approval_id FROM approvals WHERE conversation_id = ?",

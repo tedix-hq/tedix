@@ -384,7 +384,9 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 										input.tediId,
 										input.memberChat,
 									)
-							: "Denied. Nothing you denied was run.";
+							: typeof input.denialAcknowledgment === "object"
+								? input.denialAcknowledgment.reply
+								: "Denied. Nothing you denied was run.";
 						if (!text || !stillRunning()) return;
 						if (memoryRequest) stage = "save_reply";
 						const message = {

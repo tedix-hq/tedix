@@ -25,6 +25,7 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { WireEvent } from "./wire-events";
 import { privateMemoryReader } from "./workspace-private-memory";
+import { chatAwaitsTediApproval } from "./workspace-tedi-approval-answers";
 
 interface Host {
 	bindScope(scope: WorkspaceScope): void;
@@ -111,6 +112,7 @@ export function createWorkspaceConversationMove(host: Host) {
 						id,
 					).length ||
 					host.hasWorkingPart(id) ||
+					chatAwaitsTediApproval(host.ctx, id) ||
 					host.store.get<DecisionNote[]>(`decision-notes:${id}`)?.length ||
 					host.store
 						.exec<{ turn_id: string }>(

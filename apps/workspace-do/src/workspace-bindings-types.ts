@@ -1,3 +1,4 @@
+import type { createTediApprovalAnswers } from "./workspace-tedi-approval-answers";
 import type { createWorkspaceChatManagement } from "./workspace-chat-management";
 import type {
 	WorkspaceConnectionSetupInput,
@@ -98,6 +99,9 @@ export interface WorkspaceBindingHost {
 		summaryLabel?: string,
 		followup?: CommandFollowup,
 	): Promise<void>;
+	awaitTediApproval: ReturnType<
+		typeof createTediApprovalAnswers
+	>["awaitAnswer"];
 	subscribeContinuation(
 		turn: { turnId: string; conversationId: string },
 		callId: string,

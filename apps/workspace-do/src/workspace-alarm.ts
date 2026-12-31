@@ -35,6 +35,7 @@ import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import type { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { createWorkspaceRunReports } from "./workspace-run-reports";
+import type { createTediApprovalAnswers } from "./workspace-tedi-approval-answers";
 
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
@@ -76,6 +77,10 @@ interface Host {
 	readonly runReports: Pick<
 		ReturnType<typeof createWorkspaceRunReports>,
 		"retryRunReports" | "runReportRetries" | "flushCommandReports"
+	>;
+	readonly tediApprovalAnswers: Pick<
+		ReturnType<typeof createTediApprovalAnswers>,
+		"flush"
 	>;
 	readonly transfers: Pick<
 		ReturnType<typeof createWorkspaceOutputTransfers>,
@@ -202,6 +207,9 @@ export function createWorkspaceAlarm(host: Host) {
 		const nextCommandReport = scope
 			? await host.runReports.flushCommandReports(scope)
 			: Infinity;
+		const nextApprovalAnswer = scope
+			? await host.tediApprovalAnswers.flush(scope)
+			: Infinity;
 		const pendingWorkReports =
 			scope &&
 			(await host.conversationWork
@@ -255,6 +263,7 @@ export function createWorkspaceAlarm(host: Host) {
 				Math.min(
 					nextCommandReport,
 					nextReportRetry,
+					nextApprovalAnswer,
 					Date.now() +
 						(host.running.size > 0 ? PI_WAKE_RETRY_MS : host.keepaliveMs),
 				),
@@ -263,6 +272,9 @@ export function createWorkspaceAlarm(host: Host) {
 		}
 		if (!host.store.get<string[]>("conversation-transfers")?.length)
 			host.events.trim();
+		// A person may take days to answer, so an idle workspace sleeps until then.
+		if (Number.isFinite(nextApprovalAnswer))
+			await host.scheduleAlarm(nextApprovalAnswer);
 	}
 
 	async function cancelTurn(

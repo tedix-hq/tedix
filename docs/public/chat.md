@@ -404,6 +404,17 @@ If a card says **Your account cannot decide this approval**, ask an owner or
 admin in your organization to review it. Sign-in and consent requests are
 always for you, never for an agent.
 
+Some cards in a workspace chat say **Open approval** instead. That request is
+answered on the Work page, by you or someone else who may decide it. The chat
+hears the answer by itself, usually within a few minutes:
+
+- **Approved.** Tedix runs the action once. The agent then says whether it
+  worked and continues with the rest of what you asked.
+- **Refused or expired.** The agent says what it will not do, with the reason if
+  one was given. It does not ask again by itself.
+
+The chat gets no message if you archived or deleted it first.
+
 The decision is saved with the request. To check what happened afterward, open
 the linked Work Item or see [Answer what needs you](./needs-you.md) and
 [Review who did what in the audit log](./audit-log.md).
