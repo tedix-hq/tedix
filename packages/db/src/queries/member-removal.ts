@@ -1,8 +1,17 @@
-import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/pg-sql";
+import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import {
+	containsWords,
+	jsonParameter,
+	pgTextArray,
+} from "../core-store/pg-sql";
 import { announceCommittedSupervisorChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
-import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import {
+	memberRemovalRecords,
+	organizationMembers,
+	organizations,
+} from "../schema-pg/tables/access";
 import { tedis } from "../schema-pg/tables/tedis";
 import type { MemberRole, MemberStatus } from "../schema/organization-members";
 import { buildMemberDepartureEffects } from "./member-departure";
@@ -22,7 +31,7 @@ function ownershipInventory(
 	const lock = forHandoff ? sql`FOR UPDATE` : sql``;
 	return sql`
 		owned_tasks AS (
-			SELECT id FROM work_items
+			SELECT id, title FROM work_items
 			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
 				AND (
 					(accountable_owner_type = 'user' AND accountable_owner_id = ANY(${person}::text[]))
@@ -31,7 +40,7 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_repeating_work AS (
-			SELECT id, executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
+			SELECT id, title, executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
 			FROM work_items
 			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
 				AND jsonb_typeof(metadata->'repeats') = 'object'
@@ -39,46 +48,49 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_workspaces AS (
-			SELECT id FROM os_workspaces
+			SELECT id, name AS title FROM os_workspaces
 			WHERE organization_id = ${organizationId}
 				AND visibility = 'private' AND owner_user_id = ANY(${person}::text[])
 			${lock}
 		),
 		owned_files AS (
-			SELECT output_id AS id FROM workspace_output_index
-			WHERE organization_id = ${organizationId} AND is_current = 1
-				AND workspace_id IN (SELECT id FROM owned_workspaces)
-			UNION
-			SELECT id FROM os_workspace_resources
-			WHERE organization_id = ${organizationId} AND status = 'active'
-				AND provider_id = 'tedix' AND resource_type = 'file'
-				AND workspace_id IN (SELECT id FROM owned_workspaces)
+			SELECT DISTINCT ON (id) id, title FROM (
+				SELECT output_id AS id, title, 0 AS priority FROM workspace_output_index
+				WHERE organization_id = ${organizationId} AND is_current = 1
+					AND workspace_id IN (SELECT id FROM owned_workspaces)
+				UNION ALL
+				SELECT id, name AS title, 1 AS priority FROM os_workspace_resources
+				WHERE organization_id = ${organizationId} AND status = 'active'
+					AND provider_id = 'tedix' AND resource_type = 'file'
+					AND workspace_id IN (SELECT id FROM owned_workspaces)
+			) files ORDER BY id, priority, title
 		),
 		owned_tedis AS (
-			SELECT id FROM tedis
+			SELECT id, name AS title FROM tedis
 			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
 			${lock}
 		),
 		owned_connections AS (
-			SELECT id FROM connection_instances
+			SELECT id, label AS title FROM connection_instances
 			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
 			${lock}
 		),
 		owned_links AS (
-			SELECT id FROM os_share_links
+			SELECT id, coalesce(nullif(note, ''), concat(resource_type, ' ', resource_id)) AS title FROM os_share_links
 			WHERE organization_id = ${organizationId} AND created_by_kind = 'user'
 				AND created_by_id = ANY(${person}::text[]) AND revoked_at IS NULL
 				AND (expires_at IS NULL OR expires_at > to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 			${lock}
 		),
 		owned_workspace_links AS (
-			SELECT id FROM os_workspace_share_links
+			SELECT id, coalesce(nullif(label, ''), concat('Workspace ', workspace_id)) AS title FROM os_workspace_share_links
 			WHERE organization_id = ${organizationId} AND creator_user_id = ANY(${person}::text[])
 				AND revoked_at IS NULL
 			${lock}
 		),
 		owned_schedule_rows AS (
-			SELECT id, report_delivery->>'authorizedBy' = ANY(${person}::text[]) AS needs_authorization
+			SELECT id, concat('Schedule for skill ', skill_id) AS title,
+				report_delivery->>'authorizedBy' = ANY(${person}::text[]) AS needs_authorization
 			FROM skill_schedules
 			WHERE organization_id = ${organizationId}
 				AND (tedi_id IN (SELECT id FROM owned_tedis) OR report_delivery->>'authorizedBy' = ANY(${person}::text[]))
@@ -161,12 +173,78 @@ export function listMemberRemovalScheduleHosts(
 		.where(eq(tedis.organizationId, organizationId));
 }
 
+export async function listMemberRemovalRecords(
+	db: DbQueryClient,
+	input: {
+		organizationId: string;
+		limit: number;
+		offset: number;
+		role?: MemberRole;
+		search?: string;
+	},
+) {
+	const { organizationId, limit, offset, role, search } = input;
+	const records = memberRemovalRecords;
+	const filter = and(
+		eq(records.organizationId, organizationId),
+		role ? eq(records.role, role) : undefined,
+		...(search
+			? containsWords(
+					sql`lower(coalesce(${records.name}, '') || ' ' || ${records.email})`,
+					search,
+				)
+			: []),
+	);
+	const [data, total] = await Promise.all([
+		db
+			.select({
+				id: records.id,
+				memberId: records.memberId,
+				name: records.name,
+				email: records.email,
+				role: records.role,
+				removedAt: records.removedAt,
+				removedBy: records.removedBy,
+			})
+			.from(records)
+			.where(filter)
+			.orderBy(desc(records.removedAt), desc(records.id))
+			.limit(limit)
+			.offset(offset),
+		db.$count(records, filter),
+	]);
+	return {
+		data,
+		pagination: { limit, offset, total, hasMore: offset + limit < total },
+	};
+}
+
+export async function getMemberRemovalRecord(
+	db: DbQueryClient,
+	{ organizationId, removalId }: { organizationId: string; removalId: string },
+) {
+	const records = memberRemovalRecords;
+	const [record] = await db
+		.select()
+		.from(records)
+		.where(
+			and(
+				eq(records.organizationId, organizationId),
+				eq(records.id, removalId),
+			),
+		);
+	return record;
+}
+
 export async function commitMemberRemoval(
 	db: DbQueryClient,
 	scope: RemovalScope & {
 		role: MemberRole;
 		status: MemberStatus | null;
 		userId: string | null;
+		removedById: string;
+		removedBy: string;
+		inheritedSchedules: Omit<HandoverItem, "newOwner">[];
 		newOwnerMemberId?: string;
 		reviewedInventory?: string;
 	},
@@ -194,7 +272,7 @@ export async function commitMemberRemoval(
 		}>(sql`
 			WITH ${ownershipInventory(scope, true)},
 			recipient AS (
-				SELECT user_id FROM ${organizationMembers}
+				SELECT user_id, coalesce(nullif(trim(name), ''), email) AS display_name FROM ${organizationMembers}
 				WHERE organization_id = ${organizationId} AND id = ${newOwnerMemberId ?? null}
 					AND id <> ${memberId} AND user_id IS NOT NULL AND user_id IS DISTINCT FROM ${userId}
 					AND kind = 'human' AND status = 'active'
@@ -216,10 +294,10 @@ export async function commitMemberRemoval(
 							AND inventory."connections" = 0 AND inventory."shareLinks" = 0
 							AND inventory."repeatingTasks" = 0)
 					)
-				RETURNING id
+				RETURNING id, kind, name, email, role
 			),
 			handoff AS (
-				SELECT user_id FROM recipient CROSS JOIN departure
+				SELECT user_id, display_name FROM recipient CROSS JOIN departure
 			),
 			moved_tasks AS (
 				UPDATE work_items
@@ -259,6 +337,37 @@ export async function commitMemberRemoval(
 			moved_workspace_links AS (
 				UPDATE os_workspace_share_links SET creator_user_id = handoff.user_id
 				FROM handoff WHERE id IN (SELECT id FROM owned_workspace_links) RETURNING id
+			),
+			handed_over AS (
+				SELECT 'task' AS kind, id, title FROM owned_tasks WHERE id IN (SELECT id FROM moved_tasks)
+				UNION ALL SELECT 'workspace', id, title FROM owned_workspaces WHERE id IN (SELECT id FROM moved_workspaces)
+				UNION ALL SELECT 'file', id, title FROM owned_files WHERE EXISTS (SELECT 1 FROM moved_workspaces)
+				UNION ALL SELECT 'tedi', id, title FROM owned_tedis WHERE id IN (SELECT id FROM moved_tedis)
+				UNION ALL SELECT 'connection', id, title FROM owned_connections WHERE id IN (SELECT id FROM moved_connections)
+				UNION ALL SELECT 'shareLink', id, title FROM owned_links WHERE id IN (SELECT id FROM moved_links)
+				UNION ALL SELECT 'workspaceLink', id, title FROM owned_workspace_links WHERE id IN (SELECT id FROM moved_workspace_links)
+				UNION ALL SELECT 'repeatingTask', id, title FROM owned_schedule_rows WHERE EXISTS (SELECT 1 FROM moved_tedis)
+				UNION ALL SELECT 'repeatingTask', id, title FROM owned_repeating_work WHERE id IN (SELECT id FROM moved_tasks)
+				UNION ALL SELECT kind, id, title FROM jsonb_to_recordset(${jsonParameter(scope.inheritedSchedules)})
+					AS schedule(kind text, id text, title text) WHERE EXISTS (SELECT 1 FROM moved_tedis)
+			),
+			record_items AS (
+				SELECT kind, id, title, (SELECT display_name FROM handoff) AS new_owner FROM handed_over
+				UNION ALL
+				SELECT 'taskStewardship', id, title, NULL FROM work_items
+				WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
+					AND steward_type = 'user' AND steward_id = ANY(${person}::text[])
+			),
+			removal_record AS (
+				INSERT INTO ${memberRemovalRecords}
+					(id, organization_id, member_id, name, email, role, removed_at, removed_by, removed_by_id, items)
+				SELECT ${crypto.randomUUID()}, ${organizationId}, id, name, email, role, ${now},
+					${scope.removedBy}, ${scope.removedById},
+					coalesce((SELECT jsonb_agg(jsonb_build_object(
+						'kind', kind, 'id', id, 'title', title, 'newOwner', new_owner
+					) ORDER BY kind, title, id) FROM record_items), '[]'::jsonb)
+				FROM departure WHERE kind = 'human' AND ${status ?? null}::text IS DISTINCT FROM 'invited'
+				RETURNING id
 			)
 			SELECT EXISTS (SELECT 1 FROM departure) AS removed,
 				ARRAY(SELECT id FROM moved_workspaces) AS workspace_ids,

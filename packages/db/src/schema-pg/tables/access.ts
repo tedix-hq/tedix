@@ -4,6 +4,7 @@ import type {
 	OrganizationMetadata,
 } from "../../schema/organizations";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
+import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import type {
@@ -262,6 +263,31 @@ export const organizationMembers = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+	],
+);
+
+export const memberRemovalRecords = pgTable(
+	"member_removal_records",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		memberId: text("member_id").notNull(),
+		name: text("name"),
+		email: text("email").notNull(),
+		role: text("role", { enum: ["owner", "admin", "member", "viewer"] }),
+		removedAt: text("removed_at").notNull(),
+		removedBy: text("removed_by").notNull(),
+		removedById: text("removed_by_id").notNull(),
+		items: jsonb("items").$type<HandoverItem[]>(),
+	},
+	(t) => [
+		index("idx_member_removal_records_org_date").on(
+			t.organizationId,
+			t.removedAt,
+			t.id,
+		),
 	],
 );
 

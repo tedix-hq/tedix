@@ -231,6 +231,7 @@ interface Settings {
  * Before removeMember, use read({ what: "memberRemoval", memberId }). Show the counts, ask who should
  * take ownership, and use that recipient and the reviewedInventory value in transfer. Do not offer
  * removal when the preview says repeating tasks still need authorization.
+ * For removal history, read memberRemovals and open a result with memberHandover. Both require admin access.
  * proposeSkill saves a draft; the person turns it on from the Skills page. runSkill refuses skills that delete or
  * overwrite; the person starts those from the skill's page. reasons are decisions a tedi recorded with why; decisions
  * are the ones agents made on their own; decisionHistory takes a Decisions card's ID. setSkillSchedule takes a UTC
@@ -241,8 +242,9 @@ interface Settings {
  * policy, model, budget, extra permissions and deleting a tedi are not here: send the person to that page.
  */
 interface Team {
-  read(input: { what: "members" | "tedis" | "apps"; search?: string; offset?: number }
+  read(input: { what: "members" | "memberRemovals" | "tedis" | "apps"; search?: string; offset?: number }
     | { what: "memberRemoval"; memberId: string }
+    | { what: "memberHandover"; removalId: string }
     | { what: "tedi" | "assignments" | "tediMemory" | "tediEmail"; tediId: string }
     | { what: "tediSchedules"; page?: number }
     | { what: "skills"; search?: string; tediId?: string; offset?: number }

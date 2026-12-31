@@ -11,16 +11,20 @@ import { MEMBER_ROLE_FILTERS, MEMBER_STATUS_FILTERS } from "@/lib/team-tabs";
 
 export type MemberFilters = {
 	role?: MemberRole;
-	status?: MemberStatus;
+	status?: MemberStatus | "removed";
 	/** The search a link starts with; typing does not change the link. */
 	q?: string;
 };
 
-const STATUS_FILTER_LABELS: Record<MemberStatus, string> = {
+const STATUS_FILTER_LABELS: Record<
+	NonNullable<MemberFilters["status"]>,
+	string
+> = {
 	active: "Active",
 	invited: "Invited",
 	deactivated: "Deactivated",
 	left: "Left",
+	removed: "Removed",
 };
 
 export function TeamMemberFilters({
@@ -30,6 +34,7 @@ export function TeamMemberFilters({
 	onSearchChange,
 	filters,
 	onFiltersChange,
+	canViewRemovals,
 }: {
 	search: string;
 	total?: number;
@@ -37,6 +42,7 @@ export function TeamMemberFilters({
 	onSearchChange: (search: string) => void;
 	filters: MemberFilters;
 	onFiltersChange: (filters: MemberFilters) => void;
+	canViewRemovals: boolean;
 }) {
 	return (
 		<div className="grid min-w-0 flex-1 gap-2">
@@ -58,12 +64,14 @@ export function TeamMemberFilters({
 				/>
 				{children}
 			</div>
-			<FilterButtons<MemberStatus | "all">
+			<FilterButtons<NonNullable<MemberFilters["status"]> | "all">
 				label="Filter by status"
 				value={filters.status ?? "all"}
 				options={[
 					{ value: "all", label: "Any status" },
-					...MEMBER_STATUS_FILTERS.map((status) => ({
+					...MEMBER_STATUS_FILTERS.filter(
+						(status) => status !== "removed" || canViewRemovals,
+					).map((status) => ({
 						value: status,
 						label: STATUS_FILTER_LABELS[status],
 					})),

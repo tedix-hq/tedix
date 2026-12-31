@@ -74,6 +74,8 @@ export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
 	...WorkspaceTeamRecordReadSchema.options,
 	z.strictObject({ what: what("members"), search, offset }),
 	z.strictObject({ what: what("memberRemoval"), memberId: id }),
+	z.strictObject({ what: what("memberRemovals"), search, offset }),
+	z.strictObject({ what: what("memberHandover"), removalId: id }),
 	z.strictObject({ what: what("tedis"), search, offset }),
 	z.strictObject({ what: what("tedi"), tediId: id }),
 	OsScheduleListInputSchema.extend({ what: what("tediSchedules") }),

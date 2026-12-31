@@ -2,13 +2,20 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
 import {
 	commitMemberRemoval,
+	getMemberRemovalRecord,
+	listMemberRemovalRecords,
 	listMemberRemovalRecipients,
 	listMemberRemovalScheduleHosts,
 	readMemberRemovalInventory,
 } from "@tedix/db/queries/member-removal";
-import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
+import {
+	getMemberByCanonicalUserId,
+	getMemberByIdForOrganization,
+	getMemberByUserId,
+} from "@tedix/db/queries/member-reads";
 import {
 	setMemberPermissions as setMemberPermissionsD1,
 	updateMemberRole as updateMemberRoleD1,
@@ -242,7 +249,7 @@ async function readRepeatingTasks(
 	context: BaseContext,
 	{ organizationId, userIds }: { organizationId: string; userIds: string[] },
 ) {
-	let inherited = 0;
+	const inherited: Omit<HandoverItem, "newOwner">[] = [];
 	let needsAuthorization = 0;
 	if (userIds.length === 0) return { inherited, needsAuthorization };
 	const hosts = await listMemberRemovalScheduleHosts(
@@ -285,8 +292,19 @@ async function readRepeatingTasks(
 						continue;
 					if (typeof job.scheduledBy === "string") {
 						if (userIds.includes(job.scheduledBy)) needsAuthorization += 1;
-					} else if (host.ownerUserId && userIds.includes(host.ownerUserId)) {
-						inherited += 1;
+					} else if (
+						host.ownerUserId &&
+						userIds.includes(host.ownerUserId) &&
+						typeof job.id === "string"
+					) {
+						inherited.push({
+							kind: "repeatingTask",
+							id: `${host.slug}:${job.id}`,
+							title:
+								typeof job.name === "string" && job.name
+									? job.name
+									: `Schedule for ${host.slug}`,
+						});
 					}
 				}
 			}),
@@ -316,6 +334,36 @@ async function readRepeatingTasks(
 	return { inherited, needsAuthorization };
 }
 
+export const listRemovalsContract = authedMembersOs.listRemovals
+	.use(withAuthorization("team:manage", "team:read"))
+	.handler(async ({ input, context }) => {
+		await requireOrganizationAccess(context, input.organizationId);
+		requireAdminOrOwner(context);
+		return listMemberRemovalRecords(context.db, input);
+	});
+
+export const getRemovalContract = authedMembersOs.getRemoval
+	.use(withAuthorization("team:manage", "team:read"))
+	.handler(async ({ input, context }) => {
+		await requireOrganizationAccess(context, input.organizationId);
+		requireAdminOrOwner(context);
+		const record = await getMemberRemovalRecord(context.db, input);
+		if (!record)
+			throw createError(ErrorCodes.NOT_FOUND, "Removal record not found");
+		return record;
+	});
+
+async function repeatingTaskFingerprint(items: { id: string }[]) {
+	const ids = JSON.stringify(items.map(({ id }) => id).sort());
+	const hash = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(ids),
+	);
+	return Array.from(new Uint8Array(hash), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+}
+
 export const removalPreviewContract = authedMembersOs.removalPreview
 	.use(withAuthorization("team:manage", "team:write"))
 	.handler(async ({ input, context }) => {
@@ -334,10 +382,10 @@ export const removalPreviewContract = authedMembersOs.removalPreview
 				...counts,
 				repeatingTasks:
 					counts.repeatingTasks +
-					repeatingTasks.inherited +
+					repeatingTasks.inherited.length +
 					repeatingTasks.needsAuthorization,
 			},
-			reviewedInventory: `${reviewedInventory}:${repeatingTasks.inherited}`,
+			reviewedInventory: `${reviewedInventory}:${await repeatingTaskFingerprint(repeatingTasks.inherited)}`,
 			recipients,
 			blockedByRepeatingTasks:
 				needsScheduleAuthorization || repeatingTasks.needsAuthorization > 0,
@@ -361,10 +409,12 @@ export const removeMemberContract = authedMembersOs.removeMember
 				"This person has repeating tasks that need new authorization before removal.",
 			);
 		}
-		const [coreInventory, inheritedCount] = reviewedInventory?.split(":") ?? [];
+		const [coreInventory, inheritedFingerprint] =
+			reviewedInventory?.split(":") ?? [];
 		if (
 			newOwnerMemberId &&
-			inheritedCount !== String(repeatingTasks.inherited)
+			inheritedFingerprint !==
+				(await repeatingTaskFingerprint(repeatingTasks.inherited))
 		) {
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -377,11 +427,27 @@ export const removeMemberContract = authedMembersOs.removeMember
 			descopeTenantId && providerSubject
 				? getDescopeManagement(context.env, true)
 				: null;
+		const actor = auditActor(context);
+		const remover =
+			actor.actorType === "user"
+				? ((await getMemberByCanonicalUserId(
+						db,
+						organizationId,
+						actor.actorId,
+					)) ?? (await getMemberByUserId(db, organizationId, actor.actorId)))
+				: null;
 		const removed = await commitMemberRemoval(db, {
 			...scope,
 			role: member.role,
 			status: member.status,
 			userId: member.userId,
+			removedById: actor.actorId,
+			removedBy:
+				remover?.name?.trim() ||
+				remover?.email ||
+				context.user?.email ||
+				actor.actorId,
+			inheritedSchedules: repeatingTasks.inherited,
 			newOwnerMemberId,
 			reviewedInventory: coreInventory,
 		});
@@ -412,7 +478,6 @@ export const removeMemberContract = authedMembersOs.removeMember
 			}
 		}
 
-		const actor = auditActor(context);
 		await emitAuditEvent(db, {
 			organizationId,
 			actorId: actor.actorId,

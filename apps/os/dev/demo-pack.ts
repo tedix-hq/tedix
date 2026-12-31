@@ -28,6 +28,7 @@ import workspaceData from "./demo-pack/workspaces.json";
 import opportunityCardsApp from "./demo-pack/opportunity-cards-app.json";
 import opportunityCardsManifest from "./demo-pack/opportunity-cards-manifest.json";
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
+import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
 
 type Row = Record<string, unknown>;
 
@@ -1101,6 +1102,43 @@ export function applyDemoPack(
 		if (!member) throw new Error("Member not found");
 		return { data: member };
 	};
+	const removals: (Row & { items: HandoverItem[] })[] = [];
+	h["members/listRemovals"] = ({
+		limit,
+		offset,
+		role,
+		search,
+	}: {
+		limit: number;
+		offset: number;
+		role?: string;
+		search?: string;
+	}) => {
+		const matches = removals.filter(
+			(record) =>
+				(!role || record.role === role) &&
+				(!search ||
+					`${record.name} ${record.email}`
+						.toLowerCase()
+						.includes(search.trim().toLowerCase())),
+		);
+		return {
+			data: matches
+				.slice(offset, offset + limit)
+				.map(({ items, ...record }) => record),
+			pagination: {
+				total: matches.length,
+				limit,
+				offset,
+				hasMore: offset + limit < matches.length,
+			},
+		};
+	};
+	h["members/getRemoval"] = ({ removalId }: { removalId: string }) => {
+		const record = removals.find((row) => row.id === removalId);
+		if (!record) throw new Error("Removal record not found");
+		return record;
+	};
 	const demoOwnership = new Map([
 		[
 			members[1]!.id,
@@ -1147,12 +1185,14 @@ export function applyDemoPack(
 	}) => {
 		const index = members.findIndex((row) => row.id === input.memberId);
 		const member = members[index];
-		if (!member) throw new Error("Member not found");
+		if (!member || member.status === "left")
+			throw new Error("Member not found");
 		if (member.role === "owner")
 			throw new Error(
 				"Cannot remove organization owner. Transfer ownership first.",
 			);
 		const counts = demoOwnership.get(member.id);
+		const items: HandoverItem[] = [];
 		if (counts) {
 			const recipient = members.find(
 				(row) =>
@@ -1164,8 +1204,74 @@ export function applyDemoPack(
 				throw new Error("Review the inventory and choose a new owner.");
 			demoOwnership.set(recipient.id, counts);
 			demoOwnership.delete(member.id);
+			const newOwner = String(recipient.name ?? recipient.email);
+			items.push(
+				{
+					id: "review",
+					kind: "task",
+					title: "Review the supplier report",
+					newOwner,
+				},
+				{
+					id: "update",
+					kind: "task",
+					title: "Update the handover notes",
+					newOwner,
+				},
+				{
+					id: "suppliers",
+					kind: "workspace",
+					title: "Supplier review",
+					newOwner,
+				},
+				{ id: "report", kind: "file", title: "Supplier report", newOwner },
+				{ id: "notes", kind: "file", title: "Handover notes", newOwner },
+				{ id: "stock", kind: "file", title: "Weekly stock list", newOwner },
+				{ id: "stock-tedi", kind: "tedi", title: "Stock assistant", newOwner },
+				{
+					id: "warehouse",
+					kind: "connection",
+					title: "Warehouse account",
+					newOwner,
+				},
+				{
+					id: "report-link",
+					kind: "shareLink",
+					title: "Supplier report link",
+					newOwner,
+				},
+				{
+					id: "workspace-link",
+					kind: "workspaceLink",
+					title: "Supplier review link",
+					newOwner,
+				},
+				{
+					id: "schedule",
+					kind: "repeatingTask",
+					title: "Weekly stock review",
+					newOwner,
+				},
+				{
+					id: "review",
+					kind: "taskStewardship",
+					title: "Review the supplier report",
+					newOwner: null,
+				},
+			);
 		}
-		members.splice(index, 1);
+		if (member.status !== "invited") {
+			removals.unshift({
+				id: crypto.randomUUID(),
+				memberId: member.id,
+				name: member.name,
+				email: member.email,
+				role: member.role,
+				removedAt: stamp(),
+				removedBy: owner.name ?? owner.email,
+				items,
+			});
+		}
 		if (member.status === "active" && counts) {
 			const sample = requests[0]!;
 			requests.unshift({
@@ -1192,6 +1298,7 @@ export function applyDemoPack(
 				},
 			});
 		}
+		member.status = "left";
 		return {
 			success: true,
 			message: `Member ${member.email} removed from organization`,

@@ -28,6 +28,8 @@ import {
 	inviteMemberContract,
 } from "./members-invitations";
 import {
+	getRemovalContract,
+	listRemovalsContract,
 	removalPreviewContract,
 	removeMemberContract,
 	setMemberPermissionsContract,
@@ -219,6 +221,8 @@ export const membersContractRouter = authedMembersOs.router({
 	updateMemberRole: updateMemberRoleContract,
 	setMemberPermissions: setMemberPermissionsContract,
 	removalPreview: removalPreviewContract,
+	listRemovals: listRemovalsContract,
+	getRemoval: getRemovalContract,
 	removeMember: removeMemberContract,
 	acceptInvitation: acceptInvitationContract,
 });

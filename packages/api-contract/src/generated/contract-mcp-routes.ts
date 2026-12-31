@@ -1389,6 +1389,14 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		nameScopes: { update_member_role: "mcp:settings" },
 	},
 	"members/setMemberPermissions": { scope: "mcp:settings.admin" },
+	"members/listRemovals": {
+		tool: "list_member_removals",
+		scope: "mcp:settings.read",
+	},
+	"members/getRemoval": {
+		tool: "read_member_removal",
+		scope: "mcp:settings.read",
+	},
 	"members/removalPreview": {
 		tool: "preview_member_removal",
 		scope: "mcp:settings.admin",

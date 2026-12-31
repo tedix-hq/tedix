@@ -36,6 +36,7 @@ import {
 	TeamMemberFilters,
 	type MemberFilters,
 } from "@/components/team-member-filters";
+import { TeamMemberRemovalList } from "@/components/team-member-removal-list";
 import { TeamMemberList } from "@/components/team-member-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -176,6 +177,11 @@ export function TeamMembersPanel({
 		<TeamMembersPanelBody
 			key={filters.q}
 			canManage={context.data.authority.permissions.includes("team:manage")}
+			canViewRemovals={
+				(context.data.authority.role === "owner" ||
+					context.data.authority.role === "admin") &&
+				context.data.authority.permissions.includes("team:manage")
+			}
 			showMembershipCheck={context.data.authority.permissions.includes(
 				"platform:admin",
 			)}
@@ -196,6 +202,7 @@ export function TeamMembersPanel({
 function TeamMembersPanelBody({
 	organizationId,
 	canManage,
+	canViewRemovals = false,
 	showMembershipCheck = false,
 	showActivity,
 	isPersonalOrg,
@@ -213,6 +220,7 @@ function TeamMembersPanelBody({
 	onFiltersChange: (filters: MemberFilters) => void;
 	organizationId: string;
 	canManage: boolean;
+	canViewRemovals?: boolean;
 	showMembershipCheck?: boolean;
 	showActivity: boolean;
 	isPersonalOrg: boolean;
@@ -255,19 +263,30 @@ function TeamMembersPanelBody({
 	const [notice, setNotice] = useState<string | null>(null);
 	const [invitation, setInvitation] = useState<SentInvitation | null>(null);
 
+	const showingRemovals = canViewRemovals && filters.status === "removed";
+	const listInput = {
+		organizationId,
+		limit: MEMBERS_PAGE_SIZE,
+		offset,
+		...(filters.role ? { role: filters.role } : {}),
+		...(searched ? { search: searched } : {}),
+	};
 	const membersQuery = useQuery({
 		...membersListQueryOptions({
-			organizationId,
-			limit: MEMBERS_PAGE_SIZE,
-			offset,
-			...(filters.role ? { role: filters.role } : {}),
-			...(filters.status ? { status: filters.status } : {}),
-			...(searched ? { search: searched } : {}),
+			...listInput,
+			status: filters.status === "removed" ? undefined : filters.status,
 		}),
+		enabled: !showingRemovals,
 		// Keep the list and the search box in place while the next match loads.
 		placeholderData: keepPreviousData,
 		staleTime: 30_000,
 	});
+	const removalHistory = useQuery({
+		...osQuery.members.listRemovals.queryOptions({ input: listInput }),
+		enabled: showingRemovals,
+		placeholderData: keepPreviousData,
+	});
+	const listQuery = showingRemovals ? removalHistory : membersQuery;
 
 	function invalidateMembers(options?: { throwOnError: boolean }) {
 		return Promise.all([
@@ -276,6 +295,9 @@ function TeamMembersPanelBody({
 				options,
 			),
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.member() }),
+			queryClient.invalidateQueries({
+				queryKey: osQuery.members.listRemovals.key(),
+			}),
 		]);
 	}
 
@@ -364,12 +386,12 @@ function TeamMembersPanelBody({
 	});
 
 	const memberActionError = removeMutation.error ?? inviteAgainMutation.error;
-	const total = membersQuery.data?.pagination.total ?? 0;
+	const total = listQuery.data?.pagination.total ?? 0;
 	const lastPage = Math.ceil(total / MEMBERS_PAGE_SIZE);
 	const needsPageCorrection =
-		membersQuery.isSuccess &&
-		!membersQuery.isFetching &&
-		membersQuery.data.data.length === 0 &&
+		listQuery.isSuccess &&
+		!listQuery.isFetching &&
+		listQuery.data.data.length === 0 &&
 		lastPage > 0 &&
 		page > lastPage;
 
@@ -377,27 +399,27 @@ function TeamMembersPanelBody({
 		if (needsPageCorrection) onPageChange(lastPage);
 	}, [needsPageCorrection, lastPage, onPageChange]);
 
-	if (membersQuery.isPending || needsPageCorrection)
+	if (listQuery.isPending || needsPageCorrection)
 		return <MembersPanelPending />;
-	if (
-		membersQuery.isLoadingError ||
-		(membersQuery.isRefetchError && !showInvite)
-	) {
+	if (listQuery.isLoadingError || (listQuery.isRefetchError && !showInvite)) {
 		return (
 			<LoadError
 				title="The member list is unavailable"
-				error={membersQuery.error}
+				error={listQuery.error}
 				onRetry={() => {
-					void membersQuery.refetch();
+					void listQuery.refetch();
 				}}
-				retrying={membersQuery.isFetching}
+				retrying={listQuery.isFetching}
 			/>
 		);
 	}
 
-	const data = membersQuery.data;
-	const members = data.data;
-	const filtered = Boolean(filters.role || filters.status || searched);
+	const members = membersQuery.data?.data ?? [];
+	const visibleFilters =
+		filters.status === "removed" && !canViewRemovals
+			? { ...filters, status: undefined }
+			: filters;
+	const filtered = Boolean(filters.role || visibleFilters.status || searched);
 	const canEditAccess =
 		canManage &&
 		memberToAudit !== null &&
@@ -413,7 +435,7 @@ function TeamMembersPanelBody({
 				toolbar={
 					<TeamMemberFilters
 						total={
-							membersQuery.isPlaceholderData || search.trim() !== searched
+							listQuery.isPlaceholderData || search.trim() !== searched
 								? undefined
 								: total
 						}
@@ -422,8 +444,9 @@ function TeamMembersPanelBody({
 							setSearch(value);
 							if (page > 1) onPageChange(1);
 						}}
-						filters={filters}
+						filters={visibleFilters}
 						onFiltersChange={onFiltersChange}
+						canViewRemovals={canViewRemovals}
 					>
 						<div className="flex items-center gap-2">
 							<Tooltip>
@@ -431,14 +454,14 @@ function TeamMembersPanelBody({
 									render={
 										<Button
 											aria-label="Refresh team members"
-											disabled={membersQuery.isFetching}
-											onClick={() => void membersQuery.refetch()}
+											disabled={listQuery.isFetching}
+											onClick={() => void listQuery.refetch()}
 											size="icon-sm"
 											variant="ghost"
 										/>
 									}
 								>
-									{membersQuery.isFetching ? (
+									{listQuery.isFetching ? (
 										<Loader size="sm" />
 									) : (
 										<ArrowsClockwise className="size-4" />
@@ -496,7 +519,15 @@ function TeamMembersPanelBody({
 						</Alert>
 					) : null}
 
-					{members.length === 0 ? (
+					{showingRemovals ? (
+						<TeamMemberRemovalList
+							organizationId={organizationId}
+							records={removalHistory.data?.data ?? []}
+							page={page}
+							total={total}
+							onPageChange={onPageChange}
+						/>
+					) : members.length === 0 ? (
 						filtered ? (
 							<ListNoMatches
 								title={

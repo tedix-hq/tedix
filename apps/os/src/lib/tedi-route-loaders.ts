@@ -51,7 +51,7 @@ export async function prefetchTeamRoute(
 		tab: "tedis" | "members" | "roles";
 		page: number;
 		role?: MemberRole;
-		status?: MemberStatus;
+		status?: MemberStatus | "removed";
 		q?: string;
 		sort?: TediRosterSort;
 		order?: "asc" | "desc";
@@ -79,7 +79,11 @@ export async function prefetchTeamRoute(
 			queryClient
 				.ensureQueryData(operationalContextQueryOptions())
 				.then((context) => {
-					if (!context.authority.permissions.includes("team:read")) return;
+					if (
+						!context.authority.permissions.includes("team:read") ||
+						deps.status === "removed"
+					)
+						return;
 					return queryClient.ensureQueryData(
 						membersListQueryOptions({
 							organizationId: context.organization.id,

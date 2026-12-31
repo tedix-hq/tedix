@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { MemberIdParamSchema } from "./common";
+import { MemberRoleSchema } from "./organization";
 
 const count = z.number().int().nonnegative();
 
@@ -26,3 +27,38 @@ export const MemberRemovalPreviewSchema = z.object({
 	),
 	blockedByRepeatingTasks: z.boolean(),
 });
+
+const HandoverItemSchema = z.object({
+	id: z.string(),
+	kind: z.enum([
+		"task",
+		"taskStewardship",
+		"workspace",
+		"file",
+		"tedi",
+		"connection",
+		"shareLink",
+		"workspaceLink",
+		"repeatingTask",
+	]),
+	title: z.string(),
+	newOwner: z.string().nullable(),
+});
+
+export const MemberRemovalSummarySchema = z.object({
+	id: z.string(),
+	memberId: z.string(),
+	name: z.string().nullable(),
+	email: z.string(),
+	role: MemberRoleSchema.nullable(),
+	removedAt: z.string(),
+	removedBy: z.string(),
+});
+
+export const MemberRemovalRecordSchema = MemberRemovalSummarySchema.extend({
+	// Older removals can have an audit entry without a recorded handover.
+	items: z.array(HandoverItemSchema).nullable(),
+});
+
+export type MemberRemovalSummary = z.infer<typeof MemberRemovalSummarySchema>;
+export type HandoverItem = z.infer<typeof HandoverItemSchema>;

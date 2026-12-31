@@ -640,6 +640,7 @@
 		"./schemas/model-route": "./src/schemas/model-route.ts",
 		"./schemas/capability-target": "./src/schemas/capability-target.ts",
 		"./schemas/tool-gateway": "./src/schemas/tool-gateway.ts",
+		"./schemas/member-removal": "./src/schemas/member-removal.ts",
 		"./schemas/organization": "./src/schemas/organization.ts",
 		"./schemas/organization-api-keys": "./src/schemas/organization-api-keys.ts",
 		"./schemas/organization-discovery": "./src/schemas/organization-discovery.ts",

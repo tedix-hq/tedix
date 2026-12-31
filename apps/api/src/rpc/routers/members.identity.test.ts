@@ -368,6 +368,62 @@ describe("member removal handover", () => {
 			executorId: "river",
 			metadata: { repeats: { frequency: "daily" }, repeatsSetBy: "river" },
 		});
+		const history = await client.listRemovals({ organizationId: org });
+		expect(history.data).toEqual([
+			expect.objectContaining({
+				memberId: agent,
+				email: "juniper@example.test",
+				removedBy: "River",
+				removedAt: expect.any(String),
+			}),
+		]);
+		const removalId = history.data[0]!.id;
+		const record = await client.getRemoval({ organizationId: org, removalId });
+		expect(record.items).toEqual(
+			expect.arrayContaining([
+				{
+					id: taskId,
+					kind: "task",
+					title: "Confidential task",
+					newOwner: "River",
+				},
+				{
+					id: taskId,
+					kind: "taskStewardship",
+					title: "Confidential task",
+					newOwner: null,
+				},
+				{ id: fileId, kind: "file", title: fileTitle, newOwner: "River" },
+				{
+					id: uploadOnlyId,
+					kind: "file",
+					title: "Confidential upload",
+					newOwner: "River",
+				},
+				{
+					id: workspaceId,
+					kind: "workspace",
+					title: "Confidential workspace",
+					newOwner: "River",
+				},
+				{
+					id: connection.id,
+					kind: "connection",
+					title: connection.label,
+					newOwner: "River",
+				},
+				{
+					id: taskId,
+					kind: "repeatingTask",
+					title: "Confidential task",
+					newOwner: "River",
+				},
+			]),
+		);
+		expect(JSON.stringify(record)).not.toContain("bound-provider-grant");
+		await expect(
+			client.getRemoval({ organizationId: otherOrg, removalId }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const inbox = await listWorkInteractionInbox(db, {
 			orgId: org,
 			targetType: "user",
@@ -445,6 +501,16 @@ describe("member removal handover", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(await agentRow()).toMatchObject({ status: "active" });
 	});
+});
+
+it("keeps removal records private even when a non-admin has team permissions", async () => {
+	const { client } = await fixture("member");
+	await expect(
+		client.listRemovals({ organizationId: org }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		client.getRemoval({ organizationId: org, removalId: agent }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 describe("member invitations", () => {

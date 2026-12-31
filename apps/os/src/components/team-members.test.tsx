@@ -34,6 +34,8 @@ vi.mock("@/lib/api", () => ({
 			inviteMember,
 			removeMember,
 			removalPreview,
+			listRemovals: vi.fn(),
+			getRemoval: vi.fn(),
 			getMember: vi.fn(),
 		},
 	},

@@ -260,4 +260,6 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261231031203_os-share-preview-sessions",
 	"20261231035406_app-version-notes",
 	"20261231061016_member_join_notices",
+	"20261231081239_member_removal_records",
+	"20261231081241_backfill_member_removal_records",
 ];

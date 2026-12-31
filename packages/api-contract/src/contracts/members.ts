@@ -19,6 +19,8 @@ import { OrganizationPermissionSchema } from "../schemas/user-settings";
 import {
 	MemberRemovalChoiceSchema,
 	MemberRemovalPreviewSchema,
+	MemberRemovalRecordSchema,
+	MemberRemovalSummarySchema,
 } from "../schemas/member-removal";
 import {
 	MembershipReconciliationSchema,
@@ -308,6 +310,40 @@ export const membersContract = oc
 				}),
 			),
 
+		listRemovals: oc
+			.route({
+				method: "GET",
+				path: "/{organizationId}/member-removals",
+				summary: "List removed people and who removed them (admins only)",
+				mcp: { tool: "list_member_removals", scope: "mcp:settings.read" },
+			})
+			.input(
+				OrgIdParamSchema.extend({
+					limit: z.number().int().min(1).max(100).default(25),
+					offset: z.number().int().min(0).default(0),
+					role: MemberRoleSchema.optional(),
+					search: z.string().max(200).optional(),
+				}).strict(),
+			)
+			.output(
+				z.object({
+					data: z.array(MemberRemovalSummarySchema),
+					pagination: PaginationMetaSchema,
+				}),
+			),
+		getRemoval: oc
+			.route({
+				method: "GET",
+				path: "/{organizationId}/member-removals/{removalId}",
+				summary: "Read a removed person's handover record (admins only)",
+				mcp: { tool: "read_member_removal", scope: "mcp:settings.read" },
+			})
+			.input(
+				OrgIdParamSchema.extend({
+					removalId: z.string().min(1).max(128),
+				}).strict(),
+			)
+			.output(MemberRemovalRecordSchema),
 		removalPreview: oc
 			.route({
 				method: "GET",

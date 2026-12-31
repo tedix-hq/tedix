@@ -230,6 +230,23 @@ async function read(
 				{ organizationId, memberId: input.memberId },
 				rpc,
 			);
+		case "memberRemovals":
+			return call(
+				(await routers.members()).listRemovals,
+				{
+					organizationId,
+					limit: PAGE,
+					offset: input.offset ?? 0,
+					search: input.search,
+				},
+				rpc,
+			);
+		case "memberHandover":
+			return call(
+				(await routers.members()).getRemoval,
+				{ organizationId, removalId: input.removalId },
+				rpc,
+			);
 		case "tedis": {
 			const { data, pagination } = await call(
 				(await routers.tedis()).list,

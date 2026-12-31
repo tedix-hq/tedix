@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByIdForOrganization: mocks.getMemberById,
+	getMemberByCanonicalUserId: vi.fn(),
 	getMemberByUserId: mocks.getOwnMember,
 }));
 vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
