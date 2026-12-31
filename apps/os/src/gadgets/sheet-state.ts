@@ -1,4 +1,5 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { WorkbookNumberContext } from "@tedix/api-contract/utils/workbook-number-format";
 import type { Bounds, CopiedCells, Selection } from "../lib/sheet-grid";
 
 export type Content = Extract<OsOutputContent, { kind: "sheet" }>;
@@ -10,6 +11,7 @@ export type Saved = {
 export interface SheetState {
 	loaded: Saved | undefined;
 	draft: Content | undefined;
+	readonly numberContext: WorkbookNumberContext;
 	visitor: boolean;
 	busy: boolean;
 	dirty: boolean;
@@ -43,10 +45,19 @@ export interface SheetState {
 	commented: (Bounds & { id: string; on: boolean })[];
 }
 
-export function createSheetState(): SheetState {
+export function createSheetState(
+	personalLocale: () => string | undefined,
+): SheetState {
 	return {
 		loaded: undefined,
 		draft: undefined,
+		get numberContext() {
+			const workbook = this.draft?.workbook;
+			return {
+				locale: workbook?.locale ?? personalLocale(),
+				currency: workbook?.currency,
+			};
+		},
 		// Invited through a link to edit: that page cannot build an Excel file.
 		visitor: false,
 		// Only the first load and an explicit reload block the grid.

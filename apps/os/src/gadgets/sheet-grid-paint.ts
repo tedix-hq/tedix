@@ -232,7 +232,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				if (!cell) continue;
 				const shown = formatWorkbookNumber(
 					cell,
-					state.draft!.workbook,
+					state.numberContext,
 					Boolean(s.pivot),
 				);
 				if (!shown) continue;

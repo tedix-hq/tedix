@@ -1,4 +1,9 @@
-import { createNumberFormatters, osLocale, osTimeZone } from "./format";
+import {
+	createNumberFormatters,
+	osLocale,
+	osSpreadsheetLocale,
+	osTimeZone,
+} from "./format";
 import { createDateFormatter } from "./time";
 
 export const APP_RUNTIME_FORMATTING_METHOD = "tedix/formatting";
@@ -6,6 +11,7 @@ const PREFERENCES_MARKER = "/*__TEDIX_FORMATTING_PREFERENCES__*/null";
 
 export type AppRuntimeFormatters = ReturnType<typeof createNumberFormatters> & {
 	date: ReturnType<typeof createDateFormatter>["format"];
+	spreadsheetLocale?: () => string | undefined;
 };
 
 export function appRuntimeFormattingBootstrap(): string {
@@ -15,7 +21,10 @@ export function appRuntimeFormattingBootstrap(): string {
 	var zone=function(){return preferences?.timeZone;};
 	var formatters=Object.assign(
 		(${createNumberFormatters.toString()})(locale),
-		{date:(${createDateFormatter.toString()})(locale,zone).format}
+		{
+			date:(${createDateFormatter.toString()})(locale,zone).format,
+			spreadsheetLocale:function(){return preferences?.spreadsheetLocale;}
+		}
 	);
 	window.addEventListener("message",function(event){
 		var data=event.data;
@@ -26,7 +35,11 @@ export function appRuntimeFormattingBootstrap(): string {
 }
 
 export function appRuntimeFormattingPreferences() {
-	return { locale: osLocale(), timeZone: osTimeZone() };
+	return {
+		locale: osLocale(),
+		timeZone: osTimeZone(),
+		spreadsheetLocale: osSpreadsheetLocale(),
+	};
 }
 
 export function withAppRuntimeFormatting(

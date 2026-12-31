@@ -9,6 +9,7 @@ interface SheetChromeContext {
 	state: Pick<
 		SheetState,
 		| "draft"
+		| "numberContext"
 		| "tabsShown"
 		| "tabBounds"
 		| "selection"
@@ -135,6 +136,15 @@ export function createSheetChrome({
 	/** Everything outside the grid that follows the selection. */
 	function syncChrome() {
 		if (!state.draft) return;
+		const { locale } = state.numberContext;
+		const source = state.draft.workbook?.locale
+			? "workbook"
+			: locale
+				? "personal"
+				: "browser";
+		const regional = q("#sheet-locale");
+		const label = `Formats: ${locale ?? navigator.language} (${source})`;
+		if (regional.textContent !== label) regional.textContent = label;
 		const s = sheet();
 		if (!typingRange) syncRange();
 		const cell =

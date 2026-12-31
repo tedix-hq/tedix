@@ -3,7 +3,10 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
-import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
+import {
+	activeWorkbookSheet,
+	literalCellValue,
+} from "@tedix/api-contract/utils/workbook-literals";
 import { columnLabel } from "../lib/sheet-grid";
 import { COLUMN } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
@@ -24,17 +27,6 @@ export function pad(target: OsWorkbookSheet, row: number, column: number) {
 		target.rows.push(target.columns.map(() => null));
 	for (const line of target.rows)
 		while (line.length < target.columns.length) line.push(null);
-}
-
-/** What a typed value shows as before the formulas are worked out again. */
-function literal(input: string) {
-	const trimmed = input.trim();
-	if (!trimmed) return null;
-	const lower = trimmed.toLowerCase();
-	if (lower === "true") return true;
-	if (lower === "false") return false;
-	const numeric = Number(trimmed);
-	return Number.isFinite(numeric) ? numeric : input;
 }
 
 export function createSheetDraft(
@@ -66,7 +58,7 @@ export function createSheetDraft(
 					? value
 					: value.startsWith("=")
 						? (previous?.value ?? null)
-						: literal(value),
+						: literalCellValue({ input: value, value: null, format: kept }),
 			...(kept ? { format: kept } : {}),
 		};
 	}

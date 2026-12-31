@@ -13,7 +13,7 @@ import type { SheetState } from "./sheet-state";
 export function createSheetGridCells(
 	state: Pick<
 		SheetState,
-		"draft" | "slots" | "lit" | "findHits" | "findCurrent" | "commented"
+		"numberContext" | "slots" | "lit" | "findHits" | "findCurrent" | "commented"
 	>,
 ) {
 	function makeRow(row: number, gaps: readonly number[], rowSlots: number) {
@@ -55,6 +55,7 @@ export function createSheetGridCells(
 	) {
 		const line = s.rows[row];
 		const formatOf = cellFormats(s);
+		const numberContext = state.numberContext;
 		tr.hidden = height === 0;
 		if (tr.style.height !== height + "px") {
 			tr.style.height = height + "px";
@@ -72,11 +73,7 @@ export function createSheetGridCells(
 				output = td.firstElementChild as HTMLElement,
 				cell = line?.[col] ?? null,
 				f = formatOf(cell, row, col),
-				shown = formatWorkbookNumber(
-					cell,
-					state.draft!.workbook,
-					Boolean(s.pivot),
-				),
+				shown = formatWorkbookNumber(cell, numberContext, Boolean(s.pivot)),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			const link = workbookCellLink(cell);
 			const text = shown || link || "";

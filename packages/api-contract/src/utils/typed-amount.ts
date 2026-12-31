@@ -1,6 +1,7 @@
 import type { OsWorkbookCellFormat } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	workbookCurrency,
+	workbookDateInputSerial,
 	type WorkbookNumberContext,
 } from "@tedix/api-contract/utils/workbook-number-format";
 
@@ -105,6 +106,22 @@ export function typedCell(
 ): { input: string; format?: OsWorkbookCellFormat } {
 	const current = format?.numberFormat ?? "automatic";
 	const kept = { input, ...(format ? { format } : {}) };
+	const date =
+		(current === "automatic" || current === "date") &&
+		/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(input.trim());
+	if (
+		date &&
+		/^de(?:-|$)/i.test(
+			context.locale ?? new Intl.DateTimeFormat().resolvedOptions().locale,
+		)
+	) {
+		const [, day, month, year] = date;
+		const iso = `${year}-${month!.padStart(2, "0")}-${day!.padStart(2, "0")}`;
+		const dateFormat = { ...format, numberFormat: "date" } as const;
+		return workbookDateInputSerial(iso, dateFormat) === undefined
+			? kept
+			: { input: iso, format: dateFormat };
+	}
 	if (["text", "date", "time", "datetime"].includes(current)) return kept;
 	const amount = typedAmount(input, context);
 	if (!amount) return kept;

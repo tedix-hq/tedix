@@ -14,7 +14,7 @@ import type { SheetState } from "./sheet-state";
 const MAX_FILTER_CHOICES = 500;
 
 interface FiltersContext {
-	state: Pick<SheetState, "draft" | "selection">;
+	state: Pick<SheetState, "draft" | "numberContext" | "selection">;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	editable: () => boolean;
@@ -58,7 +58,7 @@ export function createSheetFilters(ctx: FiltersContext) {
 			filter = s.filter;
 		if (!filter) return;
 		const choices = filterChoices(s, column, (cell) =>
-			formatWorkbookNumber(cell, state.draft!.workbook),
+			formatWorkbookNumber(cell, state.numberContext),
 		);
 		const current = filter.criteria[String(column)] ?? [];
 		const everything = !current.length;

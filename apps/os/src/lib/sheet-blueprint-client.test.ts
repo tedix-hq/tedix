@@ -33,11 +33,15 @@ async function editor({
 	readOnly = false,
 	withChart = false,
 	blank = false,
+	personalLocale,
+	workbookLocale,
 	rows,
 }: {
 	readOnly?: boolean;
 	withChart?: boolean;
 	blank?: boolean;
+	personalLocale?: string;
+	workbookLocale?: string;
 	rows?: Sheet["rows"];
 } = {}) {
 	document.body.innerHTML = '<div id="app"></div>';
@@ -52,6 +56,7 @@ async function editor({
 		columns: blank ? [] : ["Amount", "Rate", "Total"],
 		rows: rows ?? (blank ? [] : [[1, 2, "=SUM(A1:B1)"]]),
 	});
+	if (workbookLocale) saved.workbook.locale = workbookLocale;
 	if (!blank) {
 		const sheet = saved.workbook!.sheets[0]!;
 		sheet.rows[0]![0]!.format = {
@@ -215,6 +220,7 @@ async function editor({
 		mountSheetClient(document.getElementById("app")!, {
 			format: {
 				...createNumberFormatters(() => "en-US"),
+				spreadsheetLocale: () => personalLocale,
 				date: createDateFormatter(
 					() => "en-US",
 					() => "UTC",
@@ -463,6 +469,46 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("saves German entries as numbers and displays them after reopening", async () => {
+		const app = await editor({ personalLocale: "de-DE" });
+		const [original, archive] = app.saved().workbook.sheets;
+		edit("A2", "31.12.2026");
+		edit("B2", "1.234,56");
+		edit("C2", "=A2-DATE(2026,12,30)");
+		edit("D2", "=B2+1");
+		edit("A3", "31.02.2026");
+		await saved();
+		const workbook = app.saved().workbook;
+		expect(workbook.locale).toBeUndefined();
+		expect(workbook.sheets[0]!.rows[0]!.slice(0, 3)).toEqual(original!.rows[0]);
+		expect(workbook.sheets[1]!.rows[0]!.slice(0, 3)).toEqual(archive!.rows[0]);
+		expect(workbook.sheets[0]!.rows[1]!.map((cell) => cell?.value)).toEqual([
+			46387, 1234.56, 1, 1235.56,
+		]);
+		expect(workbook.sheets[0]!.rows[2]![0]?.value).toBe("31.02.2026");
+
+		await app.reopen();
+		expect(q("#sheet-locale").textContent).toBe("Formats: de-DE (personal)");
+		expect(q('td[aria-label="A2"] output').textContent).toBe("31.12.2026");
+		expect(q('td[aria-label="B2"] output').textContent).toBe("1.234,56");
+	});
+
+	it("keeps a workbook's explicit locale ahead of the personal preference", async () => {
+		const app = await editor({
+			personalLocale: "de-DE",
+			workbookLocale: "en-US",
+		});
+		edit("A2", "31.12.2026");
+		edit("B2", "1,234.56");
+		await saved();
+		expect(app.saved().workbook.locale).toBe("en-US");
+		expect(app.saved().workbook.sheets[0]!.rows[1]![0]?.value).toBe(
+			"31.12.2026",
+		);
+		expect(q("#sheet-locale").textContent).toBe("Formats: en-US (workbook)");
+		expect(q('td[aria-label="B2"] output').textContent).toBe("1,234.56");
+	});
+
 	it("converts pasted ISO dates in the selected range when choosing Date", async () => {
 		const app = await editor({ blank: true });
 		select("A1");

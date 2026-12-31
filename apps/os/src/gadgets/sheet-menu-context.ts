@@ -11,6 +11,7 @@ export interface MenusContext {
 	state: Pick<
 		SheetState,
 		| "draft"
+		| "numberContext"
 		| "loaded"
 		| "visitor"
 		| "available"

@@ -14,6 +14,7 @@ interface FindContext {
 	state: Pick<
 		SheetState,
 		| "draft"
+		| "numberContext"
 		| "loaded"
 		| "selection"
 		| "tabBounds"
@@ -145,7 +146,7 @@ export function createSheetFind(ctx: FindContext) {
 							: test(
 									formatWorkbookNumber(
 										cell,
-										state.draft!.workbook,
+										state.numberContext,
 										Boolean(item.pivot),
 									),
 								) ||

@@ -53,7 +53,7 @@ export function bindSheetClipboard(ctx: MenusContext) {
 							: typedCell(
 									cells[row]![col]!,
 									sheet().rows[at[0]]?.[at[1]]?.format,
-									state.draft!.workbook,
+									state.numberContext,
 								);
 					put(
 						...at,

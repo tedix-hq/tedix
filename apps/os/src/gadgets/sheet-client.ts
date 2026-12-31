@@ -120,6 +120,8 @@ const css = [
 	`#tab-buttons{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}#tab-buttons::-webkit-scrollbar{display:none}`,
 	`#tab-buttons button{flex:none;height:22px;max-width:180px;padding:0 10px;border:0;border-radius:5px;background:transparent;color:var(--muted-fg);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .12s var(--ease),color .12s var(--ease)}#tab-buttons button:hover{background:var(--hover);color:var(--fg)}#tab-buttons button[aria-selected=true]{background:var(--bg);color:var(--fg);font-weight:600;box-shadow:inset 0 0 0 1px var(--line),inset 0 -2px 0 var(--primary)}`,
 	`.stats.problem{color:var(--danger);max-width:72%;white-space:normal;line-height:1.25}.stats{margin-left:auto;flex:none;max-width:55%;padding-left:8px;font-size:11.5px;color:var(--muted-fg);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+	`#sheet-locale{flex:none;padding-inline:4px;font-size:11.5px;color:var(--muted-fg);white-space:nowrap}.stats:empty,#sheet-locale:empty{display:none}`,
+	`@media(max-width:480px){.stats:not(:empty){flex:1;min-width:0;max-width:40%}}`,
 	// Menus and the shortcuts card.
 	`.menu{position:fixed;z-index:40;min-width:176px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 32px color-mix(in srgb,#000 20%,transparent);transform-origin:top left;animation:menu .12s var(--ease);scrollbar-width:thin}`,
 	`@keyframes menu{from{opacity:0;transform:scale(.96)}}.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .1s var(--ease)}`,
@@ -222,7 +224,7 @@ ${chartSettingsMarkup}
 		<div class="find-row"><button type="button" id="find-replace-one">Replace current</button><button type="button" id="find-replace-all">Replace all</button><span id="find-replace-status" role="status" aria-live="polite"></span></div>
 	</div>
 </div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
-<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div></div>`;
+<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><span id="sheet-locale"></span></div>`;
 	const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
 		root.querySelector<T>(selector)!;
 	const grid = q(".grid"),
@@ -255,7 +257,7 @@ ${chartSettingsMarkup}
 		alignToggles = [
 			...root.querySelectorAll<HTMLButtonElement>("[data-align]"),
 		];
-	const state = createSheetState();
+	const state = createSheetState(() => bridge.format.spreadsheetLocale?.());
 
 	const frame = (run: () => void) =>
 		typeof requestAnimationFrame === "function"
@@ -481,8 +483,7 @@ ${chartSettingsMarkup}
 								filter: active.filter,
 								hiddenRows: active.hiddenRows,
 								hiddenColumns: active.hiddenColumns,
-								locale: workbook?.locale,
-								currency: workbook?.currency,
+								...state.numberContext,
 							}
 						: null,
 				)
@@ -817,6 +818,13 @@ ${chartSettingsMarkup}
 	observer?.observe(grid);
 	observer?.observe(toolbar);
 	const slot = await connect();
+	function refreshFormatting() {
+		if (!state.available || state.draft?.workbook?.locale) return;
+		paintWindow();
+		syncChrome();
+		syncPrint();
+	}
+	window.addEventListener("tedix/formatting", refreshFormatting);
 	pictureSlot = slot;
 	renderPictures();
 	const places = mountPeoplePlaces({
@@ -864,6 +872,7 @@ ${chartSettingsMarkup}
 	if (!state.visitor) comments.ready();
 	return {
 		dispose: () => {
+			window.removeEventListener("tedix/formatting", refreshFormatting);
 			comments.stop();
 			places.stop();
 			stopTouchPresses();

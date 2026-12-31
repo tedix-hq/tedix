@@ -25,6 +25,7 @@ interface FormulaEditorContext {
 	state: Pick<
 		SheetState,
 		| "draft"
+		| "numberContext"
 		| "selection"
 		| "editing"
 		| "tabBounds"
@@ -546,7 +547,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			format?.numberFormat === "text" ? value : closeFormula(value);
 		const typed = formula.startsWith("=")
 			? { input: formula, format: totalFormat(current, formula, format) }
-			: typedCell(value, format, state.draft!.workbook);
+			: typedCell(value, format, state.numberContext);
 		ctx.edit(() => put(row, column, typed.input, typed.format));
 	}
 	function commitCell() {
