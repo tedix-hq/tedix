@@ -95,7 +95,7 @@ it("is unavailable, not guessed, when Providers admits no model", async () => {
 	});
 });
 
-it("says that the credits are used up instead of asking to try again", async () => {
+it("explains when there are not enough Tedix credits for the reply", async () => {
 	generateAdmittedObject.mockImplementation(async (_env, _run, input) => {
 		input.onDenied("monthly_credit_limit_reached");
 		return null;
@@ -104,7 +104,9 @@ it("says that the credits are used up instead of asking to try again", async () 
 
 	await expect(client({ question })).rejects.toMatchObject({
 		data: { reason: "monthly_credit_limit_reached" },
-		message: expect.stringContaining("credits are used up"),
+		message: expect.stringContaining(
+			"There aren't enough Tedix credits left for this reply.",
+		),
 	});
 });
 
