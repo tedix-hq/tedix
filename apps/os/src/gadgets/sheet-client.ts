@@ -53,7 +53,8 @@ const css = [
 	`:root{--bg:var(--tedix-bg,Canvas);--fg:var(--tedix-fg,CanvasText);--line:var(--tedix-border,color-mix(in srgb,var(--fg) 14%,transparent));--surface:var(--tedix-surface,color-mix(in srgb,var(--fg) 3%,var(--bg)));--muted:var(--tedix-muted,color-mix(in srgb,var(--fg) 6%,var(--bg)));--muted-fg:var(--tedix-muted-fg,color-mix(in srgb,var(--fg) 62%,var(--bg)));--primary:var(--tedix-primary,Highlight);--on-primary:var(--tedix-on-primary,HighlightText);--danger:var(--tedix-danger,#d92d20);--success:var(--tedix-success,#16a34a);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--ease:cubic-bezier(.23,1,.32,1);font:13px var(--tedix-font,system-ui,sans-serif);color:var(--fg);background:var(--bg)}`,
 	`*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:0!important;overflow:hidden}[hidden]{display:none!important}`,
 	`button,input,select{font:inherit;color:inherit}`,
-	`#pivot-dialog{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#pivot-dialog::backdrop{background:rgb(0 0 0 / .3)}`,
+	`#pivot-dialog,#csv-dialog{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#pivot-dialog::backdrop,#csv-dialog::backdrop{background:rgb(0 0 0 / .3)}`,
+	`#csv-form{display:grid;gap:10px}#csv-form h2,#csv-form p{margin:0}#csv-form h2{font-size:16px}#csv-form p,#csv-form small{color:var(--muted-fg);overflow-wrap:anywhere}#csv-form button{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);text-align:start;cursor:pointer}#csv-form button:hover:not(:disabled){background:var(--hover)}#csv-form button:disabled{opacity:.5;cursor:default}#csv-form small{display:block;margin-top:2px}#csv-form .csv-cancel{justify-self:end}`,
 	`#pivot-form{display:grid;gap:10px}#pivot-form h2,#pivot-form p{margin:0}#pivot-form h2{font-size:16px}#pivot-form p{color:var(--muted-fg)}#pivot-form label{display:grid;gap:4px;min-width:0}#pivot-form label:has(input){display:flex;align-items:center;gap:6px}`,
 	`#pivot-form select,#pivot-form button{min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}#pivot-form select{width:100%;min-width:0}#pivot-form footer{display:flex;justify-content:flex-end;gap:8px}#pivot-form button{cursor:pointer}#pivot-form button[type=submit]{background:var(--primary);color:var(--on-primary)}#pivot-form #pivot-error{color:var(--danger)}`,
 	`.sheet-app{height:100%;display:flex;flex-direction:column;min-height:0;background:var(--bg);overflow-wrap:normal}`,
@@ -302,6 +303,16 @@ export async function mountSheetClient(
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
+<dialog id="csv-dialog" aria-labelledby="csv-title" aria-describedby="csv-sheet csv-headers">
+	<form id="csv-form" method="dialog">
+		<h2 id="csv-title">Download CSV</h2>
+		<p id="csv-sheet"></p>
+		<p id="csv-headers"></p>
+		<button type="submit" value="visible" aria-labelledby="csv-visible" aria-describedby="csv-visible-detail"><strong id="csv-visible"></strong><small id="csv-visible-detail">Excludes filtered and hidden rows.</small></button>
+		<button type="submit" value="all" aria-labelledby="csv-all" aria-describedby="csv-all-detail"><strong id="csv-all"></strong><small id="csv-all-detail">Includes filtered and hidden rows.</small></button>
+		<button class="csv-cancel" type="submit" value="cancel" autofocus>Cancel</button>
+	</form>
+</dialog>
 <dialog id="pivot-dialog" aria-labelledby="pivot-title" aria-describedby="pivot-source">
 	<form id="pivot-form">
 		<h2 id="pivot-title">Create pivot table</h2>

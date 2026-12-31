@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { Locator } from "playwright";
-import { SHEET_SERVER_SOURCE } from "@tedix/api-contract/assets/sheet-blueprint";
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { startEditorTabs } from "./doc-editor-tabs";
 
 const tabs = await startEditorTabs({
@@ -145,37 +145,23 @@ try {
 	assert.equal(await range.inputValue(), "B2:B5");
 	await touch.detach();
 
-	// The fixture server does not run gadget methods. Run the real Sheet
-	// export against the revision saved by this browser before downloading.
-	const SheetApp = new Function(
-		SHEET_SERVER_SOURCE.replace("export class App", "class App") +
-			"\nreturn App;",
-	)();
-	const sheetApp = new SheetApp(
-		{},
-		{
-			CONFIG: { settings: { slot: "sheet" } },
-			TEDIX: {
-				outputsRead: async () => ({
-					output: { title: "Browser test file" },
-					revision: await tabs.saved(),
-				}),
-			},
-		},
-	);
-	await page.route("**/api/rpc/osAppRuntime/call", async (route) => {
-		const { json } = route.request().postDataJSON();
-		if (json.method !== "exportCsv") return route.fallback();
-		await route.fulfill({
-			json: { json: { result: await sheetApp.exportCsv() } },
-		});
-	});
 	await download.tap();
 	const csv = frame.getByRole("menuitem", { name: "CSV file" });
 	await assertTarget(csv);
-	const [file] = await Promise.all([page.waitForEvent("download"), csv.tap()]);
+	await csv.tap();
+	const visible = frame
+		.getByRole("dialog", { name: "Download CSV" })
+		.getByRole("button", { name: "Visible rows (45)", exact: true });
+	await assertTarget(visible);
+	const [file] = await Promise.all([
+		page.waitForEvent("download"),
+		visible.tap(),
+	]);
 	assert.match(file.suggestedFilename(), /\.csv$/);
-	assert.match(await readFile((await file.path())!, "utf8"), /Bolts,37,East/);
+	assert.match(
+		await readFile((await file.path())!, "utf8"),
+		/^Item,Quantity,Warehouse\r\nBolts,37,East\r\n/,
+	);
 	// Only now: the swipe's glide outlives a reset, until a tap stops it.
 	await grid.evaluate((el) => {
 		el.scrollTop = 0;
@@ -211,4 +197,92 @@ try {
 	);
 } finally {
 	await tabs.stop();
+}
+
+const columns = ["A", "B", "C", "D"];
+const fields = ["Name", "Region", "Account", "Notes"];
+const customers = Array.from({ length: 300 }, (_, index) => [
+	`Customer ${index + 1}`,
+	index % 2 === 0 ? "East" : "West",
+	index + 1,
+	"Hidden column",
+]);
+const content = {
+	kind: "sheet" as const,
+	columns,
+	rows: [fields, ...customers],
+};
+const workbook = workbookFromProjection(content);
+const sheet = workbook.sheets[0]!;
+// Model an imported range, including a legacy column with no gridLabel flag.
+sheet.columns = sheet.columns.map(({ id, label, width }) => ({
+	id,
+	label,
+	width,
+}));
+sheet.hiddenColumns = [3];
+sheet.filter = {
+	row: 0,
+	endRow: 300,
+	columns: [0, 1, 2, 3],
+	criteria: { "1": ["s:East"] },
+	rowOrder: [],
+	sort: null,
+};
+for (const phone of [undefined, { width: 375, height: 844 }]) {
+	const sample = await startEditorTabs({
+		kind: "sheet",
+		phone,
+		ready: "#formula:enabled",
+		content: { ...content, workbook },
+	});
+	try {
+		const { frame, page } = await sample.open();
+		const activate = (target: Locator) =>
+			phone ? target.tap() : target.click();
+		const download = frame.getByRole("button", {
+			name: "Download",
+			exact: true,
+		});
+		const dialog = frame.getByRole("dialog", { name: "Download CSV" });
+		const openCsv = async () => {
+			await activate(download);
+			await activate(frame.getByRole("menuitem", { name: "CSV file" }));
+			await dialog.waitFor();
+		};
+		const readCsv = async (name: string) => {
+			const target = dialog.getByRole("button", { name, exact: true });
+			const box = await target.boundingBox();
+			assert(box && box.height >= 44 && box.x >= 0);
+			assert(box.x + box.width <= page.viewportSize()!.width);
+			const [file] = await Promise.all([
+				page.waitForEvent("download"),
+				activate(target),
+			]);
+			return readFile((await file.path())!, "utf8");
+		};
+		const expectedCsv = (rows: typeof customers) =>
+			[fields, ...rows].map((row) => row.slice(0, 3).join(",")).join("\r\n") +
+			"\r\n";
+		await openCsv();
+		await dialog.getByText("Uses the first row as CSV headers.").waitFor();
+		await activate(dialog.getByRole("button", { name: "Cancel" }));
+		await dialog.waitFor({ state: "hidden" });
+		await openCsv();
+		assert.equal(
+			await readCsv("Visible rows (150)"),
+			expectedCsv(customers.filter((row) => row[1] === "East")),
+		);
+		await openCsv();
+		assert.equal(await readCsv("All rows (300)"), expectedCsv(customers));
+		await activate(frame.getByRole("button", { name: "More actions" }));
+		await activate(frame.getByRole("menuitem", { name: "Remove filter" }));
+		await openCsv();
+		assert.equal(await readCsv("Visible rows (300)"), expectedCsv(customers));
+		console.log(
+			`PASS ${page.viewportSize()!.width}px: CSV row counts, field headers, and files for visible and all rows`,
+		);
+	} finally {
+		await sample.stop();
+	}
 }

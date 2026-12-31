@@ -1,4 +1,8 @@
 import type { WordExportCommentCounts } from "@tedix/api-contract/schemas/os-output-comments";
+import type {
+	OsSheetCell,
+	OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { sheetExportCommentNotice } from "../lib/sheet-export-comment-notice";
 import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
@@ -9,10 +13,8 @@ import {
 	projectWorkbook,
 } from "@tedix/api-contract/utils/workbook-literals";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
-import {
-	sheetCsvRows,
-	sheetCsvText,
-} from "@tedix/api-contract/utils/sheet-csv";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
+import { sheetCsvText } from "@tedix/api-contract/utils/sheet-csv";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content, Saved } from "./sheet-state";
@@ -473,6 +475,65 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		// A conflict merges the newer version in, then saves again.
 		s.external();
 	}
+	async function chooseCsv(
+		sheet: OsWorkbookSheet,
+	): Promise<string | undefined> {
+		const dialog = q<HTMLDialogElement>("#csv-dialog");
+		if (dialog.open) return;
+		const hiddenColumns = new Set(sheet.hiddenColumns);
+		const columns = sheet.columns.flatMap((_, index) =>
+			hiddenColumns.has(index) ? [] : [index],
+		);
+		const hiddenRows = invisibleRows(sheet);
+		const labels = workbookColumnHeaders(sheet.columns);
+		const headers = columns.map((index) => labels[index] ?? null);
+		const hasLabels = headers.some((value) => value !== null);
+		const firstRow = columns.map((index) => sheet.rows[0]?.[index]);
+		// Imported ranges can store their field names in cells instead of column
+		// labels. Keep the row in place and count it separately from data.
+		const firstRowIsHeader =
+			!hasLabels &&
+			sheet.rows.length > 0 &&
+			(sheet.filter?.row === 0 ||
+				(firstRow.some(
+					(cell) => typeof cell?.value === "string" && cell.value.trim(),
+				) &&
+					firstRow.every(
+						(cell) =>
+							!cell?.input.startsWith("=") &&
+							(cell?.value == null || typeof cell.value === "string"),
+					)));
+		const firstDataRow = firstRowIsHeader ? 1 : 0;
+		const allCount = sheet.rows.length - firstDataRow;
+		let visibleCount = allCount;
+		for (const row of hiddenRows) {
+			if (row >= firstDataRow && row < sheet.rows.length) visibleCount--;
+		}
+		q("#csv-sheet").textContent = `${sheet.name} · Visible columns only`;
+		q("#csv-headers").textContent = hasLabels
+			? "Uses the sheet’s column names as CSV headers."
+			: firstRowIsHeader && !hiddenRows.has(0)
+				? "Uses the first row as CSV headers."
+				: "Keeps cell values as they appear, without adding column letters.";
+		q("#csv-visible").textContent = `Visible rows (${visibleCount})`;
+		q("#csv-all").textContent = `All rows (${allCount})`;
+		dialog.returnValue = "";
+		dialog.showModal();
+		const scope = await new Promise<string>((resolve) => {
+			dialog.addEventListener("close", () => resolve(dialog.returnValue), {
+				once: true,
+			});
+		});
+		q("#download").focus({ preventScroll: true });
+		if (scope !== "visible" && scope !== "all") return;
+		const rows: OsSheetCell[][] = hasLabels ? [headers] : [];
+		for (const [index, row] of sheet.rows.entries()) {
+			if (scope === "visible" && hiddenRows.has(index)) continue;
+			rows.push(columns.map((column) => row[column]?.value ?? null));
+		}
+		return sheetCsvText(rows);
+	}
+
 	async function download(
 		kind: "csv" | "xlsx" | "pdf",
 		options: { revisionHeader?: boolean; includeComments?: boolean } = {},
@@ -495,11 +556,13 @@ export function createSheetSave(s: SheetSync): SheetSave {
 				const sheet =
 					workbook.sheets.find((item) => item.id === current && !item.hidden) ??
 					activeWorkbookSheet(workbook);
+				const text = await chooseCsv(sheet);
+				if (text === undefined || state.destroyed || !state.available) return;
 				await bridge.call("app.download", {
 					filename:
 						(output.title || "Sheet").replace(/[\\/:*?"<>|]/g, "_") + ".csv",
 					mimeType: "text/csv;charset=utf-8",
-					text: sheetCsvText(sheetCsvRows(sheet, invisibleRows(sheet))),
+					text,
 				});
 			} else {
 				const result = await bridge.call<
