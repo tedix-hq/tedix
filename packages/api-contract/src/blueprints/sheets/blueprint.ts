@@ -76,6 +76,13 @@ same filtered rows because the filter is saved with the sheet. A workbook can
 have up to 32 tabs. Each tab can have 50,000 rows and 702 columns, from A to
 ZZ.
 
+For a deadline, select a cell and choose Set column to dates under More.
+Choose the header option if row 1 holds a heading. A warning marks an
+impossible or ambiguous date. Correct it using YYYY-MM-DD, or pick one of the
+two dates in the cell menu. Sorting puts unresolved entries after valid dates;
+the “is a date before today” rule skips them. Remove date validation to treat
+the column like any other column.
+
 Select cells and choose Chart to add a line, area, pie, or stacked bar chart
 beside the grid. Choose Pivot, then pick a row field, an optional column field,
 a value field, and how to summarize it. Leave First row contains headers
@@ -153,7 +160,7 @@ export function buildSheetBlueprint(slot = "sheet"): OsBlueprintDefinition {
 						{
 							name: "replaceSheet",
 							description:
-								"Replace a full workbook at an expected revision, preserving formula input and formats.",
+								"Replace a full workbook at an expected revision. Preserve formula inputs and formats. Set a column's dateValidation to allRows or afterHeader to check dates, or omit it for ordinary cells. Use YYYY-MM-DD to record an explicitly resolved date.",
 							input: {
 								type: "object",
 								properties: {

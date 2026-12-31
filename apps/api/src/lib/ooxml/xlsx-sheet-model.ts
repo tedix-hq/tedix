@@ -34,7 +34,12 @@ export function sheetName(raw: string, fallback: string): string {
 
 export interface NormalizedSheet {
 	name: string;
-	columns: Array<{ label: string; width: number }>;
+	columns: Array<
+		Pick<
+			OsWorkbookSheet["columns"][number],
+			"label" | "width" | "dateValidation"
+		>
+	>;
 	headers: Array<string | null>;
 	rows: Array<Array<OsWorkbookCell | null>>;
 	frozenRows: number;
@@ -69,6 +74,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 				(_, index) => ({
 					label: sheet.columns[index]?.label ?? columnName(index),
 					width: sheet.columns[index]?.width ?? 120,
+					dateValidation: sheet.columns[index]?.dateValidation,
 				}),
 			),
 			headers: workbookColumnHeaders(sheet.columns),

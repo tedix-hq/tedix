@@ -2,6 +2,7 @@ import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
+import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import {
@@ -79,16 +80,24 @@ export function createSheetGridCells(
 				shown = formatWorkbookNumber(cell, numberContext, Boolean(s.pivot)),
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			const link = workbookCellLink(cell);
+			const date = checkColumnDate(s, row, col, cell);
 			const reviewDate =
 				s.filter?.conditions?.[col]?.kind === "dateBefore" &&
 				row > s.filter.row &&
 				row <= s.filter.endRow &&
-				filterDateDay(cell) === undefined;
+				filterDateDay(cell, date) === undefined;
 			const text = reviewDate
 				? `Review date: ${shown || "blank"}`
 				: shown || link || "";
-			if (output.textContent !== text) output.textContent = text;
-			const label = `${cellLabel({ row, column: col })}: ${text.trim() ? text : "blank"}`;
+			const warning =
+				date?.kind === "ambiguous"
+					? "Ambiguous date. Choose a date from the cell menu or enter YYYY-MM-DD."
+					: date?.kind === "invalid"
+						? "Invalid date. Enter a real date in YYYY-MM-DD format."
+						: "";
+			const display = warning ? `⚠ ${text}` : text;
+			if (output.textContent !== display) output.textContent = display;
+			const label = `${cellLabel({ row, column: col })}: ${text.trim() ? text : "blank"}${warning ? `. ${warning}` : ""}`;
 			if (td.getAttribute("aria-label") !== label)
 				td.setAttribute("aria-label", label);
 			// Numbers line up on the right unless the cell says otherwise.
@@ -128,7 +137,8 @@ export function createSheetGridCells(
 			td.classList.toggle("wrap", !!f?.wrap);
 			const failed = isErrorValue(cell?.value);
 			td.classList.toggle("error", failed);
-			if (failed) td.title = errorHelp(cell?.value);
+			if (warning) td.title = warning;
+			else if (failed) td.title = errorHelp(cell?.value);
 			else if (td.title) td.removeAttribute("title");
 			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));
 			td.classList.toggle(

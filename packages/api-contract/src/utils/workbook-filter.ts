@@ -1,4 +1,8 @@
 import type { OsWorkbookSheet } from "../schemas/os-output-workbook";
+import {
+	checkColumnDate,
+	type DateValidationSheet,
+} from "@tedix/api-contract/utils/workbook-dates";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 
 type SheetFilter = NonNullable<OsWorkbookSheet["filter"]>;
@@ -47,7 +51,11 @@ export function hiddenFilterRows(
 type Cell = OsWorkbookSheet["rows"][number][number] | undefined;
 
 /** Only explicit spreadsheet dates and unambiguous ISO dates are comparable. */
-export function filterDateDay(cell: Cell): number | undefined {
+export function filterDateDay(
+	cell: Cell,
+	date?: ReturnType<typeof checkColumnDate>,
+): number | undefined {
+	if (date) return date.kind === "valid" ? date.serial : undefined;
 	const value = cell?.value ?? cell?.input;
 	if (typeof value === "string")
 		return workbookDateInputSerial(value, { numberFormat: "date" });
@@ -70,10 +78,10 @@ function filterAmount(cell: Cell, blank: number): number {
 		: NaN;
 }
 
-export function filteredRows({
-	filter,
-	rows,
-}: Pick<OsWorkbookSheet, "filter" | "rows">): Set<number> {
+type FilterSheet = Pick<OsWorkbookSheet, "rows"> & DateValidationSheet;
+
+export function filteredRows(sheet: FilterSheet): Set<number> {
+	const { filter, rows } = sheet;
 	if (!filter) return new Set();
 	const hidden = hiddenFilterRows(filter, rows.length, (row, column) =>
 		filterToken(rows[row]?.[column]),
@@ -97,7 +105,10 @@ export function filteredRows({
 						: filterAmount(rows[row]?.[rule.paidColumn], 0);
 				if (!(filterAmount(cell, NaN) > paid)) hidden.add(row);
 			} else {
-				const day = filterDateDay(cell);
+				const day = filterDateDay(
+					cell,
+					checkColumnDate(sheet, row, column, cell),
+				);
 				if (day !== undefined && cutoff !== undefined && day >= cutoff)
 					hidden.add(row);
 			}
@@ -108,7 +119,7 @@ export function filteredRows({
 
 /** Both manually hidden rows and rows omitted by the current filter. */
 export function invisibleRows(
-	sheet: Pick<OsWorkbookSheet, "filter" | "rows" | "hiddenRows">,
+	sheet: FilterSheet & Pick<OsWorkbookSheet, "hiddenRows">,
 ): Set<number> {
 	const hidden = filteredRows(sheet);
 	for (const row of sheet.hiddenRows ?? []) hidden.add(row);

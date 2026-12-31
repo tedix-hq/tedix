@@ -1,4 +1,5 @@
 import { workbookBorderSides } from "@tedix/api-contract/utils/workbook-borders";
+import { isDateColumnHeader } from "@tedix/api-contract/utils/workbook-dates";
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookPivot,
@@ -665,7 +666,14 @@ export function createSheetCommands(ctx: CommandsContext) {
 			q("#sort-title").textContent = button.title;
 			q("#sort-source").textContent =
 				`${address} · ${germanCopy("Column", "Spalte")} ${columnLabel(selected.columnStart)}`;
-			sortHeaders.checked = sortHasHeaders(source, range);
+			const sortColumn = selected.columnStart;
+			const dateColumn = source.columns[sortColumn]?.dateValidation;
+			sortHeaders.disabled = Boolean(
+				dateColumn && isDateColumnHeader(source, range.rowStart, sortColumn),
+			);
+			sortHeaders.checked = dateColumn
+				? sortHeaders.disabled
+				: sortHasHeaders(source, range);
 			sortForm.onsubmit = (event) => {
 				event.preventDefault();
 				sortDialog.close();

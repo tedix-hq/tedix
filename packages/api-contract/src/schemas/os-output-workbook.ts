@@ -164,6 +164,12 @@ export const OsWorkbookColumnSchema = z.object({
 			"True for an automatic grid letter; false for an explicitly named column",
 		),
 	width: z.number().int().min(36).max(640).default(120),
+	dateValidation: z
+		.enum(["allRows", "afterHeader"])
+		.optional()
+		.describe(
+			"Validate dates in this column. afterHeader exempts row 1; omit for ordinary cells.",
+		),
 });
 
 export const OsChartOptionsSchema = z.object({

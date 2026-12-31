@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/utils/workbook-links";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
+import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import {
 	choicesAt,
 	choicesFitExcel,
@@ -109,6 +110,32 @@ export function createSheetStructureActions(ctx: MenusContext) {
 		const lastVisible =
 			state.draft!.workbook!.sheets.filter((item) => !item.hidden).length <= 1;
 		switch (action) {
+			case "date-column-all":
+			case "date-column-header":
+			case "date-column-remove": {
+				const { column } = state.selection.focus;
+				ctx.edit(() => {
+					while (s.columns.length <= column)
+						s.columns.push(blankColumn(s.columns.length));
+					const target = s.columns[column]!;
+					if (action === "date-column-remove") delete target.dateValidation;
+					else
+						target.dateValidation =
+							action === "date-column-all" ? "allRows" : "afterHeader";
+				});
+				break;
+			}
+			case "date-use-0":
+			case "date-use-1": {
+				const { row, column } = state.selection.focus;
+				const date = checkColumnDate(s, row, column, s.rows[row]?.[column]);
+				const iso =
+					date?.kind === "ambiguous"
+						? date.choices[Number(action.at(-1))]
+						: undefined;
+				if (iso) ctx.edit(() => ctx.put(row, column, iso));
+				break;
+			}
 			case "hide-sheet":
 				if (lastVisible)
 					ctx.note("At least one sheet must stay visible.", true);

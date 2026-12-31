@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { type OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	OsOutputContentSchema,
+	type OsOutputContent,
+} from "@tedix/api-contract/schemas/os-output-content";
 import { sheetCsvText } from "../../utils/sheet-csv";
 import { SHEET_SERVER_SOURCE } from "./blueprint";
 
@@ -41,10 +44,21 @@ function content(): Sheet {
 	};
 }
 function runtime() {
+	let saved = content();
 	const outputsRead = vi.fn(async () => ({
 		output: { id: "sheet", title: "Budget" },
-		revision: { revision: 2, content: content() },
+		revision: { revision: 2, content: saved },
 	}));
+	const outputsWrite = vi.fn(
+		async (
+			_slot: string,
+			input: { content: Sheet; expectedRevision: number },
+		) => {
+			const parsed = OsOutputContentSchema.parse(input.content);
+			if (parsed.kind !== "sheet") throw new Error("Expected sheet content");
+			saved = parsed;
+		},
+	);
 	const App = new Function(
 		SHEET_SERVER_SOURCE.replace("export class App", "class App") +
 			"\nreturn App;",
@@ -60,10 +74,10 @@ function runtime() {
 		),
 		{
 			CONFIG: { version: 1, settings: { slot: "budget" } },
-			TEDIX: { outputsRead },
+			TEDIX: { outputsRead, outputsWrite },
 		},
 	);
-	return { app, outputsRead };
+	return { app, outputsRead, outputsWrite };
 }
 
 describe("Sheet blueprint", () => {
@@ -72,6 +86,22 @@ describe("Sheet blueprint", () => {
 		const denial = new Error("Output source access unavailable");
 		outputsRead.mockRejectedValueOnce(denial);
 		await expect(app.readSheet()).rejects.toBe(denial);
+	});
+	it("can designate a date column through the revision-guarded sheet tool", async () => {
+		const { app, outputsWrite } = runtime();
+		const workbook = content();
+		workbook.workbook!.sheets[1]!.columns[0]!.dateValidation = "afterHeader";
+		const result = await app.replaceSheet({
+			content: workbook,
+			expectedRevision: 2,
+		});
+		expect(outputsWrite).toHaveBeenCalledWith("budget", {
+			content: workbook,
+			expectedRevision: 2,
+		});
+		expect(
+			result.revision.content.workbook.sheets[1].columns[0].dateValidation,
+		).toBe("afterHeader");
 	});
 	it("exports saved active-sheet cached values with canonical CSV injection protection", async () => {
 		const { app } = runtime();

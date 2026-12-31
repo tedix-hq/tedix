@@ -11,6 +11,10 @@ import {
 	filterEnd,
 	filterToken,
 } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	checkColumnDate,
+	isDateColumnHeader,
+} from "@tedix/api-contract/utils/workbook-dates";
 import { FUNCTION_GROUPS } from "./sheet-function-groups";
 
 export interface Coordinate {
@@ -400,6 +404,27 @@ export function viewRowOrder(
 	const sort = options.sort;
 	if (sort) {
 		const sign = sort.direction === "ascending" ? 1 : -1;
+		if (sheet.columns[sort.column]?.dateValidation) {
+			const header = (row: number) =>
+				isDateColumnHeader(sheet, row, sort.column);
+			const ordered = body
+				.filter((row) => !header(row))
+				.map((row) => {
+					const date = checkColumnDate(
+						sheet,
+						row,
+						sort.column,
+						sheet.rows[row]?.[sort.column],
+					);
+					return { row, key: date?.kind === "valid" ? date.serial : null };
+				})
+				.sort((a, b) => compareSortValues(a.key, b.key, sign > 0));
+			let index = 0;
+			return [
+				...head,
+				...body.map((row) => (header(row) ? row : ordered[index++]!.row)),
+			];
+		}
 		const valueAt = (row: number) => sheet.rows[row]?.[sort.column]?.value;
 		body = [...body].sort((left, right) => {
 			const a = valueAt(left);

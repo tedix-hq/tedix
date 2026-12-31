@@ -1,9 +1,9 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { OS_SHEET_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-limits";
+import type { DateOrder } from "@tedix/api-contract/utils/workbook-dates";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { germanCopy as copy } from "@/shared/os-copy-de";
 import { columnLabel } from "../lib/sheet-grid";
-import type { DateOrder } from "../lib/sheet-text-dates";
 import {
 	appendCleanupColumns,
 	type ConversionFormat,

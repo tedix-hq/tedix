@@ -342,7 +342,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			s.frozenColumns,
 			from,
 			to,
-			s.columns.map((item) => [item.label, item.width]),
+			s.columns.map((item) => [item.label, item.width, item.dateValidation]),
 			s.hiddenColumns,
 			editable(),
 		]);
@@ -397,12 +397,19 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			const letter = columnLabel(col);
 			const name = s.columns[col]?.label ?? letter;
 			th.textContent = name === letter ? letter : letter + " · " + name;
+			const dates = s.columns[col]?.dateValidation;
+			if (dates) th.textContent += " · Dates";
 			th.scope = "col";
 			if (col < s.frozenColumns) {
 				th.style.left = columnLeft(s, col) + "px";
 				th.style.zIndex = "7";
 			}
-			th.title = "Select column";
+			th.title =
+				dates === "afterHeader"
+					? "Date column (row 1 is a header)"
+					: dates
+						? "Date column"
+						: "Select column";
 			th.onclick = (event) => {
 				selectColumn(col, event.shiftKey);
 				table.focus({ preventScroll: true });

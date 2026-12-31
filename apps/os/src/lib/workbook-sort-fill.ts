@@ -1,5 +1,10 @@
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import { subtractChoiceRange } from "@tedix/api-contract/utils/sheet-choice-lists";
+import {
+	checkColumnDate,
+	isDateColumnHeader,
+	readDates,
+} from "@tedix/api-contract/utils/workbook-dates";
 import type {
 	OsWorkbook,
 	OsWorkbookCell,
@@ -7,7 +12,6 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { compareSortValues } from "./sheet-grid";
-import { readDates } from "./sheet-text-dates";
 import { changeSheet, columnLabel, emptyCell } from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
 import {
@@ -105,21 +109,40 @@ export function sortRange(
 ): OsWorkbook {
 	return changeSheet(workbook, sheetId, (sheet) => {
 		range = sortBounds(sheet, range);
-		const start =
-			range.rowStart + Number(firstRowHeaders ?? sortHasHeaders(sheet, range));
+		const dates = sheet.columns[column]?.dateValidation;
+		const header = dates
+			? isDateColumnHeader(sheet, range.rowStart, column) ||
+				firstRowHeaders === true
+			: (firstRowHeaders ?? sortHasHeaders(sheet, range));
+		const start = range.rowStart + Number(header);
 		const entries = sheet.rows
 			.slice(start, range.rowEnd + 1)
-			.map((row, index) => ({
-				cells: row.slice(range.columnStart, range.columnEnd + 1),
-				row: start + index,
-			}));
+			.map((cells, index) => {
+				const row = start + index;
+				const date = checkColumnDate(sheet, row, column, cells[column]);
+				return {
+					cells: cells.slice(range.columnStart, range.columnEnd + 1),
+					row,
+					dateKey: date?.kind === "valid" ? date.serial : null,
+				};
+			});
 		const key = column - range.columnStart;
 		const empty = (row: (OsWorkbookCell | null)[]) =>
 			row.every((cell) => !cell?.input.trim());
+		const filterRow = sheet.filter?.row;
+		const pinned =
+			dates &&
+			filterRow !== undefined &&
+			filterRow >= start &&
+			isDateColumnHeader(sheet, filterRow, column)
+				? [...(sheet.hiddenRows ?? []), filterRow]
+				: sheet.hiddenRows;
 		const source = sortVisibleRows(
 			entries,
-			sheet.hiddenRows,
-			({ cells: a }, { cells: b }) => {
+			pinned,
+			({ cells: a, dateKey: aDate }, { cells: b, dateKey: bDate }) => {
+				if (dates)
+					return compareSortValues(aDate, bDate, direction === "ascending");
 				if (empty(a) !== empty(b)) return empty(a) ? 1 : -1;
 				const av = a[key]?.value ?? a[key]?.input ?? "",
 					bv = b[key]?.value ?? b[key]?.input ?? "";
@@ -237,14 +260,17 @@ export function sortFilter(
 				: Array.from({ length: count }, (_, index) => filter.row + 1 + index);
 		const source = Array.from({ length: count }, (_, index) => {
 			const row = filter.row + 1 + index;
+			const cell = sheet.rows[row]?.[column];
+			const date = checkColumnDate(sheet, row, column, cell);
 			return {
 				cells: (sheet.rows[row] ?? []).slice(first, last + 1),
 				row,
 				origin: baseline[index]!,
-				key:
-					sheet.rows[row]?.[column]?.value ??
-					sheet.rows[row]?.[column]?.input ??
-					"",
+				key: date
+					? date.kind === "valid"
+						? date.serial
+						: null
+					: (cell?.value ?? cell?.input ?? ""),
 			};
 		});
 		const entries = sortVisibleRows(source, sheet.hiddenRows, (a, b) =>

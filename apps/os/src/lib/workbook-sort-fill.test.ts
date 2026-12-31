@@ -1,6 +1,9 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { describe, expect, it } from "vite-plus/test";
+import { viewRowOrder } from "./sheet-grid";
 import { deleteRows, insertRows } from "./workbook-rows-columns";
 import {
 	autoSum,
@@ -171,6 +174,79 @@ describe("workbook sort and fill", () => {
 		expect(sort()).toEqual([rows[1], rows[2], rows[0]]);
 		expect(sort(true)).toEqual(rows);
 	});
+});
+
+it("keeps invalid and ambiguous deadlines out of all sort keys and overdue rules", () => {
+	const values = [
+		"Deadline",
+		"31/02/2027",
+		"03/07/2000",
+		"31/12/2000",
+		"2000-02-29",
+		60,
+		7,
+		null,
+	];
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Deadline", "Text"],
+		rows: values.map((value) => [value, value]),
+	});
+	const sheet = workbook.sheets[0]!;
+	const { id } = sheet;
+	sheet.columns[0]!.dateValidation = "afterHeader";
+	sheet.rows[5]![0]!.format = { numberFormat: "date" }; // Excel's fictitious 1900-02-29.
+	sheet.colorRules = [
+		{ id: "overdue", range: "A1:B8", when: "beforeToday", bold: true },
+	];
+	const format = cellFormats(sheet);
+	expect(
+		values.map((_, row) => !!format(sheet.rows[row]?.[0], row, 0)?.bold),
+	).toEqual([false, false, false, true, true, false, false, false]);
+	expect(format(sheet.rows[6]?.[1], 6, 1)?.bold).toBe(true);
+	const range = { rowStart: 0, rowEnd: 7, columnStart: 0, columnEnd: 1 };
+	const dateInputs = (sorted: typeof workbook) =>
+		sorted.sheets[0]!.rows.map((row) => row[0]?.input);
+	const ascending = sortRange(workbook, id, range, 0, "ascending");
+	expect(dateInputs(ascending)).toEqual([
+		"Deadline",
+		"2000-02-29",
+		"31/12/2000",
+		"31/02/2027",
+		"03/07/2000",
+		"60",
+		"7",
+		"",
+	]);
+	expect(ascending.sheets[0]!.rows.map((row) => row[1]?.input)).toEqual(
+		dateInputs(ascending),
+	);
+	sheet.filter = {
+		row: 0,
+		endRow: 7,
+		columns: [0, 1],
+		criteria: {},
+		rowOrder: [],
+		sort: null,
+		conditions: { 0: { kind: "dateBefore", day: "2000-07-01" } },
+	};
+	expect([...filteredRows(sheet)]).toEqual([3]);
+	expect(dateInputs(sortFilter(workbook, id, 0, "desc"))).toEqual([
+		"Deadline",
+		"31/12/2000",
+		"2000-02-29",
+		"31/02/2027",
+		"03/07/2000",
+		"60",
+		"7",
+		"",
+	]);
+	expect(
+		viewRowOrder(sheet, {
+			sort: { column: 0, direction: "descending" },
+			display: () => "",
+		}),
+	).toEqual([0, 3, 4, 1, 2, 5, 6, 7]);
 });
 
 it("moves color rules with inserted and deleted rows, also for a whole column", () => {

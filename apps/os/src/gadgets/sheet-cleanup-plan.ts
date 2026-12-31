@@ -5,10 +5,10 @@ import type {
 import { isFormulaCell } from "@tedix/api-contract/utils/workbook-literals";
 import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
 import {
+	formatDate,
 	readDates,
 	type DateOrder,
-	type DateParts,
-} from "../lib/sheet-text-dates";
+} from "@tedix/api-contract/utils/workbook-dates";
 
 export type ConversionFormat = "de-DE" | "en-US" | DateOrder;
 type ConversionIssue =
@@ -34,15 +34,6 @@ export interface CleanupOptions {
 }
 
 type ReviewRow = { row: number; text: string };
-
-function formatDate([year, month, day]: DateParts, format: DateOrder) {
-	const y = String(year).padStart(4, "0");
-	const m = String(month).padStart(2, "0");
-	const d = String(day).padStart(2, "0");
-	if (format === "dmy") return `${d}/${m}/${y}`;
-	if (format === "mdy") return `${m}/${d}/${y}`;
-	return `${y}-${m}-${d}`;
-}
 
 function cellText(cell: OsWorkbookCell | null | undefined) {
 	return String(cell?.value ?? "").trim();

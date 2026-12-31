@@ -13,6 +13,7 @@ import {
 	chartSvg,
 } from "@tedix/api-contract/utils/os-workbook-charts";
 import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
+import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
 import { frozenCellStyle } from "@/lib/workbook-rows-columns";
 import {
@@ -341,6 +342,18 @@ export function WorkbookView({
 													const internal = target && linkedCell(target);
 													const value =
 														display(rowIndex, columnIndex) || target;
+													const date = checkColumnDate(
+														sheet,
+														rowIndex,
+														columnIndex,
+														cell,
+													);
+													const warning =
+														date?.kind === "ambiguous"
+															? "Ambiguous date"
+															: date?.kind === "invalid"
+																? "Invalid date"
+																: undefined;
 													const matched =
 														matchedSheet?.id === sheet.id &&
 														rowIndex === matchedRow &&
@@ -355,6 +368,7 @@ export function WorkbookView({
 															ref={matched ? matchedCell : undefined}
 															tabIndex={matched ? -1 : undefined}
 															aria-current={matched || undefined}
+															title={warning}
 															data-staged-change={changed ? "" : undefined}
 															data-kind={sheetCellKind(cell)}
 															data-wrap={cell?.format?.wrap ? "" : undefined}
@@ -383,6 +397,12 @@ export function WorkbookView({
 																	{t("share_changed_cell")}{" "}
 																</span>
 															) : null}
+															{warning && (
+																<>
+																	<span aria-hidden="true">⚠ </span>
+																	<span className="sr-only">{warning}: </span>
+																</>
+															)}
 															{internal ? (
 																<Button
 																	variant="ghost"

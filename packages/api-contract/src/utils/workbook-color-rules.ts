@@ -5,6 +5,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { checkColumnDate } from "./workbook-dates";
 import {
 	spreadsheetSerial,
 	workbookDateInputSerial,
@@ -18,7 +19,7 @@ export function colorRuleValue(value = ""): number | string {
 	return text !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
 }
 
-function matcher(rule: OsWorkbookColorRule) {
+function matcher(rule: OsWorkbookColorRule, sheet: ColorRuleSheet) {
 	const wanted = colorRuleValue(rule.value),
 		until = colorRuleValue(rule.value2);
 	const now = new Date();
@@ -29,7 +30,15 @@ function matcher(rule: OsWorkbookColorRule) {
 		typeof wanted === "number" && typeof value === "number"
 			? value === wanted
 			: String(value).toLowerCase() === String(wanted).toLowerCase();
-	return (cell: OsWorkbookCell | null | undefined): boolean => {
+	return (
+		cell: OsWorkbookCell | null | undefined,
+		row: number,
+		column: number,
+	): boolean => {
+		if (rule.when === "beforeToday") {
+			const date = checkColumnDate(sheet, row, column, cell);
+			if (date) return date.kind === "valid" && date.serial < today;
+		}
 		// A typed ISO date counts as its day, also without date formatting.
 		const raw = cell?.value ?? null;
 		const value = typeof raw === "string" ? colorRuleValue(raw) : raw;
@@ -71,10 +80,13 @@ function matcher(rule: OsWorkbookColorRule) {
  * How each cell of a sheet looks: its own format with the matching color rules
  * on top. Where two rules set the same thing, the first in the list wins.
  */
-export function cellFormats(sheet: Pick<OsWorkbookSheet, "colorRules">) {
+type ColorRuleSheet = Pick<OsWorkbookSheet, "colorRules"> &
+	Partial<Pick<OsWorkbookSheet, "columns" | "filter">>;
+
+export function cellFormats(sheet: ColorRuleSheet) {
 	const rules = (sheet.colorRules ?? []).flatMap((rule) => {
 		const range = parseWorkbookRange(rule.range);
-		return range ? [{ rule, range, matches: matcher(rule) }] : [];
+		return range ? [{ rule, range, matches: matcher(rule, sheet) }] : [];
 	});
 	return (
 		cell: OsWorkbookCell | null | undefined,
@@ -89,7 +101,7 @@ export function cellFormats(sheet: Pick<OsWorkbookSheet, "colorRules">) {
 				row > range.rowEnd ||
 				column < range.columnStart ||
 				column > range.columnEnd ||
-				!matches(cell)
+				!matches(cell, row, column)
 			)
 				continue;
 			format = {

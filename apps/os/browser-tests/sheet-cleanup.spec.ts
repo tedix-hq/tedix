@@ -8,7 +8,7 @@ const customers = [
 	"  Ada   van Rossum  ,2024-02-29,,pair@example.test",
 	"Grace Hopper,03/07/2025,   , PAIR@example.test ",
 	"Prince,31.12.2025,0,skip@example.test",
-	'"Smith, Jo",2025-02-29,555-0134,SKIP@example.test',
+	'"Smith, Jo",31/02/2027,555-0134,SKIP@example.test',
 	"Lin Chen,04/09/2025,555-0135,",
 	"Sam Lee,12/31/2025,555-0136,",
 	...Array.from(
@@ -298,7 +298,7 @@ try {
 						["Leave unresolved", "03/07/2025", "07/03/2025"],
 					);
 					await ambiguous.selectOption("07/03/2025");
-					await dialog.getByText("Row 5: 2025-02-29 — unreadable").waitFor();
+					await dialog.getByText("Row 5: 31/02/2027 — unreadable").waitFor();
 					await dialog
 						.getByRole("checkbox", {
 							name: "Mark pair@example.test (rows 2, 3)",
@@ -365,6 +365,89 @@ try {
 				const restored = await saved();
 				assert.equal(restored.revision, after.revision + 1);
 				assert.deepEqual(restored.content, before.content);
+				if (!isInvoice) {
+					const range = frame.getByRole("textbox", { name: "Cell or range" });
+					await range.fill("B3");
+					await range.press("Enter");
+					const openMore = () => (phone ? more.tap() : more.click());
+					const menuItem = (name: string) =>
+						frame.getByRole("menuitem", { name, exact: true });
+					await openMore();
+					const marked = save();
+					await menuItem("Set column to dates (row 1 is a header)").click();
+					await marked;
+					assert.equal(
+						(await saved()).content.workbook?.sheets[0]?.columns[1]
+							?.dateValidation,
+						"afterHeader",
+					);
+					await page.reload({ waitUntil: "domcontentloaded" });
+					await frame
+						.getByRole("gridcell", { name: /B5: 31\/02\/2027.*Invalid date/ })
+						.waitFor();
+					await frame
+						.getByRole("gridcell", { name: /B3: 03\/07\/2025.*Ambiguous date/ })
+						.waitFor();
+					await frame
+						.getByRole("gridcell", { name: "B1: Joined", exact: true })
+						.waitFor();
+					await frame
+						.getByRole("gridcell", { name: "A5: Smith, Jo", exact: true })
+						.waitFor();
+					await range.fill("B3");
+					await range.press("Enter");
+					await openMore();
+					await menuItem("Use 2025-03-07 as the date").waitFor();
+					const resolved = save();
+					await menuItem("Use 2025-07-03 as the date").click();
+					await resolved;
+					await frame
+						.getByRole("gridcell", { name: "B3: 2025-07-03", exact: true })
+						.waitFor();
+					const sorted = save();
+					const sort = frame.getByRole("button", {
+						name: "Sort A to Z",
+						exact: true,
+					});
+					if (await sort.isVisible()) await sort.click();
+					else {
+						await openMore();
+						await menuItem("Sort A to Z").click();
+					}
+					const sortDialog = frame.getByRole("dialog", { name: "Sort A to Z" });
+					assert(
+						await sortDialog
+							.getByRole("checkbox", { name: "First row contains headers" })
+							.isChecked(),
+					);
+					await sortDialog
+						.getByRole("button", { name: "Sort", exact: true })
+						.click();
+					await sorted;
+					const sortedRows = (await saved()).content.rows;
+					assert.equal(sortedRows[0]?.[1], "Joined");
+					assert.equal(sortedRows[1]?.[1], "2024-02-29");
+					assert.deepEqual(
+						sortedRows.slice(-2).map((row) => row.slice(0, 2)),
+						[
+							["Smith, Jo", "31/02/2027"],
+							["Lin Chen", "04/09/2025"],
+						],
+					);
+					await openMore();
+					const removed = save();
+					await menuItem("Remove date validation").click();
+					await removed;
+					const plain = await saved();
+					assert.equal(
+						plain.content.workbook?.sheets[0]?.columns[1]?.dateValidation,
+						undefined,
+					);
+					assert.deepEqual(plain.content.rows, sortedRows);
+					console.log(
+						`Date validation at ${width}px: persisted, resolved, sorted and removed.`,
+					);
+				}
 				assert.deepEqual((await original()).currentRevision, originalRevision);
 				const file = await rpc("resources/getFile", {
 					workspaceId,

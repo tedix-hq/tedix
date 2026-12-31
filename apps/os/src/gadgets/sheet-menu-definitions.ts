@@ -1,4 +1,5 @@
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
+import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { germanCopy } from "@/shared/os-copy-de";
 import { openSheetCleanup } from "./sheet-cleanup";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
@@ -111,6 +112,36 @@ export function createSheetMenuDefinitions(
 				]
 			: []),
 	];
+	const dateColumnItems = (): MenuItem[] => {
+		const { column } = state.selection.focus;
+		const validation = sheet().columns[column]?.dateValidation;
+		return [
+			...(validation === "allRows"
+				? []
+				: [act("Set column to dates", "date-column-all")]),
+			...(validation === "afterHeader"
+				? []
+				: [
+						act(
+							"Set column to dates (row 1 is a header)",
+							"date-column-header",
+						),
+					]),
+			...(validation
+				? [act("Remove date validation", "date-column-remove")]
+				: []),
+		];
+	};
+	const resolveDateItems = (): MenuItem[] => {
+		const { row, column } = state.selection.focus;
+		const s = sheet();
+		const date = checkColumnDate(s, row, column, s.rows[row]?.[column]);
+		return date?.kind === "ambiguous"
+			? date.choices.map((iso, index) =>
+					act(`Use ${iso} as the date`, `date-use-${index}`),
+				)
+			: [];
+	};
 	const linkItems = (): MenuItem[] => {
 		const { row, column } = state.selection.focus;
 		return workbookCellLink(sheet().rows[row]?.[column])
@@ -306,6 +337,8 @@ export function createSheetMenuDefinitions(
 			? act(germanCopy("Remove filter", "Filter entfernen"), "filter-remove")
 			: act(germanCopy("Create a filter", "Filter erstellen"), "filter-create"),
 		...overflowItems(),
+		...resolveDateItems(),
+		...dateColumnItems(),
 		...sourceItems(),
 		...linkItems(),
 		"-",
@@ -380,6 +413,7 @@ export function createSheetMenuDefinitions(
 				]),
 	];
 	const cell = (): MenuItem[] => [
+		...resolveDateItems(),
 		...sourceItems(),
 		...clipboardItems(),
 		...linkItems(),
@@ -404,6 +438,7 @@ export function createSheetMenuDefinitions(
 		clearItem(),
 	];
 	const column = (): MenuItem[] => [
+		...dateColumnItems(),
 		...clipboardItems(),
 		...commentItems(),
 		"-",
