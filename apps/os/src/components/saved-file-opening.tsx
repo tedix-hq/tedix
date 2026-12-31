@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { useEffect, useState } from "react";
 import { EditorOpening } from "@/components/app-loading";
+import { Text } from "@/components/kumo/text";
 import { SavedOutputContentView } from "@/components/saved-output-content";
 import type { OsThemeMode } from "@/lib/theme";
 
@@ -28,16 +29,27 @@ export function SavedFileOpening({
 		return () => clearTimeout(timer);
 	}, []);
 	if (!slow)
-		return <EditorOpening workspaceId={workspaceId} colorMode={colorMode} />;
+		return (
+			<EditorOpening
+				workspaceId={workspaceId}
+				colorMode={colorMode}
+				label="Starting the editor…"
+			/>
+		);
 	return (
 		<div
 			data-mode={colorMode}
 			data-saved-file-opening=""
 			className="h-full min-h-40 flex-1 overflow-auto bg-(--background)"
 		>
-			<p role="status" className="sr-only">
-				Opening editor
-			</p>
+			<div
+				role="status"
+				className="sticky top-0 z-10 border-b border-kumo-line bg-(--background) px-4 py-2"
+			>
+				<Text as="p" role="body" tone="secondary">
+					You can read the saved copy while the editor starts.
+				</Text>
+			</div>
 			<div
 				inert
 				className={content.kind === "presentation" ? "p-4" : undefined}

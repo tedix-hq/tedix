@@ -403,10 +403,7 @@ export function AppRuntimeSandbox({
 		linkedCommentId: parseCommentPassage(passage),
 		alone: sharedFile !== undefined,
 	});
-	const editorOpening =
-		context.settings.readySignal === true ? (
-			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
-		) : undefined;
+	const waitsForEditor = context.settings.readySignal === true;
 	if (
 		html === null ||
 		// One shared file reads no workspace list, so that read stays pending.
@@ -414,7 +411,11 @@ export function AppRuntimeSandbox({
 		role === null ||
 		(officeEditor && missingSlotResources.isLoading)
 	)
-		return editorOpening ?? <AppLoading />;
+		return waitsForEditor ? (
+			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
+		) : (
+			<AppLoading />
+		);
 	const legacyResource = boundOutputs.find(
 		(row) => row.slot === context.settings.slot,
 	);
@@ -773,11 +774,8 @@ export function AppRuntimeSandbox({
 				)
 			}
 			loadingContent={
-				editorOpening &&
-				officeEditor &&
-				legacyResource &&
-				boundContent &&
-				!attachedFile ? (
+				waitsForEditor &&
+				(officeEditor && legacyResource && boundContent && !attachedFile ? (
 					<SavedFileOpening
 						workspaceId={workspaceId}
 						outputId={legacyResource.providerResourceId}
@@ -785,8 +783,12 @@ export function AppRuntimeSandbox({
 						colorMode={effectiveColorMode}
 					/>
 				) : (
-					editorOpening
-				)
+					<EditorOpening
+						workspaceId={workspaceId}
+						colorMode={effectiveColorMode}
+						label="Starting the editor…"
+					/>
+				))
 			}
 			translation={translation}
 			colorMode={effectiveColorMode}

@@ -1,4 +1,6 @@
 import type { CSSProperties } from "react";
+import { Loader } from "@/components/kumo/loader";
+import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
 
@@ -23,17 +25,23 @@ export function AppLoading({
 export function EditorOpening({
 	workspaceId,
 	colorMode,
+	label = "Loading the file and editor…",
 }: {
 	workspaceId: string;
 	colorMode?: OsThemeMode;
+	label?: string;
 }) {
 	const { mode } = useWorkspaceGadgetTheme(workspaceId);
 	return (
 		<div
 			data-mode={colorMode ?? mode}
-			className="flex h-full min-h-40 flex-1 bg-(--background)"
+			role="status"
+			className="flex h-full min-h-40 flex-1 flex-col items-center justify-center gap-3 bg-(--background) p-4 text-center"
 		>
-			<AppLoading className="flex-1" label="Opening editor" />
+			<Loader size="lg" />
+			<Text as="p" role="body" tone="secondary">
+				{label}
+			</Text>
 		</div>
 	);
 }

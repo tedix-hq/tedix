@@ -309,7 +309,14 @@ export function CanvasStagePane({
 			/>
 			<KeepAliveProvider>
 				{stageOpen && canvasView === null && !closeStagedPreview ? (
-					<CanvasStagePending />
+					workspaceId ? (
+						<EditorOpening
+							workspaceId={workspaceId}
+							label="Opening the file or app…"
+						/>
+					) : (
+						<CanvasStagePending />
+					)
 				) : null}
 				{canvasView !== null ? (
 					<div

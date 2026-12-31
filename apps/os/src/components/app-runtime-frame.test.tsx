@@ -5,9 +5,12 @@ import {
 } from "./use-gadget-timing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { markdownDocument } from "@tedix/api-contract/utils/os-document";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { publishOutputLive } from "@/lib/output-live-channel";
 import { AppRuntimeFrame } from "./app-runtime-frame";
+import { SavedFileOpening } from "./saved-file-opening";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -343,7 +346,22 @@ describe("runtime app frame", () => {
 							title="Example"
 							html="<div></div>"
 							layout="fill"
-							loadingContent={editor && <p>Opening</p>}
+							loadingContent={
+								editor && (
+									<QueryClientProvider client={new QueryClient()}>
+										<SavedFileOpening
+											workspaceId="workspace-1"
+											outputId="output-1"
+											content={{
+												kind: "document",
+												blocks: [],
+												richText: markdownDocument("Saved words"),
+											}}
+											colorMode="light"
+										/>
+									</QueryClientProvider>
+								)
+							}
 							onCall={async () => ({ ok: true, value: null }) as never}
 						/>,
 					),
@@ -363,6 +381,20 @@ describe("runtime app frame", () => {
 				await send("ui/notifications/sandbox-proxy-ready", {});
 				await send("tedix/resize", { height: 240, empty: !editor });
 				expect(node.querySelector('[role="alert"]')).toBeNull();
+				if (editor) {
+					expect(node.querySelector('[role="status"]')?.textContent).toContain(
+						"Starting the editor",
+					);
+					await act(async () => {
+						vi.advanceTimersByTime(250);
+					});
+					expect(node.querySelector('[role="status"]')?.textContent).toContain(
+						"read the saved copy",
+					);
+					expect(node.querySelector("[inert]")?.textContent).toContain(
+						"Saved words",
+					);
+				}
 				await act(async () => {
 					vi.advanceTimersByTime(15000);
 				});
@@ -376,6 +408,7 @@ describe("runtime app frame", () => {
 					});
 				} else await send("tedix/resize", { height: 240, empty: false });
 				expect(node.querySelector('[role="alert"]')).toBeNull();
+				expect(node.querySelector("[data-saved-file-opening]")).toBeNull();
 				expect(node.querySelector("iframe")?.contentWindow).toBe(proxy);
 			} finally {
 				await act(async () => root.unmount());

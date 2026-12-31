@@ -784,11 +784,16 @@ it("offers recovery when the workspace fails before the chat can open", async ()
 });
 
 it("says a linked file could not be opened and opens it after Try again", async () => {
-	osWorkspacesApi.outputs.list.mockRejectedValueOnce(new Error("Offline"));
+	const loading = Promise.withResolvers<never>();
+	osWorkspacesApi.outputs.list.mockReturnValueOnce(loading.promise);
 	routing.search = { workpiece: `output:${OUTPUT_ID}` };
 	const container = renderPage();
 	await flush();
 	const stage = container.querySelector("#workspace-stage-pane") ?? container;
+	expect(stage.textContent).toContain("Opening the file or app");
+	loading.reject(new Error("Offline"));
+	await flush();
+	expect(stage.textContent).not.toContain("Opening the file or app");
 	expect(stage.textContent).toContain("This item couldn't be opened");
 	click(findButton(stage, "Try again"));
 	await flush();
