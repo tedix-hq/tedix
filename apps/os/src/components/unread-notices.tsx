@@ -36,6 +36,7 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useToday } from "@/lib/use-today";
 import {
 	SHARES_GROUP,
+	TEAM_GROUP,
 	TASK_NEWS_GROUP,
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
@@ -48,17 +49,22 @@ import {
 function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
 	const workspace = useMarkWorkspaceRead();
 	const all = useMarkAllRead();
+	const only =
+		groupId === TASK_NEWS_GROUP
+			? "tasks"
+			: groupId === SHARES_GROUP
+				? "shares"
+				: groupId === TEAM_GROUP
+					? "team"
+					: undefined;
 	const onError = () => toast.error(`Could not mark ${name} as read.`);
 	return (
 		<RowActionsMenu label={`Actions for ${name}`}>
 			<DropdownMenuItem
 				disabled={workspace.isPending || all.isPending}
 				onClick={() =>
-					groupId === TASK_NEWS_GROUP || groupId === SHARES_GROUP
-						? all.mutate(
-								{ only: groupId === SHARES_GROUP ? "shares" : "tasks" },
-								{ onError },
-							)
+					only
+						? all.mutate({ only }, { onError })
 						: workspace.mutate(
 								{ workspaceId: groupId, target: { type: "all" } },
 								{ onError },

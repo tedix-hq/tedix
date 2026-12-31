@@ -259,4 +259,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261230233125_work-items-repeat-series",
 	"20261231031203_os-share-preview-sessions",
 	"20261231035406_app-version-notes",
+	"20261231061016_member_join_notices",
 ];

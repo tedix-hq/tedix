@@ -79,6 +79,7 @@ const ACTION_LABELS: Record<string, string> = {
 	"tedi.retire": "Tedi retired",
 	"tedi.wake": "Tedi started",
 	"member.invitation_created": "Member invited",
+	"member.invitation_accepted": "Member joined the team",
 	"member.permissions_set": "Member permissions changed",
 };
 

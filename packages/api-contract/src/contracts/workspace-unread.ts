@@ -210,6 +210,6 @@ export const workspaceUnreadContract = oc
 			 * `tasks` clears only task mentions and task news, `shares` only
 			 * what was shared with the person.
 			 */
-			.input(z.object({ only: z.enum(["tasks", "shares"]).optional() }))
+			.input(z.object({ only: z.enum(["tasks", "shares", "team"]).optional() }))
 			.output(z.object({ ok: z.literal(true) })),
 	});

@@ -58,6 +58,7 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	/** The owner answered the reader's request for access. */
 	"access_given",
 	"access_declined",
+	"member_joined",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -174,6 +175,7 @@ export const WorkspaceUnreadListSchema = z.object({
 	workMentions: z.array(WorkspaceUnreadItemSchema).optional(),
 	taskNews: z.array(WorkspaceUnreadItemSchema).optional(),
 	shares: z.array(WorkspaceUnreadItemSchema).optional(),
+	memberJoins: z.array(WorkspaceUnreadItemSchema).optional(),
 	/** People asking the reader for access; each waits for an answer. */
 	accessRequests: z.array(OsAccessRequestSchema).optional(),
 });

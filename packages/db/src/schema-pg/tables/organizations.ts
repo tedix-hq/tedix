@@ -22,6 +22,26 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+export const memberJoinNotices = pgTable(
+	"member_join_notices",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		inviterId: text("inviter_id").notNull(),
+		memberName: text("member_name").notNull(),
+		joinedAt: text("joined_at").notNull(),
+	},
+	(t) => [
+		index("idx_member_join_notices_reader").on(
+			t.organizationId,
+			t.inviterId,
+			t.joinedAt,
+		),
+	],
+);
+
 export const organizationPurposeCharters = pgTable(
 	"organization_purpose_charters",
 	{

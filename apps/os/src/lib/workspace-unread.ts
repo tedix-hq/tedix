@@ -96,6 +96,7 @@ export const TASK_NEWS_GROUP = "work";
 
 /** The group id of files, apps and workspaces shared with the person. */
 export const SHARES_GROUP = "shared";
+export const TEAM_GROUP = "team";
 
 export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	const groups = (list?.groups ?? []).flatMap((group) => {
@@ -106,7 +107,18 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 		(a, b) => b.occurredAt.localeCompare(a.occurredAt),
 	);
 	const shares = list?.shares ?? [];
+	const joins = list?.memberJoins ?? [];
 	return [
+		...(joins.length
+			? [
+					{
+						workspaceId: TEAM_GROUP,
+						workspaceName: "Team",
+						latestAt: joins[0]!.occurredAt,
+						items: joins,
+					},
+				]
+			: []),
 		...(shares.length
 			? [
 					{

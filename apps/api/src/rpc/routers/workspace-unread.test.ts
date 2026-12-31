@@ -25,6 +25,10 @@ import {
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../test-context";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import {
+	inviteMember,
+	acceptInvite,
+} from "@tedix/db/queries/organization-members";
 import { workspaceChatAttention } from "./workspace-chat-attention";
 import { workspaceUnreadRouter } from "./workspace-unread";
 
@@ -186,6 +190,29 @@ async function setup(onQuery?: (sql: string) => void) {
 }
 
 describe("workspace unread API", () => {
+	it("shows the named join only to the inviter until they mark Team as read", async () => {
+		const { client, db } = await setup();
+		const invite = await inviteMember(
+			db,
+			reader.organizationId,
+			"sam@example.test",
+			"viewer",
+			reader.userId,
+		);
+		await acceptInvite(db, invite.id, "sam", { name: "Sam Lee" });
+		const other = client("another-person");
+		expect((await other.list({})).total).toBe(0);
+		await other.markAllRead({ only: "team" });
+		const inbox = client();
+		expect(await inbox.list({})).toMatchObject({
+			total: 1,
+			memberJoins: [
+				{ title: "Sam Lee", kind: "member_joined", path: "/team?tab=members" },
+			],
+		});
+		await inbox.markAllRead({ only: "team" });
+		expect((await inbox.summary({})).total).toBe(0);
+	});
 	it("marks all moved workspace read markers in one batch and skips a no-op retry", async () => {
 		// Observe batching on the same real Postgres client used by the request.
 		const { addFile, addWorkspace, client, db, event, seedMarker } =

@@ -6,12 +6,15 @@
  * invited person signs in. Sign-in subjects live in principal_identities.
  */
 import { memberWithSubject } from "./member-subject";
+import { coreAuditWriteTable } from "./audit-delivery/tables";
+import { memberJoinNotices } from "../schema-pg/tables/organizations";
+import { announceUnreadChange } from "../core-store/work-change";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { memberName } from "./users";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type {
 	MemberRole,
 	NewOrganizationMember,
@@ -150,6 +153,48 @@ export async function recordMemberActivity(
 		);
 }
 
+// Both sign-in paths write the audit and Inbox rows from the UPDATE's result.
+// A retry that finds an active member therefore produces neither a second
+// notice nor a second audit entry, even if it raced the first acceptance.
+function buildAcceptInvitationsStatement(
+	db: DbClient,
+	where: SQL | undefined,
+	userId: string,
+	profile: { name?: string | SQL<string | null>; avatarUrl?: string },
+) {
+	const now = new Date().toISOString();
+	const update = db
+		.update(organizationMembers)
+		.set({
+			...profile,
+			userId,
+			status: "active",
+			inviteAcceptedAt: now,
+			updatedAt: now,
+		})
+		.where(and(eq(organizationMembers.status, "invited"), where))
+		.returning(memberWithSubject);
+	const joined = db.$with("joined", memberWithSubject).as(update.getSQL());
+	const name = sql`coalesce(nullif(btrim(name), ''), email)`;
+	const audit = db.$with("recorded", {}).as(sql`
+		insert into ${coreAuditWriteTable(db)}
+			(id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
+		select gen_random_uuid()::text, organization_id, user_id, 'user', 'member.invitation_accepted',
+			'organization_member', id, jsonb_build_object('name', ${name}, 'role', role), invite_accepted_at::timestamptz
+		from joined returning id`);
+	const notice = db.$with("notified", {}).as(sql`
+		insert into ${memberJoinNotices} (id, organization_id, inviter_id, member_name, joined_at)
+		select gen_random_uuid()::text, organization_id, invited_by, ${name}, invite_accepted_at
+		from joined where invited_by is not null returning id`);
+	return db.with(joined, audit, notice).select().from(joined);
+}
+
+function announceJoins(members: OrganizationMember[]) {
+	for (const member of members)
+		if (member.invitedBy)
+			announceUnreadChange(member.organizationId, { userId: member.invitedBy });
+}
+
 /**
  * Accept an invitation
  * Links the canonical user and activates the membership
@@ -165,23 +210,20 @@ export async function acceptInvite(
 	userId: string,
 	userInfo?: { name?: string; avatarUrl?: string },
 ): Promise<OrganizationMember> {
-	const now = new Date().toISOString();
-
-	await db
-		.update(organizationMembers)
-		.set({
-			userId,
-			status: "active",
-			inviteAcceptedAt: now,
+	const joined = await buildAcceptInvitationsStatement(
+		db,
+		eq(organizationMembers.id, memberId),
+		userId,
+		{
 			...(userInfo?.name && { name: userInfo.name }),
 			...(userInfo?.avatarUrl && { avatarUrl: userInfo.avatarUrl }),
-			updatedAt: now,
-		})
-		.where(eq(organizationMembers.id, memberId));
-
+		},
+	);
+	announceJoins(joined);
+	if (joined[0]) return joined[0];
 	const updated = await getMemberById(db, memberId);
-	if (!updated) {
-		throw new Error(`Member not found: ${memberId}`);
+	if (updated?.status !== "active" || updated.userId !== userId) {
+		throw new Error(`Invitation is no longer pending: ${memberId}`);
 	}
 	return updated;
 }
@@ -206,7 +248,6 @@ export async function acceptPendingInvitations(
 		organizationId?: string;
 	},
 ): Promise<OrganizationMember[]> {
-	const now = new Date().toISOString();
 	const addressedToPerson = and(
 		eq(organizationMembers.email, input.email.trim().toLowerCase()),
 		eq(organizationMembers.status, "invited"),
@@ -219,23 +260,16 @@ export async function acceptPendingInvitations(
 	const isNewestInvitation = sql`NOT EXISTS (SELECT 1 FROM organization_members AS newer WHERE newer.organization_id = ${organizationMembers.organizationId} AND newer.email = ${organizationMembers.email} AND newer.status = 'invited' AND (COALESCE(newer.invited_at, ''), newer.id) > (COALESCE(${organizationMembers.invitedAt}, ''), ${organizationMembers.id}))`;
 
 	const [accepted] = await db.batch([
-		db
-			.update(organizationMembers)
-			.set({
-				userId: input.userId,
-				status: "active",
-				inviteAcceptedAt: now,
-				name: memberName(input),
-				updatedAt: now,
-			})
-			.where(
-				and(
-					addressedToPerson,
-					isNewestInvitation,
-					sql`NOT EXISTS (${personInSameOrganization})`,
-				),
-			)
-			.returning(memberWithSubject),
+		buildAcceptInvitationsStatement(
+			db,
+			and(
+				addressedToPerson,
+				isNewestInvitation,
+				sql`NOT EXISTS (${personInSameOrganization})`,
+			),
+			input.userId,
+			{ name: memberName(input) },
+		),
 		db
 			.delete(organizationMembers)
 			.where(
@@ -246,6 +280,7 @@ export async function acceptPendingInvitations(
 				),
 			),
 	]);
+	announceJoins(accepted);
 	return accepted;
 }
 

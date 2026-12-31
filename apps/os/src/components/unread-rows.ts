@@ -27,6 +27,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	needs_decision: "An agent is waiting for your decision",
 	file: "A file was changed",
 	shared: "Something was shared with you",
+	member_joined: "New team member",
 	access_given: "You have the access you asked for",
 	access_declined: "Your request for access was declined",
 };
@@ -76,6 +77,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 		(item.byAgent ? "An agent" : "Someone");
 	const more = (what: string) => (count > 1 ? `${count} new ${what}` : null);
 	switch (item.kind) {
+		case "member_joined":
+			return "Accepted your invitation and joined the team";
 		case "message":
 			return more("messages") ?? `${who} wrote a message`;
 		case "agent_reply":

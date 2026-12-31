@@ -1,4 +1,8 @@
 import { implement, ORPCError } from "@orpc/server";
+import {
+	listMemberJoinNotices,
+	markMemberJoinsRead,
+} from "@tedix/db/queries/member-join-notices";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
 import type {
 	ReaderToday,
@@ -87,6 +91,7 @@ const os = implement(workspaceUnreadContract)
 const WORK_MENTION_LIMIT = 50;
 const FILE_COMMENT_LIMIT = 50;
 const SHARE_LIMIT = 50;
+const MEMBER_JOIN_LIMIT = 50;
 
 /** One comment on a file as an Inbox row. */
 function commentItem(
@@ -251,6 +256,7 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 		comments,
 		shares,
 		accessRequests,
+		joins,
 	] = await Promise.all([
 		unreadByWorkspace(context),
 		canReadTaskNews(context)
@@ -263,7 +269,21 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 			organizationId: scope.organizationId,
 			readerIds,
 		}),
+		listMemberJoinNotices(
+			queryDb(context),
+			{ ...scope, readerIds },
+			MEMBER_JOIN_LIMIT + 1,
+		),
 	]);
+	const memberJoins = joins.slice(0, MEMBER_JOIN_LIMIT).map((join) => ({
+		id: join.id,
+		kind: "member_joined" as const,
+		byAgent: false,
+		actorId: "",
+		title: join.memberName,
+		occurredAt: join.joinedAt,
+		path: "/team?tab=members",
+	}));
 	const workMentions = mentions.slice(0, WORK_MENTION_LIMIT);
 	const taskUpdates = news.slice(0, TASK_NEWS_LIMIT);
 	const total = entries.reduce(
@@ -276,6 +296,7 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 			shares.items.length +
 			comments.onSharedFiles.length +
 			accessRequests.length +
+			memberJoins.length +
 			comments.groups.reduce((sum, group) => sum + group.comments.length, 0),
 	);
 	return {
@@ -286,10 +307,12 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 		fileComments: comments.groups,
 		shares: [...comments.onSharedFiles, ...shares.items],
 		accessRequests,
+		memberJoins,
 		partial:
 			partial ||
 			comments.partial ||
 			shares.partial ||
+			joins.length > MEMBER_JOIN_LIMIT ||
 			mentions.length > WORK_MENTION_LIMIT ||
 			news.length > TASK_NEWS_LIMIT,
 	};
@@ -330,6 +353,7 @@ export const workspaceUnreadRouter = os.router({
 			fileComments,
 			shares,
 			accessRequests,
+			memberJoins,
 		} = await readUnreadNotices(context, input.today);
 		const groups: WorkspaceUnreadList["groups"] = [];
 		for (const entry of entries) {
@@ -394,6 +418,7 @@ export const workspaceUnreadRouter = os.router({
 			...(taskUpdates.length && { taskNews: taskUpdates.map(named) }),
 			...(shares.length && { shares: shares.map(named) }),
 			...(accessRequests.length && { accessRequests }),
+			...(memberJoins.length && { memberJoins }),
 			...(partial && { partial: true as const }),
 		};
 	}),
@@ -609,6 +634,11 @@ export const workspaceUnreadRouter = os.router({
 						markTaskNewsRead(db, scope),
 					])
 				: undefined;
+		const team = () => markMemberJoinsRead(db, { ...scope, readerIds });
+		if (input.only === "team") {
+			await team();
+			return { ok: true as const };
+		}
 		if (input.only === "tasks") {
 			await tasks();
 			return { ok: true as const };
@@ -636,6 +666,7 @@ export const workspaceUnreadRouter = os.router({
 			saveWorkspaceReadMarkers(db, scope, movedMarkers),
 			tasks(),
 			shares(),
+			team(),
 			markOutputCommentNoticesRead(db, scope),
 		]);
 		return { ok: true as const };

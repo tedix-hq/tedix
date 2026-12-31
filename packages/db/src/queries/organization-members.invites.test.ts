@@ -1,5 +1,10 @@
-import { eq, getColumns, sql } from "drizzle-orm";
-import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { eq } from "drizzle-orm";
+import {
+	auditEvents,
+	organizationMembers,
+	organizations,
+} from "../schema-pg/tables/access";
+import { memberJoinNotices } from "../schema-pg/tables/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 
@@ -50,8 +55,32 @@ describe("inviteMember", () => {
 		const { db } = await setup();
 		await seedOrganization(db);
 
-		const invitation = await inviteMember(db, ORG, "accept@example.com");
-		const accepted = await acceptInvite(db, invitation.id, "user-accepting");
+		const invitation = await inviteMember(
+			db,
+			ORG,
+			"accept@example.com",
+			"member",
+			"inviter",
+		);
+		const accept = () =>
+			acceptInvite(db, invitation.id, "user-accepting", { name: "Sam Lee" });
+		const [accepted] = await Promise.all([accept(), accept()]);
+		expect(await db.select().from(memberJoinNotices)).toEqual([
+			expect.objectContaining({
+				organizationId: ORG,
+				inviterId: "inviter",
+				memberName: "Sam Lee",
+			}),
+		]);
+		expect(await db.select().from(auditEvents)).toEqual([
+			expect.objectContaining({
+				organizationId: ORG,
+				resourceId: invitation.id,
+				actorId: accepted.userId,
+				action: "member.invitation_accepted",
+				metadata: { name: "Sam Lee", role: "member" },
+			}),
+		]);
 
 		expect(accepted.status).toBe("active");
 		expect(accepted.userId).toBe("user-accepting");
@@ -99,10 +128,23 @@ describe("signing in without the invitation link", () => {
 			ORG,
 			"invitee@example.com",
 			"admin",
+			"inviter",
 		);
 
 		const first = await signIn(db);
 		const second = await signIn(db);
+		expect(await db.select().from(memberJoinNotices)).toEqual([
+			expect.objectContaining({
+				inviterId: "inviter",
+				memberName: "Invited Person",
+			}),
+		]);
+		expect(await db.select().from(auditEvents)).toEqual([
+			expect.objectContaining({
+				resourceId: invitation.id,
+				action: "member.invitation_accepted",
+			}),
+		]);
 
 		expect(first.created.member).toBe(false);
 		expect(second.member.id).toBe(invitation.id);
