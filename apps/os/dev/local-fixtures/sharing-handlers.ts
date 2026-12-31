@@ -203,6 +203,7 @@ export const sharingHandlers: Record<
 	},
 	"osCollaborators/listShared": () => ({ items: [] }),
 	"osCollaborators/dismissShared": () => ({ dismissed: true }),
+	"osShares/shares/received": () => ({ items: [] }),
 	"osShares/shares/list": (input: {
 		resourceType: OsShareLink["resourceType"];
 		resourceId: string;
