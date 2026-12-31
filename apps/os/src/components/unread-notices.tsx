@@ -30,6 +30,7 @@ import {
 	unreadRowPreview,
 	unreadRows,
 } from "@/components/unread-rows";
+import { UnreadAskBadge, useUnreadView } from "@/components/unread-view";
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -117,7 +118,10 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			headerClassName: "md:w-80",
 			cellClassName: "whitespace-normal",
 			accessor: (row) => (
-				<span className="wrap-anywhere">{unreadRowPreview(row)}</span>
+				<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+					<UnreadAskBadge item={row.item} />
+					<span className="wrap-anywhere">{unreadRowPreview(row)}</span>
+				</span>
 			),
 		},
 		{
@@ -166,6 +170,7 @@ function NoticeTable({
 							tone="secondary"
 							className="flex flex-wrap items-center gap-x-2 gap-y-1"
 						>
+							<UnreadAskBadge item={row.item} />
 							{unreadRowPreview(row)}
 							<NoticeTime item={row.item} />
 						</Text>
@@ -193,7 +198,10 @@ export function UnreadNotices() {
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
-	const groups = unreadNoticeGroups(list.data);
+	const { groups, views, filtered } = useUnreadView(
+		unreadNoticeGroups(list.data),
+		list.data?.partial,
+	);
 	const requests = list.data?.accessRequests ?? [];
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
@@ -230,7 +238,8 @@ export function UnreadNotices() {
 							)}
 						>
 							<DropdownMenuItem
-								disabled={markAll.isPending || groups.length === 0}
+								// It would also clear the notices a filter hides.
+								disabled={markAll.isPending || filtered || groups.length === 0}
 								onClick={() =>
 									markAll.mutate(
 										{},
@@ -260,6 +269,7 @@ export function UnreadNotices() {
 			</LayerCardSecondary>
 			<LayerCardPrimary className="gap-0 p-0">
 				{refreshWarning}
+				{views ? <div className="min-w-0 px-4 pt-3">{views}</div> : null}
 				{list.isLoadingError ? (
 					<LoadError
 						title={germanCopy(
@@ -322,7 +332,9 @@ export function UnreadNotices() {
 												`${group.items.length} ungelesen`,
 											)}
 										</Text>
-										<GroupReadMenu groupId={group.workspaceId} name={name} />
+										{filtered ? null : (
+											<GroupReadMenu groupId={group.workspaceId} name={name} />
+										)}
 									</div>
 								</div>
 								{rows.length > 0 ? (

@@ -5,6 +5,7 @@ import {
 	creditsPaused,
 	creditsTooLowForReply,
 	type CreditUsage,
+	spendableCredits,
 	parseEuroCapMicros,
 } from "./billing-credits";
 
@@ -43,6 +44,26 @@ describe("Tedix credits", () => {
 		});
 		expect(availableCredits(withRoom)).toBe(500);
 		expect(creditsPaused(withRoom)).toBe(false);
+	});
+
+	it("offers only credits that new work can use now", () => {
+		const busy = usage({
+			remainingIncludedCredits: 10,
+			topUpCredits: 20,
+			setAsideCredits: 45,
+			payAsYouGo: {
+				enabled: true,
+				monthlyCapMicros: 1_000_000,
+				spentMicros: 0,
+			},
+		});
+		expect(spendableCredits(busy)).toEqual({
+			plan: 0,
+			packs: 0,
+			payAsYouGo: 85,
+			total: 85,
+		});
+		expect(spendableCredits(busy, true).total).toBe(0);
 	});
 
 	it("makes used, set aside and left add up without calling held credits spent", () => {

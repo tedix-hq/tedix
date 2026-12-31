@@ -34,6 +34,11 @@ says what happened and who did it. Notices are grouped by workspace, newest
 first. A chat row can stand for several new messages. Agent-made file changes
 are grouped under **file changes by agents**; expand that group to see them.
 
+When some notices leave you something to do and others only inform you, choose
+**To act on** or **Updates** to see one kind. **To act on** covers tasks given
+or sent back to you, due or failed tasks, stopped agents, mentions and
+suggested changes to your files. Choose **All** again to mark everything as read.
+
 **Asking you for access** lists people who want to open something only you can
 share. Choose **Give access** or **Decline**; they are told either way. A
 request stays until you answer it, also after you mark everything as read.

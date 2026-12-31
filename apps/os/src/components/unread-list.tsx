@@ -20,6 +20,7 @@ import {
 	unreadRowPreview,
 	unreadRows,
 } from "@/components/unread-rows";
+import { UnreadAskBadge, useUnreadView } from "@/components/unread-view";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useToday } from "@/lib/use-today";
@@ -36,6 +37,8 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
+	const all = unreadNoticeGroups(list.data);
+	const { groups, views, filtered } = useUnreadView(all, list.data?.partial);
 	if (list.isPending)
 		return (
 			<div
@@ -68,7 +71,6 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 			onRetry={() => void list.refetch()}
 		/>
 	) : null;
-	const groups = unreadNoticeGroups(list.data);
 	const requests = list.data.accessRequests ?? [];
 	if (groups.length === 0 && requests.length === 0)
 		return (
@@ -102,8 +104,9 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 						list.data.partial,
 					)}
 				</Text>
+				{/* It would also clear the notices a filter hides. */}
 				<Button
-					disabled={markAll.isPending || groups.length === 0}
+					disabled={markAll.isPending || filtered}
 					onClick={() =>
 						markAll.mutate(
 							{},
@@ -124,6 +127,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					{germanCopy("Mark all as read", "Alle als gelesen markieren")}
 				</Button>
 			</div>
+			{views ? <div className="min-w-0 px-4 pt-2">{views}</div> : null}
 			{groups.map((group) => {
 				const { rows, agentFiles } = orderUnreadItems(group.items);
 				return (
@@ -155,8 +159,11 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 											<span className="truncate" title={unreadItemLabel(item)}>
 												{unreadItemLabel(item)}
 											</span>
-											<span className="truncate text-kumo-subtle type-tedix-label">
-												{unreadRowPreview({ item, count })}
+											<span className="flex min-w-0 items-center gap-1.5 text-kumo-subtle type-tedix-label">
+												<UnreadAskBadge item={item} />
+												<span className="truncate">
+													{unreadRowPreview({ item, count })}
+												</span>
 											</span>
 										</span>
 										{item.byAgent ? (

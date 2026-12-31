@@ -128,6 +128,29 @@ function outOfCredits(
 	}));
 }
 
+it.each([
+	["past_due", "subscription_inactive"],
+	["trial", "billing_period_inactive"],
+] as const)(
+	"offers no credits to use now while a %s account cannot spend them",
+	(status, blockingReason) => {
+		const value = overview();
+		value.account = { ...value.account, status };
+		value.credits = { ...value.credits, topUpCredits: 400 };
+		value.admission = {
+			available: false,
+			blockingReason,
+			unblockAction: "manage_payment",
+		};
+		const page = document.createElement("div");
+		page.innerHTML = renderToStaticMarkup(
+			<BillingCreditUsage overview={value} onAddCredits={() => {}} />,
+		);
+		const available = page.querySelector("[data-credits-available]");
+		expect(available?.textContent).toMatch(/Available to use now0 credits/);
+	},
+);
+
 describe("a plan out of credits", () => {
 	it("identifies the part of recent usage that can still change", () => {
 		const [usage] = outOfCredits("trial", 100, {

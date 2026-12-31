@@ -135,19 +135,34 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 	}
 }
 
+/** Notices that leave the person something to do; the rest only inform. */
+const ASKS: ReadonlySet<WorkspaceUnreadItem["kind"]> = new Set([
+	"needs_decision",
+	"agent_stopped",
+	"task_failed",
+	"task_assigned",
+	"task_sent_back",
+	"task_due",
+	"work_mention",
+	"file_mention",
+	"file_suggestion",
+] as const);
+
+export function unreadItemAsks(item: WorkspaceUnreadItem): boolean {
+	return ASKS.has(item.kind);
+}
+
 /** Rows that ask something of the person, then the rest, then files agents changed. */
 export function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
 	rows: UnreadRow[];
 	agentFiles: WorkspaceUnreadItem[];
 } {
 	const agentFiles = items.filter((i) => i.kind === "file" && i.byAgent);
-	const asks = (i: WorkspaceUnreadItem) =>
-		i.kind === "needs_decision" || i.kind === "agent_stopped";
 	const rest = items.filter((i) => !(i.kind === "file" && i.byAgent));
-	// A decision keeps its own row, even in a conversation with other news.
+	// A request keeps its own row, even in a conversation with other news.
 	const rows = [
-		...unreadRows(rest.filter(asks)),
-		...unreadRows(rest.filter((i) => !asks(i))),
+		...unreadRows(rest.filter(unreadItemAsks)),
+		...unreadRows(rest.filter((i) => !unreadItemAsks(i))),
 	];
 	return { rows, agentFiles };
 }

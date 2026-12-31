@@ -20,6 +20,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
 import { RunAgainContext } from "@/components/skill-run-again-context";
+import { SkillRunFailureNotice } from "@/components/skill-run-failure-notice";
 import { SkillRunTable } from "@/components/skill-run-table";
 import { skillRunsQueryOptions } from "@/lib/query-options/skills";
 import {
@@ -30,15 +31,16 @@ import {
 	hasSkillRunFilter,
 	skillRunLogFilter,
 } from "@/lib/skill-runs-search";
+import { latestSkillFailure } from "@/lib/skill-run-latest-failure";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const STATUS_OPTIONS = [
 	{ value: "all", label: "All" },
-	{ value: "queued", label: "Queued" },
-	{ value: "running", label: "Running" },
-	{ value: "paused", label: "Paused" },
 	{ value: "failed", label: "Failed" },
+	{ value: "running", label: "Running" },
+	{ value: "queued", label: "Queued" },
+	{ value: "paused", label: "Paused" },
 	{ value: "completed", label: "Completed" },
 	{ value: "canceled", label: "Canceled" },
 	{ value: "skipped", label: "Skipped" },
@@ -58,6 +60,13 @@ const RANGE_OPTIONS = [
 	{ value: "week", label: "Last 7 days" },
 	{ value: "month", label: "Last 30 days" },
 ] as const;
+
+const NO_FILTER = {
+	status: undefined,
+	trigger: undefined,
+	range: undefined,
+	revision: undefined,
+} satisfies Partial<SkillRunsSearch>;
 
 function FilterSelect({
 	label,
@@ -118,6 +127,15 @@ export function SkillRunsPage({
 		refetchInterval: (query) =>
 			hasActiveSkillRun(query.state.data?.runs ?? []) ? 5_000 : false,
 	});
+	// Filters must not hide that the skill is failing now, so this reads the
+	// newest runs; with no filter set it is the list below.
+	const newest = useQuery(
+		skillRunsQueryOptions(skillId, undefined, SKILL_RUN_PAGE_SIZE),
+	);
+	const failure = latestSkillFailure(
+		newest.data?.runs ?? [],
+		SKILL_RUN_PAGE_SIZE,
+	);
 	// A filter change starts again at the newest runs.
 	const setFilter = (patch: Partial<SkillRunsSearch>) =>
 		updateSearch({ ...patch, page: undefined });
@@ -141,6 +159,17 @@ export function SkillRunsPage({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
+			{failure ? (
+				<SkillRunFailureNotice
+					failure={failure}
+					onRunAgain={canCancel ? (runAgain ?? undefined) : undefined}
+					onShowFailed={
+						search.status === "failed"
+							? undefined
+							: () => setFilter({ ...NO_FILTER, status: "failed" })
+					}
+				/>
+			) : null}
 			<SegmentedControl
 				ariaLabel="Filter skill runs"
 				className="w-full sm:w-fit"
@@ -187,17 +216,7 @@ export function SkillRunsPage({
 					}
 				/>
 				{filtered ? (
-					<Button
-						variant="ghost"
-						onClick={() =>
-							setFilter({
-								status: undefined,
-								trigger: undefined,
-								range: undefined,
-								revision: undefined,
-							})
-						}
-					>
+					<Button variant="ghost" onClick={() => setFilter(NO_FILTER)}>
 						Clear filters
 					</Button>
 				) : null}

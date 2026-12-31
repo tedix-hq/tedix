@@ -319,7 +319,7 @@ credits, but other replies or tool runs in progress have set them aside. See
 **What to do:** Wait a moment and send the message again. Credits those replies
 do not use come back when they end, and after ten minutes at the latest.
 
-**Verify:** **Set aside** in **Billing** goes down, and the reply runs.
+**Verify:** the credits set aside in **Billing** go down, and the reply runs.
 
 ### `There aren't enough Tedix credits left for this reply. (monthly_credit_limit_reached)`
 

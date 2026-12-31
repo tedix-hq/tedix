@@ -12,6 +12,7 @@ import { BillingCard } from "@/components/billing-card";
 import { Link } from "@/components/kumo/link";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Meter } from "@/components/kumo/meter";
+import { Text } from "@/components/kumo/text";
 import {
 	allowanceUsage,
 	availableCredits,
@@ -19,6 +20,7 @@ import {
 	creditsPaused,
 	creditsTooLowForReply,
 	latestCreditNotice,
+	spendableCredits,
 } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
 import { PLAN_ENDED_TITLE } from "@/lib/plan-ended";
@@ -244,6 +246,22 @@ function CreditNoticeAlert({
 	);
 }
 
+/** Why no credit can be used now, however many are left; null when they can. */
+function spendingStopped({
+	account: { status },
+	admission: { blockingReason },
+}: BillingOverview): string | null {
+	if (status === "cancelled") return "Choose a plan to use credits again.";
+	if (status === "past_due")
+		return "Credits work again once the overdue payment is made.";
+	if (status === "suspended")
+		return "This account is suspended, so credits cannot be used.";
+	if (blockingReason !== "billing_period_inactive") return null;
+	return status === "trial"
+		? "The trial has ended. Choose a plan to use credits again."
+		: "The billing period has ended. Credits work again when it renews.";
+}
+
 const BILLING_STATUS = {
 	trial: "Trial",
 	active: null,
@@ -281,6 +299,12 @@ export function BillingCreditUsage({
 	const allowanceCredits = monthlyAllowanceCredits(credits);
 	const allowance = formatCredits(allowanceCredits);
 	const trial = account.status === "trial";
+	const ended = account.status === "cancelled";
+	const { payAsYouGo } = credits;
+	const stopped = spendingStopped(overview);
+	const spendable = spendableCredits(credits, stopped !== null);
+	// The alert below already offers these ways to add credits.
+	const blocked = creditsPaused(credits) || creditsTooLowForReply(credits);
 	const creditValue = formatBillingAmount(
 		credits.usedCredits * CREDIT_VALUE_EUR_MICROS,
 		"eur",
@@ -301,29 +325,53 @@ export function BillingCreditUsage({
 					{status}
 				</Badge>
 			)}
-			<MetricGrid appearance="bounded" columns={setAside ? 5 : 4}>
-				<MetricItem
-					emphasis="dialog"
-					label="Credits used"
-					value={used}
-					description={
-						allowanceCredits > 0 && `of ${allowance} (${usage.label})`
-					}
-				/>
-				{setAside && (
-					<MetricItem
-						emphasis="dialog"
-						label="Set aside"
-						value={formatCredits(credits.setAsideCredits)}
-						description="For work in progress; unused credits come back"
-					/>
+			<div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+				<div className="grid min-w-0 gap-1" data-credits-available>
+					<Text as="span" role="label" tone="secondary" weight="medium">
+						Available to use now
+					</Text>
+					<Text
+						as="span"
+						role="metric"
+						weight="semibold"
+						tone="strong"
+						className="tabular-nums"
+					>
+						{formatCredits(spendable.total)}
+					</Text>
+					<Text as="span" tone="secondary">
+						{stopped ??
+							"Used in this order: plan, credit packs, then pay-as-you-go."}
+					</Text>
+				</div>
+				{onAddCredits && !stopped && !blocked && (
+					<div className="flex flex-wrap gap-2">
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => onAddCredits("credit-packs")}
+						>
+							Buy credits
+						</Button>
+						{!trial && (
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => onAddCredits("limits")}
+							>
+								Change limits
+							</Button>
+						)}
+					</div>
 				)}
+			</div>
+			<MetricGrid appearance="bounded" columns={3}>
 				<MetricItem
 					emphasis="dialog"
 					label={trial ? "Left from trial" : "Left from plan"}
 					value={formatCredits(left.plan)}
 					description={
-						account.status === "cancelled"
+						ended
 							? PLAN_ENDED_TITLE
 							: noneIncluded
 								? "None included in your plan"
@@ -336,25 +384,50 @@ export function BillingCreditUsage({
 				/>
 				<MetricItem
 					emphasis="dialog"
-					label="Credit pack balance"
+					label="Left in credit packs"
 					value={formatCredits(left.packs)}
 				/>
 				<MetricItem
 					emphasis="dialog"
-					label="Pay-as-you-go this period (EUR)"
-					value={formatBillingAmount(credits.payAsYouGo.spentMicros, "eur")}
-					description={credits.payAsYouGo.enabled ? "On" : "Off"}
+					label={payAsYouGo.enabled ? "Left in pay-as-you-go" : "Pay-as-you-go"}
+					value={
+						payAsYouGo.enabled ? formatCredits(spendable.payAsYouGo) : "Off"
+					}
+					description={
+						payAsYouGo.enabled || payAsYouGo.spentMicros > 0
+							? `${formatBillingAmount(payAsYouGo.spentMicros, "eur")}${
+									payAsYouGo.monthlyCapMicros !== null
+										? ` of the ${formatBillingAmount(payAsYouGo.monthlyCapMicros, "eur")} limit`
+										: ""
+								} spent this period`
+							: "Nothing is charged beyond your plan and packs"
+					}
 				/>
 			</MetricGrid>
-			{allowanceCredits > 0 && (
-				<Meter
-					label={`${used} of ${allowance} used (${usage.label})`}
-					hideLabel
-					showValue={false}
-					value={usage.percent}
-					getAriaValueText={() => usage.label}
-				/>
-			)}
+			<div className="grid min-w-0 gap-1.5">
+				<div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+					<Text as="span" weight="medium" className="tabular-nums">
+						{allowanceCredits > 0
+							? `${used} of ${allowance} used (${usage.label})`
+							: `${formatCredits(credits.usedCredits)} used`}
+					</Text>
+					{setAside && (
+						<Text as="span" role="label" tone="secondary">
+							{formatCredits(credits.setAsideCredits)} set aside for work in
+							progress; unused credits come back
+						</Text>
+					)}
+				</div>
+				{allowanceCredits > 0 && (
+					<Meter
+						label={`${used} of ${allowance} used (${usage.label})`}
+						hideLabel
+						showValue={false}
+						value={usage.percent}
+						getAriaValueText={() => usage.label}
+					/>
+				)}
+			</div>
 			<p className="type-tedix-caption text-kumo-subtle">
 				Credit value used {trial ? "during this trial" : "this billing period"}:{" "}
 				{creditValue} (EUR), at {creditRate} per credit. This counts every

@@ -174,8 +174,8 @@ could give. When the reply ends, you pay for what it used and the rest comes
 back within moments. If a reply breaks off, its credits usually come back
 within a few minutes, and after ten minutes at the latest.
 
-While work is running, **Billing** shows these credits as **Set aside**. Used,
-set aside and left add up to your credits for the month. If a new reply does
+While work is running, **Billing** shows how many credits are set aside.
+**Available to use now** already leaves them out. If a new reply does
 not fit in what is left, it says that credits are set aside. Wait a moment and
 try again; you do not need to buy anything.
 

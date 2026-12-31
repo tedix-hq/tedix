@@ -120,6 +120,42 @@ export function creditsLeft(credits: CreditUsage): {
 	};
 }
 
+export type SpendableCredits = {
+	plan: number;
+	packs: number;
+	payAsYouGo: number;
+	total: number;
+};
+
+/**
+ * What new work can use now, by source, in the order it is spent: the plan,
+ * credit packs, then pay-as-you-go. Credits set aside for work in progress are
+ * taken out. While billing stops all work, such as an ended plan or an overdue
+ * payment, nothing can be spent, packs included.
+ */
+export function spendableCredits(
+	credits: CreditUsage,
+	stopped = false,
+): SpendableCredits {
+	const { plan, packs } = creditsLeft(credits);
+	const setAsideElsewhere = Math.max(
+		0,
+		credits.setAsideCredits -
+			credits.remainingIncludedCredits -
+			credits.topUpCredits,
+	);
+	const payAsYouGo = Math.max(
+		0,
+		payAsYouGoRemainingCredits(credits.payAsYouGo) - setAsideElsewhere,
+	);
+	return {
+		plan,
+		packs,
+		payAsYouGo,
+		total: stopped ? 0 : plan + packs + payAsYouGo,
+	};
+}
+
 /** True when nothing is left to spend, so new work stops until next month. */
 export function creditsPaused(credits: CreditUsage): boolean {
 	return availableCredits(credits) <= 0;

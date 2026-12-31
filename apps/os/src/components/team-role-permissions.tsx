@@ -17,15 +17,19 @@ import { describeRolePermissions } from "@tedix/auth/rbac";
 import {
 	ASSIGNABLE_ROLES,
 	PERMISSION_GROUPS,
+	type Permission,
 	type PermissionGroup,
 	ROLE_METADATA,
+	ROLE_PERMISSION_GRANTS,
 } from "@tedix/auth/rbac-definitions";
 import {
 	CAPABILITY_SCOPE_METADATA,
 	CAPABILITY_SCOPES,
 } from "@tedix/mcp-shared/auth/scopes";
-import { CaretDown } from "@phosphor-icons/react";
-import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Check, Minus } from "@phosphor-icons/react";
+import { useState } from "react";
+import { Badge } from "@/components/kumo/badge";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
 	Table,
 	TableBody,
@@ -36,15 +40,14 @@ import {
 } from "@/components/kumo/table";
 import {
 	Collapsible,
-	CollapsibleContent,
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
-	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
 import { roleDescription } from "./team-member-cells";
 import { isLocalSession } from "@/lib/local-inference";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",
@@ -55,162 +58,187 @@ const GROUP_LABELS: Record<PermissionGroup, string> = {
 	platform: "Platform",
 };
 
-const ROLE_BADGE_VARIANTS: Record<
-	MemberRole,
-	{ variant: BadgeVariant; className?: string }
-> = {
-	owner: { variant: "primary" },
-	admin: { variant: "secondary" },
-	member: { variant: "outline" },
-	viewer: { variant: "secondary", className: "bg-transparent" },
-};
-
-/** Human labels for everything a role actually grants, in render order. */
-
-function PermissionBadges({
-	role,
-	expandable = false,
-}: {
-	role: MemberRole;
-	expandable?: boolean;
-}) {
-	const described = describeRolePermissions(role);
-	if (described.length === 0) {
-		return (
-			<Text role="label" tone="secondary">
-				This role has no permissions.
-			</Text>
+/** Every permission a role in an organization can have, by group. */
+function permissionGroups() {
+	const granted = new Map(
+		ASSIGNABLE_ROLES.flatMap((role) =>
+			describeRolePermissions(role).map(
+				(entry) => [entry.permission, entry] as const,
+			),
+		),
+	);
+	return PERMISSION_GROUPS.flatMap((group) => {
+		if (group === "billing" && isLocalSession()) return [];
+		const entries = [...granted.values()].filter(
+			(entry) => entry.group === group,
 		);
-	}
+		return entries.length ? [{ group, entries }] : [];
+	});
+}
+
+function Allowed({ allowed }: { allowed: boolean }) {
+	const Icon = allowed ? Check : Minus;
 	return (
-		<div className="space-y-2">
-			{PERMISSION_GROUPS.map((group) => {
-				if (group === "billing" && isLocalSession()) return null;
-				const inGroup = described.filter((entry) => entry.group === group);
-				if (inGroup.length === 0) return null;
-				const badges = (
-					<div className="flex flex-wrap gap-2">
-						{inGroup.map((entry) => (
-							<Badge
-								key={entry.permission}
-								title={entry.description}
-								variant="outline"
-							>
-								{entry.label}
-							</Badge>
-						))}
-					</div>
-				);
-				return expandable ? (
-					<Collapsible key={group}>
-						<CollapsibleTrigger
-							className="min-h-11 w-full justify-between"
-							aria-label={`${ROLE_METADATA[role].label}: ${GROUP_LABELS[group]} permissions`}
-						>
-							{GROUP_LABELS[group]} ({inGroup.length})
-							<CaretDown aria-hidden className="size-4" />
-						</CollapsibleTrigger>
-						<CollapsibleContent>
-							<div className="py-2">{badges}</div>
-						</CollapsibleContent>
-					</Collapsible>
-				) : (
-					<div key={group}>
-						<Text
-							className="mb-1"
-							role="caption"
-							tone="secondary"
-							weight="medium"
-						>
-							{GROUP_LABELS[group]}
-						</Text>
-						{badges}
-					</div>
-				);
-			})}
-		</div>
+		<>
+			<Icon
+				aria-hidden
+				className={allowed ? "text-kumo-success" : "text-kumo-subtle"}
+				size={16}
+				weight={allowed ? "bold" : "regular"}
+			/>
+			<span className="sr-only">{allowed ? "Yes" : "No"}</span>
+		</>
 	);
 }
 
+/**
+ * The roles side by side, one permission per row. A phone shows one role at a
+ * time, starting with the reader's own.
+ */
 export function RolePermissionsMatrix() {
+	const ownRole = useOsOperationalContext().data?.authority.role;
+	const own = ASSIGNABLE_ROLES.find((role) => role === ownRole);
+	const [chosen, setChosen] = useState<MemberRole>();
+	const shown = chosen ?? own ?? "member";
+	const groups = permissionGroups();
+	const can = (role: MemberRole, permission: Permission) =>
+		ROLE_PERMISSION_GRANTS[role].includes(permission);
 	return (
 		<>
 			<div className="max-lg:hidden">
 				<Table
-					className="min-w-[640px]"
+					className="table-fixed"
 					scrollLabel="What each role can do"
 					aria-label="What each role can do"
 				>
 					<TableHeader>
 						<TableRow>
-							<TableHead sticky="left" className="min-w-40">
-								Role
-							</TableHead>
-							<TableHead className="min-w-36">Responsibility</TableHead>
-							<TableHead className="min-w-80">What they can do</TableHead>
+							<TableHead className="w-2/5">Permission</TableHead>
+							{ASSIGNABLE_ROLES.map((role) => (
+								<TableHead
+									key={role}
+									className="whitespace-normal py-2 align-top"
+								>
+									<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+										<Text as="span" weight="semibold">
+											{ROLE_METADATA[role].label}
+										</Text>
+										{role === own ? (
+											<Badge variant="secondary">Your role</Badge>
+										) : null}
+									</span>
+									<Text
+										as="span"
+										className="font-normal"
+										role="label"
+										tone="secondary"
+									>
+										{ROLE_METADATA[role].responsibility}
+									</Text>
+								</TableHead>
+							))}
 						</TableRow>
 					</TableHeader>
-					<TableBody>
-						{ASSIGNABLE_ROLES.map((role) => {
-							const details = ROLE_METADATA[role];
-							return (
-								<TableRow key={role}>
-									<TableCell
-										sticky="left"
-										className="whitespace-normal align-top"
-									>
-										<div className="space-y-2">
-											<Badge
-												variant={ROLE_BADGE_VARIANTS[role].variant}
-												className={ROLE_BADGE_VARIANTS[role].className}
-											>
-												{details.label}
-											</Badge>
-											<Text
-												className="max-w-64 leading-relaxed"
-												role="label"
-												tone="secondary"
-											>
-												{roleDescription(role)}
-											</Text>
-										</div>
-									</TableCell>
-									<TableCell className="max-w-64 whitespace-normal align-top text-kumo-default">
-										{details.responsibility}
-									</TableCell>
-									<TableCell className="whitespace-normal align-top">
-										<div className="max-w-xl">
-											<PermissionBadges role={role} />
-										</div>
-									</TableCell>
+					{groups.map(({ group, entries }) => (
+						<TableBody key={group}>
+							<TableRow>
+								<TableHead
+									scope="rowgroup"
+									colSpan={ASSIGNABLE_ROLES.length + 1}
+								>
+									<Text as="span" role="label" weight="semibold">
+										{GROUP_LABELS[group]}
+									</Text>
+								</TableHead>
+							</TableRow>
+							{entries.map((entry) => (
+								<TableRow key={entry.permission}>
+									<TableHead scope="row" className="whitespace-normal py-2">
+										<Text as="span" className="block" weight="medium">
+											{entry.label}
+										</Text>
+										<Text
+											as="span"
+											className="block font-normal"
+											role="label"
+											tone="secondary"
+										>
+											{entry.description}
+										</Text>
+									</TableHead>
+									{ASSIGNABLE_ROLES.map((role) => (
+										<TableCell key={role}>
+											<Allowed allowed={can(role, entry.permission)} />
+										</TableCell>
+									))}
 								</TableRow>
-							);
-						})}
-					</TableBody>
+							))}
+						</TableBody>
+					))}
 				</Table>
 			</div>
-			<div className="grid gap-4 lg:hidden" aria-label="What each role can do">
-				{ASSIGNABLE_ROLES.map((role) => {
-					const details = ROLE_METADATA[role];
-					return (
-						<Surface
-							key={role}
-							render={<section />}
-							aria-label={`${details.label} role`}
-							className="grid min-w-0 gap-3 p-4"
-						>
-							<Badge
-								variant={ROLE_BADGE_VARIANTS[role].variant}
-								className={ROLE_BADGE_VARIANTS[role].className}
-							>
-								{details.label}
-							</Badge>
-							<Text tone="secondary">{roleDescription(role)}</Text>
-							<Text weight="medium">{details.responsibility}</Text>
-							<PermissionBadges role={role} expandable />
-						</Surface>
-					);
-				})}
+			<div className="grid min-w-0 gap-4 lg:hidden">
+				<SegmentedControl
+					ariaLabel="Choose a role"
+					fill
+					value={shown}
+					onValueChange={setChosen}
+					options={ASSIGNABLE_ROLES.map((role) => ({
+						value: role,
+						label: ROLE_METADATA[role].label,
+					}))}
+				/>
+				<section
+					aria-label={`${ROLE_METADATA[shown].label} role`}
+					className="grid min-w-0 gap-4"
+				>
+					<div className="grid justify-items-start gap-1">
+						{shown === own ? (
+							<Badge variant="secondary">Your role</Badge>
+						) : null}
+						<Text tone="secondary">{roleDescription(shown)}</Text>
+					</div>
+					{groups.map(({ group, entries }) => (
+						<div key={group} className="grid gap-2">
+							<Text as="h3" role="label" weight="semibold">
+								{GROUP_LABELS[group]}
+							</Text>
+							<ul className="m-0 grid list-none gap-2 p-0">
+								{entries.map((entry) => {
+									const allowed = can(shown, entry.permission);
+									return (
+										<li
+											key={entry.permission}
+											className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2"
+										>
+											<span className="pt-1">
+												<Allowed allowed={allowed} />
+											</span>
+											<span>
+												<Text
+													as="span"
+													className="block"
+													tone={allowed ? "default" : "secondary"}
+													weight="medium"
+												>
+													{entry.label}
+												</Text>
+												<Text
+													as="span"
+													className="block"
+													role="label"
+													tone="secondary"
+												>
+													{entry.description}
+												</Text>
+											</span>
+										</li>
+									);
+								})}
+							</ul>
+						</div>
+					))}
+				</section>
 			</div>
 		</>
 	);
