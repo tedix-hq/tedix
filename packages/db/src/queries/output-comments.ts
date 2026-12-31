@@ -208,7 +208,8 @@ export async function addImportedOutputComments(
 	await db.batch(
 		batchNonEmpty(
 			chunkForBoundParams(comments, 500).map((rows) =>
-				db.insert(outputComments).values(rows),
+				// A keyed create sent again brings the same ids.
+				db.insert(outputComments).values(rows).onConflictDoNothing(),
 			),
 		),
 	);

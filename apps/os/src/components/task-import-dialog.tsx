@@ -43,6 +43,7 @@ import { OperationPicker } from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import { createNamedProject } from "@/components/work-home-project-picker";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -318,6 +319,7 @@ function CheckStep({
 	const decides = authority?.role === "owner" || authority?.role === "admin";
 	const canCreateProject = useCanManageTedis();
 	const [importId] = useState(() => crypto.randomUUID());
+	const [projectSends] = useState(sendKeys);
 	const [columns, setColumns] = useState(source.table.columns);
 	const table = useMemo(
 		() => ({ ...source.table, columns }),
@@ -425,7 +427,7 @@ function CheckStep({
 			let target = project!;
 			if (target === NEW_PROJECT) {
 				const name = projectName.trim();
-				target = (await createNamedProject(name)).id;
+				target = (await createNamedProject(name, projectSends)).id;
 				// A second try after a failure uses the project that now exists.
 				setPicked({ id: target, name });
 			}

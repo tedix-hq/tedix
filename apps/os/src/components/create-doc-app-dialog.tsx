@@ -23,6 +23,7 @@ import {
 	DialogDescription,
 	DialogFooter,
 } from "@/components/kumo/dialog";
+import { sendKeys } from "@/lib/send-key";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
@@ -82,6 +83,7 @@ export function CreateOutputAppDialog({
 						slides: [{ title: title.trim() || "Untitled slide", bullets: [] }],
 					};
 	const submitting = useRef(false);
+	const [sends] = useState(sendKeys);
 	const started = useRef(false);
 	const [output, setOutput] = useState<OsOutput | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -115,13 +117,15 @@ export function CreateOutputAppDialog({
 			const document =
 				output ??
 				(
-					await create.mutateAsync({
-						workspaceId: targetWorkspace,
-						title:
-							title.trim() || (createImmediately ? "Untitled" : placeholder),
-						kind,
-						content,
-					})
+					await create.mutateAsync(
+						sends.keyed({
+							workspaceId: targetWorkspace,
+							title:
+								title.trim() || (createImmediately ? "Untitled" : placeholder),
+							kind,
+							content,
+						}),
+					)
 				).output;
 			setOutput(document);
 			const { gadget } = await install.mutateAsync({

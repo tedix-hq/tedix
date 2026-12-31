@@ -14,6 +14,31 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("workspace file upload", () => {
+	it("saves the same upload when the file is chosen again after a lost answer", async () => {
+		const file = new File(["a"], "notes.txt", { type: "text/plain" });
+		let uploads = 0;
+		api.requestFileUpload.mockImplementation(async () => ({
+			resourceId: `file-${++uploads}`,
+			partSize: WORKSPACE_FILE_PART_BYTES,
+			parts: [{ partNumber: 1, size: 1, url: "https://api.example.test/1" }],
+		}));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ partNumber: 1, etag: "a" })),
+		);
+		api.confirmFileUpload
+			.mockRejectedValueOnce(new Error("Internal server error"))
+			.mockImplementation(async ({ resourceId }) => ({ resourceId }));
+		await expect(uploadWorkspaceFile("workspace-1", file)).rejects.toThrow();
+		expect(await uploadWorkspaceFile("workspace-1", file)).toEqual({
+			resourceId: "file-1",
+		});
+		// Answered, so choosing it once more is a second file on purpose.
+		expect(await uploadWorkspaceFile("workspace-1", file)).toEqual({
+			resourceId: "file-2",
+		});
+	});
+
 	it("uploads binary slices and confirms their receipts without encoding the file", async () => {
 		const size = WORKSPACE_FILE_PART_BYTES + 3;
 		const file = new File([new Uint8Array(size)], "demo.webm", {

@@ -26,6 +26,7 @@ import {
 	archiveProject,
 	restoreProject,
 	createProject,
+	getProjectById,
 	getProjectByKey,
 	listProjects,
 	updateProject,
@@ -45,6 +46,7 @@ import {
 	inspectFactoryHealthProcedure,
 } from "./project-factories";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { keyedRowId } from "../keyed-create";
 import { requireOrgIdOrInput } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { AUTHZ, withQuotedReadsWithheld } from "../orpc-authorization";
@@ -130,8 +132,22 @@ const createProcedure = authOs.create
 		);
 		if (input.metadata?.workProposalTriage !== undefined)
 			await requireProposalTriageOwner(context, orgId);
+		// A keyed create names its row, so a repeated send finds the first one.
+		const keyedId = input.idempotencyKey
+			? await keyedRowId(context, "project", orgId, input.idempotencyKey)
+			: undefined;
+		const savedForKey = async () => {
+			if (!keyedId) return undefined;
+			const saved = await getProjectById(context.db, keyedId);
+			return saved?.orgId === orgId ? saved : undefined;
+		};
+		const saved = await savedForKey();
+		if (saved) return saved;
 		const existing = await getProjectByKey(context.db, orgId, input.key);
 		if (existing) {
+			// The same key arriving twice at once may have saved it just now.
+			const first = await savedForKey();
+			if (first) return first;
 			throw createError(
 				ErrorCodes.CONFLICT,
 				`Project key "${input.key}" already exists in this organization`,
@@ -145,7 +161,7 @@ const createProcedure = authOs.create
 		}
 
 		return createProject(context.db, {
-			id: crypto.randomUUID(),
+			id: keyedId ?? crypto.randomUUID(),
 			orgId,
 			key: input.key,
 			name: input.name,
@@ -160,6 +176,10 @@ const createProcedure = authOs.create
 				input.metadata === undefined ? undefined : toJsonRecord(input.metadata),
 			),
 			createdAt: new Date().toISOString(),
+		}).catch(async (error: unknown) => {
+			const first = await savedForKey();
+			if (first) return first;
+			throw error;
 		});
 	});
 

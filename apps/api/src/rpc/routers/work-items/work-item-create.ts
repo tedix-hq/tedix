@@ -43,7 +43,7 @@ import {
 	assertOwnerSetLaneExecution,
 	ownerHeldRiskLevel,
 } from "./owner-lane-policy";
-import { seededUuid } from "./proposal-start-helpers";
+import { keyedRowId } from "../../keyed-create";
 import { authOs } from "./work-authorization";
 import {
 	rethrowWorkControlError,
@@ -68,16 +68,7 @@ export const createProcedure = authOs.create.handler(
 		const orgId = requireOrgId(context);
 		// A keyed create names its row, so a repeated send finds the first one.
 		const keyedId = idempotencyKey
-			? await seededUuid(
-					JSON.stringify([
-						"work-item",
-						orgId,
-						context.userId,
-						context.tediId,
-						context.externalAgentPrincipalId,
-						idempotencyKey,
-					]),
-				)
+			? await keyedRowId(context, "work-item", orgId, idempotencyKey)
 			: undefined;
 		const savedForKey = async () => {
 			if (!keyedId || !(await getWorkItemById(context.db, keyedId, orgId)))

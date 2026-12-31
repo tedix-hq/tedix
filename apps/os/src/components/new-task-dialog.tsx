@@ -300,12 +300,13 @@ export function NewTaskDialog({
 		}
 	};
 	const [sends] = useState(sendKeys);
+	const [projectSends] = useState(sendKeys);
 	const create = useMutation({
 		mutationFn: async (prepared: ImportRow[] | undefined) => {
 			let target = projectId;
 			if (first) {
 				const name = projectName.trim();
-				target = (await createNamedProject(name)).id;
+				target = (await createNamedProject(name, projectSends)).id;
 				// A second try after a failed task files it here.
 				setPicked(target);
 				await queryClient.invalidateQueries({

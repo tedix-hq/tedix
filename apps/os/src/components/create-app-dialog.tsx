@@ -46,6 +46,7 @@ import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
 import {
 	starterSampleSheet,
@@ -204,6 +205,7 @@ export function CreateAppDialog({
 	};
 	const created = useRef(new Map<string, OsGadget>());
 	const sampleSheets = useRef(new Map<string, OsOutput>());
+	const sampleSends = useRef(new Map<string, ReturnType<typeof sendKeys>>());
 
 	// A retry reuses the sheet an earlier try made.
 	const sampleSheet = async (
@@ -212,18 +214,22 @@ export function CreateAppDialog({
 		label: string,
 	) => {
 		const key = `${starter.id}:${slot}`;
+		let sends = sampleSends.current.get(key);
+		if (!sends) sampleSends.current.set(key, (sends = sendKeys()));
 		const made =
 			sampleSheets.current.get(key) ??
 			(
-				await osApi.osWorkspaces.outputs.create({
-					workspaceId,
-					kind: "sheet",
-					title: `${label} (sample)`,
-					content: starterSampleSheet(
-						starterSlotColumns(starter.app.manifest).get(slot) ?? [],
-						new Date(),
-					),
-				})
+				await osApi.osWorkspaces.outputs.create(
+					sends.keyed({
+						workspaceId,
+						kind: "sheet" as const,
+						title: `${label} (sample)`,
+						content: starterSampleSheet(
+							starterSlotColumns(starter.app.manifest).get(slot) ?? [],
+							new Date(),
+						),
+					}),
+				)
 			).output;
 		sampleSheets.current.set(key, made);
 		return made;

@@ -33,6 +33,7 @@ import {
 } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	getOsOutput,
+	getOsOutputInWorkspace,
 	readOutputRevisionRow,
 	listOsOutputRevisions,
 } from "../../services/workspace-output-storage-reads";
@@ -60,6 +61,8 @@ import {
 	resolveCreator,
 	resolveProducer,
 } from "./workspace-request-context";
+import { keyedRowId } from "../keyed-create";
+import { seededUuid } from "./work-items/proposal-start-helpers";
 import {
 	requireOutput,
 	requireSharedOutput,
@@ -244,6 +247,25 @@ export const outputsCreate = authorOs.outputs.create.handler(
 			);
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		lap("workspace");
+		// A keyed create names its file, so a repeated send finds the first one.
+		const keyedId = input.idempotencyKey
+			? await keyedRowId(
+					context,
+					"os-output",
+					organizationId,
+					input.idempotencyKey,
+				)
+			: undefined;
+		const saved = await savedForKey(
+			context,
+			organizationId,
+			input.workspaceId,
+			keyedId,
+		);
+		if (saved) {
+			await attachSavedEditor(context, workspace, saved);
+			return createResult(saved);
+		}
 		const creator = resolveCreator(context);
 		let accessEnvelope = await resolveAccessEnvelope(context);
 		lap("envelope");
@@ -262,9 +284,9 @@ export const outputsCreate = authorOs.outputs.create.handler(
 			);
 		}
 		const now = new Date().toISOString();
-		const outputId = crypto.randomUUID();
+		const outputId = keyedId ?? crypto.randomUUID();
 		const revisionId = crypto.randomUUID();
-		const comments = initialOfficeComments(
+		let comments = initialOfficeComments(
 			content,
 			input.importedWordComments,
 			input.importedExcelComments,
@@ -274,6 +296,7 @@ export const outputsCreate = authorOs.outputs.create.handler(
 				createdAt: now,
 			},
 		);
+		if (keyedId && comments) comments = await keyedComments(keyedId, comments);
 		const accountability = {
 			organizationId,
 			createdByKind: creator.kind,
@@ -304,7 +327,18 @@ export const outputsCreate = authorOs.outputs.create.handler(
 			},
 			undefined,
 			comments,
-		);
+		).catch(async (error: unknown) => {
+			// The same key arriving twice at once: the second insert loses.
+			const first = await savedForKey(
+				context,
+				organizationId,
+				input.workspaceId!,
+				keyedId,
+			);
+			if (first) return { ...first, repeated: true as const };
+			throw error;
+		});
+		if ("repeated" in created) return createResult(created);
 		// Every creator (people, agents, tedis, skills) lands here; the output
 		// opens in its reusable editor gadget from the first read.
 		lap("storage");
@@ -324,6 +358,70 @@ export const outputsCreate = authorOs.outputs.create.handler(
 		};
 	},
 );
+
+/** The file an earlier send of this keyed create saved, if there is one. */
+async function savedForKey(
+	context: BaseContext,
+	organizationId: string,
+	workspaceId: string | null,
+	outputId: string | undefined,
+) {
+	if (!outputId) return null;
+	const db = queryDb(context);
+	// The workspace itself answers first: the directory can lag a new file.
+	const here =
+		workspaceId &&
+		(await getOsOutputInWorkspace(
+			db,
+			{ organizationId, workspaceId },
+			outputId,
+		));
+	// A file moved since then is found through the directory.
+	const found = here || (await getOsOutput(db, { organizationId, outputId }));
+	if (!found) return null;
+	const output = await requireOutput(
+		context,
+		found.id,
+		undefined,
+		found.workspaceId ?? undefined,
+	);
+	const revision = await requireCurrentOutputRevision(context, output);
+	return { output, revision };
+}
+
+type SavedFile = NonNullable<Awaited<ReturnType<typeof savedForKey>>>;
+
+function createResult({ output, revision }: SavedFile) {
+	return {
+		output: mapOsOutputRow(output),
+		revision: mapOsOutputRevisionRow(revision),
+	};
+}
+
+/** Attaches the editor to a saved file, also one an earlier send left without. */
+function attachSavedEditor(
+	context: BaseContext,
+	workspace: Awaited<ReturnType<typeof requireWorkspace>> | undefined,
+	{ output, revision }: SavedFile,
+) {
+	return attachOutputEditor(
+		context,
+		output,
+		workspace && { workspace, output, revision },
+	);
+}
+
+/** Imported comments keep their ids across sends, so none is added twice. */
+async function keyedComments(outputId: string, rows: NewOutputCommentRow[]) {
+	const ids = new Map<string, string>();
+	for (const [index, row] of rows.entries())
+		ids.set(row.id, await seededUuid(JSON.stringify([outputId, index])));
+	return rows.map((row) => ({
+		...row,
+		id: ids.get(row.id)!,
+		threadId: ids.get(row.threadId)!,
+	}));
+}
 
 /** The title a copy gets when the caller names none, kept within the title limit. */
 function copyTitle(title: string): string {
@@ -429,9 +527,25 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				accessEnvelope,
 				copy.lookAccess,
 			);
+		const openFields = copy?.openFields ?? [];
+		const keyedId = input.idempotencyKey
+			? await keyedRowId(
+					context,
+					"os-output",
+					source.organizationId,
+					input.idempotencyKey,
+				)
+			: undefined;
+		const repeated = () =>
+			savedForKey(context, source.organizationId, source.workspaceId, keyedId);
+		const saved = await repeated();
+		if (saved) {
+			await attachSavedEditor(context, workspace, saved);
+			return { ...createResult(saved), openFields };
+		}
 		const creator = resolveCreator(context);
 		const now = new Date().toISOString();
-		const outputId = crypto.randomUUID();
+		const outputId = keyedId ?? crypto.randomUUID();
 		const revisionId = crypto.randomUUID();
 		const accountability = {
 			organizationId: source.organizationId,
@@ -462,21 +576,14 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				...resolveProducer(context),
 				accessEnvelope,
 			},
-		);
-		await attachOutputEditor(
-			context,
-			created.output,
-			workspace && {
-				workspace,
-				output: created.output,
-				revision: created.revision,
-			},
-		);
-		return {
-			output: mapOsOutputRow(created.output),
-			revision: mapOsOutputRevisionRow(created.revision),
-			openFields: copy?.openFields ?? [],
-		};
+		).catch(async (error: unknown) => {
+			const first = await repeated();
+			if (first) return { ...first, repeated: true as const };
+			throw error;
+		});
+		if (!("repeated" in created))
+			await attachSavedEditor(context, workspace, created);
+		return { ...createResult(created), openFields };
 	},
 );
 

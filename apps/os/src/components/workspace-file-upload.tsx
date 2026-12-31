@@ -19,6 +19,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	holdPageForUpload,
 	resumeOnReconnect,
+	uploadUnanswered,
 	uploadWorkspaceFile,
 	WAITING_FOR_CONNECTION,
 } from "@/lib/workspace-file-upload";
@@ -105,7 +106,8 @@ export async function findUploadVersions(
 		const target = byFolderAndName.get(
 			JSON.stringify([item.folderPath ?? null, filename]),
 		);
-		return { ...item, versionOfOutputId: target?.id };
+		const own = uploadUnanswered(workspaceId, item.file, item.folderPath);
+		return { ...item, versionOfOutputId: own ? undefined : target?.id };
 	});
 }
 

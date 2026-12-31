@@ -1,0 +1,24 @@
+import type { BaseContext } from "./orpc";
+import { seededUuid } from "./routers/work-items/proposal-start-helpers";
+
+/**
+ * The row id a keyed create asks for. The same caller sending the same key gets
+ * the same id, so a repeated send finds the first row instead of adding one.
+ */
+export function keyedRowId(
+	context: BaseContext,
+	kind: "work-item" | "os-output" | "project",
+	orgId: string,
+	idempotencyKey: string,
+): Promise<string> {
+	return seededUuid(
+		JSON.stringify([
+			kind,
+			orgId,
+			context.userId,
+			context.tediId,
+			context.externalAgentPrincipalId,
+			idempotencyKey,
+		]),
+	);
+}

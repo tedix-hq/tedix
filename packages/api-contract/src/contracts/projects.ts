@@ -16,6 +16,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { idempotencyKeySchema } from "../schemas/common";
 import {
 	ContinuityPageSchema,
 	ProjectMetadataSchema,
@@ -238,6 +239,7 @@ export const projectsContract = oc
 						.max(40)
 						.regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/),
 					name: z.string().min(1).max(200),
+					idempotencyKey: idempotencyKeySchema("project"),
 					description: z.string().max(5000).optional(),
 					status: ProjectStatusSchema.optional(),
 					leadTediId: z.uuid().optional(),

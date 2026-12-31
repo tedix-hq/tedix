@@ -199,6 +199,34 @@ describe("outputs", () => {
 		await expect(deliver(2)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
+	it("makes one file per idempotencyKey, also when both sends arrive at once", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const outputs = c.org1.outputs;
+		const create = {
+			workspaceId,
+			kind: "document",
+			title: "Offer",
+			idempotencyKey: "lost-answer",
+		} as const;
+		const [first, together] = await Promise.all([
+			outputs.create(create),
+			outputs.create(create),
+		]);
+		const again = await outputs.create(create);
+		expect([together.output.id, again.output.id]).toEqual([
+			first.output.id,
+			first.output.id,
+		]);
+		const copy = { outputId: first.output.id, idempotencyKey: "lost-copy" };
+		const copied = await outputs.duplicate(copy);
+		expect((await outputs.duplicate(copy)).output.id).toBe(copied.output.id);
+		const onPurpose = await outputs.create({
+			...create,
+			idempotencyKey: "second",
+		});
+		expect(onPurpose.output.id).not.toBe(first.output.id);
+	});
+
 	it("rejects a folder rename that would make a descendant path too long without moving any files", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const outputs = c.org1.outputs;

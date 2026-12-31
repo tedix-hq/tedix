@@ -1,4 +1,4 @@
-import { useContext, useId, useRef } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutputContentInput } from "@tedix/api-contract/schemas/os-output-content";
 import type {
@@ -8,6 +8,7 @@ import type {
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
+import { sendKeys } from "@/lib/send-key";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
@@ -52,22 +53,25 @@ export function EditableFileCopy({
 		osQuery.osWorkspaces.gadgets.installOutputEditor.mutationOptions(),
 	);
 	const createdId = useRef<string>(undefined);
+	const [sends] = useState(sendKeys);
 	const copy = useMutation({
 		mutationFn: async () => {
 			// If opening the editor fails, retry with the copy we already saved.
 			let outputId = createdId.current;
 			if (!outputId) {
 				const { content, comments, excelComments } = await prepare();
-				const { output } = await create.mutateAsync({
-					kind,
-					title,
-					workspaceId,
-					content,
-					...(comments?.length ? { importedWordComments: comments } : {}),
-					...(excelComments?.length
-						? { importedExcelComments: excelComments }
-						: {}),
-				});
+				const { output } = await create.mutateAsync(
+					sends.keyed({
+						kind,
+						title,
+						workspaceId,
+						content,
+						...(comments?.length ? { importedWordComments: comments } : {}),
+						...(excelComments?.length
+							? { importedExcelComments: excelComments }
+							: {}),
+					}),
+				);
 				outputId = output.id;
 				createdId.current = outputId;
 				void Promise.all([

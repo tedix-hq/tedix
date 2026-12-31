@@ -2,7 +2,10 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { AcknowledgeDependentsSchema } from "../schemas/common";
+import {
+	AcknowledgeDependentsSchema,
+	idempotencyKeySchema,
+} from "../schemas/common";
 import {
 	OsPresentationLookSummarySchema,
 	OsSheetChartSnapshotSchema,
@@ -218,6 +221,7 @@ export const outputsContract = oc.router({
 			z.object({
 				kind: OsOutputKindSchema,
 				title: nameSchema,
+				idempotencyKey: idempotencyKeySchema("file"),
 				workspaceId: z
 					.string()
 					.uuid()
@@ -521,6 +525,7 @@ export const outputsContract = oc.router({
 				title: nameSchema
 					.optional()
 					.describe('Title of the copy; defaults to "<title> copy"'),
+				idempotencyKey: idempotencyKeySchema("file"),
 				...duplicateDocumentInput,
 			}),
 		)

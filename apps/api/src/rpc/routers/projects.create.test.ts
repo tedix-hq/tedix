@@ -26,4 +26,13 @@ it("returns CONFLICT when a project key already exists in the organization", asy
 	await expect(
 		client.create({ key: "ORCHARD", name: "Another orchard" }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
+
+	// A lost answer, then the same send again: under this or another short code.
+	const keyed = { key: "ALMOND", name: "Almond", idempotencyKey: "lost" };
+	const [first, together] = await Promise.all([
+		client.create(keyed),
+		client.create(keyed),
+	]);
+	const again = await client.create({ ...keyed, key: "ALMOND-2" });
+	expect([together.id, again.id]).toEqual([first.id, first.id]);
 });

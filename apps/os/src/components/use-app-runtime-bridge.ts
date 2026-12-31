@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { parseLiveClientFrame } from "@/collab/protocol";
+import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
@@ -67,6 +68,7 @@ export function useAppRuntimeBridge({
 	);
 	useEffect(() => () => clearTimeout(listRefresh.current), []);
 	const placedIn = useRef<string | null>(null);
+	const brandSends = useRef(sendKeys());
 	useEffect(
 		() => () => {
 			if (placedIn.current && liveChannelKey)
@@ -160,15 +162,18 @@ export function useAppRuntimeBridge({
 							}
 							return items;
 						},
-						save: async (title, deck) =>
-							(
-								await osApi.osWorkspaces.outputs.create({
+						save: async (title, deck) => {
+							const { output } = await osApi.osWorkspaces.outputs.create(
+								brandSends.current.keyed({
 									workspaceId,
 									title,
-									kind: "presentation",
-									content: { kind: "presentation", deck, slides: [] },
-								})
-							).output,
+									kind: "presentation" as const,
+									content: { kind: "presentation" as const, deck, slides: [] },
+								}),
+							);
+							brandSends.current.saved();
+							return output;
+						},
 					},
 					workspaceLooks: {
 						list: async () => {

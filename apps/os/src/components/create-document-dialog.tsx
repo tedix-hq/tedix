@@ -48,6 +48,7 @@ import { Radio } from "@/components/kumo/radio";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { sendKeys } from "@/lib/send-key";
 import {
 	documentFromTemplate,
 	documentTemplates,
@@ -285,13 +286,14 @@ export function CreateDocumentDialog({
 		...created,
 	});
 	const create = own ? createFromTemplate : createNew;
+	const [sends] = useState(sendKeys);
 	const needsTemplate = kind === "document" && !own && !template;
 	const createDocument = () => {
 		if (!selectedWorkspace || needsTemplate) return;
 		const cleanTitle = title.trim() || suggestedTitle;
 		const lookOutputId = lookId === KEEP_LOOK ? undefined : lookId;
 		if (own) {
-			createFromTemplate.mutate({
+			const copy = {
 				outputId: own.id,
 				title: cleanTitle,
 				lookOutputId,
@@ -306,7 +308,8 @@ export function CreateDocumentDialog({
 							: fieldValue(field),
 					]),
 				),
-			});
+			};
+			createFromTemplate.mutate(sends.keyed(copy));
 			return;
 		}
 		const content: OsOutputContentDraft | undefined =
@@ -316,13 +319,15 @@ export function CreateDocumentDialog({
 					? { kind, slides: [{ title: cleanTitle, bullets: [] }] }
 					: template && documentFromTemplate(template.id, cleanTitle);
 		if (!content) return;
-		createNew.mutate({
-			lookOutputId,
-			kind,
-			title: cleanTitle,
-			workspaceId: selectedWorkspace,
-			content,
-		});
+		createNew.mutate(
+			sends.keyed({
+				lookOutputId,
+				kind,
+				title: cleanTitle,
+				workspaceId: selectedWorkspace,
+				content,
+			}),
+		);
 	};
 	return (
 		<Dialog

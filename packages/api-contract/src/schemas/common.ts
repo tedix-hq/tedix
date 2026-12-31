@@ -102,6 +102,19 @@ export const UuidParamSchema = z.object({
  * would stop working must be named by the key the refusal lists. Same shape as
  * the skill used-by acknowledgement.
  */
+/** One row per key from the same caller, so a lost answer cannot make two. */
+export function idempotencyKeySchema(noun: string) {
+	return z
+		.string()
+		.trim()
+		.min(1)
+		.max(200)
+		.optional()
+		.describe(
+			`One ${noun} per key from the same caller. Send the same key again when the answer was lost: the ${noun} already saved comes back and nothing new is created. Use a new key for a different ${noun}.`,
+		);
+}
+
 export const AcknowledgeDependentsSchema = z
 	.array(z.string().min(1).max(300))
 	.max(50)

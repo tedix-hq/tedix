@@ -6,6 +6,7 @@ import { Input } from "./kumo/input";
 import { Skeleton } from "./kumo/skeleton";
 import { Text } from "./kumo/text";
 import { WorkReadFailure } from "./work-surface-primitives";
+import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
@@ -40,25 +41,35 @@ function projectKey(name: string) {
  * An archived project keeps its key, and names in other scripts share one, so a
  * taken key gets a short ending instead of stopping the person.
  */
-export async function createNamedProject(name: string) {
-	const key = projectKey(name);
-	try {
-		return await osApi.projects.create({ name, key });
-	} catch (error) {
-		if ((error as { code?: unknown } | null)?.code !== "CONFLICT") throw error;
-		return osApi.projects.create({
-			name,
-			key: `${key.slice(0, 35)}-${crypto.randomUUID().slice(0, 4)}`,
-		});
-	}
+export async function createNamedProject(
+	name: string,
+	sends: ReturnType<typeof sendKeys>,
+) {
+	const input = sends.keyed({ name, key: projectKey(name) });
+	const create = async () => {
+		try {
+			return await osApi.projects.create(input);
+		} catch (error) {
+			if ((error as { code?: unknown } | null)?.code !== "CONFLICT")
+				throw error;
+			return osApi.projects.create({
+				...input,
+				key: `${input.key.slice(0, 35)}-${crypto.randomUUID().slice(0, 4)}`,
+			});
+		}
+	};
+	const project = await create();
+	sends.saved();
+	return project;
 }
 
 function CreateProjectEmpty() {
 	const queryClient = useQueryClient();
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
+	const [sends] = useState(sendKeys);
 	const create = useMutation({
-		mutationFn: (value: string) => createNamedProject(value),
+		mutationFn: (value: string) => createNamedProject(value, sends),
 		onSuccess: async () => {
 			setName("");
 			setCreating(false);

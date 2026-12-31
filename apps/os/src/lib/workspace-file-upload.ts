@@ -127,6 +127,73 @@ async function confirmUpload<T>(confirm: () => Promise<T>): Promise<T> {
 	return confirm();
 }
 
+/**
+ * An upload whose save got no answer may already be a file. It is remembered
+ * for this tab, so choosing the same file again saves that upload instead of
+ * starting a second one. Once a save is answered it is forgotten, and the same
+ * file can be uploaded again on purpose.
+ */
+type SentUpload = {
+	resourceId: string;
+	parts: { partNumber: number; etag: string }[];
+};
+const UNANSWERED = "tedix:unanswered-upload:";
+const saving = new Set<string>();
+
+function unanswered(key: string): SentUpload | undefined {
+	try {
+		const kept = sessionStorage.getItem(UNANSWERED + key);
+		return kept ? (JSON.parse(kept) as SentUpload) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function keep(key: string, sent: SentUpload | undefined) {
+	try {
+		if (sent) sessionStorage.setItem(UNANSWERED + key, JSON.stringify(sent));
+		else sessionStorage.removeItem(UNANSWERED + key);
+	} catch {
+		// Without storage a repeated choice starts a new upload.
+	}
+}
+
+/** One choice of a file and where it goes. */
+function uploadKey(
+	workspaceId: string,
+	file: File,
+	{ chatOnly, versionOfOutputId }: UploadOptions,
+	saveAs: unknown,
+) {
+	return JSON.stringify([
+		workspaceId,
+		file.name,
+		file.size,
+		file.lastModified,
+		chatOnly,
+		versionOfOutputId,
+		saveAs,
+	]);
+}
+
+/**
+ * Whether saving this file as a new workspace file got no answer. A file of
+ * its name may then be its own, so choosing it again is not asked about one.
+ */
+export function uploadUnanswered(
+	workspaceId: string,
+	file: File,
+	folderPath?: string,
+) {
+	return !!unanswered(uploadKey(workspaceId, file, {}, [true, folderPath]));
+}
+
+/** The server said no to this upload, so nothing of it will become a file. */
+function refused(error: unknown): boolean {
+	const status = (error as { status?: unknown } | null)?.status;
+	return status === 400 || status === 404;
+}
+
 /** A long wait can outlive the upload's signed links. */
 const outlived = (error: unknown) =>
 	error instanceof Error && /^Upload (expired|failed \(4)/.test(error.message);
@@ -147,10 +214,9 @@ async function sendFile<T>(
 	workspaceId: string,
 	file: File,
 	options: UploadOptions,
-	confirm: (sent: {
-		resourceId: string;
-		parts: { partNumber: number; etag: string }[];
-	}) => Promise<T>,
+	/** What else makes this save differ, such as the folder it goes to. */
+	saveAs: unknown,
+	confirm: (sent: SentUpload) => Promise<T>,
 ): Promise<T> {
 	const { signal, onProgress, chatOnly, versionOfOutputId } = options;
 	signal?.throwIfAborted();
@@ -165,6 +231,25 @@ async function sendFile<T>(
 			interrupted = true;
 			options.onWaiting?.(waiting);
 		},
+	};
+	const key = uploadKey(workspaceId, file, options, saveAs);
+	const save = async (sent: SentUpload) => {
+		// Kept before asking, so a reload while waiting still knows it.
+		keep(key, sent);
+		saving.add(key);
+		try {
+			const saved = await resumeOnReconnect(
+				() => confirmUpload(() => confirm(sent)),
+				connection,
+			);
+			keep(key, undefined);
+			return saved;
+		} catch (error) {
+			if (refused(error)) keep(key, undefined);
+			throw error;
+		} finally {
+			saving.delete(key);
+		}
 	};
 	const attempt = async () => {
 		const upload = await resumeOnReconnect(
@@ -206,14 +291,20 @@ async function sendFile<T>(
 		}
 		signal?.throwIfAborted();
 		options.onSaving?.();
-		return resumeOnReconnect(
-			() =>
-				confirmUpload(() => confirm({ resourceId: upload.resourceId, parts })),
-			connection,
-		);
+		return save({ resourceId: upload.resourceId, parts });
 	};
 	const release = holdPageForUpload();
 	try {
+		// Two identical files sent side by side are two files on purpose.
+		const earlier = saving.has(key) ? undefined : unanswered(key);
+		if (earlier) {
+			options.onSaving?.();
+			try {
+				return await save(earlier);
+			} catch (error) {
+				if (!refused(error)) throw error;
+			}
+		}
 		return await attempt();
 	} catch (error) {
 		// A file already saved is returned however old its upload is, so
@@ -237,13 +328,18 @@ export async function uploadWorkspaceFile(
 	},
 ) {
 	const { document, folderPath, ...upload } = options ?? {};
-	return sendFile(workspaceId, file, { ...upload, onProgress }, (sent) =>
-		osApi.osWorkspaces.resources.confirmFileUpload({
-			workspaceId,
-			...sent,
-			...(document === undefined ? {} : { document }),
-			...(folderPath ? { folderPath } : {}),
-		}),
+	return sendFile(
+		workspaceId,
+		file,
+		{ ...upload, onProgress },
+		[document, folderPath],
+		(sent) =>
+			osApi.osWorkspaces.resources.confirmFileUpload({
+				workspaceId,
+				...sent,
+				...(document === undefined ? {} : { document }),
+				...(folderPath ? { folderPath } : {}),
+			}),
 	);
 }
 
@@ -257,6 +353,7 @@ export async function uploadWorkspaceChatFile(
 		workspaceId,
 		file,
 		{ ...options, onProgress, chatOnly: true },
+		undefined,
 		(sent) =>
 			osApi.osWorkspaces.resources.confirmChatFileUpload({
 				workspaceId,
