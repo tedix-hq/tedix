@@ -255,7 +255,7 @@ export const runtimeBrowserAuthority = {
 			const execute = open.execute;
 			const canPresent = chat.presentBrowser;
 			tools.browser_open = tool({
-				description: `${open.description} When the person asks to see the page beside this chat, pass showInChat: true. A Browser panel request does not confirm that the page rendered on the person's screen. Never claim it is visible. Without showInChat, opening a tab does not bring the panel forward.`,
+				description: `${open.description} When the person asks to see the page beside this chat, pass showInChat: true. It replaces the page you showed there before, whose tab closes. A Browser panel request does not confirm that the page rendered on the person's screen. Never claim it is visible. Without showInChat, opening a tab does not bring the panel forward.`,
 				inputSchema: browserOpenInput.extend({
 					showInChat: z.boolean().optional(),
 				}),

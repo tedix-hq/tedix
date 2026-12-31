@@ -420,6 +420,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 	}> = [];
 	let launches = 0;
 	let closable = 0;
+	const closedTabs: string[] = [];
 	let whileViewing: (() => Promise<void>) | undefined;
 	let charged = 0;
 	let executed = 0;
@@ -467,6 +468,10 @@ const options = { toolCallId: "domain-test", messages: [] };
 				},
 				quickAction: async () => new Response(),
 				devtools: {
+					closeTarget: async (_session: string, id: string) => {
+						closedTabs.push(id);
+						return { message: "Target is closing" };
+					},
 					listTargets: async () => [
 						{ ...target, id: "older-tab", url: "https://example.com/older" },
 						target,
@@ -480,7 +485,13 @@ const options = { toolCallId: "domain-test", messages: [] };
 						guardrails?: { mode: string };
 					},
 				) => {
-					assert.equal(options.mode, "full");
+					// Only the single-page view shows the tab it was asked for.
+					assert.equal(
+						options.mode,
+						options.guardrails && options.targetId === target.id
+							? "tab"
+							: "full",
+					);
 					await whileViewing?.();
 					grants.push({
 						sessionId,
@@ -751,6 +762,15 @@ const options = { toolCallId: "domain-test", messages: [] };
 	});
 	assert.equal(shown.state, "tedi");
 	assert.equal(shown.privatePreview, undefined);
+	// The next page takes the place of the one shown before.
+	const before = target.id;
+	target.id = "next-tab";
+	const next = await agent.guestToolRun(
+		{ ...previewChat, tool: "browser_open", args },
+		viewer,
+	);
+	assert.equal(next.result.chatPanel, "requested");
+	assert.deepEqual(closedTabs, [before]);
 }
 
 // A watched tedi's page takes the panel's size by resizing the window only.

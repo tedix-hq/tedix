@@ -54,7 +54,8 @@ async function workspaceBrowserView(
 	const readOnly = stored.owner === "tedi" || !!stored.privatePreview;
 	const view = await browser.getLiveView(stored.sessionId, {
 		targetId: tab.id,
-		mode: "full",
+		// "full" always shows the last tab, whichever one it was asked for.
+		mode: readOnly && stored.presentation ? "tab" : "full",
 		expiresInMs: LIVE_VIEW_TTL_MS,
 		...(readOnly && { guardrails: { mode: "readonly" } }),
 	});
@@ -83,7 +84,24 @@ export async function presentWorkspaceBrowser(
 		presentation: { targetId, revision },
 	};
 	if (!(await workspaceBrowserView(host.env.BROWSER, stored))) return;
+	const previous = await host.ctx.storage.get<WorkspaceCloudBrowser>(
+		cloudBrowserStateKey(key),
+	);
 	await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
+	// Only a page the person never took over is closed; theirs stays open.
+	if (
+		previous?.sessionId === sessionId &&
+		previous.presentation &&
+		previous.presentation.targetId !== targetId &&
+		previous.presentation.revision === previous.revision
+	)
+		await host.env.BROWSER.devtools
+			.closeTarget(sessionId, previous.presentation.targetId)
+			.catch((error: unknown) =>
+				console.warn("[cloud-browser] replaced page not closed", {
+					exception: exceptionTopology(error),
+				}),
+			);
 	// The panel shows an open draft first, so the new page takes its place.
 	const previewKey = approvedPreviewKey(key);
 	if (await host.ctx.storage.get(cloudBrowserStateKey(previewKey)))
@@ -313,7 +331,7 @@ async function scrollWatchedPage(
 	}
 }
 
-async function fitTediPage(
+async function fitWatchedPage(
 	host: RuntimeToolAuthorityHost,
 	stored: WorkspaceCloudBrowser,
 	size: { width: number; height: number },
@@ -323,6 +341,10 @@ async function fitTediPage(
 	});
 	try {
 		await sizeTediPage(cdp, size, stored.presentation?.targetId);
+	} catch (error) {
+		console.warn("[cloud-browser] page not sized to the panel", {
+			exception: exceptionTopology(error),
+		});
 	} finally {
 		cdp.disconnect();
 	}
@@ -383,7 +405,7 @@ async function approvedPreviewBrowser(
 	if (command.type === "scroll")
 		await scrollWatchedPage(host, stored, command.deltaY);
 	if (command.type !== "status") return status;
-	if (command.fit) await fitTediPage(host, stored, command.fit).catch(() => {});
+	if (command.fit) await fitWatchedPage(host, stored, command.fit);
 	if (!command.connect || command.viewRevision === stored.revision)
 		return status;
 	const view = await workspaceBrowserView(host.env.BROWSER, stored);
@@ -529,11 +551,7 @@ export async function workspaceCloudBrowser(
 				...(signIn && { signIn }),
 			};
 			if (command.type === "status" && command.fit && stored.owner === "tedi")
-				await fitTediPage(host, stored, command.fit).catch((error: unknown) =>
-					console.warn("[cloud-browser] page not sized to the panel", {
-						exception: exceptionTopology(error),
-					}),
-				);
+				await fitWatchedPage(host, stored, command.fit);
 			if (
 				command.type !== "status" ||
 				!command.connect ||
@@ -543,6 +561,6 @@ export async function workspaceCloudBrowser(
 			const view = await workspaceBrowserView(host.env.BROWSER, stored);
 			return { ...status, ...(view && { view }) };
 		},
-		command.type === "status" ? 0 : PERSON_WAIT_MS,
+		command.type === "status" && !command.fit ? 0 : PERSON_WAIT_MS,
 	);
 }

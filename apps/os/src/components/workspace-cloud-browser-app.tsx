@@ -275,6 +275,11 @@ export function WorkspaceCloudBrowserApp({
 		!pending &&
 		(active?.state === "tedi" || active?.privatePreview) &&
 		Boolean(active.view);
+	// Another page needs its own size, even in the same browser.
+	const presentedRevision = active?.presentationRevision;
+	const onePage =
+		active?.view !== undefined &&
+		new URL(active.view.url).searchParams.get("mode") === "tab";
 	useEffect(() => {
 		const area = viewArea.current;
 		if (!watching || !area) return;
@@ -284,7 +289,11 @@ export function WorkspaceCloudBrowserApp({
 		const sizes = new ResizeObserver(() => {
 			clearTimeout(timer);
 			timer = setTimeout(async () => {
-				const fit = pageSizeForLiveView(area.clientWidth, area.clientHeight);
+				const fit = pageSizeForLiveView(
+					area.clientWidth,
+					area.clientHeight,
+					onePage,
+				);
 				// A browser busy with another request takes the size on a later try.
 				for (let attempt = 0; fit && attempt < 3; attempt++) {
 					const next = await request(
@@ -302,7 +311,7 @@ export function WorkspaceCloudBrowserApp({
 			sizes.disconnect();
 			abort.abort();
 		};
-	}, [watching, workspaceId, conversationId]);
+	}, [watching, onePage, presentedRevision, workspaceId, conversationId]);
 	async function runTouch(action: () => Promise<unknown>) {
 		setTouchNote("");
 		try {

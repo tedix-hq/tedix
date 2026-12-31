@@ -51,13 +51,20 @@ type Send = (
 const TIMEOUT_MS = 6_000;
 /** The Live View's own margins, tab strip and address bar around the page. */
 const LIVE_VIEW_FRAME = { width: 32, height: 110 };
+/** A Live View of one page has only its address bar. */
+const PAGE_VIEW_FRAME = { width: 0, height: 52 };
 /** Less room than this, e.g. above a keyboard in landscape, keeps the last size. */
 const SMALLEST_PAGE = { width: 200, height: 100 };
 
 /** The page size that fills a Live View of this size, if it has the room. */
-export function pageSizeForLiveView(viewWidth: number, viewHeight: number) {
-	const width = Math.round(viewWidth - LIVE_VIEW_FRAME.width);
-	const height = Math.round(viewHeight - LIVE_VIEW_FRAME.height);
+export function pageSizeForLiveView(
+	viewWidth: number,
+	viewHeight: number,
+	onePage = false,
+) {
+	const frame = onePage ? PAGE_VIEW_FRAME : LIVE_VIEW_FRAME;
+	const width = Math.round(viewWidth - frame.width);
+	const height = Math.round(viewHeight - frame.height);
 	return width < SMALLEST_PAGE.width || height < SMALLEST_PAGE.height
 		? null
 		: { width, height };
