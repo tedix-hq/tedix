@@ -1,7 +1,7 @@
 // Runs ../target.swift on made-up controls for src/mac-control.test.ts. The
 // functions below replace the system's, so nothing here reads or moves the
 // desktop. Usage: check <click|type|said|field|typed> [batch=<busy|refused|short>]
-// [<control>.<attribute>=<text|!empty|!missing|!failed|!null>]...
+// [stale=<control>] [<control>.<attribute>=<text|number|!empty|!missing|!failed|!null>]...
 import AppKit
 import ApplicationServices
 
@@ -31,6 +31,8 @@ controls[3]![kAXChildrenAttribute] = [control(2), control(6)] as CFArray
 var failed: Set<String> = []
 var nulls: Set<String> = []
 var batch = "", messages = 0, sawValue = false
+/// What the first question about a point finds instead, as Chrome does.
+var stale: Int32?
 let app: Int32 = 99
 
 func id(_ element: AXUIElement) -> Int32 { (Int32(1)...6).first { CFEqual(control($0), element) } ?? 0 }
@@ -64,7 +66,8 @@ func answer(_ element: AXUIElement, _ key: String) -> (AXError, CFTypeRef?) {
     return .success
 }
 @discardableResult func AXUIElementCopyElementAtPosition(_ root: AXUIElement, _ x: Float, _ y: Float, _ hit: UnsafeMutablePointer<AXUIElement?>) -> AXError {
-    hit.pointee = control(1)
+    hit.pointee = control(stale ?? 1)
+    stale = nil
     return .success
 }
 @discardableResult func AXUIElementGetPid(_ element: AXUIElement, _ pid: UnsafeMutablePointer<pid_t>) -> AXError { pid.pointee = app; return .success }
@@ -74,6 +77,7 @@ func answer(_ element: AXUIElement, _ key: String) -> (AXError, CFTypeRef?) {
 for argument in CommandLine.arguments.dropFirst(2) {
     let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
     if pair[0] == "batch" { batch = pair[1]; continue }
+    if pair[0] == "stale" { stale = Int32(pair[1]); continue }
     let place = pair[0].split(separator: ".").map(String.init), number = Int32(place[0])!
     switch pair[1] {
     case "!empty": controls[number]![place[1]] = "" as CFString
@@ -82,7 +86,7 @@ for argument in CommandLine.arguments.dropFirst(2) {
     case "!null": nulls.insert(pair[0])
     case "true", "false": controls[number]![place[1]] = pair[1] == "true" ? kCFBooleanTrue : kCFBooleanFalse
     case "#6": controls[number]![place[1]] = control(6)
-    default: controls[number]![place[1]] = pair[1] as CFString
+    default: controls[number]![place[1]] = Int(pair[1]).map { $0 as CFNumber } ?? pair[1] as CFString
     }
 }
 atexit { print("messages=\(messages)" + (sawValue ? " value" : "")) }

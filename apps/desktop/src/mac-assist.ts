@@ -66,6 +66,7 @@ import {
 	deliveryWindow,
 	followUps,
 	nextInSequence,
+	pointerArea,
 	sameTargets,
 	sequenceNow,
 	waitForDelivery,
@@ -1416,6 +1417,11 @@ export function createMacAssist(
 				before.window > 0 &&
 				!!eligible(before.bundle) &&
 				!/^(?:Followed “|Lost sight of “)/.test(listed.at(-1) ?? "");
+			// Read with the picture: the pointer is drawn into it.
+			const pointer = pointerArea(
+				screen.getCursorScreenPoint(),
+				selected ? before.rect : display.bounds,
+			);
 			let queued:
 				| {
 						step: NonNullable<ReturnType<typeof nextInSequence>>;
@@ -1452,7 +1458,10 @@ export function createMacAssist(
 					: turn.action;
 				const inspected =
 					placed &&
-					sameTargets(turn.action, due.frame, seen.frame as string, bitmap)
+					sameTargets(turn.action, due.frame, seen.frame as string, bitmap, [
+						due.pointer,
+						pointer,
+					])
 						? await input
 								.inspect(
 									placed,
@@ -1862,6 +1871,7 @@ export function createMacAssist(
 						taskId,
 						revision,
 						frame: ready?.preview.frame ?? (seen.frame as string),
+						pointer,
 						capturedAt,
 						width: seen.width,
 						height: seen.height,
@@ -1938,7 +1948,9 @@ export function createMacAssist(
 			acting = true;
 			const operation = actionController.signal;
 			const current = await input
-				.snapshot(operation, background ? selected : 0)
+				// No wake: asking about the window would replace Chrome's last answer,
+				// which a scheduled action still has to rely on.
+				.snapshot(operation, background ? selected : 0, false)
 				.catch(() => undefined);
 			if (
 				!current ||
@@ -1963,7 +1975,7 @@ export function createMacAssist(
 					},
 					process.pid,
 					{
-						front: () => input.snapshot(operation),
+						front: () => input.snapshot(operation, 0, false),
 						keyboard: () => input.keyboard(operation),
 						activate: () => input.activate(request.frontWindow, operation),
 						wait: () => new Promise((resolve) => setTimeout(resolve, 50)),

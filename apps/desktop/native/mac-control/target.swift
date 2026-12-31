@@ -11,6 +11,7 @@ import Foundation
 struct Reads {
     private var values: [String: CFTypeRef] = [:]
     private var absent: Set<String> = []
+    private var failed: Set<String> = []
     subscript(_ key: String) -> CFTypeRef? { values[key] }
     func text(_ key: String) -> String? { values[key] as? String }
     func element(_ key: String) -> AXUIElement? {
@@ -42,7 +43,14 @@ struct Reads {
             }
             if status == .success, let value { values[key] = value }
             if status == .noValue || status == .attributeUnsupported { absent.insert(key) }
+            if status == .failure { failed.insert(key) }
         }
+    }
+    /// The text view of TextEdit and Notes lists a description and then fails
+    /// to give it, every time. A text area is never a password field, so what
+    /// it holds may be told without one. Nothing else reads it as absent.
+    mutating func allowFailedTextAreaDescription() {
+        if text(kAXRoleAttribute) == kAXTextAreaRole, failed.contains(kAXDescriptionAttribute) { absent.insert(kAXDescriptionAttribute) }
     }
 }
 struct Unreadable: Error {}
@@ -80,6 +88,25 @@ func controlFrame(_ item: Reads) -> CGRect? {
 }
 func axFrame(_ window: AXUIElement) -> CGRect? { controlFrame(Reads(window, [kAXPositionAttribute, kAXSizeAttribute])) }
 
+/// Chrome and apps built on it answer with what the question before found, and
+/// only then look up the new point: asked about a field, the first answer may
+/// be the whole page that `wake` asked about. So ask until the answer stays.
+/// A scheduled action has no time to wait and takes the first one, which its
+/// check before delivery has just asked for.
+@discardableResult
+func elementAt(_ root: AXUIElement, _ point: CGPoint, _ hit: inout AXUIElement?, settle: Bool) -> AXError {
+    var status = AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit)
+    for _ in 0..<(settle ? 5 : 0) {
+        usleep(80_000)
+        var next: AXUIElement?
+        status = AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &next)
+        let same = next.map { found in hit.map { CFEqual($0, found) } ?? false } ?? (hit == nil)
+        hit = next
+        if same { break }
+    }
+    return status
+}
+
 // Bind approval to the destination and its container. Never read field values.
 func usesKeys(_ r: Request) -> Bool { r.action == "press" || r.action == "type" || (r.action == "hold" && !r.text.isEmpty) }
 /// A model often names the field it wants to type into by its place, without a
@@ -90,7 +117,7 @@ func pointedField(_ r: Request) -> AXUIElement? {
     let point = CGPoint(x: bounds.minX + r.x * bounds.width / 1000, y: bounds.minY + r.y * bounds.height / 1000)
     if let window = r.window, rect(window)?.contains(point) != true { return nil }
     var hit: AXUIElement?
-    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+    elementAt(AXUIElementCreateSystemWide(), point, &hit, settle: r.timing == nil)
     // The text in a field can be an element of its own.
     for _ in 0..<3 {
         var pid: pid_t = 0
@@ -206,7 +233,8 @@ func secretField(_ item: Reads) -> Bool {
 /// What the control says now. The mouse pointer often covers a checkbox that
 /// was just clicked, so the next picture does not show it.
 func holds(_ node: AXUIElement, through end: Int? = nil) -> String? {
-    let item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+    var item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+    item.allowFailedTextAreaDescription()
     guard let role = item.text(kAXRoleAttribute) else { return nil }
     func name() -> String { quoted(try? controlName(item)) ?? "It" }
     // Never part of a batch: a password must not be read at all.
@@ -219,15 +247,22 @@ func holds(_ node: AXUIElement, through end: Int? = nil) -> String? {
         guard let on = value() as? Int else { return nil }
         return name() + (on == 1 ? " is on now." : on == 0 ? " is off now." : " is partly on now.")
     case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
-        guard !secretField(item), let text = value() as? String else { return nil }
+        guard !secretField(item) else { return nil }
+        // An empty note has no value at all, only a count of nothing.
+        guard let text = value() as? String ?? (role == kAXTextAreaRole && characters(node) == 0 ? "" : nil) else { return nil }
         return name() + (quoted(text, through: end).map { " says " + $0 + " now." } ?? " is empty now.")
     default: return nil
     }
 }
-func element(_ r: Request, _ pid: Int32) -> AXUIElement? {
+func characters(_ node: AXUIElement) -> Int? {
+    var result: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, kAXNumberOfCharactersAttribute as CFString, &result) == .success ? result as? Int : nil
+}
+func element(_ r: Request, _ pid: Int32, settle: Bool) -> AXUIElement? {
     let bounds = CGDisplayBounds(r.display)
     var hit: AXUIElement?
-    AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + r.x * bounds.width / 1000), Float(bounds.minY + r.y * bounds.height / 1000), &hit)
+    let point = CGPoint(x: bounds.minX + r.x * bounds.width / 1000, y: bounds.minY + r.y * bounds.height / 1000)
+    elementAt(AXUIElementCreateSystemWide(), point, &hit, settle: settle)
     var owner: pid_t = 0
     guard let node = hit, AXUIElementGetPid(node, &owner) == .success, owner == pid else { return nil }
     return node
@@ -240,7 +275,7 @@ func clicked(_ r: Request) -> String? {
                  kAXPopUpButtonRole: "pop-up button", kAXMenuButtonRole: "menu button", kAXMenuItemRole: "menu item",
                  kAXMenuBarItemRole: "menu", "AXTab": "tab", kAXSliderRole: "slider"]
     let verb = r.action == "right_click" ? "Right-clicked" : r.action == "double_click" ? "Double-clicked" : "Clicked"
-    var current = element(r, r.pid)
+    var current = element(r, r.pid, settle: r.timing == nil)
     var words: String?
     for _ in 0..<4 {
         guard let node = current else { break }
@@ -261,7 +296,7 @@ func clicked(_ r: Request) -> String? {
 func outcome(_ r: Request) -> String? {
     guard r.action == "click" || r.action == "type" else { return nil }
     usleep(100_000)
-    if r.action == "click" { return element(r, r.pid).flatMap { holds($0) } }
+    if r.action == "click" { return element(r, r.pid, settle: true).flatMap { holds($0) } }
     let focused = Reads(AXUIElementCreateApplication(r.pid), [kAXFocusedUIElementAttribute]).element(kAXFocusedUIElementAttribute)
     return focused.flatMap { holds($0) }
 }
@@ -322,7 +357,8 @@ func identity(_ request: Request, _ label: inout String?) -> String {
         }
     } else {
         let bounds = CGDisplayBounds(request.display)
-        AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(bounds.minX + request.x * bounds.width/1000), Float(bounds.minY + request.y * bounds.height/1000), &element)
+        let point = CGPoint(x: bounds.minX + request.x * bounds.width / 1000, y: bounds.minY + request.y * bounds.height / 1000)
+        elementAt(AXUIElementCreateSystemWide(), point, &element, settle: request.timing == nil)
     }
     guard let hit = element else { if keyboard { fail("No focus") }; return "unknown" }
     var pid: pid_t = 0

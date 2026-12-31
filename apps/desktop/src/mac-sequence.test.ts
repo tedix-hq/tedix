@@ -191,14 +191,22 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 		{ width: 250 },
 		{ history: ["Opened the form"] },
 		{ history: [...now.history, "Not done, the screen changed first"] },
-		{
-			history: [
-				"Opened the form",
-				"click at 1% across\nNothing changed in the picture.",
-			],
-		},
 	])
 		expect(nextInSequence(waiting(), { ...now, ...change })).toBeUndefined();
+	// A step without an effect drops the rest, except the words for a text field
+	// that may have had the text cursor before its click.
+	const unchanged = {
+		...now,
+		history: [
+			"Opened the form",
+			"click at 1% across\nNothing changed in the picture.",
+		],
+	};
+	expect(nextInSequence(waiting(), unchanged)).toEqual(act("type", "Ada"));
+	expect(nextInSequence(waiting(""), unchanged)).toBeUndefined();
+	expect(
+		nextInSequence(waiting(field, act("press", "tab")), unchanged),
+	).toBeUndefined();
 	// A click on something that is no text field does not make typing safe.
 	expect(nextInSequence(waiting(""), now)).toBeUndefined();
 	expect(nextInSequence(waiting("“Wi-Fi” is on now."), now)).toBeUndefined();
@@ -365,6 +373,25 @@ test("a waiting click is dropped when other content is drawn at its place", () =
 	expect(planned).toMatchObject({ width: 32, height: 16 });
 	expect(sameTarget(planned, patch(picture(0), size, middle))).toBe(true);
 	expect(sameTarget(planned, patch(picture(4), size, middle))).toBe(false);
+	// The pointer resting on the target in one picture is not a change there.
+	const pointer = { x: 475, y: 440, width: 50, height: 120 };
+	const covered = (frame: string) => {
+		const shown = bitmap("0");
+		if (frame === "pointer")
+			for (let y = 90; y < 110; y++)
+				for (let x = 191; x < 209; x++)
+					shown.pixels.fill(
+						x % 4 < 2 ? 255 : 0,
+						(y * size.width + x) * 4,
+						(y * size.width + x) * 4 + 4,
+					);
+		return shown;
+	};
+	const click = act("click", "", 500, 500).action;
+	expect(sameTargets(click, "pointer", "0", covered)).toBe(false);
+	expect(sameTargets(click, "pointer", "0", covered, [pointer])).toBe(true);
+	// What changed outside it still counts.
+	expect(sameTargets(click, "0", "4", bitmap, [pointer])).toBe(false);
 	// Changes elsewhere, such as text typed into another field, do not count.
 	const far = picture(0);
 	far.fill(255, 0, size.width * 4 * 20);

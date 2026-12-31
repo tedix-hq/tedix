@@ -15,6 +15,7 @@ import {
 import { setTimeout as sleep } from "node:timers/promises";
 import { actionPlaces, heldKeys, type parseAction } from "./mac-control";
 import { otherContent, type Glance, type Place } from "./mac-picture";
+import type { Area } from "./mac-show";
 
 type Action = NonNullable<ReturnType<typeof parseAction>>;
 export type SequenceStep = {
@@ -125,6 +126,8 @@ export type Sequence = {
 	capturedAt?: number;
 	width: number;
 	height: number;
+	/** Where the mouse pointer is drawn in it. */
+	pointer?: Area;
 	/** How many steps the page had listed when that step was planned. */
 	history: number;
 	steps: SequenceStep[];
@@ -195,6 +198,11 @@ export function nextInSequence(
 ): SequenceStep | undefined {
 	const { sent } = sequence;
 	const step = sequence.steps[0];
+	// A click into a field that already had the text cursor draws nothing new.
+	// For the words that follow it, the helper's answer and `acceptsControl`
+	// stand for the picture.
+	const typingAfterClick =
+		step?.action.action === "type" && sent?.action.action === "click";
 	if (
 		!step ||
 		!sent ||
@@ -212,16 +220,12 @@ export function nextInSequence(
 		sequence.height !== now.height ||
 		// Exactly the delivered step was added, and it had an effect.
 		now.history.length !== sequence.history + 1 ||
-		now.history.at(-1)?.endsWith("Nothing changed in the picture.")
+		(!typingAfterClick &&
+			now.history.at(-1)?.endsWith("Nothing changed in the picture."))
 	)
 		return;
 	// Words go where a click put the cursor only if that was a text field.
-	if (
-		step.action.action === "type" &&
-		sent.action.action === "click" &&
-		!/(?: is empty|”) now\.$/.test(sent.said)
-	)
-		return;
+	if (typingAfterClick && !/(?: is empty|”) now\.$/.test(sent.said)) return;
 	return step;
 }
 
@@ -283,6 +287,22 @@ export function sameTarget(
 	return !!planned && !!now && !otherContent(planned, now);
 }
 
+/**
+ * Where the pointer is drawn in a picture of `rect`, in its thousandths: room
+ * for an arrow, a hand or a text cursor around the point it is at.
+ */
+export function pointerArea(
+	at: Place,
+	rect: { x: number; y: number; width: number; height: number },
+): Area {
+	return {
+		x: ((at.x - 16 - rect.x) * 1000) / rect.width,
+		y: ((at.y - 16 - rect.y) * 1000) / rect.height,
+		width: (40 * 1000) / rect.width,
+		height: (44 * 1000) / rect.height,
+	};
+}
+
 /** Decode each picture once, even when both ends of a drag need checking. */
 export function sameTargets(
 	action: Action,
@@ -293,18 +313,30 @@ export function sameTargets(
 		width: number;
 		height: number;
 	},
+	/** Where either picture has the pointer. It is not part of what is there. */
+	pointers: (Area | undefined)[] = [],
 ) {
 	const places = actionPlaces(action);
 	if (!places.length) return true;
 	try {
 		const a = decode(planned);
 		const b = decode(current);
-		return (
-			a.width === b.width &&
-			a.height === b.height &&
-			places.every((place) =>
-				sameTarget(patch(a.pixels, a, place), patch(b.pixels, b, place)),
-			)
+		if (a.width !== b.width || a.height !== b.height) return false;
+		const now = new Uint8Array(b.pixels);
+		const inside = (v: number, size: number) =>
+			Math.max(0, Math.min(size, Math.round((v / 1000) * size)));
+		for (const area of pointers) {
+			if (!area) continue;
+			const left = inside(area.x, a.width) * 4;
+			const right = inside(area.x + area.width, a.width) * 4;
+			const bottom = inside(area.y + area.height, a.height);
+			for (let y = inside(area.y, a.height); y < bottom; y++) {
+				const row = y * a.width * 4;
+				now.set(a.pixels.subarray(row + left, row + right), row + left);
+			}
+		}
+		return places.every((place) =>
+			sameTarget(patch(a.pixels, a, place), patch(now, b, place)),
 		);
 	} catch {
 		return false;

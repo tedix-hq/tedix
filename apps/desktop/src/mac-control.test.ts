@@ -813,6 +813,9 @@ test.skipIf(process.platform !== "darwin")(
 			);
 			expect(check("click", "5.AXSubrole=AXDialog")[0]).toStartWith("dialog:");
 
+			// Chrome first answers with what it was asked before, here the window.
+			expect(check("click", "stale=5")[0]).toBe(saved);
+
 			// A list may reuse a button for another item: its row's words count.
 			const row = (text: string) =>
 				check("click", "3.AXRole=AXRow", `6.AXValue=${text}`)[0];
@@ -836,6 +839,19 @@ test.skipIf(process.platform !== "darwin")(
 					"nothing",
 					"messages=1",
 				]);
+
+			// The text view of TextEdit and Notes fails to give its description,
+			// and an empty note has no value. Neither hides that it is empty.
+			const note = [
+				"1.AXRole=AXTextArea",
+				"1.AXTitle=!missing",
+				"1.AXDescription=!failed",
+				"1.AXValue=!missing",
+				"1.AXNumberOfCharacters=0",
+			];
+			expect(check("said", ...note)[0]).toBe("It is empty now.");
+			for (const unsure of [field, "1.AXIdentifier=api-key"])
+				expect(check("said", ...note, unsure)[0], unsure).toBe("nothing");
 
 			// Only an empty one-line field drops the space before a name: text
 			// added to what a field holds keeps it.

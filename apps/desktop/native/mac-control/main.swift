@@ -491,7 +491,7 @@ if r.background == true {
         var parts = [String(r.pid), String(id), String(describing: frame), windowTitle]
         for location in [point, end] {
             var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(root, Float(location.x), Float(location.y), &hit) == .success,
+            guard elementAt(root, location, &hit, settle: true) == .success,
                   let node = hit,
                   case let item = Reads(node, [kAXWindowAttribute, kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXIdentifierAttribute,
                                                kAXTitleAttribute, kAXParentAttribute]),
@@ -544,7 +544,7 @@ if r.background == true {
         exit(0)
     }
     var hit: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit) == .success else {
+    guard elementAt(root, point, &hit, settle: true) == .success else {
         fail("No accessible button")
     }
     for _ in 0..<4 {
