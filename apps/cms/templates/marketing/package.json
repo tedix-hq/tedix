@@ -75,6 +75,7 @@
 		"seed": "seed/seed.json"
 	},
 	"patchedDependencies": {
+		"@emdash-cms/admin@1.8.0": "patches/@emdash-cms/admin@1.8.0.patch",
 		"@emdash-cms/cloudflare@1.8.0": "patches/@emdash-cms/cloudflare@1.8.0.patch",
 		"@emdash-cms/plugin-forms@0.2.17": "patches/@emdash-cms/plugin-forms@0.2.17.patch",
 		"emdash@1.8.0": "patches/emdash@1.8.0.patch"

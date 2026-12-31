@@ -1,0 +1,78 @@
+diff --git a/dist/App-CzCTTtxf.js b/dist/App-CzCTTtxf.js
+--- a/dist/App-CzCTTtxf.js
++++ b/dist/App-CzCTTtxf.js
+@@ -36806,6 +36806,66 @@ function SummaryFieldValue({ field, marked, variant = "line" }) {
+ 		children: [showChange && /* @__PURE__ */ jsx(ChangePrefix, { children: prefix }), text === null ? /* @__PURE__ */ jsx(EmptyValue, {}) : removed ? /* @__PURE__ */ jsx("del", { children: text }) : text]
+ 	});
+ }
++function RevisionBlockFields({ record, fields }) {
++	if (!isRecord$10(record)) return String(record ?? "");
++	const visibleFields = fields ?? Object.keys(record)
++		.filter((slug) => !slug.startsWith("_"))
++		.map((slug) => ({ slug, label: slug }));
++	return jsx("dl", {
++		className: "grid min-w-0 gap-3",
++		children: visibleFields.filter(({ slug }) => !isEmptyValue(record[slug])).map((definition) => {
++			const { slug, label, type } = definition;
++			const value = record[slug];
++			let content;
++			switch (type) {
++				case "image":
++					content = jsx(ImageValue, { field: { after: value }, marked: false });
++					break;
++				case "portableText": {
++					const blocks = blocksOf(value);
++					if (blocks) {
++						const normalized = normalizeBlocks(blocks);
++						const rows = diffBlocks(normalized, normalized, slug, createDiffContext({}));
++						content = jsx(RevisionDocument, { rows, variant: "boxed", marked: false });
++					}
++					break;
++				}
++				case "repeater":
++					if (Array.isArray(value)) {
++						content = jsx("ol", {
++							className: "grid gap-3",
++							children: value.map((item, index) => jsx("li", {
++								children: jsx(RevisionBlockFields, { record: item, fields: repeaterSubFields(definition) })
++							}, index))
++						});
++					}
++					break;
++			}
++			return jsxs("div", {
++				children: [jsx("dt", { className: "text-sm text-kumo-subtle", children: label ?? slug }),
++					jsx("dd", { className: "whitespace-pre-wrap break-words", dir: "auto", children: content ?? (typeof value === "object" ? JSON.stringify(value, null, 2) : String(value)) })]
++			}, slug);
++		})
++	});
++}
++function RevisionBlocksValue({ field, descriptor, marked }) {
++	const prefix = useStatusLabel(field.status);
++	const removed = marked && field.status === "removed";
++	const blocks = removed ? field.before : field.after;
++	if (!Array.isArray(blocks) || !blocks.length) return jsx(SummaryFieldValue, { field, marked });
++	return jsxs("div", { className: "grid gap-3", children: [
++		marked && prefix && jsx(ChangePrefix, { children: prefix }),
++		...blocks.map((block, index) => {
++			const type = descriptor?.blockTypes?.find(({ slug }) => slug === block?._type);
++			const version = type?.versions.find(({ version }) => version === block?._version);
++			return jsxs("section", {
++				className: "grid min-w-0 gap-2 rounded-lg border p-3",
++				...markAttributes({ ring: marked && !removed, dim: removed }),
++				children: [jsx("h3", { className: "font-medium", children: type?.label ?? block?._type }), jsx(RevisionBlockFields, { record: block, fields: version?.fields })]
++			}, block?._key ?? index);
++		})
++	] });
++}
+ const SCALAR_KINDS = new Set([
+ 	"number",
+ 	"datetime",
+@@ -36829,6 +36889,7 @@ function ValueFieldValue({ field, descriptor, marked, timezone }) {
+ 		marked
+ 	});
+ 	switch (field.kind) {
++		case "blocks": return jsx(RevisionBlocksValue, { field, descriptor, marked });
+ 		case "multiSelect": return /* @__PURE__ */ jsx(MultiSelectFieldValue, {
+ 			field,
+ 			descriptor,

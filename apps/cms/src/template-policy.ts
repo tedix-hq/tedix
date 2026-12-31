@@ -76,6 +76,7 @@ const NATIVE_THEME_LOCKED_FILES = [
 	"src/components/ThemeControls.astro",
 ] as const;
 const EMDASH_PATCHES = [
+	"patches/@emdash-cms/admin@1.8.0.patch",
 	"patches/@emdash-cms/cloudflare@1.8.0.patch",
 	"patches/@emdash-cms/plugin-forms@0.2.17.patch",
 	"patches/emdash@1.8.0.patch",
