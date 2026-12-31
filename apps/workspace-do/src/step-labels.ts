@@ -1,4 +1,5 @@
 import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { inboxChangeLabel } from "./inbox-change-words";
 import { isWorkspaceFileAction } from "./file-actions";
 import { isConnectionChange, tediSchedulerAction } from "./approval-modes";
 import { chatActionGate } from "./chat-actions";
@@ -163,6 +164,10 @@ function chosenChange(
 		if (method === "addPerson") return `Sharing with ${named("person")}`;
 		if (method === "removePerson")
 			return `Removing ${named("person")}'s access`;
+	}
+	if (binding === "chat") {
+		const inbox = inboxChangeLabel(method, input);
+		if (inbox) return inbox;
 	}
 	if (binding !== "chat" || method !== "organize") return;
 	switch (call?.action) {
@@ -436,6 +441,7 @@ export function stepLabel(
 			changeGroups: "Changing chat folders",
 			unread: "Checking unread",
 			markRead: "Marking as read",
+			markInboxUpdatesRead: "Clearing routine Inbox updates",
 			setChatNotifications: "Changing chat notifications",
 			resourceNews: "Reading task or file update settings",
 			setResourceNews: "Changing task or file update settings",

@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
+	inboxUpdateRef,
 	unreadItemAsks,
 	type InboxUpdateRef,
 	type WorkspaceUnreadAnchor,
@@ -252,16 +253,14 @@ export function inboxUpdateRefs(
 	return groups.flatMap(({ workspaceId, items }) =>
 		items
 			.filter((item) => !unreadItemAsks(item))
-			.map(({ id, kind, occurredAt }) => ({
-				id,
-				kind,
-				occurredAt,
-				workspaceId: [TASK_NEWS_GROUP, SHARES_GROUP, TEAM_GROUP].includes(
-					workspaceId,
-				)
-					? undefined
-					: workspaceId,
-			})),
+			.map((item) =>
+				inboxUpdateRef(
+					item,
+					[TASK_NEWS_GROUP, SHARES_GROUP, TEAM_GROUP].includes(workspaceId)
+						? undefined
+						: workspaceId,
+				),
+			),
 	);
 }
 

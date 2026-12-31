@@ -3,6 +3,7 @@ import {
 	WorkspaceChatAttentionInputSchema,
 	type WorkspaceChatAttentionInput,
 } from "@tedix/api-contract/schemas/workspace-chat-attention";
+import { routineInboxUpdates } from "@tedix/api-contract/schemas/workspace-unread";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { activeWorkspaceMutes } from "@tedix/api-contract/schemas/web-push";
 import { coreDb } from "@tedix/db/core-store/scope";
@@ -103,8 +104,11 @@ export async function workspaceChatAttention(
 				target: action.target,
 				choice: action.choice,
 			});
-		case "notifications":
-			return unread.list({ today: action.today });
+		case "notifications": {
+			const list = await unread.list({ today: action.today });
+			// The same set the Inbox button clears, so chat never has to judge it.
+			return { ...list, routineUpdates: routineInboxUpdates(list) };
+		}
 		case "settings": {
 			const status = await push.getStatus({});
 			const active = activeWorkspaceMutes(status.preferences, Date.now());

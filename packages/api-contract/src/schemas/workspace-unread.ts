@@ -218,6 +218,38 @@ export type InboxUpdateRef = z.infer<
 	typeof MarkInboxUpdatesReadInputSchema
 >["updates"][number];
 
+/** The reference the Inbox button and chat send for one routine update. */
+export function inboxUpdateRef(
+	{ id, kind, occurredAt }: WorkspaceUnreadItem,
+	workspaceId?: string,
+): InboxUpdateRef {
+	return { id, kind, occurredAt, workspaceId };
+}
+
+/**
+ * Every routine update the "Mark updates as read" button would clear for this
+ * list: everything but requests that wait for the person. Task news, shares
+ * and new members belong to no workspace group, so they carry no workspaceId.
+ */
+export function routineInboxUpdates(
+	list: WorkspaceUnreadList,
+): InboxUpdateRef[] {
+	return [
+		...list.groups.flatMap(({ workspaceId, items }) =>
+			items
+				.filter((item) => !unreadItemAsks(item))
+				.map((item) => inboxUpdateRef(item, workspaceId)),
+		),
+		...[
+			...(list.taskNews ?? []),
+			...(list.shares ?? []),
+			...(list.memberJoins ?? []),
+		]
+			.filter((item) => !unreadItemAsks(item))
+			.map((item) => inboxUpdateRef(item)),
+	];
+}
+
 export function inboxUpdateKey({
 	workspaceId,
 	id,
