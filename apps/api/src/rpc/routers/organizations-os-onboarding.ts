@@ -17,6 +17,7 @@ import { OrganizationGatewaySlugConflictError } from "../../lib/organization-mcp
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
+import { requestCorrelation } from "../request-correlation";
 import { SELF_SERVICE_TENANT_PREFIX } from "./organization-create";
 import {
 	hasDescopeOwnerRoles,
@@ -46,21 +47,39 @@ export const completeOsOnboardingContract =
 		)
 		.handler(async ({ input, context }) => {
 			const { db, user } = context as BaseContext & { user?: JWTPayload };
-			if (!user?.sub || context.authType !== "user") {
+			const userId = user?.sub;
+			if (!user || !userId || context.authType !== "user") {
 				throw createError(
 					ErrorCodes.UNAUTHORIZED,
 					"User authentication required",
 				);
 			}
 
-			const existing = await getOrganizationById(db, input.organizationId);
+			// Only call-site labels and redacted exception details reach the log.
+			const logStepFailure = (step: string, error: unknown) =>
+				console.error("[Organizations] OS onboarding step failed", {
+					event: "organization.os_onboarding_step_failed",
+					step,
+					...requestCorrelation(context.headers),
+					exception: safeExceptionTopology(error),
+				});
+			const runStep = async <T>(step: string, run: () => T | Promise<T>) => {
+				try {
+					return await run();
+				} catch (error) {
+					logStepFailure(step, error);
+					throw error;
+				}
+			};
+
+			const existing = await runStep("load_organization", () =>
+				getOrganizationById(db, input.organizationId),
+			);
 			if (!existing) {
 				throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
 			}
-			const membership = await getMemberByUserId(
-				db,
-				input.organizationId,
-				user.sub,
+			const membership = await runStep("load_owner_membership", () =>
+				getMemberByUserId(db, input.organizationId, userId),
 			);
 			if (membership?.status !== "active" || membership.role !== "owner") {
 				throw createError(
@@ -74,11 +93,15 @@ export const completeOsOnboardingContract =
 					"Organization identity provisioning is incomplete. Retry onboarding after the Descope tenant is available.",
 				);
 			}
-			const mgmt = getDescopeManagement(context.env);
+			const mgmt = await runStep("load_identity_provider", () =>
+				getDescopeManagement(context.env),
+			);
 			if (existing.descopeTenantId.startsWith(SELF_SERVICE_TENANT_PREFIX)) {
-				const providerUser = await mgmt?.management.user.loadByUserId(user.sub);
+				const providerUser = await runStep("load_provider_owner", () =>
+					mgmt?.management.user.loadByUserId(userId),
+				);
 				const roles =
-					providerUser?.ok && providerUser.data?.userId === user.sub
+					providerUser?.ok && providerUser.data?.userId === userId
 						? providerUser.data.userTenants?.find(
 								(tenant) => tenant.tenantId === existing.descopeTenantId,
 							)?.roleNames
@@ -100,13 +123,10 @@ export const completeOsOnboardingContract =
 					context.env,
 					input.organizationId,
 					user.name,
-					user.sub,
+					userId,
 				);
 			} catch (error) {
-				console.error(
-					"[Organizations] OS onboarding default tedi provisioning failed",
-					{ exception: safeExceptionTopology(error) },
-				);
+				logStepFailure("provision_default_tedi", error);
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Workspace tedi provisioning is incomplete. Please retry onboarding.",
@@ -114,10 +134,8 @@ export const completeOsOnboardingContract =
 			}
 
 			if (input.slug !== existing.slug) {
-				const available = await checkSlugAvailable(
-					db,
-					input.slug,
-					input.organizationId,
+				const available = await runStep("check_organization_slug", () =>
+					checkSlugAvailable(db, input.slug, input.organizationId),
 				);
 				if (!available) {
 					throw createError(
@@ -128,7 +146,9 @@ export const completeOsOnboardingContract =
 			}
 
 			const existingGateway = (
-				await getOrganizationAggregatorGateways(db, [input.organizationId])
+				await runStep("load_gateway", () =>
+					getOrganizationAggregatorGateways(db, [input.organizationId]),
+				)
 			).get(input.organizationId);
 			let gateway;
 			try {
@@ -154,10 +174,7 @@ export const completeOsOnboardingContract =
 				if (error instanceof OrganizationGatewaySlugConflictError) {
 					throw createError(ErrorCodes.CONFLICT, error.message);
 				}
-				console.error(
-					"[Organizations] Unified MCP gateway provisioning failed",
-					{ exception: safeExceptionTopology(error) },
-				);
+				logStepFailure("provision_gateway", error);
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Workspace gateway provisioning is incomplete. Please retry onboarding.",
@@ -167,45 +184,53 @@ export const completeOsOnboardingContract =
 			// Enabling OS without a rename needs no provider display-name write.
 			// Personal tenants can already have a different, unique provider name.
 			if (mgmt && input.name !== existing.name) {
-				await renameDescopeTenant(mgmt, {
-					name: input.name,
-					tenantId: existing.descopeTenantId,
-				});
+				const tenantId = existing.descopeTenantId;
+				await runStep("rename_provider_tenant", () =>
+					renameDescopeTenant(mgmt, { name: input.name, tenantId }),
+				);
 			}
 
-			await installDefaultWorkApps(db, input.organizationId, {
-				kind: "user",
-				id: user.sub,
-			});
-			const updated = await updateOrganization(db, input.organizationId, {
-				name: input.name,
-				slug: input.slug,
-				features: {
-					...existing.features,
-					os: true,
-				},
-			});
-
-			const { emitAuditEvent, auditActor } = await import("../audit-helpers");
-			const actor = auditActor(context);
-			await emitAuditEvent(db, {
-				organizationId: input.organizationId,
-				actorId: actor.actorId,
-				actorType: actor.actorType,
-				action: "organization.os_onboarding_completed",
-				resourceType: "organization",
-				resourceId: input.organizationId,
-				metadata: {
-					...actor.actorMetadata,
+			await runStep("install_default_work_apps", () =>
+				installDefaultWorkApps(db, input.organizationId, {
+					kind: "user",
+					id: userId,
+				}),
+			);
+			const updated = await runStep("enable_os", () =>
+				updateOrganization(db, input.organizationId, {
 					name: input.name,
 					slug: input.slug,
-					gatewayAppId: gateway.appId,
-					gatewaySlug: gateway.gatewaySlug,
-					descopeResourceId: gateway.descopeResourceId,
-				},
-				ipAddress: context.headers.get("CF-Connecting-IP"),
-				userAgent: context.headers.get("User-Agent"),
+					features: {
+						...existing.features,
+						os: true,
+					},
+				}),
+			);
+
+			await runStep("record_onboarding_audit", async () => {
+				const { emitAuditEvent, auditActor } = await import("../audit-helpers");
+				const actor = auditActor(context);
+				await emitAuditEvent(db, {
+					organizationId: input.organizationId,
+					actorId: actor.actorId,
+					actorType: actor.actorType,
+					action: "organization.os_onboarding_completed",
+					resourceType: "organization",
+					resourceId: input.organizationId,
+					metadata: {
+						...actor.actorMetadata,
+						name: input.name,
+						slug: input.slug,
+						gatewayAppId: gateway.appId,
+						gatewaySlug: gateway.gatewaySlug,
+						descopeResourceId: gateway.descopeResourceId,
+					},
+					ipAddress: context.headers.get("CF-Connecting-IP"),
+					userAgent: context.headers.get("User-Agent"),
+				});
 			});
 
-			return mapOrgToContract(updated);
+			return runStep("map_organization_result", () =>
+				mapOrgToContract(updated),
+			);
 		});

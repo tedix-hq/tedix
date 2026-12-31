@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
+import { completeOsOnboardingContract } from "./organizations-os-onboarding";
 
 const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
@@ -539,8 +540,40 @@ describe("organizations.completeOsOnboarding", () => {
 		},
 	);
 
+	it("logs a failed Work app install with its step and trace, keeping thrown text private", async () => {
+		const context = userContext();
+		const traceId = "0123456789abcdef0123456789abcdef";
+		context.headers.set("traceparent", `00-${traceId}-0123456789abcdef-01`);
+		const failure = new Error("private provider response", {
+			cause: new TypeError("private request body"),
+		});
+		mocks.installDefaultWorkApps.mockRejectedValueOnce(failure);
+		const complete = createRouterClient(completeOsOnboardingContract, {
+			context,
+		});
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(complete(ONBOARDING)).rejects.toBe(failure);
+			expect(log).toHaveBeenCalledWith(
+				"[Organizations] OS onboarding step failed",
+				{
+					event: "organization.os_onboarding_step_failed",
+					step: "install_default_work_apps",
+					traceId: "01234567-89ab-cdef-0123-456789abcdef",
+					exception: { type: "Error", cause: { type: "TypeError" } },
+				},
+			);
+		} finally {
+			log.mockRestore();
+		}
+		expect(mocks.updateOrganization).not.toHaveBeenCalled();
+		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
+		await expect(complete(ONBOARDING)).resolves.toMatchObject({
+			features: { os: true },
+		});
+	});
+
 	it.each([
-		["Work apps", mocks.installDefaultWorkApps, "installation unavailable"],
 		["gateway", mocks.ensureOrganizationUnifiedGateway, "SERVICE_UNAVAILABLE"],
 		["default tedi", mocks.autoProvisionFirstTedi, "SERVICE_UNAVAILABLE"],
 	] as const)(
