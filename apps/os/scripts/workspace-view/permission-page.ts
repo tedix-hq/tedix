@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { SESSION_BROKER_LOGIN_ORIGIN } from "@tedix/auth/session-broker";
 import type { Page } from "playwright";
 import { testOrganizationName } from "./sign-in-limits";
@@ -9,7 +10,40 @@ export const accessLevels = {
 	minimal: "Minimal",
 	"read-only": "Read only",
 	"run-tasks": "Run tasks",
+	"content-admin": "Custom",
 } as const;
+
+/** All that "Custom" chooses here: what setting up a website needs. */
+const contentAdminScopes = [
+	"mcp:content.admin",
+	"mcp:content.read",
+	"mcp:content.write",
+] as const;
+
+/** Replaces the chosen permissions with the website content ones. */
+async function chooseContentAdmin(page: Page) {
+	const clear = page.getByRole("button", {
+		name: "Clear organization permissions",
+		exact: true,
+	});
+	await clear.waitFor();
+	if (await clear.isEnabled()) await clear.click();
+	// An earlier approval splits the group into new and already allowed ones.
+	const closed = page.getByRole("button", {
+		name: /^Content\b/,
+		expanded: false,
+	});
+	while (await closed.count()) await closed.first().click();
+	for (const scope of contentAdminScopes) {
+		const permission = page.getByRole("checkbox", {
+			name: MCP_GRANULAR_CAPABILITY_SCOPES[scope],
+			exact: true,
+		});
+		if (!(await permission.count()))
+			throw new Error(`The page does not offer ${scope} for this request.`);
+		await permission.click();
+	}
+}
 
 /**
  * Answers Tedix's own permission page as a person would, for the test
@@ -31,6 +65,8 @@ export async function answerPermissionPage(
 	if (!(await level.count()))
 		throw new Error(`The page does not offer ${accessLevel} for this request.`);
 	await level.click();
+	const custom = accessLevel === accessLevels["content-admin"];
+	if (custom) await chooseContentAdmin(page);
 	await shot("access");
 	await button(/^Choose organizations?$/).click();
 
@@ -55,6 +91,12 @@ export async function answerPermissionPage(
 		.then((text) => text.trim());
 	if (chosen !== testOrganizationName)
 		throw new Error(`The page did not choose only ${testOrganizationName}.`);
+	if (custom) {
+		// The review step lists the code of every permission it would approve.
+		const codes = await page.locator("li code").allTextContents();
+		if (codes.sort().join() !== [...contentAdminScopes].sort().join())
+			throw new Error("The page did not choose only website permissions.");
+	}
 	await shot("review");
 	await button("Authorize").click();
 }

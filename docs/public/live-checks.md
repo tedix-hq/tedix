@@ -98,7 +98,8 @@ These limits are the same for every run, including independent Checks:
   the two test accounts, you may answer Tedix's own permission page and choose
   Work store check (test), and no other organization. This also holds on a Mac
   that is kept for tests. Grant only the access your Work needs. A
-  `Test workspace:` link does not allow it in another organization.
+  `Test workspace:` link does not allow it in another organization. The same
+  holds for `content-admin`, the permission to set up and delete websites.
 - **Signing the desktop app in is allowed.** The Tedix app signs its window in
   through a browser page, **Sign in to the Tedix app**, with one **Continue**
   button. Pressing it is part of the test account's own sign-in and gives no
@@ -240,7 +241,7 @@ create its request for access, then answer the permission page:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in \
-  --permission-page "<link>" minimal|read-only|run-tasks [screenshot-dir]
+  --permission-page "<link>" minimal|read-only|run-tasks|content-admin [screenshot-dir]
 ```
 
 Use the sign-in link that the application opens or prints, and keep the
@@ -249,6 +250,14 @@ that your Work needs; the command stops if the page does not offer it. The
 command chooses only Work store check (test), checks that on the review step, presses **Authorize**, and follows the browser back to
 the application. It refuses a link that does not ask for access to Tedix, and
 one from `tedix login`.
+
+Choose `content-admin` only when your Work sets up a test website. It picks
+**Custom** and ticks the three website content permissions (`mcp:content.read`,
+`mcp:content.write` and `mcp:content.admin`), even when the application asks for
+more, and stops if the review step shows anything else. The application can then
+create a site and deploy its theme. It cannot turn on editor sign-in: that stays
+with a Tedix platform admin, as described in
+[Websites and CMS](./cms.md#availability).
 
 It prints the application, the access level and `accessGranted`, never the
 one-time code, and saves a screenshot of each step.
