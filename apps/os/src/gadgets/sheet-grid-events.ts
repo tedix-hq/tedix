@@ -18,6 +18,7 @@ interface GridEventContext {
 		| "pickTarget"
 		| "placePick"
 		| "commitCell"
+		| "commitFormula"
 		| "startEdit"
 		| "clearPickMarks"
 		| "commitInput"
@@ -121,6 +122,8 @@ export function bindSheetGridEvents({
 			return;
 		}
 		editor.commitCell();
+		// Focusing the grid can fire change after the active cell has moved.
+		editor.commitFormula();
 		event.preventDefault();
 		const row = Number(td.dataset.row),
 			column = Number(td.dataset.column);
@@ -165,9 +168,11 @@ export function bindSheetGridEvents({
 			const row = Number(td.dataset.row);
 			const column = Number(td.dataset.column);
 			editor.commitCell();
+			editor.commitFormula();
 			choose(row, column);
 			table.focus({ preventScroll: true });
-			openChoices(arrow, row, column);
+			const button = td.querySelector<HTMLElement>(".choice-btn");
+			if (button) openChoices(button, row, column);
 			return;
 		}
 		const button = (event.target as Element).closest<HTMLButtonElement>(
