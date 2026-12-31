@@ -32,6 +32,8 @@ export const WorkspaceFileTextSchema = z.object({
 		"no_converter",
 	]),
 	text: z.string(),
+	// For a PDF with no readable text, when the converter supplied page numbers.
+	pdfPageCount: z.number().int().positive().optional(),
 });
 export type WorkspaceFileText = z.infer<typeof WorkspaceFileTextSchema>;
 

@@ -167,6 +167,28 @@ it("extracts a large uploaded PDF but skips storage reads above the extraction b
 	expect(get).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+	["### Page 1\n\n### Page 2\n\n### Page 3\n", { pdfPageCount: 3 }],
+	["### Page 1\n\n### Page 3\n", {}],
+	["\n", {}],
+])(
+	"retains the page range only when a scan has consecutive page headings (%j)",
+	async (body, pages) => {
+		const env = {
+			SKILL_ARTIFACTS: {
+				get: async () => ({ size: 1, blob: async () => new Blob(["x"]) }),
+			} as unknown as R2Bucket,
+		};
+		const { text } = await readWorkspaceFileContent(
+			env,
+			"scan",
+			{ filename: "scan.pdf", mimeType: "application/pdf", size: 1 },
+			async () => `# scan.pdf\n## Metadata\n- Title=Scan\n## Contents\n${body}`,
+		);
+		expect(text).toEqual({ status: "no_text", text: "", ...pages });
+	},
+);
+
 it("aborts a hanging PDF conversion at 20 seconds and returns failed", async () => {
 	vi.useFakeTimers();
 	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {

@@ -29,7 +29,7 @@ export const FILE_TEXT_SEARCH_LINE_CHARS = 240;
  * goes with a PDF's text, so a chat without one does not carry it.
  */
 export const pdfPageRule = (outputId = "<outputId>") =>
-	`Name the page of each fact you take from a PDF as a link after it: [page 12](/outputs/${outputId}?page=12). It is the number in the last "## Page N" line above the text, or the page of a search match. If a file does not say what was asked, also in other words, say it is not in the file; do not guess.`;
+	`Name the page of each fact you take from a PDF as a link after it: [page 12](/outputs/${outputId}?page=12). It is the number in the last "## Page N" line above the text, or the page of a search match. If a page has no readable text, name it and say you could not read it. Only say the file does not contain the answer if you could read the relevant pages; do not guess.`;
 
 export interface FileTextPart {
 	text: string;
@@ -245,7 +245,11 @@ export function searchTextLines(
 export function fileTextUnavailable(stored: WorkspaceFileText | null): string {
 	switch (stored?.status) {
 		case "no_text":
-			return "This PDF has no readable text. It is probably a scan or made of images, and text in images cannot be read here.";
+			if (stored.pdfPageCount === 1)
+				return "Page 1 of this PDF has no readable text. Chat cannot read text from scanned pages.";
+			if (stored.pdfPageCount)
+				return `Pages 1–${stored.pdfPageCount} of this PDF have no readable text. Chat cannot read text from scanned pages.`;
+			return "This PDF has no readable text on any page. Page numbers are unavailable. Chat cannot read text from scanned pages.";
 		case "unsupported":
 			return "This file has no text to read here. Plain text, Markdown, JSON, code and config files, spreadsheets (CSV, XLSX), Word (DOCX), PowerPoint (PPTX) and PDF files can be read; images, video and other files that are not text cannot.";
 		case "too_large":

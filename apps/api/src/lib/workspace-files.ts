@@ -121,10 +121,9 @@ export type PdfToMarkdown = (
 ) => Promise<string>;
 
 /**
- * A converted PDF as lines of text with a "## Page N" line before each page.
- * Null when no page holds text, as with a scan: nothing here reads images.
+ * Keep page numbers even if the converter found no text on any page.
  */
-function pdfFileText(markdown: string, name: string): string | null {
+function pdfFileText(markdown: string, name: string): WorkspaceFileText {
 	const { body } = splitConvertedPdf(markdown, name);
 	const marks = [...body.matchAll(/^### Page (\d+)[ \t]*$/gm)];
 	const pages = marks.length
@@ -135,7 +134,15 @@ function pdfFileText(markdown: string, name: string): string | null {
 					.trim(),
 			}))
 		: [{ page: "", text: body.trim() }];
-	if (pages.every((page) => !page.text)) return null;
+	if (pages.every((page) => !page.text))
+		return {
+			status: "no_text",
+			text: "",
+			...(marks.length &&
+			marks.every((mark, index) => Number(mark[1]) === index + 1)
+				? { pdfPageCount: marks.length }
+				: {}),
+		};
 	const lines: string[] = [];
 	for (const page of pages) {
 		if (page.page) lines.push(`## Page ${page.page}`, "");
@@ -144,7 +151,7 @@ function pdfFileText(markdown: string, name: string): string | null {
 			"",
 		);
 	}
-	return boundedFileText(lines);
+	return { status: "text", text: boundedFileText(lines) };
 }
 
 /**
@@ -191,10 +198,7 @@ export async function readWorkspaceFileContent(
 		const markdown = await Promise.race([conversion, deadline]).finally(() =>
 			signal.removeEventListener("abort", onTimeout),
 		);
-		const text = pdfFileText(markdown, file.filename);
-		return text === null
-			? none("no_text")
-			: { blocks: [], text: { status: "text", text } };
+		return { blocks: [], text: pdfFileText(markdown, file.filename) };
 	} catch (error) {
 		if (
 			error instanceof DataResidencyError ||

@@ -299,18 +299,25 @@ test("uploaded files share a text budget and previews resume on a whole line", a
 	expect(deferred.fileTextNote).toContain("900 lines");
 });
 
-test("unreadable files explain what's missing and earlier uploads keep their stored preview", async () => {
-	const [scan, earlier] = await attachFiles(
+test("chat names unreadable scan pages and earlier uploads keep their stored preview", async () => {
+	const [scan, olderScan, earlier] = await attachFiles(
 		[
 			fileOutput("scan.pdf"),
+			fileOutput("older-scan.pdf"),
 			fileOutput("earlier", [
 				{ type: "paragraph", text: "Opening paragraph." },
 			]),
 		],
-		{ "scan.pdf": { status: "no_text", text: "" } },
+		{
+			"scan.pdf": { status: "no_text", text: "", pdfPageCount: 3 },
+			"older-scan.pdf": { status: "no_text", text: "" },
+		},
 	);
 	expect(scan).not.toHaveProperty("fileText");
-	expect(scan.fileTextNote).toContain("no readable text");
+	expect(scan.fileTextNote).toContain(
+		"Pages 1–3 of this PDF have no readable text",
+	);
+	expect(olderScan.fileTextNote).toContain("Page numbers are unavailable");
 	expect(earlier).toMatchObject({
 		fileText: "Opening paragraph.",
 		fileTextNote: expect.stringContaining("only the start of the file"),

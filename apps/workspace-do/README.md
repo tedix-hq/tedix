@@ -192,10 +192,10 @@ lines with a note of the lines shown. The agent reads the rest with
 `env.outputs.readFileText({ outputId, startLine, lineCount })`, which returns
 whole lines up to about 28,000 characters and the line to continue from, or
 finds lines with `env.outputs.searchFileText({ outputId, query })` (100
-matches a call). Both are reads and never wait for approval. A file with no
-text says why: a scanned PDF has no readable text (nothing here reads text in
-images). An Office document or PDF without a retained conversion may need
-to be uploaded again.
+matches a call). Both are reads and never wait for approval. Chat reports
+which pages of a scanned PDF it could not read when the converter supplies
+page numbers. It does not transcribe text in images. An Office document or PDF
+without a retained conversion may need to be uploaded again.
 
 An agent can also view a PNG, JPEG or WebP Output without attaching it:
 `env.outputs.viewImage({ outputId })` makes the picture available to an
