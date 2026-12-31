@@ -8,6 +8,7 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
 import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
+import { documentSchema } from "@tedix/document-model/schema";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import {
 	type DiffRange,
@@ -78,14 +79,21 @@ function nodeLabel(node: OsRichTextNode): string {
 }
 
 /**
- * The block without what nobody sees: a detail that is not set, which some
- * versions leave out and others store as null, and the id a copied link gives
- * a heading.
+ * The block as the editor would hold it, without what nobody sees. An imported
+ * body leaves defaults out and a saved one spells them out, so both are filled
+ * in first. A detail that is not set and the id a copied link gives a heading
+ * do not count.
  */
 function visibleKey(node: OsRichTextNode): string {
+	let filled: unknown = node;
+	try {
+		filled = documentSchema().nodeFromJSON(node).toJSON();
+	} catch {
+		// Something the editor does not know is compared as it was saved.
+	}
 	return canonicalJsonText(
 		JSON.parse(
-			JSON.stringify(node, (name, value) =>
+			JSON.stringify(filled, (name, value) =>
 				value === null || name === "headingId" ? undefined : value,
 			),
 		),

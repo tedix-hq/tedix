@@ -1,4 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { markdownDocument } from "@tedix/api-contract/utils/os-document";
+import { documentSchema } from "@tedix/document-model/schema";
 import { expect, it } from "vite-plus/test";
 import { describeVersionChanges } from "./version-changes";
 
@@ -82,4 +84,22 @@ it("reports a slide whose element only moved on the canvas", () => {
 		sentences: ["1 slide differs."],
 	});
 	expect(describeVersionChanges(deck(40), deck(40))).toEqual({ kind: "none" });
+});
+
+// The first save from an imported body spells out every default the import left
+// out. None of that is a change a person made.
+it("marks only the edited block after a first save of imported Markdown", () => {
+	const document = (markdown: string) =>
+		({
+			kind: "document",
+			richText: markdownDocument(markdown),
+		}) as Extract<OsOutputContent, { kind: "document" }>;
+	const body = (third: string) =>
+		`# Plan\n\nWe open on 3 March.\n\n${third}\n\n- [ ] [site](https://a.example)\n\n1. one\n\n| a |\n|---|\n| b |`;
+	const saved = document(body("Bread at 8."));
+	saved.richText = documentSchema().nodeFromJSON(saved.richText).toJSON();
+	const changes = describeVersionChanges(saved, document(body("Bread at 7.")));
+	expect(
+		changes.kind === "document" && changes.parts.map((part) => part.current),
+	).toEqual([["Bread at 8."]]);
 });
