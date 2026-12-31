@@ -36,7 +36,7 @@ export const MemoryGraphLearnInputSchema = z.object({
 		.string()
 		.optional()
 		.describe(
-			"Structured source URI: doc://docs/mcp/runtime.md, api://klarna/search, conversation://session-123",
+			"Structured source URI. For a saved Tedix document, use doc://<output UUID>?revision=<saved revision number>, omitting the query when the revision is unknown. Other examples: doc://docs/mcp/runtime.md, api://klarna/search, conversation://session-123.",
 		),
 	sourceSessionId: z.string().optional(),
 	sourceUrl: z.string().optional(),

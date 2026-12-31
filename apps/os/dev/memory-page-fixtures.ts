@@ -11,7 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/memory-browser";
 import type { MemoryRevisionReceiptSchema } from "@tedix/api-contract/schemas/memory-revision";
 import type * as z from "zod";
-import { now, RpcError } from "./local-fixtures/core";
+import { now, OUTPUT_DOCUMENT, RpcError } from "./local-fixtures/core";
 
 const texts = [
 	"Always discover the namespace first before calling a connected tool.",
@@ -49,6 +49,26 @@ const sampleFacts: Fact[] = Array.from({ length: 47 }, (_, i) => ({
 		],
 	},
 }));
+
+Object.assign(sampleFacts[5]!, {
+	content: "Maya reviews the usefulness and tone of Reddit reply drafts.",
+	summary: null,
+	source: `doc://${OUTPUT_DOCUMENT}?revision=1`,
+	metadata: null,
+});
+Object.assign(sampleFacts[6]!, {
+	content: "The Reddit review includes six subreddits.",
+	summary: null,
+	source: `doc://${OUTPUT_DOCUMENT}`,
+	metadata: null,
+});
+Object.assign(sampleFacts[7]!, {
+	content: "Refunds above 500 EUR need a second approver.",
+	summary: null,
+	source: "doc://policies/refunds.md",
+	sourceUrl: "https://example.com/policies/refunds",
+	metadata: null,
+});
 
 const sampleGaps: Fact[] = sampleFacts.slice(0, 9).map((fact, i) => ({
 	...fact,

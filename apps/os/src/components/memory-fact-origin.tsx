@@ -1,11 +1,18 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import type { BrowsedFact } from "@tedix/api-contract/schemas/memory-browser";
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { useState } from "react";
 import { osApi } from "@/lib/api";
+import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import {
+	outputIdFromHref,
+	READ_ONLY_OUTPUT_VIEW,
+} from "@/lib/output-navigation";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
+import { isUuidRouteParam } from "@/lib/route-params";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { absoluteTime } from "@/lib/time";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -17,10 +24,13 @@ import { toast } from "./kumo/toast";
 const sessionOf = (fact: Fact) => fact.sourceSessionId ?? "";
 const isSummary = (fact: Fact) =>
 	MemoryConsolidationSchema.safeParse(fact.metadata?.consolidation).success;
+const hasDocumentSource = (fact: Fact) => fact.source?.startsWith("doc://");
+
 /** Where a fact came from, in the words a person would use. */
 export function factSource(fact: Fact): string {
 	const session = sessionOf(fact);
 	if (isSummary(fact)) return "Summary of other facts";
+	if (hasDocumentSource(fact)) return "A document";
 	if (session.startsWith("workspace:")) return "A chat";
 	if (session.startsWith("agent:main:chat-")) return "A Home chat";
 	if (session.startsWith("work:")) return "A task";
@@ -28,7 +38,6 @@ export function factSource(fact: Fact): string {
 	if (session.includes(":cron:")) return "A schedule";
 	const source = fact.source ?? "";
 	if (source.startsWith("conversation://")) return "A chat";
-	if (source.startsWith("doc://")) return "A document";
 	if (source.startsWith("skill://")) return "A workflow run";
 	if (/^observation:/.test(source)) return "A tedi at work";
 	if (!source || source === "session") return "Not recorded";
@@ -73,6 +82,61 @@ function OriginLink({ fact }: { fact: Fact }) {
 	return null;
 }
 
+function DocumentOrigin({ fact }: { fact: Fact }) {
+	const [, id, revision] =
+		fact.source?.match(/^doc:\/\/([^/?#]+)(?:\?revision=([1-9]\d*))?$/) ?? [];
+	const outputId = isUuidRouteParam(id)
+		? id.toLowerCase()
+		: outputIdFromHref(fact.sourceUrl);
+	const file = useQuery({
+		...outputDetailQueryOptions(outputId ?? ""),
+		enabled: outputId !== null,
+		// A cached title does not prove the person still has access.
+		refetchOnMount: "always",
+		retry: false,
+	});
+
+	let source = <>No accessible source file was recorded.</>;
+	if (outputId) {
+		const output = file.data?.output;
+		if (file.isPaused) {
+			source = <>Could not check access to the source file.</>;
+		} else if (!file.isFetchedAfterMount || file.isFetching) {
+			source = <>Checking access to the source file…</>;
+		} else if (file.isSuccess && output?.kind === "document") {
+			source = (
+				<>
+					{output.title}.{" "}
+					<Link
+						to="/outputs/$outputId"
+						params={{ outputId: output.id }}
+						search={{ view: READ_ONLY_OUTPUT_VIEW }}
+						className="underline underline-offset-2"
+						aria-label={`Open current version of ${output.title}`}
+					>
+						Open current version
+					</Link>
+					.
+				</>
+			);
+		} else if (file.isError) {
+			source =
+				isAuthorizationError(file.error) || isNotFoundError(file.error) ? (
+					<>The recorded source file is unavailable to you.</>
+				) : (
+					<>Could not check access to the source file.</>
+				);
+		}
+	}
+
+	return (
+		<>
+			{source}{" "}
+			{revision ? `Recorded revision: ${revision}.` : "Revision not recorded."}
+		</>
+	);
+}
+
 /** Where a fact came from, who can read it, and how to correct or delete it. */
 export function FactOrigin({
 	fact,
@@ -107,6 +171,7 @@ export function FactOrigin({
 	});
 	const mayChange = fact.own || canManage;
 	const text = editing?.trim() ?? "";
+	const fromDocument = hasDocumentSource(fact) && !isSummary(fact);
 	return (
 		<div className="grid gap-3">
 			<dl className="m-0 grid gap-2">
@@ -120,7 +185,11 @@ export function FactOrigin({
 							? absoluteTime(fact.createdAt)
 							: "date not recorded"}
 						{". "}
-						<OriginLink fact={fact} />
+						{fromDocument ? (
+							<DocumentOrigin key={fact.id} fact={fact} />
+						) : (
+							<OriginLink fact={fact} />
+						)}
 					</Text>
 				</div>
 				<div>
