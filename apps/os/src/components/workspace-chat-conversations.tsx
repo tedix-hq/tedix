@@ -407,14 +407,15 @@ export function ConversationList({
 				) : (
 					<ConversationsEmpty
 						description={
-							planEnded
-								? "Chats start again once a plan is chosen."
-								: isLocalAiUnavailable()
-									? undefined
-									: germanCopy(
-											"Send a message to start one.",
-											"Sende eine Nachricht, um einen Chat zu starten.",
-										)
+							planEnded || isLocalAiUnavailable()
+								? germanCopy(
+										"Chat is unavailable. Open Files for documents and tasks.",
+										"Der Chat ist nicht verfügbar. Dokumente und Aufgaben findest du unter Dateien.",
+									)
+								: germanCopy(
+										"Send a message, or open Files for documents and tasks.",
+										"Sende eine Nachricht oder öffne Dateien für Dokumente und Aufgaben.",
+									)
 						}
 						title={germanCopy(
 							"No chats in this workspace yet",

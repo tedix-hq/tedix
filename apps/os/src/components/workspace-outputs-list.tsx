@@ -64,9 +64,6 @@ import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions
 /** A list longer than a screen gets a search field. */
 const SEARCHABLE_FILES = 20;
 
-const WORKSPACE_OUTPUTS_EMPTY_COPY =
-	"Apps and files made in this workspace will show up here.";
-
 function OutputKindIcon({
 	kind,
 	selected,
@@ -606,9 +603,16 @@ export function WorkspaceOutputsList({
 						appearance="quiet"
 						className="workspace-outputs-empty"
 						data-workspace-outputs-empty=""
-						description={WORKSPACE_OUTPUTS_EMPTY_COPY}
+						description={
+							emptyActions
+								? germanCopy(
+										"Choose New to start a document, or Upload to add files.",
+										"Wähle Neu für ein Dokument oder Hochladen für vorhandene Dateien.",
+									)
+								: undefined
+						}
 						icon={<Tray aria-hidden size={20} />}
-						title="Nothing here yet"
+						title={germanCopy("No files yet", "Noch keine Dateien")}
 						contents={emptyActions}
 					/>
 				)
