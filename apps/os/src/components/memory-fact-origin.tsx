@@ -12,6 +12,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { Button } from "./kumo/button";
 import { Text } from "./kumo/text";
 import { Textarea } from "./kumo/textarea";
+import { toast } from "./kumo/toast";
 
 const sessionOf = (fact: Fact) => fact.sourceSessionId ?? "";
 const isSummary = (fact: Fact) =>
@@ -26,6 +27,8 @@ export function factSource(fact: Fact): string {
 	if (session.startsWith("email:")) return "An email";
 	if (session.includes(":cron:")) return "A schedule";
 	const source = fact.source ?? "";
+	if (source.startsWith("conversation://")) return "A chat";
+	if (source.startsWith("doc://")) return "A document";
 	if (source.startsWith("skill://")) return "A workflow run";
 	if (/^observation:/.test(source)) return "A tedi at work";
 	if (!source || source === "session") return "Not recorded";
@@ -89,6 +92,7 @@ export function FactOrigin({
 			osApi.memoryGraph.correct({ factId: fact.id, content }),
 		onSuccess: async () => {
 			setEditing(null);
+			toast.success("Memory corrected");
 			await refresh();
 		},
 	});
@@ -97,6 +101,7 @@ export function FactOrigin({
 		onSuccess: async () => {
 			setDeleting(false);
 			onDeleted();
+			toast.success("Memory deleted");
 			await refresh();
 		},
 	});
@@ -164,7 +169,16 @@ export function FactOrigin({
 					if (!open) setEditing(null);
 				}}
 				title="Correct this memory"
-				description="Tedis use your words from now on. A tedi does not go back to the earlier ones by itself. What was already written in chats stays as it is."
+				description={
+					<>
+						This replaces the saved wording. Earlier chat messages stay as they
+						are.{" "}
+						{canManage &&
+						(fact.visibility === "org" || fact.visibility === "shared")
+							? "To undo this change, find this memory in Brain and restore the version you want under Earlier versions."
+							: "To change it back, choose Correct again and enter the earlier wording."}
+					</>
+				}
 				confirmLabel="Save"
 				pendingLabel="Saving…"
 				retryLabel="Try again"
