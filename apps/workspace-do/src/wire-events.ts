@@ -155,6 +155,7 @@ export type WireEventBody =
 			type: "reminder.posted";
 			turnId: string;
 			text: string;
+			scheduleId?: string;
 			links?: WorkNoticeLink[];
 			details?: string[];
 			workItemId?: string;

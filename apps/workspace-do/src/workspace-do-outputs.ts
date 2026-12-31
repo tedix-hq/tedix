@@ -46,6 +46,7 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 		recordConversationActivity: deps.recordConversationActivity,
 		markPersonChats: deps.markPersonChats,
 		flushActivity: deps.flushActivity,
+		scheduleAlarm,
 		db,
 		importRowsSync: deps.importRowsSync,
 		projection,

@@ -31,7 +31,11 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
-import { seedLocalDemoChats, type LocalDemoChats } from "./local-demo-chats";
+import {
+	seedLocalDemoChats,
+	seedLocalDemoReminder,
+	type LocalDemoChats,
+} from "./local-demo-chats";
 import type { WireEvent } from "./wire-events";
 
 export interface WorkspaceOutputAdminDeps {
@@ -42,6 +46,7 @@ export interface WorkspaceOutputAdminDeps {
 	recordConversationActivity(event: WireEvent): void;
 	markPersonChats(userIds: string[]): void;
 	flushActivity(): Promise<void>;
+	scheduleAlarm(due: number): Promise<void>;
 	db: TenantStoreDb;
 	bindScope(scope: WorkspaceScope): unknown;
 	importRowsSync(
@@ -146,15 +151,17 @@ export class WorkspaceOutputAdmin {
 					projection.flushOutputProjections(outputIds),
 				);
 			if (chats) {
-				ctx.storage.transactionSync(() => {
+				const reminderDue = ctx.storage.transactionSync(() => {
 					if (
 						seedLocalDemoChats(scope, chats, store, events, (event) =>
 							this.#d.recordConversationActivity(event),
 						)
 					)
 						this.#d.markPersonChats([chats.personId]);
+					return seedLocalDemoReminder(chats, store);
 				});
 				await this.#d.flushActivity();
+				if (reminderDue !== undefined) await this.#d.scheduleAlarm(reminderDue);
 			}
 			return { seeded, purged: false };
 		});

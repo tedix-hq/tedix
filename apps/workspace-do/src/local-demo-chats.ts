@@ -7,6 +7,7 @@ import type { WireEvent, WireEventBody } from "./wire-events";
 export interface LocalDemoChats {
 	personId: string;
 	tediId: string;
+	reminder?: { id: string; conversationId: string; text: string };
 	conversations: {
 		id: string;
 		title: string;
@@ -109,4 +110,33 @@ export function seedLocalDemoChats(
 	}
 	store.put("local-demo-chats-seeded", true);
 	return true;
+}
+
+/** Seed a due reminder, leaving its execution to the normal chat alarm. */
+export function seedLocalDemoReminder(
+	{ reminder, personId }: LocalDemoChats,
+	store: WorkspaceStorage,
+): number | undefined {
+	if (!reminder) return;
+	if (!store.get("local-demo-reminder-seeded")) {
+		const dayMs = 86_400_000;
+		store.run(
+			`INSERT INTO chat_schedules
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, created_by)
+			 SELECT ?, id, ?, ?, 'reminder', ?, 0, ?, ?, 'person'
+			 FROM conversations WHERE id = ? ON CONFLICT DO NOTHING`,
+			reminder.id,
+			`local-demo:${reminder.id}`,
+			personId,
+			reminder.text,
+			dayMs,
+			Date.now(),
+			reminder.conversationId,
+		);
+		store.put("local-demo-reminder-seeded", true);
+	}
+	return store.exec<{ due_at: number }>(
+		"SELECT due_at FROM chat_schedules WHERE id = ? AND paused = 0",
+		reminder.id,
+	)[0]?.due_at;
 }

@@ -17,6 +17,7 @@ import { signedInActor } from "./os-schedule-actor";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
+import { DEMO_SENDING_OFF_MESSAGE } from "@tedix/api-contract/utils/demo-sending-gate";
 
 async function canOpenChat(
 	context: BaseContext,
@@ -177,12 +178,19 @@ export async function updateChatSchedule(
 	input: { workspaceId: string; id: string; change: OsChatScheduleChange },
 ) {
 	const { scope, userId } = await chatScheduleOwner(context, input.workspaceId);
-	return requireWorkspaceRuntime(context.env).changePersonSchedule(
-		scope,
-		userId,
-		input.id,
-		input.change,
-	);
+	const runtime = requireWorkspaceRuntime(context.env);
+	if (
+		(context.env as CloudflareEnv & { TEDIX_DEMO_SENDING_OFF?: string })
+			.TEDIX_DEMO_SENDING_OFF === "true"
+	) {
+		// A schedule's kind is immutable. Never admit a task that can invoke a model.
+		const schedules = await runtime.listPersonSchedules(scope, userId);
+		if (
+			!schedules.some(({ id, kind }) => id === input.id && kind === "reminder")
+		)
+			throw createError(ErrorCodes.FORBIDDEN, DEMO_SENDING_OFF_MESSAGE);
+	}
+	return runtime.changePersonSchedule(scope, userId, input.id, input.change);
 }
 
 export async function createChatSchedule(

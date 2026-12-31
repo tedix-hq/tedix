@@ -146,6 +146,7 @@ export type WorkspaceChatProps = {
 	unreadByConversation?: ReadonlyMap<string, number>;
 	firstUnread?: WorkspaceUnreadAnchor;
 	chatApproval?: string;
+	onDismissLinkedDetails?: () => void;
 	/**
 	 * The open conversation has finished loading over an open connection and
 	 * its latest message is in view; `null` while it replays, reconnects, is
@@ -228,6 +229,7 @@ export function WorkspaceChat({
 	unreadByConversation,
 	firstUnread,
 	chatApproval,
+	onDismissLinkedDetails,
 	onCaughtUp,
 	chatNotifications,
 	onActivity,
@@ -780,8 +782,14 @@ export function WorkspaceChat({
 			{embedded && details ? <ChatDetails>{details}</ChatDetails> : null}
 			{!embedded && details ? (
 				<ChatDetailsSheet
-					open={detailsFor === conversationId}
-					onOpenChange={(open) => setDetailsFor(open ? conversationId : null)}
+					open={
+						!viewOnly &&
+						(detailsFor === conversationId || !!onDismissLinkedDetails)
+					}
+					onOpenChange={(open) => {
+						setDetailsFor(open ? conversationId : null);
+						if (!open) onDismissLinkedDetails?.();
+					}}
 				>
 					{details}
 				</ChatDetailsSheet>

@@ -22,6 +22,7 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"message",
 	/** An agent finished its reply. */
 	"agent_reply",
+	"scheduled_reminder",
 	/** An agent run stopped without finishing. */
 	"agent_stopped",
 	/** An agent is waiting for a decision. */
@@ -98,6 +99,7 @@ export const WorkspaceUnreadItemSchema = z.object({
 	note: z.string().max(500).optional(),
 	/** Set for chat rows once the workspace records them. */
 	conversationId: z.string().optional(),
+	chatScheduleId: z.string().uuid().optional(),
 	turnId: z.string().optional(),
 	/** Set for a share: the address that opens it. */
 	path: z.string().startsWith("/").optional(),

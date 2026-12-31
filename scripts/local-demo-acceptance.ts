@@ -182,10 +182,20 @@ if (demo) {
 	const invoiceChat = unread.conversations.find(
 		({ conversationId }) => conversationId === uid(176, 1),
 	);
+	const reminders = inbox.groups
+		.flatMap(({ items }) => items)
+		.filter(({ kind }) => kind === "scheduled_reminder");
+	assert(
+		reminders.length === 1 &&
+			reminders[0]?.chatScheduleId === uid(178, 1) &&
+			reminders[0]?.conversationId === uid(176, 1) &&
+			reminders[0]?.title === "Lindenquay invoice follow-up",
+		"Inbox did not show exactly one reminder with its schedule and source chat",
+	);
 	assert(
 		recentChats.chats.filter((chat) => chat.workspaceId === revenueOps.id)
 			.length >= 3 &&
-			invoiceChat?.count === 2 &&
+			invoiceChat?.count === 3 &&
 			invoiceChat.firstUnread?.part === "reply" &&
 			unread.chat >= 6,
 		"The sample chats or their unread replies were not returned",
@@ -442,7 +452,7 @@ console.log(
 			persistence: "OS proxy write -> API/Postgres -> direct API readback",
 			collaborationSeed: demo ? "Local Shared Draft" : "not seeded",
 			weekAway: demo
-				? "older requests, completed and failed tasks, saved unread replies, task comments, mention and file notices"
+				? "older requests, completed and failed tasks, saved unread replies, task comments, mention, file notices and one scheduled reminder"
 				: "not seeded",
 			inference,
 			restart:

@@ -25,6 +25,7 @@ export function unreadItemHref(
 			search.set("passage", item.passage ?? `comment:${item.id}`);
 	} else {
 		if (item.conversationId) search.set("conversation", item.conversationId);
+		if (item.kind === "scheduled_reminder") search.set("chatDetails", "true");
 		search.set("pane", "chat");
 	}
 	return `/workspace/${workspaceId}?${search}`;

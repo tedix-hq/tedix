@@ -168,6 +168,7 @@ function WorkspaceContent() {
 				chatFile: undefined,
 				page: undefined,
 				chatApproval: undefined,
+				chatDetails: undefined,
 				pane: "chat",
 			}),
 		});
@@ -178,6 +179,18 @@ function WorkspaceContent() {
 					<PhoneWorkspaceChat
 						conversationId={search.conversation ?? null}
 						chatApproval={search.chatApproval}
+						onDismissLinkedDetails={
+							search.chatDetails
+								? () =>
+										void navigate({
+											search: (previous) => ({
+												...previous,
+												chatDetails: undefined,
+											}),
+											replace: true,
+										})
+								: undefined
+						}
 						onConversationChange={updateConversation}
 						onOpenAgents={() =>
 							void navigate({

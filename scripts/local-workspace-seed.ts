@@ -63,6 +63,11 @@ function weekAwayChats(nowMs: number) {
 	return {
 		personId: LOCAL_DEMO_USER_ID,
 		tediId: TEDI,
+		reminder: {
+			id: uid(178, 1),
+			conversationId: uid(176, 1),
+			text: "Check whether the Lindenquay credit note arrived.",
+		},
 		conversations: [
 			{
 				id: uid(176, 1),

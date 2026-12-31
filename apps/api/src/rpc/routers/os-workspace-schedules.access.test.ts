@@ -110,6 +110,7 @@ function member(
 	{ organizationId = "org-1", permissions = ["os:read", "os:author"] } = {},
 ) {
 	return createRouterClient(osWorkspacesContractRouter, {
+		path: ["osWorkspaces"],
 		interceptors: [workspaceTestRequest],
 		context: {
 			authType: "user",
@@ -697,6 +698,32 @@ describe("schedule permissions", () => {
 		).resolves.toMatchObject({ status: "needs_access", resourceId: null });
 		expect(mocks.runtime).not.toHaveBeenCalled();
 	});
+});
+
+it("lets the offline demo update a reminder but never run a scheduled task", async () => {
+	const fixture = await setupWorkspace();
+	const { workspaceId } = fixture;
+	const reminder = crypto.randomUUID();
+	const task = crypto.randomUUID();
+	const changePersonSchedule = vi.fn().mockResolvedValue({ updated: true });
+	Object.assign(fixture.env, {
+		ENVIRONMENT: "development",
+		TEDIX_DEMO_SENDING_OFF: "true",
+		WORKSPACE_RUNTIME: {
+			listPersonSchedules: vi.fn().mockResolvedValue([
+				{ id: reminder, kind: "reminder" },
+				{ id: task, kind: "task" },
+			]),
+			changePersonSchedule,
+		},
+	});
+	const { schedules } = member(fixture, OWNER);
+	const run = (id: string) =>
+		schedules.updateChat({ workspaceId, id, change: { action: "run_now" } });
+	await expect(run(task)).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(changePersonSchedule).not.toHaveBeenCalled();
+	await expect(run(reminder)).resolves.toEqual({ updated: true });
+	expect(changePersonSchedule).toHaveBeenCalledOnce();
 });
 
 describe("run a linked skill now", () => {

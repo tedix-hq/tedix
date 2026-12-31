@@ -57,6 +57,7 @@ export type CanvasSearch = {
 	/** Original chat upload and the sequence of the message that attached it. */
 	chatFile?: string;
 	chatApproval?: string;
+	chatDetails?: true;
 	workpiece?: string;
 	passage?: string;
 	/** The page the open PDF, or the chat upload in `chatFile`, starts at. */
@@ -309,6 +310,9 @@ export function validateWorkspaceSearch(
 		chatApproval: conversation
 			? optionalRunIdSearchParam(search.chatApproval)
 			: undefined,
+		...(conversation && search.chatDetails === true
+			? { chatDetails: true }
+			: {}),
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
 		...(workpiece &&
 		typeof search.passage === "string" &&

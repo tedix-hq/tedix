@@ -1,7 +1,8 @@
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { describe, expect, it } from "vite-plus/test";
-import { unreadRowPreview, unreadRows } from "./unread-rows";
+import { unreadItemLabel, unreadRowPreview, unreadRows } from "./unread-rows";
 import { unreadItemHref } from "./unread-item-href";
+import { validateWorkspaceSearch } from "@/lib/canvas-search";
 
 const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 	id,
@@ -13,6 +14,38 @@ const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 });
 
 describe("unreadRows", () => {
+	it("keeps a scheduled reminder visible beside chat replies and links to its settings", () => {
+		const conversationId = "00000000-0000-4000-8000-000000000001";
+		const reminder = {
+			...file("reminder"),
+			kind: "scheduled_reminder" as const,
+			title: "Invoice follow-up",
+			conversationId,
+			chatScheduleId: "00000000-0000-4000-8000-000000000002",
+		};
+		const rows = unreadRows([
+			{ ...reminder, id: "reply", kind: "agent_reply" },
+			reminder,
+		]);
+		expect(rows).toHaveLength(2);
+		expect(unreadItemLabel(rows[1]!.item)).toBe(
+			"Scheduled reminder · Invoice follow-up",
+		);
+		const href = new URL(
+			unreadItemHref("work", reminder),
+			"https://example.test",
+		);
+		expect(
+			validateWorkspaceSearch({
+				...Object.fromEntries(href.searchParams),
+				chatDetails: JSON.parse(href.searchParams.get("chatDetails")!),
+			}),
+		).toMatchObject({
+			conversation: conversationId,
+			pane: "chat",
+			chatDetails: true,
+		});
+	});
 	it("includes a personal note only when the sender supplied one", () => {
 		const item = {
 			...file("share"),

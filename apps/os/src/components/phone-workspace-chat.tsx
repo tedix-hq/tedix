@@ -16,6 +16,7 @@ export function PhoneWorkspaceChat({
 	workspaceId,
 	conversationId,
 	chatApproval,
+	onDismissLinkedDetails,
 	onConversationChange,
 	onOpenWorkspace,
 	onOpenFiles,
@@ -24,6 +25,7 @@ export function PhoneWorkspaceChat({
 	workspaceId: string;
 	conversationId: string | null;
 	chatApproval?: string;
+	onDismissLinkedDetails?: () => void;
 	onConversationChange: (conversationId: string | null) => void;
 	onOpenWorkspace: () => void;
 	/** The Files tab: the workspace's list of files. */
@@ -84,6 +86,7 @@ export function PhoneWorkspaceChat({
 					conversationId={conversationId}
 					firstUnread={firstUnread}
 					chatApproval={chatApproval}
+					onDismissLinkedDetails={onDismissLinkedDetails}
 					unreadByConversation={unreadByConversation}
 					onCaughtUp={setCaughtUpChat}
 					listOpen={listOpen}

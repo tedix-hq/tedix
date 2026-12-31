@@ -23,6 +23,7 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 	task_due: "Your task is due",
 	task_dates_moved: "The dates of a task were moved",
 	agent_reply: "An agent replied in chat",
+	scheduled_reminder: "Scheduled reminder",
 	agent_stopped: "An agent run stopped before it finished",
 	needs_decision: "An agent is waiting for your decision",
 	file: "A file was changed",
@@ -34,7 +35,10 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], string> = {
 
 /** The first line of a row: the chat, file or task it is about. */
 export function unreadItemLabel(item: WorkspaceUnreadItem): string {
-	return sanitizeUntrustedText(item.title ?? "").trim() || UNNAMED[item.kind];
+	const title = sanitizeUntrustedText(item.title ?? "").trim();
+	if (item.kind === "scheduled_reminder" && title)
+		return `Scheduled reminder · ${title}`;
+	return title || UNNAMED[item.kind];
 }
 
 export type UnreadRow = {
@@ -53,11 +57,13 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 	const byKey = new Map<string, UnreadRow>();
 	for (const item of items) {
 		const key =
-			item.kind === "file"
-				? item.outputId && `file:${item.outputId}`
-				: item.workItemId && item.kind !== "work_mention"
-					? `task:${item.workItemId}:${item.kind}`
-					: item.conversationId;
+			item.kind === "scheduled_reminder"
+				? `schedule:${item.chatScheduleId}`
+				: item.kind === "file"
+					? item.outputId && `file:${item.outputId}`
+					: item.workItemId && item.kind !== "work_mention"
+						? `task:${item.workItemId}:${item.kind}`
+						: item.conversationId;
 		const known = key && byKey.get(key);
 		if (known) {
 			known.count += 1;
@@ -83,6 +89,8 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			return more("messages") ?? `${who} wrote a message`;
 		case "agent_reply":
 			return more("messages") ?? "New answer";
+		case "scheduled_reminder":
+			return "Posted by a chat schedule. Open Automations to change it.";
 		case "agent_stopped":
 			return "The agent stopped before it finished";
 		case "needs_decision":

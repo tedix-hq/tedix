@@ -347,6 +347,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 				type: "reminder.posted",
 				turnId,
 				text: row.text,
+				scheduleId: row.id,
 			});
 			host.store.run(
 				"UPDATE chat_schedules SET last_fired_at = ? WHERE id = ?",
@@ -498,6 +499,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 						type: "reminder.posted",
 						turnId,
 						text: current.text,
+						scheduleId: current.id,
 					});
 				const nextRun =
 					access === "allowed"

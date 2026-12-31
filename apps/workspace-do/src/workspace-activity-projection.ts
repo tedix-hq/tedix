@@ -186,6 +186,9 @@ export function createWorkspaceActivityProjection(
 			summary: {
 				// Lets an unread row open the conversation it belongs to.
 				conversationId: event.conversationId,
+				...(event.type === "reminder.posted" && event.scheduleId
+					? { chatScheduleId: event.scheduleId }
+					: {}),
 				// What kind of change waits for a person, in fixed words; never
 				// its title, arguments or content.
 				...(event.type === "approval.requested" && !event.automatic && approval

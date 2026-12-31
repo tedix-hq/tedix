@@ -101,6 +101,7 @@ export const WorkspaceChangeSummarySchema = z
 		workItemIds: z.array(z.string().uuid()).max(100).optional(),
 		/** Chat fields (kind `chat`): the conversation the message belongs to. */
 		conversationId: z.string().max(200).optional(),
+		chatScheduleId: z.string().uuid().optional(),
 		channel: z.string().max(60).nullable().optional(),
 		/** Run fields (kind `run`). */
 		runStatus: z.string().max(40).optional(),

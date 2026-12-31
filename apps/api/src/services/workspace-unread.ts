@@ -112,7 +112,13 @@ export function unreadFromFeed(
 		if (!summary.success || action?.resource !== "conversation") continue;
 		const conversationId = summary.data.conversationId;
 		if (row.seq <= (marker.chats[conversationId ?? ""] ?? 0)) continue;
-		const kind = chatKind(row, action.operation, action.outcome);
+		const chatScheduleId =
+			action.operation === "reminder.posted"
+				? summary.data.chatScheduleId
+				: undefined;
+		const kind = chatScheduleId
+			? "scheduled_reminder"
+			: chatKind(row, action.operation, action.outcome);
 		if (!kind) continue;
 		if (
 			kind !== "needs_decision" &&
@@ -126,6 +132,7 @@ export function unreadFromFeed(
 			actorId: row.actorId,
 			occurredAt: row.occurredAt,
 			...(conversationId ? { conversationId } : {}),
+			...(chatScheduleId ? { chatScheduleId } : {}),
 			...(action.traceId ? { turnId: action.traceId } : {}),
 		});
 	}

@@ -274,6 +274,7 @@ export function CanvasChatColumn({
 									...canvasSearch,
 									conversation: conversationId,
 									chatApproval: undefined,
+									chatDetails: undefined,
 									pane: conversationPane,
 								});
 							}}
@@ -285,6 +286,7 @@ export function CanvasChatColumn({
 									...canvasSearch,
 									conversation: conversationId ?? undefined,
 									chatApproval: undefined,
+									chatDetails: undefined,
 									pane: conversationPane,
 								});
 							}}
@@ -297,6 +299,16 @@ export function CanvasChatColumn({
 							chatApproval={
 								activeConversationId === canvasSearch.conversation
 									? canvasSearch.chatApproval
+									: undefined
+							}
+							onDismissLinkedDetails={
+								activeConversationId === canvasSearch.conversation &&
+								canvasSearch.chatDetails
+									? () =>
+											writeCanvasSearch(
+												{ ...canvasSearch, chatDetails: undefined },
+												true,
+											)
 									: undefined
 							}
 							onCaughtUp={setCaughtUpChat}

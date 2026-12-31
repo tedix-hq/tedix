@@ -81,13 +81,19 @@ export { withTediAuth } from "./orpc-forwarded-auth-support";
  */
 export const withAuth = base.middleware(async (options, input) => {
 	const { context } = options;
-	// `bun run-local --demo` serves sample data: sending and scheduling stay off.
+	// Only the local chat update handler can admit its owner's text-only reminders.
 	if (
 		(context.env as CloudflareEnv & { TEDIX_DEMO_SENDING_OFF?: string })
 			.TEDIX_DEMO_SENDING_OFF === "true"
 	) {
-		const block = demoSendingBlock(options.path.join("/"), input);
-		if (block) throw createError(ErrorCodes.FORBIDDEN, block.message);
+		const procedure = options.path.join("/");
+		const checksReminder =
+			context.env.ENVIRONMENT === "development" &&
+			procedure === "osWorkspaces/schedules/updateChat";
+		if (!checksReminder) {
+			const block = demoSendingBlock(procedure, input);
+			if (block) throw createError(ErrorCodes.FORBIDDEN, block.message);
+		}
 	}
 	const next: typeof options.next = async (...args) => {
 		if (context.apiKey?.purpose === "external_agent_bootstrap")
