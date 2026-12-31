@@ -429,7 +429,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 						s.adopt(merged.content as Content);
 						s.generation++;
 						s.arrive(before, state.draft);
-						s.noticeReplaced(theirs, savedByAgent(result.revision));
+						s.noticeReplaced(content, theirs, savedByAgent(result.revision));
 						s.land(before, savedByAgent(result.revision));
 						s.scheduleCalculation();
 						syncGrid();

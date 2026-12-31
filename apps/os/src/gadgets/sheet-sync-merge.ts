@@ -22,7 +22,7 @@ export interface SheetMerge {
 	scheduleCalculation(): void;
 	external(): void;
 	rememberSaved(before: Content | undefined, after: Content): void;
-	noticeReplaced(incoming: Content, agent: boolean): void;
+	noticeReplaced(previous: Content, incoming: Content, agent: boolean): void;
 	onMessage(event: MessageEvent): void;
 }
 
@@ -211,12 +211,26 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		return !others.length || others.includes(true);
 	};
 	/** A row someone else removed right after this tab saved text into it. */
-	function noticeRemoved(incoming: Content, now: number): typeof replaced {
+	function noticeRemoved(
+		previous: Content,
+		incoming: Content,
+		now: number,
+	): typeof replaced {
 		for (const [key, { input, at: savedAt, line }] of recentSaves) {
 			const [id, place] = key.split("!") as [string, string];
 			const [row, column] = place.split(":").map(Number) as [number, number];
 			const item = incoming.workbook?.sheets.find((one) => one.id === id);
-			if (!input || !item || now - savedAt > RACE_WINDOW_MS) continue;
+			const prior = previous.workbook?.sheets.find((one) => one.id === id);
+			// Changed neighboring cells can look like a missing row. Only offer
+			// to insert a row when the saved sheet actually got shorter.
+			if (
+				!input ||
+				!item ||
+				!prior ||
+				item.rows.length >= prior.rows.length ||
+				now - savedAt > RACE_WINDOW_MS
+			)
+				continue;
 			// Rows are told apart by their other cells.
 			if (!line.some((other, index) => other && index !== column)) continue;
 			if (item.rows.some((other) => sameRow(line, other, column))) continue;
@@ -261,10 +275,14 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			recentSaves.set(key, { input, at: now, line });
 	}
 	/** Say so when someone else's save just replaced cells this tab saved. */
-	function noticeReplaced(incoming: Content, agent: boolean) {
+	function noticeReplaced(
+		previous: Content,
+		incoming: Content,
+		agent: boolean,
+	) {
 		if (agent || !recentSaves.size) return;
 		const now = Date.now();
-		const removed = noticeRemoved(incoming, now);
+		const removed = noticeRemoved(previous, incoming, now);
 		if (removed) {
 			clearTimeout(replacedTimer);
 			replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
@@ -348,12 +366,12 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				again = true;
 				return;
 			}
-			const before = state.draft;
+			const before = state.draft!;
 			state.loaded = latest;
 			s.basis = latest.revision.revision;
 			adopt(content);
-			s.arrive(before!, state.draft!);
-			noticeReplaced(content, savedByAgent(latest.revision));
+			s.arrive(before, state.draft!);
+			noticeReplaced(before, content, savedByAgent(latest.revision));
 			q("h1").textContent = latest.output.title;
 			s.land(before, savedByAgent(latest.revision));
 			syncGrid();
@@ -434,7 +452,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			adopt(merged);
 			s.generation++;
 			s.arrive(before!, state.draft!);
-			noticeReplaced(theirs, savedByAgent(latest.revision));
+			noticeReplaced(base, theirs, savedByAgent(latest.revision));
 			s.land(before, savedByAgent(latest.revision));
 			syncGrid();
 			s.showLanded();

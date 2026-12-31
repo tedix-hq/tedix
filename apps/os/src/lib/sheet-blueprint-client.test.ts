@@ -1044,6 +1044,23 @@ describe("Portable Sheet grid", () => {
 		expect(q("#updates").textContent).toBe("");
 	});
 
+	it("does not offer to reinsert a row when someone edits the neighboring cell", async () => {
+		const app = await editor({
+			rows: [
+				["Apple", 20],
+				["Zebra", 10],
+			],
+		});
+		edit("A1", "Apricot");
+		await vi.waitFor(() =>
+			expect(q(".editor-save-status").dataset.state).toBe("saved"),
+		);
+		app.changeExternal((rows) => void (rows[0]![1]!.input = "17"));
+		await vi.waitFor(() => expect(display("B1")).toBe("17"));
+		expect(display("A1")).toBe("Apricot");
+		expect(q("#updates").textContent).toBe("");
+	});
+
 	it("puts a row back that someone else deleted right after text was saved in it", async () => {
 		const app = await editor({
 			rows: [
