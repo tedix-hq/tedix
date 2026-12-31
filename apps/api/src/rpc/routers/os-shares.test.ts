@@ -1,3 +1,5 @@
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -108,6 +110,49 @@ async function seedOutput(h: Harness, workspaceName = "Shared documents") {
 async function seedShare(h: Harness) {
 	const input = await seedOutput(h);
 	return { input, ...(await h.org1.shares.create(input)) };
+}
+
+async function seedPrivateFileShare(h: Harness) {
+	const input = await seedOutput(h);
+	const { output } = await h.outputs.outputs.get({
+		outputId: input.resourceId,
+	});
+	const { output: other } = await h.outputs.outputs.create({
+		workspaceId: output.workspaceId!,
+		kind: "document",
+		title: "Salaries",
+		content: { kind: "document", blocks: [] },
+	});
+	await h.db
+		.update(osWorkspaces)
+		.set({ visibility: "private", ownerUserId: "user-1" })
+		.where(eq(osWorkspaces.id, output.workspaceId!));
+	await h.db.insert(organizationMembers).values({
+		id: "m-kai",
+		organizationId: "org-1",
+		userId: "kai-user",
+		email: "kai@example.test",
+		name: "Kai",
+		role: "member",
+		status: "active",
+		kind: "human",
+	});
+	const { share } = await h.org1.shares.create({
+		...input,
+		access: "invited",
+	});
+	const shareId = share.id;
+	await h.db
+		.update(osShareLinks)
+		.set({ standalone: true })
+		.where(eq(osShareLinks.id, shareId));
+	const allow = (fileRole: "view" | "comment" | "edit") =>
+		h.org1.shares.invitees.add({
+			shareId,
+			email: "kai@example.test",
+			fileRole,
+		});
+	return { input, output, other, shareId, allow };
 }
 
 async function seedApp(
@@ -1021,47 +1066,56 @@ describe("shares.invitees", () => {
 		expect(await sessionStatus(h, session)).toBe(200);
 	});
 
+	it("admits a colleague to the live document only while they can edit it", async () => {
+		const h = await harness();
+		const { input, output, other, shareId, allow } =
+			await seedPrivateFileShare(h);
+		const outputId = input.resourceId;
+		const liveAccess = async (
+			target: { organizationId: string; outputId: string } | undefined,
+		) => {
+			const response = await withCoreStore(h.env, () =>
+				workspaceSessionAccess(
+					new Request("https://api/__internal/workspace-session-access", {
+						method: "POST",
+						body: JSON.stringify({
+							workspaceId: output.workspaceId,
+							userIds: ["kai-user"],
+							...(target && { document: target, includeNames: true }),
+						}),
+					}),
+					h.env,
+				),
+			);
+			return response.json();
+		};
+		const target = { organizationId: "org-1", outputId };
+		await allow("edit");
+		expect(await liveAccess(target)).toEqual({
+			roles: { "kai-user": "build" },
+			names: { "kai-user": "Kai" },
+		});
+		expect(await liveAccess({ ...target, outputId: other.id })).toEqual({
+			roles: {},
+		});
+		expect(await liveAccess({ ...target, organizationId: "org-2" })).toEqual({
+			roles: {},
+		});
+		expect(await liveAccess(undefined)).toEqual({
+			roles: { "kai-user": null },
+		});
+
+		await allow("view");
+		expect(await liveAccess(target)).toEqual({ roles: {} });
+		await allow("edit");
+		await h.org1.shares.setDisabled({ shareId, disabled: true });
+		expect(await liveAccess(target)).toEqual({ roles: {} });
+	});
+
 	it("lets a colleague comment on or edit one file, and nothing else in its workspace", async () => {
 		const h = await harness();
-		const input = await seedOutput(h);
-		const { output } = await h.outputs.outputs.get({
-			outputId: input.resourceId,
-		});
-		const { output: other } = await h.outputs.outputs.create({
-			workspaceId: output.workspaceId!,
-			kind: "document",
-			title: "Salaries",
-			content: { kind: "document", blocks: [] },
-		});
-		await h.db
-			.update(osWorkspaces)
-			.set({ visibility: "private", ownerUserId: "user-1" })
-			.where(eq(osWorkspaces.id, output.workspaceId!));
-		await h.db.insert(organizationMembers).values({
-			id: "m-kai",
-			organizationId: "org-1",
-			userId: "kai-user",
-			email: "kai@example.test",
-			name: "Kai",
-			role: "member",
-			status: "active",
-			kind: "human",
-		});
-		const { share } = await h.org1.shares.create({
-			...input,
-			access: "invited",
-		});
-		const shareId = share.id;
-		await h.db
-			.update(osShareLinks)
-			.set({ standalone: true })
-			.where(eq(osShareLinks.id, shareId));
-		const allow = (fileRole: "view" | "comment" | "edit") =>
-			h.org1.shares.invitees.add({
-				shareId,
-				email: "kai@example.test",
-				fileRole,
-			});
+		const { input, output, other, shareId, allow } =
+			await seedPrivateFileShare(h);
 		const kai = createRouterClient(osWorkspacesContractRouter, {
 			interceptors: [workspaceTestRequest],
 			context: userContext({

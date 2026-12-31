@@ -14,10 +14,11 @@ import {
 	readAttachment,
 	type SocketAttachment,
 } from "./collab-access";
-import { outputRole } from "./collab-room-auth";
+import { closeChangedAccess, outputRole } from "./collab-room-auth";
 import {
 	broadcast,
 	broadcastLive,
+	broadcastPresence,
 	broadcastSaved,
 	type CollabRoomContext,
 	send,
@@ -181,6 +182,15 @@ export async function liveFrame(
 ) {
 	const attachment = readAttachment(ws);
 	const { access, identity } = attachment;
+	if (access?.document && access.document.outputId !== frame.outputId) {
+		if ("id" in frame)
+			send(ws, {
+				t: "error",
+				id: frame.id,
+				message: "Only this document can be opened.",
+			});
+		return;
+	}
 	const following = attachment.live?.includes(frame.outputId) ?? false;
 	if (frame.t === "live.leave") {
 		if (following)
@@ -198,8 +208,12 @@ export async function liveFrame(
 	if (frame.t === "live.join") {
 		// Following a file needs the same read access as opening it.
 		const role = await outputRole(room, access, frame.outputId);
+		if (!readAttachment(ws).identity) return;
 		if (!role) {
-			liveRevoked(ws, frame, "You cannot open this file.");
+			if (access.document) {
+				closeChangedAccess(room, ws);
+				broadcastPresence(room);
+			} else liveRevoked(ws, frame, "You cannot open this file.");
 			return;
 		}
 		try {
@@ -273,7 +287,13 @@ export async function liveFrame(
 	const confirmed = room.liveEditors.get(key) ?? 0;
 	if (Date.now() - confirmed > LIVE_EDIT_ACCESS_REUSE_MS) {
 		const role = await outputRole(room, access, frame.outputId);
+		if (!readAttachment(ws).identity) return;
 		if (role !== "build") {
+			if (access.document) {
+				closeChangedAccess(room, ws);
+				broadcastPresence(room);
+				return;
+			}
 			room.liveEditors.delete(key);
 			// Someone who may still read the file keeps following it.
 			if (!role) liveRevoked(ws, frame, "You cannot open this file.");

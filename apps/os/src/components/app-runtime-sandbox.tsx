@@ -1,3 +1,4 @@
+import { CanvasPresence } from "@/components/canvas-presence";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isKnownOfficeEditorClient } from "@tedix/api-contract/assets/office-editor-versions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -155,6 +156,8 @@ export function AppRuntimeSandbox({
 		outputReads,
 		passingOutputs,
 		outputRevisions,
+		liveChannelKey,
+		fileParticipants,
 		onCall,
 	} = useAppRuntimeHost({
 		workspaceId,
@@ -427,12 +430,14 @@ export function AppRuntimeSandbox({
 						? undefined
 						: context.settings.slot
 				}
-				canRestore={role === "build" || role === "owner"}
+				canRestore={!sharedFile && (role === "build" || role === "owner")}
 				onRetry={() => {
-					void resources.refetch();
-					if (missingSlotResources.isEnabled)
-						void missingSlotResources.refetch();
-					void opened.refetch();
+					if (!sharedFile) {
+						void resources.refetch();
+						if (missingSlotResources.isEnabled)
+							void missingSlotResources.refetch();
+						void opened.refetch();
+					}
 					for (const read of outputReads) void read.refetch();
 				}}
 			/>
@@ -653,7 +658,7 @@ export function AppRuntimeSandbox({
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
 			comments={comments.message}
-			liveWorkspaceId={workspaceId}
+			liveWorkspaceId={liveChannelKey}
 			liveAppId={draftScopeId ? undefined : gadget.id}
 			onError={officeEditor ? undefined : onAppError}
 		/>
@@ -751,6 +756,11 @@ export function AppRuntimeSandbox({
 								comments.panel && "[&_iframe]:min-h-0!",
 							)}
 						>
+							{fileParticipants.length > 0 && (
+								<div className="flex shrink-0 justify-end px-3 py-1">
+									<CanvasPresence participants={fileParticipants} />
+								</div>
+							)}
 							{frame}
 						</div>
 						{comments.panel && <OutputCommentsPanel {...comments.panel} />}

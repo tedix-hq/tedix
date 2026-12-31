@@ -4,10 +4,15 @@
  * asked of `apps/api`.
  */
 import { asRecord } from "@tedix/api-contract/utils/is-record";
-import { serviceBindingFetch } from "@tedix/api-client/internal";
+import { WORKSPACE_SESSION_ACCESS_PATH } from "@tedix/api-contract/utils/workspace-room";
+import {
+	serviceBindingFetch,
+	type FetcherLike,
+} from "@tedix/api-client/internal";
 import { COLLAB_PRESENCE_HEADER, parseCollabPresenceHeader } from "./presence";
 import {
 	type CollabSocket,
+	type DocumentRoomScope,
 	parseAccess,
 	parseRepositoryAccess,
 	readAttachment,
@@ -138,47 +143,50 @@ export async function checkAccess(room: CollabRoomContext): Promise<void> {
 	await room.repositoryCandidate.load();
 	forgetSilent(room, SILENT_MS);
 	await revalidateRepositorySockets(room);
-	const groups = new Map<string, { ws: CollabSocket; userId: string }[]>();
+	const groups = new Map<
+		string,
+		{ access: NonNullable<SocketAttachment["access"]>; sockets: CollabSocket[] }
+	>();
 	for (const ws of room.state.getWebSockets()) {
 		const { identity, access } = readAttachment(ws);
 		if (!identity || !access) continue;
-		const peers = groups.get(access.workspaceId) ?? [];
-		peers.push({ ws, userId: access.userId });
-		groups.set(access.workspaceId, peers);
+		const key = JSON.stringify([
+			access.workspaceId,
+			access.appDraft,
+			access.document,
+		]);
+		const group = groups.get(key) ?? { access, sockets: [] };
+		group.sockets.push(ws);
+		groups.set(key, group);
 	}
 	await Promise.all(
-		[...groups].map(async ([workspaceId, peers]) => {
-			let roles: Record<string, unknown> = {};
+		[...groups.values()].map(async ({ access, sockets }) => {
+			const userIds = [
+				...new Set(sockets.map((ws) => readAttachment(ws).access!.userId)),
+			];
+			const roles: Record<string, unknown> = {};
 			try {
 				if (!room.env.API_SERVICE) throw new Error("API_SERVICE unavailable");
-				const response = await serviceBindingFetch(room.env.API_SERVICE)(
-					"https://api/__internal/workspace-session-access",
-					{
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
-							workspaceId,
-							...(readAttachment(peers[0]!.ws).access?.appDraft
-								? { appDraft: readAttachment(peers[0]!.ws).access!.appDraft }
-								: {}),
-							userIds: [...new Set(peers.map(({ userId }) => userId))],
-						}),
-						signal: AbortSignal.timeout(5_000),
-					},
-				);
-				if (!response.ok)
-					throw new Error(`Access check answered ${response.status}`);
-				roles = asRecord(asRecord(await response.json())?.roles) ?? {};
+				for (let start = 0; start < userIds.length; start += 32) {
+					const result = await readSessionAccess(room.env.API_SERVICE, {
+						workspaceId: access.workspaceId,
+						userIds: userIds.slice(start, start + 32),
+						...(access.appDraft && { appDraft: access.appDraft }),
+						...(access.document && { document: access.document }),
+					});
+					Object.assign(roles, result.roles);
+				}
 			} catch {
 				// A room cannot keep its authority when revalidation is unavailable.
 			}
-			for (const { ws, userId } of peers) {
-				if (roles[userId] === (readAttachment(ws).access?.role ?? "build"))
+			for (const ws of sockets) {
+				const socketAccess = readAttachment(ws).access;
+				if (
+					!socketAccess ||
+					roles[socketAccess.userId] === (socketAccess.role ?? "build")
+				)
 					continue;
-				const { peerId } = readAttachment(ws);
-				ws.serializeAttachment({ peerId, identity: null });
-				room.presence.delete(peerId);
-				ws.close(4003, "Workspace access changed; reconnect.");
+				closeChangedAccess(room, ws);
 			}
 		}),
 	);
@@ -240,35 +248,72 @@ function nextPeerId(room: CollabRoomContext): number {
 	}
 }
 
-/**
- * The workspace's own read and edit check for one file, asked of the API
- * with the socket's verified user. `null` when the user may not open it, or
- * the file is not in this workspace.
- */
+export function closeChangedAccess(
+	room: CollabRoomContext,
+	ws: CollabSocket,
+): void {
+	const { peerId, access } = readAttachment(ws);
+	ws.serializeAttachment({ peerId, identity: null });
+	room.presence.delete(peerId);
+	if (access?.document)
+		room.liveEditors.delete(`${access.userId}\n${access.document.outputId}`);
+	ws.close(
+		4003,
+		access?.document
+			? "Document edit access changed; reconnect."
+			: "Workspace access changed; reconnect.",
+	);
+}
+
+export async function readSessionAccess(
+	api: FetcherLike,
+	scope: {
+		workspaceId: string;
+		userIds: string[];
+		appDraft?: NonNullable<SocketAttachment["access"]>["appDraft"];
+		outputId?: string;
+		document?: DocumentRoomScope;
+		includeNames?: boolean;
+	},
+) {
+	const response = await serviceBindingFetch(api)(
+		`https://api${WORKSPACE_SESSION_ACCESS_PATH}`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(scope),
+			signal: AbortSignal.timeout(5_000),
+		},
+	);
+	if (!response.ok) throw new Error(`Access check answered ${response.status}`);
+	const result = asRecord(await response.json());
+	return {
+		roles: asRecord(result?.roles) ?? {},
+		names: asRecord(result?.names) ?? {},
+	};
+}
+
+/** Check the socket's access to the exact file, under its admitted scope. */
 export async function outputRole(
 	room: CollabRoomContext,
 	access: NonNullable<SocketAttachment["access"]>,
 	outputId: string,
 ): Promise<"use" | "build" | null> {
-	if (!room.env.API_SERVICE) return null;
+	if (
+		!room.env.API_SERVICE ||
+		(access.document && access.document.outputId !== outputId)
+	)
+		return null;
 	try {
-		const response = await serviceBindingFetch(room.env.API_SERVICE)(
-			"https://api/__internal/workspace-session-access",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					workspaceId: access.workspaceId,
-					userIds: [access.userId],
-					outputId,
-				}),
-				signal: AbortSignal.timeout(5_000),
-			},
-		);
-		if (!response.ok) return null;
-		const roles = asRecord(asRecord(await response.json())?.roles);
-		const role = roles?.[access.userId];
-		return role === "use" || role === "build" ? role : null;
+		const { roles } = await readSessionAccess(room.env.API_SERVICE, {
+			workspaceId: access.workspaceId,
+			userIds: [access.userId],
+			...(access.document ? { document: access.document } : { outputId }),
+		});
+		const role = roles[access.userId];
+		return role === "build" || (role === "use" && !access.document)
+			? role
+			: null;
 	} catch {
 		return null;
 	}

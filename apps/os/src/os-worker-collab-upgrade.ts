@@ -1,4 +1,11 @@
 import {
+	LOCAL_DEMO_ORGANIZATION_ID,
+	LOCAL_DEMO_USER_ID,
+	LOCAL_DEMO_USER_NAME,
+} from "@tedix/auth/local-demo";
+import { type DocumentRoomScope } from "./collab/collab-access";
+import { readSessionAccess } from "./collab/collab-room-auth";
+import {
 	callRpc,
 	RpcCallError,
 	serviceBindingFetch,
@@ -83,6 +90,7 @@ export async function handleCollabUpgrade(
 	url: URL,
 	tenant: ReturnType<typeof resolveOsTenant>,
 	hostTenantId: string | null = null,
+	hostOrganizationId: string | null = null,
 ): Promise<Response> {
 	const localDemo = isLocalDemoOrigin(request, env);
 	if (tenant.kind !== "tenant" && !localDemo) {
@@ -128,6 +136,7 @@ export async function handleCollabUpgrade(
 		headers: apiHeaders,
 		timeoutMs: COLLAB_AUTHORIZATION_TIMEOUT_MS,
 	};
+	let document: DocumentRoomScope | undefined;
 	let workspacePresence: WorkspacePresenceIdentity | null = null;
 	let suggestionAuthorName: string | undefined;
 	let repositoryCandidate: RepositoryCandidateDescriptor | undefined;
@@ -180,6 +189,20 @@ export async function handleCollabUpgrade(
 			)
 				throw new CollabAccessDenied("Repository candidate scope changed");
 			repositoryCandidate = descriptor;
+		} else if (kind === "doc-live") {
+			const organizationId = localDemo
+				? LOCAL_DEMO_ORGANIZATION_ID
+				: hostOrganizationId;
+			const origin = request.headers.get("Origin");
+			if (
+				!organizationId ||
+				(origin && origin !== url.origin) ||
+				!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+					documentId,
+				)
+			)
+				throw new CollabAccessDenied("Malformed live document scope");
+			document = { organizationId, outputId: documentId };
 		} else if (kind === "workspace" && documentId === workspaceId) {
 			workspacePresence = await callRpc<WorkspacePresenceIdentity>(
 				"osCollaborators/presence",
@@ -238,7 +261,8 @@ export async function handleCollabUpgrade(
 		console.warn("Collab upgrade refused: document authorization failed");
 		return refuse(403, "You do not have access to this workspace.");
 	}
-	let collabUserId: string | null = null;
+	let collabUserId: string | null =
+		localDemo && document ? LOCAL_DEMO_USER_ID : null;
 	const authenticatedPresence = localDemo
 		? await localCollabPresence("local")
 		: env.DESCOPE_PROJECT_ID
@@ -249,7 +273,7 @@ export async function handleCollabUpgrade(
 						hostTenantId,
 						undefined,
 						request.headers.get(COLLAB_VERIFIED_SESSION_HEADER) ?? undefined,
-						workspacePresence
+						workspacePresence || document
 							? undefined
 							: async (subject) => {
 									const context = await callRpc<{
@@ -283,7 +307,7 @@ export async function handleCollabUpgrade(
 			: await localCollabPresence(
 					tenant.kind === "tenant" ? tenant.slug : "local",
 				);
-	const presence =
+	let presence =
 		authenticatedPresence && workspacePresence
 			? {
 					...authenticatedPresence,
@@ -305,6 +329,36 @@ export async function handleCollabUpgrade(
 		// recording a credential, document id, or identity payload.
 		console.warn("Collab upgrade refused: presence verification failed");
 		return refuse(403, "Collaboration identity is unavailable.");
+	}
+	if (document) {
+		if (!collabUserId)
+			return refuse(403, "Collaboration identity is unavailable.");
+		try {
+			const { roles, names } = await readSessionAccess(env.API_SERVICE, {
+				workspaceId,
+				document,
+				userIds: [collabUserId],
+				includeNames: true,
+			});
+			if (roles[collabUserId] !== "build")
+				return refuse(403, "Document edit access required.");
+			const name = names[collabUserId];
+			presence = {
+				...presence,
+				displayName:
+					typeof name === "string" &&
+					name.length <= 100 &&
+					name.trim() &&
+					!name.includes("@")
+						? name.trim()
+						: localDemo
+							? LOCAL_DEMO_USER_NAME
+							: presence.displayName,
+				role: "build",
+			};
+		} catch {
+			return refuse(503, "Tedix is busy. Live editing will reconnect.");
+		}
 	}
 	const tenantScope = tenant.kind === "tenant" ? tenant.slug : "local";
 	const roomName = repositoryCandidate
@@ -340,6 +394,9 @@ export async function handleCollabUpgrade(
 				userId: collabUserId,
 				...(suggestionAuthorName ? { suggestionAuthorName } : {}),
 				...(appDraft ? { appDraft } : {}),
+				...(document
+					? { document, suggestionAuthorName: presence.displayName }
+					: {}),
 				role: workspacePresence?.role === "use" ? "use" : "build",
 			}),
 		);

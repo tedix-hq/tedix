@@ -38,6 +38,8 @@ type AppRuntimeBridgeOptions = Pick<
 > & {
 	resourceRows: AppRuntimeHostDeps["resources"] | undefined;
 	grantedSlots: string[];
+	liveChannelKey?: string;
+	fileOnly: boolean;
 	getKnownRevision: (outputId: string) => number | undefined;
 };
 
@@ -52,6 +54,8 @@ export function useAppRuntimeBridge({
 	resourceRows,
 	grantedSlots,
 	getKnownRevision,
+	liveChannelKey,
+	fileOnly,
 }: AppRuntimeBridgeOptions) {
 	const {
 		workspaceId,
@@ -65,10 +69,10 @@ export function useAppRuntimeBridge({
 	const placedIn = useRef<string | null>(null);
 	useEffect(
 		() => () => {
-			if (placedIn.current)
-				outputLiveChannel(workspaceId)?.place(placedIn.current, null);
+			if (placedIn.current && liveChannelKey)
+				outputLiveChannel(liveChannelKey)?.place(placedIn.current, null);
 		},
-		[workspaceId],
+		[liveChannelKey],
 	);
 
 	return useCallback(
@@ -83,7 +87,9 @@ export function useAppRuntimeBridge({
 					replaceOutput: replaceAppRuntimeOutput,
 					patchOutput,
 					liveOutput: async ({ outputId, action, args }) => {
-						const channel = outputLiveChannel(workspaceId);
+						const channel = liveChannelKey
+							? outputLiveChannel(liveChannelKey)
+							: undefined;
 						if (action === "place") {
 							const place = readOutputPlace(args.place);
 							placedIn.current = place && outputId;
@@ -204,16 +210,18 @@ export function useAppRuntimeBridge({
 						}, LIST_REFRESH_AFTER_SAVE_MS);
 					},
 					resources: resourceRows ?? [],
-					refreshResources: async () =>
-						(
-							await queryClient.fetchQuery({
-								...workspaceResourcesQueryOptions(
-									workspaceId,
-									grantedSlots.length ? grantedSlots : undefined,
-								),
-								staleTime: 0,
-							})
-						).items,
+					refreshResources: fileOnly
+						? undefined
+						: async () =>
+								(
+									await queryClient.fetchQuery({
+										...workspaceResourcesQueryOptions(
+											workspaceId,
+											grantedSlots.length ? grantedSlots : undefined,
+										),
+										staleTime: 0,
+									})
+								).items,
 					readOutput: async (outputId) => {
 						const detail = await queryClient.fetchQuery({
 							...outputDetailQueryOptions(outputId),
@@ -278,6 +286,8 @@ export function useAppRuntimeBridge({
 			patchOutput,
 			readOutputChanges,
 			getKnownRevision,
+			liveChannelKey,
+			fileOnly,
 		],
 	);
 }

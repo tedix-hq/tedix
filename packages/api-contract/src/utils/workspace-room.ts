@@ -15,6 +15,22 @@ export function workspaceRoomDocKey(workspaceId: string): string {
 	return `workspace:${workspaceId}`;
 }
 
+/** A document editor's room admits only people with edit access to that file. */
+export function documentRoomDocKey(outputId: string): string {
+	return `doc-live:${outputId}`;
+}
+
+export function documentRoomName(scope: {
+	tenantSlug: string;
+	workspaceId: string;
+	outputId: string;
+}): string {
+	return `${scope.tenantSlug}:${scope.workspaceId}:${documentRoomDocKey(scope.outputId)}`;
+}
+
+export const WORKSPACE_SESSION_ACCESS_PATH =
+	"/__internal/workspace-session-access";
+
 /** Internal route on the room that tells its members a file has a new revision. */
 export const WORKSPACE_ROOM_OUTPUT_REVISION_PATH =
 	"/__internal/output-revision";

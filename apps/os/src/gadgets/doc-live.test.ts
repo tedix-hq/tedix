@@ -37,7 +37,7 @@ class Socket implements CollabSocket {
 		this.frames.push(frame);
 		if (this.listener) queueMicrotask(() => this.listener?.(frame));
 	}
-	close() {}
+	close = vi.fn();
 	serializeAttachment(value: unknown) {
 		this.attachment = value;
 	}
@@ -46,7 +46,10 @@ class Socket implements CollabSocket {
 	}
 }
 
-function setup(roles: Record<string, Record<string, string>> = {}) {
+function setup(
+	roles: Record<string, Record<string, string>> = {},
+	fileScoped = false,
+) {
 	const sockets: Socket[] = [];
 	const values = new Map<string, unknown>();
 	const storage: CollabRoomState["storage"] = {
@@ -58,6 +61,7 @@ function setup(roles: Record<string, Record<string, string>> = {}) {
 			>,
 		put: async (key, value) => void values.set(key, structuredClone(value)),
 		delete: async (key) => void values.delete(key),
+		setAlarm: async () => {},
 	};
 	const state: CollabRoomState = {
 		storage,
@@ -71,18 +75,23 @@ function setup(roles: Record<string, Record<string, string>> = {}) {
 					input instanceof Request ? await input.text() : String(init?.body);
 				const body = JSON.parse(raw) as {
 					userIds: string[];
-					outputId: string;
+					outputId?: string;
+					document?: { organizationId: string; outputId: string };
 				};
-				const userId = body.userIds[0]!;
-				const role = roles[userId]?.[body.outputId] ?? "build";
+				const outputId = body.document?.outputId ?? body.outputId ?? "";
 				return Response.json({
-					roles: role === "none" ? {} : { [userId]: role },
+					roles: Object.fromEntries(
+						body.userIds
+							.map((userId) => [userId, roles[userId]?.[outputId] ?? "build"])
+							.filter(([, role]) => role !== "none"),
+					),
 				});
 			},
 		},
 	};
 	let room = new CollabRoom(state, env as never);
 	return {
+		checkAccess: () => room.alarm(),
 		wake() {
 			room = new CollabRoom(state, env as never);
 		},
@@ -101,7 +110,14 @@ function setup(roles: Record<string, Record<string, string>> = {}) {
 			socket.serializeAttachment({
 				peerId: sockets.length + 1,
 				identity,
-				access: { workspaceId: "workspace-1", userId, role: "build" },
+				access: {
+					workspaceId: "workspace-1",
+					userId,
+					role: "build",
+					...(fileScoped && {
+						document: { organizationId: "org-1", outputId: OUTPUT },
+					}),
+				},
 			});
 			sockets.push(socket);
 			return socket;
@@ -226,8 +242,11 @@ function tab(
 	};
 }
 
-async function openPair(roles?: Parameters<typeof setup>[0]) {
-	const env = setup(roles);
+async function openPair(
+	roles?: Parameters<typeof setup>[0],
+	fileScoped = false,
+) {
+	const env = setup(roles, fileScoped);
 	const ada = tab(env, "ada");
 	const grace = tab(env, "grace");
 	await ada.join();
@@ -353,7 +372,7 @@ describe("two people editing one document live", () => {
 	it.each(["the same tab", "the tab opened again"])(
 		"adds text once when the reply to it was lost and %s joins again",
 		async (which) => {
-			const { env, ada, grace } = await openPair();
+			const { env, ada, grace } = await openPair(undefined, true);
 			ada.dropReply();
 			ada.type(0, " once");
 			await vi.waitFor(() => expect(grace.text[0]).toBe("Intro once"));
@@ -438,6 +457,52 @@ describe("two people editing one document live", () => {
 		expect(late.text[1]).toBe("The quick brown fox one two three four");
 		expect(ada.text).toEqual(late.text);
 	});
+
+	it.each(["none", "use"])(
+		"limits a shared editor to one document and disconnects after access becomes %s",
+		async (role) => {
+			const graceRole = { [OUTPUT]: "build" };
+			const { env, ada, grace } = await openPair({ grace: graceRole }, true);
+			const selection = {
+				path: `place:${OUTPUT}:text`,
+				anchor: 4,
+				head: 4,
+				space: "rich-text",
+			};
+			await env.send(ada.socket, {
+				t: "presence",
+				state: {
+					selection,
+					location: { surface: "chat", artifactLabel: "Private chat" },
+				},
+			});
+			await env.send(grace.socket, { t: "presence", state: {} });
+			expect(grace.socket.frames.at(-1)).toMatchObject({
+				t: "presence",
+				peers: [
+					[1, { user: { displayName: "ada" }, selection }],
+					[2, { user: { displayName: "grace" } }],
+				],
+			});
+			const foreign = tab(env, "grace", { outputId: FOREIGN });
+			await expect(foreign.join()).rejects.toThrow();
+			await env.send(grace.socket, { t: "base", id: 100 });
+			expect(grace.socket.frames.at(-1)).toMatchObject({ t: "error", id: 100 });
+			expect(JSON.stringify(grace.socket.frames)).not.toContain("Private chat");
+			expect(JSON.stringify(grace.socket.frames)).not.toContain(FOREIGN);
+			graceRole[OUTPUT] = role;
+			await env.checkAccess();
+			expect(grace.socket.close).toHaveBeenCalledWith(4003, expect.any(String));
+			expect(ada.socket.frames.at(-1)).toMatchObject({
+				t: "presence",
+				peers: [[1, { user: { displayName: "ada" } }]],
+			});
+			const count = grace.socket.frames.length;
+			ada.type(0, " afterward");
+			await ada.share();
+			expect(grace.socket.frames).toHaveLength(count);
+		},
+	);
 
 	it("refuses a join without file access and lets a read-only follower receive but not write", async () => {
 		const env = setup({

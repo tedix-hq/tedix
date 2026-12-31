@@ -2,6 +2,7 @@ import {
 	WORKSPACE_ROOM_APP_STATE_PATH,
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 	workspaceRoomName,
+	documentRoomName,
 	WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH,
 	type WorkspaceAppStateNotice,
 	type WorkspaceOutputCommentsNotice,
@@ -92,7 +93,7 @@ interface NoticeDeps {
 
 export function notifyOutputRevision(
 	deps: NoticeDeps,
-	output: { organizationId: string; workspaceId: string | null },
+	output: { organizationId: string; workspaceId: string | null; kind?: string },
 	notice: WorkspaceOutputRevisionNotice,
 ): Promise<void> {
 	return notifyWorkspaceRoom(
@@ -100,6 +101,7 @@ export function notifyOutputRevision(
 		output,
 		WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 		notice,
+		output.kind === "document",
 	);
 }
 
@@ -134,6 +136,7 @@ async function notifyWorkspaceRoom(
 		| WorkspaceOutputRevisionNotice
 		| WorkspaceAppStateNotice
 		| WorkspaceOutputCommentsNotice,
+	alsoDocument = false,
 ): Promise<void> {
 	// A file outside a workspace has no room: nobody edits it live.
 	const { rooms } = deps;
@@ -162,14 +165,33 @@ async function notifyWorkspaceRoom(
 	const tenantSlugs =
 		deps.development && slug !== "local" ? [slug, "local"] : [slug];
 	await Promise.all(
-		tenantSlugs.map((tenantSlug) =>
-			postRoomNotice(
+		tenantSlugs.flatMap((tenantSlug) => {
+			const workspace = postRoomNotice(
 				rooms,
 				workspaceRoomName({ tenantSlug, workspaceId }),
 				path,
 				body,
-			),
-		),
+			);
+			if (!alsoDocument || !("revisionId" in notice)) return [workspace];
+			// A save's sequence belongs to the room it was edited in. During a
+			// rollout an old tab may still save from the workspace stream. The
+			// document editor stamps its own saves; other saves are reconciled
+			// by reading the canonical revision.
+			const { liveSeq: _liveSeq, ...saved } = notice;
+			return [
+				workspace,
+				postRoomNotice(
+					rooms,
+					documentRoomName({
+						tenantSlug,
+						workspaceId,
+						outputId: notice.outputId,
+					}),
+					path,
+					JSON.stringify(saved),
+				),
+			];
+		}),
 	);
 }
 

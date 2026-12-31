@@ -209,7 +209,7 @@ export class CollabRoom {
 			readAttachment(ws).repositoryAccess
 		)
 			await revalidateRepositorySockets(room);
-		const { peerId, identity, repositoryAccess } = readAttachment(ws);
+		const { peerId, identity, repositoryAccess, access } = readAttachment(ws);
 		if (!identity) return;
 		noteHeard(ws);
 		if (room.repositoryCandidate.descriptor && !repositoryAccess) {
@@ -239,6 +239,14 @@ export class CollabRoom {
 		}
 		if (frame.t === "presence") {
 			presenceFrame(room, ws, peerId, frame.state, identity);
+			return;
+		}
+		if (access?.document) {
+			send(ws, {
+				t: "error",
+				id: frame.id,
+				message: "Only this document can be opened.",
+			});
 			return;
 		}
 		await documentFrame(room, ws, frame, identity, repositoryAccess);

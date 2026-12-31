@@ -1,5 +1,7 @@
+import { documentRoomDocKey } from "@tedix/api-contract/utils/workspace-room";
+import { useCollabDoc } from "@/lib/use-collab-doc";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
@@ -64,14 +66,7 @@ export function useAppRuntimeHost({
 }) {
 	const resources = useQuery({
 		...workspaceResourcesQueryOptions(workspaceId),
-		...(sharedFile && {
-			enabled: false,
-			initialData: {
-				items: [sharedFile.resource],
-				truncated: false,
-				nextOffset: null,
-			},
-		}),
+		enabled: !sharedFile,
 	});
 	const appDrafts = useAppRuntimeDrafts();
 	const opened = useQuery({
@@ -103,12 +98,12 @@ export function useAppRuntimeHost({
 	// The workspace list is bounded. Older files can have a valid binding
 	// outside that list, so resolve missing bindings by their exact slots.
 	const missingSlots = useMemo(() => {
-		if (!resources.data?.truncated) return [];
+		if (sharedFile || !resources.data?.truncated) return [];
 		const listed = new Set(
 			resources.data.items.map((resource) => resource.slot),
 		);
 		return grantedSlots.filter((slot) => !listed.has(slot));
-	}, [resources.data, grantedSlots]);
+	}, [resources.data, grantedSlots, sharedFile]);
 	const missingSlotResources = useQuery({
 		...workspaceResourcesQueryOptions(
 			workspaceId,
@@ -117,13 +112,19 @@ export function useAppRuntimeHost({
 		enabled: role !== null && role !== "viewer" && missingSlots.length > 0,
 	});
 	const resourceRows = useMemo(() => {
+		if (sharedFile) return [sharedFile.resource];
 		const items = resources.data?.items;
 		const additional = missingSlotResources.data?.items.filter(
 			(resource) =>
 				resource.slot !== null && missingSlots.includes(resource.slot),
 		);
 		return additional?.length ? [...(items ?? []), ...additional] : items;
-	}, [resources.data?.items, missingSlotResources.data?.items, missingSlots]);
+	}, [
+		resources.data?.items,
+		missingSlotResources.data?.items,
+		missingSlots,
+		sharedFile,
+	]);
 	const boundOutputs = useMemo(
 		() =>
 			(resourceRows ?? []).filter(
@@ -175,6 +176,38 @@ export function useAppRuntimeHost({
 		const timer = setInterval(() => recheck.current(), RECHECK_MS);
 		return () => clearInterval(timer);
 	}, [interrupted]);
+	const liveDocument =
+		typeof context.settings.editor === "string" &&
+		/^document-v(?:[3-9]|\d{2,})$/.test(context.settings.editor);
+	const liveSlotIndex = boundOutputs.findIndex(
+		(row) => row.slot === context.settings.slot,
+	);
+	const liveRead = outputReads[liveSlotIndex];
+	const liveOutput = liveRead?.data?.output;
+	const liveContent = liveRead?.data?.currentRevision.content;
+	const outputId =
+		liveDocument &&
+		(liveRead?.isSuccess || passingOutputs.has(liveOutput?.id ?? "")) &&
+		liveOutput?.workspaceId === workspaceId &&
+		liveContent?.kind === "document" &&
+		!liveContent.file &&
+		(role === "build" || role === "owner") &&
+		!draftScopeId
+			? liveOutput.id
+			: undefined;
+	const frameId = useId();
+	const liveChannelKey = liveDocument
+		? frameId
+		: sharedFile
+			? undefined
+			: workspaceId;
+	const documentRoom = useCollabDoc({
+		workspaceId,
+		docKey: outputId ? documentRoomDocKey(outputId) : "",
+		document: outputId ? { outputId, channelKey: frameId } : undefined,
+		canonical: null,
+		enabled: Boolean(outputId),
+	});
 	const onCall = useAppRuntimeBridge({
 		context,
 		callServer,
@@ -187,10 +220,13 @@ export function useAppRuntimeHost({
 		resourceRows,
 		grantedSlots,
 		getKnownRevision,
+		liveChannelKey,
+		fileOnly: Boolean(sharedFile),
 	});
 	return {
 		resources,
-		resourcesUnavailable: resources.isError && !passing.has("resources"),
+		resourcesUnavailable:
+			!sharedFile && resources.isError && !passing.has("resources"),
 		missingSlotResources,
 		resourceRows,
 		appDrafts,
@@ -201,6 +237,8 @@ export function useAppRuntimeHost({
 		outputReads,
 		passingOutputs,
 		outputRevisions,
+		liveChannelKey,
+		fileParticipants: documentRoom.participants,
 		onCall,
 	};
 }

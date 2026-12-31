@@ -1155,6 +1155,61 @@ describe("collaboration socket routing", () => {
 		).toMatchObject({ userId: "member", suggestionAuthorName: "李 Kai" });
 	});
 
+	it.each(["build", "use", null])(
+		"admits a document socket only with edit access (%s)",
+		async (role) => {
+			mockSession("colleague", "T-host-org");
+			const env = collabEnv(() =>
+				Response.json({
+					roles: { colleague: role },
+					names: { colleague: "Jo" },
+				}),
+			);
+			const key = `doc-live:${gadgetId}`;
+			const response = await handleOsRequest(
+				new Request(`${TENANT_ORIGIN}/collab/ws-1/${encodeURIComponent(key)}`, {
+					headers: {
+						Upgrade: "websocket",
+						Authorization: "Bearer session",
+						"X-Tedix-Collab-Access": '{"userId":"owner"}',
+					},
+				}),
+				{ ...env, DESCOPE_PROJECT_ID: "project" },
+				async () => ({
+					provisioned: true,
+					descopeTenantId: "T-host-org",
+					organizationId: "org-1",
+				}),
+			);
+			expect(env.seen.map((request) => new URL(request.url).pathname)).toEqual([
+				"/__internal/workspace-session-access",
+			]);
+			const document = { organizationId: "org-1", outputId: gadgetId };
+			expect(await env.seen[0]!.json()).toEqual({
+				workspaceId: "ws-1",
+				userIds: ["colleague"],
+				includeNames: true,
+				document,
+			});
+			if (role !== "build") {
+				expect(response.status).toBe(403);
+				expect(env.roomNames).toEqual([]);
+				return;
+			}
+			expect(await response.text()).toBe("room-upgrade");
+			expect(env.roomNames).toEqual([`acme:ws-1:${key}`]);
+			const headers = env.roomRequests[0]!.headers;
+			expect(headers.get("Authorization")).toBeNull();
+			expect(JSON.parse(headers.get("X-Tedix-Collab-Access")!)).toEqual({
+				workspaceId: "ws-1",
+				userId: "colleague",
+				role: "build",
+				document,
+				suggestionAuthorName: "Jo",
+			});
+		},
+	);
+
 	it.each([
 		"allowed",
 		"denied",

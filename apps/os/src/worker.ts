@@ -571,7 +571,14 @@ export async function handleOsRequest(
 			withLocalDemoAuthorization(request, env) ??
 			withCollabSession(request, env, hostTenantId);
 		if (!authenticated) return refuse(401, "Authentication required.");
-		return handleCollabUpgrade(authenticated, env, url, tenant, hostTenantId);
+		return handleCollabUpgrade(
+			authenticated,
+			env,
+			url,
+			tenant,
+			hostTenantId,
+			hostOrganizationId,
+		);
 	}
 
 	const chatWorkspaceId = parseWorkspaceChatPath(url.pathname);

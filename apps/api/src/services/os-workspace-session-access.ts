@@ -1,3 +1,8 @@
+import { getOsShareCreatorName } from "@tedix/db/queries/os-share-guests";
+import {
+	sharedFileRole,
+	shareableOutputRevision,
+} from "../lib/os-share-guest-access";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsWorkspaceForCollaboration } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
@@ -20,8 +25,14 @@ const inputSchema = z
 			.optional(),
 		/** A file followed live in the workspace room: it must be in this workspace. */
 		outputId: z.uuid().optional(),
+		document: z
+			.object({ organizationId: z.string().min(1), outputId: z.uuid() })
+			.strict()
+			.optional(),
+		includeNames: z.boolean().optional(),
 	})
-	.strict();
+	.strict()
+	.refine((value) => !value.document || (!value.outputId && !value.appDraft));
 
 /** Only InternalEntrypoint routes here; public HTTP cannot assert a socket identity. */
 export async function workspaceSessionAccess(
@@ -32,6 +43,8 @@ export async function workspaceSessionAccess(
 	const parsed = inputSchema.safeParse(await request.json().catch(() => null));
 	if (!parsed.success) return new Response(null, { status: 400 });
 	const database = coreQueryDb(env);
+	if (parsed.data.document)
+		return documentSessionAccess(database, parsed.data, parsed.data.document);
 	if (parsed.data.appDraft) {
 		const { gadgetId, proposalId, baseRevisionId } = parsed.data.appDraft;
 		const workspace = await getOsWorkspaceForCollaboration(database, {
@@ -91,4 +104,71 @@ export async function workspaceSessionAccess(
 		),
 	);
 	return Response.json({ roles: Object.fromEntries(roles) });
+}
+
+async function documentSessionAccess(
+	database: ReturnType<typeof coreQueryDb>,
+	input: z.infer<typeof inputSchema>,
+	document: { organizationId: string; outputId: string },
+): Promise<Response> {
+	const { organizationId, outputId } = document;
+	const { workspaceId, userIds, includeNames } = input;
+	const workspace = await getOsWorkspaceForCollaboration(database, {
+		workspaceId,
+	});
+	if (
+		workspace?.status !== "active" ||
+		workspace.organizationId !== organizationId
+	)
+		return Response.json({ roles: {} });
+	const output = await getOsOutput(database, {
+		organizationId,
+		workspaceId,
+		outputId,
+	});
+	if (output?.kind !== "document" || output.status !== "active")
+		return Response.json({ roles: {} });
+	const shared = () =>
+		shareableOutputRevision(
+			database,
+			{ organizationId, workspaceId },
+			outputId,
+			"metadata",
+		);
+	let shareable: ReturnType<typeof shared> | undefined;
+	const editors = await Promise.all(
+		[...new Set(userIds)].map(async (userId) => {
+			const workspaceRole = await readWorkspaceSessionRole(
+				database,
+				workspaceId,
+				userId,
+			);
+			if (workspaceRole !== "build") {
+				const role = await sharedFileRole(database, {
+					organizationId,
+					outputId,
+					userId,
+				});
+				if (role !== "edit" || !(await (shareable ??= shared()))) return null;
+			}
+			const name = includeNames
+				? await getOsShareCreatorName(
+						database,
+						{ organizationId, createdByKind: "user", createdById: userId },
+						{ personOnly: true },
+					)
+				: null;
+			return { userId, name };
+		}),
+	);
+	const admitted = editors.filter((editor) => editor !== null);
+	return Response.json({
+		roles: Object.fromEntries(admitted.map(({ userId }) => [userId, "build"])),
+		...(includeNames &&
+			admitted.length > 0 && {
+				names: Object.fromEntries(
+					admitted.map(({ userId, name }) => [userId, name]),
+				),
+			}),
+	});
 }

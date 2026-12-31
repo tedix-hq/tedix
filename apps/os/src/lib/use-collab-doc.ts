@@ -35,6 +35,8 @@ import { CollabSession } from "./collab-session";
  */
 export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 	const { docKey, enabled, canonical, location, paused = false } = input;
+	const documentOutputId = input.document?.outputId;
+	const documentChannelKey = input.document?.channelKey;
 	const scope = input.workItemId !== undefined ? "work" : "workspace";
 	const scopeId = input.workItemId ?? input.workspaceId;
 	const [session, setSession] = useState<CollabSession | null>(null);
@@ -89,25 +91,22 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			!enabled ||
 			scopeId === "" ||
 			docKey === "" ||
-			!hasCanonical ||
+			(!hasCanonical && !documentOutputId) ||
 			tooLarge
 		) {
 			return;
 		}
 		let active = true;
-		// Only the workspace's own room carries live editing: the server tells
-		// that one about saves, and everyone in the workspace is in it. A room of
-		// one app beside it must not take its place. It also says where everyone
-		// is in the files. That goes to the open editors: people move all the
-		// time, and the page around them shows none of it.
 		const wholeWorkspace =
 			scope === "workspace" && docKey === workspaceRoomDocKey(scopeId);
+		const liveKey =
+			documentChannelKey ?? (wholeWorkspace ? scopeId : undefined);
 		let people: PersonPlace[] = [];
 		let placedIn: string | null = null;
 		const showPlaces = (next: PersonPlace[]) => {
 			if (JSON.stringify(next) === JSON.stringify(people)) return;
 			people = next;
-			publishOutputLive(scopeId, { t: "live.people", people });
+			if (liveKey) publishOutputLive(liveKey, { t: "live.people", people });
 		};
 		const guard =
 			<T>(apply: (value: T) => void) =>
@@ -121,16 +120,16 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			{
 				onStatus: guard((value: CollabDocStatus) => {
 					setStatus(value);
-					if (wholeWorkspace)
-						publishOutputLive(scopeId, {
+					if (liveKey)
+						publishOutputLive(liveKey, {
 							t: "live.connection",
 							connected: value === "connected",
 						});
 				}),
 				onFull: guard(setFull),
 				onParticipants: guard((value: CollabParticipant[]) => {
-					if (!wholeWorkspace) return setParticipants(value);
-					showPlaces(placesOf(value));
+					if (liveKey) showPlaces(placesOf(value));
+					if (!liveKey) return setParticipants(value);
 					const present = value.map((person) => ({
 						...person,
 						selection: null,
@@ -151,11 +150,13 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 									...notice,
 								}),
 							),
-							onLive: guard((notice: OutputLiveNotice) =>
-								publishOutputLive(scopeId, notice),
-							),
 						}
 					: {}),
+				onLive: liveKey
+					? guard((notice: OutputLiveNotice) =>
+							publishOutputLive(liveKey, notice),
+						)
+					: undefined,
 				onBlocked: guard(setBlocked),
 				onDirty: guard(setUnsynced),
 				onUnacknowledged: guard(setUnacknowledged),
@@ -167,10 +168,11 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 				},
 			},
 			canonicalBox.paused,
+			Boolean(documentOutputId),
 		);
 		setSession(next);
-		const unregisterLive = wholeWorkspace
-			? registerOutputLiveChannel(scopeId, {
+		const unregisterLive = liveKey
+			? registerOutputLiveChannel(liveKey, {
 					get connected() {
 						return next.connected;
 					},
@@ -178,6 +180,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 						return people;
 					},
 					place(outputId, place) {
+						if (documentOutputId && outputId !== documentOutputId) return;
 						// A file left behind cannot take back the place in the next one.
 						if (!place && placedIn !== outputId) return;
 						placedIn = place && outputId;
@@ -209,7 +212,17 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			setRecoveryRequired(false);
 			setRecoverableFiles(null);
 		};
-	}, [scopeId, scope, docKey, enabled, hasCanonical, tooLarge, canonicalBox]);
+	}, [
+		scopeId,
+		scope,
+		docKey,
+		enabled,
+		hasCanonical,
+		tooLarge,
+		canonicalBox,
+		documentOutputId,
+		documentChannelKey,
+	]);
 
 	useEffect(() => {
 		session?.setPaused(paused);

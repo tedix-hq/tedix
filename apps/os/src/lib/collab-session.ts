@@ -149,6 +149,7 @@ export class CollabSession implements OtEditSession {
 		private readonly path: string,
 		private readonly handlers: SessionHandlers,
 		private paused = false,
+		private readonly liveDocument = false,
 	) {
 		this.#presence = new CollabSessionPresence(this.#transport, (peers) =>
 			handlers.onParticipants(peers),
@@ -504,6 +505,7 @@ export class CollabSession implements OtEditSession {
 		socket.addEventListener("open", () => {
 			if (this.#socket !== socket) return;
 			this.#presence.send();
+			if (this.liveDocument) return;
 			// A fresh client per socket: see the module header. The session object
 			// the editor holds is unaffected; it receives the difference as one
 			// ordinary remote change once the base lands.
@@ -521,13 +523,7 @@ export class CollabSession implements OtEditSession {
 					};
 				},
 				onRemoteChange: (events) => {
-					this.#ready = true;
-					// Not sooner: a full room opens the socket only to close it.
-					this.#reconnectMs = RECONNECT_BASE_MS;
-					this.handlers.onFull(false);
-					if (this.#readinessTimer !== null) clearTimeout(this.#readinessTimer);
-					this.#readinessTimer = null;
-					this.handlers.onStatus("connected");
+					this.#markReady();
 					const republished = this.#publish(
 						events.length > 0
 							? events.map(({ path, change }) => [path, change])
@@ -588,6 +584,15 @@ export class CollabSession implements OtEditSession {
 		socket.addEventListener("error", drop);
 	}
 
+	#markReady(): void {
+		this.#ready = true;
+		this.#reconnectMs = RECONNECT_BASE_MS;
+		this.handlers.onFull(false);
+		if (this.#readinessTimer !== null) clearTimeout(this.#readinessTimer);
+		this.#readinessTimer = null;
+		this.handlers.onStatus("connected");
+	}
+
 	#heard(): void {
 		if (this.#answerTimer !== null) clearTimeout(this.#answerTimer);
 		this.#answerTimer = null;
@@ -642,6 +647,7 @@ export class CollabSession implements OtEditSession {
 		switch (frame.t) {
 			case "hello":
 				this.#presence.setPeerId(frame.peerId);
+				if (this.liveDocument) this.#markReady();
 				return;
 			case "presence":
 				this.#presence.setPeers(frame.peers);

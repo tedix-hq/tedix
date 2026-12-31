@@ -43,6 +43,11 @@ export interface CollabRoomState {
  * it can no longer authenticate, and it is what `sanitizeCollabPresenceState`
  * overwrites `user` with on every presence frame.
  */
+export interface DocumentRoomScope {
+	organizationId: string;
+	outputId: string;
+}
+
 export interface SocketAttachment {
 	peerId: number;
 	identity: CollabVerifiedIdentity | null;
@@ -55,6 +60,7 @@ export interface SocketAttachment {
 		userId: string;
 		role?: "use" | "build";
 		suggestionAuthorName?: string;
+		document?: DocumentRoomScope;
 		appDraft?: { gadgetId: string; proposalId: string; baseRevisionId: string };
 	};
 	/** Files this socket follows live; see `CollabRoomContext.live`. */
@@ -69,6 +75,15 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 	if (
 		scope.appDraft !== undefined &&
 		(typeof scope.appDraft !== "object" || scope.appDraft === null)
+	)
+		return undefined;
+	const document = scope.document as Partial<DocumentRoomScope> | undefined;
+	if (
+		scope.document !== undefined &&
+		(!document ||
+			typeof document.organizationId !== "string" ||
+			typeof document.outputId !== "string" ||
+			scope.appDraft !== undefined)
 	)
 		return undefined;
 	const appDraft = scope.appDraft as Record<string, unknown> | undefined;
@@ -91,6 +106,12 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 				workspaceId: scope.workspaceId,
 				userId: scope.userId,
 				role: scope.role === "use" ? "use" : "build",
+				...(document && {
+					document: {
+						organizationId: document.organizationId!,
+						outputId: document.outputId!,
+					},
+				}),
 				...(name && !name.includes("@") ? { suggestionAuthorName: name } : {}),
 				...(appDraft
 					? {

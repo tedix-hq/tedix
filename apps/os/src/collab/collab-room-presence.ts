@@ -46,6 +46,18 @@ export function presenceFrame(
 	identity: CollabVerifiedIdentity,
 ): void {
 	const next = sanitizeCollabPresenceState(state, identity);
+	const document = readAttachment(ws).access?.document;
+	if (document) {
+		delete next.location;
+		const selection = next.selection as
+			| { path: string; space?: string }
+			| undefined;
+		if (
+			selection?.path !== `place:${document.outputId}:text` ||
+			selection.space !== "rich-text"
+		)
+			delete next.selection;
+	}
 	const known = room.presence.get(peerId);
 	room.presence.set(peerId, next);
 	// Most reports only say "still here". The tab needs its answer, but telling
@@ -117,7 +129,14 @@ export function broadcast(
 	const payload = encodeFrame(frame);
 	for (const ws of room.state.getWebSockets()) {
 		if (ws === exclude) continue;
-		if (!readAttachment(ws).identity) continue;
+		const { access, identity } = readAttachment(ws);
+		if (!identity) continue;
+		if (
+			access?.document &&
+			frame.t !== "presence" &&
+			(!("outputId" in frame) || frame.outputId !== access.document.outputId)
+		)
+			continue;
 		try {
 			ws.send(payload);
 		} catch {

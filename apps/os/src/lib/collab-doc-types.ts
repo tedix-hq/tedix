@@ -38,6 +38,8 @@ export type UseCollabDocInput = (
 	| { workItemId: string; workspaceId?: never }
 ) & {
 	docKey: string;
+	/** Rich-text file room, with its own channel for this mounted editor. */
+	document?: { outputId: string; channelKey: string };
 	enabled: boolean;
 	/**
 	 * The canonical revision the surface has loaded, and its text.
