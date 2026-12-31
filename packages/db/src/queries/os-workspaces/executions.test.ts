@@ -434,6 +434,27 @@ it("archives detached output only while the workspace remains detached", async (
 	});
 });
 
+it("finds an app's changes behind newer page loads, and keeps old receipts whose method it cannot see", async () => {
+	const { db } = await fixture();
+	const call = (id: string, method: string, minute: number, old = false) =>
+		create(db, id, {
+			status: "completed",
+			grantedCapabilities: '["app.call"]',
+			input: old ? null : JSON.stringify({ method, args: [] }),
+			...(old ? { bodyR2Key: `key-${id}`, bodyBytes: 1 } : {}),
+			createdAt: `2026-08-13T16:${String(minute).padStart(2, "0")}:00.000Z`,
+		});
+	await call("old", "add", 0, true);
+	await call("added", "add", 1);
+	await call("similar", "addAll", 2);
+	for (let i = 0; i < 5; i++) await call(`load-${i}`, "list", 10 + i);
+	await create(db, "skill-run", { input: '{"method":"add","args":[]}' });
+	expect(await listIds(db, { methods: ["add"], limit: 3 })).toEqual([
+		"added",
+		"old",
+	]);
+});
+
 it("offloads unchanged old terminal bodies and preserves trace order", async () => {
 	const { db, exec } = await fixture();
 	const old = { status: "completed", completedAt: "2026-08-14" } as const;

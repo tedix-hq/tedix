@@ -1,3 +1,8 @@
+import {
+	AppChangeOperationsSchema,
+	checkChangeOperations,
+	withChangeOperations,
+} from "./app-change-operations";
 import { CallNotApplied, parseInput } from "./call-failure";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type {
@@ -33,6 +38,7 @@ export async function editAppFiles(
 				)
 				.max(24),
 			restoreRevisionId: z.string().min(1).optional(),
+			operations: AppChangeOperationsSchema.optional(),
 			actorId: z.string().min(1),
 		})
 		.strict()
@@ -47,7 +53,8 @@ export async function editAppFiles(
 		throw new CallNotApplied(
 			"App revision conflict; read the current source before editing again",
 		);
-	// Going back keeps today's settings and access; only the files return.
+	// Going back keeps today's settings and access; the files return, with the
+	// operations that name their functions.
 	const earlier = parsed.restoreRevisionId
 		? await getAppCode(host, {
 				appId: parsed.appId,
@@ -60,6 +67,7 @@ export async function editAppFiles(
 		!current.proposalId
 	)
 		throw new CallNotApplied("That is already the app's current version");
+	const { operations } = parsed;
 	const proposal = await proposeOsAppFileEdits(
 		host.deps.core,
 		{
@@ -74,14 +82,19 @@ export async function editAppFiles(
 			content: { manifest: current.manifest, files: current.files },
 			edits: parsed.edits,
 			replaceFiles: earlier?.files,
+			operations: operations
+				? (declared) => withChangeOperations(declared, operations)
+				: earlier && (() => earlier.manifest.operations ?? []),
 			createdByKind: host.deps.actorKind,
 			createdById: parsed.actorId,
 		},
-		(content) =>
-			host.deps.validateAppSource(
+		async (content) => {
+			if (operations) checkChangeOperations(content.files, operations);
+			await host.deps.validateAppSource(
 				content.files,
 				content.manifest.config?.compatibilityDate,
-			),
+			);
+		},
 	);
 	const files = OsAppDraftContentSchema.parse(
 		JSON.parse(proposal.content),

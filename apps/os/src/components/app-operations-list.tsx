@@ -5,12 +5,13 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { AppOperationRunPanel } from "@/components/app-operation-run-panel";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { actionLabel } from "@/components/canvas-gadget-execution-result";
 import { appOperationsQueryOptions } from "@/lib/query-options/workspace-apps";
 
 const EFFECT_LABEL = {
-	read: "Reads",
-	write: "Writes",
-	destructive: "Destroys",
+	read: "Only reads",
+	write: "Saves or changes",
+	destructive: "Deletes",
 } as const;
 
 const EFFECT_VARIANT = {
@@ -28,12 +29,8 @@ function inputFields(input: Record<string, unknown>) {
 	const required = new Set(
 		Array.isArray(input.required) ? (input.required as string[]) : [],
 	);
-	return properties.map(([name, schema]) => {
-		const type =
-			schema && typeof schema === "object" && "type" in schema
-				? String((schema as { type: unknown }).type)
-				: "any";
-		return { name, type, required: required.has(name) };
+	return properties.map(([name]) => {
+		return { name, required: required.has(name) };
 	});
 }
 
@@ -75,7 +72,7 @@ export function AppOperationsList({
 						<Surface className="flex flex-col gap-2 p-4">
 							<div className="flex flex-wrap items-center gap-2">
 								<Text as="span" role="label">
-									{operation.name}
+									{actionLabel(operation.name)}
 								</Text>
 								<Badge variant={EFFECT_VARIANT[operation.effect]}>
 									{EFFECT_LABEL[operation.effect]}
@@ -91,11 +88,11 @@ export function AppOperationsList({
 							</Text>
 							<Text as="p" role="body" tone="secondary">
 								{fields.length === 0
-									? "No input"
-									: `Input: ${fields
+									? "Needs no details"
+									: `Asks for: ${fields
 											.map(
 												(field) =>
-													`${field.name} (${field.type}${field.required ? ", required" : ""})`,
+													`${actionLabel(field.name)}${field.required ? "" : " (optional)"}`,
 											)
 											.join(", ")}`}
 							</Text>

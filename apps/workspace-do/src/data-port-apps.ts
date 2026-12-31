@@ -1,3 +1,8 @@
+import {
+	AppChangeOperationsSchema,
+	checkChangeOperations,
+	savesData,
+} from "./app-change-operations";
 import { callFailureText, CallNotApplied, parseInput } from "./call-failure";
 import {
 	createOsGadget,
@@ -63,6 +68,7 @@ const CreateAppInputSchema = z
 		description: z.string().max(2000).optional(),
 		files: AppRuntimeFilesSchema,
 		reads: AppRuntimeReadsSchema.optional(),
+		operations: AppChangeOperationsSchema.optional(),
 	})
 	.strict();
 
@@ -88,6 +94,11 @@ async function checkedNewApp(host: AppHost, input: CreateAppInput) {
 	} catch (error) {
 		readableInputError(error);
 	}
+	checkChangeOperations(parsed.files, parsed.operations ?? []);
+	if (!parsed.operations?.length && savesData(parsed.files))
+		throw new CallNotApplied(
+			"server.js saves data, so list each function people use to save, change or delete something in operations",
+		);
 	// A name is taken by an archived app too.
 	if (
 		await isOsGadgetNameTaken(host.deps.core, {
@@ -256,6 +267,7 @@ export async function createApp(
 				? { version: 1, settings: { reads: reads.slots } }
 				: { version: 1 },
 			...(reads.grants.length ? { resourceGrants: reads.grants } : {}),
+			...(parsed.operations?.length ? { operations: parsed.operations } : {}),
 		}),
 		createdByKind: host.deps.actorKind,
 		createdById: actorId,

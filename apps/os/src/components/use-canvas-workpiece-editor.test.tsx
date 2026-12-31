@@ -62,7 +62,7 @@ it("tells the person why a file opened read-only and retries the attach", async 
 		mediaFiles: new Map(),
 		outputEditors: new Map(),
 		outputEditorsReady: true,
-		selectedIsRuntimeApp: false,
+		selectedHasOperations: false,
 		selectedDraftCount: 0,
 		selectedAppDataVisible: false,
 		selectedMediaKind: undefined,

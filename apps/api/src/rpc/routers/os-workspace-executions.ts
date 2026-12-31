@@ -47,6 +47,7 @@ export const executionsList = readOs.executions.list.handler(
 				status: input.status,
 				callId: input.callId,
 				includeTraces: input.includeTraces,
+				methods: input.methods,
 				limit: input.limit + 1,
 				offset: input.offset,
 			},
@@ -65,8 +66,18 @@ export const executionsList = readOs.executions.list.handler(
 					),
 				),
 		);
+		const items = settledPage.map((row) => mapGadgetExecution(context, row));
+		const { methods } = input;
 		return {
-			items: settledPage.map((row) => mapGadgetExecution(context, row)),
+			items: methods
+				? items.filter(({ input: call }) => {
+						const method =
+							call && typeof call === "object" && !Array.isArray(call)
+								? call.method
+								: undefined;
+						return typeof method === "string" && methods.includes(method);
+					})
+				: items,
 			truncated,
 			nextOffset: truncated ? (input.offset ?? 0) + input.limit : null,
 		};

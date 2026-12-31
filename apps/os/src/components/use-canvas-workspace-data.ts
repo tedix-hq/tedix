@@ -393,11 +393,15 @@ export function useCanvasWorkspaceData({
 		...canvasGadgetDetailQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
 		enabled: workspaceId !== null && selectedDoc?.type === "gadget",
 	});
-	const { selectedIsRuntimeApp, selectedSavesAppState, selectedIsTasksApp } =
-		deriveSelectedAppCapabilities(
-			selectedDoc,
-			selectedGadgetDetail.data?.currentRevision?.manifest,
-		);
+	const {
+		selectedIsRuntimeApp,
+		selectedHasOperations,
+		selectedSavesAppState,
+		selectedIsTasksApp,
+	} = deriveSelectedAppCapabilities(
+		selectedDoc,
+		selectedGadgetDetail.data?.currentRevision?.manifest,
+	);
 	// A runtime app's open drafts add a Drafts view to the switcher.
 	const selectedAppDrafts = useAppDrafts(
 		workspaceId ?? "",
@@ -457,6 +461,7 @@ export function useCanvasWorkspaceData({
 		documentCount,
 		selectedGadgetDetail,
 		selectedIsRuntimeApp,
+		selectedHasOperations,
 		selectedDraftCount,
 		selectedSavesAppState,
 		selectedIsTasksApp,

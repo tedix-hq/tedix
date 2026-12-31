@@ -459,6 +459,9 @@ export function CanvasDocPanel({
 								gadgetDetail.data?.currentRevision?.manifest.exports ?? []
 							}
 							exportRevision={gadgetDetail.data?.currentRevision?.revision}
+							operations={
+								gadgetDetail.data?.currentRevision?.manifest.operations
+							}
 							onSelectedExecutionChange={setPreviewExecution}
 						/>
 					) : (

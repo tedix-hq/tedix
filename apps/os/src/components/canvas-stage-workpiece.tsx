@@ -129,8 +129,8 @@ export function CanvasStageWorkpiece({
 					<SectionHeading>
 						<SectionTitle>Operations</SectionTitle>
 						<SectionDescription className="max-w-3xl">
-							The actions this app declares. Effects are the author's own
-							labels, not a guarantee.
+							What people and agents can do in this app. The app's author wrote
+							these descriptions; Tedix does not check them.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>

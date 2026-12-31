@@ -51,7 +51,7 @@ it("reloads the app's operations when Retry is clicked after a load error", asyn
 		});
 		await act(async () => retry.click());
 		await vi.waitFor(() => {
-			expect(container.textContent).toContain("lookup");
+			expect(container.textContent).toContain("Lookup");
 		});
 		expect(listOperations.mock.lastCall?.[0]).toEqual({
 			workspaceId: "workspace",

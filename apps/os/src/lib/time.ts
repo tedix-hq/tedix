@@ -260,8 +260,8 @@ export function formatDurationBetween(
 	completedAt?: string | null,
 ): string | null {
 	if (!startedAt || !completedAt) return null;
-	const start = Date.parse(startedAt);
-	const end = Date.parse(completedAt);
+	const start = Date.parse(normalizeD1Timestamp(startedAt));
+	const end = Date.parse(normalizeD1Timestamp(completedAt));
 	if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
 	return formatDurationMs(end - start);
 }

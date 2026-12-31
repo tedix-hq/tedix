@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	OsGadgetExecution,
 	OsGadgetExportDescriptor,
+	OsGadgetManifest,
 } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	useContext,
@@ -13,6 +14,9 @@ import {
 } from "react";
 import { RunDetails } from "@/components/canvas-gadget-execution-details";
 import {
+	appChangeLabel,
+	appChangeLabels,
+	type AppChangeLabels,
 	runStarter,
 	runSummary,
 	TERMINAL_EXECUTION_STATUSES,
@@ -110,12 +114,14 @@ function RunRow({
 	open,
 	onToggle,
 	directory,
+	changes,
 	children,
 }: {
 	execution: OsGadgetExecution;
 	open: boolean;
 	onToggle: () => void;
 	directory: ActorDirectory;
+	changes: AppChangeLabels;
 	children: ReactNode;
 }) {
 	const status = RUN_STATUS[execution.status];
@@ -152,7 +158,7 @@ function RunRow({
 						{status.label}
 					</Badge>
 					<Text as="span" role="label" className="min-w-0 truncate">
-						{runStarter(execution, directory)}
+						{runStarter(execution, directory, changes)}
 					</Text>
 				</span>
 				<Text
@@ -174,7 +180,7 @@ function RunRow({
 					tone="secondary"
 					className="min-w-0 truncate pl-9"
 				>
-					{runSummary(execution)}
+					{runSummary(execution, changes)}
 				</Text>
 				<Text
 					as="span"
@@ -190,17 +196,78 @@ function RunRow({
 	);
 }
 
+function ShowMore({
+	limit,
+	loading,
+	onLimit,
+}: {
+	limit: number;
+	loading: boolean;
+	onLimit: (limit: number) => void;
+}) {
+	return limit < GADGET_EXECUTION_MAX_LIMIT ? (
+		<div className="p-3">
+			<Button
+				size="xs"
+				variant="outline"
+				loading={loading}
+				onClick={() => onLimit(Math.min(limit * 2, GADGET_EXECUTION_MAX_LIMIT))}
+			>
+				Show more
+			</Button>
+		</div>
+	) : (
+		<Text as="p" tone="secondary" className="m-0 p-3">
+			Showing the latest {GADGET_EXECUTION_MAX_LIMIT} receipts; older runs are
+			not listed here.
+		</Text>
+	);
+}
+
+function RunsHeading({ children }: { children: string }) {
+	return (
+		<Text
+			as="h3"
+			role="label"
+			weight="medium"
+			className="m-0 border-kumo-hairline border-b px-3 pt-4 pb-2"
+		>
+			{children}
+		</Text>
+	);
+}
+
+/** Keeps a list current while one of its runs has not finished. */
+function pollWhileRunning(
+	items: OsGadgetExecution[] | undefined,
+	streamOpen: boolean,
+) {
+	return items?.some(
+		(execution) =>
+			!isTrace(execution) && !TERMINAL_EXECUTION_STATUSES.has(execution.status),
+	)
+		? workspacePollMs(streamOpen, 2_500)
+		: false;
+}
+
+/**
+ * An app's runs. When the app declares what people can save, change or delete,
+ * those come first in their own list, and page loads and the rest follow.
+ */
 export function CanvasGadgetExecutions({
 	workspaceId,
 	gadgetId,
 	exportDescriptors = [],
 	exportRevision,
+	operations,
 	onSelectedExecutionChange,
 }: {
 	workspaceId: string;
 	gadgetId: string;
 	exportDescriptors?: OsGadgetExportDescriptor[];
 	exportRevision?: number;
+	/** The steps the app declares; its changes are listed first. */
+	operations?: OsGadgetManifest["operations"];
 	onSelectedExecutionChange?: (execution: OsGadgetExecution | null) => void;
 }) {
 	useOsFormattingPreferences();
@@ -210,6 +277,9 @@ export function CanvasGadgetExecutions({
 	const [formOpen, setFormOpen] = useState(false);
 	const [filter, setFilter] = useState<RunFilter>("all");
 	const [limit, setLimit] = useState(GADGET_EXECUTION_LIMIT);
+	const [changesLimit, setChangesLimit] = useState(GADGET_EXECUTION_LIMIT);
+	const changes = useMemo(() => appChangeLabels(operations), [operations]);
+	const listsChanges = changes.size > 0;
 	const status = serverStatus(filter);
 
 	const streamOpen = useWorkspaceEventStreamOpen();
@@ -221,14 +291,24 @@ export function CanvasGadgetExecutions({
 		// Keep the rows on screen while a bigger page or another filter loads.
 		placeholderData: keepPreviousData,
 		refetchInterval: (query) =>
-			query.state.data?.items.some(
-				(execution) =>
-					!isTrace(execution) &&
-					!TERMINAL_EXECUTION_STATUSES.has(execution.status),
-			)
-				? workspacePollMs(streamOpen, 2_500)
-				: false,
+			pollWhileRunning(query.state.data?.items, streamOpen),
 	});
+	// Asked for on their own: open screens load the page again after every
+	// change, so the newest runs alone can hold no change at all.
+	const changeRuns = useQuery({
+		...gadgetExecutionsQueryOptions(workspaceId, gadgetId, changesLimit, {
+			includeTraces: false,
+			methods: [...changes.keys()],
+			...(status ? { status } : {}),
+		}),
+		enabled: listsChanges,
+		placeholderData: keepPreviousData,
+		refetchInterval: (query) =>
+			pollWhileRunning(query.state.data?.items, streamOpen),
+	});
+	const changed = (changeRuns.data?.items ?? []).filter((execution) =>
+		matchesRunFilter(execution, filter),
+	);
 	const runs = useMemo(() => {
 		const listed = (executions.data?.items ?? []).filter(
 			(execution) => !isTrace(execution) && matchesRunFilter(execution, filter),
@@ -241,18 +321,53 @@ export function CanvasGadgetExecutions({
 			: listed;
 	}, [executions.data, started, filter]);
 
+	const otherRuns = listsChanges
+		? runs.filter((execution) => !appChangeLabel(execution, changes))
+		: runs;
+
 	// The app preview follows the open run, else the newest one.
 	const selectedExecution =
-		runs.find((execution) => execution.id === openId) ?? runs[0] ?? null;
+		[...runs, ...changed].find((execution) => execution.id === openId) ??
+		runs[0] ??
+		null;
 	useEffect(() => {
 		onSelectedExecutionChange?.(selectedExecution);
 	}, [onSelectedExecutionChange, selectedExecution]);
+
+	const rows = (label: string, items: OsGadgetExecution[]) => (
+		<ul aria-label={label} className="m-0 min-w-0 list-none p-0">
+			{items.map((execution) => (
+				<RunRow
+					key={execution.id}
+					execution={execution}
+					directory={directory}
+					changes={changes}
+					open={openId === execution.id}
+					onToggle={() =>
+						setOpenId(openId === execution.id ? null : execution.id)
+					}
+				>
+					<RunDetails
+						execution={execution}
+						directory={directory}
+						changes={changes}
+						exportDescriptors={
+							exportRevision === undefined ||
+							execution.revision === exportRevision
+								? exportDescriptors
+								: []
+						}
+					/>
+				</RunRow>
+			))}
+		</ul>
+	);
 
 	return (
 		<section className="canvas-history" data-gadget-executions>
 			<div className="canvas-history-header">
 				<Text as="h2" role="label" tone="secondary" className="m-0">
-					{runs.length > 0
+					{runs.length > 0 && !listsChanges
 						? `${runs.length} ${filter === "all" ? "recent " : ""}${runs.length === 1 ? "run" : "runs"}`
 						: "Runs"}
 				</Text>
@@ -266,6 +381,7 @@ export function CanvasGadgetExecutions({
 						if (!value) return;
 						setFilter(value);
 						setLimit(GADGET_EXECUTION_LIMIT);
+						setChangesLimit(GADGET_EXECUTION_LIMIT);
 					}}
 				/>
 				{!formOpen && (
@@ -287,6 +403,48 @@ export function CanvasGadgetExecutions({
 						}}
 					/>
 				)}
+				{listsChanges && (
+					<>
+						<RunsHeading>Changes</RunsHeading>
+						{changeRuns.isPending && (
+							<div className="p-4">
+								<ListSkeleton rows={2} />
+							</div>
+						)}
+						{changeRuns.isError && (
+							<div className="p-4">
+								<LoadError
+									title="Changes are unavailable"
+									error={changeRuns.error}
+									onRetry={() => {
+										void changeRuns.refetch();
+									}}
+									retrying={changeRuns.isFetching}
+								/>
+							</div>
+						)}
+						{changeRuns.data && changed.length === 0 && (
+							<Text as="p" tone="secondary" className="m-0 p-3">
+								{changeRuns.data.truncated
+									? "None of the latest runs changed anything. Show more to look further back."
+									: filter === "all"
+										? "Nothing has been changed in this app yet."
+										: "No changes have this status."}
+							</Text>
+						)}
+						{changed.length > 0 && rows("Changes", changed)}
+						{changeRuns.data?.truncated && (
+							<ShowMore
+								limit={changesLimit}
+								loading={changeRuns.isFetching}
+								onLimit={setChangesLimit}
+							/>
+						)}
+						{otherRuns.length > 0 && (
+							<RunsHeading>Page loads and other runs</RunsHeading>
+						)}
+					</>
+				)}
 				{executions.isPending && (
 					<div className="p-4">
 						<ListSkeleton rows={3} />
@@ -304,7 +462,7 @@ export function CanvasGadgetExecutions({
 						/>
 					</div>
 				)}
-				{executions.data && runs.length === 0 && (
+				{executions.data && runs.length === 0 && !listsChanges && (
 					<div className="p-4">
 						{filter === "all" ? (
 							<Empty
@@ -325,54 +483,14 @@ export function CanvasGadgetExecutions({
 						)}
 					</div>
 				)}
-				{runs.length > 0 && (
-					<ul aria-label="Runs" className="m-0 min-w-0 list-none p-0">
-						{runs.map((execution) => (
-							<RunRow
-								key={execution.id}
-								execution={execution}
-								directory={directory}
-								open={openId === execution.id}
-								onToggle={() =>
-									setOpenId(openId === execution.id ? null : execution.id)
-								}
-							>
-								<RunDetails
-									execution={execution}
-									directory={directory}
-									exportDescriptors={
-										exportRevision === undefined ||
-										execution.revision === exportRevision
-											? exportDescriptors
-											: []
-									}
-								/>
-							</RunRow>
-						))}
-					</ul>
+				{otherRuns.length > 0 && rows("Runs", otherRuns)}
+				{executions.data?.truncated && (
+					<ShowMore
+						limit={limit}
+						loading={executions.isFetching}
+						onLimit={setLimit}
+					/>
 				)}
-				{executions.data?.truncated &&
-					(limit < GADGET_EXECUTION_MAX_LIMIT ? (
-						<div className="p-3">
-							<Button
-								size="xs"
-								variant="outline"
-								loading={executions.isFetching}
-								onClick={() =>
-									setLimit((current) =>
-										Math.min(current * 2, GADGET_EXECUTION_MAX_LIMIT),
-									)
-								}
-							>
-								Show more
-							</Button>
-						</div>
-					) : (
-						<Text as="p" tone="secondary" className="m-0 p-3">
-							Showing the latest {GADGET_EXECUTION_MAX_LIMIT} receipts; older
-							runs are not listed here.
-						</Text>
-					))}
 			</div>
 		</section>
 	);

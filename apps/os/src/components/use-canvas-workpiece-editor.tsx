@@ -51,7 +51,7 @@ export function useCanvasWorkpieceEditor({
 	mediaFiles,
 	outputEditors,
 	outputEditorsReady,
-	selectedIsRuntimeApp,
+	selectedHasOperations,
 	selectedIsTasksApp,
 	selectedDraftCount,
 	selectedAppDataVisible,
@@ -81,7 +81,7 @@ export function useCanvasWorkpieceEditor({
 	mediaFiles: Map<string, "audio" | "video" | "image" | "pdf">;
 	outputEditors: Map<string, string>;
 	outputEditorsReady: boolean;
-	selectedIsRuntimeApp: boolean;
+	selectedHasOperations: boolean;
 	selectedIsTasksApp: boolean;
 	selectedDraftCount: number;
 	selectedAppDataVisible: boolean;
@@ -235,7 +235,7 @@ export function useCanvasWorkpieceEditor({
 	const shownWorkpieceMode =
 		(workpieceMode === "history" && selectedEditedOutputId) ||
 		(workpieceMode === "data" && !showSelectedAppData) ||
-		(workpieceMode === "operations" && !selectedIsRuntimeApp)
+		(workpieceMode === "operations" && !selectedHasOperations)
 			? "workpiece"
 			: workpieceMode;
 	// Use a stable DOM order even when the user reorders the tab strip:
@@ -251,7 +251,7 @@ export function useCanvasWorkpieceEditor({
 				shownWorkpieceMode,
 				selectedFileEditorKind,
 				showSelectedAppData,
-				selectedIsRuntimeApp,
+				selectedHasOperations,
 			).filter(
 				// Keep a way back to the file from an explicitly opened view.
 				({ value }) =>

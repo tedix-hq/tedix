@@ -1,3 +1,4 @@
+import type { AppChangeOperations } from "./app-change-operations";
 import type { TaskRepeat } from "@tedix/api-contract/utils/task-repeat";
 /**
  * What the bindings read and write. The agent loop never sees a database;
@@ -131,6 +132,8 @@ export interface EditAppFilesInput {
 	edits: Array<{ path: string; before?: string; after: string }>;
 	/** Start the draft from this earlier revision's files instead; edits may then be empty. */
 	restoreRevisionId?: string;
+	/** Everything people can save, change or delete after this edit; omitted keeps the current list. */
+	operations?: AppChangeOperations;
 }
 
 export interface CreateAppInput {
@@ -140,6 +143,8 @@ export interface CreateAppInput {
 	files: Record<string, string>;
 	/** Files of this workspace the app may read: a name, then the file's id. */
 	reads?: AppRuntimeReads;
+	/** What people can save, change or delete in the app. */
+	operations?: AppChangeOperations;
 }
 
 /** A new app with its first saved revision. */

@@ -43,7 +43,7 @@ export function canvasWorkpieceModeOptions(
 	fileEditorKind?: OsOutputKind | null,
 	/** The app saves records and the viewer is its owner or a builder. */
 	showData = false,
-	/** The app runs server.js, so it declares operations people can list. */
+	/** The app declares operations people can list. */
 	showOperations = false,
 ): CanvasWorkpieceModeOption[] {
 	const itemLabel =

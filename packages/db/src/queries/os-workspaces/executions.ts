@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
@@ -12,6 +12,12 @@ export interface ListOsGadgetExecutionsOptions {
 	status?: OsGadgetExecutionRow["status"];
 	callId?: string;
 	includeTraces?: boolean;
+	/**
+	 * Only calls of these app methods. A receipt older than a week keeps its
+	 * input outside this table, so its method is unknown here: such app calls
+	 * are included and the caller checks them once it has read the input.
+	 */
+	methods?: readonly string[];
 	limit?: number;
 	offset?: number;
 }
@@ -123,6 +129,21 @@ export async function listOsGadgetExecutions(
 	}
 	if (options.includeTraces === false)
 		conditions.push(ne(osGadgetExecutions.createdById, "workspace-app-host"));
+	if (options.methods) {
+		conditions.push(eq(osGadgetExecutions.grantedCapabilities, '["app.call"]'));
+		conditions.push(
+			or(
+				and(
+					isNotNull(osGadgetExecutions.bodyR2Key),
+					isNull(osGadgetExecutions.input),
+				),
+				...options.methods.map(
+					(method) =>
+						sql`starts_with(${osGadgetExecutions.input}, ${`{"method":${JSON.stringify(method)},`})`,
+				),
+			)!,
+		);
+	}
 	return (
 		db
 			.select()

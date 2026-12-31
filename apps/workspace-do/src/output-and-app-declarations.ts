@@ -115,6 +115,8 @@ ${OUTPUT_COMMENT_DECLARATIONS}
 	apps: `
 /** Apps installed in this workspace. Code edits preserve the manifest and resource grants. */
 interface AppCode { id: string; name: string; revision: number; revisionId: string; manifest: Record<string, unknown>; files: Record<string, string>; proposalId?: string; sequence?: number; otherDraftCount?: number }
+/** A function people use to save, change or delete something in the app. */
+interface AppChange { name: string; description: string; effect: "write" | "destructive"; input: Record<string, unknown> }
 interface Apps {
   /** Rename an app in this workspace without editing its code. */
   rename(input: { appId: string; name: string }): Promise<WorkspaceFileActionResult>;
@@ -134,11 +136,11 @@ interface Apps {
   readFile(input: {appId:string; path:string}): Promise<{appId:string; path:string; revisionId:string; proposalId?:string; sequence?:number; otherDraftCount?:number; content:string}>;
   /** Case-sensitive literal search across this chat's app files. Returns up to 200 matching lines with excerpts. Pass nextOffset as offset to continue on unchanged files. */
   grep(input: {appId:string; query:string; offset?:number}): Promise<{revisionId:string; otherDraftCount?:number; matches:Array<{path:string; line:number; text:string}>; truncated:boolean; nextOffset:number|null}>;
-  /** Stage one exact replacement; before must be nonempty and match exactly once. Does not publish. */
-  editFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; before:string; after:string}): Promise<AppCode>;
-  /** Stage a new file or replace a file in full. Prefer editFile for small changes. Does not publish. */
-  writeFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; content:string}): Promise<AppCode>;
-  /** Stage an earlier version's files as this chat's draft, replacing the whole file set; settings and access stay as they are now. Publishing it saves a new version; history is kept. */
+  /** Stage one exact replacement; before must be nonempty and match exactly once. When the edit adds, renames or removes a function that saves, changes or deletes, pass operations with the app's full new list, as in create. Does not publish. */
+  editFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; before:string; after:string; operations?:AppChange[]}): Promise<AppCode>;
+  /** Stage a new file or replace a file in full. Prefer editFile for small changes; operations works as in editFile. Does not publish. */
+  writeFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; content:string; operations?:AppChange[]}): Promise<AppCode>;
+  /** Stage an earlier version's files as this chat's draft, replacing the whole file set and the operations that belong to it; settings and access stay as they are now. Publishing it saves a new version; history is kept. */
   restoreVersion(input: {appId:string; revisionId:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number}): Promise<AppCode>;
   /** Pending app changes made elsewhere: in another chat, a skill run, a coding agent, or by hand in Code. Omit appId to list every app in this workspace. edits shows what each change does (lines removed and added, against the version it started from); overlaps names files where a newer version edited the same lines, so taking it over needs those re-applied. Empty overlaps means it combines cleanly. Read-only. */
   waitingChanges(input?: {appId?:string}): Promise<Array<{appId:string; appName:string; proposalId:string; sequence:number; madeIn:"another chat"|"a skill run"|"a coding agent"|"Code"; status:"waiting"|"approved"; outOfDate:boolean; files:string[]; edits:Array<{path:string; removed:string[]; added:string[]}>; editsTruncated:boolean; overlaps:string[]; updatedAt:string}>>;
@@ -169,9 +171,11 @@ interface Apps {
    *     ? { kind: "sheet", columns: ["Item", "Cost"], rows: [["Example", 42]] }
    *     : await tedix.call("outputs.read", { slot: settings.reads.budget });
    * Before approval only the browser runs. When settings.preview is true, use invented example values that match the app's layout in place of file and server calls. Keep the browser files under 64 KiB for the preview.
+   * operations names every function in server.js that people use to save, change or delete something: { name: "add", description: "Add a holiday request", effect: "write", input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } }.
+   * People see description in the app's Runs and Operations tabs, so write a short action in their words. Use effect "destructive" for deleting. Each of these functions takes one object that matches input. Leave out functions that only read.
    * To show a file's content, bind it with reads; do not copy its rows into the app. server.js cannot read files.
    */
-  create(input: { name: string; description?: string; files: Record<string, string>; reads?: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;
+  create(input: { name: string; description?: string; files: Record<string, string>; reads?: Record<string, string>; operations?: AppChange[] }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;
   /**
    * Let an existing app read more files of this workspace, read only; same reads and client code as create.
    * Uses the same approval rule as create. It saves a new revision, so call it before editing the app's files or after publishing the draft.

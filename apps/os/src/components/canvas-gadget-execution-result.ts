@@ -1,4 +1,7 @@
-import type { OsGadgetExecution } from "@tedix/api-contract/schemas/os-gadgets";
+import type {
+	OsGadgetExecution,
+	OsGadgetManifest,
+} from "@tedix/api-contract/schemas/os-gadgets";
 import * as z from "zod";
 import { sentenceCase } from "@/lib/format";
 import type { ActorDirectory } from "@/lib/work-actor";
@@ -65,6 +68,53 @@ export function actionLabel(method: string): string {
 	);
 }
 
+/** An app's functions that save, change or delete, by name, in its own words. */
+export type AppChangeLabels = ReadonlyMap<string, string>;
+
+export function appChangeLabels(
+	operations: OsGadgetManifest["operations"],
+): AppChangeLabels {
+	return new Map(
+		(operations ?? [])
+			.filter((operation) => operation.effect !== "read")
+			.map((operation) => [operation.name, operation.description]),
+	);
+}
+
+function appCall(execution: OsGadgetExecution) {
+	return isAppCall(execution)
+		? appCallInputSchema.safeParse(execution.input).data
+		: undefined;
+}
+
+/** What an app call that changes something did; undefined for any other run. */
+export function appChangeLabel(
+	execution: OsGadgetExecution,
+	changes: AppChangeLabels,
+): string | undefined {
+	const call = appCall(execution);
+	return call && changes.get(call.method);
+}
+
+const ID_VALUE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What someone entered for one app call, as named values without record ids. */
+export function appCallFields(args: unknown): [string, unknown][] | null {
+	const only = Array.isArray(args) && args.length === 1 ? args[0] : null;
+	if (!only || typeof only !== "object" || Array.isArray(only)) return null;
+	return Object.entries(only)
+		.filter(([, value]) => !(typeof value === "string" && ID_VALUE.test(value)))
+		.map(([key, value]) => [actionLabel(key), value]);
+}
+
+function fieldsLine(fields: [string, unknown][]): string {
+	return fields
+		.slice(0, 3)
+		.map(([key, value]) => `${key}: ${shortValue(value)}`)
+		.join(" · ");
+}
+
 function firstName(name: string): string {
 	return name.includes("@") ? name : (name.trim().split(/\s+/)[0] ?? name);
 }
@@ -73,6 +123,7 @@ function firstName(name: string): string {
 export function runStarter(
 	execution: OsGadgetExecution,
 	directory: ActorDirectory,
+	changes: AppChangeLabels = new Map(),
 ): string {
 	const profile = directory.get(
 		`${execution.createdByKind}:${execution.createdById}`,
@@ -83,18 +134,23 @@ export function runStarter(
 		const what = observation.data.resourceName ?? observation.data.toolId;
 		return `${reader ? firstName(reader.name) : "Someone"} read ${what}`;
 	}
-	if (execution.createdByKind === "service")
-		return execution.lineage.workflowInstanceId ? "Scheduled" : "Automatic";
 	const who =
-		execution.createdByKind === "user"
-			? profile
-				? firstName(profile.name)
-				: "A teammate"
-			: (profile?.name ??
-				(execution.createdByKind === "tedi" ? "A tedi" : "An agent"));
-	const call = appCallInputSchema.safeParse(execution.input);
-	if (isAppCall(execution) && call.success)
-		return `${who} clicked ${actionLabel(call.data.method)}`;
+		execution.createdByKind === "service"
+			? execution.createdById.startsWith("share_session:")
+				? "A guest"
+				: execution.lineage.workflowInstanceId
+					? "Scheduled"
+					: "Automatic"
+			: execution.createdByKind === "user"
+				? profile
+					? firstName(profile.name)
+					: "A teammate"
+				: (profile?.name ??
+					(execution.createdByKind === "tedi" ? "A tedi" : "An agent"));
+	// A page calls the app when it opens and refreshes, so a call is not a click.
+	const call = appCall(execution);
+	if (call)
+		return `${who} · ${changes.get(call.method) ?? actionLabel(call.method)}`;
 	return execution.createdByKind === "user" ? `${who} ran it` : who;
 }
 
@@ -109,7 +165,10 @@ export function shortValue(value: unknown): string {
 }
 
 /** One line that says what the run produced, or why it did not. */
-export function runSummary(execution: OsGadgetExecution): string {
+export function runSummary(
+	execution: OsGadgetExecution,
+	changes: AppChangeLabels = new Map(),
+): string {
 	if (execution.error) return execution.error.split("\n")[0]!;
 	switch (execution.status) {
 		case "denied":
@@ -130,14 +189,15 @@ export function runSummary(execution: OsGadgetExecution): string {
 	const observation = connectionObservationSchema.safeParse(execution.input);
 	if (observation.success)
 		return `${observation.data.resourceName ?? observation.data.toolId} in ${observation.data.providerId}`;
+	const fields = appChangeLabel(execution, changes)
+		? appCallFields(appCall(execution)?.args)
+		: null;
+	if (fields?.length) return fieldsLine(fields);
 	const output = execution.output;
 	if (output === null) return "Finished with no output";
 	if (typeof output !== "object" || Array.isArray(output))
 		return shortValue(output);
 	const entries = Object.entries(output);
 	if (entries.length === 0) return "Finished with no output";
-	return entries
-		.slice(0, 3)
-		.map(([key, value]) => `${key}: ${shortValue(value)}`)
-		.join(" · ");
+	return fieldsLine(entries);
 }

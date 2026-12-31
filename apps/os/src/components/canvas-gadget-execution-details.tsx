@@ -10,7 +10,9 @@ import type { ReactNode } from "react";
 import { AppCallLogs } from "@/components/app-call-logs";
 import {
 	actionLabel,
+	appCallFields,
 	appCallInputSchema,
+	type AppChangeLabels,
 	connectionObservationSchema,
 	isAppCall,
 	shortValue,
@@ -171,7 +173,9 @@ export function RunDetails({
 	execution,
 	exportDescriptors,
 	directory,
+	changes,
 }: {
+	changes: AppChangeLabels;
 	execution: OsGadgetExecution;
 	exportDescriptors: OsGadgetExportDescriptor[];
 	directory: ActorDirectory;
@@ -179,6 +183,7 @@ export function RunDetails({
 	const lineage = execution.lineage;
 	const observation = connectionObservationSchema.safeParse(execution.input);
 	const appCall = appCallInputSchema.safeParse(execution.input);
+	const entered = appCall.success ? appCallFields(appCall.data.args) : null;
 	const exportExecution = useMutation({
 		mutationFn: (exportId: string) =>
 			osApi.osWorkspaces.executions.export({
@@ -293,24 +298,43 @@ export function RunDetails({
 			{observation.success ? (
 				<ConnectionObservation execution={execution} directory={directory} />
 			) : appCall.success && isAppCall(execution) ? (
-				<FactList
-					rows={[
-						["Action", actionLabel(appCall.data.method)],
-						...(appCall.data.args !== undefined &&
-						!(
-							Array.isArray(appCall.data.args) && appCall.data.args.length === 0
-						)
-							? ([
-									[
-										"With",
-										<code key="args" className="font-mono type-tedix-caption">
-											{JSON.stringify(appCall.data.args)}
-										</code>,
-									],
-								] as [string, ReactNode][])
-							: []),
-					]}
-				/>
+				<>
+					<FactList
+						rows={[
+							[
+								"Action",
+								changes.get(appCall.data.method) ??
+									actionLabel(appCall.data.method),
+							],
+							...(entered?.map(([label, value]): [string, ReactNode] => [
+								label,
+								typeof value === "object" && value !== null
+									? JSON.stringify(value)
+									: shortValue(value),
+							]) ?? []),
+							...(entered === null &&
+							appCall.data.args !== undefined &&
+							!(
+								Array.isArray(appCall.data.args) &&
+								appCall.data.args.length === 0
+							)
+								? ([
+										[
+											"With",
+											<code key="args" className="font-mono type-tedix-caption">
+												{JSON.stringify(appCall.data.args)}
+											</code>,
+										],
+									] as [string, ReactNode][])
+								: []),
+						]}
+					/>
+					{entered !== null && (
+						<Disclosure label="Show raw">
+							<RawJson value={execution.input} />
+						</Disclosure>
+					)}
+				</>
 			) : (
 				execution.input !== null && (
 					<ValueSection title="Input" value={execution.input} />

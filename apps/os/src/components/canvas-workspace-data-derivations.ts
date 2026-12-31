@@ -94,7 +94,15 @@ export function deriveSelectedAppCapabilities(
 			false);
 	const selectedIsTasksApp =
 		isGadget && manifest?.entry.trim() === WORK_DISPATCH_ENTRY;
-	return { selectedIsRuntimeApp, selectedSavesAppState, selectedIsTasksApp };
+	// An app that declares nothing has nothing to list in Operations.
+	const selectedHasOperations =
+		selectedIsRuntimeApp && (manifest?.operations?.length ?? 0) > 0;
+	return {
+		selectedIsRuntimeApp,
+		selectedHasOperations,
+		selectedSavesAppState,
+		selectedIsTasksApp,
+	};
 }
 
 export function deriveSelectedOutput(

@@ -12,6 +12,7 @@ import type {
 	RegisterAppScheduleInput,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
+import type { AppChangeOperations } from "../app-change-operations";
 import type { BindingDeps } from "../bindings";
 import type { CreateAppInput } from "../data-port";
 import { fileActionWrite } from "../file-actions";
@@ -181,6 +182,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 			expectedSequence?: number;
 			before: string;
 			after: string;
+			operations?: AppChangeOperations;
 		}) =>
 			data.editAppFiles({
 				appId: input.appId,
@@ -188,6 +190,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 				proposalId: input.proposalId,
 				expectedSequence: input.expectedSequence,
 				edits: [{ path: input.path, before: input.before, after: input.after }],
+				operations: input.operations,
 				actorId: deps.actor.id,
 			}),
 		writeFile: (input: {
@@ -197,6 +200,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 			proposalId?: string;
 			expectedSequence?: number;
 			content: string;
+			operations?: AppChangeOperations;
 		}) =>
 			data.editAppFiles({
 				appId: input.appId,
@@ -204,6 +208,7 @@ export function buildAppsBinding(deps: BindingDeps) {
 				proposalId: input.proposalId,
 				expectedSequence: input.expectedSequence,
 				edits: [{ path: input.path, after: input.content }],
+				operations: input.operations,
 				actorId: deps.actor.id,
 			}),
 		restoreVersion: (input: {

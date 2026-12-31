@@ -12,6 +12,8 @@ import {
 } from "./collaboration";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
+type AppOperations = NonNullable<OsAppDraftContent["manifest"]["operations"]>;
+
 export class OsAppDraftConflictError extends Error {
 	override name = "OsAppDraftConflictError";
 }
@@ -93,6 +95,8 @@ export async function proposeOsAppFileEdits(
 		edits: Array<{ path: string; before?: string; after: string }>;
 		/** The complete file set the draft starts from, such as an earlier version's. */
 		replaceFiles?: Record<string, string>;
+		/** The operations the edited app declares; omitted keeps the draft's list. */
+		operations?: (declared: AppOperations) => AppOperations;
 		createdByKind: OsCollaborationProposalRow["createdByKind"];
 		createdById: string;
 	},
@@ -136,7 +140,18 @@ export async function proposeOsAppFileEdits(
 			files[edit.path] = text.replace(edit.before, () => edit.after);
 		} else files[edit.path] = edit.after;
 	}
-	const updated = OsAppDraftContentSchema.parse({ ...content, files });
+	const operations = input.operations?.(content.manifest.operations ?? []);
+	const manifest = operations
+		? {
+				...content.manifest,
+				operations: operations.length ? operations : undefined,
+			}
+		: content.manifest;
+	const updated = OsAppDraftContentSchema.parse({
+		...content,
+		manifest,
+		files,
+	});
 	await validate(updated);
 	if (pending) {
 		const row = await updateOsCollaborationProposalPreview(db, {

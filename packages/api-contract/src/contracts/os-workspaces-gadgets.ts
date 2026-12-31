@@ -10,6 +10,7 @@ import {
 	AppRuntimeCodeSchema,
 	AppRuntimeFilesSha256Schema,
 	AppRuntimeFilesSchema,
+	AppRuntimeMethodSchema,
 } from "../schemas/os-app-runtime";
 import {
 	OsGadgetExecutionSchema,
@@ -495,6 +496,14 @@ export const executionsContract = oc.router({
 					.optional()
 					.describe("Return runtime traces for this app call"),
 				includeTraces: z.boolean().optional(),
+				methods: z
+					.array(AppRuntimeMethodSchema)
+					.min(1)
+					.max(50)
+					.optional()
+					.describe(
+						"Return only calls of these app functions, such as the ones an app declares as changes. A page can hold fewer than `limit` rows; use nextOffset for older ones",
+					),
 				limit: listLimitSchema,
 				offset: z.coerce
 					.number()

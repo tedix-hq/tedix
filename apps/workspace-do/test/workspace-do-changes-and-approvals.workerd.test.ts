@@ -79,6 +79,8 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
    const matches = await env.apps.grep({appId:"editable",query:"Before"});
    if (matches.matches.length !== 1) throw new Error("Search missed the source");
    await env.apps.editFile({appId:"editable",path:"client.js",expectedRevisionId:file.revisionId,before:"Before",after:"After"});
+   const staged = await env.apps.readFile({appId:"editable",path:"server.js"});
+   await env.apps.writeFile({appId:"editable",path:"server.js",expectedRevisionId:file.revisionId,proposalId:staged.proposalId,expectedSequence:staged.sequence,content:"export class App { add() {} }",operations:[{name:"add",description:"Add an entry",effect:"write",input:{type:"object"}}]});
    const changed = await env.apps.readFile({appId:"editable",path:"client.js"});
    if (!changed.content.includes("After")) throw new Error("Read did not see pending edits");
    if (changed.otherDraftCount !== 0) throw new Error("Own draft counted as elsewhere");
@@ -134,7 +136,7 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 	const pending = await requestEdit(code);
 	expect(pending.id).not.toBe(rejected.id);
 	const content = JSON.parse(pending.content);
-	expect(content.files["server.js"]).toBe(files["server.js"]);
+	expect(content.manifest.operations).toMatchObject([{ name: "add" }]);
 	expect(content.files["README.md"]).toBe("App notes");
 	await approval(pending, "accepted");
 	const decision = {
@@ -158,14 +160,15 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 		(await data.getAppCode({ appId: "editable", revisionId: "app-before" }))
 			.files,
 	).toEqual(files);
-	// Going back stages version 1's whole file set: the README added in
-	// version 2 is gone, and accepting saves version 3.
+	// Going back stages version 1's whole file set: the README and the
+	// operation added in version 2 are gone, and accepting saves version 3.
 	const restoring = await requestEdit(`export default async env => {
             const versions = await env.apps.versions({appId:"editable"});
             const expectedRevisionId = versions.find(version => version.current).revisionId;
             return env.apps.restoreVersion({appId:"editable", revisionId:"app-before", expectedRevisionId});
         }`);
 	expect(JSON.parse(restoring.content).files).toEqual(files);
+	expect(JSON.parse(restoring.content).manifest.operations).toBeUndefined();
 	const restore = {
 		...decision,
 		proposalId: restoring.id,
@@ -386,9 +389,22 @@ test("app creation validates source before asking and registers schedules disabl
 	expect(ofType(broken, "approval.requested")).toHaveLength(0);
 	expect(await apps()).toEqual([]);
 
+	// An app that saves says what people can change, so Runs can list it first.
+	const undeclared = await ask("create", { name: "Undeclared", files });
+	expectMatch(undeclared, { type: "step.finished", status: "error" });
+	expect(ofType(undeclared, "approval.requested")).toHaveLength(0);
+
+	const operations = [
+		{
+			name: "count",
+			description: "Count a visit",
+			effect: "write",
+			input: { type: "object" },
+		},
+	];
 	for (const decision of ["deny", "approve"] as const) {
 		const name = decision === "deny" ? "Discarded counter" : "Visit counter";
-		const events = await ask("create", { name, files });
+		const events = await ask("create", { name, files, operations });
 		const [card] = ofType(events, "approval.requested");
 		expect(card).toBeDefined();
 		expect(card!.automatic).toBeUndefined();
@@ -413,6 +429,7 @@ test("app creation validates source before asking and registers schedules disabl
 		files,
 	});
 	expect(code.manifest.resourceGrants).toBeUndefined();
+	expect(code.manifest.operations).toEqual(operations);
 
 	const schedule = {
 		id: "morning",
