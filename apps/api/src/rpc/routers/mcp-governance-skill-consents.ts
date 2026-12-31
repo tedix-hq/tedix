@@ -20,7 +20,10 @@ import {
 	revokeSkillToolConsent as revokeConsent,
 } from "@tedix/db/queries/skill-tool-consents";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { isActiveOwnerOrAdmin } from "../org-membership";
+import {
+	getRequestOrganizationMembership,
+	isActiveOwnerOrAdmin,
+} from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
@@ -36,23 +39,35 @@ import {
 	readLiveSkillToolRun,
 } from "./skill-tool-run";
 
+/**
+ * The signed-in person, named by sign-in subject: consent resolution and
+ * account selection look people up by it. The subject can differ from the
+ * Tedix user id, so the membership must belong to the resolved user.
+ */
 async function consentReviewer(context: BaseContext) {
 	const organizationId = requireOrgId(context);
-	const userId = context.userId;
+	const subject = context.user?.sub;
+	const member =
+		context.authType === "user" &&
+		context.userId &&
+		subject &&
+		!context.externalAgentPrincipalId &&
+		!context.ownerHostSessionId &&
+		!context.tediId
+			? await getRequestOrganizationMembership(context, organizationId, subject)
+			: undefined;
 	if (
-		context.authType !== "user" ||
-		!userId ||
-		context.user?.sub !== userId ||
-		context.externalAgentPrincipalId ||
-		context.ownerHostSessionId ||
-		context.tediId ||
-		!(await isActiveOwnerOrAdmin(context, organizationId, userId))
+		!subject ||
+		!member ||
+		member.userId !== context.userId ||
+		member.status !== "active" ||
+		!["owner", "admin"].includes(member.role)
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Only an active organization owner or admin can manage skill tool consent",
 		);
-	return { organizationId, userId };
+	return { organizationId, userId: subject };
 }
 
 export const issueSkillToolConsent = authOs.issueSkillToolConsent

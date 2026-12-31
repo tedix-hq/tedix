@@ -60,7 +60,9 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 	});
 	const node = document.createElement("div");
 	const root = createRoot(node);
-	const client = new QueryClient();
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	const render = () =>
 		act(() =>
 			root.render(
@@ -96,6 +98,12 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 		await act(async () => button()?.click());
 		expect(api.revokeSkillToolConsent).toHaveBeenCalledWith({ id: "receipt" });
 		await waitForText("Asks each time");
+		api.listSkillToolConsents.mockRejectedValueOnce(
+			Object.assign(new Error("Refused"), { code: "FORBIDDEN" }),
+		);
+		await act(() => client.resetQueries());
+		await waitForText("Could not load these permissions");
+		expect(node.textContent).not.toContain("Ask an organization admin");
 		api.role = "member";
 		render();
 		await waitForText("Permission ended");

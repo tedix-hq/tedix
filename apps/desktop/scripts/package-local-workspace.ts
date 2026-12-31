@@ -170,6 +170,7 @@ const selectedPackages = [
 	"os",
 	"workspace-do",
 	"tedi-runtime",
+	"skill-runtime",
 	"mcp-ui",
 	"db",
 	"core-copy",

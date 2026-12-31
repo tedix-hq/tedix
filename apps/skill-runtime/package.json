@@ -10,6 +10,8 @@
 		"clear-port": "../../scripts/clear-port.sh --app skill-runtime",
 		"types": "cf workers types --mode production",
 		"dev": "bun run clear-port && bun ../../scripts/dev-local.ts -- vp dev",
+		"build:local": "bun ../../scripts/dev-local.ts -- vp build --mode development",
+		"dev:local-launcher": "bun ../../scripts/dev-local.ts -- vp preview --config ../../scripts/local-preview.config.mts --port 3011 --strictPort",
 		"build": "vp build",
 		"deploy:production": "bun run types && vp build --mode production && cf deploy --mode production --prebuilt --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
 		"test:run": "bun run test:unit && bun run test:workerd",

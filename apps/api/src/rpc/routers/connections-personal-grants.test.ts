@@ -811,7 +811,8 @@ it("lets an owner allow a skill tool only when the limited connection lists its 
 		db: f.context.db,
 		organizationId: "org-1",
 		userRole: "owner",
-		userId: "owner-sub",
+		// The Tedix user id and the sign-in subject differ for this owner.
+		userId: "owner",
 		sub: "owner-sub",
 		env: {
 			...f.context.env,

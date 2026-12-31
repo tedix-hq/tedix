@@ -407,10 +407,17 @@ export function waitForLocalDemo(watch: StartWatch): Promise<void> {
  * Its process also runs the tedi runtime, which hosts workspace app server
  * code and answers a picked tedi's workspace chat turns.
  * The MCP gateway renders chat views with the view renderer on port 3001.
+ * The skill runner carries out a skill's own steps when someone runs it.
  */
 export const LOCAL_STACK_STAGES = [
 	["@tedix/api"],
-	["@tedix/mcp", "@tedix/os", "@tedix/workspace-do", "@tedix/mcp-ui"],
+	[
+		"@tedix/mcp",
+		"@tedix/os",
+		"@tedix/workspace-do",
+		"@tedix/mcp-ui",
+		"@tedix/skill-runtime",
+	],
 ] as const;
 
 export function localStackStageCommand(packages: readonly string[]): string[] {
@@ -435,6 +442,34 @@ function stopProcessGroup(child: ChildProcess): void {
 	};
 	signalGroup("SIGTERM");
 	setTimeout(() => signalGroup("SIGKILL"), 2_000);
+}
+
+function freePort(): Promise<number> {
+	return new Promise((resolvePort, reject) => {
+		const server = createServer();
+		server.once("error", reject);
+		server.listen(0, "localhost", () => {
+			const port = (server.address() as { port: number }).port;
+			server.close((error) => (error ? reject(error) : resolvePort(port)));
+		});
+	});
+}
+
+/** Whether the service on this port says it is the one named here. */
+async function isServiceReady(
+	port: string,
+	service: string,
+	signal: AbortSignal,
+): Promise<boolean> {
+	try {
+		const response = await fetch(`http://localhost:${port}/health`, { signal });
+		return (
+			response.ok &&
+			((await response.json()) as { service?: string }).service === service
+		);
+	} catch {
+		return false;
+	}
 }
 
 async function buildApps(
@@ -485,6 +520,7 @@ async function buildApps(
 					);
 				await buildPackage("@tedix/mcp-ui", localEnvironment);
 				await buildPackage("@tedix/mcp", localEnvironment);
+				await buildPackage("@tedix/skill-runtime", localEnvironment);
 			});
 			await step("Building the screens", () =>
 				buildPackage("@tedix/os", osEnvironment),
@@ -591,17 +627,9 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 		// Nobody edits the source here, so no build tool stays running.
 		TEDIX_LOCAL_BUILT_WORKERS: "1",
 		// A known port lets the launcher wait for workspace storage, which the
-		// API calls during onboarding.
-		TEDIX_LOCAL_WORKSPACE_PORT: String(
-			await new Promise<number>((resolvePort, reject) => {
-				const server = createServer();
-				server.once("error", reject);
-				server.listen(0, "localhost", () => {
-					const port = (server.address() as { port: number }).port;
-					server.close((error) => (error ? reject(error) : resolvePort(port)));
-				});
-			}),
-		),
+		// API calls during onboarding, and for the skill runner.
+		TEDIX_LOCAL_WORKSPACE_PORT: String(await freePort()),
+		TEDIX_LOCAL_SKILL_PORT: String(await freePort()),
 		...(options.demo
 			? { TEDIX_LOCAL_WORKSPACE_SEED_TOKEN: randomBytes(32).toString("hex") }
 			: {}),
@@ -717,22 +745,23 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 			startStage(gatewayAndOsStage);
 			await waitForLocalDemo(watch);
 			await waitUntilReady(
-				async (signal) => {
-					try {
-						const response = await fetch(
-							`http://localhost:${localEnvironment.TEDIX_LOCAL_WORKSPACE_PORT}/health`,
-							{ signal },
-						);
-						return (
-							response.ok &&
-							((await response.json()) as { service?: string }).service ===
-								"workspace-do"
-						);
-					} catch {
-						return false;
-					}
-				},
+				(signal) =>
+					isServiceReady(
+						localEnvironment.TEDIX_LOCAL_WORKSPACE_PORT,
+						"workspace-do",
+						signal,
+					),
 				"workspace storage",
+				watch,
+			);
+			await waitUntilReady(
+				(signal) =>
+					isServiceReady(
+						localEnvironment.TEDIX_LOCAL_SKILL_PORT,
+						"skill-runtime",
+						signal,
+					),
+				"the skill runner",
 				watch,
 			);
 		});

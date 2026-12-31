@@ -12,6 +12,7 @@ import {
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
 import { useTediNames } from "@/lib/use-tedi-names";
@@ -155,6 +156,12 @@ function PermissionRows({
 			<LoadError
 				title="Could not load these permissions"
 				error={query.error}
+				// An owner or admin has nobody to ask for access.
+				help={
+					manage && orpcErrorCode(query.error) === "FORBIDDEN"
+						? "Your role may have changed. Reload the page, then try again."
+						: undefined
+				}
 				onRetry={() => query.refetch()}
 				retrying={query.isFetching}
 				retryLabel="Try again"

@@ -64,6 +64,9 @@ Everyone in your organization can open this workspace and build in it.
 Refresh the page and reopen it from **Workspaces**. You have saved a
 workspace without calling an AI model.
 
+A skill with a script runs here too. Open it from **Skills** and choose
+**Run now**. This needs no AI model unless one of the skill's steps asks one.
+
 Next, import a sample folder into it with the
 [supplier review example](https://github.com/tedix-hq/tedix/tree/main/examples/supplier-review),
 or open **Apps → Browse apps** to add an app from the public App Store.

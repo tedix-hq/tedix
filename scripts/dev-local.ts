@@ -2,7 +2,7 @@
 
 import { localFolderConfig } from "@tedix/api-contract/schemas/local-folder";
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
@@ -376,6 +376,24 @@ function localMasterKey(apiDirectory: string): string {
 	return readFileSync(keyPath, "utf8").trim();
 }
 
+/**
+ * What the skill runner reads as secrets. It signs a run's own calls with the
+ * service token, so the token has to stay the same across restarts. Provider
+ * keys in the person's shell stay out: a local skill must not spend on them.
+ */
+function skillRunnerSecrets(directory: string): Record<string, string> {
+	return {
+		PLATFORM_SERVICE_TOKEN: createHmac(
+			"sha256",
+			localMasterKey(join(directory, "../api")),
+		)
+			.update("skill-runtime service token")
+			.digest("hex"),
+		GOOGLE_SERVICE_ACCOUNT_KEY: "",
+		GEMINI_API_KEY: "",
+	};
+}
+
 export function createLocalWranglerConfig(configPath: string): JsonObject {
 	const errors: ParseError[] = [];
 	const parsed = parse(readFileSync(configPath, "utf8"), errors, {
@@ -695,7 +713,9 @@ async function run(): Promise<void> {
 					? process.env.TEDIX_LOCAL_MCP_UI_PORT
 					: process.cwd().endsWith("/apps/workspace-do")
 						? process.env.TEDIX_LOCAL_WORKSPACE_PORT
-						: undefined;
+						: process.cwd().endsWith("/apps/skill-runtime")
+							? process.env.TEDIX_LOCAL_SKILL_PORT
+							: undefined;
 	if (portIndex >= 0 && portOverride) {
 		if (
 			!/^\d+$/.test(portOverride) ||
@@ -797,6 +817,9 @@ async function run(): Promise<void> {
 						CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
 						CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "true",
 					}
+				: {}),
+			...(process.cwd().endsWith("/apps/skill-runtime")
+				? skillRunnerSecrets(process.cwd())
 				: {}),
 			...(configPath ? { TEDIX_WRANGLER_CONFIG: configPath } : {}),
 			CLOUDFLARE_ENV: "",

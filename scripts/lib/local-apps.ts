@@ -13,6 +13,9 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const MCP_CONFIG =
 	"apps/mcp/.cloudflare/output/v1/workers/default/worker.config.json";
 
+const SKILL_CONFIG =
+	"apps/skill-runtime/.cloudflare/output/v1/workers/default/worker.config.json";
+
 const OS_PAGE =
 	"apps/os/.cloudflare/output/v1/workers/default/assets/index.html";
 
@@ -23,6 +26,7 @@ const BUILDS = [
 	"apps/tedi-runtime/.wrangler/local-build/entry.js",
 	"apps/mcp-ui/.cloudflare/output/v1/workers/default/bundle/entry.mjs",
 	MCP_CONFIG,
+	SKILL_CONFIG,
 	OS_PAGE,
 ];
 
@@ -77,6 +81,14 @@ export function configureLocalApps(options: {
 	config.env.MCP_URL.value = LOCAL_MCP_URL;
 	config.env.MCP_UI_URL.value = LOCAL_MCP_UI_URL;
 	writeFileSync(gateway, JSON.stringify(config));
+	const skills = join(root, SKILL_CONFIG);
+	const skillConfig = JSON.parse(readFileSync(skills, "utf8"));
+	skillConfig.env.CORE_DATABASE_URL = {
+		type: "text",
+		value: options.coreDatabaseUrl,
+	};
+	skillConfig.env.MCP_URL.value = LOCAL_MCP_URL;
+	writeFileSync(skills, JSON.stringify(skillConfig));
 	const page = join(root, OS_PAGE);
 	writeFileSync(
 		page,
