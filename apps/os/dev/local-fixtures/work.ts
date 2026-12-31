@@ -76,7 +76,10 @@ export const workItem = (
 	resourceScopes: [],
 	budgetLimitMicros: null,
 	priority,
-	accountableOwnerType: assigneeTediId ? ("tedi" as const) : null,
+	accountableOwnerType: (assigneeTediId ? "tedi" : null) as
+		| "tedi"
+		| "user"
+		| null,
 	accountableOwnerId: assigneeTediId,
 	stewardType: assigneeTediId ? ("tedi" as const) : null,
 	stewardId: assigneeTediId,

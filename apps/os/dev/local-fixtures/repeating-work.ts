@@ -154,12 +154,18 @@ export function repeatLocalTask(input: {
 
 export function changeLocalRepeat(input: {
 	id: string;
+	accountableOwnerType?: "user" | "tedi";
+	accountableOwnerId?: string;
 	dueDate?: string;
 	planning?: { repeats?: TaskRepeat | null; repeatsPaused?: true | null };
 }): WorkItem | undefined {
 	const item = find(input.id);
 	const rule = item && tediRepeat(item);
 	if (!item || !rule) return undefined;
+	if (input.accountableOwnerType && input.accountableOwnerId) {
+		item.accountableOwnerType = input.accountableOwnerType;
+		item.accountableOwnerId = input.accountableOwnerId;
+	}
 	const { planning } = input;
 	if (planning?.repeats === null) {
 		item.disposition = "cancelled";

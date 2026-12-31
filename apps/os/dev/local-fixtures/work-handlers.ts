@@ -699,23 +699,28 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		defaultTediId: TEDI_NOVA,
 		data: TEDIS.map(({ id, displayName }) => ({ id, name: displayName })),
 	}),
-	// The sample board stays as seeded; a moved task only leaves "Needs a project".
-	"workItems/updateSpecification": (input: {
-		id: string;
-		projectId?: string;
-		executorReference?: { type: string; id: string };
-		dueDate?: string;
-		planning?: Parameters<typeof changeLocalRepeat>[0]["planning"];
-	}) => {
+	"workItems/updateSpecification": (
+		input: {
+			id: string;
+			projectId?: string;
+			executorReference?: { type: string; id: string };
+		} & Parameters<typeof changeLocalRepeat>[0],
+	) => {
 		const repeating = changeLocalRepeat(input);
 		if (repeating) return repeating;
 		const item = WORK_ITEMS.find((row) => row.id === input.id);
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
+		if (input.projectId && !PROJECTS.some((row) => row.id === input.projectId))
+			throw new RpcError("NOT_FOUND", "Project not found");
 		if (input.executorReference)
 			LOCAL_EXECUTORS.set(item.id, input.executorReference);
+		if (input.accountableOwnerType && input.accountableOwnerId) {
+			item.accountableOwnerType = input.accountableOwnerType;
+			item.accountableOwnerId = input.accountableOwnerId;
+			item.version += 1;
+		}
+		// A moved task only leaves "Needs a project" on the sample board.
 		if (!input.projectId) return item;
-		if (!PROJECTS.some((row) => row.id === input.projectId))
-			throw new RpcError("NOT_FOUND", "Project not found");
 		LOCAL_PROJECT_MOVES.set(item.id, input.projectId);
 		return {
 			...item,

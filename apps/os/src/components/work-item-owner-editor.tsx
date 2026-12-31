@@ -63,6 +63,10 @@ export function WorkItemOwnerEditor({ item }: { item: WorkItem }) {
 						if (owner && !save.isPending) save.mutate();
 					}}
 				>
+					<Text tone="secondary" role="caption">
+						If a person does this task, changing the owner reassigns it. If an
+						agent does it, changing the owner leaves the agent in place.
+					</Text>
 					<Select
 						value={owner}
 						items={Object.fromEntries(
