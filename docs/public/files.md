@@ -95,10 +95,17 @@ any note on the version, and it is where you export or present the file. A file
 outside a workspace always opens there.
 
 To make a new file, select **New** on the Files page and choose **Doc**,
-**Sheet**, **Slides**, **Browse templates** or **Document from a template**. To
-upload a file, open the workspace it belongs to and choose **New → Upload** in
-its **Files** panel. You can choose or drop several files at once. A file that
-could not be uploaded stays listed with the reason, and **Retry** tries it again.
+**Sheet**, **Slides**, **Browse templates** or **Document from a template**.
+
+You can upload from the Files page or from a workspace:
+
+- **On the Files page**, choose **New → Upload** and pick one file. Choose the
+  workspace it belongs to, then **Upload and open**. This takes Office files
+  (`.docx`, `.xlsx`, `.pptx`), PDFs, text, images, audio and video, up to
+  200 MiB.
+- **In a workspace**, choose **New → Upload** in its **Files** panel. You can
+  choose or drop several files at once. A file that could not be uploaded stays
+  listed with the reason, and **Retry** tries it again.
 
 To bring in a folder with everything in it, choose **New → Upload folder** on a
 computer, or drop the folder on the **Files** panel. Each file goes into the same
