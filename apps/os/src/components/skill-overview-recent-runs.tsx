@@ -19,11 +19,11 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
+import { SkillRunGiven } from "@/components/skill-run-given";
 import {
 	skillRunsQueryOptions,
 	skillRunStatusQueryOptions,
 } from "@/lib/query-options/skills";
-import { inputLabel } from "@/lib/skill-anatomy-labels";
 import {
 	SKILL_RUN_TRIGGER_LABELS,
 	skillRunResultLine,
@@ -36,11 +36,6 @@ import {
 } from "@/lib/time";
 
 const RECENT_RUNS = 5;
-
-function valueText(value: unknown): string {
-	if (typeof value === "string") return value;
-	return JSON.stringify(value);
-}
 
 /** What a run was given and what it produced, read when the row is opened. */
 function RunInputsOutputs({ run }: { run: SkillRunSummary }) {
@@ -67,7 +62,6 @@ function RunInputsOutputs({ run }: { run: SkillRunSummary }) {
 				</Button>
 			</div>
 		);
-	const params = Object.entries(status.data.params ?? {});
 	const result = status.data.result;
 	return (
 		<div className="grid min-w-0 gap-3">
@@ -75,24 +69,7 @@ function RunInputsOutputs({ run }: { run: SkillRunSummary }) {
 				<Text as="strong" role="label">
 					Given
 				</Text>
-				{params.length > 0 ? (
-					<ul className="m-0 grid list-none gap-0.5 p-0">
-						{params.map(([name, value]) => (
-							<li key={name} className="min-w-0 wrap-anywhere">
-								<Text as="span" role="body" tone="secondary">
-									{inputLabel(name)}:{" "}
-								</Text>
-								<Text as="span" role="body">
-									{valueText(value)}
-								</Text>
-							</li>
-						))}
-					</ul>
-				) : (
-					<Text role="body" tone="secondary" className="m-0">
-						Nothing was given.
-					</Text>
-				)}
+				<SkillRunGiven params={status.data.params} />
 			</div>
 			<div className="grid gap-1">
 				<Text as="strong" role="label">

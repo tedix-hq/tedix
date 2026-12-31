@@ -19,6 +19,7 @@ import {
 	SensitiveDataLock,
 } from "@/components/skill-run-controls";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
+import { skillRunGivenLine } from "@/components/skill-run-given";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
 	SKILL_RUN_TRIGGER_LABELS,
@@ -88,6 +89,9 @@ export function SkillRunTable({
 				{runs.map((run) => {
 					const stuck = isStuckSkillRun(run, now);
 					const result = skillRunResultLine(run, now);
+					const given = isRevokedSkillRun(run)
+						? null
+						: skillRunGivenLine(run.params);
 					const started = run.startedAt
 						? normalizeD1Timestamp(run.startedAt)
 						: null;
@@ -154,6 +158,17 @@ export function SkillRunTable({
 								) : (
 									"—"
 								)}
+								{given ? (
+									<Text
+										as="p"
+										role="label"
+										tone="secondary"
+										className="m-0 mt-0.5 line-clamp-4 break-words"
+										title={given}
+									>
+										Given — {given}
+									</Text>
+								) : null}
 								{run.status === "failed" &&
 								run.errorPreview &&
 								!isRevokedSkillRun(run) ? (
@@ -166,9 +181,6 @@ export function SkillRunTable({
 									{stuck && canCancel ? (
 										<CancelStuckRun runId={run.id} />
 									) : null}
-									{canCancel && canDeleteSkillRunData(run) ? (
-										<DeleteRunData run={run} />
-									) : null}
 									{onRunAgain ? (
 										<Button
 											variant="secondary"
@@ -177,6 +189,9 @@ export function SkillRunTable({
 										>
 											Run again
 										</Button>
+									) : null}
+									{canCancel && canDeleteSkillRunData(run) ? (
+										<DeleteRunData run={run} />
 									) : null}
 								</div>
 							</TableCell>

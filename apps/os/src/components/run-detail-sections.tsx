@@ -31,6 +31,7 @@ import {
 	type QueryState,
 } from "@/components/run-detail-supporting-records";
 import { RunReconciliationPanel } from "@/components/run-trace";
+import { SkillRunGiven } from "@/components/skill-run-given";
 import type { osApi } from "@/lib/api";
 import { callCostRunReading, queryReading } from "@/lib/cost-reading";
 import { formatCount } from "@/lib/format";
@@ -102,6 +103,16 @@ function resultSummary(result: unknown): string | null {
 	for (const text of [result.summary, result.message, background])
 		if (typeof text === "string" && text.trim()) return text.trim();
 	return null;
+}
+
+/** What the run was given, so two runs of one skill can be compared. */
+export function RunGivenSection({ params }: { params: SkillRun["params"] }) {
+	return (
+		<PageSection>
+			<SectionTitle>What it was given</SectionTitle>
+			<SkillRunGiven params={params} />
+		</PageSection>
+	);
 }
 
 /** What a finished run produced, first on its page. */

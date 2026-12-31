@@ -136,8 +136,8 @@ export function SkillRunsPage({
 				<SectionHeading>
 					<SectionTitle id="skill-run-history-title">Run history</SectionTitle>
 					<SectionDescription>
-						Each run: how it ended, what started it, when, how long it took and
-						what came of it. Open a run for its steps.
+						Each run: how it ended, what started it, when, how long it took,
+						what came of it and what it was given. Open a run for its steps.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Outlet, useParams, useRouterState } from "@tanstack/react-router";
 import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import { DetailLayout } from "@/components/kumo/page-shell";
+import { Text } from "@/components/kumo/text";
 import { SkillActionDialogs } from "@/components/skill-action-dialogs";
 import { SkillActionFeedback } from "@/components/skill-action-feedback";
 import { SkillActionMenu } from "@/components/skill-action-menu";
@@ -79,6 +80,15 @@ export function SkillDetailLayout() {
 			}
 		>
 			{header.draft ? <SkillDraftAlert draft={header.draft} /> : null}
+			{/* Says why Run now is disabled where a phone shows it too. */}
+			{header.role &&
+			actions.executable &&
+			!actions.canRun &&
+			skill.lifecycleState !== "archived" ? (
+				<Text as="p" tone="secondary" className="m-0">
+					To run this skill, ask an organization owner or admin.
+				</Text>
+			) : null}
 			<SkillActionFeedback actions={actions} />
 			<RunAgainContext.Provider
 				value={actions.executable && actions.canRun ? actions.runAgain : null}

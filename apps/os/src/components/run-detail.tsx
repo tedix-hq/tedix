@@ -17,6 +17,7 @@ import {
 import {
 	RunCostsSection,
 	RunErrorAlert,
+	RunGivenSection,
 	RunResultSection,
 	RunSummary,
 	RunTechnicalSection,
@@ -34,6 +35,7 @@ import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
 import { RunRecordingNotes } from "@/components/run-recording-notes";
 import { readableField } from "@/lib/run-step-content";
+import { skillRunRevokedReason } from "@/lib/skill-runs-search";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
@@ -358,6 +360,10 @@ function RunDetail({ runId }: { runId: string }) {
 				))}
 
 			{run.status === "completed" && <RunResultSection result={run.result} />}
+			{run.status !== "skipped" &&
+			skillRunRevokedReason({ errorPreview: run.error }) === null ? (
+				<RunGivenSection params={run.params} />
+			) : null}
 
 			<RunStepGates
 				steps={inspect.data.steps}

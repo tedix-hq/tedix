@@ -58,6 +58,7 @@ function SkillCollectionRow({
 	showStatus: boolean;
 }) {
 	useOsFormattingPreferences();
+	const blurb = skill.summary ?? skill.description;
 	return (
 		<li className="flex min-w-0 items-center">
 			{selectRow ? (
@@ -76,6 +77,16 @@ function SkillCollectionRow({
 						</Text>
 						{showStatus && <SkillStatusChip skill={skill} />}
 					</span>
+					{blurb ? (
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="line-clamp-2 break-words"
+						>
+							{blurb}
+						</Text>
+					) : null}
 					<Text
 						as="span"
 						role="label"

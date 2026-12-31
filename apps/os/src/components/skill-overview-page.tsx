@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
+import { ChatMarkdown } from "@/components/chat-markdown";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import {
 	PageSection,
@@ -10,7 +11,6 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillOverviewEditor } from "@/components/skill-overview-editor";
 import { SkillUsesSection } from "@/components/skill-overview-metadata";
@@ -59,18 +59,20 @@ export function SkillOverviewPage() {
 						</SectionActions>
 					) : null}
 				</SectionHeader>
-				<Text role="body" className="m-0 whitespace-pre-wrap">
-					{skillInstructionBody(skill.content)}
-				</Text>
+				<ChatMarkdown
+					content={skillInstructionBody(skill.content)}
+					preserveLineBreaks
+				/>
 			</PageSection>
-			<SkillMetricsSection skillId={skillId} />
-			<SkillTypicalRun skill={skill} />
-			<SkillRetrievalOutcomes skillId={skillId} />
-			<SkillRecentRuns skillId={skillId} />
+			{/* What it may touch comes before how it has done: people read it before a run. */}
 			<SkillUsesSection skill={skill} />
 			{skill.files?.["scripts/workflow.ts"] && (
 				<SkillToolPermissions key={skill.id} skill={skill} />
 			)}
+			<SkillMetricsSection skillId={skillId} />
+			<SkillTypicalRun skill={skill} />
+			<SkillRetrievalOutcomes skillId={skillId} />
+			<SkillRecentRuns skillId={skillId} />
 		</div>
 	);
 }

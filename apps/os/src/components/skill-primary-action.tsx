@@ -49,15 +49,7 @@ export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 	}
 	if (executable) {
 		return (
-			<Button
-				disabled={!canRun}
-				title={
-					canRun
-						? undefined
-						: "Ask an organization owner or admin to run this skill."
-				}
-				onClick={openRun}
-			>
+			<Button disabled={!canRun} onClick={openRun}>
 				<Play size={15} /> Run now
 			</Button>
 		);

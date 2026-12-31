@@ -41,9 +41,11 @@ export function SkillRunFields({
 				const kind =
 					field.kind === "list" || field.kind === "group"
 						? `${inputKindPhrase(field.type)} as JSON`
-						: field.kind === "choice"
-							? "One of the choices"
-							: inputKindPhrase(field.type);
+						: field.description
+							? null
+							: field.kind === "choice"
+								? "One of the choices"
+								: inputKindPhrase(field.type);
 				const caption = [kind, fallback ? `Default: ${fallback}` : null]
 					.filter((part): part is string => part !== null)
 					.join(" · ");
@@ -86,10 +88,12 @@ export function SkillRunFields({
 									))}
 								</SelectContent>
 							</Select>
-						) : field.kind === "list" || field.kind === "group" ? (
+						) : field.kind === "list" ||
+						  field.kind === "group" ||
+						  field.kind === "text" ? (
 							<Textarea
 								id={id}
-								rows={4}
+								rows={field.kind === "text" ? 2 : 4}
 								value={value}
 								onChange={(event) => onChange(field.name, event.target.value)}
 								aria-describedby={describedBy}
@@ -98,11 +102,7 @@ export function SkillRunFields({
 						) : field.kind === "boolean" ? null : (
 							<Input
 								id={id}
-								type={
-									field.kind === "number" || field.kind === "integer"
-										? "number"
-										: "text"
-								}
+								type="number"
 								step={field.kind === "integer" ? 1 : "any"}
 								value={value}
 								onChange={(event) => onChange(field.name, event.target.value)}
