@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -68,7 +69,7 @@ export function WorkspaceOutputsPanel({
 		>
 			<header className="workspace-outputs-header">
 				<h2 className="workspace-outputs-heading">
-					Files
+					{germanCopy("Files", "Dateien")}
 					{count ? <Badge variant="secondary">{count}</Badge> : null}
 				</h2>
 				{expanded && !showEmptyActions && newMenu && (

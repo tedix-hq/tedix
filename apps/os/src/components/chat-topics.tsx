@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { CaretDown, CaretUp, LockSimple, Users } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -95,7 +96,10 @@ export function ChatTopics({
 	);
 	const more = topics.length - compact.length;
 	return (
-		<section aria-label="Chat topics" className="grid min-w-0 gap-1">
+		<section
+			aria-label={germanCopy("Chat topics", "Chat-Themen")}
+			className="grid min-w-0 gap-1"
+		>
 			<div className="flex min-h-7 items-center justify-between pl-3">
 				<Text
 					as="h2"
@@ -104,7 +108,7 @@ export function ChatTopics({
 					tone="secondary"
 					weight="medium"
 				>
-					Topics
+					{germanCopy("Topics", "Themen")}
 				</Text>
 				{more > 0 ? (
 					<Button
@@ -125,9 +129,15 @@ export function ChatTopics({
 					const active = topic.id === activeId;
 					const scope =
 						topic.visibility === "org"
-							? "Shared with organization"
+							? germanCopy(
+									"Shared with organization",
+									"Mit der Organisation geteilt",
+								)
 							: topic.visibility === "private"
-								? "Private · owner and invited people"
+								? germanCopy(
+										"Private · owner and invited people",
+										"Privat · nur für Eigentümer und eingeladene Personen",
+									)
 								: null;
 					const Icon = topic.visibility === "org" ? Users : LockSimple;
 					return (

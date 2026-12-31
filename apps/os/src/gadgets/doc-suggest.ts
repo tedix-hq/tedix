@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Extension } from "@tiptap/core";
 import type { Node as DocNode, Slice } from "@tiptap/pm/model";
 import {
@@ -332,12 +333,25 @@ export function mountDocSuggestions({
 
 	function draw() {
 		mode.innerHTML = editorIcon("suggest");
-		mode.append(suggesting.on ? "Suggesting" : "Suggest");
+		mode.append(
+			suggesting.on
+				? germanCopy("Suggesting", "Vorschlagsmodus")
+				: germanCopy("Suggest", "Vorschlagen"),
+		);
 		mode.title = suggesting.on
 			? only
-				? "Your changes are suggestions. Click to stop."
-				: "Your changes are suggestions. Click to edit directly."
-			: "Suggest changes instead of making them";
+				? germanCopy(
+						"Your changes are suggestions. Click to stop.",
+						"Du schlägst Änderungen vor. Klicke hier, um den Vorschlagsmodus zu beenden.",
+					)
+				: germanCopy(
+						"Your changes are suggestions. Click to edit directly.",
+						"Du schlägst Änderungen vor. Klicke hier, um direkt zu bearbeiten.",
+					)
+			: germanCopy(
+					"Suggest changes instead of making them",
+					"Änderungen vorschlagen, statt sie direkt vorzunehmen",
+				);
 		mode.setAttribute("aria-pressed", String(suggesting.on));
 		// A phone keeps the switch in view only while it is on.
 		if (phone && suggesting.on !== (mode.parentElement === pinned)) {

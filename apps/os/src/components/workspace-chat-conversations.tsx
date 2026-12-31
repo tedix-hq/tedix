@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { ArrowLeft, Bell, BellSlash } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -410,9 +411,15 @@ export function ConversationList({
 								? "Chats start again once a plan is chosen."
 								: isLocalAiUnavailable()
 									? undefined
-									: "Send a message to start one."
+									: germanCopy(
+											"Send a message to start one.",
+											"Sende eine Nachricht, um einen Chat zu starten.",
+										)
 						}
-						title="No chats in this workspace yet"
+						title={germanCopy(
+							"No chats in this workspace yet",
+							"In diesem Arbeitsbereich gibt es noch keine Chats",
+						)}
 					/>
 				)
 			}

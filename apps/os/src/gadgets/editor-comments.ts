@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type {
 	OsOutputCommentThread,
 	SlidePlace,
@@ -88,7 +89,7 @@ export function createEditorComments({
 	const toggle = document.createElement("button");
 	toggle.type = "button";
 	toggle.className = className;
-	toggle.title = "Comments";
+	toggle.title = germanCopy("Comments", "Kommentare");
 	toggle.innerHTML = editorIcon("comment");
 	const count = document.createElement("span");
 	count.className = "editor-comments-count";
@@ -110,7 +111,9 @@ export function createEditorComments({
 		count.textContent = open ? String(open) : "";
 		toggle.setAttribute(
 			"aria-label",
-			open ? `Comments, ${open} open` : "Comments",
+			open
+				? germanCopy(`Comments, ${open} open`, `Kommentare, ${open} offen`)
+				: toggle.title,
 		);
 		toggle.setAttribute("aria-pressed", String(state.open));
 		receive(state, !before);

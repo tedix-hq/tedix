@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { GetStartedEntry } from "@/components/get-started";
 import { Button } from "@/components/kumo/button";
@@ -222,7 +223,7 @@ export function OsSidebar({
 						variant="outline"
 					>
 						<MagnifyingGlass size={16} />
-						<span>Search</span>
+						<span>{germanCopy("Search", "Suchen")}</span>
 						<SearchShortcut />
 					</Button>
 				)}

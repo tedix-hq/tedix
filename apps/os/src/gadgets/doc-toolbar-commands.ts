@@ -450,7 +450,12 @@ export function buildDocToolbarCommands(
 		button(
 			menu,
 			format === "pdf"
-				? germanCopy(`${name} preview`, `${name}-Vorschau`)
+				? germanCopy(
+						`${name} preview`,
+						options?.revisionHeader
+							? "PDF-Vorschau mit Titel und Revision"
+							: "PDF-Vorschau",
+					)
 				: germanCopy(`Export as ${name}`, `Als ${name} exportieren`),
 			undefined,
 			() => exportAs(format, name, options),

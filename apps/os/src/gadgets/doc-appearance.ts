@@ -71,11 +71,8 @@ export function mountDocAppearance(options: {
 	appearanceButton.type = "button";
 	appearanceButton.className = "doc-appearance-button";
 	appearanceButton.textContent = "Aa";
-	appearanceButton.title = "Typeface, width, page footer, company look";
-	appearanceButton.setAttribute(
-		"aria-label",
-		"Typeface, width, page footer, company look",
-	);
+	appearanceButton.title = appearanceMenu.getAttribute("aria-label")!;
+	appearanceButton.setAttribute("aria-label", appearanceButton.title);
 	appearanceButton.setAttribute("aria-haspopup", "dialog");
 	appearanceButton.onmousedown = (event) => event.preventDefault();
 	appearanceButton.onclick = () => {

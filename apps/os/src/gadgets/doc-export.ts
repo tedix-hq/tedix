@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	documentFields,
 	readableDocument,
@@ -129,7 +130,11 @@ export function createDocExport(context: {
 		[
 			["md", "Markdown"],
 			["docx", "Word"],
-			["docx", "Word with comments", { includeComments: true }],
+			[
+				"docx",
+				germanCopy("Word with comments", "Word mit Kommentaren"),
+				{ includeComments: true },
+			],
 			["pdf", "PDF"],
 			["pdf", "PDF with title and revision", { revisionHeader: true }],
 			["html", "HTML"],

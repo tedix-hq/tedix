@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	ChatWithoutMemoryNote,
 	ChatWithoutMemoryToggle,
@@ -118,7 +119,10 @@ export function Composer({
 	onBrowseResources,
 	pinnedTediId,
 	slot,
-	placeholder = "Ask this workspace…",
+	placeholder = germanCopy(
+		"Ask this workspace…",
+		"Frage an diesen Arbeitsbereich …",
+	),
 	label = "Message the workspace",
 	onSend,
 	onDirectReadCreated,

@@ -144,6 +144,21 @@ try {
 					if (editor.kind === "document") {
 						await frame
 							.getByRole("button", {
+								name: german
+									? "Schrift, Breite, Fußzeile und Erscheinungsbild"
+									: "Typeface, width, page footer, company look",
+								exact: true,
+							})
+							.waitFor({ state: "attached" });
+						await frame
+							.getByTitle(
+								german
+									? "Änderungen vorschlagen, statt sie direkt vorzunehmen"
+									: "Suggest changes instead of making them",
+							)
+							.waitFor({ state: "attached" });
+						await frame
+							.getByRole("button", {
 								name: german ? "Mehr" : "More",
 								exact: true,
 							})
@@ -151,6 +166,17 @@ try {
 						await frame
 							.getByText(german ? "2 Wörter" : "2 words", { exact: true })
 							.waitFor();
+						for (const name of [
+							german
+								? "Als Word mit Kommentaren exportieren"
+								: "Export as Word with comments",
+							german
+								? "PDF-Vorschau mit Titel und Revision"
+								: "PDF with title and revision preview",
+						])
+							await frame
+								.getByRole("menuitem", { name, exact: true })
+								.waitFor();
 					}
 					if (editor.kind === "sheet") {
 						await frame

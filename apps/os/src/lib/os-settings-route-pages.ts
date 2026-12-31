@@ -1,4 +1,5 @@
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import { isLocalSession } from "./local-inference";
 import type { OsPage } from "./os-pages";
 import { SETTINGS_PAGES } from "./os-settings-pages";
@@ -31,7 +32,9 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-organization",
 		path: "/admin/organization",
-		label: "Organization profile",
+		get label() {
+			return germanCopy("Organization profile", "Organisationsprofil");
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
@@ -48,7 +51,12 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-runtime-profiles",
 		path: "/admin/runtime-profiles",
-		label: "Agent settings profiles",
+		get label() {
+			return germanCopy(
+				"Agent settings profiles",
+				"Einstellungsprofile für Agenten",
+			);
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
@@ -56,7 +64,9 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-policy-packs",
 		path: "/admin/policy-packs",
-		label: "Rules for tedis",
+		get label() {
+			return germanCopy("Rules for tedis", "Regeln für Tedis");
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
@@ -64,7 +74,9 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-api-keys",
 		path: "/admin/api-keys",
-		label: "API keys",
+		get label() {
+			return germanCopy("API keys", "API-Schlüssel");
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
@@ -72,7 +84,9 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-payments",
 		path: "/admin/payments",
-		label: "Agent payments",
+		get label() {
+			return germanCopy("Agent payments", "Zahlungen von Agenten");
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
@@ -80,7 +94,9 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-workspaces",
 		path: "/admin/workspaces",
-		label: "Inspect workspaces",
+		get label() {
+			return germanCopy("Inspect workspaces", "Arbeitsbereiche prüfen");
+		},
 		parentId: "admin",
 		palette: true,
 		settings: true,
