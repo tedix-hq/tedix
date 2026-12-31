@@ -1,3 +1,4 @@
+import { workbookBorderSides } from "@tedix/api-contract/utils/workbook-borders";
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookColorRule,
@@ -41,6 +42,10 @@ export class StyleTable {
 		'<fill><patternFill patternType="none"/></fill>',
 		'<fill><patternFill patternType="gray125"/></fill>',
 	];
+	private borders = [
+		"<border><left/><right/><top/><bottom/><diagonal/></border>",
+	];
+	private borderIds = new Map<string, number>();
 	private xfs = [
 		'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
 		'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
@@ -63,6 +68,11 @@ export class StyleTable {
 			format.decimals ?? null,
 			format.currency ?? "",
 			format.fontSize ?? null,
+			format.fontFamily ?? "",
+			workbookBorderSides.map((side) => {
+				const edge = format.borders?.[side];
+				return edge ? [edge.style, edge.color] : null;
+			}),
 		]);
 		const existing = this.interned.get(key);
 		if (existing !== undefined) return existing;
@@ -75,7 +85,7 @@ export class StyleTable {
 			format.strike ? "<strike/>" : "",
 			`<sz val="${format.fontSize === undefined ? 11 : format.fontSize * 0.75}"/>`,
 			textArgb ? `<color rgb="${textArgb}"/>` : '<color theme="1"/>',
-			'<name val="Calibri"/>',
+			`<name val="${xmlEscape(format.fontFamily ?? "Calibri")}"/>`,
 		].join("");
 		const fontId = this.fonts.push(`<font>${fontParts}</font>`) - 1;
 
@@ -99,11 +109,13 @@ export class StyleTable {
 						format.wrap ? ' wrapText="1"' : ""
 					}/>`
 				: "";
+		const borderId = this.borderFor(format.borders);
 		const attrs = [
 			`numFmtId="${numFmtId}"`,
 			`fontId="${fontId}"`,
 			`fillId="${fillId}"`,
-			'borderId="0"',
+			`borderId="${borderId}"`,
+			borderId > 0 ? 'applyBorder="1"' : "",
 			'xfId="0"',
 			'applyFont="1"',
 			fillId > 0 ? 'applyFill="1"' : "",
@@ -118,6 +130,24 @@ export class StyleTable {
 			) - 1;
 		this.interned.set(key, index);
 		return index;
+	}
+
+	private borderFor(borders: OsWorkbookCellFormat["borders"]): number {
+		if (!borders || !workbookBorderSides.some((side) => borders[side]))
+			return 0;
+		const edges = workbookBorderSides
+			.map((side) => {
+				const edge = borders[side];
+				if (!edge) return `<${side}/>`;
+				const ink = argb(edge.color);
+				return `<${side} style="${edge.style}">${ink ? `<color rgb="${ink}"/>` : ""}</${side}>`;
+			})
+			.join("");
+		const existing = this.borderIds.get(edges);
+		if (existing !== undefined) return existing;
+		const id = this.borders.push(`<border>${edges}<diagonal/></border>`) - 1;
+		this.borderIds.set(edges, id);
+		return id;
 	}
 
 	private looks: string[] = [];
@@ -145,7 +175,7 @@ export class StyleTable {
 			`<numFmts count="${this.numberFormats.length}">${this.numberFormats.map((code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${xmlEscape(code)}"/>`).join("")}</numFmts>` +
 			`<fonts count="${this.fonts.length}">${this.fonts.join("")}</fonts>` +
 			`<fills count="${this.fills.length}">${this.fills.join("")}</fills>` +
-			'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+			`<borders count="${this.borders.length}">${this.borders.join("")}</borders>` +
 			'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
 			`<cellXfs count="${this.xfs.length}">${this.xfs.join("")}</cellXfs>` +
 			'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +

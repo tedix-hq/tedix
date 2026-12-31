@@ -1,4 +1,8 @@
-import type { OsWorkbookCellFormat } from "../schemas/os-output-workbook";
+import { workbookBorderSides, workbookBorderStyles } from "./workbook-borders";
+import {
+	WorkbookFontNameSchema,
+	type OsWorkbookCellFormat,
+} from "../schemas/os-output-workbook";
 import {
 	choicesFitExcel,
 	editChoiceLists,
@@ -191,13 +195,28 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 	/** What a cell style has that Tedix does not copy, for the notice. */
 	const omitted = new Map<
 		number,
-		{ font?: string; border: boolean; number: boolean }
+		{ font: boolean; border: boolean; number: boolean }
 	>();
-	if (!xml) return { formats, looks: [], omitted };
+	const unsupportedRuleStyles = new Set<number>();
+	if (!xml) return { formats, looks: [], omitted, unsupportedRuleStyles };
 	const root = parseXml(xml);
 	const themeXml = await zip.text(themePart ?? "xl/theme/theme1.xml");
-	const color = xlsxColor(root, themeXml ? parseXml(themeXml) : undefined);
+	const theme = themeXml ? parseXml(themeXml) : undefined;
+	const color = xlsxColor(root, theme);
 	const looks = differentialLooks(root, color);
+	const differential = firstDescendant(root, "dxfs");
+	if (differential)
+		childElements(differential, "dxf").forEach((style, index) => {
+			const font = firstChild(style, "font");
+			if (
+				firstChild(style, "border") ||
+				(font &&
+					(firstChild(font, "name") ||
+						firstChild(font, "rFont") ||
+						firstChild(font, "scheme")))
+			)
+				unsupportedRuleStyles.add(index);
+		});
 	const custom = new Map<number, string>();
 	for (const format of descendants(root, "numFmt"))
 		custom.set(
@@ -215,9 +234,21 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 	const normalFont = fonts[Number((normalXf && attr(normalXf, "fontId")) ?? 0)];
 	const normalSize = fontSize(normalFont) || 11;
 	const normalColor = normalFont && firstChild(normalFont, "color");
-	const styles = fonts.map((font) =>
-		fontStyle(font, normalSize, normalColor, color),
-	);
+	const styles = fonts.map((font) => {
+		const style = fontStyle(font, normalSize, normalColor, color);
+		const scheme = attr(firstChild(font, "scheme") ?? font, "val");
+		const slot =
+			theme && (scheme === "major" || scheme === "minor")
+				? firstDescendant(theme, scheme + "Font")
+				: undefined;
+		const latin = slot && firstChild(slot, "latin");
+		const name = firstChild(font, "name");
+		const family =
+			(latin && attr(latin, "typeface")) || (name && attr(name, "val"));
+		const parsed = WorkbookFontNameSchema.safeParse(family);
+		if (parsed.success) style.fontFamily = parsed.data;
+		return { style, lost: Boolean(family) && !parsed.success };
+	});
 	const fillList = firstDescendant(root, "fills");
 	const fills =
 		fillList &&
@@ -227,14 +258,27 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 				return color(firstChild(pattern, "fgColor"));
 		});
 	const cellXfs = firstDescendant(root, "cellXfs");
-	if (!cellXfs) return { formats, looks, omitted };
+	if (!cellXfs) return { formats, looks, omitted, unsupportedRuleStyles };
 	const borderList = firstDescendant(root, "borders");
 	const borders = (borderList ? childElements(borderList, "border") : []).map(
-		(border) =>
-			childElements(border).some((side) => {
-				const style = attr(side, "style");
-				return !!style && style !== "none";
-			}),
+		(border) => {
+			const edges: NonNullable<OsWorkbookCellFormat["borders"]> = {};
+			let lost = false;
+			for (const side of childElements(border)) {
+				const styleName = attr(side, "style");
+				if (!styleName || styleName === "none") continue;
+				const name = localName(side.name);
+				const edge = workbookBorderSides.find((value) => value === name);
+				const style = workbookBorderStyles.find((value) => value === styleName);
+				if (!edge || !style) {
+					lost = true;
+					continue;
+				}
+				const ink = color(firstChild(side, "color"));
+				edges[edge] = ink ? { style, color: ink } : { style };
+			}
+			return { edges, lost };
+		},
 	);
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const base = styleXfs[Number(attr(xf, "xfId") ?? 0)];
@@ -257,11 +301,13 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 			currencyFormat(id, code) ??
 			(numberFormat ? { numberFormat } : plainNumberFormat(id, code));
 		const fontId = styleId("fontId", "applyFont");
-		const format: OsWorkbookCellFormat = { ...styles[fontId], ...shown };
-		const fontName = fonts[fontId] && firstChild(fonts[fontId], "name");
+		const format: OsWorkbookCellFormat = { ...styles[fontId]?.style, ...shown };
+		const border = borders[styleId("borderId", "applyBorder")];
+		if (border && Object.keys(border.edges).length)
+			format.borders = border.edges;
 		omitted.set(index, {
-			font: (fontName && attr(fontName, "val")?.trim()) || undefined,
-			border: borders[styleId("borderId", "applyBorder")] ?? false,
+			font: styles[fontId]?.lost ?? false,
+			border: border?.lost ?? false,
 			// 49 and @ are text, which needs no number format.
 			number:
 				!shown &&
@@ -285,7 +331,7 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 		}
 		if (Object.keys(format).length) formats.set(index, format);
 	});
-	return { formats, looks, omitted };
+	return { formats, looks, omitted, unsupportedRuleStyles };
 }
 
 function columnIndex(reference: string) {
@@ -322,7 +368,8 @@ function countUnsupportedTextFormats(sheet: OfficeSheet): number {
 async function sharedStrings(zip: ZipReader, part: string | undefined) {
 	const xml = await zip.text(part ?? "xl/sharedStrings.xml");
 	const strings: string[] = [];
-	if (!xml) return strings;
+	const styledStrings = new Set<number>();
+	if (!xml) return { strings, styledStrings };
 	let current: string | null = null;
 	let inText = false;
 	let phonetic = 0;
@@ -331,6 +378,8 @@ async function sharedStrings(zip: ZipReader, part: string | undefined) {
 			const local = localName(name);
 			if (local === "si") current = "";
 			else if (local === "rPh") phonetic += 1;
+			else if (local === "rPr" && current !== null && phonetic === 0)
+				styledStrings.add(strings.length);
 			else if (local === "t" && phonetic === 0) inText = true;
 		},
 		close(name) {
@@ -345,7 +394,7 @@ async function sharedStrings(zip: ZipReader, part: string | undefined) {
 			if (inText && current !== null) current += text;
 		},
 	});
-	return strings;
+	return { strings, styledStrings };
 }
 
 interface ChartCellRange {
@@ -766,7 +815,7 @@ export async function readXlsx(
 	const sharedPart = [...rels.values()].find((rel) =>
 		rel.type.endsWith("/sharedStrings"),
 	)?.target;
-	const strings = await sharedStrings(zip, sharedPart);
+	const stringTable = await sharedStrings(zip, sharedPart);
 	const styles = await workbookStyles(
 		zip,
 		[...rels.values()].find((rel) => rel.type.endsWith("/theme"))?.target,
@@ -787,7 +836,6 @@ export async function readXlsx(
 		: undefined;
 	const chartWarnings = new Set<string>();
 	const unsupportedFilters = new Set<string>();
-	const replacedFonts = new Set<string>();
 	let unsupportedTextFormats = 0;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
@@ -816,13 +864,12 @@ export async function readXlsx(
 		const state = attr(sheet, "state");
 		const { truncated: sheetTruncated, ...read } = readWorksheet(
 			xml,
-			strings,
+			stringTable,
 			styles,
 			date1904,
 			limits,
 			losses,
 			unsupportedFilters,
-			replacedFonts,
 			await zip.text(relsPath(target!)),
 			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
@@ -864,9 +911,6 @@ export async function readXlsx(
 		...(copyLosses ? { copyLosses } : {}),
 		...(unsupportedFilters.size
 			? { unsupportedFilters: [...unsupportedFilters] }
-			: {}),
-		...(losses && replacedFonts.size
-			? { replacedFonts: [...replacedFonts] }
 			: {}),
 		chartWarnings: [...chartWarnings],
 	};
@@ -980,13 +1024,12 @@ function pixelSize(
 
 function readWorksheet(
 	xml: string,
-	strings: string[],
+	{ strings, styledStrings }: Awaited<ReturnType<typeof sharedStrings>>,
 	styles: Awaited<ReturnType<typeof workbookStyles>>,
 	date1904: boolean,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 	losses: OfficeFileContent["copyLosses"],
 	unsupportedFilters: Set<string>,
-	replacedFonts: Set<string>,
 	linkRelationships: string | null,
 	rewriteNames?: (formula: string) => string | null,
 ) {
@@ -1036,6 +1079,8 @@ function readWorksheet(
 	let truncated = false;
 	let rowIndex = -1;
 	let columnCursor = 0;
+	let rowStyle: string | undefined;
+	const columnStyles: Array<string | undefined> = [];
 	let cell: {
 		column: number;
 		type: string;
@@ -1044,6 +1089,7 @@ function readWorksheet(
 		inline: string;
 		formula: string;
 		sharedFormulaId?: string;
+		styledText?: boolean;
 	} | null = null;
 	let capture: "v" | "t" | "f" | null = null;
 	let inSheetData = false;
@@ -1079,6 +1125,8 @@ function readWorksheet(
 				losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
 			return;
 		}
+		if (losses && styles.unsupportedRuleStyles.has(Number(attrs.dxfId)))
+			losses.conditionalFormats = (losses.conditionalFormats ?? 0) + 1;
 		for (const c of cells)
 			colorRules.push({
 				priority: Number(attrs.priority) || 0,
@@ -1139,6 +1187,9 @@ function readWorksheet(
 						index++
 					) {
 						if (width !== undefined) columnWidths[index - 1] = width;
+						columnStyles[index - 1] = attrs.style;
+						if (losses && attrs.style && Number(attrs.style) !== 0)
+							losses.rowColumnStyles = 1;
 						if (/^(1|true)$/i.test(attrs.hidden ?? ""))
 							hiddenColumns.add(index - 1);
 						else hiddenColumns.delete(index - 1);
@@ -1188,6 +1239,11 @@ function readWorksheet(
 						? declared - 1
 						: rowIndex + 1;
 				columnCursor = 0;
+				rowStyle = /^(1|true)$/i.test(attrs.customFormat ?? "")
+					? attrs.s
+					: undefined;
+				if (losses && rowStyle && Number(rowStyle) !== 0)
+					losses.rowColumnStyles = 1;
 				if (rowIndex >= limits.rows) {
 					truncated = true;
 					stopped = true;
@@ -1202,11 +1258,13 @@ function readWorksheet(
 				cell = {
 					column,
 					type: attrs.t ?? "n",
-					style: Number(attrs.s ?? 0),
+					style: Number(attrs.s ?? rowStyle ?? columnStyles[column] ?? 0),
 					value: "",
 					inline: "",
 					formula: "",
 				};
+			} else if (cell && local === "rPr" && cell.type === "inlineStr") {
+				cell.styledText = true;
 			} else if (cell && local === "f") {
 				capture = "f";
 				if (attrs.t === "shared") cell.sharedFormulaId = attrs.si;
@@ -1300,6 +1358,12 @@ function readWorksheet(
 			if (formula === null && losses)
 				losses.namedFormulas = (losses.namedFormulas ?? 0) + 1;
 			let value = cellValue(current, strings);
+			if (
+				losses &&
+				(current.styledText ||
+					(current.type === "s" && styledStrings.has(Number(current.value))))
+			)
+				losses.cellTextStyles = (losses.cellTextStyles ?? 0) + 1;
 			const format = styles.formats.get(current.style);
 			const omitted = losses && styles.omitted.get(current.style);
 			if (omitted) {
@@ -1307,8 +1371,7 @@ function readWorksheet(
 				if (current.value || current.inline || current.formula) {
 					if (omitted.number)
 						losses.numberFormats = (losses.numberFormats ?? 0) + 1;
-					if (omitted.font && !/^calibri$/i.test(omitted.font))
-						replacedFonts.add(omitted.font);
+					if (omitted.font) losses.cellFonts = (losses.cellFonts ?? 0) + 1;
 				}
 			}
 			if (value === null && !formula && !format) return;

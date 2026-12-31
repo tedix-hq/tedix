@@ -31,6 +31,8 @@ export function createSheetMenus(ctx: MenusContext) {
 			(panel, close) => {
 				panel.classList.add("format-options");
 				const fields = [
+					"#font-family",
+					"#borders",
 					"#font-size",
 					"#text-color",
 					"#fill-color",

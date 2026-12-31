@@ -1,3 +1,4 @@
+import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
@@ -95,10 +96,20 @@ export function createSheetGridCells(
 					? `position:sticky;${top >= 0 ? `top:${top}px;` : ""}${left >= 0 ? `left:${left}px;` : ""}z-index:${top >= 0 && left >= 0 ? 4 : 2};`
 					: "");
 			const key =
-				look + "|" + (f?.textColor ?? "") + "|" + (f?.fillColor ?? "");
+				look +
+				JSON.stringify([f?.textColor, f?.fillColor, f?.fontFamily, f?.borders]);
 			if (td.dataset.look !== key) {
 				td.dataset.look = key;
 				td.style.cssText = look;
+				const appearance = sheetCellAppearance(f);
+				if (appearance.fontFamily) td.style.fontFamily = appearance.fontFamily;
+				for (const [side, border] of [
+					["left", appearance.borderLeft],
+					["right", appearance.borderRight],
+					["top", appearance.borderTop],
+					["bottom", appearance.borderBottom],
+				] as const)
+					if (border) td.style.setProperty("--cell-border-" + side, border);
 				if (f?.textColor) td.style.color = f.textColor;
 				if (f?.fillColor) td.style.backgroundColor = f.fillColor;
 			}

@@ -1,3 +1,4 @@
+import { sheetFontFamily } from "../lib/sheet-cell-appearance";
 import type {
 	OsWorkbook,
 	OsWorkbookSheet,
@@ -213,9 +214,14 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			// No canvas: estimate from the number of characters.
 		}
 		const family = getComputedStyle(grid).fontFamily || "sans-serif";
-		const measure = (text: string, font: string, size: number) => {
+		const measure = (
+			text: string,
+			font: string,
+			size: number,
+			name: string | undefined,
+		) => {
 			if (!probe) return text.length * size * 0.55;
-			probe.font = `${font} ${size}px ${family}`;
+			probe.font = `${font} ${size}px ${sheetFontFamily(name) ?? family}`;
 			return probe.measureText(text).width;
 		};
 		const sizes = columns.map((column) => {
@@ -235,7 +241,10 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				const font = `${f?.italic ? "italic " : ""}${weight}`;
 				const lines = f?.wrap ? shown.split("\n") : [shown];
 				for (const text of lines)
-					widest = Math.max(widest, measure(text, font, f?.fontSize ?? 13));
+					widest = Math.max(
+						widest,
+						measure(text, font, f?.fontSize ?? 13, f?.fontFamily),
+					);
 			}
 			if (!widest) return { column, width: COLUMN };
 			const room =

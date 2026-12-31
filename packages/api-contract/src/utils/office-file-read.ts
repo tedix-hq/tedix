@@ -240,6 +240,9 @@ export type OfficeFileContent = {
 			/** Word tables, whose colors and borders are not copied. */
 			| "tableStyles"
 			| "cellBorders"
+			| "cellFonts"
+			| "cellTextStyles"
+			| "rowColumnStyles"
 			/** Cells with a number format of their own, such as 0 "pcs". */
 			| "numberFormats",
 			number
@@ -251,8 +254,6 @@ export type OfficeFileContent = {
 			format: "csv" | "xlsx";
 			sheets: OfficeSheet[];
 			unsupportedFilters?: string[];
-			/** Fonts in the file; a sheet and its Excel download have one font. */
-			replacedFonts?: string[];
 	  }
 	| {
 			kind: "document";

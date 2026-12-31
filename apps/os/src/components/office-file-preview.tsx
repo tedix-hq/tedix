@@ -79,11 +79,20 @@ function copyNotice(
 		changes.push(
 			`${count(loss.fields, "field")} that Word updates by itself, such as a table total or a date, ${loss.fields === 1 ? "keeps its" : "keep their"} last value.`,
 		);
-	if (content.kind === "sheet" && content.replacedFonts)
+	if (loss.cellBorders)
 		changes.push(
-			`The copy shows Tedix’s own font instead of ${list(...content.replacedFonts)}. An Excel download uses Calibri.`,
+			"The copy leaves out diagonal and other unsupported cell borders.",
 		);
-	if (loss.cellBorders) changes.push("The copy leaves out cell borders.");
+	if (loss.cellFonts)
+		changes.push("The copy uses its default font for fonts it can’t read.");
+	if (loss.cellTextStyles)
+		changes.push(
+			"Different fonts or styles within one cell become a single cell format.",
+		);
+	if (loss.rowColumnStyles)
+		changes.push(
+			"Formatting for entire rows or columns applies only to cells listed in the Excel file.",
+		);
 	if (loss.numberFormats)
 		changes.push(
 			`${count(loss.numberFormats, "cell")} with a special number format ${loss.numberFormats === 1 ? "shows" : "show"} the plain number.`,
@@ -137,7 +146,7 @@ function copyNotice(
 		);
 	if (loss.conditionalFormats)
 		changes.push(
-			"The copy leaves out some conditional formatting, such as color scales, data bars or rules with their own formulas.",
+			"The copy leaves out some conditional formatting, such as color scales, data bars, conditional borders or font names, and rules with their own formulas.",
 		);
 	if (loss.validationRules)
 		changes.push(

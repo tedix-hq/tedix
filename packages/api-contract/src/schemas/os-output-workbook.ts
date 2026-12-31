@@ -9,6 +9,10 @@ import {
 	SHEET_CHOICE_PATTERN,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { WORKBOOK_LINK_MAX_LENGTH } from "../utils/workbook-links";
+import {
+	workbookBorderSides,
+	workbookBorderStyles,
+} from "../utils/workbook-borders";
 import { OsLocaleSchema } from "./user-settings";
 
 export const OsSheetCellSchema = z.union([
@@ -18,7 +22,29 @@ export const OsSheetCellSchema = z.union([
 	z.null(),
 ]);
 
+const WorkbookBorderSchema = z.object({
+	style: z.enum(workbookBorderStyles),
+	color: z
+		.string()
+		.regex(/^#[0-9a-f]{6}$/i)
+		.optional(),
+});
+
+export const WorkbookFontNameSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(120)
+	.regex(/^[^\x00-\x1f\x7f]+$/u);
+
 export const OsWorkbookCellFormatSchema = z.object({
+	fontFamily: WorkbookFontNameSchema.optional().describe(
+		"Cell font family name",
+	),
+	borders: z
+		.partialRecord(z.enum(workbookBorderSides), WorkbookBorderSchema)
+		.optional()
+		.describe("Borders on individual cell edges"),
 	fontSize: z
 		.number()
 		.int()

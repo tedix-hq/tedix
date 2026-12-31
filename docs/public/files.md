@@ -168,8 +168,14 @@ file. The list is above **Make an editable copy**. For example:
   or date that Word updates by itself keeps its last value. Tables keep their
   text, but not their colors, borders and column widths. Headings follow
   Tedix's own colors, sizes and spacing.
-- **Excel:** comments, pictures and cell borders stay out of the copy. The
-  sheet uses Tedix's own font, and an Excel download uses Calibri.
+- **Excel:** comments, pictures and diagonal borders stay out of the copy.
+  A cell keeps its font and its top, bottom, left and right borders in the
+  preview, in the editable sheet and in the Excel download. A device without
+  the font shows a fallback. Some dashed border patterns look simpler on
+  screen and keep their original style in the download. To change the font or
+  add or remove borders, select cells and use **Font** or **Borders** in the
+  sheet toolbar. On a narrow screen, open **More actions** then
+  **Formatting options**.
 - **PowerPoint:** comments stay out of the copy, and an equation becomes plain
   text. Tables take Tedix's own font, colors and borders.
 

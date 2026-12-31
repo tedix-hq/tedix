@@ -1,3 +1,4 @@
+import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import { Fragment, useState } from "react";
 import {
 	officeSheetCellText,
@@ -100,6 +101,7 @@ export function SheetPreview({
 											key={column}
 											style={
 												format && {
+													...sheetCellAppearance(format),
 													backgroundColor: format.fillColor,
 													color: format.textColor,
 													fontSize: format.fontSize,

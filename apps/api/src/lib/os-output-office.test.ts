@@ -581,7 +581,7 @@ describe("xlsx export", () => {
 		});
 	});
 
-	it("names the Excel comments, fonts, borders and number formats a copy loses", async () => {
+	it("keeps Excel fonts and cell edges through copy and download, and reports unsupported styles", async () => {
 		const source = zipSync({
 			"xl/workbook.xml": strToU8(
 				'<workbook xmlns:r="r"><sheets><sheet name="Budget" sheetId="1" r:id="s1"/></sheets></workbook>',
@@ -592,11 +592,11 @@ describe("xlsx export", () => {
 			"xl/styles.xml": strToU8(
 				`<styleSheet><numFmts><numFmt numFmtId="164" formatCode="#,##0.0"/><numFmt numFmtId="165" formatCode="0 &quot;pcs&quot;"/></numFmts>` +
 					'<fonts><font><name val="Calibri"/></font><font><name val="Georgia"/></font></fonts>' +
-					'<borders><border><left/></border><border><left style="thin"/></border></borders>' +
+					'<borders><border><left/></border><border diagonalDown="1"><left style="thin"><color rgb="FF204060"/></left><bottom style="double"/><diagonal style="thin"/></border></borders>' +
 					'<cellXfs><xf/><xf fontId="1" borderId="1" numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
 			),
 			"xl/worksheets/sheet1.xml": strToU8(
-				'<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>1234.5</v></c><c r="B1" s="2"><v>8</v></c></row></sheetData></worksheet>',
+				'<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>1234.5</v></c><c r="B1" s="2"><v>8</v></c><c r="C1" s="1"/></row></sheetData></worksheet>',
 			),
 			"xl/worksheets/_rels/sheet1.xml.rels": strToU8(
 				'<Relationships><Relationship Id="c" Type="x/comments" Target="../comments1.xml"/></Relationships>',
@@ -609,9 +609,33 @@ describe("xlsx export", () => {
 			forEditableCopy: true,
 		});
 		expect(uploaded).toMatchObject({
-			copyLosses: { comments: 1, cellBorders: 1, numberFormats: 1 },
-			replacedFonts: ["Georgia"],
+			copyLosses: { comments: 1, cellBorders: 2, numberFormats: 1 },
 		});
+		const cellStyle = {
+			fontFamily: "Georgia",
+			borders: {
+				left: { style: "thin", color: "#204060" },
+				bottom: { style: "double" },
+			},
+			numberFormat: "number",
+			decimals: 1,
+		};
+		const checkStyles = (
+			content: Awaited<ReturnType<typeof readOfficeFile>>,
+		) => {
+			expect(content).toMatchObject({
+				sheets: [
+					{
+						cellFormats: expect.arrayContaining([
+							{ row: 0, column: 0, format: cellStyle },
+							{ row: 0, column: 2, format: cellStyle },
+						]),
+					},
+				],
+			});
+		};
+		checkStyles(await readOfficeFile(source, "xlsx"));
+		checkStyles(uploaded);
 		const exported = await buildOsOutputOfficeExport(
 			"xlsx",
 			editableCopyContent(uploaded),
@@ -620,6 +644,7 @@ describe("xlsx export", () => {
 		expect(strFromU8(unzipSync(exported)["xl/styles.xml"]!)).toContain(
 			'formatCode="#,##0.0"',
 		);
+		checkStyles(await readOfficeFile(exported, "xlsx"));
 	});
 
 	it("recalculates copied Excel names and keeps saved values for unsupported names", async () => {
@@ -843,7 +868,10 @@ describe("xlsx export", () => {
 			);
 			expect(
 				ledger!.cellFormats
-					?.filter(({ column }) => column === 0)
+					?.filter(
+						({ column, format }) =>
+							column === 0 && format.numberFormat !== undefined,
+					)
 					.map(({ row, format }) => [row, format.numberFormat]),
 			).toEqual(
 				Array.from({ length: 5000 }, (_, index) => [index + 1, "date"]),
@@ -852,7 +880,12 @@ describe("xlsx export", () => {
 			expect(ledger!.cellFormats).toContainEqual({
 				row: 1,
 				column: 2,
-				format: { numberFormat: "currency", currency: "USD", decimals: 2 },
+				format: {
+					fontFamily: "Calibri",
+					numberFormat: "currency",
+					currency: "USD",
+					decimals: 2,
+				},
 			});
 			expect(summary).toMatchObject({
 				rows: [[25, firstDate + 0.5, 4999]],
@@ -865,9 +898,15 @@ describe("xlsx export", () => {
 					{
 						row: 0,
 						column: 0,
-						format: { numberFormat: "currency", currency: "USD", decimals: 2 },
+						format: {
+							fontFamily: "Calibri",
+							numberFormat: "currency",
+							currency: "USD",
+							decimals: 2,
+						},
 					},
 					{ row: 0, column: 1, format: { numberFormat: "datetime" } },
+					{ row: 0, column: 2, format: { fontFamily: "Calibri" } },
 				],
 			});
 		},
@@ -1128,6 +1167,7 @@ describe("xlsx export", () => {
 					frozenRows: 1,
 					frozenColumns: 0,
 					cellFormats: [
+						{ row: 0, column: 0, format: { fontFamily: "Calibri" } },
 						{
 							row: 0,
 							column: 1,
@@ -1142,6 +1182,7 @@ describe("xlsx export", () => {
 								wrap: true,
 							},
 						},
+						{ row: 1, column: 0, format: { fontFamily: "Calibri" } },
 						{
 							row: 1,
 							column: 1,

@@ -140,6 +140,15 @@ export function createSheetChrome({
 		numberFormat.value = `${format.numberFormat}:${format.currency}`;
 		if (!numberFormat.value)
 			numberFormat.value = format.numberFormat ?? "automatic";
+		const font = q<HTMLSelectElement>("#font-family");
+		const family = format.fontFamily ?? "";
+		font.querySelector("[data-imported]")?.remove();
+		if (![...font.options].some((option) => option.value === family)) {
+			const imported = new Option(family, family);
+			imported.dataset.imported = "";
+			font.add(imported);
+		}
+		font.value = family;
 		q<HTMLInputElement>("#font-size").value = String(format.fontSize ?? 13);
 		q<HTMLSelectElement>("#align").value = format.horizontalAlign ?? "left";
 		for (const button of alignToggles)

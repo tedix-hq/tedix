@@ -1,3 +1,4 @@
+import { workbookBorderSides } from "@tedix/api-contract/utils/workbook-borders";
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookPivot,
@@ -133,7 +134,17 @@ export function createSheetCommands(ctx: CommandsContext) {
 		save,
 	} = ctx.sync;
 	const { commitCell, commitFormula, startEdit, advance } = ctx.editor;
-	function format(patch: Partial<OsWorkbookCellFormat> | null) {
+	function format(
+		patch:
+			| Partial<OsWorkbookCellFormat>
+			| null
+			| ((
+					format: OsWorkbookCellFormat | undefined,
+					row: number,
+					col: number,
+					range: Bounds,
+			  ) => Partial<OsWorkbookCellFormat>),
+	) {
 		commitCell();
 		const b = bounds();
 		edit(() => {
@@ -141,7 +152,13 @@ export function createSheetCommands(ctx: CommandsContext) {
 			for (let row = b.rowStart; row <= b.rowEnd; row++)
 				for (let col = b.columnStart; col <= b.columnEnd; col++) {
 					const cell = sheet().rows[row]![col] ?? { input: "", value: null };
-					const next = patch ? { ...cell.format, ...patch } : undefined;
+					const value =
+						typeof patch === "function"
+							? patch(cell.format, row, col, b)
+							: patch;
+					const next = value ? { ...cell.format, ...value } : undefined;
+					if (next && next.fontFamily === undefined) delete next.fontFamily;
+					if (next && next.borders === undefined) delete next.borders;
 					if (next && next.currency === undefined) delete next.currency;
 					if (next && next.decimals === undefined) delete next.decimals;
 					sheet().rows[row]![col] = { ...cell, format: next };
@@ -379,6 +396,34 @@ export function createSheetCommands(ctx: CommandsContext) {
 					]?.format?.[key],
 			});
 		};
+	const font = q<HTMLSelectElement>("#font-family");
+	font.onchange = () => format({ fontFamily: font.value || undefined });
+
+	const borders = q<HTMLSelectElement>("#borders");
+	borders.onchange = () => {
+		const action = borders.value;
+		borders.value = "";
+		if (!action) return;
+		format((current, row, col, range) => {
+			if (action === "none") return { borders: undefined };
+			const edges = {
+				left: col === range.columnStart,
+				right: col === range.columnEnd,
+				top: row === range.rowStart,
+				bottom: row === range.rowEnd,
+			};
+			const next = action === "all" ? {} : { ...current?.borders };
+			for (const side of workbookBorderSides) {
+				if (
+					(action === "all" &&
+						(edges[side] || side === "right" || side === "bottom")) ||
+					(edges[side] && (action === "outside" || action === side))
+				)
+					next[side] = { style: "thin" };
+			}
+			return { borders: Object.keys(next).length ? next : undefined };
+		});
+	};
 	q<HTMLInputElement>("#font-size").onchange = (event) =>
 		format({
 			fontSize: Math.max(
