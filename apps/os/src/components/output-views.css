@@ -2185,6 +2185,17 @@
 	overflow-wrap: anywhere;
 	position: relative;
 }
+/* As in the editor: on a phone the columns share the width before they scroll. */
+@media (max-width: 600px) {
+	.document-prose table {
+		table-layout: auto;
+		min-width: 100%;
+	}
+	.document-prose :is(th, td) {
+		padding-inline: 0.6rem;
+		overflow-wrap: break-word;
+	}
+}
 .document-prose th {
 	background: color-mix(
 		in srgb,

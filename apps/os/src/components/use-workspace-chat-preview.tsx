@@ -84,7 +84,7 @@ export function useWorkspaceChatPreview({
 	if (!approval || !client) return { onPreview, preview: null };
 
 	const content = (
-		<Suspense fallback={<LoadingArea label="Loading staged output preview" />}>
+		<Suspense fallback={<LoadingArea label="Loading the preview" />}>
 			<StagedPreview
 				key={approval.approvalId}
 				approval={approval}

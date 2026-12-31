@@ -341,7 +341,7 @@ export function buildDocToolbarCommands(
 		if (taskDraft)
 			button(
 				menu,
-				"Create task from checklist item",
+				"Create task from to-do",
 				undefined,
 				taskDraft.open,
 				undefined,

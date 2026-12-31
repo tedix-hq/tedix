@@ -13,6 +13,16 @@ const KIND_LABEL: Record<string, string> = {
 	video: "video",
 };
 
+const isDocumentTable = (
+	value: unknown,
+): value is { headers: string[]; rows: string[][] } =>
+	!!value &&
+	typeof value === "object" &&
+	"type" in value &&
+	value.type === "table" &&
+	"headers" in value &&
+	"rows" in value;
+
 /** Text lines of a file's content, for a short before/after comparison. */
 function contentLines(content: OsOutputContent | null | undefined) {
 	const lines: string[] = [];
@@ -32,6 +42,10 @@ function contentLines(content: OsOutputContent | null | undefined) {
 		} else if (typeof value === "number" && key !== "level") {
 			lines.push(String(value));
 		} else if (Array.isArray(value)) value.forEach((item) => visit(item));
+		else if (isDocumentTable(value))
+			// A row reads as one line: the task beside its owner and date.
+			for (const row of [value.headers, ...value.rows])
+				visit(row.map((cell) => cell.trim() || "–").join(" · "));
 		else if (value && typeof value === "object")
 			for (const [inner, item] of Object.entries(value))
 				// A document's rich text repeats its blocks.

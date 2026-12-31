@@ -214,9 +214,16 @@ export function NewTaskDialog({
 				);
 				return { accepted };
 			}
+			const details = [
+				description.trim(),
+				sourceDocumentId &&
+					`Source: [Open the document](/outputs/${encodeURIComponent(sourceDocumentId)})`,
+			]
+				.filter(Boolean)
+				.join("\n\n");
 			return osApi.workItems.create({
 				title: title.trim(),
-				...(description.trim() ? { description: description.trim() } : {}),
+				...(details ? { description: details } : {}),
 				...(sourceDocumentId ? { sourceDocumentId } : {}),
 				...(dueDate ? { dueDate } : {}),
 				...(repeats ? { repeats } : {}),
@@ -239,7 +246,23 @@ export function NewTaskDialog({
 			onClose();
 			if (workspace && projectId) rememberProject(workspace.id, projectId);
 			if (!("accepted" in result)) {
-				if (openTask) void navigate({ href: `/work/items/${result.id}` });
+				const open = () => void navigate({ href: `/work/items/${result.id}` });
+				if (openTask) open();
+				else {
+					const id = `task:${result.id}`;
+					toast.success("Task created", {
+						id,
+						actions: [
+							{
+								children: "Open task",
+								onClick: () => {
+									toast.dismiss(id);
+									open();
+								},
+							},
+						],
+					});
+				}
 				return;
 			}
 			const id = `task-list:${importId}`;
@@ -357,6 +380,11 @@ export function NewTaskDialog({
 						placeholder="What the result should look like, and anything to know first."
 						value={description}
 					/>
+					{sourceDocumentId ? (
+						<Text role="caption" tone="secondary">
+							The task links back to this document.
+						</Text>
+					) : null}
 					{unavailable ? (
 						<div role="alert">
 							This assignment is no longer available.{" "}
@@ -546,7 +574,6 @@ export function DocTaskDialog({
 		<WorkspaceTaskDialog
 			workspaceId={workspaceId}
 			initialTitle={title}
-			initialDescription={`Source: [Open the document](/outputs/${encodeURIComponent(outputId)})`}
 			sourceDocumentId={outputId}
 			onClose={onClose}
 		/>
@@ -590,7 +617,7 @@ function WorkspaceTaskDialog({
 }: {
 	workspaceId: string;
 	initialTitle: string;
-	initialDescription: string;
+	initialDescription?: string;
 	sourceDocumentId?: string;
 	openTask?: boolean;
 	onClose: () => void;

@@ -205,14 +205,15 @@ function fixture({
 			};
 		},
 		external(
-			firstParagraph: string,
+			first: string | OsRichTextDocument["content"],
 			source: MessageEventSource | null = window.parent,
 		) {
 			revision++;
-			content = documentContent([
-				paragraph(firstParagraph),
-				formattedParagraph,
-			]);
+			content = documentContent(
+				typeof first === "string"
+					? [paragraph(first), formattedParagraph]
+					: first,
+			);
 			window.dispatchEvent(
 				new MessageEvent("message", {
 					source,
@@ -275,7 +276,7 @@ describe("portable rich Doc client", () => {
 			test.calls.mock.calls.filter(
 				([method]) => method === "doc.openTaskDraft",
 			);
-		const action = find(root, "Create task from checklist item")!;
+		const action = find(root, "Create task from to-do")!;
 		expect(action.disabled).toBe(true);
 		root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
 		expect(draftCalls()).toEqual([]);
@@ -625,6 +626,38 @@ describe("portable rich Doc client", () => {
 		);
 		expect(editor.can().undo()).toBe(false);
 		expect(saves(test)).toBe(0);
+	});
+	it("keeps a table whole when someone else's save adds and removes rows", async () => {
+		const row = (...cells: string[]) => ({
+			type: "tableRow",
+			content: cells.map((text) => ({
+				type: "tableCell",
+				content: [paragraph(text)],
+			})),
+		});
+		const hall = row("Book the hall", "Mira", "15 January");
+		const drinks = row("Order the drinks", "Jonas", "22 January");
+		const posters = row("Print the posters", "No owner yet", "29 January");
+		const plan = (...rows: (typeof hall)[]) => [
+			paragraph("Summer fair"),
+			{ type: "table", content: rows },
+			paragraph("Who prints the posters?"),
+		];
+		const test = fixture({ nodes: plan(hall, drinks, posters) }),
+			{ editor } = await test.mount();
+		fakeClock();
+		for (const rows of [
+			[drinks, posters],
+			[drinks, hall, posters],
+			[posters],
+		]) {
+			const saved = plan(...rows);
+			test.external(saved);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(editor.state.doc.toString()).toBe(
+				editor.schema.nodeFromJSON({ type: "doc", content: saved }).toString(),
+			);
+		}
 	});
 	it("hides the document and stops editing when source access is revoked", async () => {
 		const test = fixture(),

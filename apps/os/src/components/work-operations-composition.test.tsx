@@ -968,9 +968,7 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 		expect(
 			dialog.querySelector<HTMLInputElement>('input[maxlength="500"]')?.value,
 		).toBe("Order packaging");
-		expect(dialog.querySelector("textarea")?.value).toBe(
-			"Source: [Open the document](/outputs/launch-plan)",
-		);
+		expect(dialog.querySelector("textarea")?.value).toBe("");
 		expect(dialog.textContent).toContain("Project: Launch");
 		expect(mutations("workItems.create")).toEqual([]);
 		await act(async () => dialog.querySelector("form")!.requestSubmit());

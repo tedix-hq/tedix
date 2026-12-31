@@ -270,6 +270,15 @@ export function StagedChangesCard({
 									{status.note}
 								</Text>
 							) : null}
+							{approval.execution?.status === "applied" &&
+							approval.execution.output ? (
+								<div className="flex">
+									<OpenChangedFile
+										outputId={approval.execution.output.outputId}
+										title={approval.target?.title ?? null}
+									/>
+								</div>
+							) : null}
 							{waiting ? (
 								<div className="flex gap-2">
 									{approval.staged?.suggested && approval.target ? (

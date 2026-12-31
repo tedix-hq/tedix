@@ -717,6 +717,14 @@
 	background: var(--color-kumo-tint, rgb(0 0 0 / 0.05));
 }
 
+pre.workspace-chat-approval-preview {
+	font-family: inherit;
+	font-size: var(--text-tedix-control);
+	line-height: var(--text-tedix-control--line-height);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .workspace-chat-approval-preview pre,
 .workspace-chat-approval-details pre {
 	max-height: 180px;

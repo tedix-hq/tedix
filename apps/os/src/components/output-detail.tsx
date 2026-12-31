@@ -145,7 +145,7 @@ function OutputDetail({
 					<Empty
 						appearance="quiet"
 						title="File not found"
-						description="Go to All files to find another file."
+						description="It may still wait to be accepted in the chat that made it, or it was removed. Go to All files to find another file."
 					/>
 				) : (
 					error

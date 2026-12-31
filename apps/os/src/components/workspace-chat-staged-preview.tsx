@@ -13,6 +13,7 @@ import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 function PreviewContent({ preview }: { preview: StagedOutputPreview }) {
 	const { output, baseContent } = preview;
+	const isNew = preview.baseRevision === null;
 	const marks = useMemo(
 		() => stagedOutputDiff(baseContent, output.content),
 		[baseContent, output.content],
@@ -21,7 +22,9 @@ function PreviewContent({ preview }: { preview: StagedOutputPreview }) {
 	return (
 		<>
 			<Text role="caption" tone="secondary">
-				Changes are outlined.
+				{isNew
+					? "A new file. It is saved when you accept it."
+					: "Changes are outlined."}
 				{marks.removed
 					? ` ${marks.removed} removed ${marks.removed === 1 ? "item is" : "items are"} no longer shown.`
 					: ""}
@@ -29,7 +32,7 @@ function PreviewContent({ preview }: { preview: StagedOutputPreview }) {
 			<OutputContentView
 				content={content}
 				allowFileEmbeds={false}
-				stagedMarks={marks}
+				stagedMarks={isNew ? undefined : marks}
 			/>
 		</>
 	);
@@ -82,12 +85,12 @@ export function WorkspaceChatStagedPreview({
 	};
 	return (
 		<section
-			aria-label="Staged output preview"
+			aria-label="Preview"
 			className="flex h-full min-h-0 min-w-0 flex-col bg-kumo-base"
 		>
 			<header className="flex flex-wrap items-center gap-2 border-b border-kumo-line p-3">
 				<div className="mr-auto min-w-0 space-y-1">
-					<Badge variant="warning">Staged, not applied</Badge>
+					<Badge variant="warning">Not saved yet</Badge>
 					<Text as="h2" role="section">
 						{preview?.output.title ?? approval.title}
 					</Text>
@@ -98,7 +101,7 @@ export function WorkspaceChatStagedPreview({
 					disabled={!preview}
 					onClick={() => decide("deny")}
 				>
-					Discard
+					Reject
 				</Button>
 				<Button size="sm" disabled={!preview} onClick={() => decide("approve")}>
 					Accept
@@ -117,7 +120,7 @@ export function WorkspaceChatStagedPreview({
 					<PreviewContent preview={preview} />
 				) : current ? (
 					<div className="flex flex-wrap items-center gap-2" role="status">
-						<Text role="body">This staged output is unavailable.</Text>
+						<Text role="body">This preview is unavailable.</Text>
 						<Button
 							size="sm"
 							variant="outline"
@@ -129,7 +132,7 @@ export function WorkspaceChatStagedPreview({
 				) : (
 					<LoadingArea
 						label={
-							ready ? "Loading staged output" : "Waiting for chat to reconnect"
+							ready ? "Loading the preview" : "Waiting for chat to reconnect"
 						}
 					/>
 				)}

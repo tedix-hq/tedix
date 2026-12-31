@@ -80,19 +80,22 @@ export function createDocSessionContent(
 		return node;
 	}
 	/**
-	 * Put a document on screen by changing only the part that differs, as one
-	 * step that undo skips. The caret, the selection and the text in view stay
+	 * Put a document on screen by changing only the part that differs, as a
+	 * change that undo skips. The caret, the selection and the text in view stay
 	 * where they are. With `edit` it is the person's own change instead: it saves and can be
 	 * undone.
 	 */
 	function show(next: DocNode, edit = false) {
 		const { state, view } = getEditor()!,
 			before = state.doc.content;
-		if (edit) {
-			// Small steps, so what others change meanwhile stays.
+		// Small steps, so what others change meanwhile stays.
+		const smallSteps = () => {
 			const { tr } = state;
 			for (const step of stepsBetween(state.doc, next)) tr.step(step);
-			view.dispatch(tr);
+			return tr;
+		};
+		if (edit) {
+			view.dispatch(smallSteps());
 			return controls();
 		}
 		const start = before.findDiffStart(next.content);
@@ -119,9 +122,12 @@ export function createDocSessionContent(
 			// Nothing is laid out yet, so there is no position to keep.
 		}
 		try {
-			const step = quiet(state.tr.replace(start, a, next.slice(start, b)));
-			anchor = step.mapping.map(anchor);
-			view.dispatch(step);
+			// Replacing one range across table rows can put the rest of the text
+			// inside a cell, without an error.
+			const whole = state.tr.replace(start, a, next.slice(start, b));
+			const change = quiet(whole.doc.eq(next) ? whole : smallSteps());
+			anchor = change.mapping.map(anchor);
+			view.dispatch(change);
 		} catch {
 			quiet(
 				getEditor()!.chain().setContent(next.toJSON(), { emitUpdate: false }),
