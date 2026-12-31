@@ -70,11 +70,18 @@ export function inferenceAdmissionLabel(input: {
 	localEvaluation: boolean;
 	localInferenceEnabled: boolean;
 }): string {
-	if (!input.active) return "AI is blocked";
-	if (!input.localEvaluation) return "AI is available";
+	if (!input.active) return germanCopy("AI is blocked", "KI ist gesperrt");
+	if (!input.localEvaluation)
+		return germanCopy("AI is available", "KI ist verfügbar");
 	return input.localInferenceEnabled
-		? "Paid remote AI is enabled for this local session"
-		: "AI replies are off in this local session";
+		? germanCopy(
+				"Paid remote AI is enabled for this local session",
+				"Kostenpflichtige KI über einen externen Anbieter ist für diese lokale Sitzung aktiviert",
+			)
+		: germanCopy(
+				"AI replies are off in this local session",
+				"KI-Antworten sind für diese lokale Sitzung deaktiviert",
+			);
 }
 
 /** Summarize the organization policy shown in Organization details. */
@@ -82,8 +89,8 @@ export function modelPolicySummary(
 	policy: AiGatewayAdmissionPolicy | null,
 ): string {
 	return policy?.allowedModelTiers?.length
-		? `Models: ${policy.allowedModelTiers.join(" · ")}`
-		: "Any model allowed";
+		? `${germanCopy("Models:", "Modelle:")} ${policy.allowedModelTiers.join(" · ")}`
+		: germanCopy("Any model allowed", "Alle Modelle sind erlaubt");
 }
 
 /**
@@ -93,12 +100,23 @@ export function modelPolicySummary(
  * the granted capabilities instead. The exact codes stay under Technical
  * details in the rendered row.
  */
-const ROLE_SUMMARIES: Record<string, string> = {
-	owner: "You can manage this organization, including billing and members.",
-	admin: "You can manage this organization, except billing.",
-	member:
+const ROLE_SUMMARIES: Record<string, readonly [string, string]> = {
+	owner: [
+		"You can manage this organization, including billing and members.",
+		"Du kannst diese Organisation verwalten, einschließlich Abrechnung und Mitgliedern.",
+	],
+	admin: [
+		"You can manage this organization, except billing.",
+		"Du kannst diese Organisation verwalten, mit Ausnahme der Abrechnung.",
+	],
+	member: [
 		"You can do everyday work and build apps here. An owner or admin manages members and settings; owners manage billing.",
-	viewer: "You can view this organization's work, but you can't make changes.",
+		"Du kannst hier Aufgaben erledigen und Apps erstellen. Die Administration und der Eigentümer verwalten Mitglieder und Einstellungen. Die Abrechnung liegt beim Eigentümer.",
+	],
+	viewer: [
+		"You can view this organization's work, but you can't make changes.",
+		"Du kannst die Aufgaben dieser Organisation ansehen, aber keine Änderungen vornehmen.",
+	],
 };
 
 export function joinPhrases(phrases: readonly string[]): string {
@@ -152,8 +170,15 @@ export function authoritySummary(
 ): string {
 	const role = authority.role?.toLowerCase();
 	if (local && role === "owner")
-		return "You can manage Tedix, its agents and its connections on this Mac.";
-	if (!local && role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
+		return germanCopy(
+			"You can manage Tedix, its agents and its connections on this Mac.",
+			"Du kannst Tedix, seine Agenten und Verbindungen auf diesem Mac verwalten.",
+		);
+	const summary =
+		role && Object.hasOwn(ROLE_SUMMARIES, role)
+			? ROLE_SUMMARIES[role]
+			: undefined;
+	if (!local && summary) return germanCopy(...summary);
 	if (authority.permissions.length > 0) {
 		const phrases = capabilityPhrases(authority.permissions);
 		if (phrases.length > 0) return `You can ${joinPhrases(phrases)}.`;

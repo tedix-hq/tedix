@@ -17,6 +17,8 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function ResourceNewsDialog({
 	target,
@@ -27,22 +29,33 @@ export function ResourceNewsDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	useOsLocale();
 	const task = target.type === "task";
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="sm">
 				<DialogHeader>
-					<DialogTitle>{task ? "Task updates" : "File updates"}</DialogTitle>
+					<DialogTitle>
+						{task
+							? germanCopy("Task updates", "Aufgabenmeldungen")
+							: germanCopy("File updates", "Dateimeldungen")}
+					</DialogTitle>
 					<DialogDescription>
 						{task
-							? "Mentions and review requests still reach you, whatever you choose."
-							: "Following a file brings its changes to Inbox even when its workspace is muted."}
+							? germanCopy(
+									"Mentions and review requests still reach you, whatever you choose.",
+									"Erwähnungen und Prüfanfragen erhältst du unabhängig von deiner Auswahl.",
+								)
+							: germanCopy(
+									"Following a file brings its changes to Inbox even when its workspace is muted.",
+									"Wenn du einer Datei folgst, erscheinen ihre Änderungen im Posteingang, auch wenn der Arbeitsbereich stummgeschaltet ist.",
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				<ResourceNewsChoices target={target} open={open} />
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						Done
+						{germanCopy("Done", "Fertig")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -74,25 +87,57 @@ function ResourceNewsChoices({
 				queryKey: osQuery.workspaceUnread.key(),
 			});
 		},
-		onError: () => toast.error("Could not change update settings."),
+		onError: () =>
+			toast.error(
+				germanCopy(
+					"Could not change update settings.",
+					"Die Einstellungen für Meldungen konnten nicht geändert werden.",
+				),
+			),
 	});
 	const task = target.type === "task";
 	const choices: { choice: ResourceNewsChoice; label: string }[] = [
-		{ choice: "follow", label: `Follow ${target.type}` },
-		{ choice: "mute", label: `Mute ${target.type}` },
+		{
+			choice: "follow",
+			label: germanCopy(
+				`Follow ${target.type}`,
+				task ? "Aufgabe folgen" : "Datei folgen",
+			),
+		},
+		{
+			choice: "mute",
+			label: germanCopy(
+				`Mute ${target.type}`,
+				task ? "Aufgabe stummschalten" : "Datei stummschalten",
+			),
+		},
 		...(!task
-			? [{ choice: "default" as const, label: "Use workspace setting" }]
+			? [
+					{
+						choice: "default" as const,
+						label: germanCopy(
+							"Use workspace setting",
+							"Einstellung des Arbeitsbereichs verwenden",
+						),
+					},
+				]
 			: []),
 	];
 	if (!settings.data)
 		return settings.isError ? (
 			<LoadError
-				title="Update settings could not be loaded."
+				title={germanCopy(
+					"Update settings could not be loaded.",
+					"Die Einstellungen für Meldungen konnten nicht geladen werden.",
+				)}
 				onRetry={() => settings.refetch()}
 			/>
 		) : (
 			<Text as="p" role="body" aria-live="polite">
-				Loading update settings…
+				{germanCopy(
+					"Loading update settings…",
+					"Einstellungen für Meldungen werden geladen …",
+				)}
 			</Text>
 		);
 	return (
@@ -100,15 +145,31 @@ function ResourceNewsChoices({
 			<Text as="p" role="body" aria-live="polite">
 				{settings.data.getsUpdates
 					? task
-						? "While you’re away, new comments, completion and cancellation appear in Inbox."
-						: "While you’re away, new changes to this file appear in Inbox."
-					: `While you’re away, this ${target.type} won’t add updates to Inbox.`}
+						? germanCopy(
+								"While you’re away, new comments, completion and cancellation appear in Inbox.",
+								"In deiner Abwesenheit erscheinen neue Kommentare sowie ein Abschluss oder Abbruch im Posteingang.",
+							)
+						: germanCopy(
+								"While you’re away, new changes to this file appear in Inbox.",
+								"In deiner Abwesenheit erscheinen Änderungen an dieser Datei im Posteingang.",
+							)
+					: germanCopy(
+							`While you’re away, this ${target.type} won’t add updates to Inbox.`,
+							task
+								? "In deiner Abwesenheit erscheinen keine Meldungen zu dieser Aufgabe im Posteingang."
+								: "In deiner Abwesenheit erscheinen keine Meldungen zu dieser Datei im Posteingang.",
+						)}
 			</Text>
-			<div className="grid gap-1" role="group" aria-label="Updates">
+			<div
+				className="grid gap-1"
+				role="group"
+				aria-label={germanCopy("Updates", "Meldungen")}
+			>
 				{choices.map(({ choice, label }) => {
 					const selected = settings.data?.choice === choice;
 					return (
 						<Button
+							className="h-auto whitespace-normal"
 							key={choice}
 							aria-pressed={selected}
 							variant={selected ? "secondary" : "outline"}

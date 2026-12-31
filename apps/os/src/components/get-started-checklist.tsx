@@ -1,4 +1,5 @@
 import { CheckCircle, Circle } from "@phosphor-icons/react";
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useGetStartedSteps } from "@/components/get-started";
 import { Button } from "@/components/kumo/button";
@@ -43,11 +44,17 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Get started</DialogTitle>
+					<DialogTitle>{germanCopy("Get started", "Loslegen")}</DialogTitle>
 					<DialogDescription>
 						{steps
-							? "Each step is ticked once it is done. Pick up where you left off."
-							: "You're ready. Every step is done."}
+							? germanCopy(
+									"Each step is ticked once it is done. Pick up where you left off.",
+									"Erledigte Schritte werden abgehakt. Mach dort weiter, wo du aufgehört hast.",
+								)
+							: germanCopy(
+									"You're ready. Every step is done.",
+									"Alles bereit. Alle Schritte sind erledigt.",
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				<ul className="m-0 grid list-none gap-1 p-0">
@@ -61,14 +68,18 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 							>
 								{step.done ? (
 									<CheckCircle
-										aria-label={step.skipped ? "Skipped" : "Done"}
+										aria-label={
+											step.skipped
+												? germanCopy("Skipped", "Übersprungen")
+												: germanCopy("Done", "Erledigt")
+										}
 										className="mt-0.5 shrink-0 text-kumo-success"
 										size={18}
 										weight="fill"
 									/>
 								) : (
 									<Circle
-										aria-label="Not done yet"
+										aria-label={germanCopy("Not done yet", "Noch offen")}
 										className="mt-0.5 shrink-0 text-kumo-subtle"
 										size={18}
 									/>
@@ -84,12 +95,15 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 							</OsRouterLink>
 							{step.optional && !step.done ? (
 								<Button
-									aria-label={`Skip: ${step.title}`}
+									aria-label={germanCopy(
+										`Skip: ${step.title}`,
+										`Überspringen: ${step.title}`,
+									)}
 									disabled={skip.isPending}
 									onClick={() => skip.mutate()}
 									variant="ghost"
 								>
-									Skip
+									{germanCopy("Skip", "Überspringen")}
 								</Button>
 							) : null}
 						</li>
@@ -97,12 +111,18 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 				</ul>
 				{skip.isError ? (
 					<p role="alert">
-						The step was not skipped. Check your connection and try again.
+						{germanCopy(
+							"The step was not skipped. Check your connection and try again.",
+							"Der Schritt wurde nicht übersprungen. Prüfe deine Verbindung und versuche es erneut.",
+						)}
 					</p>
 				) : null}
 				{hide.isError ? (
 					<p role="alert">
-						The list was not hidden. Check your connection and try again.
+						{germanCopy(
+							"The list was not hidden. Check your connection and try again.",
+							"Die Liste wurde nicht ausgeblendet. Prüfe deine Verbindung und versuche es erneut.",
+						)}
 					</p>
 				) : null}
 				<DialogFooter>
@@ -112,18 +132,21 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 							onClick={() => hide.mutate()}
 							variant="ghost"
 						>
-							Hide this list
+							{germanCopy("Hide this list", "Liste ausblenden")}
 						</Button>
 					) : null}
 					{next ? (
 						<Button
+							className="h-auto whitespace-normal"
 							onClick={onClose}
 							render={<OsRouterLink to={next.to} search={next.search} />}
 						>
-							Continue: {next.title}
+							{germanCopy(`Continue: ${next.title}`, `Weiter: ${next.title}`)}
 						</Button>
 					) : (
-						<Button onClick={onClose}>Close</Button>
+						<Button onClick={onClose}>
+							{germanCopy("Close", "Schließen")}
+						</Button>
 					)}
 				</DialogFooter>
 			</DialogContent>

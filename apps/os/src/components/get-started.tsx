@@ -1,4 +1,5 @@
 import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { ListChecks } from "@phosphor-icons/react";
 import { installedAppsQueryOptions } from "@/lib/query-options/apps";
@@ -37,6 +38,7 @@ interface GetStartedStep {
  * been through the welcome.
  */
 function useAllGetStartedSteps(): GetStartedStep[] | null {
+	useOsLocale();
 	const profile = useQuery(userProfileQueryOptions());
 	const enabled =
 		profile.data?.welcomeCompleted === true &&
@@ -131,15 +133,21 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 				]),
 		{
 			id: "workspace",
-			title: "Create a workspace",
-			description: "Keep a project's chats, files and apps in one place.",
+			title: germanCopy("Create a workspace", "Arbeitsbereich erstellen"),
+			description: germanCopy(
+				"Keep a project's chats, files and apps in one place.",
+				"Sammle die Chats, Dateien und Apps eines Projekts an einem Ort.",
+			),
 			to: "/workspaces",
 			done: (workspaces.data?.items.length ?? 0) > 0,
 		},
 		{
 			id: "tools",
-			title: "Connect your tools",
-			description: "Add an app. Sign in only if it needs an account.",
+			title: germanCopy("Connect your tools", "Werkzeuge verbinden"),
+			description: germanCopy(
+				"Add an app. Sign in only if it needs an account.",
+				"Füge eine App hinzu. Melde dich nur an, wenn sie ein Konto braucht.",
+			),
 			to: "/explore/apps",
 			done: hasAccount || Boolean(hasPublicApp),
 		},
@@ -147,8 +155,14 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 			? [
 					{
 						id: "teammate",
-						title: "Invite a teammate",
-						description: "Send an email so someone else can join.",
+						title: germanCopy(
+							"Invite a teammate",
+							"Jemanden ins Team einladen",
+						),
+						description: germanCopy(
+							"Send an email so someone else can join.",
+							"Verschicke eine Einladung per E-Mail.",
+						),
 						to: "/team",
 						search: { tab: "members", invite: true },
 						done: (people?.length ?? 0) > 1,
@@ -157,9 +171,14 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 			: []),
 		{
 			id: "computer",
-			title: "Set up this computer (optional)",
-			description:
+			title: germanCopy(
+				"Set up this computer (optional)",
+				"Diesen Computer einrichten (optional)",
+			),
+			description: germanCopy(
 				"Choose which apps can do work on this computer. Skip this if you use none of them.",
+				"Wähle, welche Apps auf diesem Computer Aufgaben übernehmen dürfen. Überspringe diesen Schritt, wenn du keine davon nutzt.",
+			),
 			to: "/install",
 			done: hasComputer || computerSkipped,
 			optional: true,
@@ -197,7 +216,12 @@ export function GetStartedEntry({ onOpen }: { onOpen: () => void }) {
 	const wasOpen = useRef(false);
 	useEffect(() => {
 		if (finished && wasOpen.current)
-			toast.success("You're ready. Every step of Get started is done.");
+			toast.success(
+				germanCopy(
+					"You're ready. Every step of Get started is done.",
+					"Alles bereit. Du hast alle ersten Schritte erledigt.",
+				),
+			);
 		wasOpen.current = finished === false;
 	}, [finished]);
 	if (!steps || finished) return null;

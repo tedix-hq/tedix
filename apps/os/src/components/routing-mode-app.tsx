@@ -25,6 +25,7 @@ import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /**
  * Routing mode for the organization: how the nightly retune trades
@@ -69,12 +70,26 @@ export function RoutingModeApp() {
 			className="gap-tedix-section"
 		>
 			<RunnersNowBlock />
-			<TabsList aria-label="Routing sections" variant="line">
-				<TabsTrigger value="rules">Rules</TabsTrigger>
-				<TabsTrigger value="preferences">Preferences</TabsTrigger>
-				<TabsTrigger value="results">Results</TabsTrigger>
-				<TabsTrigger value="decisions">Decisions</TabsTrigger>
-				<TabsTrigger value="history">Change history</TabsTrigger>
+			<TabsList
+				aria-label={germanCopy(
+					"Routing sections",
+					"Bereiche der Aufgabenverteilung",
+				)}
+				variant="line"
+			>
+				<TabsTrigger value="rules">{germanCopy("Rules", "Regeln")}</TabsTrigger>
+				<TabsTrigger value="preferences">
+					{germanCopy("Preferences", "Einstellungen")}
+				</TabsTrigger>
+				<TabsTrigger value="results">
+					{germanCopy("Results", "Ergebnisse")}
+				</TabsTrigger>
+				<TabsTrigger value="decisions">
+					{germanCopy("Decisions", "Entscheidungen")}
+				</TabsTrigger>
+				<TabsTrigger value="history">
+					{germanCopy("Change history", "Verlauf")}
+				</TabsTrigger>
 			</TabsList>
 			<TabsContent value="rules">
 				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="rules" />
@@ -90,11 +105,19 @@ export function RoutingModeApp() {
 						<>
 							{change.error && (
 								<Alert variant="destructive">
-									<AlertTitle>Routing mode was not changed</AlertTitle>
+									<AlertTitle>
+										{germanCopy(
+											"Routing mode was not changed",
+											"Die Aufgabenverteilung wurde nicht geändert",
+										)}
+									</AlertTitle>
 									<AlertDescription>
 										{errorMessage(
 											change.error,
-											"The change could not be saved. Try again.",
+											germanCopy(
+												"The change could not be saved. Try again.",
+												"Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+											),
 										)}
 									</AlertDescription>
 								</Alert>
@@ -103,7 +126,10 @@ export function RoutingModeApp() {
 								id={pacingAnchor}
 								ref={pacing}
 								tabIndex={-1}
-								aria-label="Subscription pacing preferences"
+								aria-label={germanCopy(
+									"Subscription pacing preferences",
+									"Einstellungen zur Abo-Auslastung",
+								)}
 								className="scroll-mt-4"
 							>
 								<RunnerPolicyPanel canEdit={data.canEdit} section="pacing" />

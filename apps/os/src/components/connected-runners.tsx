@@ -14,6 +14,7 @@ import { relativeTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { type RunnerStatus, runnerStatus } from "@/lib/work-runners";
+import { germanCopy } from "@/shared/os-copy-de";
 
 type Row = {
 	id: string;
@@ -35,7 +36,7 @@ function StatusBadge({ status }: { status: RunnerStatus }) {
 function RunnerMenu() {
 	return (
 		<DropdownMenuLinkItem render={<OsRouterLink to="/computers" />}>
-			Open in Computers
+			{germanCopy("Open in Computers", "Unter „Computer“ öffnen")}
 		</DropdownMenuLinkItem>
 	);
 }
@@ -81,7 +82,7 @@ export function ConnectedRunners() {
 			width: "9rem",
 		},
 		{
-			header: "Last report",
+			header: germanCopy("Last report", "Letzte Meldung"),
 			accessor: (row) => (
 				<Text as="span" tone="secondary" className="whitespace-nowrap">
 					{relativeTime(row.reportedAt)}
@@ -90,32 +91,58 @@ export function ConnectedRunners() {
 			width: "8rem",
 		},
 	];
-	const label = (row: Row) => `Actions for ${row.name} on ${row.machine}`;
+	const label = (row: Row) =>
+		germanCopy(
+			`Actions for ${row.name} on ${row.machine}`,
+			`Aktionen für ${row.name} auf ${row.machine}`,
+		);
+	const heading = germanCopy(
+		"Agents on your computers",
+		"Agenten auf deinen Computern",
+	);
 	return (
 		<SettingsSection
-			heading="Agents on your computers"
-			description="Agents on your computers that pick up Work for this organization."
-			aria-label="Agents on your computers"
+			heading={heading}
+			description={germanCopy(
+				"Agents on your computers that pick up Work for this organization.",
+				"Agenten auf deinen Computern, die Aufgaben für diese Organisation übernehmen.",
+			)}
+			aria-label={heading}
 		>
 			<DataTable
 				data={rows}
 				columns={columns}
 				rowKey={(row) => row.id}
-				scrollLabel="Agents on your computers"
+				scrollLabel={heading}
 				isLoading={health.isPending}
 				loadingRows={2}
 				error={
 					health.error
-						? errorMessage(health.error, "Agents could not be loaded.")
+						? errorMessage(
+								health.error,
+								germanCopy(
+									"Agents could not be loaded.",
+									"Agenten konnten nicht geladen werden.",
+								),
+							)
 						: null
 				}
-				errorTitle="Agents could not be loaded"
+				errorTitle={germanCopy(
+					"Agents could not be loaded",
+					"Agenten konnten nicht geladen werden",
+				)}
 				onRetry={() => void health.refetch()}
-				emptyTitle="No agents on your computers yet"
-				emptyMessage="Set up the Tedix app on a computer so its agents can pick up Work."
+				emptyTitle={germanCopy(
+					"No agents on your computers yet",
+					"Noch keine Agenten auf deinen Computern",
+				)}
+				emptyMessage={germanCopy(
+					"Set up the Tedix app on a computer so its agents can pick up Work.",
+					"Richte die Tedix-App auf einem Computer ein, damit seine Agenten Aufgaben übernehmen können.",
+				)}
 				rowActions={() => <RunnerMenu />}
 				rowActionsLabel={label}
-				collectionLabel="Agents"
+				collectionLabel={germanCopy("Agents", "Agenten")}
 				collectionItem={(row) => (
 					<li className="flex min-w-0 items-start gap-3 py-3 ps-4 pe-2">
 						<span className="grid min-w-0 flex-1 gap-1">

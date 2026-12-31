@@ -110,7 +110,10 @@ export function SettingsPage({
 			{section === "notifications" &&
 				(localEvaluation ? (
 					<Text tone="secondary">
-						Push notifications are unavailable on this Mac.
+						{germanCopy(
+							"Push notifications are unavailable on this Mac.",
+							"Auf diesem Mac sind keine Push-Benachrichtigungen verfügbar.",
+						)}
 					</Text>
 				) : (
 					<WebPushSettings />
@@ -175,8 +178,14 @@ export function SettingsPage({
 					{localEvaluation ? (
 						<Text tone="secondary">
 							{section === "routing"
-								? "Routing settings are available in Tedix Cloud."
-								: "Choose a model in Options at the top of the Tedix window."}
+								? germanCopy(
+										"Routing settings are available in Tedix Cloud.",
+										"Die Einstellungen zur Aufgabenverteilung findest du in Tedix Cloud.",
+									)
+								: germanCopy(
+										"Choose a model in Options at the top of the Tedix window.",
+										"Wähle oben im Tedix-Fenster unter „Optionen“ ein Modell.",
+									)}
 						</Text>
 					) : organization ? (
 						<WorkspaceAppRenderer
@@ -190,7 +199,12 @@ export function SettingsPage({
 							}}
 						/>
 					) : operationalContext.isPending ? (
-						<ListSkeleton label={`Loading ${page.label}`} />
+						<ListSkeleton
+							label={germanCopy(
+								`Loading ${page.label}`,
+								`${page.label} wird geladen`,
+							)}
+						/>
 					) : (
 						operationalContextError
 					)}
@@ -215,7 +229,12 @@ export function SettingsPage({
 						aria-label={germanCopy("Agents", "Agenten")}
 					>
 						{operationalContext.isPending ? (
-							<ListSkeleton label="Loading connected agents" />
+							<ListSkeleton
+								label={germanCopy(
+									"Loading connected agents",
+									"Verbundene Agenten werden geladen",
+								)}
+							/>
 						) : (
 							operationalContextError
 						)}
@@ -223,22 +242,35 @@ export function SettingsPage({
 				))}
 			{section === "connected-agents" && (
 				<SettingsSection
-					heading="Command line"
+					heading={germanCopy("Command line", "Kommandozeile")}
 					description={
 						localEvaluation
-							? "Check what your command-line tool is connected to."
-							: "Check which organization your command-line tool is connected to."
+							? germanCopy(
+									"Check what your command-line tool is connected to.",
+									"Prüfe, womit dein Kommandozeilenwerkzeug verbunden ist.",
+								)
+							: germanCopy(
+									"Check which organization your command-line tool is connected to.",
+									"Prüfe, mit welcher Organisation dein Kommandozeilenwerkzeug verbunden ist.",
+								)
 					}
 				>
 					<SettingsRows>
 						<SettingsRow
-							title="Gateway connection"
+							title={germanCopy("Gateway connection", "Gateway-Verbindung")}
 							description={
 								<>
-									Run <CodeInline>tedix auth status</CodeInline>{" "}
+									{germanCopy("Run", "Führe")}{" "}
+									<CodeInline>tedix auth status</CodeInline>{" "}
 									{localEvaluation
-										? "to see your CLI connection. Tedix on this Mac uses separate credentials."
-										: "to see your CLI organization and gateway."}
+										? germanCopy(
+												"to see your CLI connection. Tedix on this Mac uses separate credentials.",
+												"aus, um deine CLI-Verbindung zu sehen. Tedix auf diesem Mac verwendet eigene Zugangsdaten.",
+											)
+										: germanCopy(
+												"to see your CLI organization and gateway.",
+												"aus, um die Organisation und das Gateway deiner CLI zu sehen.",
+											)}
 								</>
 							}
 						/>

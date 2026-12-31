@@ -10,6 +10,7 @@ import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { germanCopy, isGermanOsLocale } from "@/shared/os-copy-de";
 import { signOut } from "@/lib/sign-out-cleanup";
 import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
@@ -32,11 +33,32 @@ const SLUG_AVAILABILITY_DEBOUNCE_MS = 350;
 const WELL_FORMED_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export const organizationOnboardingSchema = z.object({
-	name: z.string().trim().min(1, "Enter an organization name.").max(120),
+	name: z
+		.string()
+		.trim()
+		.min(1, {
+			error: () =>
+				germanCopy(
+					"Enter an organization name.",
+					"Gib einen Namen für die Organisation ein.",
+				),
+		})
+		.max(120, {
+			error: () =>
+				isGermanOsLocale()
+					? "Der Name darf höchstens 120 Zeichen lang sein."
+					: undefined,
+		}),
 	slug: z
 		.string()
 		.trim()
-		.regex(WELL_FORMED_SLUG, "Enter a valid organization URL."),
+		.regex(WELL_FORMED_SLUG, {
+			error: () =>
+				germanCopy(
+					"Enter a valid organization URL.",
+					"Gib eine gültige Organisationsadresse ein.",
+				),
+		}),
 });
 
 export function OrganizationOnboardingFormView({
@@ -128,7 +150,12 @@ export function OrganizationOnboardingFormView({
 		name.trim().length > 0 && workspaceUrl !== null && !slugUnavailable;
 	if (successUrl) {
 		return (
-			<AccountFocusPanel title="Your organization is ready">
+			<AccountFocusPanel
+				title={germanCopy(
+					"Your organization is ready",
+					"Deine Organisation ist bereit",
+				)}
+			>
 				<div className="grid justify-items-start gap-2.5" role="status">
 					<span
 						className="grid size-11 place-items-center rounded-full bg-kumo-fill text-kumo-brand"
@@ -140,7 +167,10 @@ export function OrganizationOnboardingFormView({
 						{displayHost(successUrl)}
 					</Link>
 					<Text role="control" tone="secondary">
-						Opening your organization…
+						{germanCopy(
+							"Opening your organization…",
+							"Deine Organisation wird geöffnet …",
+						)}
 					</Text>
 				</div>
 			</AccountFocusPanel>
@@ -148,17 +178,29 @@ export function OrganizationOnboardingFormView({
 	}
 	return (
 		<AccountFocusPanel
-			title={localEvaluation ? "Name your OS" : "Create your organization"}
+			title={
+				localEvaluation
+					? germanCopy("Name your OS", "Gib deinem OS einen Namen")
+					: germanCopy("Create your organization", "Organisation erstellen")
+			}
 			description={
 				localEvaluation
-					? "Start with an empty organization on this machine. Choose its name and local address."
-					: "Choose a name and web address for your organization. Tedix Cloud is in private beta, by invitation."
+					? germanCopy(
+							"Start with an empty organization on this machine. Choose its name and local address.",
+							"Beginne mit einer leeren Organisation auf diesem Gerät. Wähle einen Namen und eine lokale Adresse.",
+						)
+					: germanCopy(
+							"Choose a name and web address for your organization. Tedix Cloud is in private beta, by invitation.",
+							"Wähle einen Namen und eine Webadresse für deine Organisation. Tedix Cloud ist in der privaten Beta nur auf Einladung verfügbar.",
+						)
 			}
 		>
 			<div className="grid gap-4">
 				{email ? (
 					<Text role="control" tone="secondary">
-						{localEvaluation ? "Local profile" : "Signed in as"}{" "}
+						{localEvaluation
+							? germanCopy("Local profile", "Lokales Profil")
+							: germanCopy("Signed in as", "Angemeldet als")}{" "}
 						<Text as="span" role="control" weight="semibold">
 							{email}
 						</Text>
@@ -169,7 +211,7 @@ export function OrganizationOnboardingFormView({
 									href={OS_LOGOUT_PATH}
 									onClick={(event) => void signOut(event)}
 								>
-									Sign out
+									{germanCopy("Sign out", "Abmelden")}
 								</Link>
 							</>
 						)}
@@ -177,13 +219,18 @@ export function OrganizationOnboardingFormView({
 				) : null}
 				{creationUnavailable ? (
 					<Alert variant="destructive">
-						<AlertTitle>This account can’t create an organization.</AlertTitle>
+						<AlertTitle>
+							{germanCopy(
+								"This account can’t create an organization.",
+								"Dieses Konto kann keine Organisation erstellen.",
+							)}
+						</AlertTitle>
 						<AlertDescription>
 							<p>
-								Only a verified person can create an organization for
-								themselves. Sign out and sign in with your personal account, or
-								ask an organization admin to invite you to an existing
-								organization.
+								{germanCopy(
+									"Only a verified person can create an organization for themselves. Sign out and sign in with your personal account, or ask an organization admin to invite you to an existing organization.",
+									"Nur verifizierte Personen können eine eigene Organisation erstellen. Melde dich ab und mit deinem persönlichen Konto wieder an oder bitte die Administration einer bestehenden Organisation um eine Einladung.",
+								)}
 							</p>
 						</AlertDescription>
 					</Alert>
@@ -196,7 +243,11 @@ export function OrganizationOnboardingFormView({
 							void form.handleSubmit();
 					}}
 				>
-					<FormField form={form} name="name" label="Organization name">
+					<FormField
+						form={form}
+						name="name"
+						label={germanCopy("Organization name", "Name der Organisation")}
+					>
 						{(field, meta) => (
 							<Input
 								id={meta.id}
@@ -226,7 +277,11 @@ export function OrganizationOnboardingFormView({
 							/>
 						)}
 					</FormField>
-					<FormField form={form} name="slug" label="Organization URL">
+					<FormField
+						form={form}
+						name="slug"
+						label={germanCopy("Organization URL", "Organisationsadresse")}
+					>
 						{(field, meta) => (
 							<Input
 								id={meta.id}
@@ -260,8 +315,15 @@ export function OrganizationOnboardingFormView({
 					{slugConflictMessage || slugUnavailable ? (
 						<div className="-mt-2" role="alert">
 							<Text role="label" tone="error">
-								{slugConflictMessage ?? "That organization URL is taken."} Pick
-								a different organization URL above.
+								{slugConflictMessage ??
+									germanCopy(
+										"That organization URL is taken.",
+										"Diese Organisationsadresse ist vergeben.",
+									)}{" "}
+								{germanCopy(
+									"Pick a different organization URL above.",
+									"Wähle oben eine andere Organisationsadresse.",
+								)}
 							</Text>
 						</div>
 					) : null}
@@ -279,12 +341,17 @@ export function OrganizationOnboardingFormView({
 					{provisioningError && !submitting ? (
 						<Alert variant="destructive">
 							<AlertTitle>
-								Something went wrong preparing your organization.
+								{germanCopy(
+									"Something went wrong preparing your organization.",
+									"Deine Organisation konnte nicht eingerichtet werden.",
+								)}
 							</AlertTitle>
 							<AlertDescription>
 								<p>
-									Retrying is safe: setup resumes where it stopped and reuses
-									anything already provisioned.
+									{germanCopy(
+										"Retrying is safe: setup resumes where it stopped and reuses anything already provisioned.",
+										"Du kannst es erneut versuchen. Die Einrichtung wird an derselben Stelle fortgesetzt und verwendet bereits eingerichtete Dienste weiter.",
+									)}
 								</p>
 								{onRetry ? (
 									<Button
@@ -293,7 +360,7 @@ export function OrganizationOnboardingFormView({
 										size="sm"
 										onClick={onRetry}
 									>
-										Try again
+										{germanCopy("Try again", "Erneut versuchen")}
 									</Button>
 								) : null}
 							</AlertDescription>
@@ -306,7 +373,10 @@ export function OrganizationOnboardingFormView({
 						aria-live="polite"
 					>
 						{submitting
-							? "Setting up your organization… this can take a few seconds."
+							? germanCopy(
+									"Setting up your organization… this can take a few seconds.",
+									"Deine Organisation wird eingerichtet. Das kann einige Sekunden dauern.",
+								)
 							: null}
 					</Text>
 					<Button
@@ -320,18 +390,30 @@ export function OrganizationOnboardingFormView({
 						className={submitting ? "w-full disabled:opacity-100" : "w-full"}
 					>
 						{localEvaluation
-							? "Start my OS"
+							? germanCopy("Start my OS", "Mein OS starten")
 							: completionTarget === "cli"
-								? "Create organization and continue"
-								: "Create organization"}
+								? germanCopy(
+										"Create organization and continue",
+										"Organisation erstellen und weiter",
+									)
+								: germanCopy("Create organization", "Organisation erstellen")}
 					</Button>
 				</form>
 				<Text role="caption" tone="secondary" className="pt-1 text-center">
 					{localEvaluation
-						? "Your organization's data stays on this machine. If you enable AI, prompts are sent to your configured provider and may incur charges. No Tedix Cloud account is needed."
+						? germanCopy(
+								"Your organization's data stays on this machine. If you enable AI, prompts are sent to your configured provider and may incur charges. No Tedix Cloud account is needed.",
+								"Die Daten deiner Organisation bleiben auf diesem Gerät. Wenn du KI aktivierst, werden Anfragen an den gewählten Anbieter gesendet. Dabei können Kosten entstehen. Du brauchst kein Tedix-Cloud-Konto.",
+							)
 						: completionTarget === "cli"
-							? "Tedix creates your organization, then returns you to the CLI on your device."
-							: "Your organization gets its own private address. Invite your team and adjust settings once you're in."}
+							? germanCopy(
+									"Tedix creates your organization, then returns you to the CLI on your device.",
+									"Tedix erstellt deine Organisation und bringt dich dann zur Kommandozeile auf deinem Gerät zurück.",
+								)
+							: germanCopy(
+									"Your organization gets its own private address. Invite your team and adjust settings once you're in.",
+									"Deine Organisation bekommt eine eigene private Adresse. Danach kannst du dein Team einladen und die Einstellungen anpassen.",
+								)}
 				</Text>
 			</div>
 		</AccountFocusPanel>

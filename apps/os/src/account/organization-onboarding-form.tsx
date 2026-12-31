@@ -3,6 +3,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { useRef, useState } from "react";
 import type * as z from "zod";
 import { osApi } from "@/lib/api";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 import { buildLocalOsUrl, buildTenantOsUrl } from "./launcher-routing";
 import {
@@ -33,6 +35,7 @@ export function OrganizationOnboardingForm({
 	onComplete?: (organization: OnboardingOrganization) => void;
 	completionTarget?: "workspace" | "cli";
 }) {
+	useOsLocale();
 	// Seed the field with the org's OWN slug, which the bootstrap already minted
 	// globally unique (`personal-<shortId>`). Deriving it from the generic
 	// bootstrap NAME ("Personal Workspace") would collide across every signup.
@@ -105,7 +108,12 @@ export function OrganizationOnboardingForm({
 			onEdit={() => complete.reset()}
 			slugConflictMessage={
 				slugConflict
-					? `${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`
+					? germanCopy(
+							`${complete.variables?.slug ?? "That organization"}.os.tedix.dev is already taken.`,
+							complete.variables?.slug
+								? `${complete.variables.slug}.os.tedix.dev ist bereits vergeben.`
+								: "Diese Organisationsadresse ist bereits vergeben.",
+						)
 					: undefined
 			}
 			creationUnavailable={creationUnavailable}

@@ -148,6 +148,7 @@ export function AppRuntimeSandbox({
 	colorMode,
 	renderWork,
 	sharedFile,
+	visitorLocale,
 }: {
 	workspaceId: string;
 	gadget: Pick<OsGadget, "id" | "name">;
@@ -169,6 +170,7 @@ export function AppRuntimeSandbox({
 	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
 	/** The file is open on its own, outside its workspace. */
 	sharedFile?: SharedFile;
+	visitorLocale?: string;
 }) {
 	const { mode: workspaceGadgetMode } = useWorkspaceGadgetTheme(workspaceId);
 	const effectiveColorMode = colorMode ?? workspaceGadgetMode;
@@ -494,6 +496,7 @@ export function AppRuntimeSandbox({
 			}
 			html={html}
 			title={title}
+			visitorLocale={visitorLocale}
 			speaker={
 				officeEditor &&
 				boundContent?.kind === "presentation" &&

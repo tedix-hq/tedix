@@ -6,6 +6,7 @@ import type { cardSourceOptions } from "@/lib/card-source-filter";
 import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
 import { ACTIVITY_WHO, type ActivityWho } from "@/lib/feed-timeline";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "./kumo/button";
 import {
 	Collapsible,
@@ -159,7 +160,9 @@ export function FocusFeedFilters({
 
 	return overview ? (
 		<Collapsible>
-			<CollapsibleDefaultTrigger>Feed options</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultTrigger>
+				{germanCopy("Feed options", "Aktivitätsoptionen")}
+			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
 				{chips}
 				{today}

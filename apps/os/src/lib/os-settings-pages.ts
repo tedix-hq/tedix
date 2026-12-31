@@ -1,6 +1,8 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { computer } from "@/lib/this-computer";
 import { isLocalSession } from "@/lib/local-inference";
+
+const device = computer === "Mac" ? "Mac" : "Computer";
 export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 
 export const SETTINGS_PAGES = {
@@ -63,7 +65,10 @@ export const SETTINGS_PAGES = {
 		},
 		get description() {
 			return isLocalSession()
-				? `Review access and services for Tedix on this ${computer}.`
+				? germanCopy(
+						`Review access and services for Tedix on this ${computer}.`,
+						`Prüfe den Zugriff auf Tedix und seine Dienste auf diesem ${device}.`,
+					)
 				: germanCopy(
 						"Review access and services for the current organization.",
 						"Prüfe Zugriffsrechte und Dienste der aktuellen Organisation.",
@@ -87,7 +92,10 @@ export const SETTINGS_PAGES = {
 		},
 		get description() {
 			return isLocalSession()
-				? `Choose the model Tedix uses on this ${computer}.`
+				? germanCopy(
+						`Choose the model Tedix uses on this ${computer}.`,
+						`Wähle das Modell, das Tedix auf diesem ${device} verwendet.`,
+					)
 				: germanCopy(
 						"Choose models for your organization, manage agent access, and set monthly spending limits.",
 						"Wähle Modelle für deine Organisation, verwalte den Zugriff für Agenten und lege monatliche Ausgabenlimits fest.",
@@ -100,7 +108,10 @@ export const SETTINGS_PAGES = {
 		},
 		get description() {
 			return isLocalSession()
-				? `Review the agents and tools connected to Tedix on this ${computer}.`
+				? germanCopy(
+						`Review the agents and tools connected to Tedix on this ${computer}.`,
+						`Prüfe, welche Agenten und Werkzeuge auf diesem ${device} mit Tedix verbunden sind.`,
+					)
 				: germanCopy(
 						"Review the agents and tools that connect to this organization.",
 						"Prüfe, welche Agenten und Werkzeuge mit dieser Organisation verbunden sind.",
@@ -108,14 +119,26 @@ export const SETTINGS_PAGES = {
 		},
 	},
 	"this-mac": {
-		label: `This ${computer}`,
-		description: `Manage Tedix access, tasks, startup, and updates on this ${computer}.`,
+		get label() {
+			return germanCopy(`This ${computer}`, `Dieser ${device}`);
+		},
+		get description() {
+			return germanCopy(
+				`Manage Tedix access, tasks, startup, and updates on this ${computer}.`,
+				`Verwalte Zugriff, Aufgaben, Autostart und Updates für Tedix auf diesem ${device}.`,
+			);
+		},
 	},
 	"coding-tools": {
 		get label() {
 			return germanCopy("Agents", "Agenten");
 		},
-		description: `Connect agents on this ${computer} and choose which ones can take tasks.`,
+		get description() {
+			return germanCopy(
+				`Connect agents on this ${computer} and choose which ones can take tasks.`,
+				`Verbinde Agenten auf diesem ${device} und wähle, welche Aufgaben übernehmen dürfen.`,
+			);
+		},
 	},
 } as const;
 

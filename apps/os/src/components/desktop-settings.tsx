@@ -10,6 +10,7 @@ import { Text } from "@/components/kumo/text";
 import { AgentsBody } from "./desktop-agents-body";
 import { usePanelState } from "./desktop-settings-panel-parts";
 import { ThisMacBody } from "./desktop-this-mac";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** Local settings are available only through the Desktop bridge. */
 export function DesktopSettingsSections({
@@ -22,13 +23,24 @@ export function DesktopSettingsSections({
 	if (!state && error !== undefined)
 		return (
 			<LoadError
-				title={`This ${computer}'s settings couldn't be read`}
+				title={germanCopy(
+					`This ${computer}'s settings couldn't be read`,
+					"Die Einstellungen dieses Geräts konnten nicht gelesen werden",
+				)}
 				error={error}
 				onRetry={retry}
 				retrying={retrying}
 			/>
 		);
-	if (!state) return <Text tone="secondary">Reading this {computer}…</Text>;
+	if (!state)
+		return (
+			<Text tone="secondary">
+				{germanCopy(
+					`Reading this ${computer}…`,
+					"Geräteeinstellungen werden gelesen …",
+				)}
+			</Text>
+		);
 	if (section === "this-mac")
 		return (
 			<div className="grid gap-tedix-section">

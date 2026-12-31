@@ -7,6 +7,7 @@ import type {
 	FocusSignal,
 } from "@tedix/api-contract/utils/focus-feed";
 import { FeedCard } from "./focus-feed-card";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function FocusRow({
 	item,
@@ -138,10 +139,22 @@ export function FocusRow({
 		}
 	}
 	const rowActions = [
-		{ label: "Pin", reaction: "pin", Icon: PushPin },
-		{ label: "Not important", reaction: "not_important", Icon: ThumbsDown },
-		{ label: "Hide", reaction: "hide", Icon: EyeSlash },
-		{ label: "Tell me earlier", reaction: "tell_me_earlier", Icon: Bell },
+		{ label: germanCopy("Pin", "Anheften"), reaction: "pin", Icon: PushPin },
+		{
+			label: germanCopy("Not important", "Nicht wichtig"),
+			reaction: "not_important",
+			Icon: ThumbsDown,
+		},
+		{
+			label: germanCopy("Hide", "Ausblenden"),
+			reaction: "hide",
+			Icon: EyeSlash,
+		},
+		{
+			label: germanCopy("Tell me earlier", "Früher Bescheid sagen"),
+			reaction: "tell_me_earlier",
+			Icon: Bell,
+		},
 	] as const;
 	function react(reaction: FocusSignal) {
 		engaged.current = true;

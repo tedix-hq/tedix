@@ -218,18 +218,18 @@ export function SharedResourcePage() {
 	if (state.status === "loading") {
 		return (
 			<main className="mx-auto grid min-h-screen w-full max-w-5xl place-items-center p-6">
-				<LoadingArea label="Opening share" />
+				<LoadingArea label={guestCopy().t("share_opening_share")} />
 			</main>
 		);
 	}
 	if (state.status === "unavailable") {
+		const { t } = guestCopy();
 		return (
 			<main className="mx-auto grid min-h-screen w-full max-w-xl place-items-center p-6">
 				<Alert variant="destructive">
-					<AlertTitle>This link doesn't open for you</AlertTitle>
+					<AlertTitle>{t("share_link_unavailable")}</AlertTitle>
 					<AlertDescription>
-						It may have been turned off or have expired, or your access ended.
-						Ask the person who shared it with you.
+						{t("share_resource_unavailable_hint")}
 					</AlertDescription>
 				</Alert>
 			</main>
@@ -350,6 +350,7 @@ export function SharedResourceView({
 		screens the page scrolls normally. The content is full width below the
 		header, like a shared artifact. */}
 			<main
+				lang={locale}
 				className={
 					embedded
 						? "flex w-full min-w-0 flex-col gap-3"

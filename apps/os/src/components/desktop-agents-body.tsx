@@ -1,4 +1,5 @@
 import { computer } from "@/lib/this-computer";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Terminal } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -36,49 +37,67 @@ const AGENT_APPS = [
 	{
 		app: "claude",
 		title: "Claude",
-		what: "Anthropic’s Claude Code for coding and the Claude app for chat.",
+		what: [
+			"Anthropic’s Claude Code for coding and the Claude app for chat.",
+			"Claude Code zum Programmieren und die Claude-App zum Chatten, beide von Anthropic.",
+		],
 		install: "install-claude",
 	},
 	{
 		app: "chatgpt",
 		title: "ChatGPT and Codex",
-		what: "OpenAI’s Codex for coding and the ChatGPT app for chat.",
+		what: [
+			"OpenAI’s Codex for coding and the ChatGPT app for chat.",
+			"Codex zum Programmieren und die ChatGPT-App zum Chatten, beide von OpenAI.",
+		],
 		install: "install-codex",
 	},
 	{
 		app: "devin",
 		title: "Devin",
-		what: "Cognition’s coding agent.",
+		what: ["Cognition’s coding agent.", "Programmieragent von Cognition."],
 		install: "install-devin",
 	},
 	{
 		app: "opencode",
 		title: "OpenCode",
-		what: "Open-source coding agent that works with many AI models.",
+		what: [
+			"Open-source coding agent that works with many AI models.",
+			"Quelloffener Programmieragent, der viele KI-Modelle unterstützt.",
+		],
 		install: "install-opencode",
 	},
 	{
 		app: "cursor",
 		title: "Cursor",
-		what: "Code editor with a built-in coding agent.",
+		what: [
+			"Code editor with a built-in coding agent.",
+			"Code-Editor mit integriertem Programmieragenten.",
+		],
 		install: "install-cursor",
 	},
 	{
 		app: "antigravity",
 		title: "Antigravity",
-		what: "Google’s agent coding app.",
+		what: [
+			"Google’s agent coding app.",
+			"Googles App zum Programmieren mit Agenten.",
+		],
 		install: undefined,
 	},
 	{
 		app: "t3",
 		title: "T3",
-		what: "Optional: one app that runs several agents (Claude, Codex, OpenCode) side by side.",
+		what: [
+			"Optional: one app that runs several agents (Claude, Codex, OpenCode) side by side.",
+			"Optional: eine App, in der mehrere Agenten (Claude, Codex, OpenCode) nebeneinander laufen.",
+		],
 		install: "install-t3",
 	},
 ] as const satisfies readonly {
 	app: string;
 	title: string;
-	what: string;
+	what: readonly [string, string];
 	install: PanelLink | undefined;
 }[];
 type AgentApp = (typeof AGENT_APPS)[number]["app"];
@@ -126,14 +145,14 @@ export function AgentsBody({
 	return (
 		<>
 			<p className="type-tedix-body text-kumo-subtle">
-				These apps are optional: chats and Tedi work without them. Choose which
-				ones Tedix can use on this {computer}. Once approved, they can
-				automatically start assigned work. Connect lets you use Tedix inside an
-				app.
+				{germanCopy(
+					`These apps are optional: chats and Tedi work without them. Choose which ones Tedix can use on this ${computer}. Once approved, they can automatically start assigned work. Connect lets you use Tedix inside an app.`,
+					"Diese Apps sind optional: Chats und Tedi funktionieren auch ohne sie. Wähle, welche Apps Tedix auf diesem Gerät verwenden darf. Nach der Freigabe können sie zugewiesene Aufgaben automatisch starten. Verbinde eine App, wenn du Tedix darin nutzen möchtest.",
+				)}
 			</p>
 			{Boolean(organizations?.length) && (
 				<PanelGroup>
-					<SettingsRow title="Organization">
+					<SettingsRow title={germanCopy("Organization", "Organisation")}>
 						<Select
 							disabled={
 								state.busy ||
@@ -148,8 +167,15 @@ export function AgentsBody({
 							}
 							value={state.setup.organization || null}
 						>
-							<SelectTrigger aria-label="Organization">
-								<SelectValue placeholder="Choose an organization">
+							<SelectTrigger
+								aria-label={germanCopy("Organization", "Organisation")}
+							>
+								<SelectValue
+									placeholder={germanCopy(
+										"Choose an organization",
+										"Organisation auswählen",
+									)}
+								>
 									{
 										organizations?.find(
 											(org) => org.id === state.setup.organization,
@@ -174,18 +200,25 @@ export function AgentsBody({
 			].map(({ app, title, what, install }) => {
 				const items = groups.get(app) ?? [];
 				const name = app === "t3" ? (state.setup.t3Name ?? title) : title;
+				const description = germanCopy(what[0], what[1]);
 				if (!items.length) {
 					const desktop = state.setup.desktopApps[app];
 					if (!desktop && !install) return null;
 					return (
-						<PanelGroup description={what} key={app} title={name}>
+						<PanelGroup description={description} key={app} title={name}>
 							<SettingsRow
 								description={
 									desktop
-										? `Open ${name} and sign in. Tedix finds it when you come back.`
+										? germanCopy(
+												`Open ${name} and sign in. Tedix finds it when you come back.`,
+												`Öffne ${name} und melde dich an. Tedix erkennt die App, wenn du zurückkehrst.`,
+											)
 										: state.setup.looking
-											? "Checking…"
-											: "Install it, then come back here to connect it."
+											? germanCopy("Checking…", "Wird geprüft …")
+											: germanCopy(
+													"Install it, then come back here to connect it.",
+													"Installiere die App und kehre hierher zurück, um sie zu verbinden.",
+												)
 								}
 								icon={
 									state.setup.appIcons?.[app] ? (
@@ -198,7 +231,11 @@ export function AgentsBody({
 										<Terminal size={18} />
 									)
 								}
-								title={desktop ? "Found" : "Not installed"}
+								title={
+									desktop
+										? germanCopy("Found", "Gefunden")
+										: germanCopy("Not installed", "Nicht installiert")
+								}
 							>
 								{desktop ? (
 									<Button
@@ -210,7 +247,10 @@ export function AgentsBody({
 										size="sm"
 										variant="outline"
 									>
-										Open {app === "chatgpt" ? "ChatGPT" : name}
+										{germanCopy(
+											`Open ${app === "chatgpt" ? "ChatGPT" : name}`,
+											`${app === "chatgpt" ? "ChatGPT" : name} öffnen`,
+										)}
 									</Button>
 								) : install && !state.setup.looking ? (
 									<Button
@@ -218,7 +258,10 @@ export function AgentsBody({
 										size="sm"
 										variant="outline"
 									>
-										Get {app === "chatgpt" ? "Codex" : name}
+										{germanCopy(
+											`Get ${app === "chatgpt" ? "Codex" : name}`,
+											`${app === "chatgpt" ? "Codex" : name} herunterladen`,
+										)}
 									</Button>
 								) : null}
 							</SettingsRow>
@@ -226,7 +269,7 @@ export function AgentsBody({
 					);
 				}
 				return (
-					<PanelGroup description={what} key={app} title={name}>
+					<PanelGroup description={description} key={app} title={name}>
 						{items.map((row) => (
 							<AgentStatusRow key={row.key} row={row} />
 						))}
@@ -235,7 +278,7 @@ export function AgentsBody({
 				);
 			})}
 			{loose.length ? (
-				<PanelGroup title="Other agents">
+				<PanelGroup title={germanCopy("Other agents", "Weitere Agenten")}>
 					{loose.map((row) => (
 						<SettingsRow
 							className="items-start sm:items-start"

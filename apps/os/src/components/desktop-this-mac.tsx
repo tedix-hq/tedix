@@ -1,4 +1,5 @@
 import { computer } from "@/lib/this-computer";
+import { germanCopy } from "@/shared/os-copy-de";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -31,14 +32,6 @@ import {
 import { SignInLeftOut, ThisMacAccess } from "./desktop-this-mac-access";
 import { ThisMacAdvanced } from "./desktop-this-mac-advanced";
 
-const nameLabel = computer === "Mac" ? "Mac name" : "Computer name";
-
-const TASK_ALERTS = [
-	{ value: "all", label: "All task alerts" },
-	{ value: "attention", label: "Needs attention only" },
-	{ value: "off", label: "Off" },
-];
-
 function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 	const [rows, setRows] = useState<SavedBrowserSite[]>([]);
 	const [error, setError] = useState(false);
@@ -58,23 +51,36 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 	}, [api]);
 	if (!api.browserPermissions) return null;
 	return (
-		<PanelGroup title="Browser permissions">
+		<PanelGroup
+			title={germanCopy("Browser permissions", "Browser-Berechtigungen")}
+		>
 			{error && (
 				<p className="px-4 py-3 type-tedix-body text-kumo-danger" role="alert">
-					Couldn’t update saved permissions. Reopen Settings and try again.
+					{germanCopy(
+						"Couldn’t update saved permissions. Reopen Settings and try again.",
+						"Die gespeicherten Berechtigungen konnten nicht geändert werden. Öffne die Einstellungen erneut und versuche es noch einmal.",
+					)}
 				</p>
 			)}
 			{!rows.length && !error && (
 				<p className="px-4 py-3 type-tedix-body text-kumo-subtle">
-					No saved sites on this {computer}. When you share a browser tab with a
-					Tedi, choose Remember for this workspace to save the site.
+					{germanCopy(
+						`No saved sites on this ${computer}. When you share a browser tab with a Tedi, choose Remember for this workspace to save the site.`,
+						"Auf diesem Gerät sind keine Websites gespeichert. Wenn du einen Browser-Tab mit einem Tedi teilst, wähle „Für diesen Arbeitsbereich merken“, um die Website zu speichern.",
+					)}
 				</p>
 			)}
 			{rows.length > 0 && (
 				<p className="px-4 py-3 type-tedix-body text-kumo-subtle">
 					{rows.some((row) => row.covers === "actions")
-						? "Each Tedi here can click, type and read on its site in a tab you share with it. Tedix still asks in the tab before a step that may send, buy, delete or give access."
-						: "Each Tedi here can read and scroll on its site in a tab you share with it. Update Tedix Desktop to allow more."}
+						? germanCopy(
+								"Each Tedi here can click, type and read on its site in a tab you share with it. Tedix still asks in the tab before a step that may send, buy, delete or give access.",
+								"Jeder Tedi hier darf auf seiner Website in einem mit ihm geteilten Tab klicken, tippen und lesen. Tedix fragt weiterhin im Tab nach, bevor etwas gesendet, gekauft, gelöscht oder freigegeben werden kann.",
+							)
+						: germanCopy(
+								"Each Tedi here can read and scroll on its site in a tab you share with it. Update Tedix Desktop to allow more.",
+								"Jeder Tedi hier darf auf seiner Website in einem mit ihm geteilten Tab lesen und scrollen. Aktualisiere Tedix Desktop für weitere Berechtigungen.",
+							)}
 				</p>
 			)}
 			{rows.map((row) => (
@@ -82,7 +88,10 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 					<Button
 						size="sm"
 						variant="outline"
-						aria-label={`Remove ${row.name}’s access to ${row.origin}`}
+						aria-label={germanCopy(
+							`Remove ${row.name}’s access to ${row.origin}`,
+							`${row.name} den Zugriff auf ${row.origin} entziehen`,
+						)}
 						onClick={async () => {
 							try {
 								setRows(await api.browserPermissions!(row.id));
@@ -92,7 +101,7 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 							}
 						}}
 					>
-						Remove
+						{germanCopy("Remove", "Entfernen")}
 					</Button>
 				</SettingsRow>
 			))}
@@ -230,17 +239,32 @@ export function ThisMacBody({
 			document.getElementById("updates")?.scrollIntoView();
 	}, []);
 
+	const nameLabel =
+		computer === "Mac"
+			? germanCopy("Mac name", "Name des Mac")
+			: germanCopy("Computer name", "Name des Computers");
 	return (
 		<>
 			<SignInLeftOut api={api} state={state} />
 			<ThisMacAccess api={api} state={state} />
-			<PanelGroup title={`Work on this ${computer}`}>
+			<PanelGroup
+				title={germanCopy(
+					`Work on this ${computer}`,
+					"Aufgaben auf diesem Gerät",
+				)}
+			>
 				{serving !== undefined ? (
 					<SettingsRow
 						description={
 							servingOrganization && organizations
-								? `The name shown for this ${computer} in ${organizationName(servingOrganization).replace(/\.$/, "")}.`
-								: "The name shown in Computers and Work."
+								? germanCopy(
+										`The name shown for this ${computer} in ${organizationName(servingOrganization).replace(/\.$/, "")}.`,
+										`So wird dieses Gerät in „${organizationName(servingOrganization)}“ angezeigt.`,
+									)
+								: germanCopy(
+										"The name shown in Computers and Work.",
+										"Dieser Name erscheint unter „Computer“ und „Aufgaben“.",
+									)
 						}
 						title={nameLabel}
 					>
@@ -272,7 +296,10 @@ export function ThisMacBody({
 								{status.runnerFileProblem}
 							</span>
 						}
-						title="Couldn’t load the list of apps"
+						title={germanCopy(
+							"Couldn’t load the list of apps",
+							"Die App-Liste konnte nicht geladen werden",
+						)}
 						tone="warn"
 					/>
 				) : (
@@ -294,10 +321,16 @@ export function ThisMacBody({
 					<SettingsRow
 						description={
 							computer === "Mac"
-								? "Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications."
-								: "Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, check your desktop notification settings."
+								? germanCopy(
+										"Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications.",
+										"Wähle, wann du Meldungen erhältst. Solange du Tedix nutzt, erscheinen Anfragen in der App. Wenn keine Meldungen erscheinen, erlaube Tedix unter „Systemeinstellungen → Mitteilungen“.",
+									)
+								: germanCopy(
+										"Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, check your desktop notification settings.",
+										"Wähle, wann du Meldungen erhältst. Solange du Tedix nutzt, erscheinen Anfragen in der App. Wenn keine Meldungen erscheinen, prüfe die Benachrichtigungseinstellungen deines Computers.",
+									)
 						}
-						title="Task notifications"
+						title={germanCopy("Task notifications", "Aufgabenmeldungen")}
 					>
 						{computer === "Mac" &&
 							api.macNotifications &&
@@ -313,12 +346,31 @@ export function ThisMacBody({
 										)
 									}
 								>
-									Turn on {computer} notifications
+									{germanCopy(
+										`Turn on ${computer} notifications`,
+										"Mitteilungen auf dem Mac aktivieren",
+									)}
 								</Button>
 							)}
 						<KumoSelect
-							items={TASK_ALERTS}
-							aria-label="Task notifications"
+							items={[
+								{
+									value: "all",
+									label: germanCopy(
+										"All task alerts",
+										"Alle Aufgabenmeldungen",
+									),
+								},
+								{
+									value: "attention",
+									label: germanCopy(
+										"Needs attention only",
+										"Nur bei Handlungsbedarf",
+									),
+								},
+								{ value: "off", label: germanCopy("Off", "Aus") },
+							]}
+							aria-label={germanCopy("Task notifications", "Aufgabenmeldungen")}
 							value={state.taskNotificationMode}
 							onValueChange={(mode) => {
 								if (mode)
@@ -333,12 +385,15 @@ export function ThisMacBody({
 					</SettingsRow>
 				) : state.taskNotifications !== undefined && api.taskNotifications ? (
 					<SettingsRow
-						description="Get an alert when work finishes, fails or needs your answer while you’re using another app."
-						title="Task notifications"
+						description={germanCopy(
+							"Get an alert when work finishes, fails or needs your answer while you’re using another app.",
+							"Erhalte eine Meldung, wenn eine Aufgabe abgeschlossen wird, fehlschlägt oder deine Antwort braucht, während du eine andere App nutzt.",
+						)}
+						title={germanCopy("Task notifications", "Aufgabenmeldungen")}
 					>
 						<PanelToggle
 							checked={state.taskNotifications}
-							label="Task notifications"
+							label={germanCopy("Task notifications", "Aufgabenmeldungen")}
 							onChange={(on) =>
 								reportSettingFailure(
 									api.taskNotifications?.(on),
@@ -353,7 +408,7 @@ export function ThisMacBody({
 						api={api}
 						controls={[
 							{
-								label: "Open",
+								label: germanCopy("Open", "Öffnen"),
 								kind: "quiet" as const,
 								command: { type: "openWork" as const, itemId: task.itemId },
 								key: `task:${task.itemId}`,
@@ -361,16 +416,24 @@ export function ThisMacBody({
 						]}
 						key={task.itemId}
 						sub={runningTaskSummary(task, EXECUTOR_NAMES)}
-						title={task.title ?? "Task"}
+						title={task.title ?? germanCopy("Task", "Aufgabe")}
 					/>
 				))}
 			</PanelGroup>
 
 			{computer === "Mac" && api.openSignInImport ? (
-				<PanelGroup title="Browser sign-ins">
+				<PanelGroup
+					title={germanCopy("Browser sign-ins", "Browser-Anmeldungen")}
+				>
 					<SettingsRow
-						description="Bring sign-ins from Chrome, Safari or another browser into Default tabs. In a Tedi tab, choose Use my sign-ins to share the sign-in for that site."
-						title="Sign-ins from another browser"
+						description={germanCopy(
+							"Bring sign-ins from Chrome, Safari or another browser into Default tabs. In a Tedi tab, choose Use my sign-ins to share the sign-in for that site.",
+							"Übernimm Anmeldungen aus Chrome, Safari oder einem anderen Browser in Standard-Tabs. Wähle in einem Tedi-Tab „Meine Anmeldungen verwenden“, um die Anmeldung für diese Website zu teilen.",
+						)}
+						title={germanCopy(
+							"Sign-ins from another browser",
+							"Anmeldungen aus einem anderen Browser",
+						)}
 					>
 						<Button
 							size="sm"
@@ -382,13 +445,16 @@ export function ThisMacBody({
 								)
 							}
 						>
-							Bring sign-ins…
+							{germanCopy("Bring sign-ins…", "Anmeldungen übernehmen …")}
 						</Button>
 					</SettingsRow>
 				</PanelGroup>
 			) : null}
 			<BrowserPermissions api={api} />
-			<PanelGroup id="updates" title="Updates and setup">
+			<PanelGroup
+				id="updates"
+				title={germanCopy("Updates and setup", "Updates und Einrichtung")}
+			>
 				<PanelItem
 					api={api}
 					controls={version.controls}
@@ -400,14 +466,21 @@ export function ThisMacBody({
 					<PanelItem
 						api={api}
 						sub={state.app.updateCheckFailure}
-						title="Last update check failed"
+						title={germanCopy(
+							"Last update check failed",
+							"Letzte Suche nach Updates fehlgeschlagen",
+						)}
 						tone="warn"
 					/>
 				)}
 				<PanelItem
 					api={api}
 					controls={check.controls}
-					sub={state.setup.looking ? "Looking…" : undefined}
+					sub={
+						state.setup.looking
+							? germanCopy("Looking…", "Suche läuft …")
+							: undefined
+					}
 					title={check.title}
 					tone={check.tone}
 				/>
@@ -416,13 +489,16 @@ export function ThisMacBody({
 					controls={
 						[
 							{
-								label: "Open",
+								label: germanCopy("Open", "Öffnen"),
 								kind: "plain",
 								command: { type: "setup", action: "choose-folder" },
-								pending: "Choosing…",
+								pending: germanCopy("Choosing…", "Auswahl läuft …"),
 							},
 							(state.setup.repo || state.setup.steps.folder?.error) && {
-								label: "Use without a folder",
+								label: germanCopy(
+									"Use without a folder",
+									"Ohne Ordner verwenden",
+								),
 								kind: "quiet",
 								command: { type: "setup", action: "clear-folder" },
 							},
@@ -437,20 +513,26 @@ export function ThisMacBody({
 					}
 					sub={
 						state.setup.repo.split("/").at(-1) ||
-						"Only for code tasks. Other tasks need no folder."
+						germanCopy(
+							"Only for code tasks. Other tasks need no folder.",
+							"Nur für Programmieraufgaben. Andere Aufgaben brauchen keinen Ordner.",
+						)
 					}
-					title="Project folder"
+					title={germanCopy("Project folder", "Projektordner")}
 				/>
 				<SettingsRow
-					description="Open the setup checklist: sign in, connect agents, choose projects."
-					title="Setup guide"
+					description={germanCopy(
+						"Open the setup checklist: sign in, connect agents, choose projects.",
+						"Öffne die Einrichtungsliste: anmelden, Agenten verbinden und Projekte auswählen.",
+					)}
+					title={germanCopy("Setup guide", "Einrichtungshilfe")}
 				>
 					<Button
 						onClick={() => void api.action("setup-window")}
 						size="sm"
 						variant="outline"
 					>
-						Open
+						{germanCopy("Open", "Öffnen")}
 					</Button>
 				</SettingsRow>
 			</PanelGroup>

@@ -10,6 +10,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { offerUndo } from "@/lib/undo-toast";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { plainWorkText } from "@/lib/work-detail";
+import { germanCopy } from "@/shared/os-copy-de";
 
 type Task = Pick<WorkItem, "id" | "title" | "disposition" | "executorType"> &
 	Partial<Pick<WorkItem, "metadata">>;
@@ -21,19 +22,31 @@ const comesBack = (task: Task) =>
 const reopenedNotice = (task: Pick<Task, "executorType">) =>
 	task.executorType === "human"
 		? undefined
-		: "Nothing runs until someone starts it.";
+		: germanCopy(
+				"Nothing runs until someone starts it.",
+				"Ein Lauf startet erst, wenn jemand die Aufgabe startet.",
+			);
 
 function wayBack(task: Task, mayReopen: boolean): string {
 	const repeats = taskRepeat(task.metadata)
-		? " It also stops repeating. To leave out only this one, skip it instead."
+		? germanCopy(
+				" It also stops repeating. To leave out only this one, skip it instead.",
+				" Auch die Wiederholung endet. Wenn du nur diese Ausführung auslassen möchtest, überspringe sie stattdessen.",
+			)
 		: "";
 	const after = reopenedNotice(task);
 	return `${
 		!comesBack(task)
-			? "You can’t undo this. Its runs and history stay on its page: search for its title."
+			? germanCopy(
+					"You can’t undo this. Its runs and history stay on its page: search for its title.",
+					"Du kannst das nicht rückgängig machen. Läufe und Verlauf bleiben auf der Aufgabenseite. Suche nach dem Titel, um sie zu öffnen.",
+				)
 			: mayReopen
-				? `You can reopen it from its page: search for its title.${after ? ` ${after}` : ""}`
-				: "Only an organization owner or admin can reopen it."
+				? `${germanCopy("You can reopen it from its page: search for its title.", "Du kannst die Aufgabe auf ihrer Seite erneut öffnen. Suche nach ihrem Titel.")}${after ? ` ${after}` : ""}`
+				: germanCopy(
+						"Only an organization owner or admin can reopen it.",
+						"Nur die Administration oder der Eigentümer der Organisation kann sie erneut öffnen.",
+					)
 	}${repeats}`;
 }
 
@@ -55,13 +68,28 @@ export function useCancelTask() {
 			}),
 		onSuccess: (reopened) => {
 			const description = reopenedNotice(reopened);
-			toast.success("Task reopened", description ? { description } : undefined);
+			toast.success(
+				germanCopy("Task reopened", "Aufgabe erneut geöffnet"),
+				description ? { description } : undefined,
+			);
 			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 		onError: (error) =>
-			toast.error("The task stays cancelled", {
-				description: errorMessage(error, "Open its page and try again."),
-			}),
+			toast.error(
+				germanCopy(
+					"The task stays cancelled",
+					"Die Aufgabe bleibt abgebrochen",
+				),
+				{
+					description: errorMessage(
+						error,
+						germanCopy(
+							"Open its page and try again.",
+							"Öffne die Aufgabenseite und versuche es erneut.",
+						),
+					),
+				},
+			),
 	});
 	const cancel = useMutation({
 		mutationFn: ({ id }: Task) =>
@@ -71,14 +99,19 @@ export function useCancelTask() {
 			}),
 		onSuccess: async (cancelled, cancelledTask) => {
 			setOpen(false);
-			if (withdraw) toast.success("Proposal withdrawn");
+			if (withdraw)
+				toast.success(
+					germanCopy("Proposal withdrawn", "Vorschlag zurückgezogen"),
+				);
 			else if (
 				mayReopen &&
 				comesBack(cancelledTask) &&
 				!taskRepeat(cancelledTask.metadata)
 			)
-				offerUndo("Task cancelled", () => reopen.mutate(cancelled));
-			else toast.success("Task cancelled");
+				offerUndo(germanCopy("Task cancelled", "Aufgabe abgebrochen"), () =>
+					reopen.mutate(cancelled),
+				);
+			else toast.success(germanCopy("Task cancelled", "Aufgabe abgebrochen"));
 			await client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 	});
@@ -93,18 +126,36 @@ export function useCancelTask() {
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title={withdraw ? "Withdraw your proposal?" : "Cancel this task?"}
+				title={
+					withdraw
+						? germanCopy(
+								"Withdraw your proposal?",
+								"Deinen Vorschlag zurückziehen?",
+							)
+						: germanCopy("Cancel this task?", "Diese Aufgabe abbrechen?")
+				}
 				description={
 					task
 						? withdraw
-							? `“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. You can propose it again later.`
-							: `“${plainWorkText(task.title)}” stops and leaves the open list. ${wayBack(task, mayReopen)}`
+							? germanCopy(
+									`“${plainWorkText(task.title)}” leaves the list, and nobody needs to decide on it any more. You can propose it again later.`,
+									`„${plainWorkText(task.title)}“ verschwindet aus der Liste. Es muss niemand mehr darüber entscheiden. Du kannst den Vorschlag später erneut einreichen.`,
+								)
+							: `${germanCopy(`“${plainWorkText(task.title)}” stops and leaves the open list.`, `„${plainWorkText(task.title)}“ wird gestoppt und aus der Liste offener Aufgaben entfernt.`)} ${wayBack(task, mayReopen)}`
 						: ""
 				}
-				confirmLabel={withdraw ? "Withdraw proposal" : "Cancel task"}
-				pendingLabel={withdraw ? "Withdrawing…" : "Cancelling…"}
-				retryLabel="Try again"
-				cancelLabel="Keep it"
+				confirmLabel={
+					withdraw
+						? germanCopy("Withdraw proposal", "Vorschlag zurückziehen")
+						: germanCopy("Cancel task", "Aufgabe abbrechen")
+				}
+				pendingLabel={
+					withdraw
+						? germanCopy("Withdrawing…", "Wird zurückgezogen …")
+						: germanCopy("Cancelling…", "Wird abgebrochen …")
+				}
+				retryLabel={germanCopy("Try again", "Erneut versuchen")}
+				cancelLabel={germanCopy("Keep it", "Beibehalten")}
 				destructive
 				isPending={cancel.isPending}
 				error={cancel.error}

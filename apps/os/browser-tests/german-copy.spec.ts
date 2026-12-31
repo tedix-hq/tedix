@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium, type Locator, type Page } from "playwright";
+import { chromium, type Locator, type Page, type Route } from "playwright";
 import { installFixtureEditor } from "./doc-editor-tabs";
 import { startFixtureServer } from "./fixture-server";
 
@@ -81,9 +81,12 @@ try {
 		name: "German copy browser test",
 		visibility: "private",
 	});
+	const {
+		data: [task],
+	} = await rpc("workItems/list", { limit: 1 });
 	const editorUrls = [];
 	for (const editor of editors) {
-		const { output } = await rpc("osWorkspaces/outputs/create", {
+		const { output, revision } = await rpc("osWorkspaces/outputs/create", {
 			workspaceId: workspace.id,
 			kind: editor.kind,
 			title: authoredText,
@@ -92,13 +95,15 @@ try {
 		await installFixtureEditor(rpc, workspace.id, output.id, editor.kind);
 		editorUrls.push({
 			...editor,
+			output,
+			revision,
 			url: `/workspace/${workspace.id}?workpiece=output%3A${output.id}&pane=workpiece`,
 		});
 	}
 
 	for (const [locale, widths] of [
 		["de-DE", [1280, 375]],
-		["en-US", [1280]],
+		["en-US", [1280, 375]],
 	] as const) {
 		const german = locale === "de-DE";
 		const { preferences, revision } = await rpc(
@@ -111,6 +116,7 @@ try {
 		});
 		for (const width of widths) {
 			const context = await browser.newContext({
+				locale,
 				viewport: { width, height: 844 },
 				...(width === 375 ? { isMobile: true, hasTouch: true } : {}),
 			});
@@ -225,8 +231,156 @@ try {
 					width,
 				);
 				await pageFits(page);
+				await page.goto(`${server.origin}/account/settings/notifications`, {
+					waitUntil: "domcontentloaded",
+				});
+				await fits(
+					page.getByRole("heading", {
+						name: german ? "Push-Benachrichtigungen" : "Push notifications",
+					}),
+					width,
+				);
+				await pageFits(page);
+
+				await page.route("**/api/rpc/workItems/listActivity", async (route) => {
+					const types = route.request().postDataJSON().json.eventTypes;
+					if (!types?.includes("work.reopened")) return route.continue();
+					await route.fulfill({
+						json: {
+							json: {
+								events: [],
+								insights: [],
+								insightTotals: [
+									{ eventType: "work.landed", count: 1 },
+									{ eventType: "work.completed", count: 2 },
+								],
+							},
+						},
+					});
+				});
+				await page.goto(`${server.origin}/work?tab=insights`, {
+					waitUntil: "domcontentloaded",
+				});
+				await fits(
+					page.getByRole("combobox", { name: german ? "Zeitraum" : "Period" }),
+					width,
+				);
+				await fits(
+					page.getByRole("heading", {
+						name: german
+							? "Eine Änderung wurde gespeichert. 2 Aufgaben wurden abgeschlossen."
+							: "One change was saved. 2 tasks closed.",
+					}),
+					width,
+				);
+				await pageFits(page);
+				await page.goto(`${server.origin}/work?tab=updates`, {
+					waitUntil: "domcontentloaded",
+				});
+				await fits(
+					page.getByRole("region", {
+						name: german ? "Aktivitäten" : "Activity",
+						exact: true,
+					}),
+					width,
+				);
+				await pageFits(page);
+
+				await page.goto(`${server.origin}/work/items/${task.id}`, {
+					waitUntil: "domcontentloaded",
+				});
+				await page
+					.getByRole("button", {
+						name: german ? "Weitere Aufgabenaktionen" : "More task actions",
+					})
+					.click();
+				await fits(
+					page.getByRole("menuitem", {
+						name: german ? "Aufgaben-ID kopieren" : "Copy task ID",
+					}),
+					width,
+				);
+				await page
+					.getByRole("menuitem", {
+						name: german ? "Aufgabenmeldungen …" : "Task updates…",
+					})
+					.click();
+				await fits(
+					page.getByRole("dialog", {
+						name: german ? "Aufgabenmeldungen" : "Task updates",
+					}),
+					width,
+				);
+				await pageFits(page);
+
+				await page.goto(`${server.origin}/?setup=1`, {
+					waitUntil: "domcontentloaded",
+				});
+				const welcome = page
+					.frameLocator(
+						`iframe[title="${german ? "Einführung in Tedix" : "Tedix welcome"}"]`,
+					)
+					.frameLocator("iframe");
+				await fits(
+					welcome.getByRole("textbox", {
+						name: german ? "Dein Name" : "Your name",
+					}),
+					width,
+				);
+				await fits(
+					welcome.getByRole("button", { name: german ? "Weiter" : "Continue" }),
+					width,
+				);
+				await pageFits(page);
+
+				for (const editor of editorUrls) {
+					const share = {
+						organization: { name: "Example", locale },
+						share: {
+							id: "test-share",
+							resourceType: "output",
+							access: "anyone_with_link",
+							role: "viewer",
+							effectiveRole: "viewer",
+							revisionMode: "living",
+						},
+						resource: {
+							type: "output",
+							output: editor.output,
+							revision: editor.revision,
+						},
+						sessionToken: "b".repeat(43),
+					};
+					const fulfillShare = (route: Route) => route.fulfill({ json: share });
+					await page.route("**/api/os-shared/{redeem,session}", fulfillShare);
+					await page.goto(`${server.origin}/shared#token=${"a".repeat(43)}`, {
+						waitUntil: "domcontentloaded",
+					});
+					const reader = page.locator("[data-shared-output]");
+					await reader
+						.getByText(authoredText, { exact: true })
+						.first()
+						.waitFor();
+					if (editor.kind === "sheet")
+						await fits(
+							reader.getByText(
+								german ? "1 Zeile · 1 Spalte" : "1 row · 1 column",
+								{ exact: true },
+							),
+							width,
+						);
+					if (editor.kind === "presentation")
+						await fits(
+							reader.getByRole("button", {
+								name: german ? "Nächste Folie" : "Next slide",
+							}),
+							width,
+						);
+					await pageFits(page);
+					await page.unroute("**/api/os-shared/{redeem,session}", fulfillShare);
+				}
 				console.log(
-					`${locale}, ${width}px: editor toolbars, Inbox with approvals, and Chat fit; file content preserved.`,
+					`${locale}, ${width}px: editor toolbars, Inbox, Chat, notifications, Insights, Updates, task actions, onboarding and guest readers fit; file content preserved.`,
 				);
 			} finally {
 				await context.close();

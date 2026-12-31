@@ -11,6 +11,8 @@ import {
 } from "@/components/kumo/dialog";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	computer,
 	DESKTOP_SETUP_LINK,
@@ -38,6 +40,7 @@ const html = buildAppRuntimeDocument({ "client.js": `${kit}\n${client}` });
  * The shell mounts it, and it is the only Get started dialog open at a time.
  */
 export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
+	useOsLocale();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	// A Viewer cannot chat, choose a model or set up a computer.
@@ -177,7 +180,13 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 			return {
 				ok: false,
 				error: "host_unavailable",
-				detail: errorMessage(error, "Could not save. Please try again."),
+				detail: errorMessage(
+					error,
+					germanCopy(
+						"Could not save. Please try again.",
+						"Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+					),
+				),
 			};
 		}
 	};
@@ -191,16 +200,27 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Welcome to Tedix</DialogTitle>
+					<DialogTitle>
+						{germanCopy("Welcome to Tedix", "Willkommen bei Tedix")}
+					</DialogTitle>
 					<DialogDescription>
-						A platform for agents, apps, and work. A few short steps; you can
-						skip any.
+						{germanCopy(
+							"A platform for agents, apps, and work. A few short steps; you can skip any.",
+							"Eine Plattform für Agenten, Apps und Aufgaben. Du kannst jeden der folgenden Schritte überspringen.",
+						)}
 					</DialogDescription>
 				</DialogHeader>
-				<AppRuntimeFrame html={html} title="Tedix welcome" onCall={onCall} />
+				<AppRuntimeFrame
+					html={html}
+					title={germanCopy("Tedix welcome", "Einführung in Tedix")}
+					onCall={onCall}
+				/>
 				{complete.isError ? (
 					<p role="alert">
-						Your welcome was not saved. Check your connection and try again.
+						{germanCopy(
+							"Your welcome was not saved. Check your connection and try again.",
+							"Dein Fortschritt wurde nicht gespeichert. Prüfe deine Verbindung und versuche es erneut.",
+						)}
 					</p>
 				) : null}
 			</DialogContent>

@@ -15,6 +15,7 @@ import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { EXIT_LABELS } from "@/components/triage-options";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { formatCardTextDates } from "@/lib/format";
@@ -706,9 +707,9 @@ export function WorkItemCompletion({
 }) {
 	const approval = handInVersion !== undefined;
 	const label = earlierAnswer
-		? "Accept as it is"
+		? germanCopy("Accept as it is", "Unverändert annehmen")
 		: approval
-			? "Approve result"
+			? germanCopy("Approve result", "Ergebnis freigeben")
 			: OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
@@ -759,22 +760,35 @@ export function WorkItemCompletion({
 				onOpenChange={setOpen}
 				title={
 					earlierAnswer
-						? "Accept the earlier answer?"
+						? germanCopy(
+								"Accept the earlier answer?",
+								"Die frühere Antwort annehmen?",
+							)
 						: approval
-							? "Approve this result?"
+							? germanCopy("Approve this result?", "Dieses Ergebnis freigeben?")
 							: OS_COPY.work.completeTitle
 				}
 				description={
 					earlierAnswer
-						? "The agent answered the earlier task text. Accepting this answer marks the task complete."
+						? germanCopy(
+								"The agent answered the earlier task text. Accepting this answer marks the task complete.",
+								"Der Agent hat die frühere Aufgabenbeschreibung beantwortet. Wenn du diese Antwort annimmst, wird die Aufgabe abgeschlossen.",
+							)
 						: approval
-							? "This finishes the task. Tasks that wait for it can then start."
+							? germanCopy(
+									"This finishes the task. Tasks that wait for it can then start.",
+									"Damit schließt du die Aufgabe ab. Aufgaben, die darauf warten, können dann starten.",
+								)
 							: requiresNote
-								? "This finishes the task and its open check. Your note stays with the task."
+								? germanCopy(
+										"This finishes the task and its open check. Your note stays with the task.",
+										"Damit schließt du die Aufgabe und ihre offene Prüfung ab. Deine Notiz bleibt bei der Aufgabe.",
+									)
 								: OS_COPY.work.completeDescription
 				}
 				confirmLabel={label}
 				pendingLabel={OS_COPY.work.completing}
+				cancelLabel={germanCopy("Cancel", "Abbrechen")}
 				isPending={complete.isPending}
 				error={complete.error && workStatusDetail(errorMessage(complete.error))}
 				confirmDisabled={requiresNote && !note.trim()}
@@ -782,8 +796,11 @@ export function WorkItemCompletion({
 			>
 				{requiresNote ? (
 					<Textarea
-						aria-label="Completion note"
-						placeholder="Why are you finishing this task?"
+						aria-label={germanCopy("Completion note", "Notiz zum Abschluss")}
+						placeholder={germanCopy(
+							"Why are you finishing this task?",
+							"Warum schließt du diese Aufgabe ab?",
+						)}
 						value={note}
 						maxLength={4000}
 						disabled={complete.isPending}

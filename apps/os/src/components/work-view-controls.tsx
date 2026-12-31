@@ -37,7 +37,10 @@ export function WorkViewControls({
 		});
 	return (
 		<div
-			aria-label="Work view controls"
+			aria-label={germanCopy(
+				"Work view controls",
+				"Ansichtsoptionen für Aufgaben",
+			)}
 			role="group"
 			className="flex min-w-0 flex-wrap items-center gap-2"
 		>
@@ -118,21 +121,31 @@ export function SavedWorkViews({
 			<PopoverTrigger render={<Button variant="outline" />}>
 				{germanCopy("Views", "Ansichten")}
 			</PopoverTrigger>
-			<PopoverContent align="start" className="grid w-80 gap-3 p-3">
+			<PopoverContent
+				align="start"
+				className="grid w-80 max-w-[calc(100vw-2rem)] gap-3 p-3"
+			>
 				{href && (
 					<Button
 						variant="ghost"
 						className="justify-start"
 						onClick={async () => {
 							if (await copyText(new URL(href, window.location.origin).href)) {
-								toast.success("View link copied");
+								toast.success(
+									germanCopy("View link copied", "Ansichtslink kopiert"),
+								);
 								setOpen(false);
 							} else {
-								toast.warning("Copy the view link from the address bar");
+								toast.warning(
+									germanCopy(
+										"Copy the view link from the address bar",
+										"Kopiere den Ansichtslink aus der Adressleiste",
+									),
+								);
 							}
 						}}
 					>
-						Copy view link
+						{germanCopy("Copy view link", "Ansichtslink kopieren")}
 					</Button>
 				)}
 				{views.length > 0 ? (
@@ -155,7 +168,10 @@ export function SavedWorkViews({
 								<Button
 									variant="ghost"
 									size="sm"
-									aria-label={`Remove saved view ${view.name}`}
+									aria-label={germanCopy(
+										`Remove saved view ${view.name}`,
+										`Gespeicherte Ansicht „${view.name}“ entfernen`,
+									)}
 									disabled={save.isPending}
 									onClick={() => {
 										if (preferences)
@@ -165,7 +181,7 @@ export function SavedWorkViews({
 											});
 									}}
 								>
-									Remove
+									{germanCopy("Remove", "Entfernen")}
 								</Button>
 							</li>
 						))}
@@ -179,7 +195,7 @@ export function SavedWorkViews({
 					}}
 				>
 					<Input
-						label="View name"
+						label={germanCopy("View name", "Name der Ansicht")}
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 						maxLength={80}
@@ -194,16 +210,24 @@ export function SavedWorkViews({
 						}
 						loading={save.isPending}
 					>
-						Save current view
+						{germanCopy("Save current view", "Aktuelle Ansicht speichern")}
 					</Button>
 				</form>
 				{allViews.length >= 30 ? (
-					<Text tone="secondary">Remove a saved view to make room.</Text>
+					<Text tone="secondary">
+						{germanCopy(
+							"Remove a saved view to make room.",
+							"Entferne eine gespeicherte Ansicht, um Platz zu schaffen.",
+						)}
+					</Text>
 				) : null}
 				{query.isError ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" tone="secondary" aria-live="polite">
-							Saved views could not be loaded.
+							{germanCopy(
+								"Saved views could not be loaded.",
+								"Gespeicherte Ansichten konnten nicht geladen werden.",
+							)}
 						</Text>
 						<Button
 							variant="outline"
@@ -219,7 +243,10 @@ export function SavedWorkViews({
 					<Text role="caption" tone="secondary" aria-live="polite">
 						{errorMessage(
 							save.error,
-							"The change could not be saved. Try again.",
+							germanCopy(
+								"The change could not be saved. Try again.",
+								"Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+							),
 						)}
 					</Text>
 				) : null}

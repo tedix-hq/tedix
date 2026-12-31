@@ -5,6 +5,7 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** The one step that lets a reopened tedi or agent task run again. */
 export function StartReopenedTask({ item }: { item: WorkItem }) {
@@ -19,17 +20,26 @@ export function StartReopenedTask({ item }: { item: WorkItem }) {
 		onSuccess: () =>
 			client.invalidateQueries({ queryKey: osQuery.workItems.key() }),
 		onError: (error) =>
-			toast.error("The task is still waiting", {
-				description: errorMessage(error, "Reload the task and try again."),
-			}),
+			toast.error(
+				germanCopy("The task is still waiting", "Die Aufgabe wartet weiterhin"),
+				{
+					description: errorMessage(
+						error,
+						germanCopy(
+							"Reload the task and try again.",
+							"Lade die Aufgabe neu und versuche es erneut.",
+						),
+					),
+				},
+			),
 	});
 	return (
 		<Button disabled={start.isPending} onClick={() => start.mutate()}>
 			{start.isPending
-				? "Starting…"
+				? germanCopy("Starting…", "Wird gestartet …")
 				: item.handedInAt
-					? "Resume review"
-					: "Start task"}
+					? germanCopy("Resume review", "Prüfung fortsetzen")
+					: germanCopy("Start task", "Aufgabe starten")}
 		</Button>
 	);
 }

@@ -38,6 +38,7 @@ import { memorySearchSchema } from "@/lib/memory-browser";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const FACTS_PER_PAGE = 10;
 
@@ -99,14 +100,27 @@ function Priorities() {
 	const text = query.data?.text ?? "";
 	return (
 		<SettingsSection
-			heading="Your priorities"
+			heading={germanCopy("Your priorities", "Deine Prioritäten")}
 			headingId="memory-priorities"
-			description="What you said matters most now. Agents use it only in chats nobody else can open."
+			description={germanCopy(
+				"What you said matters most now. Agents use it only in chats nobody else can open.",
+				"Was dir gerade am wichtigsten ist. Agenten verwenden diese Angaben nur in Chats, die niemand sonst öffnen kann.",
+			)}
 		>
-			{query.isPending ? <LoadingArea label="Loading your priorities" /> : null}
+			{query.isPending ? (
+				<LoadingArea
+					label={germanCopy(
+						"Loading your priorities",
+						"Deine Prioritäten werden geladen",
+					)}
+				/>
+			) : null}
 			{query.isError ? (
 				<LoadError
-					title="Your priorities couldn’t be loaded"
+					title={germanCopy(
+						"Your priorities couldn’t be loaded",
+						"Deine Prioritäten konnten nicht geladen werden",
+					)}
 					error={query.error}
 					onRetry={() => void query.refetch()}
 					retrying={query.isFetching}
@@ -117,7 +131,10 @@ function Priorities() {
 					{editing !== null ? (
 						<>
 							<Textarea
-								aria-label="Your priorities, one per line"
+								aria-label={germanCopy(
+									"Your priorities, one per line",
+									"Deine Prioritäten, eine pro Zeile",
+								)}
 								value={editing}
 								maxLength={CURRENT_PRIORITIES_MAX_CHARS}
 								onChange={(event) => setEditing(event.target.value)}
@@ -131,13 +148,17 @@ function Priorities() {
 							<Text className="whitespace-pre-wrap wrap-anywhere">{text}</Text>
 							{query.data.confirmedAt ? (
 								<Text role="caption" tone="secondary">
-									You confirmed this on {absoluteTime(query.data.confirmedAt)}
+									{germanCopy("You confirmed this on", "Von dir bestätigt am")}{" "}
+									{absoluteTime(query.data.confirmedAt)}
 								</Text>
 							) : null}
 						</div>
 					) : (
 						<Text tone="secondary">
-							None saved. Add them here, or tell an agent in chat.
+							{germanCopy(
+								"None saved. Add them here, or tell an agent in chat.",
+								"Noch keine gespeichert. Füge sie hier hinzu oder teile sie einem Agenten im Chat mit.",
+							)}
 						</Text>
 					)}
 					<div className="flex flex-wrap gap-2">
@@ -149,14 +170,16 @@ function Priorities() {
 									}
 									onClick={() => save.mutate(editing.trim())}
 								>
-									{save.isPending ? "Saving…" : "Save"}
+									{save.isPending
+										? germanCopy("Saving…", "Wird gespeichert …")
+										: germanCopy("Save", "Speichern")}
 								</Button>
 								<Button
 									variant="ghost"
 									disabled={save.isPending}
 									onClick={() => setEditing(null)}
 								>
-									Cancel
+									{germanCopy("Cancel", "Abbrechen")}
 								</Button>
 							</>
 						) : (
@@ -168,7 +191,9 @@ function Priorities() {
 										setEditing(text);
 									}}
 								>
-									{text ? "Edit" : "Add priorities"}
+									{text
+										? germanCopy("Edit", "Bearbeiten")
+										: germanCopy("Add priorities", "Prioritäten hinzufügen")}
 								</Button>
 								{text ? (
 									<Button
@@ -178,7 +203,7 @@ function Priorities() {
 											setRemoving(true);
 										}}
 									>
-										Remove
+										{germanCopy("Remove", "Entfernen")}
 									</Button>
 								) : null}
 							</>
@@ -189,11 +214,18 @@ function Priorities() {
 			<ConfirmDialog
 				open={removing}
 				onOpenChange={setRemoving}
-				title="Remove your priorities?"
-				description="Agents stop using them from your next message. What was already written in chats stays."
-				confirmLabel="Remove"
-				pendingLabel="Removing…"
-				retryLabel="Try again"
+				title={germanCopy(
+					"Remove your priorities?",
+					"Deine Prioritäten entfernen?",
+				)}
+				description={germanCopy(
+					"Agents stop using them from your next message. What was already written in chats stays.",
+					"Ab deiner nächsten Nachricht verwenden Agenten sie nicht mehr. Bestehende Chatnachrichten bleiben erhalten.",
+				)}
+				confirmLabel={germanCopy("Remove", "Entfernen")}
+				pendingLabel={germanCopy("Removing…", "Wird entfernt …")}
+				cancelLabel={germanCopy("Cancel", "Abbrechen")}
+				retryLabel={germanCopy("Try again", "Erneut versuchen")}
 				destructive
 				isPending={save.isPending}
 				error={save.error}
@@ -224,17 +256,27 @@ function LearnedFacts({
 		placeholderData: keepPreviousData,
 	});
 	const facts = query.data?.facts;
+	const heading = germanCopy(
+		"Learned from your chats",
+		"Aus deinen Chats gelernt",
+	);
 	return (
 		<SettingsSection
-			heading="Learned from your chats"
+			heading={heading}
 			headingId="memory-facts"
-			description="Facts agents picked up in your private workspaces, and what your personal tedi learned. Each one says who can read it."
+			description={germanCopy(
+				"Facts agents picked up in your private workspaces, and what your personal tedi learned. Each one says who can read it.",
+				"Was Agenten in deinen privaten Arbeitsbereichen und dein persönlicher Tedi gelernt haben. Bei jedem Eintrag steht, wer ihn lesen darf.",
+			)}
 		>
 			{facts?.length || typed || page ? (
 				<Input
 					type="search"
-					aria-label="Search what was learned"
-					placeholder="Search"
+					aria-label={germanCopy(
+						"Search what was learned",
+						"Gelerntes durchsuchen",
+					)}
+					placeholder={germanCopy("Search", "Suchen")}
 					value={typed}
 					onChange={(event) => {
 						setTyped(event.target.value);
@@ -243,11 +285,19 @@ function LearnedFacts({
 				/>
 			) : null}
 			{query.isPending ? (
-				<LoadingArea label="Loading what was learned" />
+				<LoadingArea
+					label={germanCopy(
+						"Loading what was learned",
+						"Gelerntes wird geladen",
+					)}
+				/>
 			) : null}
 			{query.isError ? (
 				<LoadError
-					title="What was learned couldn’t be loaded"
+					title={germanCopy(
+						"What was learned couldn’t be loaded",
+						"Gelerntes konnte nicht geladen werden",
+					)}
 					error={query.error}
 					onRetry={() => void query.refetch()}
 					retrying={query.isFetching}
@@ -256,17 +306,23 @@ function LearnedFacts({
 			{facts?.length === 0 ? (
 				<Text tone="secondary">
 					{search
-						? "Nothing found. Try other words."
+						? germanCopy(
+								"Nothing found. Try other words.",
+								"Keine Treffer. Suche nach anderen Begriffen.",
+							)
 						: page
-							? "Nothing more here."
-							: "Nothing yet. Facts appear here after you chat with a tedi in a private workspace."}
+							? germanCopy(
+									"Nothing more here.",
+									"Hier gibt es keine weiteren Einträge.",
+								)
+							: germanCopy(
+									"Nothing yet. Facts appear here after you chat with a tedi in a private workspace.",
+									"Noch keine Einträge. Was ein Tedi in einem privaten Chat lernt, erscheint hier.",
+								)}
 				</Text>
 			) : null}
 			{facts?.length ? (
-				<Collection
-					aria-label="Learned from your chats"
-					className="[&>li]:px-4 [&>li]:py-3"
-				>
+				<Collection aria-label={heading} className="[&>li]:px-4 [&>li]:py-3">
 					{facts.map((fact) => (
 						<li key={fact.id}>
 							<LearnedFact fact={fact} workspaceNames={workspaceNames} />
@@ -281,19 +337,22 @@ function LearnedFacts({
 						disabled={page === 0 || query.isFetching}
 						onClick={() => setPage(page - 1)}
 					>
-						Newer
+						{germanCopy("Newer", "Neuere")}
 					</Button>
 					<Button
 						variant="outline"
 						disabled={!query.data?.nextOffset || query.isFetching}
 						onClick={() => setPage(page + 1)}
 					>
-						Older
+						{germanCopy("Older", "Ältere")}
 					</Button>
 				</div>
 			) : null}
 			<Text role="caption" tone="secondary">
-				What agents learned from tasks and shared work is in{" "}
+				{germanCopy(
+					"What agents learned from tasks and shared work is in",
+					"Was Agenten aus Aufgaben und gemeinsamer Arbeit gelernt haben, findest du unter",
+				)}{" "}
 				<Link
 					to="/brain"
 					search={memorySearchSchema.parse({ tab: "observations" })}
@@ -327,7 +386,9 @@ function LearnedFact({
 				{date ? ` · ${absoluteTime(date)}` : ""}
 			</Text>
 			<Collapsible open={open} onOpenChange={setOpen}>
-				<CollapsibleDefaultTrigger>Correct or delete</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultTrigger>
+					{germanCopy("Correct or delete", "Korrigieren oder löschen")}
+				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<FactOrigin fact={fact} onDeleted={() => setOpen(false)} />
 				</CollapsibleDefaultContent>
@@ -346,9 +407,15 @@ function TediNotes({ ownerId }: { ownerId: string | null }) {
 	if (!ownerId || !own.length) return null;
 	return (
 		<SettingsSection
-			heading="Notes your personal tedi carries"
+			heading={germanCopy(
+				"Notes your personal tedi carries",
+				"Notizen deines persönlichen Tedis",
+			)}
 			headingId="memory-notes"
-			description="It reads these in every chat with you, except a chat without memory."
+			description={germanCopy(
+				"It reads these in every chat with you, except a chat without memory.",
+				"Dein Tedi liest sie in jedem Chat mit dir, außer in Chats ohne Gedächtnis.",
+			)}
 		>
 			<SettingsRows>
 				{own.map((tedi) => (
@@ -358,7 +425,7 @@ function TediNotes({ ownerId }: { ownerId: string | null }) {
 							params={{ tediId: tedi.id }}
 							className="underline underline-offset-2"
 						>
-							Read and edit
+							{germanCopy("Read and edit", "Lesen und bearbeiten")}
 						</Link>
 					</SettingsRow>
 				))}
@@ -380,21 +447,40 @@ function LearningSettings({
 }) {
 	return (
 		<SettingsSection
-			heading="Where agents learn from you"
+			heading={germanCopy(
+				"Where agents learn from you",
+				"Wo Agenten von dir lernen",
+			)}
 			headingId="memory-learning"
-			description="Your private workspaces. Off keeps nothing new; what was already kept stays until you delete it. To keep one chat out, start it without memory with the ghost button beside the message box."
+			description={germanCopy(
+				"Your private workspaces. Off keeps nothing new; what was already kept stays until you delete it. To keep one chat out, start it without memory with the ghost button beside the message box.",
+				"In deinen privaten Arbeitsbereichen speichert „Aus“ nichts Neues. Bestehende Einträge bleiben, bis du sie löschst. Für einen einzelnen Chat ohne Gedächtnis nutze die Schaltfläche mit dem Geist neben dem Eingabefeld.",
+			)}
 		>
-			{isPending ? <LoadingArea label="Loading your workspaces" /> : null}
+			{isPending ? (
+				<LoadingArea
+					label={germanCopy(
+						"Loading your workspaces",
+						"Deine Arbeitsbereiche werden geladen",
+					)}
+				/>
+			) : null}
 			{error ? (
 				<LoadError
-					title="Your workspaces couldn’t be loaded"
+					title={germanCopy(
+						"Your workspaces couldn’t be loaded",
+						"Deine Arbeitsbereiche konnten nicht geladen werden",
+					)}
 					error={error}
 					onRetry={onRetry}
 				/>
 			) : null}
 			{!isPending && !error && !workspaces.length ? (
 				<Text tone="secondary">
-					You have no private workspace yet. Your first chat creates one.
+					{germanCopy(
+						"You have no private workspace yet. Your first chat creates one.",
+						"Du hast noch keinen privaten Arbeitsbereich. Beim ersten Chat wird einer erstellt.",
+					)}
 				</Text>
 			) : null}
 			{workspaces.length ? (
@@ -431,9 +517,15 @@ function WorkspaceLearning({
 			title={name}
 			description={
 				change.isError
-					? "This couldn’t be changed. Try again."
+					? germanCopy(
+							"This couldn’t be changed. Try again.",
+							"Die Änderung ist fehlgeschlagen. Versuche es erneut.",
+						)
 					: brief.isError
-						? "This setting couldn’t be read. Reload the page."
+						? germanCopy(
+								"This setting couldn’t be read. Reload the page.",
+								"Die Einstellung konnte nicht geladen werden. Lade die Seite neu.",
+							)
 						: undefined
 			}
 		>
@@ -443,13 +535,22 @@ function WorkspaceLearning({
 					disabled={change.isPending || !brief.data?.canManageMemory}
 					onValueChange={(next) => change.mutate(next as WorkspaceMemoryMode)}
 				>
-					<SelectTrigger aria-label={`How agents learn in ${name}`}>
+					<SelectTrigger
+						aria-label={germanCopy(
+							`How agents learn in ${name}`,
+							`Wie Agenten in „${name}“ lernen`,
+						)}
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="manual">Ask me first</SelectItem>
-						<SelectItem value="automatic">Automatically</SelectItem>
-						<SelectItem value="off">Off</SelectItem>
+						<SelectItem value="manual">
+							{germanCopy("Ask me first", "Zuerst nachfragen")}
+						</SelectItem>
+						<SelectItem value="automatic">
+							{germanCopy("Automatically", "Automatisch")}
+						</SelectItem>
+						<SelectItem value="off">{germanCopy("Off", "Aus")}</SelectItem>
 					</SelectContent>
 				</Select>
 			) : null}

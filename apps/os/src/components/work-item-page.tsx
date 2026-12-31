@@ -404,7 +404,10 @@ export function WorkItemPage({
 					<li>{sentenceCase(item.priority)} priority</li>
 					{handIn && (
 						<li>
-							Handed in by {handIn.by}
+							{germanCopy(
+								`Handed in by ${handIn.by}`,
+								`Eingereicht von ${handIn.by}`,
+							)}
 							{humanStep?.reviewers &&
 								` · ${humanStep.label}: ${humanStep.reviewers}`}
 						</li>
@@ -447,10 +450,10 @@ export function WorkItemPage({
 							)
 						}
 					>
-						Copy task ID
+						{germanCopy("Copy task ID", "Aufgaben-ID kopieren")}
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setNewsOpen(true)}>
-						Task updates…
+						{germanCopy("Task updates…", "Aufgabenmeldungen …")}
 					</DropdownMenuItem>
 					{mayDecide &&
 						item.disposition === "cancelled" &&
@@ -462,7 +465,7 @@ export function WorkItemPage({
 									setReopenVersion({ id: item.id, version: item.version });
 								}}
 							>
-								Reopen task…
+								{germanCopy("Reopen task…", "Aufgabe erneut öffnen …")}
 							</DropdownMenuItem>
 						)}
 					{canCancel || workDetail.canWithdraw ? (
@@ -588,7 +591,10 @@ export function WorkItemPage({
 					if (!open) setReopenVersion(null);
 				}}
 				title={germanCopy("Reopen this task?", "Diese Aufgabe erneut öffnen?")}
-				description={`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. ${item.executorType === "human" ? "No run will start." : "No run will start until someone chooses Start task."}`}
+				description={germanCopy(
+					`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. ${item.executorType === "human" ? "No run will start." : "No run will start until someone chooses Start task."}`,
+					`„${plainWorkText(item.title)}“ wechselt zurück zu „Angenommen“. Die Zuweisung und erforderlichen Freigaben bleiben gleich. Der Abbruch bleibt im Verlauf. ${item.executorType === "human" ? "Es startet kein Lauf." : "Ein Lauf startet erst, wenn jemand „Aufgabe starten“ wählt."}`,
+				)}
 				confirmLabel={germanCopy("Reopen task", "Aufgabe erneut öffnen")}
 				cancelLabel={germanCopy("Keep cancelled", "Abgebrochen lassen")}
 				pendingLabel={germanCopy("Reopening…", "Wird erneut geöffnet …")}

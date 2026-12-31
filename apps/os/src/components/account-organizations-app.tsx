@@ -15,6 +15,7 @@ import {
 import { SettingsRows } from "@/components/kumo/settings-row";
 import { ListState } from "@/components/list-state";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function AccountOrganizationsApp() {
 	const [offset, setOffset] = useState(0);
@@ -39,10 +40,14 @@ export function AccountOrganizationsApp() {
 		<SettingsSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Your organizations</SectionTitle>
+					<SectionTitle>
+						{germanCopy("Your organizations", "Deine Organisationen")}
+					</SectionTitle>
 					<SectionDescription>
-						Manage your memberships and set a logo for any organization you own
-						or administer.
+						{germanCopy(
+							"Manage your memberships and set a logo for any organization you own or administer.",
+							"Verwalte deine Mitgliedschaften und lege ein Logo für Organisationen fest, die dir gehören oder die du verwaltest.",
+						)}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -53,7 +58,10 @@ export function AccountOrganizationsApp() {
 				isEmpty={data?.pagination.total === 0}
 				empty={
 					<Text as="p" tone="secondary">
-						You have no active organization memberships.
+						{germanCopy(
+							"You have no active organization memberships.",
+							"Du hast keine aktiven Organisationsmitgliedschaften.",
+						)}
 					</Text>
 				}
 			>
@@ -86,7 +94,10 @@ export function AccountOrganizationsApp() {
 												{organization.organizationName}
 											</Text>
 											<Text as="p" role="label" tone="secondary">
-												An owner or admin can change this logo.
+												{germanCopy(
+													"An owner or admin can change this logo.",
+													"Die Administration oder der Eigentümer kann dieses Logo ändern.",
+												)}
 											</Text>
 										</div>
 									</div>
@@ -113,7 +124,7 @@ export function AccountOrganizationsApp() {
 							disabled={offset === 0}
 							onClick={() => setOffset(offset - 50)}
 						>
-							Previous
+							{germanCopy("Previous", "Zurück")}
 						</Button>
 						<Button
 							size="sm"
@@ -121,7 +132,7 @@ export function AccountOrganizationsApp() {
 							disabled={offset + 50 >= data.pagination.total}
 							onClick={() => setOffset(offset + 50)}
 						>
-							Next
+							{germanCopy("Next", "Weiter")}
 						</Button>
 					</div>
 				)}

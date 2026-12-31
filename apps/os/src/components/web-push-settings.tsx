@@ -28,18 +28,9 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const INITIAL_ROWS = 4;
-const deviceDescriptions = {
-	unsupported:
-		"Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen.",
-	checking: "Checking this browser…",
-	unknown: "Could not check this browser.",
-	blocked: "Notifications are blocked. Allow them in your browser settings.",
-	on: "Notifications are on for this browser.",
-	off: "Notifications are off for this browser.",
-};
-
 function MuteGroup({
 	name,
 	description,
@@ -89,7 +80,11 @@ function MuteGroup({
 			(!onlyMuted || muted.has(item.id)) &&
 			item.name.toLowerCase().includes(query),
 	);
-	const title = name === "projects" ? "Projects" : "Workspaces";
+	const projects = name === "projects";
+	const title = projects
+		? germanCopy("Projects", "Projekte")
+		: germanCopy("Workspaces", "Arbeitsbereiche");
+	const find = germanCopy(`Find ${name}`, `${title} suchen`);
 	return (
 		<PageSection aria-label={title}>
 			<SectionHeader>
@@ -102,8 +97,8 @@ function MuteGroup({
 				<Input
 					type="search"
 					className="min-w-0 flex-1"
-					aria-label={`Find ${name}`}
-					placeholder={`Find ${name}`}
+					aria-label={find}
+					placeholder={find}
 					value={search}
 					onChange={(event) => {
 						setSearch(event.target.value);
@@ -121,17 +116,24 @@ function MuteGroup({
 						setLimit(INITIAL_ROWS);
 					}}
 				>
-					<BellSlash aria-hidden /> Muted
+					<BellSlash aria-hidden /> {germanCopy("Muted", "Stummgeschaltet")}
 					{(loaded.length > 0 || (!pages.isPending && !pages.error)) &&
 						` · ${loaded.filter((item) => muted.has(item.id)).length}`}
 				</Button>
 			</div>
 			{pages.hasNextPage && (
 				<Text tone="secondary" role="caption">
-					Search and muted count cover {loaded.length} loaded {name}.
+					{germanCopy(
+						`Search and muted count cover ${loaded.length} loaded ${name}.`,
+						`Suche und Anzahl der stummgeschalteten Einträge beziehen sich auf die ${loaded.length} geladenen ${title}.`,
+					)}
 				</Text>
 			)}
-			{pages.isPending && <Text tone="secondary">Loading {name}…</Text>}
+			{pages.isPending && (
+				<Text tone="secondary">
+					{germanCopy(`Loading ${name}…`, `${title} werden geladen …`)}
+				</Text>
+			)}
 			{matches.length > 0 ? (
 				<SettingsRows>
 					{matches.slice(0, limit).map((item) => (
@@ -141,7 +143,10 @@ function MuteGroup({
 							icon={muted.has(item.id) ? BellSlash : Bell}
 						>
 							<Switch
-								aria-label={`Mute ${item.name}`}
+								aria-label={germanCopy(
+									`Mute ${item.name}`,
+									`„${item.name}“ stummschalten`,
+								)}
 								checked={muted.has(item.id)}
 								aria-disabled={saving}
 								onCheckedChange={(checked) => {
@@ -158,10 +163,10 @@ function MuteGroup({
 				!pages.isPending &&
 				(!pages.error || loaded.length > 0) && (
 					<Text tone="secondary">
-						No {onlyMuted ? "muted " : ""}
-						{name}
-						{search.trim() ? " match your search" : ""}
-						{pages.hasNextPage ? " in the loaded list" : ""}.
+						{germanCopy(
+							`No ${onlyMuted ? "muted " : ""}${name}${search.trim() ? " match your search" : ""}${pages.hasNextPage ? " in the loaded list" : ""}.`,
+							`Keine${onlyMuted ? " stummgeschalteten" : ""} ${title}${search.trim() ? " entsprechen deiner Suche" : ""}${pages.hasNextPage ? " in der geladenen Liste" : ""}.`,
+						)}
 					</Text>
 				)
 			)}
@@ -171,12 +176,18 @@ function MuteGroup({
 					variant="outline"
 					onClick={() => setLimit(limit + 10)}
 				>
-					Show more {name} ({matches.length - limit})
+					{germanCopy(
+						`Show more ${name} (${matches.length - limit})`,
+						`Weitere ${title} anzeigen (${matches.length - limit})`,
+					)}
 				</Button>
 			)}
 			{pages.error ? (
 				<LoadError
-					title={`${pages.isFetchNextPageError ? `More ${name}` : title} could not be loaded.`}
+					title={germanCopy(
+						`${pages.isFetchNextPageError ? `More ${name}` : title} could not be loaded.`,
+						`${pages.isFetchNextPageError ? `Weitere ${title}` : title} konnten nicht geladen werden.`,
+					)}
 					error={pages.error}
 					retrying={pages.isFetching}
 					onRetry={() =>
@@ -192,7 +203,7 @@ function MuteGroup({
 						loading={pages.isFetchingNextPage}
 						onClick={() => void pages.fetchNextPage()}
 					>
-						Load more {name}
+						{germanCopy(`Load more ${name}`, `Weitere ${title} laden`)}
 					</Button>
 				)
 			)}
@@ -230,6 +241,29 @@ export function WebPushSettings() {
 		: Notification.permission === "denied"
 			? "blocked"
 			: subscriptionState;
+	const deviceDescriptions = {
+		unsupported: germanCopy(
+			"Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen.",
+			"Dieser Browser unterstützt keine Push-Benachrichtigungen. Öffne Tedix auf dem iPhone vom Home-Bildschirm aus.",
+		),
+		checking: germanCopy("Checking this browser…", "Browser wird geprüft …"),
+		unknown: germanCopy(
+			"Could not check this browser.",
+			"Der Browser konnte nicht geprüft werden.",
+		),
+		blocked: germanCopy(
+			"Notifications are blocked. Allow them in your browser settings.",
+			"Benachrichtigungen sind blockiert. Erlaube sie in den Browsereinstellungen.",
+		),
+		on: germanCopy(
+			"Notifications are on for this browser.",
+			"Benachrichtigungen sind in diesem Browser aktiviert.",
+		),
+		off: germanCopy(
+			"Notifications are off for this browser.",
+			"Benachrichtigungen sind in diesem Browser deaktiviert.",
+		),
+	};
 	useEffect(() => {
 		let current = true;
 		if (supported)
@@ -262,7 +296,10 @@ export function WebPushSettings() {
 			// Called only by the person's click, including on installed iOS PWAs.
 			if ((await Notification.requestPermission()) !== "granted")
 				throw new Error(
-					"Allow notifications in your browser or device settings to enable push.",
+					germanCopy(
+						"Allow notifications in your browser or device settings to enable push.",
+						"Erlaube Benachrichtigungen in den Einstellungen deines Browsers oder Geräts.",
+					),
 				);
 			const registration = await navigator.serviceWorker.register("/sw.js", {
 				scope: "/",
@@ -270,14 +307,24 @@ export function WebPushSettings() {
 			await navigator.serviceWorker.ready;
 			const key = status.data?.publicKey;
 			if (!key)
-				throw new Error("Push is not configured for this installation.");
+				throw new Error(
+					germanCopy(
+						"Push is not configured for this installation.",
+						"Für diese Installation sind keine Push-Benachrichtigungen eingerichtet.",
+					),
+				);
 			const subscription = await registration.pushManager.subscribe({
 				userVisibleOnly: true,
 				applicationServerKey: key,
 			});
 			const json = subscription.toJSON();
 			if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth)
-				throw new Error("The browser did not provide a push subscription.");
+				throw new Error(
+					germanCopy(
+						"The browser did not provide a push subscription.",
+						"Der Browser hat kein Abonnement für Push-Benachrichtigungen bereitgestellt.",
+					),
+				);
 			const result = await osApi.webPush.subscribe({
 				endpoint: json.endpoint,
 				expirationTime: json.expirationTime ?? null,
@@ -285,7 +332,12 @@ export function WebPushSettings() {
 			});
 			if (!result.enabled) {
 				await subscription.unsubscribe();
-				throw new Error("Push is not configured for this installation.");
+				throw new Error(
+					germanCopy(
+						"Push is not configured for this installation.",
+						"Für diese Installation sind keine Push-Benachrichtigungen eingerichtet.",
+					),
+				);
 			}
 			setSubscriptionState("on");
 		},
@@ -321,35 +373,50 @@ export function WebPushSettings() {
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Push notifications</SectionTitle>
+						<SectionTitle>
+							{germanCopy("Push notifications", "Push-Benachrichtigungen")}
+						</SectionTitle>
 						<SectionDescription>
 							{status.isSuccess && !pushOn ? (
 								desktopShell() ? (
 									<>
-										Push notifications are not available yet. To get alerts
-										about tasks on this {computer}, open{" "}
+										{germanCopy(
+											`Push notifications are not available yet. To get alerts about tasks on this ${computer}, open`,
+											"Push-Benachrichtigungen sind noch nicht verfügbar. Öffne für Aufgabenmeldungen auf diesem Gerät",
+										)}{" "}
 										<Link href={settingsPagePath("this-mac")}>
-											This {Computer}
+											{germanCopy(`This ${Computer}`, `„Dieser ${Computer}“`)}
 										</Link>
 										.
 									</>
 								) : (
-									`Push notifications are not available yet. The Tedix desktop app can alert you about tasks on your ${computer}.`
+									germanCopy(
+										`Push notifications are not available yet. The Tedix desktop app can alert you about tasks on your ${computer}.`,
+										"Push-Benachrichtigungen sind noch nicht verfügbar. Die Tedix-Desktop-App kann dich über Aufgaben auf deinem Computer informieren.",
+									)
 								)
 							) : (
-								"Approvals, requests for input, and runs you started. Open chats stay quiet."
+								germanCopy(
+									"Approvals, requests for input, and runs you started. Open chats stay quiet.",
+									"Freigaben, Rückfragen und Läufe, die du gestartet hast. Offene Chats bleiben stumm.",
+								)
 							)}
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
 				{status.isPending && (
-					<Text tone="secondary">Loading notification settings…</Text>
+					<Text tone="secondary">
+						{germanCopy(
+							"Loading notification settings…",
+							"Benachrichtigungseinstellungen werden geladen …",
+						)}
+					</Text>
 				)}
 				{pushOn && (
 					<SettingsRows>
 						<SettingsRow
 							icon={deviceState === "on" ? Bell : BellSlash}
-							title="This device"
+							title={germanCopy("This device", "Dieses Gerät")}
 							description={deviceDescriptions[deviceState]}
 						>
 							{deviceState === "unknown" && (
@@ -360,7 +427,7 @@ export function WebPushSettings() {
 										setCheck(check + 1);
 									}}
 								>
-									Try again
+									{germanCopy("Try again", "Erneut versuchen")}
 								</Button>
 							)}
 							{(deviceState === "on" || deviceState === "off") && (
@@ -371,19 +438,34 @@ export function WebPushSettings() {
 									size="sm"
 								>
 									{deviceState === "on"
-										? "Disable notifications"
-										: "Enable notifications"}
+										? germanCopy(
+												"Disable notifications",
+												"Benachrichtigungen deaktivieren",
+											)
+										: germanCopy(
+												"Enable notifications",
+												"Benachrichtigungen aktivieren",
+											)}
 								</Button>
 							)}
 						</SettingsRow>
 						<SettingsRow
-							title="Test notification"
+							title={germanCopy("Test notification", "Testbenachrichtigung")}
 							description={
 								test.data
 									? test.data.delivered > 0
-										? "Sent. It should appear on your subscribed devices within seconds."
-										: "No device accepted the test. Enable notifications on this device and try again."
-									: "Send a notification to your subscribed devices to check delivery."
+										? germanCopy(
+												"Sent. It should appear on your subscribed devices within seconds.",
+												"Gesendet. Die Meldung sollte in wenigen Sekunden auf deinen angemeldeten Geräten erscheinen.",
+											)
+										: germanCopy(
+												"No device accepted the test. Enable notifications on this device and try again.",
+												"Kein Gerät hat die Testmeldung empfangen. Aktiviere Benachrichtigungen auf diesem Gerät und versuche es erneut.",
+											)
+									: germanCopy(
+											"Send a notification to your subscribed devices to check delivery.",
+											"Sende eine Meldung an deine angemeldeten Geräte, um die Zustellung zu prüfen.",
+										)
 							}
 						>
 							<Button
@@ -391,14 +473,20 @@ export function WebPushSettings() {
 								onClick={() => test.mutate()}
 								size="sm"
 							>
-								Send test notification
+								{germanCopy(
+									"Send test notification",
+									"Testbenachrichtigung senden",
+								)}
 							</Button>
 						</SettingsRow>
 					</SettingsRows>
 				)}
 				{status.isError && (
 					<LoadError
-						title="Push settings could not be loaded."
+						title={germanCopy(
+							"Push settings could not be loaded.",
+							"Die Push-Einstellungen konnten nicht geladen werden.",
+						)}
 						error={status.error}
 						onRetry={() => status.refetch()}
 						retrying={status.isFetching}
@@ -408,7 +496,10 @@ export function WebPushSettings() {
 					<Text role="label" tone="error">
 						{errorMessage(
 							device.error,
-							"Notifications could not be changed for this device.",
+							germanCopy(
+								"Notifications could not be changed for this device.",
+								"Benachrichtigungen für dieses Gerät konnten nicht geändert werden.",
+							),
 						)}
 					</Text>
 				)}
@@ -416,7 +507,10 @@ export function WebPushSettings() {
 					<Text role="label" tone="error">
 						{errorMessage(
 							test.error,
-							"The test notification could not be sent.",
+							germanCopy(
+								"The test notification could not be sent.",
+								"Die Testbenachrichtigung konnte nicht gesendet werden.",
+							),
 						)}
 					</Text>
 				)}
@@ -424,7 +518,10 @@ export function WebPushSettings() {
 			{preferences && pushOn && (
 				<MuteGroup
 					name="projects"
-					description="Turn off run updates for a project. Approval requests still arrive."
+					description={germanCopy(
+						"Turn off run updates for a project. Approval requests still arrive.",
+						"Schalte Laufmeldungen für ein Projekt aus. Freigabeanfragen erhältst du weiterhin.",
+					)}
 					items={projects}
 					pages={projectPages}
 					saving={mute.isPending}
@@ -445,8 +542,14 @@ export function WebPushSettings() {
 					name="workspaces"
 					description={
 						pushOn
-							? "Turn off run updates and unread counts for a workspace. Approval requests still arrive."
-							: "Turn off unread counts for a workspace. Approval requests still show."
+							? germanCopy(
+									"Turn off run updates and unread counts for a workspace. Approval requests still arrive.",
+									"Schalte Laufmeldungen und die Anzeige ungelesener Meldungen für einen Arbeitsbereich aus. Freigabeanfragen erhältst du weiterhin.",
+								)
+							: germanCopy(
+									"Turn off unread counts for a workspace. Approval requests still show.",
+									"Blende die Anzahl ungelesener Meldungen für einen Arbeitsbereich aus. Freigabeanfragen bleiben sichtbar.",
+								)
 					}
 					items={workspaces.data?.pages.flatMap((page) => page.items) ?? []}
 					pages={workspaces}
@@ -471,7 +574,10 @@ export function WebPushSettings() {
 				<Text role="label" tone="error">
 					{errorMessage(
 						mute.error,
-						"Notification preferences could not be saved.",
+						germanCopy(
+							"Notification preferences could not be saved.",
+							"Die Benachrichtigungseinstellungen konnten nicht gespeichert werden.",
+						),
 					)}
 				</Text>
 			)}

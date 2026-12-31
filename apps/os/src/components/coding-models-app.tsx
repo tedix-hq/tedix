@@ -6,6 +6,7 @@ import {
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { absoluteTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { ProviderHistory } from "@/components/provider-history";
 import { useState } from "react";
@@ -36,8 +37,14 @@ export function CodingModelsApp() {
 				isEmpty
 				empty={
 					<ListEmpty
-						title="No provider settings yet"
-						description="This organization has no provider settings to show. Ask an organization owner or admin to add a provider."
+						title={germanCopy(
+							"No provider settings yet",
+							"Noch keine Anbietereinstellungen",
+						)}
+						description={germanCopy(
+							"This organization has no provider settings to show. Ask an organization owner or admin to add a provider.",
+							"Für diese Organisation sind keine Anbieter eingerichtet. Bitte die Administration oder den Eigentümer der Organisation, einen Anbieter hinzuzufügen.",
+						)}
 					/>
 				}
 			/>
@@ -46,9 +53,16 @@ export function CodingModelsApp() {
 	const { current, canImport, canEdit, save } = data;
 	return (
 		<Tabs defaultValue="providers" className="gap-tedix-section">
-			<TabsList aria-label="Provider settings" variant="line">
-				<TabsTrigger value="providers">Providers</TabsTrigger>
-				<TabsTrigger value="history">History</TabsTrigger>
+			<TabsList
+				aria-label={germanCopy("Provider settings", "Anbietereinstellungen")}
+				variant="line"
+			>
+				<TabsTrigger value="providers">
+					{germanCopy("Providers", "Anbieter")}
+				</TabsTrigger>
+				<TabsTrigger value="history">
+					{germanCopy("History", "Verlauf")}
+				</TabsTrigger>
 			</TabsList>
 
 			<CodingModelsList
@@ -60,10 +74,15 @@ export function CodingModelsApp() {
 				toolbar={
 					<>
 						<Text tone="secondary">
-							When you pick a model, your own key for it is used first. When
-							Tedix picks, it follows the numbers and skips what is off.{" "}
+							{germanCopy(
+								"When you pick a model, your own key for it is used first. When Tedix picks, it follows the numbers and skips what is off.",
+								"Wenn du ein Modell auswählst, verwendet Tedix zuerst deinen eigenen Schlüssel dafür. Wenn Tedix das Modell auswählt, richtet es sich nach den Kennzahlen und überspringt deaktivierte Modelle.",
+							)}{" "}
 							{current
-								? `Last changed ${absoluteTime(current.updatedAt)}.`
+								? germanCopy(
+										`Last changed ${absoluteTime(current.updatedAt)}.`,
+										`Zuletzt geändert: ${absoluteTime(current.updatedAt)}.`,
+									)
 								: ""}
 						</Text>
 						{canImport && (

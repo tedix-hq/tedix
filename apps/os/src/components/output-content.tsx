@@ -15,15 +15,20 @@ function SheetOpening() {
 	return <LoadingArea label={t("share_opening_sheet")} />;
 }
 
+function SheetOffline() {
+	const { t } = useShareCopy();
+	return (
+		<p className="p-4 type-tedix-body" role="status">
+			{t("share_sheet_offline")}
+		</p>
+	);
+}
+
 const WorkbookView = optionalLazy(
 	async () => (await import("./sheet-read-view")).WorkbookView,
 	{
 		loading: <SheetOpening />,
-		offline: (
-			<p className="p-4 type-tedix-body" role="status">
-				No connection. This sheet opens when you are back online.
-			</p>
-		),
+		offline: <SheetOffline />,
 	},
 );
 

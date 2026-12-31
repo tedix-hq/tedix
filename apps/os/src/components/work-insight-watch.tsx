@@ -7,6 +7,21 @@ import { workHomeSearch, type WorkHomeSearch } from "@/lib/work-home-search";
 import { WORK_INSIGHT_METRICS as metrics } from "@tedix/api-contract/schemas/work-activity";
 import { Button } from "./kumo/button";
 import { toast } from "./kumo/toast";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
+
+const metricLabelsDe: Record<keyof typeof metrics, string> = {
+	"work.went_live": "Änderungen veröffentlicht",
+	"work.landed": "Änderungen gespeichert",
+	"work.completed": "Aufgaben abgeschlossen",
+	"attempt.started": "Läufe gestartet",
+	"work.review_failed": "Prüfungen fehlgeschlagen",
+	"work.reopened": "Aufgaben erneut geöffnet",
+};
+
+export function insightMetricLabel(metric: keyof typeof metrics) {
+	return germanCopy(metrics[metric], metricLabelsDe[metric]);
+}
 
 export function useInsightDevice() {
 	const scope = useQuery(userPreferencesQueryOptions()).data?.scope;
@@ -34,11 +49,22 @@ export function useInsightDevice() {
 			setStored(view ? { key, view } : undefined);
 			toast.success(
 				view
-					? "Following this number across Work on this device"
-					: "Stopped following",
+					? germanCopy(
+							"Following this number across Work on this device",
+							"Diese Kennzahl wird auf diesem Gerät im Aufgabenbereich angezeigt",
+						)
+					: germanCopy(
+							"Stopped following",
+							"Kennzahl wird nicht mehr verfolgt",
+						),
 			);
 		} catch {
-			toast.warning("Could not save this view on this device");
+			toast.warning(
+				germanCopy(
+					"Could not save this view on this device",
+					"Die Ansicht konnte auf diesem Gerät nicht gespeichert werden",
+				),
+			);
 		}
 	}
 	return {
@@ -62,6 +88,7 @@ function Watch({
 	view: WorkHomeSearch;
 	navigate: (s: WorkHomeSearch) => void;
 }) {
+	useOsLocale();
 	const now = useWorkChangeTime(300_000);
 	const metric = view.metric as keyof typeof metrics;
 	const result = useQuery({
@@ -89,8 +116,12 @@ function Watch({
 			variant="outline"
 			onClick={() => navigate(view)}
 		>
-			Following · {metrics[metric]} ·{" "}
-			{count ?? (result.isPending ? "…" : "Unavailable")} in 24h
+			{germanCopy("Following", "Verfolgt")} · {insightMetricLabel(metric)} ·{" "}
+			{count ??
+				(result.isPending
+					? "…"
+					: germanCopy("Unavailable", "Nicht verfügbar"))}{" "}
+			{germanCopy("in 24h", "in 24 Std.")}
 		</Button>
 	);
 }

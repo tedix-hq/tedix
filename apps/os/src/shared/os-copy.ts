@@ -20,6 +20,8 @@ import { NAVIGATION_COPY } from "@/shared/os-copy-navigation";
 import { WORK_COPY } from "@/shared/os-copy-work";
 import { WORKSPACE_COPY } from "@/shared/os-copy-workspace";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
+import { isGermanOsLocale } from "@/shared/os-copy-de";
+import { GERMAN_FEED_COPY } from "@/shared/os-copy-de-feed";
 
 /** Generic OS wording. Names and tenant-specific content come from records. */
 const ENGLISH_COPY = {
@@ -85,6 +87,7 @@ export const OS_COPY = {
 			: ENGLISH_COPY.workspace;
 	},
 	get feed() {
+		if (isGermanOsLocale()) return GERMAN_FEED_COPY;
 		return osLocale().startsWith("es") ? SPANISH_FEED_COPY : ENGLISH_COPY.feed;
 	},
 };

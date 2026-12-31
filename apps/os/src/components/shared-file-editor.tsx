@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useMemo, type ReactNode } from "react";
 import { AppLoading } from "@/components/app-loading";
+import { useShareCopy } from "@/components/guest-app-copy";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { AppRuntimeSandbox } from "@/components/app-runtime-sandbox";
 import type { SharedFile } from "@/components/use-app-runtime-host";
@@ -21,6 +22,7 @@ export function SharedFileEditor({
 	/** The saved version, shown when the editor cannot open. */
 	fallback: ReactNode;
 }) {
+	const { locale, t } = useShareCopy();
 	const opened = useQuery(
 		osQuery.osShares.shares.openFile.queryOptions({
 			input: { outputId },
@@ -43,7 +45,8 @@ export function SharedFileEditor({
 		[data, outputId, title],
 	);
 	if (opened.isError) return fallback;
-	if (!data || !sharedFile) return <AppLoading label="Opening editor" />;
+	if (!data || !sharedFile)
+		return <AppLoading label={t("share_opening_editor")} />;
 	return (
 		<div className="flex min-h-[70dvh] min-w-0 flex-1 flex-col lg:min-h-0">
 			<AppRuntimeDraftProvider scope={outputId}>
@@ -58,6 +61,7 @@ export function SharedFileEditor({
 						undefined
 					}
 					sharedFile={sharedFile}
+					visitorLocale={locale}
 				/>
 			</AppRuntimeDraftProvider>
 		</div>

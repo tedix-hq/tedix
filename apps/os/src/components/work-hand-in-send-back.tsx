@@ -5,6 +5,7 @@ import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function WorkHandInSendBack({
 	itemId,
@@ -44,23 +45,33 @@ export function WorkHandInSendBack({
 					setOpen(true);
 				}}
 			>
-				Send back
+				{germanCopy("Send back", "Zurückgeben")}
 			</Button>
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title="Send this task back?"
-				description="Whoever did it sees your remark on the task and can hand it in again."
-				confirmLabel="Send back"
-				pendingLabel="Sending back…"
+				title={germanCopy("Send this task back?", "Diese Aufgabe zurückgeben?")}
+				description={germanCopy(
+					"Whoever did it sees your remark on the task and can hand it in again.",
+					"Wer die Aufgabe bearbeitet hat, sieht deine Anmerkung und kann sie erneut einreichen.",
+				)}
+				confirmLabel={germanCopy("Send back", "Zurückgeben")}
+				pendingLabel={germanCopy("Sending back…", "Wird zurückgegeben …")}
+				cancelLabel={germanCopy("Cancel", "Abbrechen")}
 				isPending={sendBack.isPending}
 				confirmDisabled={!reason.trim()}
 				error={sendBack.error}
 				onConfirm={() => sendBack.mutate()}
 			>
 				<Textarea
-					aria-label="Reason for sending back"
-					placeholder="What needs to change?"
+					aria-label={germanCopy(
+						"Reason for sending back",
+						"Grund für die Rückgabe",
+					)}
+					placeholder={germanCopy(
+						"What needs to change?",
+						"Was muss sich ändern?",
+					)}
 					value={reason}
 					maxLength={4000}
 					disabled={sendBack.isPending}

@@ -12,6 +12,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { WorkAppearance } from "@/components/work-appearance";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	defaultWorkApps,
 	useWorkApps,
@@ -92,7 +93,15 @@ function StandardWorkApp({
 				lookup={{ installed, complete, pending, retry }}
 				fallback={fallback}
 				failureTitle={
-					role === "deck" ? "Decisions unavailable" : "Updates unavailable"
+					role === "deck"
+						? germanCopy(
+								"Decisions unavailable",
+								"Entscheidungen sind nicht verfügbar",
+							)
+						: germanCopy(
+								"Updates unavailable",
+								"Aktualisierungen sind nicht verfügbar",
+							)
 				}
 			/>
 		</>
@@ -119,12 +128,16 @@ function PresentedWorkGadget({
 	const gadget = detail.data?.gadget;
 	const revision = detail.data?.currentRevision;
 	const openGadgetHref = `/workspace/${encodeURIComponent(installed.gadget.workspaceId)}?workpiece=gadget:${encodeURIComponent(presentationGadgetId)}&pane=workpiece`;
+	const loading = germanCopy(
+		"Loading custom Work view",
+		"Benutzerdefinierte Aufgabenansicht wird geladen",
+	);
 
 	return (
 		<div className="grid min-w-0 gap-3" data-work-presentation={role}>
 			<div
 				role="group"
-				aria-label="Choose a view"
+				aria-label={germanCopy("Choose a view", "Ansicht wählen")}
 				className="flex flex-wrap items-center gap-2"
 			>
 				{showStandard ? (
@@ -133,7 +146,7 @@ function PresentedWorkGadget({
 						size="sm"
 						onClick={() => setShowStandard(false)}
 					>
-						Show custom view
+						{germanCopy("Show custom view", "Benutzerdefinierte Ansicht")}
 					</Button>
 				) : (
 					<Button
@@ -141,11 +154,11 @@ function PresentedWorkGadget({
 						size="sm"
 						onClick={() => setShowStandard(true)}
 					>
-						Show standard view
+						{germanCopy("Show standard view", "Standardansicht")}
 					</Button>
 				)}
 				<Link variant="navigation" href={openGadgetHref}>
-					Open the app
+					{germanCopy("Open the app", "App öffnen")}
 				</Link>
 			</div>
 			{showStandard ? (
@@ -157,12 +170,14 @@ function PresentedWorkGadget({
 					retry={() => {}}
 				/>
 			) : detail.isPending ? (
-				<LoadingArea label="Loading custom Work view" />
+				<LoadingArea label={loading} />
 			) : detail.isError ? (
 				<div role="alert">
 					<Text as="p" role="body">
-						This custom view cannot be opened in this workspace. Show the
-						standard view, or open the app to check who can use it.
+						{germanCopy(
+							"This custom view cannot be opened in this workspace. Show the standard view, or open the app to check who can use it.",
+							"Diese benutzerdefinierte Ansicht lässt sich in diesem Arbeitsbereich nicht öffnen. Zeige die Standardansicht an oder prüfe in der App, wer sie öffnen darf.",
+						)}
 					</Text>
 				</div>
 			) : !gadget ||
@@ -170,12 +185,14 @@ function PresentedWorkGadget({
 			  revision.manifest.entry !== APP_RUNTIME_ENTRY ? (
 				<div role="alert">
 					<Text as="p" role="body">
-						This custom view cannot be shown here. Show the standard view, or
-						open the app to check how it is set up.
+						{germanCopy(
+							"This custom view cannot be shown here. Show the standard view, or open the app to check how it is set up.",
+							"Diese benutzerdefinierte Ansicht lässt sich hier nicht anzeigen. Zeige die Standardansicht an oder prüfe die Einrichtung in der App.",
+						)}
 					</Text>
 				</div>
 			) : (
-				<Suspense fallback={<LoadingArea label="Loading custom Work view" />}>
+				<Suspense fallback={<LoadingArea label={loading} />}>
 					<AppRuntimePreview
 						workspaceId={installed.gadget.workspaceId}
 						gadget={gadget}

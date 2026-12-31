@@ -7,6 +7,8 @@ import { OrganizationOnboardingForm } from "@/account/organization-onboarding-fo
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 
 // First-class first-run naming. Reached only when the caller has no provisioned
 // OS membership yet but owns a bootstrapped organization; anyone already
@@ -22,8 +24,17 @@ export const Route = createFileRoute("/_session/account/onboarding")({
 });
 
 function AccountOnboardingRoute() {
+	useOsLocale();
 	const { new: createNew } = Route.useSearch();
-	useDocumentTitle(createNew ? "Create a workspace" : "Set up your workspace");
+	const setupTitle = germanCopy(
+		"Set up your workspace",
+		"Arbeitsbereich einrichten",
+	);
+	useDocumentTitle(
+		createNew
+			? germanCopy("Create a workspace", "Arbeitsbereich erstellen")
+			: setupTitle,
+	);
 	const tenant = resolveOsTenant(window.location.hostname);
 	const localEvaluation = tenant.kind === "local";
 	const identity = useOsIdentity();
@@ -47,7 +58,10 @@ function AccountOnboardingRoute() {
 		return (
 			<AccountFocusPanel isPending>
 				<p className="sr-only" role="status">
-					Preparing your workspace…
+					{germanCopy(
+						"Preparing your workspace…",
+						"Dein Arbeitsbereich wird vorbereitet …",
+					)}
 				</p>
 				<div className="grid gap-4" aria-hidden="true">
 					<Skeleton className="h-14" />
@@ -59,9 +73,12 @@ function AccountOnboardingRoute() {
 	}
 	if (error) {
 		return (
-			<AccountFocusPanel title="Set up your workspace">
+			<AccountFocusPanel title={setupTitle}>
 				<LoadError
-					title="Could not prepare your workspace"
+					title={germanCopy(
+						"Could not prepare your workspace",
+						"Dein Arbeitsbereich konnte nicht vorbereitet werden",
+					)}
 					error={error}
 					onRetry={refetch}
 				/>

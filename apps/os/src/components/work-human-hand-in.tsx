@@ -5,6 +5,7 @@ import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function WorkHumanHandIn({
 	id,
@@ -30,21 +31,33 @@ export function WorkHumanHandIn({
 	});
 	return (
 		<>
-			<Button onClick={() => setOpen(true)}>Hand in</Button>
+			<Button onClick={() => setOpen(true)}>
+				{germanCopy("Hand in", "Einreichen")}
+			</Button>
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
-				title="Hand in this task?"
-				description="The task stays open. Its reviewers can finish it or send it back with a note."
-				confirmLabel="Hand in"
-				pendingLabel="Handing in…"
+				title={germanCopy("Hand in this task?", "Diese Aufgabe einreichen?")}
+				description={germanCopy(
+					"The task stays open. Its reviewers can finish it or send it back with a note.",
+					"Die Aufgabe bleibt offen. Die zuständigen Personen können sie abschließen oder mit einer Notiz zurückgeben.",
+				)}
+				confirmLabel={germanCopy("Hand in", "Einreichen")}
+				pendingLabel={germanCopy("Handing in…", "Wird eingereicht …")}
+				cancelLabel={germanCopy("Cancel", "Abbrechen")}
 				isPending={submit.isPending}
 				error={submit.error}
 				onConfirm={() => submit.mutate()}
 			>
 				<Textarea
-					aria-label="Optional hand-in note"
-					placeholder="Add a note (optional)"
+					aria-label={germanCopy(
+						"Optional hand-in note",
+						"Optionale Notiz zur Einreichung",
+					)}
+					placeholder={germanCopy(
+						"Add a note (optional)",
+						"Notiz hinzufügen (optional)",
+					)}
 					value={note}
 					maxLength={4000}
 					onChange={(event) => setNote(event.target.value)}

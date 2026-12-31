@@ -4,6 +4,7 @@ import { WorkReadNotice } from "@/components/work-read-region";
 import { cardSourceOptions } from "@/lib/card-source-filter";
 import { useAppWebMcpTools } from "@/lib/webmcp/use-app-webmcp-tools";
 import { OS_COPY } from "@/shared/os-copy";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { ActivityFeedFactorySource } from "./activity-feed-factory-source";
 import { ActivityFeedSources } from "./activity-feed-sources";
 import { buildActivityFeedTools } from "./activity-feed-webmcp-tools";
@@ -30,6 +31,7 @@ export function FocusFeed({
 	postsPerPage?: number;
 	navigation?: ActivityFeedNavigation;
 }) {
+	useOsLocale();
 	const filters = useFocusFeedFilters(navigation);
 	const { overview, timeline, filter, who, actor, cardSource } = filters;
 	const {

@@ -11,6 +11,7 @@ import {
 import { osLocale } from "@/lib/format";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ActivityGroupRow } from "./activity-group-row";
 import { FocusRow } from "./focus-feed-row";
 import { Button } from "./kumo/button";
@@ -207,7 +208,7 @@ export function FocusFeedList({
 				)}
 				{hasMoreUpdates && (
 					<Button variant="ghost" onClick={showMoreUpdates}>
-						More updates
+						{germanCopy("More updates", "Weitere Meldungen")}
 					</Button>
 				)}
 			</div>
