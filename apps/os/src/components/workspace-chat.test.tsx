@@ -1205,10 +1205,19 @@ describe("WorkspaceChat", () => {
 			expect(row?.textContent).toContain(excerpt);
 			return row!;
 		});
-		expect(search).toHaveBeenCalledWith(
-			"/workspace/ws-1/chat?search=cobalt%20lantern",
-			expect.objectContaining({ credentials: "include" }),
-		);
+		const requests = search.mock.calls.map(([address, options]) => {
+			const url = new URL(String(address), window.location.href);
+			return {
+				path: url.pathname,
+				params: [...url.searchParams],
+				credentials: options?.credentials,
+			};
+		});
+		expect(requests).toContainEqual({
+			path: "/workspace/ws-1/chat",
+			params: [["search", "cobalt lantern"]],
+			credentials: "include",
+		});
 		expect(host.querySelector('[data-conversation-id="archived"]')).toBeNull();
 		act(() => result.querySelector("button")!.click());
 		expect(select).toHaveBeenCalledWith("older-chat");
