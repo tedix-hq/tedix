@@ -23,6 +23,7 @@ import {
 	refusedFrameText,
 } from "./workspace-socket-frames";
 import { createChatHandlers } from "./workspace-socket-handlers-chat";
+import { exportWorkspaceChat } from "./workspace-chat-export";
 import { createOutputHandlers } from "./workspace-socket-handlers-outputs";
 import { OwnModelGoneError } from "./own-model-gone";
 import { createPresenceHandlers } from "./workspace-socket-handlers-presence";
@@ -52,7 +53,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 			const url = new URL(request.url);
 			const scope = scopeFromHeaders(request);
 			const changeChat = url.pathname.endsWith("/chat-actions");
+			const exportChat = url.pathname === "/internal/chat-export";
 			if (
+				exportChat ||
 				changeChat ||
 				url.pathname.endsWith("/subscribe") ||
 				url.pathname.endsWith("/search") ||
@@ -102,6 +105,10 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					return new Response(busyFrameText(undefined), { status: 503 });
 				if (access === "denied")
 					return new Response("Workspace access denied", { status: 403 });
+				if (exportChat)
+					return request.method === "GET"
+						? exportWorkspaceChat(host, session, url.searchParams)
+						: new Response("Expected GET", { status: 405 });
 				if (url.pathname.endsWith("/search"))
 					return chat.searchConversations(session, url);
 				if (url.searchParams.has("messages"))

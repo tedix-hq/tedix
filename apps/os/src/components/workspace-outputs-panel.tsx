@@ -79,18 +79,18 @@ export function WorkspaceOutputsPanel({
 				{expanded && (
 					<div className="ml-auto flex items-center gap-1">
 						{!showEmptyActions && newMenu}
-						{workspaceId && count ? (
+						{workspaceId ? (
 							<>
 								<WithTooltip
 									label={germanCopy(
-										"Download workspace files",
-										"Arbeitsbereich-Dateien herunterladen",
+										"Download workspace",
+										"Arbeitsbereich herunterladen",
 									)}
 								>
 									<Button
 										aria-label={germanCopy(
-											"Download workspace files",
-											"Arbeitsbereich-Dateien herunterladen",
+											"Download workspace",
+											"Arbeitsbereich herunterladen",
 										)}
 										size="icon-sm"
 										variant="ghost"

@@ -640,8 +640,8 @@ export const outputsContract = oc.router({
 		.route({
 			method: "GET",
 			path: "/outputs/zip-link",
-			summary: "Get a ZIP download link for workspace files",
-			description: `Select files by ID or choose a folder and its subfolders. Give the returned link to the person. Opening it rechecks their access and builds the ZIP, with original uploads, Office exports, and a note naming files that could not be included where their names are visible. Up to ${OS_OUTPUT_ZIP_FILE_LIMIT} files and ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of file content.`,
+			summary: "Get a ZIP download link for workspace content",
+			description: `Select files by ID, choose a folder and its subfolders, or supply only workspaceId for the whole workspace. Give the returned link to the person. Opening it rechecks their access. A whole-workspace ZIP also lists its contents and includes readable chats as Markdown and tasks as CSV. Up to ${OS_OUTPUT_ZIP_FILE_LIMIT} workspace files and ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,
 			mcp: {
 				tool: "download_os_outputs_zip",
 				kind: "read",

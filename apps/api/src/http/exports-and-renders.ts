@@ -224,6 +224,8 @@ export function registerExportsAndRenders(
 					return c.text("You do not have access to this download.", 403);
 				case "NOT_FOUND":
 					return c.text(error.message, 404);
+				case "SERVICE_UNAVAILABLE":
+					return c.text("Could not prepare the ZIP. Try again shortly.", 503);
 				default:
 					return c.text("Could not prepare the ZIP.", 500);
 			}

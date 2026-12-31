@@ -1,6 +1,7 @@
 import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
+	OS_OUTPUT_ZIP_CHAT_LIMIT,
 	OS_OUTPUT_ZIP_FILE_LIMIT,
 	OS_OUTPUT_ZIP_INVENTORY_NAME,
 	OS_OUTPUT_ZIP_MIB_LIMIT,
@@ -19,6 +20,10 @@ import {
 	readVisibleOutputRevision,
 } from "./os-output-access";
 import { renderOfficeExport } from "./os-output-export";
+import {
+	workspaceChatMarkdown,
+	workspaceTasksCsv,
+} from "./os-workspace-zip-content";
 import { requirePublishedFile } from "./os-workspace-files";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
@@ -183,7 +188,7 @@ async function workspaceFiles(context: BaseContext, workspaceId: string) {
 				JSON.stringify(folderPath ? `${folderPath}/${title}` : title),
 			);
 	}
-	return { ids, skipped, name: workspace.name };
+	return { ids, skipped, workspace };
 }
 
 function inventoryText(included: string[], omissions: number) {
@@ -194,11 +199,11 @@ function inventoryText(included: string[], omissions: number) {
 		...(included.length ? included.map((path) => `  ${path}`) : ["  none"]),
 		"",
 		omissions
-			? `Files left out: ${omissions}. See "${notesFilename}".`
-			: "Files left out: none.",
+			? `Some content did not fit or could not be exported. See "${notesFilename}".`
+			: "Items left out due to export limits or errors: none.",
 		"",
-		"Not included: apps, chats, tasks, change records, memory and version history.",
-		"Files you cannot open are not listed.",
+		"Not included: apps, change records, memory and version history.",
+		"Items you cannot open are not listed.",
 		"",
 	].join("\n");
 }
@@ -209,7 +214,7 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 		? {
 				ids: [...new Set(input.outputIds)],
 				skipped: [] as string[],
-				name: undefined,
+				workspace: undefined,
 			}
 		: input.folderPath
 			? {
@@ -219,7 +224,7 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 						input.folderPath,
 					),
 					skipped: [] as string[],
-					name: undefined,
+					workspace: undefined,
 				}
 			: await workspaceFiles(context, input.workspaceId!);
 	const { ids } = selected;
@@ -227,6 +232,7 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 	const usedPaths = new Set([
 		notesFilename.toLowerCase(),
 		inventoryFilename.toLowerCase(),
+		...(workspaceScope ? ["chats", "tasks.csv"] : []),
 	]);
 	const folders = new Map<string, string>();
 	function uniquePath(parent: string, rawName: string, file: boolean) {
@@ -311,6 +317,39 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 			);
 		}
 	}
+	if (selected.workspace) {
+		const tasks = await workspaceTasksCsv(
+			context,
+			selected.workspace,
+			remaining,
+		);
+		if (tasks?.bytes) {
+			entries["Tasks.csv"] = tasks.bytes;
+			remaining -= tasks.bytes.byteLength;
+		}
+		if (tasks?.truncated) omissions.push("Some tasks did not fit in the ZIP.");
+		let chats = 0;
+		for await (const read of workspaceChatMarkdown(
+			context,
+			selected.workspace,
+		)) {
+			if (chats === OS_OUTPUT_ZIP_CHAT_LIMIT) {
+				omissions.push(
+					`One ZIP holds at most ${OS_OUTPUT_ZIP_CHAT_LIMIT} chat transcripts.`,
+				);
+				break;
+			}
+			const chat = await read(remaining);
+			if (!chat) continue;
+			if ("tooLarge" in chat) {
+				omissions.push("A chat transcript did not fit in the ZIP.");
+				continue;
+			}
+			entries[uniquePath("Chats/", chat.name, true)] = chat.bytes;
+			remaining -= chat.bytes.byteLength;
+			chats++;
+		}
+	}
 	if (!workspaceScope && !readable && !omissions.length)
 		throw createError(
 			ErrorCodes.NOT_FOUND,
@@ -325,7 +364,7 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 				omissions.length,
 			),
 		);
-	const filename = `${safeName(input.folderPath?.split("/").at(-1) ?? selected.name ?? "Files")}.zip`;
+	const filename = `${safeName(input.folderPath?.split("/").at(-1) ?? selected.workspace?.name ?? "Files")}.zip`;
 	// Most entries are already compressed. Store them as-is to bound CPU usage.
 	const bytes = zipSync(entries, { level: 0 });
 	return new Response(bytes, {

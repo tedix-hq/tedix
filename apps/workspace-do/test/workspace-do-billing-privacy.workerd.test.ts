@@ -70,6 +70,39 @@ test.each([undefined, "tedi1"])(
 			"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
 			own.workspaceId,
 		).run();
+		const shared = await runSettledTurn(ws, own, "Shared workspace question", [
+			{ text: "Shared workspace answer" },
+		]);
+		const exportChat = (userId: string, params: Record<string, string> = {}) =>
+			ws.fetch(
+				new Request(
+					`https://workspace.test/internal/chat-export?${new URLSearchParams(params)}`,
+					{
+						headers: {
+							"X-Workspace-Org": own.organizationId,
+							"X-Workspace-Id": own.workspaceId,
+							"X-Workspace-Actor-Id": userId,
+						},
+					},
+				),
+			);
+		expect(await (await exportChat("u2")).json()).toMatchObject({
+			chats: [{ id: shared.conversationId }],
+			next: null,
+		});
+		const privateChat = { id: conversationId, bytes: "16384" };
+		expect(await (await exportChat("u1", privateChat)).text()).toContain(
+			phrase,
+		);
+		expect((await exportChat("u2", privateChat)).status).toBe(404);
+		const sharedMarkdown = await (
+			await exportChat("u2", {
+				id: shared.conversationId,
+				bytes: "16384",
+			})
+		).text();
+		expect(sharedMarkdown).toContain("Shared workspace question");
+		expect(sharedMarkdown).toContain("Shared workspace answer");
 		const ownerSocket = await openWorkspaceSocket(ws, own);
 		const otherSocket = await openWorkspaceSocket(ws, own, "u2");
 		const owner = collectFrames(ownerSocket);

@@ -1,4 +1,5 @@
 import {
+	OS_OUTPUT_ZIP_CHAT_LIMIT,
 	OS_OUTPUT_ZIP_FILE_LIMIT,
 	OS_OUTPUT_ZIP_INVENTORY_NAME,
 	OS_OUTPUT_ZIP_MIB_LIMIT,
@@ -30,10 +31,7 @@ export function OutputZipDialog({
 			}}
 			title={
 				workspaceScope
-					? germanCopy(
-							"Download workspace files",
-							"Arbeitsbereich-Dateien herunterladen",
-						)
+					? germanCopy("Download workspace", "Arbeitsbereich herunterladen")
 					: selection.folderPath
 						? germanCopy(
 								`Download folder “${selection.folderPath}”`,
@@ -47,8 +45,8 @@ export function OutputZipDialog({
 			description={
 				workspaceScope
 					? germanCopy(
-							`Files you can open: Word, Excel, PowerPoint, MP4 and original uploads. “${inventoryFilename}” lists included and skipped files. Excludes apps, chats, tasks, change history and memory. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,
-							`Dateien, die du öffnen kannst: Word, Excel, PowerPoint, MP4 und Uploads im Originalformat. „${inventoryFilename}“ nennt enthaltene und ausgelassene Dateien. Ohne Apps, Chats, Aufgaben, Änderungsverlauf und Erinnerungen. Maximal ${OS_OUTPUT_ZIP_FILE_LIMIT} Dateien und ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB Dateiinhalt.`,
+							`Includes files, Markdown chats and CSV tasks you can open. “${inventoryFilename}” lists what’s in the ZIP. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_CHAT_LIMIT} chats and ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,
+							`Enthält Dateien, Chats als Markdown und Aufgaben als CSV, auf die du Zugriff hast. „${inventoryFilename}“ listet den Inhalt der ZIP-Datei auf. Maximal ${OS_OUTPUT_ZIP_FILE_LIMIT} Dateien, ${OS_OUTPUT_ZIP_CHAT_LIMIT} Chats und ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB Inhalt.`,
 						)
 					: germanCopy(
 							`Word, Excel, PowerPoint, MP4 and original uploads. Excludes chats, tasks and version history. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,

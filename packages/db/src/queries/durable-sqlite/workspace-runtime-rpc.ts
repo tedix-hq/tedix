@@ -147,6 +147,7 @@ export type WorkspaceGuestChatRead =
 	  };
 
 interface WorkspaceChatRuntime {
+	fetch(request: Request): Promise<Response>;
 	guestChatRefusal(
 		scope: WorkspaceScope,
 		conversationId: string,

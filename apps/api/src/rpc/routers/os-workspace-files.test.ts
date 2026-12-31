@@ -15,12 +15,15 @@ import {
 } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { createOsShareLink } from "@tedix/db/queries/os-shares";
+import { createPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
+import { personalDelegationSource } from "../../services/personal-resource-delegation-source";
 import { describe, it, expect, onTestFinished, vi } from "vite-plus/test";
 import { env as workerEnv } from "cloudflare:workers";
 import { unzipSync } from "fflate";
 import { Hono } from "hono";
 import { registerExportsAndRenders } from "../../http/exports-and-renders";
 import type { BaseContext } from "../orpc";
+import { userContext } from "../test-context";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import { osWorkspaceResourceProcedures } from "./os-workspace-resources";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -940,6 +943,160 @@ describe("workspace file uploads", () => {
 		expect(
 			f.reads.slice(readsBefore).some(({ key }) => key === originalKey),
 		).toBe(false);
+	});
+
+	it("exports only the files, chats, and tasks each person can open in a shared workspace", async () => {
+		const f = await fixture();
+		const orgId = "fictional-a";
+		await f.engine.exec(`
+			UPDATE os_workspaces SET visibility = 'org' WHERE id = '${W}';
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+			VALUES ('admin-member', '${orgId}', 'robin', 'robin@example.test', 'admin', 'active'),
+			       ('team-member', '${orgId}', 'sam', 'sam@example.test', 'member', 'active');
+			INSERT INTO projects (id, org_id, key, name, created_at)
+			VALUES ('shared-project', '${orgId}', 'SHARED', 'Shared', '2026-01-01'),
+			       ('private-review', '${orgId}', 'REVIEW', 'Agent reviews', '2026-01-01'),
+			       ('unlinked-project', '${orgId}', 'OTHER', 'Other', '2026-01-01');
+			INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, created_by_kind, created_by_id)
+			VALUES ('link-shared', '${orgId}', '${W}', 'shared-project', 'user', 'robin'),
+			       ('link-review', '${orgId}', '${W}', 'private-review', 'user', 'robin');
+			INSERT INTO work_items (id, org_id, title, description, disposition, project_id, source_intent_id, created_at, admission_spec_revision)
+			VALUES ('direct', '${orgId}', 'Direct task', 'Confirm the count', 'accepted', NULL, 'workspace:${W}:task:direct', '2026-01-01', 'direct-rev'),
+			       ('linked', '${orgId}', 'Linked task', 'Track "stock"', 'completed', 'shared-project', NULL, '2026-01-02', 'linked-rev'),
+			       ('review', '${orgId}', 'Private review task', NULL, 'accepted', 'private-review', NULL, '2026-01-03', 'review-rev'),
+			       ('unlinked', '${orgId}', 'Unrelated task', NULL, 'accepted', 'unlinked-project', NULL, '2026-01-04', 'unlinked-rev');
+		`);
+		f.env.AGENT_REVIEW_PROJECT_ID = "private-review";
+		const setup = f.context();
+		const os = createRouterClient(osWorkspacesContractRouter, {
+			context: setup,
+			interceptors: [workspaceTestRequest],
+		});
+		await os.outputs.create({
+			workspaceId: W,
+			kind: "document",
+			title: "Team notes",
+			content: "Shareable file",
+		});
+		const protectedFile = await os.outputs.create({
+			workspaceId: W,
+			kind: "document",
+			title: "Personal connection notes",
+			content: "Source-only content",
+		});
+		const grant = await createPersonalResourceDelegation(setup.db, {
+			id: crypto.randomUUID(),
+			organizationId: orgId,
+			ownerUserId: "robin",
+			tediId: "helper",
+			skillId: "fictional-skill",
+			skillRevision: 1,
+			workspaceId: W,
+			resourceId: crypto.randomUUID(),
+			connectionInstanceId: crypto.randomUUID(),
+			providerId: "google-drive",
+			resourceType: "document",
+			providerResourceId: "fictional-source",
+			accountSubject: "fictional-account",
+			grantFingerprint: "fictional-grant",
+			requiredScopes: ["read"],
+			operations: ["read"],
+			toolIds: ["read_document"],
+			createdAt: "2026-01-01T00:00:00.000Z",
+			expiresAt: "2099-01-01T00:00:00.000Z",
+		});
+		f.objectSql
+			.prepare(
+				"UPDATE os_output_revisions SET access_envelope = ? WHERE id = ?",
+			)
+			.run(
+				JSON.stringify({
+					version: 1,
+					sources: [personalDelegationSource(grant)],
+				}),
+				protectedFile.revision.id,
+			);
+
+		// This binding boundary is exercised with actual private chat storage in
+		// workspace-do's organization-memory privacy test.
+		Object.assign(f.env, {
+			WORKSPACE_RUNTIME: {
+				fetch(request: Request) {
+					expect(request.headers.get("X-Workspace-Org")).toBe(orgId);
+					expect(request.headers.get("X-Workspace-Id")).toBe(W);
+					const actor = request.headers.get("X-Workspace-Actor-Id");
+					const id = new URL(request.url).searchParams.get("id");
+					if (id === "shared")
+						return new Response("# Shared chat\n\nTeam conversation");
+					if (id === "private" && actor === "robin")
+						return new Response("# Private chat\n\nAdmin conversation");
+					expect(id).toBeNull();
+					const chats = [{ id: "shared", title: "Shared chat" }];
+					if (actor === "robin")
+						chats.push({ id: "private", title: "Private chat" });
+					return Response.json({ chats, next: null });
+				},
+			},
+		});
+		const { download } = await os.outputs.downloadZip({ workspaceId: W });
+		const api = new Hono<{ Bindings: CloudflareEnv }>();
+		registerExportsAndRenders(api);
+		for (const [sub, role] of [
+			["robin", "admin"],
+			["sam", "member"],
+		] as const) {
+			const context = userContext({
+				sub,
+				userRole: role,
+				env: f.env,
+				db: setup.db,
+				organizationId: orgId,
+			});
+			const reader = createRouterClient(osOutputProcedures, {
+				context,
+				interceptors: [workspaceTestRequest],
+			});
+			const access = reader.get({ outputId: protectedFile.output.id });
+			if (role === "admin") await expect(access).resolves.toBeDefined();
+			else await expect(access).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+			authentication.context = context;
+			const response = await withCoreStore(f.env, () =>
+				api.request(download, undefined, f.env),
+			);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("X-Tedix-Zip-Omissions")).toBe("0");
+			const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+			const inventory = "Workspace contents.txt";
+			const expected = ["Chats/Shared chat.md", "Tasks.csv", "Team notes.docx"];
+			if (role === "admin")
+				expected.push(
+					"Chats/Private chat.md",
+					"Personal connection notes.docx",
+				);
+			expect(Object.keys(entries).sort()).toEqual(
+				[...expected, inventory].sort(),
+			);
+			const text = (path: string) => new TextDecoder().decode(entries[path]);
+			expect(
+				text(inventory)
+					.split("\n")
+					.filter((line) => line.startsWith("  "))
+					.map((line) => line.trim())
+					.sort(),
+			).toEqual(expected.sort());
+			expect(text("Chats/Shared chat.md")).toContain("Team conversation");
+			expect(text("Tasks.csv")).toContain(
+				'"Direct task","Confirm the count","accepted"',
+			);
+			expect(text("Tasks.csv")).toContain(
+				'"Linked task","Track ""stock""","completed"',
+			);
+			expect(text("Tasks.csv")).not.toContain("Unrelated task");
+			if (role === "admin")
+				expect(text("Tasks.csv")).toContain("Private review task");
+			else expect(text("Tasks.csv")).not.toContain("Private review task");
+		}
 	});
 
 	it("refuses a chat file whose receipt is not the one its upload returned", async () => {

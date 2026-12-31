@@ -9,6 +9,7 @@ export const OsOutputIdsSchema = z
 	.max(OS_OUTPUT_BATCH_LIMIT);
 
 export const OS_OUTPUT_ZIP_FILE_LIMIT = 100;
+export const OS_OUTPUT_ZIP_CHAT_LIMIT = 100;
 export const OS_OUTPUT_ZIP_MIB_LIMIT = 20;
 export const OS_OUTPUT_ZIP_INVENTORY_NAME = "Workspace contents.txt";
 
