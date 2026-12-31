@@ -7,6 +7,11 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 const localCoreDatabaseUrl = process.env.TEDIX_LOCAL_CORE_DATABASE_URL?.trim();
 
 export default defineConfig({
+	// As on gateway-auth, reduce cold parsing while retaining diagnostic names.
+	build: {
+		minify: true,
+		rolldownOptions: { output: { keepNames: true } },
+	},
 	plugins: lazyPlugins(() => [
 		cloudflare({
 			...(localCoreDatabaseUrl

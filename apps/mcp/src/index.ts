@@ -176,7 +176,6 @@ const worker = {
 
 		let toolCallName: string | undefined;
 		if (url.pathname === "/mcp") {
-			wakeGatewayChecks(request, env, ctx);
 			phaseTimings.mark("body_read_start");
 			toolCallName = await extractMcpToolCallName(request);
 			phaseTimings.mark("body_read_done");
@@ -311,6 +310,8 @@ async function fetchWithCorrelation(
 	const traffic: { door?: PoppyDoorTraffic } = {};
 	const method = request.method;
 	const path = new URL(request.url).pathname;
+	// Let a cold checker start while this gateway opens its core store.
+	if (path === "/mcp") wakeGatewayChecks(request, env, ctx);
 	const routeLabel = mcpRouteLabel(path);
 	const route = `${method} ${path}`;
 	// Routing can consume the body. Keep a copy to inspect only on failure.
