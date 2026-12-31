@@ -134,6 +134,9 @@ function pdfFileText(markdown: string, name: string): WorkspaceFileText {
 					.trim(),
 			}))
 		: [{ page: "", text: body.trim() }];
+	for (const page of pages) {
+		if (!page.text.replaceAll("\uFFFD", "").trim()) page.text = "";
+	}
 	if (pages.every((page) => !page.text))
 		return {
 			status: "no_text",
@@ -146,6 +149,9 @@ function pdfFileText(markdown: string, name: string): WorkspaceFileText {
 	const lines: string[] = [];
 	for (const page of pages) {
 		if (page.page) lines.push(`## Page ${page.page}`, "");
+		if (page.text.includes("\uFFFD")) {
+			lines.push("(Some characters in this text could not be read.)", "");
+		}
 		lines.push(
 			...(page.text || "(This page has no readable text.)").split("\n"),
 			"",

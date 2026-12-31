@@ -16,11 +16,18 @@ const file = vi.hoisted(() => ({
 	url: "/api/workspace-files/fictional/media?sig=1",
 }));
 const { createCopy } = vi.hoisted(() => ({ createCopy: vi.fn() }));
-const { getPdfPage } = vi.hoisted(() => ({ getPdfPage: vi.fn() }));
+const { getPdfPage, pdf } = vi.hoisted(() => ({
+	getPdfPage: vi.fn(),
+	pdf: { numPages: 23 },
+}));
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
 	GlobalWorkerOptions: {},
 	getDocument: () => ({
-		promise: Promise.resolve({ getPage: getPdfPage }),
+		promise: Promise.resolve({
+			getPage: getPdfPage,
+			getPermissions: async () => null,
+			numPages: pdf.numPages,
+		}),
 		destroy: () => Promise.resolve(),
 	}),
 }));
@@ -116,6 +123,56 @@ it("opens the cited PDF page without the native viewer and lets its text reflow"
 	} finally {
 		act(() => root.unmount());
 		Object.assign(file, original);
+		vi.unstubAllGlobals();
+	}
+});
+
+it("names blank and partially readable pages before the reader visits them", async () => {
+	const original = { ...file };
+	Object.assign(file, {
+		filename: "Supplier offer.pdf",
+		mimeType: "application/pdf",
+	});
+	pdf.numPages = 3;
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const pageText = ["Price: EUR 120", " ", "Discount: 1\uFFFD%"];
+	getPdfPage.mockImplementation(async (number: number) => ({
+		getViewport: () => ({ width: 600, height: 800 }),
+		render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
+		getTextContent: async () => ({
+			items: [{ str: pageText[number - 1], hasEOL: false }],
+		}),
+	}));
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<KumoLinkProvider>
+					<WorkspaceFilePreview workspaceId="test" resourceId="offer" />
+				</KumoLinkProvider>,
+			);
+		});
+		expect(host.textContent).toContain("No readable text: page 2.");
+		expect(host.textContent).toContain(
+			"Some characters could not be read: page 3.",
+		);
+		await act(async () => {
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent === "Next")!
+				.click();
+		});
+		expect(
+			host.querySelector<HTMLCanvasElement>('[aria-label="PDF page 2"]')
+				?.hidden,
+		).toBe(false);
+		expect(host.textContent).toContain("Page 2: No readable text.");
+		expect(host.textContent).not.toContain("Read page text");
+	} finally {
+		act(() => root.unmount());
+		Object.assign(file, original);
+		pdf.numPages = 23;
+		getPdfPage.mockReset();
 		vi.unstubAllGlobals();
 	}
 });

@@ -29,7 +29,7 @@ export const FILE_TEXT_SEARCH_LINE_CHARS = 240;
  * goes with a PDF's text, so a chat without one does not carry it.
  */
 export const pdfPageRule = (outputId = "<outputId>") =>
-	`Name the page of each fact you take from a PDF as a link after it: [page 12](/outputs/${outputId}?page=12). It is the number in the last "## Page N" line above the text, or the page of a search match. If a page has no readable text, name it and say you could not read it. Only say the file does not contain the answer if you could read the relevant pages; do not guess.`;
+	`Link each fact to its PDF page, for example [page 12](/outputs/${outputId}?page=12), using the last "## Page N" above it or the page of the search match. Name unreadable or partly read pages. In a comparison, leave unverified figures blank and explain why next to each affected field. Only say the file does not contain the answer if you could read the relevant pages. Do not guess or use text recognition.`;
 
 export interface FileTextPart {
 	text: string;

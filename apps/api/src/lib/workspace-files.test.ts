@@ -189,6 +189,33 @@ it.each([
 	},
 );
 
+it("keeps blank and partially readable pages alongside usable offer text", async () => {
+	const env = {
+		SKILL_ARTIFACTS: {
+			get: async () => ({ size: 1, blob: async () => new Blob(["x"]) }),
+		} as unknown as R2Bucket,
+	};
+	const { text } = await readWorkspaceFileContent(
+		env,
+		"offer",
+		{ filename: "offer.pdf", mimeType: "application/pdf", size: 1 },
+		async () =>
+			"### Page 1\nPrice: EUR 120\n### Page 2\n\uFFFD\n### Page 3\nDiscount: 1\uFFFD%",
+	);
+	expect(text).toEqual({
+		status: "text",
+		text: [
+			"## Page 1",
+			"Price: EUR 120",
+			"## Page 2",
+			"(This page has no readable text.)",
+			"## Page 3",
+			"(Some characters in this text could not be read.)",
+			"Discount: 1\uFFFD%",
+		].join("\n\n"),
+	});
+});
+
 it("aborts a hanging PDF conversion at 20 seconds and returns failed", async () => {
 	vi.useFakeTimers();
 	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {

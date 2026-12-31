@@ -237,21 +237,11 @@ function FilePreviewContent({
 					{isVideo && <track kind="captions" />}
 				</Player>
 			) : file.mimeType === "application/pdf" ? (
-				page === undefined ? (
-					<iframe
-						title={file.filename}
-						src={src}
-						className="h-[70vh] w-full rounded-lg border border-kumo-line"
-					/>
-				) : (
-					<Suspense
-						fallback={
-							<LoadingArea className="h-60" label={`Loading page ${page}`} />
-						}
-					>
-						<PdfPagePreview key={`${src}#${page}`} url={src} page={page} />
-					</Suspense>
-				)
+				<Suspense
+					fallback={<LoadingArea className="h-60" label="Loading PDF" />}
+				>
+					<PdfPagePreview key={`${src}#${page}`} url={src} page={page} />
+				</Suspense>
 			) : IMAGE_MIME_TYPES.includes(file.mimeType) ? (
 				<ZoomableImage
 					src={imageRenditionUrl(src, 1280)}
@@ -310,11 +300,13 @@ function FilePreviewContent({
 					{file.source ? <DownloadedFrom source={file.source} /> : null}
 				</Text>
 				<div className="flex flex-wrap gap-2">
-					{page !== undefined && file.mimeType === "application/pdf" && (
+					{file.mimeType === "application/pdf" && (
 						<Link
 							variant="plain"
 							className={buttonVariants({ size: "sm", variant: "outline" })}
-							render={<a href={`${src}#page=${page}`} />}
+							render={
+								<a href={page === undefined ? src : `${src}#page=${page}`} />
+							}
 							target="_blank"
 							rel="noopener noreferrer"
 						>
