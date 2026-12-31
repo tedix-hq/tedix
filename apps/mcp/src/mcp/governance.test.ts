@@ -796,6 +796,38 @@ describe("active skill manifest approval", () => {
 		} as unknown as ServerContext;
 		return { agent, resolve };
 	}
+	it("binds a reason-bridge approval to the run's synthesis session and mounted tedi", async () => {
+		const { agent, resolve } = context({ workflowReasonTurn: true });
+		const tool = {
+			toolId: "owner__run_tedi_turn",
+			title: "Run turn",
+			config: {
+				transport: "mcp",
+				mcpToolName: "run_tedi_turn",
+				_aggregateTediId: "tedi-1",
+			},
+		};
+		const approve = (session_key: string) =>
+			requireDestructiveToolApproval(
+				agent,
+				tool,
+				{},
+				{ args: { session_key } },
+			);
+		await expect(
+			approve("workflow:synth:other:do:sum:1:r0"),
+		).resolves.toMatchObject({ isError: true });
+		expect(resolve).not.toHaveBeenCalled();
+		await approve("workflow:synth:run-1:do:sum:1:r0");
+		expect(resolve).toHaveBeenCalledWith(
+			expect.objectContaining({
+				reasonTurn: true,
+				targetTediId: "tedi-1",
+				method: "run_tedi_turn",
+			}),
+		);
+	});
+
 	it("fails closed for an undeclared tool or forged run, even with read annotations", async () => {
 		const { agent } = context({}, false);
 		expect(

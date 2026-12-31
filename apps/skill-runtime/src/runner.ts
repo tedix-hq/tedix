@@ -210,6 +210,7 @@ export function loadSkillRuntime(
 					mcp: {
 						...createMcpBridgeProps(input, env),
 						manifest: PLATFORM_REASON_MANIFEST,
+						reasonTurn: true,
 						namespaceToSlug: input.evidenceNamespaceToSlug ?? {},
 					},
 					maxCalls: resolveReasonBudget(input.manifest).maxCalls,

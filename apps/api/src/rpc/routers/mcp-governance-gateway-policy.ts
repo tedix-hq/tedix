@@ -91,6 +91,14 @@ export const resolveSkillManifestAuthorization =
 				};
 			const manifest = readPinnedCapabilityManifest(run.capabilityManifest);
 			if (!manifest) return { approved: false };
+			if (input.reasonTurn) {
+				return manifest.reason.enabled &&
+					manifest.reason.maxCalls !== 0 &&
+					input.method === "run_tedi_turn" &&
+					input.targetTediId === run.tediId
+					? { approved: true, skillId: skill.id, revision: run.skillRevision }
+					: { approved: false };
+			}
 			const namespaces = Object.keys(manifest.mcp ?? {});
 			const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(
 				context.db,

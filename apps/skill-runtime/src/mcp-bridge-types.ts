@@ -3,6 +3,8 @@ import type { CapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 /** Props attached to a tenant-specific McpBridge stub. */
 export interface McpBridgeProps {
 	manifest: CapabilityManifest;
+	/** Set only on the platform-owned ReasonBridge, never from a skill request. */
+	reasonTurn?: true;
 	tediId: string;
 	/** Owning organization's Code Mode aggregate app slug. */
 	aggregateMcpSlug: string;

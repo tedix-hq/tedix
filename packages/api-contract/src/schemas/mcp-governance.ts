@@ -67,6 +67,7 @@ export const ResolveSkillManifestAuthorizationInputSchema = z.object({
 	namespace: z.string().optional(),
 	sourceAppSlug: z.string().optional(),
 	targetTediId: z.string().optional(),
+	reasonTurn: z.literal(true).optional(),
 });
 export const ResolveSkillManifestAuthorizationResponseSchema = z.object({
 	approved: z.boolean(),

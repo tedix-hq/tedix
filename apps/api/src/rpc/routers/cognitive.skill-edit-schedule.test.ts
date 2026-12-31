@@ -542,7 +542,9 @@ async function useStoredSkill(scheduleEnabled = true) {
 
 it("schedules a newly activated instructions skill on Mondays and returns its tedi's answer", async () => {
 	const { h, client, entry } = await useStoredSkill();
-	const instructions = 'Return the words "Monday is ready".';
+	const instructions =
+		"Sum 30, 12 and 5. Report the total and what remains from 50.";
+	const edited = `${instructions} Give both answers as numbers.`;
 	const { entry: draft } = await client.record({
 		title: "Monday answer",
 		description: instructions,
@@ -570,7 +572,7 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 		skillId: draft.id,
 	});
 	expect(schedules[0]).toMatchObject({ tediId: OWNER, runsAt });
-	const ask = vi.fn(async () => ({ text: "Monday is ready" }));
+	const ask = vi.fn(async () => ({ text: "47 and 3" }));
 	const fetch = vi.fn(async (_url: string, init: RequestInit) => {
 		const dispatch = JSON.parse(String(init.body));
 		expect(dispatch).toMatchObject({
@@ -603,7 +605,7 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 				{ REASON: { ask } },
 			),
 		).toMatchObject({
-			summary: "Monday is ready",
+			summary: "47 and 3",
 			backgroundOutcome: { classification: "observation" },
 		});
 		const runId =
@@ -619,15 +621,29 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 		SKILL_RUNTIME: { fetch } as unknown as Fetcher,
 	};
 	const runClient = skillsClient({ ...h.context, env });
-	await expect(
+	const runNow = (idempotencyKey: string) =>
 		runClient.runWorkflow({
 			skillId: draft.id,
 			tediId: OWNER,
 			params: {},
-			idempotencyKey: "run-now",
+			idempotencyKey,
 			confirmDestructive: false,
-		}),
-	).resolves.toMatchObject({ runId: "monday-run" });
+		});
+	await expect(runNow("before-edit")).resolves.toMatchObject({
+		runId: "monday-run",
+	});
+	const scheduled = await entry(draft.id);
+	await client.improve({
+		id: draft.id,
+		expectedRevision: scheduled!.revision,
+		content: scheduled!.content!.replace(`\n${instructions}`, `\n${edited}`),
+	});
+	await expect(runNow("after-edit")).resolves.toMatchObject({
+		runId: "monday-run",
+	});
+	expect(
+		await mocks.getSkillSchedule(h.context.db, draft.id, ORG_ID),
+	).toMatchObject({ enabled: false });
 	await expect(client.resumeSchedule({ id: draft.id })).resolves.toMatchObject({
 		scheduleEnabled: true,
 	});
@@ -642,7 +658,8 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 	).resolves.toMatchObject({ status: "dispatched", runId: "monday-timer" });
 	expect(ask.mock.calls).toEqual([
 		[expect.objectContaining({ prompt: instructions })],
-		[expect.objectContaining({ prompt: instructions })],
+		[expect.objectContaining({ prompt: edited })],
+		[expect.objectContaining({ prompt: edited })],
 	]);
 });
 

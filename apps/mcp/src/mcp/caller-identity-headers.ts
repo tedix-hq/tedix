@@ -156,6 +156,9 @@ export function extractCallerIdentity(
 		workflowCallId: trustedWorkflowHeaders
 			? tokenHeader("x-tedix-workflow-call-id")
 			: undefined,
+		workflowReasonTurn:
+			trustedWorkflowHeaders &&
+			request.headers.get("x-tedix-workflow-reason-turn") === "1",
 		workflowIdempotencyKey: trustedWorkflowHeaders
 			? tokenHeader("x-tedix-workflow-idempotency-key")
 			: undefined,

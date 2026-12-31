@@ -76,6 +76,7 @@ export interface CallerIdentity {
 	workflowStepAttempt?: number;
 	workflowExecutionEpoch?: number;
 	workflowCallId?: string;
+	workflowReasonTurn?: boolean;
 	workflowIdempotencyKey?: string;
 	forceCodeMode?: boolean;
 	/** Server-verified current grant; never parsed from client-provided headers. */

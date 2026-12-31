@@ -104,6 +104,7 @@ export async function authenticateRequest(
 	let inboundWorkflowStepAttempt: string | null = null;
 	let inboundWorkflowExecutionEpoch: string | null = null;
 	let inboundWorkflowCallId: string | null = null;
+	let inboundReasonTurn = false;
 	let inboundWorkflowIdempotencyKey: string | null = null;
 	let inboundWorkflowTediTaskId: string | null = null;
 
@@ -128,6 +129,8 @@ export async function authenticateRequest(
 			"x-tedix-workflow-execution-epoch",
 		);
 		inboundWorkflowCallId = request.headers.get("x-tedix-workflow-call-id");
+		inboundReasonTurn =
+			request.headers.get("x-tedix-workflow-reason-turn") === "1";
 		inboundWorkflowTediTaskId = request.headers.get(
 			WORKFLOW_TEDI_TASK_ID_HEADER,
 		);
@@ -384,6 +387,7 @@ export async function authenticateRequest(
 				if (inboundWorkflowCallId) {
 					headers.set("x-tedix-workflow-call-id", inboundWorkflowCallId);
 				}
+				if (inboundReasonTurn) headers.set("x-tedix-workflow-reason-turn", "1");
 				if (inboundWorkflowIdempotencyKey) {
 					headers.set(
 						"x-tedix-workflow-idempotency-key",

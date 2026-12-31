@@ -102,6 +102,37 @@ describe("workflow manifest authorization", () => {
 		},
 	);
 
+	it("authorizes only the reason bridge's owning-tedi turn for a paused instructions skill", async () => {
+		const capabilityManifest = parseCapabilityManifest(`---
+capabilities:
+  schedule:
+    cron: "0 8 * * 1"
+    enabled: false
+    executionKind: inference
+    followInstructions: true
+---
+Sum 30, 12 and 5 and report the difference from 50.`);
+		expect(capabilityManifest).toMatchObject({
+			mcp: {},
+			reason: { enabled: true, maxCalls: 1 },
+		});
+		vi.mocked(getSkillRun).mockResolvedValue({
+			...run,
+			capabilityManifest,
+		} as never);
+		const resolve = client().resolveSkillManifestAuthorization;
+		const turn = { ...input, reasonTurn: true as const };
+		await expect(resolve(turn)).resolves.toEqual(approved);
+		for (const patch of [
+			{ reasonTurn: undefined },
+			{ targetTediId: "other" },
+			{ tediId: "other" },
+			{ method: "messages_send" },
+			{ executionEpoch: 1 },
+		])
+			await expect(resolve({ ...turn, ...patch })).resolves.toEqual(denied);
+	});
+
 	describe("draft certification", () => {
 		const certificationRun = {
 			...run,

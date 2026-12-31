@@ -12,6 +12,7 @@ import { preDispatchUnavailableToolResult } from "@tedix/mcp-shared/tool-result"
 import { platformRouterRoot } from "@tedix/api-contract/utils/platform-namespaces";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { WORKFLOW_SYNTH_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
 import {
 	type ApprovalContext,
 	type ApprovalTool,
@@ -202,12 +203,27 @@ export async function checkPlatformAuthorization(
 					: tool.toolId,
 			);
 			const governance = agent.apiClient.mcpGovernance;
+			if (
+				workflowCaller.workflowReasonTurn &&
+				(tool.config?.transport !== "mcp" ||
+					tool.config.mcpToolName !== "run_tedi_turn" ||
+					typeof options?.args?.session_key !== "string" ||
+					!options.args.session_key.startsWith(
+						`${WORKFLOW_SYNTH_SESSION_PREFIX}${workflowCaller.skillRunId}:`,
+					))
+			)
+				return approvalFailure(
+					"Tool-free reasoning requires a synthesis turn for this run.",
+				);
 			const manifestInput = {
 				organizationId: manifestOrganizationId,
 				runId: workflowCaller.skillRunId,
 				skillId: workflowCaller.skillId,
 				tediId: workflowCaller.tediId,
 				executionEpoch: workflowCaller.workflowExecutionEpoch,
+				...(workflowCaller.workflowReasonTurn
+					? { reasonTurn: true as const }
+					: {}),
 			};
 			const resolveManifest = (namespace: string | undefined, method: string) =>
 				retryOnceOnTransientFailure(() =>

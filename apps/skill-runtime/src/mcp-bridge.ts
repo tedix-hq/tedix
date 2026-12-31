@@ -396,6 +396,7 @@ async function executeMcpTool(
 		"X-Tedix-Workflow-Step-Attempt": String(workflow.attempt),
 		"X-Tedix-Workflow-Execution-Epoch": String(props.executionEpoch),
 		"X-Tedix-Workflow-Call-Id": identity.callId,
+		...(props.reasonTurn ? { "X-Tedix-Workflow-Reason-Turn": "1" } : {}),
 		"Idempotency-Key": identity.idempotencyKey,
 		"X-Idempotency-Key": identity.idempotencyKey,
 		Authorization: `Bearer ${props.serviceToken}`,
