@@ -40,6 +40,7 @@ import {
 import { TEDIS } from "./tedis";
 import {
 	changeLocalRepeat,
+	localRepeatRuns,
 	repeatingWorkItem,
 	repeatLocalTask,
 } from "./repeating-work";
@@ -593,6 +594,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		};
 	},
 	"workItems/repeat": repeatLocalTask,
+	"workItems/listRepeatRuns": localRepeatRuns,
 	"workItems/decline": (input: { id: string }) => cancelLocalProposal(input.id),
 	"workItems/markDuplicate": (input: {
 		id: string;

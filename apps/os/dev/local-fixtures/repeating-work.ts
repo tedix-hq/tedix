@@ -4,6 +4,7 @@
  */
 
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type { RepeatRunPage } from "@tedix/api-contract/schemas/work-item-detail";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	dayIn,
@@ -47,7 +48,10 @@ const task = (
 
 const BRIEF = "Sum up last week’s client replies";
 const first = fid("70", 0x90);
-const run = (n: number, weeksAgo: number) => {
+/** More weeks than one page of runs shows. */
+const WEEKS = 44;
+const run = (weeksAgo: number) => {
+	const n = 0x92 + WEEKS - weeksAgo;
 	const dueDate = moveDay(nextMonday, -7 * weeksAgo);
 	return task(n, BRIEF, TEDI_NOVA, {
 		dueDate,
@@ -58,7 +62,7 @@ const run = (n: number, weeksAgo: number) => {
 			repeats: weekly,
 			repeatsSetBy: "dev-operator",
 			repeatSeries: first,
-			repeatOf: weeksAgo === 2 ? first : fid("70", n - 1),
+			repeatOf: weeksAgo === WEEKS ? first : fid("70", n - 1),
 		},
 	});
 };
@@ -67,12 +71,10 @@ const run = (n: number, weeksAgo: number) => {
 const ITEMS: WorkItem[] = [
 	task(0x90, BRIEF, TEDI_NOVA, {
 		disposition: "completed",
-		completedAt: `${moveDay(nextMonday, -18)}T09:30:00.000Z`,
+		completedAt: `${moveDay(nextMonday, -7 * WEEKS - 4)}T09:30:00.000Z`,
 	}),
-	run(0x91, 2),
-	run(0x92, 1),
-	run(0x93, 0),
-	task(0x94, "Compare this month’s supplier prices", TEDI_JUNO, {
+	...Array.from({ length: WEEKS + 1 }, (_, index) => run(WEEKS - index)),
+	task(0x91, "Compare this month’s supplier prices", TEDI_JUNO, {
 		disposition: "completed",
 		completedAt: `${moveDay(today(), -1)}T14:05:00.000Z`,
 	}),
@@ -82,9 +84,14 @@ const seriesOf = (item: WorkItem) =>
 	String(item.metadata?.repeatSeries ?? item.id);
 const find = (id: string) => ITEMS.find((item) => item.id.startsWith(id));
 
-export function repeatingWorkItem(id: string) {
-	const workItem = find(id);
-	if (!workItem) return undefined;
+const RUNS_SHOWN = 20;
+
+export function localRepeatRuns(input: {
+	id: string;
+	cursor?: { id: string };
+}): RepeatRunPage {
+	const workItem = find(input.id);
+	if (!workItem) throw new RpcError("NOT_FOUND", "Work item not found");
 	const runs = ITEMS.filter((item) => seriesOf(item) === seriesOf(workItem))
 		.map(({ id, dueDate, disposition, handedInAt, completedAt }) => ({
 			id,
@@ -94,6 +101,22 @@ export function repeatingWorkItem(id: string) {
 			completedAt,
 		}))
 		.reverse();
+	const from = runs.findIndex((run) => run.id === input.cursor?.id) + 1;
+	const page = runs.slice(from, from + RUNS_SHOWN);
+	const last = page.at(-1);
+	return {
+		runs: page,
+		nextCursor:
+			last && from + RUNS_SHOWN < runs.length
+				? { at: new Date().toISOString(), id: last.id }
+				: null,
+	};
+}
+
+export function repeatingWorkItem(id: string) {
+	const workItem = find(id);
+	if (!workItem) return undefined;
+	const { runs, nextCursor } = localRepeatRuns({ id });
 	return {
 		workItem,
 		canRepeat:
@@ -102,7 +125,9 @@ export function repeatingWorkItem(id: string) {
 		canSetRepeat: workItem.disposition === "accepted",
 		canMoveDates: workItem.disposition === "accepted",
 		canEditDetails: workItem.disposition === "accepted",
-		...(runs.length > 1 ? { repeatRuns: runs } : {}),
+		...(runs.length > 1
+			? { repeatRuns: runs, repeatRunsNextCursor: nextCursor }
+			: {}),
 	};
 }
 

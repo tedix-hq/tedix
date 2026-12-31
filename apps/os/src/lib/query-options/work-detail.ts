@@ -29,6 +29,17 @@ export const workItemCommentsQueryOptions = (
 		enabled: cursor !== undefined || focusCommentId !== undefined,
 	});
 
+/** Runs older than those the task's own read brings. */
+export const repeatRunsQueryOptions = (
+	id: string,
+	cursor: WorkFactoryCursor | undefined,
+) =>
+	osQuery.workItems.listRepeatRuns.queryOptions({
+		meta: LIVE_QUERY_META,
+		input: { id, cursor },
+		enabled: cursor !== undefined,
+	});
+
 /** Direct sub-tasks of one Work Item. */
 export const workItemChildrenQueryOptions = (parentWorkItemId: string) =>
 	osQuery.workItems.list.queryOptions({

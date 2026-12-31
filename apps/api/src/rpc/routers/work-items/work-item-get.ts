@@ -122,7 +122,7 @@ export const getByIdProcedure = authOs.getById.handler(
 			epics,
 			relationPage,
 			tediStartComment,
-			repeatRuns,
+			repeats,
 		] = await Promise.all([
 			listWorkItemCommentPage(context.db, commentPageInput),
 			checklistKeys.length
@@ -242,11 +242,16 @@ export const getByIdProcedure = authOs.getById.handler(
 					(viewer.role === "member" &&
 						setsTediRepeat(workItem, { id: viewer.userId }))),
 			canSetRepeat,
-			...(repeatRuns
-				? { canRepeat: await canShowRepeat(context, workItem, repeatRuns) }
+			...(repeats
+				? { canRepeat: await canShowRepeat(context, workItem, repeats.runs) }
 				: {}),
 			// A finished task that was never repeated is its own only run.
-			...(repeatRuns && repeatRuns.length > 1 ? { repeatRuns } : {}),
+			...(repeats && repeats.runs.length > 1
+				? {
+						repeatRuns: repeats.runs,
+						repeatRunsNextCursor: repeats.nextCursor,
+					}
+				: {}),
 			canWithdraw: !!canWithdraw,
 			canComplete: await canShowWorkItemCompletion(
 				context,

@@ -213,6 +213,23 @@ export const RepeatRunSchema = z.object({
 });
 export type RepeatRun = z.infer<typeof RepeatRunSchema>;
 
+export const ListRepeatRunsInputSchema = z.strictObject({
+	id: WorkItemIdOrPrefixSchema.describe("Any task of the series."),
+	cursor: WorkFactoryProjectionCursorSchema.optional().describe(
+		"The nextCursor from the previous page, or repeatRunsNextCursor from the task. Omit it for the newest runs.",
+	),
+});
+
+export const ListRepeatRunsResultSchema = z.object({
+	runs: z
+		.array(RepeatRunSchema)
+		.describe("Newest first. Each is a Work Item of its own."),
+	nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
+		"Pass it as cursor for older runs. Null means these are the oldest.",
+	),
+});
+export type RepeatRunPage = z.infer<typeof ListRepeatRunsResultSchema>;
+
 export const RepeatWorkItemInputSchema = z.object({
 	id: z.uuid().describe("A finished task that a tedi did."),
 	repeats: TaskRepeatSchema,
@@ -259,7 +276,12 @@ export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 		.array(RepeatRunSchema)
 		.optional()
 		.describe(
-			"The runs of a task a tedi repeats, newest first, with the task it began with. Each is a Work Item of its own.",
+			"The newest runs of a task a tedi repeats, newest first, down to the task it began with. Each is a Work Item of its own.",
+		),
+	repeatRunsNextCursor: WorkFactoryProjectionCursorSchema.nullable()
+		.optional()
+		.describe(
+			"Pass this to list_repeat_runs for older runs. Null means repeatRuns holds them all.",
 		),
 	canWithdraw: z
 		.boolean()

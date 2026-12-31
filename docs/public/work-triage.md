@@ -255,7 +255,8 @@ an admin, or someone the project lets accept tasks.
   next run waits until you decide.
 - If a run fails, the tedi tries again on the next day it is due.
 
-**All runs of this task** on the page links to every run. Next to **Repeats**
+**All runs of this task** on the page links to every run, 20 at a time. Choose
+**Show older runs** to go further back. Next to **Repeats**
 you can choose **Skip to…**, **Pause** or **Stop repeating**. After a pause,
 **Resume** goes on with the next day it is due; days that passed are left out.
 Stopping also cancels the next run.

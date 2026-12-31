@@ -1,4 +1,10 @@
-import type { RepeatRun } from "@tedix/api-contract/schemas/work-item-detail";
+import { useQuery } from "@tanstack/react-query";
+import type {
+	RepeatRun,
+	RepeatRunPage,
+} from "@tedix/api-contract/schemas/work-item-detail";
+import { DetailUnavailable } from "@/components/detail-unavailable";
+import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import {
 	PageSection,
@@ -6,8 +12,14 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import {
+	repeatRunsQueryOptions,
+	type WorkFactoryCursor,
+} from "@/lib/query-options/work-detail";
 import { workCalendarDay, workDate } from "@/lib/work-detail";
+import { useCursorPaging } from "./work-operations-hooks";
 
 function runState(run: RepeatRun, paused: boolean): string {
 	switch (run.disposition) {
@@ -26,14 +38,19 @@ function runState(run: RepeatRun, paused: boolean): string {
 
 /** Every run of a task a tedi repeats, each a task that opens with its result. */
 export function RepeatRuns({
-	runs,
+	newest,
 	currentId,
 	paused,
 }: {
-	runs: readonly RepeatRun[];
+	/** The page that came with the task. */
+	newest: RepeatRunPage;
 	currentId: string;
 	paused: boolean;
 }) {
+	const paging = useCursorPaging<WorkFactoryCursor>();
+	const older = useQuery(repeatRunsQueryOptions(currentId, paging.cursor));
+	const page = paging.hasPrevious ? older.data : newest;
+	const nextCursor = page?.nextCursor;
 	return (
 		<PageSection aria-label="All runs of this task">
 			<SectionHeader>
@@ -41,8 +58,17 @@ export function RepeatRuns({
 					<SectionTitle>All runs of this task</SectionTitle>
 				</SectionHeading>
 			</SectionHeader>
-			<ul className="grid gap-2">
-				{runs.map((run) => {
+			{!page && older.isError ? (
+				<DetailUnavailable
+					resource="Older runs"
+					error={older.error}
+					onRetry={() => older.refetch()}
+					retrying={older.isFetching}
+				/>
+			) : null}
+			{!page && !older.isError ? <Skeleton className="h-16" /> : null}
+			<ul className="grid gap-2" hidden={!page}>
+				{page?.runs.map((run) => {
 					const day = workCalendarDay(run.dueDate ?? run.completedAt);
 					const name = day ? workDate(day) : "Without a date";
 					return (
@@ -71,6 +97,26 @@ export function RepeatRuns({
 					);
 				})}
 			</ul>
+			{paging.hasPrevious || nextCursor ? (
+				<div className="flex flex-wrap gap-2">
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={!nextCursor}
+						onClick={() => nextCursor && paging.next(nextCursor)}
+					>
+						Show older runs
+					</Button>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={!paging.hasPrevious}
+						onClick={paging.previous}
+					>
+						Show newer runs
+					</Button>
+				</div>
+			) : null}
 		</PageSection>
 	);
 }

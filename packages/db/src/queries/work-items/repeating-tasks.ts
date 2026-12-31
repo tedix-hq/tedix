@@ -273,28 +273,43 @@ export function repeatSeriesOf(
 	return typeof known === "string" ? known : item.id;
 }
 
-/** The tasks of one series, newest first, with the one it began with. */
+/** A page of the tasks of one series, newest first, down to the one it began with. */
 export async function listRepeatRuns(
 	db: DbQueryClient,
-	params: { orgId: string; series: string; limit: number },
+	params: {
+		orgId: string;
+		series: string;
+		limit: number;
+		cursor?: { at: string; id: string };
+	},
 ) {
-	return db
+	const { cursor, limit } = params;
+	const rows = await db
 		.select({
 			id: workItems.id,
 			dueDate: workItems.dueDate,
 			disposition: workItems.disposition,
 			handedInAt: workItems.handedInAt,
 			completedAt: workItems.completedAt,
+			createdAt: workItems.createdAt,
 		})
 		.from(workItems)
 		.where(
 			and(
 				eq(workItems.orgId, params.orgId),
 				or(eq(workItems.id, params.series), eq(series, params.series)),
+				cursor
+					? sql`(${workItems.createdAt}, ${workItems.id}) < (${cursor.at}, ${cursor.id})`
+					: undefined,
 			),
 		)
 		.orderBy(desc(workItems.createdAt), desc(workItems.id))
-		.limit(params.limit);
+		.limit(limit + 1);
+	const last = rows.length > limit ? rows[limit - 1] : undefined;
+	return {
+		runs: rows.slice(0, limit).map(({ createdAt: _createdAt, ...run }) => run),
+		nextCursor: last ? { at: last.createdAt, id: last.id } : null,
+	};
 }
 
 const notPaused = sql`(${workItems.metadata} -> 'repeatsPaused') IS DISTINCT FROM 'true'::jsonb`;

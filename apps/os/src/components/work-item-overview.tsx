@@ -390,7 +390,11 @@ export function WorkItemOverview({
 			) : null}
 			{detail.repeatRuns ? (
 				<RepeatRuns
-					runs={detail.repeatRuns}
+					key={`runs:${item.id}`}
+					newest={{
+						runs: detail.repeatRuns,
+						nextCursor: detail.repeatRunsNextCursor ?? null,
+					}}
 					currentId={item.id}
 					paused={tediRepeat(item)?.paused === true}
 				/>

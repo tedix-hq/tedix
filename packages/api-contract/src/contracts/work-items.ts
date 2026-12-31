@@ -29,6 +29,8 @@ import {
 	GetWorkItemInputSchema,
 	GetWorkItemResultSchema,
 	HandInHumanTaskInputSchema,
+	ListRepeatRunsInputSchema,
+	ListRepeatRunsResultSchema,
 	RemoveWorkRelationInputSchema,
 	RepeatWorkItemInputSchema,
 	SendBackWorkHandInInputSchema,
@@ -363,6 +365,22 @@ export const workItemsContract = oc
 			})
 			.input(RepeatWorkItemInputSchema)
 			.output(WorkItemSchema),
+
+		listRepeatRuns: oc
+			.route({
+				method: "GET",
+				path: "/{id}/repeat-runs",
+				summary: "Read a page of the runs of a task a tedi repeats",
+				description:
+					"List every run of a task that a tedi repeats, newest first, down to the task it began with. Each run is a task with its own result. Pass nextCursor as cursor for older runs.",
+				mcp: {
+					tool: "list_repeat_runs",
+					kind: "read",
+					scope: "mcp:work.read",
+				},
+			})
+			.input(ListRepeatRunsInputSchema)
+			.output(ListRepeatRunsResultSchema),
 
 		handInHumanTask: oc
 			.route({

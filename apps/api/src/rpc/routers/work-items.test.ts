@@ -1532,6 +1532,25 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 		expect(stopped.disposition).toBe("cancelled");
 		expect((await owner.getById({ id: next.id })).canRepeat).toBe(true);
+		// Every run stays within reach, also those filed at the same moment.
+		await sql(
+			`INSERT INTO work_items (id, org_id, title, disposition, executor_type, executor_id, metadata, created_at, updated_at)
+			SELECT ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0')), org_id, title, 'completed', executor_type, executor_id, metadata, created_at, updated_at
+			FROM work_items, generate_series(1, 45) AS n WHERE id = $1`,
+			[next.id],
+		);
+		const newest = await owner.getById({ id: next.id });
+		const seen = newest.repeatRuns!.map((run) => run.id);
+		expect(seen).toHaveLength(20);
+		let cursor = newest.repeatRunsNextCursor;
+		while (cursor) {
+			const page = await owner.listRepeatRuns({ id: next.id, cursor });
+			seen.push(...page.runs.map((run) => run.id));
+			cursor = page.nextCursor;
+		}
+		expect(seen).toHaveLength(48);
+		expect(new Set(seen).size).toBe(48);
+		expect(seen.at(-1)).toBe(id);
 	});
 
 	it("lets a member repeat only a task they made for themselves", async () => {

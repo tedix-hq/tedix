@@ -17,11 +17,14 @@ import {
 } from "@tedix/db/queries/work-items/repeating-tasks";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
-import { userHoldsPermission } from "../../orpc-authorization";
-import { assertWorkItemAccess } from "./access-guards";
+import {
+	userHoldsPermission,
+	withAuthorization,
+} from "../../orpc-authorization";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { workItemOperatorAuthor } from "./operator-policy";
 import { proposalTedi } from "./proposal-start-helpers";
-import { factoryOs } from "./work-authorization";
+import { authOs, factoryOs } from "./work-authorization";
 import {
 	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
@@ -136,12 +139,17 @@ export async function continueAfterCompletion(
 	}
 }
 
-/** The task's runs, and what the newest start of each open one answered. */
-export async function readRepeatRuns(context: BaseContext, item: WorkItem) {
-	const runs = await listRepeatRuns(context.db, {
+/** A page of the task's runs, and what the newest start of each open one answered. */
+export async function readRepeatRuns(
+	context: BaseContext,
+	item: WorkItem,
+	cursor?: { at: string; id: string },
+) {
+	const { runs, nextCursor } = await listRepeatRuns(context.db, {
 		orgId: item.orgId,
 		series: repeatSeriesOf(item),
 		limit: RUNS_SHOWN,
+		cursor,
 	});
 	const receipts = await latestStartReceipts(context.db, {
 		orgId: item.orgId,
@@ -149,11 +157,27 @@ export async function readRepeatRuns(context: BaseContext, item: WorkItem) {
 			.filter((run) => run.disposition === "accepted" && !run.handedInAt)
 			.map((run) => run.id),
 	});
-	return runs.map((run) => {
-		const startFailure = startFailureOf(receipts.get(run.id)?.metadata);
-		return { ...run, ...(startFailure ? { startFailure } : {}) };
-	});
+	return {
+		runs: runs.map((run) => {
+			const startFailure = startFailureOf(receipts.get(run.id)?.metadata);
+			return { ...run, ...(startFailure ? { startFailure } : {}) };
+		}),
+		nextCursor,
+	};
 }
+
+export const listRepeatRunsProcedure = authOs.listRepeatRuns
+	.use(withAuthorization("tedis:read", "mcp:work.read"))
+	.handler(async ({ input, context }) =>
+		readRepeatRuns(
+			context,
+			await assertWorkItemAccess(
+				context,
+				await resolveWorkItemId(context, input.id),
+			),
+			input.cursor,
+		),
+	);
 
 export function startFailureOf(
 	metadata: Record<string, unknown> | null | undefined,
@@ -166,7 +190,7 @@ export function startFailureOf(
 		: undefined;
 }
 
-type Run = Awaited<ReturnType<typeof listRepeatRuns>>[number];
+type Run = Awaited<ReturnType<typeof listRepeatRuns>>["runs"][number];
 
 /** Why this task cannot be made to repeat now, in words for people. */
 function repeatRefusal(item: WorkItem, runs: readonly Run[]): string | null {
@@ -230,7 +254,7 @@ export const repeatProcedure = factoryOs.repeat.handler(
 				ErrorCodes.BAD_REQUEST,
 				"Choose today or a later day for the next run.",
 			);
-		const runs = await listRepeatRuns(context.db, {
+		const { runs } = await listRepeatRuns(context.db, {
 			orgId: done.orgId,
 			series: repeatSeriesOf(done),
 			limit: RUNS_SHOWN,
