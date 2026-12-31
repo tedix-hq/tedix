@@ -71,16 +71,17 @@ import {
 	serveLaneAuthorization,
 } from "./push-authorization";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
+import { detachedGitEnv } from "../oss/git-env";
 import { fetchPushMain } from "./push-fetch";
 import { rebaseOntoMain } from "./push-rebase";
 import {
-	assignedGit,
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
 	PUSH_HOLD_MS,
 	PublishTimeout,
 	pushLoadBudget,
 	runBounded,
+	startupGit,
 	TIMED_OUT,
 } from "./push-timeout";
 import {
@@ -138,10 +139,10 @@ const MCP_TOOL_LISTS = [
 ];
 export const GC_EVERY_MS = 24 * 60 * 60 * 1000;
 
-export function ticketKey(cwd: string): string {
+export function ticketKey(cwd: string, readGit = git): string {
 	const workItem =
 		process.env.TEDIX_WORK_ID?.trim() ||
-		git(["log", "-1", "--format=%B"], false, cwd).out.match(
+		readGit(["log", "-1", "--format=%B"], false, cwd).out.match(
 			/^Work-Item:\s*(\S+)/m,
 		)?.[1] ||
 		"unassigned";
@@ -432,23 +433,26 @@ async function main() {
 	if (expectedIndex >= 0 && !/^[a-f0-9]{40}$/.test(expectedMain ?? ""))
 		throw new Error("--expect-main needs an exact SHA");
 	const requestIndex = process.argv.indexOf("--assigned");
-	const startupDeadline = Date.now() + 3 * 60_000;
-	const readGit = (args: string[]) => {
-		if (requestIndex < 0) return git(args);
-		const result = assignedGit(
-			args,
-			{ encoding: "utf8" },
-			startupDeadline,
-			true,
-			5_000,
-		);
+	const startupStarted = Date.now();
+	const startupDeadline = Math.min(
+		startupStarted + 3 * 60_000,
+		Number(process.env.TEDIX_PUSH_QUEUE_STARTUP_DEADLINE) || Infinity,
+	);
+	const readGit = (args: string[], env = process.env) => {
+		const result = startupGit(args, { encoding: "utf8", env }, startupDeadline);
 		return {
+			status: result.status,
 			ok: result.status === 0,
-			out: result.stdout.trim(),
-			err: result.stderr.trim(),
+			out: result.stdout?.trim() ?? "",
+			err: result.stderr?.trim() || result.error?.message || "",
 		};
 	};
-	const commonDir = resolve(readGit(["rev-parse", "--git-common-dir"]).out);
+	const requireGit = (args: string[]) => {
+		const result = readGit(args);
+		if (!result.ok) throw new Error(result.err || `git ${args[0]} failed`);
+		return result.out;
+	};
+	const commonDir = resolve(requireGit(["rev-parse", "--git-common-dir"]));
 	const snapshot = resolve(import.meta.dir, "../..");
 	const bootstrapped =
 		dirname(snapshot) === join(commonDir, "push-code") &&
@@ -466,9 +470,10 @@ async function main() {
 					requestFile: process.argv[requestIndex + 1]!,
 					acquire: tryAcquire,
 				});
-	const head = readGit(["rev-parse", assigned?.request.head ?? "HEAD"]);
-	if (!head.ok) throw new Error(head.err);
-	const branch = assigned ? "" : git(["symbolic-ref", "--quiet", "HEAD"]).out;
+	const head = requireGit(["rev-parse", assigned?.request.head ?? "HEAD"]);
+	const branch = assigned
+		? ""
+		: readGit(["symbolic-ref", "--quiet", "HEAD"]).out;
 	const queueDir = join(commonDir, "push-queue");
 	const lockFile = join(commonDir, "push-queue.lock");
 	mkdirSync(queueDir, { recursive: true });
@@ -485,10 +490,12 @@ async function main() {
 	const lane =
 		assigned || expectedMain || process.env.TEDIX_DEVIN_HEADLESS === "1"
 			? null
-			: snapshotLane(process.cwd(), dryRun);
+			: snapshotLane(process.cwd(), dryRun, (args) =>
+					readGit(args, detachedGitEnv()),
+				);
 	const rebuildMcp =
 		!assigned &&
-		git([
+		readGit([
 			"diff",
 			"--name-only",
 			"origin/main...HEAD",
@@ -501,7 +508,7 @@ async function main() {
 	const resultsDir = join(commonDir, "push-results");
 	mkdirSync(resultsDir, { recursive: true });
 	const retryFile = join(commonDir, "push-queue-retries.jsonl");
-	const key = ticketKey(process.cwd());
+	const key = ticketKey(process.cwd(), (args) => readGit(args));
 	const resultTicket = join(resultsDir, ticket.slice(queueDir.length + 1));
 	if (lane?.branch === null)
 		await serveLaneAuthorization(lane, basename(ticket), lockFile);
@@ -563,19 +570,17 @@ async function main() {
 		writeFileSync(ticket, lane && !rebuildMcp ? JSON.stringify(lane) : "", {
 			mode: 0o600,
 		});
-	// An assigned commit joins the queue once its checks have passed.
-	if (!assigned) enqueue();
 	if (bootstrapped) {
 		const trailer = (key: string) =>
-			readGit([
+			requireGit([
 				"log",
 				"-1",
 				`--format=%(trailers:key=${key},valueonly)`,
-				head.out,
-			]).out;
+				head,
+			]);
 		const receipt: PushTicket = {
 			id: ticketName,
-			head: head.out,
+			head,
 			work: trailer("Work-Item"),
 			session: trailer("Agent-Session"),
 			dryRun,
@@ -583,17 +588,19 @@ async function main() {
 		};
 		const log = launchArrival
 			? join(snapshot, "push.log")
-			: resolve(git(["rev-parse", "--git-path", "tedix-push.log"]).out);
+			: resolve(requireGit(["rev-parse", "--git-path", "tedix-push.log"]));
+		const pointer = resolve(
+			requireGit(["rev-parse", "--git-path", "tedix-push-ticket"]),
+		);
 		// Older clients moved the log before spawning. Check that its latest-log
 		// path still names this worker's output before retaining a hard link.
 		const file = statSync(log, { throwIfNoEntry: false });
 		const output = fstatSync(1);
 		if (file?.dev === output.dev && file.ino === output.ino)
 			linkSync(log, pushTicketLog(commonDir, ticketName));
-		atomicWrite(
-			resolve(readGit(["rev-parse", "--git-path", "tedix-push-ticket"]).out),
-			ticketName,
-		);
+		// An assigned commit joins the queue once its checks have passed.
+		if (!assigned) enqueue();
+		atomicWrite(pointer, ticketName);
 		writePushTicket(commonDir, receipt);
 		process.once("exit", (exitCode) =>
 			writePushTicket(commonDir, {
@@ -607,7 +614,7 @@ async function main() {
 		console.log(
 			`push: ticket ${ticketName}; check with bun run push --status ${ticketName}.`,
 		);
-	}
+	} else if (!assigned) enqueue();
 
 	const notPublished = (report: PublishReport): never => {
 		publishReport = report;
@@ -694,7 +701,7 @@ async function main() {
 		releaseLock();
 		await Bun.sleep(REQUEUE_PAUSE_MS);
 	};
-	let expectedHead = head.out;
+	let expectedHead = head;
 	let recoveringTrain = false;
 	let gitTimeouts = 0;
 	queue: for (;;) {

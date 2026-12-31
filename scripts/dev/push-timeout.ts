@@ -105,31 +105,84 @@ export function assignedGit<T extends BoundedOptions>(
 	read: boolean,
 	limit = 30_000,
 ) {
-	const started = performance.now();
+	return retryTimeout(
+		gitStep(args),
+		deadline,
+		read ? [limit, 3 * limit] : [limit],
+		(ms) => runBounded(["git", ...args], ms, options),
+	);
+}
+
+export const PUSH_STARTUP_MS = 4 * 60_000;
+
+export function startupGit<T extends BoundedOptions>(
+	args: string[],
+	options: T,
+	deadline: number,
+	limit = 5_000,
+) {
+	const step = gitStep(args);
+	return retryTimeout(
+		step,
+		deadline,
+		[limit, 3 * limit, 3 * limit],
+		(ms) =>
+			// Status may invoke fsmonitor.
+			step.startsWith("git status")
+				? runBounded(["git", ...args], ms, options)
+				: runLocalBounded(["git", ...args], ms, options),
+		true,
+	);
+}
+
+export function runLocalBounded<T extends BoundedOptions>(
+	[command, ...args]: [string, ...string[]],
+	ms: number,
+	options: T,
+) {
+	const result = spawnSync(command, args, {
+		...options,
+		timeout: ms,
+		killSignal: "SIGKILL",
+	}) as SpawnSyncReturns<BoundedOutput<T>>;
+	if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+		result.status = TIMED_OUT;
+	return result;
+}
+
+function gitStep(args: string[]) {
 	const command = args.findIndex(
 		(arg) => !arg.startsWith("-") && !arg.startsWith("core.hooksPath="),
 	);
 	const flag = args[command + 1];
-	const step = `git ${args[command]}${flag?.startsWith("-") ? ` ${flag}` : ""}`;
-	const run = (wanted: number) => {
-		const ms = Math.min(wanted, deadline - Date.now());
-		if (ms <= 0)
-			throw new PublishTimeout(
-				`Publishing before ${step}`,
-				performance.now() - started,
-				wanted,
-			);
-		const result = runBounded(["git", ...args], ms, options);
-		return { result, ms };
-	};
-	let { result, ms } = run(limit);
-	if (result.status === TIMED_OUT && read) {
+	return `git ${args[command]}${flag?.startsWith("-") ? ` ${flag}` : ""}`;
+}
+
+export function retryTimeout<T extends { status: number | null }>(
+	step: string,
+	deadline: number,
+	limits: number[],
+	run: (ms: number) => T,
+	startup = false,
+): T {
+	const started = performance.now();
+	const timeout = (operation: string, ms: number) =>
+		new PublishTimeout(
+			operation,
+			performance.now() - started,
+			ms,
+			startup ? "run bun run push again to retry" : undefined,
+		);
+	for (const [index, limit] of limits.entries()) {
+		const ms = Math.min(limit, deadline - Date.now());
+		if (ms <= 0) throw timeout(`Publishing before ${step}`, 0);
+		const result = run(ms);
+		if (result.status !== TIMED_OUT) return result;
+		if (index === limits.length - 1 || Date.now() >= deadline)
+			throw timeout(step, ms);
 		console.log(
 			`${new PublishTimeout(step, performance.now() - started, ms).message}; trying this read again`,
 		);
-		({ result, ms } = run(3 * limit));
 	}
-	if (result.status === TIMED_OUT)
-		throw new PublishTimeout(step, performance.now() - started, ms);
-	return result;
+	throw new Error("Missing command timeout");
 }

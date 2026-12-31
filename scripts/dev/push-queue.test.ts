@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+	appendFileSync,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
@@ -22,7 +23,12 @@ import {
 	resumeTrain,
 	selectTrain,
 } from "./push-queue-history";
-import { GATE_TIMEOUT_MS, pushLoadBudget, TIMED_OUT } from "./push-timeout";
+import {
+	GATE_TIMEOUT_MS,
+	pushLoadBudget,
+	retryTimeout,
+	TIMED_OUT,
+} from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
@@ -33,7 +39,7 @@ test.each([
 	const root = tmp();
 	const cwd = join(root, "work");
 	const remote = join(root, "origin.git");
-	const env = detachedGitEnv(process.env);
+	const env = detachedGitEnv({ ...process.env, TEDIX_DEVIN_HEADLESS: "1" });
 	env.TEDIX_PUSH_QUEUE_SNAPSHOT = "test";
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
@@ -46,9 +52,10 @@ test.each([
 		mkdirSync(cwd);
 		git("init", "--bare", remote);
 		git("init", "-b", "main");
-		git("config", "user.name", "Test");
-		git("config", "user.email", "test@example.com");
-		git("config", "core.hooksPath", ".git/hooks");
+		appendFileSync(
+			join(cwd, ".git", "config"),
+			`[user]\n\tname = Test\n\temail = test@example.com\n[core]\n\thooksPath = .git/hooks\n[remote "origin"]\n\turl = "${remote}"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`,
+		);
 		const contract = "packages/api-contract/src/contracts/example.ts";
 		const upstream = "packages/api-contract/src/contracts/upstream.ts";
 		const routes = "packages/api-contract/src/generated/contract-mcp-routes.ts";
@@ -67,9 +74,16 @@ test.each([
 		);
 		git("add", ".");
 		git("commit", "-m", "Base");
-		git("remote", "add", "origin", remote);
-		git("push", "origin", "main");
 		const main = git("rev-parse", "HEAD");
+		write(upstream, 'export const upstream = "new on main";\n');
+		git("add", upstream);
+		git("commit", "-m", "Add another contract procedure");
+		// Seed the bare fixture directly and leave the checkout's tracking ref
+		// on the old base, as it would be before fetching the new main.
+		const newMain = git("rev-parse", "HEAD");
+		git("push", remote, "HEAD:main");
+		git("update-ref", "refs/remotes/origin/main", main);
+		git("switch", "--detach", main);
 		write(contract, 'export const description = "after";\n');
 		git(
 			"commit",
@@ -77,17 +91,8 @@ test.each([
 			"Change a contract description\n\nWork-Item: example",
 			"--author=Author <author@example.com>",
 		);
-		const head = git("rev-parse", "HEAD");
 		const commit = () => git("log", "-1", "--format=%an <%ae> %ad%n%B");
 		const original = commit();
-		// Main advances after the candidate was based on the old snapshots.
-		git("switch", "--detach", main);
-		write(upstream, 'export const upstream = "new on main";\n');
-		git("add", upstream);
-		git("commit", "-m", "Add another contract procedure");
-		const newMain = git("rev-parse", "HEAD");
-		git("push", remote, "HEAD:main");
-		git("switch", "--detach", head);
 		write("scratch.txt", "leave this alone\n");
 		const checked = join(root, "checked");
 		writeFileSync(
@@ -138,22 +143,60 @@ test.each([
 	},
 );
 
+test("startup retries stop at the shared deadline", () => {
+	const attempts: number[] = [];
+	expect(() =>
+		retryTimeout(
+			"git fetch",
+			Date.now() + 200,
+			[20, 1000, 1000],
+			(ms) => {
+				attempts.push(ms);
+				// The second attempt takes the rest of the startup budget.
+				Bun.sleepSync(ms + 1);
+				return { status: TIMED_OUT };
+			},
+			true,
+		),
+	).toThrow("run bun run push again to retry");
+	expect(attempts).toEqual([20, expect.any(Number)]);
+	expect(attempts[1]).toBeLessThan(200);
+});
+
 test.each([
 	{
 		scenario: "a killed foreground caller leaves a readable ticket result",
 		outcome: "landed",
+		slowFetches: 0,
 	},
 	{
 		scenario: "an explicitly detached push leaves a readable refusal",
 		outcome: "refused",
+		slowFetches: 0,
+	},
+	...([1, 2] as const).map((slowFetches) => ({
+		scenario: `a push returns a waiting ticket after ${slowFetches} slow startup fetches`,
+		outcome: "refused",
+		slowFetches,
+	})),
+	{
+		scenario: "a refused startup fetch stops on its first attempt",
+		outcome: "fetch-refused",
+		slowFetches: 0,
+	},
+	{
+		scenario: "a failed startup fetch stops immediately after a timeout",
+		outcome: "fetch-failed",
+		slowFetches: 1,
 	},
 	{
 		scenario: "a detached worker forwards its final startup Git timeout",
 		outcome: "timeout",
+		slowFetches: 0,
 	},
 ])(
 	"$scenario",
-	async ({ outcome }) => {
+	async ({ outcome, slowFetches }) => {
 		const refused = outcome === "refused";
 		const root = tmp();
 		const remote = join(root, "origin.git");
@@ -271,9 +314,89 @@ exec "$TEST_REAL_GIT" "$@"
 				);
 				const finalDiagnostic = workerLog.trimEnd().split("\n").at(-1);
 				expect(finalDiagnostic).toMatch(
-					/^git rev-parse --git-common-dir timed out after [\d.]+ s \(limit 15\.0 s\)$/,
+					/^git rev-parse --git-common-dir timed out after [\d.]+ s \(limit 15\.0 s\): run bun run push again to retry$/,
 				);
 				expect(result.stderr.trim()).toBe(finalDiagnostic!);
+				return;
+			}
+			const fetchFailure = outcome.startsWith("fetch-");
+			const startup = { ...env };
+			const fetchLimits = join(root, "fetch-limits");
+			if (slowFetches || fetchFailure) {
+				Object.assign(startup, {
+					PATH: `${root}:${env.PATH}`,
+					TEST_REAL_GIT: Bun.which("git")!,
+					TEST_REAL_PYTHON: Bun.which("python3")!,
+					TEST_FETCH_LIMITS: fetchLimits,
+					TEST_SLOW_FETCHES: String(slowFetches),
+					TEST_FETCH_FAILURE: fetchFailure ? outcome : "",
+				});
+				// Shorten only the fixture's slow fetches. Keep the actual timeout
+				// wrapper and record each budget the launcher passed to it.
+				writeFileSync(
+					join(root, "python3"),
+					`#!/bin/sh
+case "$*" in
+	*" git "*" fetch --quiet origin main")
+		if [ -z "$TEDIX_PUSH_QUEUE_SNAPSHOT" ]; then
+			printf '%s\\n' "$2" >> "$TEST_FETCH_LIMITS"
+			if [ "$(wc -l < "$TEST_FETCH_LIMITS")" -le "$TEST_SLOW_FETCHES" ]; then
+				script=$1
+				shift 2
+				exec "$TEST_REAL_PYTHON" "$script" 200 "$@"
+			fi
+		fi
+		;;
+esac
+exec "$TEST_REAL_PYTHON" "$@"
+`,
+					{ mode: 0o755 },
+				);
+				writeFileSync(
+					join(root, "git"),
+					`#!/bin/sh
+case "$*" in
+	*"fetch --quiet origin main")
+		if [ -z "$TEDIX_PUSH_QUEUE_SNAPSHOT" ]; then
+			if [ "$(wc -l < "$TEST_FETCH_LIMITS")" -le "$TEST_SLOW_FETCHES" ]; then
+				exec sleep 30
+			fi
+			case "$TEST_FETCH_FAILURE" in
+				fetch-refused) echo "fatal: access denied" >&2; exit 128;;
+				fetch-failed) echo "fatal: could not read from remote repository" >&2; exit 2;;
+			esac
+		fi
+		;;
+esac
+exec "$TEST_REAL_GIT" "$@"
+`,
+					{ mode: 0o755 },
+				);
+			}
+			const detach = () =>
+				spawnSync(process.execPath, ["run", "push", "--detach"], {
+					cwd,
+					env: startup,
+					encoding: "utf8",
+					timeout: 5000,
+				});
+			const checkFetchLimits = () =>
+				expect(
+					readFileSync(fetchLimits, "utf8")
+						.trim()
+						.split("\n")
+						.map((ms) => Math.round(Number(ms) / 1000)),
+				).toEqual([30, 60, 90].slice(0, slowFetches + 1));
+			if (fetchFailure) {
+				const result = detach();
+				expect(result.status).toBe(1);
+				expect(result.stderr).toContain(
+					outcome === "fetch-refused"
+						? "access denied"
+						: "could not read from remote repository",
+				);
+				expect(existsSync(pointer)).toBe(false);
+				checkFetchLimits();
 				return;
 			}
 			const nextMain = git(
@@ -300,20 +423,12 @@ exec "$TEST_REAL_GIT" "$@"
 				JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
 			);
 			if (refused) {
-				const detached = spawnSync(
-					process.execPath,
-					["run", "push", "--detach"],
-					{
-						cwd,
-						env,
-						encoding: "utf8",
-						timeout: 5000,
-					},
-				);
+				const detached = detach();
 				expect(detached.status).toBe(0);
 				expect(detached.stdout).toContain(
 					`--status ${readFileSync(pointer, "utf8")}`,
 				);
+				if (slowFetches) checkFetchLimits();
 			} else {
 				const caller = spawn(process.execPath, ["run", "push"], {
 					cwd,
@@ -332,12 +447,20 @@ exec "$TEST_REAL_GIT" "$@"
 			expect(waiting.status).toBe(2);
 			expect(waiting.stdout).toContain("waiting for landing");
 			expect(git("--git-dir", remote, "rev-parse", "main")).toBe(nextMain);
-			rmSync(lock);
+			// The slow-fetch cases have proved ticket creation. Withdraw them
+			// while they still wait so they do not depend on a second fetch.
+			if (slowFetches) process.kill(Number(id.split("-")[1]), "SIGUSR2");
+			else rmSync(lock);
 			const deadline = Date.now() + 5000;
 			let result = status(id);
 			while (result.status === 2 && Date.now() < deadline) {
 				await Bun.sleep(50);
 				result = status(id);
+			}
+			if (slowFetches) {
+				expect(result.status).toBe(1);
+				expect(existsSync(join(cwd, ".git", "push-queue", id))).toBe(false);
+				return;
 			}
 			expect(
 				readHistory(join(cwd, ".git", "push-queue-history.jsonl"))[0]

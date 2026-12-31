@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
 	closeSync,
 	existsSync,
@@ -15,44 +15,46 @@ import { join, resolve } from "node:path";
 import { fetchPushMain } from "./push-fetch";
 import { atomicWrite, readPushTicket } from "./push-ticket";
 import {
-	assignedGit,
-	GIT_TIMEOUT_MS,
-	PublishTimeout,
+	PUSH_STARTUP_MS,
+	retryTimeout,
+	runLocalBounded,
+	startupGit,
 	TIMED_OUT,
 } from "./push-timeout";
 
 /** Pin the queue and its imports to one fetched main snapshot, keeping the lane's cwd. */
 export async function runCurrentQueue(): Promise<number> {
 	const assigned = process.argv.includes("--assigned");
-	const deadline = Date.now() + 4 * 60_000;
+	const deadline = Date.now() + PUSH_STARTUP_MS;
 	const git = (...args: string[]) => {
-		const options = { encoding: "utf8" as const };
-		const result = assigned
-			? assignedGit(args, options, deadline, true)
-			: spawnSync("git", args, options);
-		if (result.status !== 0) throw new Error(result.stderr || "git failed");
+		const result = startupGit(args, { encoding: "utf8" }, deadline);
+		if (result.status !== 0)
+			throw new Error(result.stderr || result.error?.message || "git failed");
 		return result.stdout.trim();
 	};
-	const fetchStarted = performance.now();
-	const fetch = fetchPushMain();
-	if (assigned && fetch.status === TIMED_OUT)
-		throw new PublishTimeout(
-			"git fetch origin/main for the queue",
-			performance.now() - fetchStarted,
-			GIT_TIMEOUT_MS,
-		);
+	const fetch = retryTimeout(
+		"git fetch origin/main for the queue",
+		deadline,
+		[30_000, 60_000, 90_000],
+		(ms) =>
+			fetchPushMain(
+				process.cwd(),
+				process.env,
+				Math.min(deadline, Date.now() + ms),
+			),
+		true,
+	);
 	if (fetch.status !== 0)
 		throw new Error(fetch.stderr || fetch.error?.message || "git fetch failed");
 	const main = git("rev-parse", "origin/main");
 	const candidate = process.argv.includes("--queue-candidate");
 	const sha = candidate ? git("rev-parse", "HEAD") : main;
 	if (candidate) {
-		const ancestry = spawnSync("git", [
-			"merge-base",
-			"--is-ancestor",
-			main,
-			sha,
-		]);
+		const ancestry = startupGit(
+			["merge-base", "--is-ancestor", main, sha],
+			{ encoding: "utf8" },
+			deadline,
+		);
 		if (ancestry.status !== 0)
 			throw new Error(
 				"Queue candidate must contain freshly fetched origin/main; rebase first",
@@ -64,20 +66,25 @@ export async function runCurrentQueue(): Promise<number> {
 	const snapshot = mkdtempSync(join(snapshots, "queue-"));
 	let spawned = false;
 	try {
-		const archiveArgs = ["archive", sha, "scripts"];
-		const archive = assigned
-			? assignedGit(
-					archiveArgs,
-					{ encoding: "buffer", maxBuffer: 32 * 1024 * 1024 },
-					deadline,
-					true,
-				)
-			: spawnSync("git", archiveArgs, { maxBuffer: 32 * 1024 * 1024 });
+		const archive = startupGit(
+			["archive", "--format=tar", sha, "scripts"],
+			{ encoding: "buffer", maxBuffer: 32 * 1024 * 1024 },
+			deadline,
+			30_000,
+		);
 		if (archive.status !== 0)
 			throw new Error("could not archive current queue");
-		const unpack = spawnSync("tar", ["-xf", "-", "-C", snapshot], {
-			input: archive.stdout,
-		});
+		const unpack = retryTimeout(
+			"unpacking the queue",
+			deadline,
+			[PUSH_STARTUP_MS],
+			(ms) =>
+				runLocalBounded(["tar", "-xf", "-", "-C", snapshot], ms, {
+					encoding: "utf8",
+					input: archive.stdout,
+				}),
+			true,
+		);
 		if (unpack.status !== 0) throw new Error("could not unpack current queue");
 		const detach = process.argv.includes("--detach");
 		if (detach && !existsSync(join(snapshot, "scripts/dev/push-ticket.ts")))
@@ -110,6 +117,7 @@ export async function runCurrentQueue(): Promise<number> {
 						...process.env,
 						TEDIX_PUSH_QUEUE_SNAPSHOT: sha,
 						TEDIX_PUSH_QUEUE_ARRIVAL: String(arrival),
+						TEDIX_PUSH_QUEUE_STARTUP_DEADLINE: String(deadline),
 					},
 				},
 			);

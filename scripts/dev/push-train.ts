@@ -41,25 +41,41 @@ import type {
 	TrainTicket,
 } from "./push-train-types";
 
-function clean(cwd: string) {
-	const status = git(cwd, ["--no-optional-locks", "status", "--porcelain"]);
+function clean(
+	cwd: string,
+	readGit: (args: string[]) => { ok: boolean; out: string } = (args) =>
+		git(cwd, args),
+) {
+	const status = readGit(["--no-optional-locks", "status", "--porcelain"]);
 	return status.ok && !status.out;
 }
 
-export function snapshotLane(cwd: string, dryRun: boolean): Lane | null {
-	const head = git(cwd, ["rev-parse", "HEAD"]);
-	const base = git(cwd, ["merge-base", "HEAD", "origin/main"]);
-	const branch = checkoutBranch(cwd);
-	if (!head.ok || !base.ok || branch === undefined || !clean(cwd)) return null;
+export function snapshotLane(
+	cwd: string,
+	dryRun: boolean,
+	readGit: (
+		args: string[],
+	) => Pick<ReturnType<typeof git>, "ok" | "out" | "status">,
+): Lane | null {
+	const head = readGit(["rev-parse", "HEAD"]);
+	const base = readGit(["merge-base", "HEAD", "origin/main"]);
+	const branch = readGit(["symbolic-ref", "-q", "HEAD"]);
+	if (
+		!head.ok ||
+		!base.ok ||
+		(!branch.ok && branch.status !== 1) ||
+		!clean(cwd, readGit)
+	)
+		return null;
 	// Keep merge histories on the established single-lane rebase path.
-	const merges = git(cwd, ["rev-list", "--merges", `${base.out}..${head.out}`]);
+	const merges = readGit(["rev-list", "--merges", `${base.out}..${head.out}`]);
 	if (!merges.ok || merges.out) return null;
 	return {
 		version: 1,
 		cwd,
 		head: head.out,
 		base: base.out,
-		branch,
+		branch: branch.ok ? branch.out : null,
 		dryRun,
 		agentSession: process.env.TEDIX_AGENT_SESSION?.trim() || undefined,
 	};
