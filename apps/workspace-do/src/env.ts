@@ -29,6 +29,13 @@ export interface WorkspaceScope {
 	workspaceId: string;
 }
 
+export interface ScheduledChatTask {
+	id: string;
+	dueAt: number;
+	/** A trial must still be paused with these saved instructions at intake. */
+	trialText?: string;
+}
+
 export interface TurnRequest {
 	sideChatParentId?: string;
 	/** Set only at the authenticated OS chat socket, never by a frame. */
@@ -66,7 +73,7 @@ export interface TurnRequest {
 	 */
 	scheduledTask?: {
 		personId: string;
-		schedule?: { id: string; dueAt: number };
+		schedule?: ScheduledChatTask;
 	};
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;

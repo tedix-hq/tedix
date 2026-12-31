@@ -52,6 +52,7 @@ export function WorkspaceChatAutomationRuns({
 										{formatScheduleTimestamp(run.startedAt)}
 									</time>
 									{" · "}
+									{run.trial ? "Trial · " : null}
 									{results[run.status]}
 								</Text>
 								{run.reason ? (
@@ -73,7 +74,7 @@ export function WorkspaceChatAutomationRuns({
 									>
 										Open answer
 									</Link>
-									{run.status === "failed" ? (
+									{run.status === "failed" && !run.trial ? (
 										<Button
 											variant="ghost"
 											size="sm"

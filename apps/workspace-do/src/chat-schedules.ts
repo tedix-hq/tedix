@@ -94,6 +94,9 @@ export const scheduleTurnResults = {
 
 export const scheduleTurnPrefix = (id: string) => `chat-schedule:${id}:`;
 
+export const scheduleTrialPrefix = (id: string) =>
+	`${scheduleTurnPrefix(id)}0:trial:`;
+
 export function scheduleFailureReason(
 	storage: WorkspaceStorage,
 	conversationId: string,
@@ -123,15 +126,12 @@ export function pastScheduleRuns(
 	>,
 	recentRunLimit?: number,
 ): OsChatScheduleRun[] | undefined {
-	if (
-		schedule.kind !== "task" ||
-		(recentRunLimit === undefined && !isRepeating(schedule))
-	)
-		return undefined;
+	if (schedule.kind !== "task") return undefined;
 	const prefix = scheduleTurnPrefix(schedule.id);
-	// The suffix is a numeric due time. An indexed range avoids workerd's
-	// short LIKE/GLOB pattern limit.
-	return storage
+	const trialPrefix = scheduleTrialPrefix(schedule.id);
+	// Both automatic turns and trials start with a digit after the prefix.
+	// An indexed range avoids workerd's short LIKE/GLOB pattern limit.
+	const runs = storage
 		.exec<Pick<TurnRow, "turn_id" | "started_at" | "status" | "error">>(
 			`SELECT turn_id, started_at, status, error FROM turns
 			 WHERE turn_id >= ? AND turn_id < ? AND conversation_id = ? AND actor_kind = 'service'
@@ -144,6 +144,7 @@ export function pastScheduleRuns(
 		.map((row) => ({
 			turnId: row.turn_id,
 			startedAt: row.started_at,
+			...(row.turn_id.startsWith(trialPrefix) ? { trial: true as const } : {}),
 			status: scheduleTurnResults[row.status],
 			...(row.status === "failed"
 				? {
@@ -156,6 +157,8 @@ export function pastScheduleRuns(
 					}
 				: {}),
 		}));
+	if (runs.length || recentRunLimit !== undefined || isRepeating(schedule))
+		return runs;
 }
 
 function isRepeating(
@@ -437,6 +440,7 @@ export function chatSchedules(
 				(row.kind !== "task" ||
 					!isRepeating(row) ||
 					!failedTurnId.startsWith(scheduleTurnPrefix(id)) ||
+					failedTurnId.startsWith(scheduleTrialPrefix(id)) ||
 					!storage.exec(
 						`SELECT turn_id FROM turns WHERE turn_id = ? AND conversation_id = ?
 						 AND actor_kind = 'service' AND status = 'failed'`,

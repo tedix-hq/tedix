@@ -222,6 +222,7 @@ export const ListOsChatSchedulesInputSchema = z.strictObject({
 const OsChatScheduleRunSchema = z.strictObject({
 	turnId: z.string(),
 	startedAt: z.string(),
+	trial: z.literal(true).optional(),
 	status: z.enum([
 		"running",
 		"completed",
@@ -310,6 +311,10 @@ export const OsChatScheduleChangeSchema = z.discriminatedUnion("action", [
 	}),
 	z.strictObject({ action: z.literal("pause") }),
 	z.strictObject({ action: z.literal("resume") }),
+	z.strictObject({
+		action: z.literal("try_once"),
+		requestId: z.uuid().describe("Reuse this ID when retrying the same trial."),
+	}),
 	z.strictObject({
 		action: z.literal("run_now"),
 		failedTurnId: z.string().min(1).max(200).optional(),

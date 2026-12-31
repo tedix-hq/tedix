@@ -968,6 +968,123 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
 });
 
+test.each([undefined, "tedi1"])(
+	"a paused task tries saved edits once in its original chat (tedi: %s)",
+	async (tediId) => {
+		await privateTo(scope, "u1");
+		if (tediId)
+			await fixtureSql(
+				"UPDATE tedis SET status = 'active' WHERE id = ?",
+				tediId,
+			).run();
+		const ws = workspace();
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const { conversationId } = await runCode(
+			ws,
+			scope,
+			"Check every hour.",
+			`export default ({chat}) => chat.scheduleTask({text:"Original task.",delayMinutes:60,repeatMinutes:60})`,
+			{ tediId },
+		);
+		const read = () => ws.listPersonSchedules(scope, "u1", conversationId);
+		const [initial] = await read();
+		const { id } = initial!;
+		const change = {
+			action: "try_once" as const,
+			requestId: crypto.randomUUID(),
+		};
+		expect(await ws.changePersonSchedule(scope, "u1", id, change)).toEqual({
+			updated: false,
+		});
+		await ws.changePersonSchedule(scope, "u1", id, { action: "pause" });
+		await ws.changePersonSchedule(scope, "u1", id, {
+			action: "edit",
+			text: "Check the saved task.",
+			repeatMinutes: 30,
+		});
+		const [saved] = await read();
+		expect(await ws.changePersonSchedule(scope, "u2", id, change)).toEqual({
+			updated: false,
+		});
+		await ws.scriptModel(scope, [{ text: "Saved task checked." }]);
+		expect(await ws.changePersonSchedule(scope, "u1", id, change)).toEqual({
+			updated: true,
+		});
+		const [started] = await read();
+		const [trial] = started!.pastRuns!;
+		await expectFinished(ws, scope, trial!.turnId, "Saved task checked.");
+		await ws.changePersonSchedule(scope, "u1", id, change);
+		const [completed] = await read();
+		expect(completed).toEqual({
+			...saved,
+			pastRuns: [{ ...trial, trial: true, status: "completed" }],
+		});
+		expect(
+			ofType(
+				await conversationEvents(ws, scope, conversationId),
+				"turn.started",
+			),
+		).toMatchObject([
+			{ text: "Check every hour." },
+			{ turnId: trial!.turnId, text: "Check the saved task." },
+		]);
+		// Even after the saved due time, the automatic alarm skips the trialed task.
+		await runInDurableObject(ws, async (_, state) => {
+			state.storage.sql.exec(
+				"UPDATE chat_schedules SET due_at = ? WHERE id = ?",
+				Date.now() - 1000,
+				id,
+			);
+			await state.storage.setAlarm(Date.now() + 1000);
+		});
+		await finishAlarm(ws);
+		expect(await read()).toMatchObject([
+			{ paused: true, pastRuns: completed!.pastRuns },
+		]);
+	},
+);
+
+test("a paused one-time reminder posts once without consuming the schedule", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Remind me in an hour.",
+		`export default ({chat}) => chat.remind({text:"Original reminder.",delayMinutes:60})`,
+	);
+	const [initial] = await ws.listPersonSchedules(scope, "u1", conversationId);
+	const { id } = initial!;
+	await ws.changePersonSchedule(scope, "u1", id, { action: "pause" });
+	await ws.changePersonSchedule(scope, "u1", id, {
+		action: "edit",
+		text: "Saved reminder.",
+	});
+	const change = {
+		action: "try_once" as const,
+		requestId: crypto.randomUUID(),
+	};
+	await ws.changePersonSchedule(scope, "u1", id, change);
+	await ws.changePersonSchedule(scope, "u1", id, change);
+	expect(
+		ofType(
+			await conversationEvents(ws, scope, conversationId),
+			"reminder.posted",
+		),
+	).toMatchObject([{ text: "Saved reminder." }]);
+	expect(
+		await ws.listPersonSchedules(scope, "u1", conversationId),
+	).toMatchObject([
+		{
+			id,
+			paused: true,
+			nextRunAt: initial!.nextRunAt,
+			lastResult: { status: "reminder_posted" },
+		},
+	]);
+});
+
 test("a task pauses once if the chat became private after scheduling", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();
@@ -991,6 +1108,14 @@ test("a task pauses once if the chat became private after scheduling", async () 
 	expect(ofType(events, "turn.started")).toHaveLength(1);
 	await expectRpcFailure(
 		() => ws.changePersonSchedule(scope, "u1", row!.id, { action: "resume" }),
+		"new chat",
+	);
+	await expectRpcFailure(
+		() =>
+			ws.changePersonSchedule(scope, "u1", row!.id, {
+				action: "try_once",
+				requestId: crypto.randomUUID(),
+			}),
 		"new chat",
 	);
 	expect(await ws.cancelPersonSchedule(scope, "u1", row!.id)).toEqual({

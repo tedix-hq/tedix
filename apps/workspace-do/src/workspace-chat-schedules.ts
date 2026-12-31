@@ -14,11 +14,12 @@ import {
 	PRIVATE_TASK_NOTICE,
 	readCalendarRepeat,
 	scheduleFailureReason,
+	scheduleTrialPrefix,
 	scheduleTurnPrefix,
 	scheduleTurnResults,
 	type ChatScheduleRow,
 } from "./chat-schedules";
-import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
+import type { ScheduledChatTask, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
@@ -201,6 +202,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 		);
 		try {
 			switch (change.action) {
+				case "try_once":
+					if (!row.paused) return { updated: false };
+					await tryOnce(scope, row, change.requestId);
+					break;
 				case "edit": {
 					const { action: _, ...fields } = change;
 					await schedules.updateSchedule({ id, ...fields });
@@ -242,18 +247,100 @@ export function createWorkspaceChatSchedules(host: Host) {
 
 	function assertChatTaskPending(
 		conversationId: string,
-		task: { id: string; dueAt: number },
+		task: ScheduledChatTask,
 	) {
 		host.conversationRow(conversationId);
-		if (
-			!host.store.exec<{ id: string }>(
-				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ? AND paused = 0",
-				task.id,
-				conversationId,
-				task.dueAt,
-			).length
-		)
-			throw new Error("This chat task is no longer scheduled");
+		const trial = task.trialText !== undefined;
+		const [row] = host.store.exec<Pick<ChatScheduleRow, "text">>(
+			"SELECT text FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ? AND paused = ?",
+			task.id,
+			conversationId,
+			task.dueAt,
+			trial ? 1 : 0,
+		);
+		if (!row || (trial && row.text !== task.trialText))
+			throw new Error(
+				trial
+					? "This automation changed. Refresh it and try again."
+					: "This chat task is no longer scheduled",
+			);
+	}
+
+	function sendScheduledTask(
+		scope: WorkspaceScope,
+		row: ChatScheduleRow,
+		turnId: string,
+		trial = false,
+	) {
+		return host.sendTurn(
+			scope,
+			{
+				conversationId: row.conversation_id,
+				actorId: "workspace_object",
+				actorKind: "service",
+				turnId,
+				text: row.text,
+				...(row.tedi_id ? { tediId: row.tedi_id } : {}),
+				scheduledTask: {
+					personId: row.actor_id,
+					schedule: {
+						id: row.id,
+						dueAt: row.due_at,
+						...(trial ? { trialText: row.text } : {}),
+					},
+				},
+			},
+			`${trial ? "Trial run" : "Scheduled task"}: ${row.text}`,
+		);
+	}
+
+	async function tryOnce(
+		scope: WorkspaceScope,
+		row: ChatScheduleRow,
+		requestId: string,
+	) {
+		const session = {
+			scope,
+			actorId: row.actor_id,
+			actorKind: "user" as const,
+			scopes: null,
+		};
+		const access = await workspaceSessionAccess(host.env, session, true);
+		if (access === "unknown")
+			throw new Error("Workspace access could not be checked. Try again.");
+		if (access === "denied")
+			throw new CallNotApplied("You cannot write in this chat.");
+		const turnId = `${scheduleTrialPrefix(row.id)}${requestId}`;
+		if (row.kind === "task") {
+			if (privateMemoryReader(host.store, row.conversation_id))
+				throw new CallNotApplied(PRIVATE_TASK_NOTICE);
+			await assertWorkspaceGuestTedi(
+				host.env,
+				session,
+				row.tedi_id ?? undefined,
+			);
+			await sendScheduledTask(scope, row, turnId, true);
+			return;
+		}
+		const { conversation_id: conversationId } = row;
+		host.ctx.storage.transactionSync(() => {
+			assertChatTaskPending(conversationId, {
+				id: row.id,
+				dueAt: row.due_at,
+				trialText: row.text,
+			});
+			if (host.events.ofTurn(turnId, "reminder.posted").length) return;
+			host.events.append(conversationId, {
+				type: "reminder.posted",
+				turnId,
+				text: row.text,
+			});
+			host.store.run(
+				"UPDATE chat_schedules SET last_fired_at = ? WHERE id = ?",
+				new Date().toISOString(),
+				row.id,
+			);
+		});
 	}
 
 	/** Pausing says it once in the chat, instead of failing at every run. */
@@ -372,22 +459,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 			if (access === "allowed" && schedule.kind === "task") {
 				if (host.runningTurnIn(schedule.conversation_id)) continue;
 				try {
-					await host.sendTurn(
-						scope,
-						{
-							conversationId: schedule.conversation_id,
-							actorId: "workspace_object",
-							actorKind: "service",
-							turnId,
-							text: schedule.text,
-							...(schedule.tedi_id ? { tediId: schedule.tedi_id } : {}),
-							scheduledTask: {
-								personId: schedule.actor_id,
-								schedule: { id: schedule.id, dueAt: schedule.due_at },
-							},
-						},
-						`Scheduled task: ${schedule.text}`,
-					);
+					await sendScheduledTask(scope, schedule, turnId);
 				} catch (error) {
 					if (error instanceof OwnModelGoneError) {
 						pauseTask(

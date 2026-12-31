@@ -72,7 +72,16 @@ export function WorkspaceChatAutomations({
 								change,
 							})
 						).updated;
-			if (!done) throw new Error("This automation is no longer active.");
+			if (!done)
+				throw new Error(
+					change.action === "try_once"
+						? "This automation is no longer paused or has been removed."
+						: "This automation is no longer active.",
+				);
+		},
+		onSuccess: (_, { change }) => {
+			if (change.action === "try_once")
+				toast.success("Trial sent to this chat. The schedule is still paused.");
 		},
 		onError: (error) =>
 			toast.error(errorMessage(error, "Could not change this automation.")),
@@ -159,7 +168,8 @@ function Automation({
 				/>
 			</li>
 		);
-	const failed = item.lastResult?.status === "failed";
+	const failed =
+		(item.pastRuns?.[0]?.status ?? item.lastResult?.status) === "failed";
 	const timeZone = chatRepeatTimeZone(item);
 	return (
 		<li className="grid min-w-0 gap-0.5">
@@ -200,15 +210,17 @@ function Automation({
 						.filter(Boolean)
 						.join(" · ")}
 				</Text>
-				<Button
-					aria-label={`Run now: ${item.text}`}
-					title={item.paused ? "Turn it on to run it" : "Run now"}
-					disabled={busy || item.paused}
-					icon={<Play aria-hidden />}
-					onClick={() => void onChange({ action: "run_now" })}
-					size="icon-sm"
-					variant="ghost"
-				/>
+				{!item.paused && (
+					<Button
+						aria-label={`Run now: ${item.text}`}
+						title="Run now"
+						disabled={busy}
+						icon={<Play aria-hidden />}
+						onClick={() => void onChange({ action: "run_now" })}
+						size="icon-sm"
+						variant="ghost"
+					/>
+				)}
 				<Button
 					aria-label={`Edit: ${item.text}`}
 					title="Edit"
@@ -229,10 +241,34 @@ function Automation({
 				/>
 			</div>
 			{item.paused && (
-				<Text role="caption" tone="secondary">
-					No automatic runs while paused. A run already in progress can still
-					finish.
-				</Text>
+				<div className="grid gap-1">
+					<Text role="caption" tone="secondary">
+						No automatic runs while paused. A run already in progress can still
+						finish.
+					</Text>
+					<Button
+						className="justify-self-start"
+						aria-label={`Try once: ${item.text}`}
+						disabled={busy}
+						icon={<Play aria-hidden />}
+						onClick={() =>
+							void onChange({
+								action: "try_once",
+								requestId: crypto.randomUUID(),
+							})
+						}
+						size="sm"
+						variant="secondary"
+					>
+						Try once
+					</Button>
+					<Text role="caption" tone="secondary">
+						{item.kind === "reminder"
+							? "Posts the saved reminder in this chat."
+							: "Runs the saved task and posts the answer in this chat."}{" "}
+						The schedule stays paused and its timing stays the same.
+					</Text>
+				</div>
 			)}
 			<WorkspaceChatAutomationRuns
 				item={item}

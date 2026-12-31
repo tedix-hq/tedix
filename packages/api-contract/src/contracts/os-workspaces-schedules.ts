@@ -139,7 +139,7 @@ export const schedulesContract = oc.router({
 			path: "/schedules/workspaces/{workspaceId}/{id}",
 			summary: "Edit, pause, resume or run your scheduled workspace task",
 			description:
-				"Requires the signed-in person who owns the reminder or task. A new interval counts from now. Runs missed while paused are skipped.",
+				"Requires the signed-in person who owns the reminder or task. Use try_once with a requestId to run a paused automation with its saved instructions. It posts in the original chat and leaves the schedule paused at its saved time. A new interval counts from now. Runs missed while paused are skipped.",
 			mcp: {
 				tool: "update_workspace_chat_schedule",
 				scope: "mcp:apps.write",
