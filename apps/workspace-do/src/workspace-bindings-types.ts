@@ -207,6 +207,12 @@ export interface WorkspaceBindingHost {
 		turn: { conversationId: string; turnId: string },
 		input: { appId?: unknown; proposalId?: unknown } | undefined,
 	): Promise<StagedAppDraft | undefined>;
+	describeAppDraft(
+		scope: WorkspaceScope,
+		turn: { conversationId: string },
+		draft: StagedAppDraft,
+		summary: string,
+	): Promise<void>;
 }
 
 export interface WorkspaceBindingContext {

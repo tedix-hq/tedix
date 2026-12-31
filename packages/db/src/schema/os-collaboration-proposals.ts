@@ -41,6 +41,8 @@ export const osCollaborationProposals = sqliteTable(
 		sourceAttestationVersion: integer("source_attestation_version"),
 		/** Latest full JSON preview. Never read as canonical artifact content. */
 		content: text("content").notNull(),
+		/** What the change does, in its author's words. New content clears it. */
+		summary: text("summary"),
 		sequence: integer("sequence").notNull().default(0),
 		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),
 		createdById: text("created_by_id").notNull(),

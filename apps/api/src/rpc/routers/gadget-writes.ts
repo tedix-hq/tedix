@@ -88,6 +88,11 @@ export const gadgetsRevise = authorOs.gadgets.revise.handler(
 			gadgetId: gadget.id,
 			manifest: JSON.stringify(input.manifest),
 			sourceArtifactRef: input.sourceArtifactRef ?? null,
+			note:
+				input.note ??
+				(gadget.currentRevisionId
+					? "Code or settings saved directly."
+					: "First version."),
 			createdByKind: creator.kind,
 			createdById: creator.id,
 			expectedRevision: input.expectedRevision,

@@ -37,6 +37,8 @@ export interface CreateOsGadgetRevisionParams {
 	/** JSON string: declared capabilities, entry, notes. */
 	manifest: string;
 	sourceArtifactRef?: string | null;
+	/** One plain sentence for the app's Version history. */
+	note?: string;
 	sourceBlueprintRevisionId?: string;
 	createdByKind: OsGadgetRevisionRow["createdByKind"];
 	createdById: string;
@@ -101,6 +103,7 @@ export async function createOsGadgetRevision(
 					sourceArtifactRef: sql<
 						string | null
 					>`${params.sourceArtifactRef ?? null}`.as("source_artifact_ref"),
+					note: sql<string | null>`${params.note ?? null}`.as("note"),
 					createdByKind: sql<
 						OsGadgetRevisionRow["createdByKind"]
 					>`${params.createdByKind}`.as("created_by_kind"),

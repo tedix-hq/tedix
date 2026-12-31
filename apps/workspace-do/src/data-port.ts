@@ -122,6 +122,8 @@ export interface AppVersion {
 	current: boolean;
 	savedAt: string;
 	savedBy: "person" | "agent" | "automation";
+	/** What this version changed, as Version history shows it. */
+	note: string | null;
 }
 
 export interface EditAppFilesInput {

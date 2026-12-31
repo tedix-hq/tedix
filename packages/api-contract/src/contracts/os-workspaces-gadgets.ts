@@ -276,6 +276,15 @@ export const gadgetsContract = oc.router({
 					.describe(
 						"Reference to the built artifact this revision was recorded from; omit for manifest-only revisions",
 					),
+				note: z
+					.string()
+					.trim()
+					.min(1)
+					.max(2000)
+					.optional()
+					.describe(
+						"One plain sentence saying what this version changes for people, shown in the app's Version history",
+					),
 				expectedRevision: z
 					.number()
 					.int()

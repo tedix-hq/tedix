@@ -111,7 +111,7 @@ export const revisions = read.revisions.handler(async ({ context, input }) => {
 		listOsAppRevisionNotes(queryDb(context), {
 			organizationId: scope.organizationId,
 			gadgetId: scope.gadgetId,
-			revisionIds: rows.map((row) => row.id),
+			revisions: rows,
 		}),
 		listTedixPeople(
 			queryDb(context),
@@ -162,6 +162,7 @@ export const restoreRevision = author.restoreRevision.handler(
 				gadgetId: scope.gadgetId,
 				manifest: old.manifest,
 				files: old.files,
+				note: `Restored from version ${old.revision}.`,
 				expectedRevision: current.revision,
 			},
 			{ context },

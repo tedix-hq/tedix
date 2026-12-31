@@ -805,7 +805,9 @@ namespace:
 
 1. Read the current app and its files, then call `propose_os_app_edit` with
    `workspaceId`, `gadgetId`, `expectedRevisionId` and exact `edits`
-   (`path`, `before`, `after`). Each replacement must match once. An agent
+   (`path`, `before`, `after`). Each replacement must match once. Add a
+   `summary`: one plain sentence saying what people will see differently. It
+   becomes the version's note in **Version history**. An agent
    needs an attested session or automation run and app write access; browser
    builders also supply their workspace Home `conversationId`.
 2. Open the returned `previewUrl` to review the proposal in **Drafts**, or
@@ -817,7 +819,7 @@ namespace:
 4. Use `list_os_app_revisions` to choose an earlier version, then
    `restore_os_app_revision` with its `revisionId` and the current
    `expectedRevisionId`. Restore validates the old files and appends a new
-   revision, preserving history.
+   revision, preserving history. Its note says which version it came from.
 
 The manifest keeps what the app may touch, never the code:
 

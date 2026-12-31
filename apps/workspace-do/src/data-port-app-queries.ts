@@ -3,6 +3,7 @@ import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprin
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
+import { listOsAppRevisionNotes } from "@tedix/db/queries/os-workspaces/collaboration";
 import {
 	countOsAppDraftsFromElsewhere,
 	getOsAppEditDraft,
@@ -96,9 +97,15 @@ export async function listAppVersions(
 		{ organizationId: host.deps.organizationId, gadgetId: app.id },
 		{ limit: 50 },
 	);
+	const notes = await listOsAppRevisionNotes(host.deps.core, {
+		organizationId: host.deps.organizationId,
+		gadgetId: app.id,
+		revisions: rows,
+	});
 	return rows.map((row) => ({
 		revision: row.revision,
 		revisionId: row.id,
+		note: notes.get(row.id) ?? null,
 		current: row.id === app.currentRevisionId,
 		savedAt: row.createdAt,
 		savedBy:

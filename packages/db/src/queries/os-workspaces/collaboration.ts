@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { anyIds } from "../../core-store/pg-sql";
 import { osCollaborationProposals } from "../../schema-pg/tables/workspaces";
@@ -6,6 +6,7 @@ import type {
 	NewOsCollaborationProposalRow,
 	OsCollaborationProposalRow,
 } from "../../schema/os-collaboration-proposals";
+import type { OsGadgetRevisionRow } from "../../schema/os-gadgets";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 
 export interface OsCollaborationProposalScope {
@@ -68,16 +69,27 @@ export async function getOsCollaborationProposal(
 	return row;
 }
 
-/** What the person or agent said each published change to an app does. */
+/**
+ * One sentence per app version: what the person or agent said a published
+ * change does, or the note its writer saved with any other version.
+ */
 export async function listOsAppRevisionNotes(
 	db: DbQueryClient,
 	params: {
 		organizationId: string;
 		gadgetId: string;
-		revisionIds: readonly string[];
+		revisions: readonly Pick<OsGadgetRevisionRow, "id" | "note">[];
 	},
 ): Promise<Map<string, string>> {
-	if (!params.revisionIds.length) return new Map();
+	const notes = new Map(
+		params.revisions.flatMap(({ id, note }) =>
+			note ? [[id, note] as const] : [],
+		),
+	);
+	const unnoted = params.revisions.flatMap(({ id, note }) =>
+		note ? [] : [id],
+	);
+	if (!unnoted.length) return notes;
 	const rows = await db
 		.select({
 			revisionId: osCollaborationProposals.resultRevisionId,
@@ -89,14 +101,12 @@ export async function listOsAppRevisionNotes(
 				eq(osCollaborationProposals.organizationId, params.organizationId),
 				eq(osCollaborationProposals.documentType, "gadget"),
 				eq(osCollaborationProposals.documentId, params.gadgetId),
-				anyIds(osCollaborationProposals.resultRevisionId, params.revisionIds),
+				anyIds(osCollaborationProposals.resultRevisionId, unnoted),
 			),
 		);
-	return new Map(
-		rows.flatMap(({ revisionId, note }) =>
-			revisionId && note ? [[revisionId, note] as const] : [],
-		),
-	);
+	for (const { revisionId, note } of rows)
+		if (revisionId && note) notes.set(revisionId, note);
+	return notes;
 }
 
 export async function listOsCollaborationProposals(
@@ -208,6 +218,8 @@ async function updateOsCollaborationProposalPreviewUnannounced(
 			"createdByKind" | "createdById"
 		>;
 		content: string;
+		/** What the new content changes; the sentence for the old one is dropped. */
+		summary?: string;
 		sourceKind: OsCollaborationProposalRow["sourceKind"];
 		sourceId: string;
 	},
@@ -216,6 +228,7 @@ async function updateOsCollaborationProposalPreviewUnannounced(
 		.update(osCollaborationProposals)
 		.set({
 			content: appDraftPreviewContent(params.content),
+			summary: params.summary ?? null,
 			createdByKind: params.appAuthor?.createdByKind,
 			createdById: params.appAuthor?.createdById,
 			sequence: sql`${osCollaborationProposals.sequence} + 1`,
@@ -245,6 +258,8 @@ export async function updateOsCollaborationProposalPreview(
 			"createdByKind" | "createdById"
 		>;
 		content: string;
+		/** What the new content changes; the sentence for the old one is dropped. */
+		summary?: string;
 		sourceKind: OsCollaborationProposalRow["sourceKind"];
 		sourceId: string;
 	},
@@ -261,6 +276,39 @@ export async function updateOsCollaborationProposalPreview(
 		);
 	}
 	return result;
+}
+
+/**
+ * Keeps what a chat's draft changes, in the agent's words, so every place that
+ * can publish the draft gives its version the same note. The first sentence for
+ * a set of files stands: a restore already names the version it came from.
+ */
+export async function describeOsAppDraft(
+	db: DbQueryClient,
+	params: OsCollaborationProposalScope & {
+		expectedSequence: number;
+		conversationId: string;
+		summary: string;
+	},
+): Promise<void> {
+	const p = osCollaborationProposals;
+	const [row] = await db
+		.update(p)
+		.set({ summary: params.summary })
+		.where(
+			and(
+				eq(p.organizationId, params.organizationId),
+				eq(p.id, params.proposalId),
+				eq(p.documentType, "gadget"),
+				inArray(p.status, ["open", "accepted"]),
+				eq(p.sequence, params.expectedSequence),
+				eq(p.sourceKind, "chat"),
+				eq(p.sourceId, params.conversationId),
+				isNull(p.summary),
+			),
+		)
+		.returning({ workspaceId: p.workspaceId });
+	if (row) await announceOsWorkspaceChange(db, row.workspaceId, "drafts");
 }
 
 async function rebaseOsAppDraftUnannounced(

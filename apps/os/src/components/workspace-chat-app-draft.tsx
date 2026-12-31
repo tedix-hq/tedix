@@ -15,7 +15,11 @@ import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { OpenCreatedApp } from "@/components/workspace-chat-step-detail";
 import { osApi } from "@/lib/api";
-import { appDraftContent, appDraftFileChanges } from "@/lib/app-runtime-drafts";
+import {
+	appDraftContent,
+	appDraftFileChanges,
+	appDraftNote,
+} from "@/lib/app-runtime-drafts";
 import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
@@ -53,6 +57,7 @@ export function WorkspaceChatAppDraft({
 	useEffect(() => {
 		void proposalQuery.refetch();
 	}, [draft.sequence, proposalQuery.refetch]);
+	const summary = proposal?.summary ?? draft.summary;
 	const published = proposal?.status === "merged";
 	const discarded = proposal?.status === "rejected";
 	const pending = !!proposal && !published && !discarded;
@@ -87,7 +92,7 @@ export function WorkspaceChatAppDraft({
 					gadgetId: draft.appId,
 					proposalId: draft.proposalId,
 					expectedSequence: draft.sequence,
-					rationale: draft.summary ?? "Published from the chat.",
+					rationale: summary ?? appDraftNote(proposal),
 				});
 			return osApi.osWorkspaces.collaboration.reject({
 				proposalId: draft.proposalId,
@@ -132,7 +137,7 @@ export function WorkspaceChatAppDraft({
 							: "Waiting for you"}
 				</Badge>
 			}
-			meta={draft.summary}
+			meta={summary}
 			actions={
 				<>
 					{pending && (

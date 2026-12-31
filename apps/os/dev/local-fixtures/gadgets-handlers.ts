@@ -32,7 +32,7 @@ import {
 	installLocalOutputEditor,
 	latestRevision,
 } from "./lookups";
-import { localFilesHash, state } from "./state";
+import { localAppVersionNotes, localFilesHash, state } from "./state";
 
 export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 	"osWorkspaces/gadgets/installDocument": (input: {
@@ -272,6 +272,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		manifest: OsGadgetRevision["manifest"];
 		files?: AppRuntimeFiles;
 		sourceArtifactRef?: string;
+		note?: string;
 		expectedRevision?: number;
 	}) => {
 		const gadget = findGadget(input.workspaceId, input.gadgetId);
@@ -312,6 +313,11 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		};
 		state.gadgetRevisions.push(revision);
 		if (input.files) state.gadgetCode[revision.id] = input.files;
+		localAppVersionNotes.set(
+			revision.id,
+			input.note ??
+				(current ? "Code or settings saved directly." : "First version."),
+		);
 		gadget.currentRevisionId = revision.id;
 		gadget.updatedAt = revision.createdAt;
 		return { gadget, revision };
@@ -592,6 +598,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		conversationId: string;
 		expectedRevisionId: string;
 		edits: Array<{ path: string; before: string; after: string }>;
+		summary?: string;
 	}) => {
 		const gadget = findGadget(input.workspaceId, input.gadgetId);
 		const revision = state.gadgetRevisions.find(
@@ -626,6 +633,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			sourceKind: "chat",
 			sourceId: input.conversationId,
 			content: { manifest: revision.manifest, files },
+			summary: input.summary ?? null,
 			sequence: 0,
 			createdByKind: "user",
 			createdById: "dev-operator",
@@ -660,7 +668,16 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			revisions: state.gadgetRevisions
 				.filter((row) => row.gadgetId === gadget.id)
 				.sort((a, b) => b.revision - a.revision)
-				.slice(0, input.limit ?? 20),
+				.slice(0, input.limit ?? 20)
+				.map((row) => ({
+					...row,
+					note:
+						localAppVersionNotes.get(row.id) ??
+						state.collaborationProposals.find(
+							(proposal) => proposal.resultRevisionId === row.id,
+						)?.mergeRationale ??
+						null,
+				})),
 		};
 	},
 	// Like the API: the earlier version comes back as a new revision, so the
@@ -694,6 +711,10 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		};
 		state.gadgetRevisions.push(revision);
 		state.gadgetCode[revision.id] = files;
+		localAppVersionNotes.set(
+			revision.id,
+			`Restored from version ${earlier.revision}.`,
+		);
 		gadget.currentRevisionId = revision.id;
 		gadget.updatedAt = revision.createdAt;
 		return { revision };

@@ -1594,9 +1594,15 @@ test.each([
 			expect(JSON.stringify(events)).toContain(
 				"Waiting for review on its card",
 			);
-			expect(ofType(events, "app_draft.staged").at(-1)?.draft.summary).toBe(
-				"Updated the screen",
-			);
+			const staged = ofType(events, "app_draft.staged").at(-1)?.draft;
+			expect(staged?.summary).toBe("Updated the screen");
+			// The Code tab reads the same sentence from the draft itself.
+			expect(
+				await fixtureSql(
+					"SELECT summary FROM os_collaboration_proposals WHERE id = ?",
+					staged!.proposalId,
+				).first(),
+			).toEqual({ summary: "Updated the screen" });
 		}
 	},
 );

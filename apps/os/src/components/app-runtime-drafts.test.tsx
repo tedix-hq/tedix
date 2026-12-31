@@ -192,6 +192,21 @@ describe("app draft publishing", () => {
 		return draft;
 	}
 
+	it("publishes with the sentence its author wrote, which the card shows", async () => {
+		const summary = "Requests now show who approved them.";
+		const { click, view } = mount({
+			drafts: [{ proposal: { ...proposal, summary }, content }],
+		});
+		collaboration.accept.mockResolvedValue({
+			proposal: { ...proposal, summary, status: "accepted" },
+		});
+		expect(view.textContent).toContain(summary);
+		await click("Accept and publish");
+		expect(collaboration.merge).toHaveBeenCalledWith(
+			expect.objectContaining({ rationale: summary }),
+		);
+	});
+
 	it("offers a refresh for a sequence conflict without retrying the merge", async () => {
 		const { button, view } = await failPublish("CONFLICT");
 

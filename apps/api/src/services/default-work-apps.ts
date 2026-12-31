@@ -98,6 +98,7 @@ export async function installDefaultWorkApps(
 				gadgetId: gadget.id,
 				id: crypto.randomUUID(),
 				manifest: JSON.stringify(view?.manifest ?? manifest),
+				note: "Updated to the current built-in version.",
 				expectedRevision: revision.revision,
 				createdByKind: creator.kind,
 				createdById: creator.id,
@@ -185,6 +186,7 @@ export async function installDefaultWorkApps(
 						gadgetId,
 						revision: 1,
 						manifest: JSON.stringify(view.manifest),
+						note: "First version.",
 					},
 					code: {
 						...base,
@@ -295,6 +297,7 @@ export async function installDefaultWorkApps(
 				gadgetId: gadget.id,
 				revision: 1,
 				manifest: JSON.stringify(definition.gadgets[index]!.manifest),
+				note: "First version.",
 			})),
 		});
 	} catch (error) {

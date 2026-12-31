@@ -145,6 +145,7 @@ export async function applyProposal(
 			gadgetId,
 			manifest: JSON.stringify(manifest),
 			sourceArtifactRef: `factory-weights:${proposal.id}`,
+			note: "Updated how cards are scored, from an approved proposal.",
 			createdByKind: "service",
 			createdById: JOB_ACTOR,
 			expectedRevision: first.revision,

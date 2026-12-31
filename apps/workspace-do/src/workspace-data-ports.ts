@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { describeOsAppDraft } from "@tedix/db/queries/os-workspaces/collaboration";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import type { AccountService } from "./accounts";
@@ -19,10 +20,12 @@ import type { CreatedApp } from "./data-port";
 import { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
+import { workspaceLog } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import { validateWorkspaceAppSource } from "./sandbox";
 import type { StagedChanges } from "./staged-change-store";
 import { type StagedCapture, stagedDataPort } from "./staged-changes";
+import { turnFailureReason } from "./turn-failure";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
@@ -320,6 +323,30 @@ export function createWorkspaceDataPorts(host: Host) {
 	}
 
 	/**
+	 * Keeps the agent's sentence with the draft itself. The draft waits either
+	 * way, so a failed save costs only the sentence.
+	 */
+	async function describeAppDraft(
+		scope: WorkspaceScope,
+		turn: { conversationId: string },
+		draft: StagedAppDraft,
+		summary: string,
+	): Promise<void> {
+		await describeOsAppDraft(coreQueryDb(host.env), {
+			organizationId: scope.organizationId,
+			proposalId: draft.proposalId,
+			expectedSequence: draft.sequence,
+			conversationId: turn.conversationId,
+			summary,
+		}).catch((error: unknown) =>
+			workspaceLog.warn("App draft sentence not saved", {
+				event: "workspace.app_draft_sentence_failed",
+				reason: turnFailureReason(error),
+			}),
+		);
+	}
+
+	/**
 	 * Before a turn ends: the card for each app draft it staged in Auto and did
 	 * not publish, so the person can accept or discard it from the chat.
 	 */
@@ -346,6 +373,7 @@ export function createWorkspaceDataPorts(host: Host) {
 		turnConnections,
 		forgetTurnConnections,
 		knownAppDraft,
+		describeAppDraft,
 		showOpenAppDrafts,
 	};
 }

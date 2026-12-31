@@ -97,6 +97,8 @@ export async function proposeOsAppFileEdits(
 		replaceFiles?: Record<string, string>;
 		/** The operations the edited app declares; omitted keeps the draft's list. */
 		operations?: (declared: AppOperations) => AppOperations;
+		/** What the change does, in one sentence. */
+		summary?: string;
 		createdByKind: OsCollaborationProposalRow["createdByKind"];
 		createdById: string;
 	},
@@ -168,6 +170,7 @@ export async function proposeOsAppFileEdits(
 			sourceKind: input.sourceKind,
 			sourceId: input.sourceId,
 			content: JSON.stringify(updated),
+			summary: input.summary,
 		});
 		if (!row)
 			throw new OsAppDraftConflictError(
@@ -218,6 +221,7 @@ export async function proposeOsAppFileEdits(
 			sourceId: input.sourceId,
 			sourceAttestationVersion: 1,
 			content: JSON.stringify(updated),
+			summary: input.summary,
 			sequence: 0,
 			createdByKind: input.createdByKind,
 			createdById: input.createdById,

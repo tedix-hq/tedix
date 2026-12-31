@@ -85,6 +85,10 @@ export async function editAppFiles(
 			operations: operations
 				? (declared) => withChangeOperations(declared, operations)
 				: earlier && (() => earlier.manifest.operations ?? []),
+			summary:
+				earlier && parsed.edits.length === 0
+					? `Restored from version ${earlier.revision}.`
+					: undefined,
 			createdByKind: host.deps.actorKind,
 			createdById: parsed.actorId,
 		},

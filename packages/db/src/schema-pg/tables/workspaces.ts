@@ -74,6 +74,7 @@ export const osCollaborationProposals = pgTable(
 			mode: "number",
 		}),
 		content: text("content").notNull(),
+		summary: text("summary"),
 		sequence: bigint("sequence", { mode: "number" }).notNull().default(0),
 		createdByKind: text("created_by_kind")
 			.$type<

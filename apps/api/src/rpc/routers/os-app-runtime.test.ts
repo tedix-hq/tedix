@@ -209,6 +209,7 @@ function apiKeyContext(
 const draftEdit = {
 	...scope,
 	expectedRevisionId: revisionId,
+	summary: "The count now starts at two.",
 	edits: [
 		{
 			path: "server.js",
@@ -1391,11 +1392,16 @@ describe("app chat drafts", () => {
 				...f.input,
 				proposalId: proposal.id,
 				expectedSequence,
+				summary: undefined,
 				edits: [{ path: "server.js", before, after }],
 			});
 		expect(
 			(await edit(proposal.sequence, "return 2", "return 3")).proposal,
 		).toMatchObject({ id: proposal.id, sequence: 1 });
+		// New files drop the sentence that described the old ones.
+		expect(
+			(await f.collaboration.get({ proposalId: proposal.id })).proposal,
+		).toMatchObject({ summary: null });
 		await expectErrorCode(edit(0, "return 3", "return 9"), "CONFLICT");
 		const list = (sourceId: string) =>
 			f.collaboration.list({
@@ -2022,8 +2028,8 @@ describe("MCP app editing", () => {
 		expect(
 			(await agent.revisions(scope)).revisions.map((r) => [r.id, r.note]),
 		).toEqual([
-			[restored.revision.id, null],
-			[published.revision.id, decision.rationale],
+			[restored.revision.id, "Restored from version 1."],
+			[published.revision.id, draftEdit.summary],
 			[revisionId, null],
 		]);
 	});

@@ -339,6 +339,15 @@ export const osAppRuntimeContract = oc
 						.min(1)
 						.max(24)
 						.describe("Exact text replacements, applied in order"),
+					summary: z
+						.string()
+						.trim()
+						.min(1)
+						.max(2000)
+						.optional()
+						.describe(
+							"One plain sentence saying what people will see differently in the app; it becomes the version's note when the change is published",
+						),
 				}).strict(),
 			)
 			.output(

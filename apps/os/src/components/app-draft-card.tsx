@@ -22,7 +22,11 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
-import type { AppDraft, AppDraftFileChange } from "@/lib/app-runtime-drafts";
+import {
+	type AppDraft,
+	type AppDraftFileChange,
+	appDraftNote,
+} from "@/lib/app-runtime-drafts";
 import {
 	offerWorkspaceChatDraft,
 	useWorkspaceChatDraftHost,
@@ -143,7 +147,7 @@ export function AppDraftCard({
 		retry: false,
 		mutationFn: async (_reviewedSequence: number) => {
 			if (mergeBlockedReason) throw new Error(mergeBlockedReason);
-			const rationale = reason.trim() || "Published from the app's review.";
+			const rationale = reason.trim() || appDraftNote(proposal);
 			let sequence = proposal.sequence;
 			// Approving again rebases an approved draft whose app moved on.
 			if (proposal.status === "open" || baseMoved) {
@@ -238,6 +242,11 @@ export function AppDraftCard({
 				baseMoved={baseMoved}
 				needsCombine={needsCombine}
 			/>
+			{proposal.summary && (
+				<Text as="p" role="body" className="m-0">
+					{proposal.summary}
+				</Text>
+			)}
 			{editing && (
 				<AppSharedDraftEditor
 					workspaceId={workspaceId}

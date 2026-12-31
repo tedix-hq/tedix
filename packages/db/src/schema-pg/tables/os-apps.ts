@@ -436,6 +436,7 @@ export const osGadgetRevisions = pgTable(
 		revision: bigint("revision", { mode: "number" }).notNull(),
 		manifest: text("manifest").notNull(),
 		sourceArtifactRef: text("source_artifact_ref"),
+		note: text("note"),
 		createdByKind: text("created_by_kind")
 			.$type<
 				NonNullable<(typeof d1OsGadgetRevisions.$inferSelect)["createdByKind"]>

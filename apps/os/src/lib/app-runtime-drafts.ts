@@ -48,6 +48,22 @@ export function appDraftsFrom(
 	return drafts;
 }
 
+/**
+ * The Version history sentence for a published change: what its author said it
+ * does, or where it came from. The chat card and the Code tab both use it.
+ */
+export function appDraftNote(proposal: OsCollaborationProposal): string {
+	if (proposal.summary) return proposal.summary;
+	const content = appDraftContent(proposal);
+	if (content?.sourceBlueprintRevisionId) return "Updated from its template.";
+	return {
+		user: "Edited by hand in Code.",
+		chat: "Changed in a chat.",
+		run: "Changed by a skill run.",
+		agent_session: "Changed by a coding agent.",
+	}[content?.takenOver?.fromSourceKind ?? proposal.sourceKind];
+}
+
 export type AppDraftFileChange = {
 	path: string;
 	kind: "added" | "changed" | "removed";

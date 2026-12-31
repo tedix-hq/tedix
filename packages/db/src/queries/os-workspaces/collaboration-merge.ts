@@ -139,6 +139,8 @@ export async function mergeOsCollaborationProposalUnannounced(
 						sourceArtifactRef: sql<string | null>`null`.as(
 							"source_artifact_ref",
 						),
+						// The settled proposal below keeps this version's note.
+						note: sql<string | null>`null`.as("note"),
 						// A tedi writes the draft. The publication decision below records
 						// who authorized it, independently of the revision's authorship.
 						createdByKind: sql<

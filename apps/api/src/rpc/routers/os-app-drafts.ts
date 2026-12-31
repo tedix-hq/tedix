@@ -256,6 +256,7 @@ export const proposeEdit = author.proposeEdit.handler(
 					baseRevision: code.revision,
 					content: { manifest: code.manifest, files: code.files },
 					edits: input.edits,
+					summary: input.summary,
 					createdByKind: scope.principal.kind,
 					createdById: scope.principal.id,
 				},
@@ -331,7 +332,13 @@ export const acceptEdit = author.acceptEdit.handler(
 					).proposal;
 		const result = await callProcedure(
 			osCollaborationProcedures.merge,
-			{ ...decision, expectedSequence: accepted.sequence },
+			{
+				...decision,
+				expectedSequence: accepted.sequence,
+				// The version's note is the sentence kept with the draft, so it
+				// reads the same wherever the draft is published.
+				rationale: proposal.summary ?? input.rationale,
+			},
 			{ context },
 		);
 		return { revision: OsGadgetRevisionSchema.parse(result.revision) };

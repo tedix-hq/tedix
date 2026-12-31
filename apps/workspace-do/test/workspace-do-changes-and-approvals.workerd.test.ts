@@ -169,6 +169,7 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
         }`);
 	expect(JSON.parse(restoring.content).files).toEqual(files);
 	expect(JSON.parse(restoring.content).manifest.operations).toBeUndefined();
+	expect(restoring.summary).toBe("Restored from version 1.");
 	const restore = {
 		...decision,
 		proposalId: restoring.id,

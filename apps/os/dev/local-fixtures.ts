@@ -43,6 +43,7 @@ import {
 	setLocalCustomDomain,
 } from "./local-fixtures/sharing";
 import {
+	localAppVersionNotes,
 	installWorkViewFixtures,
 	localConnectionConsumerGrants,
 	localConnectionResourceLimits,
@@ -139,6 +140,7 @@ export function resetLocalFixtures(): void {
 	setLocalApiKeys([...API_KEYS]);
 	localSuspendedAgentSeats.clear();
 	localTediMemories.clear();
+	localAppVersionNotes.clear();
 	if (demoPackBuiltAt !== null) demoPackBuiltAt = installDemoPack();
 	else installWorkViewFixtures();
 }

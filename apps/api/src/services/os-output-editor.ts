@@ -300,6 +300,7 @@ export async function installOutputEditor(
 			id: revisionId,
 			gadgetId,
 			manifest: JSON.stringify(declared.manifest),
+			note: "Updated to the current editor.",
 			sourceBlueprintRevisionId: blueprintRevisionId,
 			expectedRevision: previous.revision,
 			code: {
@@ -331,6 +332,7 @@ export async function installOutputEditor(
 				gadgetId,
 				revision: 1,
 				manifest: JSON.stringify(declared.manifest),
+				note: "First version.",
 			},
 			code: {
 				organizationId: workspace.organizationId,

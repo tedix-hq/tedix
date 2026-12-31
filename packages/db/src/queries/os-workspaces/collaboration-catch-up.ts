@@ -100,7 +100,9 @@ export async function catchUpOsAppDrafts(
 							proposalId: proposal.id,
 							expectedSequence: proposal.sequence,
 							revisionId: crypto.randomUUID(),
-							rationale: `Published automatically after catching up to version ${rebased.baseRevision}, using the existing approval.`,
+							rationale:
+								proposal.summary ??
+								`Published automatically after catching up to version ${rebased.baseRevision}, using the existing approval.`,
 							evidenceRefs: proposal.decisionEvidenceRefs,
 							mergedByKind: proposal.decidedByKind,
 							mergedById: proposal.decidedById,

@@ -1,0 +1,68 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "e5202197-8c9a-4adb-8dc2-264f3a25cb4c",
+	"prevIds": ["623db144-ec72-4e8f-b238-1e295c6194ee"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "os_gadget_revisions", "note"],
+			"writes": [
+				"s|col|public.os_gadget_revisions.note",
+				"n|col|public.os_gadget_revisions.note",
+				"e|col|public.os_gadget_revisions.note"
+			],
+			"reads": ["n|tbl|public.os_gadget_revisions", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_collaboration_proposals",
+				"summary"
+			],
+			"writes": [
+				"s|col|public.os_collaboration_proposals.summary",
+				"n|col|public.os_collaboration_proposals.summary",
+				"e|col|public.os_collaboration_proposals.summary"
+			],
+			"reads": ["n|tbl|public.os_collaboration_proposals", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_gadget_revisions",
+				"name": "note",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_collaboration_proposals",
+				"name": "summary",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

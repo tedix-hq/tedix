@@ -464,6 +464,7 @@ export const workspacesDecideBlueprintUpgrade =
 							revision: 1,
 							manifest: JSON.stringify(declared.manifest),
 							sourceArtifactRef: null,
+							note: "First version, from a template.",
 						},
 					});
 					continue;

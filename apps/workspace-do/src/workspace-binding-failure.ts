@@ -101,6 +101,8 @@ export async function handleBindingFailure(
 				typeof request?.rationale === "string"
 					? request.rationale.trim().slice(0, 2_000)
 					: "";
+			// The app's Code tab publishes the same draft with the same sentence.
+			if (summary) await host.describeAppDraft(scope, turn, draft, summary);
 			showStagedAppDraftCard(host, turn, {
 				...draft,
 				...(summary ? { summary } : {}),

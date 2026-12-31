@@ -84,6 +84,12 @@ export const OsCollaborationProposalSchema = z.object({
 	sourceKind: OsCollaborationSourceKindSchema,
 	sourceId: z.string(),
 	content: JsonValueSchema,
+	summary: z
+		.string()
+		.nullish()
+		.describe(
+			"What the change does, in its author's words; null when nothing was said",
+		),
 	sequence: z.number().int().nonnegative(),
 	createdByKind: OsCreatedByKindSchema,
 	createdById: z.string(),

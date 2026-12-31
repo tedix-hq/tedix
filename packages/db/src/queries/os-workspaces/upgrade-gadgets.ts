@@ -99,6 +99,7 @@ export function buildBlueprintUpgradeGadgetStatements(
 							>`${revision.sourceArtifactRef ?? null}`.as(
 								"source_artifact_ref",
 							),
+							note: sql<string | null>`${revision.note ?? null}`.as("note"),
 							createdByKind: sql<
 								OsGadgetRevisionRow["createdByKind"]
 							>`${revision.createdByKind}`.as("created_by_kind"),
@@ -142,6 +143,7 @@ export function buildBlueprintUpgradeGadgetStatements(
 								sourceArtifactRef: sql<string | null>`null`.as(
 									"source_artifact_ref",
 								),
+								note: sql<string>`${"Updated from its template."}`.as("note"),
 								createdByKind: sql<
 									OsGadgetRevisionRow["createdByKind"]
 								>`${append.createdByKind}`.as("created_by_kind"),

@@ -174,6 +174,7 @@ export async function materializeBlueprintWorkspace(
 			revision: 1,
 			manifest: JSON.stringify(declared.manifest),
 			sourceArtifactRef: null,
+			note: "First version, from a template.",
 		});
 	}
 	const outputRows = await buildBlueprintOutputRows(

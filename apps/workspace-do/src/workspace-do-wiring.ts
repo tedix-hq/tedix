@@ -537,6 +537,7 @@ export function wireWorkspaceDo(
 			turnPolicy,
 			diagnostics,
 			knownAppDraft: dataPorts.knownAppDraft,
+			describeAppDraft: dataPorts.describeAppDraft,
 			keepaliveMs: KEEPALIVE_MS,
 		});
 	const turnReads = createWorkspaceTurnReads({

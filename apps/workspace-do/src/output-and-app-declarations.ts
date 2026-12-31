@@ -130,8 +130,8 @@ interface Apps {
   access(input: { appId: string }): Promise<Array<{ slot: string; operations: string[] }>>;
   /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes made elsewhere; list them with waitingChanges. */
   getCode(input: { appId: string; revisionId?: string }): Promise<AppCode>;
-  /** Saved versions of this app, newest first. Read-only. */
-  versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation" }>>;
+  /** Saved versions of this app, newest first, each with a note saying what it changed. Read-only. */
+  versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation"; note: string | null }>>;
   /** Read one file from this chat's pending draft, or committed code when there is no draft. */
   readFile(input: {appId:string; path:string}): Promise<{appId:string; path:string; revisionId:string; proposalId?:string; sequence?:number; otherDraftCount?:number; content:string}>;
   /** Case-sensitive literal search across this chat's app files. Returns up to 200 matching lines with excerpts. Pass nextOffset as offset to continue on unchanged files. */

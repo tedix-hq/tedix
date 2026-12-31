@@ -36,6 +36,8 @@ export function localFilesHash(files: AppRuntimeFiles): string {
 }
 /** Images stored with sample files, by `<outputId>:<reference>`. */
 export const localOutputAssets = new Map<string, string>();
+/** Version history notes of app versions not published from a draft, by revision id. */
+export const localAppVersionNotes = new Map<string, string>();
 /** Automation drafts proposed in this session; the Versions page tests and activates them. */
 export const runSteeringMessages = new Map<string, RunSteeringMessage[]>();
 // Staged OAuth connect tickets: each redeems once, like the API's ticket row.

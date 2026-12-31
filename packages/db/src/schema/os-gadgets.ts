@@ -101,6 +101,12 @@ export const osGadgetRevisions = sqliteTable(
 		/** JSON string: declared capabilities, entry, notes. */
 		manifest: text("manifest").notNull(),
 		sourceArtifactRef: text("source_artifact_ref"),
+		/**
+		 * What this version changed, in one sentence. Null on versions published
+		 * from a suggested change, whose sentence is the proposal's merge
+		 * rationale, and on versions saved before notes existed.
+		 */
+		note: text("note"),
 		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")
