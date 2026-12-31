@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { controlMacKeys, desktopName } from "./channel";
+import {
+	controlMacApproval,
+	controlMacKeys,
+	desktopName,
+} from "./channel";
 
 if (location.pathname.endsWith("/mac-launch.html")) {
 	window.addEventListener("DOMContentLoaded", () => {
@@ -16,6 +20,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 	contextBridge.exposeInMainWorld("macVoice", {
 		desktopName,
 		keys: controlMacKeys.symbols,
+		/** This copy acts without asking first. */
+		acts: controlMacApproval === "log",
 		pcm: (data: Uint8Array | null) =>
 			ipcRenderer.invoke("mac-assist:pcm", data),
 		tour: () => ipcRenderer.invoke("mac-assist:tour"),

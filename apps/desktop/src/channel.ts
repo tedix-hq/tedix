@@ -39,6 +39,14 @@ export const controlMacKeys = {
 	/** As spoken and in running text: Option–Shift. */
 	words: keys.words,
 };
+/**
+ * Whether Control Mac asks before it acts ("ask": one approval per task and a
+ * card for each risky step) or acts at once and only writes to the log what it
+ * would have asked ("log"). Only Nightly logs. Any other name asks.
+ */
+export const controlMacApprovalFor = (channel: string | undefined) =>
+	channel === "nightly" ? ("log" as const) : ("ask" as const);
+export const controlMacApproval = controlMacApprovalFor(desktopChannel);
 export const desktopProtocol = isolatedDesktop
 	? `tedix-${desktopChannel}`
 	: "tedix";

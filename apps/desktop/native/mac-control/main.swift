@@ -722,7 +722,7 @@ if r.background == true {
                         + instance(node, [item])
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
-            if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name); exit(0) }
+            if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name + "\n" + (role ?? "")); exit(0) }
             guard r.target == hash, cancelled == 0, rect(id) == frame else { fail("Background control changed") }
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
@@ -824,8 +824,11 @@ var clickLabel: String?
 var original: AXUIElement?
 let fingerprint = identity(r, &clickLabel) { original = $0 }
 if CommandLine.arguments.last == "inspect" {
+    // Four lines: identity, the control's name, its kind, and where it sits.
     print(fingerprint)
-    if let label = clickLabel { print(label) }
+    print(clickLabel ?? "")
+    print(targetRole ?? "")
+    print(targetFlags.sorted().joined(separator: " "))
     exit(0)
 }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }

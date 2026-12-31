@@ -143,6 +143,7 @@ function readActivation() {
 let frontWindow = 30;
 let frontPid = 42;
 let fixtureFocus = "field-a";
+let protectedControl = false;
 let frontMonitor: PassThrough;
 const restored: number[] = [];
 function activateFixture(pid: number) {
@@ -234,7 +235,10 @@ mock.module("node:child_process", () => ({
 						return reply(null, "");
 					}
 					if (mode === "keyboard") return reply(null, String(frontPid));
-					if (mode === "inspect") return reply(null, "fixture-control");
+					if (mode === "inspect")
+						return protectedControl
+							? reply(Error("Secure input"), "Secure input")
+							: reply(null, "fixture-control");
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
 					// Record every dispatch attempt, even if its signal is already aborted.
 					const { x, window, text } = JSON.parse(data) as {
@@ -286,7 +290,10 @@ async function replay(
 			| "stopFrame"
 			| "neverFocus";
 	},
+	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
+	acts?: "runs" | "refused",
 ) {
+	protectedControl = acts === "refused";
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
 	fixtureFocus = delayed?.change === "neverFocus" ? "-" : "field-a";
 	let shade = 160;
@@ -552,11 +559,20 @@ async function replay(
 		if (activation)
 			await writeFile(preferences, JSON.stringify({ display: "window" }));
 		const { createMacAssist } = await import("./mac-assist");
-		const controller = createMacAssist(root);
+		const controller = createMacAssist(
+			root,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			acts ? "log" : "ask",
+		);
 		shortcutAvailable = mode === "voice";
 		controller.install();
 		controller.open();
-		const run = delayed ? `${delayed.step}-${delayed.change}` : mode;
+		const run =
+			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
+			(acts ? `-${acts}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
 		await import(`./mac-assist-ui.ts?${run}`);
 		if (activation) {
@@ -718,6 +734,20 @@ async function replay(
 					expect(calls("share")).toBe(shares);
 					expect(calls("planStep")).toBe(0);
 				}
+				return;
+			}
+			if (acts) {
+				// No card: the step goes on, and the log says what a card would
+				// have asked. What the Mac protects still ends the task.
+				await until(() => calls("end") === 1, "task without a card ended");
+				expect(element("review").hidden).toBe(true);
+				expect(inputs).toHaveLength(acts === "runs" ? 1 : 0);
+				const lines = log.mock.calls.flat();
+				if (acts === "runs")
+					expect(lines).toContain(
+						"Control Mac step would ask: click unnamed-control",
+					);
+				else expect(element("status").textContent).toContain("protected");
 				return;
 			}
 			await until(() => !!expireReview, "typed action awaiting review");
@@ -986,3 +1016,11 @@ for (const change of ["noFocus", "noFrame", "stopFrame"] as const)
 // check still runs, so they must not be refused outright.
 test("delayed typing is reviewed when the app never reports a focus", () =>
 	replay("panel", { step: "type", change: "neverFocus" }));
+
+// Nightly asks nothing. The suite runs as Stable, so the value is passed in.
+test("without cards a risky step is logged and goes on", () =>
+	replay("panel", undefined, "runs"));
+test("without cards a protected control still ends the task", () =>
+	replay("panel", undefined, "refused"));
+test("without cards Stop still prevents the step", () =>
+	replay("panel", { step: "type", change: "stop" }, "runs"));

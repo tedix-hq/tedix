@@ -1,6 +1,7 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { safeMacTurnTiming } from "./mac-turn-timing";
-import { controlMacKeys } from "./channel";
+import { stepRisk } from "./mac-risk";
+import { controlMacApproval, controlMacKeys } from "./channel";
 import {
 	approvalExpired,
 	firstStepTimedOut,
@@ -147,6 +148,8 @@ export function createMacAssist(
 	openTedix?: () => void,
 	/** Shows a page of Tedix Cloud in the main window. */
 	openOsPage?: (path: string) => unknown,
+	/** Set by the release channel. Only a test passes another value. */
+	approval: "ask" | "log" = controlMacApproval,
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: ((reason: string) => void) | undefined;
@@ -718,8 +721,13 @@ export function createMacAssist(
 			window.destroy();
 		});
 		let initial: typeof targetApp;
-		let autoRoutine = false,
-			acrossApps = false;
+		// Asking: one approval covers a task in one window, nothing is approved
+		// ahead of the first card, and no step leaves that app without a card.
+		// Acting: the request itself starts the task in the window in front, and
+		// only the task's own step can move it to another app.
+		const acts = approval === "log";
+		const autoRoutine = acts,
+			acrossApps = acts;
 		let startedTask: string | undefined;
 		const commands = macCommands();
 		const apps = installedMacApps();
@@ -1918,7 +1926,8 @@ export function createMacAssist(
 									background || !!action.transferFields,
 								)
 								.catch(() => undefined);
-			const [fingerprint, button] = inspected?.split("\n") ?? [];
+			const [fingerprint, button, role, places = ""] =
+				inspected?.split("\n") ?? [];
 			if (
 				action.transferFields &&
 				(!button || button !== action.transferFields[0])
@@ -1958,27 +1967,33 @@ export function createMacAssist(
 							!!local || !!noteStep,
 						)
 					: undefined;
+			// Our own check, from what the Mac reports about the control right
+			// now. The model's label can add a question but never spare one.
+			const found =
+				stepRisk(action, {
+					fingerprint: fingerprint ?? "",
+					label: button || undefined,
+					role,
+					savePanel: places.split(" ").includes("save-panel"),
+					document: places.split(" ").includes("document"),
+					bundle,
+					routine: next.routineEdit,
+				}) ??
+				(repeated
+					? { kind: "repeat", reason: "This repeats the last action." }
+					: undefined);
+			// The kind of step and of risk only: no name, title or typed text.
+			if (found && acts)
+				log(`Control Mac step would ask: ${action.action} ${found.kind}`);
+			const risk = acts ? undefined : found?.reason;
 			const routine =
-				!transferStep &&
-				!fingerprint.startsWith("dialog:") &&
-				!background &&
-				watching &&
-				fingerprint !== "unknown" &&
-				!repeated &&
-				(action.action === "open_app"
-					? namedWindow || (launch && !hiding.has(`app:${launch.bundle}`))
-					: next.routineEdit) &&
+				!risk &&
 				target > 0 &&
-				eligible(bundle) &&
-				(action.action === "type" ||
-					!usesKeys(action) ||
-					((local?.routine ||
-						(noteStep &&
-							action.text === "cmd+n" &&
-							bundle === "com.apple.Notes" &&
-							displayScope)) &&
-						action.action === "press") ||
-					/^(cmd\+[abiu]|left|right|up|down|tab)$/i.test(action.text));
+				!!eligible(bundle) &&
+				(acts || (!transferStep && watching)) &&
+				(action.action !== "open_app" ||
+					!!namedWindow ||
+					(!!launch && !hiding.has(`app:${launch.bundle}`)));
 			if (
 				initial &&
 				(routine ||
@@ -1995,6 +2010,16 @@ export function createMacAssist(
 				};
 			const approvedWindow = grant ?? initial;
 			initial = undefined;
+			// Without cards a task follows its app from window to window, as
+			// when a save sheet opens. With cards it stays in the approved window.
+			if (
+				acts &&
+				grant?.taskId === taskId &&
+				grant.pid === pid &&
+				grant.window !== target &&
+				target > 0
+			)
+				grant = { ...grant, window: target };
 			if (
 				grant?.taskId !== taskId ||
 				grant.pid !== pid ||
@@ -2002,39 +2027,34 @@ export function createMacAssist(
 				grant.expires < Date.now()
 			)
 				grant = undefined;
-			// A single reviewed action need not turn every later step into a prompt.
-			// Keep only an existing display scope. Do not extend it or follow changed focus.
+			// A step that asks does not end the task's approval: the steps after it
+			// go on in the same window. Opening another app does end it.
 			const resume =
-				!routine &&
-				grant?.display &&
-				watching &&
-				!repeated &&
-				fingerprint !== "unknown" &&
-				action.action !== "open_app"
+				!routine && grant && watching && action.action !== "open_app"
 					? grant
 					: undefined;
 			if (!routine || (launch && !grant?.display)) grant = undefined;
 			// Explain the first failed check without sending target details to the page.
 			const reviewReason = () => {
-				if (fingerprint.startsWith("dialog:")) return "This is a dialog.";
 				if (background) return "The window is in the background.";
 				if (!watching) return "Input Monitoring is unavailable.";
-				if (fingerprint === "unknown")
-					return "Tedix couldn't verify the control.";
-				if (repeated) return "This repeats the last action.";
-				if (action.action === "open_app")
-					return "Opening this app needs approval.";
-				if (!next.routineEdit)
-					return "Tedix didn't classify this step as routine.";
-				if (!routine)
-					return "Automatic control is unavailable for this action or window.";
+				if (risk) return risk;
+				if (!routine) return "This app or window always needs approval.";
 				if (
 					approvedWindow &&
 					(approvedWindow.pid !== pid || approvedWindow.window !== target)
 				)
 					return "The active window changed.";
-				return "This task has no active approval for this window.";
+				return undefined;
 			};
+			// Without cards there is nothing to ask: outside the task's window, or
+			// in an app Tedix keeps out of, the task ends with a plain message.
+			if (acts && !grant)
+				return {
+					message: eligible(bundle)
+						? "The window changed. Ask again in the window you mean."
+						: "Tedix does not act in this app. Do this step yourself.",
+				};
 			if (namedWindow && !grant?.display)
 				return {
 					message:
@@ -2185,6 +2205,9 @@ export function createMacAssist(
 								describeAction(action, name),
 				automatic: Boolean(grant),
 				reviewReason: grant ? undefined : reviewReason(),
+				// A step that belongs to the task can open it for the window.
+				// Any other step is allowed once.
+				offer: routine ? ("task" as const) : ("once" as const),
 				// A new tempo still requires the usual repeat review, but it
 				// can be tried after the old tempo had no visible effect.
 				repeated: repeated && !(beats && last?.action.y2 !== action.y2),
@@ -2472,6 +2495,9 @@ export function createMacAssist(
 					return result;
 				}
 				last = { taskId: request.taskId, action: a };
+				// The approval lasts while the task keeps going in its window.
+				if (grant?.taskId === request.taskId)
+					grant.expires = Date.now() + 120000;
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (last.remaining === "") return "done: Text inserted.";
@@ -2550,8 +2576,6 @@ export function createMacAssist(
 				typeof config.teach !== "boolean" ||
 				typeof config.speak !== "boolean" ||
 				typeof config.sound !== "boolean" ||
-				typeof config.routine !== "boolean" ||
-				typeof config.acrossApps !== "boolean" ||
 				(!cloud &&
 					(config.model
 						? !models.has(config.model)
@@ -2575,16 +2599,12 @@ export function createMacAssist(
 					sound: config.sound,
 					display: config.display ?? "main",
 					hide: [...hiding].filter(([key]) => key.startsWith("app:")),
-					routine: job ? autoRoutine : config.routine,
-					acrossApps: job ? acrossApps : config.acrossApps,
 				}),
 				{ mode: 0o600 },
 			);
 			windowOnly = config.display === "window";
 			if (!job) {
 				preferred = { browser: config.browser, editor: config.editor };
-				autoRoutine = config.routine;
-				acrossApps = config.acrossApps;
 			}
 			return true;
 		});
@@ -2682,8 +2702,6 @@ export function createMacAssist(
 			const editor = choices.editor.includes(saved?.editor) ? saved.editor : "";
 			if (!job) preferred = { browser, editor };
 			windowOnly = saved?.display === "window";
-			autoRoutine = saved?.routine === true;
-			acrossApps = saved?.acrossApps === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
 			const front = targetApp;
 			const displays = screen.getAllDisplays();
@@ -2729,8 +2747,6 @@ export function createMacAssist(
 				editor,
 				speak: saved?.speak === true,
 				sound: saved?.sound === true,
-				routine: autoRoutine,
-				acrossApps,
 				hidden: [...hiding],
 				...found,
 			};

@@ -1,0 +1,83 @@
+import { expect, test } from "bun:test";
+import { stepRisk, type StepTarget } from "./mac-risk";
+
+const target = (over: Partial<StepTarget> = {}): StepTarget => ({
+	fingerprint: "hash",
+	routine: true,
+	bundle: "com.apple.TextEdit",
+	...over,
+});
+const step = (action: string, text = "") =>
+	({ action, text }) as Parameters<typeof stepRisk>[0];
+
+test("inside an approved task only steps that cannot send, remove, replace or leave the window run without a question", () => {
+	const note = target({ role: "AXTextArea", document: true });
+	expect(stepRisk(step("type", "done"), note)).toBeUndefined();
+	expect(stepRisk(step("press", "cmd+s"), note)).toBeUndefined();
+	expect(stepRisk(step("press", "Shift+Command+Left"), note)).toBeUndefined();
+	expect(stepRisk(step("press", "return"), note)).toBeUndefined();
+	expect(stepRisk(step("press", "backspace"), note)).toBeUndefined();
+	expect(stepRisk(step("click"), note)).toBeUndefined();
+	expect(stepRisk(step("click"), target({ label: "Bold" }))).toBeUndefined();
+	// The app's own save panel belongs to the task, down to Return.
+	const panel = target({
+		fingerprint: "dialog:hash",
+		savePanel: true,
+		role: "AXTextField",
+	});
+	expect(stepRisk(step("type", "notes.txt"), panel)).toBeUndefined();
+	expect(stepRisk(step("press", "return"), panel)).toBeUndefined();
+	expect(
+		stepRisk(step("click"), { ...panel, role: "AXButton", label: "Save" }),
+	).toBeUndefined();
+
+	// A message field is a text area too: Return there sends.
+	expect(
+		stepRisk(step("press", "return"), target({ role: "AXTextArea" })),
+	).toBeDefined();
+	expect(
+		stepRisk(step("type", "hello\n"), target({ role: "AXTextField" })),
+	).toBeDefined();
+	// Delete on a selected message or file is not an edit.
+	expect(
+		stepRisk(step("press", "delete"), target({ role: "AXRow" })),
+	).toBeDefined();
+	expect(stepRisk(step("press", "cmd+delete"), note)).toBeDefined();
+	expect(stepRisk(step("press", "cmd+w"), note)).toBeDefined();
+	expect(stepRisk(step("press", "cmd+shift+d"), note)).toBeDefined();
+	// The name on the control decides, whatever the model called the step.
+	for (const label of [
+		"Send",
+		"Move to Trash",
+		"Delete Note…",
+		"Don’t Save",
+		"Replace",
+		"Buy Now",
+		"Install",
+		"Share…",
+		"Sign In",
+		"Löschen",
+		"Überschreiben",
+		"Nicht sichern",
+	])
+		expect(stepRisk(step("click"), target({ label }))).toBeDefined();
+	expect(stepRisk(step("click"), target({ label: "Border" }))).toBeUndefined();
+	// What goes to the log names the kind of risk, never the control.
+	expect(stepRisk(step("click"), target({ label: "Send" }))?.kind).toBe(
+		"risky-name",
+	);
+	// The replace question after Save is an ordinary dialog.
+	expect(
+		stepRisk(step("click"), target({ fingerprint: "dialog:hash", label: "OK" })),
+	).toBeDefined();
+	// What the Mac cannot name or identify, asks.
+	expect(stepRisk(step("click"), target({ role: "AXGroup" }))).toBeDefined();
+	expect(stepRisk(step("click"), target({ fingerprint: "unknown" }))).toBeDefined();
+	expect(
+		stepRisk(step("click"), target({ label: "Next", routine: false })),
+	).toBeDefined();
+	expect(stepRisk(step("open_app", "Mail"), note)).toBeDefined();
+	expect(
+		stepRisk(step("drag"), target({ role: "AXRow", bundle: "com.apple.finder" })),
+	).toBeDefined();
+});

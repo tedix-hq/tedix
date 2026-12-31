@@ -1,0 +1,252 @@
+/**
+ * What the Mac itself reports about the control a step would use, read right
+ * before the input. `label` is the name of a button, menu item or link.
+ */
+export interface StepTarget {
+	/** "unknown" when the Mac could not identify the control. */
+	fingerprint: string;
+	label?: string;
+	/** The accessibility role, like AXTextArea. */
+	role?: string;
+	/** The control sits in the app's own save panel. */
+	savePanel?: boolean;
+	/** The window shows a saved document. */
+	document?: boolean;
+	bundle?: string;
+	/** The model called this step routine. It can only add a question. */
+	routine: boolean;
+}
+
+// Names that send, remove, replace, spend, install, share or let someone in.
+// A name in another language is not known here: unnamed and unknown controls
+// ask, and so does the model's own doubt.
+const risky = new RegExp(
+	"(?<!\\p{L})(?:" +
+		[
+			"send",
+			"sent",
+			"post",
+			"publish",
+			"submit",
+			"reply",
+			"forward",
+			"tweet",
+			"delete",
+			"remove",
+			"trash",
+			"erase",
+			"discard",
+			"don['’]?t save",
+			"revert",
+			"overwrite",
+			"replace",
+			"empty",
+			"reset",
+			"pay",
+			"buy",
+			"purchase",
+			"order",
+			"checkout",
+			"check out",
+			"subscribe",
+			"donate",
+			"transfer",
+			"install",
+			"uninstall",
+			"update",
+			"upgrade",
+			"download",
+			"upload",
+			"share",
+			"invite",
+			"sign in",
+			"sign up",
+			"sign out",
+			"log in",
+			"log out",
+			"login",
+			"logout",
+			"password",
+			"allow",
+			"authorize",
+			"authorise",
+			"grant",
+			"accept",
+			"agree",
+			"confirm",
+			"run",
+			"execute",
+			"unlock",
+			"quit",
+			"senden",
+			"absenden",
+			"antworten",
+			"weiterleiten",
+			"veröffentlichen",
+			"löschen",
+			"entfernen",
+			"papierkorb",
+			"verwerfen",
+			"nicht sichern",
+			"nicht speichern",
+			"ersetzen",
+			"überschreiben",
+			"zurücksetzen",
+			"bezahlen",
+			"zahlen",
+			"kaufen",
+			"bestellen",
+			"abonnieren",
+			"installieren",
+			"aktualisieren",
+			"laden",
+			"hochladen",
+			"teilen",
+			"freigeben",
+			"einladen",
+			"anmelden",
+			"abmelden",
+			"passwort",
+			"erlauben",
+			"zulassen",
+			"akzeptieren",
+			"zustimmen",
+			"bestätigen",
+			"ausführen",
+			"beenden",
+		].join("|") +
+		")(?!\\p{L})",
+	"iu",
+);
+
+const text = new Set(["AXTextArea", "AXTextField", "AXComboBox"]);
+// Clicking these puts a cursor, selects or scrolls. Nothing is committed.
+const inert = new Set([
+	...text,
+	"AXScrollArea",
+	"AXScrollBar",
+	"AXStaticText",
+	"AXSlider",
+	"AXTabGroup",
+	"AXSplitter",
+	"AXRow",
+	"AXCell",
+	"AXOutline",
+	"AXTable",
+	"AXList",
+	"AXLayoutArea",
+	"AXRuler",
+]);
+const modifiers = ["alt", "cmd", "ctrl", "shift"];
+/** One spelling per shortcut: modifiers first, in a fixed order. */
+function keys(combo: string) {
+	const parts = combo
+		.toLowerCase()
+		.split("+")
+		.map((key) =>
+			key
+				.trim()
+				.replace(/^command$/, "cmd")
+				.replace(/^option$/, "alt")
+				.replace(/^control$/, "ctrl"),
+		);
+	return [
+		...modifiers.filter((key) => parts.includes(key)),
+		...parts.filter((key) => !modifiers.includes(key)),
+	].join("+");
+}
+const moves =
+	/^(?:(?:alt|cmd|shift)\+)*(?:left|right|up|down|home|end|pageup|pagedown)$/;
+const edits = new Set(
+	[
+		"tab",
+		"shift+tab",
+		"escape",
+		"esc",
+		"space",
+		"cmd+a",
+		"cmd+c",
+		"cmd+v",
+		"cmd+x",
+		"cmd+z",
+		"cmd+shift+z",
+		"cmd+b",
+		"cmd+i",
+		"cmd+u",
+		"cmd+f",
+		"cmd+g",
+		"cmd+s",
+		"cmd+=",
+		"cmd+-",
+		"cmd+0",
+	].map(keys),
+);
+
+export interface StepRisk {
+	/** For the log: never a name, a title or anything from the screen. */
+	kind: string;
+	/** For the person, on the card. */
+	reason: string;
+}
+const risk = (kind: string, reason: string): StepRisk => ({ kind, reason });
+
+/**
+ * Why this step needs its own question even inside an approved task, or
+ * undefined when it belongs to the task. Decided here from what the Mac
+ * reports, never from words on the screen. Whatever it cannot tell, asks.
+ */
+export function stepRisk(
+	action: { action: string; text: string },
+	target: StepTarget,
+): StepRisk | undefined {
+	if (action.action === "open_app")
+		return risk("open-app", "Opening another app needs approval.");
+	if (target.fingerprint.startsWith("dialog:") && !target.savePanel)
+		return risk("dialog", "This is a dialog.");
+	if (target.fingerprint === "unknown" || !target.fingerprint)
+		return risk("unknown-control", "Tedix couldn't verify the control.");
+	if (target.label && risky.test(target.label.normalize("NFKC")))
+		return risk("risky-name", `“${target.label}” needs approval.`);
+	const role = target.role ?? "";
+	switch (action.action) {
+		case "move":
+		case "scroll":
+			return;
+		case "type":
+			// A line break in a single-line field submits it.
+			return /[\r\n]/.test(action.text) && role !== "AXTextArea"
+				? risk(
+						"return",
+						"This text ends with Return, which can send or confirm.",
+					)
+				: undefined;
+		case "press": {
+			const combo = keys(action.text);
+			if (moves.test(combo) || edits.has(combo)) return;
+			if (combo === "backspace" || combo === "delete")
+				return text.has(role)
+					? undefined
+					: risk("delete-key", "Delete outside a text field.");
+			if (combo === "return" || combo === "enter")
+				return target.savePanel || (role === "AXTextArea" && target.document)
+					? undefined
+					: risk("return", "Return can send or confirm here.");
+			return risk("shortcut", "This key combination needs approval.");
+		}
+		case "drag":
+			if (target.bundle === "com.apple.finder")
+				return risk(
+					"finder-drag",
+					"Dragging in Finder can move or delete files.",
+				);
+		// Falls through: a drag starts on a control like a click does.
+		default:
+			if (target.label)
+				return target.routine
+					? undefined
+					: risk("model-doubt", "The model was not sure this step is routine.");
+			return inert.has(role)
+				? undefined
+				: risk("unnamed-control", "Tedix couldn't tell what this control does.");
+	}
+}

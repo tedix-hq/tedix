@@ -215,7 +215,11 @@ func isDialog(_ item: Reads) -> Bool {
     for key in [kAXTopLevelUIElementAttribute, kAXWindowAttribute] {
         guard item.answered(key) else { failUnreadable() }
         guard let owner = item.element(key) else { continue }
-        return modal(Reads(owner, [kAXRoleAttribute, kAXSubroleAttribute, kAXModalAttribute]))
+        // The same message also says where the control sits.
+        let place = Reads(owner, [kAXRoleAttribute, kAXSubroleAttribute, kAXModalAttribute, kAXDocumentAttribute, kAXIdentifierAttribute])
+        if place.text(kAXIdentifierAttribute) == "save-panel" { targetFlags.insert("save-panel") }
+        if let document = place.text(kAXDocumentAttribute), !document.isEmpty { targetFlags.insert("document") }
+        return modal(place)
     }
     return modal(item)
 }
@@ -366,6 +370,8 @@ func instance(_ element: AXUIElement, _ known: [Reads]) -> [String] {
     }
     return parts
 }
+var targetRole: String?
+var targetFlags = Set<String>()
 func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement) -> Void = { _ in }) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
@@ -409,6 +415,9 @@ func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement)
     }
     var current = ask(hit, dialogKeys + (request.noteBody == true ? [kAXNumberOfCharactersAttribute] : []))
     let dialog = isDialog(current)
+    // What the app's own risk check goes by: the kind of control. `isDialog`
+    // noted whether it sits in a document window or in the app's save panel.
+    targetRole = current.text(kAXRoleAttribute)
     if request.action == "type" { typingTarget = hit }
     if request.noteBody == true {
         guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
@@ -421,7 +430,8 @@ func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement)
     for level in 0..<5 {
         chain.append(current)
         if clicking, label == nil, let role = current.text(kAXRoleAttribute),
-           [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole].contains(role) {
+           [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole, kAXMenuItemRole, kAXMenuBarItemRole,
+            kAXMenuButtonRole, kAXPopUpButtonRole, "AXLink"].contains(role) {
             // Without its name a permission button would pass for any other.
             let found: String?
             do { found = try controlName(current) } catch { failUnreadable() }

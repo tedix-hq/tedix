@@ -50,6 +50,8 @@ declare const macVoice: {
 	desktopName: string;
 	/** This copy's Control Mac modifier keys, as symbols. */
 	keys: string;
+	/** This copy acts without asking first. */
+	acts: boolean;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	tour: () => Promise<void>;
 	openTedix: () => Promise<void>;
@@ -100,6 +102,8 @@ declare const macVoice: {
 				description: string;
 				automatic: boolean;
 				reviewReason?: string;
+				/** Whether the card can approve the whole task or this step only. */
+				offer?: "task" | "once";
 				/** The same as the step before. */
 				repeated: boolean;
 				cycleMs?: number;
@@ -150,12 +154,10 @@ declare const macVoice: {
 		resource: string;
 		model: string;
 		teach: boolean;
-		routine: boolean;
 		slower: boolean;
 		browser: string;
 		editor: string;
 		choices: { browser: string[]; editor: string[] };
-		acrossApps: boolean;
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
 		speak: boolean;
@@ -275,17 +277,19 @@ function ask(
 	task: string,
 	app?: string,
 	reason?: string,
+	offer: "task" | "once" = "once",
 ) {
 	document.getElementById("intent")!.textContent = task;
-	document.getElementById("task")!.hidden = !app;
-	const scope = app
-		? "Allow task permits more edits in this " +
+	// One approval for the task in its window, or one for a single step
+	// that sends, removes, replaces or leaves the window.
+	const whole = offer === "task" && !!app;
+	document.getElementById("task")!.hidden = !whole;
+	document.getElementById("allow")!.hidden = whole;
+	document.getElementById("scope")!.textContent = whole
+		? "Allow task lets Tedix work on this request in this " +
 			app +
-			" window for this request, up to 2 minutes."
-		: "";
-	document.getElementById("scope")!.textContent = [reason, scope]
-		.filter(Boolean)
-		.join(" ");
+			" window until it is done or you press Stop. It still asks before it sends, deletes, replaces or pays, and before it leaves this window."
+		: (reason ?? "");
 	document.getElementById("description")!.textContent = description;
 	review.hidden = false;
 	return new Promise<ReviewAnswer>((resolve) => {
@@ -346,7 +350,6 @@ const teach = document.querySelector<HTMLInputElement>("#teach")!;
 const slower = document.querySelector<HTMLInputElement>("#slower")!;
 const browser = document.querySelector<HTMLSelectElement>("#browser")!;
 const editor = document.querySelector<HTMLSelectElement>("#editor")!;
-const routine = document.querySelector<HTMLSelectElement>("#routine")!;
 const aloud = document.querySelector<HTMLInputElement>("#speak")!;
 const sound = document.querySelector<HTMLInputElement>("#sound")!;
 let hears = false;
@@ -551,11 +554,9 @@ save.onclick = async () => {
 				model: model.value,
 				resource: resource.value.trim(),
 				teach: teach.checked,
-				routine: routine.value !== "ask",
 				slower: slower.checked,
 				browser: browser.value,
 				editor: editor.value,
-				acrossApps: routine.value === "display",
 				speak: aloud.checked,
 				sound: sound.checked,
 				display: sharedWindow() ? "window" : sharedDisplay(),
@@ -638,7 +639,6 @@ function updateBackground() {
 		!!sharedWindow() && capture.value !== "pick" && !teach.checked;
 	background.parentElement!.hidden = !available;
 	if (!available) background.checked = false;
-	routine.disabled = teach.checked || background.checked;
 }
 const screenSettings =
 	document.querySelector<HTMLButtonElement>("#screen-settings")!;
@@ -704,8 +704,11 @@ async function chooseCapture() {
 }
 let activeFrames: ReturnType<typeof screenFrames> | undefined;
 let stopScreenWait: (() => void) | undefined;
+/** The revision at which the person's own mouse or keyboard took over. */
+let tookOver = -1;
 macVoice.takeover((v) => {
 	revision = Math.max(v, revision);
+	tookOver = revision;
 	activeFrames?.stop();
 	stopScreenWait?.();
 	nextStep?.();
@@ -1675,6 +1678,7 @@ async function execute(
 						task,
 						request.app,
 						request.reviewReason,
+						request.offer,
 					).finally(timing.stage("review"));
 			if (decision && current() && !frames.isFresh(performance.now()))
 				await frames.after(performance.now());
@@ -1777,9 +1781,14 @@ async function execute(
 		}
 		return current()
 			? "Step limit reached. Ask to continue."
-			: "Cancelled. Wait for a new request.";
+			: tookOver === revision
+				? "You used the mouse or keyboard, so I stopped. Ask again to go on."
+				: "Cancelled. Wait for a new request.";
 	} catch (error) {
-		if (!current()) return "Task cancelled.";
+		if (!current())
+			return tookOver === revision
+				? "You used the mouse or keyboard, so I stopped. Ask again to go on."
+				: "Task cancelled.";
 		return error instanceof Error && error.message === "No fresh frame"
 			? frameTimedOut
 			: "Could not check the screen. Try again.";
@@ -2036,7 +2045,7 @@ async function share(task?: string) {
 			const seen = new Set<string>();
 			const early = earlyCommands(
 				() => result.apps ?? [],
-				routine.value === "display" && !sharedWindow() && !background.checked,
+				macVoice.acts && !sharedWindow() && !background.checked,
 				{ browser: browser.value, editor: editor.value },
 			);
 			let sentence = 0;
@@ -2455,14 +2464,14 @@ async function access(request: boolean) {
 							"Review each action. The window can stay behind other apps.",
 							"Bestätige jede Aktion. Das Fenster kann im Hintergrund bleiben.",
 						)
-					: routine.value !== "ask"
+					: macVoice.acts
 						? wording(
-								"Auto-approve is on for routine actions. Stop ends sharing.",
-								"Routineaktionen sind automatisch erlaubt. Stopp beendet die Freigabe.",
+								"Acts without asking. Press Stop at any time.",
+								"Handelt ohne Rückfrage. Stopp beendet es jederzeit.",
 							)
 						: wording(
-								"Mute keeps sharing your screen. Stop ends sharing.",
-								"Stummschalten lässt die Bildschirmfreigabe aktiv. Stopp beendet sie.",
+								"You allow each task once for its window. Stop ends it and the sharing.",
+								"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
 							);
 	start.onclick = () => void (allowed ? share() : access(true));
 }
@@ -2511,11 +2520,6 @@ void macVoice.options().then((options) => {
 	for (const name of options.choices.editor) editor.add(new Option(name, name));
 	browser.value = options.browser;
 	editor.value = options.editor;
-	routine.value = options.routine
-		? options.acrossApps
-			? "display"
-			: "window"
-		: "ask";
 	deviceControl = options.deviceControl;
 	aloud.checked = options.speak;
 	sound.checked = options.sound;
@@ -2531,7 +2535,6 @@ void macVoice.options().then((options) => {
 	for (const [key, name] of options.hidden ?? []) hide.set(key, name);
 	// The live voice of Tedix Cloud answers by itself.
 	document.getElementById("aloud")!.hidden = cloud;
-	document.getElementById("routineSettings")!.hidden = !!options.task;
 	customize.disabled = false;
 	for (const id of options.models) model.add(new Option(id, id));
 	// Nothing to get for a chosen service, or while another program waits.
@@ -2549,9 +2552,9 @@ void macVoice.options().then((options) => {
 		if (options.app) {
 			document.getElementById("scopeChoice")!.hidden = false;
 			document.getElementById("scopeName")!.textContent =
-				"Allow routine edits in the current " +
+				"Allow this task in the current " +
 				options.app +
-				" window for this task (2 min).";
+				" window. Steps that send, delete or replace still ask.";
 		}
 		prompt.value = options.task;
 		prompt.readOnly = true;
