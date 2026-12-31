@@ -2,6 +2,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
 	OS_OUTPUT_ZIP_FILE_LIMIT,
+	OS_OUTPUT_ZIP_INVENTORY_NAME,
 	OS_OUTPUT_ZIP_MIB_LIMIT,
 	type OutputZipSelection,
 	OutputZipSelectionSchema,
@@ -24,6 +25,7 @@ import { queryDb } from "./workspace-request-context";
 
 const byteLimit = OS_OUTPUT_ZIP_MIB_LIMIT * 1024 * 1024;
 const notesFilename = "Files not included.txt";
+const inventoryFilename = OS_OUTPUT_ZIP_INVENTORY_NAME;
 const officeFormat = {
 	document: "docx",
 	sheet: "xlsx",
@@ -155,12 +157,77 @@ async function zipEntry(
 	return { name, bytes: new Uint8Array(await object.arrayBuffer()) };
 }
 
+async function workspaceFiles(context: BaseContext, workspaceId: string) {
+	const workspace = await requireWorkspace(context, workspaceId);
+	const files = await listWorkspaceOutputSummaries(
+		queryDb(context),
+		{
+			organizationId: workspace.organizationId,
+			workspaceId,
+		},
+		{ status: "active", includeSources: true },
+	);
+	const ids: string[] = [];
+	const skipped: string[] = [];
+	for (const { id, title, folderPath, accessEnvelope } of files) {
+		if (
+			!(await canReadDerivedRevision(context, {
+				organizationId: workspace.organizationId,
+				accessEnvelope,
+			}))
+		)
+			continue;
+		if (ids.length < OS_OUTPUT_ZIP_FILE_LIMIT) ids.push(id);
+		else
+			skipped.push(
+				JSON.stringify(folderPath ? `${folderPath}/${title}` : title),
+			);
+	}
+	return { ids, skipped, name: workspace.name };
+}
+
+function inventoryText(included: string[], omissions: number) {
+	return [
+		"Workspace download",
+		"",
+		`Files in this ZIP (${included.length}):`,
+		...(included.length ? included.map((path) => `  ${path}`) : ["  none"]),
+		"",
+		omissions
+			? `Files left out: ${omissions}. See "${notesFilename}".`
+			: "Files left out: none.",
+		"",
+		"Not included: chats, tasks, change records, memory and version history.",
+		"Files you cannot open are not listed.",
+		"",
+	].join("\n");
+}
+
 async function buildZip(context: BaseContext, input: OutputZipSelection) {
-	const ids = input.outputIds
-		? [...new Set(input.outputIds)]
-		: await folderFileIds(context, input.workspaceId!, input.folderPath!);
+	const workspaceScope = !input.outputIds && !input.folderPath;
+	const selected = input.outputIds
+		? {
+				ids: [...new Set(input.outputIds)],
+				skipped: [] as string[],
+				name: undefined,
+			}
+		: input.folderPath
+			? {
+					ids: await folderFileIds(
+						context,
+						input.workspaceId!,
+						input.folderPath,
+					),
+					skipped: [] as string[],
+					name: undefined,
+				}
+			: await workspaceFiles(context, input.workspaceId!);
+	const { ids } = selected;
 	const entries: Record<string, Uint8Array> = Object.create(null);
-	const usedPaths = new Set([notesFilename.toLowerCase()]);
+	const usedPaths = new Set([
+		notesFilename.toLowerCase(),
+		inventoryFilename.toLowerCase(),
+	]);
 	const folders = new Map<string, string>();
 	function uniquePath(parent: string, rawName: string, file: boolean) {
 		const name = safeName(rawName);
@@ -197,7 +264,10 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 
 	let remaining = byteLimit;
 	let readable = 0;
-	const omissions: string[] = [];
+	const omissions: string[] = selected.skipped.map(
+		(label) =>
+			`${label}: not included, because one ZIP holds at most ${OS_OUTPUT_ZIP_FILE_LIMIT} files.`,
+	);
 	for (const id of ids) {
 		let output: OsOutputRow;
 		let revision: Awaited<ReturnType<typeof readVisibleOutputRevision>>;
@@ -241,14 +311,21 @@ async function buildZip(context: BaseContext, input: OutputZipSelection) {
 			);
 		}
 	}
-	if (!readable && !omissions.length)
+	if (!workspaceScope && !readable && !omissions.length)
 		throw createError(
 			ErrorCodes.NOT_FOUND,
 			"No downloadable files were found in this folder.",
 		);
 	if (omissions.length)
 		entries[notesFilename] = strToU8(`${omissions.join("\n")}\n`);
-	const filename = `${safeName(input.folderPath?.split("/").at(-1) ?? "Files")}.zip`;
+	if (workspaceScope)
+		entries[inventoryFilename] = strToU8(
+			inventoryText(
+				Object.keys(entries).filter((path) => path !== notesFilename),
+				omissions.length,
+			),
+		);
+	const filename = `${safeName(input.folderPath?.split("/").at(-1) ?? selected.name ?? "Files")}.zip`;
 	// Most entries are already compressed. Store them as-is to bound CPU usage.
 	const bytes = zipSync(entries, { level: 0 });
 	return new Response(bytes, {

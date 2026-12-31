@@ -1,8 +1,11 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { useState } from "react";
+import { DownloadSimple } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { WithTooltip } from "@/components/kumo/tooltip";
 import { NewResourceMenu } from "./create-document-dialog";
+import { OutputZipDialog } from "./output-zip-dialog";
 import { useWorkspaceFileUploads } from "./workspace-file-upload";
 import {
 	WorkspaceOutputsList,
@@ -43,6 +46,7 @@ export function WorkspaceOutputsPanel({
 	const uploading = expanded && upload.uploading;
 	const showEmptyActions = count === 0 && !uploading;
 	const [newFolderRequest, setNewFolderRequest] = useState(0);
+	const [downloadOpen, setDownloadOpen] = useState(false);
 	const newMenu = canAuthorWorkspace && workspaceId && (
 		<NewResourceMenu
 			variant={showEmptyActions ? "default" : "ghost"}
@@ -72,8 +76,37 @@ export function WorkspaceOutputsPanel({
 					{germanCopy("Files", "Dateien")}
 					{count ? <Badge variant="secondary">{count}</Badge> : null}
 				</h2>
-				{expanded && !showEmptyActions && newMenu && (
-					<div className="ml-auto">{newMenu}</div>
+				{expanded && (
+					<div className="ml-auto flex items-center gap-1">
+						{!showEmptyActions && newMenu}
+						{workspaceId && count ? (
+							<>
+								<WithTooltip
+									label={germanCopy(
+										"Download workspace files",
+										"Arbeitsbereich-Dateien herunterladen",
+									)}
+								>
+									<Button
+										aria-label={germanCopy(
+											"Download workspace files",
+											"Arbeitsbereich-Dateien herunterladen",
+										)}
+										size="icon-sm"
+										variant="ghost"
+										onClick={() => setDownloadOpen(true)}
+									>
+										<DownloadSimple aria-hidden size={16} />
+									</Button>
+								</WithTooltip>
+								<OutputZipDialog
+									open={downloadOpen}
+									onOpenChange={setDownloadOpen}
+									selection={{ workspaceId }}
+								/>
+							</>
+						) : null}
+					</div>
 				)}
 			</header>
 			{canAuthorWorkspace && upload.picker}

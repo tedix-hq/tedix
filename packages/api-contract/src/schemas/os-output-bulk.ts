@@ -10,6 +10,7 @@ export const OsOutputIdsSchema = z
 
 export const OS_OUTPUT_ZIP_FILE_LIMIT = 100;
 export const OS_OUTPUT_ZIP_MIB_LIMIT = 20;
+export const OS_OUTPUT_ZIP_INVENTORY_NAME = "Workspace contents.txt";
 
 export const OutputZipTargetSchema = z
 	.strictObject({
@@ -27,12 +28,34 @@ export const OutputZipTargetSchema = z
 		"Supply either outputIds or folderPath",
 	);
 
-export const OutputZipSelectionSchema = OutputZipTargetSchema.safeExtend({
-	workspaceId: z.uuid().optional().describe("Required for a folder download"),
-}).refine(
-	({ workspaceId, folderPath }) => !folderPath || Boolean(workspaceId),
-	"A workspaceId is required for a folder download",
-);
+export const OutputZipSelectionSchema = z
+	.strictObject({
+		workspaceId: z
+			.uuid()
+			.optional()
+			.describe("Required for a folder download; alone, the whole workspace"),
+		outputIds: z
+			.array(z.uuid())
+			.min(1)
+			.max(OS_OUTPUT_ZIP_FILE_LIMIT)
+			.optional(),
+		folderPath: OsOutputFolderPathSchema.optional().describe(
+			"Folder to download with its subfolders; omit outputIds",
+		),
+	})
+	.refine(
+		({ outputIds, folderPath }) => !(outputIds && folderPath),
+		"Supply either outputIds or folderPath",
+	)
+	.refine(
+		({ workspaceId, outputIds, folderPath }) =>
+			Boolean(outputIds || folderPath || workspaceId),
+		"Supply outputIds, a folderPath or a workspaceId",
+	)
+	.refine(
+		({ workspaceId, folderPath }) => !folderPath || Boolean(workspaceId),
+		"A workspaceId is required for a folder download",
+	);
 
 export type OutputZipSelection = z.infer<typeof OutputZipSelectionSchema>;
 
