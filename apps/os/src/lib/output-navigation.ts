@@ -14,6 +14,22 @@ export function outputIdFromHref(
 	return href?.match(OUTPUT_ROUTE_PATTERN)?.[1] ?? null;
 }
 
+/** A PDF page from a `page` search value, or undefined when it is not one. */
+export function pdfPageFromSearch(value: unknown): number | undefined {
+	const page = Number(value);
+	return Number.isInteger(page) && page >= 1 && page <= 99_999
+		? page
+		: undefined;
+}
+
+/** The page an `/outputs/<uuid>?page=12` link opens its PDF at. */
+export function pdfPageFromHref(href: string): number | undefined {
+	return pdfPageFromSearch(
+		URL.parse(href, "https://os.invalid")?.searchParams.get("page") ??
+			undefined,
+	);
+}
+
 /**
  * Output ids linked as Markdown `[label](/outputs/<uuid>)` from assistant
  * messages, in message order.

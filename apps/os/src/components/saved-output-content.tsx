@@ -10,12 +10,14 @@ export function SavedOutputContentView({
 	passageIndex,
 	cellLocation,
 	heading,
+	page,
 }: {
 	outputId: string;
 	content: OsOutputContent;
 	passageIndex?: number;
 	cellLocation?: string;
 	heading?: string;
+	page?: number;
 }) {
 	const body = useRef<HTMLDivElement>(null);
 	const [missing, setMissing] = useState(false);
@@ -37,6 +39,7 @@ export function SavedOutputContentView({
 			content={useOutputContentWithImages(outputId, content)}
 			passageIndex={passageIndex}
 			cellLocation={cellLocation}
+			page={page}
 		/>
 	);
 	if (!heading || content.kind !== "document") return view;

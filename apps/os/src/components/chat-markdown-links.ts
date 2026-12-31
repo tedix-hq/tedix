@@ -1,5 +1,5 @@
 import { safeMarkdownHref } from "@tedix/chat-transport/markdown";
-import { createContext } from "react";
+import { createContext, type MouseEvent } from "react";
 import type { CanvasWorkpieceMode } from "@/lib/canvas-search";
 
 /**
@@ -33,3 +33,16 @@ export const ChatOutputLinkContext = createContext<{
 	openOutput?: (outputId: string) => void;
 	openEditor?: (gadgetId: string, mode?: CanvasWorkpieceMode) => void;
 }>({});
+
+/** A plain primary click; modified clicks keep the browser's own behavior. */
+export function isPlainPrimaryClick(
+	event: MouseEvent<HTMLAnchorElement>,
+): boolean {
+	return (
+		event.button === 0 &&
+		!event.metaKey &&
+		!event.ctrlKey &&
+		!event.shiftKey &&
+		!event.altKey
+	);
+}

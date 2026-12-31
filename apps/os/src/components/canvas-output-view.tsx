@@ -31,6 +31,7 @@ export function CanvasOutputView({
 	workspaceId,
 	outputId,
 	passage,
+	page,
 	mediaKind,
 	onOpenEditor,
 	focusMode = false,
@@ -40,6 +41,8 @@ export function CanvasOutputView({
 	workspaceId: string;
 	outputId: string;
 	passage?: string;
+	/** The page a PDF opens at. */
+	page?: number;
 	mediaKind?: WorkspaceFileMediaKind;
 	onOpenEditor: (gadgetId: string) => void;
 	focusMode?: boolean;
@@ -101,7 +104,7 @@ export function CanvasOutputView({
 						</Button>
 					)}
 				</div>
-				<FileOutputView {...content.file} />
+				<FileOutputView {...content.file} page={page} />
 			</section>
 		);
 	}

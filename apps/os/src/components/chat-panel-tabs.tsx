@@ -12,7 +12,6 @@ import { MACHINE_VIEW_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { lazy, Suspense, useState } from "react";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
-import { FileOutputView } from "@/components/file-output-view";
 import { LoadError } from "@/components/kumo/alert";
 import { buttonVariants } from "@/components/kumo/button";
 import {
@@ -23,7 +22,6 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { workItemAttemptsQueryOptions } from "@/lib/query-options/work";
-import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	type ChatPanel,
 	ChatPanelContext,
@@ -38,9 +36,9 @@ import { PanelTab } from "./side-panel-tabs";
 import { useChatFileTitle } from "./use-chat-file-title";
 
 // The code editor and the file views are large. A chat opens without them.
-const SavedOutputContentView = lazy(() =>
-	import("@/components/saved-output-content").then((module) => ({
-		default: module.SavedOutputContentView,
+const SavedFileView = lazy(() =>
+	import("@/components/saved-file-view").then((module) => ({
+		default: module.SavedFileView,
 	})),
 );
 const WorkRepositoryReview = lazy(() =>
@@ -361,7 +359,7 @@ export function ChatPanelTabBody({
 						{tab.kind === "changes" ? (
 							<ChangesTab key={tab.id} workItemId={tab.id} />
 						) : (
-							<FileTab key={tab.id} outputId={tab.id} />
+							<SavedFileView key={tab.id} outputId={tab.id} />
 						)}
 					</Suspense>
 				)}
@@ -397,27 +395,5 @@ function ChangesTab({ workItemId }: { workItemId: string }) {
 			attempt={attempt}
 			initialOpen
 		/>
-	);
-}
-
-function FileTab({ outputId }: { outputId: string }) {
-	const detail = useQuery(outputDetailQueryOptions(outputId));
-	if (detail.isPending)
-		return <LoadingArea className="h-60" label="Loading file" />;
-	if (detail.isError)
-		return (
-			<LoadError
-				title="This file could not be loaded"
-				help="It may be unavailable or you may no longer have access."
-				error={detail.error}
-				onRetry={() => void detail.refetch()}
-				retrying={detail.isFetching}
-			/>
-		);
-	const { content, outputId: id } = detail.data.currentRevision;
-	return content.kind === "document" && content.file ? (
-		<FileOutputView {...content.file} />
-	) : (
-		<SavedOutputContentView outputId={id} content={content} />
 	);
 }

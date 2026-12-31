@@ -195,9 +195,11 @@ export async function readWorkspaceFileContent(
 	} catch (error) {
 		if (
 			error instanceof DataResidencyError ||
-			error instanceof DocumentConversionRefusal
+			(error instanceof DocumentConversionRefusal &&
+				/^(eu_|residency_)/.test(error.code))
 		)
 			return none("not_allowed");
+		if (error instanceof DocumentConversionRefusal) return none("no_converter");
 		console.warn("Workspace file text could not be read", {
 			format,
 			error: error instanceof Error ? error.message : String(error),

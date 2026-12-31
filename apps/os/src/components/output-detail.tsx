@@ -59,7 +59,7 @@ export function OutputDetailPage() {
 	const { outputId } = useParams({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
-	const { view, passage, cell, heading } = useSearch({
+	const { view, passage, cell, heading, page } = useSearch({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
 	return (
@@ -69,6 +69,7 @@ export function OutputDetailPage() {
 			passage={passage}
 			cell={cell}
 			heading={heading}
+			page={page}
 			key={outputId}
 		/>
 	);
@@ -86,12 +87,14 @@ function OutputDetail({
 	passage,
 	cell,
 	heading,
+	page,
 }: {
 	outputId: string;
 	readOnly: boolean;
 	passage?: string;
 	cell?: string;
 	heading?: string;
+	page?: number;
 }) {
 	const detail = useQuery({
 		...outputDetailQueryOptions(outputId),
@@ -117,10 +120,15 @@ function OutputDetail({
 		void navigate({
 			to: "/workspace/$workspaceId",
 			params: { workspaceId: activeWorkspace.id },
-			search: { workpiece: `output:${outputId}`, pane: "workpiece", passage },
+			search: {
+				workpiece: `output:${outputId}`,
+				pane: "workpiece",
+				passage,
+				page,
+			},
 			replace: true,
 		});
-	}, [activeWorkspace, navigate, openInWorkspace, outputId, passage]);
+	}, [activeWorkspace, navigate, openInWorkspace, outputId, page, passage]);
 
 	if (detail.isPending) return <OutputDetailPending />;
 
@@ -202,6 +210,7 @@ function OutputDetail({
 					<SavedOutputContentView
 						outputId={outputId}
 						heading={heading}
+						page={page}
 						cellLocation={
 							cell?.startsWith(`${revision.revision}:`) &&
 							data?.output.status === "active"

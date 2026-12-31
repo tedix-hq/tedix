@@ -39,6 +39,12 @@ file. Of a long file it gets the first lines and reads the rest when it needs
 it. If a file cannot be used, Tedix says so and keeps your message, so you can
 remove the file and send again.
 
+Ask for a fact in a PDF and the agent is told to name the page it is on, as a
+link such as **page 12**. Select the link to open the PDF at that page. If the
+file does not say what you asked, the agent is told to say so. It reads PDFs of
+up to 10 MiB whose text you can select. It cannot read a scan, and the chat
+names such a file before you send.
+
 The workspace agent can also create apps and suggest changes to them for your
 review. In a conversation you start, it can read your linked accounts and
 suggest changes there. Those changes always wait for approval, including in

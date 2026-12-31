@@ -28,6 +28,8 @@ export const WorkspaceFileTextSchema = z.object({
 		"failed",
 		// The organization's data location rules do not allow the conversion.
 		"not_allowed",
+		// No provider that converts PDFs is set up, in credit or within its limit.
+		"no_converter",
 	]),
 	text: z.string(),
 });

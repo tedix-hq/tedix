@@ -37,6 +37,7 @@ export function CanvasStageWorkpiece({
 	workspaceId,
 	selectedDoc,
 	passage,
+	page,
 	workpieceMode,
 	shownWorkpieceMode,
 	selectedSavesAppState,
@@ -53,6 +54,7 @@ export function CanvasStageWorkpiece({
 	workspaceId: string;
 	selectedDoc: CanvasWorkpieceSelection;
 	passage?: string;
+	page?: number;
 	workpieceMode: CanvasWorkpieceMode;
 	shownWorkpieceMode: CanvasWorkpieceMode;
 	selectedSavesAppState: boolean;
@@ -208,6 +210,7 @@ export function CanvasStageWorkpiece({
 			workspaceId={workspaceId}
 			outputId={selectedDoc.id}
 			passage={passage}
+			page={page}
 			mediaKind={selectedMediaKind}
 			onOpenEditor={onOpenEditor}
 			focusMode={focusMode}

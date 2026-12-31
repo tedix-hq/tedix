@@ -40,6 +40,7 @@ export function OutputContentView({
 	stagedMarks,
 	passageIndex,
 	cellLocation,
+	page,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -54,6 +55,8 @@ export function OutputContentView({
 	stagedMarks?: StagedOutputMarks;
 	passageIndex?: number;
 	cellLocation?: string;
+	/** The page a PDF opens at. */
+	page?: number;
 }) {
 	const { t } = useShareCopy();
 	switch (content.kind) {
@@ -64,7 +67,7 @@ export function OutputContentView({
 						renderFile ? (
 							renderFile(content.file)
 						) : allowFileEmbeds ? (
-							<FileOutputView {...content.file} />
+							<FileOutputView {...content.file} page={page} />
 						) : (
 							<p>{t("share_workspace_file")}</p>
 						)

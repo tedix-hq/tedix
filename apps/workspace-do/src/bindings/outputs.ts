@@ -25,6 +25,8 @@ import {
 	encodedLength,
 	fileTextLines,
 	fileTextUnavailable,
+	hasPages,
+	pdfPageRule,
 	readTextPart,
 	searchTextLines,
 } from "../file-text";
@@ -78,6 +80,10 @@ function revisionRef(output: OutputSummary | OutputDetail | null | undefined) {
 	return output?.revisionId ? { revisionId: output.revisionId } : undefined;
 }
 
+/** How to name the page, next to the PDF text it is about. */
+const cite = (lines: readonly string[], outputId: string) =>
+	hasPages(lines) ? { cite: pdfPageRule(outputId) } : undefined;
+
 export function buildOutputsBindings(deps: BindingDeps) {
 	const common = bindingCommon(deps);
 	const data = deps.data;
@@ -106,6 +112,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 							OPEN_FILE_TEXT_CHARS,
 							encodedLength,
 						),
+						...cite(text.lines, output.id),
 					}
 				: { readable: false as const, reason: text.reason },
 		};
@@ -282,6 +289,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				readable: true as const,
 				...file.named,
 				...readTextPart(file.lines, input, FILE_TEXT_PART_CHARS, encodedLength),
+				...cite(file.lines, input.outputId),
 			};
 		},
 		searchFileText: async (input: {
@@ -296,6 +304,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				readable: true as const,
 				...file.named,
 				...searchTextLines(file.lines, input),
+				...cite(file.lines, input.outputId),
 			};
 		},
 		create: async (input: {

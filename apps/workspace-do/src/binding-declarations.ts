@@ -44,7 +44,7 @@ type OutputContent =
   | { kind: "sheet"; columns: string[]; rows: SheetCell[][] }
   | { kind: "presentation"; slides: Array<{ title: string; bullets?: string[]; notes?: string }> };
 type UploadedFileText =
-  | { readable: true; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string }
+  | { readable: true; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string; page?: number; cite?: string }
   | { readable: false; reason: string };
 interface OutputDetail extends OutputSummary { content: OutputContent | null; fileText?: UploadedFileText }
 `.trim();

@@ -54,11 +54,14 @@ export function WorkspaceFilePreview({
 	resourceId,
 	chat,
 	embedded = false,
+	page,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	chat?: WorkspaceChatFileLocation;
 	embedded?: boolean;
+	/** The page a PDF opens at. */
+	page?: number;
 }) {
 	const query = useQuery({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
@@ -88,6 +91,7 @@ export function WorkspaceFilePreview({
 			workspaceId={workspaceId}
 			resourceId={resourceId}
 			file={query.data}
+			page={page}
 			allowEditableCopy={!chat && !embedded}
 			getCopyUrl={async () => {
 				if (!query.isStale) return query.data.url;
@@ -149,6 +153,7 @@ function FilePreviewContent({
 	workspaceId,
 	resourceId,
 	file,
+	page,
 	allowEditableCopy,
 	getCopyUrl,
 	onUse,
@@ -162,6 +167,7 @@ function FilePreviewContent({
 		url: string;
 		source?: WorkspaceFileSource;
 	};
+	page?: number;
 	allowEditableCopy: boolean;
 	getCopyUrl?: () => Promise<string>;
 	/** The person points at the file, focuses it, or it needs more data. */
@@ -229,8 +235,10 @@ function FilePreviewContent({
 				</Player>
 			) : file.mimeType === "application/pdf" ? (
 				<iframe
+					// The browser's viewer reads the page only when it starts.
+					key={page}
 					title={file.filename}
-					src={src}
+					src={page ? `${src}#page=${page}` : src}
 					className="h-[70vh] w-full rounded-lg border border-kumo-line"
 				/>
 			) : IMAGE_MIME_TYPES.includes(file.mimeType) ? (
@@ -285,6 +293,9 @@ function FilePreviewContent({
 					className="min-w-0 wrap-anywhere"
 				>
 					{file.filename} · {formatBytes(file.size)}
+					{page && file.mimeType === "application/pdf"
+						? ` · Opened at page ${page}`
+						: null}
 					{file.source ? <DownloadedFrom source={file.source} /> : null}
 				</Text>
 				<Link

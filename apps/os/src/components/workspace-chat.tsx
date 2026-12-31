@@ -17,6 +17,7 @@ import {
 	OWN_PLAN_LIMITS,
 	ownComputerAnswers,
 	ownComputerLimits,
+	agentUnreadablePdfs,
 	ownPlanMissedFiles,
 } from "@/lib/own-computer-chat";
 import { Link } from "@/components/kumo/link";
@@ -27,6 +28,7 @@ import {
 import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { Text } from "@/components/kumo/text";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
+import { ChatUploadsContext } from "./chat-pdf-page-link";
 import { ComposerQuestion } from "./chat-question";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { refusedForCredits } from "@/lib/credit-stop-guidance";
@@ -584,6 +586,25 @@ export function WorkspaceChat({
 				/>
 			) : null}
 			{modelNotice(files)}
+			{isOwnComputerModelId(chosenPlan) || !files.length ? null : (
+				<OwnPlanCheckedFiles workspaceId={workspaceId} files={files}>
+					{(checked) => {
+						const unreadable = agentUnreadablePdfs(checked, isLocalSession());
+						return unreadable ? (
+							<Text
+								as="p"
+								role="caption"
+								tone="secondary"
+								className="m-0 wrap-anywhere"
+								aria-live="polite"
+								data-unreadable-files
+							>
+								{unreadable}
+							</Text>
+						) : null;
+					}}
+				</OwnPlanCheckedFiles>
+			)}
 		</>
 	);
 	const modelNotice = (files: readonly WorkspaceChatComposerFile[]) =>
@@ -722,7 +743,7 @@ export function WorkspaceChat({
 			/>
 		</Suspense>
 	) : null;
-	return (
+	const thread = (
 		<WorkspaceChatDropZone
 			ref={chatPanel}
 			className="workspace-chat relative"
@@ -1128,5 +1149,10 @@ export function WorkspaceChat({
 				}
 			/>
 		</WorkspaceChatDropZone>
+	);
+	return (
+		<ChatUploadsContext.Provider value={{ workspaceId, turns: state.turns }}>
+			{thread}
+		</ChatUploadsContext.Provider>
 	);
 }

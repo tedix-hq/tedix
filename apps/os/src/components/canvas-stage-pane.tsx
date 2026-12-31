@@ -587,6 +587,7 @@ export function CanvasStagePane({
 								workspaceId={workspaceId}
 								selectedDoc={selectedDoc}
 								passage={canvasSearch.passage}
+								page={canvasSearch.page}
 								workpieceMode={workpieceMode}
 								shownWorkpieceMode={shownWorkpieceMode}
 								selectedSavesAppState={selectedSavesAppState}

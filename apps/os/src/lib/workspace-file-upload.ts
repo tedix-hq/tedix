@@ -154,8 +154,9 @@ async function sendFile<T>(
 ): Promise<T> {
 	const { signal, onProgress, chatOnly, versionOfOutputId } = options;
 	signal?.throwIfAborted();
-	if (file.size < 1 || file.size > WORKSPACE_FILE_MAX_BYTES)
-		throw new Error("Choose a file between 1 byte and 200 MiB.");
+	if (file.size < 1) throw new Error("This file is empty.");
+	if (file.size > WORKSPACE_FILE_MAX_BYTES)
+		throw new Error("This file is too large. Choose a file up to 200 MiB.");
 	let interrupted = false;
 	const connection: UploadConnection = {
 		signal,

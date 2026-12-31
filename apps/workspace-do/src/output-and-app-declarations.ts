@@ -93,7 +93,7 @@ interface Outputs {
    * Read an uploaded file's text in parts by its output ID. Use this for text, Markdown, JSON, code, CSV, spreadsheets, Word, PowerPoint and PDFs. Read-only.
    * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.
    * Continue with startLine: nextStartLine until it is null. A sheet row is one line that starts with its row number;
-   * a PDF has a "## Page N" line before each page. readable: false comes with the reason, for example a scanned PDF.
+   * a PDF has a "## Page N" line before each page, and page is the page of startLine. readable: false comes with the reason, for example a scanned PDF.
    * A line too long for one call comes back cut, with nextStartChar set: read the rest of that line with
    * { startLine: endLine, startChar: nextStartChar } until nextStartChar is absent. startChar counts from 1 within startLine.
    */
@@ -102,9 +102,10 @@ interface Outputs {
   /**
    * Find the lines of an uploaded file that contain some text, ignoring case, so you can read just that part. Read-only.
    * At most 100 matching lines a call, each shown as up to 240 characters around the match; when nextStartLine is set, search again from it.
+   * In a PDF, page is the page the line is on.
    */
   searchFileText(input: { outputId: string; query: string; startLine?: number }): Promise<
-    | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string }>; nextStartLine: number | null }
+    | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string; page?: number }>; nextStartLine: number | null; cite?: string }
     | { readable: false; outputId: string; title: string; reason: string }>;
   /** Create a new output. For a document, pass lookOutputId from documents.listSaved to write it in the company's look. Set asTaskResult only when the person asks to do the task on the focused Work page and deliver this document as its result. Accepting the card then hands it in for human review. */
   create(input: { title: string; content: OutputContent; lookOutputId?: string; asTaskResult?: boolean }): Promise<OutputDetail & { taskResult?: { workItemId: string }; taskResultWarning?: string }>;

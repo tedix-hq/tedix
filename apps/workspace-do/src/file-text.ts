@@ -24,6 +24,13 @@ export const FILE_TEXT_SEARCH_MATCHES = 100;
 /** Each matching line is shown as this many characters around the match. */
 export const FILE_TEXT_SEARCH_LINE_CHARS = 240;
 
+/**
+ * How an answer shows where it comes from; the chat opens the PDF there. It
+ * goes with a PDF's text, so a chat without one does not carry it.
+ */
+export const pdfPageRule = (outputId = "<outputId>") =>
+	`Name the page of each fact you take from a PDF as a link after it: [page 12](/outputs/${outputId}?page=12). It is the number in the last "## Page N" line above the text, or the page of a search match. If a file does not say what was asked, also in other words, say it is not in the file; do not guess.`;
+
 export interface FileTextPart {
 	text: string;
 	startLine: number;
@@ -38,6 +45,25 @@ export interface FileTextPart {
 	nextStartChar?: number;
 	/** Set when one line was too long to show whole. */
 	note?: string;
+	/** The PDF page that `startLine` is on. */
+	page?: number;
+}
+
+const PAGE_LINE = /^## Page (\d+)$/;
+
+/** A read PDF starts with its first page's line; other files do not. */
+export const hasPages = (lines: readonly string[]) =>
+	PAGE_LINE.test(lines[0] ?? "");
+
+/** The PDF page each line is on, or null for a file without page lines. */
+function pageOfLine(lines: readonly string[]) {
+	if (!hasPages(lines)) return null;
+	return (index: number) => {
+		for (let at = index; at >= 0; at -= 1) {
+			const page = PAGE_LINE.exec(lines[at]!)?.[1];
+			if (page) return { page: Number(page) };
+		}
+	};
 }
 
 /** A final line break does not start another line. */
@@ -88,6 +114,7 @@ export function readTextPart(
 			`startLine ${first} is past the end of the file, which has ${total} line${total === 1 ? "" : "s"}.`,
 		);
 	const limit = Math.min(total, first - 1 + count);
+	const page = pageOfLine(lines)?.(first - 1);
 	const line = lines[first - 1]!;
 	if (from > 0 && from >= line.length)
 		throw new Error(
@@ -120,6 +147,7 @@ export function readTextPart(
 			nextStartLine: first < total ? first + 1 : null,
 			nextStartChar: end + 1,
 			note: `Line ${first} is ${line.length} characters long; only characters ${from + 1} to ${end} are shown. Read the rest of it with startLine ${first} and startChar ${end + 1}.`,
+			...page,
 		};
 	}
 	const shown = [head];
@@ -141,6 +169,7 @@ export function readTextPart(
 		endLine: last,
 		totalLines: total,
 		nextStartLine: last < total ? last + 1 : null,
+		...page,
 	};
 }
 
@@ -169,14 +198,16 @@ export function matchChars(match: {
 	line: number;
 	text: string;
 	path?: string;
+	page?: number;
 }) {
-	const lines = match.path === undefined ? 4 : 5;
+	const lines = Object.keys(match).length + 2;
 	return JSON.stringify(match, null, 1).length + 2 * lines + 2;
 }
 
 export interface FileTextSearch {
 	totalLines: number;
-	matches: Array<{ line: number; text: string }>;
+	/** `page` is the PDF page the line is on. */
+	matches: Array<{ line: number; text: string; page?: number }>;
 	/** Set when the search stopped early; search again from this line. */
 	nextStartLine: number | null;
 }
@@ -191,6 +222,7 @@ export function searchTextLines(
 	const query = input.query.toLowerCase();
 	const first = wholeNumber(input.startLine, "startLine") ?? 1;
 	const matches: FileTextSearch["matches"] = [];
+	const page = pageOfLine(lines);
 	let remaining = FILE_TEXT_PART_CHARS;
 	for (let index = first - 1; index < lines.length; index += 1) {
 		const line = lines[index]!;
@@ -199,6 +231,7 @@ export function searchTextLines(
 		const match = {
 			line: index + 1,
 			text: matchExcerpt(line, at, query.length, FILE_TEXT_SEARCH_LINE_CHARS),
+			...page?.(index),
 		};
 		remaining -= matchChars(match);
 		if (remaining < 0 || matches.length === FILE_TEXT_SEARCH_MATCHES)
@@ -219,6 +252,8 @@ export function fileTextUnavailable(stored: WorkspaceFileText | null): string {
 			return "This file is too large to read as text here. The text extraction limit is 10 MiB. Split the file into smaller parts.";
 		case "not_allowed":
 			return "This PDF's text cannot be read here: the organization's data location rules do not allow the conversion.";
+		case "no_converter":
+			return "This PDF's text cannot be read here: nothing that reads PDF text is set up or available for this organization now. An organization owner can check Settings > Providers; after that, add the file again.";
 		case "failed":
 			return "The text of this file could not be read. The file may be damaged or protected.";
 		default:

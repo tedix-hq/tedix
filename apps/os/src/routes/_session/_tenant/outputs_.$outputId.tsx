@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { OutputDetailPage } from "@/components/output-detail";
 import { OutputDetailPending } from "@/components/output-detail-pending";
-import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
+import {
+	pdfPageFromSearch,
+	READ_ONLY_OUTPUT_VIEW,
+} from "@/lib/output-navigation";
 import { parseCommentPassage, parseOutputPassage } from "@/lib/output-passage";
 
 export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
@@ -13,7 +16,9 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 		passage?: string;
 		cell?: string;
 		heading?: string;
+		page?: number;
 	} => ({
+		page: pdfPageFromSearch(search.page),
 		...(search.view === READ_ONLY_OUTPUT_VIEW
 			? {
 					view: READ_ONLY_OUTPUT_VIEW,

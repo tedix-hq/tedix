@@ -18,6 +18,21 @@ describe("reading a file's text in parts", () => {
 		});
 	});
 
+	test("a PDF's matches and parts name the page they are on", () => {
+		const pdf = fileTextLines(
+			"## Page 1\n\nWelcome\n\n## Page 2\n\nThe deposit\nis €120.",
+		);
+		expect(searchTextLines(pdf, { query: "deposit" }).matches).toEqual([
+			{ line: 7, text: "The deposit", page: 2 },
+		]);
+		expect(readTextPart(pdf, { startLine: 8 }, 100).page).toBe(2);
+		// A heading in another kind of file is not a page to link to.
+		const notes = ["# Notes", "## Page 2", "deposit"];
+		expect(searchTextLines(notes, { query: "deposit" }).matches).toEqual([
+			{ line: 3, text: "deposit" },
+		]);
+	});
+
 	test("a part stops at the smaller of the size and line count limits", () => {
 		const lines = ["ab", "cd", "ef", "gh"];
 		expect(readTextPart(lines, { startLine: 2 }, 5)).toEqual({

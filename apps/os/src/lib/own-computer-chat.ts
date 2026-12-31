@@ -46,6 +46,23 @@ export function ownPlanMissedFiles(
 		.join(" ");
 }
 
+/** Says before sending which PDFs a cloud agent gets no text of. It sees pictures. */
+export function agentUnreadablePdfs(
+	files: readonly ChatFile[],
+	local: boolean,
+): string {
+	const missed = files.filter(
+		({ title, ownPlanMisses }) =>
+			/\.pdf$/i.test(title) &&
+			(ownPlanMisses === "all" || ownPlanMisses === "scan"),
+	);
+	if (!missed.length) return "";
+	// A local copy may have nothing that reads PDFs, so it gives no reason here.
+	return local
+		? `The agent can’t read ${names(missed)} on this copy of Tedix.`
+		: `The agent can’t read ${names(missed)}. It reads PDFs of up to 10 MiB whose text you can select, not scans.`;
+}
+
 /** Who answers a chat that runs on the person's own computer. */
 export function ownComputerAnswers(modelId: string | undefined) {
 	const agent = isOwnPlanModelId(modelId)

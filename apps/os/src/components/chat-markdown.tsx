@@ -47,10 +47,11 @@ import { toast } from "@/components/kumo/toast";
 import { CHAT_DETAILS_LANGUAGE } from "@tedix/api-contract/utils/finished-work-reply";
 import { ChatDiagram } from "./chat-diagram";
 import { ChatFormula } from "./chat-formula";
+import { PdfPageLink } from "./chat-pdf-page-link";
 import { ChatReplyDetails } from "./chat-reply-details";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { type CopyContent, tableContent } from "@/lib/reply-clipboard";
-import { outputIdFromHref } from "@/lib/output-navigation";
+import { outputIdFromHref, pdfPageFromHref } from "@/lib/output-navigation";
 import {
 	rehypeStripDirectionControls,
 	sanitizeUntrustedMarkdown,
@@ -58,6 +59,7 @@ import {
 } from "@/lib/untrusted-text";
 import {
 	ChatOutputLinkContext,
+	isPlainPrimaryClick,
 	resolveChatMarkdownHref,
 } from "./chat-markdown-links";
 import {
@@ -388,17 +390,6 @@ function jsonDump(content: string): string | null {
 	}
 }
 
-/** A plain primary click; modified clicks keep the browser's own behavior. */
-function isPlainPrimaryClick(event: MouseEvent<HTMLAnchorElement>): boolean {
-	return (
-		event.button === 0 &&
-		!event.metaKey &&
-		!event.ctrlKey &&
-		!event.shiftKey &&
-		!event.altKey
-	);
-}
-
 /**
  * A fenced block of a reply. A `details` fence is the reply's closed section,
  * written as Markdown. This stays one component across renders, so an open
@@ -631,6 +622,13 @@ function ReplyLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
 		);
 	}
 	const outputId = outputIdFromHref(resolved.href);
+	const page = pdfPageFromHref(resolved.href);
+	if (outputId && page)
+		return (
+			<PdfPageLink href={resolved.href} outputId={outputId} page={page}>
+				{children}
+			</PdfPageLink>
+		);
 	// Another page of the app goes through the router; an output
 	// opens in the host Workspace's pane on a plain click.
 	if (!(outputId && openOutput))

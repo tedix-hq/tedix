@@ -11,6 +11,7 @@ export function FileOutputView(props: {
 	workspaceId: string;
 	resourceId: string;
 	embedded?: boolean;
+	page?: number;
 }) {
 	return (
 		<Suspense fallback={<LoadingArea label="Loading file" />}>

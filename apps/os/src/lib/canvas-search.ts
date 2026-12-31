@@ -1,6 +1,7 @@
 import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { optionalUuidSearchParam } from "@/lib/route-params";
 import { parseCommentPassage, parseOutputPassage } from "./output-passage";
+import { pdfPageFromSearch } from "./output-navigation";
 import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
 import { promptFromLink } from "./chat-links";
@@ -58,6 +59,8 @@ export type CanvasSearch = {
 	chatApproval?: string;
 	workpiece?: string;
 	passage?: string;
+	/** The page the open PDF, or the chat upload in `chatFile`, starts at. */
+	page?: number;
 	/** The open tab set as doc keys, comma-joined; the selected one is `workpiece`. */
 	workpieces?: string;
 	view?: CanvasWorkpieceMode;
@@ -296,6 +299,7 @@ export function validateWorkspaceSearch(
 		extra === undefined;
 	const workpiece = canvasDocFromSearch(search.workpiece);
 	const workpieces = canvasDocsFromSearch(search.workpieces);
+	const page = pdfPageFromSearch(search.page);
 	const pane = enumSearchParam(search.pane, CANVAS_MOBILE_PANES);
 	const focus =
 		search.focus === true || search.focus === "true" || search.focus === "1";
@@ -311,6 +315,7 @@ export function validateWorkspaceSearch(
 		(parseOutputPassage(search.passage) || parseCommentPassage(search.passage))
 			? { passage: search.passage }
 			: {}),
+		...(page && (workpiece || validChatFile) ? { page } : {}),
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),
 		pane,

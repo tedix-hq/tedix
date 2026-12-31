@@ -166,6 +166,7 @@ function WorkspaceContent() {
 				...previous,
 				conversation: conversation ?? undefined,
 				chatFile: undefined,
+				page: undefined,
 				chatApproval: undefined,
 				pane: "chat",
 			}),
@@ -210,13 +211,19 @@ function WorkspaceContent() {
 					if (!open)
 						void navigate({
 							replace: true,
-							search: (previous) => ({ ...previous, chatFile: undefined }),
+							search: (previous) => ({
+								...previous,
+								chatFile: undefined,
+								page: undefined,
+							}),
 						});
 				}}
 			>
 				<DialogContent size="xl">
 					<DialogHeader>
-						<DialogTitle>Screenshot</DialogTitle>
+						<DialogTitle>
+							{search.page ? `Page ${search.page}` : "Screenshot"}
+						</DialogTitle>
 					</DialogHeader>
 					{screenshot && (
 						<Suspense fallback={<CanvasPending embedded />}>
@@ -224,6 +231,7 @@ function WorkspaceContent() {
 								workspaceId={workspaceId}
 								resourceId={screenshot.resourceId}
 								chat={screenshot.chat}
+								page={search.page}
 							/>
 						</Suspense>
 					)}
