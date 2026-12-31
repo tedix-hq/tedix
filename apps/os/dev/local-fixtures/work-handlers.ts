@@ -97,6 +97,9 @@ const LOCAL_PROJECT_MOVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
 const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
 
+const workspaceTaskIntentPrefix = (workspaceId: string) =>
+	`workspace:${workspaceId}:task:`;
+
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
 	LOCAL_TASK_SENDS.clear();
@@ -151,7 +154,7 @@ export function createLocalTask(
 		workClass: task.workClass ?? "maintenance",
 		dueDate: task.dueDate ?? null,
 		sourceIntentId: task.workspaceId
-			? `workspace:${task.workspaceId}:task:${id}`
+			? `${workspaceTaskIntentPrefix(task.workspaceId)}${id}`
 			: (task.sourceIntentId ?? null),
 		metadata: task.repeats
 			? { repeats: task.repeats, repeatsSetBy: viewerId }
@@ -611,6 +614,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					goalId?: string;
 					workKind?: string;
 					projectId?: string;
+					workspaceId?: string;
 					idPrefix?: string;
 					parentWorkItemId?: string;
 					titleContains?: string;
@@ -623,6 +627,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			| undefined,
 	) => {
 		const items = localSearchWorkItems();
+		const workspacePrefix = input?.workspaceId
+			? workspaceTaskIntentPrefix(input.workspaceId)
+			: undefined;
 		return paginate(
 			items
 				.filter(
@@ -662,6 +669,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 							row.workKind === input.workKind) &&
 						(input?.projectId === undefined ||
 							row.projectId === input.projectId) &&
+						(workspacePrefix === undefined ||
+							row.sourceIntentId?.startsWith(workspacePrefix)) &&
 						(input?.idPrefix === undefined ||
 							row.id.startsWith(input.idPrefix.toLowerCase())) &&
 						(input?.titleContains === undefined ||

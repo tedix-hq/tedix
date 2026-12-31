@@ -1,7 +1,97 @@
 import assert from "node:assert/strict";
 import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
 import { startFixtureServer } from "./fixture-server";
+
+async function checkWorkspaceScope(page: Page, origin: string, width: number) {
+	const work = page.getByRole("region", { name: "Workspace Work" });
+	const workspaceDialog = page.getByRole("dialog", {
+		name: "Create workspace",
+	});
+	const taskDialog = page.getByRole("dialog", { name: "New task" });
+	const createTask = async (title: string) => {
+		await work.getByRole("button", { name: "New task", exact: true }).click();
+		await taskDialog.getByLabel("What needs doing?").fill(title);
+		await taskDialog
+			.getByRole("button", { name: "Create task", exact: true })
+			.click();
+		await work.getByRole("link", { name: title, exact: true }).waitFor();
+	};
+	const workspaces = [];
+	for (const name of ["Merchandising", "Operations"]) {
+		await page.goto(`${origin}/workspaces`);
+		await page.getByRole("button", { name: "New workspace" }).click();
+		await workspaceDialog.getByRole("radio", { name: /^Everyone in / }).check();
+		await workspaceDialog
+			.getByRole("textbox", { name: "Name" })
+			.fill(`${name} ${width}`);
+		const response = page.waitForResponse(
+			"**/api/rpc/osWorkspaces/workspaces/create",
+		);
+		await workspaceDialog
+			.getByRole("button", { name: "Create workspace" })
+			.click();
+		const saved = await response;
+		assert(saved.ok(), await saved.text());
+		const { workspace } = (await saved.json()).json;
+		assert.equal(workspace.visibility, "org");
+		await page.waitForURL(`**/workspace/${workspace.id}**`);
+		const url = `${origin}/workspace/${workspace.id}?pane=work`;
+		await page.goto(url);
+		await work.getByText("No tasks here yet", { exact: true }).waitFor();
+		const title = `Review ${name} handoff at ${width}px`;
+		await createTask(title);
+		workspaces.push({ url, title });
+	}
+	for (const { url, title } of workspaces) {
+		await page.goto(url);
+		await work.getByRole("link", { name: title, exact: true }).waitFor();
+		assert.deepEqual(
+			await work.locator('a[href^="/work/items/"]').allTextContents(),
+			[title],
+		);
+		assert.equal(
+			await work.getByText("This workspace", { exact: true }).count(),
+			1,
+		);
+	}
+
+	const [linked, unlinked] = workspaces;
+	await page.goto(linked!.url);
+	await work.getByRole("button", { name: "Manage projects" }).click();
+	const manager = page.getByRole("dialog", { name: "Manage projects" });
+	const attach = page.waitForResponse(
+		"**/api/rpc/osWorkspaces/work/attachProject",
+	);
+	await manager
+		.getByRole("button", { name: /^Link / })
+		.first()
+		.click();
+	const saved = await attach;
+	assert(saved.ok(), await saved.text());
+	const { link } = (await saved.json()).json;
+	await page.goto(`${linked!.url}&workProject=${link.projectId}`);
+	const projectTitle = `Review linked project handoff at ${width}px`;
+	await createTask(projectTitle);
+	assert.equal(
+		await work.getByRole("link", { name: linked!.title, exact: true }).count(),
+		0,
+	);
+	await page.goto(linked!.url);
+	await work.getByRole("link", { name: projectTitle, exact: true }).waitFor();
+	await work.getByRole("link", { name: linked!.title, exact: true }).waitFor();
+	await page.goto(unlinked!.url);
+	await work
+		.getByRole("link", { name: unlinked!.title, exact: true })
+		.waitFor();
+	assert.deepEqual(
+		await work.locator('a[href^="/work/items/"]').allTextContents(),
+		[unlinked!.title],
+	);
+	console.log(
+		`PASS at ${width}px: each workspace shows only its own direct task, and linked project work stays in scope`,
+	);
+}
 
 const server = await startFixtureServer("/", { shared: false });
 try {
@@ -24,6 +114,7 @@ try {
 						? route.continue()
 						: route.abort(),
 				);
+				await checkWorkspaceScope(page, server.origin, width);
 				await page.clock.setFixedTime(new Date("2027-01-01T12:00:00Z"));
 				const board = `${server.origin}/work?tab=planned&status=proposed`;
 				await page.goto(board);
