@@ -69,6 +69,7 @@ export function CanvasPage({
 		focusShareOpen,
 		setFocusShareOpen,
 		selectedShareItem,
+		openPalette,
 		palette,
 		rail,
 		sideChatSheet,
@@ -208,6 +209,7 @@ export function CanvasPage({
 							    the thumb is. Files holds the list and whatever opens from it. */}
 							<CanvasPaneSwitcher
 								onChange={showPane}
+								onOpenSearch={openPalette}
 								tab={canvasPhoneTab(visibleMobilePane)}
 								unreadChat={unread?.chat}
 								unreadFiles={unread?.files}

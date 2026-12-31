@@ -35,9 +35,11 @@ export function useCanvasShortcuts({
 	// The workspace opens its own command palette, with workspace commands and
 	// Focus-mode focus restore. It listens on document so it runs before the
 	// OS shell's window listener, which skips events already handled here.
-	const [paletteOpen, setPaletteOpen] = useState(false);
-	const paletteReturnFocusRef = useRef<HTMLElement | null>(null);
-	const wasPaletteOpenRef = useRef(false);
+	const [paletteOpener, setPaletteOpener] = useState<HTMLElement | null>();
+	const paletteOpen = paletteOpener !== undefined;
+	const openPalette = (trigger: HTMLElement) => setPaletteOpener(trigger);
+	const closePalette = () => setPaletteOpener(undefined);
+	const paletteReturnFocusRef = useRef<HTMLElement | null>(undefined);
 	useEffect(() => {
 		const togglePalette = (event: KeyboardEvent) => {
 			if (event.isComposing) return;
@@ -51,15 +53,11 @@ export function useCanvasShortcuts({
 			) {
 				event.preventDefault();
 				if (event.repeat) return;
-				setPaletteOpen((open) => {
-					if (!open) {
-						paletteReturnFocusRef.current =
-							document.activeElement instanceof HTMLElement
-								? document.activeElement
-								: null;
-					}
-					return !open;
-				});
+				const focused = document.activeElement;
+				const opener = focused instanceof HTMLElement ? focused : null;
+				setPaletteOpener((current) =>
+					current === undefined ? opener : undefined,
+				);
 			}
 		};
 		document.addEventListener("keydown", togglePalette);
@@ -67,11 +65,13 @@ export function useCanvasShortcuts({
 	}, []);
 
 	useEffect(() => {
-		const wasOpen = wasPaletteOpenRef.current;
-		wasPaletteOpenRef.current = paletteOpen;
-		if (!wasOpen || paletteOpen) return;
+		if (paletteOpener !== undefined) {
+			paletteReturnFocusRef.current = paletteOpener;
+			return;
+		}
 		const preferred = paletteReturnFocusRef.current;
-		paletteReturnFocusRef.current = null;
+		if (preferred === undefined) return;
+		paletteReturnFocusRef.current = undefined;
 		if (!focusMode) return;
 		const restore = () => {
 			if (hasOpenOverlay()) return;
@@ -89,7 +89,7 @@ export function useCanvasShortcuts({
 			}
 		});
 		return () => window.cancelAnimationFrame(frame);
-	}, [focusMode, paletteOpen, stageContentRef]);
+	}, [focusMode, paletteOpener, stageContentRef]);
 
 	const leaveFocusMode = useCallback(() => {
 		setFocusMode(false);
@@ -105,7 +105,13 @@ export function useCanvasShortcuts({
 		return () => window.removeEventListener("keydown", exitFocus);
 	}, [focusMode, leaveFocusMode, paletteOpen]);
 
-	return { paletteOpen, setPaletteOpen, leaveFocusMode };
+	return {
+		paletteOpen,
+		paletteOpener,
+		openPalette,
+		closePalette,
+		leaveFocusMode,
+	};
 }
 
 export function useCanvasStageEscape(

@@ -231,8 +231,12 @@ export function OsShell({
 	const mainContent = useRef<HTMLElement>(null);
 	const overflowTrigger = useRef<HTMLButtonElement>(null);
 	const [menuActions, setMenuActions] = useState<HTMLDivElement | null>(null);
-	const [paletteOpen, setPaletteOpen] = useState(false);
-	const openPalette = useCallback(() => setPaletteOpen(true), []);
+	const [paletteOpener, setPaletteOpener] = useState<HTMLElement | null>();
+	const paletteOpen = paletteOpener !== undefined;
+	const openPalette = useCallback((trigger?: HTMLElement) => {
+		const focused = trigger ?? document.activeElement;
+		setPaletteOpener(focused instanceof HTMLElement ? focused : null);
+	}, []);
 	const [topbarActions, setTopbarActions] = useState<HTMLDivElement | null>(
 		null,
 	);
@@ -296,7 +300,11 @@ export function OsShell({
 				return;
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
 				event.preventDefault();
-				setPaletteOpen((open) => !open);
+				const focused = document.activeElement;
+				const opener = focused instanceof HTMLElement ? focused : null;
+				setPaletteOpener((current) =>
+					current === undefined ? opener : undefined,
+				);
 			}
 		};
 		window.addEventListener("keydown", handleShortcut);
@@ -354,7 +362,7 @@ export function OsShell({
 									identity={identity}
 									connectionsAttention={connectionsAttention}
 									onOpenGetStarted={() => setGetStarted("checklist")}
-									onOpenPalette={openPalette}
+									onOpenPalette={() => openPalette()}
 									pathname={pathname}
 									tenantLabel={tenantLabel}
 								/>
@@ -365,7 +373,7 @@ export function OsShell({
 									actionsRef={setTopbarActions}
 									breadcrumbsRef={setTopbarBreadcrumbs}
 									menuActionsRef={setMenuActions}
-									onOpenPalette={openPalette}
+									onOpenPalette={() => openPalette()}
 									overflowTriggerRef={overflowTrigger}
 									pathname={pathname}
 									phone={phone}
@@ -402,7 +410,10 @@ export function OsShell({
 								<Suspense fallback={null}>
 									<OsCommandPalette
 										open={paletteOpen}
-										onOpenChange={setPaletteOpen}
+										onOpenChange={(open) => {
+											if (!open) setPaletteOpener(undefined);
+										}}
+										returnFocusTo={paletteOpener}
 									/>
 								</Suspense>
 							) : null}

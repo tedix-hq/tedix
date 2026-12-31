@@ -165,6 +165,91 @@ try {
 		console.log(
 			"PASS at 1440 px: both sharing scopes and the workspace breadcrumb",
 		);
+
+		const otherWorkspaceName = "Launch Planning";
+		const { workspace: otherWorkspace } = await rpc<{
+			workspace: { id: string };
+		}>("workspaces/create", {
+			name: otherWorkspaceName,
+			visibility: "private",
+		});
+		const titleToFind = "Launch notes";
+		const createNotes = async (workspaceId: string) =>
+			rpc<{ output: { id: string } }>("outputs/create", {
+				workspaceId,
+				kind: "document",
+				title: titleToFind,
+				content: {
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "Launch notes for our team." }],
+				},
+			});
+		await createNotes(workspace.id);
+		const { output: otherNotes } = await createNotes(otherWorkspace.id);
+
+		await page.setViewportSize({ width: 375, height: 844 });
+		await page.goto(`${workspaceUrl}?pane=chat`);
+		const pane = page.getByLabel("Workspace pane");
+		const searchButton = page.getByRole("button", {
+			name: "Search",
+			exact: true,
+		});
+		const searchDialog = page.getByRole("dialog", { name: "Quick search" });
+		const searchInput = searchDialog.getByRole("combobox", {
+			name: "Search OS pages and resources",
+		});
+		const otherResult = searchDialog.getByRole("option", {
+			name: /Launch notes.*Launch Planning/,
+		});
+		for (const tab of ["Chat", "Files"]) {
+			await pane.getByText(tab, { exact: true }).tap();
+			await page.waitForURL(
+				(url) => url.searchParams.get("pane") === tab.toLowerCase(),
+			);
+			const currentUrl = page.url();
+			const trigger = await searchButton.elementHandle();
+			assert(trigger);
+			await searchButton.tap();
+			await searchInput.fill(titleToFind);
+			await searchDialog
+				.getByRole("option", { name: /Launch notes.*Revenue Operations/ })
+				.waitFor();
+			await otherResult.waitFor();
+			assert.equal(page.url(), currentUrl);
+
+			// A touch keyboard can still be dismissing when the dialog closes.
+			await page.evaluate(() =>
+				document.documentElement.setAttribute("data-touch-keyboard", ""),
+			);
+			await searchDialog
+				.getByRole("button", { name: "Close", exact: true })
+				.tap();
+			await searchDialog.waitFor({ state: "hidden" });
+			await page.waitForFunction(
+				(button) => document.activeElement === button,
+				trigger,
+			);
+			await trigger.dispose();
+			await page.evaluate(() =>
+				document.documentElement.removeAttribute("data-touch-keyboard"),
+			);
+			assert.equal(page.url(), currentUrl);
+		}
+		await searchButton.tap();
+		await searchInput.fill(titleToFind);
+		await otherResult.tap();
+		await page.waitForURL(
+			(url) =>
+				url.pathname === `/workspace/${otherWorkspace.id}` &&
+				url.searchParams.get("workpiece") === `output:${otherNotes.id}`,
+		);
+		await header
+			.getByText(titleToFind, { exact: true })
+			.filter({ visible: true })
+			.waitFor();
+		console.log(
+			"PASS at 375 px: Quick search from Chat and Files, both workspace names, cancel focus, and selected file destination",
+		);
 	} finally {
 		await browser.close();
 	}

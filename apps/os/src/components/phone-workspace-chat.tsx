@@ -5,6 +5,7 @@ import { ChatSideChat } from "./chat-side-chat";
 import { useWorkspaceSideChat } from "./use-workspace-side-chat";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { persistCanvasPhonePane } from "@/lib/canvas-phone-pane";
+import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
@@ -31,6 +32,7 @@ export function PhoneWorkspaceChat({
 	onOpenAgents: () => void;
 }) {
 	const [listOpen, setListOpen] = useState(false);
+	const openSearch = useOpenCommandPalette();
 	const [caughtUpChat, setCaughtUpChat] = useState<CaughtUpChat | null>(null);
 	const viewOnly = useWorkspaceViewOnly(workspaceId);
 	const { firstUnread, unread } = useWorkspaceUnread(workspaceId, {
@@ -116,6 +118,7 @@ export function PhoneWorkspaceChat({
 				onChange={(tab) => {
 					if (tab === "files") onOpenFiles();
 				}}
+				onOpenSearch={openSearch ?? undefined}
 				tab="chat"
 			/>
 		</div>

@@ -297,7 +297,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 		<Button
 			aria-keyshortcuts="Meta+K Control+K"
 			className="max-md:hidden"
-			onClick={openPalette}
+			onClick={() => openPalette()}
 			variant="outline"
 		>
 			<MagnifyingGlass aria-hidden size={18} />

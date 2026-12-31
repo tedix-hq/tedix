@@ -1,6 +1,11 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import "./canvas-pane-switcher.css";
-import { ChatCircle, Folder, List } from "@phosphor-icons/react";
+import {
+	ChatCircle,
+	Folder,
+	List,
+	MagnifyingGlass,
+} from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -32,11 +37,13 @@ export function canvasPhoneTab(pane: CanvasMobilePane): CanvasPhoneTab {
 export function CanvasPaneSwitcher({
 	tab,
 	onChange,
+	onOpenSearch,
 	unreadChat,
 	unreadFiles,
 }: {
 	tab: CanvasPhoneTab;
 	onChange: (tab: CanvasPhoneTab) => void;
+	onOpenSearch?: (trigger: HTMLElement) => void;
 	unreadChat?: number;
 	unreadFiles?: number;
 }) {
@@ -135,6 +142,18 @@ export function CanvasPaneSwitcher({
 				]}
 				value={tab}
 			/>
+			{onOpenSearch && (
+				<Button
+					aria-label={germanCopy("Search", "Suchen")}
+					aria-haspopup="dialog"
+					className="min-h-11 min-w-11 shrink-0"
+					onClick={(event) => onOpenSearch(event.currentTarget)}
+					size="icon"
+					variant="ghost"
+				>
+					<MagnifyingGlass size={22} aria-hidden />
+				</Button>
+			)}
 		</div>
 	);
 }

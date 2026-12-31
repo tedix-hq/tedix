@@ -380,6 +380,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		focusShareOpen: stage.focusShareOpen,
 		setFocusShareOpen: stage.setFocusShareOpen,
 		selectedShareItem: docs.selectedShareItem,
+		openPalette: shortcuts.openPalette,
 		palette: docs.palette,
 	};
 }

@@ -455,7 +455,7 @@ export function CanvasHeader({
 										</DropdownMenuLinkItem>
 									)}
 									{openSearch && (
-										<DropdownMenuItem onClick={openSearch}>
+										<DropdownMenuItem onClick={() => openSearch()}>
 											<MagnifyingGlass size={14} />{" "}
 											{germanCopy("Search", "Suchen")}
 										</DropdownMenuItem>

@@ -144,7 +144,8 @@ export function useCanvasDocuments({
 		canvasView,
 		stageOpen,
 	} = stageLayout;
-	const { paletteOpen, setPaletteOpen, leaveFocusMode } = shortcuts;
+	const { paletteOpen, paletteOpener, closePalette, leaveFocusMode } =
+		shortcuts;
 
 	const { removeUnavailableDocs } = useCanvasDocReconciliation({
 		queryClient,
@@ -487,7 +488,10 @@ export function useCanvasDocuments({
 		palette: paletteOpen
 			? ({
 					open: paletteOpen,
-					onOpenChange: setPaletteOpen,
+					onOpenChange: (open) => {
+						if (!open) closePalette();
+					},
+					returnFocusTo: paletteOpener,
 					workspaceName: selectedWorkspace?.name,
 					workspaceActions: {
 						closeTab: closeShownTab,

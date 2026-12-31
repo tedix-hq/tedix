@@ -32,11 +32,13 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 export function OsCommandPalette({
 	open,
 	onOpenChange,
+	returnFocusTo,
 	workspaceActions,
 	workspaceName,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	returnFocusTo?: HTMLElement | null;
 	workspaceActions?: WorkspacePaletteActions;
 	workspaceName?: string;
 }) {
@@ -65,7 +67,9 @@ export function OsCommandPalette({
 			: undefined;
 	// The shell mounts the palette on demand, without a Kumo Dialog.Trigger.
 	const [returnFocus] = useState(() =>
-		typeof document === "undefined" ? null : document.activeElement,
+		returnFocusTo === undefined && typeof document !== "undefined"
+			? document.activeElement
+			: returnFocusTo,
 	);
 	const stillOpen = useRef(open);
 	const restoreFocusOnClose = useRef(true);

@@ -21,8 +21,12 @@
 		display: flex;
 	}
 
-	/* What is being typed needs the room more than the tabs do. */
-	:root[data-touch-keyboard] .canvas-pane-switcher {
+	/* Give the active editor the space, then let focus return to Search
+	   even if the keyboard is still dismissing. */
+	:root[data-touch-keyboard]:has(
+			:is(input, textarea, [contenteditable], iframe):focus
+		)
+		.canvas-pane-switcher {
 		display: none;
 	}
 }

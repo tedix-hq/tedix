@@ -280,7 +280,7 @@ export function OsRouteNotFound() {
 						{openPalette ? (
 							<Button
 								icon={<MagnifyingGlass size={16} />}
-								onClick={openPalette}
+								onClick={() => openPalette()}
 								variant="outline"
 							>
 								Search
