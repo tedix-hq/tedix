@@ -34,6 +34,7 @@ const getContext = vi.hoisted(() => vi.fn());
 const library = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
+	OS_USES_FIXTURES: false,
 	osApi: {
 		osShares: { shares: sharesApi },
 		osCollaborators: { suggestPeople: vi.fn() },

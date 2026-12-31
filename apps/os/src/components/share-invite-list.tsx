@@ -145,7 +145,7 @@ export function FileInviteForm({
 			</div>
 			<Text role="caption" tone="secondary">
 				{OS_USES_FIXTURES
-					? "Sample data: use fictional email addresses and copy the link to try it. No invitations are emailed."
+					? "Sample data: give kai@example.test Can edit on a workspace doc. Copy and open the link, then use Kai’s sample code. No invitations are emailed."
 					: germanCopy(
 							"Colleagues sign in. Outside guests can only view with an email code.",
 							"Teammitglieder melden sich an. Gäste können die Datei nur mit einem E-Mail-Code ansehen.",

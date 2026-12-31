@@ -11,6 +11,8 @@ import {
 } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import { OS_WORKSPACE_INSPECTION_HEADER } from "@tedix/api-contract/schemas/os-workspace-inspections";
+import { isShareLinkId, readShareLinkSession } from "@/lib/share-link-session";
+import { SAMPLE_SHARE_SESSION_HEADER } from "@/shared/sample-share-session";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { withWebMcpInvocationHeader } from "@/lib/webmcp/attribution";
 
@@ -79,11 +81,23 @@ const osProductHeaders = withWebMcpInvocationHeader(
 	withBearerToken(() => ""),
 );
 
+async function osHeaders() {
+	const headers = await osProductHeaders();
+	if (!useLocalFixtures) return headers;
+	const [, route, id] = window.location.pathname.split("/");
+	if (route !== "s" || !id || !isShareLinkId(id)) return headers;
+	// A standalone sample share must never inherit the fixture owner's access.
+	return {
+		...headers,
+		[SAMPLE_SHARE_SESSION_HEADER]: readShareLinkSession(id) ?? "unverified",
+	};
+}
+
 export const osApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
-		getHeaders: osProductHeaders,
+		getHeaders: osHeaders,
 		// The local fixtures and the launcher's sign-in calls answer one by one.
 		// `openItem` is already the combined answer for a file or app link, and
 		// the page shows nothing before it arrives. The unread count belongs to

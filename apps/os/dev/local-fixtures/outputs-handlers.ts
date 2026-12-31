@@ -5,6 +5,7 @@ import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { TEDIS } from "./tedis";
 import memberData from "../demo-pack/members.json";
+import { localSharePeople } from "./sharing";
 import { SAMPLE_FILE_CREATOR } from "./search-sample";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
@@ -76,7 +77,10 @@ function inLook(content: OsOutputContent, lookOutputId?: string) {
 	return withDocumentLook(content, look);
 }
 
-export const outputHandlers: Record<string, (input: never) => unknown> = {
+export const outputHandlers: Record<
+	string,
+	(input: never, origin?: string, userId?: string) => unknown
+> = {
 	"osWorkspaces/outputs/listFolders": (input: {
 		workspaceId: string;
 		path?: string;
@@ -466,13 +470,12 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		return { output, revision };
 	},
 	// Newest first. One exact version carries its content; the list does not.
-	"osWorkspaces/outputs/history": (input: {
-		outputId: string;
-		beforeRevision?: number;
-		revision?: number;
-	}) => {
+	"osWorkspaces/outputs/history": (
+		input: { outputId: string; beforeRevision?: number; revision?: number },
+		_origin?: string,
+		userId = "dev-operator",
+	) => {
 		const output = findOutput(input.outputId);
-		const author = { name: "Local Owner", self: true };
 		const rows = state.outputRevisions
 			.filter(
 				(row) =>
@@ -486,7 +489,17 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			revisions: rows.map(({ content, ...metadata }) => ({
 				...metadata,
 				...(input.revision === undefined ? {} : { content }),
-				...(metadata.createdByKind === "user" ? { author } : {}),
+				...(metadata.createdByKind === "user"
+					? {
+							author: {
+								name:
+									localSharePeople.find(
+										(person) => person.userId === metadata.createdById,
+									)?.name ?? "Local Owner",
+								self: userId === metadata.createdById,
+							},
+						}
+					: {}),
 			})),
 			nextBeforeRevision: null,
 			pending: [],
@@ -533,12 +546,16 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 		output.updatedAt = revision.createdAt;
 		return { status: "saved" as const, output, revision };
 	},
-	"osWorkspaces/outputs/patch": (input: {
-		outputId: string;
-		baseRevision: number;
-		patch: OutputPatch;
-		note?: string;
-	}) => {
+	"osWorkspaces/outputs/patch": (
+		input: {
+			outputId: string;
+			baseRevision: number;
+			patch: OutputPatch;
+			note?: string;
+		},
+		_origin?: string,
+		userId = "dev-operator",
+	) => {
 		const output = findOutput(input.outputId);
 		const revisions = state.outputRevisions.filter(
 			(row) => row.outputId === output.id,
@@ -592,7 +609,7 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 			producedBy: null,
 			accessEnvelope: null,
 			createdByKind: "user",
-			createdById: "dev-operator",
+			createdById: userId,
 			createdAt: now(),
 		};
 		state.outputRevisions.push(revision);

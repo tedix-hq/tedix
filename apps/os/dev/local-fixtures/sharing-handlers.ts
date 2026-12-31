@@ -6,22 +6,22 @@ import type {
 } from "@tedix/api-contract/schemas/os-share-links";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { now, ORG_ID, RpcError } from "./core";
-import { findWorkspace } from "./lookups";
+import { findOutput, findWorkspace } from "./lookups";
 import {
 	findLocalShareLink,
+	isLocalShareActive,
 	localCollaboratorLinks,
 	localCollaborators,
 	localRemovalImpact,
 	localShareInvitees,
 	localShareKey,
 	localShareLinks,
+	localSharePeople,
 	localShareTitle,
 } from "./sharing";
+import { state } from "./state";
 
-export const sharingHandlers: Record<
-	string,
-	(input: never, origin: string) => unknown
-> = {
+export const sharingHandlers = {
 	"osCollaborators/access": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		return { role: "build", leave: "owner" };
@@ -49,16 +49,12 @@ export const sharingHandlers: Record<
 	}) => {
 		const query = input.query.trim().toLowerCase();
 		return {
-			people: [
-				{ email: "kai@example.test", name: "Kai Fictional" },
-				{ email: "robin@example.test", name: "Robin Fictional" },
-				{ email: "zoe@example.test", name: "Zoe Fictional" },
-			]
+			people: localSharePeople
 				.filter((person) =>
 					`${person.name} ${person.email}`.toLowerCase().includes(query),
 				)
 				.slice(0, input.limit ?? 8)
-				.map((person) => ({ userId: `local-${person.email}`, ...person })),
+				.map((person) => ({ ...person, principalKind: "user" as const })),
 		};
 	},
 	"osCollaborators/add": (input: {
@@ -211,6 +207,89 @@ export const sharingHandlers: Record<
 		items:
 			localShareLinks.get(`${input.resourceType}:${input.resourceId}`) ?? [],
 	}),
+	"osShares/shares/people/add": (
+		input: {
+			resourceType: OsShareLink["resourceType"];
+			resourceId: string;
+			person: string;
+			fileRole?: OsShareInvitee["fileRole"];
+		},
+		origin: string,
+	):
+		| { status: "which_person"; people: { name: string; email: string }[] }
+		| {
+				status: "added";
+				shareId: string;
+				url: string;
+				invitee: OsShareInvitee;
+		  } => {
+		if (input.resourceType !== "output")
+			throw new RpcError("BAD_REQUEST", "This sample action shares one file.");
+		const output = findOutput(input.resourceId);
+		if (output.status !== "active")
+			throw new RpcError("NOT_FOUND", "Active file not found.");
+		const query = input.person.trim().toLowerCase();
+		const matches = localSharePeople.filter(
+			({ name, email }) =>
+				query && `${name} ${email}`.toLowerCase().includes(query),
+		);
+		const person =
+			matches.find(
+				({ name, email }) => name.toLowerCase() === query || email === query,
+			) ?? (matches.length === 1 ? matches[0] : undefined);
+		if (!person) {
+			if (!matches.length)
+				throw new RpcError(
+					"NOT_FOUND",
+					`No sample colleague matches "${input.person}". Try Kai Fictional (kai@example.test).`,
+				);
+			return {
+				status: "which_person",
+				people: matches.map(({ name, email }) => ({ name, email })),
+			};
+		}
+		const key = `output:${output.id}`;
+		const current = (localShareLinks.get(key) ?? []).find(
+			(link) =>
+				link.access === "invited" &&
+				link.revisionMode === "living" &&
+				isLocalShareActive(link),
+		);
+		const fileRole =
+			input.fileRole ??
+			(current &&
+				localShareInvitees
+					.get(current.id)
+					?.find((invitee) => invitee.email === person.email)?.fileRole) ??
+			"view";
+		if (fileRole === "comment")
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Sample file sharing supports Can view and Can edit.",
+			);
+		if (fileRole === "edit") {
+			const content = state.outputRevisions.find(
+				({ id }) => id === output.currentRevisionId,
+			)?.content;
+			if (!output.workspaceId || content?.kind !== "document" || content.file)
+				throw new RpcError(
+					"BAD_REQUEST",
+					"In sample data, editing is available for workspace documents.",
+				);
+		}
+		const share =
+			current ??
+			sharingHandlers["osShares/shares/create"](
+				{ resourceType: "output", resourceId: output.id, access: "invited" },
+				origin,
+			).share;
+		const { invitee } = sharingHandlers["osShares/shares/invitees/add"]({
+			shareId: share.id,
+			email: person.email,
+			fileRole,
+		});
+		return { status: "added", shareId: share.id, url: share.url, invitee };
+	},
 	"osShares/shares/create": (
 		input: {
 			resourceType: OsShareLink["resourceType"];
@@ -223,7 +302,7 @@ export const sharingHandlers: Record<
 			note?: string;
 			expiresAt?: string;
 		},
-		origin,
+		origin: string,
 	) => {
 		const publicId = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
 		const slug = osShareTitleSlug(localShareTitle(input));
@@ -264,6 +343,7 @@ export const sharingHandlers: Record<
 	}) => {
 		findLocalShareLink(input.shareId);
 		const email = input.email.trim().toLowerCase();
+		const person = localSharePeople.find((person) => person.email === email);
 		const existing = (localShareInvitees.get(input.shareId) ?? []).find(
 			(invitee) => invitee.email === email,
 		);
@@ -275,8 +355,8 @@ export const sharingHandlers: Record<
 			id: crypto.randomUUID(),
 			shareLinkId: input.shareId,
 			email,
-			userId: null,
-			name: null,
+			userId: person?.userId ?? null,
+			name: person?.name ?? null,
 			fileRole: input.fileRole ?? "view",
 			addedByKind: "user",
 			addedById: "local-you",
@@ -392,4 +472,4 @@ export const sharingHandlers: Record<
 		}
 		return { deleted: true };
 	},
-};
+} satisfies Record<string, (input: never, origin: string) => unknown>;

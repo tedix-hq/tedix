@@ -76,6 +76,20 @@ export function localShareTitle(input: {
 /** Who each `invited` link admits, by share id. */
 export const localShareInvitees = new Map<string, OsShareInvitee[]>();
 
+export const localSharePeople = [
+	{ email: "kai@example.test", name: "Kai Fictional" },
+	{ email: "robin@example.test", name: "Robin Fictional" },
+	{ email: "zoe@example.test", name: "Zoe Fictional" },
+].map((person) => ({ ...person, userId: `local-${person.email}` }));
+
+export function isLocalShareActive(link: OsShareLink): boolean {
+	return (
+		!link.disabledAt &&
+		!link.revokedAt &&
+		(!link.expiresAt || Date.parse(link.expiresAt) > Date.now())
+	);
+}
+
 export function localShareKey(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(16));
 	return btoa(String.fromCharCode(...bytes))

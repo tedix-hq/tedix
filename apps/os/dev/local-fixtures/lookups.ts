@@ -132,9 +132,10 @@ const LOCAL_EDITORS = {
 		family: "d2",
 	},
 };
-function localEditorDefinition(
+export function localEditorDefinition(
 	kind: keyof typeof LOCAL_EDITORS,
 	slot: string,
+	{ liveDocument = true } = {},
 ): OsBlueprintRevision["definition"] {
 	const editor = LOCAL_EDITORS[kind];
 	return {
@@ -150,7 +151,9 @@ function localEditorDefinition(
 							slot,
 							blueprintVersion: OFFICE_EDITOR_VERSIONS[kind],
 							readySignal: true,
-							...(kind === "document" ? { editor: "document-v4" } : {}),
+							...(kind === "document" && liveDocument
+								? { editor: "document-v4" }
+								: {}),
 						},
 					},
 					resourceGrants: [

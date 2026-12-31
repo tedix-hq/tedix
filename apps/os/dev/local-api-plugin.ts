@@ -13,6 +13,7 @@ import {
 } from "./workspace-chat-fixture";
 import { putLocalFile, readLocalFile } from "./local-fixtures/files";
 import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
+import { SAMPLE_SHARE_SESSION_HEADER } from "../src/shared/sample-share-session";
 import {
 	enableDemoPack,
 	handleLocalGuestShare,
@@ -221,7 +222,16 @@ async function serveLocalApi(
 		}
 		const host = req.headers.host ?? `localhost:${req.socket.localPort}`;
 		const origin = `${"encrypted" in req.socket ? "https" : "http"}://${host}`;
-		const result = handleLocalRpc(url, method, envelope, origin);
+		const sampleShareToken = req.headers[SAMPLE_SHARE_SESSION_HEADER];
+		const result = handleLocalRpc(
+			url,
+			method,
+			envelope,
+			origin,
+			typeof sampleShareToken === "string"
+				? sampleShareToken
+				: sampleShareToken?.[0],
+		);
 		if (result) {
 			sendJson(res, result.status, result.body);
 			return;

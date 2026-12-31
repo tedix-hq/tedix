@@ -71,7 +71,10 @@ import { appHandlers } from "./local-fixtures/apps-handlers";
 import { billingHandlers } from "./local-fixtures/billing-handlers";
 import { blueprintHandlers } from "./local-fixtures/blueprints-handlers";
 import {
+	authorizeLocalFileGuestRpc,
 	handleLocalFileGuestShare,
+	LOCAL_SHARED_FILE_OPEN,
+	localSharedFileEditor,
 	resetLocalFileGuests,
 } from "./local-fixtures/file-guest-sharing";
 import { gadgetHandlers } from "./local-fixtures/gadgets-handlers";
@@ -98,7 +101,10 @@ import {
 import { workspaceHandlers } from "./local-fixtures/workspaces-handlers";
 
 /** Every procedure the lane serves, assembled from the per-domain handler modules. */
-const handlers: Record<string, (input: never, origin: string) => unknown> = {
+const handlers: Record<
+	string,
+	(input: never, origin: string, userId?: string) => unknown
+> = {
 	...fileHandlers,
 	...outputHandlers,
 	...blueprintHandlers,
@@ -285,6 +291,7 @@ export function handleLocalRpc(
 	method: string,
 	body: unknown,
 	origin = "http://localhost",
+	sampleShareToken?: string,
 ): { status: number; body: unknown } | null {
 	const cleanPath = path.split("?")[0] ?? path;
 	const match = cleanPath.match(/^\/api\/rpc\/(.+)$/);
@@ -298,8 +305,6 @@ export function handleLocalRpc(
 		const block = demoSendingBlock(key, decodeRpcInput(body));
 		if (block) return errorEnvelope(new RpcError("FORBIDDEN", block.message));
 	}
-	const handler = handlers[key];
-	if (!handler) return null;
 	if (method !== "POST" && method !== "GET") {
 		return errorEnvelope(
 			new RpcError("BAD_REQUEST", `Unsupported method ${method}`),
@@ -307,9 +312,20 @@ export function handleLocalRpc(
 	}
 	const input = decodeRpcInput(body);
 	try {
+		const editor =
+			sampleShareToken !== undefined || key === LOCAL_SHARED_FILE_OPEN
+				? authorizeLocalFileGuestRpc(sampleShareToken ?? "", key, input)
+				: null;
+		if (key === LOCAL_SHARED_FILE_OPEN && editor)
+			return {
+				status: 200,
+				body: { json: localSharedFileEditor(editor.workspaceId) },
+			};
+		const handler = handlers[key];
+		if (!handler) return null;
 		return {
 			status: 200,
-			body: { json: handler(input as never, origin) },
+			body: { json: handler(input as never, origin, editor?.userId) },
 		};
 	} catch (error) {
 		if (error instanceof RpcError) return errorEnvelope(error);
