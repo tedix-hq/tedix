@@ -1070,9 +1070,9 @@ it("names open document and sheet editors by their file type alongside an app", 
 
 	const container = renderPage();
 	const names = [
-		`Budget (Doc, ${documentEditorId})`,
-		`Budget (Sheet, ${sheetEditorId})`,
-		`Report gadget (App, ${GADGET_ID})`,
+		"Budget (Doc, tab 1)",
+		"Budget (Sheet, tab 2)",
+		"Report gadget (App, tab 3)",
 	];
 	await vi.waitFor(() => {
 		for (const name of names) {
@@ -1218,9 +1218,7 @@ it("opens an older output from a shared link after its first detail read fails",
 	});
 	const tabs = [...container.querySelectorAll('[role="tab"]')];
 	expect(tabs).toHaveLength(2);
-	expect(
-		tabs.some((tab) => tab.getAttribute("aria-label")?.includes(GADGET_ID)),
-	).toBe(true);
+	expect(tabs.some((tab) => tab.id.includes(GADGET_ID))).toBe(true);
 });
 
 it("stops polling a missing output linked to an open gadget", async () => {

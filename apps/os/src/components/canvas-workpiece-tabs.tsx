@@ -225,7 +225,7 @@ export function CanvasWorkpieceTabs({
 					const accessibleName =
 						doc.type === "repository"
 							? `${title} (tab ${index + 1})`
-							: `${title ?? "Untitled"} (${kindLabel}, ${doc.id})`;
+							: `${title ?? "Untitled"} (${kindLabel}, tab ${index + 1})`;
 					const selected = key === selectedKey;
 					// An output shown inside a gadget answers to the gadget's key too.
 					const inFile = [
