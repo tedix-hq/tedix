@@ -182,6 +182,10 @@ local stack with different options and refresh the browser. In the Local
 Tedix window, choose **View → Reload**. Send a short message to check
 that chat works.
 
+A tedi answers chats and `@` mentions in comments through the same route. A
+local copy does not start a tedi's repeating tasks on their day; use Tedix
+Cloud for those.
+
 ### Use local tools
 
 With model calls on, Home can propose local tool actions for your approval, such

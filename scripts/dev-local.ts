@@ -495,9 +495,10 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		vars.AI_GATEWAY_BINDING_PROVIDERS = "";
 	} else if (
 		localInferenceBackend === "workers-ai" &&
-		config.name === LOCAL_WORKSPACE_WORKER_NAME
+		(config.name === LOCAL_WORKSPACE_WORKER_NAME ||
+			config.name === LOCAL_RUNTIME_WORKER_NAME)
 	) {
-		// Workspace chat uses the same account and route as Home.
+		// Workspace chat and a tedi's own turns use the same account and route as Home.
 		config.account_id = localWorkersAiAccountId;
 		config.ai = { binding: "AI", remote: true };
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
@@ -510,6 +511,8 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		vars.TEDIX_LOCAL_WORKERS_AI_ROUTE = directWorkersAi ? "direct" : "gateway";
 		vars.AI_GATEWAY_AUTO_ALLOWED_MODELS =
 			LOCAL_WORKSPACE_WORKERS_AI_MODELS.join(",");
+		if (config.name === LOCAL_RUNTIME_WORKER_NAME)
+			vars.TEDI_WORKERS_AI_MODEL = LOCAL_WORKERS_AI_MODEL;
 	}
 	applyShellVarOverrides(config);
 	if (

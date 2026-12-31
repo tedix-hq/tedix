@@ -11,6 +11,7 @@ import type { CreateTediForm } from "@/components/create-tedi-form";
 import {
 	isDesktopTry,
 	isLocalAiUnavailable,
+	isLocalSession,
 	LOCAL_AI_UNAVAILABLE,
 } from "@/lib/local-inference";
 import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
@@ -53,7 +54,11 @@ export function CreateTediModelField({
 				form={form}
 				name="model"
 				label="Model"
-				description="What this tedi answers with, also in its repeating tasks. You can change it later."
+				description={
+					isLocalSession()
+						? "What this tedi answers with. You can change it later. A local copy does not start repeating tasks on their day; use Tedix Cloud for those."
+						: "What this tedi answers with, also in its repeating tasks. You can change it later."
+				}
 			>
 				{(field, meta) =>
 					modelCatalog.isPending ? (
