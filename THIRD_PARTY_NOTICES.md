@@ -46,9 +46,9 @@ The macOS builds of the Tedix CLI include the unmodified `pi-env` program of @ea
 
 License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
 
-## emdash-admin-revision-block-fields
+## emdash-admin-editor
 
-Includes a patch to @emdash-cms/admin 1.8.0 that shows labeled block fields in the revision viewer, including images, rich text, and nested repeater items, Copyright 2026 Cloudflare Inc., under the MIT License.
+Includes a patch to `@emdash-cms/admin` 1.8.0 that shows labeled block fields in the revision viewer, including images, rich text, and nested repeater items, and adds a phone-width draft preview to the content editor, Copyright 2026 Cloudflare Inc., under the MIT License. The shared patch is at `apps/cms/templates/tedix/patches/@emdash-cms/admin@1.8.0.patch`.
 
 License: MIT (`LICENSES/third-party/emdash-cloudflare-MIT.txt`)
 

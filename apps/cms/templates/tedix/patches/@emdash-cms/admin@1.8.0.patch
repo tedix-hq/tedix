@@ -1,7 +1,111 @@
 diff --git a/dist/App-CzCTTtxf.js b/dist/App-CzCTTtxf.js
 --- a/dist/App-CzCTTtxf.js
 +++ b/dist/App-CzCTTtxf.js
-@@ -36806,6 +36806,66 @@ function SummaryFieldValue({ field, marked, variant = "line" }) {
+@@ -31482,26 +31482,70 @@
+ 		})
+ 	})] });
+ }
+-function PreviewButton({ hasPendingChanges, isLoadingPreview, onPreview, size, variant = "outline", compact }) {
++function PreviewButton({ hasPendingChanges, isLoadingPreview, onPreview, size, variant = "outline", compact, phone = false }) {
+ 	const { _: _t3 } = useLingui();
+ 	const { blocked } = useRoomOperations();
++	const label = phone ? _t3({
++		id: "tedixPhonePreview",
++		message: "Phone preview"
++	}) : hasPendingChanges ? _t3({
++		id: "K1dNyS",
++		message: "Preview draft"
++	}) : _t3({
++		id: "rdUucN",
++		message: "Preview"
++	});
+ 	return /* @__PURE__ */ jsx(Button, {
+ 		type: "button",
+ 		variant,
+ 		size,
+ 		className: compact ? compactBarButtonClassName : void 0,
++		"aria-label": label,
++		title: phone ? label : void 0,
+ 		onClick: onPreview,
+ 		disabled: isLoadingPreview || blocked,
+-		icon: isLoadingPreview ? /* @__PURE__ */ jsx(Loader, { size: "sm" }) : /* @__PURE__ */ jsx(Eye, {}),
++		icon: isLoadingPreview ? jsx(Loader, { size: "sm" }) : phone ? jsx(DeviceMobile, {}) : jsx(Eye, {}),
+ 		children: /* @__PURE__ */ jsx("span", {
+ 			className: compact ? compactBarLabelClassName : void 0,
+-			children: hasPendingChanges ? _t3({
+-				id: "K1dNyS",
+-				message: "Preview draft"
+-			}) : _t3({
+-				id: "rdUucN",
+-				message: "Preview"
+-			})
++			children: label
++		})
++	});
++}
++function PhonePreviewDialog({ url, onClose }) {
++	const { _: translate } = useLingui();
++	const title = translate({ id: "tedixPhonePreview", message: "Phone preview" });
++	return jsx(Dialog.Root, {
++		open: true,
++		onOpenChange: (open) => { if (!open) onClose(); },
++		children: jsxs(Dialog, {
++			size: "lg",
++			className: "p-4",
++			children: [
++				jsxs("div", {
++					className: "mb-3 flex items-center justify-between gap-4",
++					children: [
++						jsx(Dialog.Title, { children: title }),
++						jsx(Dialog.Close, {
++							render: (props) => jsx(Button, {
++								...props,
++								type: "button",
++								variant: "ghost",
++								size: "sm",
++								children: translate({ id: "yz7wBu", message: "Close" })
++							})
++						})
++					]
++				}),
++				url ? jsx("iframe", {
++					src: url,
++					title,
++					className: "mx-auto block rounded-md border-0 bg-white",
++					style: { width: 390, maxWidth: "100%", height: "min(76dvh, 844px)" }
++				}) : jsx("p", {
++					role: "alert",
++					children: translate({ id: "tedixPhonePreviewUnavailable", message: "Could not open the draft preview. Try again." })
++				})
++			]
+ 		})
+ 	});
+ }
+@@ -31721,7 +31765,7 @@
+ * (isDirty, isSaving, isAutosaving) stop here instead of re-rendering the
+ * rest of the editor.
+ */
+-function EditorActions({ collectionLabel, isNew, supportsDrafts, isDirty, isSaving, showMobileSave = true, onSaveControlRemoved, isAutosaving, saveDisabled, sync, onCopyEdits, readOnly, isLive, hasPendingChanges, publishingState, publishingPending, publishDisabled, liveViewUrl, supportsPreview, isLoadingPreview, onPreview, onPublish, onUnpublish, revisions }) {
++function EditorActions({ collectionLabel, isNew, supportsDrafts, isDirty, isSaving, showMobileSave = true, onSaveControlRemoved, isAutosaving, saveDisabled, sync, onCopyEdits, readOnly, isLive, hasPendingChanges, publishingState, publishingPending, publishDisabled, liveViewUrl, supportsPreview, isLoadingPreview, onPreview, onPhonePreview, onPublish, onUnpublish, revisions }) {
+ 	const { _: _t6 } = useLingui();
+ 	const busy = isSaving || Boolean(isAutosaving);
+ 	const savesFirstDraft = isNew && supportsDrafts;
+@@ -31789,6 +31833,14 @@
+ 					hasPendingChanges,
+ 					isLoadingPreview,
+ 					onPreview
++				}),
++				!isNew && supportsPreview && onPhonePreview && jsx(PreviewButton, {
++					size: "sm",
++					variant: "ghost",
++					compact: true,
++					phone: true,
++					isLoadingPreview,
++					onPreview: onPhonePreview
+ 				}),
+ 				!isNew && /* @__PURE__ */ jsx(PublishActions, {
+ 					collectionLabel,
+@@ -36806,6 +36858,66 @@
  		children: [showChange && /* @__PURE__ */ jsx(ChangePrefix, { children: prefix }), text === null ? /* @__PURE__ */ jsx(EmptyValue, {}) : removed ? /* @__PURE__ */ jsx("del", { children: text }) : text]
  	});
  }
@@ -68,7 +172,7 @@ diff --git a/dist/App-CzCTTtxf.js b/dist/App-CzCTTtxf.js
  const SCALAR_KINDS = new Set([
  	"number",
  	"datetime",
-@@ -36829,6 +36889,7 @@ function ValueFieldValue({ field, descriptor, marked, timezone }) {
+@@ -36829,6 +36941,7 @@
  		marked
  	});
  	switch (field.kind) {
@@ -76,3 +180,89 @@ diff --git a/dist/App-CzCTTtxf.js b/dist/App-CzCTTtxf.js
  		case "multiSelect": return /* @__PURE__ */ jsx(MultiSelectFieldValue, {
  			field,
  			descriptor,
+@@ -53012,6 +53125,7 @@
+ 		_t3
+ 	]);
+ 	const [isLoadingPreview, setIsLoadingPreview] = React$1.useState(false);
++	const [phonePreview, setPhonePreview] = React$1.useState(null);
+ 	const urlPattern = manifest?.collections[collection]?.urlPattern;
+ 	const entryTitle = item && titleField ? getEntryTitle(item, titleField) : "";
+ 	const liveTitleValue = documentTitleField ? formData[documentTitleField] : void 0;
+@@ -53063,12 +53177,13 @@
+ 		input.setSelectionRange(input.value.length, input.value.length);
+ 	}, []);
+ 	const copyEdits = React$1.useCallback(() => copyEditsText(fields, (name) => room ? room.fields.get(name) : formDataRef.current[name]), [fields, room]);
+-	const handlePreview = async () => {
++	const handlePreview = async (phone = false) => {
+ 		if (!item?.id) return;
+ 		const entry = item;
+ 		const previewUrl = async (entrySlug) => {
+ 			const result = await getPreviewUrl(collection, entry.id).catch(() => null);
+ 			if (result?.url) return result.url;
++			if (phone) return null;
+ 			return contentUrl(collection, entrySlug || entry.id, urlPattern, {
+ 				locale: entry.locale,
+ 				i18n,
+@@ -53079,31 +53194,23 @@
+ 		};
+ 		flushPendingAutosave();
+ 		const saving = room ? room.whenCovered({ save: false }) : saveInFlightRef.current;
+-		if (saving) {
+-			const opened = openBlankPreviewWindow(collection, entry.id);
+-			setIsLoadingPreview(true);
++		const opened = saving && !phone ? openBlankPreviewWindow(collection, entry.id) : null;
++		setIsLoadingPreview(true);
++		try {
+ 			try {
+ 				await saving;
+ 			} catch {
+ 				if (opened?.created) opened.preview.close();
+-				setIsLoadingPreview(false);
+ 				onPreviewNotSaved?.();
+ 				return;
+ 			}
+-			try {
+-				const url = await previewUrl(room ? slugText(room.fields.get("slug")) : slug);
+-				if (opened) {
+-					opened.preview.location.href = url;
+-					opened.preview.focus();
+-				} else openPreviewWindow(url, collection, entry.id);
+-			} finally {
+-				setIsLoadingPreview(false);
+-			}
+-			return;
+-		}
+-		setIsLoadingPreview(true);
+-		try {
+-			openPreviewWindow(await previewUrl(slug), collection, entry.id);
++			const url = await previewUrl(room ? slugText(room.fields.get("slug")) : slug);
++			if (phone) {
++				setPhonePreview({ editorIdentity, url });
++			} else if (opened) {
++				opened.preview.location.href = url;
++				opened.preview.focus();
++			} else openPreviewWindow(url, collection, entry.id);
+ 		} finally {
+ 			setIsLoadingPreview(false);
+ 		}
+@@ -53415,7 +53522,8 @@
+ 							liveViewUrl,
+ 							supportsPreview,
+ 							isLoadingPreview,
+-							onPreview: handlePreview,
++							onPreview: () => handlePreview(),
++							onPhonePreview: isBelowLg ? void 0 : () => handlePreview(true),
+ 							onPublish: onPublish ? handlePublish : void 0,
+ 							onUnpublish: onUnpublish ? handleUnpublish : void 0,
+ 							revisions: supportsRevisions && item ? {
+@@ -53477,6 +53585,10 @@
+ 		},
+ 		className: "flex h-full flex-col bg-kumo-elevated",
+ 		children: [
++			phonePreview?.editorIdentity === editorIdentity && jsx(PhonePreviewDialog, {
++				url: phonePreview.url,
++				onClose: () => setPhonePreview(null)
++			}),
+ 			hasBlocksField && /* @__PURE__ */ jsx(AutosavePausedNotice, {
+ 				heldBy: readOnly || isViewing ? null : autosaveHeldBy,
+ 				onShow: showFirstBlockIssue
