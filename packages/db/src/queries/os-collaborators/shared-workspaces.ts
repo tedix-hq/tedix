@@ -73,9 +73,7 @@ export async function recordOsWorkspaceShareNotice(
  * Workspaces shared with a person that they have not dismissed: the ones they
  * opened, and the ones they were told about and have not opened yet (no
  * `firstOpenedAt`), newest first. Access is not rechecked here; the caller
- * rechecks it for entries that were never opened. An opened entry whose
- * access was revoked stays until dismissed, and opening it reports access
- * denied.
+ * rechecks it for every entry before listing it.
  */
 export async function listOsSharedWorkspacesForUser(
 	db: DbQueryClient,

@@ -299,9 +299,6 @@ async function tellPersonAboutShare(
 	}
 }
 
-/** Most never-opened entries one list read rechecks access for. */
-const NEW_SHARED_WORKSPACE_LIMIT = 10;
-
 /** Whether a workspace shared with a person still opens for them, at any level. */
 export async function sharedWorkspaceOpens(
 	database: DbQueryClient,
@@ -322,9 +319,9 @@ export async function sharedWorkspaceOpens(
 }
 
 /**
- * The caller's "Shared with you" list. A workspace they were told about and
- * have not opened is listed as new only while they still have access, so a
- * share that was taken back before they looked leaves no name behind.
+ * The caller's "Shared with you" list. A workspace stays listed only while the
+ * caller still has access, so a share that was taken back leaves no name
+ * behind, opened or not. It is listed again if access is granted again.
  */
 export async function listSharedWorkspaces(context: BaseContext) {
 	const userId = requireCollaboratorIdentity(context);
@@ -333,15 +330,13 @@ export async function listSharedWorkspaces(context: BaseContext) {
 		userId,
 		limit: 100,
 	});
+	const opens = await Promise.all(
+		rows.map((row) => sharedWorkspaceOpens(database, row)),
+	);
 	const items = [];
-	let checks = NEW_SHARED_WORKSPACE_LIMIT;
-	for (const row of rows) {
+	for (const [index, row] of rows.entries()) {
+		if (!opens[index]) continue;
 		const isNew = !row.firstOpenedAt;
-		if (isNew) {
-			if (checks <= 0) continue;
-			checks -= 1;
-			if (!(await sharedWorkspaceOpens(database, row))) continue;
-		}
 		items.push({
 			workspaceId: row.workspaceId,
 			title: row.cachedTitle ?? "Shared workspace",

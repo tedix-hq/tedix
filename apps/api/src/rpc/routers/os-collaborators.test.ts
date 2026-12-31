@@ -911,6 +911,32 @@ describe("workspace collaborators", () => {
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
 	});
 
+	it("hides an opened shared workspace once access is removed, and lists it again on re-grant", async () => {
+		const { env, workspaceId } = await seed();
+		const listed = {
+			workspaceId,
+			title: "Reddit research",
+			ownerName: "Robin",
+		};
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
+		await as(env, ZOE).open({ workspaceId });
+		expect((await as(env, ZOE).listShared({})).items).toMatchObject([
+			{ ...listed, isNew: false },
+		]);
+		await as(env, ROBIN).remove({
+			workspaceId,
+			target: { kind: "user", userId: ZOE },
+		});
+		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
+			DENIED,
+		);
+		expect((await as(env, ZOE).listShared({})).items).toEqual([]);
+		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
+		expect((await as(env, ZOE).listShared({})).items).toMatchObject([
+			{ ...listed, isNew: false },
+		]);
+	});
+
 	it("lets a member ask for access that only the owner can give, once", async () => {
 		const { env, workspaceId } = await seed();
 		await expect(
