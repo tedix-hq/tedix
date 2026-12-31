@@ -230,7 +230,7 @@ function InvitationAcceptanceContent() {
 		const { organizationName, email, openPath, otherAccount } = step;
 		return (
 			<IdentityJourneyFrame
-				title={`You have joined ${organizationName}`}
+				title={`${IDENTITY_JOURNEY_COPY.invitation.joined} ${organizationName}`}
 				description={
 					otherAccount
 						? `This browser is signed in as ${otherAccount}. To open ${organizationName}, sign out, then sign in as ${email}.`
@@ -252,7 +252,7 @@ function InvitationAcceptanceContent() {
 	if (step.kind === "signIn") {
 		return (
 			<IdentityJourneyFrame
-				title="Finish joining your organization"
+				title={IDENTITY_JOURNEY_COPY.invitation.signIn}
 				description={step.description}
 			>
 				{problem ? <p role="alert">{problem}</p> : null}
@@ -291,7 +291,11 @@ function InvitationAcceptanceContent() {
 	const stopped = step.kind === "stopped" ? step : null;
 	return (
 		<IdentityJourneyFrame
-			title={stopped ? "Unable to join" : "Accepting your invitation"}
+			title={
+				stopped
+					? IDENTITY_JOURNEY_COPY.invitation.stopped
+					: "Accepting your invitation"
+			}
 			description={stopped?.description ?? "This takes a few seconds."}
 			loading={!stopped}
 			loadingLabel="Accepting your invitation…"

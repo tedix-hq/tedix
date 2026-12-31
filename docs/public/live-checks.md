@@ -229,8 +229,8 @@ opens it in a fresh browser and prints `"joined": true`:
 bun apps/os/scripts/check-workspace-view.ts --sign-in --member --accept-invitation
 ```
 
-If the link was already used or has expired, the command says so. Try the
-normal sign-in first; if that fails too, invite the test member again as the
+If the link was already used, has expired or was withdrawn, the command says
+so. Try the normal sign-in first; if that fails too, invite the test member again as the
 test admin. Never change the test member's role or give it extra permissions,
 in the test organization either: other checks rely on it having neither.
 

@@ -279,15 +279,21 @@ export async function acceptTestInvitation(
 		try {
 			const page = await (await newOrdinaryContext(browser)).newPage();
 			await page.goto(link, { waitUntil: "domcontentloaded", timeout });
+			const titles = IDENTITY_JOURNEY_COPY.invitation;
 			const deadline = Date.now() + 2 * timeout;
 			while (Date.now() < deadline) {
 				// Shown only after the membership is saved; signing in comes next.
-				if (await page.getByText("You have joined the organization").count())
+				if (await page.getByText(titles.joined).count())
 					return { joined: true };
-				if (await page.getByText("Finish joining your organization").count()) {
+				if (await page.getByText(titles.signIn).count()) {
 					stage =
 						"opening the invitation: its link was already used or expired, so ask for a new invitation";
 					throw new Error("Invitation link refused.");
+				}
+				if (await page.getByText(titles.stopped).count()) {
+					stage =
+						"opening the invitation: it was withdrawn or could not be checked, so try again, then ask for a new invitation";
+					throw new Error("Invitation refused.");
 				}
 				await delay(500);
 			}

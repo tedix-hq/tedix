@@ -23,6 +23,13 @@ export const IDENTITY_JOURNEY_COPY = {
 		invitedIdentity:
 			"We could not verify the invited identity. Please sign in again.",
 	},
+	/** Page titles that `acceptTestInvitation` also reads to see how a link ended. */
+	invitation: {
+		/** Followed by the organization's name. */
+		joined: "You have joined",
+		signIn: "Finish joining your organization",
+		stopped: "Unable to join",
+	},
 	workspaceSelection: {
 		title: "Choose an organization",
 		continueLabel: "Continue →",
