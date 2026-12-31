@@ -34,8 +34,10 @@ export async function countUnsearchableUploads(
 	db: DbQueryClient,
 	organizationId: string,
 	/** What counts as readable is the API's rule; null leaves the file out. */
-	readable: (name: string, mimeType: string) => string | null,
-	maxBytes: number,
+	readable: (
+		name: string,
+		mimeType: string,
+	) => { type: string; maxBytes: number } | null,
 ): Promise<{ rows: UnsearchableUploadCount[]; complete: boolean }> {
 	const uploads = await db
 		.select({
@@ -69,8 +71,9 @@ export async function countUnsearchableUploads(
 	const counts = new Map<string, UnsearchableUploadCount>();
 	for (const upload of uploads.slice(0, MOST_FILES)) {
 		const { mimeType, size } = readMetadata(upload.metadata);
-		const type = readable(upload.name, mimeType);
-		if (!type) continue;
+		const rule = readable(upload.name, mimeType);
+		if (!rule) continue;
+		const { type, maxBytes } = rule;
 		const group: UploadGroup =
 			upload.uploadedTo !== upload.listedIn
 				? "moved"

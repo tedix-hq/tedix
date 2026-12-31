@@ -151,6 +151,7 @@ async function fixture() {
 				size: bytes.length,
 				body: new Blob([Uint8Array.from(slice)]).stream(),
 				arrayBuffer: () => readArrayBuffer(slice),
+				blob: async () => new Blob([await readArrayBuffer(slice)]),
 				json: async () => JSON.parse(new TextDecoder().decode(bytes)),
 			};
 		},
@@ -982,6 +983,42 @@ describe("workspace file uploads", () => {
 		expect(
 			await misses("clip.bin", "application/octet-stream", new Uint8Array(6)),
 		).toBe("all");
+	});
+
+	it("keeps page-numbered text when confirming a multipart PDF above 10 MiB in chat", async () => {
+		const f = await fixture();
+		const size = 12 * 1024 * 1024;
+		const bytes = new Uint8Array(size);
+		bytes.set(ascii("%PDF-1.7\n"));
+		const toMarkdown = vi.fn(async ({ blob }: { blob: Blob }) => {
+			expect(blob.size).toBe(size);
+			return {
+				format: "markdown",
+				data: "### Page 1\nHandbook\n### Page 3\nThe lookout access code is MAPLE-742.",
+				tokens: 20,
+			};
+		});
+		Object.assign(f.env, { AI: { toMarkdown } });
+		const { ticket, receipts } = await f.upload(
+			size,
+			"application/pdf",
+			bytes,
+			"handbook.pdf",
+			true,
+		);
+		const input = {
+			workspaceId: W,
+			resourceId: ticket.resourceId,
+			parts: receipts,
+		};
+		expect((await f.confirmChat(input)).ownPlanMisses).toBeUndefined();
+		const key = workspaceFileTextKey("fictional-a", W, ticket.resourceId, true);
+		await expect((await f.env.R2_BUCKET.get(key))?.json()).resolves.toEqual({
+			status: "text",
+			text: "## Page 1\n\nHandbook\n\n## Page 3\n\nThe lookout access code is MAPLE-742.",
+		});
+		await f.confirmChat(input);
+		expect(toMarkdown).toHaveBeenCalledTimes(1);
 	});
 
 	it("records the same icon and file audit events for chat and OS, as the sender", async () => {

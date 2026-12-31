@@ -135,24 +135,35 @@ describe("workspace file signed capabilities", () => {
 });
 
 it("extracts a large uploaded PDF but skips storage reads above the extraction budget", async () => {
-	const size = 8 * 1024 * 1024;
+	const size = 16 * 1024 * 1024;
 	const get = vi.fn(async () => ({
 		size,
-		arrayBuffer: async () => new ArrayBuffer(size),
+		blob: async () => new Blob([new Uint8Array(size)]),
 	}));
 	const env = { SKILL_ARTIFACTS: { get } as unknown as R2Bucket };
-	const read = (size: number) =>
+	const read = (
+		size: number,
+		filename = "handbook.pdf",
+		mimeType = "application/pdf",
+	) =>
 		readWorkspaceFileContent(
 			env,
-			"scan",
-			{ filename: "scan.pdf", mimeType: "application/pdf", size },
-			async (bytes) => {
-				expect(bytes.byteLength).toBe(size);
+			"handbook",
+			{ filename, mimeType, size },
+			async (blob) => {
+				expect(blob.size).toBe(size);
+				expect(blob.type).toBe("application/pdf");
 				return "### Page 10\nLast page";
 			},
 		);
-	expect((await read(size)).text?.text).toContain("Last page");
-	expect((await read(10 * 1024 * 1024 + 1)).text?.status).toBe("too_large");
+	expect((await read(size)).text).toEqual({
+		status: "text",
+		text: "## Page 10\n\nLast page",
+	});
+	expect((await read(size + 1)).text?.status).toBe("too_large");
+	expect(
+		(await read(10 * 1024 * 1024 + 1, "table.csv", "text/csv")).text,
+	).toBeNull();
 	expect(get).toHaveBeenCalledTimes(1);
 });
 
@@ -168,7 +179,7 @@ it("aborts a hanging PDF conversion at 20 seconds and returns failed", async () 
 			SKILL_ARTIFACTS: {
 				get: async () => ({
 					size: 1,
-					arrayBuffer: async () => new ArrayBuffer(1),
+					blob: async () => new Blob(["x"]),
 				}),
 			} as unknown as R2Bucket,
 		};
@@ -177,7 +188,7 @@ it("aborts a hanging PDF conversion at 20 seconds and returns failed", async () 
 			env,
 			"scan",
 			{ filename: "scan.pdf", mimeType: "application/pdf", size: 1 },
-			(_bytes, _name, signal) => {
+			(_blob, _name, signal) => {
 				started.resolve(signal);
 				return new Promise(() => {});
 			},

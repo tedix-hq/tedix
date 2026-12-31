@@ -9,9 +9,9 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { officeExtractBlocks } from "@tedix/api-contract/utils/office-file-blocks";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
 import {
-	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	boundedFileText,
 	officeFileText,
+	workspaceFileExtractMaxBytes,
 	workspaceFileTextFormat,
 	workspaceFileTextKey,
 	type WorkspaceFileText,
@@ -113,9 +113,9 @@ export async function storeWorkspaceFilePart(
 
 const PDF_CONVERSION_TIMEOUT_MS = 20_000;
 
-/** Turns PDF bytes into the converter's markdown; throws when it cannot. */
+/** Turns a PDF into the converter's markdown; throws when it cannot. */
 export type PdfToMarkdown = (
-	bytes: Uint8Array,
+	blob: Blob,
 	name: string,
 	signal?: AbortSignal,
 ) => Promise<string>;
@@ -164,12 +164,13 @@ export async function readWorkspaceFileContent(
 		text: format === "csv" ? null : { status, text: "" },
 	});
 	if (!format) return none("unsupported");
-	if (file.size > WORKSPACE_FILE_EXTRACT_MAX_BYTES) return none("too_large");
+	if (file.size > workspaceFileExtractMaxBytes(format))
+		return none("too_large");
 	try {
 		const object = await env.SKILL_ARTIFACTS.get(key);
 		if (!object || object.size !== file.size) return none("failed");
-		const bytes = new Uint8Array(await object.arrayBuffer());
 		if (format !== "pdf") {
+			const bytes = new Uint8Array(await object.arrayBuffer());
 			const content = await readOfficeFile(bytes, format);
 			const blocks = officeExtractBlocks(content);
 			if (format === "csv") return { blocks, text: null };
@@ -179,8 +180,10 @@ export async function readWorkspaceFileContent(
 			};
 		}
 		if (!pdfToMarkdown) return none("failed");
+		// Keep one backing buffer for the PDF instead of copying bytes into a Blob.
+		const blob = (await object.blob()).slice(0, file.size, "application/pdf");
 		const signal = AbortSignal.timeout(PDF_CONVERSION_TIMEOUT_MS);
-		const conversion = pdfToMarkdown(bytes, file.filename, signal);
+		const conversion = pdfToMarkdown(blob, file.filename, signal);
 		// The Workers AI binding has no signal option, so also bound our wait.
 		const { promise: deadline, reject } = Promise.withResolvers<never>();
 		const onTimeout = () => reject(signal.reason);

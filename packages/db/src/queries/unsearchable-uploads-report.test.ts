@@ -51,11 +51,11 @@ it("counts only this organization's active uploads without text", async () => {
 
 	const readable = (name: string, mimeType: string) =>
 		mimeType === "application/pdf"
-			? "pdf"
+			? { type: "pdf", maxBytes: 1_000 }
 			: name.endsWith(".md")
-				? "markdown"
+				? { type: "markdown", maxBytes: 500 }
 				: null;
-	expect(await countUnsearchableUploads(db, "org-a", readable, 1_000)).toEqual({
+	expect(await countUnsearchableUploads(db, "org-a", readable)).toEqual({
 		rows: [
 			{
 				type: "markdown",

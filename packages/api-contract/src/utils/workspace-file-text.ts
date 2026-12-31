@@ -38,6 +38,15 @@ export type WorkspaceFileText = z.infer<typeof WorkspaceFileTextSchema>;
 /** Text past this length is not kept; a last line says so. */
 export const WORKSPACE_FILE_TEXT_MAX_CHARS = 4_000_000;
 export const WORKSPACE_FILE_EXTRACT_MAX_BYTES = 10 * 1024 * 1024;
+export const WORKSPACE_PDF_EXTRACT_MAX_BYTES = 16 * 1024 * 1024;
+
+export function workspaceFileExtractMaxBytes(
+	format: ReturnType<typeof workspaceFileTextFormat>,
+) {
+	return format === "pdf"
+		? WORKSPACE_PDF_EXTRACT_MAX_BYTES
+		: WORKSPACE_FILE_EXTRACT_MAX_BYTES;
+}
 
 export function workspaceFileTextKey(
 	organizationId: string,

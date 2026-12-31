@@ -1,5 +1,5 @@
 import {
-	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
+	workspaceFileExtractMaxBytes,
 	workspaceFileTextFormat,
 	workspaceUploadKind,
 } from "@tedix/api-contract/utils/workspace-file-text";
@@ -48,15 +48,15 @@ export async function runUnsearchableUploads({
 	organizationId,
 }: ProductionReportRunInput): Promise<ProductionReportRun> {
 	const [{ rows, complete }, pdf] = await Promise.all([
-		countUnsearchableUploads(
-			context.db,
-			organizationId,
-			(name, mimeType) =>
-				workspaceFileTextFormat(name, mimeType)
-					? workspaceUploadKind(mimeType, name)
-					: null,
-			WORKSPACE_FILE_EXTRACT_MAX_BYTES,
-		),
+		countUnsearchableUploads(context.db, organizationId, (name, mimeType) => {
+			const format = workspaceFileTextFormat(name, mimeType);
+			return format
+				? {
+						type: workspaceUploadKind(mimeType, name),
+						maxBytes: workspaceFileExtractMaxBytes(format),
+					}
+				: null;
+		}),
 		pdfGroup(context, organizationId),
 	]);
 	return {

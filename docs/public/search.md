@@ -29,8 +29,9 @@ closes.
 You can find new workspace uploads by words inside them: PDFs with readable
 text, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`, `.xlsm`), and
 UTF-8 text files, including Markdown and CSV. Text becomes searchable shortly
-after upload for files up to 10 MiB. Image-only scans and PDFs your
-organization does not allow Tedix to convert are searchable by title.
+after upload for PDFs up to 16 MiB and other files up to 10 MiB. Image-only
+scans and PDFs your organization does not allow Tedix to convert are
+searchable by title.
 
 You only see what you may open. If you are looking for something your
 organization knows, choose **Search Brain for** followed by your words at the

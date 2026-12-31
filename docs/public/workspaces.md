@@ -42,7 +42,7 @@ remove the file and send again.
 Ask for a fact in a PDF and the agent is told to name the page it is on, as a
 link such as **page 12**. Select the link to open the PDF at that page. If the
 file does not say what you asked, the agent is told to say so. It reads PDFs of
-up to 10 MiB whose text you can select. It cannot read a scan, and the chat
+up to 16 MiB whose text you can select. It cannot read a scan, and the chat
 names such a file before you send.
 
 The workspace agent can also create apps and suggest changes to them for your

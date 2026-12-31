@@ -4,8 +4,8 @@ import {
 } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	decodeTextFile,
-	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	WORKSPACE_FILE_TEXT_MAX_CHARS,
+	workspaceFileExtractMaxBytes,
 	workspaceFileTextFormat,
 	workspaceFileTextKey,
 	WorkspaceFileTextSchema,
@@ -33,12 +33,12 @@ function pdfConverter(
 	organizationId: string,
 ): PdfToMarkdown {
 	if (localPdfReader && isCredentialFreeLocalDemo(env)) return localPdfReader;
-	return async (bytes, name, signal) => {
+	return async (blob, name, signal) => {
 		try {
 			const converted = await convertDocumentToMarkdown(
 				env,
 				{ organizationId, surface: "workspace-file" },
-				{ name, blob: new Blob([bytes], { type: "application/pdf" }) },
+				{ name, blob },
 				{ signal },
 			);
 			return converted.data;
@@ -88,7 +88,7 @@ export async function readSearchText(
 	const { organizationId, workspaceId, resourceId, filename, mimeType, size } =
 		file;
 	const format = workspaceFileTextFormat(filename, mimeType);
-	if (!format || size > WORKSPACE_FILE_EXTRACT_MAX_BYTES) return;
+	if (!format || size > workspaceFileExtractMaxBytes(format)) return;
 	const key = workspaceFileKey(organizationId, workspaceId, resourceId);
 	if (format === "text" || format === "csv") {
 		const object = await env.SKILL_ARTIFACTS.get(key);

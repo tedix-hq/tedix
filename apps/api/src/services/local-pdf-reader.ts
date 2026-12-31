@@ -2,9 +2,10 @@ import { WORKSPACE_FILE_TEXT_MAX_CHARS } from "@tedix/api-contract/utils/workspa
 import type { PdfToMarkdown } from "../lib/workspace-files";
 
 /** Local uploads use embedded text only. The shared formatter handles blank pages. */
-export const localPdfReader: PdfToMarkdown = async (bytes, _name, signal) => {
+export const localPdfReader: PdfToMarkdown = async (blob, _name, signal) => {
 	const { extractText, getDocumentProxy, getResolvedPDFJS } =
 		await import("unpdf");
+	const bytes = new Uint8Array(await blob.arrayBuffer());
 	const pdf = await getDocumentProxy(bytes, { useWasm: false });
 	try {
 		const permissions = await pdf.getPermissions();

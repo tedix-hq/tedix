@@ -4,6 +4,7 @@ import {
 	type OwnPlanModelId,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
+import { WORKSPACE_PDF_EXTRACT_MAX_BYTES } from "@tedix/api-contract/utils/workspace-file-text";
 
 /** What a reply on the person's own computer needs, said before they choose it. */
 export const OWN_COMPUTER_NEEDS =
@@ -60,7 +61,7 @@ export function agentUnreadablePdfs(
 	// A local copy may have nothing that reads PDFs, so it gives no reason here.
 	return local
 		? `The agent can’t read ${names(missed)} on this copy of Tedix.`
-		: `The agent can’t read ${names(missed)}. It reads PDFs of up to 10 MiB whose text you can select, not scans.`;
+		: `The agent can’t read ${names(missed)}. It reads selectable text in PDFs up to ${WORKSPACE_PDF_EXTRACT_MAX_BYTES / (1024 * 1024)} MiB.`;
 }
 
 /** Who answers a chat that runs on the person's own computer. */
