@@ -9,12 +9,18 @@ const {
 	getConnectionsOverview,
 	getUserConnections,
 	hasChats,
+	getMine,
+	listWorkspaces,
+	toastSuccess,
 } = vi.hoisted(() => ({
 	listApps: vi.fn(),
 	completeWelcome: vi.fn(async () => ({ completed: true })),
 	getConnectionsOverview: vi.fn(),
 	getUserConnections: vi.fn(),
 	hasChats: vi.fn(),
+	getMine: vi.fn(),
+	listWorkspaces: vi.fn(),
+	toastSuccess: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -23,11 +29,8 @@ vi.mock("@/lib/api", () => ({
 		connections: { getConnectionsOverview, getUserConnections },
 		members: { listMembers: async () => ({ data: [] }) },
 		workspaceUnread: { hasChats },
-		osWorkspaces: { workspaces: { list: async () => ({ items: [] }) } },
-		userProfile: {
-			completeWelcome,
-			getMine: async () => ({ welcomeCompleted: true }),
-		},
+		osWorkspaces: { workspaces: { list: listWorkspaces } },
+		userProfile: { completeWelcome, getMine },
 		userSettings: {
 			getContext: async () => ({
 				organization: { id: "org-1", type: "personal" },
@@ -38,6 +41,9 @@ vi.mock("@/lib/api", () => ({
 	},
 	osChatMutationApi: {},
 }));
+vi.mock("@/components/kumo/toast", () => ({
+	toast: { success: toastSuccess },
+}));
 vi.mock("@/components/kumo/link-provider", () => ({
 	OsRouterLink: ({ children }: { children: ReactNode }) => (
 		<a href="/">{children}</a>
@@ -46,6 +52,7 @@ vi.mock("@/components/kumo/link-provider", () => ({
 
 import { SidebarProvider } from "@/components/kumo/sidebar";
 import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { GetStartedEntry } from "./get-started";
 import { GetStartedChecklist } from "./get-started-checklist";
 
@@ -73,6 +80,9 @@ beforeEach(() => {
 		.mockResolvedValue({ data: [], pagination: { hasMore: false } });
 	hasChats.mockReset().mockResolvedValue({ hasChats: false });
 	getConnectionsOverview.mockReset().mockResolvedValue({ rows: [], total: 0 });
+	getMine.mockReset().mockResolvedValue({ welcomeCompleted: true });
+	listWorkspaces.mockReset().mockResolvedValue({ items: [] });
+	toastSuccess.mockReset();
 });
 
 it("ticks the first question and counts it once the first chat is sent", async () => {
@@ -203,5 +213,116 @@ it("lets the person skip the computer step and counts it as done", async () => {
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+	}
+});
+
+const DONE_MESSAGE = "You're ready. Every step of Get started is done.";
+
+/** Every step done but the first question, with a public app as the tool. */
+function finishAllButQuestion() {
+	getMine.mockResolvedValue({
+		welcomeCompleted: true,
+		computerStepSkipped: true,
+	});
+	listWorkspaces.mockResolvedValue({ items: [{ id: "ws-1" }] });
+	listApps.mockResolvedValue({
+		data: [{ noSignIn: true }],
+		pagination: { hasMore: false },
+	});
+}
+
+async function renderEntry(client: QueryClient) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => {
+		root.render(
+			<QueryClientProvider client={client}>
+				<SidebarProvider>
+					<GetStartedEntry onOpen={() => {}} />
+				</SidebarProvider>
+			</QueryClientProvider>,
+		);
+	});
+	return {
+		host,
+		cleanup: async () => {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+		},
+	};
+}
+
+it("says every step is done once, when the last open step is finished", async () => {
+	finishAllButQuestion();
+	const client = new QueryClient();
+	const { host, cleanup } = await renderEntry(client);
+	try {
+		await vi.waitFor(() => expect(host.textContent).toContain("3 of 4"));
+		hasChats.mockResolvedValue({ hasChats: true });
+		await act(() =>
+			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),
+		);
+		await vi.waitFor(() =>
+			expect(host.textContent).not.toContain("Get started"),
+		);
+		expect(toastSuccess).toHaveBeenCalledTimes(1);
+		expect(toastSuccess).toHaveBeenCalledWith(DONE_MESSAGE);
+	} finally {
+		await cleanup();
+	}
+});
+
+it("shows no notice when the person hides the list", async () => {
+	finishAllButQuestion();
+	const client = new QueryClient();
+	const { host, cleanup } = await renderEntry(client);
+	try {
+		await vi.waitFor(() => expect(host.textContent).toContain("3 of 4"));
+		getMine.mockResolvedValue({
+			welcomeCompleted: true,
+			computerStepSkipped: true,
+			getStartedHidden: true,
+		});
+		await act(() =>
+			client.invalidateQueries({
+				queryKey: userProfileQueryOptions().queryKey,
+			}),
+		);
+		await vi.waitFor(() =>
+			expect(host.textContent).not.toContain("Get started"),
+		);
+		expect(toastSuccess).not.toHaveBeenCalled();
+	} finally {
+		await cleanup();
+	}
+});
+
+it("shows no notice for a list that loads finished while installed apps are slow", async () => {
+	finishAllButQuestion();
+	hasChats.mockResolvedValue({ hasChats: true });
+	let releaseApps = () => {};
+	listApps.mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				releaseApps = () =>
+					resolve({
+						data: [{ noSignIn: true }],
+						pagination: { hasMore: false },
+					});
+			}),
+	);
+	const client = new QueryClient();
+	const { host, cleanup } = await renderEntry(client);
+	try {
+		await vi.waitFor(() => expect(listApps).toHaveBeenCalled());
+		expect(host.textContent).not.toContain("Get started");
+		await act(async () => releaseApps());
+		await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+		expect(host.textContent).not.toContain("Get started");
+		expect(toastSuccess).not.toHaveBeenCalled();
+	} finally {
+		await cleanup();
 	}
 });

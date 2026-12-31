@@ -63,13 +63,14 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 	const hasAccount = [personalAccounts, sharedAccounts].some(({ data }) =>
 		data?.rows.some((row) => row.hasStoredGrant),
 	);
+	const readInstalled =
+		enabled &&
+		!hasAccount &&
+		context.data?.authority.permissions.includes("os:author") === true;
 	const installed = useInfiniteQuery({
 		...installedAppsQueryOptions(),
 		...read,
-		enabled:
-			enabled &&
-			!hasAccount &&
-			context.data?.authority.permissions.includes("os:author") === true,
+		enabled: readInstalled,
 	});
 	const hasPublicApp = installed.data?.pages.some((page) =>
 		page.data.some((app) => app.noSignIn),
@@ -100,6 +101,7 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 		computers.isPending ||
 		workspaces.isPending ||
 		context.isPending ||
+		(readInstalled && installed.isPending) ||
 		(canInvite && members.isPending)
 	)
 		return null;
