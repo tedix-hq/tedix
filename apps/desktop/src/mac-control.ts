@@ -56,6 +56,28 @@ export const heldKeys = (a: Pick<Action, "action" | "text">) =>
 	/click$|^drag$/.test(a.action) && modifiersOnly.test(a.text)
 		? a.text.toLowerCase()
 		: "";
+/** Each beat lists all the keys still down. A dash releases everything. */
+export function keyCycle(a: Action) {
+	if (
+		a.action !== "hold" ||
+		!a.text.startsWith("cycle ") ||
+		a.y2 < 50 ||
+		a.y2 > 500
+	)
+		return;
+	const beats = a.text.slice(6).split(" ");
+	if (
+		beats.length < 2 ||
+		beats.length > 16 ||
+		beats.length * a.y2 > a.x2 ||
+		beats[0]!.split("").some((k) => beats.every((b) => b.includes(k))) ||
+		!beats.some((b) => b !== "-") ||
+		!beats.every((b) => /^(?:[a-z]{1,2}|-)$/.test(b) && b[0] !== b[1])
+	)
+		return;
+	return beats.map((b) => (b === "-" ? "" : b));
+}
+
 export function parseAction(value: unknown): Action | undefined {
 	if (!value || typeof value !== "object") return;
 	const { action, x, y, x2, y2, text } = value as Action;
@@ -80,7 +102,7 @@ export function parseAction(value: unknown): Action | undefined {
 		return;
 	if (
 		action === "hold"
-			? x2 < 1 || x2 > HOLD_MS
+			? x2 < 1 || x2 > (text.startsWith("cycle ") ? 30_000 : HOLD_MS)
 			: action === "scroll"
 				? Math.abs(x2) > 1500 || Math.abs(y2) > 1500
 				: x2 < 0 || x2 >= 1000 || y2 < 0 || y2 >= 1000
@@ -91,6 +113,10 @@ export function parseAction(value: unknown): Action | undefined {
 		!/^[\p{L}\p{N}][\p{L}\p{N} .&()-]{0,80}$/u.test(text)
 	)
 		return;
+	if (action === "hold" && text.startsWith("cycle ")) {
+		const cycle = { action, x, y, x2, y2, text };
+		return keyCycle(cycle) ? cycle : undefined;
+	}
 	if (action === "press" || (action === "hold" && text)) {
 		// Browser-style arrow names and Quartz name the same physical key.
 		// Reject unsupported words before a review or any follow-up is queued.
@@ -197,6 +223,22 @@ export function describeAction(a: Action, front: string) {
 	const held = heldKeys(a) ? " while holding " + heldKeys(a) : "";
 	switch (a.action) {
 		case "hold":
+			if (a.text.startsWith("cycle "))
+				return (
+					"Repeat " +
+					a.text
+						.slice(6)
+						.split(" ")
+						.map((b) => (b === "-" ? "release" : b.split("").join("+")))
+						.join(" → ") +
+					" at " +
+					a.y2 +
+					" ms per beat in " +
+					front +
+					" for " +
+					a.x2 / 1000 +
+					" s"
+				);
 			return (
 				(a.text
 					? "Hold " + a.text + " in " + front
@@ -594,6 +636,7 @@ export function macInput(root: string) {
 				signal,
 				JSON.stringify({
 					...action,
+					beats: keyCycle(action),
 					pid,
 					display,
 					background,

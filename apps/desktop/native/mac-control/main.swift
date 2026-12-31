@@ -75,6 +75,47 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         }
     }
 
+    /// Keep shared keys down between beats. Never catch up by replaying missed input.
+    func cycle(_ beats: [String], _ request: Request, _ target: AXUIElement) -> String? {
+        let app = AXUIElementCreateApplication(request.pid)
+        AXUIElementSetMessagingTimeout(app, 0.05)
+        let interval = request.y2
+        guard request.action == "hold", request.background != true,
+              (2...16).contains(beats.count), (50...500).contains(interval),
+              interval * Double(beats.count) <= request.x2, request.x2 <= 30_000,
+              !beats[0].contains(where: { key in beats.allSatisfy { $0.contains(key) } }),
+              beats.allSatisfy({ $0.utf8.count <= 2 && $0.utf8.allSatisfy { (97...122).contains($0) } }),
+              request.text == "cycle " + beats.map({ $0.isEmpty ? "-" : $0 }).joined(separator: " "),
+              let window = frontWindow(request.pid), window > 0 else { return "Invalid key pattern" }
+        var heldKeys: [CGKeyCode] = []
+        defer { for key in heldKeys.reversed() { postKey(key, down: false) } }
+        let start = ProcessInfo.processInfo.systemUptime
+        func elapsed() -> Double { (ProcessInfo.processInfo.systemUptime - start) * 1000 }
+        var index = 0
+        while Double(index) * interval < request.x2 {
+            let end = min(Double(index + 1) * interval, request.x2)
+            guard frontWindow(request.pid) == window, keyboardOwner() == request.pid,
+                  let focused = Reads(app, [kAXFocusedUIElementAttribute]).element(kAXFocusedUIElementAttribute),
+                  CFEqual(focused, target),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == request.pid,
+                  cancelled == 0, getppid() != 1, elapsed() < end else { return "Interrupted" }
+            let keys = beats[index % beats.count].compactMap { Self.keycodeMap[String($0)] }
+            for key in heldKeys where !keys.contains(key) { postKey(key, down: false) }
+            heldKeys.removeAll { !keys.contains($0) }
+            for key in keys where !heldKeys.contains(key) {
+                guard cancelled == 0, elapsed() < end,
+                      CGEventSource.flagsState(.combinedSessionState)
+                        .intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
+                else { return "Interrupted" }
+                heldKeys.append(key)
+                postKey(key, down: true)
+            }
+            if let error = stay(end - elapsed(), request.pid) { return error }
+            index += 1
+        }
+        return nil
+    }
+
     /// Clicks and drags with only these keys as their text keep them down.
     func perform(_ action: WireGUIAction, text: String, bounds: CGRect, pid: Int32, timed: Bool) -> String? {
         let keys = text.lowercased().components(separatedBy: "+")
@@ -683,7 +724,8 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (end: Int, done: () -
 var typingTarget: AXUIElement?
 var noteEditor: AXUIElement?
 var clickLabel: String?
-let fingerprint = identity(r, &clickLabel)
+var original: AXUIElement?
+let fingerprint = identity(r, &clickLabel) { original = $0 }
 if CommandLine.arguments.last == "inspect" {
     print(fingerprint)
     if let label = clickLabel { print(label) }
@@ -735,6 +777,11 @@ if let timing = r.timing {
 guard cancelled == 0 else { fail("Interrupted") }
 let pointed = ["click", "double_click", "right_click"].contains(r.action) ? clicked(r) : nil
 checkDeadline()
+if let beats = r.beats {
+    guard let original, !fingerprint.hasPrefix("dialog:"), fingerprint != "unknown" else { fail("No stable target") }
+    if let error = QuartzActionExecutor().cycle(beats, r, original) { fail(error) }
+    exit(0)
+}
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
     fail(error)
 }

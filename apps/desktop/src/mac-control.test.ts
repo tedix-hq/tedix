@@ -1,5 +1,12 @@
+import { playKeyCycle } from "../scripts/play-key-cycle";
 import { macCloud, type MacAccount } from "./mac-cloud";
-import { macInput, recentScreens, screenPlanner } from "./mac-control";
+import {
+	usesKeys,
+	keyCycle,
+	macInput,
+	recentScreens,
+	screenPlanner,
+} from "./mac-control";
 import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
@@ -125,6 +132,48 @@ test("map both drag endpoints and reject actions outside a shared window's displ
 			display,
 		),
 	).toBeUndefined();
+});
+
+test("interrupted overlap releases both keys without sending later beats", async () => {
+	const events: string[] = [];
+	const keyboard = {
+		async down(key: string) {
+			events.push("+" + key);
+			if (key === "b") throw Error("interrupted");
+		},
+		async up(key: string) {
+			events.push("-" + key);
+		},
+	};
+	await expect(playKeyCycle(keyboard, ["ab", "c"], 100, 200)).rejects.toThrow(
+		"interrupted",
+	);
+	expect(events).toEqual(["+a", "+b", "-a", "-b"]);
+});
+
+test("overlapping beats stay bounded and cannot introduce shortcuts", () => {
+	const pattern = {
+		action: "hold",
+		text: "cycle a ab b -",
+		x: 0,
+		y: 0,
+		x2: 800,
+		y2: 100,
+	};
+	const action = parseAction(pattern)!;
+	expect(keyCycle(action)).toEqual(["a", "ab", "b", ""]);
+	expect(usesKeys(action)).toBe(true);
+	for (const change of [
+		{ text: "cycle a cmd+b" },
+		{ text: "cycle a aa" },
+		{ text: "cycle - -" },
+		{ y2: 0 },
+		{ y2: 201 },
+		{ text: "cycle a ab" },
+		{ x2: 30001 },
+		{ action: "press" },
+	])
+		expect(parseAction({ ...pattern, ...change })).toBeUndefined();
 });
 
 test("holds only keys, for at most ten seconds, and tells a label from keys", () => {

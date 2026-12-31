@@ -1,5 +1,7 @@
 // Diagnostic for the screen planner. Game decisions come only from
 // screenshots and transcribed sound. Never send input to the host desktop.
+import { playKeyCycle } from "./play-key-cycle";
+import { keyCycle } from "../src/mac-control";
 import { decode } from "jpeg-js";
 import {
 	arrived,
@@ -291,12 +293,15 @@ async function apply(
 			case "scroll":
 				await mouse.move(x, y);
 				return await mouse.wheel(a.x2, a.y2);
-			case "hold":
+			case "hold": {
+				const beats = keyCycle(a);
+				if (beats) return playKeyCycle(keyboard, beats, a.y2, a.x2);
 				if (a.text) return await keyboard.press(keys(a.text), { delay: a.x2 });
 				await mouse.move(x, y);
 				await mouse.down();
 				await sleep(a.x2);
 				return await mouse.up();
+			}
 			case "open_app":
 				throw Error("Cannot launch apps from the isolated arena");
 		}

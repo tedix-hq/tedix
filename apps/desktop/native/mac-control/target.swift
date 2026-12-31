@@ -71,6 +71,7 @@ struct Request: Decodable {
     let target: String?
     let background: Bool?
     let noteBody: Bool?
+    var beats: [String]? = nil
     let timing: Timing?
 }
 
@@ -337,7 +338,7 @@ func instance(_ element: AXUIElement, _ known: [Reads]) -> [String] {
     }
     return parts
 }
-func identity(_ request: Request, _ label: inout String?) -> String {
+func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement) -> Void = { _ in }) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
     AXUIElementSetMessagingTimeout(root, 0.3)
@@ -361,6 +362,7 @@ func identity(_ request: Request, _ label: inout String?) -> String {
         elementAt(AXUIElementCreateSystemWide(), point, &element, settle: request.timing == nil)
     }
     guard let hit = element else { if keyboard { fail("No focus") }; return "unknown" }
+    capture(hit)
     var pid: pid_t = 0
     guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
     // A system prompt may cover an approved window without changing the front app.
