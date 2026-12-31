@@ -46,6 +46,12 @@ The macOS builds of the Tedix CLI include the unmodified `pi-env` program of @ea
 
 License: MIT (`LICENSES/third-party/earendil-pi-MIT.txt`)
 
+## emdash-admin-revision-block-fields
+
+Includes a patch to @emdash-cms/admin 1.8.0 that shows labeled block fields in the revision viewer, including images, rich text, and nested repeater items, Copyright 2026 Cloudflare Inc., under the MIT License.
+
+License: MIT (`LICENSES/third-party/emdash-cloudflare-MIT.txt`)
+
 ## emdash-blog-scaffold
 
 Includes modified presentation and seed from EmDash templates/blog-cloudflare at revision b66d3d18df5ce8eb86fddba91d66ac3495c2cdfe, Copyright 2026 Cloudflare Inc., under the MIT License. Tedix supplies hosting, authentication and trusted plugin integration; local provenance is recorded in apps/cms/templates/blog/UPSTREAM.md.
