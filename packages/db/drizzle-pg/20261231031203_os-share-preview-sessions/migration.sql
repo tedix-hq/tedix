@@ -1,0 +1,1 @@
+ALTER TABLE "os_share_sessions" ADD COLUMN "preview" boolean DEFAULT false NOT NULL;

@@ -6,6 +6,7 @@ import {
 	listOsShareLinkInvitees,
 	removeOsShareLinkInvitee,
 	setOsShareLinkInviteeRole,
+	summarizeOsShareOpens,
 } from "@tedix/db/queries/os-share-guests";
 import { announceShareRecipient } from "@tedix/db/queries/shares-received";
 import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
@@ -53,12 +54,25 @@ export const inviteesList = audienceOs.shares.invitees.list.handler(
 			organizationId: link.organizationId,
 			shareLinkId: link.id,
 		});
+		const scope = {
+			organizationId: link.organizationId,
+			shareLinkId: link.id,
+		};
+		const { colleagues, ...history } = await summarizeOsShareOpens(
+			queryDb(context),
+			scope,
+		);
 		return {
 			items: rows.map(mapInvitee),
-			opens: await listOsShareEmailOpens(queryDb(context), {
-				organizationId: link.organizationId,
-				shareLinkId: link.id,
-			}),
+			// Names follow the link's access now: an open link names nobody.
+			opens:
+				link.access === "invited"
+					? await listOsShareEmailOpens(queryDb(context), scope)
+					: [],
+			openHistory: {
+				...history,
+				...(link.access === "organization" ? { colleagues } : {}),
+			},
 		};
 	},
 );

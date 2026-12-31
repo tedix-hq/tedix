@@ -164,6 +164,7 @@ export const osShareSessions = sqliteTable(
 			.default(sql`(datetime('now'))`),
 		expiresAt: text("expires_at").notNull(),
 		revokedAt: text("revoked_at"),
+		preview: integer("preview", { mode: "boolean" }).notNull().default(false),
 	},
 	(table) => [
 		index("os_share_sessions_link_idx").on(table.shareLinkId),

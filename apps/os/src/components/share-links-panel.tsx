@@ -23,6 +23,7 @@ import {
 	useCanEditLinkSettings,
 } from "./share-link-labels";
 import { CurrentShareLink, OtherShareLinks } from "./share-link-list";
+import { ShareLinkOpens } from "./share-link-opens";
 import {
 	ShareLinkConfirmation,
 	useShareLinkSettings,
@@ -222,6 +223,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				previewChange={previewChange}
 				onEditSettings={(share) => setFormMode({ kind: "settings", share })}
 			/>
+			{/* The invite list says who opened an invited link. */}
+			{link && link.access !== "invited" ? (
+				<ShareLinkOpens key={`${link.id}:${link.access}`} shareId={link.id} />
+			) : null}
 			{Boolean(recipientAccounts?.length) && (
 				<section className="grid gap-1" aria-label="Connected accounts">
 					<Text

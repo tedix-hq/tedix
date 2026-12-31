@@ -598,6 +598,7 @@ export async function createOsShareSession(
 		linkId: string;
 		expectedEffectiveRole: NonNullable<OsShareLinkRow["policyMaxRole"]>;
 		now: string;
+		preview?: boolean;
 	},
 ): Promise<OsShareSessionRow | undefined> {
 	const insertSession = db
@@ -617,6 +618,7 @@ export async function createOsShareSession(
 					lastSeenAt: sql<string>`${params.lastSeenAt}`.as("last_seen_at"),
 					expiresAt: sql<string>`${params.expiresAt}`.as("expires_at"),
 					revokedAt: sql<string | null>`${null}`.as("revoked_at"),
+					preview: sql<boolean>`${params.preview ?? false}`.as("preview"),
 				})
 				.from(osShareLinks)
 				.where(

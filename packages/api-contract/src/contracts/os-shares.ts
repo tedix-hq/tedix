@@ -475,7 +475,7 @@ export const osSharesContract = oc
 					path: "/resources/{resourceType}/{resourceId}/shares",
 					summary: "List share links for a Tedix OS resource",
 					description:
-						"Returns every link minted for the output, newest first, including revoked and expired ones — the state fields say which still redeem.",
+						"Returns every link minted for the output, newest first, including revoked and expired ones — the state fields say which still redeem. For how often a link was opened, call list_os_share_invitees with its id.",
 					mcp: {
 						tool: "list_os_share_links",
 						kind: "read",
@@ -842,7 +842,9 @@ export const osSharesContract = oc
 					.route({
 						method: "GET",
 						path: "/shares/{shareId}/invitees",
-						summary: "List who an invited-only share link admits",
+						summary: "List who a share link admits and how often it was opened",
+						description:
+							"`openHistory` says how many times the link was opened and when last. For an organization link it also names the colleagues who opened it; a visitor through a link for anyone is never identified. For an invited link `items` is the invite list and `opens` says who opened it and when.",
 						mcp: {
 							tool: "list_os_share_invitees",
 							kind: "read",
@@ -862,6 +864,22 @@ export const osSharesContract = oc
 										openedAt: z.string(),
 									}),
 								)
+								.optional(),
+							openHistory: z
+								.object({
+									count: z.number().int().nonnegative(),
+									lastOpenedAt: z.string().nullable(),
+									colleagues: z
+										.array(
+											z.object({
+												name: z.string().nullable(),
+												email: z.string(),
+												count: z.number().int().positive(),
+												lastOpenedAt: z.string(),
+											}),
+										)
+										.optional(),
+								})
 								.optional(),
 						}),
 					),

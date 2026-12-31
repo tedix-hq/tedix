@@ -426,6 +426,26 @@ async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
 			.filter(({ access }) => access === "invited")
 			.map(({ id }) => run(shares.invitees.list, { shareId: id })),
 	);
+	// Opens of a link for the organization or anyone. Only the people who may
+	// change who it reaches can read them; others get the links without.
+	const withOpens = await Promise.all(
+		links.map(async ({ id, url, access }) => {
+			if (access === "invited") return { url, access };
+			try {
+				const { openHistory } = (await run(shares.invitees.list, {
+					shareId: id,
+				})) as { openHistory?: unknown };
+				return { url, access, opens: openHistory };
+			} catch (error) {
+				if (
+					error instanceof ORPCError &&
+					(error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
+				)
+					return { url, access };
+				throw error;
+			}
+		}),
+	);
 	return {
 		people: people
 			.flatMap(({ items: rows }) => rows as OsShareInvitee[])
@@ -434,7 +454,7 @@ async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
 				email,
 				level: fileRole,
 			})),
-		links: links.map(({ url, access }) => ({ url, access })),
+		links: withOpens,
 	};
 }
 

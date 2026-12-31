@@ -410,10 +410,79 @@ export async function listOsShareEmailOpens(
 				eq(osShareLinks.organizationId, params.organizationId),
 				eq(osShareLinks.id, params.shareLinkId),
 				sql`${osShareSessions.verifiedEmail} is not null`,
+				eq(osShareSessions.preview, false),
 			),
 		)
 		.orderBy(desc(osShareSessions.createdAt))
 		.limit(100);
+}
+
+/**
+ * How often a link was opened and when last. `colleagues` names the opens
+ * whose proved email belongs to a person in the organization, newest first;
+ * every other open is only counted. A manager's previews are not opens.
+ */
+export async function summarizeOsShareOpens(
+	db: DbQueryClient,
+	params: OsShareLinkScopeParams,
+) {
+	const byEmail = await db
+		.select({
+			email: osShareSessions.verifiedEmail,
+			opens: count().as("opens"),
+			lastOpenedAt: sql<string>`max(${osShareSessions.createdAt})`.as(
+				"last_opened_at",
+			),
+		})
+		.from(osShareSessions)
+		.innerJoin(osShareLinks, eq(osShareLinks.id, osShareSessions.shareLinkId))
+		.where(
+			and(
+				eq(osShareLinks.organizationId, params.organizationId),
+				eq(osShareLinks.id, params.shareLinkId),
+				eq(osShareSessions.preview, false),
+			),
+		)
+		.groupBy(osShareSessions.verifiedEmail)
+		.orderBy(sql`max(${osShareSessions.createdAt}) desc`);
+	// An organization link stores the member's own address on the session, so
+	// an exact match finds the member by index.
+	const emails = byEmail.flatMap((row) => (row.email ? [row.email] : []));
+	const members = emails.length
+		? await db
+				.select({
+					email: organizationMembers.email,
+					name: organizationMembers.name,
+				})
+				.from(organizationMembers)
+				.where(
+					and(
+						eq(organizationMembers.organizationId, params.organizationId),
+						eq(organizationMembers.kind, "human"),
+						anyIds(organizationMembers.email, emails),
+					),
+				)
+		: [];
+	const names = new Map(
+		members.map((row) => [row.email, row.name?.trim() || null]),
+	);
+	return {
+		count: byEmail.reduce((total, row) => total + Number(row.opens), 0),
+		lastOpenedAt: byEmail[0]?.lastOpenedAt ?? null,
+		colleagues: byEmail.flatMap((row) => {
+			const { email } = row;
+			return email && names.has(email)
+				? [
+						{
+							email,
+							name: names.get(email) ?? null,
+							count: Number(row.opens),
+							lastOpenedAt: row.lastOpenedAt,
+						},
+					]
+				: [];
+		}),
+	};
 }
 
 /**

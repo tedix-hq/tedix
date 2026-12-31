@@ -100,6 +100,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				recipient.identify,
 				recipient.mayManage,
 				asRecord(body)?.preview === true ? undefined : recipient.fileAccess,
+				asRecord(body)?.preview === true,
 			),
 		);
 	});

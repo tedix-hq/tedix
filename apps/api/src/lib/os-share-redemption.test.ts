@@ -29,7 +29,10 @@ import {
 	restrictOsShareLink,
 	revokeOsShareLink,
 } from "@tedix/db/queries/os-shares";
-import { listOsShareEmailOpens } from "@tedix/db/queries/os-share-guests";
+import {
+	listOsShareEmailOpens,
+	summarizeOsShareOpens,
+} from "@tedix/db/queries/os-share-guests";
 import { createOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
@@ -446,6 +449,61 @@ describe("handleOsShareOpen", () => {
 				})
 			).status,
 		).toBe(200);
+	});
+});
+
+describe("a link's open history", () => {
+	const scope = async (db: DbQueryClient) => {
+		const [link] = await db.select().from(osShareLinks);
+		return { organizationId: "org-1", shareLinkId: link!.id };
+	};
+	const colleague = async () => ({
+		userId: "user-1",
+		email: "maya@example.test",
+	});
+	const open = (
+		db: DbQueryClient,
+		preview: boolean,
+		mayManage: boolean,
+		identify = colleague,
+	) =>
+		handleOsShareOpen(
+			db,
+			PUBLIC_ID,
+			HOST,
+			allowRecipient,
+			identify,
+			async () => mayManage,
+			undefined,
+			preview,
+		);
+
+	it("counts public visits without ever naming the visitor", async () => {
+		const { db } = await outputShare({ access: "anyone_with_link" });
+		await open(db, false, false);
+		await open(db, false, false);
+		expect(await summarizeOsShareOpens(db, await scope(db))).toMatchObject({
+			count: 2,
+			colleagues: [],
+		});
+	});
+
+	it("names colleagues on an organization link and skips a manager's preview", async () => {
+		const { db } = await outputShare({ access: "organization" });
+		await open(db, false, false);
+		await open(db, true, true);
+		// Saying "preview" does not hide a visit by someone who cannot manage it.
+		await open(db, true, false);
+		expect(await summarizeOsShareOpens(db, await scope(db))).toMatchObject({
+			count: 2,
+			colleagues: [{ name: "Maya Chen", count: 2 }],
+		});
+		expect(
+			await summarizeOsShareOpens(db, {
+				...(await scope(db)),
+				organizationId: "org-2",
+			}),
+		).toEqual({ count: 0, lastOpenedAt: null, colleagues: [] });
 	});
 });
 

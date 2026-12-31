@@ -133,9 +133,7 @@ function noStoreJson(body: unknown): Response {
  */
 export type ManageOsShareCheck = (link: OsShareLinkRow) => Promise<boolean>;
 
-type ReadOsShareFileAccess = (
-	link: OsShareLinkRow,
-) => Promise<{
+type ReadOsShareFileAccess = (link: OsShareLinkRow) => Promise<{
 	status: NonNullable<OsShareOpenResult["ownFile"]>;
 	isCreator: boolean;
 } | null>;
@@ -326,6 +324,7 @@ export async function openOsShareSession(
 	verifiedEmail?: string | null,
 	canReadFile?: CanReadOsShareFile,
 	isOwnFile?: boolean,
+	preview?: boolean,
 ): Promise<Response> {
 	if (link.access === "invited" && !verifiedEmail) {
 		const email = (await identifyRecipient?.())?.email?.trim().toLowerCase();
@@ -361,6 +360,8 @@ export async function openOsShareSession(
 		linkId: link.id,
 		expectedEffectiveRole: effectiveRole(link),
 		now,
+		// Only someone who manages the link can keep an open out of its count.
+		preview: preview === true && (await mayManage?.(link)) === true,
 	});
 	if (!session) return notFound();
 	const currentLink = await getOsShareLinkById(db, session.shareLinkId);
@@ -442,6 +443,7 @@ export async function handleOsShareOpen(
 	identifyRecipient?: IdentifyOsShareRecipient,
 	mayManage?: ManageOsShareCheck,
 	readFileAccess?: ReadOsShareFileAccess,
+	preview?: boolean,
 ): Promise<Response> {
 	if (!hostTenantId || !OS_SHARE_PUBLIC_ID_PATTERN.test(publicId))
 		return notFound();
@@ -501,6 +503,7 @@ export async function handleOsShareOpen(
 		async (currentLink) =>
 			(await readFileAccess?.(currentLink))?.status === "active",
 		file?.isCreator,
+		preview,
 	);
 }
 

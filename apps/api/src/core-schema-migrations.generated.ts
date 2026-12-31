@@ -257,4 +257,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261230155509_wallet_usage_reset_cutoff",
 	"20261230160825_billing_meter_totals",
 	"20261230233125_work-items-repeat-series",
+	"20261231031203_os-share-preview-sessions",
 ];

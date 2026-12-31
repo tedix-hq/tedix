@@ -28,6 +28,7 @@ import {
 	OWN_LINK,
 	ROLE_VERB,
 } from "./workspace-access-types";
+import { ShareLinkOpens } from "./share-link-opens";
 import { SectionHeading } from "./workspace-share-rows";
 import { errorText } from "./workspace-share-text";
 
@@ -186,6 +187,9 @@ export function LinkSection({
 				<div data-public-url>
 					<PermanentUrl url={publicUrl} />
 				</div>
+			) : null}
+			{access === "public" && canManage && activePublic[0] ? (
+				<ShareLinkOpens shareId={activePublic[0].id} />
 			) : null}
 			{access === "public" && activePublic[0] ? (
 				<>

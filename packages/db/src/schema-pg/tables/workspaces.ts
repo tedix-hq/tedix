@@ -399,6 +399,8 @@ export const osShareSessions = pgTable(
 			),
 		expiresAt: text("expires_at").notNull(),
 		revokedAt: text("revoked_at"),
+		/** A manager previewing their own link: it does not count as an open. */
+		preview: boolean("preview").notNull().default(false),
 	},
 	(t) => [
 		index("os_share_sessions_link_idx").on(t.shareLinkId),

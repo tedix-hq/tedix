@@ -3,6 +3,7 @@ import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { osGadgetCode } from "@tedix/db/schema-pg/tables/os-apps";
 import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
 import {
+	osShareLinks,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema-pg/tables/workspaces";
@@ -1125,6 +1126,22 @@ describe("blueprint gallery", () => {
 		});
 		expect(await chat("sharing.people", { outputId })).toMatchObject({
 			value: { people: [] },
+		});
+		// A link for the whole organization says how often it was opened.
+		await c.env.db
+			.update(osShareLinks)
+			.set({ access: "organization" })
+			.where(eq(osShareLinks.resourceId, outputId));
+		expect(await chat("sharing.people", { outputId })).toMatchObject({
+			status: "ok",
+			value: {
+				links: [
+					{
+						access: "organization",
+						opens: { count: 0, lastOpenedAt: null, colleagues: [] },
+					},
+				],
+			},
 		});
 	});
 
