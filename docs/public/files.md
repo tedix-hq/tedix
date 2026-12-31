@@ -398,7 +398,16 @@ return to the newest version the same way.
 ## Share a file
 
 Select **Share this file** in the workspace, or **Share…** in the file's
-menu. Choose who can open the link, then **Create link**:
+menu. Open from a workspace, the window lists **Who has access** now, before
+you change anything.
+
+To share with one person, enter their name or email address, choose what they
+may do, and select **Share**. They are added to that list, where you can change
+what they may do or select **Remove**. If they have the file open, it follows
+the change within a few seconds.
+
+To give a link to more people, choose who can open it, then **Create link**.
+Nothing changes until you create it:
 
 - **Only people you invite**: they sign in with the email address you add.
 - **People in** your organization: they sign in with their organization account.

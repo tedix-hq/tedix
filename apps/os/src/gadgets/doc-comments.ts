@@ -281,6 +281,8 @@ export function mountDocComments({
 		if (
 			stopped ||
 			!comments.state?.canComment ||
+			// The comment is being written beside the text it would cover.
+			comments.state.writing ||
 			selection.empty ||
 			!(editor.isEditable
 				? editor.view.hasFocus()
@@ -340,7 +342,10 @@ export function mountDocComments({
 	};
 	const receive = (next: EditorCommentsState, first: boolean) => {
 		const ids = new Set(next.threads.map(({ id }) => id));
-		if (next.writing) ids.add(NEW);
+		if (next.writing) {
+			ids.add(NEW);
+			add.hidden = true;
+		}
 		// The live room says the same; without one, this is how it is known.
 		const { suggesting } = editor.storage;
 		if (suggesting.only && !next.you)

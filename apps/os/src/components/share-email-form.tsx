@@ -98,6 +98,7 @@ export function ShareEmailForm({
 			>
 				<Input
 					aria-label="Email"
+					placeholder="name@company.com"
 					type="email"
 					autoComplete="email"
 					required
@@ -132,7 +133,11 @@ export function ShareEmailForm({
 						{error}
 					</Text>
 				) : null}
-				<Button type="submit" disabled={busy}>
+				<Button
+					type="submit"
+					variant={mayAsk && !sent ? "outline" : "default"}
+					disabled={busy}
+				>
 					{sent ? "Open shared link" : "Send code"}
 				</Button>
 				{sent ? (

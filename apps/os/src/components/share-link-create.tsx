@@ -154,7 +154,7 @@ export function ShareLinkAudience({
 	return (
 		<section className="grid gap-2" aria-label="Access" data-share-access>
 			<Radio.Group<OsShareAccess>
-				legend="Who can open it"
+				legend="Who can open the link"
 				value={access}
 				onValueChange={chooseAccess}
 				disabled={disabled}

@@ -6,6 +6,7 @@ import type {
 	OsShareLink,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsCollaborator } from "@tedix/api-contract/schemas/os-collaborators";
+import type { ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
@@ -52,10 +53,19 @@ export function ItemLinks(props: {
 		enabled: item.type === "output",
 	});
 	const itemQuery = item.type === "gadget" ? gadget : output;
+	const whoHasAccess = (invitedPeople: ReactNode) => (
+		<ItemAccess
+			workspaceId={props.workspaceId}
+			visibility={props.visibility}
+			item={item}
+			noun={props.noun}
+			invitedPeople={invitedPeople}
+		/>
+	);
 	return (
 		<div className="grid gap-4" data-share-open-item>
 			<Text role="label" tone="secondary" className="m-0">
-				A link to this {props.noun} alone, without the rest of the workspace.
+				Share this {props.noun} alone, without the rest of the workspace.
 			</Text>
 			{itemQuery.isError ? (
 				<LoadError
@@ -72,19 +82,16 @@ export function ItemLinks(props: {
 					resourceId={gadget.data.gadget.id}
 					currentRevisionId={gadget.data.currentRevision?.id}
 					onOpenReview={props.onOpenReview}
+					whoHasAccess={whoHasAccess}
 				/>
 			) : item.type === "output" && output.data ? (
 				<ShareLinksPanel
 					outputId={item.id}
 					noun={props.noun}
 					currentRevisionId={output.data.currentRevision.id}
+					whoHasAccess={whoHasAccess}
 				/>
 			) : null}
-			<ItemAccess
-				workspaceId={props.workspaceId}
-				visibility={props.visibility}
-				item={item}
-			/>
 		</div>
 	);
 }
@@ -212,13 +219,16 @@ function itemAccessRows(input: {
 	return rows;
 }
 
-/** The list under an item's link: who can open it, and how. */
+/** Who can open an item now, and how, before its link's settings. */
 function ItemAccess(props: {
 	workspaceId: string;
 	visibility?: "org" | "private";
 	item: WorkspaceShareItem;
+	noun: string;
+	/** The invited people with their controls, listed here instead of as rows. */
+	invitedPeople?: ReactNode;
 }) {
-	const { item } = props;
+	const { item, noun } = props;
 	const organization =
 		useOsOperationalContext().data?.organization.name ?? "your organization";
 	const sharing = useQuery(
@@ -256,7 +266,6 @@ function ItemAccess(props: {
 	const folderInvitees = useQueries({
 		queries: folders.map((share) => shareInviteesQueryOptions(share.id)),
 	});
-	const noun = item.type === "gadget" ? "app" : "file";
 	const rows = itemAccessRows({
 		itemType: item.type,
 		visibility: props.visibility,
@@ -291,58 +300,53 @@ function ItemAccess(props: {
 			Who has access
 		</SectionHeading>
 	);
-	if (failed || pending)
-		return (
-			<section
-				className="grid gap-1 border-kumo-line border-t pt-4"
-				aria-label="Who has access"
-				data-item-access
-			>
-				{heading}
-				{failed ? (
-					<LoadError
-						title={`Who has access to this ${noun} could not be loaded`}
-						error={failed.error}
-						onRetry={() => {
-							for (const query of needed)
-								if (query.isError) void query.refetch();
-						}}
-						retrying={needed.some((query) => query.isFetching)}
-					/>
-				) : (
-					<LoadingArea className="h-16" size="base" />
-				)}
-			</section>
-		);
 	return (
 		<section
-			className="grid gap-1 border-kumo-line border-t pt-4"
+			className="grid gap-1 border-kumo-line border-y py-4"
 			aria-label="Who has access"
 			data-item-access
 		>
 			{heading}
-			<ul className="m-0 grid list-none p-0">
-				{rows.map((row) => (
-					<PersonRow
-						key={row.key}
-						name={row.name}
-						detail={row.detail}
-						icon={
-							row.group === "organization" ? (
-								<UsersThree size={12} />
-							) : row.group === "anyone" ? (
-								<Globe size={12} />
-							) : undefined
-						}
-						trailing={
-							<Text as="span" role="label" tone="secondary">
-								{row.through}
-							</Text>
-						}
-					/>
-				))}
-			</ul>
-			{link || folders.length ? null : (
+			{failed ? (
+				<LoadError
+					title={`Who has access to this ${noun} could not be loaded`}
+					error={failed.error}
+					onRetry={() => {
+						for (const query of needed) if (query.isError) void query.refetch();
+					}}
+					retrying={needed.some((query) => query.isFetching)}
+				/>
+			) : pending ? (
+				<LoadingArea className="h-16" size="base" />
+			) : (
+				<ul className="m-0 grid list-none p-0">
+					{rows
+						.filter(
+							(row) => !props.invitedPeople || !row.key.startsWith("invitee:"),
+						)
+						.map((row) => (
+							<PersonRow
+								key={row.key}
+								name={row.name}
+								detail={row.detail}
+								icon={
+									row.group === "organization" ? (
+										<UsersThree size={12} />
+									) : row.group === "anyone" ? (
+										<Globe size={12} />
+									) : undefined
+								}
+								trailing={
+									<Text as="span" role="label" tone="secondary">
+										{row.through}
+									</Text>
+								}
+							/>
+						))}
+				</ul>
+			)}
+			{props.invitedPeople}
+			{failed || pending || link || folders.length ? null : (
 				<Text role="label" tone="secondary" className="m-0">
 					Nobody outside the workspace can open this {noun}.
 				</Text>

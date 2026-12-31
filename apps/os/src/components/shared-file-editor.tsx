@@ -26,9 +26,12 @@ export function SharedFileEditor({
 			input: { outputId },
 			staleTime: Number.POSITIVE_INFINITY,
 			gcTime: 0,
+			// The page mounts this again when their role changes. The earlier
+			// answer would keep someone who may now edit unable to type.
+			refetchOnMount: "always",
 		}),
 	);
-	const data = opened.data;
+	const data = opened.isFetchedAfterMount ? opened.data : undefined;
 	const sharedFile = useMemo<SharedFile | null>(
 		() =>
 			data

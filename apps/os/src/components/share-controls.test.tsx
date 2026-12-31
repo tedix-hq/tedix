@@ -286,6 +286,9 @@ describe("ShareControls", () => {
 		});
 		expect(recipient.value).toBe("");
 		expect(note.value).toBe("");
+		expect(form.textContent).toContain(
+			"Shared with Kai Berg. They can comment.",
+		);
 		expect(client.getQueryData(libraryOptions.queryKey)?.items).toEqual([
 			{ ...file, shared: true },
 		]);

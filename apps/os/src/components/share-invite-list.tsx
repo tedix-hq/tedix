@@ -37,6 +37,7 @@ export function FileInviteForm({
 	const [note, setNote] = useState("");
 	const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
 	const [fileRole, setRole] = useState<OsShareFileRole>("view");
+	const [shared, setShared] = useState("");
 	const person = selectedEmail ?? text.trim();
 	const selected = selectedEmail !== null;
 	const suggestions = useInviteSuggestions(selected ? "" : text, new Set());
@@ -61,6 +62,9 @@ export function FileInviteForm({
 					{
 						onSuccess(result) {
 							if (result.status === "added") {
+								setShared(
+									`Shared with ${text.trim()}. They ${FILE_ROLE_LABEL[fileRole].toLowerCase()}.`,
+								);
 								setText("");
 								setNote("");
 								setSelectedEmail(null);
@@ -98,7 +102,7 @@ export function FileInviteForm({
 			))}
 			<Input
 				aria-label="Note for your colleague (optional)"
-				placeholder="Add a note to your colleague’s Inbox (optional)"
+				placeholder="Add a note (optional)"
 				maxLength={500}
 				autoComplete="off"
 				disabled={disabled}
@@ -122,6 +126,9 @@ export function FileInviteForm({
 				>
 					Share
 				</Button>
+			</div>
+			<div aria-live="polite" data-shared-with>
+				{share.data?.status === "added" && <Text role="label">{shared}</Text>}
 			</div>
 			<Text role="caption" tone="secondary">
 				Colleagues sign in. Outside guests can only view with an email code.
@@ -152,6 +159,8 @@ export function InviteList(props: {
 	/** Each colleague may also comment on or edit the file. */
 	fileRoles?: boolean;
 	hideForm?: boolean;
+	/** A person was removed or their role changed. */
+	onChanged?: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const inviteesQuery = shareInviteesQueryOptions(props.shareId);
@@ -192,6 +201,7 @@ export function InviteList(props: {
 	const setRole = useMutation({
 		mutationFn: (input: { email: string; fileRole: OsShareFileRole }) =>
 			osApi.osShares.shares.invitees.add({ shareId: props.shareId, ...input }),
+		onSuccess: () => props.onChanged?.(),
 		onSettled: () => refresh(),
 	});
 	const remove = useMutation({
@@ -202,6 +212,7 @@ export function InviteList(props: {
 			}),
 		onSuccess: (_result, target) => {
 			setRemoval(null);
+			props.onChanged?.();
 			const removedEmail = target.email;
 			// Adding the same address back restores exactly what was removed.
 			undo.show(
@@ -368,7 +379,9 @@ export function InviteList(props: {
 						),
 					].map(([key, open]) => (
 						<Text as="p" key={key} className="m-0">
-							{open.email} · <time dateTime={open.openedAt}>{open.at}</time>
+							{items.find((item) => item.email === open.email)?.name ??
+								open.email}{" "}
+							· <time dateTime={open.openedAt}>{open.at}</time>
 						</Text>
 					))}
 				</div>

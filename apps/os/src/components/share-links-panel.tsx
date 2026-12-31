@@ -46,7 +46,7 @@ import type {
 	OsShareLink,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 declare const __LOCAL_DEMO_ENABLED__: boolean;
 
@@ -54,6 +54,11 @@ export type ShareLinksPanelProps = ShareResource & {
 	noun?: string;
 	/** Opens the app's Review tab, where review rounds are sent. */
 	onOpenReview?: () => void;
+	/**
+	 * Who can open it now, shown before the link's settings. It holds the list
+	 * of invited people, so each person is listed once.
+	 */
+	whoHasAccess?: (invitedPeople: ReactNode) => ReactNode;
 };
 
 type FormMode =
@@ -160,6 +165,19 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		deleteLink.error ??
 		previewChange.error ??
 		previewRevoke.error;
+	const invitedPeople =
+		link?.access === "invited" ? (
+			<InviteList
+				hideForm={directInvite}
+				shareId={link.id}
+				noun={noun}
+				organization={organization}
+				fileRoles={perPersonFileRoles}
+				onChanged={shareFile.reset}
+			/>
+		) : null;
+	// People on a link that is off have no access through it.
+	const listedAbove = Boolean(props.whoHasAccess) && directInvite;
 	return (
 		<div className="grid gap-4" data-share-links>
 			{shares.isSuccess && directInvite && formMode.kind === "closed" && (
@@ -169,6 +187,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					disabled={busy || !!pending}
 				/>
 			)}
+			{props.whoHasAccess?.(listedAbove ? invitedPeople : null)}
 			{shares.isSuccess && (
 				<div className="grid gap-1" aria-live="polite">
 					<Text as="h3" role="label" tone="strong" className="m-0">
@@ -254,6 +273,9 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 									organization,
 									shares.data.publicFileSenderName,
 								)}
+						{resourceType !== "folder" &&
+							!link &&
+							" Nothing changes until you create the link."}
 					</Text>
 				</div>
 			)}
@@ -301,15 +323,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				/>
 			) : null}
 			<UndoNotice undo={settings.undo} />
-			{link?.access === "invited" ? (
-				<InviteList
-					hideForm={directInvite}
-					shareId={link.id}
-					noun={noun}
-					organization={organization}
-					fileRoles={perPersonFileRoles}
-				/>
-			) : null}
+			{listedAbove ? null : invitedPeople}
 			{link?.access === "invited" &&
 			resourceType === "gadget" &&
 			(link.role === "use" || link.role === "edit") ? (

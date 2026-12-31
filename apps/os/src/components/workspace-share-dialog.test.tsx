@@ -219,9 +219,7 @@ it("shows Retry instead of a partial access list when the collaborators read fai
 		const access = () =>
 			container.querySelector('[aria-label="Who has access"]');
 		await vi.waitFor(() =>
-			expect(
-				access()?.querySelector('[data-slot="load-error"]'),
-			).not.toBeNull(),
+			expect(access()?.querySelector('[data-slot="load-error"]')).toBeTruthy(),
 		);
 		expect(access()?.textContent).not.toContain("Nobody outside");
 		// The error can appear while a second access read still disables Retry.
