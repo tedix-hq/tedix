@@ -18,6 +18,8 @@ export interface AppRuntimeContext {
 	appearance?: PresentationAppearance;
 	/** `config.settings` from the manifest: the tenant's data, never code. */
 	settings: Record<string, JsonValue>;
+	/** Opaque visitor-supplied input from an opted-in app share link. */
+	shareInput?: string;
 	/** Slots the app may read or write, with the operations each allows. */
 	grants: ReadonlyArray<{ slot: string; operations: readonly string[] }>;
 	/** Tedix capabilities the manifest declares, such as `agent.ask`. */

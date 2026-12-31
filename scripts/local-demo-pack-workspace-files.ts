@@ -15,6 +15,7 @@ import {
 	APP_WORKSPACE,
 	OPPORTUNITIES_SHEET,
 	ORG,
+	REPLY_COLLECTION_SHEET,
 	WORKSPACE,
 } from "./local-demo-pack-ids";
 
@@ -34,6 +35,7 @@ export function demoPackWorkspaceFiles(
 	const now = new Date(nowMs).toISOString();
 	const sheetId = OPPORTUNITIES_SHEET;
 	const sheetRevision = uid(65, 20);
+	const repliesRevision = uid(65, 23);
 	const sheet: OsOutputContentDraft = {
 		kind: "sheet",
 		columns: ["#", "Source (link)", "Who", "Why (rule)", "Draft", "Useful?"],
@@ -55,6 +57,15 @@ export function demoPackWorkspaceFiles(
 			tables: {
 				os_outputs: [
 					{
+						id: REPLY_COLLECTION_SHEET,
+						organization_id: ORG,
+						workspace_id: APP_WORKSPACE,
+						kind: "sheet",
+						title: "Collection replies",
+						current_revision_id: repliesRevision,
+						...owner,
+					},
+					{
 						id: sheetId,
 						organization_id: ORG,
 						workspace_id: APP_WORKSPACE,
@@ -74,6 +85,19 @@ export function demoPackWorkspaceFiles(
 					},
 				],
 				os_output_revisions: [
+					{
+						id: repliesRevision,
+						organization_id: ORG,
+						output_id: REPLY_COLLECTION_SHEET,
+						revision: 1,
+						...inlineRevisionBody({
+							kind: "sheet",
+							columns: ["Recipient", "Reply"],
+							rows: [],
+						}),
+						access_envelope: ENVELOPE,
+						...owner,
+					},
 					{
 						id: sheetRevision,
 						organization_id: ORG,

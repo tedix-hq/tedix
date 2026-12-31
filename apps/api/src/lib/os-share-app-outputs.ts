@@ -23,6 +23,7 @@ import {
 	SHARE_SESSION_PRINCIPAL_KIND,
 } from "./os-share-app-scope";
 import {
+	guestAppGrants,
 	guestAppRefusal,
 	shareableOutputRevision,
 } from "./os-share-guest-access";
@@ -167,7 +168,12 @@ export async function handleGuestAppRead(
 	} catch {
 		return notFound();
 	}
-	const read = await readGuestAppSlot(db, scope, code.grants, slot);
+	const read = await readGuestAppSlot(
+		db,
+		scope,
+		guestAppGrants(code.grants, code.config),
+		slot,
+	);
 	return read ? noStoreJson(read) : notFound();
 }
 
@@ -188,8 +194,9 @@ async function guestSlotCall(db: DbQueryClient, body: unknown) {
 	} catch {
 		return null;
 	}
-	if (await guestAppRefusal(db, scope, code.grants)) return null;
-	return { scope, slot, grants: code.grants };
+	const grants = guestAppGrants(code.grants, code.config);
+	if (await guestAppRefusal(db, scope, grants)) return null;
+	return { scope, slot, grants };
 }
 
 /**

@@ -1,0 +1,107 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Ask a group the same questions and collect one private sheet row per recipient.",
+	"resourceGrants": [
+		{ "slot": "replies", "operations": ["outputs.read", "outputs.write"] }
+	],
+	"operations": [
+		{
+			"name": "status",
+			"effect": "read",
+			"description": "Read the collection and recipient reply status with organizer access.",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "prepareCollection",
+			"effect": "write",
+			"description": "Save five questions and recipient addresses for review. This does not deliver invitations.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"questions": {
+						"type": "array",
+						"items": { "type": "string" },
+						"minItems": 5,
+						"maxItems": 5
+					},
+					"recipients": {
+						"type": "array",
+						"items": { "type": "string" },
+						"minItems": 1,
+						"maxItems": 50
+					}
+				},
+				"required": ["questions", "recipients"],
+				"additionalProperties": false
+			}
+		}
+	],
+	"config": {
+		"version": 1,
+		"privateOutputSlots": ["replies"],
+		"triggers": [
+			{
+				"id": "sync-replies",
+				"kind": "interaction",
+				"methods": ["prepareCollection", "submit"],
+				"method": "syncSheet"
+			}
+		],
+		"settings": {
+			"locale": "en",
+			"acceptsShareInput": true,
+			"questions": [
+				"What is your role in the project?",
+				"When can you join the kickoff?",
+				"What should we cover at kickoff?",
+				"What might block your part of the work?",
+				"Is there anything else we should know?"
+			],
+			"sampleRecipients": [
+				"north@team.example",
+				"river@team.example",
+				"stone@team.example",
+				"cloud@team.example",
+				"fern@guest.example",
+				"birch@guest.example",
+				"moss@guest.example",
+				"clover@guest.example"
+			],
+			"copy": {
+				"title": "Collect replies",
+				"formTitle": "Reply to the request",
+				"setup": "Set five questions once. Each recipient gets a personal reply link. Answers go into one private sheet.",
+				"question": "Question",
+				"emails": "Recipient email addresses (one per line)",
+				"save": "Save collection",
+				"demo": "Demo delivery is simulated. No email leaves this copy.",
+				"refresh": "Refresh status",
+				"sheet": "Open response sheet",
+				"sheetPending": "The sheet is catching up.",
+				"sync": "Sync sheet",
+				"edit": "Edit collection",
+				"answered": "Answered",
+				"outstanding": "Outstanding",
+				"recipients": "Recipients",
+				"deliveries": "Simulated deliveries",
+				"openReply": "Open reply link",
+				"reviewInvites": "Review invitations",
+				"reviewReminders": "Review reminders",
+				"confirmDescription": "Confirm simulated delivery to:",
+				"confirm": "Confirm simulation",
+				"cancel": "Cancel",
+				"simulated": "Simulated deliveries recorded",
+				"private": "Only the organizer can see your answers. You won't see anyone else's replies.",
+				"submit": "Submit answers",
+				"received": "Your answers were received.",
+				"invalid": "This reply link is unavailable. Reopen the personal link you received.",
+				"loading": "Loading…",
+				"error": "This action couldn't finish. Check the inputs or try again."
+			}
+		}
+	}
+}

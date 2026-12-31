@@ -87,6 +87,7 @@ export function ShareLinkPage({
 }) {
 	const [state, setState] = useState<PageState>({ status: "loading" });
 	const [verification, setVerification] = useState(0);
+	const appInput = useRef<{ id: string; value: string } | null>(null);
 	// Share redemption and app opening must run together through effect replay.
 	const opening = useRef<{
 		id: string;
@@ -148,6 +149,10 @@ export function ShareLinkPage({
 		}
 		const url = new URL(window.location.href);
 		const backFromSignIn = !preview && url.searchParams.has(SIGN_IN_PARAM);
+		if (!preview && url.hash) {
+			const value = new URLSearchParams(url.hash.slice(1)).get("appInput");
+			appInput.current = value && value.length <= 256 ? { id, value } : null;
+		}
 		if (!preview && (backFromSignIn || url.hash))
 			window.history.replaceState(window.history.state, "", url.pathname);
 		let alive = true;
@@ -340,6 +345,11 @@ export function ShareLinkPage({
 			<GuestAppScreen
 				state={state.guest}
 				embedded={preview || Boolean(state.from)}
+				appInput={
+					!preview && !state.from && appInput.current?.id === id
+						? appInput.current.value
+						: undefined
+				}
 				setState={(guest) =>
 					setState({ status: "guest", guest, from: state.from })
 				}

@@ -172,6 +172,8 @@ export async function runAppRuntimeCall(
 		session: string;
 		method: string;
 		args: JsonValue[];
+		/** A guest-link app can receive bearer input and answers in these arguments. */
+		privateArguments?: boolean;
 		createdBy: {
 			kind: "user" | "tedi" | "external_agent" | "service";
 			id: string;
@@ -206,7 +208,10 @@ export async function runAppRuntimeCall(
 			revisionId: input.revisionId,
 			revision: input.code.revision,
 			status: "running",
-			input: JSON.stringify({ method: input.method, args: input.args }),
+			input: JSON.stringify({
+				method: input.method,
+				...(input.privateArguments ? {} : { args: input.args }),
+			}),
 			grantedCapabilities: JSON.stringify(["app.call"]),
 			policyDecision: JSON.stringify({
 				allowed: true,

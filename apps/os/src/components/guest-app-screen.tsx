@@ -12,11 +12,13 @@ import { isConnectionFailure } from "@/lib/share-session-refresh";
 /** A guest's app once its share session is known, in the organization's words. */
 export function GuestAppScreen({
 	embedded = false,
+	appInput,
 	state,
 	setState,
 	forget,
 }: {
 	embedded?: boolean;
+	appInput?: string;
 	state: GuestPageState;
 	setState: (state: GuestPageState) => void;
 	/** Drops the stored share session after the server refuses it. */
@@ -72,5 +74,13 @@ export function GuestAppScreen({
 				}}
 			/>
 		);
-	return <GuestApp state={state} t={t} locale={locale} embedded={embedded} />;
+	return (
+		<GuestApp
+			state={state}
+			t={t}
+			locale={locale}
+			embedded={embedded}
+			appInput={appInput}
+		/>
+	);
 }

@@ -359,6 +359,11 @@ export const AppRuntimeConfigSchema = z.strictObject({
 		.describe(
 			"Ask guests for a name before opening an app that records their input",
 		),
+	privateOutputSlots: z
+		.array(z.string().min(1).max(160))
+		.max(50)
+		.optional()
+		.describe("Output slots reserved for members and authorized app triggers"),
 	compatibilityDate: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)

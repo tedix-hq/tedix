@@ -142,11 +142,13 @@ export function GuestName({
 
 export function GuestApp({
 	embedded,
+	appInput,
 	state,
 	t,
 	locale,
 }: {
 	embedded?: boolean;
+	appInput?: string;
 	state: Extract<GuestPageState, { status: "ready" }>;
 	t: Translate;
 	locale: string;
@@ -165,8 +167,11 @@ export function GuestApp({
 			role: app.role,
 			settings: app.app.settings,
 			grants: app.app.grants,
+			...(appInput && app.app.settings.acceptsShareInput === true
+				? { shareInput: appInput }
+				: {}),
 		}),
-		[app],
+		[app, appInput],
 	);
 	const callServer = useMemo(
 		() =>

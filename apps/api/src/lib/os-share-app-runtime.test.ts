@@ -91,11 +91,14 @@ const files = {
 type Grants = Array<{ slot: string; operations: string[] }>;
 
 /** A runtime app manifest that grants these operations on workspace slots. */
-function runtimeManifest(resourceGrants: Grants) {
+function runtimeManifest(
+	resourceGrants: Grants,
+	privateOutputSlots?: string[],
+) {
 	return JSON.stringify({
 		entry: "tedix:runtime/v1",
 		capabilities: [],
-		config: { version: 1 },
+		config: { version: 1, privateOutputSlots },
 		resourceGrants,
 	});
 }
@@ -317,6 +320,33 @@ const connectedEnvelope = JSON.stringify({
 });
 
 describe("share-link guests on a runtime app", () => {
+	it("opens the form but keeps a private Output slot out of guest sessions and file reads", async () => {
+		const { db, env } = await fixture();
+		await db
+			.update(osGadgetRevisions)
+			.set({
+				manifest: runtimeManifest(
+					[{ ...readGrant, operations: ["outputs.read", "outputs.write"] }],
+					[readGrant.slot],
+				),
+			})
+			.where(eq(osGadgetRevisions.id, revisionId));
+		const { sessionToken } = await guest(db);
+		const response = await handleGuestAppOpen(env, db, { sessionToken });
+		expect(response.status).toBe(200);
+		const opened = (await response.json()) as {
+			session: string;
+			app: { grants: Grants };
+		};
+		expect(opened.app.grants).toEqual([]);
+		await expect(useOutput(env, opened.session)).rejects.toMatchObject(
+			forbidden,
+		);
+		const request = { sessionToken, slot: readGrant.slot };
+		expect((await handleGuestAppRead(db, request)).status).toBe(404);
+		expect((await handleGuestAppRevision(db, request)).status).toBe(404);
+	});
+
 	it("admits a signed-out guest through a use link to a runtime app only", async () => {
 		const { db } = await fixture();
 		for (const overrides of [

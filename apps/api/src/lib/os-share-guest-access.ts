@@ -7,6 +7,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { AppRuntimeConfigSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import {
 	appRuntimeGuestRefusal,
@@ -245,6 +246,18 @@ export function linkListsFilesIn(
 
 export type WorkspaceScope = { organizationId: string; workspaceId: string };
 
+export function guestAppGrants<
+	T extends { slot: string; operations: readonly string[] },
+>(grants: readonly T[], config: unknown): T[] {
+	const privateOutputSlots =
+		AppRuntimeConfigSchema.safeParse(config).data?.privateOutputSlots;
+	return grants.filter(
+		({ slot, operations }) =>
+			!privateOutputSlots?.includes(slot) ||
+			!operations.every((operation) => operation.startsWith("outputs.")),
+	);
+}
+
 /** The current revision of an Output active in the workspace, with the sources it was made from; null sources means they cannot be verified. */
 export async function currentOutputSources(
 	db: DbQueryClient,
@@ -354,12 +367,16 @@ export async function guestAppRefusalForApp(
 			!(await guestAppRefusal(
 				db,
 				{ ...app, gadgetId: app.id, revisionId: revision.id, shareLinkId },
-				manifest.resourceGrants ?? [],
+				guestAppGrants(manifest.resourceGrants ?? [], manifest.config),
 			))
 		)
 			return null;
 	}
-	return guestAppRefusal(db, app, manifest.resourceGrants ?? []);
+	return guestAppRefusal(
+		db,
+		app,
+		guestAppGrants(manifest.resourceGrants ?? [], manifest.config),
+	);
 }
 
 /**
@@ -452,7 +469,7 @@ export async function appRunsForGuests(
 	return !(await guestAppRefusal(
 		db,
 		scope,
-		parsed.data.resourceGrants ?? [],
+		guestAppGrants(parsed.data.resourceGrants ?? [], parsed.data.config),
 		resources,
 	));
 }

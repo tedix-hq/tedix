@@ -36,7 +36,7 @@ import {
 	resolveGuestAppScope,
 	SHARE_SESSION_PRINCIPAL_KIND,
 } from "./os-share-app-scope";
-import { guestAppRefusal } from "./os-share-guest-access";
+import { guestAppGrants, guestAppRefusal } from "./os-share-guest-access";
 
 type GuestEnv = Pick<
 	CloudflareEnv,
@@ -90,9 +90,10 @@ export async function handleGuestAppOpen(
 		return guestAppFailed("open", "app_code", error);
 	}
 	const codeMs = Date.now() - started - resolveMs;
+	const grants = guestAppGrants(code.grants, code.config);
 	if (
 		await guestAppStage("open", "guest_grants", () =>
-			guestAppRefusal(db, scope, code.grants),
+			guestAppRefusal(db, scope, grants),
 		)
 	)
 		return notFound();
@@ -109,7 +110,7 @@ export async function handleGuestAppOpen(
 				id: scope.shareSessionId,
 			},
 			role: GUEST_ROLE,
-			grants: code.grants,
+			grants,
 			codeDigest: code.digest,
 			config: code.config,
 			compatibilityDate: code.compatibilityDate,
@@ -141,7 +142,7 @@ export async function handleGuestAppOpen(
 			files: appRuntimeBrowserFiles(code.files),
 			settings: code.config.settings ?? {},
 			recordsGuestInput: code.config.recordsGuestInput ?? false,
-			grants: code.grants,
+			grants,
 		},
 	});
 }
@@ -208,7 +209,7 @@ export async function handleGuestAppCall(
 		stage = "guest_grants";
 		if (
 			await guestAppStage("call", "guest_grants", () =>
-				guestAppRefusal(db, scope, code.grants),
+				guestAppRefusal(db, scope, guestAppGrants(code.grants, code.config)),
 			)
 		)
 			return notFound();
@@ -228,6 +229,7 @@ export async function handleGuestAppCall(
 					session: input.data.session,
 					method: input.data.method,
 					args: input.data.args,
+					privateArguments: code.config.settings?.acceptsShareInput === true,
 					declaredRead: appReadMethods(manifest).includes(input.data.method),
 					timing,
 					createdBy: {

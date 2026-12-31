@@ -7,6 +7,7 @@
  * with sending switched off (TEDIX_DEMO_SENDING_OFF).
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { runLocalPostgresSql } from "@tedix/db/test/local-postgres";
 import {
 	demoDecisionEnvelope,
@@ -22,6 +23,7 @@ import {
 import opportunityCardsApp from "../apps/os/dev/demo-pack/opportunity-cards-app.json";
 import opportunityCardsManifest from "../apps/os/dev/demo-pack/opportunity-cards-manifest.json";
 import redditEventsApp from "../apps/os/dev/demo-pack/reddit-events-app.json";
+import replyCollection from "../apps/os/dev/demo-pack/reply-collection/manifest.json";
 import cards from "../apps/os/dev/demo-pack/cards.json";
 import memoryFacts from "../apps/os/dev/demo-pack/memory-facts.json";
 import blueprint from "../apps/os/dev/demo-pack/work-blueprint.json";
@@ -29,6 +31,9 @@ import {
 	APP_WORKSPACE,
 	OPPORTUNITIES_SHEET,
 	ORG,
+	REPLY_COLLECTION_APP,
+	REPLY_COLLECTION_SHARE,
+	REPLY_COLLECTION_SHEET,
 	REVENUE_OPS,
 	WORKSPACE,
 } from "./local-demo-pack-ids";
@@ -36,6 +41,7 @@ import {
 	LOCAL_CORE_DATABASE_URL_ENV,
 	localCoreDatabaseUrl,
 } from "./lib/local-core-postgres";
+import { LOCAL_OS_URL } from "./lib/local-ports";
 
 const USER = "00000000-0000-4000-8000-000000000002";
 const TEDI = "00000000-0000-4000-8000-000000000004";
@@ -98,6 +104,36 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		0,
 	);
 	const eventHash = createHash("sha256").update(eventCode).digest("hex");
+	const replyRevision = uid(50, 23);
+	const replyFiles = Object.fromEntries(
+		["client.js", "server.js", "README.md"].map((name) => [
+			name,
+			readFileSync(
+				new URL(
+					`../apps/os/dev/demo-pack/reply-collection/${name}`,
+					import.meta.url,
+				),
+				"utf8",
+			),
+		]),
+	);
+	const replyCode = JSON.stringify(replyFiles);
+	const replyLength = Object.values(replyFiles).reduce(
+		(sum, source) => sum + source.length,
+		0,
+	);
+	const replyHash = createHash("sha256").update(replyCode).digest("hex");
+	const replyManifest = {
+		...replyCollection,
+		config: {
+			...replyCollection.config,
+			settings: {
+				...replyCollection.config.settings,
+				shareUrl: `${LOCAL_OS_URL}/s/${REPLY_COLLECTION_SHARE}`,
+				sheetUrl: `${LOCAL_OS_URL}/workspace/${APP_WORKSPACE}?pane=workpiece&workpiece=output:${REPLY_COLLECTION_SHEET}`,
+			},
+		},
+	};
 	const eventManifest = {
 		entry: "tedix:runtime/v1",
 		resourceGrants: [{ slot: eventSlot, operations: ["connections.call"] }],
@@ -119,6 +155,12 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		`INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(eventHash)}, ${q(eventCode)}, ${q(eventCodeLength)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(eventRevision)}, ${q(ORG)}, ${q(eventApp)}, '', ${q(eventCodeLength)}, ${q(eventHash)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`UPDATE os_gadgets SET current_revision_id = ${q(eventRevision)} WHERE id = ${q(eventApp)} AND current_revision_id = ${q(uid(50, 20))};`,
+		`INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(REPLY_COLLECTION_APP)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Collect replies', ${q(replyRevision)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(replyRevision)}, ${q(ORG)}, ${q(REPLY_COLLECTION_APP)}, 1, ${json(replyManifest)}, 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES (${q(ORG)}, ${q(replyHash)}, ${q(replyCode)}, ${q(replyLength)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, files_sha256, created_at) VALUES (${q(replyRevision)}, ${q(ORG)}, ${q(REPLY_COLLECTION_APP)}, '', ${q(replyLength)}, ${q(replyHash)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, updated_at) VALUES (${q(uid(70, 23))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'replies', 'tedix', 'tenant', 'output', ${q(REPLY_COLLECTION_SHEET)}, 'Collection replies', 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, public_id, token_hash, role, standalone, created_by_kind, created_by_id, created_at) VALUES (${q(uid(75, 23))}, ${q(ORG)}, 'gadget', ${q(REPLY_COLLECTION_APP)}, ${q(REPLY_COLLECTION_SHARE)}, ${q(createHash("sha256").update(crypto.randomUUID()).digest("hex"))}, 'use', true, 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
 		// The credential-free demo replays a recorded Reddit poll through the same skill result path.
 		`INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, token_ids, created_at, updated_at) VALUES (${q(connection)}, 'local-demo-owner', ${q(ORG)}, 'reddit', 'Reddit demo feed', '[]', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, connection_instance_id, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(connectionResource)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, ${q(eventSlot)}, 'reddit', 'tenant', ${q(connection)}, 'feed', 'demo', 'Reddit demo feed', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
