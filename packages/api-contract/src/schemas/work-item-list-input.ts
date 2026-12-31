@@ -132,6 +132,12 @@ export const ListWorkItemsInputSchema = z
 			.uuid()
 			.optional()
 			.describe("List tasks added directly to this workspace."),
+		sourceDocumentId: z
+			.uuid()
+			.optional()
+			.describe(
+				"List tasks created from this document. Requires read access to the document.",
+			),
 		epicId: z.uuid().optional(),
 		accountableOwnerId: z
 			.string()

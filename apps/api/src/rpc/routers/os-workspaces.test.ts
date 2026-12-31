@@ -30,6 +30,92 @@ describe("workspaces", () => {
 		c = await clients();
 	});
 
+	it("lists current tasks from a readable document before paging", async () => {
+		const organizationId = crypto.randomUUID();
+		await c.env.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Document tasks', 'document-tasks')",
+			[organizationId],
+		);
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('doc-author', $1, 'user-1', 'author@example.test', 'member', 'active'), ('doc-reader', $1, 'user-2', 'reader@example.test', 'member', 'active')",
+			[organizationId],
+		);
+		const context = userContext({ env: c.env, organizationId });
+		const files = workspaceClient({ context });
+		const work = createRouterClient(workItemsContractRouter, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const { workspace } = await files.workspaces.create({
+			name: "Meeting notes",
+			visibility: "private",
+		});
+		const { output } = await files.outputs.create({
+			kind: "document",
+			title: "Customer call",
+			workspaceId: workspace.id,
+		});
+		const sourceDocumentId = output.id;
+		const importId = crypto.randomUUID();
+		const { results } = await work.importTasks({
+			importId,
+			name: "Customer call",
+			workspaceId: workspace.id,
+			sourceDocumentId,
+			tasks: [
+				{
+					key: "meeting:one",
+					title: "Draft recap",
+					ownerId: "user-1",
+					dueDate: "2031-06-12",
+				},
+				{ key: "meeting:two", title: "Check dates", ownerId: null },
+			],
+		});
+		const updated = await work.updateSpecification({
+			id: results[0]!.workItemId,
+			title: "Send recap for review",
+		});
+		await work.create({ workspaceId: workspace.id, title: "Unrelated" });
+		const filters = { sourceDocumentId, limit: 1 };
+		const first = await work.list(filters);
+		const second = await work.list({ ...filters, offset: 1 });
+		expect(first.pagination).toMatchObject({ total: 2, hasMore: true });
+		expect(second.pagination).toMatchObject({ total: 2, hasMore: false });
+		expect([...first.data, ...second.data]).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: updated.id,
+					title: "Send recap for review",
+					accountableOwnerId: "user-1",
+					dueDate: "2031-06-12",
+				}),
+				expect.objectContaining({
+					id: results[1]!.workItemId,
+					accountableOwnerId: null,
+				}),
+			]),
+		);
+		for (const denied of [
+			userContext({ env: c.env, organizationId, sub: "user-2" }),
+			userContext({ env: c.env, organizationId: "org-2" }),
+		]) {
+			const reader = createRouterClient(workItemsContractRouter, {
+				context: denied,
+				interceptors: [workspaceTestRequest],
+			});
+			await expect(reader.list(filters)).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
+		}
+		expect(await work.undoTaskImport({ importId })).toMatchObject({
+			undone: 2,
+		});
+		expect(
+			await work.list({ ...filters, excludeDisposition: "cancelled" }),
+		).toMatchObject({ data: [], pagination: { total: 0 } });
+	});
+
 	it("keeps direct workspace tasks scoped while allowing an explicit Inbox link", async () => {
 		const organizationId = crypto.randomUUID();
 		const inboxId = crypto.randomUUID();

@@ -39,6 +39,7 @@ import {
 import { cn } from "@/components/kumo/cn";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
+import { DocumentSourceTasks } from "@/components/document-source-tasks";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { PresentationPrint } from "@/components/presentation-print";
 import { SheetPrint, sheetPrintContent } from "@/components/sheet-print";
@@ -224,6 +225,7 @@ export function AppRuntimeSandbox({
 	const [sheetPrint, setSheetPrint] =
 		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
+	const [sourceTasksOutputId, setSourceTasksOutputId] = useState<string>();
 	const [taskDraft, setTaskDraft] = useState<{
 		draft: DocTaskDraft;
 		outputId: string;
@@ -424,6 +426,15 @@ export function AppRuntimeSandbox({
 		portableDoc && boundContent?.kind === "document"
 			? boundContent.file
 			: undefined;
+	const sourceTasksOutput =
+		portableDoc &&
+		boundContent?.kind === "document" &&
+		!attachedFile &&
+		!sourceDenied &&
+		!draftScopeId &&
+		!sharedFile
+			? legacyResource?.providerResourceId
+			: undefined;
 	const canDraftDocTask =
 		portableDoc &&
 		legacyResource &&
@@ -529,7 +540,23 @@ export function AppRuntimeSandbox({
 						`/outputs/${legacyResource.providerResourceId}?view=read`,
 						window.location.origin,
 					).href;
-					return { ok: true, value: { ...context, documentUrl } };
+					return {
+						ok: true,
+						value: {
+							...context,
+							documentUrl,
+							canReadSourceTasks: !!sourceTasksOutput,
+						},
+					};
+				}
+				if (method === "doc.openSourceTasks") {
+					if (
+						!sourceTasksOutput ||
+						navigator.userActivation?.isActive === false
+					)
+						return { ok: false, error: "not_permitted" };
+					setSourceTasksOutputId(sourceTasksOutput);
+					return { ok: true, value: null };
 				}
 				if (method === "slides.printContent") {
 					if (
@@ -757,6 +784,14 @@ export function AppRuntimeSandbox({
 	);
 	return (
 		<>
+			{sourceTasksOutput && (
+				<DocumentSourceTasks
+					key={sourceTasksOutput}
+					outputId={sourceTasksOutput}
+					open={sourceTasksOutput === sourceTasksOutputId}
+					onClose={() => setSourceTasksOutputId(undefined)}
+				/>
+			)}
 			<EditorFilePicker
 				workspaceId={workspaceId}
 				resources={resourceRows}

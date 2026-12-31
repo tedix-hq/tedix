@@ -1,3 +1,4 @@
+import { call } from "@orpc/server";
 import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-run-costs";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { listProjectNamesByIds } from "@tedix/db/queries/projects/crud";
@@ -12,6 +13,7 @@ import { workItemReadOutput } from "./work-item-read-output";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId, withOrg } from "../../org-scope";
+import { createError, ErrorCodes } from "../../orpc";
 import { searchWorkItemContent } from "@tedix/db/queries/work-items/work-item-search";
 import { authOs } from "./work-authorization";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
@@ -42,6 +44,21 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	const workspaceId = input?.workspaceId;
 	if (workspaceId) await requireWorkspace(context, workspaceId);
+	let sourceDocumentId: string | undefined;
+	if (input?.sourceDocumentId) {
+		const { outputsGet } = await import("../os-output-reads");
+		const { output } = await call(
+			outputsGet,
+			{ outputId: input.sourceDocumentId },
+			{ context },
+		);
+		if (output.kind !== "document")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"The source must be a document",
+			);
+		sourceDocumentId = output.id;
+	}
 	const limit = input?.limit ?? 50;
 	const offset = input?.offset ?? 0;
 	const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
@@ -64,6 +81,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				dispatchReadyOnly: input?.dispatchReadyOnly,
 				workKind: input?.workKind,
 				projectId: input?.projectId,
+				sourceDocumentId,
 				sourceIntentPrefix: workspaceId
 					? workspaceTaskIntentPrefix(workspaceId)
 					: undefined,

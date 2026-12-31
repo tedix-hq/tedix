@@ -1,8 +1,22 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { projects, workItems } from "../../schema-pg/tables/work";
+import {
+	projects,
+	workItems,
+	workItemSources,
+} from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
-import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	exists,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import type {
 	WorkItemClass,
 	WorkItemKind,
@@ -24,6 +38,7 @@ export interface ListWorkItemsPageOptions {
 	/** The instant `dispatchReadyOnly` compares start dates with; defaults to now. */
 	now?: string;
 	projectId?: string | null;
+	sourceDocumentId?: string;
 	sourceIntentPrefix?: string;
 	/** Any of these projects; an empty list matches nothing. */
 	projectIds?: readonly string[];
@@ -90,6 +105,25 @@ export function buildWorkItemListFilters(
 			? anyIds(storeWorkItems.id, options.workItemIds)
 			: undefined,
 		workGroupFilter(db, options),
+		options.sourceDocumentId
+			? exists(
+					db
+						.select({ one: sql`1` })
+						.from(workItemSources)
+						.where(
+							and(
+								eq(workItemSources.orgId, options.orgId),
+								eq(workItemSources.provider, "tedix-output"),
+								eq(workItemSources.externalId, options.sourceDocumentId),
+								eq(workItemSources.kind, "document"),
+								// Creation records the source on the task, even when the task has a project.
+								isNull(workItemSources.projectId),
+								isNotNull(workItemSources.workItemId),
+								eq(workItemSources.workItemId, storeWorkItems.id),
+							),
+						),
+				)
+			: undefined,
 		options.sourceIntentPrefix
 			? sql`starts_with(${storeWorkItems.sourceIntentId}, ${options.sourceIntentPrefix})`
 			: undefined,

@@ -41,6 +41,7 @@ import { mountPeoplePlaces } from "./people-places";
 
 type Context = {
 	documentUrl?: string;
+	canReadSourceTasks?: boolean;
 	workspaceId: string;
 	role: string;
 	capabilities?: string[];
@@ -444,6 +445,16 @@ export async function mountDocClient(
 			openFind: find.show,
 			docExport,
 			toggleHeadings,
+			openSourceTasks: context.canReadSourceTasks
+				? () => {
+						closePop(menu, true);
+						void bridge
+							.call("doc.openSourceTasks")
+							.catch((error) =>
+								say(reason(error, "The task list could not be opened."), true),
+							);
+					}
+				: undefined,
 			taskDraft: visitor
 				? undefined
 				: {

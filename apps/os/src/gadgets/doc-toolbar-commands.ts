@@ -39,6 +39,7 @@ export type DocToolbarCommandsContext = {
 	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
 	taskBatch?: { canOpen: () => boolean; open: () => void };
+	openSourceTasks?: () => void;
 };
 
 /** "1240 words", or "35 of 1240 words" while text is selected. */
@@ -86,6 +87,7 @@ export function buildDocToolbarCommands(
 		toggleHeadings,
 		taskDraft,
 		taskBatch,
+		openSourceTasks,
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
 	let paintButton: HTMLButtonElement | undefined;
@@ -445,6 +447,15 @@ export function buildDocToolbarCommands(
 		note.className = "doc-readonly";
 		note.textContent = germanCopy("Read only", "Nur lesen");
 		toolbar.append(note);
+	}
+	if (openSourceTasks) {
+		const sourceTasks = button(
+			menu,
+			germanCopy("Tasks from this document", "Aufgaben aus diesem Dokument"),
+			undefined,
+			openSourceTasks,
+		);
+		menu.prepend(sourceTasks);
 	}
 	for (const [format, name, options] of exports)
 		button(
