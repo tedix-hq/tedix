@@ -34,6 +34,9 @@ import {
 const OfficeFilePreview = lazy(async () => ({
 	default: (await import("@/components/office-file-preview")).OfficeFilePreview,
 }));
+const PdfPagePreview = lazy(async () => ({
+	default: (await import("@/components/pdf-page-preview")).PdfPagePreview,
+}));
 
 /** Larger files are offered as a download; reading them would stall the page. */
 const OFFICE_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
@@ -234,13 +237,21 @@ function FilePreviewContent({
 					{isVideo && <track kind="captions" />}
 				</Player>
 			) : file.mimeType === "application/pdf" ? (
-				<iframe
-					// The browser's viewer reads the page only when it starts.
-					key={page}
-					title={file.filename}
-					src={page ? `${src}#page=${page}` : src}
-					className="h-[70vh] w-full rounded-lg border border-kumo-line"
-				/>
+				page === undefined ? (
+					<iframe
+						title={file.filename}
+						src={src}
+						className="h-[70vh] w-full rounded-lg border border-kumo-line"
+					/>
+				) : (
+					<Suspense
+						fallback={
+							<LoadingArea className="h-60" label={`Loading page ${page}`} />
+						}
+					>
+						<PdfPagePreview key={`${src}#${page}`} url={src} page={page} />
+					</Suspense>
+				)
 			) : IMAGE_MIME_TYPES.includes(file.mimeType) ? (
 				<ZoomableImage
 					src={imageRenditionUrl(src, 1280)}
@@ -293,21 +304,36 @@ function FilePreviewContent({
 					className="min-w-0 wrap-anywhere"
 				>
 					{file.filename} · {formatBytes(file.size)}
-					{page && file.mimeType === "application/pdf"
-						? ` · Opened at page ${page}`
+					{page !== undefined && file.mimeType === "application/pdf"
+						? ` · Page ${page}`
 						: null}
 					{file.source ? <DownloadedFrom source={file.source} /> : null}
 				</Text>
-				<Link
-					variant="plain"
-					className={buttonVariants({ size: "sm", variant: "outline" })}
-					href={
-						src.startsWith("/api/workspace-files/") ? `${src}&download=1` : src
-					}
-					download={file.filename}
-				>
-					Download file
-				</Link>
+				<div className="flex flex-wrap gap-2">
+					{page !== undefined && file.mimeType === "application/pdf" && (
+						<Link
+							variant="plain"
+							className={buttonVariants({ size: "sm", variant: "outline" })}
+							render={<a href={`${src}#page=${page}`} />}
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							Open full PDF
+						</Link>
+					)}
+					<Link
+						variant="plain"
+						className={buttonVariants({ size: "sm", variant: "outline" })}
+						href={
+							src.startsWith("/api/workspace-files/")
+								? `${src}&download=1`
+								: src
+						}
+						download={file.filename}
+					>
+						Download file
+					</Link>
+				</div>
 			</figcaption>
 		</figure>
 	);

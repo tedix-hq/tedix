@@ -1,9 +1,11 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { viteStaticCopy } from "vite-plugin-static-copy";
 import { sharedTestConfig } from "../../scripts/vite/task-config";
 import { osVersionPlugin, readOsBuildSha } from "./dev/os-version-plugin";
 import {
@@ -24,6 +26,10 @@ import { compressedAssetsPlugin } from "./dev/compressed-assets-plugin";
 import { routePreloadPlugin } from "./dev/route-preload-plugin";
 import { shellChunkName } from "./dev/shell-modules";
 import { officeEditorBuildPlugin } from "./dev/office-editor-build";
+
+const pdfjsPackage = createRequire(import.meta.url).resolve(
+	"pdfjs-dist/package.json",
+);
 
 const optionalPublicValue = (name: string) =>
 	process.env[`TEDIX_BUILD_${name}`]?.trim() || "";
@@ -97,6 +103,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			osVersionPlugin(buildSha),
 			routePreloadPlugin(),
 			compressedAssetsPlugin(),
+			viteStaticCopy({
+				targets: ["cmaps", "iccs", "standard_fonts", "wasm"].map((dir) => ({
+					src: path.join(path.dirname(pdfjsPackage), dir),
+					dest: "pdfjs",
+				})),
+			}),
 			...(command === "build" ? [phosphorWeights()] : []),
 			...(iconImports ? [{ ...iconImports, enforce: "pre" as const }] : []),
 			...(withWorker ? [workerPlugin()] : []),

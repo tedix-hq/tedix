@@ -16,6 +16,14 @@ const file = vi.hoisted(() => ({
 	url: "/api/workspace-files/fictional/media?sig=1",
 }));
 const { createCopy } = vi.hoisted(() => ({ createCopy: vi.fn() }));
+const { getPdfPage } = vi.hoisted(() => ({ getPdfPage: vi.fn() }));
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+	GlobalWorkerOptions: {},
+	getDocument: () => ({
+		promise: Promise.resolve({ getPage: getPdfPage }),
+		destroy: () => Promise.resolve(),
+	}),
+}));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
 		osWorkspaces: {
@@ -65,6 +73,51 @@ it("offers an uploaded HTML file as a download instead of rendering it", () => {
 			.querySelector('a[download="Fictional demo"]')
 			?.getAttribute("href"),
 	).toBe("/api/workspace-files/fictional/media?sig=1&download=1");
+});
+
+it("opens the cited PDF page without the native viewer and lets its text reflow", async () => {
+	const original = { ...file };
+	Object.assign(file, {
+		filename: "Handbook.pdf",
+		mimeType: "application/pdf",
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	getPdfPage.mockResolvedValue({
+		getViewport: () => ({ width: 600, height: 800 }),
+		render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
+		getTextContent: async () => ({
+			items: [{ str: "The refundable deposit is 120 euros.", hasEOL: false }],
+		}),
+	});
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<KumoLinkProvider>
+					<WorkspaceFilePreview workspaceId="test" resourceId="pdf" page={23} />
+				</KumoLinkProvider>,
+			);
+			await import("./pdf-page-preview");
+		});
+		expect(getPdfPage).toHaveBeenCalledWith(23);
+		expect(host.querySelector("iframe")).toBeNull();
+		const canvas = host.querySelector<HTMLCanvasElement>(
+			'canvas[aria-label="PDF page 23"]',
+		);
+		expect(canvas?.hidden).toBe(false);
+		await act(async () => {
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent === "Read page text")!
+				.click();
+		});
+		expect(canvas?.hidden).toBe(true);
+		expect(host.textContent).toContain("The refundable deposit is 120 euros.");
+	} finally {
+		act(() => root.unmount());
+		Object.assign(file, original);
+		vi.unstubAllGlobals();
+	}
 });
 
 it("reads only the start of a large text file even when the range splits a character", async () => {
