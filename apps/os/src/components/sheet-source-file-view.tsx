@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import { FileOutputView } from "@/components/file-output-view";
+import { SavedOutputContentView } from "@/components/saved-output-content";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { DetailLayout } from "@/components/kumo/page-shell";
@@ -55,25 +56,43 @@ export function SheetSourceFileView({
 		({ revision }) => revision === source?.revision,
 	)?.content;
 	const file = content?.kind === "document" ? content.file : undefined;
+	const savedOutput = source?.locator ? undefined : content;
 	return (
 		<DetailLayout
 			className="output-detail-reading"
 			back={<OutputDetailBack />}
-			title={source?.locator ? "Original source" : "Original file"}
+			title={
+				source?.locator
+					? "Original source"
+					: file
+						? "Original file"
+						: "Saved file version"
+			}
 			isPending={!!source && query.isFetching}
 		>
-			{source && query.isFetching ? null : source && file && !query.isError ? (
+			{source && query.isFetching ? null : source &&
+			  (file || savedOutput) &&
+			  !query.isError ? (
 				<>
 					<Text as="p" role="body">
 						Version {source.revision}
 						{source.locator ? ` · ${sheetSourceLocation(source.locator)}` : ""}
 					</Text>
-					<FileOutputView
-						key={`${file.workspaceId}:${file.resourceId}`}
-						{...file}
-						sourceLocator={source.locator}
-						embedded
-					/>
+					{file ? (
+						<FileOutputView
+							key={`${file.workspaceId}:${file.resourceId}`}
+							{...file}
+							sourceLocator={source.locator}
+							embedded
+						/>
+					) : (
+						savedOutput && (
+							<SavedOutputContentView
+								outputId={outputId}
+								content={savedOutput}
+							/>
+						)
+					)}
 				</>
 			) : (
 				<LoadError

@@ -1100,6 +1100,52 @@ describe("workspace app runtime API under attack", () => {
 		args: null,
 	});
 
+	it("resolves a saved workspace file version without an individual binding or file body", async () => {
+		const f = await outputFixture({
+			resourceGrants: [
+				{ slot: "workspace_files", operations: ["outputs.versions"] },
+			],
+		});
+		const { session } = await f.client.open(scope);
+		const versions = {
+			session,
+			operation: "outputs.versions" as const,
+			slot: "workspace_files",
+		};
+		const file = {
+			outputId,
+			revisionId: outputRevisionId,
+			revision: 1,
+			title: "Granted Output",
+			folder: null,
+			kind: "document",
+			status: "active",
+		};
+		expect(
+			await f.internal.capability({ ...versions, args: { view: "list" } }),
+		).toEqual({ files: [file], nextOffset: null });
+		expect(
+			await f.internal.capability({
+				...versions,
+				args: {
+					view: "resolve",
+					files: [
+						{ outputId, revisionId: outputRevisionId },
+						{ outputId: crypto.randomUUID(), revisionId: outputRevisionId },
+					],
+				},
+			}),
+		).toEqual({ files: [file], nextOffset: null });
+		await expectErrorCode(
+			f.internal.capability({
+				...versions,
+				slot: "sheet",
+				args: { view: "list" },
+			}),
+			"FORBIDDEN",
+		);
+	});
+
 	it("reads a granted Output beyond 200 resources and returns NOT_FOUND for a missing slot", async () => {
 		const f = await outputFixture({
 			resourceGrants: ["sheet", "missing"].map((slot) => ({

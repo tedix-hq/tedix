@@ -17,6 +17,7 @@ type CapabilityProps = Awaited<ReturnType<typeof verifyWorkspaceAppSession>> & {
 
 export const CAPABILITY_METHODS = new Set([
 	"outputsRead",
+	"outputVersions",
 	"skillsRead",
 	"workRead",
 	"outputsPatch",
@@ -73,6 +74,10 @@ export class AppReadCapability extends RpcTarget {
 		this.assertActive();
 		return this.#endpoint.outputsRead(slot, args);
 	}
+	outputVersions(slot: string, args: unknown) {
+		this.assertActive();
+		return this.#endpoint.outputVersions(slot, args);
+	}
 	skillsRead(slot: string, args: unknown) {
 		this.assertActive();
 		return this.#endpoint.skillsRead(slot, args);
@@ -112,6 +117,9 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 > {
 	async outputsRead(slot: string, args: unknown) {
 		return this.#invoke("outputs.read", slot, args);
+	}
+	async outputVersions(slot: string, args: unknown) {
+		return this.#invoke("outputs.versions", slot, args);
 	}
 	async skillsRead(slot: string, args: unknown) {
 		return this.#invoke("skills.read", slot, args);

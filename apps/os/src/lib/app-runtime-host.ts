@@ -53,7 +53,9 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	[
 		"sheet.openSource",
 		(deps, args) => {
-			const source = SheetCellSourceSchema.safeParse(args);
+			const source = SheetCellSourceSchema.partial({ locator: true }).safeParse(
+				args,
+			);
 			if (!source.success) return { ok: false, error: "bad_arguments" };
 			const url = new URL(sheetSourceHref(source.data), window.location.origin);
 			return openAppLink(deps, { url: url.href, newTab: true });

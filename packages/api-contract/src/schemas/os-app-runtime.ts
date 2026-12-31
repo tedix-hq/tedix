@@ -426,6 +426,7 @@ export const APP_RUNTIME_AGENT_ASK_MAX_TEXT_LENGTH = 8_000;
 export const APP_RUNTIME_OPERATIONS = [
 	"app.call",
 	"outputs.read",
+	"outputs.versions",
 	"outputs.patch",
 	"outputs.write",
 	"connections.call",
@@ -435,6 +436,21 @@ export const APP_RUNTIME_OPERATIONS = [
 ] as const;
 export const AppRuntimeOperationSchema = z.enum(APP_RUNTIME_OPERATIONS);
 export type AppRuntimeOperation = z.infer<typeof AppRuntimeOperationSchema>;
+
+/** Metadata only, for files in the app's own workspace. No content or signed URLs. */
+export const AppRuntimeOutputVersionsSchema = z.discriminatedUnion("view", [
+	z.strictObject({
+		view: z.literal("list"),
+		offset: z.number().int().min(0).max(10000).default(0),
+	}),
+	z.strictObject({
+		view: z.literal("resolve"),
+		files: z
+			.array(z.strictObject({ outputId: z.uuid(), revisionId: z.uuid() }))
+			.min(1)
+			.max(52),
+	}),
+]);
 
 /** Read evidence only from the skill bound to the granted workspace slot. */
 export const AppRuntimeSkillReadSchema = z.discriminatedUnion("view", [

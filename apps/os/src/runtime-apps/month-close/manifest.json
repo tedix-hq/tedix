@@ -1,0 +1,134 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Keep a read-only monthly record of the selected sheet, owner note, and receipt versions.",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "workspace_files", "operations": ["outputs.versions"] }
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"copy": {
+				"title": "Month close",
+				"intro": "Keep the saved versions of a sheet, owner note and receipts together. Later edits to the originals won’t change this record.",
+				"month": "Month",
+				"defaultName": "{month} close",
+				"recordName": "Record name",
+				"noRecord": "This month has not been closed.",
+				"current": "Current record",
+				"history": "History",
+				"closed": "Closed · read-only",
+				"open": "Reopened",
+				"close": "Close month",
+				"correct": "Save correction",
+				"reopen": "Reopen month",
+				"startCorrection": "Correct record",
+				"reopenHelp": "Reopen this month to prepare a new close. Earlier versions stay in History.",
+				"choose": "Choose a file",
+				"sheet": "Sheet",
+				"document": "Owner note",
+				"upload": "Receipt",
+				"receipts": "Receipts",
+				"receiptCount": "{count} selected",
+				"viewVersion": "{title} · version {version}",
+				"reason": "Reason",
+				"reasonRequired": "Enter a reason of up to 400 characters.",
+				"selectionRequired": "Name the record and select one sheet, one note and 1–50 receipts.",
+				"selectionUnavailable": "One or more selected versions are unavailable. Reload the file list and choose again.",
+				"stale": "Someone changed this month while it was open. Reload before trying again.",
+				"loading": "Opening month…",
+				"loadingFiles": "Reading files…",
+				"loadError": "Could not open the month. Try Reload.",
+				"filesError": "Could not read files. Try reloading the file list.",
+				"saveError": "Could not confirm the change. Reload to check before trying again.",
+				"unavailable": "Version unavailable",
+				"linkError": "Could not open the saved version.",
+				"reload": "Reload",
+				"reloadFiles": "Reload files",
+				"moreFiles": "More files",
+				"moreHistory": "Older history",
+				"cancel": "Cancel",
+				"closedEvent": "Closed",
+				"correctedEvent": "Corrected",
+				"reopenedEvent": "Reopened"
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "files",
+			"description": "List the active files and exact current versions you can read in this workspace. Use the output and revision IDs when preparing a month close.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"offset": { "type": "integer", "minimum": 0, "maximum": 10000 }
+				},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "history",
+			"description": "Read the latest month close, corrections and reopen events. Use the latest sequence as expectedSequence for a change, or 0 if there is no history.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"month": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+					"before": { "type": "integer", "minimum": 1 }
+				},
+				"required": ["month"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "savedFiles",
+			"description": "Read the exact sheet, note and receipt versions stored in one month close event, subject to current source access.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"month": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+					"sequence": { "type": "integer", "minimum": 1 }
+				},
+				"required": ["month", "sequence"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "change",
+			"description": "Close, correct or reopen one month. For close or correction provide a record name and exact file versions in this order: sheet, owner note, 1–50 uploaded receipts. Provide a reason for correct and reopen. This appends history and never edits the files or changes permissions.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"month": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+					"expectedSequence": { "type": "integer", "minimum": 0 },
+					"action": {
+						"type": "string",
+						"enum": ["close", "correct", "reopen"]
+					},
+					"name": { "type": "string", "maxLength": 80 },
+					"reason": { "type": "string", "maxLength": 400 },
+					"files": {
+						"type": "array",
+						"minItems": 3,
+						"maxItems": 52,
+						"items": {
+							"type": "object",
+							"properties": {
+								"outputId": { "type": "string", "format": "uuid" },
+								"revisionId": { "type": "string", "format": "uuid" }
+							},
+							"required": ["outputId", "revisionId"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["month", "expectedSequence", "action"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

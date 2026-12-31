@@ -135,6 +135,7 @@ export async function mintAppCallGrant(
 		role: WorkspaceAppSession["role"];
 		revisionId: string;
 		machineWorkRead?: true;
+		tediOutputVersions?: true;
 	},
 ) {
 	const now = Math.floor(Date.now() / 1000);
@@ -170,6 +171,7 @@ export async function verifyAppCallGrant(
 				role: AppRuntimeRoleSchema,
 				revisionId: z.uuid(),
 				machineWorkRead: z.literal(true).optional(),
+				tediOutputVersions: z.literal(true).optional(),
 			})
 			.strict()
 			.parse(payload.grant);

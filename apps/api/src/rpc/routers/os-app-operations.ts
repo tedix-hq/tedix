@@ -105,11 +105,14 @@ export const capability = internal.capability.handler(
 				: null;
 		const actorUserId = session.actorUserId;
 		const checkedMachine = actorUserId ? null : await checkedRead;
+		const outputVersions = input.operation === "outputs.versions";
 		if (
 			!actorUserId &&
-			(!checkedMachine?.machineWorkRead ||
-				session.previewId ||
-				input.operation !== "work.read")
+			(session.previewId ||
+				(!(
+					input.operation === "work.read" && checkedMachine?.machineWorkRead
+				) &&
+					!(outputVersions && checkedMachine?.tediOutputVersions)))
 		)
 			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
 		// The member row, the caller's current access and the slot lookup are
@@ -121,16 +124,18 @@ export const capability = internal.capability.handler(
 					actorUserId,
 				)
 			: null;
-		const resourcesRead = listOsWorkspaceResources(queryDb(context), {
-			organizationId: session.organizationId,
-			workspaceId: session.workspaceId,
-			status: "active",
-			slots: [input.slot],
-			limit: 1,
-		});
+		const resourcesRead = outputVersions
+			? null
+			: listOsWorkspaceResources(queryDb(context), {
+					organizationId: session.organizationId,
+					workspaceId: session.workspaceId,
+					status: "active",
+					slots: [input.slot],
+					limit: 1,
+				});
 		// Settle both even when one fails, so neither rejects unobserved.
 		void memberRead?.catch(() => {});
-		void resourcesRead.catch(() => {});
+		void resourcesRead?.catch(() => {});
 		const member = await memberRead;
 		const acting: BaseContext = actorUserId
 			? {
@@ -217,6 +222,7 @@ export const capability = internal.capability.handler(
 		if (
 			session.previewId &&
 			input.operation !== "outputs.read" &&
+			!outputVersions &&
 			input.operation !== "skills.read" &&
 			input.operation !== "work.read"
 		)
@@ -224,7 +230,18 @@ export const capability = internal.capability.handler(
 				ErrorCodes.FORBIDDEN,
 				"Preview resources are read-only",
 			);
-		const [resource] = await resourcesRead;
+		if (outputVersions) {
+			if (actorUserId && member?.status !== "active")
+				throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
+			const { readWorkspaceAppOutputVersions } =
+				await import("./os-app-output-versions");
+			return readWorkspaceAppOutputVersions(
+				acting,
+				scope.workspaceId,
+				input.args,
+			);
+		}
+		const [resource] = (await resourcesRead) ?? [];
 		if (!resource)
 			throw createError(ErrorCodes.NOT_FOUND, "App resource slot unavailable");
 		if (

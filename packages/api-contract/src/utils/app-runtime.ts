@@ -79,6 +79,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 		owner: [
 			"app.call",
 			"outputs.read",
+			"outputs.versions",
 			"outputs.patch",
 			"outputs.write",
 			"connections.call",
@@ -89,6 +90,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 		build: [
 			"app.call",
 			"outputs.read",
+			"outputs.versions",
 			"outputs.patch",
 			"outputs.write",
 			"connections.call",
@@ -106,13 +108,20 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"skills.read",
 			"work.read",
 		],
-		use: ["app.call", "outputs.read", "skills.read", "work.read"],
+		use: [
+			"app.call",
+			"outputs.read",
+			"outputs.versions",
+			"skills.read",
+			"work.read",
+		],
 		viewer: [],
 	};
 
 /** Operations that need a matching slot grant on the manifest before the role is consulted. */
 const GRANT_GATED: ReadonlySet<AppRuntimeOperation> = new Set([
 	"outputs.read",
+	"outputs.versions",
 	"outputs.patch",
 	"outputs.write",
 	"connections.call",
@@ -202,6 +211,7 @@ export function appRuntimeGuestRefusal(
 					operation === "connections.call" ||
 					operation === "skills.run" ||
 					operation === "skills.read" ||
+					operation === "outputs.versions" ||
 					operation === "work.read",
 			) ||
 			bound?.kind === "other"
