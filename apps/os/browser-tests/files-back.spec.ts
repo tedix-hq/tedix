@@ -116,6 +116,36 @@ try {
 						});
 					await search.waitFor();
 					assert.equal(await search.inputValue(), "");
+					if (width === 1280 && layout === "List view") {
+						const actions = page
+							.getByRole("button", { name: `More actions for ${title}` })
+							.first();
+						await actions.press("Enter");
+						const item = page.getByRole("menuitem", {
+							name: "Rename",
+							exact: true,
+						});
+						await item.waitFor();
+						const focusedItem = item.and(page.locator(":focus"));
+						const menuSize = await page.getByRole("menuitem").count();
+						for (
+							let index = 0;
+							index < menuSize && !(await focusedItem.count());
+							index++
+						) {
+							await page.keyboard.press("ArrowDown");
+						}
+						assert.equal(await focusedItem.count(), 1);
+						await page.keyboard.press("Enter");
+						const rename = page.getByRole("dialog", { name: "Rename file" });
+						await rename
+							.getByRole("textbox", { name: "File title" })
+							.and(page.locator(":focus"))
+							.waitFor();
+						await page.keyboard.press("Escape");
+						await rename.waitFor({ state: "hidden" });
+						await actions.and(page.locator(":focus-visible")).waitFor();
+					}
 					console.log(
 						`Files Back: ${width}px, ${layout}; query, scroll, focus, next result, and fresh entry passed`,
 					);

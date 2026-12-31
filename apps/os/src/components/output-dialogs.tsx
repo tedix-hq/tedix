@@ -13,7 +13,7 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Text } from "@/components/kumo/text";
 import type { RowInUseDependent } from "@/lib/orpc-error";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import * as z from "zod";
 
 const renameOutputSchema = z.object({
@@ -23,10 +23,12 @@ const renameOutputSchema = z.object({
 export function RenameDialog(props: {
 	item: OsOutputLibraryItem | null;
 	busy: boolean;
+	finalFocus: () => HTMLElement | true;
 	onClose: () => void;
 	onSave: (title: string) => void;
 }) {
 	const title = props.item?.output.title ?? "";
+	const titleInput = useRef<HTMLInputElement>(null);
 	const form = useZodForm({
 		schema: renameOutputSchema,
 		defaultValues: { title },
@@ -40,7 +42,7 @@ export function RenameDialog(props: {
 				if (!open && !props.busy) props.onClose();
 			}}
 		>
-			<DialogContent>
+			<DialogContent initialFocus={titleInput} finalFocus={props.finalFocus}>
 				<form
 					className="grid gap-4"
 					onSubmit={(event) => {
@@ -57,7 +59,12 @@ export function RenameDialog(props: {
 					</DialogHeader>
 					<FormField form={form} name="title" label="File title">
 						{(field, meta) => (
-							<FormInput field={field} {...meta} autoFocus maxLength={120} />
+							<FormInput
+								field={field}
+								{...meta}
+								ref={titleInput}
+								maxLength={120}
+							/>
 						)}
 					</FormField>
 					<DialogFooter>

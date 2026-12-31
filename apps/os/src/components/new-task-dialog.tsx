@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { DateOnlyPicker } from "@/components/kumo/date-picker";
@@ -143,10 +143,12 @@ export function NewTaskDialog({
 	sourceDocumentId,
 	documentRows,
 	openTask = !workspace,
+	triggerRef,
 	onClose,
 }: {
 	/** Open the new task's page; a workspace shows it in its Work tab instead. */
 	openTask?: boolean;
+	triggerRef?: RefObject<HTMLButtonElement | null>;
 	/** The project the Work page is filtered to. */
 	projectId?: string;
 	/** The workspace whose Work tab the task should appear in, and its projects. */
@@ -202,6 +204,8 @@ export function NewTaskDialog({
 		() => documentRows && prepareDocRows(documentRows),
 	);
 	const [undoing, setUndoing] = useState(false);
+	const [open, setOpen] = useState(true);
+	const close = () => setOpen(false);
 	const ownerOf = (row: NonNullable<typeof docRows>[number]) => {
 		if (!canAssign) return "";
 		if (row.ownerId !== undefined)
@@ -368,7 +372,7 @@ export function NewTaskDialog({
 		},
 		onSuccess: (result) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
-			onClose();
+			close();
 			if (workspace && projectId) rememberProject(workspace.id, projectId);
 			if (!("accepted" in result)) {
 				const open = () => void navigate({ href: `/work/items/${result.id}` });
@@ -424,12 +428,13 @@ export function NewTaskDialog({
 
 	return (
 		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open && !locked) onClose();
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && !locked) close();
 			}}
+			onOpenChangeComplete={(next) => !next && onClose()}
 		>
-			<DialogContent showCloseButton={!locked}>
+			<DialogContent showCloseButton={!locked} finalFocus={triggerRef}>
 				<form
 					className="grid min-w-0 gap-4"
 					onSubmit={(event) => {
@@ -756,17 +761,19 @@ export function NewTaskDialog({
 						)}
 					</fieldset>
 					{create.isError ? (
-						<Text role="label" tone="error">
-							{errorMessage(
-								create.error,
-								"The task could not be created. Try again.",
-							)}
-						</Text>
+						<div role="alert">
+							<Text role="label" tone="error">
+								{errorMessage(
+									create.error,
+									"The task could not be created. Try again.",
+								)}
+							</Text>
+						</div>
 					) : null}
 					<DialogFooter>
 						<Button
 							disabled={busy}
-							onClick={() => (retryDoc ? void takeBack(onClose) : onClose())}
+							onClick={() => (retryDoc ? void takeBack(close) : close())}
 							type="button"
 							variant="outline"
 						>

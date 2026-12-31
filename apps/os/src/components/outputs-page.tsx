@@ -138,6 +138,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	const pageRef = useRef<HTMLElement>(null);
 	const [query, setQuery] = useState(entry?.query ?? "");
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const renameTrigger = useRef<HTMLButtonElement | null>(null);
 	const [kind, setKind] = useState<KindFilter>(entry?.kind ?? "all");
 	const [scope, setScope] = useState<ScopeFilter>(entry?.scope ?? "all");
 	const [sort, setSort] = useState<FileSort>(entry?.sort ?? "updated");
@@ -858,7 +859,8 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 										onOpenStandalone={() => openStandaloneOutput(item)}
 										onOpenReadOnly={() => openReadOnlyOutput(item)}
 										onOpenWorkspace={() => openWorkspace(item)}
-										onRename={() => {
+										onRename={(trigger) => {
+											renameTrigger.current = trigger;
 											rename.reset();
 											setRenameTarget(item);
 										}}
@@ -951,6 +953,11 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			<RenameDialog
 				item={renameTarget}
 				busy={rename.isPending}
+				finalFocus={() =>
+					renameTrigger.current?.isConnected
+						? renameTrigger.current
+						: (searchInputRef.current ?? true)
+				}
 				onClose={() => setRenameTarget(null)}
 				onSave={(title) =>
 					renameTarget &&

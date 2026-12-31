@@ -11,7 +11,7 @@ import { Text } from "@/components/kumo/text";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { workItemPagesQueryOptions } from "@/lib/query-options/work";
 import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
@@ -171,6 +171,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 	useOsLocale();
 	const queryClient = useQueryClient();
 	const [newTask, setNewTask] = useState(false);
+	const newTaskButton = useRef<HTMLButtonElement>(null);
 	const [importing, setImporting] = useState(false);
 	const needsYou = useNeedsYouList(search);
 	const tab = search.tab ?? "overview";
@@ -303,6 +304,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 					</Button>
 					<Button
 						icon={<Plus aria-hidden size={14} />}
+						ref={newTaskButton}
 						onClick={() => setNewTask(true)}
 						variant="default"
 					>
@@ -317,6 +319,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 					<NewTaskDialog
 						onClose={() => setNewTask(false)}
 						projectId={search.project}
+						triggerRef={newTaskButton}
 					/>
 				</Suspense>
 			) : null}

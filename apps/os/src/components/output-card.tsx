@@ -51,7 +51,7 @@ type OutputActions = {
 	onOpenStandalone: () => void;
 	onOpenReadOnly: () => void;
 	onOpenWorkspace: () => void;
-	onRename: () => void;
+	onRename: (trigger: HTMLButtonElement | null) => void;
 	onShare: (trigger: HTMLButtonElement | null) => void;
 	onArchive: () => void;
 	onRestore: () => void;
@@ -64,12 +64,17 @@ type OutputActions = {
 function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 	const { affordance } = props;
 	const trigger = useRef<HTMLButtonElement>(null);
+	const openingRename = useRef(false);
 	const opensInWorkspace = affordance.target.kind === "workspace";
 	const contentAvailable = props.item.preview.kind !== "unavailable";
 	const archived = props.item.output.status === "archived";
 	return (
 		<div className="output-card-actions flex shrink-0 items-center gap-1">
-			<DropdownMenu>
+			<DropdownMenu
+				onOpenChange={(open) => {
+					if (open) openingRename.current = false;
+				}}
+			>
 				<WithTooltip label="More actions">
 					<DropdownMenuTrigger
 						render={
@@ -85,7 +90,10 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 						<DotsThree size={16} weight="bold" />
 					</DropdownMenuTrigger>
 				</WithTooltip>
-				<DropdownMenuContent align="end">
+				<DropdownMenuContent
+					align="end"
+					finalFocus={() => !openingRename.current}
+				>
 					{props.onSelect && (
 						<DropdownMenuItem onClick={props.onSelect}>
 							<Checks size={14} /> Select
@@ -109,7 +117,12 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 							</DropdownMenuItem>
 						</>
 					) : null}
-					<DropdownMenuItem onClick={props.onRename}>
+					<DropdownMenuItem
+						onClick={() => {
+							openingRename.current = true;
+							props.onRename(trigger.current);
+						}}
+					>
 						<PencilSimple size={14} /> Rename
 					</DropdownMenuItem>
 					{contentAvailable && !archived ? (
