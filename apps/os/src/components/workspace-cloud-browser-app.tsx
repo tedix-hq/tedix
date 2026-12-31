@@ -39,6 +39,7 @@ import {
 	useCloudBrowserAsk,
 } from "./cloud-browser-ask";
 import { CloudBrowserTouchBar } from "./cloud-browser-touch-bar";
+import { CloudBrowserWatchScroll } from "./cloud-browser-watch-scroll";
 
 type BrowserState = Exclude<
 	WorkspaceCloudBrowserStatus,
@@ -470,6 +471,8 @@ export function WorkspaceCloudBrowserApp({
 						className="absolute inset-0 size-full border-0"
 						referrerPolicy="no-referrer"
 						sandbox="allow-scripts allow-same-origin"
+						// The scroll layer over a watched page takes the keys.
+						tabIndex={watching ? -1 : undefined}
 					/>
 				) : (
 					<div className="absolute inset-0 grid justify-items-center [place-content:safe_center] gap-3 overflow-auto p-6 text-center">
@@ -531,6 +534,14 @@ export function WorkspaceCloudBrowserApp({
 						)}
 					</div>
 				)}
+				{watching && active ? (
+					<CloudBrowserWatchScroll
+						key={active.revision}
+						scroll={(deltaY) =>
+							request({ type: "scroll", revision: active.revision, deltaY })
+						}
+					/>
+				) : null}
 				{ask.choosing ? <CloudBrowserElementChoice {...ask.choosing} /> : null}
 			</div>
 			{usesTouch && !ask.choosing ? (

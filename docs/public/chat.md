@@ -485,6 +485,19 @@ A saved sign-in lasts up to 90 days. The site can end it sooner; the tedi then
 asks you to sign in again. Some sites sign you in on a different address, or ask
 again when the browser changes. Those need you each time.
 
+## Look at a page beside the chat
+
+In a private chat, ask the tedi to open a page next to the conversation. For a
+website managed in Tedix, a draft preview opens there after you approve it.
+
+You can scroll the page with your mouse wheel, a swipe or the arrow keys while
+the tedi has control. Clicking and typing stay off until you choose **Take
+control**. A draft preview only scrolls. It closes when the tedi opens another
+page for you, or when you choose **Close this browser** in its menu.
+
+If you have control, the tedi cannot open a page there. Choose **Let Tedi
+continue**, then ask again.
+
 ## Ask about a page in the cloud browser
 
 The cloud browser cannot save downloads. On a Mac, open the workspace in

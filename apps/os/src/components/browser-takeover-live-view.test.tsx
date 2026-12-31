@@ -177,6 +177,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	let state: "closed" | "person" | "tedi" = "closed";
 	let revision = 0;
 	const commands: string[] = [];
+	const scrolled: unknown[] = [];
 	const cloudUrl = (owner: string) =>
 		`https://live.browser.run/ui/view?mode=full&wss=${owner}-${revision}`;
 	const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
@@ -186,6 +187,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 		expect(action.conversationId).toBe("conversation-1");
 		const command = action.command;
 		commands.push(command.type);
+		if (command.type === "scroll") scrolled.push(command);
 		if (command.type === "open") {
 			expect(command.url).toBe("https://example.com/");
 			state = "person";
@@ -255,6 +257,14 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	});
 	expect(host.querySelector("iframe")).not.toBe(personFrame);
 	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("tedi"));
+	// The watched page takes no input; the wheel scrolls it from outside.
+	const layer = host.querySelector('[aria-label^="Shown page"]')!;
+	await act(async () => {
+		layer.dispatchEvent(
+			new WheelEvent("wheel", { deltaY: 240, cancelable: true }),
+		);
+	});
+	expect(scrolled).toEqual([{ type: "scroll", revision: "2", deltaY: 240 }]);
 	await act(async () => {
 		Array.from(host.querySelectorAll("button"))
 			.find((button) => button.textContent === "Take control")!
@@ -264,6 +274,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	expect(commands.filter((command) => command !== "status")).toEqual([
 		"open",
 		"give",
+		"scroll",
 		"take",
 	]);
 });
