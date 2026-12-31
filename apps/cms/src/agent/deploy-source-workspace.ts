@@ -3,12 +3,18 @@ import { NonRetryableError } from "cloudflare:workflows";
 import type { CmsSandbox } from "../sandbox";
 import { normalizeCmsTemplateSlug } from "../template-policy";
 import type { AppBindings } from "../types";
-import { CmsUnknownProcessOutcomeError } from "./cms-restore-permit";
+import {
+	CmsUnknownProcessOutcomeError,
+	type ExactCmsActiveSite,
+} from "./cms-restore-permit";
+import { cmsDeployWorkflowInstanceId } from "./deploy-admission";
 import {
 	createDeployAttemptWorkspace,
 	removeDeployAttemptWorkspace,
 } from "./deploy-attempt-workspace";
 import { processFailureMessage, shellQuote } from "./deploy-build-process";
+import { CmsDeployFailure } from "./deploy-failure";
+import { type DeployStatusSnapshot, deployStatusKey } from "./deploy-status";
 import { materializeEditableThemeSource } from "./source-provenance";
 import { getCmsTemplateSelection } from "./storage";
 import { resyncTemplate } from "./template-sync";
@@ -69,25 +75,91 @@ async function restoreSourceCommit(
 	});
 }
 
+/** A first version that failed its health check stays active; nothing healthy is lost by replacing it. */
+async function activeVersionFailedHealthCheck(
+	storage: R2Bucket,
+	jobId: string,
+): Promise<boolean> {
+	const receipt = await storage.get(deployStatusKey(jobId));
+	if (!receipt) return false;
+	const { status, details } = (await receipt.json()) as DeployStatusSnapshot;
+	return status === "failed" && details?.phase === "health-check";
+}
+
+/**
+ * Where an attempt copies its source from. Every builder container starts with
+ * the "tedix" starter in /workspace, and only the authoring tools switch it to
+ * the site's own starter. Building an untouched one for another starter would
+ * mix the two, so those sites build from their starter directly.
+ */
+async function resolveSourceRoot(
+	sandbox: CmsSandbox,
+	{
+		env,
+		site,
+		sourceCommit,
+		expectedActiveVersion,
+		templateSlug,
+	}: {
+		env: AppBindings;
+		site: ExactCmsActiveSite;
+		sourceCommit?: string;
+		expectedActiveVersion: number | null;
+		templateSlug: string;
+	},
+) {
+	const starter =
+		`${WORKSPACE_TEMPLATES}/${normalizeCmsTemplateSlug(templateSlug)}` as const;
+	if (sourceCommit) return starter;
+	if (
+		templateSlug === DEFAULT_TEMPLATE_SLUG ||
+		(await sandbox.getAuthoringWorkspaceState()) !== "pristine"
+	)
+		return "/workspace" as const;
+	if (
+		expectedActiveVersion !== null &&
+		!(await activeVersionFailedHealthCheck(
+			env.SITE_BUILDER_STORAGE,
+			cmsDeployWorkflowInstanceId(
+				site.siteId,
+				site.slug,
+				expectedActiveVersion,
+				site.restoreEpoch,
+			),
+		))
+	)
+		throw new CmsDeployFailure(
+			"THEME_SOURCE_UNAVAILABLE",
+			`The builder no longer holds the theme behind live v${expectedActiveVersion}; refusing to replace it with the starter`,
+		);
+	return starter;
+}
+
 export async function createSourceWorkspace(
 	sandbox: CmsSandbox,
 	{
 		env,
 		jobId,
-		orgSlug,
+		site,
 		sourceCommit,
+		expectedActiveVersion,
 		templateSlug,
 	}: {
 		env: AppBindings;
 		jobId: string;
-		orgSlug: string;
+		site: ExactCmsActiveSite;
 		sourceCommit?: string;
+		expectedActiveVersion: number | null;
 		templateSlug: string;
 	},
 ) {
-	const sourceRoot = sourceCommit
-		? (`/workspace-templates/${normalizeCmsTemplateSlug(templateSlug)}` as const)
-		: ("/workspace" as const);
+	const sourceRoot = await resolveSourceRoot(sandbox, {
+		env,
+		site,
+		sourceCommit,
+		expectedActiveVersion,
+		templateSlug,
+	});
 	const attempt = await createDeployAttemptWorkspace(
 		sandbox,
 		jobId,
@@ -95,8 +167,8 @@ export async function createSourceWorkspace(
 	);
 	try {
 		// Sandbox-only themes retain their editable files from /workspace.
-		// Add any absent marketing starter assets to the private copy.
-		if (!sourceCommit && templateSlug !== DEFAULT_TEMPLATE_SLUG) {
+		// Add any absent starter assets to the private copy.
+		if (sourceRoot === "/workspace" && templateSlug !== DEFAULT_TEMPLATE_SLUG) {
 			const overlay = await (
 				await sandbox.exec([
 					"bash",
@@ -125,7 +197,7 @@ export async function createSourceWorkspace(
 		await restoreSourceCommit(
 			env,
 			sandbox,
-			orgSlug,
+			site.slug,
 			sourceCommit,
 			templateSlug,
 			attempt.path,

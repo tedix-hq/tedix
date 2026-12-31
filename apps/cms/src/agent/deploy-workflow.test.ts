@@ -813,10 +813,13 @@ describe("deployment health activation fence", () => {
 	])(
 		"terminates first-publication HTTP %i after %i probes",
 		async (status, attempts) => {
-			const { run, probe } = healthFixture(true);
+			const { run, probe, put } = healthFixture(true);
 			probe.mockResolvedValue(new Response(null, { status }));
 			await expect(run()).rejects.toThrow(`HTTP ${status}`);
 			expect(probe).toHaveBeenCalledTimes(attempts);
+			expect(
+				JSON.parse(String(put.mock.calls.at(-1)?.[1])).details,
+			).toMatchObject({ phase: "health-check", firstVersion: true });
 			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
 		},
 	);

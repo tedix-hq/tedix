@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { TEMPLATE_SNAPSHOTS } from "./template-snapshot";
-import { normalizeCmsTemplateSlug } from "./template-policy";
+import {
+	CMS_TEMPLATE_SLUGS,
+	normalizeCmsTemplateSlug,
+} from "./template-policy";
 
 describe("native site scaffolds", () => {
 	it("keeps marketing sample content in drafts without fabricated claims", () => {
@@ -45,4 +48,18 @@ describe("native site scaffolds", () => {
 			);
 		},
 	);
+
+	// An unregistered font still builds; every public page then answers 502.
+	it.each(CMS_TEMPLATE_SLUGS)("registers every font %s asks for", (slug) => {
+		const snapshot = TEMPLATE_SNAPSHOTS[slug]!;
+		const registered = [
+			...snapshot["astro.config.mjs"]!.matchAll(/cssVariable: "([^"]+)"/g),
+		].map((match) => match[1]);
+		const requested = Object.values(snapshot).flatMap((source) =>
+			[...source.matchAll(/<Font\s+cssVariable="([^"]+)"/g)].map(
+				(match) => match[1],
+			),
+		);
+		expect(registered).toEqual(expect.arrayContaining(requested));
+	});
 });

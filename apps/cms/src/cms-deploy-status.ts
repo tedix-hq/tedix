@@ -7,6 +7,7 @@ import {
 	deployStatusKey,
 } from "./agent/deploy-status";
 import {
+	deployFailureNextStep,
 	safeDeployDetails,
 	safeDeployMessage,
 } from "./agent/deploy-status-safety";
@@ -144,7 +145,9 @@ export async function mapWorkflowStatus(
 			};
 		}
 		if (mapped === "errored" && raw.error) {
-			result.error = "Deploy failed; inspect server logs";
+			result.error =
+				deployFailureNextStep(result.details) ??
+				"Deploy failed; inspect server logs";
 		}
 		return result;
 	} catch (err) {

@@ -211,7 +211,14 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 					status,
 					message,
 					details:
-						status === "failed" ? { ...details, ...failureDetails } : details,
+						status === "failed"
+							? {
+									...details,
+									...failureDetails,
+									firstVersion:
+										!stageOnly && admittedExpectedActiveVersion === null,
+								}
+							: details,
 				}),
 			);
 		};
@@ -291,9 +298,8 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 					staticCount: 0,
 				};
 			} else {
-				// Resolve the tenant's Site Builder starter slug. Absent/"tedix" => the
-				// historical default path (no template overlay; locked resync uses the
-				// tedix snapshot). Unknown slugs fail before a workspace is changed.
+				// Resolve the tenant's Site Builder starter slug; absent means "tedix".
+				// Unknown slugs fail before a workspace is changed.
 				const templateSlug = await resolveTemplateSlug(
 					coreQueryDb(env),
 					orgSlug,
@@ -302,8 +308,9 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 					createSourceWorkspace(sandbox, {
 						env,
 						jobId,
-						orgSlug,
+						site: { siteId, slug: orgSlug, restoreEpoch },
 						sourceCommit,
+						expectedActiveVersion,
 						templateSlug,
 					});
 
@@ -311,7 +318,8 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				// Step 0 — preflight (pin editable source in a private workspace)
 				// A source-backed deploy copies the immutable starter and materializes
 				// the named Artifacts commit there. A sandbox-only deploy copies the
-				// current authoring workspace. Both resync locked platform files in the
+				// current authoring workspace, or the site's starter while nobody has
+				// opened that workspace. Both resync locked platform files in the
 				// private copy and return one durable editable-source digest.
 				// ------------------------------------------------------------------
 				await record("preflight", "running", "Preparing workspace", {

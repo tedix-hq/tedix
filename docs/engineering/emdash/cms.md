@@ -294,7 +294,12 @@ Capture does not freeze tenant edits, and owner manifests stay
 `theme_deploy` is asynchronous; poll `theme_deploy_status({ jobId })`.
 
 1. `preflight` materializes the starter, applies the `sourceCommit` source,
-   restores locked files, and pins the editable-source digest.
+   restores locked files, and pins the editable-source digest. Without a
+   `sourceCommit` it copies the Builder workspace. Every Builder starts with the
+   `tedix` starter there, so while nobody has opened it, a site made from another
+   starter builds from its own starter instead. That applies only to a site with
+   no healthy live version; otherwise the deploy stops with
+   `THEME_SOURCE_UNAVAILABLE` instead of replacing the live theme.
 2. `build-theme` builds in a private per-attempt workspace and fails if the
    source differs from the pin. The Builder workspace is never the source for
    an Artifacts-backed deploy.

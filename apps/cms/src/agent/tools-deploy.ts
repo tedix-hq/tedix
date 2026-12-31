@@ -30,7 +30,8 @@ export function registerDeployTools(
 				"Poll theme_deploy_status with the jobId to see progress and the final URL. " +
 				"Pass sourceCommit to build the editable theme from that commit of the tenant's Artifacts theme repo " +
 				"(a private build workspace preserves authoring drafts, and the bundle records the commit); " +
-				"without it the builder's current workspace is built only when no prior Artifacts-backed bundle exists.",
+				"without it the builder's current workspace is built only when no prior Artifacts-backed bundle exists. " +
+				"A new site nobody has edited builds its own starter template.",
 			inputSchema: schema(
 				z.object({
 					candidateId: z

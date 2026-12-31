@@ -30,7 +30,9 @@ tools such as `get_site_overview` work only after the site's first theme deploy.
    `theme_deploy` on the site's CMS connection without arguments to build the
    starter template, then polls `theme_deploy_status`. The connection Tedix OS
    uses in the browser can read and edit content but does not hold this
-   permission.
+   permission. If this first version fails, there is no earlier version to
+   return to: `theme_deploy_status` says what to do next, and you can call
+   `theme_deploy` again.
 2. Ask [Tedix support](./support.md) to turn on editor sign-in for the site. This
    lets people use the content tools with their own sign-in. A Tedix platform
    admin checks the deployed theme with `get_human_auth_activation` and turns

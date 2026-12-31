@@ -111,6 +111,34 @@ describe("deployment status reflects activation", () => {
 	});
 });
 
+it("tells the person what to do when a site's first version fails", async () => {
+	const env = fixture(1);
+	env.DEPLOY_WORKFLOW.get = async () => ({
+		status: async () => ({ status: "errored", error: "private build output" }),
+	});
+	const details = {
+		phase: "health-check",
+		rollback: "not_available",
+		firstVersion: true,
+	};
+	env.SITE_BUILDER_STORAGE.get = async () => ({
+		json: async () => ({
+			phase: "failed",
+			status: "failed",
+			details,
+			history: [],
+		}),
+	});
+	const { error } = await mapWorkflowStatus(env, "job", "acme");
+	expect(error).toContain("no earlier version to go back to");
+	expect(error).toContain("call theme_deploy again");
+
+	details.firstVersion = false;
+	expect((await mapWorkflowStatus(env, "job", "acme")).error).toBe(
+		"Deploy failed; inspect server logs",
+	);
+});
+
 it("reports a staged candidate complete without claiming it is active", async () => {
 	const env = fixture(2);
 	env.DEPLOY_WORKFLOW.get = async () => ({
