@@ -43,6 +43,8 @@ function DropdownMenu({
 		/>
 	);
 }
+// One menu for many triggers: give the root and every trigger the same handle.
+const createDropdownMenuHandle = MenuPrimitive.createHandle;
 const DropdownMenuTrigger = KumoDropdownMenu.Trigger;
 const DropdownMenuGroup = KumoDropdownMenu.Group;
 // Base UI's filterable menu: wrap the root in the provider, then put the items
@@ -204,6 +206,7 @@ const DropdownMenuLinkItem = React.forwardRef<
 });
 
 export {
+	createDropdownMenuHandle,
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuEmpty,

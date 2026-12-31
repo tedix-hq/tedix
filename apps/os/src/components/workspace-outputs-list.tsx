@@ -45,7 +45,12 @@ import {
 } from "@/components/kumo/tooltip";
 import { fileTypeOfKind } from "@/components/outputs-labels";
 import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
-import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
+import {
+	useWorkspaceMenuHandle,
+	type WorkspaceItemMenuProps,
+	WorkspaceItemMenus,
+	WorkspaceItemRow,
+} from "@/components/workspace-item-menu";
 import type { CollabParticipant } from "@/collab/presence";
 import {
 	FilePresenceAvatars,
@@ -364,6 +369,43 @@ export function WorkspaceOutputsList({
 		}
 		openRow(item);
 	};
+	const menus = useWorkspaceMenuHandle();
+	const hasMenus = Boolean(workspaceId) && !railed;
+	const [renaming, setRenaming] = useState<string | null>(null);
+	const menuItem = (
+		item: WorkspaceOutputsPanelItem,
+	): WorkspaceItemMenuProps["item"] => ({
+		title: item.title,
+		kindLabel: item.kindLabel,
+		outputId: item.outputId,
+		gadgetId:
+			item.doc.type === "gadget" && !item.outputId ? item.doc.id : undefined,
+		editorGadgetId:
+			item.doc.type === "gadget" ? item.doc.id : item.mediaEditorId,
+		pinned: item.pinnedAt != null,
+		folderPath: item.folderPath ?? null,
+	});
+	const menuFor = (key: string): WorkspaceItemMenuProps | null => {
+		const item = items.find((row) => row.key === key);
+		if (!item || !workspaceId) return null;
+		return {
+			workspaceId,
+			canRename,
+			canUploadVersion: canRename && item.uploadedFile,
+			item: menuItem(item),
+			onMoveToFolder: item.outputId ? () => moveToFolder(item) : undefined,
+			bulkActions: selection.has(key) ? bulkActions : undefined,
+			onSelectMore: () => {
+				anchor.current = item.key;
+				setSelecting(true);
+				setSelection(new Set([item.key]));
+			},
+			onOpen: () => openRow(item),
+			onRename: () => setRenaming(item.key),
+			onDraftCreated: onOpenAppDraft,
+			onMoved: () => onMoved?.([item]),
+		};
+	};
 	const renderItem = (item: WorkspaceOutputsPanelItem, depth: number) => {
 		const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
 		const checked = !railed && selection.has(item.key);
@@ -422,8 +464,6 @@ export function WorkspaceOutputsList({
 				</Button>
 			</RailTooltip>
 		);
-		const gadgetId =
-			item.doc.type === "gadget" && !item.outputId ? item.doc.id : undefined;
 		return (
 			<li
 				key={item.key}
@@ -431,36 +471,17 @@ export function WorkspaceOutputsList({
 				draggable={Boolean(workspaceId && !railed && item.outputId)}
 				{...dragProps(item, checked)}
 			>
-				{workspaceId && !railed && (item.outputId || gadgetId) ? (
-					<WorkspaceItemMenu
+				{workspaceId && hasMenus ? (
+					<WorkspaceItemRow
+						itemKey={item.key}
 						workspaceId={workspaceId}
-						canRename={canRename}
-						canUploadVersion={canRename && item.uploadedFile}
-						item={{
-							title: item.title,
-							kindLabel: item.kindLabel,
-							outputId: item.outputId,
-							gadgetId,
-							editorGadgetId:
-								item.doc.type === "gadget" ? item.doc.id : item.mediaEditorId,
-							pinned: item.pinnedAt != null,
-							folderPath: item.folderPath ?? null,
-						}}
-						onMoveToFolder={
-							item.outputId ? () => moveToFolder(item) : undefined
-						}
-						bulkActions={checked ? bulkActions : undefined}
-						onSelectMore={() => {
-							anchor.current = item.key;
-							setSelecting(true);
-							setSelection(new Set([item.key]));
-						}}
-						onOpen={() => openRow(item)}
-						onDraftCreated={onOpenAppDraft}
-						onMoved={() => onMoved?.([item])}
+						item={menuItem(item)}
+						handle={menus}
+						renaming={renaming === item.key}
+						onRenamed={() => setRenaming(null)}
 					>
 						{row}
-					</WorkspaceItemMenu>
+					</WorkspaceItemRow>
 				) : (
 					row
 				)}
@@ -509,6 +530,17 @@ export function WorkspaceOutputsList({
 				</ul>
 			</WorkspaceFolderRow>
 		</li>
+	);
+	const list = (
+		<ul
+			className="workspace-outputs-list"
+			aria-label="Files"
+			data-drop-active={dropTarget === "" || undefined}
+			{...(hasMenus ? dropOn(null) : {})}
+		>
+			{tree.items.map((item) => renderItem(item, 0))}
+			{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
+		</ul>
 	);
 	return (
 		<div className="workspace-outputs-body">
@@ -581,16 +613,12 @@ export function WorkspaceOutputsList({
 					className="workspace-outputs-empty"
 					title="No matching files"
 				/>
+			) : hasMenus ? (
+				<WorkspaceItemMenus handle={menus} menuFor={menuFor}>
+					{list}
+				</WorkspaceItemMenus>
 			) : (
-				<ul
-					className="workspace-outputs-list"
-					aria-label="Files"
-					data-drop-active={dropTarget === "" || undefined}
-					{...(workspaceId && !railed ? dropOn(null) : {})}
-				>
-					{tree.items.map((item) => renderItem(item, 0))}
-					{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
-				</ul>
+				list
 			)}
 			{dialogs}
 			<div className="workspace-outputs-footer">

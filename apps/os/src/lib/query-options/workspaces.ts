@@ -21,6 +21,9 @@ export const ACTIVE_OUTPUT_LIBRARY_INPUT = {
 /** One page of a workspace's files, apps or sources; `everyPage` reads on. */
 export const CANVAS_RESOURCE_LIST_LIMIT = 100;
 
+/** A page of the lists read whole: the API's most, so large lists take fewer trips. */
+const WHOLE_LIST_PAGE = 200;
+
 /** Far more than a workspace holds; a list this long stays marked truncated. */
 const MOST_PAGES = 20;
 
@@ -164,7 +167,7 @@ export const canvasGadgetsQueryOptions = (
 	const input = {
 		workspaceId,
 		status: "active" as const,
-		limit: CANVAS_RESOURCE_LIST_LIMIT,
+		limit: WHOLE_LIST_PAGE,
 		...options,
 	};
 	const { list } = osApi.osWorkspaces.gadgets;
@@ -178,7 +181,7 @@ export const canvasGadgetsQueryOptions = (
 };
 
 export const canvasOutputsQueryOptions = (workspaceId: string) => {
-	const input = { workspaceId, limit: CANVAS_RESOURCE_LIST_LIMIT };
+	const input = { workspaceId, limit: WHOLE_LIST_PAGE };
 	const { list } = osApi.osWorkspaces.outputs;
 	return osQuery.osWorkspaces.outputs.list.queryOptions({
 		input,
@@ -205,7 +208,7 @@ export const workspaceResourcesQueryOptions = (
 	const input = {
 		workspaceId,
 		status: "active" as const,
-		limit: CANVAS_RESOURCE_LIST_LIMIT,
+		limit: WHOLE_LIST_PAGE,
 		...(slots ? { slots } : {}),
 	};
 	const { list } = osApi.osWorkspaces.resources;

@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type ReactElement,
 	type ReactNode,
+	type SyntheticEvent,
 	useEffect,
 	useRef,
 	useState,
@@ -31,6 +32,7 @@ import {
 	ContextMenuTrigger,
 } from "@/components/kumo/context-menu";
 import {
+	createDropdownMenuHandle,
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
@@ -60,29 +62,14 @@ export {
 	useWorkspaceItemActions,
 } from "@/components/workspace-item-actions";
 
-/**
- * Wraps a Files row with its actions: a "…" button, the same menu on
- * right-click, renaming in place and archiving with Undo. A file
- * also gets its version history, a copy, and a move to another workspace.
- */
-export function WorkspaceItemMenu({
-	workspaceId,
-	item,
-	canRename = true,
-	canUploadVersion,
-	onOpen,
-	onMoved,
-	onDraftCreated,
-	bulkActions,
-	onMoveToFolder,
-	onSelectMore,
-	children,
-}: {
+export type WorkspaceItemMenuProps = {
 	workspaceId: string;
 	item: WorkspaceMenuItem;
 	canRename?: boolean;
 	canUploadVersion?: boolean;
 	onOpen: () => void;
+	/** Swaps the row for a name field. */
+	onRename: () => void;
 	onMoved?: () => void;
 	onDraftCreated?: (gadgetId: string) => void;
 	bulkActions?: {
@@ -94,15 +81,210 @@ export function WorkspaceItemMenu({
 	onMoveToFolder?: () => void;
 	/** Starts choosing several files with this one. */
 	onSelectMore?: () => void;
+};
+
+export type WorkspaceMenuHandle = ReturnType<typeof createDropdownMenuHandle>;
+
+/** Joins a list's one "…" menu to the button in each of its rows. */
+export const useWorkspaceMenuHandle = () =>
+	useState<WorkspaceMenuHandle>(createDropdownMenuHandle)[0];
+
+const rowKey = (target: EventTarget | null | undefined) =>
+	target instanceof Element
+		? target.closest<HTMLElement>("[data-workspace-item-menu]")?.dataset
+				.workspaceItemMenu
+		: undefined;
+
+/**
+ * The actions of every row in a Files list: one "…" menu and one right-click
+ * menu, filled for the row they open on. A menu per row made a workspace with
+ * hundreds of files slow to open.
+ */
+export function WorkspaceItemMenus({
+	handle,
+	menuFor,
+	children,
+}: {
+	handle: WorkspaceMenuHandle;
+	/** What the row with this key offers; null once the row is gone. */
+	menuFor: (key: string) => WorkspaceItemMenuProps | null;
+	/** The list element, with a `WorkspaceItemRow` for each row. */
 	children: ReactElement;
 }) {
-	const { rename, archive } = useWorkspaceItemActions(workspaceId, item);
+	const [key, setKey] = useState<string>();
+	const menu = key === undefined ? null : menuFor(key);
+	const choose = (event: SyntheticEvent) => {
+		const next = rowKey(event.target);
+		if (next !== undefined) setKey(next);
+		// Between rows the browser's own menu opens; a folder has its own.
+		else if (!(event.target as Element).closest(".workspace-outputs-folder"))
+			event.stopPropagation();
+	};
+	return (
+		<>
+			<ContextMenu>
+				<ContextMenuTrigger
+					onContextMenuCapture={choose}
+					onTouchStartCapture={choose}
+					render={children}
+				/>
+				{menu ? <ItemMenu key={key} {...menu} kind="context" /> : null}
+			</ContextMenu>
+			<DropdownMenu
+				handle={handle}
+				onOpenChange={(open, details) => {
+					const next = open ? rowKey(details.trigger) : undefined;
+					if (next !== undefined) setKey(next);
+				}}
+			>
+				{menu ? <ItemMenu key={key} {...menu} kind="dropdown" /> : null}
+			</DropdownMenu>
+		</>
+	);
+}
+
+/** A Files row with its "…" button, or the field that renames it. */
+export function WorkspaceItemRow({
+	itemKey,
+	workspaceId,
+	item,
+	handle,
+	renaming,
+	onRenamed,
+	children,
+}: {
+	itemKey: string;
+	workspaceId: string;
+	item: WorkspaceMenuItem;
+	handle: WorkspaceMenuHandle;
+	renaming: boolean;
+	onRenamed: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<div className="workspace-outputs-item" data-workspace-item-menu={itemKey}>
+			{renaming ? (
+				<ItemRename workspaceId={workspaceId} item={item} onDone={onRenamed} />
+			) : (
+				<>
+					{children}
+					{item.gadgetId ? (
+						<AppUpdateBadge
+							workspaceId={workspaceId}
+							gadgetId={item.gadgetId}
+						/>
+					) : null}
+					<DropdownMenuTrigger
+						handle={handle}
+						render={
+							<Button
+								aria-label={`Actions for ${item.title}`}
+								className="workspace-outputs-more"
+								size="icon-sm"
+								variant="ghost"
+							>
+								<DotsThree size={16} weight="bold" />
+							</Button>
+						}
+					/>
+				</>
+			)}
+		</div>
+	);
+}
+
+/** An app's newer template version. A file has none. */
+function useItemUpdate(workspaceId: string, gadgetId: string | undefined) {
 	const gadgets = useQuery({
 		...canvasGadgetsQueryOptions(workspaceId),
-		enabled: Boolean(item.gadgetId),
+		enabled: Boolean(gadgetId),
 	});
-	const gadget = gadgets.data?.items.find((app) => app.id === item.gadgetId);
-	const update = useBlueprintAppUpdate(workspaceId, gadget);
+	const gadget = gadgets.data?.items.find((app) => app.id === gadgetId);
+	return { gadget, update: useBlueprintAppUpdate(workspaceId, gadget) };
+}
+
+function AppUpdateBadge({
+	workspaceId,
+	gadgetId,
+}: {
+	workspaceId: string;
+	gadgetId: string;
+}) {
+	return useItemUpdate(workspaceId, gadgetId).update ? (
+		<Badge variant="info">Update available</Badge>
+	) : null;
+}
+
+function ItemRename({
+	workspaceId,
+	item,
+	onDone,
+}: {
+	workspaceId: string;
+	item: WorkspaceMenuItem;
+	onDone: () => void;
+}) {
+	const { rename } = useWorkspaceItemActions(workspaceId, item);
+	const [draft, setDraft] = useState(item.title);
+	const cancelled = useRef(false);
+	const field = useRef<HTMLInputElement>(null);
+	// A closing menu hands focus back to the row. Take focus only after that,
+	// and ignore the blur it causes, or the rename would end as it starts.
+	const armed = useRef(false);
+	useEffect(() => {
+		const timer = setTimeout(() => {
+			armed.current = true;
+			field.current?.focus();
+			field.current?.select();
+		}, 60);
+		return () => clearTimeout(timer);
+	}, []);
+	const commit = () => {
+		if (!armed.current) return;
+		const next = draft.trim().slice(0, MAX_WORKSPACE_ITEM_NAME);
+		if (!cancelled.current && next && next !== item.title) rename.mutate(next);
+		onDone();
+	};
+	return (
+		<Input
+			aria-label={`Rename ${item.title}`}
+			ref={field}
+			className="workspace-outputs-rename"
+			size="sm"
+			value={draft}
+			maxLength={MAX_WORKSPACE_ITEM_NAME}
+			onChange={(event) => setDraft(event.target.value)}
+			onBlur={commit}
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
+					event.preventDefault();
+					event.currentTarget.blur();
+				} else if (event.key === "Escape") {
+					cancelled.current = true;
+					event.currentTarget.blur();
+				}
+			}}
+		/>
+	);
+}
+
+/** One menu's entries for one row, with the dialogs they open. */
+function ItemMenu({
+	kind,
+	workspaceId,
+	item,
+	canRename = true,
+	canUploadVersion,
+	onOpen,
+	onRename,
+	onMoved,
+	onDraftCreated,
+	bulkActions,
+	onMoveToFolder,
+	onSelectMore,
+}: WorkspaceItemMenuProps & { kind: "context" | "dropdown" }) {
+	const { archive } = useWorkspaceItemActions(workspaceId, item);
+	const { gadget, update } = useItemUpdate(workspaceId, item.gadgetId);
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const file = useOutputFileActions(
 		{
@@ -143,38 +325,6 @@ export function WorkspaceItemMenu({
 				queryKey: canvasOutputsQueryOptions(workspaceId).queryKey,
 			}),
 	});
-	const [renaming, setRenaming] = useState(false);
-	const [draft, setDraft] = useState(item.title);
-	const cancelled = useRef(false);
-	const field = useRef<HTMLInputElement>(null);
-	// A closing menu hands focus back to the row. Take focus only after that,
-	// and ignore the blur it causes, or the rename would end as it starts.
-	const armed = useRef(false);
-	useEffect(() => {
-		if (!renaming) return;
-		armed.current = false;
-		const timer = setTimeout(() => {
-			armed.current = true;
-			field.current?.focus();
-			field.current?.select();
-		}, 60);
-		return () => clearTimeout(timer);
-	}, [renaming]);
-	const startRename = () => {
-		setDraft(item.title);
-		rename.reset();
-		setRenaming(true);
-	};
-	const commit = () => {
-		if (!armed.current) return;
-		setRenaming(false);
-		if (cancelled.current) {
-			cancelled.current = false;
-			return;
-		}
-		const next = draft.trim().slice(0, MAX_WORKSPACE_ITEM_NAME);
-		if (next && next !== item.title) rename.mutate(next);
-	};
 	const actions = (
 		Item: typeof DropdownMenuItem | typeof ContextMenuItem,
 		Separator: () => ReactNode,
@@ -230,7 +380,7 @@ export function WorkspaceItemMenu({
 					</Item>
 				) : null}
 				{canRename && (
-					<Item onClick={startRename}>
+					<Item onClick={onRename}>
 						<PencilSimple size={14} /> Rename
 					</Item>
 				)}
@@ -252,63 +402,19 @@ export function WorkspaceItemMenu({
 		);
 	return (
 		<>
-			<ContextMenu>
-				<ContextMenuTrigger
-					className="workspace-outputs-item"
-					data-workspace-item-menu=""
-				>
-					{canRename && renaming ? (
-						<Input
-							aria-label={`Rename ${item.title}`}
-							ref={field}
-							className="workspace-outputs-rename"
-							size="sm"
-							value={draft}
-							maxLength={MAX_WORKSPACE_ITEM_NAME}
-							onChange={(event) => setDraft(event.target.value)}
-							onBlur={commit}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") {
-									event.preventDefault();
-									event.currentTarget.blur();
-								} else if (event.key === "Escape") {
-									cancelled.current = true;
-									event.currentTarget.blur();
-								}
-							}}
-						/>
-					) : (
-						<>
-							{children}
-							{update && <Badge variant="info">Update available</Badge>}
-							<DropdownMenu>
-								<DropdownMenuTrigger
-									render={
-										<Button
-											aria-label={`Actions for ${item.title}`}
-											className="workspace-outputs-more"
-											size="icon-sm"
-											variant="ghost"
-										>
-											<DotsThree size={16} weight="bold" />
-										</Button>
-									}
-								/>
-								<DropdownMenuContent align="end">
-									{actions(DropdownMenuItem, () => (
-										<DropdownMenuSeparator />
-									))}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</>
-					)}
-				</ContextMenuTrigger>
+			{kind === "dropdown" ? (
+				<DropdownMenuContent align="end">
+					{actions(DropdownMenuItem, () => (
+						<DropdownMenuSeparator />
+					))}
+				</DropdownMenuContent>
+			) : (
 				<ContextMenuContent>
 					{actions(ContextMenuItem, () => (
 						<ContextMenuSeparator />
 					))}
 				</ContextMenuContent>
-			</ContextMenu>
+			)}
 			{updateOpen && update && gadget && (
 				<BlueprintAppUpdateDialog
 					workspaceId={workspaceId}
