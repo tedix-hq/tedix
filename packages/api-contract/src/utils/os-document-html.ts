@@ -187,7 +187,7 @@ export function renderRichTextNode(
 		case "taskList":
 			return `<ul style="list-style:none">${children}</ul>`;
 		case "taskItem":
-			return `<li>${node.attrs?.checked === true ? "☑" : "☐"} ${children}</li>`;
+			return `<li style="display:flex;align-items:baseline;gap:.45em"><span>${node.attrs?.checked === true ? "☑" : "☐"}</span><div style="min-width:0">${children}</div></li>`;
 		case "paragraph":
 			// A paragraph left blank is a line of space in the editor.
 			return `<p${node.attrs?.caption ? ' class="doc-caption"' : ""}${alignment}>${children.trim() ? children : "<br>"}</p>`;
