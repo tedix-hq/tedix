@@ -60,6 +60,8 @@ const LIVE_TURN_MS = 80;
  * arrive right away; only a lost notice or a stuck tab takes this long.
  */
 const LIVE_NOTICE_MS = 2000;
+/** Confirmed steps a tab can name again should the room lose its copy. */
+const LIVE_PAST_STEPS = 2000;
 
 /**
  * The document editor's side of live editing (`../collab/doc-steps`).
@@ -77,6 +79,8 @@ export class LiveDocSync {
 	#under: RoomCopy;
 	/** Heard, but not on screen yet: an input method holds the screen. */
 	#held: { steps: Step[]; keys: string[]; leadsTo: RoomCopy }[] = [];
+	/** The newest confirmed steps, and the document they were made from. */
+	#past: { doc: DocNode; steps: { step: Step; key: string }[] };
 	/** Heard before the steps that lead to them. */
 	#rows = new Map<number, LiveSteps>();
 	#stamps: { revision: number; savedSeq: number; version: number }[] = [];
@@ -116,6 +120,7 @@ export class LiveDocSync {
 		this.#room = { epoch: "", version: 0, ...from.at, doc: from.doc };
 		this.saving = from.saving;
 		this.#under = this.#room;
+		this.#past = { doc: from.doc, steps: [] };
 		const { doc: shown, selection } = editor.state;
 		const quiet = (tr: Transaction) =>
 			editor.dispatch(asReceived(tr.setMeta("addToHistory", false)));
@@ -183,21 +188,34 @@ export class LiveDocSync {
 	 * Join the room, or join again after the connection came back. `offer` is
 	 * the newest saved file this tab knows.
 	 *
-	 * Resolves to false when the room has another copy than the one this tab
-	 * was on, without all of its text. Nothing is taken over then, or text the
-	 * other copy never got would go from the screen.
+	 * When the room has another copy than the one this tab was on, `latest`
+	 * reads the saved file again. Resolves to where to start over when that copy
+	 * is one this tab has been through: its later steps then go to the room
+	 * under their own names, so those another tab brought back count once.
+	 *
+	 * Resolves to false when the other copy is unknown and lacks some of this
+	 * tab's text. Nothing is taken over then, or that text would go from the
+	 * screen.
 	 */
-	async join(offer: LiveSavedFile): Promise<boolean> {
+	async join(
+		offer: LiveSavedFile,
+		latest?: () => Promise<LiveSavedFile>,
+	): Promise<boolean | LiveStart> {
 		this.#joining = true;
 		this.#rows.clear();
 		const { epoch, version } = this.#room;
-		const view = await this.transport.join(
-			offer,
-			epoch ? { epoch, version } : undefined,
-		);
+		const at = epoch ? { epoch, version } : undefined;
+		let view = await this.transport.join(offer, at);
 		if (!this.active) return true;
+		if (epoch && view.epoch !== epoch && latest) {
+			// The room takes a newer file in before this tab compares.
+			view = await this.transport.join(await latest(), at);
+			if (!this.active) return true;
+		}
 		this.you = view.you;
 		if (epoch && view.epoch !== epoch && view.nodes) {
+			const start = view.since && this.#carried(view.epoch, view.since);
+			if (start) return start;
 			const other = this.#parseDoc(view.nodes);
 			if (added(this.#room.doc, other) === null) {
 				if (
@@ -214,6 +232,61 @@ export class LiveDocSync {
 		this.#drain();
 		this.changed();
 		return true;
+	}
+
+	/**
+	 * The furthest point of another copy that reads as this tab's document did
+	 * at some step, with every step from there on. Null when there is none.
+	 */
+	#carried(
+		epoch: string,
+		since: NonNullable<LiveView["since"]>,
+	): LiveStart | null {
+		// Steps not on screen yet are not below the unsent ones.
+		const held = this.#held.reduce((sum, { steps }) => sum + steps.length, 0);
+		const shown = this.#past.steps.length - held;
+		if (shown < 0) return null;
+		const mine = [
+			...this.#past.steps.slice(0, shown),
+			...unsentSteps(this.editor.state).map((step) => ({
+				step,
+				key: stepKey(step)!,
+			})),
+		];
+		const docs = [this.#past.doc];
+		for (const { step } of mine) {
+			const next = step.apply(docs.at(-1)!).doc;
+			if (!next) return null;
+			docs.push(next);
+		}
+		let doc = this.#parseDoc(since.nodes);
+		let { version } = since;
+		let found: { index: number; doc: DocNode; version: number } | undefined;
+		const look = () => {
+			const index = docs.findLastIndex((own) => own.eq(doc));
+			// Only forward: a later step may bring an earlier text back.
+			if (index > (found?.index ?? -1)) found = { index, doc, version };
+		};
+		look();
+		for (const row of since.rows) {
+			for (const { step } of this.#parse(row.steps)) {
+				const next = step.apply(doc).doc;
+				if (!next) return null;
+				doc = next;
+			}
+			version = row.version + row.steps.length;
+			look();
+		}
+		return (
+			found && {
+				doc: found.doc,
+				at: { epoch, version: found.version },
+				unsent: mine.slice(found.index).map(({ step, key }) => ({
+					k: key,
+					s: step.toJSON() as LiveSteps["steps"][number]["s"],
+				})),
+			}
+		);
 	}
 
 	#parseDoc(nodes: OsRichTextNode[]) {
@@ -238,6 +311,7 @@ export class LiveDocSync {
 				this.savedVersion = this.revision = 0;
 			}
 			this.#room = { epoch: view.epoch, version: view.version, doc };
+			this.#past = { doc, steps: [] };
 			this.#held.push({
 				steps,
 				keys: steps.map((_, index) => `view:${index}`),
@@ -397,6 +471,7 @@ export class LiveDocSync {
 					version: row.version + row.steps.length,
 					doc,
 				};
+				this.#remember(parsed);
 				this.#held.push({
 					steps: parsed.map(({ step }) => step),
 					keys: parsed.map(({ key }) => key),
@@ -424,6 +499,14 @@ export class LiveDocSync {
 				LIVE_NOTICE_MS,
 			);
 		this.#show();
+	}
+
+	#remember(steps: { step: Step; key: string }[]): void {
+		const past = this.#past;
+		past.steps.push(...steps);
+		if (past.steps.length <= 2 * LIVE_PAST_STEPS) return;
+		for (const { step } of past.steps.splice(0, LIVE_PAST_STEPS))
+			past.doc = step.apply(past.doc).doc!;
 	}
 
 	/** Put what others did on screen, behind this tab's unsent steps. */

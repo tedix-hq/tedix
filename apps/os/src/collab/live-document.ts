@@ -34,6 +34,11 @@ export interface LiveView {
 	/** What a returning tab missed, or else the whole copy. */
 	rows?: LiveSteps[];
 	nodes?: OsRichTextNode[];
+	/**
+	 * For a tab coming from another copy, beside `nodes`: where this copy
+	 * started and the named steps since, so it can tell which of its own it has.
+	 */
+	since?: { version: number; nodes: OsRichTextNode[]; rows: LiveSteps[] };
 	/** Who this tab is to the others, as its suggestions say. */
 	you?: LivePerson;
 }
@@ -92,6 +97,17 @@ export function parseLiveSavedFile(value: unknown): LiveSavedFile | null {
 		: null;
 }
 
+function parseSince(value: unknown): LiveView["since"] | null {
+	const input = asRecord(value);
+	const nodes = liveNodes(input?.nodes);
+	const rows = Array.isArray(input?.rows)
+		? input.rows.map(parseLiveSteps)
+		: null;
+	return input && nodes && count(input.version) && rows?.every((row) => !!row)
+		? { version: input.version, nodes, rows: rows as LiveSteps[] }
+		: null;
+}
+
 export function parseLiveView(value: unknown): LiveView | null {
 	const input = asRecord(value);
 	if (
@@ -108,6 +124,8 @@ export function parseLiveView(value: unknown): LiveView | null {
 		: null;
 	const nodes = liveNodes(input.nodes);
 	if (rows ? rows.some((row) => !row) : !nodes) return null;
+	const since = input.since === undefined ? null : parseSince(input.since);
+	if (input.since !== undefined && !since) return null;
 	const you = asRecord(input.you);
 	const other = asRecord(input.otherSave);
 	return {
@@ -120,6 +138,7 @@ export function parseLiveView(value: unknown): LiveView | null {
 			? { otherSave: { revision: other.revision, seq: other.seq } }
 			: {}),
 		...(rows ? { rows: rows as LiveSteps[] } : { nodes: nodes! }),
+		...(since ? { since } : {}),
 		...(typeof you?.by === "string" && typeof you.name === "string"
 			? { you: { by: you.by, name: you.name } }
 			: {}),

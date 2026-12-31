@@ -148,11 +148,12 @@ export function createDocSessionPresence({
 				{ onShared, onRemote, onFailure },
 			);
 			const room = joining;
-			const same = await room.join(offer());
+			const same = await room.join(offer(), latest);
 			if (!room.active) return;
-			if (!same) {
+			if (same !== true) {
 				const { doc } = room.draft;
 				leave();
+				if (same) return joinLive(async () => same);
 				// A live save can only commit immediately after its base. Use
 				// that revision when the new room confirms the old save.
 				if (start.revision && room.revision === start.revision + 1)
@@ -208,6 +209,10 @@ export function createDocSessionPresence({
 		const saved = check(await catchUp());
 		if (added(before, saved) !== null) return { doc: before };
 		return added(saved, before) !== null ? { doc: saved } : fromFile(revision);
+	};
+	const latest = async () => {
+		await catchUp();
+		return offer();
 	};
 	const waiting = () => (kept?.loaded === session.loaded ? kept : undefined);
 	/** Pick up a kept draft, or whatever is on screen, on top of the saved copy. */
@@ -267,17 +272,20 @@ export function createDocSessionPresence({
 		clearTimeout(retryTimer);
 		const room = live;
 		if (!room || !downSince || !session.loaded || session.destroyed) return;
-		let same: boolean;
+		let same: boolean | LiveStart;
 		try {
-			same = await room.join(offer());
+			same = await room.join(offer(), latest);
 		} catch {
 			return onFailure();
 		}
 		if (live !== room) return;
-		if (!same) {
+		if (same !== true) {
 			const { doc } = room.draft;
+			const start = same;
 			leave();
-			return startLive(() => afresh(doc, room.revision));
+			return startLive(
+				start ? async () => start : () => afresh(doc, room.revision),
+			);
 		}
 		downSince = 0;
 		keepDraft();

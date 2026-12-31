@@ -307,6 +307,15 @@ export class LiveDocuments {
 				...(missed && (missed[0]?.version ?? version) === at!.version
 					? { rows: missed }
 					: { nodes: contentOf(doc.node) }),
+				...(at && at.epoch !== epoch
+					? {
+							since: {
+								version: doc.baseVersion,
+								nodes: contentOf(doc.base),
+								rows: doc.rows.filter((row) => row.version >= doc.baseVersion),
+							},
+						}
+					: {}),
 			},
 		};
 	}

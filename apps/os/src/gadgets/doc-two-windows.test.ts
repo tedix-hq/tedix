@@ -968,39 +968,46 @@ describe("a window without its room", () => {
 		expect(now()).toEqual(settled);
 	}, 30_000);
 
-	it.each([1, 2, 3, 4])(
-		"keeps the words of both people when their room starts a new copy (%i)",
-		async (round) => {
+	const slow = (round: number) => ({
+		up: 5 * round,
+		down: 10 * round,
+		commit: 60 * round,
+		notice: 20,
+	});
+	const unsaved = { up: 20, down: 40, commit: 240, notice: 20 };
+	const two = ["alpha one two three four", "bravo one two three four"] as const;
+	const twins = [two[0], two[0]] as const;
+
+	it.each([
+		["slow 1", slow(1), 110, two],
+		["slow 2", slow(2), 220, two],
+		["slow 3", slow(3), 330, two],
+		["slow 4", slow(4), 440, two],
+		// The old room has confirmed words no save holds yet.
+		["unsaved early", unsaved, 140, two],
+		["unsaved", unsaved, 180, two],
+		["unsaved late", unsaved, 340, two],
+		["two identical lines", unsaved, 340, twins],
+	] as const)(
+		"keeps each line once when their room starts a new copy (%s)",
+		async (_, lag, after, [left, right]) => {
 			const file = workspace();
 			const a = await file.open("left");
 			const b = await file.open("right");
 			await wait(60);
-			Object.assign(file.lag, {
-				up: 5 * round,
-				down: 10 * round,
-				commit: 60 * round,
-				notice: 20,
-			});
-			const typing = Promise.all([
-				a.typeLine("alpha one two three four", 60),
-				b.typeLine("bravo one two three four", 50),
-			]);
-			await wait(110 * round);
+			Object.assign(file.lag, lag);
+			const typing = Promise.all([a.typeLine(left, 60), b.typeLine(right, 50)]);
+			await wait(after);
 			file.restart();
 			await typing;
-			const typed = [
-				"Heading",
-				"Intro",
-				"alpha one two three four",
-				"bravo one two three four",
-			];
-			const missing = () =>
-				[a.lines, b.lines, file.stored()].map((copy) =>
-					typed.filter((line) => !copy.includes(line)),
-				);
-			await until(() => missing().every(({ length }) => !length));
+			const typed = ["Heading", "Intro", left, right].sort();
+			const copies = () =>
+				[a.lines, b.lines, file.stored()].map((copy) => copy.sort());
+			await until(() =>
+				copies().every((copy) => String(copy) === String(typed)),
+			);
 			await wait(600);
-			expect(missing()).toEqual([[], [], []]);
+			expect(copies()).toEqual([typed, typed, typed]);
 		},
 		30_000,
 	);
