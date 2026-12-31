@@ -50,36 +50,55 @@ export function planStopGuidance(
 	};
 }
 
+/** "January 10, 2027 (UTC)" as "January 10"; Billing shows the full date. */
+const withoutYear = (sentence: string) =>
+	sentence.replace(/(?:, \d{4})? \(UTC\)$/, "");
+
+/**
+ * Why a reply or task stopped for lack of credits, in at most two sentences.
+ * The links beside it lead to Billing, which has the longer explanation.
+ * Only someone who manages credits sees the organization's amounts.
+ */
 export function outOfCreditsText(
 	detail: string,
 	canManage: boolean,
 	subject = "reply",
 ): string {
 	const sentences = (detail.match(/.+?[.!?]+(?=\s|$)/gs) ?? []).map(
-		(sentence) => sentence.trim(),
+		(sentence) => sentence.trim().replace(/[.!?]+$/, ""),
 	);
-	const facts = sentences.filter((sentence) =>
-		canManage
-			? !/^(An organization owner|On Settings|They can)\b/.test(sentence)
-			: /^(Credits and caps renew|Trial credits do not renew|The trial ends)\b/.test(
-					sentence,
-				),
+	if (!canManage) {
+		const waiting = sentences.find((sentence) =>
+			/^(Credits and caps renew|Trial credits do not renew)\b/.test(sentence),
+		);
+		return `Your organization doesn’t have enough Tedix credits left for this ${subject}. Ask an organization owner to add credits${waiting ? `; ${withoutYear(waiting).replace(/^[CT]/, (first) => first.toLowerCase())}` : ""}.`;
+	}
+	const renewal = sentences
+		.filter((sentence) =>
+			/^(Credits and caps renew|Trial credits do not renew|The trial ends|The plan includes no monthly credits|Monthly limits start again|The (plan's credits and the )?pay-as-you-go limit starts? again)\b/.test(
+				sentence,
+			),
+		)
+		.map((sentence, index) =>
+			withoutYear(index ? sentence.replace(/^The\b/, "the") : sentence),
+		)
+		.join("; ");
+	const amounts =
+		/\b(?:Only ([\d,]+)|No) credits? (is|are) left( under the monthly .+?)?, and this needs at least ([\d,]+)\./.exec(
+			detail,
+		);
+	const limitReached = sentences.find((sentence) =>
+		/^The monthly pay-as-you-go limit .+ is reached/.test(sentence),
 	);
-	return [
-		canManage
-			? `There aren’t enough Tedix credits left for this ${subject}.`
-			: `Your organization doesn’t have enough Tedix credits left for this ${subject}. Ask an organization owner to add credits, then try again.`,
-		...(subject === "reply"
-			? [
-					"The blocked step costs nothing. Earlier AI calls may still affect your balance.",
-				]
-			: []),
-		...facts,
-		...(canManage &&
-		facts.some((sentence) => sentence.startsWith("Trial credits do not renew"))
-			? [
-					"A plan with no included AI credits still needs enough pack credits, pay-as-you-go, or your organization's own API key.",
-				]
-			: []),
-	].join(" ");
+	const short = amounts
+		? `This ${subject} needs at least ${amounts[4]} Tedix ${amounts[4] === "1" ? "credit" : "credits"} and ${amounts[1] ?? "none"} ${amounts[2]} left${amounts[3] ?? ""}.`
+		: limitReached
+			? `${limitReached}, so this ${subject} stopped.`
+			: `There aren’t enough Tedix credits left for this ${subject}.`;
+	const next = sentences.some((sentence) =>
+		sentence.startsWith("Start a new chat"),
+	)
+		? "This conversation is long; start a new chat to continue with the credits left"
+		: renewal;
+	return next ? `${short} ${next}.` : short;
 }

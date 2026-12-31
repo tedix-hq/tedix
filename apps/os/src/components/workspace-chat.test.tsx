@@ -1,4 +1,7 @@
-import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	creditLimitMessage,
+	runtimeInferenceDenialMessage,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -2786,8 +2789,9 @@ describe("WorkspaceChat", () => {
 		const stopped = host.querySelector(
 			'[data-testid="workspace-chat-turn-stopped"]',
 		)!;
-		expect(stopped.textContent).toContain("renew on January 8, 2027");
-		expect(stopped.textContent).toContain("Ask an organization owner");
+		expect(stopped.textContent).toContain(
+			"Ask an organization owner to add credits; credits and caps renew on January 8.",
+		);
 		expect(stopped.textContent).not.toMatch(
 			/monthly_credit_limit_reached|Only 2|at least 6|buy a credit pack/,
 		);
@@ -2817,7 +2821,7 @@ describe("WorkspaceChat", () => {
 						type: "turn.finished",
 						turnId: "t1",
 						status: "error",
-						error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} ${newChatWouldFit ? "This conversation is long, and a longer conversation needs more credits for each reply. Start a new chat to continue with the credits left. " : ""}Only 6 credits are left, and this needs at least 10. An organization owner can buy a credit pack in Billing. Trial credits do not renew.`,
+						error: `${runtimeInferenceDenialMessage("monthly_credit_limit_reached")} ${newChatWouldFit ? "This conversation is long, and a longer conversation needs more credits for each reply. Start a new chat to continue with the credits left. " : ""}${creditLimitMessage("monthly_credit_limit_reached", { status: "trial", periodEnd: "2027-01-10T00:00:00Z", leftCredits: 6 }, 10)}`,
 						errorKind: "other",
 						durationMs: 1000,
 					},
@@ -2826,14 +2830,15 @@ describe("WorkspaceChat", () => {
 			const stopped = host.querySelector(
 				'[data-testid="workspace-chat-turn-stopped"]',
 			)!;
-			expect(stopped.textContent).toContain(
-				"Only 6 credits are left, and this needs at least 10. Trial credits do not renew.",
-			);
-			expect(stopped.textContent?.includes("Start a new chat")).toBe(
-				newChatWouldFit,
-			);
-			expect(stopped.textContent).toContain(
-				"A plan with no included AI credits still needs enough pack credits",
+			expect(
+				stopped.querySelector(".workspace-chat-stopped-line > span")
+					?.textContent,
+			).toBe(
+				`This reply needs at least 10 Tedix credits and 6 are left. ${
+					newChatWouldFit
+						? "This conversation is long; start a new chat to continue with the credits left."
+						: "Trial credits do not renew; the trial ends on January 10."
+				}`,
 			);
 			expect(
 				[...stopped.querySelectorAll("a")].map((a) => a.getAttribute("href")),

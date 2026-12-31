@@ -276,7 +276,9 @@ export function creditLimitDetail(
 	const short =
 		left !== undefined && left > 0
 			? `Only ${counted(left)} ${left === 1 ? "is" : "are"} left${limit ? ` under the monthly ${limit}` : ""}${needed === undefined ? "" : `, and this needs at least ${needed.toLocaleString("en-US")}`}.`
-			: null;
+			: left === 0 && needed !== undefined && !limit
+				? `No credits are left, and this needs at least ${needed.toLocaleString("en-US")}.`
+				: null;
 	const reached = limit
 		? (short ??
 			`The monthly ${limit} is reached${left === undefined ? ", or too little of it is left" : ""}.`)

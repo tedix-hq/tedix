@@ -1069,7 +1069,9 @@ it.each(["member", "admin"])(
 		const view = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
 		try {
 			const status = view.host.querySelector('[aria-label="Task status"]')!;
-			expect(status.textContent).toContain("Trial credits do not renew.");
+			expect(status.textContent).toMatch(
+				/trial credits do not renew(; the trial ends on January 8)?\./i,
+			);
 			expect(view.host.textContent).not.toMatch(
 				/delegation_failed|monthly_credit_limit_reached|23 credits|\/admin\/billing|Credits and caps renew|Ready for someone to pick up/,
 			);
