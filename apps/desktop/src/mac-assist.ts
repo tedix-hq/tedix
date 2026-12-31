@@ -47,6 +47,7 @@ import {
 	overlaps,
 	heldKeys,
 	wrongControl,
+	keyCycle,
 	usesKeys,
 	windowAction,
 	controlTool,
@@ -1886,6 +1887,7 @@ export function createMacAssist(
 				resize(290);
 				job?.progress("review");
 			}
+			const beats = keyCycle(action);
 			return {
 				ticket,
 				description: destination
@@ -1903,7 +1905,10 @@ export function createMacAssist(
 							describeAction(action, name),
 				automatic: Boolean(grant),
 				reviewReason: grant ? undefined : reviewReason(),
-				repeated,
+				// A new tempo still requires the usual repeat review, but it
+				// can be tried after the old tempo had no visible effect.
+				repeated: repeated && !(beats && last?.action.y2 !== action.y2),
+				cycleMs: beats && beats.length * action.y2,
 				prepared: Boolean(ready),
 				app: routine && !launch ? name : undefined,
 				places:

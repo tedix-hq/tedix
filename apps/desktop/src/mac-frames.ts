@@ -19,6 +19,34 @@ export function screenFrames() {
 		isFresh(now: number) {
 			return now - newest <= 250;
 		},
+		// During sustained input, stop on a still or missing picture. Give
+		// slow patterns a full cycle and allow for the helper to start.
+		watchCycle(start: number, cycleMs: number, own: Area[], stop: () => void) {
+			const grace = Math.max(1500, cycleMs + 500);
+			let baseline: Glance | undefined;
+			let changedAt = start;
+			let timer = setTimeout(expired, grace);
+			function clear() {
+				clearTimeout(timer);
+				notify = cancel = undefined;
+			}
+			function expired() {
+				clear();
+				stop();
+			}
+			cancel = clear;
+			notify = (picture, at) => {
+				if (at < changedAt) return;
+				if (at - changedAt >= grace) return expired();
+				const now = without(picture, own);
+				if (baseline && changedPoints(baseline, now) < 2) return;
+				baseline = now;
+				changedAt = at;
+				clearTimeout(timer);
+				timer = setTimeout(expired, grace);
+			};
+			return clear;
+		},
 		after(start: number, action?: Reaction) {
 			return new Promise<boolean>((resolve, reject) => {
 				const before = action?.before && without(action.before, action.own);

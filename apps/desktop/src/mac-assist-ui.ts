@@ -79,6 +79,7 @@ declare const macVoice: {
 				reviewReason?: string;
 				/** The same as the step before. */
 				repeated: boolean;
+				cycleMs?: number;
 				/** It was planned from the picture taken while the person spoke. */
 				prepared?: boolean;
 				app?: string;
@@ -1439,11 +1440,22 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			if (!current()) break;
 			const seen = glance(monitor, 0, 480);
-			const outcome = await macVoice.approve(
-				request.ticket,
-				decision === "task",
-				moved,
-			);
+			const unwatch = request.cycleMs
+				? frames.watchCycle(
+						performance.now(),
+						request.cycleMs,
+						request.own,
+						() => {
+							if (!current()) return;
+							label.textContent = "Stopped repeating keys. No visible change.";
+							void interrupt();
+						},
+					)
+				: undefined;
+			const outcome = await macVoice
+				.approve(request.ticket, decision === "task", moved)
+				.finally(() => unwatch?.());
+			if (unwatch && !current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
 				history.push(

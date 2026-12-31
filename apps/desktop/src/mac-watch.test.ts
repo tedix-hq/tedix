@@ -20,6 +20,23 @@ const blank = picture();
 const dialog = picture(1000, 600);
 const statusRegion = { x: 0, y: 200, width: 200, height: 120 };
 
+test("only fresh motion outside the toolbar keeps a key cycle running", () => {
+	const frames = screenFrames();
+	let stops = 0;
+	const clear = frames.watchCycle(100, 2000, [statusRegion], () => stops++);
+	frames.observe(blank, 110);
+	frames.observe(picture(3000, 100), 2000);
+	frames.observe(picture(3000, 100), 3900);
+	expect(stops).toBe(0);
+	const toolbar = picture(3000, 100);
+	toolbar.light.fill(255, 1000, 1010);
+	frames.observe(toolbar, 4300);
+	frames.observe(dialog, 1900);
+	frames.observe(blank, 4600);
+	expect(stops).toBe(1);
+	clear();
+});
+
 test("a planned wait skips idle and unrelated animation and replans from the first changed sample", async () => {
 	const initial = "data:image/jpeg;base64,AA==";
 	const wake = "data:image/jpeg;base64,AQ==";
