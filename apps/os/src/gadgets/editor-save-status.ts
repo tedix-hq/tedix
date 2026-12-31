@@ -53,11 +53,15 @@ export function showEditorSaveStatus(
 				? "saving"
 				: "saved";
 	const waiting = dirty || saving;
+	const offlineLabel =
+		unsaved || error
+			? germanCopy("Offline, not saved", "Offline, nicht gespeichert")
+			: germanCopy("Offline, saved", "Offline, gespeichert");
 	const label = {
 		// A phone has no tooltip, so the words themselves say what is kept.
 		offline: waiting
 			? germanCopy("Offline, saves later", "Offline, speichert später")
-			: "Offline",
+			: offlineLabel,
 		error: germanCopy("Not saved", "Nicht gespeichert"),
 		saving: germanCopy("Saving…", "Speichert …"),
 		saved: germanCopy("Saved", "Gespeichert"),
@@ -69,10 +73,7 @@ export function showEditorSaveStatus(
 					"Offline. Changes are kept in this browser and saved when you are back online.",
 					"Offline. Änderungen bleiben in diesem Browser und werden gespeichert, sobald du wieder online bist.",
 				)
-			: germanCopy(
-					"Offline. All changes saved.",
-					"Offline. Alle Änderungen wurden gespeichert.",
-				)
+			: offlineLabel
 		: error
 			? germanCopy(`Not saved. ${error}`, `Nicht gespeichert. ${error}`)
 			: state === "saved"
