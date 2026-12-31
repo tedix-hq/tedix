@@ -1,8 +1,15 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { OS_SHEET_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-limits";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { germanCopy as copy } from "@/shared/os-copy-de";
 import { columnLabel } from "../lib/sheet-grid";
 import type { DateOrder } from "../lib/sheet-text-dates";
-import { appendCleanupColumns, planSheetCleanup } from "./sheet-cleanup-plan";
+import {
+	appendCleanupColumns,
+	type ConversionFormat,
+	planColumnConversion,
+	planSheetCleanup,
+} from "./sheet-cleanup-plan";
 import type { MenusContext } from "./sheet-menu-context";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
@@ -26,6 +33,79 @@ function button(text: string) {
 	return control;
 }
 
+const conversionFormats = (): [ConversionFormat, string][] => [
+	["de-DE", copy("German amount (1.234,56)", "Deutscher Betrag (1.234,56)")],
+	["en-US", copy("US amount (1,234.56)", "US-Betrag (1,234.56)")],
+	["dmy", copy("Date · day/month/year", "Datum · Tag/Monat/Jahr")],
+	["mdy", copy("Date · month/day/year", "Datum · Monat/Tag/Jahr")],
+	["ymd", copy("Date · year-month-day", "Datum · Jahr-Monat-Tag")],
+];
+
+function showConversionRows(
+	rows: ReturnType<typeof planColumnConversion>,
+	numberContext: MenusContext["state"]["numberContext"],
+) {
+	const issues = {
+		blank: copy("blank", "leer"),
+		ambiguous: copy("ambiguous", "mehrdeutig"),
+		invalid: copy(
+			"invalid or unsupported value",
+			"ungültiger oder nicht unterstützter Wert",
+		),
+		format: copy(
+			"does not match the chosen format",
+			"passt nicht zum gewählten Format",
+		),
+		leadingZero: copy("leading zeros", "führende Nullen"),
+	};
+	const details = element("details");
+	const summary = element(
+		"summary",
+		copy("See row-by-row preview", "Vorschau nach Zeile anzeigen"),
+	);
+	const list = element("div");
+	const more = button(copy("Show more rows", "Mehr Zeilen anzeigen"));
+	details.append(summary, list, more);
+	let shown = 0;
+	const showMore = () => {
+		for (const { row, text, issue, cell } of rows.slice(shown, shown + 50)) {
+			const original = text || copy("(blank)", "(leer)");
+			const result = issue
+				? copy(`${issues[issue]} — kept`, `${issues[issue]} — beibehalten`)
+				: formatWorkbookNumber(cell, numberContext);
+			list.append(
+				element(
+					"p",
+					copy(
+						`Row ${row + 1}: ${original} → ${result}`,
+						`Zeile ${row + 1}: ${original} → ${result}`,
+					),
+				),
+			);
+		}
+		shown += 50;
+		more.hidden = shown >= rows.length;
+	};
+	details.ontoggle = () => {
+		if (details.open && !shown) showMore();
+	};
+	more.onclick = showMore;
+	return details;
+}
+
+function sourceLabel(
+	sheet: OsWorkbookSheet,
+	index: number,
+	hasHeaders: boolean,
+) {
+	const { label, gridLabel } = sheet.columns[index]!;
+	const letter = columnLabel(index);
+	const heading =
+		hasHeaders && String(sheet.rows[0]?.[index]?.value ?? "").trim();
+	if (heading) return `${letter} — ${heading}`;
+	return gridLabel || letter === label ? letter : `${letter} — ${label}`;
+}
+
 export function openSheetCleanup(ctx: MenusContext) {
 	if (!ctx.editable()) return;
 	ctx.commitCell();
@@ -43,15 +123,10 @@ export function openSheetCleanup(ctx: MenusContext) {
 			"Wähle Spalten zur Bereinigung aus. Die Ergebnisse stehen in neuen Spalten. Vorhandene Werte und Zeilen bleiben erhalten.",
 		),
 	);
-	const columns: [string, string][] = source.columns.map(
-		({ id, label, gridLabel }, index) => {
-			const letter = columnLabel(index);
-			return [
-				id,
-				gridLabel || letter === label ? letter : `${letter} — ${label}`,
-			];
-		},
-	);
+	const columns: [string, string][] = source.columns.map(({ id }, index) => [
+		id,
+		sourceLabel(source, index, false),
+	]);
 	columns.unshift(["", copy("Skip", "Überspringen")]);
 	const name = selectField(
 		copy("Full name column", "Spalte mit vollständigem Namen"),
@@ -110,6 +185,63 @@ export function openSheetCleanup(ctx: MenusContext) {
 		key.field,
 	);
 
+	const conversions: {
+		column: ReturnType<typeof selectField>;
+		format: ReturnType<typeof selectField>;
+	}[] = [];
+	const inputFormats = new Map(conversionFormats());
+	const conversionFields = element("div");
+	const conversionHelp = element(
+		"p",
+		copy(
+			"Amounts accept € and the currency codes EUR, USD, GBP and CHF. A number without a currency stays a plain number.",
+			"Beträge unterstützen € und die Währungscodes EUR, USD, GBP und CHF. Eine Zahl ohne Währung bleibt eine Zahl.",
+		),
+	);
+	conversionHelp.hidden = true;
+	const addConversion = button(
+		copy(
+			"Convert an amount or date column",
+			"Betrags- oder Datumsspalte umwandeln",
+		),
+	);
+	const refreshLabels = (select: HTMLSelectElement) => {
+		for (let index = 0; index < source.columns.length; index += 1)
+			select.options[index + 1]!.text = sourceLabel(
+				source,
+				index,
+				header.checked,
+			);
+	};
+	addConversion.onclick = () => {
+		const column = selectField(
+			copy("Column to convert", "Spalte zum Umwandeln"),
+			columns,
+		);
+		const format = selectField(copy("Input format", "Eingabeformat"), [
+			["", copy("Choose a format", "Format auswählen")],
+			...inputFormats,
+		]);
+		const configuration = { column, format };
+		const fields = element("div");
+		fields.className = "cleanup-fields";
+		const remove = button(copy("Remove conversion", "Umwandlung entfernen"));
+		remove.onclick = () => {
+			conversions.splice(conversions.indexOf(configuration), 1);
+			fields.remove();
+			conversionHelp.hidden = !conversions.length;
+			resetPreview();
+			addConversion.focus();
+		};
+		refreshLabels(column.select);
+		conversions.push(configuration);
+		conversionHelp.hidden = false;
+		fields.append(column.field, format.field, remove);
+		conversionFields.append(fields);
+		resetPreview();
+		column.select.focus();
+	};
+
 	const review = element("section");
 	const status = element("p");
 	status.setAttribute("role", "status");
@@ -118,7 +250,17 @@ export function openSheetCleanup(ctx: MenusContext) {
 	const cancel = button(copy("Cancel", "Abbrechen"));
 	const footer = element("footer");
 	footer.append(cancel, preview, apply);
-	dialog.append(title, description, setup, status, review, footer);
+	dialog.append(
+		title,
+		description,
+		setup,
+		conversionFields,
+		addConversion,
+		conversionHelp,
+		status,
+		review,
+		footer,
+	);
 	ctx.root.append(dialog);
 	function resetPreview() {
 		locale.field.hidden = format.field.hidden = !date.select.value;
@@ -127,18 +269,22 @@ export function openSheetCleanup(ctx: MenusContext) {
 		status.textContent = "";
 		review.replaceChildren();
 	}
+	function report(message: string) {
+		status.textContent = message;
+		status.scrollIntoView({ block: "nearest" });
+	}
 	setup.onchange = resetPreview;
+	conversionFields.onchange = resetPreview;
 	resetPreview();
 	header.onchange = () => {
-		for (const { select } of [name, date, blank, key]) {
-			for (const [index, [, label]] of columns.slice(1).entries()) {
-				const heading = String(source.rows[0]?.[index]?.value ?? "").trim();
-				select.options[index + 1]!.text =
-					header.checked && heading
-						? `${columnLabel(index)} — ${heading}`
-						: label;
-			}
-		}
+		for (const { select } of [
+			name,
+			date,
+			blank,
+			key,
+			...conversions.map(({ column }) => column),
+		])
+			refreshLabels(select);
 	};
 	cancel.onclick = () => dialog.close();
 	dialog.addEventListener(
@@ -152,9 +298,11 @@ export function openSheetCleanup(ctx: MenusContext) {
 	preview.onclick = () => {
 		resetPreview();
 		if (!ctx.editable() || ctx.sheet().id !== source.id) {
-			status.textContent = copy(
-				"This sheet is no longer editable here.",
-				"Dieses Blatt kann hier nicht mehr bearbeitet werden.",
+			report(
+				copy(
+					"This sheet is no longer editable here.",
+					"Dieses Blatt kann hier nicht mehr bearbeitet werden.",
+				),
 			);
 			return;
 		}
@@ -168,35 +316,67 @@ export function openSheetCleanup(ctx: MenusContext) {
 		const dateColumn = column(date.select);
 		const blankColumn = column(blank.select);
 		const keyColumn = column(key.select);
+		const configured = conversions.map(({ column: field, format }) => ({
+			index: column(field.select),
+			format: format.select.value as ConversionFormat | "",
+		}));
+		if (
+			configured.some(({ index, format }) => index === undefined || !format)
+		) {
+			report(
+				copy(
+					"Choose a column and an input format for each conversion.",
+					"Wähle für jede Umwandlung eine Spalte und ein Eingabeformat.",
+				),
+			);
+			return;
+		}
 		const selected = [nameColumn, dateColumn, blankColumn, keyColumn].filter(
 			(index) => index !== undefined,
 		);
-		if (selected.includes(-1)) {
-			status.textContent = copy(
-				"A chosen column was removed. Close and reopen cleanup.",
-				"Eine ausgewählte Spalte wurde entfernt. Öffne die Bereinigung erneut.",
+		const conversionColumns = configured.map(({ index }) => index);
+		if (selected.includes(-1) || conversionColumns.includes(-1)) {
+			report(
+				copy(
+					"A chosen column was removed. Close and reopen cleanup.",
+					"Eine ausgewählte Spalte wurde entfernt. Öffne die Bereinigung erneut.",
+				),
 			);
 			return;
 		}
 		if (
-			!selected.length ||
+			(!selected.length && !configured.length) ||
 			(dateColumn !== undefined && !locale.select.value)
 		) {
-			status.textContent = copy(
-				"Choose at least one column and an input date order if cleaning dates.",
-				"Wähle mindestens eine Spalte und bei Datumswerten die Eingabereihenfolge.",
+			report(
+				copy(
+					"Choose at least one column and an input date order if cleaning dates.",
+					"Wähle mindestens eine Spalte und bei Datumswerten die Eingabereihenfolge.",
+				),
+			);
+			return;
+		}
+		if (new Set(conversionColumns).size !== configured.length) {
+			report(
+				copy(
+					"Choose only one input format per column.",
+					"Wähle nur ein Eingabeformat pro Spalte.",
+				),
 			);
 			return;
 		}
 		if (
 			current.columns.length +
 				selected.length +
+				configured.length +
 				Number(nameColumn !== undefined) >
 			OS_SHEET_MAX_COLUMNS
 		) {
-			status.textContent = copy(
-				"There is not enough room for the result columns.",
-				"Es gibt nicht genug Platz für die Ergebnisspalten.",
+			report(
+				copy(
+					"There is not enough room for the result columns.",
+					"Es gibt nicht genug Platz für die Ergebnisspalten.",
+				),
 			);
 			return;
 		}
@@ -210,10 +390,6 @@ export function openSheetCleanup(ctx: MenusContext) {
 			dateFormat: format.select.value as DateOrder,
 			skipFirstRow,
 		});
-		status.textContent = copy(
-			`${plan.rowCount} rows checked. Nothing has changed.`,
-			`${plan.rowCount} Zeilen geprüft. Es wurde noch nichts geändert.`,
-		);
 		const output: Parameters<typeof appendCleanupColumns>[1] = [];
 		const chosenDates = new Map(plan.dates);
 		const markedRows = new Map<number, string>();
@@ -226,6 +402,31 @@ export function openSheetCleanup(ctx: MenusContext) {
 			review.append(block);
 			return block;
 		};
+		for (const { index, format } of configured) {
+			if (index === undefined || !format) continue;
+			const rows = planColumnConversion(current, index, format, skipFirstRow);
+			const values = new Map(
+				rows.flatMap(({ row, cell }) => (cell ? [[row, cell] as const] : [])),
+			);
+			const heading = sourceLabel(current, index, skipFirstRow);
+			const chosenFormat = inputFormats.get(format);
+			const kept = rows.length - values.size;
+			const block = section(
+				`${heading} · ${chosenFormat}`,
+				copy(
+					`${values.size} ready to convert; ${kept} kept as entered. Results use the sheet’s display locale.`,
+					`${values.size} werden umgewandelt; ${kept} bleiben unverändert. Ergebnisse folgen der Anzeige-Sprache des Blatts.`,
+				),
+			);
+			if (rows.length)
+				block.append(showConversionRows(rows, ctx.state.numberContext));
+			if (values.size) {
+				output.push({
+					label: heading.slice(0, 185) + copy(": converted", ": umgewandelt"),
+					values,
+				});
+			}
+		}
 		if (nameColumn !== undefined) {
 			const block = section(
 				copy(
@@ -375,12 +576,20 @@ export function openSheetCleanup(ctx: MenusContext) {
 			});
 		}
 		updateApply();
+		report(
+			copy(
+				`${plan.rowCount} rows checked. Nothing has changed.`,
+				`${plan.rowCount} Zeilen geprüft. Es wurde noch nichts geändert.`,
+			),
+		);
 		apply.onclick = () => {
 			if (!ctx.editable() || JSON.stringify(ctx.sheet()) !== snapshot) {
 				resetPreview();
-				status.textContent = copy(
-					"The sheet changed. Preview again before applying.",
-					"Das Blatt wurde geändert. Erstelle vor dem Anwenden eine neue Vorschau.",
+				report(
+					copy(
+						"The sheet changed. Preview again before applying.",
+						"Das Blatt wurde geändert. Erstelle vor dem Anwenden eine neue Vorschau.",
+					),
 				);
 				return;
 			}

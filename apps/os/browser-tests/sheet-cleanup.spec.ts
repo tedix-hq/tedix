@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-const csv = [
+const customers = [
 	"Full name,Joined,Phone,Email",
 	"  Ada   van Rossum  ,2024-02-29,,pair@example.test",
 	"Grace Hopper,03/07/2025,   , PAIR@example.test ",
@@ -18,11 +18,138 @@ const csv = [
 	),
 ].join("\n");
 
+const invoices = [
+	"Invoice ID,EUR Amount,USD Amount,Due date",
+	'0001,"€100,25","100.25",2024-02-29',
+	'0002,"1.234,56","1,234.56",31.12.2025',
+	'0003,"100.25","100,25",03/07/2025',
+	'0004,"1.234","1,234",2025-02-29',
+	"0005,,,",
+	"0006,nope,$50,12/31/2025",
+	'0007,"-€2,50","USD -2.50",13/07/2025',
+	"0008,40,0,2025-12-31",
+	...Array.from(
+		{ length: 52 },
+		(_, index) =>
+			`${String(index + 9).padStart(4, "0")},"1,00","2.00",2025-12-31`,
+	),
+].join("\n");
+
+async function previewInvoiceConversion(dialog: Locator) {
+	const preview = dialog.getByRole("button", { name: "Preview cleanup" });
+	const apply = dialog.getByRole("button", { name: "Apply cleanup" });
+	await dialog.getByLabel("First row contains headers").check();
+	for (const [index, [column, format]] of [
+		["B — EUR Amount", "de-DE"],
+		["C — USD Amount", "en-US"],
+		["D — Due date", "dmy"],
+		["A — Invoice ID", "en-US"],
+	].entries()) {
+		await dialog
+			.getByRole("button", { name: "Convert an amount or date column" })
+			.click();
+		await dialog
+			.getByLabel("Column to convert")
+			.nth(index)
+			.selectOption({ label: column! });
+		await dialog.getByLabel("Input format").nth(index).selectOption(format!);
+	}
+	await preview.click();
+	await dialog.getByText("60 rows checked. Nothing has changed.").waitFor();
+	const dateFormat = dialog.getByLabel("Input format").nth(2);
+	await dateFormat.selectOption("mdy");
+	assert(await apply.isDisabled());
+	await dateFormat.selectOption("dmy");
+	await preview.click();
+	for (const { heading, ready, rows } of [
+		{
+			heading: "B — EUR Amount · German amount (1.234,56)",
+			ready: 56,
+			rows: [
+				/€100,25 → .*100\.25/,
+				/100\.25 → does not match/,
+				/1\.234 → ambiguous/,
+				/\(blank\) → blank/,
+				/nope → invalid/,
+			],
+		},
+		{
+			heading: "C — USD Amount · US amount (1,234.56)",
+			ready: 56,
+			rows: [/100\.25 → 100\.25/, /1,234 → ambiguous/],
+		},
+		{
+			heading: "D — Due date · Date · day/month/year",
+			ready: 56,
+			rows: [
+				/2024-02-29 → /,
+				/03\/07\/2025 → ambiguous/,
+				/2025-02-29 → invalid/,
+				/12\/31\/2025 → does not match/,
+			],
+		},
+		{
+			heading: "A — Invoice ID · US amount (1,234.56)",
+			ready: 0,
+			rows: [/0001 → leading zeros/],
+		},
+	]) {
+		const section = dialog
+			.getByRole("heading", { name: heading, exact: true })
+			.locator("..");
+		await section
+			.getByText(`${ready} ready to convert; ${60 - ready} kept as entered`, {
+				exact: false,
+			})
+			.waitFor();
+		const details = section.locator("details");
+		await details.getByText("See row-by-row preview", { exact: true }).click();
+		for (const row of rows) await details.getByText(row).waitFor();
+		if (heading.startsWith("B —")) {
+			await details.getByRole("button", { name: "Show more rows" }).click();
+			await details.getByText(/Row 61: 1,00 → 1\.00/).waitFor();
+		}
+		await details.getByText("See row-by-row preview", { exact: true }).click();
+	}
+}
+
+function assertInvoiceConversion(content: SheetContent) {
+	const rows = content.workbook!.sheets[0]!.rows;
+	assert.equal(rows[1]?.[0]?.value, "0001");
+	assert.equal(rows[1]?.[4]?.format?.currency, "EUR");
+	assert.equal(rows[7]?.[5]?.format?.currency, "USD");
+	assert.equal(rows[1]?.[6]?.format?.numberFormat, "date");
+	assert.deepEqual(
+		content.rows.slice(1, 9).map((row) => row.slice(4)),
+		[
+			[100.25, 100.25, 45351],
+			[1234.56, 1234.56, 46022],
+			[null, null, null],
+			[null, null, null],
+			[null, null, null],
+			[null, null, null],
+			[-2.5, -2.5, 45851],
+			[40, 0, 46022],
+		],
+	);
+	const cents = (index: number) =>
+		content.rows.slice(1).reduce((sum, row) => {
+			const amount = row[index];
+			return sum + (typeof amount === "number" ? Math.round(amount * 100) : 0);
+		}, 0);
+	assert.equal(cents(4), 142431);
+	assert.equal(cents(5), 143631);
+}
+
 const server = await startFixtureServer();
 try {
 	const browser = await chromium.launch({ headless: true });
 	try {
-		for (const width of [1280, 375]) {
+		for (const { width, filename, csv } of [1280, 375].flatMap((width) => [
+			{ width, filename: "Customers.csv", csv: customers },
+			{ width, filename: "Invoices.csv", csv: invoices },
+		])) {
+			const isInvoice = csv === invoices;
 			const phone = width === 375;
 			const context = await browser.newContext({
 				viewport: { width, height: 844 },
@@ -49,7 +176,6 @@ try {
 					visibility: "private",
 				});
 				const workspaceId = workspace.id;
-				const filename = "Customers.csv";
 				const ticket = await rpc("resources/requestFileUpload", {
 					workspaceId,
 					filename,
@@ -119,38 +245,42 @@ try {
 				const apply = dialog.getByRole("button", { name: "Apply cleanup" });
 				const preview = dialog.getByRole("button", { name: "Preview cleanup" });
 				assert(await apply.isDisabled());
-				await dialog
-					.getByLabel("Full name column")
-					.selectOption({ label: "A" });
-				await dialog
-					.getByLabel("Date text column")
-					.selectOption({ label: "B" });
-				await dialog
-					.getByLabel("Column to check for blanks")
-					.selectOption({ label: "C" });
-				await dialog
-					.getByLabel("Duplicate key column")
-					.selectOption({ label: "D" });
-				await dialog.getByLabel("First row contains headers").check();
-				await preview.click();
-				await dialog
-					.getByRole("status")
-					.getByText(/choose at least one column and an input date order/i)
-					.waitFor();
-				await dialog.getByLabel("Input date order").selectOption("dmy");
-				await dialog.getByLabel("Output date format").selectOption("dmy");
-				await preview.click();
-				await dialog
-					.getByText("300 rows checked. Nothing has changed.")
-					.waitFor();
-				await dialog
-					.getByText("298 names ready to split; 2 left as entered")
-					.waitFor();
-				await dialog
-					.getByText("297 dates ready to format; 3 to review")
-					.waitFor();
-				await dialog.getByText("2 blanks to mark").waitFor();
-				await dialog.getByText("2 duplicate groups across 4 rows").waitFor();
+				if (isInvoice) {
+					await previewInvoiceConversion(dialog);
+				} else {
+					await dialog
+						.getByLabel("Full name column")
+						.selectOption({ label: "A" });
+					await dialog
+						.getByLabel("Date text column")
+						.selectOption({ label: "B" });
+					await dialog
+						.getByLabel("Column to check for blanks")
+						.selectOption({ label: "C" });
+					await dialog
+						.getByLabel("Duplicate key column")
+						.selectOption({ label: "D" });
+					await dialog.getByLabel("First row contains headers").check();
+					await preview.click();
+					await dialog
+						.getByRole("status")
+						.getByText(/choose at least one column and an input date order/i)
+						.waitFor();
+					await dialog.getByLabel("Input date order").selectOption("dmy");
+					await dialog.getByLabel("Output date format").selectOption("dmy");
+					await preview.click();
+					await dialog
+						.getByText("300 rows checked. Nothing has changed.")
+						.waitFor();
+					await dialog
+						.getByText("298 names ready to split; 2 left as entered")
+						.waitFor();
+					await dialog
+						.getByText("297 dates ready to format; 3 to review")
+						.waitFor();
+					await dialog.getByText("2 blanks to mark").waitFor();
+					await dialog.getByText("2 duplicate groups across 4 rows").waitFor();
+				}
 				const box = await dialog.boundingBox();
 				assert(box && box.x >= 0 && box.x + box.width <= width);
 				assert(
@@ -158,34 +288,37 @@ try {
 				);
 				assert.equal((await saved()).id, before.id);
 
-				await dialog.getByText("Review dates", { exact: true }).click();
-				const ambiguous = dialog.getByLabel("Row 3: 03/07/2025", {
-					exact: true,
-				});
-				assert.deepEqual(await ambiguous.locator("option").allTextContents(), [
-					"Leave unresolved",
-					"03/07/2025",
-					"07/03/2025",
-				]);
-				await ambiguous.selectOption("07/03/2025");
-				await dialog.getByText("Row 5: 2025-02-29 — unreadable").waitFor();
-				await dialog
-					.getByRole("checkbox", { name: "Mark pair@example.test (rows 2, 3)" })
-					.check();
-				assert.equal(
+				if (!isInvoice) {
+					await dialog.getByText("Review dates", { exact: true }).click();
+					const ambiguous = dialog.getByLabel("Row 3: 03/07/2025", {
+						exact: true,
+					});
+					assert.deepEqual(
+						await ambiguous.locator("option").allTextContents(),
+						["Leave unresolved", "03/07/2025", "07/03/2025"],
+					);
+					await ambiguous.selectOption("07/03/2025");
+					await dialog.getByText("Row 5: 2025-02-29 — unreadable").waitFor();
 					await dialog
 						.getByRole("checkbox", {
-							name: "Mark skip@example.test (rows 4, 5)",
+							name: "Mark pair@example.test (rows 2, 3)",
 						})
-						.isChecked(),
-					false,
-				);
-				const save = () =>
-					page.waitForResponse(
-						(response) =>
-							response.url().endsWith("/api/rpc/osWorkspaces/outputs/patch") &&
-							response.ok(),
+						.check();
+					assert.equal(
+						await dialog
+							.getByRole("checkbox", {
+								name: "Mark skip@example.test (rows 4, 5)",
+							})
+							.isChecked(),
+						false,
 					);
+				}
+				const save = async () => {
+					const response = await page.waitForResponse((response) =>
+						response.url().endsWith("/api/rpc/osWorkspaces/outputs/patch"),
+					);
+					assert(response.ok(), await response.text());
+				};
 				const applied = save();
 				await apply.click();
 				await applied;
@@ -197,31 +330,35 @@ try {
 					rows.map((row) => row.slice(0, 4)),
 					before.content.rows,
 				);
-				assert.deepEqual(
-					rows.slice(0, 7).map((row) => row.slice(4)),
-					[
+				if (isInvoice) {
+					assertInvoiceConversion(after.content);
+				} else {
+					assert.deepEqual(
+						rows.slice(0, 7).map((row) => row.slice(4)),
 						[
-							"Name: first word",
-							"Name: rest",
-							"Normalized date",
-							"Blank check",
-							"Duplicate group",
+							[
+								"Name: first word",
+								"Name: rest",
+								"Normalized date",
+								"Blank check",
+								"Duplicate group",
+							],
+							["Ada", "van Rossum", "29/02/2024", "Blank", "Group 1"],
+							["Grace", "Hopper", "07/03/2025", "Blank", "Group 1"],
+							[null, null, "31/12/2025", null, null],
+							[null, null, null, null, null],
+							["Lin", "Chen", null, null, null],
+							["Sam", "Lee", "31/12/2025", null, null],
 						],
-						["Ada", "van Rossum", "29/02/2024", "Blank", "Group 1"],
-						["Grace", "Hopper", "07/03/2025", "Blank", "Group 1"],
-						[null, null, "31/12/2025", null, null],
-						[null, null, null, null, null],
-						["Lin", "Chen", null, null, null],
-						["Sam", "Lee", "31/12/2025", null, null],
-					],
-				);
-				assert.deepEqual(rows.at(-1)?.slice(4), [
-					"First",
-					"Last-293",
-					"20/01/2025",
-					null,
-					null,
-				]);
+					);
+					assert.deepEqual(rows.at(-1)?.slice(4), [
+						"First",
+						"Last-293",
+						"20/01/2025",
+						null,
+						null,
+					]);
+				}
 				const undone = save();
 				await frame.getByRole("button", { name: /^Undo/ }).click();
 				await undone;
@@ -239,7 +376,7 @@ try {
 				assert(bytes.ok());
 				assert.equal(await bytes.text(), csv);
 				console.log(
-					`Sheet cleanup at ${width}px: 300 rows previewed, reviewed, saved and undone; original CSV bytes unchanged.`,
+					`Sheet cleanup at ${width}px: ${filename}, ${rows.length - 1} rows previewed, reviewed, saved and undone; original CSV bytes unchanged.`,
 				);
 			} finally {
 				await context.close();
