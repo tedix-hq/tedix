@@ -1,4 +1,9 @@
-import { useEffect, useState, type ReactElement } from "react";
+import {
+	useEffect,
+	useState,
+	type ComponentType,
+	type ReactElement,
+} from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { ChoiceEffects } from "@/components/choice-effects";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -20,7 +25,6 @@ import { absoluteTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { useHomeOutageCovers } from "@/lib/home-outage";
 import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
-import { HandedInCards } from "./work-hand-in-approval-cards";
 import { PendingRuleActions } from "./memory-rule-editor";
 
 const needsYouHref = workHref({ tab: "needs-you" });
@@ -37,13 +41,15 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 export function NeedsYouCard({
 	limit,
 	prioritize = false,
-	inlineHandIns = false,
+	HandInCards,
 	inlineRuleApprovals = false,
 	beforeProposals,
 }: {
 	limit: number;
 	prioritize?: boolean;
-	inlineHandIns?: boolean;
+	HandInCards?: ComponentType<{
+		rows: NonNullable<ReturnType<typeof useNeedsYouList>["handInRows"]>;
+	}>;
 	inlineRuleApprovals?: boolean;
 	beforeProposals?: ReactElement;
 }) {
@@ -51,10 +57,10 @@ export function NeedsYouCard({
 	const { ruleApprovals } = list;
 	const rules = inlineRuleApprovals ? list.rules : [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));
-	const handIns = inlineHandIns ? list.handInRows : undefined;
+	const handIns = HandInCards ? list.handInRows : undefined;
 	const listed = list.rows.filter(
 		(row) =>
-			!(inlineHandIns && row.handIn) &&
+			!(HandInCards && row.handIn) &&
 			!(inlineRuleApprovals && row.key.startsWith("rule:")),
 	);
 	// Proposals can wait, so they follow what the number counts.
@@ -286,9 +292,9 @@ export function NeedsYouCard({
 						title="Nothing needs you"
 					/>
 				) : null}
-				{handIns?.length ? (
+				{HandInCards && handIns?.length ? (
 					<div className="p-4">
-						<HandedInCards rows={handIns} />
+						<HandInCards rows={handIns} />
 					</div>
 				) : null}
 			</LayerCardPrimary>

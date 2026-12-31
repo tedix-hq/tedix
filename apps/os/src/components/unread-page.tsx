@@ -1,5 +1,6 @@
 import { PageShell } from "@/components/kumo/page-shell";
 import { NeedsYouCard } from "@/components/needs-you-card";
+import { HandedInCards } from "@/components/work-hand-in-approval-cards";
 import {
 	InboxAccessRequests,
 	UnreadNotices,
@@ -12,7 +13,7 @@ export function UnreadPage() {
 			<InboxAccessRequests />
 			<NeedsYouCard
 				limit={10}
-				inlineHandIns
+				HandInCards={HandedInCards}
 				inlineRuleApprovals
 				beforeProposals={<UnreadNotices />}
 			/>

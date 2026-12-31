@@ -305,7 +305,7 @@ function rowTitles() {
 	);
 }
 
-it("lists a handed-in result once in Work and keeps the Inbox review actions", async () => {
+it("links a handed-in result from Home and Work and keeps the Inbox review actions", async () => {
 	client.setDefaultOptions({ queries: { enabled: false } });
 	const item = {
 		...WORK_ITEMS[0]!,
@@ -322,7 +322,12 @@ it("lists a handed-in result once in Work and keeps the Inbox review actions", a
 	});
 	await render(<NeedsYou />);
 	expect(rowTitles()).toEqual([item.title]);
-	await render(<NeedsYouCard limit={10} inlineHandIns />);
+	await render(<NeedsYouCard limit={5} prioritize />);
+	expect(
+		host.querySelector(`a[href="/work/items/${item.id}"]`)?.textContent,
+	).toContain(item.title);
+	expect(host.querySelector("[data-approval-card]")).toBeNull();
+	await render(<UnreadPage />);
 	expect(host.querySelectorAll("[data-approval-card]")).toHaveLength(1);
 	expect(host.querySelector("[data-needs-you] > *")?.textContent).toContain(
 		"Needs you1",
@@ -431,11 +436,10 @@ it.each([
 				nextOffset: null,
 			});
 		});
-		const inbox = <NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />;
-		await render(inbox);
+		await render(<UnreadPage />);
 		expect(rulesApi.listPendingApprovals).not.toHaveBeenCalled();
 		access.role = "owner";
-		await render(<NeedsYouCard limit={10} inlineHandIns inlineRuleApprovals />);
+		await render(<UnreadPage />);
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain("Written by Casey Reed"),
 		);
