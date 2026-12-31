@@ -5,6 +5,7 @@ import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { cellLabel, columnLabel, filterColumns } from "../lib/sheet-grid";
+import { errorHelp } from "../lib/workbook-table";
 import { columnLeft } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
@@ -64,7 +65,7 @@ export function createSheetGridCells(
 		);
 		const index = tr.firstElementChild as HTMLElement;
 		index.style.top = top < 0 ? "" : top + "px";
-		index.style.zIndex = top < 0 ? "" : "5";
+		index.style.zIndex = top < 0 ? "" : "6";
 		for (const [col, slot] of state.slots) {
 			const td = tr.children[slot] as HTMLTableCellElement,
 				output = td.firstElementChild as HTMLElement,
@@ -103,7 +104,10 @@ export function createSheetGridCells(
 			}
 			td.classList.toggle("cell-link", !!link);
 			td.classList.toggle("wrap", !!f?.wrap);
-			td.classList.toggle("error", isErrorValue(cell?.value));
+			const failed = isErrorValue(cell?.value);
+			td.classList.toggle("error", failed);
+			if (failed) td.title = errorHelp(cell?.value);
+			else if (td.title) td.removeAttribute("title");
 			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));
 			td.classList.toggle(
 				"find-current",

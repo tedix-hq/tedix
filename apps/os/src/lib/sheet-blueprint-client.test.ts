@@ -918,8 +918,7 @@ describe("Portable Sheet grid", () => {
 		const headerSetting = () =>
 			q<HTMLInputElement>('.sheet-chart input[type="checkbox"]');
 		const svg = () => document.querySelector(".sheet-chart svg")!;
-		const points = () =>
-			svg().querySelector("polyline")!.getAttribute("points")!.split(" ");
+		const points = () => [...svg().querySelectorAll("rect")];
 		range("A1:B6");
 		click("#add-chart");
 		// Text above numbers starts as headers, not as a first value.

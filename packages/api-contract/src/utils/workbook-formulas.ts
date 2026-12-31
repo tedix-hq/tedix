@@ -129,6 +129,8 @@ function evaluateWorkbookPass(
 	const memo = new Map<string, FormulaValue>();
 	const destinations = new Map<string, string>();
 	const evaluating = new Set<string>();
+	// The parser knows no circular error and turns it into a general one.
+	let circular = 0;
 
 	const evaluateCell = (
 		sheet: OsWorkbookSheet,
@@ -137,8 +139,14 @@ function evaluateWorkbookPass(
 	): FormulaValue => {
 		const key = `${sheet.id}:${rowIndex}:${columnIndex_}`;
 		const cached = memo.get(key);
-		if (cached !== undefined || memo.has(key)) return cached ?? null;
-		if (evaluating.has(key)) return new Error("#CYCLE!");
+		if (cached !== undefined || memo.has(key)) {
+			if (cached instanceof Error && cached.message === "#CYCLE!") circular++;
+			return cached ?? null;
+		}
+		if (evaluating.has(key)) {
+			circular++;
+			return new Error("#CYCLE!");
+		}
 		evaluating.add(key);
 		const cell = cellAt(sheet, rowIndex, columnIndex_);
 		const input = cell?.input ?? "";
@@ -235,7 +243,14 @@ function evaluateWorkbookPass(
 					return variable;
 				},
 			);
-		const parsed = parseWorkbookExpression(parser, expression);
+		const before = circular;
+		const result = parseWorkbookExpression(parser, expression);
+		const parsed =
+			result instanceof Error &&
+			result.message === "#ERROR!" &&
+			circular > before
+				? new Error("#CYCLE!")
+				: result;
 		const value = parsed instanceof Error ? parsed : scalarResult(parsed);
 		memo.set(key, value);
 		evaluating.delete(key);

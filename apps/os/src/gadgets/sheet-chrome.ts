@@ -2,6 +2,7 @@ import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { AppRuntimeFormatters } from "../lib/app-runtime-formatting";
 import { rangeLabel, selectionStats, type Bounds } from "../lib/sheet-grid";
+import { errorHelp } from "../lib/workbook-table";
 import type { SheetState } from "./sheet-state";
 
 interface SheetChromeContext {
@@ -135,8 +136,10 @@ export function createSheetChrome({
 				"aria-pressed",
 				String(!!format[button.dataset.format as "bold"]),
 			);
-		q<HTMLSelectElement>("#number-format").value =
-			format.numberFormat ?? "automatic";
+		const numberFormat = q<HTMLSelectElement>("#number-format");
+		numberFormat.value = `${format.numberFormat}:${format.currency}`;
+		if (!numberFormat.value)
+			numberFormat.value = format.numberFormat ?? "automatic";
 		q<HTMLInputElement>("#font-size").value = String(format.fontSize ?? 13);
 		q<HTMLSelectElement>("#align").value = format.horizontalAlign ?? "left";
 		for (const button of alignToggles)
@@ -150,7 +153,9 @@ export function createSheetChrome({
 			["#text-color", format.textColor],
 			["#fill-color", format.fillColor],
 		] as const) {
-			const swatch = q(id).previousElementSibling as HTMLElement;
+			// In the formatting panel on a phone the field stands without its button.
+			const swatch = q(id).previousElementSibling as HTMLElement | null;
+			if (!swatch) continue;
 			swatch.style.background = color ?? "";
 			swatch.classList.toggle("none", id === "#fill-color" && !color);
 		}
@@ -160,8 +165,13 @@ export function createSheetChrome({
 			statsQueued = false;
 			if (!state.draft || state.destroyed) return;
 			const b = bounds();
-			if (b.rowStart === b.rowEnd && b.columnStart === b.columnEnd) {
-				statsBox.textContent = "";
+			const one = b.rowStart === b.rowEnd && b.columnStart === b.columnEnd;
+			const problem = one
+				? errorHelp(sheet().rows[b.rowStart]?.[b.columnStart]?.value)
+				: "";
+			statsBox.classList.toggle("problem", !!problem);
+			if (one) {
+				statsBox.textContent = problem;
 				return;
 			}
 			const stats = selectionStats(sheet(), b),

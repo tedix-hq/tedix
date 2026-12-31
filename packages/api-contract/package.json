@@ -25,6 +25,7 @@
 		"./utils/gateway-endpoint": "./src/utils/gateway-endpoint.ts",
 		"./utils/runner-providers": "./src/utils/runner-providers.ts",
 		"./utils/runner-provider-order": "./src/utils/runner-provider-order.ts",
+		"./utils/typed-amount": "./src/utils/typed-amount.ts",
 		"./utils/weekly-pacing": "./src/utils/weekly-pacing.ts",
 		"./utils/runner-provider-resolution": "./src/utils/runner-provider-resolution.ts",
 		"./utils/work-billing-figures": "./src/utils/work-billing-figures.ts",

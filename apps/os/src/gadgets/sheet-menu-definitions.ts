@@ -38,6 +38,8 @@ const SHORTCUTS: [string, string][] = [
 	["Right-click", "More actions for cells, headings and tabs"],
 ];
 
+const FIRST = new Set(["sum", "sort-asc", "sort-desc", "add-chart"]);
+
 export function renderSheetShortcuts(panel: HTMLElement) {
 	panel.classList.add("keys");
 	const title = document.createElement("h2"),
@@ -161,19 +163,15 @@ export function createSheetMenuDefinitions(
 			disabled: !ctx.editable(),
 			run: () =>
 				ctx.workbook((w) =>
-					sortRange(
-						w,
-						sheet().id,
-						bounds(),
-						state.selection.focus.column,
-						direction,
-					),
+					sortRange(w, sheet().id, bounds(), bounds().columnStart, direction),
 				),
 		}));
 	/** Tools the toolbar had no room for stay reachable from More actions. */
 	const overflowItems = (): MenuItem[] =>
 		[...toolbar.querySelectorAll<HTMLButtonElement>("button[title]")]
 			.filter((button) => button.getClientRects().length === 0)
+			// What people look for most comes before alignment and decimals.
+			.sort((a, b) => Number(FIRST.has(b.id)) - Number(FIRST.has(a.id)))
 			.map((button) => ({
 				label: button.title.replace(/ \(.*\)$/, ""),
 				action: "tool-" + (button.id || button.dataset.format || button.title),

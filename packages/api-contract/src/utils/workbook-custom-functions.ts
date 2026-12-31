@@ -4,6 +4,7 @@ import {
 	text,
 	WORKBOOK_DATE_FUNCTIONS,
 } from "./workbook-date-text-functions";
+import { typedAmount } from "./typed-amount";
 import { criteriaMatches, matchIndex } from "./workbook-function-matching";
 
 type Fn = (args: unknown[]) => unknown;
@@ -190,6 +191,17 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	},
 	COUNTIF: ([raw, criterion]) =>
 		flat(raw).filter((value) => criteriaMatches(value, criterion)).length,
+	// Text in a range adds nothing, unless all of it is one number or amount.
+	SUM: (args) =>
+		flat(args).reduce<number>((total, value) => {
+			if (typeof value === "number") return total + value;
+			if (typeof value !== "string" || !value.trim()) return total;
+			const plain = Number(value);
+			return (
+				total +
+				(Number.isFinite(plain) ? plain : (typedAmount(value)?.value ?? 0))
+			);
+		}, 0),
 	SUMIF: sumif,
 	SUMIFS: sumifs,
 	VALUE: ([value]) => {

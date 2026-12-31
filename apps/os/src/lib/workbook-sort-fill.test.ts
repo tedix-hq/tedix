@@ -1,4 +1,5 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
 import { describe, expect, it } from "vite-plus/test";
 import { deleteRows, insertRows } from "./workbook-rows-columns";
 import {
@@ -55,6 +56,39 @@ describe("workbook sort and fill", () => {
 			"Item 05",
 		]);
 		expect(fillSeries(["Item 01", "Item 03"])?.(-1)).toBeNull();
+	});
+
+	it("keeps headings on top and a total below when sorting from one cell", () => {
+		const workbook = evaluateWorkbook(
+			workbookFromProjection({
+				kind: "sheet",
+				columns: ["A", "B"],
+				rows: [
+					["Item", "Cost"],
+					["Rent", 1200],
+					["Flour", 350.5],
+					["Total", "=SUM(B2:B3)"],
+				],
+			}),
+		);
+		const sheet = workbook.sheets[0]!;
+		const sorted = evaluateWorkbook(
+			sortRange(
+				workbook,
+				sheet.id,
+				{ rowStart: 2, rowEnd: 2, columnStart: 1, columnEnd: 1 },
+				1,
+				"ascending",
+			),
+		);
+		expect(
+			sorted.sheets[0]!.rows.map((row) => row.map((cell) => cell?.value)),
+		).toEqual([
+			["Item", "Cost"],
+			["Flour", 350.5],
+			["Rent", 1200],
+			["Total", 1550.5],
+		]);
 	});
 
 	it("sorts table rows together and sums the sorted values", () => {

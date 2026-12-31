@@ -4,9 +4,12 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	allowsSheetInput,
+	choicesAt,
 	SHEET_CHOICE_ERROR,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
+import { typedCell } from "@tedix/api-contract/utils/typed-amount";
 import { cellLabel, functionGroups } from "../lib/sheet-grid";
+import { closeFormula, totalFormat } from "../lib/workbook-table";
 import {
 	FUNCTION_HELP,
 	callAt,
@@ -21,6 +24,7 @@ import type { SheetState } from "./sheet-state";
 interface FormulaEditorContext {
 	state: Pick<
 		SheetState,
+		| "draft"
 		| "selection"
 		| "editing"
 		| "tabBounds"
@@ -56,6 +60,7 @@ interface FormulaEditorContext {
 		fill: (panel: HTMLElement, close: () => void) => void,
 	) => void;
 	external: () => void;
+	pasteTable: (text: string) => void;
 	save: (now?: boolean) => Promise<void>;
 }
 
@@ -423,6 +428,25 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 	function clearPickMarks() {
 		for (const cell of pickMarks.splice(0)) cell.classList.remove("picking");
 	}
+	/** A copied table fills cells, also where only a text field can paste, as on a phone. */
+	function bindTablePaste(input: HTMLInputElement) {
+		input.addEventListener("paste", (event) => {
+			const text = event.clipboardData?.getData("text/plain") ?? "";
+			const { row, column } = state.selection.focus;
+			const untouched =
+				input.value === (sheet().rows[row]?.[column]?.input ?? "") ||
+				input.selectionEnd! - input.selectionStart! === input.value.length;
+			if (!untouched || !/[\t\n]/.test(text.trimEnd())) return;
+			event.preventDefault();
+			if (state.editing === input) {
+				state.editing = undefined;
+				input.remove();
+			}
+			state.formulaDirty = false;
+			ctx.pasteTable(text);
+			grid.focus();
+		});
+	}
 	function startEdit(initial?: string) {
 		if (!ctx.editable()) return;
 		const point = state.selection.focus;
@@ -490,6 +514,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 				grid.focus();
 			}
 		};
+		bindTablePaste(input);
 		input.onpointerdown = () => {
 			typedOver = false;
 		};
@@ -512,7 +537,17 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			ctx.note(SHEET_CHOICE_ERROR, true);
 			return;
 		}
-		ctx.edit(() => put(row, column, value));
+		if (choicesAt(current, row, column)) {
+			ctx.edit(() => put(row, column, value));
+			return;
+		}
+		const format = current.rows[row]?.[column]?.format;
+		const formula =
+			format?.numberFormat === "text" ? value : closeFormula(value);
+		const typed = formula.startsWith("=")
+			? { input: formula, format: totalFormat(current, formula, format) }
+			: typedCell(value, format, state.draft!.workbook);
+		ctx.edit(() => put(row, column, typed.input, typed.format));
 	}
 	function commitCell() {
 		if (!state.editing) return;
@@ -574,6 +609,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 	function bindFormulaBar() {
 		formula.maxLength = 8192;
 		assist(formula);
+		bindTablePaste(formula);
 		const fx = root.querySelector<HTMLElement>("#fx")!;
 		const lock = root.querySelector<HTMLElement>("#lock-ref")!;
 		fx.addEventListener("mousedown", (event) => event.preventDefault());

@@ -13,6 +13,7 @@ import type {
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
 import { OS_SHEET_CELL_MAX_LENGTH } from "./os-output-limits";
 import { offsetFormula, parseWorkbookRange } from "./os-workbook-pivot";
+import { CURRENCY_SYMBOLS } from "./typed-amount";
 import { validWorkbookLink } from "./workbook-links";
 import { filterToken, hiddenFilterRows } from "./workbook-filter";
 import {
@@ -65,15 +66,6 @@ function dateNumberFormat(id: number, code: string | undefined) {
 	if (/[dmy]/i.test(tokens)) return "date";
 	return undefined;
 }
-
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = {
-	$: "USD",
-	"€": "EUR",
-	"£": "GBP",
-	"¥": "JPY",
-	"₹": "INR",
-	"₩": "KRW",
-};
 
 function currencyFormat(
 	id: number,

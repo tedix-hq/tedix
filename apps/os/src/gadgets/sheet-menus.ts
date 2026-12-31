@@ -118,5 +118,13 @@ export function createSheetMenus(ctx: MenusContext) {
 		if ((event.target as Element).closest("button")) event.preventDefault();
 	});
 
-	return { command, structure, popover, openMenu, act: items.act, gridMenu };
+	return {
+		command,
+		structure,
+		popover,
+		openMenu,
+		act: items.act,
+		gridMenu,
+		pasteTable: clipboard.paste,
+	};
 }

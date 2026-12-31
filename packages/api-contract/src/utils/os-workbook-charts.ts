@@ -77,6 +77,32 @@ export function chartData(
 	return series.length ? { categories, series } : null;
 }
 
+/** Round amounts from zero to the largest value, at most six of them. */
+function axisTicks(low: number, high: number): number[] {
+	const rough = (high - low) / 5;
+	const magnitude = 10 ** Math.floor(Math.log10(rough));
+	const step =
+		[1, 2, 2.5, 5, 10].find((nice) => nice * magnitude >= rough * 0.999)! *
+		magnitude;
+	if (!(step > 0 && Number.isFinite(step))) return [low, high];
+	const ticks: number[] = [];
+	for (
+		let index = Math.floor(low / step + 1e-9);
+		index <= Math.ceil(high / step - 1e-9);
+		index++
+	)
+		ticks.push(Number((index * step).toPrecision(12)));
+	return ticks;
+}
+
+const pieTotal = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + Math.max(0, value), 0);
+
+const tickLabel = (value: number) =>
+	Math.abs(value) >= 1e6
+		? `${Number((value / 1e6).toPrecision(6))}M`
+		: String(value);
+
 export function chartSvg(
 	chart: OsChartOptions & Partial<Pick<OsWorkbookChart, "width" | "height">>,
 	data: WorkbookChartData | null,
@@ -107,13 +133,21 @@ export function chartSvg(
 				maxValue = Math.max(maxValue, value);
 			}
 	}
-	const max = maxValue === min ? min + 1 : maxValue;
+	const ticks = axisTicks(min, maxValue === min ? min + 1 : maxValue);
+	min = ticks[0]!;
+	const max = ticks.at(-1)!;
 	const pie = chart.type === "pie";
 	const bar = chart.type === "stackedBar";
 	const column = chart.type === "column";
-	const left = presentation ? (bar ? 250 : 92) : bar ? 72 : 36;
+	const left = presentation ? (bar ? 250 : 92) : bar ? 72 : pie ? 8 : 48;
 	const top = presentation ? 85 : 14;
-	const right = presentation ? (pie && chart.legend ? 525 : 860) : width - 8;
+	const right = presentation
+		? pie && chart.legend
+			? 525
+			: 860
+		: pie && chart.legend
+			? width * 0.55
+			: width - 8;
 	const bottom = height - (presentation ? 75 : 30);
 	const plotWidth = Math.max(1, right - left);
 	const plotHeight = Math.max(1, bottom - top);
@@ -134,8 +168,8 @@ export function chartSvg(
 	let marks = "";
 	if (pie) {
 		const slices = data.series[0]?.values ?? [];
-		const sliceColors = presentation ? CHART_COLORS : colors;
-		const total = slices.reduce((sum, value) => sum + Math.max(0, value), 0);
+		const sliceColors = CHART_COLORS;
+		const total = pieTotal(slices);
 		const radius = Math.min(plotWidth, plotHeight) * 0.42;
 		const cx = left + plotWidth / 2;
 		const cy = top + plotHeight / 2;
@@ -261,18 +295,39 @@ export function chartSvg(
 					return `<rect x="${legendX}" y="${legendY - 12}" width="14" height="14" fill="${color}"/><text x="${legendX + 21}" y="${legendY}" fill="currentColor" font-size="16">${escapeXml(trim(name, pie ? 40 : 21))}</text>`;
 				})
 				.join("")
-		: legendEntries
-				.map(
-					(series, index) =>
-						`<text x="${left + index * 110}" y="12" fill="${series.color}" font-size="11">${escapeXml(series.name)}</text>`,
-				)
-				.join("");
+		: pie
+			? legendEntries
+					.slice(0, 12)
+					.map(({ name, color }, index) => {
+						const values = data.series[0]?.values ?? [];
+						const share =
+							(Math.max(0, values[index] ?? 0) / (pieTotal(values) || 1)) * 100;
+						const legendY = top + 14 + index * 18;
+						return `<rect x="${right + 8}" y="${legendY - 9}" width="10" height="10" fill="${color}"/><text x="${right + 24}" y="${legendY}" fill="currentColor" font-size="11">${escapeXml(trim(name, 18))} · ${Math.round(share)}%</text>`;
+					})
+					.join("")
+			: legendEntries
+					.map(
+						(series, index) =>
+							`<text x="${left + index * 110}" y="12" fill="${series.color}" font-size="11">${escapeXml(series.name)}</text>`,
+					)
+					.join("");
 	const axes =
 		chart.type === "pie"
 			? ""
 			: chart.type === "stackedBar"
 				? `<line x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}" stroke="currentColor" opacity=".28"/><line x1="${x(0)}" y1="${top}" x2="${x(0)}" y2="${bottom}" stroke="currentColor" opacity=".28"/>`
 				: `<line x1="${left}" y1="${y(0)}" x2="${right}" y2="${y(0)}" stroke="currentColor" opacity=".28"/><line x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" stroke="currentColor" opacity=".28"/>`;
+	const size = presentation ? 16 : 10;
+	const grid = pie
+		? ""
+		: ticks
+				.map((tick) =>
+					bar
+						? `<line x1="${x(tick)}" y1="${top}" x2="${x(tick)}" y2="${bottom}" stroke="currentColor" opacity=".1"/><text x="${x(tick)}" y="${bottom + size + 6}" text-anchor="middle" fill="currentColor" font-size="${size}">${tickLabel(tick)}</text>`
+						: `<line x1="${left}" y1="${y(tick)}" x2="${right}" y2="${y(tick)}" stroke="currentColor" opacity=".1"/><text x="${left - 6}" y="${y(tick) + size / 3}" text-anchor="end" fill="currentColor" font-size="${size}">${tickLabel(tick)}</text>`,
+				)
+				.join("");
 	const title = escapeXml(chart.title || "Spreadsheet chart");
 	const backdrop = presentation
 		? `<rect width="${width}" height="${height}" fill="white"/><text x="36" y="37" fill="currentColor" font-size="24" font-weight="bold">${escapeXml(trim(chart.title || "Spreadsheet chart", 64))}</text>`
@@ -284,7 +339,7 @@ export function chartSvg(
 		presentation && !pie
 			? `<text x="${(left + right) / 2}" y="${height - 8}" text-anchor="middle" fill="currentColor" font-size="16">${escapeXml(chart.xAxisTitle)}</text><text x="24" y="${(top + bottom) / 2}" transform="rotate(-90 24 ${(top + bottom) / 2})" text-anchor="middle" fill="currentColor" font-size="16">${escapeXml(chart.yAxisTitle)}</text>`
 			: "";
-	return `<svg${attributes} viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">${backdrop}${axes}${marks}<g>${presentation && pie && chart.legend ? "" : categoryLabels}</g><g>${legend}</g>${axisTitles}</svg>`;
+	return `<svg${attributes} viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">${backdrop}<g>${grid}</g>${axes}${marks}<g>${pie && chart.legend ? "" : categoryLabels}</g><g>${legend}</g>${axisTitles}</svg>`;
 }
 
 export function slideChartMarkup(chart: OsChartOptions & WorkbookChartData) {

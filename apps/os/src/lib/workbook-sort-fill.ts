@@ -9,6 +9,12 @@ import type {
 import { compareSortValues } from "./sheet-grid";
 import { changeSheet, columnLabel, emptyCell } from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
+import {
+	hasHeaderRow,
+	tableRange,
+	totalFormat,
+	withoutTotalRow,
+} from "./workbook-table";
 
 export { dragFill, fillRange, fillSeries } from "./workbook-fill";
 
@@ -61,77 +67,16 @@ function sortedChoiceLists(
 	});
 }
 
-/** Expand a one-column sort to the table bounded by empty rows and columns. */
-function tableSortRange(
-	sheet: OsWorkbookSheet,
-	range: WorkbookRange,
-): WorkbookRange {
-	if (range.columnStart !== range.columnEnd) return range;
-	const result = { ...range };
-	const occupied = (row: number, column: number) =>
-		!!sheet.rows[row]?.[column]?.input.trim();
-	while (
-		result.rowStart < result.rowEnd &&
-		!occupied(result.rowStart, result.columnStart)
-	)
-		result.rowStart++;
-	while (
-		result.rowEnd > result.rowStart &&
-		!occupied(result.rowEnd, result.columnStart)
-	)
-		result.rowEnd--;
-	if (
-		result.rowStart === result.rowEnd &&
-		!occupied(result.rowStart, result.columnStart)
-	)
-		return range;
-	const rowHasData = (row: number) => {
-		for (let col = result.columnStart; col <= result.columnEnd; col++)
-			if (occupied(row, col)) return true;
-		return false;
-	};
-	const columnHasData = (column: number) => {
-		for (let row = result.rowStart; row <= result.rowEnd; row++)
-			if (occupied(row, column)) return true;
-		return false;
-	};
-	let changed = true;
-	while (changed) {
-		const previous = { ...result };
-		while (result.rowStart > 0 && rowHasData(result.rowStart - 1))
-			result.rowStart--;
-		while (
-			result.rowEnd + 1 < sheet.rows.length &&
-			rowHasData(result.rowEnd + 1)
-		)
-			result.rowEnd++;
-		while (result.columnStart > 0 && columnHasData(result.columnStart - 1))
-			result.columnStart--;
-		while (
-			result.columnEnd + 1 < sheet.columns.length &&
-			columnHasData(result.columnEnd + 1)
-		)
-			result.columnEnd++;
-		changed =
-			result.rowStart !== previous.rowStart ||
-			result.rowEnd !== previous.rowEnd ||
-			result.columnStart !== previous.columnStart ||
-			result.columnEnd !== previous.columnEnd;
-	}
-	return result;
-}
-
 export function sortRange(
 	workbook: OsWorkbook,
 	sheetId: string,
 	range: WorkbookRange,
 	column: number,
 	direction: "ascending" | "descending",
-	hasHeader = false,
 ): OsWorkbook {
 	return changeSheet(workbook, sheetId, (sheet) => {
-		range = tableSortRange(sheet, range);
-		const start = range.rowStart + (hasHeader ? 1 : 0);
+		range = withoutTotalRow(sheet, tableRange(sheet, range));
+		const start = range.rowStart + (hasHeaderRow(sheet, range) ? 1 : 0);
 		const entries = sheet.rows
 			.slice(start, range.rowEnd + 1)
 			.map((row, index) => ({
@@ -204,10 +149,10 @@ export function autoSum(
 		) => {
 			if (r >= OS_SHEET_MAX_ROWS) return;
 			while (rows.length <= r) rows.push(sheet.columns.map(emptyCell));
-			rows[r]![c] = {
-				...(rows[r]?.[c] ?? emptyCell()),
-				input: `=SUM(${columnLabel(fromC)}${fromR + 1}:${columnLabel(toC)}${toR + 1})`,
-			};
+			const input = `=SUM(${columnLabel(fromC)}${fromR + 1}:${columnLabel(toC)}${toR + 1})`;
+			const cell = rows[r]?.[c] ?? emptyCell();
+			const format = totalFormat(sheet, input, cell.format);
+			rows[r]![c] = { ...cell, input, ...(format ? { format } : {}) };
 		};
 		if (
 			range.rowStart === range.rowEnd &&

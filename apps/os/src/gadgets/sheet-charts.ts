@@ -14,12 +14,18 @@ import {
 	chartData,
 	chartSvg,
 } from "@tedix/api-contract/utils/os-workbook-charts";
-import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
+import {
+	hasHeaderRow,
+	tableRange,
+	withoutTotalRow,
+} from "../lib/workbook-table";
+import { columnLeft, HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
 interface ChartsContext {
 	state: Pick<SheetState, "draft" | "loaded">;
 	chartLayer: HTMLElement;
+	grid: HTMLElement;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
@@ -30,22 +36,50 @@ interface ChartsContext {
 	workbook: (change: (workbook: OsWorkbook) => OsWorkbook) => void;
 }
 
-/** Text above numbers in the selection reads as headings, not as a first value. */
-function hasHeaderRow(sheet: OsWorkbookSheet, range: Bounds): boolean {
-	const first = sheet.rows[range.rowStart] ?? [];
-	const below = sheet.rows.slice(range.rowStart + 1, range.rowEnd + 1);
-	let headings = false;
-	for (let column = range.columnStart; column <= range.columnEnd; column++) {
-		if (!below.some((row) => typeof row[column]?.value === "number")) continue;
-		const value = first[column]?.value;
-		if (typeof value === "number") return false;
-		headings ||= typeof value === "string" && value !== "";
-	}
-	return headings;
+const GAP = 16;
+
+/** Beside the data where that is free and in view, otherwise under everything. */
+function placeChart(
+	sheet: OsWorkbookSheet,
+	range: Bounds,
+	grid: HTMLElement,
+	rowOffsets: number[],
+) {
+	const top = (row: number) => HEAD + (rowOffsets[row] ?? row * ROW);
+	const view = grid.clientWidth || Infinity;
+	const width = Math.round(
+		Math.max(240, Math.min(520, view - INDEX - GAP * 2)),
+	);
+	const height = 320;
+	const x = columnLeft(sheet, range.columnEnd + 1) + GAP;
+	const y = top(range.rowStart);
+	const covers = sheet.rows.some(
+		(row, index) =>
+			top(index + 1) > y &&
+			top(index) < y + height &&
+			row.some(
+				(cell, column) => column > range.columnEnd && !!cell?.input.trim(),
+			),
+	);
+	if (!covers && x + width <= grid.scrollLeft + view)
+		return { x, y, width, height };
+	const last = sheet.rows.findLastIndex((row) =>
+		row.some((cell) => cell?.input.trim()),
+	);
+	const under = (sheet.charts ?? []).reduce(
+		(end, chart) => Math.max(end, chart.y + chart.height),
+		top(last + 1),
+	);
+	return {
+		x: columnLeft(sheet, range.columnStart) + GAP,
+		y: under + GAP,
+		width,
+		height,
+	};
 }
 
 export function createSheetCharts(ctx: ChartsContext) {
-	const { state, chartLayer, q, sheet, bounds } = ctx;
+	const { state, chartLayer, grid, q, sheet, bounds } = ctx;
 	// Read sync callbacks when invoked; they are created after this module.
 	const workbook: ChartsContext["workbook"] = (change) => ctx.workbook(change);
 	function renderCharts() {
@@ -188,30 +222,52 @@ export function createSheetCharts(ctx: ChartsContext) {
 			ctx.note("A sheet can hold up to 100 charts.", true);
 			return;
 		}
-		const selected = bounds();
+		let selected = bounds();
+		// From one cell, chart the table around it without its total.
+		if (
+			selected.rowStart === selected.rowEnd &&
+			selected.columnStart === selected.columnEnd
+		)
+			selected = withoutTotalRow(current, tableRange(current, selected));
+		const cells = current.rows
+			.slice(selected.rowStart, selected.rowEnd + 1)
+			.map((row) => row.slice(selected.columnStart, selected.columnEnd + 1));
+		if (!cells.some((row) => row.some((c) => typeof c?.value === "number"))) {
+			ctx.note("Select the cells with the numbers to chart first.", true);
+			return;
+		}
 		ctx.ensure(selected.rowEnd, selected.columnEnd);
+		const firstRowHeaders = hasHeaderRow(sheet(), selected);
+		const firstColLabels = selected.columnStart < selected.columnEnd;
+		const names = cells.slice(firstRowHeaders ? 1 : 0).map((row) => row[0]);
+		const heading = (column: number) =>
+			firstRowHeaders ? String(cells[0]?.[column]?.value ?? "").trim() : "";
+		const series = heading(firstColLabels ? 1 : 0);
+		const labels = firstColLabels ? heading(0) : "";
+		const title =
+			series && selected.columnEnd - selected.columnStart <= 1
+				? labels
+					? `${series} by ${labels}`
+					: series
+				: `Chart ${(current.charts?.length ?? 0) + 1}`;
+		const place = placeChart(current, selected, grid, ctx.rowOffsets());
 		const id = `chart-${crypto.randomUUID()}`;
 		const chart: OsWorkbookChart = {
 			id,
-			type: "line",
+			// Named items compare best as columns; a line suggests a course.
+			type:
+				firstColLabels && names.some((cell) => typeof cell?.value === "string")
+					? "column"
+					: "line",
 			range: workbookRangeText(selected),
-			title: `Chart ${current.charts?.length ? current.charts.length + 1 : 1}`,
+			title: title.slice(0, 200),
 			xAxisTitle: "",
 			yAxisTitle: "",
 			legend: true,
-			firstRowHeaders: hasHeaderRow(sheet(), selected),
-			firstColLabels: selected.columnStart < selected.columnEnd,
+			firstRowHeaders,
+			firstColLabels,
 			smooth: false,
-			x:
-				INDEX +
-				current.columns
-					.slice(0, selected.columnEnd + 1)
-					.reduce((sum, column) => sum + column.width, 0) +
-				16,
-			y:
-				HEAD + (ctx.rowOffsets()[selected.rowStart] ?? selected.rowStart * ROW),
-			width: 520,
-			height: 320,
+			...place,
 		};
 		workbook((value) => ({
 			...value,
@@ -221,6 +277,10 @@ export function createSheetCharts(ctx: ChartsContext) {
 					: item,
 			),
 		}));
+		// A chart that opens out of view looks like nothing happened.
+		if (place.y + place.height > grid.scrollTop + grid.clientHeight)
+			grid.scrollTop = place.y - HEAD - GAP;
+		if (place.x < grid.scrollLeft + INDEX) grid.scrollLeft = 0;
 	};
 	return { renderCharts };
 }

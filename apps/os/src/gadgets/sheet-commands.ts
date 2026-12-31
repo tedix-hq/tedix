@@ -141,12 +141,10 @@ export function createSheetCommands(ctx: CommandsContext) {
 			for (let row = b.rowStart; row <= b.rowEnd; row++)
 				for (let col = b.columnStart; col <= b.columnEnd; col++) {
 					const cell = sheet().rows[row]![col] ?? { input: "", value: null };
-					sheet().rows[row]![col] = {
-						...cell,
-						...(patch
-							? { format: { ...cell.format, ...patch } }
-							: { format: undefined }),
-					};
+					const next = patch ? { ...cell.format, ...patch } : undefined;
+					if (next && next.currency === undefined) delete next.currency;
+					if (next && next.decimals === undefined) delete next.decimals;
+					sheet().rows[row]![col] = { ...cell, format: next };
 				}
 		});
 	}
@@ -325,7 +323,11 @@ export function createSheetCommands(ctx: CommandsContext) {
 		} else if (event.key === "Delete" || event.key === "Backspace") {
 			event.preventDefault();
 			clear();
-		} else if (event.key.length === 1 && !mod && !event.altKey) {
+		} else if (
+			event.key.length === 1 &&
+			// Many keyboards type €, @ and similar with Option or AltGr.
+			(event.altKey ? !event.metaKey && !/^[a-z0-9 ]$/i.test(event.key) : !mod)
+		) {
 			event.preventDefault();
 			startEdit(event.key);
 		}
@@ -398,11 +400,17 @@ export function createSheetCommands(ctx: CommandsContext) {
 				| "right"
 				| "center",
 		});
-	q<HTMLSelectElement>("#number-format").onchange = (event) =>
+	q<HTMLSelectElement>("#number-format").onchange = (event) => {
+		const [numberFormat, currency] = (
+			event.target as HTMLSelectElement
+		).value.split(":");
 		format({
-			numberFormat: (event.target as HTMLSelectElement)
-				.value as OsWorkbookCellFormat["numberFormat"],
+			numberFormat: numberFormat as OsWorkbookCellFormat["numberFormat"],
+			currency,
+			// 350,5 is 350,50 € once it is an amount of money.
+			...(numberFormat === "currency" ? { decimals: undefined } : {}),
 		});
+	};
 	q<HTMLInputElement>("#decimals").onchange = (event) =>
 		format({
 			decimals: Math.max(
@@ -580,13 +588,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 	] as const)
 		q(id).onclick = () =>
 			workbook((w) =>
-				sortRange(
-					w,
-					sheet().id,
-					bounds(),
-					state.selection.focus.column,
-					direction,
-				),
+				sortRange(w, sheet().id, bounds(), bounds().columnStart, direction),
 			);
 	return { format, clear, switchTab };
 }

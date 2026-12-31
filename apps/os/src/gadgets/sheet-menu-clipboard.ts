@@ -13,6 +13,8 @@ import {
 	setSheetClipboard,
 	writeSheetClipboard,
 } from "./office-sheet-clipboard";
+import { typedCell } from "@tedix/api-contract/utils/typed-amount";
+import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import type { MenusContext } from "./sheet-menu-context";
 
 export function bindSheetClipboard(ctx: MenusContext) {
@@ -22,7 +24,8 @@ export function bindSheetClipboard(ctx: MenusContext) {
 		if (!ctx.editable()) return;
 		ctx.commitCell();
 		const cells = parseClipboardTable(value),
-			origin = state.selection.focus,
+			{ rowStart, columnStart } = bounds(),
+			origin = { row: rowStart, column: columnStart },
 			internal = state.copied?.data.tsv === value ? state.copied : undefined;
 		const width = Math.max(...cells.map((row) => row.length));
 		if (
@@ -43,9 +46,17 @@ export function bindSheetClipboard(ctx: MenusContext) {
 			for (let row = 0; row < cells.length; row++)
 				for (let col = 0; col < cells[row]!.length; col++) {
 					const source = internal?.data.cells[row]?.[col];
+					const at = [origin.row + row, origin.column + col] as const;
+					const typed =
+						source || choicesAt(sheet(), ...at)
+							? undefined
+							: typedCell(
+									cells[row]![col]!,
+									sheet().rows[at[0]]?.[at[1]]?.format,
+									state.draft!.workbook,
+								);
 					put(
-						origin.row + row,
-						origin.column + col,
+						...at,
 						source
 							? internal?.cut
 								? source.input
@@ -54,8 +65,8 @@ export function bindSheetClipboard(ctx: MenusContext) {
 										origin.row - internal!.row,
 										origin.column - internal!.column,
 									)
-							: cells[row]![col]!,
-						source?.format,
+							: (typed?.input ?? cells[row]![col]!),
+						source ? source.format : typed?.format,
 					);
 					if (source && !source.format)
 						delete sheet().rows[origin.row + row]![origin.column + col]!.format;
@@ -121,8 +132,15 @@ export function bindSheetClipboard(ctx: MenusContext) {
 			value = state.copied?.data.tsv;
 		}
 		if (value) paste(value);
-		else ctx.note("Press Ctrl/⌘ V to paste.");
+		else
+			ctx.note(
+				matchMedia("(pointer:coarse)").matches
+					? "Tap the cell twice, then hold it and choose Paste."
+					: "Press Ctrl/⌘ V to paste.",
+				false,
+				8000,
+			);
 	}
 
-	return { menuCopy, menuPaste };
+	return { menuCopy, menuPaste, paste };
 }
