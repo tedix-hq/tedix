@@ -138,6 +138,7 @@
 		"./utils/model-guide": "./src/utils/model-guide.ts",
 		"./schemas/runner-plan-usage": "./src/schemas/runner-plan-usage.ts",
 		"./schemas/allowance-forecast": "./src/schemas/allowance-forecast.ts",
+		"./schemas/computer-limits": "./src/schemas/computer-limits.ts",
 		"./schemas/routing-mode": "./src/schemas/routing-mode.ts",
 		"./schemas/task-features": "./src/schemas/task-features.ts",
 		"./schemas/routing-profile": "./src/schemas/routing-profile.ts",

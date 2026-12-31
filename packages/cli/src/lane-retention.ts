@@ -2,15 +2,11 @@ import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import { pruneDependencyCache } from "./lane-dependency-retention";
-import {
-	readRetentionConfig,
-	RETENTION_DEFAULTS,
-	tedixConfigDir,
-} from "./lane-retention-config";
+import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
 import {
 	retentionDisk,
 	statfsFreeBytes,
-	MIN_FREE_DISK_BYTES,
+	nearlyFullBytes,
 } from "./lane-retention-disk";
 import { readRetentionLiveness } from "./lane-retention-liveness";
 import {
@@ -32,7 +28,7 @@ import { pruneRestorePoints } from "./lane-restore-retention";
 /**
  * One retention pass over `~/.tedix`: compact regenerable folders, expire
  * settled runs (oldest first under disk pressure), rotate logs, and prune
- * archives and restore points. Age and log limits live in `retention.json`.
+ * archives and restore points. Age and log limits come from the organization's runner policy.
  */
 export async function runRetention({
 	readers,
@@ -48,7 +44,7 @@ export async function runRetention({
 	progress = () => {},
 	measureHeld = () => true,
 }: RetentionOptions = {}): Promise<RetentionReport> {
-	const config = readRetentionConfig(env, configDir);
+	const config = readRetentionConfig();
 	const disk = retentionDisk(configDir, apply, freeDiskBytes, deadline);
 	const freeBefore = disk.freeNow();
 	const pressureMarker = join(configDir, "storage-pressure");
@@ -169,16 +165,14 @@ export async function runRetention({
 					phase,
 					// A higher cleanup target must not empty this cache for good:
 					// every run would then install its dependencies again. Spares
-					// go below the default watermark, where new runs are held.
+					// go only below their own limit.
 					// Seeds share their blocks, so only a nearly full disk takes them.
 					needsSpace: (seed) =>
 						!!report.pressure &&
 						pressureFree() <
 							Math.min(
 								report.pressure.target,
-								seed
-									? MIN_FREE_DISK_BYTES
-									: RETENTION_DEFAULTS.freeDiskLowBytes,
+								seed ? nearlyFullBytes() : config.dropSparesBelowBytes,
 							),
 				});
 			} catch (error) {

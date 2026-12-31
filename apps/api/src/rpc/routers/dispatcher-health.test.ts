@@ -939,6 +939,34 @@ describe("dispatcher health router", () => {
 		expect(stopped.policy.routing.temporaryPaceLead).toBeNull();
 	});
 
+	it("keeps computer limits when an older client saves, and out of older policy reads", async () => {
+		asRole("owner");
+		const owner = settingsClient(postgres);
+		const computerLimits = { minFreeDiskGB: 50 };
+		const personalUse = { maxReservePercent: 40 };
+		const saved = await owner.setRunnerPolicy({
+			expectedRevision: 0,
+			policy: {
+				...platformRunnerPolicy,
+				computerLimits,
+				routing: { ...platformRunnerPolicy.routing, personalUse },
+			},
+		});
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(saved);
+		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([saved]);
+		const older = (await owner.getRunnerPolicy()).current!.policy;
+		expect(older).not.toHaveProperty("computerLimits");
+		expect(older.routing).not.toHaveProperty("personalUse");
+		const newer = await owner.getRunnerPolicy({ includeLimits: true });
+		expect(newer.current?.policy.computerLimits).toEqual(computerLimits);
+
+		await owner.setRunnerPolicy({ expectedRevision: 1, policy: older });
+		const stored =
+			runnerPolicy.appendRunnerPolicyRevision.mock.lastCall?.[1].policy;
+		expect(stored.computerLimits).toEqual(computerLimits);
+		expect(stored.routing.personalUse).toEqual(personalUse);
+	});
+
 	it("lets an owner restore provider settings and refuses an administrator any change setRunnerPolicy would refuse", async () => {
 		const owner = settingsClient(postgres);
 		const restore = () =>

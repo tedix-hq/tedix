@@ -332,6 +332,13 @@ export function RunnerPolicyPanel({
 									machineWriteMode: allow ? "allow" : "off",
 								})
 							}
+							onLimitsChange={(computerLimits, onSaved) =>
+								commitPolicy(
+									{ ...activePolicy, computerLimits },
+									undefined,
+									onSaved,
+								)
+							}
 							onUpdate={(next, onSaved) =>
 								commitPolicy(
 									updateOrganizationSupervisionSettings(activePolicy, next),
@@ -389,8 +396,10 @@ export function RunnerPolicyPanel({
 						commitPolicy(
 							{
 								...target.policy,
+								computerLimits: target.policy.computerLimits ?? null,
 								routing: {
 									...target.policy.routing,
+									personalUse: target.policy.routing.personalUse ?? null,
 									temporaryPaceLead:
 										target.policy.routing.temporaryPaceLead ?? null,
 								},

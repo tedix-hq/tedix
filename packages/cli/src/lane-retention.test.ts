@@ -1,3 +1,4 @@
+import { saveComputerLimits } from "./computer-limits";
 import { execFileSync, spawn } from "node:child_process";
 import {
 	cpSync,
@@ -40,6 +41,10 @@ import {
 } from "./lane-dependency-retention";
 import { preflightRunnerStorage } from "./runner-storage-preflight";
 import { dependencySeedKey } from "./lane-dependency-seed";
+
+afterEach(() =>
+	saveComputerLimits({ workspace: "test", organization: "org_test" }, null),
+);
 
 /**
  * MUST spawn git with {@link detachedGitEnv}: the pre-push hook runs suites
@@ -134,9 +139,9 @@ function spare(configDir: string, key: string, id: number, age: number) {
 
 test("previews and enforces the spare limits globally without touching claimed jobs", async () => {
 	const configDir = configFixture();
-	writeFileSync(
-		join(configDir, "retention.json"),
-		JSON.stringify({ dependencySpareBudgetGiB: 2 }),
+	saveComputerLimits(
+		{ workspace: "test", organization: "org_test" },
+		{ cleanup: { spareDependenciesGB: 2 * 1.073741824 } },
 	);
 	const oldest = spare(configDir, "a", 1, 5 * HOUR);
 	const excess = spare(configDir, "a", 2, 4 * HOUR);
@@ -176,9 +181,12 @@ test("previews and enforces the spare limits globally without touching claimed j
 
 test("preflight is bounded and hourly cleanup follows observed free space to the high watermark", async () => {
 	const f = fixture({ worktree: false });
-	writeFileSync(
-		join(f.configDir, "retention.json"),
-		JSON.stringify({ freeDiskLowGiB: 60, freeDiskHighGiB: 80 }),
+	saveComputerLimits(
+		{ workspace: "test", organization: "org_test" },
+		{
+			minFreeDiskGB: 50,
+			cleanup: { startBelowGB: 64.42450944, stopAboveGB: 85.89934592 },
+		},
 	);
 	const oldest = spare(f.configDir, "a", 1, 4 * HOUR);
 	const second = spare(f.configDir, "b", 2, 3 * HOUR);
@@ -240,9 +248,9 @@ test("a time-limited cache preview reports that its estimate is partial", async 
 test("capServiceLogs rotates an oversized desktop supervisor log", () => {
 	const configDir = configFixture();
 	const cap = 1024;
-	writeFileSync(
-		join(configDir, "retention.json"),
-		JSON.stringify({ logMaxMB: cap / (1024 * 1024) }),
+	saveComputerLimits(
+		{ workspace: "test", organization: "org_test" },
+		{ cleanup: { logMaxMB: cap / (1024 * 1024) } },
 	);
 	const log = join(configDir, "supervisor.app.log");
 	const tail = "x".repeat(cap);
@@ -499,9 +507,9 @@ describe("runRetention expiry", () => {
 	test("charges the compaction budget once per deferred checkout", async () => {
 		const f = fixture();
 		f.writeReceipt({ phase: "deferred" });
-		writeFileSync(
-			join(f.configDir, "retention.json"),
-			JSON.stringify({ maxItemsPerPass: 3 }),
+		saveComputerLimits(
+			{ workspace: "test", organization: "org_test" },
+			{ cleanup: { maxItemsPerPass: 3 } },
 		);
 		const checkouts = [
 			f.repo,
@@ -731,9 +739,9 @@ describe("runRetention expiry", () => {
 		}
 		const log = join(f.configDir, "supervisor.app.log");
 		writeFileSync(log, "x".repeat(2048));
-		writeFileSync(
-			join(f.configDir, "retention.json"),
-			JSON.stringify({ logMaxMB: 1 / 1024 }),
+		saveComputerLimits(
+			{ workspace: "test", organization: "org_test" },
+			{ cleanup: { logMaxMB: 1 / 1024 } },
 		);
 
 		const rm = fsPromises.rm;

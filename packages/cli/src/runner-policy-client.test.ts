@@ -45,7 +45,7 @@ it("scopes runner policy reads for Connect, direct profiles, and external agents
 		"work",
 		"runner-policy-get",
 		"--input",
-		'{"includeTemporaryPaceLead":true}',
+		'{"includeTemporaryPaceLead":true,"includeLimits":true}',
 		"--json",
 	]);
 

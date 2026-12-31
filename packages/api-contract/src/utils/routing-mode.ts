@@ -20,7 +20,7 @@ export const ROUTING_MODE_DESCRIPTIONS: Record<RoutingMode, string> = {
 		"The nightly retune puts first, in your routing rules, the cheapest agent whose success rate stays above the floor.",
 };
 
-/** Agents within this many points of the best success rate count as equally good in Adaptive. */
+/** Agents within this share of the best success rate count as equally good in Adaptive, unless the profile sets its own margin. */
 export const ADAPTIVE_SUCCESS_MARGIN = 0.05;
 /** Fewer settled Attempts than this is not a measurement. */
 export const ROUTING_MIN_ATTEMPTS = 5;
@@ -78,6 +78,7 @@ const cheapest = (candidates: RoutingCandidate[]) =>
 export function pickByRoutingMode(
 	candidates: readonly RoutingCandidate[],
 	resolved: Pick<ResolvedRoutingMode, "mode" | "economySuccessFloor">,
+	successMargin = ADAPTIVE_SUCCESS_MARGIN,
 ): RoutingModePick | null {
 	const measured = candidates.filter(
 		(candidate) =>
@@ -113,11 +114,11 @@ export function pickByRoutingMode(
 	}
 	const pick = cheapest(
 		measured.filter(
-			(candidate) => candidate.successRate! >= best - ADAPTIVE_SUCCESS_MARGIN,
+			(candidate) => candidate.successRate! >= best - successMargin,
 		),
 	)!;
 	return {
 		key: pick.key,
-		reason: `Adaptive: cheapest within ${percent(ADAPTIVE_SUCCESS_MARGIN)} of the best success rate (${percent(pick.successRate!)} vs ${percent(best)}, ${usd(pick.costPerSuccessUsd)}).`,
+		reason: `Adaptive: cheapest within ${percent(successMargin)} of the best success rate (${percent(pick.successRate!)} vs ${percent(best)}, ${usd(pick.costPerSuccessUsd)}).`,
 	};
 }

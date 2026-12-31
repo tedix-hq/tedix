@@ -1,3 +1,4 @@
+import { diffComputerLimits } from "@/lib/computer-limits";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
@@ -114,6 +115,9 @@ export function diffRunnerPolicies(
 				: "Allowed changes and commands where each computer permits them",
 		);
 	}
+	lines.push(
+		...diffComputerLimits(previous.computerLimits, next.computerLimits),
+	);
 	if ((previous.rules ?? "") !== (next.rules ?? "")) {
 		lines.push(
 			next.rules

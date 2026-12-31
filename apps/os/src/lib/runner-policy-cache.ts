@@ -2,7 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
 import { osQuery } from "@/lib/os-query-options";
 
-export const pacingPolicyInput = { includeTemporaryPaceLead: true };
+export const pacingPolicyInput = {
+	includeTemporaryPaceLead: true,
+	includeLimits: true,
+};
 
 export function runnerPolicyQueryOptions(includeTemporaryPaceLead = false) {
 	const endpoint = osQuery.dispatcherHealth.getRunnerPolicy;

@@ -272,6 +272,7 @@ export function SubscriptionPacing({
 							id,
 							expanded ? (draft?.value ?? configured) : configured,
 							interactivePercent,
+							routing.personalUse,
 						);
 						const hoursLeft =
 							usage?.reset != null ? (usage.reset - now) / HOUR_MS : null;
@@ -290,7 +291,12 @@ export function SubscriptionPacing({
 										routing,
 										reserveNow(
 											routing,
-											startingPaceReserve(id, configured, interactivePercent),
+											startingPaceReserve(
+												id,
+												configured,
+												interactivePercent,
+												routing.personalUse,
+											),
 											floor,
 											hoursLeft,
 										),

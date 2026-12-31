@@ -26,6 +26,7 @@ it.each([
 				busy={false}
 				onUpdate={onUpdate}
 				onMachineWritesChange={vi.fn()}
+				onLimitsChange={vi.fn()}
 			/>,
 		);
 	const policy: OrganizationRunnerPolicy = {
@@ -44,7 +45,7 @@ it.each([
 		const input = host.querySelector<HTMLInputElement>(
 			'input[aria-label="Default instructions for agents"]',
 		)!;
-		const save = host.querySelector<HTMLButtonElement>(
+		const save = input.form!.querySelector<HTMLButtonElement>(
 			'button[type="submit"]',
 		)!;
 		await act(async () => {

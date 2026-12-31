@@ -1,3 +1,4 @@
+import { saveComputerLimits } from "./computer-limits";
 import {
 	existsSync,
 	mkdirSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, expect, test } from "bun:test";
+import { afterEach, afterAll, expect, test } from "bun:test";
 import {
 	dependencySeedsDir,
 	dependencyCacheEntries,
@@ -27,6 +28,10 @@ import {
 } from "./lane-dependency-seed";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { beginFileLock } from "./local-file-lock";
+
+afterEach(() =>
+	saveComputerLimits({ workspace: "test", organization: "org_test" }, null),
+);
 
 const root = mkdtempSync(join(tmpdir(), "tedix-seed-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -95,9 +100,9 @@ test.skipIf(process.platform !== "darwin")(
 		);
 		mkdirSync(outdated);
 		recordSpareSize(outdated, 1024 ** 3);
-		writeFileSync(
-			join(config, "retention.json"),
-			JSON.stringify({ dependencySpareBudgetGiB: 1 }),
+		saveComputerLimits(
+			{ workspace: "test", organization: "org_test" },
+			{ cleanup: { spareDependenciesGB: 1.073741824 } },
 		);
 
 		const lock = tryDependencyCacheLock(config)!;

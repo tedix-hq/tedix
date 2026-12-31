@@ -367,7 +367,11 @@ export class WorkRunner {
 					"work",
 					"runner-policy-get",
 					"--input",
-					JSON.stringify({ availableModels, includeTemporaryPaceLead: true }),
+					JSON.stringify({
+						availableModels,
+						includeTemporaryPaceLead: true,
+						includeLimits: true,
+					}),
 				]),
 			this.deps,
 			this.availability,

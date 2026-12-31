@@ -271,7 +271,7 @@ export function nextRetentionDeadline(
 	before: number,
 ): number {
 	const configDir = tedixConfigDir(env);
-	const config = readRetentionConfig(env, configDir);
+	const config = readRetentionConfig();
 	const dispatchers = join(configDir, "dispatchers");
 	let next = before;
 	for (const name of runDirectories(dispatchers)) {

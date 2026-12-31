@@ -18,8 +18,6 @@ import {
 
 const HOUR_MS = 3_600_000;
 const WEEK_HOURS = 168;
-/** Spare allowance this close to reset counts as expiring when at least this many points would be left. */
-const EXPIRING_SPARE_POINTS = 5;
 
 /**
  * A window named "Weekly · Fable" limits only models named in its suffix;
@@ -136,7 +134,8 @@ export function forecastWindows(
 						? "ahead_of_pace"
 						: hoursLeft <= taperHours &&
 							  projectedLeft !== null &&
-							  projectedLeft - floor >= EXPIRING_SPARE_POINTS
+							  projectedLeft - floor >=
+									(policy.personalUse?.expiringSparePercent ?? 5)
 							? "expiring"
 							: "within_pace";
 			return {

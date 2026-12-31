@@ -1,3 +1,4 @@
+import { saveComputerLimits } from "./computer-limits";
 import { afterEach, expect, it, setSystemTime } from "bun:test";
 import {
 	mkdirSync,
@@ -21,11 +22,12 @@ afterEach(() => {
 it("brings 20 interrupted runs back one at a time as memory allows", () => {
 	const directory = realpathSync(mkdtempSync(join(tmpdir(), "resume-step-")));
 	directories.push(directory);
-	writeFileSync(
-		join(directory, "settings.json"),
-		JSON.stringify({ maxRuns: 30 }),
-	);
 	const configRoot = join(directory, "config");
+	saveComputerLimits(
+		{ workspace: "test", organization: "org_test" },
+		{ maxRuns: 30 },
+		directory,
+	);
 	const lane = join(configRoot, "dispatchers", "lane");
 	mkdirSync(lane, { recursive: true });
 	let availableBytes = 2 * GiB;

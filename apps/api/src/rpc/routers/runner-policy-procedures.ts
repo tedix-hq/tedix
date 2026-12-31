@@ -32,6 +32,12 @@ const runnerPolicies = new Map<
 	NonNullable<Awaited<ReturnType<typeof readCurrentRunnerPolicy>>>
 >();
 
+/** Fields a reader must ask for, because older readers refuse them. */
+type NewerPolicyFields = {
+	includeTemporaryPaceLead?: boolean;
+	includeLimits?: boolean;
+};
+
 /**
  * A provider's prepaid balance is a billing figure. The API weighs it when it
  * scores routes, so only a person with billing access gets it here. A runner
@@ -42,11 +48,20 @@ function readablePolicy(
 	context: BaseContext,
 	policy: OrganizationRunnerPolicy,
 	forRunner = false,
-	includeTemporaryPaceLead = false,
+	include: NewerPolicyFields = {},
 ): OrganizationRunnerPolicy {
-	// Released dispatchers validate the routing object strictly.
+	// Released dispatchers validate the policy strictly, so they get only the
+	// fields they ask for.
+	if (!include.includeLimits) {
+		const { computerLimits: _computerLimits, ...rest } = policy;
+		policy = rest;
+		if (policy.routing?.personalUse !== undefined) {
+			const { personalUse: _personalUse, ...routing } = policy.routing;
+			policy = { ...policy, routing };
+		}
+	}
 	if (
-		!includeTemporaryPaceLead &&
+		!include.includeTemporaryPaceLead &&
 		policy.routing?.temporaryPaceLead !== undefined
 	) {
 		const { temporaryPaceLead: _temporaryPaceLead, ...routing } =
@@ -82,16 +97,11 @@ function readableRevision<
 	context: BaseContext,
 	revision: T,
 	forRunner = false,
-	includeTemporaryPaceLead = false,
+	include: NewerPolicyFields = {},
 ): T {
 	return {
 		...revision,
-		policy: readablePolicy(
-			context,
-			revision.policy,
-			forRunner,
-			includeTemporaryPaceLead,
-		),
+		policy: readablePolicy(context, revision.policy, forRunner, include),
 		...(revision.reason &&
 			!callerReceivesBillingFigures(context) && {
 				reason: publicWorkText(revision.reason),
@@ -153,12 +163,7 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		if (!current)
 			return {
 				current: null,
-				inherited: readablePolicy(
-					context,
-					platformRunnerPolicy,
-					true,
-					input?.includeTemporaryPaceLead,
-				),
+				inherited: readablePolicy(context, platformRunnerPolicy, true, input),
 				modelUpgrades,
 			};
 		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
@@ -166,12 +171,7 @@ export const getRunnerPolicy = os.getRunnerPolicy
 		}
 		runnerPolicies.set(organizationId, current);
 		return {
-			current: readableRevision(
-				context,
-				current,
-				true,
-				input?.includeTemporaryPaceLead,
-			),
+			current: readableRevision(context, current, true, input),
 			modelUpgrades,
 		};
 	});
@@ -188,12 +188,7 @@ export const policyHistory = os.listRunnerPolicyRevisions
 		);
 		return {
 			revisions: revisions.map((revision) =>
-				readableRevision(
-					context,
-					revision,
-					false,
-					input.includeTemporaryPaceLead,
-				),
+				readableRevision(context, revision, false, input),
 			),
 		};
 	});
@@ -326,6 +321,9 @@ export const setRunnerPolicy = os.setRunnerPolicy
 		const creditsHidden = !callerReceivesBillingFigures(context);
 		let policy = input.policy;
 		const includesLead = policy.routing.temporaryPaceLead !== undefined;
+		const includesLimits =
+			policy.computerLimits !== undefined &&
+			policy.routing.personalUse !== undefined;
 		const conflict = () =>
 			baseErrorConstructors.CONFLICT({
 				message:
@@ -334,7 +332,7 @@ export const setRunnerPolicy = os.setRunnerPolicy
 		if (
 			role === "admin" ||
 			creditsHidden ||
-			(!includesLead && input.expectedRevision > 0)
+			((!includesLead || !includesLimits) && input.expectedRevision > 0)
 		) {
 			const [current] = await listRunnerPolicyRevisions(
 				context.db,
@@ -350,6 +348,12 @@ export const setRunnerPolicy = os.setRunnerPolicy
 					...policy,
 					routing: { ...policy.routing, temporaryPaceLead: storedLead },
 				};
+			const { computerLimits } = current?.policy ?? {};
+			if (policy.computerLimits === undefined && computerLimits !== undefined)
+				policy = { ...policy, computerLimits };
+			const personalUse = current?.policy.routing.personalUse;
+			if (policy.routing.personalUse === undefined && personalUse !== undefined)
+				policy = { ...policy, routing: { ...policy.routing, personalUse } };
 			if (role === "admin" && !administratorMayApply(current?.policy, policy))
 				throw baseErrorConstructors.FORBIDDEN({
 					message:
@@ -365,7 +369,12 @@ export const setRunnerPolicy = os.setRunnerPolicy
 		});
 		if (!revision) throw conflict();
 		checkProvidersAfterSave(context, organizationId, revision.revision);
-		return readableRevision(context, revision, false, includesLead);
+		return readableRevision(context, revision, false, {
+			includeTemporaryPaceLead: includesLead,
+			includeLimits:
+				input.policy.computerLimits !== undefined ||
+				input.policy.routing.personalUse !== undefined,
+		});
 	});
 
 export const restoreRunnerProviders = os.restoreRunnerProviders

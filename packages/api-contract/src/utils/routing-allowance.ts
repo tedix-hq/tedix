@@ -6,8 +6,7 @@ import type {
 import type { ScoredRoutingChoiceSchema } from "../schemas/routing-mode";
 import type { RoutingRouteRef } from "../schemas/routing-profile";
 import type { CreditPoolReading } from "../schemas/runner-providers";
-import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
-import { routeRefMatches } from "./routing-profile";
+import { routeRefMatches, routingDecisions } from "./routing-profile";
 
 type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 
@@ -72,18 +71,6 @@ export type AllowanceCandidate = {
 	};
 };
 
-/** Credit routes this close to the lowest cost per landed Work compete on measured run time. */
-const COST_TIE_SHARE = 0.2;
-
-/** A policy-ranked daily pool can compete with pay-as-you-go within eight points. */
-const BUDGETED_CREDIT_SUCCESS_MARGIN = 0.08;
-
-/** Points above the reserve that must be left at reset before allowance counts as surplus. */
-const SURPLUS_POINTS = 10;
-
-/** How far below the best estimate a barely tried surplus route may still be picked. */
-export const SURPLUS_SUCCESS_MARGIN = 0.15;
-
 const spareWindow = (window: Pick<AllowanceWindowForecast, "state">): boolean =>
 	window.state === "within_pace" || window.state === "expiring";
 
@@ -107,7 +94,10 @@ export function subscriptionTier(allowance: ChoiceAllowance | undefined) {
  * more than its reserve unused. `expiring` says the same only close to reset,
  * when too little time is left to spend a large surplus.
  */
-export function forecastSurplus(allowance: ChoiceAllowance | undefined) {
+export function forecastSurplus(
+	allowance: ChoiceAllowance | undefined,
+	surplusPercent: number,
+) {
 	return (
 		allowance?.subscription === true &&
 		subscriptionTier(allowance) <= 1 &&
@@ -117,7 +107,7 @@ export function forecastSurplus(allowance: ChoiceAllowance | undefined) {
 				spareWindow(window) &&
 				typeof window.projectedLeftAtResetPercent === "number" &&
 				window.projectedLeftAtResetPercent - (window.reservePercent ?? 0) >=
-					SURPLUS_POINTS,
+					surplusPercent,
 		)
 	);
 }
@@ -307,10 +297,10 @@ const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
  * a model's own window when the Work fits it and the most slack in today's
  * share; credit routes prefer
  * the lowest cost per landed Work, and the fastest measured run among those
- * within `COST_TIE_SHARE` of it.
+ * within `costTiePercent` of it.
  *
  * A surplus route goes before provider pools, and one with few results of its
- * own may sit `SURPLUS_SUCCESS_MARGIN` below the best. Among surplus routes the
+ * own may sit `surplusSuccessMarginPercent` below the best. Among surplus routes the
  * best estimate wins, not the one that spends least.
  */
 export function allowancePick(
@@ -319,6 +309,7 @@ export function allowancePick(
 	preferred?: RoutingRouteRef | null,
 	preferBudgetedCredits = false,
 	now = Date.now(),
+	decisions = routingDecisions(),
 ) {
 	const matchesDefault = ({ choice }: AllowanceCandidate) =>
 		preferred ? Number(routeRefMatches(preferred, choice)) : 0;
@@ -328,7 +319,7 @@ export function allowancePick(
 	const best = Math.max(
 		...candidates.map(({ choice }) => choice.expectedSuccess),
 	);
-	const floor = best - ADAPTIVE_SUCCESS_MARGIN;
+	const floor = best - decisions.successMarginPercent / 100;
 	const spare = ({ allowance }: AllowanceCandidate) =>
 		subscriptionTier(allowance) <= 1;
 	const bestIndex = candidates.findIndex(
@@ -345,11 +336,11 @@ export function allowancePick(
 		);
 	const successFloor = (candidate: AllowanceCandidate, index: number) =>
 		candidate.surplus?.explore
-			? best - SURPLUS_SUCCESS_MARGIN
+			? best - decisions.surplusSuccessMarginPercent / 100
 			: widerCreditComparison &&
 				  index < bestIndex &&
 				  fundedPool(candidate)?.budget?.period === "day"
-				? best - BUDGETED_CREDIT_SUCCESS_MARGIN
+				? best - decisions.creditSuccessMarginPercent / 100
 				: floor;
 	const comparable = candidates.filter(
 		(candidate, index) =>
@@ -383,7 +374,8 @@ export function allowancePick(
 			: pool
 					.filter(
 						(candidate) =>
-							costPerLanded(candidate) <= cheapest * (1 + COST_TIE_SHARE),
+							costPerLanded(candidate) <=
+							cheapest * (1 + decisions.costTiePercent / 100),
 					)
 					.sort(
 						(left, right) =>

@@ -90,6 +90,7 @@ export async function normalizeToolCandidates({
 	attemptPricing,
 	creditPools,
 	ladder,
+	surplusPercent,
 	outcomes,
 	now,
 	priceUsage,
@@ -104,6 +105,8 @@ export async function normalizeToolCandidates({
 	attemptPricing: Record<string, AttemptPricing> | undefined;
 	creditPools: ReadonlyMap<string, CreditPoolReading>;
 	ladder: RoutingProfile["escalationLadder"];
+	/** Allowance forecast to be left at reset before it counts as unused. */
+	surplusPercent: number;
 	outcomes: RoutingOutcomeSummary[];
 	now: number;
 	priceUsage: (
@@ -149,7 +152,10 @@ export async function normalizeToolCandidates({
 								tool: tool.executor,
 								model: settings.model,
 							})?.provider.kind === "subscription" &&
-							forecastSurplus({ subscription: true, ...capacity.allowance })
+							forecastSurplus(
+								{ subscription: true, ...capacity.allowance },
+								surplusPercent,
+							)
 						)
 					) {
 						refused.push({

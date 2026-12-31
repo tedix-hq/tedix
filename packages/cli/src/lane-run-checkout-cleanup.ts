@@ -279,8 +279,7 @@ export class RunCheckoutCleanup {
 	/** Deletes the oldest archived run folders beyond `ARCHIVED_RUNS_KEPT`. */
 	async trimArchive() {
 		const archive = join(this.directory, "archive");
-		const cutoff =
-			Date.now() - readRetentionConfig(process.env).archiveMaxAgeMs;
+		const cutoff = Date.now() - readRetentionConfig().archiveMaxAgeMs;
 		// An archived name ends with the time it was archived.
 		const oldestFirst = runDirectories(archive)
 			.map((name) => ({

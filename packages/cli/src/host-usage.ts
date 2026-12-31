@@ -29,22 +29,20 @@ diagnostics after 7 days. Unique restore points, dirty worktrees, active
 processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups.
 
 Below the low free-space watermark (100 GB by default), cleanup works toward
-the high watermark (125 GiB by default). It removes cache entries first, then
+the high watermark (134 GB by default). It removes cache entries first, then
 regenerable files in quiet deferred runs and eligible settled checkouts
 (oldest first).
 Installed dependencies kept for the next run are not removed to reach a higher
-target of your own: spare copies go only below 100 GB free, and the base copy
-only below 50 GB. A bounded preflight can remove one cache entry; the supervisor repeats
+target of your own: spare copies go only below 100 GB free (dropSparesBelowGB),
+and the base copy only below half the free-disk limit. A bounded preflight can remove one cache entry; the supervisor repeats
 pressured passes every 10 minutes. A pass that cannot reach the target
 logs at most once an hour what the run folders it kept hold, by reason (live,
 protected, no settled receipt, error, not reached), with the largest of them;
 a pass that frees nothing and finds the same folders logs nothing new.
 
-Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
-idleDays, restoreKeepDays (landed Git refs only), logMaxMB, logKeepFiles,
-archiveDays, freeDiskLowGiB, freeDiskHighGiB, dependencySpareBudgetGiB
-(default 20 GiB across all keys, at most two spares per key), maxItemsPerPass
-(default 64).`;
+Thresholds come from the organization's runner policy, under computerLimits.
+Change them in Tedix OS, in the settings for connected computers, or with the
+set_runner_policy tool. This computer keeps the last values it read.`;
 
 export const hostAgentUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
 The previous command, tedix supervise, still works.

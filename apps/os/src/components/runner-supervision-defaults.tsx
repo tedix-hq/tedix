@@ -1,3 +1,4 @@
+import type { ComputerLimits } from "@tedix/api-contract/schemas/computer-limits";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -12,6 +13,7 @@ import {
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import { ComputerLimitsRows } from "@/components/computer-limits-rows";
 import { computers } from "@/lib/this-computer";
 
 export function SupervisionDefaultsSection({
@@ -21,6 +23,7 @@ export function SupervisionDefaultsSection({
 	busy,
 	onUpdate,
 	onMachineWritesChange,
+	onLimitsChange,
 }: {
 	policy: OrganizationRunnerPolicy;
 	canEdit: boolean;
@@ -31,6 +34,7 @@ export function SupervisionDefaultsSection({
 		onSaved?: () => void,
 	) => void;
 	onMachineWritesChange: (allow: boolean) => void;
+	onLimitsChange: (next: ComputerLimits, onSaved: () => void) => void;
 }) {
 	const [rulesDraft, setRulesDraft] = useState<string | null>(null);
 	const savedRules = policy.rules ?? "";
@@ -78,6 +82,12 @@ export function SupervisionDefaultsSection({
 						}
 					/>
 				</SettingsRow>
+				<ComputerLimitsRows
+					limits={policy.computerLimits}
+					canEdit={canEdit}
+					busy={busy}
+					onSave={onLimitsChange}
+				/>
 				<SettingsRow
 					className="sm:grid-cols-1 sm:[&>[data-slot=setting-row-control]]:justify-self-stretch"
 					title="Default instructions for agents"

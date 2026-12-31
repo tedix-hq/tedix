@@ -7,6 +7,7 @@ import {
 	runnerOnMenu,
 	RunnerPolicyCache,
 } from "./runner-policy-client";
+import { saveComputerLimits } from "./computer-limits";
 import { laneChildEnv } from "./lane-child-env";
 import { selfCommand } from "./shared";
 import { configDir, supervisorLog } from "./supervise-runtime";
@@ -301,6 +302,7 @@ export class RunnerDuties {
 						return result;
 					});
 					this.policyErrors.delete(key);
+					if (current) saveComputerLimits(scope, current.policy.computerLimits);
 					if (previous?.revision === current?.revision) return;
 					this.log(
 						`${scope.organization} runner menu: ${current?.revision ? `organization revision ${current.revision}` : "local enrollment"}`,

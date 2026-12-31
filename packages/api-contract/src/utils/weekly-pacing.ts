@@ -20,10 +20,16 @@ export function startingPaceReserve(
 	id: string,
 	configured: number | undefined,
 	interactivePercent: number | undefined,
+	personalUse?: RoutingPolicy["personalUse"],
 ) {
 	const baseline = configured ?? defaultPaceReservePercent[id] ?? 0;
+	const least = personalUse?.minReservePercent ?? 10;
+	const most = personalUse?.maxReservePercent ?? 15;
 	return baseline > 0 && interactivePercent !== undefined
-		? Math.max(configured ?? 0, Math.min(15, Math.max(10, interactivePercent)))
+		? Math.max(
+				configured ?? 0,
+				Math.min(most, Math.max(least, interactivePercent)),
+			)
 		: baseline;
 }
 

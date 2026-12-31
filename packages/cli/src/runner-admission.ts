@@ -1,3 +1,4 @@
+import { minFreeDiskBytes } from "./computer-limits";
 import { basename } from "node:path";
 import type { DispatcherRules } from "./lane-dispatch-rules";
 import { agentTraits } from "./agent-traits";
@@ -133,7 +134,10 @@ export class RunnerAdmission {
 	}
 
 	diskHoldReason(path = this.host.directory) {
-		return diskHoldReason(this.host.deps.freeDiskBytes(path));
+		return diskHoldReason(
+			this.host.deps.freeDiskBytes(path),
+			minFreeDiskBytes(),
+		);
 	}
 
 	async execute(

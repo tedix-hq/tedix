@@ -1,10 +1,12 @@
 import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
+import { minFreeDiskBytes } from "./computer-limits";
 import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 
-/** Leave space for dozens of new checkouts and macOS's own working space. */
-export const MIN_FREE_DISK_BYTES = 50_000_000_000;
+/** Installed packages are saved, and their base copies kept, down to half the free-disk limit. */
+export const nearlyFullBytes = () => minFreeDiskBytes() / 2;
+
 export function statfsFreeBytes(path: string): number {
 	const stats = statfsSync(path);
 	return Number(stats.bavail) * Number(stats.bsize);
@@ -17,7 +19,7 @@ export async function diskShort(env: NodeJS.ProcessEnv): Promise<boolean> {
 	try {
 		return (
 			statfsFreeBytes(existsSync(dispatchers) ? dispatchers : configDir) <
-			readRetentionConfig(env, configDir).freeDiskLowBytes
+			readRetentionConfig().freeDiskLowBytes
 		);
 	} catch {
 		return false;

@@ -1,22 +1,27 @@
 import { dirname } from "node:path";
-import * as z from "zod";
+import { readComputerLimits } from "./computer-limits";
 import { statfsFreeBytes } from "./lane-retention-disk";
 import type { MachineMemory } from "./machine-memory";
 
-export const MachineAdmissionSettings = z.object({
-	maxRuns: z.number().int().positive().default(10),
-	minAvailableMemoryBytes: z
-		.number()
-		.int()
-		.positive()
-		.default(5 * 1024 ** 3),
-	minAvailableDiskBytes: z.number().int().positive().default(100_000_000_000),
-	checkoutReserveBytes: z
-		.number()
-		.int()
-		.nonnegative()
-		.default(4 * 1024 ** 3),
-});
+export interface MachineAdmissionSettings {
+	maxRuns: number;
+	minAvailableMemoryBytes: number;
+	minAvailableDiskBytes: number;
+	checkoutReserveBytes: number;
+}
+
+/** The limits the organization's runner policy sets for this computer. */
+export function machineAdmissionSettings(
+	store: string,
+): MachineAdmissionSettings {
+	const limits = readComputerLimits(store);
+	return {
+		maxRuns: limits.maxRuns,
+		minAvailableMemoryBytes: Math.round(limits.minFreeMemoryGiB * 1024 ** 3),
+		minAvailableDiskBytes: Math.round(limits.minFreeDiskGB * 1e9),
+		checkoutReserveBytes: Math.round(limits.checkoutRoomGB * 1e9),
+	};
+}
 
 export interface MachineAdmissionStatus {
 	count: number | null;
@@ -48,7 +53,7 @@ export function readAvailableDisk(path: string): number {
 
 /** Why the memory available now cannot take one more run. */
 export function memoryHoldReason(
-	settings: z.infer<typeof MachineAdmissionSettings>,
+	settings: MachineAdmissionSettings,
 	sample: MachineMemory,
 ) {
 	const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
@@ -61,7 +66,7 @@ export function memoryHoldReason(
 }
 
 export function checkMachineAdmission(
-	settings: z.infer<typeof MachineAdmissionSettings>,
+	settings: MachineAdmissionSettings,
 	sample: MachineMemory,
 	availableDiskBytes: number,
 	{

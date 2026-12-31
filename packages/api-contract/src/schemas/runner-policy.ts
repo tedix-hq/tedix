@@ -5,6 +5,7 @@ import {
 	type WorkItemKind,
 	type WorkItemRiskLevel,
 } from "@tedix/api-contract/schemas/work-item-fields";
+import { ComputerLimitsSchema } from "./computer-limits";
 import { ModelRefSchema } from "./model-catalog";
 import { JudgeModelPolicySchema } from "./model-catalog-config";
 import { LocalExecutorSchema as executorSchema } from "./local-executor";
@@ -134,6 +135,8 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	coordinated: z.boolean().optional(),
 	/** "off" disables machine write tools even on machines that have enabled them locally. */
 	machineWriteMode: z.enum(["allow", "off"]).optional(),
+	/** Read back only with includeLimits; a save that leaves it out keeps it, null clears it. */
+	computerLimits: ComputerLimitsSchema.nullish(),
 	/** Work cost alert limit as a multiple of the first estimate. Defaults to 2. */
 	workCostAlertHeadroom: z.number().min(1).max(100).optional(),
 	/** Organization supervision rules skill ID or slug loaded by runners unless overridden locally. */
@@ -465,6 +468,7 @@ export const getRunnerPolicyInputSchema = z
 	.object({
 		availableModels: z.array(z.string().min(1).max(160)).max(48).optional(),
 		includeTemporaryPaceLead: z.boolean().optional(),
+		includeLimits: z.boolean().optional(),
 	})
 	.optional();
 const modelUpgradeSchema = z.object({
@@ -481,6 +485,7 @@ export const getRunnerPolicyResultSchema = z.object({
 export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 	beforeRevision: z.number().int().positive().optional(),
 	includeTemporaryPaceLead: z.boolean().optional(),
+	includeLimits: z.boolean().optional(),
 	limit: z
 		.number()
 		.int("limit must be an integer from 1 to 50")

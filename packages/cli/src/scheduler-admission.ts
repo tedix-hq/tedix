@@ -26,7 +26,7 @@ import { type MachineMemory, readMachineMemory } from "./machine-memory";
 import {
 	checkMachineAdmission,
 	MACHINE_RUN_CAP_REACHED,
-	MachineAdmissionSettings,
+	machineAdmissionSettings,
 	type MachineAdmissionStatus,
 	memoryHoldReason,
 	PREPARING_ELSEWHERE,
@@ -203,13 +203,11 @@ export function machineAdmission(
 	const memory = options.memory ?? readMachineMemory;
 	const resumeStepMs = options.resumeStepMs ?? RESUME_STEP_MS;
 	const lockPath = join(directory, "lock");
-	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");
 	const tempStatePath = `${statePath}.tmp`;
 	const checkStore = () => {
 		if (!testing) return;
 		const lockDirectory = checkPath(lockPath);
-		checkPath(settingsPath);
 		checkPath(statePath);
 		checkPath(tempStatePath);
 		for (const claim of names(lockDirectory)) {
@@ -381,7 +379,7 @@ export function machineAdmission(
 		/** The receipt being reserved; a slot kept for it does not hold it. */
 		holder = reservedReceipt,
 	) => {
-		const settings = MachineAdmissionSettings.parse(readJson(settingsPath, {}));
+		const settings = machineAdmissionSettings(directory);
 		const { state, active, sharedAccounts, preparing } =
 			inspectOccupancy(discovery);
 		const held = preemptionHolds(state.preemptions, active, holder);

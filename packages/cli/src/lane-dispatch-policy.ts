@@ -4,6 +4,7 @@ import { type ServeOptions } from "./lane-serve-options";
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { saveComputerLimits } from "./computer-limits";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	loadRoutingPolicy,
@@ -136,6 +137,7 @@ export class RunnerPlacement {
 					this.options.routingConfig ? [] : availableVersions(this.t3Providers),
 				),
 			);
+			if (current) this.saveComputerLimits(current);
 			const previous = this.organizationPolicy;
 			const inherits = current?.revision === 0;
 			if (
@@ -198,6 +200,18 @@ export class RunnerPlacement {
 		this.reload();
 	}
 
+	/** Every process on this computer reads its limits from this copy. */
+	private saveComputerLimits({ policy }: EffectiveRunnerPolicy) {
+		const scope = this.options.scope;
+		const workspace = scope.indexOf("--workspace"),
+			org = scope.indexOf("--organization");
+		if (workspace < 0 || org < 0) return;
+		saveComputerLimits(
+			{ workspace: scope[workspace + 1]!, organization: scope[org + 1]! },
+			policy.computerLimits,
+		);
+	}
+
 	private clearUpgrades() {
 		this.upgradesUntil = 0;
 		setUpgrades(this.policy, [], [], 0);
@@ -251,7 +265,11 @@ export class RunnerPlacement {
 		const path = this.routingCachePath();
 		try {
 			// A downgraded dispatcher must still be able to read this file.
-			const { temporaryPaceLead: _temporaryPaceLead, ...cached } = this.policy;
+			const {
+				temporaryPaceLead: _temporaryPaceLead,
+				personalUse: _personalUse,
+				...cached
+			} = this.policy;
 			const raw = `${JSON.stringify(cached)}\n`;
 			if (existsSync(path) && readFileSync(path, "utf8") === raw) return;
 			const temporary = `${path}.tmp`;

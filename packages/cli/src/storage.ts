@@ -63,7 +63,7 @@ export async function readStorage(
 		areas,
 		unwalkedRegenerable: unwalked,
 		partial,
-		retention: readRetentionConfig(env, configDir),
+		retention: readRetentionConfig(),
 	};
 }
 

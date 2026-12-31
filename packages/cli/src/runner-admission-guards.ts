@@ -3,7 +3,6 @@ import {
 	requiredRepository,
 } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
-import { MIN_FREE_DISK_BYTES } from "./lane-retention-disk";
 
 /**
  * The owner revised the Work, or another runner moved it to another tool,
@@ -63,9 +62,9 @@ export function admissionReassignmentError(item: DispatchItem, error: unknown) {
 		);
 }
 
-export function diskHoldReason(freeBytes: number) {
-	if (freeBytes < MIN_FREE_DISK_BYTES)
-		return `At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
+export function diskHoldReason(freeBytes: number, minFreeBytes: number) {
+	if (freeBytes < minFreeBytes)
+		return `At least ${minFreeBytes / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
 }
 
 export function hasLiveAdmissionLease(expiresAt: number, now: number): boolean {

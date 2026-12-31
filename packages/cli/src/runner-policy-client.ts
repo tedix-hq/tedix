@@ -76,7 +76,7 @@ export function runnerPolicyReadArgs(
 		"work",
 		"runner-policy-get",
 		"--input",
-		JSON.stringify({ includeTemporaryPaceLead: true }),
+		JSON.stringify({ includeTemporaryPaceLead: true, includeLimits: true }),
 		"--json",
 	];
 }

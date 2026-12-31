@@ -1,3 +1,4 @@
+import { saveComputerLimits } from "./computer-limits";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	mkdirSync,
@@ -10,6 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runStorageCommand } from "./storage";
 import { diskUsage } from "./storage-blocks";
+
+afterEach(() =>
+	saveComputerLimits({ workspace: "test", organization: "org_test" }, null),
+);
 
 const directories: string[] = [];
 const saved = process.env.TEDIX_CONFIG_DIR;
@@ -36,9 +41,9 @@ describe("tedix storage", () => {
 		mkdirSync(stale, { recursive: true });
 		const payload = join(stale, "junk");
 		writeFileSync(payload, "expired run data");
-		writeFileSync(
-			join(dir, "retention.json"),
-			JSON.stringify({ logMaxMB: 0.001, logKeepFiles: 1 }),
+		saveComputerLimits(
+			{ workspace: "test", organization: "org_test" },
+			{ cleanup: { logMaxMB: 0.001, logKeepFiles: 1 } },
 		);
 		// A fresh archive exercises run-log rotation without depending on the
 		// host's free disk, which can expire settled run folders early.

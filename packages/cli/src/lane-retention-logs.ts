@@ -170,5 +170,5 @@ export const SERVICE_LOG =
 
 export function capServiceLogs(env: NodeJS.ProcessEnv) {
 	const dir = tedixConfigDir(env);
-	rotateLogs(dir, SERVICE_LOG, readRetentionConfig(env, dir), true);
+	rotateLogs(dir, SERVICE_LOG, readRetentionConfig(), true);
 }

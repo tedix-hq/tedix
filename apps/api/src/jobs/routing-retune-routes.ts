@@ -22,6 +22,7 @@ export function retuneRuleRoutes(
 	perTool: ReadonlyMap<string, ToolStats>,
 	resolved: Parameters<typeof pickByRoutingMode>[1],
 	changes: RetuneChange[],
+	successMargin?: number,
 ) {
 	if (routes.length < 2) return [...routes];
 	const candidates: RoutingCandidate[] = routes.map((route) => {
@@ -33,7 +34,7 @@ export function retuneRuleRoutes(
 			costPerSuccessUsd: stats?.costPerSuccessUsd ?? null,
 		};
 	});
-	const pick = pickByRoutingMode(candidates, resolved);
+	const pick = pickByRoutingMode(candidates, resolved, successMargin);
 	if (!pick || routes[0]!.executor === pick.key) return [...routes];
 	const winner = routes.findIndex((route) => route.executor === pick.key);
 	if (winner < 0) return [...routes];

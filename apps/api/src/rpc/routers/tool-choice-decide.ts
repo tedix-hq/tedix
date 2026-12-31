@@ -13,6 +13,7 @@ import {
 	describeRouteResults,
 	pickRoute,
 } from "@tedix/api-contract/utils/routing-score";
+import { routingDecisions } from "@tedix/api-contract/utils/routing-profile";
 import { describeOfferedRoute } from "@tedix/api-contract/utils/routing-route";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
@@ -56,8 +57,6 @@ import { readRoutingOutcomes } from "./tool-choice-outcomes";
 const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
 const CLEF_ROUTE_TIMEOUT_MS = 1_500;
-const CLEF_ROUTE_MIN_PROBABILITY = 0.3;
-const ROUTE_SHARE_WINDOW_MS = 6 * 3_600_000;
 
 function recordedRoute(attempt: WorkAttempt | undefined) {
 	const routing = attempt?.metadata.routing;
@@ -159,6 +158,8 @@ export async function decideTool(
 		};
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const ladder = !askingJev && workItemId ? profile.escalationLadder : null;
+	const decisions = routingDecisions(profile);
+	const minConfidence = decisions.minConfidencePercent / 100;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
 	// Clef reads the task's features while the outcomes load; a failure is null.
@@ -222,7 +223,9 @@ export async function decideTool(
 					"recentPicks",
 					countRoutingPicksByRoute(context.db, {
 						organizationId,
-						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
+						since: new Date(
+							now - decisions.recentPicksHours * 3_600_000,
+						).toISOString(),
 						budgetMs: evidenceBudgetMs(),
 					}).then(countModelPicks, (error) => {
 						console.warn(
@@ -292,6 +295,7 @@ export async function decideTool(
 		attemptPricing,
 		creditPools,
 		ladder,
+		surplusPercent: decisions.surplusPercent,
 		outcomes,
 		now,
 		priceUsage: (usage) => {
@@ -577,7 +581,7 @@ export async function decideTool(
 					]),
 				);
 				const probability = answer.probabilities[answer.choice]!;
-				if (probability >= CLEF_ROUTE_MIN_PROBABILITY) {
+				if (probability >= minConfidence) {
 					picked = selected.key;
 					reason = `Clef: ${criteria[answer.choice]} fits (${probability.toFixed(2)}).`;
 				} else {
@@ -605,7 +609,7 @@ export async function decideTool(
 	const option = picked ? choices.get(picked) : undefined;
 	const routeReason = (probability: number | null): RouteReason => ({
 		probability,
-		cutoff: model === CLEF_FLASH_MODEL ? CLEF_ROUTE_MIN_PROBABILITY : null,
+		cutoff: model === CLEF_FLASH_MODEL ? minConfidence : null,
 		refused: refused.slice(0, 16),
 	});
 	if (!option)

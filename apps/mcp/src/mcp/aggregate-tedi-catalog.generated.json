@@ -9179,6 +9179,9 @@
 					},
 					"includeTemporaryPaceLead": {
 						"type": "boolean"
+					},
+					"includeLimits": {
+						"type": "boolean"
 					}
 				}
 			},
@@ -9201,6 +9204,9 @@
 						"maximum": 9007199254740991
 					},
 					"includeTemporaryPaceLead": {
+						"type": "boolean"
+					},
+					"includeLimits": {
 						"type": "boolean"
 					},
 					"limit": {
@@ -9443,6 +9449,34 @@
 										"type": "number",
 										"minimum": 0,
 										"maximum": 168
+									},
+									"personalUse": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"minReservePercent": {
+														"type": "number",
+														"minimum": 0,
+														"maximum": 100
+													},
+													"maxReservePercent": {
+														"type": "number",
+														"minimum": 0,
+														"maximum": 100
+													},
+													"expiringSparePercent": {
+														"type": "number",
+														"minimum": 0,
+														"maximum": 100
+													}
+												},
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
 									},
 									"startupCredits": {
 										"type": "object",
@@ -10009,6 +10043,114 @@
 							"machineWriteMode": {
 								"type": "string",
 								"enum": ["allow", "off"]
+							},
+							"computerLimits": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"minFreeDiskGB": {
+												"description": "New Work waits below this much free disk. Default 100.",
+												"type": "number",
+												"exclusiveMinimum": 0,
+												"maximum": 100000
+											},
+											"checkoutRoomGB": {
+												"description": "Disk kept free above that for each checkout being prepared. Default 4.3.",
+												"type": "number",
+												"minimum": 0,
+												"maximum": 1000
+											},
+											"minFreeMemoryGiB": {
+												"description": "New Work waits below this much free memory. Default 5.",
+												"type": "number",
+												"exclusiveMinimum": 0,
+												"maximum": 100000
+											},
+											"maxRuns": {
+												"description": "Most runs at once on one computer. Default 10.",
+												"type": "integer",
+												"exclusiveMinimum": 0,
+												"maximum": 100000
+											},
+											"cleanup": {
+												"type": "object",
+												"properties": {
+													"startBelowGB": {
+														"description": "Free disk below which cleanup starts. Default 100.",
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 100000
+													},
+													"stopAboveGB": {
+														"description": "Free disk at which cleanup stops. Default 134.",
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 100000
+													},
+													"spareDependenciesGB": {
+														"description": "Installed packages kept for later runs. Default 21.5.",
+														"type": "number",
+														"minimum": 0,
+														"maximum": 10000
+													},
+													"dropSparesBelowGB": {
+														"description": "Free disk below which those packages are removed too. Default 100.",
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 100000
+													},
+													"maxItemsPerPass": {
+														"type": "integer",
+														"exclusiveMinimum": 0,
+														"maximum": 100000
+													},
+													"compactAfterHours": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 87600
+													},
+													"expireAfterDays": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 3650
+													},
+													"idleDays": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 3650
+													},
+													"restoreKeepDays": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 3650
+													},
+													"archiveDays": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 3650
+													},
+													"logMaxMB": {
+														"type": "number",
+														"exclusiveMinimum": 0,
+														"maximum": 10000
+													},
+													"logKeepFiles": {
+														"type": "integer",
+														"exclusiveMinimum": 0,
+														"maximum": 100000
+													}
+												},
+												"additionalProperties": false
+											}
+										},
+										"additionalProperties": false,
+										"description": "When connected computers hold new Work and clean up disk space"
+									},
+									{
+										"type": "null"
+									}
+								]
 							},
 							"workCostAlertHeadroom": {
 								"type": "number",

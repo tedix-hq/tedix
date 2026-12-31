@@ -185,6 +185,26 @@ const routingPolicyFields = z.strictObject({
 		})
 		.nullish(),
 	paceTaperHours: z.number().min(0).max(168).optional(),
+	/**
+	 * How much of a weekly plan is kept for the owner's own use, and when
+	 * leftover allowance counts as expiring. Read back only with includeLimits;
+	 * a save that leaves it out keeps it, null clears it.
+	 */
+	personalUse: z
+		.strictObject({
+			/** Least kept once personal use is measured. Default 10. */
+			minReservePercent: z.number().min(0).max(100).optional(),
+			/** Most the measured personal use can raise the reserve to. Default 15. */
+			maxReservePercent: z.number().min(0).max(100).optional(),
+			/** Points left near reset that make a plan worth using up. Default 5. */
+			expiringSparePercent: z.number().min(0).max(100).optional(),
+		})
+		.refine(
+			({ minReservePercent = 10, maxReservePercent = 15 }) =>
+				minReservePercent <= maxReservePercent,
+			"The least kept for personal use cannot exceed the most",
+		)
+		.nullish(),
 	/** Remaining startup credits by executor/provider, e.g. t3/opencode/azure. */
 	startupCredits: z
 		.record(

@@ -137,15 +137,20 @@ precedence. Resuming a native session keeps its recorded model.
 ## Runner limits
 
 All `runner serve` processes for the same Mac account share a cap of 10 runs,
-including runs kept across runner restarts. Set the cap and the memory and disk
-floors in `~/.tedix/machine-admission/settings.json`, for example
-`{"maxRuns":8,"minAvailableMemoryBytes":5368709120,"minAvailableDiskBytes":100000000000}`. This file is shared even
-when runners use different workspaces or `TEDIX_CONFIG_DIR` values. Changes
-apply on the next admission check.
+including runs kept across runner restarts. The cap and the memory, disk and
+cleanup limits belong to the organization's runner policy, under
+`computerLimits`. An owner changes them in Tedix OS, in the settings for
+connected computers, or with the `set_runner_policy` tool, for example
+`"computerLimits": {"maxRuns": 8, "minFreeMemoryGiB": 5, "minFreeDiskGB": 100}`.
+They apply to every connected computer. A runner picks up a change on its next
+policy check and keeps the last values it read while Tedix cannot be reached.
+A computer that works for several organizations uses the most careful value.
+The former `~/.tedix/machine-admission/settings.json` and
+`~/.tedix/retention.json` files are no longer read.
 
 Allow room for each checkout being prepared at the same time. The runner
-reserves 4 GiB per preparation above the disk floor by default. Set
-`checkoutReserveBytes` in the same file to adjust this estimate. A value of
+reserves 4.3 GB per preparation above the disk floor by default. Set
+`checkoutRoomGB` to adjust this estimate. A value of
 `0` keeps only the disk floor. Once preparation finishes, the runner uses
 the actual free space for that checkout.
 
@@ -984,6 +989,10 @@ the budget left after the reserve. Codex, Claude Code, and the T3 runner's
 the reserve tapers to the provider's near-limit floor (10% by default), so
 little is left unused at the reset. A reserve you set tapers too.
 
+- `personalUse` sets how far your own use of a plan can raise that reserve:
+  `minReservePercent` (default 10) to `maxReservePercent` (default 15).
+  `expiringSparePercent` (default 5) is how much must be left near the reset
+  before Tedix uses a plan up.
 - `paceReservePercent` sets the starting reserve by executor or T3 runner
   provider ID. Use `0` to disable weekly pacing for that ID.
 - `paceLeadPercent` sets the opening allowance in percentage points.
@@ -1237,7 +1246,7 @@ are stopped only when their saved OS start identity and native session still mat
 other live groups keep running. Once a run settles and proof collection ends,
 the runner reclaims its checkout even while unrelated cleanup is in progress.
 It saves unpushed commits and unfinished changes in a Git recovery ref first.
-The runner holds new Work when its disk has less than 50 GB free and rechecks
+The runner holds new Work when its disk is below the free-disk limit and rechecks
 before requesting an Attempt. Each runner manages `runs/` with a
 retained-checkout cap, evicting settled checkouts oldest first and the ones a
 retry may reuse last; the cap
@@ -1248,7 +1257,7 @@ cap can remove it sooner, after saving its work for the retry. On start and ever
 settled run instead of reclaiming one per pass, then enforces the cap. A
 removed run keeps its receipt JSON and its surviving run directory moves to
 `archive/` for inspection, where it is deleted 7 days after the run settled
-(`archiveDays` in `~/.tedix/retention.json`).
+(`computerLimits.cleanup.archiveDays` in the runner policy).
 The sweep stays cheap on a runner with many retained runs: a finished run's
 size is measured once and again only when its directory or receipt changes
 (a run in progress, or one too large to measure in time, at most hourly), and

@@ -10,10 +10,7 @@ export async function preflightRunnerStorage(
 	const configDir = tedixConfigDir(env);
 	if (dirname(resolve(directory)) !== resolve(join(configDir, "dispatchers")))
 		return;
-	if (
-		freeDiskBytes(directory) >=
-		readRetentionConfig(env, configDir).freeDiskLowBytes
-	)
+	if (freeDiskBytes(directory) >= readRetentionConfig().freeDiskLowBytes)
 		return;
 	return runRetention({
 		env,

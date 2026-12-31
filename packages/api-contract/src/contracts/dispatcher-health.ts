@@ -157,7 +157,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy/revisions",
 				summary: "List runner policy revisions with who changed them and when",
 				description:
-					"Set includeTemporaryPaceLead to include temporary subscription leads in the revisions.",
+					"Set includeTemporaryPaceLead to include temporary subscription leads, and includeLimits to include computer limits and the personal reserve.",
 			})
 			.input(listRunnerPolicyRevisionsInputSchema)
 			.output(listRunnerPolicyRevisionsResultSchema),

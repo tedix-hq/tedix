@@ -9,7 +9,6 @@ import {
 	subscriptionTier,
 } from "./routing-allowance";
 import { randomStream } from "./routing-estimate";
-import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
 import { routeShareKey } from "./routing-route";
 import { createRouteScorer } from "./routing-score-evidence";
 import type { RunnerProviders } from "../schemas/runner-policy";
@@ -27,16 +26,8 @@ import {
 	DEFAULT_ROUTING_PROFILE,
 	routeEnabled,
 	routeRefMatches,
+	routingDecisions,
 } from "./routing-profile";
-
-/** Fewer recent picks than this say nothing about one route's share. */
-const MIN_SHARE_PICKS = 10;
-
-/** With this many results of its own, a route is judged on them, not explored. */
-const EXPLORED_ROUTE_RESULTS = 20;
-
-/** Share of hard Work that may explore a surplus route below the usual margin. */
-const HARD_EXPLORE_SHARE = 0.5;
 
 /** Draws this close to the best draw count as a tie. */
 const ROUTE_TIE_BAND = 0.03;
@@ -85,12 +76,13 @@ function shareReason(
 	choice: ScoringChoice,
 	picks: ReadonlyMap<string, number> | undefined,
 	limit = DEFAULT_MAX_ROUTE_SHARE,
+	minRecentPicks: number,
 ) {
 	if (!picks || limit >= 1) return null;
 	let total = 0;
 	for (const count of picks.values()) total += count;
 	const own = picks.get(routeShareKey(choice)) ?? 0;
-	if (total < MIN_SHARE_PICKS || (own + 1) / (total + 1) <= limit) return null;
+	if (total < minRecentPicks || (own + 1) / (total + 1) <= limit) return null;
 	return `${routeLabel(choice)} held: its model has ${percent(own / total)} of the last ${total} picks, past the ${percent(limit)} limit`;
 }
 
@@ -107,6 +99,7 @@ function pickLadderRoute(
 	allowancePacing: boolean,
 	preferBudgetedCredits: boolean | undefined,
 	now: number,
+	decisions: ReturnType<typeof routingDecisions>,
 ): RoutingScore {
 	const previous = request.previous;
 	const priorStep = previous
@@ -147,12 +140,20 @@ function pickLadderRoute(
 	);
 	const comparable = pool.filter(
 		({ choice }) =>
-			choice.expectedSuccess >= bestSuccess - ADAPTIVE_SUCCESS_MARGIN,
+			choice.expectedSuccess >=
+			bestSuccess - decisions.successMarginPercent / 100,
 	);
 	let selected = hardStart ?? comparable[0];
 	const paced =
 		allowancePacing && !hardStart && pool.length
-			? allowancePick(pool, request.hard, undefined, preferBudgetedCredits, now)
+			? allowancePick(
+					pool,
+					request.hard,
+					undefined,
+					preferBudgetedCredits,
+					now,
+					decisions,
+				)
 			: undefined;
 	if (paced) selected = pool.find(({ choice }) => choice.key === paced.chosen);
 	else if (!hardStart && selected) {
@@ -259,6 +260,7 @@ export function pickRoute(input: {
 	recentPicks?: ReadonlyMap<string, number>;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
+	const decisions = routingDecisions(profile);
 	const runnable: ScoringChoice[] = [];
 	const disabled: ScoringChoice[] = [];
 	for (const choice of input.choices) {
@@ -301,15 +303,24 @@ export function pickRoute(input: {
 				: undefined;
 		// Claude allowance forecast to go unused at reset goes before credits.
 		// ChatGPT keeps its own stricter pacing.
-		const overShare = shareReason(choice, recentPicks, profile.maxRouteShare);
+		const overShare = shareReason(
+			choice,
+			recentPicks,
+			profile.maxRouteShare,
+			decisions.minRecentPicks,
+		);
 		const surplus =
-			input.allowancePacing && !chatGpt && forecastSurplus(plan) && !overShare
+			input.allowancePacing &&
+			!chatGpt &&
+			forecastSurplus(plan, decisions.surplusPercent) &&
+			!overShare
 				? {
 						explore:
 							input.exploreSurplus === true &&
-							scored.attempts < EXPLORED_ROUTE_RESULTS &&
+							scored.attempts < decisions.exploreBelowResults &&
 							(!input.hardWork ||
-								randomStream(`${seed}:surplus`)() < HARD_EXPLORE_SHARE),
+								randomStream(`${seed}:surplus`)() <
+									decisions.hardExplorePercent / 100),
 					}
 				: undefined;
 		const reservedHold =
@@ -398,6 +409,7 @@ export function pickRoute(input: {
 			input.allowancePacing === true,
 			input.preferBudgetedCredits,
 			now,
+			decisions,
 		);
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
@@ -420,7 +432,8 @@ export function pickRoute(input: {
 		const sampled = pool.find(({ draw }) => top.draw - draw <= ROUTE_TIE_BAND)!;
 		// Compare prices using the success estimates. The random draw can
 		// explore a route, but should not make similar routes look far apart.
-		const floor = sampled.choice.expectedSuccess - ADAPTIVE_SUCCESS_MARGIN;
+		const floor =
+			sampled.choice.expectedSuccess - decisions.successMarginPercent / 100;
 		return pool.reduce(
 			(best, candidate) =>
 				candidate.choice.expectedSuccess >= floor
@@ -436,6 +449,7 @@ export function pickRoute(input: {
 			profile.defaultRoute,
 			input.preferBudgetedCredits,
 			now,
+			decisions,
 		);
 		return {
 			basis: allAttempts ? "sampled" : "default_route",

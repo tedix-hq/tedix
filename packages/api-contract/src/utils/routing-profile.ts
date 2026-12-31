@@ -1,4 +1,6 @@
 import {
+	DEFAULT_ROUTING_DECISIONS,
+	type RoutingDecisions,
 	type RoutingProfile,
 	type RoutingProfilePatch,
 	RoutingProfilePatchSchema,
@@ -9,6 +11,14 @@ export const DEFAULT_ROUTING_PROFILE: RoutingProfile = {
 	defaultRoute: null,
 	routes: [],
 };
+
+/** The profile's decision numbers, with the default for each it leaves out. */
+export const routingDecisions = (
+	profile?: Pick<RoutingProfile, "decisions">,
+): Required<RoutingDecisions> => ({
+	...DEFAULT_ROUTING_DECISIONS,
+	...profile?.decisions,
+});
 
 const sameRef = (a: RoutingRouteRef, b: RoutingRouteRef) =>
 	a.tool === b.tool && a.model === b.model && a.effort === b.effort;
@@ -46,6 +56,9 @@ export function applyRoutingProfilePatch(
 		...((patch.maxRouteShare ?? profile.maxRouteShare) !== undefined && {
 			maxRouteShare: patch.maxRouteShare ?? profile.maxRouteShare,
 		}),
+		...((patch.decisions ?? profile.decisions) && {
+			decisions: { ...profile.decisions, ...patch.decisions },
+		}),
 	};
 }
 
@@ -64,6 +77,7 @@ export function readStoredRoutingProfilePatch(
 		routeDescriptions,
 		maxRouteShare,
 		escalationLadder,
+		decisions,
 	} = value as Record<string, unknown>;
 	const parsed = RoutingProfilePatchSchema.safeParse({
 		defaultRoute,
@@ -71,13 +85,15 @@ export function readStoredRoutingProfilePatch(
 		routeDescriptions,
 		maxRouteShare,
 		escalationLadder,
+		decisions,
 	});
 	return parsed.success &&
 		(parsed.data.defaultRoute !== undefined ||
 			parsed.data.routes?.length ||
 			parsed.data.routeDescriptions !== undefined ||
 			parsed.data.maxRouteShare !== undefined ||
-			parsed.data.escalationLadder !== undefined)
+			parsed.data.escalationLadder !== undefined ||
+			parsed.data.decisions !== undefined)
 		? parsed.data
 		: null;
 }

@@ -1,3 +1,5 @@
+import type { ComputerLimits } from "@tedix/api-contract/schemas/computer-limits";
+import { saveComputerLimits } from "./computer-limits";
 import { afterEach, expect, it } from "bun:test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
@@ -40,11 +42,17 @@ function fixture(maxRuns = 2) {
 		mkdtempSync(join(tmpdir(), "machine-admission-")),
 	);
 	directories.push(directory);
-	const settings = join(directory, "settings.json");
-	writeJson(settings, { maxRuns });
+	const configRoot = join(directory, "config");
+	const settings = (limits: ComputerLimits) =>
+		saveComputerLimits(
+			{ workspace: "test", organization: "org_test" },
+			limits,
+			directory,
+		);
+	settings({ maxRuns });
 	const options = {
 		directory,
-		configRoot: join(directory, "config"),
+		configRoot,
 		freeDiskBytes: () => freeDiskBytes,
 		memory: () => healthyMemory,
 	};
@@ -101,7 +109,7 @@ console.log(machineAdmission({ ${childProbes} }).status().count);
 
 it("reserves disk across dispatchers until a checkout finishes preparing", () => {
 	const { options, settings, receipt } = fixture(3);
-	writeJson(settings, { checkoutReserveBytes: 60_000_000_000 });
+	settings({ checkoutRoomGB: 60 });
 	const first = machineAdmission(options).reserve(receipt());
 	const other = machineAdmission(options);
 	expect(first.token).toBeDefined();
@@ -146,13 +154,34 @@ it("rechecks the configured disk floor before reserving and claiming an executor
 	expect(held.token).toBeUndefined();
 	expect(held.status.holdReason).toContain("100 GB floor");
 
-	writeJson(settings, { maxRuns: 2, minAvailableDiskBytes: 90_000_000_000 });
+	settings({ maxRuns: 2, minFreeDiskGB: 90 });
 	const reserved = guard.reserve(receipt());
 	available = 89_000_000_000;
 	expect(reserved.claimExecutor?.("executor", 1)).toContain("90 GB floor");
 	available = 91_000_000_000;
 	expect(reserved.claimExecutor?.("executor", 1)).toBeNull();
 	reserved.release?.();
+});
+
+it("uses the most careful limit of the organizations a computer works for", () => {
+	const { options, settings } = fixture();
+	settings({ minFreeDiskGB: 50, maxRuns: 20 });
+	const save = (organization: string, limits?: ComputerLimits) =>
+		saveComputerLimits(
+			{ workspace: "test", organization },
+			limits,
+			options.directory,
+		);
+	save("org_unset");
+	expect(machineAdmission(options).status()).toMatchObject({
+		cap: 20,
+		minAvailableDiskBytes: 50e9,
+	});
+	save("org_other", { minFreeDiskGB: 80, maxRuns: 5 });
+	expect(machineAdmission(options).status()).toMatchObject({
+		cap: 5,
+		minAvailableDiskBytes: 80e9,
+	});
 });
 
 it("shares one account slot across harnesses without combining tenants", () => {

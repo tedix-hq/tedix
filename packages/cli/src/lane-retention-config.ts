@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { readComputerLimits, tedixConfigDir } from "./computer-limits";
 
 export const REGENERABLE_DIRECTORIES: ReadonlySet<string> = new Set([
 	"node_modules",
@@ -14,8 +12,8 @@ export const REGENERABLE_DIRECTORIES: ReadonlySet<string> = new Set([
 	"target",
 ]);
 
-const DAY = 24 * 60 * 60_000;
-const GIB = 1024 ** 3;
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 
 export interface RetentionConfig {
 	/** Settled run worktrees lose regenerable folders after this long quiet. */
@@ -35,90 +33,28 @@ export interface RetentionConfig {
 	freeDiskLowBytes: number;
 	freeDiskHighBytes: number;
 	dependencySpareBudgetBytes: number;
+	/** Spare packages are removed only below this much free disk. */
+	dropSparesBelowBytes: number;
 	maxItemsPerPass: number;
 }
 
-export const RETENTION_DEFAULTS: RetentionConfig = {
-	compactAfterMs: 60 * 60_000,
-	expireAfterMs: 14 * DAY,
-	idleMs: 14 * DAY,
-	restoreKeepMs: 14 * DAY,
-	logMaxBytes: 10 * 1024 * 1024,
-	logKeepFiles: 10,
-	archiveMaxAgeMs: 7 * DAY,
-	freeDiskLowBytes: 100_000_000_000,
-	freeDiskHighBytes: 125 * GIB,
-	dependencySpareBudgetBytes: 20 * GIB,
-	maxItemsPerPass: 64,
-};
+export { tedixConfigDir };
 
-const CONFIG_FILE = "retention.json";
-
-export function tedixConfigDir(env: NodeJS.ProcessEnv): string {
-	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
-}
-
-/**
- * `~/.tedix/retention.json` overrides any subset of the defaults. Hours and
- * days are the units a person edits; every value must be positive.
- */
-export function readRetentionConfig(
-	env: NodeJS.ProcessEnv,
-	configDir = tedixConfigDir(env),
-): RetentionConfig {
-	const config = { ...RETENTION_DEFAULTS };
-	let raw: unknown;
-	try {
-		raw = JSON.parse(readFileSync(join(configDir, CONFIG_FILE), "utf8"));
-	} catch {
-		return config;
-	}
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-		return config;
-	const file = raw as Record<string, unknown>;
-	const positive = (key: string) => {
-		const value = file[key];
-		return typeof value === "number" && Number.isFinite(value) && value > 0
-			? value
-			: undefined;
+/** Ages, log sizes and disk targets for cleanup, from the organization's policy. */
+export function readRetentionConfig(): RetentionConfig {
+	const { cleanup } = readComputerLimits();
+	return {
+		compactAfterMs: cleanup.compactAfterHours * HOUR,
+		expireAfterMs: cleanup.expireAfterDays * DAY,
+		idleMs: cleanup.idleDays * DAY,
+		restoreKeepMs: cleanup.restoreKeepDays * DAY,
+		logMaxBytes: Math.round(cleanup.logMaxMB * 1024 * 1024),
+		logKeepFiles: cleanup.logKeepFiles,
+		archiveMaxAgeMs: cleanup.archiveDays * DAY,
+		freeDiskLowBytes: Math.round(cleanup.startBelowGB * 1e9),
+		freeDiskHighBytes: Math.round(cleanup.stopAboveGB * 1e9),
+		dependencySpareBudgetBytes: Math.round(cleanup.spareDependenciesGB * 1e9),
+		dropSparesBelowBytes: Math.round(cleanup.dropSparesBelowGB * 1e9),
+		maxItemsPerPass: cleanup.maxItemsPerPass,
 	};
-	const compact = positive("compactAfterHours");
-	if (compact !== undefined) config.compactAfterMs = compact * 60 * 60_000;
-	const expire = positive("expireAfterDays");
-	if (expire !== undefined) config.expireAfterMs = expire * 24 * 60 * 60_000;
-	const idle = positive("idleDays");
-	if (idle !== undefined) config.idleMs = idle * 24 * 60 * 60_000;
-	const restore = positive("restoreKeepDays");
-	if (restore !== undefined) config.restoreKeepMs = restore * 24 * 60 * 60_000;
-	const archive = positive("archiveDays");
-	if (archive !== undefined)
-		config.archiveMaxAgeMs = archive * 24 * 60 * 60_000;
-	const logMax = positive("logMaxMB");
-	if (logMax !== undefined) config.logMaxBytes = logMax * 1024 * 1024;
-	const keep = file.logKeepFiles;
-	if (typeof keep === "number" && Number.isInteger(keep) && keep >= 1)
-		config.logKeepFiles = keep;
-	const low =
-		(positive("freeDiskLowGiB") ?? config.freeDiskLowBytes / GIB) * GIB;
-	const high =
-		(positive("freeDiskHighGiB") ?? config.freeDiskHighBytes / GIB) * GIB;
-	if (
-		Number.isSafeInteger(Math.floor(high)) &&
-		low <= high &&
-		low >= 50_000_000_000
-	) {
-		config.freeDiskLowBytes = low;
-		config.freeDiskHighBytes = high;
-	}
-	const spareBudget = file.dependencySpareBudgetGiB;
-	if (
-		typeof spareBudget === "number" &&
-		spareBudget >= 0 &&
-		Number.isSafeInteger(Math.floor(spareBudget * GIB))
-	)
-		config.dependencySpareBudgetBytes = spareBudget * GIB;
-	const maxItems = positive("maxItemsPerPass");
-	if (maxItems !== undefined && Number.isSafeInteger(maxItems))
-		config.maxItemsPerPass = maxItems;
-	return config;
 }

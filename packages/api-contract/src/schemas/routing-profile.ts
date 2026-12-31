@@ -80,8 +80,83 @@ const maxRouteShare = z
 	.min(0.1)
 	.max(1)
 	.describe(
-		"Largest share of the last 6 hours' picks one model may take, across every harness and provider, while another model can run. 1 turns the limit off. Default 0.5.",
+		"Largest share of the recent picks (6 hours unless decisions.recentPicksHours is set) one model may take, across every harness and provider, while another model can run. 1 turns the limit off. Default 0.5.",
 	);
+
+const percentage = z.number().min(0).max(100);
+
+/** The numbers Clef decides with. A value left out uses its default. */
+export const RoutingDecisionsSchema = z.strictObject({
+	successMarginPercent: percentage
+		.optional()
+		.describe(
+			"Routes within this many points of the best expected success count as equally good. Default 5.",
+		),
+	creditSuccessMarginPercent: percentage
+		.optional()
+		.describe(
+			"The same margin for a daily credit budget on routine coding. Default 8.",
+		),
+	surplusSuccessMarginPercent: percentage
+		.optional()
+		.describe(
+			"The same margin for a barely tried route whose allowance would go unused. Default 15.",
+		),
+	surplusPercent: percentage
+		.optional()
+		.describe(
+			"Allowance forecast to be left above the reserve at reset before it counts as unused. Default 10.",
+		),
+	costTiePercent: percentage
+		.optional()
+		.describe(
+			"Credit routes this close to the lowest cost compete on speed. Default 20.",
+		),
+	exploreBelowResults: z
+		.number()
+		.int()
+		.min(0)
+		.max(10_000)
+		.optional()
+		.describe("A route with fewer results is barely tried. Default 20."),
+	hardExplorePercent: percentage
+		.optional()
+		.describe(
+			"Share of hard Work that may try such a route while its allowance goes unused. Default 50.",
+		),
+	recentPicksHours: z
+		.number()
+		.positive()
+		.max(168)
+		.optional()
+		.describe("Hours of picks that maxRouteShare looks at. Default 6."),
+	minRecentPicks: z
+		.number()
+		.int()
+		.min(1)
+		.max(1_000)
+		.optional()
+		.describe("Fewer picks than this hold no route back. Default 10."),
+	minConfidencePercent: percentage
+		.optional()
+		.describe(
+			"Below this confidence Clef's own judgment gives way to measured results. Default 30.",
+		),
+});
+export type RoutingDecisions = z.infer<typeof RoutingDecisionsSchema>;
+
+export const DEFAULT_ROUTING_DECISIONS: Required<RoutingDecisions> = {
+	successMarginPercent: 5,
+	creditSuccessMarginPercent: 8,
+	surplusSuccessMarginPercent: 15,
+	surplusPercent: 10,
+	costTiePercent: 20,
+	exploreBelowResults: 20,
+	hardExplorePercent: 50,
+	recentPicksHours: 6,
+	minRecentPicks: 10,
+	minConfidencePercent: 30,
+};
 
 /**
  * What an owner sets for routing: the default route Clef uses while no
@@ -94,6 +169,7 @@ export const RoutingProfileSchema = z.strictObject({
 	routeDescriptions: routeDescriptions.optional(),
 	maxRouteShare: maxRouteShare.optional(),
 	escalationLadder: escalationLadder.nullable().optional(),
+	decisions: RoutingDecisionsSchema.optional(),
 });
 export type RoutingProfile = z.infer<typeof RoutingProfileSchema>;
 
@@ -104,6 +180,7 @@ export const RoutingProfilePatchSchema = z.strictObject({
 	routeDescriptions: routeDescriptions.optional(),
 	maxRouteShare: maxRouteShare.optional(),
 	escalationLadder: escalationLadder.nullable().optional(),
+	decisions: RoutingDecisionsSchema.optional(),
 });
 export type RoutingProfilePatch = z.infer<typeof RoutingProfilePatchSchema>;
 

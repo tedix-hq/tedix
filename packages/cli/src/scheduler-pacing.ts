@@ -61,6 +61,7 @@ export type PacePolicy = Partial<
 		| "paceLeadPercent"
 		| "temporaryPaceLead"
 		| "paceTaperHours"
+		| "personalUse"
 		| "nearLimitPercent"
 		| "nearLimitPercentByExecutor"
 	>
@@ -264,6 +265,7 @@ export function paceReserve(
 		id,
 		configured,
 		subscriptionUse?.interactivePercent,
+		policy.personalUse,
 	);
 	return { reserve, subscriptionUse };
 }

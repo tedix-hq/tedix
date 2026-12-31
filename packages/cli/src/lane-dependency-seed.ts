@@ -26,7 +26,7 @@ import {
 	sparesOf,
 } from "./lane-dependency-seed-discovery";
 import { readRetentionConfig } from "./lane-retention-config";
-import { MIN_FREE_DISK_BYTES, statfsFreeBytes } from "./lane-retention-disk";
+import { nearlyFullBytes, statfsFreeBytes } from "./lane-retention-disk";
 import { diskUsage, StorageBlocks } from "./storage-blocks";
 
 export { dependencySeedKey } from "./lane-dependency-seed-discovery";
@@ -206,7 +206,7 @@ function saveSeeds(
 	nestedOnly: boolean,
 ): number {
 	const seeds = dependencySeedsDir(configDir);
-	if (statfsFreeBytes(configDir) < MIN_FREE_DISK_BYTES) return 0;
+	if (statfsFreeBytes(configDir) < nearlyFullBytes()) return 0;
 	let saved = 0;
 	for (const root of installRoots(repo)) {
 		if (nestedOnly && !root.rel) continue;
@@ -314,8 +314,8 @@ function recycleFolders(
 	roots: ReturnType<typeof recyclableRoots>,
 ): number {
 	const seeds = dependencySeedsDir(configDir);
-	const config = readRetentionConfig(process.env, configDir);
-	if (statfsFreeBytes(configDir) < MIN_FREE_DISK_BYTES) return 0;
+	const config = readRetentionConfig();
+	if (statfsFreeBytes(configDir) < nearlyFullBytes()) return 0;
 	let remaining = config.dependencySpareBudgetBytes;
 	// Oldest first.
 	const spares = dependencyCacheEntries(configDir).flatMap((entry) => {

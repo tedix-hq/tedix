@@ -27,7 +27,7 @@ function applyProfileLayer(
 
 /** The default route and route preferences for Work in this project and owner. */
 export async function resolveRoutingProfileFor(
-	db: BaseContext["db"],
+	db: Parameters<typeof readRoutingProfileLayers>[0],
 	organizationId: string,
 	projectId: string | null,
 	ownerId: string | null,

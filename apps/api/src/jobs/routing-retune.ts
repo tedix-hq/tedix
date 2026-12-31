@@ -1,3 +1,5 @@
+import { routingDecisions } from "@tedix/api-contract/utils/routing-profile";
+import { resolveRoutingProfileFor } from "../rpc/routers/routing-profile-resolver";
 import {
 	organizationRunnerPolicySchema,
 	type OrganizationRunnerPolicy,
@@ -215,6 +217,15 @@ async function retuneOrganization(
 			: undefined,
 	});
 
+	const { organizationProfile } = await resolveRoutingProfileFor(
+		db,
+		organizationId,
+		null,
+		null,
+	);
+	const successMargin =
+		routingDecisions(organizationProfile).successMarginPercent / 100;
+
 	const policy = current.policy;
 	const routing = policy.routing;
 	const changes: RetuneChange[] = [];
@@ -233,6 +244,7 @@ async function retuneOrganization(
 			scoped,
 			resolved,
 			changes,
+			successMargin,
 		);
 		if (routes[0]) protectedRunners.add(routes[0].executor);
 		rules.push(
