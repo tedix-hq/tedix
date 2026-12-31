@@ -33,6 +33,7 @@ import {
 	presentationSlideTextLength,
 	supportsSlideLink,
 	type OsPresentationElement,
+	type OsSlideTableCellStyle,
 } from "../schemas/os-output-presentation";
 import { plainEquations } from "./office-equations";
 import { emptyWordField } from "./office-word-field";
@@ -162,7 +163,8 @@ function halfPoints(properties: XmlElement) {
 
 /** How a line looks by its style, against which its words are compared. */
 interface WordLine {
-	size: number;
+	size?: number;
+	color?: string;
 	/** The font of the line, and the one its copy has without a mark. */
 	font?: string;
 	copyFont?: string;
@@ -178,6 +180,12 @@ function wordMarks(
 	const marks: OfficeWordMark[] = [];
 	const font = (properties && line.fonts.run(properties)) ?? line.font;
 	if (font && font !== line.copyFont) marks.push(`font:${font}`);
+	const size = (properties && halfPoints(properties)) ?? line.size;
+	if (size) marks.push(`size:${Math.round((size / 1.5) * 100) / 100}`);
+	const paint = properties && colors(properties);
+	const color = paint?.color ?? line.color;
+	if (color) marks.push(`color:#${color}`);
+	if (paint?.highlight) marks.push(`highlight:#${paint.highlight}`);
 	if (!properties) return marks;
 	if (enabled(firstChild(properties, "b"))) marks.push("bold");
 	if (enabled(firstChild(properties, "i"))) marks.push("italic");
@@ -192,12 +200,6 @@ function wordMarks(
 	const raised = firstChild(properties, "vertAlign");
 	const at = raised && attr(raised, "val");
 	if (at === "superscript" || at === "subscript") marks.push(at);
-	const size = halfPoints(properties);
-	if (size && size !== line.size)
-		marks.push(`size:${Math.round((size / 1.5) * 100) / 100}`);
-	const { color, highlight } = colors(properties);
-	if (color) marks.push(`color:#${color}`);
-	if (highlight) marks.push(`highlight:#${highlight}`);
 	return marks;
 }
 
@@ -545,29 +547,37 @@ function wordFootnotes(xml: string | null, styles: XmlElement) {
 	return notes;
 }
 
-/** The size of the text in lines of each style, before anyone changes it. */
-function styleSizes(styles: XmlElement) {
-	const byId = new Map<string | undefined, XmlElement>();
+/** Resolve paragraph style properties independently along the based-on chain. */
+function wordParagraphStyle(styles: XmlElement) {
+	const byId = new Map<string, XmlElement>();
 	for (const style of descendants(styles, "style")) {
-		if (attr(style, "type") !== "paragraph") continue;
-		byId.set(attr(style, "styleId") ?? "", style);
-		if (/^(1|true|on)$/i.test(attr(style, "default") ?? ""))
-			byId.set(undefined, style);
+		const id = attr(style, "styleId");
+		if (id && attr(style, "type") === "paragraph") byId.set(id, style);
 	}
-	const defaults = firstDescendant(styles, "rPrDefault");
-	const preset = defaults && firstChild(defaults, "rPr");
-	// Word's own size when a file names none is 10 points.
-	const plain = (preset && halfPoints(preset)) ?? 20;
-	return (id: string | undefined): number => {
-		let style = byId.get(id) ?? byId.get(undefined);
+	const defaults = firstDescendant(styles, "docDefaults");
+	return (id: string, paragraph: XmlElement) => {
+		const chain = [];
+		const direct = firstChild(paragraph, "pPr");
+		if (direct) chain.push(direct);
+		let style = byId.get(id);
 		for (let depth = 0; style && depth < 20; depth++) {
-			const properties = firstChild(style, "rPr");
-			const size = properties && halfPoints(properties);
-			if (size) return size;
+			chain.push(style);
 			const base = firstChild(style, "basedOn");
 			style = base && byId.get(attr(base, "val") ?? "");
 		}
-		return plain;
+		if (defaults) chain.push(defaults);
+		return {
+			runs: chain.flatMap((part) => {
+				const properties =
+					firstChild(part, "rPr") ??
+					(part === defaults && firstDescendant(part, "rPr"));
+				return properties ? [properties] : [];
+			}),
+			spacing: chain.flatMap((part) => {
+				const spacing = firstDescendant(part, "spacing");
+				return spacing ? [spacing] : [];
+			}),
+		};
 	};
 }
 
@@ -743,7 +753,7 @@ export async function readDocx(
 	const headings = headingStyles(styles);
 	const captions = captionStyles(styles);
 	const quotes = quoteStyles(styles);
-	const sizes = styleSizes(styles);
+	const paragraphStyle = wordParagraphStyle(styles);
 	const numbering = parseXml((await zip.text(part("numbering"))) ?? "");
 	const themePart =
 		[...rels.values()].find((rel) => rel.type.endsWith("/theme"))?.target ??
@@ -754,7 +764,14 @@ export async function readDocx(
 		parseXml(theme ? ((await zip.text(part("settings"))) ?? "") : ""),
 	);
 	const fonts = wordFonts(styles, parseXml(theme ?? ""));
-	const formatting = { headings, captions, quotes, sizes, fonts, colors };
+	const formatting = {
+		headings,
+		captions,
+		quotes,
+		paragraphStyle,
+		fonts,
+		colors,
+	};
 	const wordComments = forEditableCopy
 		? await readWordComments(zip, rels)
 		: undefined;
@@ -909,14 +926,14 @@ async function wordBlocks(
 		headings,
 		captions,
 		quotes,
-		sizes,
+		paragraphStyle,
 		fonts,
 		colors,
 	}: {
 		headings: ReturnType<typeof headingStyles>;
 		captions: ReadonlySet<string>;
 		quotes: ReadonlySet<string>;
-		sizes: ReturnType<typeof styleSizes>;
+		paragraphStyle: ReturnType<typeof wordParagraphStyle>;
 		fonts: ReturnType<typeof wordFonts>;
 		colors: ReturnType<typeof wordColors>;
 	},
@@ -947,12 +964,13 @@ async function wordBlocks(
 		const properties = firstChild(paragraph, "pPr");
 		const style = properties && firstChild(properties, "pStyle");
 		const id = (style && attr(style, "val")) ?? undefined;
+		const isHeading = !!headingLevel(paragraph, headings);
+		const runs = isHeading ? paragraphStyle(id ?? "", paragraph).runs : [];
 		return {
-			size: sizes(id),
+			size: runs.map(halfPoints).find((size) => size !== undefined),
+			color: runs.map((run) => colors(run).color).find(Boolean),
 			font: fonts.line(id),
-			copyFont:
-				(headingLevel(paragraph, headings) ? fonts.heading : undefined) ??
-				fonts.text,
+			copyFont: (isHeading ? fonts.heading : undefined) ?? fonts.text,
 			fonts,
 		};
 	};
@@ -1010,6 +1028,21 @@ async function wordBlocks(
 				const properties = firstChild(child, "pPr");
 				const style = properties && firstChild(properties, "pStyle");
 				const styleId = (style && attr(style, "val")) ?? "";
+				const spacing =
+					level && includeFormatting
+						? paragraphStyle(styleId, child).spacing
+						: [];
+				const space = (edge: "before" | "after") => {
+					const value = spacing
+						.map((part) => attr(part, edge))
+						.find((v) => v !== undefined);
+					const twips = Number(value);
+					return Number.isInteger(twips) && twips >= 0 && twips <= 7200
+						? twips
+						: undefined;
+				};
+				const beforeTwips = space("before");
+				const afterTwips = space("after");
 				const formatted = properties && firstChild(properties, "pPrChange");
 				if (formatted) {
 					const was = headingLevel(formatted, headings);
@@ -1040,6 +1073,8 @@ async function wordBlocks(
 								type: "heading" as const,
 								level: Math.min(4, Math.max(1, level)) as 1 | 2 | 3 | 4,
 								text,
+								...(beforeTwips === undefined ? {} : { beforeTwips }),
+								...(afterTwips === undefined ? {} : { afterTwips }),
 								...(level === 1 && /^title$/i.test(styleId)
 									? { title: true as const }
 									: {}),
@@ -1074,6 +1109,19 @@ async function wordBlocks(
 				};
 				const rows: string[][] = [];
 				const columnSpans: number[][] = [];
+				const grid = firstChild(child, "tblGrid");
+				const columnWidths =
+					includeFormatting && grid
+						? childElements(grid, "gridCol")
+								.slice(0, 64)
+								.map((column) => {
+									const width = Math.round(Number(attr(column, "w")) / 15);
+									return width >= 40 && width <= 2000 ? width : 0;
+								})
+						: undefined;
+				const cellFills: NonNullable<
+					Extract<OfficeDocumentBlock, { type: "table" }>["cellFills"]
+				> = [];
 				const richCells: NonNullable<
 					Extract<OfficeDocumentBlock, { type: "table" }>["richCells"]
 				> = [];
@@ -1089,6 +1137,17 @@ async function wordBlocks(
 								change: comes,
 							});
 						const properties = firstChild(cell, "tcPr");
+						const shading =
+							includeFormatting && properties && firstChild(properties, "shd");
+						if (shading && attr(shading, "val") === "clear") {
+							const fill = colors(properties!).highlight;
+							if (fill)
+								cellFills.push({
+									row: rows.length,
+									column: cells.length,
+									color: `#${fill}`,
+								});
+						}
 						const gridSpan = properties && firstChild(properties, "gridSpan");
 						const span = gridSpan ? Number(attr(gridSpan, "val")) : 1;
 						spans.push(Number.isSafeInteger(span) && span > 1 ? span : 1);
@@ -1183,6 +1242,8 @@ async function wordBlocks(
 					blocks.push({
 						type: "table",
 						rows,
+						...(columnWidths?.some(Boolean) ? { columnWidths } : {}),
+						...(cellFills.length ? { cellFills } : {}),
 						...changed(change),
 						...(rowChanges.length ? { rowChanges } : {}),
 						...(cellChanges.length ? { cellChanges } : {}),
@@ -1309,6 +1370,48 @@ async function readSlideBrand(
 	return { theme };
 }
 
+function slideTableCellStyle(cell: XmlElement): OsSlideTableCellStyle | null {
+	const rgb = (properties: XmlElement | undefined) => {
+		const solid = properties && firstChild(properties, "solidFill");
+		const color = solid && firstChild(solid, "srgbClr");
+		const value = color && attr(color, "val");
+		return value && /^[0-9a-f]{6}$/i.test(value) ? `#${value}` : undefined;
+	};
+	const properties = firstChild(cell, "tcPr");
+	const paragraph = firstDescendant(cell, "p");
+	const run = paragraph && firstChild(paragraph, "r");
+	const runStyle = run && firstChild(run, "rPr");
+	const paragraphStyle = paragraph && firstChild(paragraph, "pPr");
+	const defaults = paragraphStyle && firstChild(paragraphStyle, "defRPr");
+	const style: OsSlideTableCellStyle = {};
+	const color = rgb(runStyle) ?? rgb(defaults);
+	const background = rgb(properties);
+	if (color) style.color = color;
+	if (background) style.background = background;
+	const font = [runStyle, defaults]
+		.map((part) => {
+			const latin = part && firstChild(part, "latin");
+			return latin && attr(latin, "typeface");
+		})
+		.find(Boolean);
+	if (font && /^[\p{L}\p{N} ._-]{1,120}$/u.test(font)) style.fontFamily = font;
+	const size =
+		Number(
+			(runStyle && attr(runStyle, "sz")) ?? (defaults && attr(defaults, "sz")),
+		) / 80;
+	if (size >= 1 && size <= 400) style.fontSize = size;
+	for (const [edge, tag] of [
+		["borderTop", "lnT"],
+		["borderRight", "lnR"],
+		["borderBottom", "lnB"],
+		["borderLeft", "lnL"],
+	] as const) {
+		const line = rgb(properties && firstChild(properties, tag));
+		if (line) style[edge] = line;
+	}
+	return Object.keys(style).length ? style : null;
+}
+
 function readSlideTables(
 	frames: XmlElement[],
 	text: string[],
@@ -1316,7 +1419,13 @@ function readSlideTables(
 	tableTextRoom: number,
 ) {
 	const tables: string[][][] = [];
-	const placed = new Map<XmlElement, string[][]>();
+	const placed = new Map<
+		XmlElement,
+		Pick<
+			NonNullable<OsPresentationElement["props"]>,
+			"rows" | "tableCellStyles"
+		>
+	>();
 	const plain = new Map<XmlElement, string[]>();
 	let flattened = 0;
 	let mergedRanges = 0;
@@ -1353,7 +1462,15 @@ function readSlideTables(
 					)
 				) {
 					tables.push(grid);
-					placed.set(frame, grid);
+					const tableCellStyles = cells.map((row) =>
+						row.map(slideTableCellStyle),
+					);
+					placed.set(frame, {
+						rows: grid,
+						...(tableCellStyles.some((row) => row.some(Boolean))
+							? { tableCellStyles }
+							: {}),
+					});
 					tableTextRoom -= chars;
 					for (const cell of cells.flat()) {
 						const continuation = ["hMerge", "vMerge"].some((name) =>
@@ -1705,12 +1822,12 @@ export async function readPptx(
 				);
 				const picture = placedPictures.get(shape);
 				const chart = frameCharts.get(shape);
-				const rows = placed.get(shape);
+				const table = placed.get(shape);
 				const diagram = smartArt.get(shape);
 				const lines =
 					extracts.get(shape) ??
 					plain.get(shape) ??
-					rows?.map((row) => row.join(" | "));
+					table?.rows?.map((row) => row.join(" | "));
 				const element =
 					candidates?.[0] ??
 					(diagram
@@ -1748,8 +1865,8 @@ export async function readPptx(
 						element.y + element.height >= 674;
 				} else if (chart)
 					incoming = [{ ...element, type: "chart", props: { chart } }];
-				else if (rows)
-					incoming = [{ ...element, type: "table", props: { rows } }];
+				else if (table)
+					incoming = [{ ...element, type: "table", props: table }];
 				else if (diagram) incoming = [{ ...element, text: diagram.join("\n") }];
 				else if (plain.has(shape))
 					incoming = [{ ...element, text: lines?.join("\n") }];

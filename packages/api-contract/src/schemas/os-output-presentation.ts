@@ -59,6 +59,25 @@ const tableRowsSchema = z
 		message: "Table rows must have the same number of cells",
 	});
 
+const cellColor = z.string().regex(/^#[0-9a-f]{6}$/i);
+const slideTableCellStyle = z
+	.object({
+		color: cellColor.optional(),
+		background: cellColor.optional(),
+		fontFamily: z
+			.string()
+			.regex(/^[\p{L}\p{N} ._-]{1,120}$/u)
+			.optional(),
+		fontSize: z.number().min(1).max(400).optional(),
+		borderTop: cellColor.optional(),
+		borderRight: cellColor.optional(),
+		borderBottom: cellColor.optional(),
+		borderLeft: cellColor.optional(),
+	})
+	.strict();
+
+export type OsSlideTableCellStyle = z.infer<typeof slideTableCellStyle>;
+
 export const OsSheetChartSourceSchema = z.object({
 	outputId: z.string().uuid(),
 	sheetId: z.string().min(1).max(80),
@@ -142,6 +161,12 @@ export const OsPresentationElementPropsSchema = z.object({
 		.describe(
 			"Required for table elements: a rectangular grid of plain-text cells in row and column order, including empty cells",
 		),
+	tableCellStyles: z
+		.array(
+			z.array(slideTableCellStyle.nullable()).max(OS_SLIDE_TABLE_MAX_COLUMNS),
+		)
+		.max(OS_SLIDE_TABLE_MAX_ROWS)
+		.optional(),
 	sheetChart: OsSheetChartSourceSchema.optional().describe(
 		"Source for an explicit refresh of an embedded chart snapshot. Reading or exporting the slide uses its stored image and does not read or share the source sheet.",
 	),

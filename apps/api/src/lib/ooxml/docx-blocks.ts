@@ -1,3 +1,7 @@
+import {
+	documentCellFill,
+	documentSpacing,
+} from "@tedix/api-contract/utils/os-document-html";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import type { BlockSuggestions } from "@tedix/document-model/suggestion-marks";
 import {
@@ -17,6 +21,8 @@ import {
 
 interface ParagraphOptions {
 	style?: string;
+	beforeTwips?: number;
+	afterTwips?: number;
 	numId?: number;
 	level?: number;
 	alignment?: string;
@@ -48,6 +54,8 @@ function lineOptions(
 	const indent = Number(attrs.indent);
 	if (indent > 0) options.indent = indent;
 	if (type === "heading") {
+		options.beforeTwips = documentSpacing(attrs.beforeTwips);
+		options.afterTwips = documentSpacing(attrs.afterTwips);
 		const level = Number(attrs.level ?? 1);
 		options.style =
 			level === 1 && attrs.variant === "title"
@@ -71,6 +79,10 @@ export function paragraphXml(
 }
 
 function paragraphProperties(options: ParagraphOptions): string {
+	const spacing = (["before", "after"] as const).flatMap((edge) => {
+		const value = options[`${edge}Twips`];
+		return value === undefined ? [] : [`w:${edge}="${value}"`];
+	});
 	return [
 		options.style ? `<w:pStyle w:val="${options.style}"/>` : "",
 		options.keepNext ? "<w:keepNext/>" : "",
@@ -80,6 +92,7 @@ function paragraphProperties(options: ParagraphOptions): string {
 		options.numberAt
 			? `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${options.numberAt}"/></w:tabs>`
 			: "",
+		spacing.length ? `<w:spacing ${spacing.join(" ")}/>` : "",
 		options.indent
 			? `<w:ind w:left="${Math.min(8, Math.trunc(options.indent)) * 600}"/>`
 			: "",
@@ -213,6 +226,7 @@ export function richTextParagraphs(
 	switch (node.type) {
 		case "table": {
 			let columns = 0;
+			const gridWidths: number[] = [];
 			// A cell merged downwards repeats as an empty continued cell below.
 			const below = new Map<number, { rows: number; span: number }>();
 			const rows = (node.content ?? [])
@@ -231,9 +245,6 @@ export function richTextParagraphs(
 					const starts: [number, { rows: number; span: number }][] = [];
 					const cells = (row.content ?? [])
 						.map((cell) => {
-							const width = Array.isArray(cell.attrs?.colwidth)
-								? Number(cell.attrs.colwidth[0])
-								: 0;
 							const span = Math.max(
 								1,
 								Math.min(64, Number(cell.attrs?.colspan) || 1),
@@ -245,11 +256,30 @@ export function richTextParagraphs(
 							);
 							if (rowspan > 1)
 								starts.push([rowColumns, { rows: rowspan - 1, span }]);
+							const widths = Array.isArray(cell.attrs?.colwidth)
+								? cell.attrs.colwidth
+										.slice(0, span)
+										.map((value) =>
+											typeof value === "number" && value >= 40 && value <= 2000
+												? Math.round(value * 15)
+												: 0,
+										)
+								: [];
+							for (const [index, width] of widths.entries())
+								if (width && !gridWidths[rowColumns + index])
+									gridWidths[rowColumns + index] = width;
+							const width =
+								widths.length === span && widths.every(Boolean)
+									? widths.reduce((total, width) => total + width, 0)
+									: 0;
 							rowColumns += span;
 							const body = (cell.content ?? []).flatMap((child) =>
 								richTextParagraphs(child, assets),
 							);
-							return `${before}<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}${changedEnd(suggestOf(cell), assets).replace(/<w:(ins|del) /g, (_tag, kind: string) => `<w:cell${kind === "ins" ? "Ins" : "Del"} `)}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
+							const fill = documentCellFill(cell.attrs?.cellFill)
+								?.slice(1)
+								.toUpperCase();
+							return `${before}<w:tc><w:tcPr>${width ? `<w:tcW w:w="${width}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${fill ? `<w:shd w:val="clear" w:fill="${fill}"/>` : cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}${changedEnd(suggestOf(cell), assets).replace(/<w:(ins|del) /g, (_tag, kind: string) => `<w:cell${kind === "ins" ? "Ins" : "Del"} `)}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
 						})
 						.join("")
 						.concat(continued());
@@ -262,8 +292,21 @@ export function richTextParagraphs(
 					return `<w:tr>${properties ? `<w:trPr>${properties}</w:trPr>` : ""}${cells}</w:tr>`;
 				})
 				.join("");
+			const sized = Array.from(
+				{ length: columns },
+				(_, index) => gridWidths[index] ?? 0,
+			);
+			const tableWidth =
+				sized.length && sized.every(Boolean)
+					? sized.reduce((total, width) => total + width, 0)
+					: 0;
+			const grid = sized
+				.map((width) =>
+					width ? `<w:gridCol w:w="${width}"/>` : "<w:gridCol/>",
+				)
+				.join("");
 			return [
-				`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="888888"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${"<w:gridCol/>".repeat(columns)}</w:tblGrid>${rows}</w:tbl>`,
+				`<w:tbl><w:tblPr>${tableWidth ? `<w:tblW w:w="${tableWidth}" w:type="dxa"/>` : '<w:tblW w:w="5000" w:type="pct"/>'}<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="888888"/>`).join("")}</w:tblBorders>${tableWidth ? '<w:tblLayout w:type="fixed"/>' : ""}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`,
 			];
 		}
 		case "taskList":

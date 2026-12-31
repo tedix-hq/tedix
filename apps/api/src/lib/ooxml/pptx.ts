@@ -300,24 +300,40 @@ function tableXml(
 		...element.style,
 		color: srgb(element.style.color) ?? color,
 	};
-	const run = runProperties({ ...element, style });
 	const align =
 		style.textAlign === "center"
 			? ' algn="ctr"'
 			: style.textAlign === "right"
 				? ' algn="r"'
 				: "";
-	const lines = ["L", "R", "T", "B"]
-		.map(
-			(side) =>
-				`<a:ln${side} w="${EMU_PER_PX}">${solidFill(borderColor)}</a:ln${side}>`,
-		)
-		.join("");
-	const fill = solidFill(background);
 	const rowXml = rows
 		.map((row, index) => {
 			const cells = row
-				.map((cell) => {
+				.map((cell, column) => {
+					const format = element.props?.tableCellStyles?.[index]?.[column];
+					const run = runProperties({
+						...element,
+						style: {
+							...style,
+							color: format?.color ?? style.color,
+							fontFamily: format?.fontFamily ?? style.fontFamily,
+							fontSize: format?.fontSize ?? style.fontSize,
+						},
+					});
+					const lines = (
+						[
+							["L", format?.borderLeft],
+							["R", format?.borderRight],
+							["T", format?.borderTop],
+							["B", format?.borderBottom],
+						] as const
+					)
+						.map(
+							([side, color]) =>
+								`<a:ln${side} w="${EMU_PER_PX}">${solidFill(color ?? borderColor)}</a:ln${side}>`,
+						)
+						.join("");
+					const fill = solidFill(format?.background ?? background);
 					const text = cell
 						.split(/\r\n?|\n/)
 						.map(

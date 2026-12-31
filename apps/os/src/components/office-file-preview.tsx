@@ -52,7 +52,9 @@ function copyNotice(
 			`${suggestions ? "That includes formatting such as bold or a heading. " : ""}Tracked changes of fonts, spacing and layout are copied as they look now.`,
 		);
 	const omitted = list(
-		count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment"),
+		content.format !== "pptx"
+			? count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment")
+			: "",
 		count(loss.endnotes, "endnote"),
 		count(loss.headers, "header"),
 		count(loss.footers, "footer"),
@@ -65,6 +67,10 @@ function copyNotice(
 		count(loss.sounds, "sound"),
 	);
 	if (omitted) changes.push(`The copy leaves out ${omitted}.`);
+	if (content.format === "pptx" && loss.comments)
+		changes.push(
+			`The copy and PowerPoint download leave out ${count(loss.comments, "comment")}.`,
+		);
 	if (loss.equations)
 		changes.push(
 			`${count(loss.equations, "equation")} ${loss.equations === 1 ? "becomes" : "become"} plain text on one line, such as 3/4 for a fraction.`,
@@ -187,7 +193,7 @@ function copyNotice(
 		content.slides.some((slide) => slide.tables?.length)
 	)
 		changes.push(
-			"Tables stay editable, but take Tedix’s own font, colors and borders.",
+			"Tables keep supported cell fonts, solid colors and border colors. Theme-based styles, mixed formatting inside a cell, and border weights and patterns may change.",
 		);
 	if (loss.tables)
 		changes.push(`The copy turns ${count(loss.tables, "table")} into text.`);
@@ -207,11 +213,15 @@ function copyNotice(
 		if (links) changes.push(`The copy keeps the text but leaves out ${links}.`);
 		if (loss.tableStyles)
 			changes.push(
-				"Tables keep their text, but not their colors, borders and column widths.",
+				"Tables keep supported column widths and solid cell fills. Borders, colors supplied by a table style and some column widths may change.",
 			);
-		changes.push(
-			"Heading colors, text sizes and spacing follow Tedix’s own style.",
-		);
+		if (
+			content.kind === "document" &&
+			content.blocks.some((block) => block.type === "heading")
+		)
+			changes.push(
+				"Headings keep supported colors, text sizes and spacing above and below. Line spacing, automatic spacing and some style settings may change.",
+			);
 		if (importedComments)
 			notes.push(
 				`The copy imports ${count(importedComments, "open comment")}. Choose Word with comments to include open comments in a Word export.`,

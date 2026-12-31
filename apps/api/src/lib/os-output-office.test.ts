@@ -3866,6 +3866,107 @@ describe("document rich formatting and images", () => {
 		expect(html).toContain("Travel &amp; meals");
 	});
 
+	it("keeps a styled Word heading and table through an editor save and export", async () => {
+		const source = zipSync({
+			"word/document.xml": strToU8(
+				'<w:document><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:after="0"/></w:pPr><w:r><w:t>Menu</w:t></w:r></w:p>' +
+					'<w:tbl><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="2250"/></w:tblGrid><w:tr>' +
+					'<w:tc><w:tcPr><w:shd w:val="clear" w:fill="BBEEFF"/></w:tcPr><w:p><w:r><w:t>Tea</w:t></w:r></w:p></w:tc>' +
+					"<w:tc><w:p><w:r><w:t>4</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>",
+			),
+			"word/styles.xml": strToU8(
+				'<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:basedOn w:val="MenuBase"/></w:style>' +
+					'<w:style w:type="paragraph" w:styleId="MenuBase"><w:pPr><w:spacing w:before="300"/></w:pPr><w:rPr><w:sz w:val="48"/><w:color w:val="147258"/></w:rPr></w:style></w:styles>',
+			),
+		});
+		const content = normalizeOsOutputInput(
+			editableCopyContent(
+				await readOfficeFile(source, "docx", {
+					forEditableCopy: true,
+				}),
+			),
+		);
+		if (content.kind !== "document") throw new Error("Expected a Word copy");
+		const heading = content.richText.content[0]!;
+		expect(heading.attrs).toMatchObject({ beforeTwips: 300, afterTwips: 0 });
+		heading.content![0]!.text = "Spring menu";
+		const saved = savedText(
+			documentSchema().nodeFromJSON(content.richText),
+			content,
+		);
+		const edited = { ...content, ...saved };
+		const word = await buildOsOutputOfficeExport("docx", edited, "Menu");
+		const xml = strFromU8(unzipSync(word)["word/document.xml"]!);
+		expect(xml).toContain('<w:spacing w:before="300" w:after="0"/>');
+		expect(xml).toContain('<w:color w:val="147258"/>');
+		expect(xml).toContain('<w:sz w:val="48"/>');
+		expect(xml).toContain(
+			'<w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="2250"/></w:tblGrid>',
+		);
+		expect(xml).toContain('<w:shd w:val="clear" w:fill="BBEEFF"/>');
+		expect(xml).toContain("Spring menu");
+	});
+
+	it("round-trips explicit PowerPoint table cell formatting when the cell is edited", async () => {
+		const original = normalizeOsOutputInput({
+			kind: "presentation",
+			slides: [{ title: "Cafe stock", bullets: [] }],
+		});
+		if (original.kind !== "presentation" || !original.deck)
+			throw new Error("Expected a slide deck");
+		const style = {
+			fontFamily: "Georgia",
+			fontSize: 24,
+			background: "#BBEEFF",
+			color: "#147258",
+			borderRight: "#334455",
+		};
+		original.deck.slides[0]!.elements.push({
+			id: "stock",
+			type: "table",
+			x: 72,
+			y: 176,
+			width: 400,
+			height: 108,
+			style: {},
+			props: { rows: [["Tea", "4"]], tableCellStyles: [[style, null]] },
+		});
+		const file = await buildOsOutputOfficeExport(
+			"pptx",
+			original,
+			"Cafe stock",
+		);
+		const parts = unzipSync(file);
+		parts["ppt/comments/comment1.xml"] = strToU8(
+			'<p:cmLst><p:cm authorId="0" idx="1"><p:text>Check the tea count</p:text></p:cm></p:cmLst>',
+		);
+		const source = await readOfficeFile(zipSync(parts), "pptx", {
+			forEditableCopy: true,
+		});
+		expect(source.copyLosses?.comments).toBe(1);
+		const copied = normalizeOsOutputInput(editableCopyContent(source));
+		if (copied.kind !== "presentation" || !copied.deck)
+			throw new Error("Expected a PowerPoint copy");
+		const table = copied.deck.slides[0]!.elements.find(
+			(shape) => shape.type === "table",
+		)!;
+		expect(table.props?.tableCellStyles?.[0]?.[0]).toMatchObject(style);
+		table.props!.rows![0]![0] = "Green tea";
+		const downloaded = strFromU8(
+			unzipSync(await buildOsOutputOfficeExport("pptx", copied, "Cafe stock"))[
+				"ppt/slides/slide1.xml"
+			]!,
+		);
+		expect(downloaded).toContain("Green tea");
+		expect(downloaded).toContain('typeface="Georgia"');
+		expect(downloaded).toContain('sz="1920"');
+		expect(downloaded).toContain('val="BBEEFF"');
+		expect(downloaded).toContain('val="147258"');
+		expect(downloaded).toMatch(
+			/<a:lnR w="\d+"><a:solidFill><a:srgbClr val="334455"><\/a:srgbClr>/,
+		);
+	});
+
 	it("reopens an edited Word copy with its own headings and no filename heading", async () => {
 		const copy = normalizeOsOutputInput({
 			kind: "document",

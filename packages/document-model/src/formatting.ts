@@ -1,6 +1,11 @@
-import { Extension, type Editor } from "@tiptap/core";
+import { Extension, type Attribute, type Editor } from "@tiptap/core";
 import { Fragment, type Node as DocNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
+import {
+	documentCellFill,
+	documentSpacing,
+	documentSpacingCss,
+} from "@tedix/api-contract/utils/os-document-html";
 import { INDENT_STEP_PX, MAX_INDENT } from "./indent";
 
 /**
@@ -91,6 +96,33 @@ export const DocumentFormatting = Extension.create({
 			{
 				types: ["heading"],
 				attributes: {
+					...Object.fromEntries(
+						(["before", "after"] as const).map((edge) => {
+							const key = `${edge}Twips`;
+							const data = `data-space-${edge}`;
+							return [
+								key,
+								{
+									default: null,
+									keepOnSplit: false,
+									parseHTML: (
+										element: Parameters<NonNullable<Attribute["parseHTML"]>>[0],
+									) => {
+										const raw = element.getAttribute(data);
+										return raw === null
+											? null
+											: (documentSpacing(Number(raw)) ?? null);
+									},
+									renderHTML: (attributes: Record<string, unknown>) => {
+										const style = documentSpacingCss(attributes[key], edge);
+										return style
+											? { [data]: String(attributes[key]), style }
+											: {};
+									},
+								},
+							];
+						}),
+					),
 					headingId: {
 						default: null,
 						rendered: false,
@@ -103,6 +135,22 @@ export const DocumentFormatting = Extension.create({
 							element.classList.contains("doc-title") ? "title" : null,
 						renderHTML: (attributes) =>
 							attributes.variant === "title" ? { class: "doc-title" } : {},
+					},
+				},
+			},
+			{
+				types: ["tableCell", "tableHeader"],
+				attributes: {
+					cellFill: {
+						default: null,
+						parseHTML: (element) =>
+							documentCellFill(element.getAttribute("data-cell-fill")) ?? null,
+						renderHTML: ({ cellFill }) => {
+							const fill = documentCellFill(cellFill);
+							return fill
+								? { "data-cell-fill": fill, style: `background-color:${fill}` }
+								: {};
+						},
 					},
 				},
 			},

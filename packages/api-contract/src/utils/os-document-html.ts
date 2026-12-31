@@ -23,6 +23,30 @@ export function safeCssColor(value: string | undefined): string | undefined {
 		: undefined;
 }
 
+/** Word measures the space around a paragraph in twentieths of a point. */
+export function documentSpacing(value: unknown): number | undefined {
+	return typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= 0 &&
+		value <= 7200
+		? value
+		: undefined;
+}
+
+export function documentSpacingCss(value: unknown, edge: "before" | "after") {
+	const twips = documentSpacing(value);
+	return twips === undefined
+		? ""
+		: `margin-${edge === "before" ? "top" : "bottom"}:calc(${twips / 15}px*var(--document-scale,1))`;
+}
+
+/** A flat cell fill can be used as CSS or emitted to an Office color. */
+export function documentCellFill(value: unknown): string | undefined {
+	return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+		? value
+		: undefined;
+}
+
 /** The body of a document, with its tables of contents filled in. */
 export function renderRichText(nodes: readonly OsRichTextNode[]): string {
 	const contents = documentContents(nodes);
@@ -107,6 +131,10 @@ export function renderRichTextNode(
 			? `text-align:${String(node.attrs?.textAlign)}`
 			: "",
 		indent > 0 ? `margin-left:${indent * 40}px` : "",
+		node.type === "heading" &&
+			documentSpacingCss(node.attrs?.beforeTwips, "before"),
+		node.type === "heading" &&
+			documentSpacingCss(node.attrs?.afterTwips, "after"),
 	].filter(Boolean);
 	const alignment = blockStyles.length
 		? ` style="${blockStyles.join(";")}"`
@@ -139,7 +167,14 @@ export function renderRichTextNode(
 				1,
 				Math.min(1000, Number(node.attrs?.rowspan) || 1),
 			);
-			return `<${tag} colspan="${colspan}" rowspan="${rowspan}" ${width >= 40 && width <= 2000 ? ` style="width:${width}px"` : ""}>${children}</${tag}>`;
+			const fill = documentCellFill(node.attrs?.cellFill);
+			const style = [
+				width >= 40 && width <= 2000 ? `width:${width}px` : "",
+				fill ? `background-color:${fill}` : "",
+			]
+				.filter(Boolean)
+				.join(";");
+			return `<${tag} colspan="${colspan}" rowspan="${rowspan}"${style ? ` style="${style}"` : ""}>${children}</${tag}>`;
 		}
 		case "callout":
 			return `<aside>${children}</aside>`;

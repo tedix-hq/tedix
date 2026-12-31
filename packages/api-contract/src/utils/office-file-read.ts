@@ -137,6 +137,8 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 					text: string;
 					/** Word's "Title" style. */
 					title?: true;
+					beforeTwips?: number;
+					afterTwips?: number;
 			  }
 			| {
 					type: "paragraph";
@@ -156,6 +158,8 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			type: "table";
 			rows: string[][];
 			columnSpans?: number[][];
+			columnWidths?: number[];
+			cellFills?: Array<{ row: number; column: number; color: string }>;
 			/** Rows that are new or go; a whole table says it in `change`. */
 			rowChanges?: Array<{ row: number; change: OfficeWordChange }>;
 			/** The same for the cells of a column. */

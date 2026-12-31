@@ -248,6 +248,8 @@ it("shows both versions of tracked changes and copies them as open suggestions",
 			),
 		);
 	try {
+		// Load the real review module before measuring the render and save.
+		await import("@/lib/office-word-suggestions");
 		await render(true);
 		await vi.waitFor(() =>
 			expect(
@@ -328,6 +330,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			pictures: 0,
 			mergedRanges: 1,
 			mixedPageOrientation: 1,
+			tableStyles: 1,
 			bookmarkLinks: 1,
 			unsupportedLinks: 2,
 		},
@@ -418,7 +421,9 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(notice?.textContent).toContain(
 			"The copy uses portrait for every page.",
 		);
-		expect(notice?.textContent).toContain("text sizes and spacing follow");
+		expect(notice?.textContent).toContain(
+			"Borders, colors supplied by a table style and some column widths may change.",
+		);
 		expect(notice?.textContent).toContain(
 			"Choose Word with comments to include open comments in a Word export.",
 		);
@@ -618,13 +623,16 @@ it("previews and copies PowerPoint charts and tables alongside pictures, backgro
 		expect(button?.textContent).toBe("Make an editable copy");
 		const warning = button?.previousElementSibling;
 		expect(warning?.id).toBe(button?.getAttribute("aria-describedby"));
-		expect(warning?.textContent).toContain("stay editable");
+		expect(warning?.textContent).toContain("solid colors and border colors");
 		expect(warning?.textContent).toContain("uses a title and list for 1 slide");
 		expect(warning?.textContent).toContain("kept in the slide notes");
 		expect(warning?.textContent).not.toMatch(/pictures/i);
 		expect(warning?.textContent).not.toContain("into text");
 		expect(warning?.textContent).toMatch(
-			/2 comments, 1 slide link, 1 SmartArt drawing, 1 video, and 1 sound/,
+			/1 slide link, 1 SmartArt drawing, 1 video, and 1 sound/,
+		);
+		expect(warning?.textContent).toContain(
+			"The copy and PowerPoint download leave out 2 comments.",
 		);
 		expect(warning?.textContent).toContain(
 			"Text from SmartArt is copied as slide text.",

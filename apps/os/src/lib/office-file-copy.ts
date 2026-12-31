@@ -160,16 +160,32 @@ function documentTable(
 			];
 		if (node) node.attrs = { ...node.attrs, suggest: suggested(change).block };
 	}
-	if (spans) {
+	for (const { row, column, color } of block.cellFills ?? []) {
+		const rowIndex = row === 0 ? 0 : ((row - 1) % 1_000) + 1;
+		for (const [index, table] of nodes.entries()) {
+			if (row !== 0 && index !== Math.floor((row - 1) / 1_000)) continue;
+			const cell = table.content?.[rowIndex]?.content?.[column];
+			if (cell) cell.attrs = { ...cell.attrs, cellFill: color };
+		}
+	}
+	if (spans || block.columnWidths) {
 		for (const [tableIndex, table] of nodes.entries()) {
 			for (const [index, row] of (table.content ?? []).entries()) {
-				const rowSpans = spans[index === 0 ? 0 : tableIndex * 1_000 + index];
-				if (!rowSpans || !row.content) continue;
+				const rowSpans = spans?.[index === 0 ? 0 : tableIndex * 1_000 + index];
+				if (!row.content) continue;
 				let covered = 0;
-				for (const [column, span] of rowSpans.entries()) {
-					const cell = row.content[column];
-					if (!cell || span <= 1) continue;
-					cell.attrs = { ...cell.attrs, colspan: span };
+				for (const [column, cell] of row.content.entries()) {
+					const span = rowSpans?.[column] ?? 1;
+					const colwidth = Array.from(
+						{ length: span },
+						(_, i) => block.columnWidths?.[column + covered + i] ?? 0,
+					);
+					if (span > 1 || colwidth.some(Boolean))
+						cell.attrs = {
+							...cell.attrs,
+							colspan: span,
+							...(colwidth.some(Boolean) ? { colwidth } : {}),
+						};
 					covered += span - 1;
 				}
 				// Remove only padding, keeping the next actual cell.
@@ -260,12 +276,19 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	const nodes = blockNodes(block);
 	if (block.type === "heading" || block.type === "paragraph") {
 		const { align, caption } = block;
-		const title = block.type === "heading" && block.title;
+		const heading = block.type === "heading" ? block : undefined;
+		const title = heading?.title;
 		for (const node of nodes)
-			if (node.type === block.type && (align || caption || title))
+			if (node.type === block.type && (align || caption || heading))
 				node.attrs = {
 					...node.attrs,
 					...(title ? { variant: "title" } : {}),
+					...(heading?.beforeTwips === undefined
+						? {}
+						: { beforeTwips: heading.beforeTwips }),
+					...(heading?.afterTwips === undefined
+						? {}
+						: { afterTwips: heading.afterTwips }),
 					...(align ? { textAlign: align } : {}),
 					...(caption && node.type === "paragraph" ? { caption } : {}),
 				};
