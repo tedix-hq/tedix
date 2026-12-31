@@ -1800,6 +1800,93 @@ test("Work Insights counts another owner's readable Work and excludes restricted
 	});
 });
 
+test("in a shared workspace the agent lists its own tasks the sender can open, names what it did not search, and shows no hidden task", async () => {
+	const own = await newWorkspaceScope();
+	const otherWorkspace = crypto.randomUUID();
+	const elsewhereId = crypto.randomUUID();
+	const reviewId = crypto.randomUUID();
+	const ids = {
+		direct: crypto.randomUUID(),
+		filedElsewhere: crypto.randomUUID(),
+		hidden: crypto.randomUUID(),
+		another: crypto.randomUUID(),
+		unlinked: crypto.randomUUID(),
+	};
+	const task = (
+		id: string,
+		projectId: string | null,
+		workspaceId: string | null,
+		title: string,
+	) =>
+		fixtureSql(
+			"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, description, disposition, work_kind, source_intent_id, created_at, updated_at) VALUES ('seed', ?, ?, ?, ?, 'Amethyst narwhal', 'proposed', 'other', ?, ?, ?)",
+			id,
+			own.organizationId,
+			projectId,
+			title,
+			workspaceId ? `workspace:${workspaceId}:task:${id}` : null,
+			new Date().toISOString(),
+			new Date().toISOString(),
+		);
+	await coreSql.batch([
+		projectRow(own.organizationId, {
+			id: elsewhereId,
+			key: `E${elsewhereId.slice(0, 6)}`,
+			name: "Elsewhere",
+		}),
+		projectRow(own.organizationId, {
+			id: reviewId,
+			key: "REVIEW",
+			name: "Review project",
+		}),
+		task(ids.direct, null, own.workspaceId, "Direct task"),
+		task(ids.filedElsewhere, elsewhereId, own.workspaceId, "Filed elsewhere"),
+		task(ids.hidden, reviewId, own.workspaceId, "Restricted task"),
+		task(ids.another, null, otherWorkspace, "Another workspace's task"),
+		task(ids.unlinked, elsewhereId, null, "Unlinked project task"),
+	]);
+	const ws = workspace(own);
+	await ws.excludeWorkProject(own, reviewId);
+	const sent = await runCode(
+		ws,
+		own,
+		"List the tasks in this workspace.",
+		`
+		export default async ({ work }) => ({
+			listed: (await work.list()).map(({ id }) => id),
+			board: await work.listOpen(),
+			hits: (await work.searchContent({ query: "amethyst narwhal" })).map((hit) => hit.workItemId),
+			readable: await work.get("${ids.direct}").then(({ id }) => id),
+			closed: await work.get("${ids.another}").then(() => false, () => true),
+		});
+	`,
+	);
+	const result = (await codeReturn(ws, own, sent.conversationId)) as {
+		listed: string[];
+		board: {
+			items: { id: string }[];
+			workspaceTasks: unknown;
+			notSearched: string[];
+		};
+		hits: string[];
+		readable: string;
+		closed: boolean;
+	};
+	const visible = [ids.direct, ids.filedElsewhere].sort();
+	expect(result.listed.sort()).toEqual(visible);
+	expect(result.board.items.map(({ id }) => id).sort()).toEqual(visible);
+	expect(result.board.workspaceTasks).toEqual({ open: 2 });
+	expect(result.board.notSearched).toEqual([
+		"Projects that are not linked to this workspace",
+	]);
+	expect(result.hits.sort()).toEqual(visible);
+	expect(result).toMatchObject({ readable: ids.direct, closed: true });
+	await fixtureSql(
+		"DELETE FROM work_items WHERE id IN (?, ?, ?, ?, ?)",
+		...Object.values(ids),
+	).run();
+});
+
 test("Work reaches the person's other projects only in a workspace nobody else can open, and accepting still needs their right", async () => {
 	const own = await newWorkspaceScope();
 	await privateTo(own, "u1");

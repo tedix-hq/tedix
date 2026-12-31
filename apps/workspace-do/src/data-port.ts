@@ -215,6 +215,13 @@ export interface OpenWorkList {
 	 * active_projects: the organization's active projects.
 	 */
 	covers: "project" | "led_projects" | "linked_projects" | "active_projects";
+	/**
+	 * The open tasks added directly to this workspace, which items also holds
+	 * wherever they are filed; null when this list does not search them.
+	 */
+	workspaceTasks: { open: number } | null;
+	/** Sources this list did not search. Say so instead of reporting none. */
+	notSearched: string[];
 	items: Array<
 		WorkItemSummary & { projectKey: string | null; projectName: string | null }
 	>;

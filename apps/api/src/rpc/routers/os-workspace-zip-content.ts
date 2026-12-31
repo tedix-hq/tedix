@@ -10,7 +10,7 @@ import {
 	projectWorkResponseForReader,
 } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { workspaceTaskIntentPrefix } from "./workspace-guards";
+import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 import { queryDb } from "./workspace-request-context";
 
 const encoder = new TextEncoder();

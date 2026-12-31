@@ -33,7 +33,7 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import { requireRepeatableTask } from "./repeating-task";
-import { workspaceTaskIntentPrefix } from "../workspace-guards";
+import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 import { requireTaskWorkspace } from "./task-workspace";
 import {
 	assertActiveWorkItemOwner,

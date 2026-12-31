@@ -52,6 +52,7 @@ export async function searchWorkItemContent(
 		limit,
 		excludeProjectId,
 		projectIds,
+		orSourceIntentPrefix,
 	}: {
 		orgId: string;
 		query: string;
@@ -59,13 +60,22 @@ export async function searchWorkItemContent(
 		limit: number;
 		excludeProjectId?: string;
 		projectIds?: readonly string[] | null;
+		/** With `projectIds`: also Work whose source intent starts with this prefix. */
+		orSourceIntentPrefix?: string;
 	},
 ) {
 	const words = searchWords(query) ?? [];
 	if (!words.length && (!creation || query)) return [];
 	const visible = and(
 		eq(workItems.orgId, orgId),
-		projectIds ? anyIds(workItems.projectId, projectIds) : undefined,
+		projectIds
+			? orSourceIntentPrefix
+				? or(
+						anyIds(workItems.projectId, projectIds),
+						sql`starts_with(${workItems.sourceIntentId}, ${orSourceIntentPrefix})`,
+					)
+				: anyIds(workItems.projectId, projectIds)
+			: undefined,
 		excludeProjectId
 			? sql`${workItems.projectId} IS DISTINCT FROM ${excludeProjectId}`
 			: undefined,

@@ -42,11 +42,6 @@ export async function requireWorkspace(
 	return workspace;
 }
 
-/** Reserved source intent prefix for tasks added directly to a workspace. */
-export function workspaceTaskIntentPrefix(workspaceId: string): string {
-	return `workspace:${workspaceId}:task:`;
-}
-
 /** Fetch a gadget org-scoped, then pin it to the workspace named in the path. */
 export async function requireGadget(
 	context: BaseContext,

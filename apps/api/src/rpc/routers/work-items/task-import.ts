@@ -24,7 +24,7 @@ import { requireOrgId } from "../../org-scope";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import { requireTaskWorkspace } from "./task-workspace";
-import { workspaceTaskIntentPrefix } from "../workspace-guards";
+import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 import { assertActiveWorkItemOwner } from "./access-guards";
 import {
 	defaultAccountableOwner,

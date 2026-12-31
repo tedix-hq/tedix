@@ -144,11 +144,15 @@ interface Work {
    * The work board: open (proposed and accepted) items, most recently updated first, each with its project's key
    * and name, plus the open count of every project covered. Use this for "check the work board" or "what is open".
    * With no projectId and a tedi answering in a workspace only the sender can open, it covers every active project
-   * that tedi leads (covers: "led_projects") and returns the newest 30; otherwise the linked projects. projectId: one
-   * project only, newest 100. query: words in the title.
+   * that tedi leads (covers: "led_projects") and returns the newest 30; otherwise the linked projects and the tasks
+   * added directly to this workspace (workspaceTasks.open counts those). projectId: one project only, newest 100.
+   * query: words in the title. Name each entry of notSearched when you answer; never say there is no work for a source
+   * that was not searched.
    */
   listOpen(options?: { projectId?: string; query?: string }): Promise<{
     covers: "project" | "led_projects" | "linked_projects" | "active_projects";
+    workspaceTasks: { open: number } | null;
+    notSearched: string[];
     items: Array<{ id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; projectKey: string | null; projectName: string | null; updatedAt: string }>;
     projects: Array<{ id: string; key: string; name: string; open: number }>;
   }>;

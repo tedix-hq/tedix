@@ -17,10 +17,8 @@ import { createError, ErrorCodes } from "../../orpc";
 import { searchWorkItemContent } from "@tedix/db/queries/work-items/work-item-search";
 import { authOs } from "./work-authorization";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
-import {
-	requireWorkspace,
-	workspaceTaskIntentPrefix,
-} from "../workspace-guards";
+import { requireWorkspace } from "../workspace-guards";
+import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 
 function groupWorkItemRelationships(
 	rows: readonly { workItemId: string; id: string; title: string }[],

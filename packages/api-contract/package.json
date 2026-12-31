@@ -17,6 +17,7 @@
 		"./utils/os-app-starter-columns": "./src/utils/os-app-starter-columns.ts",
 		"./utils/os-app-starter-slots": "./src/utils/os-app-starter-slots.ts",
 		"./utils/review-finding": "./src/utils/review-finding.ts",
+		"./utils/workspace-task-intent": "./src/utils/workspace-task-intent.ts",
 		"./utils/proposal-digest": "./src/utils/proposal-digest.ts",
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
 		"./utils/object-path": "./src/utils/object-path.ts",

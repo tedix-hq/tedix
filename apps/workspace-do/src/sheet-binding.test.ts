@@ -110,6 +110,8 @@ function fixture(ask = false, stage?: StagedCapture) {
 		listWork: async () => [],
 		listOpenWork: async () => ({
 			covers: "linked_projects",
+			workspaceTasks: null,
+			notSearched: [],
 			items: [],
 			projects: [],
 		}),

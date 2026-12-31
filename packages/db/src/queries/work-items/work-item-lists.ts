@@ -3,7 +3,7 @@ import { workItemOrgCounts, workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { laneRetryGrants } from "./attempt-limit";
@@ -170,30 +170,49 @@ export function buildWorkListPageIds(
 /**
  * Open Work (proposed or accepted) across a set of projects: the most
  * recently updated items, and an exact open count per project. One batch;
- * the project filter uses the org/project/disposition index.
+ * the project filter uses the org/project/disposition index. With
+ * `orSourceIntentPrefix` the list also holds open Work whose source intent
+ * starts with it, outside `excludeProjectId`, and `prefixOpen` counts those.
  */
 export async function listOpenWorkItemsAcrossProjects(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
 		projectIds: string[];
+		orSourceIntentPrefix?: string;
+		excludeProjectId?: string;
 		titleContains?: string;
 		limit?: number;
 	},
 ) {
 	const storeWorkItems = workItems;
-	if (params.projectIds.length === 0) return { items: [], counts: [] };
+	const { orSourceIntentPrefix } = params;
+	if (params.projectIds.length === 0 && !orSourceIntentPrefix)
+		return { items: [], counts: [], prefixOpen: 0 };
 	if (params.projectIds.length > 80)
 		throw new Error("At most 80 projects at once");
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 30), 1), 100);
+	const open = inArray(storeWorkItems.disposition, ["proposed", "accepted"]);
+	const prefixed = orSourceIntentPrefix
+		? and(
+				sql`starts_with(${storeWorkItems.sourceIntentId}, ${orSourceIntentPrefix})`,
+				params.excludeProjectId
+					? or(
+							isNull(storeWorkItems.projectId),
+							ne(storeWorkItems.projectId, params.excludeProjectId),
+						)
+					: undefined,
+			)
+		: undefined;
+	// bound-params: at most 80 projects, checked above.
+	const inProjects = anyIds(storeWorkItems.projectId, params.projectIds);
 	const where = and(
 		eq(storeWorkItems.orgId, params.orgId),
-		// bound-params: at most 80 projects, checked above.
-		anyIds(storeWorkItems.projectId, params.projectIds),
-		inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
+		prefixed ? or(inProjects, prefixed) : inProjects,
+		open,
 		titleWordsFilter(params.titleContains),
 	);
-	const [rows, counts] = await db.batch([
+	const [rows, counts, [prefixCount]] = await db.batch([
 		db
 			.select(selectedStoredColumns(workItems, workItemStoredColumns))
 			.from(storeWorkItems)
@@ -211,8 +230,26 @@ export async function listOpenWorkItemsAcrossProjects(
 				openCount: sql<number>`count(*)`,
 			})
 			.from(storeWorkItems)
-			.where(where)
+			.where(
+				and(
+					eq(storeWorkItems.orgId, params.orgId),
+					inProjects,
+					open,
+					titleWordsFilter(params.titleContains),
+				),
+			)
 			.groupBy(storeWorkItems.projectId),
+		db
+			.select({ openCount: sql<number>`count(*)` })
+			.from(storeWorkItems)
+			.where(
+				and(
+					eq(storeWorkItems.orgId, params.orgId),
+					prefixed ?? sql`false`,
+					open,
+					titleWordsFilter(params.titleContains),
+				),
+			),
 	]);
 	return {
 		items: rows.map(normalizeWorkItemRow),
@@ -220,5 +257,6 @@ export async function listOpenWorkItemsAcrossProjects(
 			projectId: row.countProjectId as string,
 			open: Number(row.openCount),
 		})),
+		prefixOpen: Number(prefixCount?.openCount ?? 0),
 	};
 }

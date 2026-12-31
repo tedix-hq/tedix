@@ -82,6 +82,8 @@ function fixture(ask = false, look?: OutputDetail) {
 		listWork: async () => [],
 		listOpenWork: async () => ({
 			covers: "linked_projects",
+			workspaceTasks: null,
+			notSearched: [],
 			items: [],
 			projects: [],
 		}),

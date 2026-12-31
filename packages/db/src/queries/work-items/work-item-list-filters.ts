@@ -42,6 +42,8 @@ export interface ListWorkItemsPageOptions {
 	sourceIntentPrefix?: string;
 	/** Any of these projects; an empty list matches nothing. */
 	projectIds?: readonly string[];
+	/** With `projectIds`: also rows whose source intent starts with this prefix. */
+	orSourceIntentPrefix?: string;
 	/** Leave out one project's rows before counting and paging. */
 	excludeProjectId?: string;
 	epicId?: string;
@@ -135,7 +137,12 @@ export function buildWorkItemListFilters(
 					? sql`${storeWorkItems.projectId} = ${options.projectId}`
 					: eq(storeWorkItems.projectId, options.projectId),
 		options.projectIds
-			? anyIds(storeWorkItems.projectId, options.projectIds)
+			? options.orSourceIntentPrefix
+				? or(
+						anyIds(storeWorkItems.projectId, options.projectIds),
+						sql`starts_with(${storeWorkItems.sourceIntentId}, ${options.orSourceIntentPrefix})`,
+					)
+				: anyIds(storeWorkItems.projectId, options.projectIds)
 			: undefined,
 		options.excludeProjectId
 			? or(
