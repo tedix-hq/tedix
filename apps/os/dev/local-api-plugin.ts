@@ -12,6 +12,7 @@ import {
 	workspaceChatFixtureUpgrade,
 } from "./workspace-chat-fixture";
 import { putLocalFile, readLocalFile } from "./local-fixtures/files";
+import { localWorkspaceChat } from "./local-fixtures/search-sample";
 import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
 import { SAMPLE_SHARE_SESSION_HEADER } from "../src/shared/sample-share-session";
 import {
@@ -276,6 +277,29 @@ export function localApiPlugin(): Plugin {
 				const url = req.url ?? "";
 				const location = new URL(url || "/", "http://localhost");
 				const workspaceId = parseWorkspaceChatPath(location.pathname);
+				if (
+					req.method === "GET" &&
+					workspaceId &&
+					location.searchParams.has("messages")
+				) {
+					const chat = localWorkspaceChat(workspaceId);
+					const before = Number(location.searchParams.get("before"));
+					if (!Number.isSafeInteger(before) || before < 1) {
+						sendJson(res, 400, { error: "Invalid chat page." });
+					} else if (
+						!chat ||
+						chat.conversation.id !== location.searchParams.get("messages")
+					) {
+						sendJson(res, 404, { error: "Sample chat not found." });
+					} else {
+						sendJson(res, 200, {
+							events: chat.events.filter((event) => event.seq < before),
+							next: null,
+							viewerId: "dev-operator",
+						});
+					}
+					return;
+				}
 				if (
 					req.method === "GET" &&
 					workspaceId &&

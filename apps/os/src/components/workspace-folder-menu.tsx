@@ -48,7 +48,7 @@ import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
-import { outputZipLimitLabel, useOutputZip } from "@/lib/use-output-zip";
+import { OutputZipDialog } from "@/components/output-zip-dialog";
 import { reportWorkspaceArchives } from "@/lib/workspace-item-archive";
 
 /**
@@ -85,10 +85,9 @@ export function WorkspaceFolderRow({
 	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
-	const zip = useOutputZip();
-	const [dialog, setDialog] = useState<"share" | "rename" | "delete" | null>(
-		null,
-	);
+	const [dialog, setDialog] = useState<
+		"download" | "share" | "rename" | "delete" | null
+	>(null);
 	const name = path.split("/").pop() ?? path;
 	const folderCount = useQuery({
 		...osQuery.osWorkspaces.outputs.listFolders.queryOptions({
@@ -155,13 +154,8 @@ export function WorkspaceFolderRow({
 		Separator: () => ReactNode,
 	) => (
 		<>
-			<Item
-				disabled={zip.isPending}
-				title={outputZipLimitLabel}
-				onClick={() => zip.mutate({ workspaceId, folderPath: path })}
-			>
-				<DownloadSimple size={14} />{" "}
-				{zip.isPending ? "Preparing ZIP…" : "Download ZIP"}
+			<Item onClick={() => setDialog("download")}>
+				<DownloadSimple size={14} /> Download ZIP…
 			</Item>
 			<Item onClick={() => setDialog("share")}>
 				<ShareNetwork size={14} /> Share folder…
@@ -254,6 +248,11 @@ export function WorkspaceFolderRow({
 				</ContextMenu>
 				<CollapsibleContent>{children}</CollapsibleContent>
 			</Collapsible>
+			<OutputZipDialog
+				open={dialog === "download"}
+				onOpenChange={(open) => !open && setDialog(null)}
+				selection={{ workspaceId, folderPath: path }}
+			/>
 			<ShareDialog
 				open={dialog === "share"}
 				onOpenChange={(open) => !open && setDialog(null)}

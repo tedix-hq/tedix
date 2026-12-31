@@ -1,13 +1,9 @@
 import { toast } from "@/components/kumo/toast";
-import { errorMessage } from "@/lib/orpc-error";
 import { useMutation } from "@tanstack/react-query";
 import {
 	OS_OUTPUT_ZIP_FILE_LIMIT,
-	OS_OUTPUT_ZIP_MIB_LIMIT,
 	type OutputZipSelection,
 } from "@tedix/api-contract/schemas/os-output-bulk";
-
-export const outputZipLimitLabel = `Up to ${OS_OUTPUT_ZIP_FILE_LIMIT} files and ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of file content`;
 
 export function useOutputZip() {
 	return useMutation({
@@ -53,9 +49,5 @@ export function useOutputZip() {
 				);
 			}
 		},
-		onError: (error) =>
-			toast.error("Could not download files", {
-				description: errorMessage(error, "Try downloading the files again."),
-			}),
 	});
 }

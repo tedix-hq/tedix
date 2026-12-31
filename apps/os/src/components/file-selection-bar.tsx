@@ -1,7 +1,8 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { outputZipLimitLabel, useOutputZip } from "@/lib/use-output-zip";
+import { OutputZipDialog } from "@/components/output-zip-dialog";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { OutputZipSelection } from "@tedix/api-contract/schemas/os-output-bulk";
 import {
@@ -70,8 +71,7 @@ export function FileSelectionBar({
 	download?: OutputZipSelection;
 	className?: string;
 }) {
-	const zip = useOutputZip();
-	busy ||= zip.isPending;
+	const [showDownload, setShowDownload] = useState(false);
 	return (
 		<div
 			role="toolbar"
@@ -86,19 +86,24 @@ export function FileSelectionBar({
 				{count} selected
 			</span>
 			{download && (
-				<WithTooltip
-					label={`${germanCopy("Download ZIP", "ZIP herunterladen")} · ${outputZipLimitLabel}`}
-				>
-					<Button
-						aria-label={germanCopy("Download ZIP", "ZIP herunterladen")}
-						size="icon-sm"
-						variant="ghost"
-						disabled={busy || !download.outputIds?.length}
-						onClick={() => zip.mutate(download)}
-					>
-						<DownloadSimple aria-hidden size={16} />
-					</Button>
-				</WithTooltip>
+				<>
+					<WithTooltip label={germanCopy("Download ZIP", "ZIP herunterladen")}>
+						<Button
+							aria-label={germanCopy("Download ZIP", "ZIP herunterladen")}
+							size="icon-sm"
+							variant="ghost"
+							disabled={busy || !download.outputIds?.length}
+							onClick={() => setShowDownload(true)}
+						>
+							<DownloadSimple aria-hidden size={16} />
+						</Button>
+					</WithTooltip>
+					<OutputZipDialog
+						open={showDownload}
+						onOpenChange={setShowDownload}
+						selection={download}
+					/>
+				</>
 			)}
 			{actions
 				.filter(({ hidden }) => !hidden)
