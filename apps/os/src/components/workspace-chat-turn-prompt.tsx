@@ -42,6 +42,9 @@ export function TurnPrompt({
 		turn.authorKind === "person" &&
 		(turn.authorId === "" || turn.authorId === viewerId);
 	const report = turn.handedFrom || turn.runReport || turn.commandReport;
+	const scheduled =
+		turn.authorId === "workspace_object" &&
+		turn.turnId.startsWith("chat-schedule:");
 	const files =
 		showPrompt && turn.attachments?.length ? (
 			<WorkspaceChatMessageFiles
@@ -66,7 +69,11 @@ export function TurnPrompt({
 				</>
 			) : showPrompt && (turn.text || files) ? (
 				<>
-					{turn.authorId && !own ? (
+					{scheduled ? (
+						<Text role="caption" tone="secondary">
+							Chat automation
+						</Text>
+					) : turn.authorId && !own ? (
 						<WorkspaceChatAuthor
 							id={turn.authorId}
 							kind={turn.authorKind}

@@ -133,6 +133,11 @@ export const ChatCalendarRepeatSchema = z.discriminatedUnion("frequency", [
 ]);
 export type ChatCalendarRepeat = z.infer<typeof ChatCalendarRepeatSchema>;
 
+const chatScheduleDetails = z.strictObject({
+	createdBy: z.string().nullable(),
+	conversationTitle: z.string().nullable(),
+});
+
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
 		...scheduleRow,
@@ -166,6 +171,7 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		kind: z.literal("chat"),
 		workspaceId: z.uuid(),
 		conversationId: z.string(),
+		chatDetails: chatScheduleDetails.optional(),
 		// Null when there is no interval repeat.
 		repeatMinutes: z.number().positive().nullable(),
 		calendarRepeat: ChatCalendarRepeatSchema.nullable().optional(),
@@ -283,6 +289,7 @@ export type CreatePersonScheduleResult =
 /** One reminder or repeating task the signed-in person has in a chat. */
 export const OsChatScheduleSchema = z.strictObject({
 	id: z.uuid(),
+	chatDetails: chatScheduleDetails.optional(),
 	kind: z.enum(["reminder", "task"]),
 	text: z.string(),
 	/** Null when there is no interval repeat. */
@@ -300,6 +307,11 @@ export const OsChatScheduleSchema = z.strictObject({
 export type OsChatSchedule = z.infer<typeof OsChatScheduleSchema>;
 export type PersonChatSchedule = OsChatSchedule & {
 	conversationId: string;
+	conversationTitle?: string | null;
+	creator?:
+		| { kind: "person" }
+		| { kind: "agent"; tediId: string | null }
+		| null;
 	nextRunAt: string;
 };
 

@@ -137,7 +137,11 @@ export async function listTediRoster(
 
 export function buildTediDisplayNamesByIdsStatement(
 	db: DbQueryClient,
-	input: { organizationId: string; ids: readonly string[] },
+	input: {
+		organizationId: string;
+		ids: readonly string[];
+		visibleToUserId?: string;
+	},
 ) {
 	return db
 		.select({
@@ -151,6 +155,12 @@ export function buildTediDisplayNamesByIdsStatement(
 			and(
 				eq(tedis.organizationId, input.organizationId),
 				anyIds(tedis.id, input.ids),
+				input.visibleToUserId === undefined
+					? undefined
+					: or(
+							eq(tedis.scope, "organization"),
+							eq(tedis.ownerUserId, input.visibleToUserId),
+						),
 			),
 		);
 }
@@ -158,12 +168,12 @@ export function buildTediDisplayNamesByIdsStatement(
 /** Bounded identity/display projection for an org-scoped set of tedis. */
 export async function listTediDisplayNamesByIds(
 	db: DbQueryClient,
-	input: { organizationId: string; ids: string[] },
+	input: Parameters<typeof buildTediDisplayNamesByIdsStatement>[1],
 ): Promise<Array<Pick<Tedi, "id" | "name" | "displayName" | "slug">>> {
 	const ids = [...new Set(input.ids)];
 	if (ids.length === 0) return [];
 	return buildTediDisplayNamesByIdsStatement(db, {
-		organizationId: input.organizationId,
+		...input,
 		ids,
 	});
 }

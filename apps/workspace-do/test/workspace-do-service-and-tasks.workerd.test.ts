@@ -359,6 +359,12 @@ test.each([
 			{ tediId },
 		);
 		await expectFinished(ws, privateScope, turnId, "Ready.");
+		await runInDurableObject(ws, (instance) =>
+			(instance as WorkspaceDO).renameConversation(privateScope, {
+				conversationId,
+				title: "Build notes",
+			}),
+		);
 
 		const reminder = {
 			conversationId,
@@ -401,12 +407,16 @@ test.each([
 			{
 				kind: "task",
 				text: task.text,
+				creator: { kind: "person" },
+				conversationTitle: "Build notes",
 				nextRunAt: nextTaskRun,
 				calendarRepeat: task.calendarRepeat,
 			},
 			{
 				kind: "reminder",
 				text: reminder.text,
+				creator: { kind: "person" },
+				conversationTitle: "Build notes",
 				nextRunAt: "2099-01-05T00:00:00.000Z",
 				repeatMinutes: null,
 			},
@@ -427,6 +437,10 @@ test.each([
 					.exec("SELECT tedi_id FROM chat_schedules WHERE kind = 'task'")
 					.one(),
 			).toEqual({ tedi_id: tediId ?? null });
+			// Old rows predate creator recording, even if they name a running tedi.
+			state.storage.sql.exec(
+				"UPDATE chat_schedules SET created_by = NULL WHERE kind = 'task'",
+			);
 			state.storage.sql.exec(
 				"UPDATE chat_schedules SET due_at = ? WHERE kind = 'reminder'",
 				Date.now(),
@@ -439,7 +453,7 @@ test.each([
 		]);
 		expect(ofType(posted, "turn.started")).toHaveLength(1);
 		expect(await ws.listPersonSchedules(privateScope, "u1")).toMatchObject([
-			{ kind: "task" },
+			{ kind: "task", creator: null },
 		]);
 	},
 );
@@ -509,6 +523,7 @@ test.each([undefined, "tedi1"])(
 		await expectFinished(ws, scope, turnId, "Done.");
 		const [created] = await ws.listPersonSchedules(scope, "u1");
 		expect(created).toMatchObject({
+			creator: { kind: "agent", tediId: tediId ?? null },
 			calendarRepeat: {
 				frequency: "weekly",
 				days: [1, 2, 3, 4, 5],

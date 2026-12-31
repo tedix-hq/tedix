@@ -79,6 +79,7 @@ export interface ChatScheduleRow {
 	due_at: number;
 	/** The tedi that set it and answers its task; null is the workspace agent. */
 	tedi_id: string | null;
+	created_by: "person" | "agent" | null;
 	paused: number;
 	/** Where its time of day was named; a repeat in whole days keeps it there. */
 	time_zone: string | null;
@@ -229,6 +230,7 @@ export function chatSchedules(
 		conversationId: string;
 		actorId: string;
 		tediId: string | null;
+		createdBy?: "person" | "agent";
 		workspaceId?: string;
 		timeZone?: string;
 	},
@@ -285,8 +287,8 @@ export function chatSchedules(
 		checkCapacity();
 		const [row] = storage.exec<{ id: string; due_at: number }>(
 			`INSERT INTO chat_schedules
-			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat, created_by)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (source_turn_id, kind, text, delay_ms, repeat_ms)
 			 DO UPDATE SET id = id RETURNING id, due_at`,
 			crypto.randomUUID(),
@@ -301,6 +303,7 @@ export function chatSchedules(
 			turn.tediId,
 			zone,
 			calendarRepeat ? JSON.stringify(calendarRepeat) : null,
+			turn.createdBy ?? null,
 		);
 		return { id: row!.id, nextAt: new Date(row!.due_at).toISOString() };
 	}

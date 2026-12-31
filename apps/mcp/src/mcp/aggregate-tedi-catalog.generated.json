@@ -26845,6 +26845,19 @@
 									"conversationId": {
 										"type": "string"
 									},
+									"chatDetails": {
+										"type": "object",
+										"properties": {
+											"createdBy": {
+												"type": ["string", "null"]
+											},
+											"conversationTitle": {
+												"type": ["string", "null"]
+											}
+										},
+										"required": ["createdBy", "conversationTitle"],
+										"additionalProperties": false
+									},
 									"repeatMinutes": {
 										"anyOf": [
 											{

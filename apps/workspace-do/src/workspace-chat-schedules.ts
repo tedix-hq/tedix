@@ -76,6 +76,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 					conversationId,
 					actorId: userId,
 					tediId: kind === "task" ? tediId : null,
+					createdBy: "person",
 					timeZone,
 				},
 				async (dueAt) => {
@@ -118,7 +119,10 @@ export function createWorkspaceChatSchedules(host: Host) {
 					| "time_zone"
 					| "due_at"
 					| "paused"
+					| "created_by"
+					| "tedi_id"
 				> & {
+					conversation_title: string | null;
 					last_fired_at: string | null;
 					turn_status: TurnRow["status"] | null;
 					finished_at: string | null;
@@ -127,9 +131,11 @@ export function createWorkspaceChatSchedules(host: Host) {
 				}
 			>(
 				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.calendar_repeat,
-				        s.time_zone, s.due_at, s.paused, s.last_fired_at,
+				        s.time_zone, s.due_at, s.paused, s.last_fired_at, s.created_by, s.tedi_id,
+				        c.title AS conversation_title,
 				        t.status AS turn_status, t.finished_at, t.error, s.last_turn_id
 				 FROM chat_schedules s
+				 LEFT JOIN conversations c ON c.id = s.conversation_id
 				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
 				 WHERE s.actor_id = ? ${conversationId === undefined ? "" : "AND s.conversation_id = ?"}
 				 ORDER BY s.due_at, s.id`,
@@ -139,6 +145,13 @@ export function createWorkspaceChatSchedules(host: Host) {
 			.map((row) => ({
 				id: row.id,
 				conversationId: row.conversation_id,
+				conversationTitle: row.conversation_title,
+				creator:
+					row.created_by === "person"
+						? { kind: "person" as const }
+						: row.created_by === "agent"
+							? { kind: "agent" as const, tediId: row.tedi_id }
+							: null,
 				repeatMinutes: row.repeat_ms ? row.repeat_ms / 60_000 : null,
 				calendarRepeat: readCalendarRepeat(row),
 				timeZone: row.time_zone ?? personZone,

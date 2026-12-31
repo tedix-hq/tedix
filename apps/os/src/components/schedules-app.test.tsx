@@ -310,6 +310,7 @@ const chatJob = {
 	id: jobId,
 	workspaceId,
 	conversationId: "talk/one",
+	chatDetails: { createdBy: "Scout", conversationTitle: "Release planning" },
 	name: "Check the build",
 	source: "Workspace",
 	enabled: true,
@@ -415,6 +416,11 @@ it.each([chatJob, tediJob])(
 				expect(view.node.querySelector("tbody a")?.getAttribute("href")).toBe(
 					`/workspace/${workspaceId}?conversation=talk%2Fone&pane=chat`,
 				);
+				expect(view.node.querySelector("tbody a")?.textContent).toBe(
+					"Release planning",
+				);
+				expect(view.node.textContent).toContain("Set up by: Scout");
+				expect(view.node.textContent).toContain("People with Build access");
 			}
 			await openAction("Pause");
 			await vi.waitFor(() =>
@@ -438,6 +444,11 @@ it.each([chatJob, tediJob])(
 			const form = document.querySelector<HTMLFormElement>(
 				'[role="dialog"] form',
 			)!;
+			if (job.kind === "chat") {
+				expect(form.textContent).toContain(
+					"Previous results stay in the original chat",
+				);
+			}
 			const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(
 				job.kind === "tedi" ? '[name="name"]' : '[name="message"]',
 			)!;

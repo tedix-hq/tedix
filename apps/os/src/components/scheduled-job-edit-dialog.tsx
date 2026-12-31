@@ -4,6 +4,10 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
 import {
+	ChatScheduleDetails,
+	ChatScheduleReplacementGuide,
+} from "@/components/chat-schedule-details";
+import {
 	ChatScheduleRepeatFields,
 	chatRepeatDraft,
 	chatRepeatEdit,
@@ -123,6 +127,12 @@ export function ScheduledJobEditDialog({
 						else onClose();
 					}}
 				>
+					{row.kind === "chat" && (
+						<>
+							<ChatScheduleDetails details={row.chatDetails} />
+							<ChatScheduleReplacementGuide />
+						</>
+					)}
 					{row.kind === "tedi" ? (
 						<label className="grid gap-1">
 							Name

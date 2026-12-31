@@ -4,6 +4,7 @@ import type {
 	OsChatSchedule,
 	OsChatScheduleChange,
 	OsScheduleRow,
+	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
@@ -14,6 +15,7 @@ import {
 } from "./os-schedule-usage";
 import { signedInActor } from "./os-schedule-actor";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 async function canOpenChat(
@@ -41,6 +43,35 @@ async function canOpenChat(
 	}
 }
 
+async function chatScheduleDetails(
+	context: BaseContext,
+	organizationId: string,
+	userId: string,
+	rows: PersonChatSchedule[],
+) {
+	const tedis = await listTediDisplayNamesByIds(context.db, {
+		organizationId,
+		visibleToUserId: userId,
+		ids: rows.flatMap(({ creator }) =>
+			creator?.kind === "agent" && creator.tediId ? [creator.tediId] : [],
+		),
+	});
+	const names = new Map(
+		tedis.map(({ id, displayName, name }) => [id, displayName || name]),
+	);
+	return ({ creator, conversationTitle }: PersonChatSchedule) => ({
+		createdBy:
+			creator?.kind === "person"
+				? "You"
+				: creator?.kind === "agent"
+					? creator.tediId
+						? (names.get(creator.tediId) ?? null)
+						: "Workspace agent"
+					: null,
+		conversationTitle: conversationTitle ?? null,
+	});
+}
+
 export async function readChatSchedules(
 	context: BaseContext,
 	organizationId: string,
@@ -55,12 +86,19 @@ export async function readChatSchedules(
 		undefined,
 		usageSources ? RECENT_SCHEDULE_RUNS : undefined,
 	);
+	const detailsFor = await chatScheduleDetails(
+		context,
+		organizationId,
+		userId,
+		rows,
+	);
 	return rows.map((row) => {
 		const item: OsScheduleRow = {
 			kind: "chat",
 			id: row.id,
 			workspaceId: workspace.id,
 			conversationId: row.conversationId,
+			chatDetails: detailsFor(row),
 			name: row.text,
 			source: osWorkspaceDisplayName(workspace.name),
 			enabled: !row.paused,
@@ -103,27 +141,34 @@ export async function listChatSchedules(
 	input: { workspaceId: string; conversationId: string },
 ): Promise<{ items: OsChatSchedule[] }> {
 	const { scope, userId } = await chatScheduleOwner(context, input.workspaceId);
-	const rows = await requireWorkspaceRuntime(context.env).listPersonSchedules(
-		scope,
+	const rows = (
+		await requireWorkspaceRuntime(context.env).listPersonSchedules(
+			scope,
+			userId,
+			input.conversationId,
+		)
+	).filter((row) => row.conversationId === input.conversationId);
+	const detailsFor = await chatScheduleDetails(
+		context,
+		scope.organizationId,
 		userId,
-		input.conversationId,
+		rows,
 	);
 	return {
-		items: rows
-			.filter((row) => row.conversationId === input.conversationId)
-			.map((row) => ({
-				id: row.id,
-				kind: row.kind,
-				text: row.text,
-				repeatMinutes: row.repeatMinutes,
-				calendarRepeat: row.calendarRepeat,
-				timeZone: row.timeZone,
-				scheduledAt: row.nextRunAt,
-				nextRunAt: row.paused ? null : row.nextRunAt,
-				paused: row.paused,
-				lastResult: row.lastResult,
-				pastRuns: row.pastRuns,
-			})),
+		items: rows.map((row) => ({
+			id: row.id,
+			chatDetails: detailsFor(row),
+			kind: row.kind,
+			text: row.text,
+			repeatMinutes: row.repeatMinutes,
+			calendarRepeat: row.calendarRepeat,
+			timeZone: row.timeZone,
+			scheduledAt: row.nextRunAt,
+			nextRunAt: row.paused ? null : row.nextRunAt,
+			paused: row.paused,
+			lastResult: row.lastResult,
+			pastRuns: row.pastRuns,
+		})),
 	};
 }
 

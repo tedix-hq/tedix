@@ -39,6 +39,7 @@ import type {
 import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 import { ScheduledJobMenuItems } from "./scheduled-job-menu-items";
 import { ScheduleStopDate } from "./schedule-stop-date";
+import { ChatScheduleDetails } from "./chat-schedule-details";
 
 export const scheduleKinds = {
 	tedi: "Tedi",
@@ -256,18 +257,6 @@ export function SchedulesTable({
 										>
 											{plainWorkText(row.name)}
 										</Link>
-									) : row.kind === "chat" && row.conversationId ? (
-										<Link
-											variant="record"
-											href={`/workspace/${row.workspaceId}?${new URLSearchParams(
-												{
-													conversation: row.conversationId,
-													pane: "chat",
-												},
-											)}`}
-										>
-											{row.name}
-										</Link>
 									) : (
 										row.name
 									)}
@@ -282,6 +271,15 @@ export function SchedulesTable({
 										.filter(Boolean)
 										.join(" · ")}
 								</Text>
+								{row.kind === "chat" && (
+									<ChatScheduleDetails
+										details={row.chatDetails}
+										href={`/workspace/${row.workspaceId}?${new URLSearchParams({
+											conversation: row.conversationId,
+											pane: "chat",
+										})}`}
+									/>
+								)}
 								{row.usage && (row.kind !== "task" || row.tediId) && (
 									<Text as="p" tone="secondary">
 										Runs for {row.usage.runsFor ?? "an unnamed person"}

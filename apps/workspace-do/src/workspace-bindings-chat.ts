@@ -676,6 +676,7 @@ export function workspaceChatBindingDeps(
 							conversationId: turn.conversationId,
 							actorId: accountActor.id,
 							tediId: started.tedi_id,
+							createdBy: "agent",
 							workspaceId: scope.workspaceId,
 						},
 						async (dueAt) => {

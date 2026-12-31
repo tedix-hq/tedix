@@ -12,6 +12,10 @@ import {
 import { useEffect, useState } from "react";
 import { ChatDetailsSection } from "@/components/chat-details";
 import {
+	ChatScheduleDetails,
+	ChatScheduleReplacementGuide,
+} from "@/components/chat-schedule-details";
+import {
 	ChatScheduleRepeatFields,
 	chatRepeatDraft,
 	chatRepeatEdit,
@@ -240,6 +244,7 @@ function Automation({
 					variant="ghost"
 				/>
 			</div>
+			<ChatScheduleDetails details={item.chatDetails} />
 			{item.paused && (
 				<div className="grid gap-1">
 					<Text role="caption" tone="secondary">
@@ -325,6 +330,8 @@ function AutomationEditor({
 				});
 			}}
 		>
+			<ChatScheduleDetails details={item.chatDetails} />
+			<ChatScheduleReplacementGuide />
 			<Textarea
 				aria-label="What to do"
 				autoFocus

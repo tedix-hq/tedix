@@ -24,5 +24,5 @@ test("a change to the workspace tables raises the schema version", async () => {
 	expect(
 		{ version: WORKSPACE_SCHEMA_VERSION, tables },
 		"The workspace tables changed: raise WORKSPACE_SCHEMA_VERSION, then update both values here.",
-	).toEqual({ version: 25, tables: "de42acbbab8d" });
+	).toEqual({ version: 26, tables: "1b83af29cdbe" });
 });

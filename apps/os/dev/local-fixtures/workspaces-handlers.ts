@@ -91,6 +91,21 @@ const chatSchedules: OsChatSchedule[] = [
 	},
 ];
 
+function sampleChatSchedules() {
+	const [chat] = localRecentWorkspaceChats();
+	if (!chat) return [];
+	return chatSchedules.map((schedule, index) => ({
+		...schedule,
+		workspaceId: chat.workspaceId,
+		conversationId: chat.conversationId,
+		workspaceName: chat.workspaceName,
+		chatDetails: {
+			createdBy: index === 0 ? "You" : null,
+			conversationTitle: chat.title,
+		},
+	}));
+}
+
 const resourceNewsChoices = new Map<string, ResourceNewsChoice>();
 const resourceNewsKey = (target: ResourceNewsTarget) =>
 	`${target.type}:${target.id}`;
@@ -677,6 +692,21 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"osWorkspaces/schedules/listAll": () => ({
 		items: repeatingScheduleRows().concat(
+			sampleChatSchedules().map((schedule): OsScheduleRow => ({
+				kind: "chat",
+				id: schedule.id,
+				conversationId: schedule.conversationId,
+				workspaceId: schedule.workspaceId,
+				chatDetails: schedule.chatDetails,
+				name: schedule.text,
+				source: schedule.workspaceName,
+				enabled: !schedule.paused,
+				cron: null,
+				repeatMinutes: schedule.repeatMinutes,
+				nextRunAt: schedule.nextRunAt,
+				lastResult: schedule.lastResult,
+				canManage: true,
+			})),
 			SCHEDULES.map((schedule): OsScheduleRow => {
 				const run = state.skillRuns.find(
 					(row) => row.id === schedule.lastRunId,
@@ -710,7 +740,18 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		nextPage: null,
 		warnings: [],
 	}),
-	"osWorkspaces/schedules/listChat": () => ({ items: chatSchedules }),
+	"osWorkspaces/schedules/listChat": (input: {
+		workspaceId: string;
+		conversationId: string;
+	}) => ({
+		items: sampleChatSchedules()
+			.filter(
+				(row) =>
+					row.workspaceId === input.workspaceId &&
+					row.conversationId === input.conversationId,
+			)
+			.map(({ workspaceId, conversationId, workspaceName, ...item }) => item),
+	}),
 	"osWorkspaces/schedules/list": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		const links = fixtureSkillLinks(input.workspaceId);
