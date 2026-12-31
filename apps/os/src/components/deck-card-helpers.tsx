@@ -165,6 +165,7 @@ export function DeckCardHelpers({
 								disabled={saving}
 								open={notUsefulOpen}
 								onOpenChange={setNotUsefulOpen}
+								onSaved={deck.recordSave}
 							/>
 						)}
 						{error && !snoozeOpen && (

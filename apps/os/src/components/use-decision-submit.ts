@@ -277,6 +277,7 @@ export function useDecisionSubmit({
 						// Without a target, a card that left the deck forgets the error.
 						errorShownInline: confirmed || Boolean(target),
 						untilSaved: confirmed,
+						answer: { id: action.id, label: action.label },
 					})
 				: write());
 			if (revisionEdit) {
@@ -305,7 +306,7 @@ export function useDecisionSubmit({
 			setConfirmation(null);
 			setUnsaved(null);
 			deckDraftRef.current?.clear(deckDraftRef.current.key);
-			toast.success(decisionText("Decision saved"));
+			if (!optimistic) toast.success(decisionText("Decision saved"));
 			await departure;
 			setSaved(true);
 			if (!optimistic) onNext?.();

@@ -45,6 +45,7 @@ import { decisionText } from "@/shared/os-copy-decisions";
 import { DecisionDeckDetail } from "./decision-deck-detail";
 import { DecisionDeckFilters } from "./decision-deck-filters";
 import { DecisionDeckList } from "./decision-deck-list";
+import { DecisionSaveReceipt } from "./decision-save-receipt";
 import { useDecisionDeck } from "./use-decision-deck";
 import { revealDecisionCard } from "@/lib/reveal-decision-card";
 
@@ -313,6 +314,18 @@ function DecisionDeckContent({
 					onBandChange={onBandChange}
 					onOpen={onOpen}
 				/>
+				<div
+					aria-live="polite"
+					className="empty:absolute"
+					hidden={mode !== "decide"}
+				>
+					{deck.saveReceipt && (
+						<DecisionSaveReceipt
+							key={deck.saveReceipt.key}
+							{...deck.saveReceipt.data}
+						/>
+					)}
+				</div>
 				{mode === "history" &&
 					!config.projectId &&
 					config.showAgentDecisions !== false && <AgentDecisions />}

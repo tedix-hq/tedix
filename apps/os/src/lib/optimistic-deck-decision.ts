@@ -5,6 +5,12 @@ import {
 } from "@tanstack/react-query";
 import { createContext } from "react";
 
+export type DeckDecisionWriteOptions = {
+	errorShownInline?: boolean;
+	untilSaved?: boolean;
+	answer?: { id: string; label: string };
+};
+
 /**
  * `errorShownInline`: the caller shows a failure itself, also after the card
  * left the Deck and came back, so the Deck adds no toast. `untilSaved`: keep the card until the
@@ -13,7 +19,7 @@ import { createContext } from "react";
 export const OptimisticDeckDecisionContext = createContext<
 	| ((
 			write: () => Promise<unknown>,
-			options?: { errorShownInline?: boolean; untilSaved?: boolean },
+			options?: DeckDecisionWriteOptions,
 	  ) => Promise<unknown>)
 	| null
 >(null);

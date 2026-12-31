@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { matchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { removeOptimisticDeckCard } from "@/lib/optimistic-deck-decision";
+import {
+	removeOptimisticDeckCard,
+	type DeckDecisionWriteOptions,
+} from "@/lib/optimistic-deck-decision";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
@@ -45,11 +48,15 @@ export function useDeckDecision() {
 		id: string | null,
 		onSaved: () => void,
 		onFailed: () => void,
+		onConfirmed: (
+			answer: NonNullable<DeckDecisionWriteOptions["answer"]>,
+			result: unknown,
+		) => void,
 	) => {
 		return id !== null
 			? async (
 					write: () => Promise<unknown>,
-					options?: { errorShownInline?: boolean; untilSaved?: boolean },
+					options?: DeckDecisionWriteOptions,
 				) => {
 					inFlightDecisions.current++;
 					setSaving(true);
@@ -85,6 +92,7 @@ export function useDeckDecision() {
 						const result = await write();
 						if (!optimistic) advance();
 						if (!undo) removeFromCache();
+						if (options?.answer) onConfirmed(options.answer, result);
 						return result;
 					} catch (error) {
 						if (optimistic) {

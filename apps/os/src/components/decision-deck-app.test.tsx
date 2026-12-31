@@ -147,7 +147,9 @@ vi.mock("./work-interaction-decision-card", () => ({
 				/>
 				<button
 					onClick={() => {
-						void save?.(() => writes.save(draft)).catch(() => {});
+						void save?.(() => writes.save(draft), {
+							answer: { id: "reply", label: "Reply" },
+						}).catch(() => {});
 					}}
 				>
 					Save fictional draft
@@ -782,8 +784,10 @@ it("shows the next card while a save is pending and restores the failed card wit
 	expect(writes.save).toHaveBeenCalledWith("Keep my supplier changes");
 	expect(host.textContent).toContain(`Live request ${second.request.id}`);
 	expect(host.textContent).not.toContain(`Live request ${first.request.id}`);
+	expect(host.textContent).not.toContain("Saved:");
 	await act(async () => reject(new Error("Failed to fetch")));
 	expect(host.textContent).toContain(`Live request ${first.request.id}`);
+	expect(host.textContent).not.toContain("Saved:");
 	expect(
 		host.querySelector<HTMLTextAreaElement>('[aria-label="Fictional draft"]')
 			?.value,
@@ -791,4 +795,32 @@ it("shows the next card while a save is pending and restores the failed card wit
 	expect(toast.error).toHaveBeenCalledWith(
 		"Your decision could not be saved. Try again.",
 	);
+});
+
+it("keeps a confirmed answer and its request link visible after advancing", async () => {
+	const first = linkedRow(
+		"11111111-1111-4111-8111-111111111111",
+		"Fictional supplier review",
+	);
+	const second = linkedRow(
+		"33333333-3333-4333-8333-333333333333",
+		"Fictional invoice review",
+	);
+	vi.spyOn(globalThis, "fetch").mockRejectedValue(
+		new Error("Fixture read unavailable"),
+	);
+	writes.save.mockResolvedValueOnce({ response: { body: "My answer" } });
+	await mount({ rows: [first, second] });
+	await click("Save fictional draft");
+	expect(host.textContent).toContain(`Live request ${second.request.id}`);
+	expect(host.textContent).toContain("Saved: Reply");
+	const link = [...host.querySelectorAll("a")].find(
+		(anchor) => anchor.textContent?.trim() === "View request",
+	);
+	expect(link?.getAttribute("href")).toBe(
+		`/work/interactions/${first.request.id}`,
+	);
+	expect(
+		link?.parentElement?.parentElement?.querySelector("button"),
+	).toBeNull();
 });

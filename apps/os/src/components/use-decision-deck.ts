@@ -44,6 +44,8 @@ import { useDeckInbox } from "@/lib/shared-deck-inbox";
 import { OS_COPY } from "@/shared/os-copy";
 import { useVisibleCardSources } from "@/lib/use-visible-card-sources";
 import { useOsLocale } from "@/lib/use-os-locale";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { DecisionSaveReceiptData } from "./decision-save-receipt";
 
 /**
  * Everything the Decisions deck decides before it draws: which cards are in the
@@ -61,6 +63,15 @@ export function useDecisionDeck(
 	const PROJECT_LABELS: Record<string, string> = OS_COPY.decisionDeck.projects;
 	const client = useQueryClient();
 	const { optimisticIds, saving, forCard } = useDeckDecision();
+	const [saveReceipt, setSaveReceipt] = useState<{
+		data: DecisionSaveReceiptData;
+		key: number;
+	} | null>(null);
+	const recordSave = (receipt: DecisionSaveReceiptData) =>
+		setSaveReceipt((previous) => ({
+			data: receipt,
+			key: (previous?.key ?? 0) + 1,
+		}));
 	const factories = useVisibleCardSources(
 		config.factorySources,
 		(source) => source.workspaceId,
@@ -511,12 +522,52 @@ export function useDecisionDeck(
 		() => {
 			if (selected) setFocusCard(selected.id);
 		},
+		(answer, result) => {
+			if (!selected) return;
+			const workApproval = decisions.work.find(
+				({ proposal }) => `work-approval:${proposal.id}` === selected.id,
+			);
+			const href = selected.row
+				? `/work/interactions/${selected.row.request.id}`
+				: workApproval
+					? `/work/items/${workApproval.workItem.id}`
+					: selected.id.startsWith("approval:")
+						? `/work?tab=needs-you&type=approvals&approval=${selected.id.slice("approval:".length)}`
+						: undefined;
+			if (!href) return;
+
+			const effect = current?.options.find(
+				(option) => option.id === answer.id,
+			)?.effect;
+			const response = isRecord(result) ? result.response : undefined;
+			const metadata = isRecord(response) ? response.metadata : undefined;
+			const receipt = isRecord(metadata) ? metadata.decisionEffect : undefined;
+			// The reply stays in history. Only reverse the filing, and only when
+			// Tedix confirms the move and can check that it hasn't moved again.
+			const restoreFiling =
+				effect?.kind === "file_request" &&
+				effect.projectId !== effect.expectedProjectId &&
+				isRecord(receipt) &&
+				receipt.kind === effect.kind &&
+				receipt.status === "succeeded" &&
+				receipt.targetId === effect.requestId &&
+				receipt.projectId === effect.projectId
+					? {
+							id: effect.requestId,
+							projectId: effect.expectedProjectId,
+							expectedProjectId: effect.projectId,
+						}
+					: undefined;
+			recordSave({ label: answer.label, href, restoreFiling });
+		},
 	);
 
 	return {
 		deckRoot,
 		client,
 		optimisticIds,
+		saveReceipt,
+		recordSave,
 		saving,
 		factories,
 		learningModel,

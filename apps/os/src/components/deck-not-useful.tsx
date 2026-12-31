@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { DeckNotUsefulReason } from "@tedix/api-contract/schemas/deck-pipeline";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { answerTime } from "@/lib/decision-outcome";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	DeckCardAgentContext,
@@ -13,7 +12,7 @@ import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { Button } from "./kumo/button";
 import { Text } from "./kumo/text";
-import { InternalDecisionUndo } from "./internal-decision-undo";
+import type { DecisionSaveReceiptData } from "./decision-save-receipt";
 
 const REASONS: DeckNotUsefulReason[] = [
 	"already_decided",
@@ -29,12 +28,14 @@ export function DeckNotUseful({
 	disabled = false,
 	open,
 	onOpenChange,
+	onSaved,
 }: {
 	request: { id: string; version: number };
 	disabled?: boolean;
 	/** The reasons are on screen; the card's menu opens them. */
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	onSaved: (receipt: DecisionSaveReceiptData) => void;
 }) {
 	const copy = OS_COPY.decisionDeck.notUseful;
 	const client = useQueryClient();
@@ -45,12 +46,21 @@ export function DeckNotUseful({
 				expectedRequestVersion: request.version,
 				reason,
 			}),
-		onSuccess: () =>
-			Promise.all([
+		onSuccess: (result) => {
+			onSaved({
+				label: OS_COPY.decisionDeck.outcome.notNeededLine(
+					OS_COPY.decisionDeck.outcome.reasons[result.reason],
+				),
+				href: `/work/interactions/${request.id}`,
+				restoreCard: result.undo ?? undefined,
+				detail: result.rule ? copy.rule(result.rule.sentence) : undefined,
+			});
+			return Promise.all([
 				client.invalidateQueries({ queryKey: osQuery.workInteractions.key() }),
 				client.invalidateQueries({ queryKey: osQuery.attention.key() }),
 				client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
-			]),
+			]);
+		},
 	});
 	useAgentRegistration(useContext(DeckCardAgentContext)?.notUseful, {
 		reasons: REASONS,
@@ -74,21 +84,7 @@ export function DeckNotUseful({
 			}
 		},
 	});
-	if (mark.isSuccess)
-		return (
-			<div className="grid gap-1" role="status">
-				<Text>
-					{OS_COPY.decisionDeck.outcome.notNeededLine(
-						OS_COPY.decisionDeck.outcome.reasons[mark.data.reason],
-						answerTime(new Date(mark.submittedAt).toISOString()),
-					)}
-				</Text>
-				<Text tone="secondary">{copy.done}</Text>
-				{mark.data.rule && <Text>{copy.rule(mark.data.rule.sentence)}</Text>}
-				{mark.data.undo && <InternalDecisionUndo target={mark.data.undo} />}
-			</div>
-		);
-	if (!open) return null;
+	if (!open || mark.isSuccess) return null;
 	return (
 		<div className="grid gap-2" data-deck-not-useful>
 			<Text role="label">{copy.prompt}</Text>
