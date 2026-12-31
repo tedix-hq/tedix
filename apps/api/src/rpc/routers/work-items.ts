@@ -110,6 +110,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	listAttemptProjection: projections("listAttemptProjectionProcedure"),
 	listRecoveryProjection: projections("listRecoveryProjectionProcedure"),
 	attachWorkItemSource: coordination("attachWorkItemSourceRoute"),
+	removeWorkItemSource: coordination("removeWorkItemSourceRoute"),
 	listWorkItemSources: coordination("listWorkItemSourcesRoute"),
 	reconcileWorkItemSources: coordination("reconcileWorkItemSourcesRoute"),
 	updateSpecification: deferred(

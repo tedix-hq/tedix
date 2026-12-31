@@ -7,6 +7,8 @@ import {
 	ListWorkItemSourcesResultSchema,
 	ReconcileWorkItemSourcesInputSchema,
 	ReconcileWorkItemSourcesResultSchema,
+	RemoveWorkItemSourceInputSchema,
+	RemoveWorkItemSourceResultSchema,
 } from "../schemas/work-item-sources";
 import {
 	ListWorkItemRelationsInputSchema,
@@ -87,6 +89,15 @@ export const workItemGraphProcedures = {
 		})
 		.input(AttachWorkItemSourceInputSchema)
 		.output(AttachWorkItemSourceResultSchema),
+
+	removeWorkItemSource: oc
+		.route({
+			method: "POST",
+			path: "/sources/remove",
+			summary: "Remove a pasted source link from a task",
+		})
+		.input(RemoveWorkItemSourceInputSchema)
+		.output(RemoveWorkItemSourceResultSchema),
 
 	listWorkItemSources: oc
 		.route({

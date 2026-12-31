@@ -3,6 +3,7 @@ import { WORK_ITEM_TOOLS } from "./aggregate-tedis-work-items";
 
 it.each([
 	"attach_work_item_source",
+	"remove_work_item_source",
 	"list_work_item_sources",
 	"reconcile_work_item_sources",
 ])("describes every input property of %s", (name) => {

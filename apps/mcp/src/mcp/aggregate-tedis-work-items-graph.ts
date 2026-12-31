@@ -72,6 +72,17 @@ export const WORK_ITEM_GRAPH_TOOLS: TediToolSpec[] = [
 		rpcEndpoint: "workItems/attachWorkItemSource",
 	},
 	{
+		name: "remove_work_item_source",
+		remoteName: "remove_work_item_source",
+		description:
+			"Remove a pasted source link from a task by its source ID. This leaves the target and its access rules intact. List task sources to get the source ID.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(workItemsContract.removeWorkItemSource),
+		),
+		annotations: MUTATING,
+		rpcEndpoint: "workItems/removeWorkItemSource",
+	},
+	{
 		name: "list_work_item_sources",
 		remoteName: "list_work_item_sources",
 		description:

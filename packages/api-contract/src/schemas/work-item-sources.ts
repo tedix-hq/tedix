@@ -105,6 +105,17 @@ export const AttachWorkItemSourceResultSchema = z.object({
 	source: WorkItemSourceSchema,
 });
 
+export const RemoveWorkItemSourceInputSchema = z.strictObject({
+	workItemId: z.uuid().describe("Task the link is attached to."),
+	sourceId: z
+		.uuid()
+		.describe("Source record ID returned by listing task sources."),
+});
+
+export const RemoveWorkItemSourceResultSchema = z.object({
+	removed: z.boolean(),
+});
+
 export const ListWorkItemSourcesInputSchema = z.strictObject({
 	projectId: z.uuid().optional().describe("Filter by the attached project."),
 	workItemId: z.uuid().optional().describe("Filter by the attached Work Item."),

@@ -11163,6 +11163,34 @@
 			"rpcEndpoint": "workItems/attachWorkItemSource"
 		},
 		{
+			"name": "remove_work_item_source",
+			"remoteName": "remove_work_item_source",
+			"description": "Remove a pasted source link from a task by its source ID. This leaves the target and its access rules intact. List task sources to get the source ID.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"workItemId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "Task the link is attached to."
+					},
+					"sourceId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "Source record ID returned by listing task sources."
+					}
+				},
+				"required": ["workItemId", "sourceId"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "workItems/removeWorkItemSource"
+		},
+		{
 			"name": "list_work_item_sources",
 			"remoteName": "list_work_item_sources",
 			"description": "List the external sources attached to a project or Work Item, with a freshness report (counts by state, oldest check, never-checked). Tombstoned sources are excluded by default so a brief never renders a dead link.",

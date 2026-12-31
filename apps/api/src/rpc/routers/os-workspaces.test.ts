@@ -97,6 +97,55 @@ describe("workspaces", () => {
 				title: null,
 			},
 		]);
+		const ownerFiles = workspaceClient({ context: ownerContext });
+		const memberFiles = workspaceClient({ context: memberContext });
+		const { workspace: privateWorkspace } = await ownerFiles.workspaces.create({
+			name: "Private source workspace",
+			visibility: "private",
+		});
+		const { output: privateOutput } = await ownerFiles.outputs.create({
+			kind: "document",
+			title: "Private checklist",
+			workspaceId: privateWorkspace.id,
+		});
+		const readPrivateSource = () =>
+			memberFiles.outputs.get({ outputId: privateOutput.id });
+		await expect(readPrivateSource()).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		const href = `https://os.tedix.test/outputs/${privateOutput.id}`;
+		const { source } = await ownerWork.attachWorkItemSource({
+			workItemId: task.id,
+			provider: "os.tedix.test",
+			externalId: href,
+			externalUrl: href,
+			kind: "page",
+		});
+		await expect(readPrivateSource()).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(
+			await ownerWork.removeWorkItemSource({
+				workItemId: inboxTask.id,
+				sourceId: source.id,
+			}),
+		).toEqual({ removed: false });
+		expect(
+			await ownerWork.removeWorkItemSource({
+				workItemId: task.id,
+				sourceId: source.id,
+			}),
+		).toEqual({ removed: true });
+		expect(
+			(await memberWork.listWorkItemSources({ workItemId: task.id })).data.map(
+				(row) => row.externalId,
+			),
+		).toEqual([output.id]);
+		await expect(
+			ownerFiles.outputs.get({ outputId: privateOutput.id }),
+		).resolves.toMatchObject({
+			output: { id: privateOutput.id },
+		});
 		const { workspace: otherWorkspace } = await c.org2.workspaces.create({
 			name: "Other organization",
 		});
@@ -134,7 +183,7 @@ describe("workspaces", () => {
 			"INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES ('workspace-helper', $1, 'Workspace helper', 'workspace-helper', 'active', 'organization', 'user-1'), ('named-helper', $1, 'Named helper', 'named-helper', 'active', 'personal', 'user-1')",
 			[organizationId],
 		);
-		const createFromChat = (tediId: string, actingUser?: string) =>
+		const chatWork = (tediId: string, actingUser?: string) =>
 			createRouterClient(workItemsContractRouter, {
 				context: {
 					...memberContext,
@@ -148,17 +197,32 @@ describe("workspaces", () => {
 					}),
 				},
 				interceptors: [workspaceTestRequest],
-			}).create({
+			});
+		const agentTasks = [];
+		for (const [tediId, actingUser] of [
+			["workspace-helper", "user-1"],
+			["named-helper"],
+		] as const) {
+			const work = chatWork(tediId, actingUser);
+			const item = await work.create({
 				...workspaceScope,
 				title: `Task from ${tediId}`,
 				sourceDocumentId: output.id,
 			});
-		const workspaceAgentTask = await createFromChat(
-			"workspace-helper",
-			"user-1",
-		);
-		const namedTediTask = await createFromChat("named-helper");
-		for (const item of [workspaceAgentTask, namedTediTask]) {
+			agentTasks.push(item.id);
+			const { source } = await work.attachWorkItemSource({
+				workItemId: item.id,
+				provider: "example.com",
+				externalId: "https://example.com/source",
+				externalUrl: "https://example.com/source",
+				kind: "page",
+			});
+			expect(
+				await work.removeWorkItemSource({
+					workItemId: item.id,
+					sourceId: source.id,
+				}),
+			).toEqual({ removed: true });
 			const sources = await ownerWork.listWorkItemSources({
 				workItemId: item.id,
 			});
@@ -168,7 +232,7 @@ describe("workspaces", () => {
 		}
 		expect(
 			(await ownerWork.list(workspaceScope)).data.map(({ id }) => id).sort(),
-		).toEqual([task.id, workspaceAgentTask.id, namedTediTask.id].sort());
+		).toEqual([task.id, ...agentTasks].sort());
 	});
 
 	it("requires write access to the destination and confirmation before sharing a private chat", async () => {

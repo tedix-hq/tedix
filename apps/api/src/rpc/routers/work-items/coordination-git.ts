@@ -9,6 +9,7 @@ import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
 	attachWorkItemSourceProcedure,
 	reconcileWorkItemSourcesProcedure,
+	removeWorkItemSourceProcedure,
 } from "./creation-reads";
 import {
 	getOrgGraphHealthProcedure,
@@ -132,6 +133,10 @@ export const listRelationsRoute = skipOutputValidation(listRelationsProcedure);
 
 export const attachWorkItemSourceRoute = skipOutputValidation(
 	attachWorkItemSourceProcedure,
+);
+
+export const removeWorkItemSourceRoute = skipOutputValidation(
+	removeWorkItemSourceProcedure,
 );
 
 export const listWorkItemSourcesRoute = skipOutputValidation(

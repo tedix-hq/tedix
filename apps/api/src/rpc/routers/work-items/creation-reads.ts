@@ -1,14 +1,20 @@
+import { workspaceIdFromTaskIntent } from "@tedix/api-contract/schemas/work-item-record";
 import { attachWorkItemSource } from "@tedix/db/queries/work-item-sources/attach";
 import { getSourceFreshness } from "@tedix/db/queries/work-item-sources/reads";
 import {
 	listTombstoneCandidateSources,
 	markMissingSources,
+	removeWorkItemSource,
 	tombstoneMissingSources,
 } from "@tedix/db/queries/work-item-sources/reconcile";
 import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources/types";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
+import { withAuthorization } from "../../orpc-authorization";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import { requireTaskWorkspace } from "./task-workspace";
 import { authOs } from "./work-authorization";
+import { assertWorkItemAccess } from "./access-guards";
 import { describeSourceAttribution } from "./work-graph-reads";
 
 const SOURCE_OWNER_NOT_FOUND_MESSAGE =
@@ -49,6 +55,40 @@ export const attachWorkItemSourceProcedure =
 			}
 			throw error;
 		}
+	});
+
+export const removeWorkItemSourceProcedure = authOs
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"An active Work actor must have build access for a task in a workspace",
+			},
+			"mcp:work.write",
+		),
+	)
+	.removeWorkItemSource.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.workItemId);
+		await verifiedActiveWorkActor(
+			context,
+			item.orgId,
+			"Removing a task source",
+		);
+		const workspaceId = workspaceIdFromTaskIntent(item.sourceIntentId);
+		if (workspaceId)
+			await requireTaskWorkspace(
+				context,
+				item.orgId,
+				workspaceId,
+				"Removing a task source",
+			);
+		const removed = await removeWorkItemSource(context.db, {
+			orgId: item.orgId,
+			workItemId: item.id,
+			sourceId: input.sourceId,
+			now: new Date().toISOString(),
+		});
+		return { removed };
 	});
 
 export const reconcileWorkItemSourcesProcedure =

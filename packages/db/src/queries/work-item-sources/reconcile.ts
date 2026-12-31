@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, ne } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { workItemSources } from "../../schema-pg/tables/work";
@@ -9,6 +9,34 @@ const DEFAULT_TOMBSTONE_GRACE_HOURS = 72;
 
 /** Kept well under D1's per-statement bound-parameter ceiling. */
 const SEEN_ID_CHUNK = 50;
+
+/** Retire a pasted task link while keeping its source history. */
+export async function removeWorkItemSource(
+	db: DbQueryClient,
+	input: { orgId: string; workItemId: string; sourceId: string; now: string },
+): Promise<boolean> {
+	const [removed] = await db
+		.update(workItemSources)
+		.set({
+			state: "tombstoned",
+			tombstonedAt: input.now,
+			updatedAt: input.now,
+		})
+		.where(
+			and(
+				eq(workItemSources.id, input.sourceId),
+				eq(workItemSources.orgId, input.orgId),
+				eq(workItemSources.workItemId, input.workItemId),
+				isNull(workItemSources.projectId),
+				eq(workItemSources.kind, "page"),
+				eq(workItemSources.externalId, workItemSources.externalUrl),
+				ne(workItemSources.state, "tombstoned"),
+			),
+		)
+		.returning({ id: workItemSources.id });
+	if (removed) noteWorkItemChange(input.orgId, input.workItemId);
+	return Boolean(removed);
+}
 
 /**
  * Mark the sources a sweep did NOT return for a provider as missing.

@@ -163,6 +163,7 @@ export const CURATED_MCP_TOOL_NAMES: readonly string[] = [
 	"reject_skill_proposal",
 	"reject_skill_workflow",
 	"remove_skill_schedule",
+	"remove_work_item_source",
 	"rename_conversation",
 	"repair_skill",
 	"report_dispatcher_health",

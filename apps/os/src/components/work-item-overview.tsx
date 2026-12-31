@@ -503,7 +503,11 @@ export function WorkItemOverview({
 						<SectionTitle>{germanCopy("Sources", "Quellen")}</SectionTitle>
 					</SectionHeading>
 				</SectionHeader>
-				<WorkItemSources itemId={item.id} />
+				<WorkItemSources
+					key={item.id}
+					itemId={item.id}
+					sourceIntentId={item.sourceIntentId}
+				/>
 			</PageSection>
 		</>
 	);
