@@ -1268,6 +1268,39 @@ describe("Portable Sheet grid", () => {
 		expect(app.saved().rows[0]).toEqual([7, 2, 9]);
 	});
 
+	it("keeps the last formula and a concurrent cell change when closing mid-save", async () => {
+		const app = await editor();
+		const original = app.call.getMockImplementation()!;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		const savedInFlight = Promise.withResolvers<void>();
+		app.call.mockImplementation(async (method, args) => {
+			const answer = await original(method, args);
+			if (method !== "outputs.patch") return answer;
+			const sent = app.saved();
+			savedInFlight.resolve();
+			await promise;
+			return {
+				...(answer as object),
+				revision: { revision: app.revision() },
+				catchUp: diffOutputContent(sent, app.saved()),
+			};
+		});
+		edit("A1", "7");
+		key("s", { ctrlKey: true });
+		await savedInFlight.promise;
+		edit("C1", "=A1*B1");
+		const reopened = app.reopen();
+		app.changeExternal((rows) => {
+			rows[0]![1]!.input = "5";
+		});
+		resolve();
+		await reopened;
+		app.call.mockImplementation(original);
+		expect(display("C1")).toBe("35");
+		await vi.waitFor(() => expect(saveStatus().textContent).toBe("Saved"));
+		expect(app.saved().rows[0]).toEqual([7, 5, 35]);
+	});
+
 	it("does not silently restore or rebase a draft after a concurrent revision", async () => {
 		const app = await editor();
 		app.offline(true);

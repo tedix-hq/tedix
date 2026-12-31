@@ -389,20 +389,39 @@ export function createSheetSave(s: SheetSync): SheetSave {
 				await s.sync.save(content, s.basis, s.readSheet, s.flash),
 			);
 			s.rememberSaved(sentFrom, content);
+			// Keep the old basis until the local edits are ready to be merged.
+			// A close while evaluation is pending still needs that basis.
+			const theirs =
+				!state.destroyed && version !== s.generation
+					? await s.evaluate(result.revision.content)
+					: undefined;
 			if (state.destroyed) {
-				// The editor closed mid-save: leave the next visit a clean start, or
-				// exactly what was still unsaved, on top of what was just saved.
 				const closing = s.closing;
-				if (closing)
-					await (
-						version === closing.version && !closing.raw
-							? bridge.call("app.draft.clear", draftArgs())
-							: bridge.call("app.draft.write", {
-									...draftArgs(),
-									revision: result.revision.revision,
-									content: closing.content,
-								})
-					).catch(() => undefined);
+				if (!closing) return;
+				if (version === closing.version && !closing.raw) {
+					await draftOperation("app.draft.clear", draftArgs());
+					return;
+				}
+				// The save can include someone else's edits. Carry forward only
+				// edits made after it started; if they overlap, keep the original
+				// draft and its revision so reopening can offer a review.
+				const merged = mergeOutputContent(
+					content,
+					closing.content,
+					result.revision.content,
+				);
+				if (merged.ok) {
+					await Promise.allSettled([...pendingDraftWrites]);
+					await draftOperation("app.draft.write", {
+						...draftArgs(),
+						revision: result.revision.revision,
+						content: merged.content,
+						words: unsavedWords(
+							result.revision.content.workbook?.sheets,
+							(merged.content as Content).workbook?.sheets,
+						),
+					});
+				}
 				return;
 			}
 			state.loaded = result;
@@ -415,12 +434,11 @@ export function createSheetSave(s: SheetSync): SheetSave {
 				s.adopt(structuredClone(result.revision.content));
 				syncGrid();
 				syncRetainedDraft();
-			} else {
+			} else if (theirs) {
 				// Changes made while saving stay on top of what the server kept. Its
 				// answer can hold other people's saves that it merged in; without
 				// them here, the next save would put the older cells back.
-				const theirs = await s.evaluate(result.revision.content);
-				if (!state.destroyed && state.draft) {
+				if (state.draft) {
 					const merged = mergeOutputContent(content, state.draft, theirs, {
 						prefer: "mine",
 					});
