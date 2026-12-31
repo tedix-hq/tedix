@@ -1,8 +1,10 @@
-import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
+import {
+	unreadItemAsks,
+	type WorkspaceUnreadItem,
+} from "@tedix/api-contract/schemas/workspace-unread";
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { unreadItemAsks } from "@/components/unread-rows";
 import { germanCopy } from "@/shared/os-copy-de";
 
 type UnreadView = "all" | "asks" | "updates";
@@ -23,7 +25,6 @@ export function useUnreadView<
 	const view = split ? chosen : "all";
 	const count = (value: number) => `${value}${partial ? "+" : ""}`;
 	return {
-		filtered: view !== "all",
 		groups:
 			view === "all"
 				? groups

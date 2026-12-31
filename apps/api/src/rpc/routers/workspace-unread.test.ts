@@ -116,6 +116,7 @@ async function setup(onQuery?: (sql: string) => void) {
 			actorKind?: "user" | "tedi";
 			entityId?: string;
 			operation?: string;
+			outcome?: "not_applied";
 			conversationId?: string;
 		},
 	) => {
@@ -142,7 +143,7 @@ async function setup(onQuery?: (sql: string) => void) {
 							action: {
 								resource: "conversation",
 								operation: row.operation ?? "turn.started",
-								outcome: "applied",
+								outcome: row.outcome ?? "applied",
 								surface: "workspace_object",
 								traceId: shared.entityId,
 							},
@@ -242,6 +243,58 @@ describe("workspace unread API", () => {
 		await caller.markAllRead({});
 		expect(batch).toHaveBeenCalledTimes(1);
 		expect((await caller.summary({})).total).toBe(0);
+	});
+
+	it("marks only the routine updates from the Inbox click, even in a mixed chat", async () => {
+		const { addFile, client, db, seedMarker, event, follow } = await setup();
+		await seedMarker();
+		await follow();
+		await addFile(WS, FILE);
+		const inbox = client();
+		const message = () => event(WS, { kind: "run", actorId: "person-b" });
+		const file = () =>
+			event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
+		await file();
+		await file();
+		await message();
+		await event(WS, {
+			kind: "run",
+			actorId: "tedi-1",
+			actorKind: "tedi",
+			operation: "turn.finished",
+			outcome: "not_applied",
+		});
+		const {
+			groups: [group],
+		} = await inbox.list({});
+		const updates = group!.items.map(({ id, kind, occurredAt }) => ({
+			workspaceId: WS,
+			id,
+			kind,
+			occurredAt,
+		}));
+		expect(updates.map(({ kind }) => kind)).toEqual([
+			"agent_stopped",
+			"message",
+			"file",
+		]);
+		await message();
+		await inbox.markInboxUpdatesRead({ updates });
+		await inbox.markInboxUpdatesRead({ updates });
+		expect((await getWorkspaceReadMarker(db, reader, WS))?.inboxReads).toEqual({
+			"3": 3,
+			[`file:${FILE}`]: 2,
+		});
+		expect((await inbox.list({})).groups[0]?.items).toMatchObject([
+			{ id: "5", kind: "message" },
+			{ id: "4", kind: "agent_stopped" },
+		]);
+		await file();
+		expect((await inbox.list({})).groups[0]?.items).toMatchObject([
+			{ id: "6", kind: "file" },
+			{ id: "5", kind: "message" },
+			{ id: "4", kind: "agent_stopped" },
+		]);
 	});
 
 	it("lists 200 workspaces within five Postgres statements and denies revoked list and open access", async () => {
@@ -754,7 +807,8 @@ describe("workspace unread API", () => {
 	});
 
 	it("lets only the person in their own private chat workspace change their read state and mutes", async () => {
-		const { addWorkspace, bindings, db } = await setup();
+		const { addWorkspace, bindings, client, db, event, seedMarker } =
+			await setup();
 		await addWorkspace(PRIVATE, "Mine", reader.userId);
 		await addWorkspace(SECOND, "Theirs", "person-b");
 		await db.insert(organizationMembers).values({
@@ -824,5 +878,25 @@ describe("workspace unread API", () => {
 		expect(await call({ type: "unread", workspaceId: PRIVATE })).toMatchObject({
 			notifyingConversationIds: ["chat-1"],
 		});
+		await seedMarker(PRIVATE);
+		await event(PRIVATE, { kind: "run", actorId: "person-b" });
+		const {
+			groups: [group],
+		} = await client().list({});
+		const action = {
+			type: "mark_updates_read" as const,
+			updates: group!.items.map(({ id, kind, occurredAt }) => ({
+				workspaceId: PRIVATE,
+				id,
+				kind,
+				occurredAt,
+			})),
+		};
+		await expect(call(action, { workspaceId: WS })).rejects.toThrow(
+			"private workspace",
+		);
+		expect((await client().list({})).total).toBe(1);
+		await expect(call(action)).resolves.toEqual({ ok: true });
+		expect((await client().list({})).total).toBe(0);
 	});
 });

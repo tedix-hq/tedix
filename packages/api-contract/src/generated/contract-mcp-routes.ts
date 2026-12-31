@@ -3035,6 +3035,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"workspaceUnread/resourceNews": { hidden: true },
 	"workspaceUnread/setResourceNews": { hidden: true },
 	"workspaceUnread/markTaskNewsRead": { hidden: true },
+	"workspaceUnread/markInboxUpdatesRead": {
+		hidden: true,
+		scope: "mcp:apps.write",
+	},
 	"workspaceUnread/markAllRead": {
 		hidden: true,
 		retired: true,

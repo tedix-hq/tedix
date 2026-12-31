@@ -1172,11 +1172,24 @@ describe("Work Item router collaboration ledgers", () => {
 			choice: "follow",
 		});
 		await client("tedi").complete({ id: accepted.id });
-		expect((await recipient.list({})).taskNews).toMatchObject([
+		const { taskNews: terminalUpdates } = await recipient.list({});
+		expect(terminalUpdates).toMatchObject([
 			{ workItemId: accepted.id, kind: "task_completed" },
 			{ workItemId: proposal.id, kind: "task_cancelled" },
 		]);
-		await recipient.markAllRead({});
+		await recipient.markInboxUpdatesRead({
+			updates: terminalUpdates!.map(({ id, kind, occurredAt }) => ({
+				id,
+				kind,
+				occurredAt,
+			})),
+		});
+		const afterClearing = await recipient.list({});
+		expect(afterClearing.taskNews).toBeUndefined();
+		expect(afterClearing.workMentions).toMatchObject([
+			{ id: mentionWhileMuted.id },
+		]);
+		await recipient.markWorkMentionRead({ commentId: mentionWhileMuted.id });
 		expect((await recipient.summary({})).total).toBe(0);
 
 		// A task someone gives the reader shows up without following it.

@@ -26,7 +26,14 @@ export function listMemberJoinNotices(
 		.limit(limit);
 }
 
-export async function markMemberJoinsRead(db: DbQueryClient, reader: Reader) {
-	await db.delete(memberJoinNotices).where(forInviter(reader));
+export async function markMemberJoinsRead(
+	db: DbQueryClient,
+	reader: Reader,
+	ids?: readonly string[],
+) {
+	if (ids?.length === 0) return;
+	await db
+		.delete(memberJoinNotices)
+		.where(and(forInviter(reader), ids && anyIds(memberJoinNotices.id, ids)));
 	announceUnreadChange(reader.organizationId, { userId: reader.userId });
 }

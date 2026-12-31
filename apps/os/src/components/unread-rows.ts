@@ -1,4 +1,7 @@
-import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
+import {
+	unreadItemAsks,
+	type WorkspaceUnreadItem,
+} from "@tedix/api-contract/schemas/workspace-unread";
 import { sentenceCase } from "@/lib/format";
 import { workDatesMoved, workDue } from "@/lib/work-detail";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -141,23 +144,6 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 		case "task_due":
 			return sentenceCase(workDue(item.dueDate ?? ""));
 	}
-}
-
-/** Notices that leave the person something to do; the rest only inform. */
-const ASKS: ReadonlySet<WorkspaceUnreadItem["kind"]> = new Set([
-	"needs_decision",
-	"agent_stopped",
-	"task_failed",
-	"task_assigned",
-	"task_sent_back",
-	"task_due",
-	"work_mention",
-	"file_mention",
-	"file_suggestion",
-] as const);
-
-export function unreadItemAsks(item: WorkspaceUnreadItem): boolean {
-	return ASKS.has(item.kind);
 }
 
 /** Rows that ask something of the person, then the rest, then files agents changed. */

@@ -626,6 +626,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	markRead(...args: unknown[]) {
 		return this.#call("markRead", args);
 	}
+	markInboxUpdatesRead(...args: unknown[]) {
+		return this.#call("markInboxUpdatesRead", args);
+	}
 	/** `chat.setChatNotifications`. */
 	setChatNotifications(...args: unknown[]) {
 		return this.#call("setChatNotifications", args);

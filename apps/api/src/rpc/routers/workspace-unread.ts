@@ -4,10 +4,12 @@ import {
 	markMemberJoinsRead,
 } from "@tedix/db/queries/member-join-notices";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
-import type {
-	ReaderToday,
-	WorkspaceUnreadItem,
-	WorkspaceUnreadList,
+import {
+	inboxUpdateKey,
+	unreadItemAsks,
+	type ReaderToday,
+	type WorkspaceUnreadItem,
+	type WorkspaceUnreadList,
 } from "@tedix/api-contract/schemas/workspace-unread";
 import {
 	listUnreadOutputCommentNotices,
@@ -33,6 +35,7 @@ import {
 	getWorkspaceReadMarker,
 	listWorkspaceFeedPositions,
 	listWorkspaceReadMarkers,
+	saveWorkspaceInboxReads,
 	saveWorkspaceReadMarker,
 	saveWorkspaceReadMarkers,
 	type WorkspaceReadMarker,
@@ -58,6 +61,7 @@ import { advanceReadMarker } from "../../services/workspace-unread";
 import { AUTHZ } from "../orpc-authorization";
 import {
 	markTaskCommentsRead,
+	markTaskInboxUpdatesRead,
 	markTaskNewsRead,
 } from "@tedix/db/queries/resource-news";
 import {
@@ -619,6 +623,81 @@ export const workspaceUnreadRouter = os.router({
 		}
 		return { ok: true as const };
 	}),
+	markInboxUpdatesRead: os.markInboxUpdatesRead.handler(
+		async ({ context, input }) => {
+			const { scope, readerIds } = reader(context);
+			const db = queryDb(context);
+			const person = { ...scope, readerIds };
+			// Recheck ownership, visibility and notice kind using the same projection
+			// as Inbox. Only keys from the click can match, even if the list has grown.
+			const selected = new Set(input.updates.map(inboxUpdateKey));
+			const seen = (item: WorkspaceUnreadItem, workspaceId?: string) =>
+				!unreadItemAsks(item) &&
+				selected.has(inboxUpdateKey({ ...item, workspaceId }));
+			const { entries, taskUpdates, fileComments, shares, memberJoins } =
+				await readUnreadNotices(context);
+			const feedReads = new Map<string, Record<string, number>>();
+			for (const { workspace, unread } of entries) {
+				const positions = Object.fromEntries(
+					[...unread.chat, ...unread.files]
+						.filter((item) => seen(item, workspace.id))
+						.map((item) => [
+							item.outputId ? `file:${item.outputId}` : item.id,
+							Number(item.id),
+						]),
+				);
+				if (Object.keys(positions).length)
+					feedReads.set(workspace.id, positions);
+			}
+			const seenShares = shares.filter((item) => seen(item));
+			const isWorkspaceShare = (item: WorkspaceUnreadItem) =>
+				item.path?.startsWith("/shared/workspace/");
+			const shared = seenShares.filter(({ kind }) => kind === "shared");
+			const commentIds = [
+				...fileComments.flatMap(({ workspace, comments }) =>
+					comments
+						.map(commentItem)
+						.filter((item) => seen(item, workspace.id))
+						.map(({ id }) => id),
+				),
+				...seenShares
+					.filter(({ kind }) => kind.startsWith("file_"))
+					.map(({ id }) => id),
+			];
+			const taskEvents = taskUpdates.flatMap((item) => {
+				const { id, kind } = item;
+				return (kind === "task_comment" ||
+					kind === "task_completed" ||
+					kind === "task_cancelled" ||
+					kind === "task_dates_moved") &&
+					seen(item)
+					? [{ id, kind }]
+					: [];
+			});
+			await Promise.all([
+				saveWorkspaceInboxReads(db, scope, feedReads),
+				markTaskInboxUpdatesRead(db, scope, taskEvents),
+				markOutputCommentNoticesRead(db, scope, { commentIds }),
+				markSharesReceivedRead(db, person, {
+					links: shared.filter((item) => !isWorkspaceShare(item)),
+					workspaces: shared.filter(isWorkspaceShare),
+				}),
+				markAccessAnswersRead(
+					db,
+					person,
+					seenShares.filter(
+						({ kind }) => kind === "access_given" || kind === "access_declined",
+					),
+				),
+				markMemberJoinsRead(
+					db,
+					person,
+					memberJoins.filter((item) => seen(item)).map(({ id }) => id),
+				),
+			]);
+			return { ok: true as const };
+		},
+	),
 	markAllRead: os.markAllRead.handler(async ({ context, input }) => {
 		const { scope, readerIds } = reader(context);
 		const db = queryDb(context);

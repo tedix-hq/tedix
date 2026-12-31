@@ -153,6 +153,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	"workspaceUnread/setChatNotifications": (input: { workspaceId: string }) =>
 		emptyUnreadState(input.workspaceId),
 	"workspaceUnread/markAllRead": () => ({ ok: true }),
+	"workspaceUnread/markInboxUpdatesRead": () => ({ ok: true }),
 	"workspaceUnread/resourceNews": resourceNews,
 	"workspaceUnread/setResourceNews": (input: {
 		target: ResourceNewsTarget;

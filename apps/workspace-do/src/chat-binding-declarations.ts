@@ -74,6 +74,8 @@ interface Chat {
   unread(input?: { workspaceId?: string }): Promise<unknown>;
   /** chatId (from listChats) marks one chat read; neither field marks this whole workspace; everywhere marks all workspaces. Only on a request. */
   markRead(input?: { workspaceId?: string; chatId?: string; everywhere?: true }): Promise<unknown>;
+  /** Private workspace only. On a request, clear routine updates from listNotifications(). Pass the selected id, kind and occurredAt for each item, with workspaceId for items in a workspace group. Requests, mentions and newer notices stay unread. */
+  markInboxUpdatesRead(input: { updates: Array<{ id: string; kind: string; occurredAt: string; workspaceId?: string }> }): Promise<{ ok: true }>;
   /** Notifications for one chat here. Requests for a decision still notify. */
   setChatNotifications(input: { chatId: string; on: boolean }): Promise<unknown>;
   /** Private workspace only. The sender's own Inbox setting for a task or file they can open, or for routine comments on all followed tasks. */

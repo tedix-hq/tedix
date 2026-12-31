@@ -6,7 +6,6 @@ import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
-import { toast } from "@/components/kumo/toast";
 import { AccessRequests } from "@/components/access-requests";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { unreadItemHref } from "@/components/unread-item-href";
@@ -26,19 +25,21 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useToday } from "@/lib/use-today";
 import { germanCopy } from "@/shared/os-copy-de";
 import {
+	inboxUpdateRefs,
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
 	unreadNoticeGroups,
-	useMarkAllRead,
+	useMarkInboxUpdatesRead,
 } from "@/lib/workspace-unread";
 
 /** Compact unread notices for the notification bell. */
 export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
-	const markAll = useMarkAllRead();
+	const markUpdates = useMarkInboxUpdatesRead();
 	const all = unreadNoticeGroups(list.data);
-	const { groups, views, filtered } = useUnreadView(all, list.data?.partial);
+	const { groups, views } = useUnreadView(all, list.data?.partial);
+	const updates = inboxUpdateRefs(groups);
 	if (list.isPending)
 		return (
 			<div
@@ -104,28 +105,19 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 						list.data.partial,
 					)}
 				</Text>
-				{/* It would also clear the notices a filter hides. */}
-				<Button
-					disabled={markAll.isPending || filtered}
-					onClick={() =>
-						markAll.mutate(
-							{},
-							{
-								onError: () =>
-									toast.error(
-										germanCopy(
-											"Could not mark all items as read.",
-											"Die Mitteilungen konnten nicht als gelesen markiert werden.",
-										),
-									),
-							},
-						)
-					}
-					size="sm"
-					variant="ghost"
-				>
-					{germanCopy("Mark all as read", "Alle als gelesen markieren")}
-				</Button>
+				{updates.length > 0 ? (
+					<Button
+						disabled={markUpdates.isPending}
+						onClick={() => markUpdates.mutate({ updates })}
+						size="sm"
+						variant="ghost"
+					>
+						{germanCopy(
+							"Mark updates as read",
+							"Neuigkeiten als gelesen markieren",
+						)}
+					</Button>
+				) : null}
 			</div>
 			{views ? <div className="min-w-0 px-4 pt-2">{views}</div> : null}
 			{groups.map((group) => {

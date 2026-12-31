@@ -88,6 +88,8 @@ export async function workspaceChatAttention(
 					: { type: "all" },
 			});
 		}
+		case "mark_updates_read":
+			return unread.markInboxUpdatesRead({ updates: action.updates });
 		case "chat_notifications":
 			return unread.setChatNotifications({
 				workspaceId: current.workspaceId,

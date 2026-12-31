@@ -195,18 +195,50 @@ function unreadWorkspace(person: ShareRecipient) {
 export async function markSharesReceivedRead(
 	db: DbQueryClient,
 	person: ShareRecipient,
+	seen?: {
+		links: readonly { id: string; occurredAt: string }[];
+		workspaces: readonly { id: string; occurredAt: string }[];
+	},
 ): Promise<void> {
+	if (seen && !seen.links.length && !seen.workspaces.length) return;
 	await Promise.all([
-		db
-			.update(osShareLinkInvitees)
-			.set({ unread: false })
-			.where(
-				and(invitedPerson(db, person), eq(osShareLinkInvitees.unread, true)),
-			),
-		db
-			.update(osWorkspaceCollaborators)
-			.set({ unread: false })
-			.where(unreadWorkspace(person)),
+		seen?.links.length !== 0 &&
+			db
+				.update(osShareLinkInvitees)
+				.set({ unread: false })
+				.where(
+					and(
+						invitedPerson(db, person),
+						eq(osShareLinkInvitees.unread, true),
+						seen &&
+							or(
+								...seen.links.map(({ id, occurredAt }) =>
+									and(
+										eq(osShareLinkInvitees.id, id),
+										eq(osShareLinkInvitees.addedAt, occurredAt),
+									),
+								),
+							),
+					),
+				),
+		seen?.workspaces.length !== 0 &&
+			db
+				.update(osWorkspaceCollaborators)
+				.set({ unread: false })
+				.where(
+					and(
+						unreadWorkspace(person),
+						seen &&
+							or(
+								...seen.workspaces.map(({ id, occurredAt }) =>
+									and(
+										eq(osWorkspaceCollaborators.workspaceId, id),
+										eq(osWorkspaceCollaborators.createdAt, occurredAt),
+									),
+								),
+							),
+					),
+				),
 	]);
 	announceUnreadChange(person.organizationId, { userId: person.userId });
 }

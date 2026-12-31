@@ -9,6 +9,7 @@ import type {
 	WorkspaceUnreadItem,
 	WorkspaceUnreadKind,
 } from "@tedix/api-contract/schemas/workspace-unread";
+import { unreadItemAsks } from "@tedix/api-contract/schemas/workspace-unread";
 import { WorkspaceChangeSummarySchema } from "@tedix/api-contract/schemas/workspace-feed";
 import type { WorkspaceChatFollowState } from "@tedix/db/queries/workspace-chat-follow";
 import type {
@@ -82,6 +83,8 @@ export function unreadFromFeed(
 		const byAgent = row.actorKind !== "user";
 		if (row.kind === "output") {
 			if (row.seq <= (marker.files[row.entityId] ?? marker.floor)) continue;
+			if (row.seq <= (marker.inboxReads?.[`file:${row.entityId}`] ?? 0))
+				continue;
 			if (files.has(row.entityId)) continue;
 			files.set(row.entityId, {
 				id: String(row.seq),
@@ -120,6 +123,8 @@ export function unreadFromFeed(
 			? "scheduled_reminder"
 			: chatKind(row, action.operation, action.outcome);
 		if (!kind) continue;
+		if (!unreadItemAsks({ kind }) && marker.inboxReads?.[String(row.seq)])
+			continue;
 		if (
 			kind !== "needs_decision" &&
 			!chatNotificationsOn(follows, conversationId)

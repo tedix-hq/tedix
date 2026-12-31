@@ -40,6 +40,8 @@ export interface WorkspaceReadMarker {
 	chat: number;
 	chats: Record<string, number>;
 	files: Record<string, number>;
+	/** Exact chat positions and per-file bounds for routine Inbox updates. */
+	inboxReads?: Record<string, number>;
 	/** Null until a workspace tracked only for a followed file is first visited. */
 	defaultsAfter?: number | null;
 }
@@ -102,6 +104,9 @@ export function parseWorkspaceReadMarker(value: unknown): WorkspaceReadMarker {
 		chat,
 		chats: positions(record.chats, chat),
 		files: positions(record.files, floor),
+		...(record.inboxReads !== undefined && {
+			inboxReads: positions(record.inboxReads, floor),
+		}),
 		...(record.defaultsAfter !== undefined && {
 			defaultsAfter:
 				record.defaultsAfter === null ? null : integer(record.defaultsAfter),
@@ -215,9 +220,58 @@ function buildSaveWorkspaceReadMarkerStatement(
 				}),
 			},
 		},
-		undefined,
+		sql`excluded.value || jsonb_strip_nulls(jsonb_build_object(
+			'inboxReads', ${userConfigs.value}->'inboxReads'
+		))`,
 		onlyIfMissing ? sql`false` : undefined,
 	);
+}
+
+/** Merge concurrent Inbox clicks without changing the workspace or chat baseline. */
+export async function saveWorkspaceInboxReads(
+	db: DbQueryClient,
+	scope: WorkspaceUnreadScope,
+	reads: ReadonlyMap<string, Record<string, number>>,
+) {
+	if (reads.size === 0) return;
+	await db.batch(
+		batchNonEmpty(
+			[...reads]
+				.sort(([a], [b]) => a.localeCompare(b))
+				.map(([workspaceId, seen]) =>
+					db
+						.update(userConfigs)
+						.set({
+							value: sql`jsonb_set(${userConfigs.value}, '{inboxReads}', (
+					select coalesce(jsonb_object_agg(key, position), '{}'::jsonb)
+					from (
+						select key, max(value::bigint) as position
+						from (
+							select * from jsonb_each_text(coalesce(${userConfigs.value}->'inboxReads', '{}'::jsonb))
+							union all
+							select * from jsonb_each_text(${sql.param(seen, userConfigs.value)}::jsonb)
+						) as seen
+						where value::bigint > coalesce((${userConfigs.value}->>'floor')::bigint, 0)
+						group by key
+						order by position desc
+						limit ${WORKSPACE_UNREAD_ROW_LIMIT * 2}
+					) as retained
+				))`,
+						})
+						.where(
+							and(
+								eq(userConfigs.userId, scope.userId),
+								eq(
+									userConfigs.namespace,
+									markerNamespace(scope.organizationId),
+								),
+								eq(userConfigs.key, workspaceId),
+							),
+						),
+				),
+		),
+	);
+	announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }
 
 /** Set the first baseline without overwriting a concurrent visit or read. */

@@ -8,6 +8,7 @@ import {
 	ChatGroupsSchema,
 } from "../schemas/chat-groups";
 import {
+	MarkInboxUpdatesReadInputSchema,
 	ReaderTodaySchema,
 	ResourceNewsChoiceSchema,
 	ResourceNewsSettingsSchema,
@@ -199,6 +200,14 @@ export const workspaceUnreadContract = oc
 					}),
 				]),
 			)
+			.output(z.object({ ok: z.literal(true) })),
+		markInboxUpdatesRead: oc
+			.route({
+				description:
+					"Mark the signed-in person's selected routine Inbox updates as read.",
+				mcp: { hidden: true, scope: "mcp:apps.write" },
+			})
+			.input(MarkInboxUpdatesReadInputSchema)
 			.output(z.object({ ok: z.literal(true) })),
 		markAllRead: oc
 			.route({

@@ -8,6 +8,7 @@ import {
 	isNull,
 	ne,
 	notExists,
+	notInArray,
 	or,
 	sql,
 } from "drizzle-orm";
@@ -36,6 +37,7 @@ import type {
 	TaskDatesMoved,
 } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
+import { batchNonEmpty } from "../utils/batch";
 
 type Scope = WorkspaceUnreadScope;
 type Choice = "default" | "follow" | "mute";
@@ -44,6 +46,7 @@ const fileNamespace = (org: string) => `os.file-news:${org}`;
 const inboxKindNamespace = (org: string) => `os.inbox-kind:${org}`;
 const taskCommentKind = { type: "inbox_kind", kind: "task_comment" } as const;
 const taskReadNamespace = (org: string) => `os.task-news-read:${org}`;
+const taskInboxNamespace = (org: string) => `os.task-inbox-read:${org}`;
 const allTasks = "all";
 const newsTypes = ["comment", "work.completed", "work.cancelled"];
 const assignedType = "work.assigned";
@@ -167,6 +170,22 @@ type TaskNewsEvent = Pick<
 	"id" | "workItemId" | "actorId" | "actorType" | "eventType" | "occurredAt"
 > & { title: string };
 
+function unreadInInbox(db: PostgresJsDatabase, scope: Scope) {
+	const receipt = aliasedTable(userConfigs, "task_inbox_receipt");
+	return notExists(
+		db
+			.select({ id: receipt.id })
+			.from(receipt)
+			.where(
+				and(
+					eq(receipt.userId, scope.userId),
+					eq(receipt.namespace, taskInboxNamespace(scope.organizationId)),
+					eq(receipt.key, workEvents.id),
+				),
+			),
+	);
+}
+
 export async function listUnreadTaskNews(
 	db: DbQueryClient,
 	scope: Scope,
@@ -204,6 +223,7 @@ export async function listUnreadTaskNews(
 					ne(event.eventType, "comment"),
 					sql`${jsonRead(commentPreference.value, ["choice"])} is distinct from 'mute'`,
 				),
+				unreadInInbox(pg, scope),
 				sql`${event.sequence} > greatest(
 					(${jsonRead(userConfigs.value, ["after"])})::bigint,
 					(${jsonRead(read.value, ["after"])})::bigint,
@@ -403,6 +423,7 @@ export async function listUnreadTaskHandoffs(
 						),
 					),
 				),
+				or(notInArray(event.eventType, endedTypes), unreadInInbox(pg, scope)),
 				sql`${event.sequence} > greatest(
 					(${jsonRead(read.value, ["after"])})::bigint,
 					CASE WHEN ${event.eventType} = ${settledType}
@@ -480,6 +501,7 @@ export async function listMovedTaskDates(
 	const choice = aliasedTable(userConfigs, "task_news_choice");
 	const read = aliasedTable(userConfigs, "task_news_read");
 	const readAll = aliasedTable(userConfigs, "all_task_news_read");
+	const inbox = aliasedTable(userConfigs, "task_inbox_date_read");
 	const ns = taskReadNamespace(scope.organizationId);
 	const since = new Date(Date.now() - HANDOFF_DAYS * 86_400_000).toISOString();
 	const mine = (table: typeof read, namespace: string) =>
@@ -508,6 +530,7 @@ export async function listMovedTaskDates(
 				sql`${event.payload}->>'datesToldTo' = ${scope.userId}`,
 				sql`${event.sequence} > greatest(
 					(${jsonRead(read.value, ["after"])})::bigint,
+					(${jsonRead(inbox.value, ["after"])})::bigint,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 			),
 		)
@@ -532,6 +555,13 @@ export async function listMovedTaskDates(
 		)
 		.leftJoin(read, and(mine(read, ns), eq(read.key, workItems.id)))
 		.leftJoin(readAll, and(mine(readAll, ns), eq(readAll.key, allTasks)))
+		.leftJoin(
+			inbox,
+			and(
+				mine(inbox, taskInboxNamespace(scope.organizationId)),
+				eq(inbox.key, sql`'dates:' || ${workItems.id}`),
+			),
+		)
 		.crossJoinLateral(move)
 		.where(
 			and(
@@ -772,6 +802,72 @@ export async function markTaskNewsRead(
 		await saveTaskNewsRead(db, scope, target?.workItemId ?? allTasks, {
 			after: latest.sequence,
 		});
+}
+
+/** Exact event receipts; one date notice represents all moves through its last event. */
+export async function markTaskInboxUpdatesRead(
+	db: DbQueryClient,
+	scope: Scope,
+	seen: readonly {
+		id: string;
+		kind:
+			| "task_dates_moved"
+			| "task_comment"
+			| "task_completed"
+			| "task_cancelled";
+	}[],
+) {
+	if (!seen.length) return;
+	const namespace = taskInboxNamespace(scope.organizationId);
+	const dates = seen.filter(({ kind }) => kind === "task_dates_moved");
+	const moves = dates.length
+		? await db
+				.select({
+					workItemId: workEvents.workItemId,
+					sequence: sql<number>`max(${workEvents.sequence})`
+						.mapWith(Number)
+						.as("sequence"),
+				})
+				.from(workEvents)
+				.where(
+					and(
+						eq(workEvents.orgId, scope.organizationId),
+						eq(workEvents.eventType, editedType),
+						anyIds(
+							workEvents.id,
+							dates.map(({ id }) => id),
+						),
+					),
+				)
+				.groupBy(workEvents.workItemId)
+		: [];
+	const statements = [
+		...seen
+			.filter(({ kind }) => kind !== "task_dates_moved")
+			.map(({ id }) =>
+				buildUpsertUserConfigStatement(
+					db,
+					{ ...scope, namespace, key: id, value: {} },
+					undefined,
+					sql`false`,
+				),
+			),
+		...moves.map(({ workItemId, sequence }) =>
+			buildUpsertUserConfigStatement(
+				db,
+				{
+					...scope,
+					namespace,
+					key: `dates:${workItemId}`,
+					value: { after: sequence },
+				},
+				undefined,
+				sql`coalesce((${jsonRead(userConfigs.value, ["after"])})::bigint, 0) < ${sequence}`,
+			),
+		),
+	];
+	if (statements.length) await db.batch(batchNonEmpty(statements));
+	announceUnreadChange(scope.organizationId, { userId: scope.userId });
 }
 
 async function saveTaskNewsRead(

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
 import {
@@ -17,7 +18,6 @@ import {
 import { Text } from "@/components/kumo/text";
 import { AccessRequests } from "@/components/access-requests";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { toast } from "@/components/kumo/toast";
 import { unreadItemHref } from "@/components/unread-item-href";
 import {
 	AgentFileChanges,
@@ -38,55 +38,13 @@ import { useToday } from "@/lib/use-today";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { germanCopy } from "@/shared/os-copy-de";
 import {
-	SHARES_GROUP,
-	TEAM_GROUP,
+	inboxUpdateRefs,
 	TASK_NEWS_GROUP,
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
 	unreadNoticeGroups,
-	useMarkAllRead,
-	useMarkWorkspaceRead,
+	useMarkInboxUpdatesRead,
 } from "@/lib/workspace-unread";
-
-/** Clears one group: a workspace, the shares, or the task news under "Work". */
-function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
-	const workspace = useMarkWorkspaceRead();
-	const all = useMarkAllRead();
-	const only =
-		groupId === TASK_NEWS_GROUP
-			? "tasks"
-			: groupId === SHARES_GROUP
-				? "shares"
-				: groupId === TEAM_GROUP
-					? "team"
-					: undefined;
-	const onError = () =>
-		toast.error(
-			germanCopy(
-				`Could not mark ${name} as read.`,
-				`„${name}“ konnte nicht als gelesen markiert werden.`,
-			),
-		);
-	return (
-		<RowActionsMenu
-			label={germanCopy(`Actions for ${name}`, `Aktionen für „${name}“`)}
-		>
-			<DropdownMenuItem
-				disabled={workspace.isPending || all.isPending}
-				onClick={() =>
-					only
-						? all.mutate({ only }, { onError })
-						: workspace.mutate(
-								{ workspaceId: groupId, target: { type: "all" } },
-								{ onError },
-							)
-				}
-			>
-				{germanCopy(`Mark ${name} as read`, `„${name}“ als gelesen markieren`)}
-			</DropdownMenuItem>
-		</RowActionsMenu>
-	);
-}
 
 function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 	return (
@@ -210,11 +168,12 @@ export function UnreadNotices() {
 	useOsLocale();
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
-	const markAll = useMarkAllRead();
-	const { groups, views, filtered } = useUnreadView(
+	const markUpdates = useMarkInboxUpdatesRead();
+	const { groups, views } = useUnreadView(
 		unreadNoticeGroups(list.data),
 		list.data?.partial,
 	);
+	const updates = inboxUpdateRefs(groups);
 	const requests = list.data?.accessRequests ?? [];
 	const refreshWarning = list.isRefetchError ? (
 		<UnreadRefreshWarning
@@ -235,7 +194,7 @@ export function UnreadNotices() {
 					{germanCopy("Unread notices", "Ungelesene Mitteilungen")}
 				</Text>
 				{list.data ? (
-					<div className="flex shrink-0 items-center gap-2">
+					<div className="flex min-w-0 flex-wrap items-center gap-2">
 						{groups.length > 0 ? (
 							<Text as="span" role="label" tone="secondary">
 								{unreadNoticeCountLabel(
@@ -244,32 +203,25 @@ export function UnreadNotices() {
 								)}
 							</Text>
 						) : null}
+						{updates.length > 0 ? (
+							<Button
+								disabled={markUpdates.isPending}
+								onClick={() => markUpdates.mutate({ updates })}
+								size="sm"
+								variant="ghost"
+							>
+								{germanCopy(
+									"Mark updates as read",
+									"Neuigkeiten als gelesen markieren",
+								)}
+							</Button>
+						) : null}
 						<RowActionsMenu
 							label={germanCopy(
 								"Unread notice actions",
 								"Aktionen für ungelesene Mitteilungen",
 							)}
 						>
-							<DropdownMenuItem
-								// It would also clear the notices a filter hides.
-								disabled={markAll.isPending || filtered || groups.length === 0}
-								onClick={() =>
-									markAll.mutate(
-										{},
-										{
-											onError: () =>
-												toast.error(
-													germanCopy(
-														"Could not mark all items as read.",
-														"Die Mitteilungen konnten nicht als gelesen markiert werden.",
-													),
-												),
-										},
-									)
-								}
-							>
-								{germanCopy("Mark all as read", "Alle als gelesen markieren")}
-							</DropdownMenuItem>
 							<DropdownMenuLinkItem href={settingsPagePath("notifications")}>
 								{germanCopy(
 									"Notification settings",
@@ -323,6 +275,7 @@ export function UnreadNotices() {
 					groups.map((group) => {
 						const { rows, agentFiles } = orderUnreadItems(group.items);
 						const name = sanitizeUntrustedText(group.workspaceName);
+						const groupUpdates = inboxUpdateRefs([group]);
 						return (
 							<section
 								key={group.workspaceId}
@@ -345,9 +298,26 @@ export function UnreadNotices() {
 												`${group.items.length} ungelesen`,
 											)}
 										</Text>
-										{filtered ? null : (
-											<GroupReadMenu groupId={group.workspaceId} name={name} />
-										)}
+										{groupUpdates.length > 0 ? (
+											<RowActionsMenu
+												label={germanCopy(
+													`Actions for ${name}`,
+													`Aktionen für „${name}“`,
+												)}
+											>
+												<DropdownMenuItem
+													disabled={markUpdates.isPending}
+													onClick={() =>
+														markUpdates.mutate({ updates: groupUpdates })
+													}
+												>
+													{germanCopy(
+														"Mark updates in this group as read",
+														"Neuigkeiten in dieser Gruppe als gelesen markieren",
+													)}
+												</DropdownMenuItem>
+											</RowActionsMenu>
+										) : null}
 									</div>
 								</div>
 								{group.workspaceId === TASK_NEWS_GROUP ? (

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+	MarkInboxUpdatesReadInputSchema,
 	ReaderTodaySchema,
 	ResourceNewsChoiceSchema,
 	ResourceNewsTargetSchema,
@@ -25,6 +26,9 @@ export const WorkspaceChatAttentionActionSchema = z.discriminatedUnion("type", [
 		chatId: chatId.optional(),
 		/** Every workspace at once. */
 		everywhere: z.literal(true).optional(),
+	}),
+	MarkInboxUpdatesReadInputSchema.extend({
+		type: z.literal("mark_updates_read"),
 	}),
 	z.strictObject({
 		type: z.literal("chat_notifications"),

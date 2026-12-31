@@ -3,7 +3,7 @@
  * workspace, for more access to it, or to be invited to a link. Only the
  * person who decides sees a request, and only while it still means something.
  */
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { osGadgets } from "../schema-pg/tables/os-apps";
@@ -179,7 +179,9 @@ export function listUnreadAccessAnswers(
 export async function markAccessAnswersRead(
 	db: DbQueryClient,
 	person: { organizationId: string; readerIds: readonly string[] },
+	seen?: readonly { id: string; occurredAt: string }[],
 ): Promise<void> {
+	if (seen?.length === 0) return;
 	await db
 		.update(osAccessRequests)
 		.set({ unread: false })
@@ -188,6 +190,15 @@ export async function markAccessAnswersRead(
 				eq(osAccessRequests.organizationId, person.organizationId),
 				anyIds(osAccessRequests.requesterUserId, person.readerIds),
 				sql`${osAccessRequests.unread}`,
+				seen &&
+					or(
+						...seen.map(({ id, occurredAt }) =>
+							and(
+								eq(osAccessRequests.id, id),
+								sql`coalesce(${osAccessRequests.answeredAt}, ${osAccessRequests.createdAt}) = ${occurredAt}`,
+							),
+						),
+					),
 			),
 		);
 }

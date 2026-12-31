@@ -64,6 +64,23 @@ export const WorkspaceUnreadKindSchema = z.enum([
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
+const unreadAsks: ReadonlySet<WorkspaceUnreadKind> = new Set([
+	"needs_decision",
+	"agent_stopped",
+	"task_failed",
+	"task_assigned",
+	"task_sent_back",
+	"task_changed",
+	"task_due",
+	"work_mention",
+	"file_mention",
+	"file_suggestion",
+]);
+
+export function unreadItemAsks(item: { kind: WorkspaceUnreadKind }): boolean {
+	return unreadAsks.has(item.kind);
+}
+
 const MovedDateSchema = z.object({
 	from: z.string().nullable(),
 	to: z.string().nullable(),
@@ -183,6 +200,32 @@ export const WorkspaceUnreadListSchema = z.object({
 	accessRequests: z.array(OsAccessRequestSchema).optional(),
 });
 export type WorkspaceUnreadList = z.infer<typeof WorkspaceUnreadListSchema>;
+
+export const MarkInboxUpdatesReadInputSchema = z.strictObject({
+	updates: z
+		.array(
+			z.strictObject({
+				workspaceId: z.string().uuid().optional(),
+				id: z.string().min(1).max(200),
+				kind: WorkspaceUnreadKindSchema,
+				occurredAt: z.string().min(1).max(64),
+			}),
+		)
+		.min(1)
+		.max(6300),
+});
+export type InboxUpdateRef = z.infer<
+	typeof MarkInboxUpdatesReadInputSchema
+>["updates"][number];
+
+export function inboxUpdateKey({
+	workspaceId,
+	id,
+	kind,
+	occurredAt,
+}: InboxUpdateRef) {
+	return JSON.stringify([workspaceId ?? null, kind, id, occurredAt]);
+}
 
 export const ResourceNewsTargetSchema = z.discriminatedUnion("type", [
 	z.strictObject({ type: z.literal("task"), id: z.string().uuid() }),

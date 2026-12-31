@@ -6,11 +6,14 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type {
-	WorkspaceUnreadAnchor,
-	WorkspaceUnreadList,
-	WorkspaceUnreadState,
+import {
+	unreadItemAsks,
+	type InboxUpdateRef,
+	type WorkspaceUnreadAnchor,
+	type WorkspaceUnreadList,
+	type WorkspaceUnreadState,
 } from "@tedix/api-contract/schemas/workspace-unread";
+import { toast } from "@/components/kumo/toast";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import { dayKey, startOfToday } from "@/lib/time";
@@ -243,14 +246,40 @@ export function setChatNotifications(
 		);
 }
 
-export function useMarkAllRead() {
+export function inboxUpdateRefs(
+	groups: ReturnType<typeof unreadNoticeGroups>,
+): InboxUpdateRef[] {
+	return groups.flatMap(({ workspaceId, items }) =>
+		items
+			.filter((item) => !unreadItemAsks(item))
+			.map(({ id, kind, occurredAt }) => ({
+				id,
+				kind,
+				occurredAt,
+				workspaceId: [TASK_NEWS_GROUP, SHARES_GROUP, TEAM_GROUP].includes(
+					workspaceId,
+				)
+					? undefined
+					: workspaceId,
+			})),
+	);
+}
+
+export function useMarkInboxUpdatesRead() {
 	const queryClient = useQueryClient();
 	return useMutation({
-		...osQuery.workspaceUnread.markAllRead.mutationOptions(),
+		...osQuery.workspaceUnread.markInboxUpdatesRead.mutationOptions(),
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: osQuery.workspaceUnread.key(),
 			}),
+		onError: () =>
+			toast.error(
+				germanCopy(
+					"Could not mark updates as read.",
+					"Die Neuigkeiten konnten nicht als gelesen markiert werden.",
+				),
+			),
 	});
 }
 
