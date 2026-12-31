@@ -1,6 +1,15 @@
-import { gte, lt, sql } from "drizzle-orm";
+import { gte, lt, or, sql } from "drizzle-orm";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
-import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
+import {
+	searchPhraseMatcher,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
+import {
+	anyIds,
+	containsText,
+	jsonRead,
+	postgresSearchRecovery,
+} from "../../core-store/pg-sql";
 import type { KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
 import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 
@@ -19,8 +28,7 @@ export function assertMessageSearchBatch(search: KernelMessageSearch): void {
 export function messageSearchConditions(search: KernelMessageSearch) {
 	const { delta, payload, conversationId } = kernelRuntimeEvents;
 	const text = sql`coalesce(${delta}, ${jsonRead(payload, ["content"])}, ${jsonRead(payload, ["text"])}, ${jsonRead(payload, ["message", "content"])}, '')`;
-	// Fold ASCII only, as the archive matcher's partitions do.
-	const folded = sql`translate(${text}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
+	const folded = sql`lower(${text})`;
 	return [
 		// bound-params: the caller checks the conversation batch with assertMessageSearchBatch.
 		anyIds(conversationId, search.conversationIds),
@@ -30,10 +38,10 @@ export function messageSearchConditions(search: KernelMessageSearch) {
 		...(search.createdBefore
 			? [lt(kernelRuntimeEvents.createdAt, search.createdBefore)]
 			: []),
-		containsText(
-			folded,
-			search.query.replace(/[A-Z]/g, (char) => char.toLowerCase()),
-		),
+		or(
+			containsText(folded, searchWords(search.query).join(" ")),
+			postgresSearchRecovery(text, search.query),
+		)!,
 	];
 }
 
@@ -43,12 +51,8 @@ function jsonText(value: unknown): string | undefined {
 	return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/** The logs partitions fold ASCII only. */
-const foldAscii = (text: string) =>
-	text.replace(/[A-Z]/g, (char) => char.toLowerCase());
-
 export function buildArchivedMessageMatcher(search: KernelMessageSearch) {
-	const needle = foldAscii(search.query);
+	const find = searchPhraseMatcher(search.query);
 	return (row: KernelRuntimeEvent): boolean => {
 		if (
 			!row.conversationId ||
@@ -69,6 +73,6 @@ export function buildArchivedMessageMatcher(search: KernelMessageSearch) {
 			jsonText(payload?.text) ??
 			jsonText(messageContent) ??
 			"";
-		return foldAscii(text).includes(needle);
+		return Boolean(find(text));
 	};
 }

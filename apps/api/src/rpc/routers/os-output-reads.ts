@@ -157,6 +157,7 @@ export const outputsLibrary = readOs.outputs.library.handler(
 			kind: input.kind,
 			status: input.status,
 			search: input.search,
+			recoverSearch: input.recoverSearch,
 			before: input.before,
 			maker: input.maker,
 			createdFrom: input.createdFrom,

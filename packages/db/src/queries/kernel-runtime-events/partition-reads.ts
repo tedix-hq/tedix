@@ -19,6 +19,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import {
+	searchRecovery,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import type { TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import {
 	kernelRuntimeEvents,
@@ -51,10 +55,15 @@ export type KernelRuntimeEventFilter = {
 function messageSearchConditions(search: KernelMessageSearch) {
 	const { delta, payload, conversationId } = kernelRuntimeEvents;
 	const text = sql`coalesce(${delta}, json_extract(${payload}, '$.content'), json_extract(${payload}, '$.text'), json_extract(${payload}, '$.message.content'), '')`;
-	const query = search.query.replace(/[A-Z]/g, (char) => char.toLowerCase());
+	const query = searchWords(search.query).join(" ");
+	const folded = sql`replace(replace(replace(replace(lower(${text}), 'Ä', 'ä'), 'Ö', 'ö'), 'Ü', 'ü'), 'ẞ', 'ß')`;
+	const { swaps, compound } = searchRecovery(query);
 	return [
 		sql`${conversationId} IN (SELECT value FROM json_each(${JSON.stringify(search.conversationIds)}))`,
-		sql`instr(lower(${text}), ${query}) > 0`,
+		sql`(instr(${folded}, ${query}) > 0
+			OR (${compound} <> '' AND instr(replace(${folded}, ' ', ''), ${compound}) > 0)
+			OR EXISTS (SELECT 1 FROM json_each(${JSON.stringify(swaps)}) swap
+				WHERE instr(${folded}, swap.value) > 0))`,
 		...(search.createdFrom
 			? [gte(kernelRuntimeEvents.createdAt, search.createdFrom)]
 			: []),

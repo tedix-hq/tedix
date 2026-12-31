@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
@@ -12,6 +13,7 @@ try {
 				viewport: { width, height: 850 },
 				hasTouch: width === 375,
 				reducedMotion: "reduce",
+				timezoneId: "UTC",
 			});
 			const openSearch = async (query: string) => {
 				await page
@@ -56,6 +58,35 @@ try {
 				.waitFor();
 
 			await page.goto(server.origin);
+			const recovered = await openSearch("Cyprses");
+			const field = recovered.getByRole("combobox", {
+				name: "Search OS pages and resources",
+			});
+			const shown = async (...titles: string[]) => {
+				for (const title of titles)
+					await recovered.getByText(title, { exact: true }).waitFor();
+			};
+			await shown(
+				"Cypress price audit.txt",
+				"Checkout comparison",
+				"Check the checkout total",
+			);
+			await field.fill("Lieferkostenabrechnung");
+			await shown("Cypress price audit.txt", "Checkout comparison");
+			const results = await recovered.getByRole("option").allTextContents();
+			assert(
+				results.findIndex((text) => text.includes("Cypress price audit.txt")) <
+					results.findIndex((text) => text.includes("Checkout comparison")),
+				"The literal German match should precede the spacing variant",
+			);
+			if (process.env.SEARCH_PROOF_DIR)
+				await page.screenshot({
+					path: join(process.env.SEARCH_PROOF_DIR, `search-${width}.png`),
+				});
+			await field.fill("Lieferkosten Abrechnung");
+			await shown("Cypress price audit.txt", "Checkout comparison");
+
+			await page.goto(server.origin);
 			await openSearch("Cypress");
 			await dialog
 				.getByRole("button", { name: "Filters", exact: true })
@@ -65,7 +96,7 @@ try {
 			await dialog.getByLabel("Created", { exact: true }).click();
 			const olderMonth = new Date();
 			olderMonth.setUTCDate(1);
-			olderMonth.setUTCMonth(olderMonth.getUTCMonth() - 2);
+			olderMonth.setUTCMonth(olderMonth.getUTCMonth() - 3);
 			const month = new Intl.DateTimeFormat("en", {
 				month: "long",
 				year: "numeric",
@@ -128,7 +159,7 @@ try {
 			);
 			const filename =
 				width === 1280 ? "Cypress receipt.txt" : "Cypress mobile receipt.txt";
-			await page.getByLabel("Choose a file to upload").setInputFiles({
+			await page.getByLabel("Choose files to upload").setInputFiles({
 				name: filename,
 				mimeType: "text/plain",
 				buffer: Buffer.from("Cypress register confirmation"),
@@ -179,7 +210,7 @@ try {
 			await availability.waitFor({ state: "hidden" });
 			await page.close();
 			console.log(
-				`PASS at ${width} px: sample search and destinations, local upload, and source failure with retry`,
+				`PASS at ${width} px: typo and German compound recovery, exact match first, destinations, local upload, and source failure with retry`,
 			);
 		}
 	} finally {

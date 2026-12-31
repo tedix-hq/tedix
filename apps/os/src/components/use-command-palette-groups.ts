@@ -228,6 +228,7 @@ export function useCommandPaletteGroups({
 					: undefined,
 				icon: type.icon,
 				serverMatch: filesSearched,
+				serverMatchExact: filesSearched ? item.searchExact : undefined,
 				run: () => {
 					if (item.cellLocation) {
 						void navigate({
@@ -456,6 +457,7 @@ export function useCommandPaletteGroups({
 					? `work-comment-${match.commentId}`
 					: `work-item-${match.workItemId}`,
 				title: match.title,
+				searchName: match.workItemId,
 				target: taskWorkspaceLabel(match.workItemId),
 				description: match.snippet
 					? `${match.commentId ? "Comment" : filtering ? "Task" : "Description"} · ${match.snippet}`

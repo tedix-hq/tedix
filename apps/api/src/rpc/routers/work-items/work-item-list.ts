@@ -11,6 +11,7 @@ import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads"
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import { workItemReadOutput } from "./work-item-read-output";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { resolveOsWorkspaceContentViewer } from "../../../services/os-workspace-visibility";
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId, withOrg } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
@@ -92,6 +93,10 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				parentWorkItemId: input?.parentWorkItemId,
 				idPrefix: input?.idPrefix,
 				titleContains: input?.titleContains,
+				workspaceViewer:
+					input?.titleContains || input?.idPrefix
+						? await resolveOsWorkspaceContentViewer(context)
+						: undefined,
 				priority: input?.priority,
 				customerVisiblePreFilter: input?.customerVisibleOnly,
 				mattersThrough: input?.mattersThrough,
@@ -236,6 +241,7 @@ export const searchContentProcedure = authOs.searchContent
 		searchWorkItemContent(context.db, {
 			...input,
 			orgId: context.organizationId,
+			workspaceViewer: await resolveOsWorkspaceContentViewer(context),
 			excludeProjectId: await excludedAgentReviewProjectId(
 				context,
 				context.organizationId,

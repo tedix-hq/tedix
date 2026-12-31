@@ -413,7 +413,11 @@ test("answer search uses the responding tedi and answer date and omits private c
 			type: "assistant.done",
 			body: JSON.stringify({
 				type: "assistant.done",
-				text: `${id} lighthouse answer`,
+				text: `${id} lighthouse answer. ${
+					id === "older"
+						? "Die Lieferkosten Abrechnung liegt hier. Cypress."
+						: "Die Lieferkostenabrechnung ist fertig."
+				}`,
 				messageId: id,
 			}),
 		})),
@@ -444,12 +448,23 @@ test("answer search uses the responding tedi and answer date and omits private c
 			createdBefore: newer,
 		}),
 	).toMatchObject([
-		{ id: "older", match: "older lighthouse answer", matchMessageId: "older" },
+		{ id: "older", match: "older lighthouse answer.", matchMessageId: "older" },
 	]);
 	expect(
 		await search({ search: "", answerTedi: "tedi2", createdFrom: newer }),
-	).toMatchObject([{ id: "newer", match: "newer lighthouse answer" }]);
+	).toMatchObject([{ id: "newer", match: "newer lighthouse answer." }]);
 	expect(await search({ search: "lighthouse", answerTedi: "u1" })).toEqual([]);
+	expect(await search({ search: "cyprses" })).toMatchObject([
+		{ id: "older", match: "Cypress." },
+	]);
+	expect(await search({ search: "Lieferkostenabrechnung" })).toMatchObject([
+		{ id: "newer", match: "Die Lieferkostenabrechnung ist fertig." },
+		{ id: "older", match: "Die Lieferkosten Abrechnung liegt hier." },
+	]);
+	expect(await search({ search: "Lieferkosten Abrechnung" })).toMatchObject([
+		{ id: "older" },
+		{ id: "newer" },
+	]);
 });
 
 test("the chat list pages past its newest 200 chats without skipping or repeating one", async () => {

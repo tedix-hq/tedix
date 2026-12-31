@@ -319,6 +319,7 @@ export type OsOutputMaker = z.infer<typeof OsOutputMakerSchema>;
 /** One Outputs-library card with canonical provenance and a bounded visual preview. */
 export const OsOutputLibraryItemSchema = z.object({
 	output: OsOutputSchema,
+	searchExact: z.boolean().optional(),
 	creatorName: z.string().optional(),
 	archivedAt: z.string().optional(),
 	archivedByName: z.string().optional(),

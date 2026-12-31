@@ -314,14 +314,20 @@ export const commandPaletteWorkspacesQueryOptions = (limit: number) =>
 			page.truncated ? offset + page.items.length : undefined,
 	});
 
-/** The newest files, or the newest whose title or text has every typed word. */
+/** The newest files, or the best Quick search matches. */
 export const commandPaletteOutputLibraryQueryOptions = (
 	limit: number,
 	search?: string,
 	creation?: SearchCreation,
 ) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
-		input: { status: "active", limit, search, ...creation },
+		input: {
+			status: "active",
+			limit,
+			search,
+			recoverSearch: search ? true : undefined,
+			...creation,
+		},
 	});
 
 export const commandPaletteWorkspaceOutputsQueryOptions = (

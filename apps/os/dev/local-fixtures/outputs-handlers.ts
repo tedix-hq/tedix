@@ -1,7 +1,11 @@
 /** Local fixture handlers: Output and collaboration-proposal procedures. */
 
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
-import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	hasWords,
+	searchPhraseMatcher,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { TEDIS } from "./tedis";
 import memberData from "../demo-pack/members.json";
@@ -171,6 +175,7 @@ export const outputHandlers: Record<
 		input:
 			| (SearchCreation & {
 					search?: string;
+					recoverSearch?: boolean;
 					kind?: OsOutput["kind"];
 					status?: OsOutput["status"];
 					limit?: number;
@@ -180,6 +185,8 @@ export const outputHandlers: Record<
 	) => {
 		const limit = input?.limit ?? 50;
 		const search = input?.search?.trim();
+		const find =
+			search && input?.recoverSearch ? searchPhraseMatcher(search) : undefined;
 		const outputs = state.outputs.filter(
 			(output) =>
 				(input?.kind === undefined || output.kind === input.kind) &&
@@ -232,9 +239,10 @@ export const outputHandlers: Record<
 				if (content.kind === "sheet") {
 					for (const [tab, sheet] of content.workbook.sheets.entries()) {
 						for (const [row, cells] of sheet.rows.entries()) {
-							const column = cells.findIndex((cell) =>
-								hasWords(formatWorkbookNumber(cell, content.workbook), search),
-							);
+							const column = cells.findIndex((cell) => {
+								const text = formatWorkbookNumber(cell, content.workbook);
+								return hasWords(text, search) || find?.(text);
+							});
 							if (column >= 0)
 								return [{ ...item, cellLocation: `${tab}:${row}:${column}` }];
 						}
@@ -256,22 +264,43 @@ export const outputHandlers: Record<
 									[slide.title, ...slide.bullets].join(" "),
 								)
 							: [];
-				const index = passages.findIndex((line) => hasWords(line, search));
+				const exactTitle = hasWords(output.title, search);
+				const literalPassage = passages.findIndex((line) =>
+					hasWords(line, search),
+				);
+				const index =
+					literalPassage >= 0
+						? literalPassage
+						: passages.findIndex((line) => find?.(line));
+				const searchExact =
+					(exactTitle && find?.(output.title)?.exact !== false) ||
+					(literalPassage >= 0 &&
+						find?.(passages[literalPassage]!)?.exact !== false);
 				if (index >= 0) {
 					const line = passages[index]!;
 					const start = Math.max(
 						0,
-						line.toLowerCase().indexOf(searchWords(search)[0] ?? "") - 72,
+						(find?.(line)?.index ??
+							line.toLowerCase().indexOf(searchWords(search)[0] ?? "")) - 72,
 					);
 					return [
 						{
 							...item,
+							searchExact,
 							match: { index, snippet: line.slice(start, start + 280) },
 						},
 					];
 				}
-				return hasWords(output.title, search) ? [item] : [];
+				return exactTitle || find?.(output.title)
+					? [{ ...item, searchExact }]
+					: [];
 			});
+		if (find)
+			rows.sort(
+				(left, right) =>
+					Number("searchExact" in right && right.searchExact) -
+					Number("searchExact" in left && left.searchExact),
+			);
 		return {
 			items: rows.slice(0, limit),
 			truncated: rows.length > limit,

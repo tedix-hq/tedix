@@ -25,6 +25,8 @@ import type {
 import { type WorkItem } from "../../schema/work-items";
 import { workGroupFilter } from "./work-group-filter";
 import { excludeConnectionAccessHolders } from "../connection-access/holder";
+import type { OsWorkspaceViewer } from "../os-workspaces/workspaces";
+import { workSearchWorkspaceVisibility } from "./work-item-search";
 import {
 	buildWorkItemBoardClauses,
 	buildWorkItemDispatchClauses,
@@ -67,6 +69,7 @@ export interface ListWorkItemsPageOptions {
 	/** Case-insensitive title substring; LIKE wildcards stay literal. */
 	titleContains?: string;
 	searchText?: string;
+	workspaceViewer?: OsWorkspaceViewer;
 	/** Exactly this priority. */
 	priority?: WorkItemPriority;
 	/**
@@ -103,6 +106,7 @@ export function buildWorkItemListFilters(
 	const { clauses: dispatchClauses, defaultLane } =
 		buildWorkItemDispatchClauses(db, options);
 	const filters = [
+		workSearchWorkspaceVisibility(db, options.orgId, options.workspaceViewer),
 		options.workItemIds
 			? anyIds(storeWorkItems.id, options.workItemIds)
 			: undefined,

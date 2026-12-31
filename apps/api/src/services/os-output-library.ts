@@ -15,7 +15,10 @@ import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-con
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-text";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
-import { hasWords } from "@tedix/api-contract/utils/search-words";
+import {
+	hasWords,
+	searchPhraseMatcher,
+} from "@tedix/api-contract/utils/search-words";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	listWorkspaceOutputLibrary,
@@ -168,6 +171,7 @@ async function indexVisibleCells(
 	db: DbQueryClient,
 	saved: OsOutputRevision,
 	search: string,
+	recoverSearch: boolean | undefined,
 ) {
 	const content = saved.content;
 	if (content.kind !== "sheet") throw new Error("Expected a sheet revision");
@@ -177,6 +181,8 @@ async function indexVisibleCells(
 	const cells: [string, number, number, number][] = [];
 	const seen = new Set<string>();
 	let location: string | undefined;
+	let approximate: string | undefined;
+	const find = recoverSearch ? searchPhraseMatcher(search) : undefined;
 	for (const [tab, sheet] of workbook.sheets.entries()) {
 		for (const [row, line] of sheet.rows.entries()) {
 			for (const [column, cell] of line.entries()) {
@@ -186,11 +192,13 @@ async function indexVisibleCells(
 				cells.push([text, tab, row, column]);
 				if (!location && hasWords(text, search))
 					location = `${tab}:${row}:${column}`;
+				else if (!location && !approximate && find?.(text))
+					approximate = `${tab}:${row}:${column}`;
 			}
 		}
 	}
 	await indexSheetCells(db, saved.organizationId, saved.id, cells);
-	return location;
+	return { location: location ?? approximate, exact: Boolean(location) };
 }
 
 /** Library cards use the workspace output index and uploaded file metadata. */
@@ -204,6 +212,7 @@ export async function buildOsOutputLibrary(
 		kind?: OsOutputKind;
 		status?: OsOutputStatus;
 		search?: string;
+		recoverSearch?: boolean;
 		before?: ListWorkspaceOutputLibraryOptions["before"];
 		maker?: OsOutputMakerFilter;
 		createdFrom?: string;
@@ -240,6 +249,7 @@ export async function buildOsOutputLibrary(
 			kind: params.kind,
 			status: params.status,
 			search: params.search,
+			recoverSearch: params.recoverSearch,
 			maker: params.maker,
 			createdFrom: params.createdFrom,
 			createdBefore: params.createdBefore,
@@ -252,6 +262,7 @@ export async function buildOsOutputLibrary(
 			const { output, revision } = outputLibraryRowsFromIndex(row);
 			const canRead = await params.canReadRevision(revision);
 			let cellLocation = canRead ? row.cellLocation : undefined;
+			let searchExact = row.searchExact;
 			if (
 				(params.search !== undefined ||
 					params.createdFrom ||
@@ -260,16 +271,29 @@ export async function buildOsOutputLibrary(
 			)
 				continue;
 			if (params.search && row.needsCellIndex) {
-				cellLocation = await indexVisibleCells(
+				const cell = await indexVisibleCells(
 					db,
 					await params.readRevision(output, revision),
 					params.search,
+					params.recoverSearch,
 				);
-				if (!cellLocation && !hasWords(output.title, params.search)) continue;
+				cellLocation = cell.location;
+				const exactTitle = hasWords(output.title, params.search);
+				if (
+					!cellLocation &&
+					!exactTitle &&
+					!(
+						params.recoverSearch &&
+						searchPhraseMatcher(params.search)(output.title)
+					)
+				)
+					continue;
+				if (params.recoverSearch) searchExact = cell.exact || exactTitle;
 			}
 			const item: OsOutputLibraryItem = {
 				...(canRead && row.match ? { match: row.match } : {}),
 				...(cellLocation ? { cellLocation } : {}),
+				...(searchExact === undefined ? {} : { searchExact }),
 				output: { ...output, currentRevisionId: revision.id },
 				...(row.creatorName ? { creatorName: row.creatorName } : {}),
 				...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
@@ -326,6 +350,7 @@ export async function buildOsOutputLibrary(
 			archivedAt: last.archivedAt,
 			updatedAt: last.index.updatedAt,
 			outputId: last.index.outputId,
+			searchExact: last.searchExact,
 		};
 	} while (true);
 	const truncated = items.length > params.limit;

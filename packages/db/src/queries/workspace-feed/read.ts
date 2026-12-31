@@ -20,7 +20,11 @@ import {
 } from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
 import type { OsOutputMakerFilter } from "@tedix/api-contract/schemas/os-workspaces";
-import { searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	searchRecovery,
+	searchRecoveryPattern,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import { anyIds, containsWords, pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema-pg/tables/access";
@@ -162,6 +166,7 @@ export interface WorkspaceOutputLibraryRow {
 	>;
 	cellLocation?: string;
 	needsCellIndex?: boolean;
+	searchExact?: boolean;
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
@@ -186,7 +191,13 @@ export interface ListWorkspaceOutputLibraryOptions {
 	includeArchive?: boolean;
 	/** Every word occurs in the title or searchable body, in any order. */
 	search?: string;
-	before?: { archivedAt?: string; updatedAt: string; outputId: string };
+	recoverSearch?: boolean;
+	before?: {
+		archivedAt?: string;
+		updatedAt: string;
+		outputId: string;
+		searchExact?: boolean;
+	};
 	/** Exactly this title, ignoring spaces around either one. */
 	title?: string;
 	limit?: number;
@@ -493,6 +504,24 @@ export async function listWorkspaceOutputLibrary(
 	// A moved preview can still point at bytes in the original workspace.
 	const body = sql`case when ${uploadedFile.id} is null or (${uploadInWorkspace} and ${uploadedFile.status} = 'active')
 		then coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText}) else '' end`;
+	const search = options.search;
+	const recoveryPattern =
+		options.recoverSearch && search
+			? searchRecoveryPattern(searchRecovery(search))
+			: undefined;
+	const recover = Boolean(recoveryPattern);
+	const literal = (text: SQLWrapper) =>
+		and(...containsWords(text, search ?? ""))!;
+	const matches = (text: SQLWrapper) =>
+		recoveryPattern
+			? or(literal(text), sql`${text} ~* ${recoveryPattern}`)!
+			: literal(text);
+	// The ordinary word filter can find both parts inside a single compound.
+	// Rank the typed spacing above that variant.
+	const exactMatch = (text: SQLWrapper) =>
+		recoveryPattern && words.length > 1
+			? sql`(${literal(text)} and (strpos(${text}, ${words.join(" ")}) > 0 or ${text} !~* ${recoveryPattern}))`
+			: literal(text);
 	// PDF extraction keeps "## Page N" headings in the saved revision's text.
 	// Only cite a page when all the words occur in its body.
 	const pdfMatch = contextWord
@@ -510,33 +539,48 @@ export async function listWorkspaceOutputLibrary(
 			order by position limit 1
 		) end`
 		: sql<null>`null`;
-	if (options.before)
-		conditions.push(
-			orderByArchive
-				? sql`(${archiveSortAt}, ${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.archivedAt ?? ""}, ${options.before.updatedAt}, ${options.before.outputId})`
-				: sql`(${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}) < (${options.before.updatedAt}, ${options.before.outputId})`,
-		);
 	const currentCellIndex = eq(
 		workspaceOutputIndex.sheetCellIndexVersion,
 		SHEET_CELL_INDEX_VERSION,
 	);
 	const needsCellIndex = sql<boolean>`${workspaceOutputIndex.outputKind} = 'sheet' and not ${currentCellIndex}`;
-	const location = options.search
+	const cellText = sql`(value->>0)`;
+	const cell = search
 		? sql<string | null>`(case when ${currentCellIndex} then (
-			select concat_ws(':', value->>1, value->>2, value->>3)
+			select concat_ws(':', (${exactMatch(cellText)})::int, value->>1, value->>2, value->>3)
 			from jsonb_array_elements(${workspaceOutputIndex.sheetCells}) as cells(value)
-			where ${and(...containsWords(sql`(value->>0)`, options.search))} limit 1
+			where ${matches(cellText)}
+			${recover ? sql`order by ${exactMatch(cellText)} desc` : sql``}
+			limit 1
 		) end)`
 		: sql<null>`null`;
-	if (options.search) {
+	let exact = sql<boolean>`false`;
+	if (search) {
 		const text = sql`(lower(${workspaceOutputIndex.title} || ' ' || case when ${workspaceOutputIndex.outputKind} = 'sheet' then '' else replace(${body}, chr(10), ' ') end))`;
 		conditions.push(
-			or(
-				and(...containsWords(text, options.search)),
-				sql`${location} is not null`,
-				needsCellIndex,
-			)!,
+			or(matches(text), sql`${cell} is not null`, needsCellIndex)!,
 		);
+		if (recover) {
+			exact = sql<boolean>`(${exactMatch(text)} or coalesce(left(${cell}, 1) = '1', false))`;
+			order.unshift(desc(exact));
+		}
+	}
+	if (options.before) {
+		const {
+			archivedAt: beforeArchive,
+			updatedAt,
+			outputId,
+			searchExact,
+		} = options.before;
+		conditions.push(sql`(
+			${recover && searchExact !== undefined ? sql`${exact}, ` : sql``}
+			${orderByArchive ? sql`${archiveSortAt}, ` : sql``}
+			${workspaceOutputIndex.updatedAt}, ${workspaceOutputIndex.outputId}
+		) < (
+			${recover && searchExact !== undefined ? sql`${searchExact}::boolean, ` : sql``}
+			${orderByArchive ? sql`${beforeArchive ?? ""}, ` : sql``}
+			${updatedAt}, ${outputId}
+		)`);
 	}
 	const {
 		bodySearchText: _,
@@ -555,13 +599,19 @@ export async function listWorkspaceOutputLibrary(
 				? sql<WorkspaceOutputLibraryRow["match"] | null>`(
 					select jsonb_build_object(
 						'index', search_passage.ordinality - 1,
-						'snippet', substr(${passage}, greatest(1, strpos(lower(${passage}), ${contextWord}) - 72), 280)
+						'snippet', substr(${passage}, greatest(1,
+							${
+								recoveryPattern
+									? sql`coalesce(nullif(strpos(lower(${passage}), ${contextWord}), 0),
+									regexp_instr(${passage}, ${recoveryPattern}, 1, 1, 0, 'i'))`
+									: sql`strpos(lower(${passage}), ${contextWord})`
+							} - 72), 280)
 					)
 					from string_to_table(${workspaceOutputIndex.bodySearchText}, chr(10))
 						with ordinality as search_passage(text, ordinality)
 					where ${uploadedFile.id} is null
-						and ${sql.join(containsWords(sql`lower(${passage})`, words.join(" ")), sql` and `)}
-					order by search_passage.ordinality
+						and ${matches(sql`lower(${passage})`)}
+					order by ${recover ? sql`${exactMatch(sql`lower(${passage})`)} desc, ` : sql``} search_passage.ordinality
 					limit 1
 				)`
 				: sql<null>`null`
@@ -626,7 +676,8 @@ export async function listWorkspaceOutputLibrary(
 						),
 					),
 			)}`.as("has_active_share"),
-			location: location.as("cell_location"),
+			location: sql<string | null>`substr(${cell}, 3)`.as("cell_location"),
+			searchExact: exact.as("search_exact"),
 			needsCellIndex: needsCellIndex.as("needs_cell_index"),
 			fileName: sql<
 				string | null
@@ -674,6 +725,7 @@ export async function listWorkspaceOutputLibrary(
 		publicLink: row.publicLink,
 		shared: row.shared,
 		cellLocation: row.location ?? undefined,
+		...(recover ? { searchExact: row.searchExact } : {}),
 		needsCellIndex: row.needsCellIndex,
 		uploadedFile:
 			row.fileName && row.fileMetadata

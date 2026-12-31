@@ -5,7 +5,10 @@ import type {
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
-import { searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	searchRecovery,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import { SearchCreationSchema } from "@tedix/api-contract/schemas/search-creation";
 import type { WireEvent } from "./wire-events";
 import { CommandRules } from "./command-rules";
@@ -251,6 +254,8 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		const { maker, createdFrom, createdBefore } = creation.data;
 		const answersOnly = Boolean(maker || createdFrom || createdBefore);
 		if (!words.length && (!answersOnly || search)) return Response.json([]);
+		const phrase = words.join(" ");
+		const { swaps, compound } = searchRecovery(search);
 		const matches = host.store
 			.exec<{
 				id: string;
@@ -264,7 +269,9 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			}>(
 				`
                     WITH messages AS (
-                      SELECT e.*, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS text
+                      SELECT e.*, replace(replace(replace(replace(
+                        lower(coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text'))),
+                        'Ä','ä'),'Ö','ö'),'Ü','ü'),'ẞ','ß') AS text
                       FROM events e
                       WHERE e.turn_id IS NOT NULL
                         AND (e.type = 'assistant.done' OR (? = 0 AND e.type IN ('turn.started','message.read')))
@@ -273,15 +280,23 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
                           SELECT 1 FROM turns t WHERE t.turn_id = e.turn_id
                             AND coalesce(t.tedi_id, CASE WHEN t.actor_kind = 'tedi' THEN t.actor_id END) = ?
                         ))
+                    ), candidates AS (
+                      SELECT m.*, instr(m.text, ?) > 0 AS exact
+                      FROM messages m
+                      WHERE m.text IS NOT NULL
+                    ), ranked AS (
+                      SELECT m.*, row_number() OVER (PARTITION BY m.conversation_id
+                        ORDER BY m.exact DESC, m.seq DESC) AS rank
+                      FROM candidates m
+                      WHERE (m.exact OR (? <> '' AND instr(replace(m.text,' ',''), ?) > 0)
+                        OR EXISTS (SELECT 1 FROM json_each(?) swap WHERE instr(m.text,swap.value) > 0))
+                        AND (SELECT actor_kind FROM turns WHERE conversation_id=m.conversation_id ORDER BY started_at LIMIT 1)='user'
                     )
                     SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,
                            m.seq,m.at,m.turn_id AS turnId,m.body
-                    FROM messages m JOIN conversations c ON c.id=m.conversation_id
-                    WHERE c.archived_at IS NULL AND m.text IS NOT NULL
-                      AND NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(lower(m.text),term.value) = 0)
-                      AND (SELECT actor_kind FROM turns WHERE conversation_id=c.id ORDER BY started_at LIMIT 1)='user'
-                    GROUP BY c.id HAVING m.seq = max(m.seq)
-                    ORDER BY c.updated_at DESC LIMIT 100
+                    FROM ranked m JOIN conversations c ON c.id=m.conversation_id
+                    WHERE c.archived_at IS NULL AND m.rank = 1
+                    ORDER BY m.exact DESC,c.updated_at DESC LIMIT 100
 			`,
 				Number(answersOnly),
 				createdFrom ?? null,
@@ -290,7 +305,10 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				createdBefore ?? null,
 				maker?.id ?? null,
 				maker?.id ?? null,
-				JSON.stringify(words),
+				phrase,
+				compound,
+				compound,
+				JSON.stringify(swaps),
 			)
 			.filter(({ id }) =>
 				canReadPrivateMemoryChat(host.store, id, privateMemoryViewer(session)),

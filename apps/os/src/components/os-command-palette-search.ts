@@ -1,4 +1,7 @@
-import { searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	searchPhraseMatcher,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import type { ComponentType } from "react";
 
 // Other resource groups remain bounded; workspace search loads every page.
@@ -42,6 +45,7 @@ export type PaletteCommand = {
 	searchName?: string;
 	searchContext?: string;
 	serverMatch?: boolean;
+	serverMatchExact?: boolean;
 	/** The title is a passage of text, not a name; it ranks below names. */
 	passage?: boolean;
 	workspace?: {
@@ -89,27 +93,39 @@ function fuzzyMatch(text: string, query: string) {
  * start of the name, the starts of words in the name, anywhere in the name,
  * then the description only. 0 means it does not match.
  */
-export function commandScore(command: PaletteCommand, query: string): number {
-	const tokens = searchWords(query);
+function commandScore(
+	command: PaletteCommand,
+	tokens: string[],
+	typed: string,
+	find: ReturnType<typeof searchPhraseMatcher> | undefined,
+): number {
 	if (tokens.length === 0) return 1;
-	const typed = tokens.join(" ");
 	if (command.passage) return 0.5;
 	const score = Math.max(
 		nameScore(command.title, tokens, typed),
 		command.searchName ? nameScore(command.searchName, tokens, typed) : 0,
 	);
-	if (score) return score;
-	if (command.fuzzyTitle) {
-		const match = fuzzyMatch(command.title, typed);
-		// Keep any subsequence below a substring while preserving its rank.
-		if (match) return 1.5 + Math.atan(match.score) / Math.PI;
-	}
+	if (score && !(find && score === 2 && find(command.title)?.exact === false))
+		return score;
+	const fuzzy = command.fuzzyTitle && fuzzyMatch(command.title, typed);
+	if (fuzzy && !find) return 1.5 + Math.atan(fuzzy.score) / Math.PI;
 	const haystack =
 		`${command.title} ${command.description} ${command.searchContext ?? ""}`.toLowerCase();
-	return command.serverMatch ||
-		tokens.every((token) => haystack.includes(token))
-		? 1
-		: 0;
+	if (
+		command.serverMatchExact ??
+		(tokens.every((token) => haystack.includes(token)) &&
+			find?.(haystack)?.exact !== false)
+	)
+		return 1;
+	if (
+		find &&
+		[command.title, command.searchContext ?? "", command.description].some(
+			(text) => find(text),
+		)
+	)
+		return 0.75;
+	if (fuzzy) return 0.5 + Math.atan(fuzzy.score) / Math.PI;
+	return command.serverMatch ? 0.75 : 0;
 }
 
 function nameScore(name: string, tokens: string[], typed: string): number {
@@ -130,14 +146,18 @@ export function rankCommands(
 	commands: readonly PaletteCommand[],
 	query: string,
 	lastOpenedAt: ReadonlyMap<string, string> = new Map(),
+	recover = true,
 ): PaletteCommand[] {
+	const tokens = searchWords(query);
+	const typed = tokens.join(" ");
+	const find = recover && typed ? searchPhraseMatcher(typed) : undefined;
 	const opened = (command: PaletteCommand) =>
 		(command.workspace && lastOpenedAt.get(command.workspace.id)) || "";
 	return commands
 		.map((command, index) => ({
 			command,
 			index,
-			score: commandScore(command, query),
+			score: commandScore(command, tokens, typed, find),
 		}))
 		.filter((entry) => entry.score > 0)
 		.sort(

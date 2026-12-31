@@ -4,7 +4,10 @@
 
 import * as z from "zod";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
-import { hasWords } from "@tedix/api-contract/utils/search-words";
+import {
+	hasWords,
+	searchPhraseMatcher,
+} from "@tedix/api-contract/utils/search-words";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
@@ -607,6 +610,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		limit?: number;
 	}) => {
 		const { query, creation, limit = 20 } = input;
+		const find = searchPhraseMatcher(query);
 		const items = localSearchWorkItems();
 		const descriptions = items.flatMap((row) => {
 			// The creator is independent of the assigned tedi.
@@ -616,7 +620,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					: localSearchTaskCreator(row.id);
 			const titleMatch = query && hasWords(row.title, query);
 			const descriptionMatch =
-				query && row.description && hasWords(row.description, query)
+				query &&
+				row.description &&
+				(hasWords(row.description, query) || find(row.description))
 					? row.description
 					: "";
 			if (
@@ -627,6 +633,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 				(creation?.createdBefore && row.createdAt >= creation.createdBefore) ||
 				(query &&
 					!descriptionMatch &&
+					!find(row.title) &&
 					!(creation && (titleMatch || row.id.startsWith(query)))) ||
 				(!query && !creation)
 			)
@@ -644,7 +651,10 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			!creation && query
 				? items.flatMap((row) =>
 						localSearchTaskComments(row.id)
-							.filter((comment) => hasWords(comment.body, query))
+							.filter(
+								(comment) =>
+									hasWords(comment.body, query) || find(comment.body),
+							)
 							.map((comment) => ({
 								workItemId: row.id,
 								title: row.title,

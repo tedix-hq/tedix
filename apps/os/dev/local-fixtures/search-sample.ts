@@ -21,14 +21,13 @@ function buildSample(
 	builtAt: number,
 ) {
 	const createdAt = new Date(builtAt).toISOString();
-	// Keep the original evidence in the month three months back, even when
-	// today falls on a day that month doesn't have.
+	// Keep the old result within the same month across time zones.
 	const older = new Date(builtAt);
-	older.setUTCDate(1);
+	older.setUTCDate(15);
 	older.setUTCMonth(older.getUTCMonth() - 3);
 	const originalAt = older.toISOString();
 	const bytes = Buffer.from(
-		"Cypress price audit\nSample checkout total: €49 including delivery.\n",
+		"Cypress price audit\nSample checkout total: €49 including delivery.\nDie Lieferkostenabrechnung wurde bereits geprüft.\n",
 	);
 	publishLocalFile(
 		fid("40", 0xc1),
@@ -87,7 +86,7 @@ function buildSample(
 			...stamp,
 			seq: 1,
 			type: "turn.started",
-			text: "What did the Cypress checkout show?",
+			text: "What did the Cypress basket show?",
 			authorId: "dev-operator",
 			authorKind: "person",
 		},
@@ -96,7 +95,7 @@ function buildSample(
 			seq: 2,
 			type: "assistant.done",
 			messageId: fid("97", 0xc2),
-			text: "We agreed to €49 for Cypress, including delivery.",
+			text: "The Cypress basket total was €49 including delivery.",
 		},
 		{ ...stamp, seq: 3, type: "turn.finished", status: "done", durationMs: 0 },
 		{
@@ -112,7 +111,7 @@ function buildSample(
 			seq: 5,
 			type: "assistant.done",
 			messageId: fid("97", 0xc4),
-			text: "The old quote expired. Request a new one before placing an order.",
+			text: "The old quote expired. Request a new one before placing an order. Die Lieferkosten Abrechnung liegt im Ordner.",
 		},
 		{
 			...followUp,

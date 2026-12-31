@@ -133,16 +133,21 @@ export function OsCommandPalette({
 				.filter((group) => group.id === "commands")
 				.map((group) => ({
 					...group,
-					items: rankCommands(group.items, searchQuery),
+					items: rankCommands(group.items, searchQuery, undefined, false),
 				}))
 				.filter((group) => group.items.length > 0);
 		}
 		if (filtering) {
-			return groups.filter(
-				(group) =>
-					["outputs", "work-items", "chats"].includes(group.id) &&
-					group.items.length > 0,
-			);
+			return groups
+				.filter(
+					(group) =>
+						["outputs", "work-items", "chats"].includes(group.id) &&
+						group.items.length > 0,
+				)
+				.map((group) => ({
+					...group,
+					items: rankCommands(group.items, searchQuery),
+				}));
 		}
 		if (searchWords(searchQuery).length === 0) {
 			// Nothing typed yet: lead with the workspaces opened most recently.

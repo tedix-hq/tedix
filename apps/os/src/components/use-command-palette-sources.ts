@@ -1,4 +1,8 @@
-import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	hasWords,
+	searchPhraseMatcher,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -111,11 +115,12 @@ export function useCommandPaletteSources({
 			workspaceOutputFoldersQueryOptions(id, true),
 		),
 	});
+	const findFolder = searchPhraseMatcher(lookupText);
 	const folders = folderWorkspaces.flatMap((workspace, index) => {
 		const result = workspaceFolders[index];
 		return result?.isSuccess && !result.isFetching
 			? result.data.items
-					.filter((path) => hasWords(path, lookupText))
+					.filter((path) => hasWords(path, lookupText) || findFolder(path))
 					.map((path) => ({ workspace, path }))
 			: [];
 	});

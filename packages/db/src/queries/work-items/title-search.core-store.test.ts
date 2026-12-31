@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { organizations } from "../../schema-pg/tables/access";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import {
 	projects,
 	workItemComments,
@@ -39,10 +40,24 @@ describe("Work title search on Postgres", () => {
 			name: "Private",
 			createdAt: base.createdAt,
 		});
+		await db.insert(osWorkspaces).values({
+			id: "private-space",
+			organizationId: base.orgId,
+			name: "Private office",
+			visibility: "private",
+			createdByKind: "user",
+			createdById: "owner",
+			ownerUserId: "owner",
+		});
 		await db.insert(workItems).values([
 			{ ...base, id: "visible" },
 			{ ...base, id: "private-task", projectId: "private" },
 			{ ...base, id: "other", orgId: "river" },
+			{
+				...base,
+				id: "private-space-task",
+				sourceIntentId: "workspace:private-space:task:private-space-task",
+			},
 		]);
 		const comment = {
 			orgId: base.orgId,
@@ -53,6 +68,24 @@ describe("Work title search on Postgres", () => {
 		await db.insert(workItemComments).values([
 			{ ...comment, id: "exact", workItemId: "visible" },
 			{ ...comment, id: "hidden", workItemId: "private-task" },
+			{
+				...comment,
+				id: "german-exact",
+				workItemId: "visible",
+				body: "Die Lieferkostenabrechnung liegt vor.",
+			},
+			{
+				...comment,
+				id: "german-spacing",
+				workItemId: "visible",
+				body: "Die Lieferkosten Abrechnung wurde geprüft.",
+			},
+			{
+				...comment,
+				id: "german-hidden",
+				workItemId: "private-space-task",
+				body: "Die Lieferkostenabrechnung für das private Büro.",
+			},
 			{
 				...comment,
 				id: "foreign-comment",
@@ -70,6 +103,7 @@ describe("Work title search on Postgres", () => {
 			searchWorkItemContent(db, {
 				orgId: base.orgId,
 				excludeProjectId: "private",
+				workspaceViewer: { userIds: ["reader"] },
 				limit: 10,
 				query,
 			});
@@ -90,6 +124,17 @@ describe("Work title search on Postgres", () => {
 			},
 		]);
 		expect(await search("98765")).toEqual([]);
+		expect((await search("apircot")).map((hit) => hit.commentId)).toEqual([
+			"exact",
+		]);
+		for (const [query, expected] of [
+			["Lieferkostenabrechnung", ["german-exact", "german-spacing"]],
+			["Lieferkosten Abrechnung", ["german-spacing", "german-exact"]],
+		] as const) {
+			expect((await search(query)).map((hit) => hit.commentId)).toEqual(
+				expected,
+			);
+		}
 	});
 
 	it("matches literal substrings with exact ids and totals inside the organization", async () => {

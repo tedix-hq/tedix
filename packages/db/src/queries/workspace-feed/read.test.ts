@@ -277,7 +277,11 @@ it("returns context and the saved passage position beyond the excerpt", async ()
 			outputId: outputKind,
 			revisionId: `${outputKind}-rev`,
 			outputKind,
-			bodySearchText: `${"Filler ".repeat(450)}\n\nThe late Lighthouse passage has context.`,
+			bodySearchText: `${"Filler ".repeat(450)}\n\nThe late Lighthouse passage has context.\n${
+				outputKind === "document"
+					? "Die Lieferkostenabrechnung liegt hier."
+					: `${"Hinweis ".repeat(70)}Die Lieferkosten Abrechnung wurde geprüft.`
+			}`,
 		})),
 	);
 	const matches = await listWorkspaceOutputLibrary(
@@ -289,4 +293,31 @@ it("returns context and the saved passage position beyond the excerpt", async ()
 		{ index: 2, snippet: "The late Lighthouse passage has context." },
 		{ index: 2, snippet: "The late Lighthouse passage has context." },
 	]);
+	const search = "Lieferkostenabrechnung";
+	const options = { search, recoverSearch: true, limit: 1 };
+	const access = { organizationId: "org-1", viewer: { userIds: ["ada"] } };
+	const [exact] = await listWorkspaceOutputLibrary(db, access, options);
+	expect(exact).toMatchObject({
+		searchExact: true,
+		index: { outputId: "document" },
+		match: { index: 3, snippet: "Die Lieferkostenabrechnung liegt hier." },
+	});
+	const [recovered] = await listWorkspaceOutputLibrary(db, access, {
+		...options,
+		before: {
+			searchExact: exact!.searchExact,
+			updatedAt: exact!.index.updatedAt,
+			outputId: exact!.index.outputId,
+		},
+	});
+	expect(recovered).toMatchObject({
+		searchExact: false,
+		index: { outputId: "presentation" },
+		match: {
+			index: 3,
+			snippet: expect.stringContaining(
+				"Die Lieferkosten Abrechnung wurde geprüft.",
+			),
+		},
+	});
 });

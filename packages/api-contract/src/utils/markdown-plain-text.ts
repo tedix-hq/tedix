@@ -1,3 +1,5 @@
+import { searchPhraseMatcher } from "@tedix/api-contract/utils/search-words";
+
 /**
  * One line of agent Markdown as plain text, for titles such as a
  * decision-capture Interaction subject: block markers, emphasis, code ticks and
@@ -101,25 +103,27 @@ function stripAutolinks(text: string): string {
 	return out + text.slice(from);
 }
 
-/** A readable excerpt around the literal match, even in a long paragraph. */
+/** A readable excerpt, preferring a literal match over a recovered one. */
 export function matchingChatSentence(
 	text: string,
 	query: string,
 ): string | undefined {
-	const needle = query.trim().toLowerCase();
+	const find = searchPhraseMatcher(query);
+	let recovered: string | undefined;
 	for (const line of text.split(/\r?\n/)) {
 		const plain = markdownLineToPlainText(line);
 		for (const sentence of plain.split(/(?<=[.!?])\s+/u)) {
 			if (!sentence.trim()) continue;
-			const index = sentence.toLowerCase().indexOf(needle);
-			if (index < 0) continue;
-			if (sentence.length <= 420) return sentence;
-			const start = Math.max(0, index - 90);
-			return (
+			const match = find(sentence);
+			if (!match) continue;
+			const start = sentence.length > 420 ? Math.max(0, match.index - 90) : 0;
+			const snippet =
 				(start ? "…" : "") +
 				sentence.slice(start, start + 420) +
-				(sentence.length > start + 420 ? "…" : "")
-			);
+				(sentence.length > start + 420 ? "…" : "");
+			if (match.exact) return snippet;
+			recovered ??= snippet;
 		}
 	}
+	return recovered;
 }

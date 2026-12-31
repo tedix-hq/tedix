@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
+import { searchPhraseMatcher } from "@tedix/api-contract/utils/search-words";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "../cognitive-runtime/runtime-event-cursors";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
@@ -129,9 +130,15 @@ export async function listKernelConversationsFromIndex(
 			});
 	const matches = new Map<
 		string,
-		{ match: string; matchMessageId: string; matchCreatedAt: string }
+		{
+			match: string;
+			matchMessageId: string;
+			matchCreatedAt: string;
+			exact: boolean;
+		}
 	>();
 	if (input.list.search || input.list.answerCreated) {
+		const find = searchPhraseMatcher(input.list.search ?? "");
 		for (let start = 0; start < rows.length; start += 50) {
 			const conversationIds = rows
 				.slice(start, start + 50)
@@ -153,13 +160,15 @@ export async function listKernelConversationsFromIndex(
 			});
 			for (const event of events) {
 				const id = event.conversationId;
-				if (!id || matches.has(id) || !isHomeMessageEvent(event)) continue;
+				if (!id || matches.get(id)?.exact || !isHomeMessageEvent(event))
+					continue;
 				const sentence = matchingChatSentence(
 					event.delta ?? readPayloadText(nonNullRecord(event.payload)),
 					input.list.search ?? "",
 				);
 				if (
 					!sentence ||
+					(matches.has(id) && !find(sentence)?.exact) ||
 					!(
 						await excludeWithdrawnSteering(
 							context.db,
@@ -174,6 +183,7 @@ export async function listKernelConversationsFromIndex(
 					match: sentence,
 					matchMessageId: event.messageId ?? event.id,
 					matchCreatedAt: event.createdAt,
+					exact: Boolean(find(sentence)?.exact),
 				});
 			}
 		}
@@ -183,7 +193,11 @@ export async function listKernelConversationsFromIndex(
 	let stoppedEarly = false;
 	for (const row of rows) {
 		lastConsumed = row;
-		if (row.workspaceId && !readable.has(row.conversationId)) continue;
+		if (
+			(row.workspaceId || input.list.search || input.list.answerCreated) &&
+			!readable.has(row.conversationId)
+		)
+			continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
 		if (input.list.excludeAutomated && row.origin === "agent") continue;
@@ -220,7 +234,10 @@ export async function listKernelConversationsFromIndex(
 		};
 		const match = matches.get(conversation.id);
 		if (input.list.answerCreated && !match) continue;
-		if (match) Object.assign(conversation, match);
+		if (match) {
+			const { exact: _, ...passage } = match;
+			Object.assign(conversation, passage);
+		}
 		if (
 			!kernelConversationMatchesInput(
 				conversation,

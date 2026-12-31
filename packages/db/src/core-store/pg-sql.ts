@@ -1,6 +1,10 @@
 /** SQL fragments for queries that run only on the core Postgres store. */
 import { BILLING_FIGURE_TOOLS } from "@tedix/api-contract/utils/billing-figure-tools";
-import { searchWords } from "@tedix/api-contract/utils/search-words";
+import {
+	searchRecovery,
+	searchRecoveryPattern,
+	searchWords,
+} from "@tedix/api-contract/utils/search-words";
 import { is, sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
 import { PgCustomColumn } from "drizzle-orm/pg-core";
 
@@ -75,6 +79,11 @@ export function epochTimestamp(iso: string): SQL {
 
 export function containsText(column: SQLWrapper, text: string): SQL {
 	return sql`strpos(${column}, ${text}) > 0`;
+}
+
+export function postgresSearchRecovery(column: SQLWrapper, typed: string) {
+	const pattern = searchRecoveryPattern(searchRecovery(typed));
+	return pattern ? sql`${column} ~* ${pattern}` : sql`false`;
 }
 
 /** Every typed word occurs in the text, in any order. The text is lowercase. */
