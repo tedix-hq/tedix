@@ -221,7 +221,11 @@ export async function inlineOsExportImages<T extends OsOutputContent>(
 		}
 		return result;
 	};
-	if (copy.kind === "presentation") {
+	if (copy.kind === "sheet") {
+		for (const sheet of copy.workbook?.sheets ?? [])
+			for (const picture of sheet.pictures ?? [])
+				picture.src = await inline(picture.src);
+	} else if (copy.kind === "presentation") {
 		if (copy.deck?.logo) copy.deck.logo.src = await inline(copy.deck.logo.src);
 		for (const slide of copy.deck?.slides ?? []) {
 			if (slide.backgroundImage)

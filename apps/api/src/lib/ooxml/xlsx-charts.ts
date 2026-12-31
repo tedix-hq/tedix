@@ -1,6 +1,7 @@
 import type {
 	OsSheetCell,
 	OsWorkbookChart,
+	OsWorkbookPicture,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { REL_NS } from "./xlsx-namespaces";
 import { columnName, type NormalizedSheet } from "./xlsx-sheet-model";
@@ -255,6 +256,22 @@ function pixelMarker(
 	return { index, offset: Math.round(offset * 9_525) };
 }
 
+function pictureAnchor(
+	picture: OsWorkbookPicture,
+	id: number,
+	headerRows: number,
+) {
+	const { column, row, columnOffset, rowOffset, width, height, alt } = picture;
+	const emu = (px: number) => Math.round(px * 9_525);
+	const extent = `cx="${emu(width)}" cy="${emu(height)}"`;
+	return (
+		`<xdr:oneCellAnchor><xdr:from><xdr:col>${column}</xdr:col><xdr:colOff>${emu(columnOffset)}</xdr:colOff><xdr:row>${row + headerRows}</xdr:row><xdr:rowOff>${emu(rowOffset)}</xdr:rowOff></xdr:from><xdr:ext ${extent}/>` +
+		`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id + 1}" name="Picture ${id}"${alt ? ` descr="${xmlEscape(alt)}"` : ""}/><xdr:cNvPicPr/></xdr:nvPicPr>` +
+		`<xdr:blipFill><a:blip r:embed="rId${id}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>` +
+		`<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`
+	);
+}
+
 export function drawingXml(sheet: NormalizedSheet, parts: ChartPart[]): string {
 	const markers = (x: number, y: number) => {
 		const column = pixelMarker(
@@ -282,6 +299,15 @@ export function drawingXml(sheet: NormalizedSheet, parts: ChartPart[]): string {
 					"</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>"
 				);
 			})
+			.join("") +
+		(sheet.pictures ?? [])
+			.map((picture, index) =>
+				pictureAnchor(
+					picture,
+					parts.length + index + 1,
+					sheet.headers.length ? 1 : 0,
+				),
+			)
 			.join("") +
 		"</xdr:wsDr>"
 	);

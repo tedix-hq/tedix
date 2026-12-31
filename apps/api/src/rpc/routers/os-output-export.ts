@@ -384,10 +384,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 						),
 			);
 		} else if (input.format === "html" && revision.content.kind === "sheet") {
+			const content = await inlineOsOutputAssets(revision.content, readAsset);
 			bytes = new TextEncoder().encode(
 				renderOsOutputHtml(
 					mapOsOutputRow(output),
-					revision,
+					{ ...revision, content },
 					{},
 					{ revisionHeader },
 				),

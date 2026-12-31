@@ -106,6 +106,12 @@ function structure(
 		if (remove) return index < at + count ? [] : [index - count];
 		return index + count <= last ? [index + count] : [];
 	});
+	const pictures = sheet.pictures?.flatMap((picture) => {
+		const index = picture[axis];
+		if (index < at) return [picture];
+		if (remove && index < at + count) return [];
+		return [{ ...picture, [axis]: index + (remove ? -count : count) }];
+	});
 	const choiceLists = sheet.choiceLists?.flatMap(({ range, choices }) => {
 		const start = range[startKey];
 		const end = range[endKey];
@@ -199,6 +205,7 @@ function structure(
 					: owner.pivot?.sourceRange;
 			return {
 				...owner,
+				...(owner.id === sheetId && pictures ? { pictures } : {}),
 				...(owner.id === sheetId && choiceLists ? { choiceLists } : {}),
 				...(owner.id === sheetId && shiftedHidden
 					? { [hiddenField]: shiftedHidden }

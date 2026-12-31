@@ -285,6 +285,7 @@ it("shows both versions of tracked changes and copies them as open suggestions",
 				forEditableCopy: false,
 				reviewWordChanges: false,
 				includeWordFormatting: true,
+				includeSheetPictures: true,
 			},
 		);
 		expect(host.textContent).not.toMatch(/\$9000|30 days/);

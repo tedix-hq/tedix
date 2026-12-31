@@ -65,6 +65,78 @@ const parser = new XMLParser({
 const PNG =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 
+it("keeps an embedded Excel picture at its cell through a copy, edit and export", async () => {
+	const media = Uint8Array.from(atob(PNG.split(",")[1]!), (byte) =>
+		byte.charCodeAt(0),
+	);
+	const imageShape = (alt: string, crop = "") =>
+		`<xdr:pic><xdr:nvPicPr><xdr:cNvPr descr="${alt}"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="photo"/>${crop}</xdr:blipFill></xdr:pic>`;
+	const from =
+		"<xdr:from><xdr:col>1</xdr:col><xdr:colOff>66675</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>28575</xdr:rowOff></xdr:from>";
+	const to =
+		"<xdr:to><xdr:col>2</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>9525</xdr:rowOff></xdr:to>";
+	const original = await createZip([
+		xmlPart(
+			"xl/workbook.xml",
+			'<workbook><sheets><sheet name="Alder Cafe" r:id="rId1"/></sheets></workbook>',
+		),
+		xmlPart(
+			"xl/_rels/workbook.xml.rels",
+			'<Relationships><Relationship Id="rId1" Type="sheet/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+		),
+		xmlPart(
+			"xl/worksheets/sheet1.xml",
+			'<worksheet><cols><col min="2" max="2" width="15"/></cols><sheetData><row r="1"><c r="A1"><v>12</v></c></row></sheetData><drawing r:id="drawing"/></worksheet>',
+		),
+		xmlPart(
+			"xl/worksheets/_rels/sheet1.xml.rels",
+			'<Relationships><Relationship Id="drawing" Type="sheet/drawing" Target="../drawings/drawing1.xml"/></Relationships>',
+		),
+		xmlPart(
+			"xl/drawings/drawing1.xml",
+			`<xdr:wsDr><xdr:twoCellAnchor>${from}${to}${imageShape("Alder Cafe logo")}</xdr:twoCellAnchor><xdr:twoCellAnchor>${from}${to}${imageShape("Cropped logo", '<a:srcRect l="1000"/>')}</xdr:twoCellAnchor></xdr:wsDr>`,
+		),
+		xmlPart(
+			"xl/drawings/_rels/drawing1.xml.rels",
+			'<Relationships><Relationship Id="photo" Type="sheet/image" Target="../media/logo.png"/></Relationships>',
+		),
+		{ name: "xl/media/logo.png", data: media },
+	]);
+	const imported = await readOfficeFile(original, "xlsx", {
+		forEditableCopy: true,
+	});
+	if (imported.kind !== "sheet") throw new Error("Expected an Excel sheet");
+	const picture = {
+		src: PNG,
+		alt: "Alder Cafe logo",
+		row: 1,
+		column: 1,
+		rowOffset: 3,
+		columnOffset: 7,
+		width: 100,
+		height: 38,
+	};
+	expect(imported.sheets[0]?.pictures).toEqual([picture]);
+	expect(imported.copyLosses?.pictures).toBe(1);
+	const copy = normalizeOsOutputInput(editableCopyContent(imported));
+	if (copy.kind !== "sheet" || !copy.workbook)
+		throw new Error("Expected an editable workbook");
+	copy.workbook.sheets[0]!.rows[0]![0] = { input: "19", value: 19 };
+	const edited = projectWorkbook(copy.workbook);
+	const bytes = await buildOsOutputOfficeExport("xlsx", edited, "Alder Cafe");
+	const downloaded = await readOfficeFile(bytes, "xlsx", {
+		forEditableCopy: true,
+	});
+	expect(downloaded).toMatchObject({
+		sheets: [{ pictures: [picture], rows: [[19]] }],
+	});
+	const html = renderOsOutputHtml(
+		{ kind: "sheet", title: "Alder Cafe" },
+		{ revision: 1, content: edited },
+	);
+	expect(html).toContain(`<img src="${PNG}" alt="Alder Cafe logo"`);
+});
+
 it.each([
 	{ type: "pie", firstRowHeaders: false },
 	{ type: "line", firstRowHeaders: true },

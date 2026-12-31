@@ -582,6 +582,7 @@ export function editableCopyContent(
 		const used = new Set<string>();
 		const sheets: OsWorkbookSheet[] = content.sheets.map((sheet, index) => {
 			const rows = sheet.rows.slice(0, OS_SHEET_MAX_ROWS);
+			const pictures = sheet.pictures ?? [];
 			const spans = new Map<string, { span: number; rowSpan?: number }>();
 			let spanWidth = 0;
 			for (const { row, column, span, rowSpan } of sheet.columnSpans ?? []) {
@@ -598,6 +599,7 @@ export function editableCopyContent(
 				Math.max(
 					1,
 					spanWidth,
+					...pictures.map(({ column }) => column + 1),
 					...Object.keys(sheet.columnWidths ?? {}).map(
 						(key) => Number(key) + 1,
 					),
@@ -637,22 +639,35 @@ export function editableCopyContent(
 					width:
 						sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 120,
 				})),
-				rows: rows.map((row, rowIndex) =>
-					Array.from({ length: width }, (_, column) => {
-						const address = `${rowIndex}:${column}`;
-						const cell = workbookCell(
-							row[column] ?? null,
-							formulas.get(address),
-							formats.get(address),
-						);
-						const link = links.get(address);
-						if (link !== undefined) cell.link = link;
-						const span = spans.get(address);
-						if (span && span.span > 1) cell.exportColumnSpan = span.span;
-						if (span?.rowSpan !== undefined) cell.exportRowSpan = span.rowSpan;
-						return cell;
-					}),
-				),
+				...(pictures.length ? { pictures } : {}),
+				rows: [
+					...rows.map((row, rowIndex) =>
+						Array.from({ length: width }, (_, column) => {
+							const address = `${rowIndex}:${column}`;
+							const cell = workbookCell(
+								row[column] ?? null,
+								formulas.get(address),
+								formats.get(address),
+							);
+							const link = links.get(address);
+							if (link !== undefined) cell.link = link;
+							const span = spans.get(address);
+							if (span && span.span > 1) cell.exportColumnSpan = span.span;
+							if (span?.rowSpan !== undefined)
+								cell.exportRowSpan = span.rowSpan;
+							return cell;
+						}),
+					),
+					...Array.from(
+						{
+							length: Math.max(
+								0,
+								...pictures.map(({ row }) => row + 1 - rows.length),
+							),
+						},
+						() => [],
+					),
+				],
 				...(sheet.colorRules
 					? {
 							colorRules: sheet.colorRules.map((rule, ruleIndex) => ({

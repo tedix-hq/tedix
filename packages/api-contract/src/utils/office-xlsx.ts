@@ -1,8 +1,12 @@
 import { workbookBorderSides, workbookBorderStyles } from "./workbook-borders";
 import {
+	OsWorkbookPictureSchema,
 	WorkbookFontNameSchema,
 	type OsWorkbookCellFormat,
+	type OsWorkbookPicture,
 } from "../schemas/os-output-workbook";
+import { officePictureReader } from "./office-pictures";
+import { OS_OUTPUT_MAX_IMAGES } from "./os-output-assets";
 import {
 	choicesFitExcel,
 	editChoiceLists,
@@ -603,13 +607,80 @@ function nativeChart(
 	};
 }
 
-async function readSheetCharts(
+async function readSheetPicture(
+	anchor: XmlElement,
+	shape: XmlElement,
+	sheet: Omit<OfficeSheet, "name">,
+	reader: ReturnType<typeof officePictureReader>,
+	rels: ReturnType<typeof relationships>,
+	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+): Promise<OsWorkbookPicture | undefined> {
+	const from = chartMarkers(anchor, "from");
+	if (
+		!from ||
+		from.row < 0 ||
+		from.row >= limits.rows ||
+		from.column < 0 ||
+		from.column >= limits.columns
+	)
+		return;
+	const to = chartMarkers(anchor, "to");
+	const transform = firstDescendant(shape, "xfrm");
+	const crop = firstDescendant(shape, "srcRect");
+	// Keep the original raster only when it represents what Excel displayed.
+	if (
+		(crop && ["l", "t", "r", "b"].some((edge) => Number(attr(crop, edge)))) ||
+		(transform &&
+			(Number(attr(transform, "rot")) ||
+				["flipH", "flipV"].some((axis) =>
+					["1", "true"].includes(attr(transform, axis) ?? ""),
+				)))
+	)
+		return;
+	const extent =
+		firstChild(anchor, "ext") ?? (transform && firstChild(transform, "ext"));
+	let width = Number(extent && attr(extent, "cx")) / 9_525;
+	let height = Number(extent && attr(extent, "cy")) / 9_525;
+	if (to) {
+		if (
+			to.row < from.row ||
+			to.row > limits.rows ||
+			to.column < from.column ||
+			to.column > limits.columns
+		)
+			return;
+		width = to.columnOffset - from.columnOffset;
+		height = to.rowOffset - from.rowOffset;
+		for (let column = from.column; column < to.column; column++)
+			if (!sheet.hiddenColumns?.includes(column))
+				width += sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 64;
+		const hidden = new Set(sheet.hiddenRows);
+		for (let row = from.row; row < to.row; row++)
+			if (!hidden.has(row)) height += sheet.rowHeights?.[row] ?? 20;
+	}
+	const picture = await reader.read(
+		shape,
+		rels,
+		firstDescendant(shape, "cNvPr"),
+	);
+	if (!picture) return;
+	const result = OsWorkbookPictureSchema.safeParse({
+		...picture,
+		...from,
+		width: Number.isFinite(width) ? width : picture.width,
+		height: Number.isFinite(height) ? height : picture.height,
+	});
+	return result.success ? result.data : undefined;
+}
+
+async function readSheetDrawings(
 	zip: ZipReader,
 	sheetPart: string,
 	sheetXml: string,
 	sheetName: string,
-	rows: OfficeCell[][],
+	sheet: Omit<OfficeSheet, "name">,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
+	pictureReader: ReturnType<typeof officePictureReader> | undefined,
 	warnings: Set<string>,
 	losses?: {
 		charts: number;
@@ -617,10 +688,13 @@ async function readSheetCharts(
 		pictures: number;
 		comments: number;
 	},
-): Promise<OfficeChart[]> {
+) {
+	const pictures: OsWorkbookPicture[] = [];
 	const sheetRoot = parseXml(sheetXml);
-	if (losses)
+	if (losses) {
 		losses.mergedRanges += [...descendants(sheetRoot, "mergeCell")].length;
+		losses.pictures += [...descendants(sheetRoot, "picture")].length;
+	}
 	const sheetRels = relationships(
 		await zip.text(relsPath(sheetPart)),
 		sheetPart.slice(0, sheetPart.lastIndexOf("/") + 1),
@@ -649,6 +723,18 @@ async function readSheetCharts(
 			drawingPart.slice(0, drawingPart.lastIndexOf("/") + 1),
 		);
 		for (const anchor of childElements(drawingRoot)) {
+			const shape = firstChild(anchor, "pic");
+			if (shape && pictureReader && pictures.length < OS_OUTPUT_MAX_IMAGES) {
+				const picture = await readSheetPicture(
+					anchor,
+					shape,
+					sheet,
+					pictureReader,
+					drawingRels,
+					limits,
+				);
+				if (picture) pictures.push(picture);
+			}
 			const chartRef = firstDescendant(anchor, "chart");
 			if (!chartRef) continue;
 			if (charts.length >= 100) {
@@ -664,14 +750,14 @@ async function readSheetCharts(
 			const chart = rel?.type.endsWith("/chartEx")
 				? "A chart was left out: extended Office charts aren’t supported."
 				: chartXml
-					? nativeChart(chartXml, sheetName, anchor, rows, limits)
+					? nativeChart(chartXml, sheetName, anchor, sheet.rows, limits)
 					: "A chart was left out: its chart data is missing or linked outside the file.";
 			if (typeof chart === "string") {
 				if (warnings.size < 20) warnings.add(`${sheetName}: ${chart}`);
 			} else charts.push(chart);
 		}
 	}
-	return charts;
+	return { charts, ...(pictures.length ? { pictures } : {}) };
 }
 
 const FORMULA_NUMBER = /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i;
@@ -804,6 +890,7 @@ export async function readXlsx(
 	zip: ZipReader,
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns" | "sheets">,
 	forEditableCopy = false,
+	includePictures = forEditableCopy,
 ): Promise<OfficeFileContent> {
 	const workbookXml = await zip.text("xl/workbook.xml");
 	if (!workbookXml) throw new Error("This file is not a readable spreadsheet.");
@@ -824,6 +911,7 @@ export async function readXlsx(
 		["1", "true"].includes(attr(element, "date1904") ?? ""),
 	);
 	const sheets: OfficeSheet[] = [];
+	const pictureReader = includePictures ? officePictureReader(zip) : undefined;
 	const losses:
 		| (NonNullable<OfficeFileContent["copyLosses"]> & {
 				charts: number;
@@ -874,22 +962,26 @@ export async function readXlsx(
 			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
-		const charts = await readSheetCharts(
+		const drawings = await readSheetDrawings(
 			zip,
 			target!,
 			xml,
 			name,
-			read.rows,
+			read,
 			limits,
+			pictureReader,
 			chartWarnings,
 			losses,
 		);
-		if (losses) losses.charts -= charts.length;
+		if (losses) {
+			losses.charts -= drawings.charts.length;
+			losses.pictures -= drawings.pictures?.length ?? 0;
+		}
 		truncated ||= sheetTruncated;
 		const imported: OfficeSheet = {
 			name,
 			...read,
-			charts,
+			...drawings,
 			...(state === "hidden" || state === "veryHidden"
 				? { hidden: state }
 				: {}),
@@ -909,6 +1001,15 @@ export async function readXlsx(
 		truncated,
 		sheets,
 		...(copyLosses ? { copyLosses } : {}),
+		...(losses &&
+		([...rels.values()].some((rel) => /\/richValueRel$/i.test(rel.type)) ||
+			sheets.some((sheet) =>
+				sheet.formulas.some(({ formula }) =>
+					/(?:^|[^\w.])(?:_xlfn\.)?IMAGE\s*\(/i.test(formula),
+				),
+			))
+			? { cellPicturesOmitted: true }
+			: {}),
 		...(unsupportedFilters.size
 			? { unsupportedFilters: [...unsupportedFilters] }
 			: {}),

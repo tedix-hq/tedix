@@ -40,6 +40,7 @@ export interface NormalizedSheet {
 	frozenRows: number;
 	frozenColumns: number;
 	charts: OsWorkbookChart[];
+	pictures?: OsWorkbookSheet["pictures"];
 	rowHeights?: OsWorkbookSheet["rowHeights"];
 	hidden?: OsWorkbookSheet["hidden"];
 	hiddenRows?: OsWorkbookSheet["hiddenRows"];
@@ -75,6 +76,7 @@ export function normalizeSheets(content: SheetContent): NormalizedSheet[] {
 			frozenRows: sheet.frozenRows ?? 0,
 			frozenColumns: sheet.frozenColumns ?? 0,
 			charts: sheet.charts ?? [],
+			pictures: sheet.pictures,
 			rowHeights: sheet.rowHeights,
 			hidden: sheet.hidden,
 			hiddenRows: sheet.hiddenRows,

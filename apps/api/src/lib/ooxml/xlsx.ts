@@ -8,6 +8,7 @@
  */
 
 import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
+import { decodeOsExportImage } from "../os-export-images";
 import { chartXml, drawingXml } from "./xlsx-charts";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import { normalizeSheets, type SheetContent } from "./xlsx-sheet-model";
@@ -31,14 +32,31 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 	);
 	let drawingIndex = 0;
 	let chartIndex = 0;
+	const media = new Map<
+		string,
+		{ name: string; type: string; data: Uint8Array }
+	>();
 	const drawings = sheets.map((sheet, sheetIndex) => {
-		if (!sheet.charts.length) return null;
+		if (!sheet.charts.length && !sheet.pictures?.length) return null;
 		const index = ++drawingIndex;
 		const parts = sheet.charts.map((chart) => ({
 			id: ++chartIndex,
 			chart,
 		}));
-		return { index, parts, sheetIndex };
+		const pictures = (sheet.pictures ?? []).map(({ src }) => {
+			let image = media.get(src);
+			if (!image) {
+				const { type, bytes } = decodeOsExportImage(src);
+				image = {
+					name: `image${media.size + 1}.${type.split("/")[1]}`,
+					type,
+					data: bytes,
+				};
+				media.set(src, image);
+			}
+			return image;
+		});
+		return { index, parts, pictures, sheetIndex };
 	});
 	const worksheets = sheets.map((sheet, index) =>
 		worksheetXml(sheet, styles, headerRows, drawings[index] !== null),
@@ -122,13 +140,18 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 			),
 			xmlPart(
 				`xl/drawings/_rels/drawing${drawing.index}.xml.rels`,
-				relationships(
-					parts.map((part, index) => ({
+				relationships([
+					...parts.map((part, index) => ({
 						id: `rId${index + 1}`,
 						type: `${REL_NS}/chart`,
 						target: `../charts/chart${part.id}.xml`,
 					})),
-				),
+					...drawing.pictures.map((image, index) => ({
+						id: `rId${parts.length + index + 1}`,
+						type: `${REL_NS}/image`,
+						target: `../media/${image.name}`,
+					})),
+				]),
 			),
 			...parts.map((part) =>
 				xmlPart(
@@ -145,6 +168,12 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 			'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
 				'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
 				'<Default Extension="xml" ContentType="application/xml"/>' +
+				[...new Set([...media.values()].map(({ type }) => type))]
+					.map(
+						(type) =>
+							`<Default Extension="${type.split("/")[1]}" ContentType="${type}"/>`,
+					)
+					.join("") +
 				'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
 				sheetOverrides +
 				drawingOverrides +
@@ -170,5 +199,9 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 		),
 		...worksheetRels,
 		...drawingEntries,
+		...[...media.values()].map(({ name, data }) => ({
+			name: `xl/media/${name}`,
+			data,
+		})),
 	]);
 }

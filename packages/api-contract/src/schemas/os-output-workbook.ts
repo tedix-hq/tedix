@@ -8,6 +8,10 @@ import {
 	choicesFitExcel,
 	SHEET_CHOICE_PATTERN,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
+import {
+	OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS,
+	OS_OUTPUT_MAX_IMAGES,
+} from "../utils/os-output-assets";
 import { WORKBOOK_LINK_MAX_LENGTH } from "../utils/workbook-links";
 import {
 	workbookBorderSides,
@@ -326,6 +330,31 @@ export const osSheetRangeEditFields = {
 	),
 };
 
+export const OsWorkbookPictureSchema = z.object({
+	src: z
+		.string()
+		.max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS)
+		.regex(
+			/^(?:tedix-asset:[a-f0-9]{64}$|data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$)/,
+		),
+	alt: z.string().max(2_000).optional(),
+	row: z
+		.number()
+		.int()
+		.min(0)
+		.max(OS_SHEET_MAX_ROWS - 1),
+	column: z
+		.number()
+		.int()
+		.min(0)
+		.max(OS_SHEET_MAX_COLUMNS - 1),
+	rowOffset: z.number().min(0).max(10_000),
+	columnOffset: z.number().min(0).max(10_000),
+	width: z.number().positive().max(10_000),
+	height: z.number().positive().max(10_000),
+});
+export type OsWorkbookPicture = z.infer<typeof OsWorkbookPictureSchema>;
+
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
@@ -355,6 +384,10 @@ export const OsWorkbookSheetSchema = z.object({
 		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
 		.max(OS_SHEET_MAX_ROWS),
 	charts: z.array(OsWorkbookChartSchema).max(100).optional(),
+	pictures: z
+		.array(OsWorkbookPictureSchema)
+		.max(OS_OUTPUT_MAX_IMAGES)
+		.optional(),
 	choiceLists: z
 		.array(OsWorkbookChoiceListSchema)
 		.optional()

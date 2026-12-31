@@ -104,6 +104,7 @@ type RichNode = {
 };
 type ImageContent = {
 	kind: string;
+	workbook?: { sheets: { pictures?: { src: string }[] }[] };
 	deck?: {
 		logo?: { src: string };
 		slides: Array<{
@@ -123,7 +124,7 @@ type ImageContent = {
 };
 
 /**
- * Visit every image source a presentation or document carries: slide element
+ * Visit every image source a file carries: sheet pictures, slide element
  * `src` (images, SVGs and logos), slide `backgroundImage`, the logo of a deck
  * or a document's look and document image `attrs.src`. A string returned by `visit` replaces the source
  * in place.
@@ -149,7 +150,11 @@ export function visitOutputImageSources(
 			)
 				element.src = visit(element.src) ?? element.src;
 	};
-	if (body?.kind === "presentation") {
+	if (body?.kind === "sheet") {
+		for (const sheet of body.workbook?.sheets ?? [])
+			for (const picture of sheet.pictures ?? [])
+				picture.src = visit(picture.src) ?? picture.src;
+	} else if (body?.kind === "presentation") {
 		if (body.deck?.logo?.src)
 			body.deck.logo.src = visit(body.deck.logo.src) ?? body.deck.logo.src;
 		for (const entry of body.deck?.slides ?? []) slide(entry);

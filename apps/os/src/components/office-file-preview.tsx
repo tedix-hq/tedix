@@ -71,6 +71,16 @@ function copyNotice(
 		changes.push(
 			`The copy and PowerPoint download leave out ${count(loss.comments, "comment")}.`,
 		);
+	if (content.kind === "sheet" && content.format === "xlsx") {
+		if (content.cellPicturesOmitted)
+			changes.push(
+				"The copy leaves out pictures placed inside cells or loaded by an IMAGE formula.",
+			);
+		if (content.sheets.some((sheet) => sheet.pictures?.length))
+			changes.push(
+				"Copied pictures keep their size when you resize rows or columns. PDF and print fit pictures to the page layout.",
+			);
+	}
 	if (loss.equations)
 		changes.push(
 			`${count(loss.equations, "equation")} ${loss.equations === 1 ? "becomes" : "become"} plain text on one line, such as 3/4 for a fraction.`,
@@ -294,6 +304,7 @@ export function OfficeFilePreview({
 						forEditableCopy: allowEditableCopy,
 						reviewWordChanges: allowEditableCopy,
 						includeWordFormatting: true,
+						includeSheetPictures: true,
 					},
 				);
 				const tracked =

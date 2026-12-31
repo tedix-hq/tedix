@@ -9,6 +9,7 @@ import {
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { isWorkbookGridLabel } from "@tedix/api-contract/utils/workbook-column-labels";
+import { workbookPicturesByCell } from "@tedix/api-contract/utils/workbook-pictures";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import {
 	Table,
@@ -25,6 +26,7 @@ export const sheetPrintContent = OsWorkbookSheetSchema.pick({
 	name: true,
 	columns: true,
 	rows: true,
+	pictures: true,
 	colorRules: true,
 	filter: true,
 	hiddenRows: true,
@@ -44,6 +46,7 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 	const hiddenRows = invisibleRows(content);
 	const hiddenColumns = new Set(content.hiddenColumns);
 	const formatOf = cellFormats(content);
+	const picturesByCell = workbookPicturesByCell(content.pictures);
 	const bands = new Map<
 		number,
 		{ firstRow: number; endRow: number; endColumn: number }
@@ -59,7 +62,7 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 		band.endColumn = Math.max(band.endColumn, column + 1);
 		if (row !== undefined) {
 			band.firstRow = Math.min(band.firstRow, row);
-			band.endRow = row + 1;
+			band.endRow = Math.max(band.endRow, row + 1);
 		}
 		bands.set(start, band);
 	}
@@ -73,6 +76,9 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 			include(columnIndex, rowIndex);
 		});
 	});
+	for (const { row, column } of content.pictures ?? []) {
+		if (!hiddenRows.has(row)) include(column, row);
+	}
 	return [...bands.entries()]
 		.sort(([left], [right]) => left - right)
 		.map(([start, { firstRow, endRow, endColumn }]) => {
@@ -117,6 +123,23 @@ function SheetPrintTables({ content }: { content: SheetPrintContent }) {
 												style={{ ...paint, backgroundColor: background }}
 											>
 												{formatWorkbookNumber(cell, content)}
+												{picturesByCell
+													.get(`${firstRow + rowIndex}:${columnIndex}`)
+													?.map((picture, index) => (
+														<img
+															key={index}
+															src={picture.src}
+															alt={picture.alt || "Spreadsheet picture"}
+															style={{
+																display: "block",
+																width: picture.width,
+																maxWidth: "100%",
+																aspectRatio: `${picture.width} / ${picture.height}`,
+																maxHeight: "180mm",
+																objectFit: "contain",
+															}}
+														/>
+													))}
 											</TableCell>
 										);
 									})}

@@ -20,7 +20,8 @@ import { chartSettingsMarkup, createSheetCharts } from "./sheet-charts";
 import { createSheetComments, SHEET_COMMENTS_CSS } from "./sheet-comments";
 import { createSheetCommands } from "./sheet-commands";
 import { bindSheetGridEvents } from "./sheet-grid-events";
-import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
+import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
+import { columnLeft, HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import { createSheetGridPaint } from "./sheet-grid-paint";
 import { createSheetGridSelection } from "./sheet-grid-selection";
 import { createSheetState } from "./sheet-state";
@@ -211,7 +212,7 @@ export async function mountSheetClient(
 	</form>
 </dialog>
 ${chartSettingsMarkup}
-<div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation" aria-describedby="grid-keyboard-help"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay">
+<div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation" aria-describedby="grid-keyboard-help"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="picture-layer" style="position:absolute;inset:0;pointer-events:none;z-index:3"></div><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay">
 <div class="find" role="search" hidden>
 	<div class="find-row"><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-replace-toggle" aria-controls="find-replace" aria-expanded="false">Replace</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div>
 	<div class="find-replace" id="find-replace" hidden>
@@ -225,6 +226,7 @@ ${chartSettingsMarkup}
 		root.querySelector<T>(selector)!;
 	const grid = q(".grid"),
 		chartLayer = q(".chart-layer"),
+		pictureLayer = q(".picture-layer"),
 		table = q<HTMLTableElement>("table"),
 		colgroup = q("colgroup"),
 		thead = q("thead"),
@@ -399,6 +401,55 @@ ${chartSettingsMarkup}
 			return workbook;
 		},
 	});
+	let pictureSlot: string | undefined;
+	const pictureSources = new Map<string, string>();
+	const loadingPictures = new Set<string>();
+	const pictureSource = (src: string) =>
+		outputAssetDigest(src) ? pictureSources.get(src) : src;
+
+	function renderPictures() {
+		const current = state.available
+			? state.draft?.workbook && sheet()
+			: undefined;
+		const images: HTMLImageElement[] = [];
+		for (const picture of current?.pictures ?? []) {
+			const { src, row, column, rowOffset, columnOffset, width, height, alt } =
+				picture;
+			if (state.hiddenRows.has(row) || current?.hiddenColumns?.includes(column))
+				continue;
+			const source = pictureSource(src);
+			if (!source) {
+				if (pictureSlot !== undefined && !loadingPictures.has(src)) {
+					loadingPictures.add(src);
+					void bridge
+						.call<{ dataUrl: string }>("outputs.image", {
+							slot: pictureSlot,
+							url: src,
+						})
+						.then(({ dataUrl }) => {
+							if (state.destroyed) return;
+							pictureSources.set(src, dataUrl);
+							renderPictures();
+							syncPrint();
+						})
+						.catch(() => undefined)
+						.finally(() => loadingPictures.delete(src));
+				}
+				continue;
+			}
+			const image = document.createElement("img");
+			image.src = source;
+			image.alt = alt || "Spreadsheet picture";
+			image.style.position = "absolute";
+			image.style.left = `${columnLeft(current!, column) + columnOffset}px`;
+			image.style.top = `${HEAD + (rowOffsets()[row] ?? 0) + rowOffset}px`;
+			image.style.width = `${width}px`;
+			image.style.height = `${height}px`;
+			images.push(image);
+		}
+		pictureLayer.replaceChildren(...images);
+	}
+
 	let printQueued = false;
 	function syncPrint() {
 		// Browser print runs in the host document, outside the virtualized grid.
@@ -421,6 +472,10 @@ ${chartSettingsMarkup}
 								name: active.name,
 								columns: active.columns,
 								rows: active.rows,
+								pictures: active.pictures?.flatMap((picture) => {
+									const src = pictureSource(picture.src);
+									return src ? [{ ...picture, src }] : [];
+								}),
 								colorRules: active.colorRules,
 								filter: active.filter,
 								hiddenRows: active.hiddenRows,
@@ -451,6 +506,7 @@ ${chartSettingsMarkup}
 		historyButtons();
 		controls();
 		renderCharts();
+		renderPictures();
 		syncPrint();
 		refreshReplace();
 	}
@@ -759,6 +815,8 @@ ${chartSettingsMarkup}
 	observer?.observe(grid);
 	observer?.observe(toolbar);
 	const slot = await connect();
+	pictureSlot = slot;
+	renderPictures();
 	const places = mountPeoplePlaces({
 		bridge,
 		slot,

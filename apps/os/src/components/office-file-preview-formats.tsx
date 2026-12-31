@@ -9,6 +9,7 @@ import type {
 	OfficePicture,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
+import { workbookPicturesByCell } from "@tedix/api-contract/utils/workbook-pictures";
 import { slideChartMarkup } from "@tedix/api-contract/utils/os-workbook-charts";
 import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
@@ -34,8 +35,20 @@ export function SheetPreview({
 }) {
 	const [active, setActive] = useState(0);
 	const sheet = content.sheets[active] ?? content.sheets[0]!;
-	const rows = sheet.rows.slice(0, PREVIEW_ROWS);
-	const widest = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
+	const pictures = sheet.pictures ?? [];
+	const picturesByCell = workbookPicturesByCell(pictures);
+	const rowCount = Math.max(
+		sheet.rows.length,
+		...pictures.map(({ row }) => row + 1),
+	);
+	const rows = Array.from(
+		{ length: Math.min(rowCount, PREVIEW_ROWS) },
+		(_, index) => sheet.rows[index] ?? [],
+	);
+	const widest = Math.max(
+		sheet.rows.reduce((max, row) => Math.max(max, row.length), 0),
+		...pictures.map(({ column }) => column + 1),
+	);
 	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest));
 	const cellText = officeSheetCellText(sheet, { amounts: true });
 	// Some programs save formulas without their results.
@@ -99,25 +112,34 @@ export function SheetPreview({
 									return (
 										<TableCell
 											key={column}
-											style={
-												format && {
-													...sheetCellAppearance(format),
-													backgroundColor: format.fillColor,
-													color: format.textColor,
-													fontSize: format.fontSize,
-													fontWeight: format.bold ? "bold" : undefined,
-													fontStyle: format.italic ? "italic" : undefined,
-													textDecoration:
-														[
-															format.underline && "underline",
-															format.strike && "line-through",
-														]
-															.filter(Boolean)
-															.join(" ") || undefined,
-													textAlign: format.horizontalAlign,
-													whiteSpace: format.wrap ? "pre-wrap" : undefined,
-												}
-											}
+											style={{
+												...(format && sheetCellAppearance(format)),
+												position: picturesByCell.has(`${rowIndex}:${column}`)
+													? "relative"
+													: undefined,
+												// The row holds its pictures, so the table's last row cannot cut one off.
+												height: picturesByCell
+													.get(`${rowIndex}:${column}`)
+													?.reduce(
+														(tallest, { rowOffset, height }) =>
+															Math.max(tallest, rowOffset + height),
+														0,
+													),
+												backgroundColor: format?.fillColor,
+												color: format?.textColor,
+												fontSize: format?.fontSize,
+												fontWeight: format?.bold ? "bold" : undefined,
+												fontStyle: format?.italic ? "italic" : undefined,
+												textDecoration:
+													[
+														format?.underline && "underline",
+														format?.strike && "line-through",
+													]
+														.filter(Boolean)
+														.join(" ") || undefined,
+												textAlign: format?.horizontalAlign,
+												whiteSpace: format?.wrap ? "pre-wrap" : undefined,
+											}}
 											className={
 												typeof cell === "number"
 													? "text-right tabular-nums whitespace-nowrap"
@@ -127,6 +149,25 @@ export function SheetPreview({
 											{cell === null && formulas.has(`${rowIndex}:${column}`)
 												? `=${formulas.get(`${rowIndex}:${column}`)}`
 												: cellText(rowIndex, column)}
+											{picturesByCell
+												.get(`${rowIndex}:${column}`)
+												?.map((picture, index) => (
+													<img
+														key={index}
+														src={picture.src}
+														alt={picture.alt || "Spreadsheet picture"}
+														style={{
+															position: "absolute",
+															zIndex: 1,
+															pointerEvents: "none",
+															maxWidth: "none",
+															left: picture.columnOffset,
+															top: picture.rowOffset,
+															width: picture.width,
+															height: picture.height,
+														}}
+													/>
+												))}
 										</TableCell>
 									);
 								})}
@@ -135,9 +176,9 @@ export function SheetPreview({
 					</TableBody>
 				</Table>
 			)}
-			{(sheet.rows.length > rows.length || widest > width) && (
+			{(rowCount > rows.length || widest > width) && (
 				<Text as="p" role="caption" tone="secondary">
-					Showing {rows.length} of {sheet.rows.length} rows
+					Showing {rows.length} of {rowCount} rows
 					{widest > width
 						? ` and columns A to ${spreadsheetColumnLabel(width - 1)}`
 						: ""}

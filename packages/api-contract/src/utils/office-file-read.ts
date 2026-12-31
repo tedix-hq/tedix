@@ -65,6 +65,7 @@ export interface OfficeSheet {
 	hiddenColumns?: number[];
 	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
+	pictures?: OsWorkbookSheet["pictures"];
 	colorRules?: OfficeColorRule[];
 	choiceLists?: OsWorkbookSheet["choiceLists"];
 }
@@ -254,6 +255,7 @@ export type OfficeFileContent = {
 			format: "csv" | "xlsx";
 			sheets: OfficeSheet[];
 			unsupportedFilters?: string[];
+			cellPicturesOmitted?: boolean;
 	  }
 	| {
 			kind: "document";
@@ -300,9 +302,11 @@ export async function readOfficeFile(
 		forEditableCopy = false,
 		reviewWordChanges = false,
 		includeWordFormatting = false,
+		includeSheetPictures = false,
 	}: {
 		forEditableCopy?: boolean;
 		includeWordFormatting?: boolean;
+		includeSheetPictures?: boolean;
 		/** Only for a review surface with access to the original Word file. */
 		reviewWordChanges?: boolean;
 	} = {},
@@ -310,7 +314,12 @@ export async function readOfficeFile(
 	if (format === "csv") return readCsv(bytes, OFFICE_READ_LIMITS);
 	const zip = new ZipReader(bytes, OFFICE_READ_LIMITS.inflatedBytes);
 	if (format === "xlsx")
-		return readXlsx(zip, OFFICE_READ_LIMITS, forEditableCopy);
+		return readXlsx(
+			zip,
+			OFFICE_READ_LIMITS,
+			forEditableCopy,
+			includeSheetPictures || forEditableCopy,
+		);
 	if (format === "docx")
 		return readDocx(
 			zip,

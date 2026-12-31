@@ -30,6 +30,7 @@ import {
 import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
+import { workbookPicturesByCell } from "@tedix/api-contract/utils/workbook-pictures";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
@@ -106,6 +107,7 @@ function renderWorkbook(
 						.join("")
 				: "";
 			const formatOf = cellFormats(sheet);
+			const picturesByCell = workbookPicturesByCell(sheet.pictures);
 			const rows = sheet.rows
 				.map((row, rowIndex) =>
 					hiddenRows.has(rowIndex)
@@ -138,7 +140,16 @@ function renderWorkbook(
 									const label = formatWorkbookNumber(cell ?? null, workbook);
 									const cellId = `cell-${sheetIndex}-${rowIndex}-${index}`;
 									const id = anchors.has(`#${cellId}`) ? ` id="${cellId}"` : "";
-									return `<td${id}${className}${declarations ? ` style="${declarations}"` : ""}>${sheetLinkText(label, href)}</td>`;
+									const pictures =
+										picturesByCell
+											.get(`${rowIndex}:${index}`)
+											?.map(({ src, alt, width, height }) =>
+												isExportImage(src)
+													? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt || "Spreadsheet picture")}" style="display:block;width:${width}px;max-width:100%;aspect-ratio:${width}/${height};max-height:180mm;object-fit:contain">`
+													: "",
+											)
+											.join("") ?? "";
+									return `<td${id}${className}${declarations ? ` style="${declarations}"` : ""}>${sheetLinkText(label, href)}${pictures}</td>`;
 								})
 								.join("")}</tr>`,
 				)
