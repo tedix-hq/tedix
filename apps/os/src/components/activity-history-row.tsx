@@ -56,15 +56,24 @@ export function HistoryRow({
 						{sanitizeUntrustedText(context)}
 					</span>
 				) : null}
-				<time dateTime={entry.at} title={absoluteTime(entry.at)}>
-					{relativeTime(entry.at)}
-				</time>
+				{entry.decidedBy ? null : (
+					<time dateTime={entry.at} title={absoluteTime(entry.at)}>
+						{relativeTime(entry.at)}
+					</time>
+				)}
 				{entry.href ? (
 					<Link className="ml-auto" href={entry.href.to}>
 						{entry.href.label}
 					</Link>
 				) : null}
 			</div>
+			{entry.decidedBy ? (
+				<Text as="p" className="m-0 break-words" role="label" tone="secondary">
+					{sanitizeUntrustedText(entry.decidedBy)}
+					{" · "}
+					<time dateTime={entry.at}>{absoluteTime(entry.at)}</time>
+				</Text>
+			) : null}
 			{entry.how ? (
 				<Text as="p" className="m-0 break-words" role="label" tone="secondary">
 					{sanitizeUntrustedText(entry.how)}

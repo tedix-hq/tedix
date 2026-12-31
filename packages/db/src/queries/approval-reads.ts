@@ -25,7 +25,11 @@ export interface ListApprovalRequestsOptions {
 	clearableExpiredOnly?: boolean;
 	actionType?: string;
 	executionAttentionOnly?: boolean;
-	manualHistoryOnly?: boolean;
+	/** Only answered requests; `decisions` without the automatic ones. */
+	history?: "all" | "decisions" | "automatic";
+	search?: string;
+	/** Who is searching: a machine write's inputs match only for its owner. */
+	searcherUserId?: string;
 	limit?: number;
 	offset?: number;
 }
@@ -71,12 +75,30 @@ export async function listApprovalRequests(
 		conditions.push(eq(tediApprovalRequests.actionType, options.actionType));
 	}
 	// Filter before pagination so automatic calls cannot hide every human decision.
-	if (options.manualHistoryOnly) {
+	if (options.history) {
 		conditions.push(
 			or(sql`${tediApprovalRequests.status} <> 'pending'`, pastDue)!,
-			sql`(${tediApprovalRequests.status} <> 'approved' OR
-				(${tediApprovalRequests.resolvedBy} IS DISTINCT FROM 'policy' AND
-				 COALESCE(${tediApprovalRequests.resolution}, '') !~* '^auto-approved by rule\\y'))`,
+		);
+		const automatic = sql`(${tediApprovalRequests.status} = 'approved' AND
+			(${tediApprovalRequests.resolvedBy} IS NOT DISTINCT FROM 'policy' OR
+			 COALESCE(${tediApprovalRequests.resolution}, '') ~* '^auto-approved by rule\\y'))`;
+		if (options.history === "automatic") conditions.push(automatic);
+		if (options.history === "decisions") conditions.push(sql`NOT ${automatic}`);
+	}
+	// Only inputs every viewer of the list may read: never results or errors.
+	for (const term of options.search?.split(/\s+/).filter(Boolean).slice(0, 8) ??
+		[]) {
+		const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+		const inPayload = (key: string) =>
+			sql`${jsonRead(tediApprovalRequests.payload, [key])} ILIKE ${pattern}`;
+		conditions.push(
+			or(
+				sql`${tediApprovalRequests.description} ILIKE ${pattern}`,
+				and(
+					sql`(${tediApprovalRequests.actionType} <> ${HOME_MACHINE_WRITE_ACTION} OR ${jsonRead(tediApprovalRequests.payload, ["approverUserId"])} = ${options.searcherUserId ?? null})`,
+					or(...["appSlug", "toolName", "toolId", "args"].map(inPayload)),
+				),
+			)!,
 		);
 	}
 	if (options.executionAttentionOnly) {

@@ -84,6 +84,27 @@ export const ApprovalReviewSchema = z.object({
 	interaction: BrowserTakeoverInteractionSchema.nullable(),
 });
 
+export const ApprovalDecidedBySchema = z.object({
+	by: z.enum(["person", "agent", "api_key", "rule", "policy"]),
+	/** The person or agent; for a rule, whoever applied it to waiting requests. */
+	name: z.string().nullable(),
+	/** The owner a delegate decided for. */
+	forName: z.string().optional(),
+	/** Absent when the saved rule has since been deleted. */
+	rule: z
+		.object({
+			actionType: z.string(),
+			toolSlug: z.string().nullable(),
+			verb: z.string().nullable(),
+			createdByName: z.string().nullable(),
+		})
+		.optional(),
+	/** Why platform policy decided without a person. */
+	reason: z.string().optional(),
+});
+
+export type ApprovalDecidedBy = z.infer<typeof ApprovalDecidedBySchema>;
+
 export const ApprovalRequestSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
@@ -100,6 +121,8 @@ export const ApprovalRequestSchema = z.object({
 	workflowId: z.string().nullable(),
 	review: ApprovalReviewSchema,
 	approvalBlocker: z.string().optional(),
+	/** Who or what decided it. Only History reads (`history`) carry it. */
+	decision: ApprovalDecidedBySchema.optional(),
 	/** The caller asked for this and may still take it back. */
 	canWithdraw: z.literal(true).optional(),
 });
@@ -398,7 +421,19 @@ export const tediApprovalsContract = oc
 						actionType: z.string().optional(),
 						clearableExpiredOnly: z.boolean().optional(),
 						executionAttentionOnly: z.boolean().optional(),
-						manualHistoryOnly: z.boolean().optional(),
+						history: z
+							.enum(["all", "decisions", "automatic"])
+							.optional()
+							.describe(
+								"Only answered, expired and withdrawn requests, each with who decided it. `decisions` leaves out automatic approvals; `automatic` lists only those",
+							),
+						search: z
+							.string()
+							.max(200)
+							.optional()
+							.describe(
+								"Words that must all appear in the request: its description, app, tool or inputs such as recipient and subject",
+							),
 						decidableOnly: z
 							.boolean()
 							.optional()

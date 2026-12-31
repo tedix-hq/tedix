@@ -32,18 +32,30 @@ export const focusedApprovalQueryOptions = (id?: string) =>
 		input: { id, decidableOnly: true, limit: 1 },
 	});
 
+/** Fifty decisions per History page. */
+export const HISTORY_PAGE_SIZE = 50;
+
 /**
- * The latest approval requests in every state, for Activity history; with a
- * workspace, only the requests made in it.
+ * Answered, expired and withdrawn requests, newest first, for Activity
+ * history; with a workspace, only the requests made in it.
  */
-export const approvalHistoryQueryOptions = (
-	workspaceId?: string,
-	manualHistoryOnly = false,
-) =>
+export const approvalHistoryQueryOptions = ({
+	workspaceId,
+	history = "all",
+	search = "",
+	offset = 0,
+}: {
+	workspaceId?: string;
+	history?: "all" | "decisions" | "automatic";
+	search?: string;
+	offset?: number;
+} = {}) =>
 	osQuery.tediApprovals.list.queryOptions({
 		input: {
-			limit: 50,
-			...(manualHistoryOnly ? { manualHistoryOnly: true } : {}),
+			limit: HISTORY_PAGE_SIZE,
+			history,
+			...(search ? { search } : {}),
+			...(offset ? { offset } : {}),
 			...(workspaceId ? { workspaceId } : {}),
 		},
 	});

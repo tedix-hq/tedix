@@ -1,7 +1,7 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { ClockCounterClockwise } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { actionHistoryEntries } from "@/components/activity-history-action-entries";
 import { approvalHistoryEntries } from "@/components/activity-history-approval-entries";
 import type { HistoryFilter } from "@/components/activity-history-entry";
@@ -16,12 +16,14 @@ import { HistoryRow } from "@/components/activity-history-row";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
+import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	approvalExecutionAttentionQueryOptions,
 	approvalHistoryQueryOptions,
+	HISTORY_PAGE_SIZE,
 	recentToolActivityQueryOptions,
 } from "@/lib/query-options/approvals";
 import { orpcErrorCode } from "@/lib/orpc-error";
@@ -42,24 +44,50 @@ export function ActivityHistory({
 	canRetry?: boolean;
 	attentionOnly?: boolean;
 }) {
-	const [chosen, setFilter] = useState<HistoryFilter>("all");
+	const [chosen, setChosen] = useState<HistoryFilter>("all");
 	// A tool call does not record the workspace it ran for, so one
 	// workspace's history lists decisions only.
 	const showActions = !attentionOnly && workspaceId === null;
 	const filter =
 		only ?? (chosen === "actions" && !showActions ? "all" : chosen);
 	const [offset, setOffset] = useState(0);
+	const setFilter = (next: HistoryFilter) => {
+		setChosen(next);
+		setOffset(0);
+	};
+	const [typed, setTyped] = useState("");
+	const [search, setSearch] = useState("");
+	useEffect(() => {
+		const timer = setTimeout(() => {
+			if (typed.trim() === search) return;
+			setSearch(typed.trim());
+			setOffset(0);
+		}, 300);
+		return () => clearTimeout(timer);
+	}, [typed, search]);
 	const readApprovals = attentionOnly || filter !== "actions";
-	const readActions = showActions && (filter === "all" || filter === "actions");
+	const searching = readApprovals && search !== "";
+	// Search and older pages cover decisions; app actions list only the newest.
+	const readActions =
+		showActions &&
+		(filter === "actions" || (filter === "all" && !search && offset === 0));
 	const approvals = useQuery({
 		enabled: readApprovals,
 		staleTime: 15_000,
 		...(attentionOnly
 			? approvalExecutionAttentionQueryOptions(offset)
-			: approvalHistoryQueryOptions(
-					workspaceId ?? undefined,
-					filter === "approvals",
-				)),
+			: approvalHistoryQueryOptions({
+					workspaceId: workspaceId ?? undefined,
+					history:
+						filter === "approvals"
+							? "decisions"
+							: filter === "automatic"
+								? "automatic"
+								: "all",
+					search,
+					offset,
+				})),
+		placeholderData: keepPreviousData,
 		meta: LIVE_QUERY_META,
 	});
 	// Tool activity needs analytics access; without it History still shows
@@ -74,7 +102,7 @@ export function ActivityHistory({
 	const history = filterHistory(
 		[
 			...approvalHistoryEntries(approvals.data?.data ?? [], tediNames),
-			...(showActions ? actionHistoryEntries(actions.data?.items ?? []) : []),
+			...(readActions ? actionHistoryEntries(actions.data?.items ?? []) : []),
 		],
 		attentionOnly ? "all" : filter,
 	);
@@ -104,6 +132,8 @@ export function ActivityHistory({
 	return (
 		<div className="grid min-w-0">
 			{!attentionOnly &&
+			!search &&
+			offset === 0 &&
 			(filter === "all" || filter === "approvals") &&
 			approvals.isSuccess ? (
 				<MachineProfileSuggestions approvals={approvals.data.data} />
@@ -112,13 +142,24 @@ export function ActivityHistory({
 				<Text as="p" className="m-0 px-4 pt-3" role="caption" tone="secondary">
 					{workspaceId === null
 						? "Approval decisions and app actions across your organization."
-						: "Recent decisions on requests made in this workspace. App tool calls are listed under Everywhere."}
+						: "Decisions on requests made in this workspace. App tool calls are listed under Everywhere."}
 				</Text>
 			) : null}
 			{attentionOnly ? (
 				<Text as="h2" className="m-0 px-4 pt-3" role="label" tone="strong">
 					Approved actions that need attention
 				</Text>
+			) : null}
+			{!attentionOnly && filter !== "actions" ? (
+				<div className="px-4 pt-3">
+					<SearchInput
+						aria-label="Search decisions"
+						maxLength={200}
+						onChange={(event) => setTyped(event.currentTarget.value)}
+						placeholder="Search recipient, subject or app"
+						value={typed}
+					/>
+				</div>
 			) : null}
 			<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pb-2 pt-3">
 				{only || attentionOnly ? null : (
@@ -173,9 +214,11 @@ export function ActivityHistory({
 					appearance="inline"
 					className="px-4! py-6!"
 					description={
-						workspaceId !== null && filter === "all"
-							? "Requests made in this workspace appear here once they are approved, rejected or expire."
-							: EMPTY_COPY[filter].body
+						searching
+							? "Try a recipient, a word from the subject or an app name."
+							: workspaceId !== null && filter === "all"
+								? "Requests made in this workspace appear here once they are approved, rejected or expire."
+								: EMPTY_COPY[filter].body
 					}
 					icon={
 						<ClockCounterClockwise
@@ -185,9 +228,11 @@ export function ActivityHistory({
 						/>
 					}
 					title={
-						workspaceId !== null && filter === "all"
-							? "No decisions in this workspace yet"
-							: EMPTY_COPY[filter].title
+						searching
+							? "No decisions match your search"
+							: workspaceId !== null && filter === "all"
+								? "No decisions in this workspace yet"
+								: EMPTY_COPY[filter].title
 					}
 				/>
 			) : (
@@ -200,19 +245,19 @@ export function ActivityHistory({
 					))}
 				</ol>
 			)}
-			{attentionOnly && (offset > 0 || approvals.data?.pagination.hasMore) ? (
+			{readApprovals && (offset > 0 || approvals.data?.pagination.hasMore) ? (
 				<div className="flex gap-2 px-4 py-2">
 					<Button
 						disabled={offset === 0}
-						onClick={() => setOffset(Math.max(0, offset - 50))}
+						onClick={() => setOffset(Math.max(0, offset - HISTORY_PAGE_SIZE))}
 					>
-						Previous
+						Newer
 					</Button>
 					<Button
 						disabled={!approvals.data?.pagination.hasMore}
-						onClick={() => setOffset(offset + 50)}
+						onClick={() => setOffset(offset + HISTORY_PAGE_SIZE)}
 					>
-						Next
+						Older
 					</Button>
 				</div>
 			) : null}

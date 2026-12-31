@@ -61,7 +61,10 @@ disabled rule keeps the record of past approvals.
 
 ## Review what was approved
 
-Under **Work → Needs you → Approvals**, choose **History**. An automatic
+Under **Work → Needs you → Approvals**, choose **History**. Each decision says
+who approved, rejected or withdrew it, or which saved rule approved it, and
+when. To find an older one, type a recipient, a word from the subject or an app
+name in the search box, or choose **Older**. An automatic
 approval for an action type names the organization setting that allowed it.
 For an individual request, expand **Past decisions and what ran**, choose
 **Approved** and find the request. Open **Observed execution** to see whether

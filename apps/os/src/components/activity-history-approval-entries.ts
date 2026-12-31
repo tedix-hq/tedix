@@ -1,4 +1,7 @@
-import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
+import type {
+	ApprovalDecidedBy,
+	ApprovalRequest,
+} from "@tedix/api-contract/contracts/tedi-approvals";
 import {
 	type OwnerToolExecutionNextStep,
 	ownerToolExecutionNextStep,
@@ -13,6 +16,7 @@ import {
 	appLabel,
 	plainApprovalTitle,
 	plainExecutionError,
+	plainToolTitle,
 	stripRawUuids,
 } from "@/lib/approval-titles";
 
@@ -49,6 +53,46 @@ export function isAutomaticApproval(
 		(approval.resolvedBy === "policy" ||
 			/^auto-approved by rule\b/i.test(approval.resolution ?? ""))
 	);
+}
+
+const DECIDED_VERB = {
+	approved: "Approved",
+	rejected: "Rejected",
+	cancelled: "Withdrawn",
+} as const;
+
+/** What a saved rule covers, such as "Send email in Gmail". */
+function ruleLabel(rule: NonNullable<ApprovalDecidedBy["rule"]>): string {
+	const [app, ...tool] = rule.toolSlug?.split(".") ?? [];
+	if (app && tool.length)
+		return `${plainToolTitle(tool.join("."))} in ${appLabel(app)}`;
+	const kind = plainToolTitle(rule.actionType).toLowerCase();
+	return rule.verb ? `“${rule.verb}” ${kind} requests` : `any ${kind} request`;
+}
+
+/** Who or which rule decided an answered request, as one phrase. */
+export function decidedByLabel({
+	status,
+	decision,
+}: Pick<ApprovalRequest, "status" | "decision">): string | null {
+	if (!decision || status === "pending" || status === "expired") return null;
+	const verb = DECIDED_VERB[status];
+	if (decision.by === "rule") {
+		const { rule, name } = decision;
+		const saved = rule
+			? `a saved rule: ${ruleLabel(rule)}${rule.createdByName ? ` (saved by ${rule.createdByName})` : ""}`
+			: "a saved rule that has since been deleted";
+		return `${verb} by ${saved}${name ? `, applied by ${name}` : ""}`;
+	}
+	if (decision.by === "policy")
+		return `${verb} automatically by Tedix policy${decision.reason ? `: ${stripRawUuids(decision.reason)}` : ""}`;
+	if (decision.by === "api_key") return `${verb} with an API key`;
+	const name =
+		decision.name ??
+		(decision.by === "agent"
+			? "an agent no longer listed"
+			: "someone no longer listed");
+	return `${verb} by ${name}${decision.forName ? ` for ${decision.forName}` : ""}`;
 }
 
 /** Who has to act, in words, when an owner's Retry cannot help. */
@@ -157,9 +201,7 @@ export function approvalHistoryEntries(
 		const how = execution
 			? execution
 			: automatic
-				? /^auto-approved by rule\b/i.test(approval.resolution ?? "")
-					? "A saved rule approved it"
-					: null
+				? null
 				: approval.status === "expired"
 					? "No one answered in time, so it did not run"
 					: approval.status === "approved"
@@ -174,8 +216,10 @@ export function approvalHistoryEntries(
 									approval.resolution ??
 										"Withdrawn. A new request is needed to continue.",
 								);
+		const decidedBy = decidedByLabel(approval);
 		return [
 			{
+				...(decidedBy ? { decidedBy } : {}),
 				key: `approval:${approval.id}`,
 				filter: automatic ? "automatic" : "approvals",
 				needsAttention: open && nextStep !== "none",

@@ -34,6 +34,7 @@ import {
 	assertApprovalReviewAuthority,
 	getOrganizationId,
 } from "./tedi-approval-decision";
+import { approvalDecisions } from "./tedi-approval-decided-by";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
@@ -107,14 +108,26 @@ export const listApprovalsProcedure = authedOs.list
 				? HOME_MACHINE_WRITE_ACTION
 				: input?.actionType,
 			executionAttentionOnly: input?.executionAttentionOnly,
-			manualHistoryOnly: input?.manualHistoryOnly,
+			history: input?.history,
+			search: input?.search,
+			searcherUserId:
+				context.authType === "user" ? context.user?.sub : undefined,
 			limit,
 			offset,
 		});
 
+		const decidedBy =
+			input?.history && orgId
+				? await approvalDecisions(context, orgId, data)
+				: undefined;
+
 		return {
 			data: await Promise.all(
-				data.map((row) => reviewableApproval(row, context)),
+				data.map(async (row) => {
+					const request = await reviewableApproval(row, context);
+					const decision = decidedBy?.get(row.id);
+					return decision ? { ...request, decision } : request;
+				}),
 			),
 			pagination: {
 				limit,

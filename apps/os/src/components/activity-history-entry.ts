@@ -18,6 +18,8 @@ export type HistoryEntry = {
 	/** What the request would send or change, input by input. */
 	inputs?: ApprovalInput[];
 	at: string;
+	/** Who or which rule decided it, such as "Approved by Ada". */
+	decidedBy?: string;
 	href: { label: string; to: string } | null;
 	/** An approved call the platform failed to run; an owner may try it once more. */
 	retry?: { approvalId: string };

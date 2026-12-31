@@ -217,7 +217,7 @@ it("keeps a private failed decision visible ahead of newer automatic calls witho
 		},
 	]);
 	const page = await client("other-admin").list({
-		manualHistoryOnly: true,
+		history: "decisions",
 		limit: 1,
 	});
 	expect(page.data[0]).toMatchObject({
@@ -225,4 +225,36 @@ it("keeps a private failed decision visible ahead of newer automatic calls witho
 		payload: { execution: { retryable: false, redacted: true } },
 	});
 	expect(JSON.stringify(page)).not.toContain(MARKER);
+});
+
+it("finds an older decision by recipient and app, names who decided, and never matches hidden results", async () => {
+	await db.insert(tediApprovalRequests).values([
+		{
+			id: "00000000-0000-4000-8000-000000000006",
+			tediId: "routing-tedi",
+			orgId: "org-1",
+			actionType: "mcp.tool_call",
+			description: "Send email",
+			status: "rejected",
+			payload: {
+				kind: "mcp_tool_call",
+				appSlug: "google-gmail",
+				args: { to: "ada@example.test", subject: "Q3_report" },
+			},
+			createdAt: "2025-12-01T00:00:00Z",
+			expiresAt: "2025-12-02T00:00:00Z",
+			resolvedAt: "2025-12-01T01:00:00Z",
+			resolvedBy: "user:someone-who-left",
+		},
+	]);
+	const c = client("other-admin");
+	const found = await c.list({
+		history: "decisions",
+		search: "gmail ADA@example Q3_report",
+	});
+	expect(found.data.map((row) => [row.id, row.decision])).toEqual([
+		["00000000-0000-4000-8000-000000000006", { by: "person", name: null }],
+	]);
+	for (const search of [MARKER, "Q3%report"])
+		expect((await c.list({ history: "all", search })).data).toEqual([]);
 });
