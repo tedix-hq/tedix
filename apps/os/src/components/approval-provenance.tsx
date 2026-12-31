@@ -18,7 +18,9 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { CodeBlock } from "@/components/kumo/code";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { plainApprovalTitle } from "@/lib/approval-titles";
 import { osQuery } from "@/lib/os-query-options";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 type Cursor = NonNullable<
 	ApprovalProvenance["executionReceipts"]["nextCursor"]
@@ -38,6 +40,8 @@ const BASELINE_OUTCOME_LABELS: Record<Receipt["baselineFenceOutcome"], string> =
 	};
 
 function statusLabel(status: ApprovalRequest["status"]) {
+	// The same word History uses for a request someone took back.
+	if (status === "cancelled") return "Withdrawn";
 	return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
@@ -97,7 +101,7 @@ function ApprovalHistoryRequests() {
 				<LoadingArea className="h-24" label="Loading approval history" />
 			) : query.data.data.length === 0 ? (
 				<Text as="p" role="body">
-					No {page.status} requests in this page.
+					No {statusLabel(page.status).toLowerCase()} requests on this page.
 				</Text>
 			) : (
 				<ol
@@ -111,7 +115,9 @@ function ApprovalHistoryRequests() {
 							className="grid gap-2 p-2"
 						>
 							<Text as="strong" role="body">
-								{approval.description}
+								{sanitizeUntrustedText(
+									plainApprovalTitle(approval.description, approval.payload),
+								)}
 							</Text>
 							<Badge variant="outline">{statusLabel(approval.status)}</Badge>
 							<ApprovalProvenanceDisclosure approvalRequestId={approval.id} />

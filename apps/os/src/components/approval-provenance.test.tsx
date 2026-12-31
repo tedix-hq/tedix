@@ -12,7 +12,7 @@ import {
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("labels each past decision badge Approved, Rejected, Cancelled or Expired", async () => {
+it("labels each past decision badge Approved, Rejected, Withdrawn or Expired", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -47,7 +47,7 @@ it("labels each past decision badge Approved, Rejected, Cancelled or Expired", a
 				host.querySelectorAll('[aria-label="Past requests for approval"] li'),
 				(item) => item.querySelector("strong + *")?.textContent,
 			);
-		const labels = ["Approved", "Rejected", "Cancelled", "Expired"];
+		const labels = ["Approved", "Rejected", "Withdrawn", "Expired"];
 		for (const [index, status] of statuses.entries()) {
 			if (index > 0) {
 				await act(async () =>

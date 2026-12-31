@@ -72,6 +72,23 @@ A **+** after a number means there may be more than Tedix could count.
    **Confirm** to proceed. If Tedix shows a newer note on the task, read it
    before answering again.
 
+## Approve or reject an action
+
+A request under **Approvals** names the action and who it reaches, for
+example "Send message to jana@example.com". Read every input before you
+decide; long text opens with **Show all**. **Undo** tells you when Tedix
+cannot take the action back, such as an email that has been sent.
+
+- **Approve** runs the action once, exactly as shown.
+- **Reject** asks for an optional reason. The reason is kept with the request.
+- If nobody answers before the request expires, the action does not happen.
+  The request is listed under **Expired**. Ask the agent again if you still
+  need it.
+
+To find a request later, set the menu next to **Approvals** to **History**.
+It shows approved, rejected and expired requests with the reason. Open **What
+was asked** to read the inputs again.
+
 ## Leave it for later or hand it off
 
 In **Decisions**, open **More actions** on the card. If it offers them, choose

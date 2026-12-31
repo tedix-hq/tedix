@@ -1,8 +1,14 @@
 import { ArrowCounterClockwise } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { HistoryEntry } from "@/components/activity-history-entry";
+import { ApprovalInputsList } from "@/components/approval-inputs-list";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -63,6 +69,16 @@ export function HistoryRow({
 				<Text as="p" className="m-0 break-words" role="label" tone="secondary">
 					{sanitizeUntrustedText(entry.how)}
 				</Text>
+			) : null}
+			{entry.inputs?.length ? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
+						What was asked
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<ApprovalInputsList inputs={entry.inputs} />
+					</CollapsibleDefaultContent>
+				</Collapsible>
 			) : null}
 			{(entry.retry || entry.dismiss) && canRetry ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-2">

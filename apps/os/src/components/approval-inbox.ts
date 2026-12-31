@@ -17,6 +17,9 @@ import {
 import type { ApprovalListItem } from "./approval-inbox-items";
 import { useApprovalInboxQueries } from "./approval-inbox-queries";
 
+const APPROVED_NOTE = "Approved in Tedix OS after reading the request.";
+const REJECTED_NOTE = "Rejected in Tedix OS after reading the request.";
+
 export type ApprovalChoice = "approved" | "rejected" | "recommended";
 
 /** The confirmation a person reads after a decision is recorded. */
@@ -89,7 +92,7 @@ function approvalOutcome(
 	}
 	const error = failed[0]?.error;
 	const retry = failed.some(isRetryableOwnerToolExecution)
-		? " Try again from Activity."
+		? " Try again under History."
 		: failed.some(isRequesterOnlyOwnerToolFailure)
 			? ` ${item.tedi?.name ?? "The agent that asked"} has to send it again.`
 			: " Request a new approval.";
@@ -148,10 +151,12 @@ export function useApprovalInbox({
 		mutationFn: ({
 			id,
 			status,
+			reason,
 			delegateRecommendation,
 		}: {
 			id: string;
 			status: "approved" | "rejected";
+			reason?: string;
 			delegateRecommendation?: boolean;
 		}) =>
 			osApi.tediApprovals.resolve({
@@ -159,9 +164,7 @@ export function useApprovalInbox({
 				status,
 				delegateRecommendation,
 				resolution:
-					status === "approved"
-						? "Approved in Tedix OS after reading the request."
-						: "Rejected in Tedix OS after reading the request.",
+					status === "approved" ? APPROVED_NOTE : (reason ?? REJECTED_NOTE),
 			}),
 	});
 	const clearExpired = useMutation({
@@ -192,7 +195,11 @@ export function useApprovalInbox({
 		]);
 	}
 
-	function decideOne(item: ApprovalListItem, choice: ApprovalChoice) {
+	function decideOne(
+		item: ApprovalListItem,
+		choice: ApprovalChoice,
+		reason?: string,
+	) {
 		if (item.resolution?.kind === "recording")
 			return Promise.reject(
 				new Error("A decision on this request is still being recorded"),
@@ -217,6 +224,7 @@ export function useApprovalInbox({
 			: resolveRuntime.mutateAsync({
 					id: item.target.approvalId,
 					status,
+					reason,
 					delegateRecommendation,
 				});
 	}
@@ -228,6 +236,8 @@ export function useApprovalInbox({
 	async function decide(
 		row: readonly ApprovalListItem[],
 		choice: ApprovalChoice,
+		/** Why it was refused, in the person's own words. */
+		reason?: string,
 	): Promise<ApprovalOutcome | null> {
 		if (row.length === 0) return null;
 		if (row.length > 1 && row.some((item) => item.actionType === MCP_TOOL_CALL))
@@ -245,7 +255,7 @@ export function useApprovalInbox({
 		const executions: (OwnerToolExecutionRecord | null)[] = [];
 		try {
 			for (const item of row) {
-				const settled = await decideOne(item, choice);
+				const settled = await decideOne(item, choice, reason);
 				executions.push(
 					item.target.plane === "runtime"
 						? parseOwnerToolExecution(

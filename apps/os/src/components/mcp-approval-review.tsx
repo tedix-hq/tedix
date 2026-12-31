@@ -43,7 +43,9 @@ export function McpApprovalReview({
 				) : null,
 			)}
 			<Text as="p" className="m-0 wrap-anywhere" role="label">
-				<span className="text-kumo-subtle">Target: </span>
+				<span className="text-kumo-subtle">
+					{commentId ? "Target: " : "Tool: "}
+				</span>
 				{commentId
 					? `Comment ${sanitizeUntrustedText(commentId)}`
 					: operation

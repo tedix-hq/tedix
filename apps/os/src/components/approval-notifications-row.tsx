@@ -49,6 +49,10 @@ export function ApprovalRow({
 			.filter((value): value is string => value !== null)
 			.sort()[0] ?? null;
 	const title = sanitizeUntrustedText(item.title);
+	// Inputs list who gets it first; a request without them keeps its summary.
+	const summary = item.inputs?.length
+		? item.inputs.map(({ label, value }) => `${label}: ${value}`)
+		: item.details;
 	const recommended = item.recommendation === "approved" ? "Approve" : "Reject";
 	return (
 		<li className="grid min-w-0 gap-2 px-4 py-2.5">
@@ -85,6 +89,11 @@ export function ApprovalRow({
 								size={12}
 							/>
 						</CollapsibleTrigger>
+						{summary.length > 0 ? (
+							<p className="m-0 line-clamp-3 wrap-anywhere text-kumo-default type-tedix-label">
+								{sanitizeUntrustedText(summary.join(" · "))}
+							</p>
+						) : null}
 						<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
 							{item.urgent ? <Badge variant="warning">Urgent</Badge> : null}
 							{item.chip.label !== "Needs you" ? (
@@ -122,7 +131,7 @@ export function ApprovalRow({
 						className="m-0 mt-2 grid gap-1.5 p-3 type-tedix-label"
 					>
 						{[
-							["What", [item.what, ...item.details].join(" · ")],
+							["What", item.what],
 							["If you approve", item.ifApproved],
 							["If you reject", item.ifRejected],
 						].map(([label, text]) => (
@@ -169,6 +178,11 @@ export function ApprovalRow({
 						: null
 				}
 			/>
+			{item.noUndo && !item.approvalBlocker ? (
+				<Text as="p" className="m-0 sm:pl-10" role="label">
+					{sanitizeUntrustedText(item.noUndo)}
+				</Text>
+			) : null}
 			{item.approvalBlocker && (
 				<p role="alert" className="sm:pl-10">
 					{item.approvalBlocker}
@@ -226,6 +240,7 @@ export function ApprovalRow({
 							icon={<Check size={14} />}
 							onClick={() => onDecide("approved")}
 							size="sm"
+							variant="secondary"
 						>
 							{repeats > 1 ? `Approve all ${repeats}` : "Approve"}
 						</Button>

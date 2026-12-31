@@ -316,7 +316,7 @@ export function ActivityPanel({
 							{routine.length > 0 ? (
 								<Collapsible className="px-4">
 									<CollapsibleDefaultTrigger>
-										Approval digest ({routine.length})
+										Waiting requests ({routine.length})
 									</CollapsibleDefaultTrigger>
 									<CollapsibleDefaultContent>
 										{groupApprovalItems(routine).map((group) => (

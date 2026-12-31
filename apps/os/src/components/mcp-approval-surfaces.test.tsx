@@ -325,17 +325,16 @@ it("opens Activity on a pending result and keeps ordinary unread notices separat
 });
 
 it.each([
-	["Activity popover", openActivityApprovals],
-	["Work approvals", () => renderApprovalSurface(<WorkApprovalsPage />)],
+	["Activity popover", openActivityApprovals, false],
+	["Work approvals", () => renderApprovalSurface(<WorkApprovalsPage />), true],
 ] as const)(
 	"%s shows review context and keeps approve and reject scoped to each call",
-	async (_, openSurface) => {
+	async (_, openSurface, page) => {
 		decide.mockClear();
 		const panel = await openSurface();
-		const digest = enabledButton(panel, "Approval digest (3)");
-		expect(digest.getAttribute("aria-expanded")).toBe("false");
-		expect(panel.textContent).not.toContain(`External agent ${agent}`);
-		await act(async () => digest.click());
+		const waiting = enabledButton(panel, "Waiting requests (3)");
+		expect(waiting.getAttribute("aria-expanded")).toBe(String(page));
+		if (!page) await act(async () => waiting.click());
 		expect(panel.textContent).not.toMatch(
 			/Approve all|Reject all|backing-user|Approver's tedi|A reason recorded before the delegation rule/,
 		);
@@ -362,9 +361,28 @@ it.each([
 			expect(row.textContent).toContain(request.delegationRule.reason);
 			await act(async () => enabledButton(row, request.button).click());
 		}
+		if (!page) {
+			expect(decide.mock.calls).toEqual([
+				[[deletionItems[0]], "approved"],
+				[[deletionItems[1]], "rejected"],
+			]);
+			return;
+		}
+		// Refusing asks for a reason first, and nothing is decided until then.
+		expect(decide).toHaveBeenCalledTimes(1);
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		const reason = dialog.querySelector("textarea")!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(reason, " Keep this comment ");
+			reason.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => enabledButton(dialog, "Reject").click());
 		expect(decide.mock.calls).toEqual([
-			[[deletionItems[0]], "approved"],
-			[[deletionItems[1]], "rejected"],
+			[[deletionItems[0]], "approved", undefined],
+			[[deletionItems[1]], "rejected", "Keep this comment"],
 		]);
 	},
 );

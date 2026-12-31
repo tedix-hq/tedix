@@ -6,6 +6,9 @@ import {
 	parseOwnerToolExecution,
 } from "@tedix/api-contract/utils/owner-tool-execution";
 import type { HistoryEntry, Tone } from "@/components/activity-history-entry";
+import { approvalInputs } from "@/lib/approval-inputs";
+import { MCP_TOOL_CALL, mcpApprovalContext } from "@/lib/mcp-approval-context";
+import { machineApprovalData } from "./machine-approval-review";
 import {
 	appLabel,
 	plainApprovalTitle,
@@ -61,6 +64,18 @@ export function executionDirection(
 	return null;
 }
 
+/** Notes Tedix writes itself; they say nothing about why. */
+const STOCK_NOTE =
+	/^(?:approved|rejected) (?:in|from) Tedix\b|^Decide for me:/i;
+
+/** Why a person decided as they did, when they said so. */
+export function decisionReason(
+	approval: Pick<ApprovalRequest, "resolution">,
+): string | null {
+	const note = approval.resolution?.trim();
+	return note && !STOCK_NOTE.test(note) ? note : null;
+}
+
 function payloadString(
 	payload: Record<string, unknown>,
 	key: string,
@@ -83,7 +98,12 @@ export function approvalHistoryEntries(
 		const executionRecord = parseOwnerToolExecution(payload.execution);
 		const open = Date.parse(approval.expiresAt) > Date.now();
 		const where = appLabel(payloadString(payload, "appSlug"));
-		const who = tediNames[approval.tediId] ?? null;
+		// A tool call is filed under the approver's tedi; name the one that asked.
+		const askedBy =
+			approval.actionType === MCP_TOOL_CALL
+				? mcpApprovalContext(payload, tediNames).tediId
+				: approval.tediId;
+		const who = (askedBy && tediNames[askedBy]) || null;
 		const nextStep = ownerToolExecutionNextStep(executionRecord, {
 			consumedAt: payloadString(payload, "consumedAt"),
 		});
@@ -133,6 +153,7 @@ export function approvalHistoryEntries(
 					? { approvalId: approval.id }
 					: undefined
 			: undefined;
+		const reason = decisionReason(approval);
 		const how = execution
 			? execution
 			: automatic
@@ -144,9 +165,11 @@ export function approvalHistoryEntries(
 					: approval.status === "approved"
 						? conversationId
 							? "Approved. Open the chat to check what happened next."
-							: "Approved. Completion has not been recorded here."
+							: "Approved. Tedix has no record yet that it ran."
 						: approval.status === "rejected"
-							? "Rejected. Ask the requester to change the request before sending it again."
+							? reason
+								? `Reason: ${reason}`
+								: "It did not happen. No reason was given."
 							: stripRawUuids(
 									approval.resolution ??
 										"Withdrawn. A new request is needed to continue.",
@@ -172,6 +195,9 @@ export function approvalHistoryEntries(
 				who,
 				where,
 				how,
+				inputs: machineApprovalData(approval.payload)
+					? []
+					: approvalInputs(payload.args).inputs,
 				at: approval.resolvedAt ?? approval.createdAt,
 				href: conversationId
 					? {

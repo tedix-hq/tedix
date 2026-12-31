@@ -86,7 +86,9 @@ export function mcpApprovalContext(
 				? "Only an owner can run this tool."
 				: target?.requiredRole === "admin_or_owner"
 					? "Only an owner or admin can run this tool."
-					: "This request is waiting for your decision.");
+					: target?.transport === "mcp" || target?.transport === "external"
+						? "It acts in an app outside Tedix."
+						: "This request is waiting for your decision.");
 	return {
 		requester,
 		tediId,

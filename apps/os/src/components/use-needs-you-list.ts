@@ -36,6 +36,7 @@ import {
 } from "@tedix/api-contract/utils/deck-ask";
 import { plainApprovalTitle } from "@/lib/approval-titles";
 import { relativeTime } from "@/lib/time";
+import { expiryLabel } from "./approval-expiry";
 import {
 	decisionCaptureSummary,
 	interactionSubject,
@@ -100,7 +101,7 @@ export function needsYouPriority(row: NeedsYouRow, now: Date) {
 			? "Overdue"
 			: "Due " + relativeTime(row.dueAt, now);
 	else if (soon && row.expiresAt)
-		reason = "Expires " + relativeTime(row.expiresAt, now);
+		reason = expiryLabel(row.expiresAt, now).replace(/^e/, "E");
 	// An imminent deadline outranks a newly arrived urgent request. Nobody is
 	// held up by a proposal, so it always comes last.
 	let rank = 4;

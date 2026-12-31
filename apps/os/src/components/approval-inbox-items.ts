@@ -5,12 +5,15 @@ import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
 import { isUrgentRuntimeApproval } from "@tedix/api-contract/utils/deck-ask";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
+import { type ApprovalInput, approvalInputs } from "@/lib/approval-inputs";
 import {
 	appLabel,
+	plainActionTitle,
 	plainApprovalDetail,
 	plainApprovalTitle,
 	stripGatewayContext,
 	stripRawUuids,
+	withApprovalTarget,
 } from "@/lib/approval-titles";
 import {
 	MCP_TOOL_CALL,
@@ -43,8 +46,14 @@ export type ApprovalListItem = {
 	chip: { label: string; tone: ChipTone };
 	/** The exact inputs that matter, as short "Label: value" parts. */
 	details: string[];
+	/** Every readable input in full, for the card a person decides on. */
+	inputs?: ApprovalInput[];
+	/** Some inputs are too structured to list and are only in the details. */
+	inputsOmitted?: boolean;
 	/** Plain-language consequence copy. */
 	what: string;
+	/** What a person cannot take back afterwards; absent when not known. */
+	noUndo?: string;
 	ifApproved: string;
 	ifRejected: string;
 	recommendation: "approved" | "rejected";
@@ -162,7 +171,7 @@ export function runtimeApprovalItem(
 		toolCall &&
 		isRecord(payload.target) &&
 		isExternalAgentEnrollment(payload.target);
-	const fullTitle = plainApprovalTitle(
+	const actionTitle = plainActionTitle(
 		approval.review.summary || approval.description,
 		approval.payload,
 	);
@@ -171,8 +180,20 @@ export function runtimeApprovalItem(
 	const plainDetails = decision.details
 		.map(plainApprovalDetail)
 		.filter((part): part is string => part !== null);
-	const title =
-		plainDetails.length > 0 ? fullTitle.replace(/\s+—\s+.*$/, "") : fullTitle;
+	const title = withApprovalTarget(
+		plainDetails.length > 0
+			? actionTitle.replace(/\s+—\s+.*$/, "")
+			: actionTitle,
+		payload,
+	);
+	const where = appLabel(payloadText(payload, "appSlug"));
+	const { inputs, omitted } = approvalInputs(payload.args);
+	// A connected app outside Tedix; Tedix keeps no copy it could put back.
+	const outside =
+		payload.kind === "mcp_tool_call" &&
+		isRecord(payload.target) &&
+		(payload.target.transport === "mcp" ||
+			payload.target.transport === "external");
 	const cleanedWhat = stripRawUuids(stripGatewayContext(decision.what));
 	return {
 		key: approval.id,
@@ -182,7 +203,7 @@ export function runtimeApprovalItem(
 			tediId && name && !isRecord(payload.requestingAgent)
 				? { id: tediId, name }
 				: null,
-		where: appLabel(payloadText(payload, "appSlug")),
+		where,
 		requestedAt: approval.createdAt,
 		expiresAt: approval.expiresAt,
 		urgent: isUrgentRuntimeApproval(approval),
@@ -198,7 +219,12 @@ export function runtimeApprovalItem(
 		details: plainDetails.filter(
 			(part) => !title.includes(part.replace(/^[^:]+:\s*/, "")),
 		),
+		inputs,
+		inputsOmitted: omitted,
 		what: cleanedWhat ? `${cleanedWhat}.` : decision.what,
+		noUndo: outside
+			? `Tedix can't take this back once it has run in ${where ?? "the app"}.`
+			: undefined,
 		approvalBlocker: approval.approvalBlocker,
 		canWithdraw: approval.canWithdraw,
 		ifApproved: approval.approvalBlocker ?? decision.ifApproved,

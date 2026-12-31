@@ -22,6 +22,8 @@ import { McpApprovalReview } from "@/components/mcp-approval-review";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { EntityAvatar } from "@/shared/entity-avatar";
+import { ApprovalInputsList } from "./approval-inputs-list";
+import { RejectApprovalDialog } from "./reject-approval-dialog";
 import { WithdrawApproval } from "./withdraw-approval";
 import { expiryLabel } from "./approval-expiry";
 
@@ -35,7 +37,7 @@ export function ApprovalCard({
 	row: readonly ApprovalListItem[];
 	busy: boolean;
 	focused?: boolean;
-	onDecide: (choice: "approved" | "rejected") => void;
+	onDecide: (choice: "approved" | "rejected", reason?: string) => void;
 	onRefresh: () => void;
 }) {
 	const item = row[0]!;
@@ -48,6 +50,11 @@ export function ApprovalCard({
 			: null;
 	const title = sanitizeUntrustedText(item.title);
 	const expiresAt = item.expiresAt;
+	// The inputs below show these in full; keep only what they do not.
+	const labels = new Set(item.inputs?.map((input) => input.label));
+	const details = item.details.filter(
+		(detail) => !labels.has(detail.slice(0, detail.indexOf(":"))),
+	);
 	const who = item.tedi ? sanitizeUntrustedText(item.tedi.name) : "an agent";
 	return (
 		<li
@@ -94,9 +101,9 @@ export function ApprovalCard({
 					<Text as="h3" className="m-0 break-words" role="body" tone="strong">
 						{title}
 					</Text>
-					{item.details.length > 0 ? (
+					{details.length > 0 ? (
 						<Text as="p" className="m-0 break-words" role="label">
-							{sanitizeUntrustedText(item.details.join(" · "))}
+							{sanitizeUntrustedText(details.join(" · "))}
 						</Text>
 					) : null}
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
@@ -116,6 +123,10 @@ export function ApprovalCard({
 					</div>
 				</div>
 			</div>
+			<ApprovalInputsList
+				inputs={item.inputs ?? []}
+				omitted={item.inputsOmitted}
+			/>
 			{item.mcpReview ? <McpApprovalReview context={item.mcpReview} /> : null}
 			<MachineApprovalReview
 				payload={
@@ -130,6 +141,12 @@ export function ApprovalCard({
 				)}
 				{item.ifApproved}
 			</Text>
+			{item.noUndo && !item.approvalBlocker ? (
+				<Text as="p" className="m-0" role="body">
+					<span className="text-kumo-subtle">Undo: </span>
+					{sanitizeUntrustedText(item.noUndo)}
+				</Text>
+			) : null}
 			<Text as="p" className="m-0" role="body">
 				<span className="text-kumo-subtle">If you reject: </span>
 				{sanitizeUntrustedText(item.ifRejected)}
@@ -260,9 +277,10 @@ function ApprovalCardActions({
 	item: ApprovalListItem;
 	repeats: number;
 	busy: boolean;
-	onDecide: (choice: "approved" | "rejected") => void;
+	onDecide: (choice: "approved" | "rejected", reason?: string) => void;
 	onRefresh: () => void;
 }) {
+	const [rejecting, setRejecting] = useState(false);
 	const resolution = item.resolution;
 	if (resolution?.kind === "recording")
 		return (
@@ -297,11 +315,23 @@ function ApprovalCardActions({
 			<Button
 				disabled={busy}
 				icon={<X size={14} />}
-				onClick={() => onDecide("rejected")}
+				onClick={() =>
+					// Home's own requests take a decision without a note.
+					item.target.plane === "runtime" && repeats === 1
+						? setRejecting(true)
+						: onDecide("rejected")
+				}
 				variant="secondary"
 			>
 				{repeats > 1 ? `Reject all ${repeats}` : "Reject"}
 			</Button>
+			<RejectApprovalDialog
+				busy={busy}
+				onOpenChange={setRejecting}
+				onReject={(reason) => onDecide("rejected", reason)}
+				open={rejecting}
+				title={sanitizeUntrustedText(item.title)}
+			/>
 		</>
 	);
 }

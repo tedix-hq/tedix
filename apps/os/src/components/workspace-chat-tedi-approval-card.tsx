@@ -6,9 +6,11 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { decisionReason } from "@/components/activity-history-approval-entries";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { WithdrawApproval } from "@/components/withdraw-approval";
 import { osQuery } from "@/lib/os-query-options";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import type { ChatTediApproval } from "@/lib/workspace-chat-state";
 
 /** Tedix's own approval list, for a request that came without a link. */
@@ -53,6 +55,7 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 		},
 	});
 	const detail = approval.data;
+	const reason = detail?.status === "rejected" ? decisionReason(detail) : null;
 	const execution = detail?.payload.execution;
 	const target = detail?.payload.target;
 	const confirmedDraft =
@@ -153,6 +156,9 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 			}
 		>
 			<Text role="body">{request.description}</Text>
+			{reason ? (
+				<Text role="body">Reason: {sanitizeUntrustedText(reason)}</Text>
+			) : null}
 			<div
 				className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:contents"
 				role="status"

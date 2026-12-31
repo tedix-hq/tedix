@@ -1,3 +1,6 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
+import { plainToolTitle } from "@/lib/approval-titles";
+import { MCP_TOOL_CALL } from "@/lib/mcp-approval-context";
 import type { ApprovalListItem } from "./approval-inbox-items";
 
 /** Requests a person can approve or reject outright (no pending decision). */
@@ -19,7 +22,17 @@ export function filterApprovalItems(
 	);
 }
 
-/** Words for the confirm text, e.g. "for Scout · mcp.tool_call". */
+const ACTION_TYPE_LABELS: Record<string, string> = {
+	[MCP_TOOL_CALL]: "App action",
+	[HOME_MACHINE_WRITE_ACTION]: "Change on a computer",
+};
+
+/** `mcp.tool_call` in words; an unknown type loses only its punctuation. */
+export function actionTypeLabel(actionType: string): string {
+	return ACTION_TYPE_LABELS[actionType] ?? plainToolTitle(actionType);
+}
+
+/** Words for the confirm text, e.g. "for Scout · App action". */
 export function describeApprovalFilter(
 	items: readonly ApprovalListItem[],
 	filter: ApprovalFilter,
@@ -30,7 +43,7 @@ export function describeApprovalFilter(
 			items.find((item) => item.tedi?.id === filter.tedi)?.tedi?.name ??
 				filter.tedi,
 		);
-	if (filter.tool) parts.push(filter.tool);
+	if (filter.tool) parts.push(actionTypeLabel(filter.tool));
 	return parts.length > 0 ? parts.join(" · ") : null;
 }
 

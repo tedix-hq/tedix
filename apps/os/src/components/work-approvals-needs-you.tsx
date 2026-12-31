@@ -1,6 +1,6 @@
 import { Check } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityHistory } from "@/components/activity-history";
 import type { useApprovalInbox } from "@/components/approval-inbox";
 import type { ApprovalFilter } from "@/components/approval-inbox-filters";
@@ -11,10 +11,10 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/kumo/button";
 import { Collection } from "@/components/kumo/page";
+import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -25,12 +25,20 @@ import {
 } from "@/components/work-surface-primitives";
 import { errorMessage } from "@/lib/orpc-error";
 import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work";
+import { relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { ApprovalCard } from "./work-approval-inbox-card";
 import { ExpiredRequests } from "./work-approvals-expired";
 import { ApprovalFilters, getApprovalRows } from "./work-approvals-filters";
 import { HandedInCards } from "./work-hand-in-approval-cards";
 import { WorkStartCards, type WorkStartRow } from "./work-start-approval-cards";
+
+const DECIDED_LABELS: Record<string, string> = {
+	approved: "Already approved",
+	rejected: "Already rejected",
+	cancelled: "Withdrawn",
+	expired: "Expired",
+};
 
 type Inbox = ReturnType<typeof useApprovalInbox>;
 
@@ -52,7 +60,6 @@ export function NeedsYou({
 	filter: ApprovalFilter;
 	onFilterChange: (filter: ApprovalFilter) => void;
 }) {
-	const phone = useMediaQuery("(max-width: 639px)");
 	const now = useNow(inbox.items.length > 0, 5_000);
 	const { filtered, filterLabel, urgent, routineGroups, recommended } =
 		getApprovalRows(inbox.items, filter, now, focusApprovalId);
@@ -72,13 +79,28 @@ export function NeedsYou({
 			)
 		: undefined;
 	const hasFocusedApproval = Boolean(focusedApproval);
+	const isPastDue = (item: ApprovalListItem) =>
+		item.expiresAt !== null && Date.parse(item.expiresAt) <= now;
+	// The time can run out while the request is open; offer no buttons then.
+	const focusedExpired =
+		inbox.focusedExpired ??
+		(focusedApproval && isPastDue(focusedApproval) ? focusedApproval : null);
+	const pastDue = inbox.items.filter(isPastDue).length;
+	// `refresh` is new on every render; the effect must follow only the count.
+	const refresh = useRef(inbox.refresh);
+	refresh.current = inbox.refresh;
+	useEffect(() => {
+		// Move it to Expired now instead of at the next scheduled read.
+		if (pastDue > 0) void refresh.current();
+	}, [pastDue]);
 	const staleFocusedNotification =
 		!inbox.loading &&
 		!inbox.readError &&
 		((Boolean(focusProposalId) && !hasFocusedProposal) ||
 			(Boolean(focusApprovalId) &&
 				!hasFocusedApproval &&
-				!inbox.focusedExpired));
+				!inbox.focusedExpired &&
+				!inbox.focusedDecided));
 	// The list can already contain the target while another inbox read
 	// still keeps the card behind the loading placeholder.
 	const focusedCardKey =
@@ -99,8 +121,9 @@ export function NeedsYou({
 	async function decide(
 		row: readonly ApprovalListItem[],
 		choice: "approved" | "rejected",
+		reason?: string,
 	) {
-		const result = await inbox.decide(row, choice);
+		const result = await inbox.decide(row, choice, reason);
 		if (!result) {
 			toast.error("The decision could not be saved", {
 				description: "The request is still waiting. Try again.",
@@ -118,7 +141,7 @@ export function NeedsYou({
 				item.target.approvalId === focusApprovalId
 			}
 			key={item.key}
-			onDecide={(choice) => void decide([item], choice)}
+			onDecide={(choice, reason) => void decide([item], choice, reason)}
 			onRefresh={() => void inbox.refresh()}
 			row={[item]}
 		/>
@@ -133,7 +156,7 @@ export function NeedsYou({
 					tediNames={inbox.tediNames}
 				/>
 			)}
-			{inbox.focusedExpired ? (
+			{focusedExpired ? (
 				<Surface
 					className="p-3"
 					data-focused-approval="true"
@@ -141,9 +164,38 @@ export function NeedsYou({
 					tier="panel"
 				>
 					<Text as="p" className="m-0" role="body">
-						{sanitizeUntrustedText(inbox.focusedExpired.title)}. This request
-						expired.
+						{sanitizeUntrustedText(focusedExpired.title)}. No one answered in
+						time, so this did not happen. If it is still needed, ask for it
+						again.
 					</Text>
+				</Surface>
+			) : null}
+			{inbox.focusedDecided ? (
+				<Surface
+					className="grid gap-1 p-3"
+					data-focused-approval="true"
+					role="status"
+					tier="panel"
+				>
+					<Text as="p" className="m-0" role="body">
+						{sanitizeUntrustedText(inbox.focusedDecided.item.title)}
+					</Text>
+					<Text as="p" className="m-0" role="body" tone="secondary">
+						{DECIDED_LABELS[inbox.focusedDecided.status]}
+						{inbox.focusedDecided.at
+							? ` ${relativeTime(inbox.focusedDecided.at)}`
+							: ""}
+						. There is nothing left to decide.
+						{inbox.focusedDecided.reason
+							? ` Reason: ${sanitizeUntrustedText(inbox.focusedDecided.reason)}`
+							: ""}
+					</Text>
+					<Link
+						className="w-fit type-tedix-label"
+						href="/work?tab=needs-you&type=approvals&approvals=history"
+					>
+						See it in History
+					</Link>
 				</Surface>
 			) : null}
 			{staleFocusedNotification ? (
@@ -176,7 +228,7 @@ export function NeedsYou({
 					retrying={inbox.readRetrying}
 				/>
 			) : focusedOnly ? (
-				focusedApproval ? (
+				focusedExpired ? null : focusedApproval ? (
 					<Collection aria-label="Opened approval">
 						{renderCard(focusedApproval)}
 					</Collection>
@@ -267,11 +319,9 @@ export function NeedsYou({
 						</Collection>
 					) : null}
 					{routineGroups.length > 0 ? (
-						<Collapsible
-							defaultOpen={phone && urgent.length === 0 && !focusProposalId}
-						>
+						<Collapsible defaultOpen={urgent.length === 0 && !focusProposalId}>
 							<CollapsibleDefaultTrigger>
-								Approval digest (
+								Waiting requests (
 								{routineGroups.reduce(
 									(count, group) => count + group.items.length,
 									0,

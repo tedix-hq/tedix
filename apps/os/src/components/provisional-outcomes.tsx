@@ -64,6 +64,8 @@ export function ProvisionalOutcomes({
 	const byOutcome = promotionRequestsByOutcome(requests.data?.data ?? []);
 	const rows = outcomes.data?.data ?? [];
 	const needsApproval = rows.some((row) => row.state === "provisional");
+	// Most organizations have none; an empty section only gets in the way.
+	if (!outcomes.isError && rows.length === 0) return null;
 	return (
 		<section aria-label="Provisional outcomes" className="grid gap-2">
 			<Text as="h3" className="m-0" role="label">
@@ -84,9 +86,7 @@ export function ProvisionalOutcomes({
 			{needsApproval && requests.isPending && (
 				<p role="status">Checking promotion requests…</p>
 			)}
-			{outcomes.isPending ? (
-				<p role="status">Loading provisional outcomes…</p>
-			) : outcomes.isError ? (
+			{outcomes.isError ? (
 				<LoadError
 					title="Provisional outcomes could not be loaded"
 					error={outcomes.error}
@@ -94,10 +94,6 @@ export function ProvisionalOutcomes({
 					retrying={outcomes.isFetching}
 					help="The list is unavailable; nothing was changed."
 				/>
-			) : rows.length === 0 ? (
-				<Text as="p" className="m-0" role="body" tone="secondary">
-					No provisional outcomes yet.
-				</Text>
 			) : (
 				<ol
 					aria-label="Provisional outcome list"

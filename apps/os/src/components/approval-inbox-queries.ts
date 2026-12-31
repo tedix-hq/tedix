@@ -18,6 +18,7 @@ import {
 } from "@/lib/work-counts";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { homeApprovalItem, runtimeApprovalItem } from "./approval-inbox-items";
+import { decisionReason } from "./activity-history-approval-entries";
 import {
 	approvalsForAuthority,
 	hasOsApprovalAuthority,
@@ -175,6 +176,19 @@ export function useApprovalInboxQueries({
 		focusedExpired:
 			canDecide && focusedRow?.review.timeout.expired
 				? runtimeApprovalItem(focusedRow, tediNames)
+				: null,
+		/** The opened request, when someone has already answered it. */
+		focusedDecided:
+			canDecide &&
+			focusedRow &&
+			focusedRow.status !== "pending" &&
+			!focusedRow.review.timeout.expired
+				? {
+						item: runtimeApprovalItem(focusedRow, tediNames),
+						status: focusedRow.status,
+						at: focusedRow.resolvedAt,
+						reason: decisionReason(focusedRow),
+					}
 				: null,
 		count,
 		/** What waits in the one workspace asked for; null without one. */

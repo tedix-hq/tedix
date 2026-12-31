@@ -136,7 +136,7 @@ export function DeckWaitingList({
 			{routine.length > 0 ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Approval digest ({routine.length})
+						Waiting requests ({routine.length})
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<ul className="grid gap-2" aria-label="Routine approvals">

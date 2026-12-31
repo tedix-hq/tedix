@@ -10,6 +10,7 @@
  */
 
 import { stripRetryNote } from "@tedix/api-contract/utils/approval-decision";
+import { approvalTarget } from "./approval-inputs";
 
 const APP_SUFFIXES = /[-_](?:tedix|unified|mcp|app)$/i;
 
@@ -168,18 +169,44 @@ function splitSlug(token: string): { app: string | null; tool: string } {
 		: { app: null, tool: token };
 }
 
+type TitlePayload = {
+	toolName?: unknown;
+	toolId?: unknown;
+	appSlug?: unknown;
+	args?: unknown;
+} | null;
+
 /**
- * The title a person reads for one approval. `title` is the backend title;
- * `payload` supplies the exact tool and app when the request carries them.
+ * The title a person reads for one approval: what it does, then who it
+ * reaches or what it is about when its inputs say so.
  */
 export function plainApprovalTitle(
 	title: string,
-	payload?: {
-		toolName?: unknown;
-		toolId?: unknown;
-		appSlug?: unknown;
-		args?: unknown;
-	} | null,
+	payload?: TitlePayload,
+): string {
+	return withApprovalTarget(plainActionTitle(title, payload), payload);
+}
+
+/** Add who or what an action is for, unless the title already names it. */
+export function withApprovalTarget(
+	title: string,
+	payload?: TitlePayload,
+): string {
+	const target = approvalTarget(payload?.args);
+	if (!target) return title;
+	const bare = target.replace(/^to /, "").replace(/^“|”$|…”$/g, "");
+	return title.toLowerCase().includes(bare.toLowerCase())
+		? title
+		: `${title.replace(/\.$/, "")} ${target}`;
+}
+
+/**
+ * The action alone. `title` is the backend title; `payload` supplies the
+ * exact tool and app when the request carries them.
+ */
+export function plainActionTitle(
+	title: string,
+	payload?: TitlePayload,
 ): string {
 	// The gateway's retry note ("Nothing has run yet; …", "After deciding in
 	// Tedix OS, retry …") and trailing role/org suffix are context, not the action's name.

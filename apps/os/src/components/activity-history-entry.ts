@@ -1,3 +1,5 @@
+import type { ApprovalInput } from "@/lib/approval-inputs";
+
 export type HistoryFilter = "all" | "approvals" | "actions" | "automatic";
 
 export type Tone = "success" | "secondary" | "error" | "warning" | "outline";
@@ -13,6 +15,8 @@ export type HistoryEntry = {
 	where: string | null;
 	/** How it was decided, when that is not obvious from the status. */
 	how: string | null;
+	/** What the request would send or change, input by input. */
+	inputs?: ApprovalInput[];
 	at: string;
 	href: { label: string; to: string } | null;
 	/** An approved call the platform failed to run; an owner may try it once more. */

@@ -1,5 +1,6 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import {
+	actionTypeLabel,
 	type ApprovalFilter,
 	describeApprovalFilter,
 	filterApprovalItems,
@@ -55,15 +56,21 @@ function approvalFilterOptions(
 	const tools: Record<string, string> = { [ANY]: "Any tool" };
 	for (const item of items) {
 		if (item.tedi) tedis[item.tedi.id] = item.tedi.name;
-		if (item.actionType) tools[item.actionType] = item.actionType;
+		if (item.actionType)
+			tools[item.actionType] = actionTypeLabel(item.actionType);
 	}
 	// A filter from the URL stays visible even when nothing matches it now.
 	if (filter.tedi && !tedis[filter.tedi]) tedis[filter.tedi] = filter.tedi;
-	if (filter.tool && !tools[filter.tool]) tools[filter.tool] = filter.tool;
-	return [
+	if (filter.tool && !tools[filter.tool])
+		tools[filter.tool] = actionTypeLabel(filter.tool);
+	const choices = [
 		["tedi", "Tedi", tedis],
-		["tool", "Tool", tools],
+		["tool", "Kind", tools],
 	] as const;
+	// With nothing to tell apart, a filter only pushes the requests down.
+	return choices.filter(
+		([key, , options]) => filter[key] || Object.keys(options).length > 2,
+	);
 }
 
 export function ApprovalFilters({
@@ -81,9 +88,11 @@ export function ApprovalFilters({
 				...filter,
 				[key]: !next || next === ANY ? undefined : next,
 			});
+	const choices = approvalFilterOptions(items, filter);
+	if (choices.length === 0) return null;
 	return (
 		<div className="grid gap-2 sm:grid-cols-2">
-			{approvalFilterOptions(items, filter).map(([key, label, options]) => (
+			{choices.map(([key, label, options]) => (
 				<div className="grid min-w-0 gap-1" key={key}>
 					<Text as="span" role="label" tone="secondary">
 						{label}
