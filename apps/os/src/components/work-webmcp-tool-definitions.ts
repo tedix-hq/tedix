@@ -45,6 +45,7 @@ const CREATE_WORK_ITEM_SCHEMA = deriveToolSchema(CreateWorkItemInputSchema, {
 		"workspaceId",
 		"sourceDocumentId",
 		"purposeExceptionExpiresAt",
+		"idempotencyKey",
 	],
 	override: {
 		title: { description: "Short outcome-focused title." },
@@ -98,7 +99,7 @@ export function buildWorkItemWriteTools(
 			consequentialHint: true,
 		},
 		description:
-			"Propose a Tedix work item for human acceptance when adding a task to the Work queue. Each call creates a separate proposal; inspect the queue before retrying an uncertain write.",
+			"Propose a Tedix work item for human acceptance when adding a task to the Work queue. Pass idempotencyKey and send the same key when retrying an uncertain write; without it each call creates a separate proposal.",
 		inputSchema: CREATE_WORK_ITEM_SCHEMA,
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
@@ -131,6 +132,9 @@ export function buildWorkItemWriteTools(
 						: {}),
 					...(optionalString(args["purposeExceptionExpiresAt"])
 						? { purposeExceptionExpiresAt: args["purposeExceptionExpiresAt"] }
+						: {}),
+					...(optionalString(args["idempotencyKey"])
+						? { idempotencyKey: args["idempotencyKey"] }
 						: {}),
 				} as CreateWorkItemInput;
 				const created = await api.osApi.workItems.create(

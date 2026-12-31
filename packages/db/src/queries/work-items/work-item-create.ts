@@ -145,6 +145,14 @@ export async function createWorkItem(
 	delete storedMetadata.chatTaskResultOutputId;
 	if (createdBy?.type === "user" && params.reviewPolicy === "none")
 		storedMetadata.reviewSkippedByUser = true;
+	const admissionSpecRevision = crypto.randomUUID();
+	// Matches only the row this call inserts, so a create that lost to another
+	// with the same id adds no second event, original or source.
+	const inserted = and(
+		eq(storeWorkItems.orgId, params.orgId),
+		eq(storeWorkItems.id, params.id),
+		eq(storeWorkItems.admissionSpecRevision, admissionSpecRevision),
+	);
 	const insert = db
 		.insert(storeWorkItems)
 		.values({
@@ -160,7 +168,7 @@ export async function createWorkItem(
 			reviewerType: approvalReviewerId ? "user" : undefined,
 			requiredCapabilities: params.requiredCapabilities ?? [],
 			requiredAuthorities: params.requiredAuthorities ?? [],
-			admissionSpecRevision: crypto.randomUUID(),
+			admissionSpecRevision,
 			priority: params.priority ?? "normal",
 			provenance: params.provenance ?? {},
 			metadata: storedMetadata,
@@ -188,12 +196,7 @@ export async function createWorkItem(
 							createdAt: storeWorkItems.createdAt,
 						})
 						.from(storeWorkItems)
-						.where(
-							and(
-								eq(storeWorkItems.orgId, params.orgId),
-								eq(storeWorkItems.id, params.id),
-							),
-						),
+						.where(inserted),
 				),
 			]
 		: [];
@@ -228,12 +231,7 @@ export async function createWorkItem(
 								occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
 							})
 							.from(storeWorkItems)
-							.where(
-								and(
-									eq(storeWorkItems.orgId, params.orgId),
-									eq(storeWorkItems.id, params.id),
-								),
-							),
+							.where(inserted),
 					),
 					...originals,
 					...sources,

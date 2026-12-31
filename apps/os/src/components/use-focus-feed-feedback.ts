@@ -14,6 +14,7 @@ import {
 	type FocusItem,
 	type FocusSignal,
 } from "@tedix/api-contract/utils/focus-feed";
+import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
@@ -58,6 +59,7 @@ export function useFocusFeedFeedback({
 	const cache = useQueryClient();
 	const [status, setStatus] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [sends] = useState(sendKeys);
 	const [session] = useState(() => ({
 		id: crypto.randomUUID(),
 		openedAt: Date.now(),
@@ -306,12 +308,15 @@ export function useFocusFeedFeedback({
 		if (!item.projectId) return;
 		setBusy(true);
 		try {
-			await osApi.workItems.create({
-				title: item.sentence.slice(0, 500),
-				description: `${item.sentence}\n\nSource: ${item.source}`,
-				projectId: item.projectId,
-				workKind: "other",
-			});
+			await osApi.workItems.create(
+				sends.keyed({
+					title: item.sentence.slice(0, 500),
+					description: `${item.sentence}\n\nSource: ${item.source}`,
+					projectId: item.projectId,
+					workKind: "other" as const,
+				}),
+			);
+			sends.saved();
 			setStatus(OS_COPY.feed.timeline.workCreated);
 			void cache.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		} catch {

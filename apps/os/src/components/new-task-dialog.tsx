@@ -61,6 +61,7 @@ import {
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { sendKeys } from "@/lib/send-key";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 
@@ -298,6 +299,7 @@ export function NewTaskDialog({
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		}
 	};
+	const [sends] = useState(sendKeys);
 	const create = useMutation({
 		mutationFn: async (prepared: ImportRow[] | undefined) => {
 			let target = projectId;
@@ -350,25 +352,27 @@ export function NewTaskDialog({
 			]
 				.filter(Boolean)
 				.join("\n\n");
-			return osApi.workItems.create({
-				title: title.trim(),
-				...(details ? { description: details } : {}),
-				...(sourceDocumentId ? { sourceDocumentId } : {}),
-				...(dueDate ? { dueDate } : {}),
-				...(repeats ? { repeats } : {}),
-				...(assignedToTedi
-					? { executorReference: executorReference("tedi", tediId) }
-					: assignee
-						? {
-								accountableOwnerType: "user" as const,
-								accountableOwnerId: assignee,
-								executorReference: workExecutorReference("human"),
-							}
-						: {}),
-				...(workspace && !target
-					? { workspaceId: workspace.id }
-					: { projectId: target }),
-			});
+			return osApi.workItems.create(
+				sends.keyed({
+					title: title.trim(),
+					...(details ? { description: details } : {}),
+					...(sourceDocumentId ? { sourceDocumentId } : {}),
+					...(dueDate ? { dueDate } : {}),
+					...(repeats ? { repeats } : {}),
+					...(assignedToTedi
+						? { executorReference: executorReference("tedi", tediId) }
+						: assignee
+							? {
+									accountableOwnerType: "user" as const,
+									accountableOwnerId: assignee,
+									executorReference: workExecutorReference("human"),
+								}
+							: {}),
+					...(workspace && !target
+						? { workspaceId: workspace.id }
+						: { projectId: target }),
+				}),
+			);
 		},
 		onSuccess: (result) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });

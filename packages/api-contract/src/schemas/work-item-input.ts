@@ -94,6 +94,15 @@ export const CreateWorkItemInputSchema = z
 				"The factory card this Work carries out (a run_skill Do it's cardSheetId and row). The server reads the card and its source and stores the card's decision envelope as metadata.decisionDeck.",
 			),
 		title: z.string().trim().min(1).max(500),
+		idempotencyKey: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"One task per key from the same caller. Send the same key again when the answer was lost: the task already saved comes back and nothing new is created. Use a new key for a different task.",
+			),
 		description: z.string().max(10000).optional(),
 		sourceDocumentId: z
 			.uuid()
@@ -200,6 +209,7 @@ export const CreateWorkItemInputSchema = z
 export type CreateWorkItemInput = z.infer<typeof CreateWorkItemInputSchema>;
 
 export const UpdateWorkItemInputSchema = CreateWorkItemInputSchema.omit({
+	idempotencyKey: true,
 	sourceDocumentId: true,
 })
 	.extend({

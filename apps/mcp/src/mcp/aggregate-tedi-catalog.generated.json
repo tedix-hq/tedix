@@ -11479,6 +11479,12 @@
 						"minLength": 1,
 						"maxLength": 500
 					},
+					"idempotencyKey": {
+						"description": "One task per key from the same caller. Send the same key again when the answer was lost: the task already saved comes back and nothing new is created. Use a new key for a different task.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
+					},
 					"description": {
 						"type": "string",
 						"maxLength": 10000
@@ -14295,6 +14301,12 @@
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 500
+					},
+					"idempotencyKey": {
+						"description": "One task per key from the same caller. Send the same key again when the answer was lost: the task already saved comes back and nothing new is created. Use a new key for a different task.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
 					},
 					"description": {
 						"type": "string",

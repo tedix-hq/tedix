@@ -44,6 +44,8 @@ import {
 export async function createChildWorkItem(
 	db: DbQueryClient,
 	p: {
+		/** The row id a keyed create asks for. */
+		id?: string;
 		input: CreateWorkItemInput;
 		parent: WorkItem;
 		actor: WorkActor;
@@ -159,7 +161,7 @@ export async function createChildWorkItem(
 	const childExecutorType =
 		input.executorReference?.type ?? parent.executorType;
 	const childExecutorId = input.executorReference?.id ?? parent.executorId;
-	const id = crypto.randomUUID();
+	const id = p.id ?? crypto.randomUUID();
 	const metadata: Record<string, JsonValue> = {
 		...input.metadata,
 		...(lane

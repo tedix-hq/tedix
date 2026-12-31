@@ -16,6 +16,7 @@ import {
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
+	getWorkItemById,
 	getWorkItemBySourceIntentId,
 	getWorkItemsByIds,
 } from "@tedix/db/queries/work-items/work-item-reads";
@@ -42,6 +43,7 @@ import {
 	assertOwnerSetLaneExecution,
 	ownerHeldRiskLevel,
 } from "./owner-lane-policy";
+import { seededUuid } from "./proposal-start-helpers";
 import { authOs } from "./work-authorization";
 import {
 	rethrowWorkControlError,
@@ -61,8 +63,29 @@ function rethrowWorkItemContextError(error: unknown): never {
 const OPEN_WORK_ITEM_SOURCE = "tedi.open_work_item";
 
 export const createProcedure = authOs.create.handler(
-	async ({ input, context }) => {
+	async ({ input: { idempotencyKey, ...request }, context }) => {
+		let input = request;
 		const orgId = requireOrgId(context);
+		// A keyed create names its row, so a repeated send finds the first one.
+		const keyedId = idempotencyKey
+			? await seededUuid(
+					JSON.stringify([
+						"work-item",
+						orgId,
+						context.userId,
+						context.tediId,
+						context.externalAgentPrincipalId,
+						idempotencyKey,
+					]),
+				)
+			: undefined;
+		const savedForKey = async () => {
+			if (!keyedId || !(await getWorkItemById(context.db, keyedId, orgId)))
+				return null;
+			return assertWorkItemAccess(context, keyedId);
+		};
+		const saved = await savedForKey();
+		if (saved) return saved;
 		if (
 			[input.sourceSessionKey, input.sourceIntentId].some((key) =>
 				key?.startsWith("workspace:"),
@@ -145,6 +168,7 @@ export const createProcedure = authOs.create.handler(
 			) {
 				const actor = await verifiedActiveWorkActor(context, orgId);
 				const child = await createChildWorkItem(context.db, {
+					id: keyedId,
 					input: { ...input, executorReference },
 					parent,
 					actor,
@@ -303,7 +327,7 @@ export const createProcedure = authOs.create.handler(
 					);
 				sourceDocumentId = output.id;
 			}
-			const id = crypto.randomUUID();
+			const id = keyedId ?? crypto.randomUUID();
 			return await createWorkItem(context.db, {
 				id,
 				orgId,
@@ -396,6 +420,9 @@ export const createProcedure = authOs.create.handler(
 		} catch (error) {
 			// The organization/source-intent unique index arbitrates concurrent intake.
 			if (attemptedCreate) {
+				// The same key arriving twice at once: the second insert loses.
+				const first = await savedForKey();
+				if (first) return first;
 				const winner = await replayFactoryCycle(context.db, orgId, input);
 				if (winner) return winner;
 				// A tedi's chat retry sends the same key for the same chat: hand back

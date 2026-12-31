@@ -15,6 +15,7 @@ import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { LIVE_QUERY_META, POSTED_TASKS } from "@/lib/live-meta";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
+import { sendKeys } from "@/lib/send-key";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { computer } from "@/lib/this-computer";
 import { executorReference, localTediGap } from "@/lib/work-executor-reference";
@@ -63,19 +64,23 @@ export function WorkDispatchApp({
 			}),
 		onSettled: refreshTasks,
 	});
+	const [sends] = useState(sendKeys);
 	const create = useMutation({
 		mutationFn: (selectedExecutor: WorkExecutor) => {
 			if (!viewer.data?.id) throw new Error("Your profile is unavailable");
-			return osApi.workItems.create({
-				title: title.trim(),
-				description,
-				executorReference: executorReference(selectedExecutor),
-				projectId,
-				accountableOwnerType: "user",
-				accountableOwnerId: viewer.data.id,
-			});
+			return osApi.workItems.create(
+				sends.keyed({
+					title: title.trim(),
+					description,
+					executorReference: executorReference(selectedExecutor),
+					projectId,
+					accountableOwnerType: "user",
+					accountableOwnerId: viewer.data.id,
+				}),
+			);
 		},
 		onSuccess: async (item, selectedExecutor) => {
+			sends.saved();
 			setTitle("");
 			setDescription("");
 			if (local && selectedExecutor === "human") {

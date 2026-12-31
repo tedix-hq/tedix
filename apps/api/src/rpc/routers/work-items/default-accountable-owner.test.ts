@@ -1,4 +1,5 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { call } from "@orpc/server";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
@@ -242,4 +243,27 @@ it("hands back the Work a tedi chat already opened when its message is retried",
 		code: "CONFLICT",
 	});
 	expect(queryFailure).not.toHaveBeenCalled();
+});
+
+it("makes one task per key, also when the same send arrives twice at once", async () => {
+	const { engine, person } = await fixture();
+	const send = (idempotencyKey: string) =>
+		call(
+			createProcedure,
+			CreateWorkItemInputSchema.parse({
+				title: "Order the parts",
+				projectId: project,
+				idempotencyKey,
+			}),
+			{ context: { ...person, env: {} as CloudflareEnv } },
+		);
+	const [first, second] = await Promise.all([send("one"), send("one")]);
+	expect(second.id).toBe(first.id);
+	expect((await send("one")).id).toBe(first.id);
+	expect((await send("two")).id).not.toBe(first.id);
+	const { rows } = await engine.query<{ tasks: number; events: number }>(
+		`SELECT (SELECT count(*)::int FROM work_items) AS tasks,
+			(SELECT count(*)::int FROM work_events WHERE event_type='work.created') AS events`,
+	);
+	expect(rows[0]).toEqual({ tasks: 2, events: 2 });
 });
