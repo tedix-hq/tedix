@@ -13,6 +13,7 @@ interface GridRangeContext {
 		"draft" | "selection" | "tabBounds" | "editing" | "slots" | "headCells"
 	>;
 	grid: HTMLElement;
+	table: HTMLTableElement;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	dimensions: () => { rows: number; columns: number };
@@ -26,6 +27,7 @@ interface GridRangeContext {
 export function createSheetGridRanges({
 	state,
 	grid,
+	table,
 	sheet,
 	bounds,
 	dimensions,
@@ -290,9 +292,14 @@ export function createSheetGridRanges({
 			activeCell = next;
 		}
 		if (changed || force) next?.classList.add("active");
+		if (next) {
+			if (table.getAttribute("aria-activedescendant") !== next.id)
+				table.setAttribute("aria-activedescendant", next.id);
+		} else table.removeAttribute("aria-activedescendant");
 	}
 
 	function resetSelection() {
+		table.removeAttribute("aria-activedescendant");
 		shownBounds = activeCell = undefined;
 		shownWhole = "";
 		for (const handle of selectionHandles) handle.hidden = true;

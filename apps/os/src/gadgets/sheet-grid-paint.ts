@@ -158,7 +158,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 						end,
 					}),
 				);
-				grid.focus();
+				table.focus({ preventScroll: true });
 			};
 			header.append(button);
 		}
@@ -179,6 +179,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	} = createSheetGridRanges({
 		state,
 		grid,
+		table,
 		sheet,
 		bounds,
 		dimensions,
@@ -359,7 +360,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		corner.title = "Select everything";
 		corner.onclick = () => {
 			selectAll();
-			grid.focus();
+			table.focus({ preventScroll: true });
 		};
 		tr.append(corner);
 		colFrom = from;
@@ -404,7 +405,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			th.title = "Select column";
 			th.onclick = (event) => {
 				selectColumn(col, event.shiftKey);
-				grid.focus();
+				table.focus({ preventScroll: true });
 			};
 			const handle = document.createElement("span");
 			handle.className = "resize";
@@ -534,9 +535,9 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				last = row;
 			}
 			gap(offsets[d.rows]! - offsets[last + 1]!, null);
-			paintActiveCell();
 		}
 		if (repaint) for (const [row, tr] of rowEls) paintVisibleRow(tr, row);
+		if (fresh) paintActiveCell();
 	}
 	function paintVisibleRow(tr: HTMLTableRowElement, row: number) {
 		const s = sheet();

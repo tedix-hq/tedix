@@ -24,7 +24,7 @@ interface FindContext {
 		| "findCurrent"
 	>;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
-	grid: HTMLElement;
+	table: HTMLTableElement;
 	sheet: () => OsWorkbookSheet;
 	dimensions: () => { rows: number; columns: number };
 	rowEls: Map<number, HTMLTableRowElement>;
@@ -46,7 +46,7 @@ export function createSheetFind(ctx: FindContext) {
 	const {
 		state,
 		q,
-		grid,
+		table,
 		sheet,
 		dimensions,
 		rowEls,
@@ -274,7 +274,7 @@ export function createSheetFind(ctx: FindContext) {
 		setReplaceMode(false);
 		matches = [];
 		paintFind();
-		grid.focus();
+		table.focus({ preventScroll: true });
 	}
 	function setReplaceMode(open: boolean) {
 		replaceTarget = open

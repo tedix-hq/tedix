@@ -31,8 +31,8 @@ export function createSheetGridCells(
 			cells[slot] = td;
 			td.dataset.row = String(row);
 			td.dataset.column = String(col);
+			td.id = `sheet-cell-${row}-${col}`;
 			td.setAttribute("role", "gridcell");
-			td.setAttribute("aria-label", cellLabel({ row, column: col }));
 			td.setAttribute("aria-selected", "false");
 			td.append(document.createElement("output"));
 		}
@@ -78,6 +78,9 @@ export function createSheetGridCells(
 			const link = workbookCellLink(cell);
 			const text = shown || link || "";
 			if (output.textContent !== text) output.textContent = text;
+			const label = `${cellLabel({ row, column: col })}: ${text.trim() ? text : "blank"}`;
+			if (td.getAttribute("aria-label") !== label)
+				td.setAttribute("aria-label", label);
 			// Numbers line up on the right unless the cell says otherwise.
 			const align =
 				f?.horizontalAlign ?? (typeof cell?.value === "number" ? "right" : "");

@@ -90,7 +90,7 @@ function paint(element: HTMLElement, look: Look) {
 export function createSheetColorRules(
 	ctx: Pick<
 		MenusContext,
-		"q" | "grid" | "sheet" | "bounds" | "editable" | "workbook" | "state"
+		"q" | "table" | "sheet" | "bounds" | "editable" | "workbook" | "state"
 	>,
 	popover: ReturnType<typeof createSheetMenuPopover>["popover"],
 ) {
@@ -233,7 +233,7 @@ export function createSheetColorRules(
 		when.onchange = look.onchange = sync;
 		done.onclick = () => {
 			close();
-			ctx.grid.focus();
+			ctx.table.focus({ preventScroll: true });
 		};
 		form.onsubmit = (event) => {
 			event.preventDefault();

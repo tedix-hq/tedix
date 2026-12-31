@@ -82,7 +82,7 @@ try {
 	await selectRange("D2");
 	assert.equal(
 		await frame
-			.getByRole("gridcell", { name: "D2", exact: true })
+			.getByRole("gridcell", { name: /^D2:/ })
 			.locator("output")
 			.textContent(),
 		"875.3",

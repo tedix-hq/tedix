@@ -14,7 +14,8 @@ export function createSheetMenuPopover({
 	state,
 	root,
 	grid,
-}: Pick<MenusContext, "state" | "root" | "grid">) {
+	table,
+}: Pick<MenusContext, "state" | "root" | "grid" | "table">) {
 	let reopenGuard: { anchor: Element; until: number } | undefined;
 	function popover(
 		at: HTMLElement | { x: number; y: number },
@@ -61,7 +62,7 @@ export function createSheetMenuPopover({
 				event.preventDefault();
 				event.stopPropagation();
 				close();
-				(anchor ?? grid).focus();
+				(anchor ?? table).focus({ preventScroll: true });
 			} else if (
 				!form &&
 				(event.key === "ArrowDown" || event.key === "ArrowUp")
@@ -122,7 +123,7 @@ export function createSheetMenuPopover({
 				if (item.danger) button.className = "danger";
 				button.onclick = () => {
 					close();
-					grid.focus();
+					table.focus({ preventScroll: true });
 					item.run();
 				};
 				panel.append(button);

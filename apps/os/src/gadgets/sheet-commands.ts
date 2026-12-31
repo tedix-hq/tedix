@@ -38,6 +38,7 @@ interface CommandsContext {
 	state: SheetState;
 	root: HTMLElement;
 	grid: HTMLElement;
+	table: HTMLTableElement;
 	formula: HTMLInputElement;
 	tabs: HTMLSelectElement;
 	formatToggles: HTMLButtonElement[];
@@ -98,6 +99,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 		state,
 		root,
 		grid,
+		table,
 		formula,
 		tabs,
 		formatToggles,
@@ -205,9 +207,9 @@ export function createSheetCommands(ctx: CommandsContext) {
 		ArrowLeft: { row: 0, column: -1 },
 		ArrowRight: { row: 0, column: 1 },
 	};
-	grid.onkeydown = (event) => {
+	table.onkeydown = (event) => {
 		if (
-			event.target !== grid ||
+			event.target !== table ||
 			event.isComposing ||
 			state.editing ||
 			!state.draft ||
@@ -354,13 +356,13 @@ export function createSheetCommands(ctx: CommandsContext) {
 		if (event.key === "Enter") {
 			event.preventDefault();
 			commitFormula();
-			grid.focus();
+			table.focus({ preventScroll: true });
 		} else if (event.key === "Escape") {
 			event.preventDefault();
 			state.formulaDirty = false;
 			formula.blur();
 			syncChrome();
-			grid.focus();
+			table.focus({ preventScroll: true });
 			syncRetainedDraft();
 			external();
 		} else if (

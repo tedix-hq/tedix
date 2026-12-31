@@ -34,7 +34,7 @@ interface FormulaEditorContext {
 		| "picking"
 	>;
 	root: HTMLElement;
-	grid: HTMLElement;
+	table: HTMLTableElement;
 	formula: HTMLInputElement;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
@@ -69,7 +69,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 	const {
 		state,
 		root,
-		grid,
+		table,
 		formula,
 		sheet,
 		bounds,
@@ -445,7 +445,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			}
 			state.formulaDirty = false;
 			ctx.pasteTable(text);
-			grid.focus();
+			table.focus({ preventScroll: true });
 		});
 	}
 	function startEdit(initial?: string) {
@@ -478,7 +478,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 				state.editing = undefined;
 				input.remove();
 				syncChrome();
-				grid.focus();
+				table.focus({ preventScroll: true });
 				ctx.syncRetainedDraft();
 				ctx.external();
 			} else if (
@@ -512,7 +512,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 					point.column + (across ? step : 0),
 				);
 				reveal();
-				grid.focus();
+				table.focus({ preventScroll: true });
 			}
 		};
 		bindTablePaste(input);
@@ -596,7 +596,7 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 			if (axis === "horizontal") state.tabStartColumn = start;
 		}
 		reveal();
-		grid.focus();
+		table.focus({ preventScroll: true });
 	}
 
 	function commitFormula() {

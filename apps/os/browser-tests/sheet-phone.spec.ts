@@ -91,7 +91,7 @@ try {
 	assert.equal(await bold.getAttribute("aria-pressed"), "true");
 
 	const range = frame.getByRole("textbox", { name: "Cell or range" });
-	await frame.getByRole("gridcell", { name: "B2", exact: true }).tap();
+	await frame.getByRole("gridcell", { name: /^B2:/ }).tap();
 	assert.equal(await range.inputValue(), "B2");
 	const startHandle = frame.locator('.selection-handle[data-corner="start"]');
 	const endHandle = frame.locator('.selection-handle[data-corner="end"]');
@@ -118,19 +118,15 @@ try {
 			touchPoints: [],
 		});
 	};
-	const b2 = await frame
-		.getByRole("gridcell", { name: "B2", exact: true })
-		.boundingBox();
-	const b5 = await frame
-		.getByRole("gridcell", { name: "B5", exact: true })
-		.boundingBox();
+	const b2 = await frame.getByRole("gridcell", { name: /^B2:/ }).boundingBox();
+	const b5 = await frame.getByRole("gridcell", { name: /^B5:/ }).boundingBox();
 	assert(b2 && b5);
 	await swipe(endHandle, b5.y - b2.y);
 	assert.equal(await range.inputValue(), "B2:B5");
 	await bold.tap();
 	const grid = frame.locator(".grid");
 	assert.equal(await grid.evaluate((el) => el.scrollTop), 0);
-	await swipe(frame.getByRole("gridcell", { name: "C12", exact: true }), -180);
+	await swipe(frame.getByRole("gridcell", { name: /^C12:/ }), -180);
 	assert((await grid.evaluate((el) => el.scrollTop)) > 0);
 	assert.equal(await range.inputValue(), "B2:B5");
 	await touch.detach();

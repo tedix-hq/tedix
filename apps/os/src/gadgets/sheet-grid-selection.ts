@@ -18,6 +18,7 @@ interface GridSelectionContext {
 		"draft" | "editing" | "tabBounds" | "selection" | "hiddenRows"
 	>;
 	grid: HTMLElement;
+	table: HTMLTableElement;
 	namebox: HTMLInputElement;
 	sheet: () => OsWorkbookSheet;
 	selectionChanged: (rebuildGrid?: boolean) => void;
@@ -30,6 +31,7 @@ interface GridSelectionContext {
 export function createSheetGridSelection({
 	state,
 	grid,
+	table,
 	namebox,
 	sheet,
 	selectionChanged,
@@ -211,7 +213,7 @@ export function createSheetGridSelection({
 			clampSelection();
 			selectionChanged(grow);
 			reveal();
-			grid.focus();
+			table.focus({ preventScroll: true });
 		};
 	}
 

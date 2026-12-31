@@ -86,7 +86,7 @@ try {
 	await sheet.bringToFront();
 	await range.fill("A1:B1");
 	await range.press("Enter");
-	await frame(sheet).locator(".grid").focus();
+	await frame(sheet).getByRole("grid", { name: "Sheet cells" }).focus();
 	await sheet.keyboard.press("ControlOrMeta+C");
 	await slides.bringToFront();
 	await stage.focus();

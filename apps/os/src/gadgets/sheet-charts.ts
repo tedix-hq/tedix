@@ -29,6 +29,7 @@ interface ChartsContext {
 	state: Pick<SheetState, "draft" | "loaded">;
 	chartLayer: HTMLElement;
 	grid: HTMLElement;
+	table: HTMLTableElement;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
@@ -199,7 +200,7 @@ function placeChart(
 }
 
 export function createSheetCharts(ctx: ChartsContext) {
-	const { state, chartLayer, grid, q, sheet, bounds } = ctx;
+	const { state, chartLayer, grid, table, q, sheet, bounds } = ctx;
 	// Read sync callbacks when invoked; they are created after this module.
 	const workbook: ChartsContext["workbook"] = (change) => ctx.workbook(change);
 	const dialog = q<HTMLDialogElement>("#chart-settings");
@@ -254,7 +255,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 		q("#chart-remove").onclick = () => {
 			dialog.close();
 			remove();
-			grid.focus({ preventScroll: true });
+			table.focus({ preventScroll: true });
 		};
 		form.onsubmit = (event) => {
 			event.preventDefault();

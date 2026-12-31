@@ -78,7 +78,7 @@ export function bindSheetGridEvents({
 		"keydown",
 		(event) => {
 			if (
-				event.target !== grid ||
+				event.target !== table ||
 				!event.altKey ||
 				event.key !== "ArrowDown" ||
 				!state.draft
@@ -133,7 +133,7 @@ export function bindSheetGridEvents({
 		}
 		dragging = true;
 		choose(row, column, event.shiftKey);
-		grid.focus();
+		table.focus({ preventScroll: true });
 	});
 	table.addEventListener("mouseover", (event) => {
 		if (state.picking) {
@@ -166,7 +166,7 @@ export function bindSheetGridEvents({
 			const column = Number(td.dataset.column);
 			editor.commitCell();
 			choose(row, column);
-			grid.focus();
+			table.focus({ preventScroll: true });
 			openChoices(arrow, row, column);
 			return;
 		}
@@ -185,7 +185,7 @@ export function bindSheetGridEvents({
 		);
 		if (!head) return;
 		selectRow(Number(head.dataset.head), event.shiftKey);
-		grid.focus();
+		table.focus({ preventScroll: true });
 	});
 	const mouseup = () => {
 		dragging = false;

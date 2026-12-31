@@ -35,6 +35,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 		bridge,
 		q,
 		grid,
+		table,
 		sheet,
 		bounds,
 		blankColumn,
@@ -56,7 +57,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 		input.value = value;
 		const finish = () => {
 			panel.hidden = true;
-			grid.focus();
+			table.focus({ preventScroll: true });
 			apply(input.value);
 		};
 		q("#command-apply").onclick = finish;
@@ -68,7 +69,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 			if (event.key === "Escape") {
 				event.stopPropagation();
 				panel.hidden = true;
-				grid.focus();
+				table.focus({ preventScroll: true });
 			}
 		};
 		input.focus();
@@ -76,7 +77,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 	}
 	q("#command-cancel").onclick = () => {
 		q(".command").hidden = true;
-		grid.focus();
+		table.focus({ preventScroll: true });
 	};
 
 	function structure(action: string) {

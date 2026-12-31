@@ -81,7 +81,7 @@ const css = [
 	// The grid is the only part that grows and scrolls.
 	`.stage{flex:1;min-height:0;position:relative;display:flex}`,
 	`.grid{flex:1;min-width:0;overflow:auto;outline:none;position:relative;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 24%,transparent) transparent;overscroll-behavior:contain}`,
-	`.grid:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}`,
+	`.grid:has(>table:focus-visible){outline:2px solid var(--primary);outline-offset:-2px}.grid>table:focus{outline:none}`,
 	`.selection-handle{position:absolute;z-index:4;width:44px;height:44px;touch-action:none;user-select:none}.selection-handle::after{content:"";position:absolute;left:var(--dot-x);top:var(--dot-y);transform:translate(-50%,-50%);width:12px;height:12px;border:1px solid var(--bg);border-radius:50%;background:var(--primary);pointer-events:none}.grid:has(.cell-edit) .selection-handle,.touch-selection .fill-grip{display:none}`,
 	`.chart-layer{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}.sheet-chart{position:absolute;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,#000 18%,transparent);pointer-events:auto;overflow:hidden}.sheet-chart>div{flex:1;min-height:0}.sheet-chart header{display:flex;align-items:center;gap:6px;min-height:28px}.sheet-chart header strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:28px}.sheet-chart button{min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);cursor:pointer}.sheet-chart svg{display:block;width:100%;height:100%}.chart-move{cursor:grab;touch-action:none;user-select:none}.chart-move:active{cursor:grabbing}.chart-resize{position:absolute;right:0;bottom:0;width:28px;height:28px;cursor:nwse-resize;touch-action:none;background:var(--surface);border-start-start-radius:6px}.chart-resize::after{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;border:solid var(--muted-fg);border-width:0 2px 2px 0;border-end-end-radius:3px}`,
 	`#chart-settings{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#chart-settings::backdrop{background:rgb(0 0 0 / .3)}#chart-settings form{display:grid;gap:12px}#chart-settings h2{margin:0;font-size:16px}#chart-settings label{display:grid;gap:4px;min-width:0}.chart-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#chart-settings fieldset{margin:0;padding:0;border:0;min-width:0}#chart-settings legend{padding:0 0 4px;font-weight:600}#chart-settings :is(input:not([type=checkbox]),select,button){min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}#chart-settings .chart-checks label{display:flex;align-items:center;gap:6px}#chart-settings footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}#chart-settings button{cursor:pointer}#chart-settings button[type=submit]{background:var(--primary);color:var(--on-primary)}#chart-remove{margin-right:auto}#chart-range-error{margin:0;color:var(--danger)}`,
@@ -215,7 +215,7 @@ export async function mountSheetClient(
 	</form>
 </dialog>
 ${chartSettingsMarkup}
-<div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation" aria-describedby="grid-keyboard-help"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="picture-layer" style="position:absolute;inset:0;pointer-events:none;z-index:3"></div><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay">
+<div class="stage"><div class="grid" tabindex="-1"><table role="grid" tabindex="0" aria-label="Sheet cells" aria-describedby="grid-keyboard-help" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="picture-layer" style="position:absolute;inset:0;pointer-events:none;z-index:3"></div><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay">
 <div class="find" role="search" hidden>
 	<div class="find-row"><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-replace-toggle" aria-controls="find-replace" aria-expanded="false">Replace</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div>
 	<div class="find-replace" id="find-replace" hidden>
@@ -280,6 +280,7 @@ ${chartSettingsMarkup}
 	} = createSheetGridSelection({
 		state,
 		grid,
+		table,
 		namebox,
 		sheet,
 		selectionChanged,
@@ -387,6 +388,7 @@ ${chartSettingsMarkup}
 		state,
 		chartLayer,
 		grid,
+		table,
 		q,
 		sheet,
 		bounds,
@@ -668,6 +670,7 @@ ${chartSettingsMarkup}
 		state,
 		root,
 		grid,
+		table,
 		formula,
 		tabs,
 		formatToggles,
@@ -719,7 +722,7 @@ ${chartSettingsMarkup}
 		)?.dataset.showSheet;
 		if (hidden) {
 			structure(`show-sheet:${hidden}`);
-			grid.focus();
+			table.focus({ preventScroll: true });
 			return;
 		}
 		const id = tabId(event);
@@ -783,7 +786,7 @@ ${chartSettingsMarkup}
 		if (sheet().id !== target.id) return;
 		choose(location.row, location.column);
 		reveal();
-		grid.focus();
+		table.focus({ preventScroll: true });
 	}
 	q("#open-cell-link").onclick = () => {
 		const { row, column } = state.selection.focus;
