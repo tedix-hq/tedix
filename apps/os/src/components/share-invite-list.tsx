@@ -18,7 +18,7 @@ import { Text } from "@/components/kumo/text";
 import { FILE_ROLE_LABEL } from "./share-limit-access";
 import { KumoSelect } from "@/components/kumo/select";
 import type { OsShareFileRole } from "@tedix/api-contract/schemas/os-share-links";
-import { osApi } from "@/lib/api";
+import { osApi, OS_USES_FIXTURES } from "@/lib/api";
 import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
 import { Prohibit } from "@phosphor-icons/react";
@@ -144,10 +144,12 @@ export function FileInviteForm({
 				{share.data?.status === "added" && <Text role="label">{shared}</Text>}
 			</div>
 			<Text role="caption" tone="secondary">
-				{germanCopy(
-					"Colleagues sign in. Outside guests can only view with an email code.",
-					"Teammitglieder melden sich an. Gäste können die Datei nur mit einem E-Mail-Code ansehen.",
-				)}
+				{OS_USES_FIXTURES
+					? "Sample data: use fictional email addresses and copy the link to try it. No invitations are emailed."
+					: germanCopy(
+							"Colleagues sign in. Outside guests can only view with an email code.",
+							"Teammitglieder melden sich an. Gäste können die Datei nur mit einem E-Mail-Code ansehen.",
+						)}
 			</Text>
 			{share.error && (
 				<Text role="label" tone="error" aria-live="polite">

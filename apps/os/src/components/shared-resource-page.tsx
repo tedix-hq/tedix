@@ -65,6 +65,8 @@ const AskForAccess = lazy(() =>
 
 export type SharePayload = {
 	ownFile?: "active";
+	/** Fictional identity used by the sample server, including owner previews. */
+	sampleGuestEmail?: string | null;
 	/** What a signed-in colleague may do with the one file they were given. */
 	fileRole?: OsShareFileRole;
 	mayAskForMore?: boolean;
@@ -386,6 +388,17 @@ export function SharedResourceView({
 						>
 							{title}
 						</Text>
+						{payload.sampleGuestEmail ? (
+							<Text
+								as="p"
+								role="label"
+								tone="secondary"
+								className="m-0 wrap-anywhere"
+							>
+								{embedded ? "Sample preview as" : "Sample guest:"}{" "}
+								{payload.sampleGuestEmail}
+							</Text>
+						) : null}
 						<Text
 							as="p"
 							role="label"

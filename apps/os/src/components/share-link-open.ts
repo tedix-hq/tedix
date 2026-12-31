@@ -26,6 +26,7 @@ export type OpenedPage = Opened & { guest?: GuestPageState; from?: string };
 export type EmailGate = {
 	gate: "email";
 	mayAsk: boolean;
+	sampleEmail: boolean;
 	organization: GuestShare["organization"];
 };
 export type ShareGate = "sign-in" | "archived" | EmailGate;
@@ -119,9 +120,10 @@ export function subtitle(
 async function openShareLink(
 	id: string,
 	preview: boolean,
+	previewSession?: string,
 ): Promise<Opened | ShareGate> {
 	const previewOptions = preview ? { preview: true } : {};
-	const stored = readShareLinkSession(id);
+	const stored = previewSession ?? readShareLinkSession(id);
 	if (stored) {
 		try {
 			const payload = await readOpenedShare({
@@ -150,6 +152,7 @@ async function openShareLink(
 		return {
 			gate: "email",
 			mayAsk: gate.mayAskForAccess === true,
+			sampleEmail: gate.sampleEmail === true,
 			organization:
 				typeof organization?.name === "string"
 					? {
@@ -170,15 +173,16 @@ async function openShareLink(
 	if (gate?.needsSignIn) return "sign-in";
 	if (!isSharePayload(payload) || !payload.sessionToken)
 		throw new Error("Share unavailable");
-	storeShareLinkSession(id, payload.sessionToken);
+	if (!preview) storeShareLinkSession(id, payload.sessionToken);
 	return { payload, sessionToken: payload.sessionToken };
 }
 
 export async function openSharePage(
 	id: string,
 	preview: boolean,
+	previewSession?: string,
 ): Promise<OpenedPage | ShareGate> {
-	const opened = await openShareLink(id, preview);
+	const opened = await openShareLink(id, preview, previewSession);
 	if (typeof opened === "string" || "gate" in opened) return opened;
 	if (preview) opened.payload.canManage = false;
 	const { payload, sessionToken } = opened;

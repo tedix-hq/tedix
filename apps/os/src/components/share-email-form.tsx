@@ -4,7 +4,6 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import type { EmailGate } from "@/components/share-link-open";
-import { storeShareLinkSession } from "@/lib/share-link-session";
 import { shareRequest } from "@/lib/share-session-refresh";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -19,27 +18,42 @@ const AskForAccess = lazy(() =>
 export function ShareEmailForm({
 	id,
 	mayAsk,
+	sampleEmail = false,
+	preview = false,
 	organization,
 	onVerified,
 }: {
 	id: string;
 	mayAsk: boolean;
+	sampleEmail?: boolean;
+	preview?: boolean;
 	/** Whose link it is; the shared item stays unnamed until the code is checked. */
 	organization: EmailGate["organization"];
-	onVerified: () => void;
+	onVerified: (sessionToken: string) => void;
 }) {
 	const copy = useMemo(() => guestCopy(organization), [organization]);
 	const { t } = copy;
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
 	const [sent, setSent] = useState(false);
+	const [sampleCode, setSampleCode] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const request = { id, email, ...(preview ? { preview: true } : {}) };
 	const sendCode = async () => {
 		setBusy(true);
 		setError("");
 		try {
-			await shareRequest("/api/os-shared/email/request", { id, email });
+			const result = await shareRequest(
+				"/api/os-shared/email/request",
+				request,
+			);
+			if (sampleEmail) {
+				const delivered = asRecord(result)?.sampleCode;
+				if (typeof delivered !== "string")
+					throw new Error("Missing sample code");
+				setSampleCode(delivered);
+			}
 			setSent(true);
 		} catch {
 			setError(t("share_email_request_failed"));
@@ -49,7 +63,13 @@ export function ShareEmailForm({
 	};
 	return (
 		<ShareCopyContext value={{ ...copy, shared: true }}>
-			<main className="mx-auto grid min-h-dvh w-full max-w-sm content-center gap-4 p-4">
+			<main
+				className={
+					preview
+						? "grid w-full gap-3"
+						: "mx-auto grid min-h-dvh w-full max-w-sm content-center gap-4 p-4"
+				}
+			>
 				{organization ? (
 					<div
 						className="flex min-w-0 items-center gap-2"
@@ -84,13 +104,19 @@ export function ShareEmailForm({
 					{t(mayAsk ? "share_email_other" : "share_email_title")}
 				</Text>
 				<Text as="p" tone="secondary">
-					{t("share_email_hint")}
+					{sampleEmail && preview
+						? "Enter an invited fictional email address to preview as that guest. The code appears here; no email is sent."
+						: sampleEmail
+							? "Sample data: enter a fictional email address. The code appears here; no email is sent."
+							: t("share_email_hint")}
 				</Text>
-				<Text as="p" role="label" tone="secondary">
-					{t("share_email_privacy", {
-						name: organization?.name ?? t("share_email_inviter"),
-					})}
-				</Text>
+				{!sampleEmail && (
+					<Text as="p" role="label" tone="secondary">
+						{t("share_email_privacy", {
+							name: organization?.name ?? t("share_email_inviter"),
+						})}
+					</Text>
+				)}
 				<form
 					className="grid gap-3"
 					onSubmit={async (event) => {
@@ -104,8 +130,7 @@ export function ShareEmailForm({
 						try {
 							const result = asRecord(
 								await shareRequest("/api/os-shared/email/verify", {
-									id,
-									email,
+									...request,
 									code,
 								}),
 							);
@@ -113,8 +138,7 @@ export function ShareEmailForm({
 								setError(t("share_email_code_invalid"));
 								return;
 							}
-							storeShareLinkSession(id, result.sessionToken);
-							onVerified();
+							onVerified(result.sessionToken);
 						} catch {
 							setError(t("share_email_code_invalid"));
 						} finally {
@@ -140,7 +164,9 @@ export function ShareEmailForm({
 					{sent ? (
 						<>
 							<Text as="p" role="body" aria-live="polite">
-								{t("share_email_sent", { email })}
+								{sampleEmail
+									? `Sample code: ${sampleCode}`
+									: t("share_email_sent", { email })}
 							</Text>
 							<Input
 								aria-label={t("share_email_code")}
@@ -165,7 +191,9 @@ export function ShareEmailForm({
 						variant={mayAsk && !sent ? "outline" : "default"}
 						disabled={busy}
 					>
-						{t(sent ? "share_email_open" : "share_email_send")}
+						{sampleEmail && !sent
+							? "Show sample code"
+							: t(sent ? "share_email_open" : "share_email_send")}
 					</Button>
 					{sent ? (
 						<Button
@@ -174,7 +202,7 @@ export function ShareEmailForm({
 							disabled={busy}
 							onClick={() => void sendCode()}
 						>
-							{t("share_email_resend")}
+							{sampleEmail ? "Show a new code" : t("share_email_resend")}
 						</Button>
 					) : null}
 				</form>

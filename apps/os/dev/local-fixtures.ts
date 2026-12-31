@@ -39,6 +39,7 @@ import {
 import {
 	localCollaboratorLinks,
 	localCollaborators,
+	localShareInvitees,
 	localShareLinks,
 	setLocalCustomDomain,
 } from "./local-fixtures/sharing";
@@ -65,6 +66,10 @@ import { PROJECTS } from "./local-fixtures/work";
 import { appHandlers } from "./local-fixtures/apps-handlers";
 import { billingHandlers } from "./local-fixtures/billing-handlers";
 import { blueprintHandlers } from "./local-fixtures/blueprints-handlers";
+import {
+	handleLocalFileGuestShare,
+	resetLocalFileGuests,
+} from "./local-fixtures/file-guest-sharing";
 import { gadgetHandlers } from "./local-fixtures/gadgets-handlers";
 import { organizationHandlers } from "./local-fixtures/organization-handlers";
 import { outputHandlers } from "./local-fixtures/outputs-handlers";
@@ -143,6 +148,8 @@ export function resetLocalFixtures(): void {
 	localCollaborators.clear();
 	localCollaboratorLinks.clear();
 	localShareLinks.clear();
+	localShareInvitees.clear();
+	resetLocalFileGuests();
 	setLocalCustomDomain(null);
 	setLocalApiKeys([...API_KEYS]);
 	localSuspendedAgentSeats.clear();
@@ -300,10 +307,8 @@ export function handleLocalRpc(
 }
 
 // ---------------------------------------------------------------------------
-// Share-link guests on a runtime app (`/api/os-shared/*`). The fixture lane
-// has no share links of its own: any well-formed link token opens the first
-// runtime app of the sample company for a guest, and the guest's verdicts are
-// kept here the way the app host's storage would.
+// Seeded guest links for a runtime app and its workspace (`/api/os-shared/*`).
+// The guest's verdicts stay here the way they would in the app host's storage.
 // ---------------------------------------------------------------------------
 const GUEST_TOKEN_SHAPE = /^[A-Za-z0-9_-]{20,128}$/;
 /** The permanent `/s/<id>` address of the fixture's one shared app. */
@@ -369,6 +374,8 @@ export function handleLocalGuestShare(
 	path: string,
 	body: unknown,
 ): { status: number; body: unknown } | null {
+	const fileResult = handleLocalFileGuestShare(path, body);
+	if (fileResult) return fileResult;
 	const refused = { status: 404, body: "Share link not found" };
 	const field = (name: string) =>
 		typeof body === "object" && body !== null && name in body

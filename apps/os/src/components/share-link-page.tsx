@@ -48,6 +48,7 @@ type PageState =
 	| {
 			status: "email";
 			mayAsk: boolean;
+			sampleEmail: boolean;
 			organization: EmailGate["organization"];
 	  }
 	| { status: "not-invited" }
@@ -87,6 +88,7 @@ export function ShareLinkPage({
 }) {
 	const [state, setState] = useState<PageState>({ status: "loading" });
 	const [verification, setVerification] = useState(0);
+	const previewSession = useRef<{ id: string; token: string } | null>(null);
 	const appInput = useRef<{ id: string; value: string } | null>(null);
 	// Share redemption and app opening must run together through effect replay.
 	const opening = useRef<{
@@ -182,7 +184,16 @@ export function ShareLinkPage({
 			setState({ status: "unavailable", signedIn: backFromSignIn });
 		};
 		if (opening.current?.id !== id)
-			opening.current = { id, promise: openSharePage(id, preview) };
+			opening.current = {
+				id,
+				promise: openSharePage(
+					id,
+					preview,
+					previewSession.current?.id === id
+						? previewSession.current.token
+						: undefined,
+				),
+			};
 		opening.current.promise
 			.then((result) => {
 				if (!alive) return;
@@ -201,11 +212,12 @@ export function ShareLinkPage({
 					opening.current = null;
 					known.current = { id, organization: result.organization };
 					setState(
-						preview
+						preview && !result.sampleEmail
 							? { status: "not-invited" }
 							: {
 									status: "email",
 									mayAsk: result.mayAsk,
+									sampleEmail: result.sampleEmail,
 									organization: result.organization,
 								},
 					);
@@ -310,8 +322,14 @@ export function ShareLinkPage({
 			<ShareEmailForm
 				id={id}
 				mayAsk={state.mayAsk}
+				sampleEmail={state.sampleEmail}
+				preview={preview}
 				organization={state.organization}
-				onVerified={openAgain}
+				onVerified={(token) => {
+					if (preview) previewSession.current = { id, token };
+					else storeShareLinkSession(id, token);
+					openAgain();
+				}}
 			/>
 		);
 
