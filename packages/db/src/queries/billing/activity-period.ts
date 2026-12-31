@@ -1,7 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import type { externalAgentAttributions } from "../../schema-pg/tables/external-agents";
 import type { tediCallCosts } from "../../schema-pg/tables/tedis";
+import type { externalAgentAttributions } from "../../schema/external-agent-identity";
 
 export interface BillingActivityPeriod {
 	organizationId: string;
@@ -65,24 +65,29 @@ export function readLatestAgentActivity(
 	// the IDs from receipts also preserves historical IDs absent from the directory.
 	return store.all<ActivityRow>(sql`
 		WITH RECURSIVE agents(agent_id) AS (
-			SELECT (SELECT MIN(${agent}) FROM ${table} WHERE ${org} = ${organizationId})
+			SELECT (
+				SELECT ${agent} FROM ${table} WHERE ${org} = ${organizationId}
+				ORDER BY ${agent} LIMIT 1
+			)
 			UNION ALL
 			SELECT (
-				SELECT MIN(receipt.${agent})
+				SELECT receipt.${agent}
 				FROM ${table} AS receipt
 				WHERE receipt.${org} = ${organizationId}
 					AND receipt.${agent} > agents.agent_id
+				ORDER BY receipt.${agent} LIMIT 1
 			)
 			FROM agents
 			WHERE agent_id IS NOT NULL
 		)
 		SELECT agents.agent_id AS "agentId", (
-			SELECT MAX(receipt.${time})
+			SELECT receipt.${time}
 			FROM ${table} AS receipt
 			WHERE receipt.${org} = ${organizationId}
 				AND receipt.${agent} = agents.agent_id
 				AND receipt.${time} >= ${periodStart}
 				AND receipt.${time} < ${periodEnd}
+			ORDER BY receipt.${time} DESC LIMIT 1
 		) AS "lastAt"
 		FROM agents
 		WHERE agent_id IS NOT NULL

@@ -20,7 +20,10 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
 import { overlappingLogPartitions } from "../../utils/log-store";
-import { externalAgentAttributions as attributions } from "../../schema-pg/tables/external-agents";
+import {
+	externalAgentAttributions as attributions,
+	externalAgentPrincipals as principals,
+} from "../../schema-pg/tables/external-agents";
 import { kernelRuntimeRuns as runs } from "../../schema-pg/tables/kernel";
 import { skillRuns as skills } from "../../schema-pg/tables/skills";
 import { tediCallCosts as costs } from "../../schema-pg/tables/tedis";
@@ -88,29 +91,38 @@ export async function activeExternalPrincipalIds(
 ): Promise<Map<string, string>> {
 	// Read core first so a retention copy racing the query is visible in at
 	// least one store. MAX per principal also deduplicates overlapping copies.
-	const core = await readLatestAgentActivity(
-		db,
-		params,
-		attributions,
-		attributions.organizationId,
-		attributions.principalId,
-		attributions.occurredAt,
-	);
+	// Core receipts reference a session and therefore a principal in the same
+	// organization. Keep retired principals and seek once per principal.
+	// Use the full index key as the range and order so Postgres cannot favor
+	// a timestamp-only index that scans other principals' receipts.
+	const receiptKey = sql`(${attributions.organizationId}, ${attributions.principalId}, ${attributions.occurredAt})`;
+	const core = await db.all<ActivityRow>(sql`
+		SELECT ${principals.id} AS "agentId", latest.last_at AS "lastAt"
+		FROM ${principals}
+		CROSS JOIN LATERAL (
+			SELECT ${attributions.occurredAt} AS last_at
+			FROM ${attributions}
+			WHERE ${receiptKey} >= (${principals.organizationId}, ${principals.id}, ${params.periodStart})
+				AND ${receiptKey} < (${principals.organizationId}, ${principals.id}, ${params.periodEnd})
+			ORDER BY ${attributions.organizationId} DESC, ${attributions.principalId} DESC, ${attributions.occurredAt} DESC
+			LIMIT 1
+		) AS latest
+		WHERE ${principals.organizationId} = ${params.organizationId}
+	`);
 	const partitions = await overlappingLogPartitions(
 		getLogStores(db)?.partitions ?? [],
 		{ from: params.periodStart, to: params.periodEnd, searchWriter: true },
 	);
 	const logs = await Promise.all(
 		partitions.map((store) =>
-			store.all<ActivityRow>(sql`
-			SELECT ${logAttributions.principalId} AS "agentId",
-				MAX(${logAttributions.occurredAt}) AS "lastAt"
-			FROM ${logAttributions}
-			WHERE ${logAttributions.organizationId} = ${params.organizationId}
-				AND ${logAttributions.occurredAt} >= ${params.periodStart}
-				AND ${logAttributions.occurredAt} < ${params.periodEnd}
-			GROUP BY ${logAttributions.principalId}
-		`),
+			readLatestAgentActivity(
+				store,
+				params,
+				logAttributions,
+				logAttributions.organizationId,
+				logAttributions.principalId,
+				logAttributions.occurredAt,
+			),
 		),
 	);
 	const latest = mergeActivity([...core, ...logs.flat()]);

@@ -1387,7 +1387,10 @@ describe("billing reservation query budgets", () => {
 
 describe("active billing agents", () => {
 	it("counts distinct agents with activity in the tenant and billing period", async () => {
-		const { db, engine } = await setup();
+		const queries: Array<{ sql: string; params: unknown[] }> = [];
+		const { db, engine } = await setup((sql, params) =>
+			queries.push({ sql, params }),
+		);
 		await addSecondOrganization(engine);
 		await engine.exec(`
 			INSERT INTO tedis (id, organization_id, name, slug, display_name) VALUES
@@ -1398,7 +1401,9 @@ describe("active billing agents", () => {
 				id, organization_id, key, display_name, credential_binding_type,
 				credential_binding_id, created_by_type, created_by_id, metadata, created_at, updated_at
 			) VALUES ('ext-1','org-1','devin-local','Devin local','api_key','cred-1','user','u-1','{}','${PERIOD_START}','${PERIOD_START}'),
-				('ext-2','org-1','codex-idle','Codex idle','api_key','cred-2','user','u-1','{}','${PERIOD_START}','${PERIOD_START}');
+				('ext-2','org-1','codex-local','Codex local','api_key','cred-2','user','u-1','{}','${PERIOD_START}','${PERIOD_START}'),
+				('ext-3','org-1','retired-agent','Retired agent','api_key','cred-3','user','u-1','{}','${PERIOD_START}','${PERIOD_START}');
+			UPDATE external_agent_principals SET status = 'retired' WHERE id = 'ext-3';
 			INSERT INTO kernel_runtime_runs (
 				id, organization_id, conversation_id, delegated_tedi_id, target_tedi_id, metadata, created_at, updated_at
 			) VALUES
@@ -1416,13 +1421,23 @@ describe("active billing agents", () => {
 				id, organization_id, principal_id, external_session_key, harness,
 				harness_version, model_provider, model_id, model_version, identity_source,
 				started_at, last_seen_at
-			) VALUES ('sess-1','org-1','ext-1','session:1','codex','1','example','fixture','1','declared','${PERIOD_START}','${PERIOD_START}');
+			) VALUES ('sess-1','org-1','ext-1','session:1','codex','1','example','fixture','1','declared','${PERIOD_START}','${PERIOD_START}'),
+				('sess-3','org-1','ext-3','session:3','codex','1','example','fixture','1','declared','${PERIOD_START}','${PERIOD_START}');
 			INSERT INTO skill_runs (skill_revision, 
 				id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at
 			) VALUES (1, 'skill-t2','org-1','skill-1','tedi-2','wf-1','production','completed','2026-07-12 09:00:00');
 			INSERT INTO external_agent_attributions (
 				id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at
-			) VALUES ('attr-1','org-1','ext-1','sess-1','mcp_execution','exec-1','executor','2026-07-15T12:00:00.000Z');
+			) VALUES
+				('attr-1','org-1','ext-1','sess-1','mcp_execution','exec-1','executor','2026-07-15T12:00:00.000Z'),
+				('attr-end','org-1','ext-1','sess-1','mcp_execution','exec-end','executor','${PERIOD_END}'),
+				('attr-retired','org-1','ext-3','sess-3','work_item_attempt','attempt-3','executor','2026-07-19T12:00:00.000Z');
+			INSERT INTO external_agent_attributions (
+				id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at
+			) SELECT 'core-' || n, 'org-1', 'ext-1', 'sess-1', 'mcp_execution', 'core-' || n,
+				'executor', '${PERIOD_START}'
+				FROM generate_series(1, 3000) n;
+			ANALYZE external_agent_attributions;
 		`);
 		const logs = openDatabase();
 		logs.exec(renderLogsDbSchema("external_agent_attributions"));
@@ -1430,7 +1445,8 @@ describe("active billing agents", () => {
 		logs.exec(`
 			WITH activity(id, org, principal, at) AS (VALUES
 				('attr-1','org-1','ext-1','2026-07-15T12:00:00.000Z'),
-				('historical','org-1','ext-old','2026-06-30T23:59:59.999Z'),
+				('historical','org-1','ext-outside','2026-06-30T23:59:59.999Z'),
+				('removed-principal','org-1','ext-old','2026-07-05T12:00:00.000Z'),
 				('logs-only','org-1','ext-2','${PERIOD_START}'),
 				('logs-latest','org-1','ext-1','2026-07-17T12:00:00.000Z'),
 				('logs-end','org-1','ext-1','${PERIOD_END}'),
@@ -1438,6 +1454,12 @@ describe("active billing agents", () => {
 			INSERT INTO external_agent_attributions (
 				id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at
 			) SELECT id, org, principal, 'session', 'mcp_execution', id, 'executor', at FROM activity;
+			WITH RECURSIVE calls(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM calls WHERE n < 3000)
+			INSERT INTO external_agent_attributions (
+				id, organization_id, principal_id, session_id, target_type, target_id, role, occurred_at
+			) SELECT 'log-' || n, 'org-1', 'ext-1', 'session', 'mcp_execution', 'log-' || n,
+				'executor', '${PERIOD_START}' FROM calls;
+			ANALYZE external_agent_attributions;
 		`);
 		const plans: string[] = [];
 		const sealed = openDatabase();
@@ -1459,16 +1481,37 @@ describe("active billing agents", () => {
 			postgresClientView(db),
 		);
 		const agents = await listActiveBillingAgents(db, ORG_PERIOD);
-		const ids = agents.map((agent) => agent.id);
-		expect(ids).toEqual(["ext-2", "ext-1", "tedi-2", "tedi-1"]);
-		expect(agents[0]?.lastActivityAt).toBe(PERIOD_START);
-		expect(agents[1]?.lastActivityAt).toBe("2026-07-17T12:00:00.000Z");
-		expect(agents[2]?.lastActivityAt).toBe("2026-07-20T09:00:00.000Z");
+		expect(
+			agents.map(({ id, lastActivityAt }) => [id, lastActivityAt]),
+		).toEqual([
+			["ext-2", PERIOD_START],
+			["ext-1", "2026-07-17T12:00:00.000Z"],
+			["ext-old", "2026-07-05T12:00:00.000Z"],
+			["tedi-2", "2026-07-20T09:00:00.000Z"],
+			["ext-3", "2026-07-19T12:00:00.000Z"],
+			["tedi-1", "2026-07-11T10:00:00.000Z"],
+		]);
+		const coreQuery = queries.find(({ sql }) =>
+			sql.includes('FROM "external_agent_attributions"'),
+		)!;
+		const corePlan = await postgresQueryPlan(engine, coreQuery);
+		expect(corePlan).toContain(
+			"Index Only Scan Backward using idx_external_agent_attribution_org_principal_occurred",
+		);
+		expect(corePlan).toMatch(
+			/Index Cond: .*organization_id.*principal_id.*occurred_at.*occurred_at/,
+		);
 		const receiptReads = plans.flatMap((plan) =>
-			plan.split("\n").filter((step) => /^(SEARCH|SCAN)\b/.test(step)),
+			plan
+				.split("\n")
+				.filter((step) =>
+					/^(SEARCH|SCAN) (external_agent_attributions|receipt)\b/.test(step),
+				),
 		);
 		expect(receiptReads).toEqual([
-			"SEARCH external_agent_attributions USING COVERING INDEX idx_external_agent_attribution_org_occurred (organization_id=? AND occurred_at>? AND occurred_at<?)",
+			"SEARCH external_agent_attributions USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred (organization_id=?)",
+			"SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred (organization_id=? AND principal_id>?)",
+			"SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred (organization_id=? AND principal_id=? AND occurred_at>? AND occurred_at<?)",
 		]);
 	});
 
