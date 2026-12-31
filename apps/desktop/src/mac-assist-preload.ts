@@ -26,10 +26,14 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:waitFocus", taskId),
 		prepareStep: (input: unknown) =>
 			ipcRenderer.invoke("mac-assist:prepareStep", input),
-		approve: (ticket: string, allowTask: boolean, place?: object) =>
-			ipcRenderer.invoke("mac-assist:approve", { ticket, allowTask, place }),
+		approve: (
+			ticket: string,
+			decision: "automatic" | "once" | "task",
+			place?: object,
+		) => ipcRenderer.invoke("mac-assist:approve", { ticket, decision, place }),
 		look: (input: unknown) => ipcRenderer.invoke("mac-assist:look", input),
-		drop: (ticket: string) => ipcRenderer.invoke("mac-assist:drop", ticket),
+		drop: (ticket: string, expired?: boolean) =>
+			ipcRenderer.invoke("mac-assist:drop", { ticket, expired }),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
 		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
 		aim: (place?: object) => ipcRenderer.invoke("mac-assist:aim", place),

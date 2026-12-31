@@ -462,6 +462,14 @@ export function canFollowWindow(
 
 type Front = { pid: number; window: number; bounds?: string };
 
+export function sameMacWindow(reviewed: Front, now: Front | undefined) {
+	return (
+		now?.pid === reviewed.pid &&
+		now.window === reviewed.window &&
+		now.bounds === reviewed.bounds
+	);
+}
+
 /**
  * Clicking Allow can leave the Control Mac panel with the keyboard while the
  * reviewed app stays in front, so keys would reach Tedix. Give the keyboard
@@ -479,11 +487,7 @@ export async function returnKeyboard(
 		aborted: () => boolean;
 	},
 ): Promise<"ready" | "changed"> {
-	const same = (now: Front | undefined) =>
-		!!now &&
-		now.pid === reviewed.pid &&
-		now.window === reviewed.window &&
-		now.bounds === reviewed.bounds;
+	const same = (now: Front | undefined) => sameMacWindow(reviewed, now);
 	if (!same(await io.front().catch(() => undefined))) return "changed";
 	let owner = await io.keyboard().catch(() => undefined);
 	if (!owner || owner === reviewed.pid) return "ready";
@@ -530,18 +534,28 @@ export function macInput(root: string) {
 			child.stdin?.end(input);
 		});
 	}
+	function observe(
+		mode: string,
+		signal: AbortSignal,
+		receive: (event: string) => void,
+	) {
+		const child = spawn(helper, [mode], {
+			stdio: ["ignore", "pipe", "ignore"],
+			signal,
+		});
+		const lines = createInterface({ input: child.stdout });
+		lines.on("line", receive);
+		child.on("error", () => {});
+		child.once("close", () => {
+			if (!signal.aborted) receive("unavailable");
+		});
+	}
 	return {
 		watch(signal: AbortSignal, receive: (event: string) => void) {
-			const child = spawn(helper, ["monitor"], {
-				stdio: ["ignore", "pipe", "ignore"],
-				signal,
-			});
-			const lines = createInterface({ input: child.stdout });
-			lines.on("line", receive);
-			child.on("error", () => {});
-			child.once("close", () => {
-				if (!signal.aborted) receive("unavailable");
-			});
+			observe("monitor", signal, receive);
+		},
+		watchFront(signal: AbortSignal, receive: (pid: number) => void) {
+			observe("front-monitor", signal, (event) => receive(Number(event) || 0));
 		},
 		inspect(
 			action: Action,
@@ -587,6 +601,45 @@ export function macInput(root: string) {
 		},
 		activate(window: number, signal: AbortSignal) {
 			return run(helper, ["activate", String(window)], signal);
+		},
+		async restore(
+			target: Front,
+			signal: AbortSignal,
+			stillReviewed: () => boolean,
+		) {
+			if (
+				!target.window ||
+				!target.bounds ||
+				signal.aborted ||
+				!stillReviewed()
+			)
+				return;
+			try {
+				await run(
+					helper,
+					[
+						"restore",
+						String(process.pid),
+						String(target.pid),
+						String(target.window),
+						target.bounds,
+					],
+					signal,
+				);
+				for (let i = 0; i < 10 && !signal.aborted && stillReviewed(); i++) {
+					const front = await this.snapshot(signal, 0, false);
+					if (
+						sameMacWindow(target, front) &&
+						!signal.aborted &&
+						stillReviewed()
+					)
+						return front;
+					if (front.pid !== process.pid) return;
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				}
+			} catch {
+				// Activation is best-effort. An absent or changed target stays refused.
+			}
 		},
 		async keyboard(signal: AbortSignal) {
 			return Number(await run(helper, ["keyboard"], signal)) || undefined;

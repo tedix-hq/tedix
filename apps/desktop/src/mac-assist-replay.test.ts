@@ -21,6 +21,7 @@ const rendererEvents = new EventEmitter();
 let panel: FakeWindow;
 
 class FakeWindow extends EventEmitter {
+	static getFocusedWindow = () => null;
 	private url = "";
 	private destroyed = false;
 	webContents = Object.assign(new EventEmitter(), {
@@ -107,6 +108,7 @@ mock.module("electron", () => ({
 	},
 }));
 mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
+mock.module("./log", () => ({ log: noop }));
 mock.module("./mac-installed-apps", () => ({
 	installedMacApps: async () => [],
 }));
@@ -117,8 +119,15 @@ mock.module("./local-model-scan", () => ({
 }));
 
 let frontWindow = 30;
+let frontPid = 42;
+let frontMonitor: PassThrough;
+const restored: number[] = [];
+function activateFixture(pid: number) {
+	frontPid = pid;
+	frontMonitor.write(`${pid}\n`);
+}
 let recognizer: PassThrough;
-const inputs: { x: number; window: number; at: number }[] = [];
+const inputs: { x: number; window?: number; at: number; text: string }[] = [];
 mock.module("node:child_process", () => ({
 	spawn(file: string, [mode]: string[]) {
 		const child = Object.assign(new EventEmitter(), {
@@ -136,14 +145,17 @@ mock.module("node:child_process", () => ({
 			else throw Error(`Unexpected speech helper mode: ${mode}`);
 		} else if (file.includes("/mac-control/") && mode === "monitor") {
 			queueMicrotask(() => child.stdout.write("ready\n"));
+		} else if (file.includes("/mac-control/") && mode === "front-monitor") {
+			frontMonitor = child.stdout;
+			frontMonitor.write(`${frontPid}\n`);
 		} else throw Error(`Unexpected helper spawn: ${file} ${mode}`);
 		return child;
 	},
 	execFile(
 		file: string,
-		[mode]: string[],
+		[mode, ...args]: string[],
 		{ signal }: { signal: AbortSignal },
-		reply: (error: null, result: string) => void,
+		reply: (error: Error | null, result: string) => void,
 	) {
 		if (!file.includes("/mac-control/"))
 			throw Error(`Unexpected helper: ${file}`);
@@ -154,13 +166,32 @@ mock.module("node:child_process", () => ({
 					if (mode === "front" || mode === "focus")
 						return reply(
 							null,
-							`42\nFixture\n${frontWindow}\ntest.fixture\n0,0,800,600`,
+							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600`,
 						);
+					if (mode === "restore") {
+						const [own, pid, window, bounds] = args;
+						if (
+							Number(own) !== frontPid ||
+							pid !== "42" ||
+							Number(window) !== frontWindow ||
+							bounds !== "0,0,800,600"
+						)
+							return reply(Error("Window changed"), "Window changed");
+						signal.throwIfAborted();
+						restored.push(Number(window));
+						activateFixture(Number(pid));
+						return reply(null, "");
+					}
+					if (mode === "keyboard") return reply(null, String(frontPid));
 					if (mode === "inspect") return reply(null, "fixture-control");
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
 					// Record every dispatch attempt, even if its signal is already aborted.
-					const { x } = JSON.parse(data) as { x: number };
-					inputs.push({ x, window: frontWindow, at: performance.now() });
+					const { x, window, text } = JSON.parse(data) as {
+						x: number;
+						window?: number;
+						text: string;
+					};
+					inputs.push({ x, window, text, at: performance.now() });
 					signal.throwIfAborted();
 					reply(null, "Selected.");
 				},
@@ -327,8 +358,9 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 	const pear = "Choose the pear";
 	const apple = "Choose the apple";
 	const plum = "Choose the plum";
+	const orange = "Choose the orange";
 	const peach = "Choose the peach";
-	const fig = "Choose the fig, then confirm";
+	const fig = "Type 7+8=, then confirm";
 	const lime = "No, the lime";
 	const oldPlan = Promise.withResolvers<void>();
 	const stoppedPlan = Promise.withResolvers<void>();
@@ -342,6 +374,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		[pear, 250],
 		[apple, 750],
 		[plum, 500],
+		[orange, 450],
 		[peach, 600],
 		[fig, 400],
 		[lime, 300],
@@ -369,12 +402,12 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 					text: `The ${request === lime ? "lime" : "apple"} is selected.`,
 				}
 			: {
-					action: "click",
+					action: request === fig ? "type" : "click",
 					x: coordinates.get(request),
 					y: 600,
 					x2: 0,
 					y2: 0,
-					text: "",
+					text: request === fig ? "7+8=" : "",
 					routineEdit: true,
 				};
 		return Response.json({
@@ -399,12 +432,14 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			() => !element("start").hasAttribute("disabled"),
 			"voice setup",
 		);
+		activateFixture(process.pid);
 		element("start").click();
 		await until(() => {
 			if (element("label").textContent === "Sharing stopped")
 				throw Error(element("status").textContent ?? "Sharing stopped");
 			return processor.onaudioprocess !== null;
 		}, "synthetic audio listener");
+		expect(restored).toEqual([30]);
 		audio();
 
 		// The draft starts speculative planning; the first final enters planStep.
@@ -432,6 +467,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		await say(words("final", 2, apple), words("final", 2, apple));
 		await until(() => !element("review").hidden, "apple review");
 		expect(element("intent").textContent).toBe(apple);
+		activateFixture(process.pid);
 		element("allow").click();
 		element("allow").click();
 		await until(
@@ -439,6 +475,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			"apple completed",
 		);
 		expect(inputs).toMatchObject([{ window: 30, x: 750 }]);
+		expect(restored).toEqual([30, 30]);
 		const elapsed = inputs[0]!.at - speechEnd;
 		expect(elapsed).toBeGreaterThanOrEqual(0);
 		expect(calls("approve")).toBe(1);
@@ -450,6 +487,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		await say(words("final", 3, plum));
 		await until(() => !element("review").hidden, "plum review");
 		frontWindow = 31;
+		activateFixture(process.pid);
 		element("allow").click();
 		await until(
 			() =>
@@ -457,6 +495,26 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			"focus rejection",
 		);
 		expect(inputs).toHaveLength(1);
+		expect(restored).toEqual([30, 30]);
+
+		// Clicking Allow takes focus after a real switch to a different app.
+		// Seeing Tedix in front is insufficient to restore the reviewed app.
+		activateFixture(42);
+		await say(started(7));
+		await Bun.sleep(40);
+		await say(words("final", 7, orange));
+		await until(() => !element("review").hidden, "orange review");
+		activateFixture(43);
+		activateFixture(process.pid);
+		element("allow").click();
+		await until(
+			() =>
+				element("caption").textContent?.startsWith("Target changed.") === true,
+			"app switch rejection",
+		);
+		expect(restored).toEqual([30, 30]);
+		expect(inputs).toHaveLength(1);
+		activateFixture(42);
 
 		// A correction after a sent step stops the step being planned and keeps
 		// what was done, but its own input still waits for a new review.
@@ -464,12 +522,14 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		await Bun.sleep(40);
 		await say(words("final", 5, fig));
 		await until(() => !element("review").hidden, "fig review");
+		activateFixture(process.pid);
 		element("allow").click();
 		await until(
 			() => plans.filter(({ task }) => task === fig).length === 2,
 			"fig second step",
 		);
 		expect(inputs).toHaveLength(2);
+		expect(inputs[1]).toMatchObject({ text: "7+8=", window: 31 });
 		const approved = calls("approve");
 		await say(started(6), words("partial", 6, lime));
 		await until(() => plans.at(-1)?.signal?.aborted === true, "fig cancelled");

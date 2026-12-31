@@ -349,6 +349,25 @@ func rect(_ window: UInt32) -> CGRect? {
           let box = entry[kCGWindowBounds as String] as? [String:Any] else { return nil }
     return CGRect(dictionaryRepresentation: box as CFDictionary)
 }
+func windowBounds(_ frame: CGRect) -> String {
+    [frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:",")
+}
+// Activation history is separate from Input Monitoring. Manual review must
+// work without permission to observe keyboard or pointer events.
+if CommandLine.arguments.last == "front-monitor" {
+    let workspace = NSWorkspace.shared
+    func report(_ application: NSRunningApplication?) {
+        print(application?.processIdentifier ?? 0)
+        fflush(stdout)
+    }
+    let observer = workspace.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+        report(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+    report(workspace.frontmostApplication)
+    CFRunLoopRun()
+    workspace.notificationCenter.removeObserver(observer)
+    exit(2)
+}
 /// Apps built on Chromium describe their controls only some time after someone
 /// asked. Ask before the model plans, so that most of it is over by then.
 func wake(_ pid: Int32, _ frame: CGRect?) {
@@ -367,6 +386,19 @@ guard let app = NSWorkspace.shared.frontmostApplication,
       app.bundleIdentifier != "com.apple.loginwindow",
       let session = CGSessionCopyCurrentDictionary() as? [String:Any],
       session["CGSSessionScreenIsLocked"] as? Bool != true else { fail("No unlocked session") }
+// Undo activation by our panel only. Never raise a different window, even
+// within the same app, or switch away from a third app that came forward.
+if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "restore" {
+    let args = CommandLine.arguments
+    guard let own = Int32(args[2]), app.processIdentifier == own,
+          let pid = Int32(args[3]), pid != own,
+          let id = UInt32(args[4]), id != 0, AXIsProcessTrusted(),
+          let owner = NSRunningApplication(processIdentifier: pid),
+          frontWindow(pid) == id, let frame = rect(id), windowBounds(frame) == args[5],
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == own,
+          owner.activate(options: [.activateIgnoringOtherApps]) else { fail("Window changed") }
+    exit(0)
+}
 // A display task can bring a visible window forward, never click through it.
 // Check the same point again before raising. A fresh plan chooses the control.
 if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination" {
@@ -429,7 +461,7 @@ if let command = CommandLine.arguments.last, command == "front" || command == "f
     print(id)
     print(app.bundleIdentifier ?? "-")
     if let frame = rect(id) {
-        print([frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:","))
+        print(windowBounds(frame))
     }
     if command == "front" { wake(app.processIdentifier, rect(id)) }
     exit(0)

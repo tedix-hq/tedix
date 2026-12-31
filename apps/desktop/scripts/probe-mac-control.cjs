@@ -176,7 +176,7 @@ async function check(
 		access: () => true,
 		share: () => true,
 		connect: () => ({ ready: true }),
-		compact: () => {},
+		compact: () => true,
 		height: () => {},
 		handoff: () => undefined,
 		done: () => {},

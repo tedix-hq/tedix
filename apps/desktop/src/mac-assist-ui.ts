@@ -71,7 +71,7 @@ declare const macVoice: {
 	notice: (cb: (text: string) => void) => void;
 	listen: (wav: Uint8Array) => Promise<string>;
 
-	compact: () => Promise<void>;
+	compact: () => Promise<boolean>;
 	height: (pixels: number) => void;
 	prepareStep: (input: object) => Promise<void>;
 	planStep: (
@@ -105,10 +105,10 @@ declare const macVoice: {
 	waitFocus: (taskId: string) => Promise<boolean>;
 	approve: (
 		ticket: string,
-		allowTask: boolean,
+		decision: "automatic" | "once" | "task",
 		place?: Heading,
 	) => Promise<string>;
-	drop: (ticket: string) => Promise<void>;
+	drop: (ticket: string, expired?: boolean) => Promise<void>;
 	handoff: (text: string) => Promise<JobNews | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
 	showJob: (id: string) => Promise<void>;
@@ -234,8 +234,14 @@ for (const part of [document.body, ...setup.children]) sizes.observe(part);
 const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
 let muted = false;
-let decide: ((allow: boolean | "task") => void) | undefined;
-function ask(description: string, task: string, app?: string, reason?: string) {
+let decide: ((allow: false | "once" | "task") => void) | undefined;
+function ask(
+	ticket: string,
+	description: string,
+	task: string,
+	app?: string,
+	reason?: string,
+) {
 	document.getElementById("intent")!.textContent = task;
 	document.getElementById("task")!.hidden = !app;
 	const scope = app
@@ -248,8 +254,11 @@ function ask(description: string, task: string, app?: string, reason?: string) {
 		.join(" ");
 	document.getElementById("description")!.textContent = description;
 	review.hidden = false;
-	return new Promise<boolean | "task">((resolve) => {
-		const timer = setTimeout(() => decide?.(false), 30000);
+	return new Promise<false | "once" | "task">((resolve) => {
+		const timer = setTimeout(() => {
+			void macVoice.drop(ticket, true).catch(() => {});
+			decide?.(false);
+		}, 30000);
 		decide = (allowed) => {
 			clearTimeout(timer);
 			decide = undefined;
@@ -259,7 +268,7 @@ function ask(description: string, task: string, app?: string, reason?: string) {
 	});
 }
 document.getElementById("task")!.onclick = () => decide?.("task");
-document.getElementById("allow")!.onclick = () => decide?.(true);
+document.getElementById("allow")!.onclick = () => decide?.("once");
 document.getElementById("deny")!.onclick = () => decide?.(false);
 let resetSpeech: (() => void) | undefined;
 mute.onclick = () => {
@@ -1031,7 +1040,10 @@ function runTask(task: string, version: number, done = conversation.slice()) {
 /** The shared picture as the model gets it. */
 /** Makes the panel small, and waits until the picture shows what was behind. */
 async function makeRoom() {
-	await macVoice.compact();
+	if (!(await macVoice.compact()))
+		throw Error(
+			"Bring the app you want to control to the front and reopen Control Mac.",
+		);
 	if (sharedWindow()) return;
 	// The display shows the new size about 140 ms after it was set.
 	const since = performance.now() + 200;
@@ -1436,14 +1448,15 @@ async function execute(task: string, version: number, history: string[]) {
 				streams.some((stream) => stream.getAudioTracks().length > 0)
 			)
 				await corrections.beforeAction(current, speechPending);
-			let decision =
-				request.automatic ||
-				(await ask(
-					request.description,
-					task,
-					request.app,
-					request.reviewReason,
-				));
+			let decision = request.automatic
+				? ("automatic" as const)
+				: await ask(
+						request.ticket,
+						request.description,
+						task,
+						request.app,
+						request.reviewReason,
+					);
 			if (decision && current() && !frames.isFresh(performance.now()))
 				await frames.after(performance.now());
 			const heading = moving.heading(target);
@@ -1470,6 +1483,7 @@ async function execute(task: string, version: number, history: string[]) {
 					state("needs-you");
 					label.textContent = "Review action · Sharing";
 					decision = await ask(
+						request.ticket,
 						request.description,
 						task,
 						request.app,
@@ -1515,7 +1529,7 @@ async function execute(task: string, version: number, history: string[]) {
 					)
 				: undefined;
 			const outcome = await macVoice
-				.approve(request.ticket, decision === "task", moved)
+				.approve(request.ticket, decision, moved)
 				.finally(() => unwatch?.());
 			if (unwatch && !current()) break;
 			moving.forget(target);

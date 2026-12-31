@@ -45,6 +45,7 @@ import {
 	macInput,
 	requestedDestination,
 	returnKeyboard,
+	sameMacWindow,
 	canFollowWindow,
 	overlaps,
 	heldKeys,
@@ -108,6 +109,7 @@ import {
 	shell,
 } from "electron";
 import { findCommand, personEnv } from "./shell";
+import { log } from "./log";
 
 const exec = promisify(execFile);
 const shortcut = "Alt+Shift+Space";
@@ -151,7 +153,10 @@ export function createMacAssist(
 	function install() {
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
-			if (event.sender === panel?.webContents) close();
+			if (event.sender === panel?.webContents) {
+				close();
+				log("Control Mac ended: stopped");
+			}
 		});
 		globalShortcut.register(shortcut, () => open());
 		listenForMacTasks(async (job) => {
@@ -227,7 +232,6 @@ export function createMacAssist(
 			skipTransformProcessType: true,
 		});
 		window.setAlwaysOnTop(true, "floating");
-		window.once("ready-to-show", () => window.showInactive());
 		const changed = () => {
 			const next = screen.getAllDisplays().find((one) => one.id === display.id);
 			if (
@@ -267,6 +271,27 @@ export function createMacAssist(
 		};
 		const contents = window.webContents;
 		const controller = new AbortController();
+		const opening = targetApp
+			? Promise.resolve(targetApp)
+			: input.snapshot(controller.signal, 0, false).catch(() => undefined);
+		let externalPid = 0;
+		let observedPid = 0;
+		let focusRevision = 0;
+		input.watchFront(controller.signal, (pid) => {
+			observedPid = pid;
+			if (pid === process.pid || pid === externalPid) return;
+			externalPid = pid;
+			focusRevision++;
+		});
+		window.once("ready-to-show", async () => {
+			// Typing in the panel can activate Tedix. Sample before it takes input.
+			await opening;
+			if (!window.isDestroyed()) window.showInactive();
+		});
+		const noOtherTedixWindowFocused = () => {
+			const focused = BrowserWindow.getFocusedWindow();
+			return !focused || focused === window;
+		};
 		const cloud = macCloud(account);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
@@ -567,12 +592,33 @@ export function createMacAssist(
 			window.setAlwaysOnTop(true, "floating");
 			resize(68);
 			// Restore focus only at start. Never reclaim it if the person switches away.
-			const restore = !compacted && selected && !teach && !background;
+			if (compacted) return true;
 			compacted = true;
-			if (restore)
-				await input
-					.activate(selected, controller.signal)
-					.catch(() => undefined);
+			const signal = controller.signal;
+			if (selected && !teach && !background)
+				await input.activate(selected, signal).catch(() => undefined);
+			if (selected) return !signal.aborted;
+			const current = await input
+				.snapshot(signal, 0, false)
+				.catch(() => undefined);
+			if (!current || signal.aborted) return false;
+			if (current.pid !== process.pid) return true;
+			const target = await opening;
+			const focus = focusRevision;
+			return (
+				!!target &&
+				observedPid === process.pid &&
+				Boolean(
+					await input.restore(
+						target,
+						signal,
+						() =>
+							target.pid === externalPid &&
+							focusRevision === focus &&
+							noOtherTedixWindowFocused(),
+					),
+				)
+			);
 		});
 		let initial: typeof targetApp;
 		let autoRoutine = false,
@@ -723,6 +769,7 @@ export function createMacAssist(
 					fingerprint: string;
 					frontWindow: number;
 					bounds?: string;
+					focusRevision: number;
 					action: NonNullable<ReturnType<typeof parseAction>>;
 					pid: number;
 					expires: number;
@@ -1103,6 +1150,8 @@ export function createMacAssist(
 						!before.rect.height))
 			)
 				return { message: "Keep the shared window visible and try again." };
+			if (!selected && before.pid === process.pid)
+				return { message: "Bring the app you want to control to the front." };
 			// The window can be on any display, and be moved between them.
 			if (selected) {
 				const { x, y, width, height } = before.rect;
@@ -1938,6 +1987,7 @@ export function createMacAssist(
 				fingerprint,
 				frontWindow: target,
 				bounds,
+				focusRevision,
 				ticket,
 				action,
 				pid,
@@ -2024,17 +2074,22 @@ export function createMacAssist(
 			};
 		});
 		// The page saw something else where this action would click.
-		handle("drop", (ticket) => {
-			if (pending?.ticket !== ticket) return;
+		handle("drop", (value) => {
+			const { ticket, expired } = value as {
+				ticket: string;
+				expired?: boolean;
+			};
+			if (!pending || pending.ticket !== ticket) return;
 			pending = undefined;
 			sequence = undefined;
 			clearMarkers();
 			resize(68);
+			if (expired === true) log("Control Mac review timed out");
 		});
 		handle("approve", async (value) => {
-			const { ticket, allowTask, place } = value as {
+			const { ticket, decision, place } = value as {
 				ticket: string;
-				allowTask: boolean;
+				decision: "automatic" | "once" | "task";
 				/** Where the target went since the picture. */
 				place?: Heading;
 			};
@@ -2042,13 +2097,21 @@ export function createMacAssist(
 			// The steps after this one stay only if exactly it is delivered below.
 			const following = sequence?.ticket === ticket ? sequence : undefined;
 			sequence = undefined;
-			if (teach || !request || request.ticket !== ticket)
+			if (
+				teach ||
+				!request ||
+				request.ticket !== ticket ||
+				(decision !== "automatic" && decision !== "once" && decision !== "task")
+			)
 				return "No matching request.";
 			pending = undefined;
 			clearMarkers();
 			resize(68);
+			if (request.expires < Date.now()) {
+				log("Control Mac approval expired");
+				return "Cancelled. Ask again.";
+			}
 			if (
-				request.expires < Date.now() ||
 				request.revision !== revision ||
 				!connected ||
 				!systemPreferences.isTrustedAccessibilityClient(false)
@@ -2056,19 +2119,36 @@ export function createMacAssist(
 				return "Cancelled. Ask again.";
 			acting = true;
 			const operation = actionController.signal;
-			const current = await input
+			const reviewed = {
+				pid: request.pid,
+				window: request.frontWindow,
+				bounds: request.bounds,
+			};
+			let current = await input
 				// No wake: asking about the window would replace Chrome's last answer,
 				// which a scheduled action still has to rely on.
 				.snapshot(operation, background ? selected : 0, false)
 				.catch(() => undefined);
-			if (
-				!current ||
-				operation.aborted ||
-				current.pid !== request.pid ||
-				current.window !== request.frontWindow ||
-				current.bounds !== request.bounds
-			)
+			const manual = decision === "once" || decision === "task";
+			const recoverForeground =
+				manual &&
+				!background &&
+				current?.pid === process.pid &&
+				observedPid === process.pid;
+			if (recoverForeground)
+				current = await input.restore(
+					reviewed,
+					operation,
+					() =>
+						externalPid === reviewed.pid &&
+						focusRevision === request.focusRevision &&
+						noOtherTedixWindowFocused(),
+				);
+			if (operation.aborted || !sameMacWindow(reviewed, current)) {
+				log("Control Mac action refused: foreground changed");
 				return "Target changed. Check the window and ask again.";
+			}
+			if (manual) log(`Control Mac approved: ${decision}`);
 			const a = place
 				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
 				: request.action;
@@ -2076,23 +2156,17 @@ export function createMacAssist(
 			if (
 				!background &&
 				usesKeys(a) &&
-				(await returnKeyboard(
-					{
-						pid: request.pid,
-						window: request.frontWindow,
-						bounds: request.bounds,
-					},
-					process.pid,
-					{
-						front: () => input.snapshot(operation, 0, false),
-						keyboard: () => input.keyboard(operation),
-						activate: () => input.activate(request.frontWindow, operation),
-						wait: () => new Promise((resolve) => setTimeout(resolve, 50)),
-						aborted: () => operation.aborted,
-					},
-				)) !== "ready"
+				(await returnKeyboard(reviewed, process.pid, {
+					front: () => input.snapshot(operation, 0, false),
+					keyboard: () => input.keyboard(operation),
+					activate: () => input.activate(request.frontWindow, operation),
+					wait: () => new Promise((resolve) => setTimeout(resolve, 50)),
+					aborted: () => operation.aborted,
+				})) !== "ready"
 			)
 				return "Target changed. Check the window and ask again.";
+			if (operation.aborted || request.expires < Date.now())
+				return "Cancelled. Ask again.";
 			job?.progress("acting");
 			const bar = window.getBounds();
 			const hitsBar = (x: number, y: number) => {
@@ -2138,7 +2212,7 @@ export function createMacAssist(
 						bounds: request.bounds,
 					};
 				}
-				if (watching && allowTask === true && request.window)
+				if (watching && decision === "task" && request.window)
 					grant = {
 						window: request.window,
 						pid: request.pid,
@@ -2221,7 +2295,7 @@ export function createMacAssist(
 					display.id,
 					operation,
 					request.fingerprint,
-					timing || a.transferFields
+					timing || a.transferFields || recoverForeground
 						? request.frontWindow
 						: selected || grant?.window,
 					background || !!a.transferFields,
@@ -2512,9 +2586,18 @@ export function createMacAssist(
 				job.finish(
 					typeof message === "string" ? message.slice(0, 400) : "Stopped.",
 				);
-				if (!screenRefused()) return close();
+				if (!screenRefused()) {
+					close();
+					log("Control Mac ended: device task returned");
+					return;
+				}
 			}
 			controller.abort();
+			log(
+				typeof message === "string" && message.startsWith("Sharing stopped")
+					? "Control Mac ended: stopped"
+					: "Control Mac ended: sharing closed",
+			);
 			compacted = false;
 			window.setFocusable(true);
 		});
@@ -2536,6 +2619,9 @@ export function createMacAssist(
 			)
 				return { error: "Start sharing the display again." };
 			connecting = true;
+			log(
+				`Control Mac started: ${job ? "device task" : automatic !== undefined ? "text" : "voice"}`,
+			);
 			if (job && automatic === true) initial = targetApp;
 			if (cloud) {
 				try {
