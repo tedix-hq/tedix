@@ -346,14 +346,17 @@ reject `src/components/` and host-only modules, so a client never depends on
 an OS screen component; shared pure logic lives in `src/lib/`. Clients use
 host calls for calculation (`sheet.evaluate`), revision-checked saves
 (`outputs.patch` sends only what changed; `outputs.changes` fetches only
-what someone else changed), exports and drafts. Changing a client means
-bumping its version in `OFFICE_EDITOR_VERSIONS`
-(`@tedix/api-contract/assets/office-editor-versions`) so existing editors can
-upgrade. Generation does this for you: when the client SHA is new, it raises
-the editor's version by one and appends the version and SHA to
-`packages/api-contract/src/assets/office-editor-client-shas.json`. Commit all
-three files. Client checks (`--check`) and OS builds reject a SHA that is not
-recorded for the editor's version.
+what someone else changed), exports and drafts. A changed client needs a new
+version so existing editors can upgrade. Generation does this for you: when the
+client SHA is new, it appends the next version and the SHA to
+`packages/api-contract/src/assets/office-editor-client-shas.json`. An editor's
+version is the newest one recorded there, so never write a version number by
+hand. Commit that file and the generated client. Client checks (`--check`) and
+OS builds reject a SHA that is not recorded for the editor's version.
+
+When main changed the same editor, `bun run push` keeps main's generated files,
+rebuilds from the merged sources and amends your last commit. A conflict in any
+other file is still refused.
 
 ## Validation and deployment
 

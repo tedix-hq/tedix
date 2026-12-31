@@ -13,7 +13,8 @@ export type Lane = {
 };
 export type TrainTicket = { file: string; result: string; lane: Lane };
 export type TrainResult = { code: number; sha?: string; message: string };
-export type LaneSkipReason = "conflict" | "scan" | "timeout";
+/** "rebuild": only editor builds conflict, so the lane rebuilds in its checkout. */
+export type LaneSkipReason = "conflict" | "rebuild" | "scan" | "timeout";
 export type CandidateTiming = {
 	lanes: {
 		ticket: string;

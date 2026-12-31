@@ -19,7 +19,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
 	admitTrainLanes,
@@ -27,6 +27,7 @@ import {
 	recoverTrainResults,
 	runTrain,
 } from "./push-train";
+import { EDITOR_BUILDS } from "./push-rebase";
 import type { TrainTicket } from "./push-train-types";
 import { selectPushRangeFiles } from "../ci/push-range-selection.mjs";
 
@@ -151,6 +152,35 @@ function trainTest(
 }
 
 describe("push train with real repositories and hooks", () => {
+	trainTest(
+		"a lane whose only conflict is an editor build is handed back to rebuild it",
+		3,
+		({ tickets }) => {
+			const shas = EDITOR_BUILDS[0]!;
+			for (const ticket of tickets.slice(0, 2)) {
+				mkdirSync(join(ticket.lane.cwd, dirname(shas)), { recursive: true });
+				amend(ticket, shas, ticket.lane.branch!);
+			}
+		},
+		async ({ repo, common, tickets }) => {
+			await runTrain(repo, common, tickets);
+			// An added file on both sides is not a rebuildable conflict.
+			expect(readResult(tickets[1]!.result)?.code).toBe(1);
+			expect(readResult(tickets[2]!.result)?.code).toBe(0);
+		},
+	);
+	test("a lane whose editor build main also changed keeps its place outside trains", async () => {
+		const f = fixture(2, (repo) => {
+			mkdirSync(join(repo, dirname(EDITOR_BUILDS[0]!)), { recursive: true });
+			writeFileSync(join(repo, EDITOR_BUILDS[0]!), "base\n");
+		});
+		for (const ticket of f.tickets)
+			amend(ticket, EDITOR_BUILDS[0]!, `${ticket.lane.branch}\n`);
+		await runTrain(f.repo, f.common, f.tickets);
+		expect(readResult(f.tickets[0]!.result)?.code).toBe(0);
+		expect(readResult(f.tickets[1]!.result)).toBeNull();
+		expect(readFileSync(f.tickets[1]!.file, "utf8")).toBe("");
+	}, 30_000);
 	test("an initial reset deadline keeps the lanes queued and discards the partial worktree", async () => {
 		const f = fixture(2, (repo) => {
 			writeFileSync(join(repo, ".gitattributes"), "shared filter=stall\n");

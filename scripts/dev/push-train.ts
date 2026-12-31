@@ -13,6 +13,7 @@ import { basename, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
+import { conflictingEditorBuilds } from "./push-rebase";
 import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
@@ -269,6 +270,7 @@ const UNREACHABLE = refusalSentence({ reason: "fetch" });
 const INITIAL_RESET_TIMEOUT_MS = 60_000;
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
 	conflict: refusalSentence({ reason: "conflict" }),
+	rebuild: refusalSentence({ reason: "conflict" }),
 	scan: refusalSentence({ reason: "secret-scan" }),
 	timeout: "Push timed out integrating this lane or scanning its commits.",
 };
@@ -443,6 +445,12 @@ export async function runTrain(
 		if (!remote.ok)
 			throw new Error("could not identify the integration remote");
 		const requirePrivateRules = pushesToCanonicalRepo(remote.out);
+		// An empty ticket keeps its place but joins no train: its own process
+		// rebases its checkout, where the editors can be rebuilt.
+		const handBack = (ticket: TrainTicket) => {
+			if (existsSync(ticket.file))
+				writeFileSync(ticket.file, "", { mode: 0o600 });
+		};
 		/** Applies one lane on HEAD; on failure HEAD is back where it started. */
 		const apply = (
 			ticket: TrainTicket,
@@ -473,8 +481,15 @@ export async function runTrain(
 			for (const commit of commits.out.split("\n").filter(Boolean)) {
 				// Shared commits between lanes may already be applied.
 				const pick = laneGit(["cherry-pick", "--empty=drop", commit]);
-				if (!pick.ok)
-					return undo(pick.status === TIMED_OUT ? "timeout" : "conflict");
+				if (!pick.ok) {
+					if (pick.status === TIMED_OUT) return undo("timeout");
+					const unmerged = laneGit(["ls-files", "--unmerged", "-z"]);
+					return undo(
+						unmerged.ok && conflictingEditorBuilds(unmerged.out)
+							? "rebuild"
+							: "conflict",
+					);
+				}
 				const current = laneGit(["rev-parse", "HEAD"]);
 				if (!current.ok) return undo("timeout");
 				const head = current.out;
@@ -583,11 +598,12 @@ export async function runTrain(
 					});
 					if (reason) {
 						console.log(
-							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : reason === "timeout" ? "it keeps its queue place" : "it is refused without another run"}.`,
+							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : reason === "rebuild" ? "it rebuilds its editors in its own checkout" : reason === "timeout" ? "it keeps its queue place" : "it is refused without another run"}.`,
 						);
 						const skip = { ticket, reason };
 						skipped.push(skip);
-						if (reason !== "conflict") dropped.set(ticket, skip);
+						if (reason !== "conflict" && reason !== "rebuild")
+							dropped.set(ticket, skip);
 						continue;
 					}
 					// A dropped patch has no commit of its own to authorize.
@@ -835,6 +851,10 @@ export async function runTrain(
 		// do not run the same rejected commits and scan a second time.
 		for (const { ticket, reason } of deferred) {
 			if (reason === "timeout") continue;
+			if (reason === "rebuild") {
+				handBack(ticket);
+				continue;
+			}
 			if (reason !== "conflict") {
 				complete(ticket, { code: 1, message: SKIP_MESSAGES[reason] });
 				continue;
@@ -850,6 +870,11 @@ export async function runTrain(
 				solo.skipped[0]?.reason === "timeout"
 			)
 				continue;
+			// Main may now hold the change this lane's editors have to be rebuilt on.
+			if (solo.skipped[0]?.reason === "rebuild") {
+				handBack(ticket);
+				continue;
+			}
 			complete(ticket, {
 				code: 1,
 				message: solo.skipped.length

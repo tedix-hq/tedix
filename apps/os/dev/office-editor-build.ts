@@ -35,17 +35,11 @@ export function assertOfficeEditorVersion(
 	if (versions[version] !== sha256) {
 		throw new Error(
 			`${editor} client SHA-256 ${sha256} is not recorded for blueprint version ${version}. ` +
-				"Run its build script without --check to bump its OFFICE_EDITOR_VERSIONS version and record " +
-				"the SHA in packages/api-contract/src/assets/office-editor-client-shas.json.",
+				"Run its build script without --check to record it as the next version in " +
+				"packages/api-contract/src/assets/office-editor-client-shas.json.",
 		);
 	}
 }
-
-const versionConstants = {
-	document: "DOC_BLUEPRINT_VERSION",
-	sheet: "SHEET_BLUEPRINT_VERSION",
-	presentation: "SLIDES_BLUEPRINT_VERSION",
-} as const;
 
 export async function recordOfficeEditorVersion(
 	editor: keyof typeof OFFICE_EDITOR_VERSIONS,
@@ -55,21 +49,6 @@ export async function recordOfficeEditorVersion(
 	const versions: Record<string, string> = clientShas[editor];
 	if (versions[current] === sha256) return;
 	const next = current + 1;
-	const versionsFile = new URL(
-		"../../../packages/api-contract/src/assets/office-editor-versions.ts",
-		import.meta.url,
-	);
-	const declaration = `export const ${versionConstants[editor]} = ${current};`;
-	const source = await readFile(versionsFile, "utf8");
-	if (!source.includes(declaration))
-		throw new Error(`Cannot find ${declaration} in office-editor-versions.ts`);
-	await writeFile(
-		versionsFile,
-		source.replace(
-			declaration,
-			`export const ${versionConstants[editor]} = ${next};`,
-		),
-	);
 	await writeFile(
 		new URL(
 			"../../../packages/api-contract/src/assets/office-editor-client-shas.json",

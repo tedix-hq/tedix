@@ -1,8 +1,17 @@
 import officeEditorClientShas from "./office-editor-client-shas.json";
 
-export const DOC_BLUEPRINT_VERSION = 152;
-export const SHEET_BLUEPRINT_VERSION = 118;
-export const SLIDES_BLUEPRINT_VERSION = 128;
+/**
+ * An editor's version is the newest one recorded for its build. It is not
+ * written down anywhere else, so changes to different editors share no line.
+ */
+const latest = (builds: Readonly<Record<string, string>>) =>
+	Math.max(...Object.keys(builds).map(Number));
+
+export const DOC_BLUEPRINT_VERSION = latest(officeEditorClientShas.document);
+export const SHEET_BLUEPRINT_VERSION = latest(officeEditorClientShas.sheet);
+export const SLIDES_BLUEPRINT_VERSION = latest(
+	officeEditorClientShas.presentation,
+);
 
 export const OFFICE_EDITOR_VERSIONS = {
 	document: DOC_BLUEPRINT_VERSION,

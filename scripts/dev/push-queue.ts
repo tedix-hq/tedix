@@ -25,6 +25,8 @@
  *
  * When the rebase makes the generated MCP tool lists stale, the queue rebuilds
  * them and amends the last commit, unless any other tracked file also changed.
+ * Editor builds that both sides changed take main's copy during the rebase and
+ * are then rebuilt and amended the same way.
  *
  * Previous failures are diagnostic history, never a reason to skip new gates.
  * Every refusal ends with one sentence that says what stopped this push and
@@ -73,7 +75,7 @@ import {
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { detachedGitEnv } from "../oss/git-env";
 import { fetchPushMain } from "./push-fetch";
-import { rebaseOntoMain } from "./push-rebase";
+import { EDITOR_BUILDS, rebaseOntoMain } from "./push-rebase";
 import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
@@ -240,8 +242,7 @@ export function sharesHistoryWithMain(cwd = process.cwd()): boolean {
 }
 
 function rebuildMcpToolLists(timeoutMs: number): string | undefined {
-	const status = () => git(["status", "--porcelain", "--", ...MCP_TOOL_LISTS]);
-	const before = status();
+	const before = git(["status", "--porcelain", "--", ...MCP_TOOL_LISTS]);
 	if (!before.ok || before.out)
 		return "Push refused: commit or stash edits to the MCP tool lists before rebuilding them.";
 	const generation = runBounded(
@@ -251,19 +252,44 @@ function rebuildMcpToolLists(timeoutMs: number): string | undefined {
 	);
 	if (generation.status !== 0)
 		return "Push refused: MCP tool lists could not be rebuilt; fix the error above and run bun run push again.";
-	const after = status();
-	if (!after.ok || (after.out && !git(["add", "--", ...MCP_TOOL_LISTS]).ok))
-		return "Push refused: could not stage the rebuilt MCP tool lists.";
+	return amendRebuilt(MCP_TOOL_LISTS, "MCP tool lists");
+}
+
+/** After a rebase kept main's editor builds: rebuilds the ones now stale. */
+function rebuildEditorClients(deadline: number): string | undefined {
+	const run = (script: string, stdio: "pipe" | "inherit") =>
+		runBounded(
+			[process.execPath, "run", "--cwd", "apps/os", script],
+			Math.max(1, deadline - Date.now()),
+			{ encoding: "utf8", stdio },
+		).status;
+	for (const editor of ["doc", "sheet", "slides"]) {
+		if (run(`${editor}:check`, "pipe") === 0) continue;
+		if (run(`${editor}:generate`, "inherit") !== 0)
+			return `Push refused: the ${editor} editor could not be rebuilt on main; run bun run --cwd apps/os ${editor}:generate, fix the error, amend and run bun run push again.`;
+	}
+	return amendRebuilt(EDITOR_BUILDS, "editor builds");
+}
+
+/** Adds rebuilt generated files to the last commit, when nothing else changed. */
+function amendRebuilt(
+	files: readonly string[],
+	name: string,
+): string | undefined {
+	const paths = files.map((file) => `:(top)${file}`);
+	const after = git(["status", "--porcelain", "--", ...paths]);
+	if (!after.ok || (after.out && !git(["add", "--", ...paths]).ok))
+		return `Push refused: could not stage the rebuilt ${name}.`;
 	if (!after.out) return;
 	const stop = (why: string) =>
-		`Push stopped: rebuilt MCP tool lists are staged, but ${why}; amend your commit and run bun run push again.`;
+		`Push stopped: rebuilt ${name} are staged, but ${why}; amend your commit and run bun run push again.`;
 	const others = git([
 		"status",
 		"--porcelain",
 		"--untracked-files=no",
 		"--",
 		":/",
-		...MCP_TOOL_LISTS.map((file) => `:(top,exclude)${file}`),
+		...files.map((file) => `:(top,exclude)${file}`),
 	]);
 	if (!others.ok || others.out)
 		return stop(
@@ -284,13 +310,18 @@ function rebuildMcpToolLists(timeoutMs: number): string | undefined {
 		{ encoding: "utf8", stdio: "inherit" },
 	);
 	if (amend.status !== 0) return stop("git commit --amend failed");
-	console.log("push: added the rebuilt MCP tool lists to your last commit.");
+	console.log(`push: added the rebuilt ${name} to your last commit.`);
 }
 
 function fetchAndRebase(
 	deadline: number,
 	expectedMain?: string,
-): "ready" | "expired" | "failed" | { timedOut: "git fetch" | "git rebase" } {
+):
+	| "ready"
+	| "regenerate"
+	| "expired"
+	| "failed"
+	| { timedOut: "git fetch" | "git rebase" } {
 	if (Date.now() >= deadline) return "expired";
 	const fetch = fetchPushMain(
 		process.cwd(),
@@ -317,7 +348,7 @@ function fetchAndRebase(
 	const rebase = rebaseOntoMain(
 		Math.min(GIT_TIMEOUT_MS, deadline - Date.now()),
 	);
-	if (rebase === "ready") return "ready";
+	if (rebase === "ready" || rebase === "regenerate") return rebase;
 	if (rebase === "timed-out")
 		return Date.now() >= deadline ? "expired" : { timedOut: "git rebase" };
 	console.error(
@@ -704,6 +735,8 @@ async function main() {
 	let expectedHead = head;
 	let recoveringTrain = false;
 	let gitTimeouts = 0;
+	// Outlives a requeue: the next rebase has no conflict left to report it.
+	let staleEditors = false;
 	queue: for (;;) {
 		await waitForLock();
 		held = true;
@@ -845,7 +878,8 @@ async function main() {
 				await requeue("queue hold expired");
 				continue queue;
 			}
-			if (integration !== "ready") {
+			if (integration === "regenerate") staleEditors = true;
+			else if (integration !== "ready") {
 				if (gitTimeouts++ === MAX_GIT_TIMEOUT_RETRIES) {
 					console.error(
 						refusalSentence({
@@ -868,12 +902,15 @@ async function main() {
 				await requeue("queue hold expired");
 				continue queue;
 			}
-			if (rebuildMcp) {
-				refusal = rebuildMcpToolLists(deadline - Date.now());
+			if (staleEditors || rebuildMcp) {
+				refusal =
+					(staleEditors ? rebuildEditorClients(deadline) : undefined) ??
+					(rebuildMcp ? rebuildMcpToolLists(deadline - Date.now()) : undefined);
 				if (refusal) {
 					console.error(refusal);
 					process.exit(1);
 				}
+				staleEditors = false;
 				// The rebuild may have amended the commit this push sends.
 				rebased = git(["rev-parse", "HEAD"]);
 				if (!rebased.ok) throw new Error(rebased.err);

@@ -620,7 +620,7 @@ const gates = [
 		name: `office editor client matches its sources (${editor})`,
 		when: officeEditorInputsTouched,
 		cmd: ["bun", "run", "--cwd", "apps/os", `${editor}:check`],
-		fix: `bun run --cwd apps/os ${editor}:generate, then commit the generated client, office-editor-versions.ts and office-editor-client-shas.json`,
+		fix: `bun run --cwd apps/os ${editor}:generate, then commit the generated client and office-editor-client-shas.json`,
 	})),
 	{
 		// `scripts/` is not a workspace, so the per-workspace sweep below never
