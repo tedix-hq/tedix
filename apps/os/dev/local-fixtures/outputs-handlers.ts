@@ -4,6 +4,8 @@ import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { TEDIS } from "./tedis";
+import memberData from "../demo-pack/members.json";
+import { SAMPLE_FILE_CREATOR } from "./search-sample";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	blocksFromRichText,
@@ -75,6 +77,37 @@ function inLook(content: OsOutputContent, lookOutputId?: string) {
 }
 
 export const outputHandlers: Record<string, (input: never) => unknown> = {
+	"osWorkspaces/outputs/listFolders": (input: {
+		workspaceId: string;
+		path?: string;
+		activeOnly?: boolean;
+	}) => {
+		findWorkspace(input.workspaceId);
+		const paths = state.outputs.flatMap((output) =>
+			output.workspaceId === input.workspaceId &&
+			output.folderPath &&
+			(!(input.activeOnly || input.path) || output.status === "active")
+				? [output.folderPath]
+				: [],
+		);
+		if (input.path) {
+			const path = input.path;
+			return {
+				items: [],
+				fileCount: paths.filter(
+					(folder) => folder === path || folder.startsWith(`${path}/`),
+				).length,
+			};
+		}
+		const folders = new Set<string>();
+		for (let path of paths) {
+			while (path && !folders.has(path)) {
+				folders.add(path);
+				path = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+			}
+		}
+		return { items: [...folders].sort() };
+	},
 	"osWorkspaces/outputs/list": (
 		input:
 			| {
@@ -163,7 +196,9 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 						? "Local operator"
 						: id === "local-agent"
 							? "Local agent"
-							: undefined);
+							: id === SAMPLE_FILE_CREATOR
+								? memberData[1]?.name
+								: undefined);
 				if (name) makers.set(`${kind}:${id}`, { kind, id, name });
 			}
 		}
@@ -197,12 +232,16 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 					}
 				}
 				const passages =
-					content.kind === "document" && !content.file
-						? content.richText.content.map((node) =>
-								blocksFromRichText({ type: "doc", content: [node] })
-									.flatMap(documentBlockText)
-									.join(" "),
-							)
+					content.kind === "document"
+						? content.file
+							? (content.file.extract ?? []).map((block) =>
+									documentBlockText(block).join(" "),
+								)
+							: content.richText.content.map((node) =>
+									blocksFromRichText({ type: "doc", content: [node] })
+										.flatMap(documentBlockText)
+										.join(" "),
+								)
 						: content.kind === "presentation"
 							? content.slides.map((slide) =>
 									[slide.title, ...slide.bullets].join(" "),

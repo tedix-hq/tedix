@@ -7,7 +7,11 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { workspaceChatFixtureUpgrade } from "./workspace-chat-fixture";
+import {
+	searchFixtureWorkspaceChat,
+	workspaceChatFixtureUpgrade,
+} from "./workspace-chat-fixture";
+import { putLocalFile, readLocalFile } from "./local-fixtures/files";
 import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
 import {
 	enableDemoPack,
@@ -92,6 +96,35 @@ async function serveLocalApi(
 	res: ServerResponse,
 	url: string,
 ): Promise<void> {
+	const upload = /^\/api\/local-files\/upload\/([\w-]+)$/.exec(url);
+	if (upload && req.method === "PUT") {
+		const receipt = await putLocalFile(upload[1]!, req);
+		sendJson(
+			res,
+			receipt ? 200 : 400,
+			receipt ?? { error: "Invalid sample upload." },
+		);
+		return;
+	}
+	const media = /^\/api\/local-files\/media\/([\w-]+)\/([\w-]+)(?:\?|$)/.exec(
+		url,
+	);
+	if (media && req.method === "GET") {
+		const file = readLocalFile(media[1]!, media[2]!);
+		if (!file) {
+			sendJson(res, 404, { error: "Sample file not found." });
+			return;
+		}
+		res.writeHead(200, {
+			"content-type": file.mimeType,
+			"content-length": file.size,
+			"cache-control": "no-store",
+			"x-content-type-options": "nosniff",
+			"content-security-policy": "sandbox; default-src 'none'",
+		});
+		res.end(file.bytes);
+		return;
+	}
 	if (url.startsWith("/widgets/resource")) {
 		if ((req.method ?? "GET") !== "GET") {
 			sendJson(res, 405, { error: "Local widget resources are read-only" });
@@ -232,13 +265,21 @@ export function localApiPlugin(): Plugin {
 			server.middlewares.use((req, res, next) => {
 				const url = req.url ?? "";
 				const location = new URL(url || "/", "http://localhost");
+				const workspaceId = parseWorkspaceChatPath(location.pathname);
 				if (
 					req.method === "GET" &&
-					parseWorkspaceChatPath(location.pathname) &&
+					workspaceId &&
 					location.searchParams.has("search")
 				) {
-					// Sample workspace chats have no turns. The sample Home inbox does.
-					sendJson(res, 200, []);
+					const results = searchFixtureWorkspaceChat(
+						workspaceId,
+						location.searchParams,
+					);
+					sendJson(
+						res,
+						results ? 200 : 400,
+						results ?? { error: "Invalid chat search." },
+					);
 					return;
 				}
 				if (url.split("?")[0] === "/health") {

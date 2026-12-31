@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { startFixtureServer } from "./fixture-server";
+
+delete process.env.TEDIX_OS_FIXTURE_PACK;
+const server = await startFixtureServer("/", { shared: false });
+try {
+	const browser = await chromium.launch();
+	try {
+		for (const width of [1280, 375]) {
+			const page = await browser.newPage({
+				viewport: { width, height: 850 },
+				hasTouch: width === 375,
+				reducedMotion: "reduce",
+			});
+			const openSearch = async (query: string) => {
+				await page
+					.getByRole("button", { name: "Search", exact: true })
+					.filter({ visible: true })
+					.first()
+					.click();
+				const dialog = page.getByRole("dialog", { name: "Quick search" });
+				await dialog
+					.getByRole("combobox", { name: "Search OS pages and resources" })
+					.fill(query);
+				return dialog;
+			};
+			await page.goto(server.origin);
+			const dialog = await openSearch("Cypress");
+			const audit = dialog.getByText("Cypress price audit.txt", {
+				exact: true,
+			});
+			await audit.waitFor();
+			await dialog.getByText("Checkout comparison", { exact: true }).waitFor();
+			await dialog
+				.getByText("Check the checkout total", { exact: true })
+				.waitFor();
+			const receipts = dialog.getByText("Receipts", { exact: true });
+			await receipts.waitFor();
+			await dialog
+				.getByRole("status", { name: "Loading resources" })
+				.waitFor({ state: "hidden" });
+			assert.equal(
+				await dialog
+					.getByRole("status", { name: "Resource availability" })
+					.count(),
+				0,
+			);
+			await receipts.click();
+			await page.waitForURL(
+				(url) => url.searchParams.get("folder") === "Cypress/Receipts",
+			);
+			await page
+				.getByText("Cypress price audit.txt", { exact: true })
+				.first()
+				.waitFor();
+
+			await page.goto(server.origin);
+			await openSearch("Cypress");
+			await dialog
+				.getByRole("button", { name: "Filters", exact: true })
+				.click();
+			await dialog.getByLabel("Made by", { exact: true }).click();
+			await page.getByRole("option", { name: "Alex", exact: true }).click();
+			await dialog.getByLabel("Created", { exact: true }).click();
+			const olderMonth = new Date();
+			olderMonth.setUTCDate(1);
+			olderMonth.setUTCMonth(olderMonth.getUTCMonth() - 2);
+			const month = new Intl.DateTimeFormat("en", {
+				month: "long",
+				year: "numeric",
+				timeZone: "UTC",
+			}).format(olderMonth);
+			await page.getByRole("option", { name: month, exact: true }).click();
+			await audit.click();
+			await page
+				.getByText(/Sample checkout total: €49 including delivery/)
+				.waitFor();
+
+			await page.goto(server.origin);
+			await (
+				await openSearch("Cypress basket")
+			)
+				.getByText("Checkout comparison", { exact: true })
+				.click();
+			await page
+				.getByText("The Cypress basket total was €49 including delivery.", {
+					exact: true,
+				})
+				.waitFor();
+			assert(new URL(page.url()).searchParams.has("message"));
+
+			await page.goto(server.origin);
+			await (
+				await openSearch("Cypress delivery fee")
+			)
+				.getByText("Check the checkout total", { exact: true })
+				.click();
+			await page
+				.getByText(
+					"The Cypress delivery fee is already included in the €49 checkout total.",
+					{ exact: true },
+				)
+				.waitFor();
+			assert(new URL(page.url()).searchParams.has("comment"));
+
+			const sharesRead = page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname ===
+					"/api/rpc/osShares/shares/received",
+			);
+			await page.goto(`${server.origin}/outputs`);
+			assert(
+				(await sharesRead).ok(),
+				"Files should load its shared-with-you list",
+			);
+			await page
+				.getByText("Cypress price audit.txt", { exact: true })
+				.first()
+				.waitFor();
+			assert.equal(
+				await page
+					.getByText("Files shared with you could not be loaded", {
+						exact: true,
+					})
+					.count(),
+				0,
+			);
+			const filename =
+				width === 1280 ? "Cypress receipt.txt" : "Cypress mobile receipt.txt";
+			await page.getByLabel("Choose a file to upload").setInputFiles({
+				name: filename,
+				mimeType: "text/plain",
+				buffer: Buffer.from("Cypress register confirmation"),
+			});
+			const upload = page.getByRole("dialog", { name: "Upload file" });
+			await upload.getByLabel("Workspace", { exact: true }).click();
+			await page
+				.getByRole("option", { name: "Reddit opportunities", exact: true })
+				.click();
+			await upload.getByRole("button", { name: "Upload and open" }).click();
+			await page
+				.getByText("Cypress register confirmation", { exact: true })
+				.waitFor();
+			await page.goto(server.origin);
+			await (
+				await openSearch("register confirmation")
+			)
+				.getByText(filename, { exact: true })
+				.waitFor();
+
+			await page.route(
+				"**/api/rpc/osWorkspaces/outputs/listFolders**",
+				(route) =>
+					route.fulfill({
+						status: 503,
+						json: {
+							json: {
+								code: "SERVICE_UNAVAILABLE",
+								message: "Fixture test failure",
+							},
+						},
+					}),
+			);
+			await page.goto(server.origin);
+			const degraded = await openSearch("Cypress");
+			const availability = degraded.getByRole("status", {
+				name: "Resource availability",
+			});
+			await availability.waitFor();
+			assert.match(await availability.innerText(), /Folders in /);
+			await degraded
+				.getByText("Cypress price audit.txt", { exact: true })
+				.waitFor();
+			await page.unroute("**/api/rpc/osWorkspaces/outputs/listFolders**");
+			await availability
+				.getByRole("button", { name: "Retry unavailable resources" })
+				.click();
+			await availability.waitFor({ state: "hidden" });
+			await page.close();
+			console.log(
+				`PASS at ${width} px: sample search and destinations, local upload, and source failure with retry`,
+			);
+		}
+	} finally {
+		await browser.close();
+	}
+} finally {
+	await server.stop();
+}

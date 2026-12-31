@@ -60,6 +60,7 @@ import {
 	TEDIS,
 } from "./tedis";
 import { localProject } from "./work";
+import { localRecentWorkspaceChats } from "./search-sample";
 
 // The dev operator's private workspace, created on first request.
 let personalWorkspaceId: string | null = null;
@@ -106,14 +107,28 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	// Sample data has one signed-in person, so nothing is ever unread.
 	"workspaceUnread/summary": () => ({ total: 0, workspaces: [] }),
 	"workspaceUnread/list": () => ({ total: 0, groups: [] }),
-	"workspaceUnread/recentChats": () => ({ chats: [] }),
+	"workspaceUnread/recentChats": (input: {
+		exceptWorkspaceId?: string;
+		before?: { at: string; id: string };
+	}) => ({
+		chats: localRecentWorkspaceChats().filter(
+			(chat) =>
+				chat.workspaceId !== input.exceptWorkspaceId &&
+				(!input.before ||
+					chat.lastMessageAt < input.before.at ||
+					(chat.lastMessageAt === input.before.at &&
+						chat.conversationId < input.before.id)),
+		),
+	}),
 	"workspaceUnread/chatGroups": () => ({ groups: chatGroups }),
 	"workspaceUnread/changeChatGroups": (input: ChatGroupsChange) => {
 		const result = applyChatGroupsChange(chatGroups, input);
 		chatGroups = result.groups;
 		return result;
 	},
-	"workspaceUnread/hasChats": () => ({ hasChats: false }),
+	"workspaceUnread/hasChats": () => ({
+		hasChats: localRecentWorkspaceChats().length > 0,
+	}),
 	"workspaceUnread/chatApprovals": () => ({ chats: [], partial: false }),
 	"rules/listPendingApprovals": () => ({ rules: [], nextOffset: null }),
 	"workspaceUnread/workspace": (input: { workspaceId: string }) =>

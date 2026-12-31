@@ -34,6 +34,11 @@ import {
 } from "./office";
 import { LOCAL_CASE_ITEMS, localCases } from "./policies";
 import {
+	localSearchTaskComments,
+	localSearchTaskCreator,
+	localSearchWorkItems,
+} from "./search-sample";
+import {
 	MAP_WORK_ITEMS,
 	PROJECTS,
 	resetWorkItems,
@@ -538,15 +543,16 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	"workItems/searchContent": (input: {
 		query: string;
 		creation?: SearchCreation;
-		limit: number;
+		limit?: number;
 	}) => {
-		const { query, creation, limit } = input;
-		// Record the sample proposal's author independently of its assigned tedi.
-		const creators = new Map<string, SearchCreation["maker"]>([
-			[workItemId(1), { kind: "user", id: "dev-operator" }],
-		]);
-		return WORK_ITEMS.flatMap((row) => {
-			const maker = creators.get(row.id);
+		const { query, creation, limit = 20 } = input;
+		const items = localSearchWorkItems();
+		const descriptions = items.flatMap((row) => {
+			// The creator is independent of the assigned tedi.
+			const creatorId =
+				row.id === workItemId(1)
+					? "dev-operator"
+					: localSearchTaskCreator(row.id);
 			const titleMatch = query && hasWords(row.title, query);
 			const descriptionMatch =
 				query && row.description && hasWords(row.description, query)
@@ -554,8 +560,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					: "";
 			if (
 				(creation?.maker &&
-					(maker?.id !== creation.maker.id ||
-						maker.kind !== creation.maker.kind)) ||
+					(creation.maker.kind !== "user" ||
+						creatorId !== creation.maker.id)) ||
 				(creation?.createdFrom && row.createdAt < creation.createdFrom) ||
 				(creation?.createdBefore && row.createdAt >= creation.createdBefore) ||
 				(query &&
@@ -572,7 +578,21 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					snippet: descriptionMatch,
 				},
 			];
-		}).slice(0, limit);
+		});
+		const comments =
+			!creation && query
+				? items.flatMap((row) =>
+						localSearchTaskComments(row.id)
+							.filter((comment) => hasWords(comment.body, query))
+							.map((comment) => ({
+								workItemId: row.id,
+								title: row.title,
+								commentId: comment.id,
+								snippet: comment.body,
+							})),
+					)
+				: [];
+		return [...descriptions, ...comments].slice(0, limit);
 	},
 	"workItems/list": (
 		input:
@@ -595,53 +615,58 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					offset?: number;
 			  }
 			| undefined,
-	) =>
-		paginate(
-			WORK_ITEMS.filter(
-				(row) =>
-					(input?.parentWorkItemId === undefined ||
-						row.parentWorkItemId === input.parentWorkItemId) &&
-					// Handed-in work that waits for a person's approval, as the API reads it.
-					(input?.awaitingApprovalBy === undefined ||
-						(row.disposition === "accepted" &&
-							row.handedInAt !== null &&
-							(row.reviewPolicy as string) === "approval" &&
-							row.reviewerType === "user")) &&
-					(!input?.needsProject ||
-						(row.metadata?.needsProject === true &&
-							!LOCAL_PROJECT_MOVES.has(row.id))) &&
-					(input?.mattersThrough === undefined ||
-						row.priority === "urgent" ||
-						row.priority === "high" ||
-						([row.deadline, row.dueDate] as (string | null)[]).some(
-							(due) => due != null && due <= input.mattersThrough!,
-						)) &&
-					(input?.disposition === undefined ||
-						row.disposition === input.disposition) &&
-					row.disposition !== input?.excludeDisposition &&
-					(!input?.openOnly ||
-						row.disposition === "proposed" ||
-						row.disposition === "accepted") &&
-					matchesWorkGroup(row.id, input) &&
-					(!input?.goalId ||
-						row.objectiveId === input.goalId ||
-						PROJECTS.some(
-							(project) =>
-								project.id === row.projectId &&
-								project.objectiveId === input.goalId,
-						)) &&
-					(input?.workKind === undefined || row.workKind === input.workKind) &&
-					(input?.projectId === undefined ||
-						row.projectId === input.projectId) &&
-					(input?.idPrefix === undefined ||
-						row.id.startsWith(input.idPrefix.toLowerCase())) &&
-					(input?.titleContains === undefined ||
-						row.title
-							.toLowerCase()
-							.includes(input.titleContains.toLowerCase())),
-			).map((row) => ({ ...row, latestAttempt: null })),
+	) => {
+		const items = localSearchWorkItems();
+		return paginate(
+			items
+				.filter(
+					(row) =>
+						(input?.parentWorkItemId === undefined ||
+							row.parentWorkItemId === input.parentWorkItemId) &&
+						// Handed-in work that waits for a person's approval, as the API reads it.
+						(input?.awaitingApprovalBy === undefined ||
+							(row.disposition === "accepted" &&
+								row.handedInAt !== null &&
+								(row.reviewPolicy as string) === "approval" &&
+								row.reviewerType === "user")) &&
+						(!input?.needsProject ||
+							(row.metadata?.needsProject === true &&
+								!LOCAL_PROJECT_MOVES.has(row.id))) &&
+						(input?.mattersThrough === undefined ||
+							row.priority === "urgent" ||
+							row.priority === "high" ||
+							([row.deadline, row.dueDate] as (string | null)[]).some(
+								(due) => due != null && due <= input.mattersThrough!,
+							)) &&
+						(input?.disposition === undefined ||
+							row.disposition === input.disposition) &&
+						row.disposition !== input?.excludeDisposition &&
+						(!input?.openOnly ||
+							row.disposition === "proposed" ||
+							row.disposition === "accepted") &&
+						matchesWorkGroup(row.id, input) &&
+						(!input?.goalId ||
+							row.objectiveId === input.goalId ||
+							PROJECTS.some(
+								(project) =>
+									project.id === row.projectId &&
+									project.objectiveId === input.goalId,
+							)) &&
+						(input?.workKind === undefined ||
+							row.workKind === input.workKind) &&
+						(input?.projectId === undefined ||
+							row.projectId === input.projectId) &&
+						(input?.idPrefix === undefined ||
+							row.id.startsWith(input.idPrefix.toLowerCase())) &&
+						(input?.titleContains === undefined ||
+							row.title
+								.toLowerCase()
+								.includes(input.titleContains.toLowerCase())),
+				)
+				.map((row) => ({ ...row, latestAttempt: null })),
 			input,
-		),
+		);
+	},
 	"workItems/listTriage": (
 		input: { projectId?: string; limit?: number; offset?: number } | undefined,
 	) => {
@@ -733,13 +758,14 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		const repeating = repeatingWorkItem(input.id);
 		const workItem =
 			repeating?.workItem ??
-			WORK_ITEMS.find((row) => row.id.startsWith(input.id)) ??
+			localSearchWorkItems().find((row) => row.id.startsWith(input.id)) ??
 			MAP_WORK_ITEMS.find((row) => row.id === input.id);
 		if (!workItem) throw new RpcError("NOT_FOUND", "Work item not found");
 		const project =
 			PROJECTS.find((row) => row.id === workItem.projectId) ??
 			workMapFixture().projects.find((row) => row.id === workItem.projectId);
 		const executor = LOCAL_EXECUTORS.get(workItem.id);
+		const comments = localSearchTaskComments(workItem.id);
 		return {
 			...repeating,
 			workItem: executor
@@ -758,15 +784,36 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 						item.caseId === workCase.id && item.workItemId === workItem.id,
 				),
 			),
-			comments: [],
-			commentCount: 0,
+			comments,
+			commentCount: comments.length,
 			commentsNextCursor: null,
 			evidence: [],
 			evidenceNextCursor: null,
 		};
 	},
+	"workItems/listComments": (input: {
+		id: string;
+		focusCommentId?: string;
+		cursor?: { at: string; id: string };
+	}) => {
+		const item = localSearchWorkItems().find((row) =>
+			row.id.startsWith(input.id),
+		);
+		if (
+			!item &&
+			!repeatingWorkItem(input.id) &&
+			!MAP_WORK_ITEMS.some((row) => row.id === input.id)
+		)
+			throw new RpcError("NOT_FOUND", "Work item not found");
+		const comments = localSearchTaskComments(item?.id ?? input.id).filter(
+			(comment) =>
+				!input.cursor &&
+				(!input.focusCommentId || comment.id === input.focusCommentId),
+		);
+		return { comments, commentsNextCursor: null };
+	},
 	"workItems/getMany": ({ ids }: { ids: string[] }) => {
-		const byId = new Map(WORK_ITEMS.map((item) => [item.id, item]));
+		const byId = new Map(localSearchWorkItems().map((item) => [item.id, item]));
 		const uniqueIds = [...new Set(ids.map((id) => id.toLowerCase()))];
 		return {
 			items: uniqueIds.flatMap((id) => byId.get(id) ?? []),

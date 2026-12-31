@@ -71,6 +71,8 @@ import {
 	resetLocalFileGuests,
 } from "./local-fixtures/file-guest-sharing";
 import { gadgetHandlers } from "./local-fixtures/gadgets-handlers";
+import { fileHandlers, resetLocalFiles } from "./local-fixtures/files";
+import { installSearchSample } from "./local-fixtures/search-sample";
 import { organizationHandlers } from "./local-fixtures/organization-handlers";
 import { outputHandlers } from "./local-fixtures/outputs-handlers";
 import { runtimeHandlers } from "./local-fixtures/runtime-handlers";
@@ -93,6 +95,7 @@ import { workspaceHandlers } from "./local-fixtures/workspaces-handlers";
 
 /** Every procedure the lane serves, assembled from the per-domain handler modules. */
 const handlers: Record<string, (input: never, origin: string) => unknown> = {
+	...fileHandlers,
 	...outputHandlers,
 	...blueprintHandlers,
 	...gadgetHandlers,
@@ -143,6 +146,7 @@ export function resetLocalFixtures(): void {
 	setLocalProfileRows([]);
 	resetAttentionFixtures();
 	resetLocalWorkItems();
+	resetLocalFiles();
 	setState(seedState());
 	setSeq(0);
 	localCollaborators.clear();
@@ -178,6 +182,7 @@ function installDemoPack(): number {
 		rationales: RATIONALES,
 		memoryHealth: MEMORY_HEALTH,
 	} as unknown as Parameters<typeof applyDemoPack>[0]);
+	installSearchSample(state.workspaces[0]!, PROJECTS[0]!.id, builtAt);
 	state.homeRuns.push(...delegationRuns());
 	state.conversations.push(delegationConversation());
 	const agentRun = agentRunChat();
