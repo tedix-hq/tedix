@@ -305,3 +305,69 @@ test("follows a small low-contrast target and rejects its old background", () =>
 		expect(target.place()).toBeUndefined();
 	}
 });
+
+// Calculator on a 1440 by 900 screen: keys that differ only in their digit,
+// with the ring Control Mac draws over the one it is about to click.
+function keypad(ring?: { x: number; y: number }, moved = 0): Glance {
+	const digits = ["111001001010010", "111101111101111", "111101111001111"];
+	const screen = new Uint8Array(1440 * 900).fill(40);
+	const dot = (x: number, y: number, shade: number) =>
+		(screen[y * 1440 + x] = shade);
+	for (let row = 0; row < 3; row++)
+		digits.forEach((digit, column) => {
+			const cx = 250 + column * 54 + moved;
+			const cy = 620 + row * 54;
+			for (let y = -24; y <= 24; y++)
+				for (let x = -24; x <= 24; x++)
+					if (Math.hypot(x, y) <= 24) dot(cx + x, cy + y, 90);
+			const shown = digits[(column + row) % 3]!;
+			for (let y = 0; y < 20; y++)
+				for (let x = 0; x < 12; x++)
+					if (shown[(y >> 2) * 3 + (x >> 2)] === "1")
+						dot(cx - 6 + x, cy - 10 + y, 245);
+		});
+	if (ring)
+		for (let y = -18; y < 18; y++)
+			for (let x = -18; x < 18; x++) {
+				const off = Math.abs(Math.hypot(x, y) - 11);
+				const arrow = x > 0 && x < 15 && y > x * 0.35 && y < x * 0.9;
+				if (off <= 2.5) dot(ring.x + x, ring.y + y, off <= 1.25 ? 108 : 255);
+				if (arrow) dot(ring.x + x, ring.y + y, 108);
+			}
+	const light = new Uint8Array(480 * 300);
+	for (let y = 0; y < 900; y++)
+		for (let x = 0; x < 1440; x++)
+			light[Math.floor(y / 3) * 480 + Math.floor(x / 3)]! +=
+				screen[y * 1440 + x]! / 9;
+	return { width: 480, height: 300, light };
+}
+
+test("its own ring does not move a still button to the one beside it", () => {
+	for (let key = 0; key < 9; key++) {
+		const at = { x: 250 + (key % 3) * 54, y: 620 + Math.floor(key / 3) * 54 };
+		const asked = { x: (at.x * 1000) / 1440, y: (at.y * 1000) / 900 };
+		const ours = [
+			{
+				x: ((at.x - 18) * 1000) / 1440,
+				y: ((at.y - 18) * 1000) / 900,
+				width: 36_000 / 1440,
+				height: 36_000 / 900,
+			},
+		];
+		// Where the click would go after these pictures, from the asked place.
+		const after = (moved: (picture: number) => number) => {
+			const button = follow(keypad(), asked, 0, ours)!;
+			for (let i = 1; i <= 8; i++) button.next(keypad(at, moved(i)), i * 66);
+			const found = button.place(180)!;
+			return {
+				x: ((found.x - asked.x) * 1440) / 1000,
+				y: ((found.y - asked.y) * 900) / 1000,
+			};
+		};
+		const still = after(() => 0);
+		expect(Math.hypot(still.x, still.y)).toBeLessThan(3);
+		// The window really moves under the ring.
+		const gone = after((i) => (i > 3 ? 24 : 0));
+		expect(Math.hypot(gone.x - 24, gone.y)).toBeLessThan(6);
+	}
+});

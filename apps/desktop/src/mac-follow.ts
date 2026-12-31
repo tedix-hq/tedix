@@ -1,5 +1,6 @@
 import { smallTarget } from "./mac-follow-small";
 import { type Course, courseTo, type Glance, type Place } from "./mac-picture";
+import type { Area } from "./mac-show";
 
 /**
  * Follows what a step points at while the model still thinks about it, so that
@@ -15,6 +16,8 @@ const HIDDEN_PICTURES = 12;
 const STILL_MS = 120;
 /** Fewer than this between light and dark, and there is nothing to follow. */
 const PLAIN = 14;
+/** Less unlike than this, outside our own windows, is the very same picture. */
+const SAME = 3;
 /** How much of a change in shade of the whole piece counts. */
 const SHADE = 0.1;
 /** Larger changes in shade must still contribute to the mismatch. */
@@ -75,7 +78,8 @@ const WEIGHTS = Float32Array.from({ length: (HALF * 2 + 1) ** 2 }, (_, i) => {
 
 /**
  * How unlike the piece the picture is there, per point. The whole piece
- * getting lighter or darker counts little: screens dim and fade.
+ * getting lighter or darker counts little: screens dim and fade. `hidden`
+ * points show nothing of the screen and are left out.
  */
 function difference(
 	picture: Glance,
@@ -83,6 +87,7 @@ function difference(
 	top: number,
 	wanted: Float32Array,
 	every: number,
+	hidden: Uint8Array | undefined,
 ): number {
 	const { width, height, light } = picture;
 	const side = HALF * 2 + 1;
@@ -90,24 +95,33 @@ function difference(
 		return Infinity;
 	let shade = 0;
 	let weight = 0;
+	// The range of what is left to compare, when a part is hidden.
+	let covers = false;
+	let darkest = Infinity;
+	let lightest = -Infinity;
 	for (let row = 0; row < side; row += every)
 		for (let column = 0; column < side; column += every) {
 			const i = row * side + column;
-			shade +=
-				WEIGHTS[i]! *
-				(light[(top + row) * width + left + column]! - wanted[i]!);
+			const at = (top + row) * width + left + column;
+			if (hidden?.[at]) {
+				covers = true;
+				continue;
+			}
+			darkest = Math.min(darkest, wanted[i]!);
+			lightest = Math.max(lightest, wanted[i]!);
+			shade += WEIGHTS[i]! * (light[at]! - wanted[i]!);
 			weight += WEIGHTS[i]!;
 		}
+	// Bare ground beside the hidden part would fit wherever the thing went.
+	if (covers && !(lightest - darkest >= PLAIN)) return Infinity;
 	shade = Math.max(-MAX_SHADE_SHIFT, Math.min(MAX_SHADE_SHIFT, shade / weight));
 	let sum = 0;
 	for (let row = 0; row < side; row += every)
 		for (let column = 0; column < side; column += every) {
 			const i = row * side + column;
-			sum +=
-				WEIGHTS[i]! *
-				Math.abs(
-					light[(top + row) * width + left + column]! - wanted[i]! - shade,
-				);
+			const at = (top + row) * width + left + column;
+			if (hidden?.[at]) continue;
+			sum += WEIGHTS[i]! * Math.abs(light[at]! - wanted[i]! - shade);
 		}
 	return sum / weight + Math.abs(shade) * SHADE;
 }
@@ -226,16 +240,61 @@ export interface Follow {
 	course(): Course | undefined;
 }
 
-/** Follows what is at `place` in `picture`. Nothing if it is a plain area. */
+/** The points of a picture that these areas cover, in thousandths. */
+function covering(areas: Area[], width: number, height: number) {
+	if (!areas.length) return undefined;
+	const hidden = new Uint8Array(width * height);
+	for (const area of areas) {
+		// Scaling the picture down spreads their edges by a point.
+		const left = Math.max(0, Math.floor((area.x * width) / 1000) - 1);
+		const right = Math.min(
+			width,
+			Math.ceil(((area.x + area.width) * width) / 1000) + 1,
+		);
+		const top = Math.max(0, Math.floor((area.y * height) / 1000) - 1);
+		const bottom = Math.min(
+			height,
+			Math.ceil(((area.y + area.height) * height) / 1000) + 1,
+		);
+		for (let y = top; y < bottom; y++)
+			if (left < right) hidden.fill(1, y * width + left, y * width + right);
+	}
+	return hidden;
+}
+
+/**
+ * Follows what is at `place` in `picture`. Nothing if it is a plain area.
+ * `ours` are the areas where later pictures show our own windows, such as the
+ * ring around the target. Taken for the screen, the ring makes the button
+ * beside it look more like the target than the target does.
+ */
 export function follow(
 	picture: Glance,
 	place: Place,
 	at: number,
+	ours: Area[] = [],
 ): Follow | undefined {
 	const { width, height } = picture;
+	const masked = covering(ours, width, height);
+	/** The first picture shows through where ours would be in the way. */
+	const uncovered = (now: Glance): Glance =>
+		masked
+			? {
+					width,
+					height,
+					light: now.light.map((shade, i) =>
+						masked[i] ? picture.light[i]! : shade,
+					),
+				}
+			: now;
 	let spot: Spot = {
 		x: (place.x * width) / 1000,
 		y: (place.y * height) / 1000,
+	};
+	const home = spot;
+	const corner = {
+		x: Math.round(home.x) - HALF,
+		y: Math.round(home.y) - HALF,
 	};
 	const first = piece(picture, spot);
 	if (!first) return undefined;
@@ -252,6 +311,13 @@ export function follow(
 	/** How its speed changes: it falls, turns or brakes. */
 	let push: Spot = { x: 0, y: 0 };
 	let before = at;
+	const overlaps = ({ x, y }: Spot) => {
+		if (!masked) return false;
+		for (let row = y - HALF; row <= y + HALF; row++)
+			for (let column = x - HALF; column <= x + HALF; column++)
+				if (masked[row * width + column]) return true;
+		return false;
+	};
 	let missing = 0;
 	let covered = 0;
 	/** Where it was lately, while it kept to one path. */
@@ -282,7 +348,7 @@ export function follow(
 				y: spot.y + speed.y * passed + push.y * curve,
 			};
 			const near = (wanted: Float32Array, x: number, y: number, every = 1) =>
-				difference(now, x - HALF, y - HALF, wanted, every);
+				difference(now, x - HALF, y - HALF, wanted, every, masked);
 			/** The best place around where it is expected. */
 			const look = (expected: Spot) => {
 				// Of two that look the same, prefer the one nearer to its path.
@@ -308,7 +374,7 @@ export function follow(
 				const away = Math.hypot(best.x - expected.x, best.y - expected.y);
 				return { ...best, alike: best.cost - away * 0.25 };
 			};
-			const compact = small?.next(now, time, onward, other);
+			const compact = small?.next(uncovered(now), time, onward, other);
 			if (compact?.earlier) {
 				// Start the motion estimate with the two confirmed places.
 				const elapsed = time - compact.earlier.at;
@@ -325,6 +391,31 @@ export function follow(
 			if (best && !small?.active && gap && (speed.x || speed.y)) {
 				const moved = look(onward);
 				if (moved.alike < best.alike) best = moved;
+			}
+			// Under our ring little of it shows, and a button beside it can
+			// look nearly the same. Where all that shows is as it was, it stands
+			// still, unless the very same is somewhere else.
+			const unchanged = (x: number, y: number) =>
+				difference(now, x, y, first, 1, masked) < SAME;
+			if (
+				overlaps({ x: corner.x + HALF, y: corner.y + HALF }) &&
+				unchanged(corner.x, corner.y) &&
+				!(
+					best &&
+					Math.hypot(best.x - home.x, best.y - home.y) > JOLT &&
+					unchanged(Math.round(best.x) - HALF, Math.round(best.y) - HALF)
+				)
+			) {
+				missing = covered = 0;
+				spot = home;
+				speed = { x: 0, y: 0 };
+				push = { x: 0, y: 0 };
+				slip = { x: 0, y: 0 };
+				latest = first;
+				seen = [{ ...home, at: time }];
+				said = [];
+				fitted = undefined;
+				return;
 			}
 			if (!best || best.alike > other) {
 				missing++;
@@ -415,7 +506,9 @@ export function follow(
 			fitted = hidden ? undefined : course(seen);
 			said.push({ at: time, fitted, plain: { ...spot, speed, push } });
 			const cut = { x: Math.round(spot.x), y: Math.round(spot.y) };
-			const taken = small?.active ? undefined : piece(now, cut);
+			// What is partly hidden would be a poor thing to look for next.
+			const taken =
+				small?.active || overlaps(cut) ? undefined : piece(now, cut);
 			if (taken) {
 				latest = taken;
 				slip = { x: spot.x - cut.x, y: spot.y - cut.y };

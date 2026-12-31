@@ -1131,9 +1131,9 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 			if (picture) pictures.push({ picture, at: performance.now() });
 		},
 		/** Follows what the planned picture shows there, from then until now. */
-		target(place: Place) {
+		target(place: Place, ours?: Area[]) {
 			const [first, ...later] = pictures;
-			const one = first && follow(first.picture, place, first.at);
+			const one = first && follow(first.picture, place, first.at, ours);
 			if (!one) return undefined;
 			for (const { picture, at } of later) one.next(picture, at);
 			followed.add(one);
@@ -1343,7 +1343,7 @@ async function execute(task: string, version: number, history: string[]) {
 			const [point, second] = request.places ?? [];
 			const target =
 				point && !second && !request.prepared
-					? moving.target(point)
+					? moving.target(point, request.own)
 					: undefined;
 			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
