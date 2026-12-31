@@ -39,7 +39,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { usePushConversation } from "@/lib/use-push-conversation";
-import { isLiveAttempt } from "@/lib/work-check-state";
+import { isAttemptInProgress, isLiveAttempt } from "@/lib/work-check-state";
 import { plainWorkText, workChecklist } from "@/lib/work-detail";
 import { workDoerName } from "@/lib/work-display";
 import { WORK_ITEM_TABS, type WorkItemTab } from "@/lib/work-route-search";
@@ -152,15 +152,17 @@ export function WorkItemPage({
 		// Asking this computer is quick, so its tasks show progress at once.
 		...(isLocalSession() ? { refetchInterval: 3_000 } : {}),
 	});
-	const localChat = useLocalTaskChat(latestAttempts.data?.data[0]);
-	// A quick run can finish the task before its runs were read again.
-	const resultMissing =
+	const latestAttempt = latestAttempts.data?.data[0];
+	const localChat = useLocalTaskChat(latestAttempt);
+	// The completed task can arrive before the newest run's recorded result.
+	const resultPending =
 		item?.disposition === "completed" &&
-		latestAttempts.data?.data.every((attempt) => !attempt.outcome) === true;
+		latestAttempt?.outcome === null &&
+		isAttemptInProgress(latestAttempt.runtimeState);
 	const { refetch: refetchAttempts } = latestAttempts;
 	useEffect(() => {
-		if (resultMissing) void refetchAttempts();
-	}, [resultMissing, refetchAttempts]);
+		if (resultPending) void refetchAttempts({ cancelRefetch: false });
+	}, [resultPending, refetchAttempts]);
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
 	useDocumentTitle(
 		item ? `${item.title} · Work` : germanCopy("Task", "Aufgabe"),
@@ -213,7 +215,6 @@ export function WorkItemPage({
 
 	const canComplete =
 		item.disposition === "accepted" && workDetail.canComplete === true;
-	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
 	const earlierAnswer =
 		item.disposition === "accepted" &&

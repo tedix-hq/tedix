@@ -8,13 +8,15 @@ type CheckAttempt = {
 	metadata?: Record<string, unknown> | null;
 };
 
+export function isAttemptInProgress(runtimeState: string): boolean {
+	return ["queued", "running", "waiting", "retrying"].includes(runtimeState);
+}
+
 /** A run that is queued, running, waiting or retrying and has not expired. */
 export function isLiveAttempt(attempt: CheckAttempt | undefined): boolean {
 	return Boolean(
 		attempt &&
-		["queued", "running", "waiting", "retrying"].includes(
-			attempt.runtimeState,
-		) &&
+		isAttemptInProgress(attempt.runtimeState) &&
 		(attempt.expiresAt === null || Date.parse(attempt.expiresAt) > Date.now()),
 	);
 }

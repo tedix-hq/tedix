@@ -13,6 +13,7 @@ import { installLiveQueryUpdates } from "./live-changes";
 import { LIVE_QUERY_META } from "./live-meta";
 import { osQuery } from "./os-query-options";
 import {
+	workItemAttemptsQueryOptions,
 	workItemDetailQueryOptions,
 	workspaceOpenWorkQueryOptions,
 } from "./query-options/work";
@@ -105,7 +106,7 @@ it("coalesces Work notices without refreshing unrelated queries or a hidden tab"
 	}
 });
 
-it("refreshes the empty workspace's Inbox link, open tasks and task detail on Work notices", async () => {
+it("refreshes the Inbox link, open tasks, task detail and retry result on Work notices", async () => {
 	vi.useFakeTimers();
 	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
 	const publish = mockNotices();
@@ -117,11 +118,16 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 		0,
 	);
 	const detail: LiveRead = workItemDetailQueryOptions("first-task");
+	const attempts: LiveRead = workItemAttemptsQueryOptions("first-task");
+	type Run = { outcome: string | null; summary: string | null };
+	const previousRun = { outcome: "failed", summary: "Insufficient credits." };
+	let runs: Run[] = [{ outcome: null, summary: null }, previousRun];
 	let projectIds: string[] = [];
 	let tasks: { id: string; disposition: string }[] = [];
 	const readTasks = vi.fn(async () => tasks);
 	let stopTasks: (() => void) | undefined;
 	let stopDetail: (() => void) | undefined;
+	let stopAttempts: (() => void) | undefined;
 	let stopUnread: (() => void) | undefined;
 	const uninstall = installLiveQueryUpdates(client);
 	const stopLinks = new QueryObserver(client, {
@@ -151,6 +157,10 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 			...detail,
 			queryFn: async () => tasks[0],
 		}).subscribe(() => {});
+		stopAttempts = new QueryObserver(client, {
+			...attempts,
+			queryFn: async () => runs,
+		}).subscribe(() => {});
 		await vi.advanceTimersByTimeAsync(0);
 		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
 
@@ -165,9 +175,18 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 		publish("steps");
 		await vi.advanceTimersByTimeAsync(3_000);
 		tasks = [{ id: "first-task", disposition: "completed" }];
+		const finalRun = {
+			outcome: "succeeded",
+			summary: "The picnic fits the budget.",
+		};
+		runs = [finalRun, previousRun];
 		publish("changed");
 		await vi.advanceTimersByTimeAsync(700);
 		expect(client.getQueryState(detail.queryKey)?.data).toEqual(tasks[0]);
+		expect(client.getQueryState(attempts.queryKey)?.data).toEqual([
+			finalRun,
+			previousRun,
+		]);
 
 		// Neither must a read of the unread counts.
 		stopUnread = new QueryObserver(client, {
@@ -187,6 +206,7 @@ it("refreshes the empty workspace's Inbox link, open tasks and task detail on Wo
 		stopLinks();
 		stopTasks?.();
 		stopDetail?.();
+		stopAttempts?.();
 		stopUnread?.();
 		client.clear();
 		hidden.mockRestore();

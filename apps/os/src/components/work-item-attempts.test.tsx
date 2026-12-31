@@ -150,6 +150,49 @@ it("keeps run details and recorded commits out of a plain task result", async ()
 	}
 });
 
+it("shows loading for a stale retry and then renders its terminal result", async () => {
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+	try {
+		await act(async () =>
+			root.render(
+				<WorkRecordedOutcome
+					showRunDetails={false}
+					attempt={{ runtimeState: "running", outcome: null }}
+				/>,
+			),
+		);
+		expect(
+			container.querySelector('[aria-label="Loading recorded outcome"]'),
+		).not.toBeNull();
+		expect(container.textContent).not.toContain("In progress");
+		expect(container.textContent).not.toContain("What the agent reported");
+
+		await act(async () =>
+			root.render(
+				<WorkRecordedOutcome
+					showRunDetails={false}
+					attempt={{
+						runtimeState: "failed",
+						outcome: "failed",
+						summary: "The provider rejected the selected model.",
+					}}
+				/>,
+			),
+		);
+		expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+		expect(container.textContent).toContain("Failed");
+		expect(container.textContent).toContain(
+			"The provider rejected the selected model.",
+		);
+	} finally {
+		await act(async () => root.unmount());
+		vi.unstubAllGlobals();
+	}
+});
+
 it("does not turn a commit or passing tests into a release or a user action", () => {
 	const technical = "Commit 123abcd. 47 tests passed.";
 	expect(workResult(technical)).toMatchObject({

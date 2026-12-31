@@ -31,6 +31,7 @@ import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
 import type { WorkItemKind } from "@tedix/api-contract/schemas/work-item-fields";
 import { workItemRoutingModeQueryOptions } from "@/lib/query-options/work";
+import { isAttemptInProgress } from "@/lib/work-check-state";
 import { workResult } from "@/lib/work-result";
 import { absoluteTime } from "@/lib/time";
 
@@ -144,9 +145,7 @@ export function attemptOutcomeLabel(attempt: {
 	if (attempt.outcome === "landed_unverified")
 		return "Change made · Live result unverified";
 	if (attempt.outcome) return sentenceCase(attempt.outcome);
-	return ["queued", "running", "waiting", "retrying"].includes(
-		attempt.runtimeState,
-	)
+	return isAttemptInProgress(attempt.runtimeState)
 		? "In progress"
 		: "No recorded outcome";
 }
@@ -179,13 +178,16 @@ export function WorkRecordedOutcome({
 		? attemptCommits(attempt)
 		: { shas: [], repository: null };
 	const result = workResult(attempt?.summary);
+	const loading =
+		pending ||
+		(attempt?.outcome === null && isAttemptInProgress(attempt.runtimeState));
 	return (
 		<SectionCollection
 			title="Result"
 			description={
 				handIn
 					? `Handed in by ${handIn.by}.`
-					: attempt
+					: attempt && !loading && !error
 						? "What the agent reported."
 						: "How this task ended."
 			}
@@ -208,7 +210,7 @@ export function WorkRecordedOutcome({
 						onRetry={onRetry}
 						retrying={retrying}
 					/>
-				) : pending ? (
+				) : loading ? (
 					<LoadingArea className="h-16" label="Loading recorded outcome" />
 				) : attempt ? (
 					<>

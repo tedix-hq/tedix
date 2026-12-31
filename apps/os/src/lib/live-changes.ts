@@ -301,7 +301,7 @@ const visibleWorkKeys = () => [
 	osQuery.workItems.list.key({ input: { openOnly: true } }),
 	osQuery.workItems.list.key({ input: { awaitingApprovalBy: "me" } }),
 	osQuery.workItems.list.key({ input: POSTED_TASKS }),
-	osQuery.workItems.listAttempts.key({ input: { limit: 1 } }),
+	osQuery.workItems.listAttempts.key(),
 	osQuery.workItems.getById.key(),
 	osQuery.workspaceUnread.summary.key(),
 	osQuery.workspaceUnread.list.key(),
