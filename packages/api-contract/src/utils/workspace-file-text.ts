@@ -3,12 +3,8 @@ import {
 	workspaceFileMediaKind,
 	type WorkspaceUploadKind,
 } from "../schemas/workspace-files";
-import {
-	officeSheetCellText,
-	oneLine,
-	spreadsheetColumnLabel,
-	tableLine,
-} from "./office-file-blocks";
+import { officeSheetCellText, oneLine, tableLine } from "./office-file-blocks";
+import { spreadsheetColumnLabel } from "./workbook-column-labels";
 import { officeFileFormat } from "./office-file-format";
 import type { OfficeFileContent } from "./office-file-read";
 

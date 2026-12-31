@@ -15,6 +15,7 @@ const reads = vi.hoisted(() => ({
 	collaborators: vi.fn(async () => ({ collaborators: [] })),
 }));
 vi.mock("@/lib/api", () => ({
+	OS_USES_FIXTURES: false,
 	osApi: {
 		osWorkspaces: {
 			gadgets: { get: reads.gadget },

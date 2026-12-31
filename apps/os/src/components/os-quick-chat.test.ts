@@ -81,6 +81,7 @@ describe("OsQuickChat mount", () => {
 		identity.email = email;
 		vi.stubEnv("MODE", "development");
 		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", false);
+		vi.stubGlobal("__OS_FIXTURE_API__", false);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		// The test delivers the loader event itself.
 		vi.spyOn(HTMLScriptElement.prototype, "src", "set").mockImplementation(

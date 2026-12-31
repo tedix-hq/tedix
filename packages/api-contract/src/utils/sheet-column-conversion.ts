@@ -4,7 +4,7 @@ import type {
 	OsWorkbookSheet,
 } from "../schemas/os-output-workbook";
 import { OS_SHEET_MAX_COLUMNS } from "./os-output-limits";
-import { spreadsheetColumnLabel } from "./office-file-blocks";
+import { spreadsheetColumnLabel } from "./workbook-column-labels";
 import {
 	activeWorkbookSheet,
 	isFormulaCell,

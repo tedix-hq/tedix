@@ -792,6 +792,7 @@ it.each(["admin", "owner", "member"])(
 					title: "Review draft",
 					projectId: "project",
 					dueDate,
+					idempotencyKey: expect.any(String),
 					...(role === "admin"
 						? {
 								accountableOwnerType: "user",

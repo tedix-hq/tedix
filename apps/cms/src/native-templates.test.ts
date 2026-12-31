@@ -55,11 +55,14 @@ describe("native site scaffolds", () => {
 		const registered = [
 			...snapshot["astro.config.mjs"]!.matchAll(/cssVariable: "([^"]+)"/g),
 		].map((match) => match[1]);
-		const requested = Object.values(snapshot).flatMap((source) =>
-			[...source.matchAll(/<Font\s+cssVariable="([^"]+)"/g)].map(
-				(match) => match[1],
-			),
-		);
+		// Patches change the emdash package, whose own fonts render only when registered.
+		const requested = Object.entries(snapshot)
+			.filter(([path]) => !path.startsWith("patches/"))
+			.flatMap(([, source]) =>
+				[...source.matchAll(/<Font\s+cssVariable="([^"]+)"/g)].map(
+					(match) => match[1],
+				),
+			);
 		expect(registered).toEqual(expect.arrayContaining(requested));
 	});
 });

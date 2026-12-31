@@ -2,10 +2,8 @@ import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import { workbookSourceRange } from "@tedix/api-contract/utils/sheet-source";
-import {
-	officeSheetCellText,
-	spreadsheetColumnLabel,
-} from "@tedix/api-contract/utils/office-file-blocks";
+import { officeSheetCellText } from "@tedix/api-contract/utils/office-file-blocks";
+import { spreadsheetColumnLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import type {
 	OfficeFileContent,
 	OfficePicture,

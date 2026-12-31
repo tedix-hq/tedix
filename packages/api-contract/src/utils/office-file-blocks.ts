@@ -4,6 +4,7 @@ import type {
 	OfficeFileContent,
 	OfficeSheet,
 } from "./office-file-read";
+import { spreadsheetColumnLabel } from "./workbook-column-labels";
 import { spreadsheetDate } from "./workbook-number-format";
 
 /**
@@ -17,13 +18,6 @@ export const OFFICE_EXTRACT_LIMITS = {
 	chars: 50_000,
 	blocks: 1_000,
 };
-
-export function spreadsheetColumnLabel(index: number): string {
-	let label = "";
-	for (let value = index + 1; value > 0; value = Math.floor((value - 1) / 26))
-		label = String.fromCharCode(65 + ((value - 1) % 26)) + label;
-	return label;
-}
 
 export function officeCellText(cell: OfficeCell): string {
 	if (cell === null) return "";

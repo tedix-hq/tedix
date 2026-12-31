@@ -1,5 +1,11 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
-import { spreadsheetColumnLabel } from "./office-file-blocks";
+
+export function spreadsheetColumnLabel(index: number): string {
+	let label = "";
+	for (let value = index + 1; value > 0; value = Math.floor((value - 1) / 26))
+		label = String.fromCharCode(65 + ((value - 1) % 26)) + label;
+	return label;
+}
 
 export function isWorkbookGridLabel(
 	column: OsWorkbookSheet["columns"][number],
