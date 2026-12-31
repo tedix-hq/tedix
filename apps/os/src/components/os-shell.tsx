@@ -31,7 +31,12 @@ import {
 import { DropdownMenu } from "@/components/kumo/dropdown-menu";
 import { SidebarProvider } from "@/components/kumo/sidebar";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import {
+	Outlet,
+	type ParsedLocation,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router";
 import {
 	lazy,
 	type ReactNode,
@@ -97,6 +102,63 @@ function RememberOsPage({
 	useEffect(() => {
 		if (!settingsOpen) page.current = href;
 	}, [href, page, settingsOpen]);
+	return null;
+}
+
+/**
+ * A page change that removes the focused link or menu drops focus on the body,
+ * so the main region takes it. Going back to a page is left alone, because that
+ * page restores its own place.
+ */
+function FocusNewPage({ main }: { main: RefObject<HTMLElement | null> }) {
+	const router = useRouter();
+	useEffect(() => {
+		let frame = 0;
+		// Read from the history index: the page can resolve before a history
+		// subscriber added here hears that it was a step back.
+		const returning = ({
+			fromLocation,
+			toLocation,
+		}: {
+			fromLocation?: ParsedLocation;
+			toLocation: ParsedLocation;
+		}) =>
+			(toLocation.state.__TSR_index ?? 0) <
+			(fromLocation?.state.__TSR_index ?? 0);
+		const stopBefore = router.subscribe("onBeforeNavigate", (event) => {
+			if (!event.pathChanged) return;
+			cancelAnimationFrame(frame);
+			// Pages restore their place only while focus is on the body.
+			if (returning(event) && document.activeElement === main.current)
+				main.current?.blur();
+		});
+		const stopResolved = router.subscribe("onResolved", (event) => {
+			// A new filter or tab on the same page keeps the watch already running.
+			if (!event.pathChanged) return;
+			cancelAnimationFrame(frame);
+			if (!event.fromLocation) return;
+			// Settings hide the menu they were opened from, so nothing there
+			// waits to take focus back.
+			if (returning(event) && !isOsSettingsPath(event.fromLocation.pathname))
+				return;
+			// A closing menu lets go of focus some frames after the page is ready.
+			const until = performance.now() + 1000;
+			let onBody = 0;
+			const watch = () => {
+				onBody = document.activeElement === document.body ? onBody + 1 : 0;
+				// Two frames, so a field that focuses itself goes first.
+				if (onBody > 1) main.current?.focus({ preventScroll: true });
+				else if (performance.now() < until)
+					frame = requestAnimationFrame(watch);
+			};
+			frame = requestAnimationFrame(watch);
+		});
+		return () => {
+			cancelAnimationFrame(frame);
+			stopBefore();
+			stopResolved();
+		};
+	}, [main, router]);
 	return null;
 }
 
@@ -282,6 +344,7 @@ export function OsShell({
 								Skip to main content
 							</a>
 							<CloseMobileNavigationOnNavigate />
+							<FocusNewPage main={mainContent} />
 							<RememberOsPage
 								page={previousOsPage}
 								settingsOpen={settingsOpen}

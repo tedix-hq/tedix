@@ -145,10 +145,33 @@ try {
 						await page.keyboard.press("Escape");
 						await rename.waitFor({ state: "hidden" });
 						await actions.and(page.locator(":focus-visible")).waitFor();
+
+						// Opening a page from a menu must not leave focus on the body.
+						await page
+							.getByRole("button", { name: /account/i })
+							.first()
+							.press("Enter");
+						await page
+							.getByRole("menuitem", { name: "Personal settings" })
+							.press("Enter");
+						await page.waitForURL("**/account/settings**");
+						const main = page.locator("main#os-main-content:focus");
+						await main.waitFor();
+						await page.goBack();
+						await page.waitForURL("**/outputs");
+						await main.waitFor();
 					}
 					console.log(
 						`Files Back: ${width}px, ${layout}; query, scroll, focus, next result, and fresh entry passed`,
 					);
+					if (width === 1280 && layout === "List view") {
+						await page.goto(`${server.origin}/outputs`);
+						const link = page.locator("a[data-file-open][href^='/workspace/']");
+						await link.first().press("Enter");
+						await page.locator("main#os-main-content:focus").waitFor();
+						await page.goBack();
+						await link.first().and(page.locator(":focus")).waitFor();
+					}
 				} finally {
 					await page.close();
 				}
