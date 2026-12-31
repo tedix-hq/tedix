@@ -425,13 +425,13 @@ export const sharingHandlers = {
 							};
 		return {
 			loses: {
-				people: Math.max(0, was.people - now.people),
+				people: now.anyoneWithLink ? 0 : Math.max(0, was.people - now.people),
 				organization:
 					was.organization && !now.organization && !now.anyoneWithLink,
 				anyoneWithLink: was.anyoneWithLink && !now.anyoneWithLink,
 			},
 			gains: {
-				people: Math.max(0, now.people - was.people),
+				people: was.anyoneWithLink ? 0 : Math.max(0, now.people - was.people),
 				organization:
 					now.organization && !was.organization && !was.anyoneWithLink,
 				anyoneWithLink: now.anyoneWithLink && !was.anyoneWithLink,
