@@ -83,18 +83,30 @@ export const runtimeHandlers: Record<string, (input: never) => unknown> = {
 					(!input.excludeAutomated || row.origin !== "agent"),
 			)
 			.flatMap(({ hidden: _hidden, ...conversation }) => {
-				const search = input.search?.trim();
-				if (!search) return [conversation];
+				const search = input.search?.trim() ?? "";
+				const created = input.answerCreated;
+				if (!search && !created) return [conversation];
 				for (const row of state.messages) {
 					if (
 						row.conversationId !== conversation.id ||
-						(row.role !== "assistant" && row.role !== "user")
+						(row.role !== "assistant" && row.role !== "user") ||
+						(created && row.role !== "assistant") ||
+						(created?.createdFrom && row.createdAt < created.createdFrom) ||
+						(created?.createdBefore && row.createdAt >= created.createdBefore)
 					)
 						continue;
 					const match = matchingChatSentence(row.content, search);
 					if (match)
-						return [{ ...conversation, match, matchMessageId: row.id }];
+						return [
+							{
+								...conversation,
+								match,
+								matchMessageId: row.id,
+								matchCreatedAt: row.createdAt,
+							},
+						];
 				}
+				if (created) return [];
 				return [conversation.id, conversation.title, conversation.channel].some(
 					(value) => value && hasWords(value, search),
 				)

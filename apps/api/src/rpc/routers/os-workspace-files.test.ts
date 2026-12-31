@@ -442,11 +442,17 @@ describe("workspace file uploads", () => {
 				f.get({ workspaceId: W, resourceId: outputId! }),
 			).resolves.toMatchObject({ filename });
 		}
+		const dated = {
+			createdFrom: "2026-01-01T00:00:00.000Z",
+			search: plainText,
+		};
+		expect((await search(dated)).items).toMatchObject([{ fileKind: "text" }]);
 		await f.engine.exec(
 			"UPDATE os_workspaces SET visibility='private', owner_user_id='robin'",
 		);
 		for (const { sentence } of confirmed)
 			expect((await search({ search: sentence })).items).toEqual([]);
+		expect((await search(dated)).items).toEqual([]);
 		// Moving the preview does not grant access to the original workspace's bytes.
 		const destination = "10000000-0000-4000-8000-000000000002";
 		await f.engine.query(

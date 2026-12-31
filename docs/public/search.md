@@ -33,6 +33,12 @@ after upload for PDFs up to 16 MiB and other files up to 10 MiB. Image-only
 scans and PDFs your organization does not allow Tedix to convert are
 searchable by title.
 
+Choose **Filters** to narrow files (including sheet matches and uploads),
+tasks, and chat answers by **Made by** or **Created**. For example, choose
+**Last month** and a teammate, then add a word from the file if you know one.
+The date is when the file or task was created or the answer was written.
+For chat answers, **Made by** matches the tedi that answered.
+
 You only see what you may open. If you are looking for something your
 organization knows, choose **Search Brain for** followed by your words at the
 end of the results. It looks through [facts, rules and decisions](./brain.md).

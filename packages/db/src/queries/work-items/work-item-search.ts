@@ -1,9 +1,14 @@
-import { and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, or, sql } from "drizzle-orm";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { anyIds, containsWords } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import {
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/tables/work";
 
 export function workItemIdStartsWith(prefix: string) {
 	const id = sql`${workItems.id} COLLATE "C"`;
@@ -43,19 +48,21 @@ export async function searchWorkItemContent(
 	{
 		orgId,
 		query,
+		creation,
 		limit,
 		excludeProjectId,
 		projectIds,
 	}: {
 		orgId: string;
 		query: string;
+		creation?: SearchCreation;
 		limit: number;
 		excludeProjectId?: string;
 		projectIds?: readonly string[] | null;
 	},
 ) {
-	const words = searchWords(query);
-	if (!words) return [];
+	const words = searchWords(query) ?? [];
+	if (!words.length && (!creation || query)) return [];
 	const visible = and(
 		eq(workItems.orgId, orgId),
 		projectIds ? anyIds(workItems.projectId, projectIds) : undefined,
@@ -72,6 +79,70 @@ export async function searchWorkItemContent(
 		workItemId: sql<string>`${workItems.id}`.as("work_item_id"),
 		title: workItems.title,
 	};
+	const word = String.raw`[\p{L}\p{N}]`;
+	const pattern = words.length
+		? new RegExp(
+				`(?<!${word})${words.join(String.raw`[^\p{L}\p{N}]+`)}(?!${word})`,
+				"iu",
+			)
+		: undefined;
+	if (creation) {
+		const { maker, createdFrom, createdBefore } = creation;
+		// The creation receipt records the creator independently of the current
+		// owner. An accepted child may begin with a work.accepted receipt.
+		const creator = db
+			.select({
+				actor: sql`jsonb_build_array(${workEvents.actorType}, ${workEvents.actorId})`,
+			})
+			.from(workEvents)
+			.where(
+				and(
+					eq(workEvents.orgId, orgId),
+					eq(workEvents.workItemId, workItems.id),
+					or(
+						eq(workEvents.eventType, "work.created"),
+						and(
+							eq(workEvents.eventType, "work.accepted"),
+							sql`${workEvents.payload}->>'parentAttemptId' is not null`,
+						),
+					),
+				),
+			)
+			.orderBy(asc(workEvents.sequence))
+			.limit(1);
+		const idPrefix = /^[0-9a-f-]{6,36}$/.test(query) ? query : undefined;
+		const rows = await db
+			.select({ ...item, text: workItems.description })
+			.from(workItems)
+			.where(
+				and(
+					visible,
+					maker
+						? sql`(${creator}) = jsonb_build_array(${maker.kind}::text, ${maker.id}::text)`
+						: undefined,
+					createdFrom ? gte(workItems.createdAt, createdFrom) : undefined,
+					createdBefore ? lt(workItems.createdAt, createdBefore) : undefined,
+					words.length
+						? or(workTextMatch(words, "any"), workItemIdFilter(idPrefix))
+						: undefined,
+				),
+			)
+			.orderBy(desc(workItems.createdAt), workItems.id)
+			.limit(limit);
+		return rows.flatMap(({ text, ...hit }) => {
+			const snippet = pattern ? workSnippet(text, pattern) : undefined;
+			if (
+				words.length &&
+				!snippet &&
+				!words.every((term) =>
+					hit.title.toLowerCase().includes(term.toLowerCase()),
+				) &&
+				!(idPrefix && hit.workItemId.startsWith(idPrefix))
+			)
+				return [];
+			return [{ ...hit, commentId: null, snippet: snippet ?? "" }];
+		});
+	}
 	const [descriptions, comments] = await db.batch([
 		db
 			.select({
@@ -103,30 +174,24 @@ export async function searchWorkItemContent(
 	]);
 	// Apply note visibility to the complete text before matching or cutting it:
 	// the label that withholds a figure may be on a different line.
-	const word = String.raw`[\p{L}\p{N}]`;
-	const pattern = new RegExp(
-		`(?<!${word})${words.join(String.raw`[^\p{L}\p{N}]+`)}(?!${word})`,
-		"iu",
-	);
 	return [...descriptions, ...comments].flatMap(({ text, ...hit }) => {
-		const readable = withoutQuotedAnswers(text ?? "");
-		const shown = publicWorkText(readable);
-		const match = pattern.exec(shown);
-		if (!match) return [];
-		const start = Math.max(0, match.index - 30);
-		const found = match.index + match[0].length;
-		// Cut between words, so a result never starts or ends inside one.
-		let before = shown.slice(start, match.index);
-		if (start > 0) before = before.replace(/^\S*\s+/, "… ");
-		let after = shown.slice(found, found + 70);
-		if (found + 70 < shown.length) after = after.replace(/\s+\S*$/, " …");
-		return [
-			{
-				...hit,
-				snippet: (before + match[0] + after).trim(),
-			},
-		];
+		const snippet = pattern && workSnippet(text, pattern);
+		return snippet ? [{ ...hit, snippet }] : [];
 	});
+}
+
+function workSnippet(text: string | null, pattern: RegExp) {
+	const shown = publicWorkText(withoutQuotedAnswers(text ?? ""));
+	const match = pattern.exec(shown);
+	if (!match) return;
+	const start = Math.max(0, match.index - 30);
+	const found = match.index + match[0].length;
+	// Cut between words, so a result never starts or ends inside one.
+	let before = shown.slice(start, match.index);
+	if (start > 0) before = before.replace(/^\S*\s+/, "… ");
+	let after = shown.slice(found, found + 70);
+	if (found + 70 < shown.length) after = after.replace(/\s+\S*$/, " …");
+	return (before + match[0] + after).trim();
 }
 
 // A title matches every query word in any order. A long description holds

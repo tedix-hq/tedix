@@ -1,11 +1,15 @@
-import { sql } from "drizzle-orm";
+import { gte, lt, sql } from "drizzle-orm";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
 import type { KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
 import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 
 const SEARCH_BATCH_SIZE = 50;
 
-export type KernelMessageSearch = { conversationIds: string[]; query: string };
+export type KernelMessageSearch = {
+	conversationIds: string[];
+	query: string;
+} & Omit<SearchCreation, "maker">;
 
 export function assertMessageSearchBatch(search: KernelMessageSearch): void {
 	if (search.conversationIds.length > SEARCH_BATCH_SIZE)
@@ -20,6 +24,12 @@ export function messageSearchConditions(search: KernelMessageSearch) {
 	return [
 		// bound-params: the caller checks the conversation batch with assertMessageSearchBatch.
 		anyIds(conversationId, search.conversationIds),
+		...(search.createdFrom
+			? [gte(kernelRuntimeEvents.createdAt, search.createdFrom)]
+			: []),
+		...(search.createdBefore
+			? [lt(kernelRuntimeEvents.createdAt, search.createdBefore)]
+			: []),
 		containsText(
 			folded,
 			search.query.replace(/[A-Z]/g, (char) => char.toLowerCase()),
@@ -42,7 +52,9 @@ export function buildArchivedMessageMatcher(search: KernelMessageSearch) {
 	return (row: KernelRuntimeEvent): boolean => {
 		if (
 			!row.conversationId ||
-			!search.conversationIds.includes(row.conversationId)
+			!search.conversationIds.includes(row.conversationId) ||
+			(search.createdFrom && row.createdAt < search.createdFrom) ||
+			(search.createdBefore && row.createdAt >= search.createdBefore)
 		)
 			return false;
 		const payload = row.payload;

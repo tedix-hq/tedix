@@ -1,4 +1,5 @@
 import { osApi } from "@/lib/api";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
@@ -317,9 +318,10 @@ export const commandPaletteWorkspacesQueryOptions = (limit: number) =>
 export const commandPaletteOutputLibraryQueryOptions = (
 	limit: number,
 	search?: string,
+	creation?: SearchCreation,
 ) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
-		input: { status: "active", limit, search },
+		input: { status: "active", limit, search, ...creation },
 	});
 
 export const commandPaletteWorkspaceOutputsQueryOptions = (

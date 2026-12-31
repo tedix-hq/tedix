@@ -8,6 +8,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { workspaceChatFixtureUpgrade } from "./workspace-chat-fixture";
+import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
 import {
 	enableDemoPack,
 	handleLocalGuestShare,
@@ -230,6 +231,16 @@ export function localApiPlugin(): Plugin {
 			server.httpServer?.on("upgrade", workspaceChatFixtureUpgrade());
 			server.middlewares.use((req, res, next) => {
 				const url = req.url ?? "";
+				const location = new URL(url || "/", "http://localhost");
+				if (
+					req.method === "GET" &&
+					parseWorkspaceChatPath(location.pathname) &&
+					location.searchParams.has("search")
+				) {
+					// Sample workspace chats have no turns. The sample Home inbox does.
+					sendJson(res, 200, []);
+					return;
+				}
 				if (url.split("?")[0] === "/health") {
 					res.setHeader("cache-control", "no-store");
 					sendJson(res, 200, {

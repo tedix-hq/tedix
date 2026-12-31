@@ -172,6 +172,64 @@ async function fileable() {
 const ACCEPTANCE = { version: 1, doneLooksLike: "Report saved" };
 
 describe("Work Item router canonical specification reads and writes", () => {
+	it("searches tasks by their creation receipt and date, without matching the owner or another organization", async () => {
+		const newer = "2026-09-01T00:00:00.000Z";
+		const foreign = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		await seed({ id: ITEM, title: "August lighthouse", createdAt: AT });
+		await seed({ id: PARENT, title: "September lighthouse", createdAt: newer });
+		await seed({
+			id: foreign,
+			orgId: OTHER_ORG_ID,
+			title: "Private lighthouse",
+		});
+		await sql(
+			"UPDATE work_items SET accountable_owner_type='tedi', accountable_owner_id='tedi-nova', updated_at=$1 WHERE id=$2",
+			[newer, ITEM],
+		);
+		for (const [item, org, kind, actor, at] of [
+			[ITEM, ORG_ID, "user", "owner-1", AT],
+			[PARENT, ORG_ID, "tedi", "tedi-nova", newer],
+			[foreign, OTHER_ORG_ID, "user", "owner-1", AT],
+		]) {
+			await sql(
+				"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ($1,$2,$3,'work.created',$4,$5,$6)",
+				[`created-${item}`, org, item, kind, actor, at],
+			);
+		}
+		await expect(
+			client("owner").searchContent({
+				query: "lighthouse",
+				creation: {
+					maker: { kind: "user", id: "owner-1" },
+					createdBefore: newer,
+				},
+			}),
+		).resolves.toEqual([
+			{
+				workItemId: ITEM,
+				title: "August lighthouse",
+				snippet: "",
+				commentId: null,
+			},
+		]);
+		await expect(
+			client("owner").searchContent({
+				query: "",
+				creation: {
+					maker: { kind: "tedi", id: "tedi-nova" },
+					createdFrom: newer,
+				},
+			}),
+		).resolves.toEqual([
+			{
+				workItemId: PARENT,
+				title: "September lighthouse",
+				snippet: "",
+				commentId: null,
+			},
+		]);
+	});
+
 	it.each(["resource pool", "budget envelope"])(
 		"maps concurrent %s create and update races to wire conflicts",
 		async (kind) => {

@@ -2,6 +2,8 @@
 
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import { TEDIS } from "./tedis";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	blocksFromRichText,
@@ -125,21 +127,54 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"osWorkspaces/outputs/library": (
 		input:
-			| {
+			| (SearchCreation & {
 					search?: string;
 					kind?: OsOutput["kind"];
 					status?: OsOutput["status"];
 					limit?: number;
-			  }
+					includeMakers?: boolean;
+			  })
 			| undefined,
 	) => {
 		const limit = input?.limit ?? 50;
 		const search = input?.search?.trim();
-		const rows = state.outputs
+		const outputs = state.outputs.filter(
+			(output) =>
+				(input?.kind === undefined || output.kind === input.kind) &&
+				(input?.status === undefined || output.status === input.status),
+		);
+		const makers = new Map<
+			string,
+			{
+				kind: Exclude<OsOutput["createdByKind"], "service">;
+				id: string;
+				name: string;
+			}
+		>();
+		if (input?.includeMakers) {
+			for (const output of outputs) {
+				const { createdByKind: kind, createdById: id } = output;
+				if (kind === "service") continue;
+				const tedi = TEDIS.find((row) => row.id === id);
+				const name =
+					tedi?.displayName ??
+					tedi?.name ??
+					(id === "dev-operator"
+						? "Local operator"
+						: id === "local-agent"
+							? "Local agent"
+							: undefined);
+				if (name) makers.set(`${kind}:${id}`, { kind, id, name });
+			}
+		}
+		const rows = outputs
 			.filter(
 				(output) =>
-					(input?.kind === undefined || output.kind === input.kind) &&
-					(input?.status === undefined || output.status === input.status),
+					(!input?.maker ||
+						(output.createdByKind === input.maker.kind &&
+							output.createdById === input.maker.id)) &&
+					(!input?.createdFrom || output.createdAt >= input.createdFrom) &&
+					(!input?.createdBefore || output.createdAt < input.createdBefore),
 			)
 			.flatMap((output) => {
 				const revision = latestRevision(
@@ -189,7 +224,11 @@ export const outputHandlers: Record<string, (input: never) => unknown> = {
 				}
 				return hasWords(output.title, search) ? [item] : [];
 			});
-		return { items: rows.slice(0, limit), truncated: rows.length > limit };
+		return {
+			items: rows.slice(0, limit),
+			truncated: rows.length > limit,
+			...(input?.includeMakers ? { makers: [...makers.values()] } : {}),
+		};
 	},
 	"osWorkspaces/outputs/create": (input: {
 		kind: OsOutput["kind"];

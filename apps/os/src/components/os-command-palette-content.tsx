@@ -1,4 +1,5 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -47,6 +48,10 @@ export function OsCommandPaletteContent({
 	organizationName,
 	searchQuery,
 	commandsOnly,
+	filtering,
+	filtersOpen,
+	toggleFilters,
+	filters,
 	resourceCount,
 	unavailableResources,
 	retrying,
@@ -61,6 +66,10 @@ export function OsCommandPaletteContent({
 	organizationName: string;
 	searchQuery: string;
 	commandsOnly: boolean;
+	filtering: boolean;
+	filtersOpen: boolean;
+	toggleFilters: () => void;
+	filters: ReactNode;
 	resourceCount: number;
 	unavailableResources: { label: string; cached: boolean }[];
 	retrying: boolean;
@@ -87,6 +96,24 @@ export function OsCommandPaletteContent({
 						: "Search pages, work, tedis, apps, and more…"
 				}
 			/>
+			{!commandsOnly && (
+				<div className="flex items-center justify-between gap-2 px-3 pb-2">
+					<Button
+						size="sm"
+						variant="ghost"
+						aria-expanded={filtersOpen}
+						onClick={toggleFilters}
+					>
+						{filtering ? "Filters applied" : "Filters"}
+					</Button>
+					{filtering && chatsPartlySearched && (
+						<span className="type-tedix-caption text-kumo-subtle">
+							{PALETTE_LIST_LIMIT} workspaces searched for chat answers.
+						</span>
+					)}
+				</div>
+			)}
+			{filters}
 			<CommandPalette.List>
 				{unavailableResources.length > 0 ? (
 					<Alert
@@ -127,13 +154,17 @@ export function OsCommandPaletteContent({
 				{!loadingResources &&
 				!commandsOnly &&
 				resultCount === 0 &&
-				searchQuery.trim() ? (
+				(searchQuery.trim() || filtering) ? (
 					<div role="status" className="grid gap-1 px-2 py-3">
 						<Text as="p" weight="medium" className="wrap-anywhere">
-							Nothing found for “{searchQuery.trim()}”
+							{searchQuery.trim()
+								? `Nothing found for “${searchQuery.trim()}”`
+								: "Nothing matches these filters"}
 						</Text>
 						<Text as="p" role="label" tone="secondary">
-							Check the spelling, or try one word from the title or the text.
+							{filtering
+								? "Try a different maker or time."
+								: "Check the spelling, or try one word from the title or the text."}
 							{chatsPartlySearched
 								? ` Chats are searched in ${PALETTE_LIST_LIMIT} workspaces at a time; open a workspace to search its chats.`
 								: ""}{" "}

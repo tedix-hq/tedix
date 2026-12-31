@@ -16,6 +16,7 @@
  */
 
 import * as z from "zod";
+import { SearchMakerSchema } from "./search-creation";
 import {
 	WorkspaceFileMediaKindSchema,
 	WorkspaceUploadKindSchema,
@@ -307,10 +308,7 @@ export const OS_WORKSPACE_ICON_CONTENT_TYPES = [
 /** Largest workspace icon accepted, in bytes (1 MiB). */
 export const OS_WORKSPACE_ICON_MAX_BYTES = 1024 * 1024;
 
-export const OsOutputMakerFilterSchema = z.object({
-	kind: OsCreatedByKindSchema.exclude(["service"]),
-	id: z.string().min(1).max(256),
-});
+export const OsOutputMakerFilterSchema = SearchMakerSchema;
 export type OsOutputMakerFilter = z.infer<typeof OsOutputMakerFilterSchema>;
 
 export const OsOutputMakerSchema = OsOutputMakerFilterSchema.extend({

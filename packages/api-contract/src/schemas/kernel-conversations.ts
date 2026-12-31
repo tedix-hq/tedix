@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { SearchCreationSchema } from "./search-creation";
 import {
 	TediMessageAttachmentSchema,
 	TediRuntimeRefSchema,
@@ -89,6 +90,7 @@ export const HomeConversationOriginSchema = z.enum(["human", "agent"]);
 export const HomeConversationSchema = z.object({
 	match: z.string().optional(),
 	matchMessageId: z.string().optional(),
+	matchCreatedAt: z.string().optional(),
 	id: z.string(),
 	organizationId: z.string(),
 	title: z.string().nullable().optional(),
@@ -157,6 +159,11 @@ export const ListHomeConversationsInputSchema = z.strictObject({
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: ConversationListCursorSchema.optional(),
 	search: z.string().optional(),
+	answerCreated: SearchCreationSchema.omit({ maker: true })
+		.optional()
+		.describe(
+			"Search completed answers by when the message was written, not when the conversation changed.",
+		),
 	channel: z.string().optional(),
 	includeArchived: z.boolean().optional(),
 	excludeAutomated: z.boolean().optional(),

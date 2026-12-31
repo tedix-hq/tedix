@@ -210,10 +210,15 @@ export async function handleWorkspaceChatUpgrade(
 		);
 	}
 	if (search !== null) {
-		if (!search.trim() || search.length > 200)
+		if (search.length > 200)
 			return refuse(400, "Search for up to 200 characters.");
+		const query = new URLSearchParams({ search });
+		for (const key of ["answerTedi", "createdFrom", "createdBefore"]) {
+			const value = url.searchParams.get(key);
+			if (value !== null) query.set(key, value);
+		}
 		return upstream.fetch(
-			`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/search?search=${encodeURIComponent(search)}`,
+			`${upstream.base}/workspaces/${encodeURIComponent(workspaceId)}/search?${query}`,
 			{ headers, method: "GET" },
 		);
 	}

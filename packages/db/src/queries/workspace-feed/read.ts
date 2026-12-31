@@ -9,6 +9,7 @@ import {
 	eq,
 	exists,
 	gt,
+	gte,
 	inArray,
 	isNull,
 	lt,
@@ -178,6 +179,8 @@ export interface ListWorkspaceOutputLibraryOptions {
 	kind?: WorkspaceOutputIndexRow["outputKind"];
 	status?: WorkspaceOutputIndexRow["status"];
 	maker?: OsOutputMakerFilter;
+	createdFrom?: string;
+	createdBefore?: string;
 	includeCreatorName?: boolean;
 	includeArchive?: boolean;
 	/** Every word occurs in the title or searchable body, in any order. */
@@ -438,12 +441,23 @@ export async function listWorkspaceOutputLibrary(
 				)
 			: sql<null>`null`;
 	if (options.maker) {
+		const { kind, id } = options.maker;
 		conditions.push(
-			eq(workspaceOutputIndex.outputCreatedByKind, options.maker.kind),
-			eq(workspaceOutputIndex.outputCreatedById, options.maker.id),
+			eq(workspaceOutputIndex.outputCreatedByKind, kind),
+			kind === "user"
+				? isMember(sql`${id}`, workspaceOutputIndex.outputCreatedById)
+				: eq(workspaceOutputIndex.outputCreatedById, id),
 			sql`${creatorName} is not null`,
 		);
 	}
+	if (options.createdFrom)
+		conditions.push(
+			gte(workspaceOutputIndex.outputCreatedAt, options.createdFrom),
+		);
+	if (options.createdBefore)
+		conditions.push(
+			lt(workspaceOutputIndex.outputCreatedAt, options.createdBefore),
+		);
 	if (options.title !== undefined)
 		conditions.push(
 			sql`btrim(${workspaceOutputIndex.title}, ${TRIMMED_CHARACTERS}) = ${options.title.trim()}`,
@@ -455,6 +469,26 @@ export async function listWorkspaceOutputLibrary(
 	);
 	const passage = sql`search_passage.text`;
 	const uploadInWorkspace = sql`${uploadedFile.workspaceId} = ${workspaceOutputIndex.workspaceId}`;
+	if (
+		options.search !== undefined ||
+		options.createdFrom ||
+		options.createdBefore
+	) {
+		conditions.push(
+			or(
+				isNull(uploadedFile.id),
+				and(
+					eq(uploadedFile.status, "active"),
+					osWorkspaceChildVisibleToPredicate(
+						db,
+						params.organizationId,
+						uploadedFile.workspaceId,
+						params.viewer,
+					),
+				),
+			),
+		);
+	}
 	// A moved preview can still point at bytes in the original workspace.
 	const body = sql`case when ${uploadedFile.id} is null or (${uploadInWorkspace} and ${uploadedFile.status} = 'active')
 		then coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText}) else '' end`;

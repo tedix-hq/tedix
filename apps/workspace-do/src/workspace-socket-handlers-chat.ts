@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
+import { SearchCreationSchema } from "@tedix/api-contract/schemas/search-creation";
 import type { WireEvent } from "./wire-events";
 import { CommandRules } from "./command-rules";
 import { isLocalWorkspaceHost, type WorkspaceScope } from "./env";
@@ -24,6 +25,7 @@ import type {
 } from "./workspace-socket-host";
 import {
 	canReadPrivateMemoryChat,
+	privateMemoryViewer,
 	PRIVATE_MEMORY_CHAT,
 } from "./workspace-private-memory";
 
@@ -236,39 +238,63 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		url: URL,
 	): Promise<Response> {
 		host.bindScope(session.scope);
-		const search = url.searchParams.get("search")?.trim();
-		if (!search || search.length > 200)
+		const search = url.searchParams.get("search")?.trim() ?? "";
+		const tedi = url.searchParams.get("answerTedi");
+		const creation = SearchCreationSchema.safeParse({
+			maker: tedi === null ? undefined : { kind: "tedi", id: tedi },
+			createdFrom: url.searchParams.get("createdFrom") ?? undefined,
+			createdBefore: url.searchParams.get("createdBefore") ?? undefined,
+		});
+		if (!creation.success || search.length > 200)
 			return new Response("Invalid search", { status: 400 });
 		const words = searchWords(search);
-		if (!words.length) return Response.json([]);
-		const matches = host.store.exec<{
-			id: string;
-			title: string | null;
-			updatedAt: string;
-			pinnedAt: string | null;
-			text: string;
-			body: string;
-			seq: number;
-			at: string;
-			turnId: string;
-		}>(
-			`
+		const { maker, createdFrom, createdBefore } = creation.data;
+		const answersOnly = Boolean(maker || createdFrom || createdBefore);
+		if (!words.length && (!answersOnly || search)) return Response.json([]);
+		const matches = host.store
+			.exec<{
+				id: string;
+				title: string | null;
+				updatedAt: string;
+				pinnedAt: string | null;
+				body: string;
+				seq: number;
+				at: string;
+				turnId: string;
+			}>(
+				`
                     WITH messages AS (
                       SELECT e.*, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS text
                       FROM events e
-                      WHERE e.turn_id IS NOT NULL AND e.type IN ('turn.started','message.read','assistant.done')
+                      WHERE e.turn_id IS NOT NULL
+                        AND (e.type = 'assistant.done' OR (? = 0 AND e.type IN ('turn.started','message.read')))
+                        AND (? IS NULL OR e.at >= ?) AND (? IS NULL OR e.at < ?)
+                        AND (? IS NULL OR EXISTS (
+                          SELECT 1 FROM turns t WHERE t.turn_id = e.turn_id
+                            AND coalesce(t.tedi_id, CASE WHEN t.actor_kind = 'tedi' THEN t.actor_id END) = ?
+                        ))
                     )
                     SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,
-                           m.seq,m.at,m.turn_id AS turnId,m.text,m.body
+                           m.seq,m.at,m.turn_id AS turnId,m.body
                     FROM messages m JOIN conversations c ON c.id=m.conversation_id
                     WHERE c.archived_at IS NULL AND m.text IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(lower(m.text),term.value) = 0)
                       AND (SELECT actor_kind FROM turns WHERE conversation_id=c.id ORDER BY started_at LIMIT 1)='user'
                     GROUP BY c.id HAVING m.seq = max(m.seq)
                     ORDER BY c.updated_at DESC LIMIT 100
-                `,
-			JSON.stringify(words),
-		);
+			`,
+				Number(answersOnly),
+				createdFrom ?? null,
+				createdFrom ?? null,
+				createdBefore ?? null,
+				createdBefore ?? null,
+				maker?.id ?? null,
+				maker?.id ?? null,
+				JSON.stringify(words),
+			)
+			.filter(({ id }) =>
+				canReadPrivateMemoryChat(host.store, id, privateMemoryViewer(session)),
+			);
 		const readable = await host.visibleChatEvents(
 			session,
 			matches.map(({ id, seq, at, turnId, body }) => ({
@@ -279,18 +305,31 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				turnId,
 			})),
 		);
-		const readableSeqs = new Set(readable.map(({ seq }) => seq));
+		const readableBySeq = new Map(readable.map((event) => [event.seq, event]));
 		return Response.json(
-			matches
-				.filter(({ seq }) => readableSeqs.has(seq))
-				.map(({ id, title, updatedAt, pinnedAt, text, turnId }) => ({
-					id,
-					title,
-					updatedAt,
-					pinnedAt,
-					match: matchingChatSentence(text, search),
-					matchMessageId: turnId,
-				})),
+			matches.flatMap(({ id, title, updatedAt, pinnedAt, seq, turnId, at }) => {
+				const event = readableBySeq.get(seq);
+				if (!event || !("text" in event) || typeof event.text !== "string")
+					return [];
+				const text =
+					"displayText" in event && typeof event.displayText === "string"
+						? event.displayText
+						: event.text;
+				const match = matchingChatSentence(text, search);
+				return match
+					? [
+							{
+								id,
+								title,
+								updatedAt,
+								pinnedAt,
+								match,
+								matchMessageId: turnId,
+								matchCreatedAt: at,
+							},
+						]
+					: [];
+			}),
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);
 	}

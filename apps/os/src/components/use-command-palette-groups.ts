@@ -88,6 +88,9 @@ export function useCommandPaletteGroups({
 		canSearchWork,
 		chats,
 		commandsOnly,
+		filtering,
+		creationReady,
+		datedHomeHits,
 		decisions,
 		facts,
 		folders,
@@ -172,9 +175,11 @@ export function useCommandPaletteGroups({
 			workspaceResources.data?.items ?? [],
 			outputs.data?.items,
 		);
-		const workspaceOutputCommands: PaletteCommand[] = currentWorkspaceId
-			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
-					(output) => {
+		const workspaceOutputCommands: PaletteCommand[] =
+			currentWorkspaceId && !filtering
+				? (
+						workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []
+					).map((output) => {
 						const type = fileTypeOfKind(uploads.get(output.id) ?? output.kind);
 						return {
 							id: `output-${output.id}`,
@@ -189,13 +194,14 @@ export function useCommandPaletteGroups({
 							run: () =>
 								openWorkspaceItem(currentWorkspaceId, "output", output.id),
 						};
-					},
-				)
-			: [];
+					})
+				: [];
 		// The server also matches the words inside a file.
-		const filesSearched = lookupReady && canSearchWork;
+		const filesSearched = creationReady || (lookupReady && canSearchWork);
 		const libraryCommands: PaletteCommand[] = (
-			currentWorkspaceId && !filesSearched ? [] : (outputs.data?.items ?? [])
+			(filtering || currentWorkspaceId) && !filesSearched
+				? []
+				: (outputs.data?.items ?? [])
 		).map((item) => {
 			const output = item.output;
 			const type = fileType(item);
@@ -261,7 +267,7 @@ export function useCommandPaletteGroups({
 			...matchedFiles.values(),
 		];
 		// Shared by name through a link: not in any workspace this person opens.
-		for (const share of lookupReady && canSearchNames
+		for (const share of !filtering && lookupReady && canSearchNames
 			? (sharesReceived.data?.items ?? [])
 			: []) {
 			if (share.resourceType === "folder") continue;
@@ -362,13 +368,20 @@ export function useCommandPaletteGroups({
 				title?: string | null;
 				match?: string;
 				matchMessageId?: string;
+				matchCreatedAt?: string;
 			},
 			at: string,
 			place: string,
 		): PaletteCommand => ({
 			id: `chat-${chat.id}`,
 			title: chat.title || CONVERSATION_TITLE_FALLBACK,
-			description: ["Chat", relativeTime(at), chat.match]
+			description: [
+				filtering ? "Chat answer" : "Chat",
+				filtering
+					? chat.matchCreatedAt && relativeTime(chat.matchCreatedAt)
+					: relativeTime(at),
+				chat.match,
+			]
 				.filter(Boolean)
 				.join(" · "),
 			target: place,
@@ -380,40 +393,47 @@ export function useCommandPaletteGroups({
 					search: { conversation: chat.id, message: chat.matchMessageId },
 				}),
 		});
-		const foundChats =
-			lookupReady && canSearchChats ? (chats.data?.conversations ?? []) : [];
+		const foundChats = filtering
+			? datedHomeHits
+			: lookupReady && canSearchChats
+				? (chats.data?.conversations ?? [])
+				: [];
 		const foundChatIds = new Set(
 			[...foundChats, ...workspaceChatHits].map((chat) => chat.id),
 		);
-		const chatCommands: PaletteCommand[] = !searchWords(searchQuery).length
-			? []
-			: [
-					...recentWorkspaceChatRows(
-						recentChats.data?.chats ?? [],
-						"",
-						undefined,
-					)
-						.filter((chat) => !foundChatIds.has(chat.id))
-						.map((chat) =>
+		const chatCommands: PaletteCommand[] =
+			!filtering && !searchWords(searchQuery).length
+				? []
+				: [
+						...(filtering
+							? []
+							: recentWorkspaceChatRows(
+									recentChats.data?.chats ?? [],
+									"",
+									undefined,
+								)
+						)
+							.filter((chat) => !foundChatIds.has(chat.id))
+							.map((chat) =>
+								chatCommand(
+									chat,
+									conversationActivityAt(chat),
+									chat.workspaceName ?? "Chat",
+								),
+							),
+						...foundChats.map((chat) =>
 							chatCommand(
-								chat,
+								{ ...chat, title: conversationTitle(chat) },
 								conversationActivityAt(chat),
-								chat.workspaceName ?? "Chat",
+								"Chat",
 							),
 						),
-					...foundChats.map((chat) =>
-						chatCommand(
-							{ ...chat, title: conversationTitle(chat) },
-							conversationActivityAt(chat),
-							"Chat",
+						...workspaceChatHits.map((chat) =>
+							chatCommand(chat, chat.updatedAt, chat.workspaceName),
 						),
-					),
-					...workspaceChatHits.map((chat) =>
-						chatCommand(chat, chat.updatedAt, chat.workspaceName),
-					),
-				];
+					];
 		const workItems = new Map(
-			(lookupReady
+			(!filtering && lookupReady
 				? [
 						...(canSearchWork ? (workTitles.data?.data ?? []) : []),
 						...(isWorkId ? (workIds.data?.data ?? []) : []),
@@ -435,7 +455,9 @@ export function useCommandPaletteGroups({
 					}),
 			}),
 		);
-		for (const match of lookupReady && canSearchWork
+		for (const match of (
+			filtering ? creationReady : lookupReady && canSearchWork
+		)
 			? (workContent.data ?? [])
 			: []) {
 			if (!match.commentId && workItems.has(match.workItemId)) continue;
@@ -444,7 +466,9 @@ export function useCommandPaletteGroups({
 					? `work-comment-${match.commentId}`
 					: `work-item-${match.workItemId}`,
 				title: match.title,
-				description: `${match.commentId ? "Comment" : "Description"} · ${match.snippet}`,
+				description: match.snippet
+					? `${match.commentId ? "Comment" : filtering ? "Task" : "Description"} · ${match.snippet}`
+					: "Task",
 				icon: SURFACE_ICONS.work,
 				serverMatch: true,
 				run: () =>
@@ -667,6 +691,9 @@ export function useCommandPaletteGroups({
 		canSearchWork,
 		chats.data,
 		commandsOnly,
+		filtering,
+		creationReady,
+		datedHomeHits,
 		currentWorkspaceId,
 		decisions.data,
 		facts.data,

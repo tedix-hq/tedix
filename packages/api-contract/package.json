@@ -22,6 +22,7 @@
 		"./utils/ollama-chat": "./src/utils/ollama-chat.ts",
 		"./utils/skill-slug": "./src/utils/skill-slug.ts",
 		"./utils/search-words": "./src/utils/search-words.ts",
+		"./schemas/search-creation": "./src/schemas/search-creation.ts",
 		"./utils/gateway-endpoint": "./src/utils/gateway-endpoint.ts",
 		"./utils/runner-providers": "./src/utils/runner-providers.ts",
 		"./utils/runner-provider-order": "./src/utils/runner-provider-order.ts",

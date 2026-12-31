@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { SearchCreationSchema } from "../schemas/search-creation";
 import {
 	AcknowledgeDependentsSchema,
 	idempotencyKeySchema,
@@ -170,6 +171,8 @@ export const outputsContract = oc.router({
 				maker: OsOutputMakerFilterSchema.optional().describe(
 					"Only files made by this person, tedi, or agent. Use includeMakers to find their kind and id.",
 				),
+				createdFrom: SearchCreationSchema.shape.createdFrom,
+				createdBefore: SearchCreationSchema.shape.createdBefore,
 				includeMakers: z
 					.boolean()
 					.optional()

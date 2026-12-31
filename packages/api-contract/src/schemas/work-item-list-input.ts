@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { PaginationSchema } from "./common";
+import { SearchCreationSchema } from "./search-creation";
 import { WorkExecutorReferenceSchema } from "./work-attempts";
 import { WorkExecutorSchema } from "./work-execution";
 import {
@@ -17,7 +18,10 @@ import {
 
 export const SearchWorkItemContentInputSchema = z
 	.object({
-		query: z.string().trim().min(1).max(200),
+		query: z.string().trim().max(200),
+		creation: SearchCreationSchema.optional().describe(
+			"Search tasks by their original creator and creation time. Includes titles and descriptions; omits comments.",
+		),
 		limit: z
 			.int()
 			.min(1)

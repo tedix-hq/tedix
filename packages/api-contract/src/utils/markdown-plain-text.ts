@@ -107,10 +107,10 @@ export function matchingChatSentence(
 	query: string,
 ): string | undefined {
 	const needle = query.trim().toLowerCase();
-	if (!needle) return;
 	for (const line of text.split(/\r?\n/)) {
 		const plain = markdownLineToPlainText(line);
 		for (const sentence of plain.split(/(?<=[.!?])\s+/u)) {
+			if (!sentence.trim()) continue;
 			const index = sentence.toLowerCase().indexOf(needle);
 			if (index < 0) continue;
 			if (sentence.length <= 420) return sentence;

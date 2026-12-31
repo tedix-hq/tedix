@@ -159,6 +159,8 @@ export const outputsLibrary = readOs.outputs.library.handler(
 			search: input.search,
 			before: input.before,
 			maker: input.maker,
+			createdFrom: input.createdFrom,
+			createdBefore: input.createdBefore,
 			includeMakers: input.includeMakers,
 			limit: input.limit,
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),

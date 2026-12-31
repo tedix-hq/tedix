@@ -1,4 +1,5 @@
 import { hasWords, searchWords } from "@tedix/api-contract/utils/search-words";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -58,14 +59,17 @@ export function useCommandPaletteSources({
 	query,
 	currentWorkspaceId,
 	organizationId,
+	creation,
 }: {
 	open: boolean;
 	query: string;
 	organizationId: string | undefined;
 	currentWorkspaceId: string | undefined;
+	creation?: SearchCreation;
 }) {
 	const commandsOnly = query.startsWith(">");
 	const searchQuery = commandsOnly ? query.slice(1) : query;
+	const filtering = !commandsOnly && !!creation;
 	const lookupText = commandsOnly ? "" : searchWords(searchQuery).join(" ");
 	const [debouncedLookup, setDebouncedLookup] = useState("");
 	useEffect(() => {
@@ -77,6 +81,7 @@ export function useCommandPaletteSources({
 		return () => window.clearTimeout(timer);
 	}, [open, lookupText]);
 	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
+	const unfilteredLookupReady = lookupReady && !filtering;
 	const canSearchWork = !!lookupText && lookupText.length <= 200;
 	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
 	// One or two letters occur in almost every message and memory.
@@ -84,7 +89,10 @@ export function useCommandPaletteSources({
 	const canSearchBrain = canSearchChats;
 	// The skill and app lists take at most 120 characters.
 	const canSearchNames = canSearchTerms && lookupText.length <= 120;
-	const searchingFiles = lookupReady && canSearchWork;
+	const creationReady =
+		open && filtering && (!lookupText || (lookupReady && canSearchWork));
+	const searchDatedHome = creationReady && !creation?.maker;
+	const searchingFiles = creationReady || (lookupReady && canSearchWork);
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
 		...commandPaletteWorkspacesQueryOptions(PALETTE_LIST_LIMIT),
@@ -93,7 +101,7 @@ export function useCommandPaletteSources({
 	});
 	useLoadPalettePages(open, workspaces);
 	const folderWorkspaces =
-		open && canSearchWork && !workspaces.isError
+		open && !filtering && canSearchWork && !workspaces.isError
 			? (workspaces.data?.pages.flatMap((page) => page.items) ?? [])
 			: [];
 	const workspaceFolders = useQueries({
@@ -110,18 +118,21 @@ export function useCommandPaletteSources({
 			: [];
 	});
 	const outputs = useQuery({
-		...(currentWorkspaceId && !searchingFiles
+		...(currentWorkspaceId && !searchingFiles && !filtering
 			? canvasOutputLibraryQueryOptions(currentWorkspaceId)
 			: commandPaletteOutputLibraryQueryOptions(
 					PALETTE_LIST_LIMIT,
 					searchingFiles ? lookupText : undefined,
+					filtering ? creation : undefined,
 				)),
-		enabled: open && (!currentWorkspaceId || !commandsOnly),
+		enabled: filtering
+			? creationReady
+			: open && (!currentWorkspaceId || !commandsOnly),
 		staleTime: searchingFiles ? 0 : 30_000,
 	});
 	const sharesReceived = useQuery({
 		...sharesReceivedQueryOptions(),
-		enabled: lookupReady && canSearchNames,
+		enabled: unfilteredLookupReady && canSearchNames,
 	});
 	const apps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT),
@@ -130,32 +141,36 @@ export function useCommandPaletteSources({
 	});
 	const foundApps = useQuery({
 		...appListQueryOptions(PALETTE_LIST_LIMIT, lookupText),
-		enabled: lookupReady && canSearchNames && !currentWorkspaceId,
+		enabled: unfilteredLookupReady && canSearchNames && !currentWorkspaceId,
 	});
 	const workContent = useQuery({
 		...osQuery.workItems.searchContent.queryOptions({
-			input: { query: lookupText, limit: PALETTE_LIST_LIMIT },
+			input: {
+				query: lookupText,
+				limit: PALETTE_LIST_LIMIT,
+				creation: filtering ? creation : undefined,
+			},
 			meta: LIVE_QUERY_META,
 		}),
-		enabled: lookupReady && canSearchWork,
+		enabled: filtering ? creationReady : lookupReady && canSearchWork,
 	});
 	const workTitles = useQuery({
 		...workItemListQueryOptions({
 			titleContains: lookupText,
 			limit: PALETTE_LIST_LIMIT,
 		}),
-		enabled: lookupReady && canSearchWork,
+		enabled: unfilteredLookupReady && canSearchWork,
 	});
 	const workIds = useQuery({
 		...workItemListQueryOptions({
 			idPrefix: lookupText,
 			limit: PALETTE_LIST_LIMIT,
 		}),
-		enabled: lookupReady && isWorkId,
+		enabled: unfilteredLookupReady && isWorkId,
 	});
 	const tedis = useQuery({
 		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
-		enabled: lookupReady && canSearchTerms,
+		enabled: unfilteredLookupReady && canSearchTerms,
 	});
 	// Agent seats share this list, so ask for more than the people shown.
 	const people = useQuery({
@@ -164,7 +179,7 @@ export function useCommandPaletteSources({
 			search: lookupText,
 			limit: PALETTE_LIST_LIMIT * 4,
 		}),
-		enabled: lookupReady && canSearchWork && !!organizationId,
+		enabled: unfilteredLookupReady && canSearchWork && !!organizationId,
 	});
 	// Chats in workspaces, by title.
 	const recentChats = useQuery({
@@ -215,13 +230,20 @@ export function useCommandPaletteSources({
 	))
 		if (!chatWorkspaces.has(workspace.id))
 			chatWorkspaces.set(workspace.id, workspace.name);
-	const searchedWorkspaces =
-		lookupReady && canSearchChats
-			? [...chatWorkspaces].slice(0, PALETTE_LIST_LIMIT)
-			: [];
+	const searchWorkspaceChats = filtering
+		? creationReady && (!creation?.maker || creation.maker.kind === "tedi")
+		: lookupReady && canSearchChats;
+	const searchedWorkspaces = searchWorkspaceChats
+		? [...chatWorkspaces].slice(0, PALETTE_LIST_LIMIT)
+		: [];
 	const workspaceChats = useQueries({
 		queries: searchedWorkspaces.map(([workspaceId]) => ({
-			...workspaceChatSearchOptions(organizationId, workspaceId, lookupText),
+			...workspaceChatSearchOptions(
+				organizationId,
+				workspaceId,
+				lookupText,
+				filtering ? creation : undefined,
+			),
 			staleTime: 30_000,
 			retry: false,
 		})),
@@ -249,8 +271,30 @@ export function useCommandPaletteSources({
 				excludeAutomated: true,
 			},
 		}),
-		enabled: lookupReady && canSearchChats,
+		enabled: unfilteredLookupReady && canSearchChats,
 	});
+	const datedHome = useInfiniteQuery({
+		...osQuery.kernelRuntime.listConversations.infiniteOptions({
+			input: (cursor: string | undefined) => ({
+				search: lookupText,
+				excludeAutomated: true,
+				limit: PALETTE_CHAT_LIMIT,
+				cursor,
+				answerCreated: {
+					createdFrom: creation?.createdFrom,
+					createdBefore: creation?.createdBefore,
+				},
+			}),
+			initialPageParam: undefined,
+			getNextPageParam: (page, pages) =>
+				pages.reduce((count, entry) => count + entry.conversations.length, 0) <
+				PALETTE_CHAT_LIMIT
+					? (page.nextCursor ?? undefined)
+					: undefined,
+		}),
+		enabled: searchDatedHome,
+	});
+	useLoadPalettePages(searchDatedHome, datedHome);
 	const facts = useQuery({
 		...osQuery.memoryGraph.browse.queryOptions({
 			input: {
@@ -260,17 +304,17 @@ export function useCommandPaletteSources({
 				offset: 0,
 			},
 		}),
-		enabled: lookupReady && canSearchBrain,
+		enabled: unfilteredLookupReady && canSearchBrain,
 	});
 	const decisions = useQuery({
 		...osQuery.rationaleRecords.list.queryOptions({
 			input: { search: lookupText, limit: PALETTE_LIST_LIMIT },
 		}),
-		enabled: lookupReady && canSearchBrain,
+		enabled: unfilteredLookupReady && canSearchBrain,
 	});
 	const installedApps = useQuery({
 		...workspaceAppSearchQueryOptions(lookupText, PALETTE_LIST_LIMIT),
-		enabled: lookupReady && canSearchTerms,
+		enabled: unfilteredLookupReady && canSearchTerms,
 	});
 	const workspaceOutputs = useInfiniteQuery({
 		...commandPaletteWorkspaceOutputsQueryOptions(currentWorkspaceId ?? ""),
@@ -288,7 +332,10 @@ export function useCommandPaletteSources({
 		staleTime: 30_000,
 	});
 	const searchingWorkspace =
-		!!currentWorkspaceId && !commandsOnly && searchQuery.trim() !== "";
+		!!currentWorkspaceId &&
+		!filtering &&
+		!commandsOnly &&
+		searchQuery.trim() !== "";
 	useLoadPalettePages(open && searchingWorkspace, workspaceOutputs);
 	useLoadPalettePages(open && searchingWorkspace, workspaceApps);
 	const skills = useQuery({
@@ -301,7 +348,7 @@ export function useCommandPaletteSources({
 			limit: PALETTE_LIST_LIMIT,
 			query: lookupText,
 		}),
-		enabled: lookupReady && canSearchNames,
+		enabled: unfilteredLookupReady && canSearchNames,
 	});
 	const runs = useQuery({
 		...skillRunHistoryQueryOptions(PALETTE_RUNS_LIMIT),
@@ -309,66 +356,86 @@ export function useCommandPaletteSources({
 		staleTime: 30_000,
 	});
 	const searchingNames = lookupReady && canSearchNames;
-	const resources = [
-		{ label: "Workspaces", query: workspaces },
-		...workspaceFolders.map((query, index) => ({
-			label: `Folders in ${folderWorkspaces[index]?.name ?? "workspace"}`,
-			query,
-		})),
-		{
-			label: OS_COPY.navigation.outputs,
-			query: currentWorkspaceId ? workspaceOutputs : outputs,
-		},
-		...(currentWorkspaceId && searchingFiles
-			? [{ label: "Files in other workspaces", query: outputs }]
-			: []),
-		{
-			label: "Apps",
-			query: currentWorkspaceId
-				? workspaceApps
-				: searchingNames
-					? foundApps
-					: apps,
-		},
-		...(currentWorkspaceId
-			? [{ label: "Workspace app bindings", query: workspaceResources }]
-			: []),
-		{ label: "Skills", query: searchingNames ? foundSkills : skills },
-		{ label: "Recent runs", query: runs },
-		{ label: "Recent chats", query: recentChats },
-		...(lookupReady && canSearchChats
-			? [
-					{ label: "Chats", query: chats },
-					...workspaceChats.map((query, index) => ({
-						label: `Chats in ${searchedWorkspaces[index]?.[1] ?? "workspace"}`,
-						query,
-					})),
-				]
-			: []),
-		...(lookupReady && canSearchBrain
-			? [
-					{ label: "Facts", query: facts },
-					{ label: "Decisions", query: decisions },
-				]
-			: []),
-		...(lookupReady && canSearchWork
-			? [
-					{ label: "Tasks", query: workTitles },
-					{ label: "Task descriptions and comments", query: workContent },
-					...(organizationId ? [{ label: "People", query: people }] : []),
-				]
-			: []),
-		...(lookupReady && isWorkId ? [{ label: "Work IDs", query: workIds }] : []),
-		...(lookupReady && canSearchTerms
-			? [
-					{ label: "Tedis", query: tedis },
-					{ label: "Workspace apps", query: installedApps },
-				]
-			: []),
-	];
+	const resources = filtering
+		? [
+				{ label: "Workspaces", query: workspaces },
+				...(creationReady
+					? [
+							{ label: "Files", query: outputs },
+							{ label: "Tasks", query: workContent },
+							...(searchDatedHome
+								? [{ label: "Home answers", query: datedHome }]
+								: []),
+							...workspaceChats.map((query, index) => ({
+								label: `Chats in ${searchedWorkspaces[index]?.[1] ?? "workspace"}`,
+								query,
+							})),
+						]
+					: []),
+			]
+		: [
+				{ label: "Workspaces", query: workspaces },
+				...workspaceFolders.map((query, index) => ({
+					label: `Folders in ${folderWorkspaces[index]?.name ?? "workspace"}`,
+					query,
+				})),
+				{
+					label: OS_COPY.navigation.outputs,
+					query: currentWorkspaceId ? workspaceOutputs : outputs,
+				},
+				...(currentWorkspaceId && searchingFiles
+					? [{ label: "Files in other workspaces", query: outputs }]
+					: []),
+				{
+					label: "Apps",
+					query: currentWorkspaceId
+						? workspaceApps
+						: searchingNames
+							? foundApps
+							: apps,
+				},
+				...(currentWorkspaceId
+					? [{ label: "Workspace app bindings", query: workspaceResources }]
+					: []),
+				{ label: "Skills", query: searchingNames ? foundSkills : skills },
+				{ label: "Recent runs", query: runs },
+				{ label: "Recent chats", query: recentChats },
+				...(lookupReady && canSearchChats
+					? [
+							{ label: "Chats", query: chats },
+							...workspaceChats.map((query, index) => ({
+								label: `Chats in ${searchedWorkspaces[index]?.[1] ?? "workspace"}`,
+								query,
+							})),
+						]
+					: []),
+				...(lookupReady && canSearchBrain
+					? [
+							{ label: "Facts", query: facts },
+							{ label: "Decisions", query: decisions },
+						]
+					: []),
+				...(lookupReady && canSearchWork
+					? [
+							{ label: "Tasks", query: workTitles },
+							{ label: "Task descriptions and comments", query: workContent },
+							...(organizationId ? [{ label: "People", query: people }] : []),
+						]
+					: []),
+				...(lookupReady && isWorkId
+					? [{ label: "Work IDs", query: workIds }]
+					: []),
+				...(lookupReady && canSearchTerms
+					? [
+							{ label: "Tedis", query: tedis },
+							{ label: "Workspace apps", query: installedApps },
+						]
+					: []),
+			];
 	const loadingResources =
 		!commandsOnly &&
 		((canSearchWork && !lookupReady) ||
+			(searchDatedHome && datedHome.hasNextPage && !datedHome.isError) ||
 			(canSearchWork && workspaces.hasNextPage && !workspaces.isError) ||
 			resources.some(({ query }) => query.isPending) ||
 			(searchingWorkspace &&
@@ -403,6 +470,14 @@ export function useCommandPaletteSources({
 	};
 	return {
 		commandsOnly,
+		filtering,
+		creationReady,
+		datedHomeHits:
+			searchDatedHome && !datedHome.isError
+				? (datedHome.data?.pages
+						.flatMap((page) => page.conversations)
+						.slice(0, PALETTE_CHAT_LIMIT) ?? [])
+				: [],
 		searchQuery,
 		lookupReady,
 		canSearchWork,

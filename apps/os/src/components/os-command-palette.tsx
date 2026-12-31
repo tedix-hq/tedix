@@ -1,10 +1,15 @@
 import { searchWords } from "@tedix/api-contract/utils/search-words";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
 import { CommandPalette } from "@/components/kumo/command-palette";
 import { NewTaskDialog } from "@/components/new-task-dialog";
 import { OsCommandPaletteContent } from "@/components/os-command-palette-content";
+import {
+	OsCommandPaletteFilters,
+	type PaletteDate,
+} from "@/components/os-command-palette-filters";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import {
 	PALETTE_LIST_LIMIT,
@@ -41,6 +46,13 @@ export function OsCommandPalette({
 	const navigate = useNavigate();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const [query, setQuery] = useState("");
+	const [filtersOpen, setFiltersOpen] = useState(false);
+	const [maker, setMaker] = useState<SearchCreation["maker"]>();
+	const [date, setDate] = useState<PaletteDate>();
+	const clearFilters = () => {
+		setMaker(undefined);
+		setDate(undefined);
+	};
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
 	const [creating, setCreating] = useState<PaletteCreateKind | null>(null);
@@ -79,9 +91,18 @@ export function OsCommandPalette({
 		query,
 		currentWorkspaceId,
 		organizationId: organization?.id,
+		creation:
+			maker || date
+				? {
+						maker,
+						createdFrom: date?.createdFrom,
+						createdBefore: date?.createdBefore,
+					}
+				: undefined,
 	});
 	const {
 		commandsOnly,
+		filtering,
 		searchQuery,
 		lastOpenedAt,
 		resources,
@@ -111,6 +132,13 @@ export function OsCommandPalette({
 					items: rankCommands(group.items, searchQuery),
 				}))
 				.filter((group) => group.items.length > 0);
+		}
+		if (filtering) {
+			return groups.filter(
+				(group) =>
+					["outputs", "work-items", "chats"].includes(group.id) &&
+					group.items.length > 0,
+			);
 		}
 		if (searchWords(searchQuery).length === 0) {
 			// Nothing typed yet: lead with the workspaces opened most recently.
@@ -153,7 +181,14 @@ export function OsCommandPalette({
 		return items.length
 			? [{ id: "matches", label: nothing ? "Next step" : "Results", items }]
 			: [];
-	}, [commandsOnly, currentWorkspaceId, groups, lastOpenedAt, searchQuery]);
+	}, [
+		commandsOnly,
+		currentWorkspaceId,
+		filtering,
+		groups,
+		lastOpenedAt,
+		searchQuery,
+	]);
 	// The offer to search Brain is a next step, not a result.
 	const resultCount = filteredGroups.reduce(
 		(sum, group) =>
@@ -164,6 +199,7 @@ export function OsCommandPalette({
 	const select = (command: PaletteCommand) => {
 		if (command.disabled) return;
 		setQuery("");
+		clearFilters();
 		if (command.id.startsWith("create-") || command.id === "chat-shortcuts") {
 			// Stay mounted: the dialog replaces the search until it is done.
 			command.run();
@@ -289,7 +325,11 @@ export function OsCommandPalette({
 			items={filteredGroups}
 			onOpenChange={(nextOpen) => {
 				onOpenChange(nextOpen);
-				if (!nextOpen) setQuery("");
+				if (!nextOpen) {
+					setQuery("");
+					clearFilters();
+					setFiltersOpen(false);
+				}
 			}}
 			onSelect={select}
 			onValueChange={setQuery}
@@ -301,6 +341,21 @@ export function OsCommandPalette({
 				organizationName={organizationName}
 				searchQuery={searchQuery}
 				commandsOnly={commandsOnly}
+				filtering={filtering}
+				filtersOpen={filtersOpen}
+				toggleFilters={() => setFiltersOpen(!filtersOpen)}
+				filters={
+					filtersOpen && !commandsOnly ? (
+						<OsCommandPaletteFilters
+							organizationId={organization?.id}
+							maker={maker}
+							date={date}
+							onMaker={setMaker}
+							onDate={setDate}
+							onClear={clearFilters}
+						/>
+					) : null
+				}
 				resourceCount={resources.length}
 				unavailableResources={unavailableResources}
 				retrying={retrying}

@@ -214,6 +214,19 @@ describe("kernel runtime router: conversations", () => {
 		expect(search.matchMessageIds).toEqual(
 			allowed.map((id) => `${id}:message`).sort(),
 		);
+		const dated = await read(person, {
+			answerCreated: { createdFrom: "2026-01-01T00:00:00.000Z" },
+		});
+		expect(dated.ids).toEqual(allowed);
+		expect(dated.matchMessageIds).toEqual(search.matchMessageIds);
+		expect(
+			(
+				await read(person, {
+					search: "lighthouse",
+					answerCreated: { createdBefore: "2026-01-01T00:00:00.000Z" },
+				})
+			).ids,
+		).toEqual([]);
 		const page = await read(person, {});
 		// Outside a search, a chat without a workspace is listed whatever its grants.
 		expect(page.ids).toEqual(

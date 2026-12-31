@@ -3,6 +3,8 @@
  */
 
 import type * as z from "zod";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
 import {
 	attentionFixture,
@@ -468,6 +470,45 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	}),
 
 	// --- activity ---
+	"workItems/searchContent": (input: {
+		query: string;
+		creation?: SearchCreation;
+		limit: number;
+	}) => {
+		const { query, creation, limit } = input;
+		// Record the sample proposal's author independently of its assigned tedi.
+		const creators = new Map<string, SearchCreation["maker"]>([
+			[workItemId(1), { kind: "user", id: "dev-operator" }],
+		]);
+		return WORK_ITEMS.flatMap((row) => {
+			const maker = creators.get(row.id);
+			const titleMatch = query && hasWords(row.title, query);
+			const descriptionMatch =
+				query && row.description && hasWords(row.description, query)
+					? row.description
+					: "";
+			if (
+				(creation?.maker &&
+					(maker?.id !== creation.maker.id ||
+						maker.kind !== creation.maker.kind)) ||
+				(creation?.createdFrom && row.createdAt < creation.createdFrom) ||
+				(creation?.createdBefore && row.createdAt >= creation.createdBefore) ||
+				(query &&
+					!descriptionMatch &&
+					!(creation && (titleMatch || row.id.startsWith(query)))) ||
+				(!query && !creation)
+			)
+				return [];
+			return [
+				{
+					workItemId: row.id,
+					title: row.title,
+					commentId: null,
+					snippet: descriptionMatch,
+				},
+			];
+		}).slice(0, limit);
+	},
 	"workItems/list": (
 		input:
 			| {

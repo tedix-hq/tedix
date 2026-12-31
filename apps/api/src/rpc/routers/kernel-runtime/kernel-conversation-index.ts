@@ -1,5 +1,8 @@
 import type { BaseContext } from "../../orpc";
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
+import type {
+	HomeConversation,
+	ListHomeConversationsInput,
+} from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
@@ -73,15 +76,7 @@ export async function listKernelConversationsFromIndex(
 	input: {
 		organizationId: string;
 		limit: number;
-		list: {
-			conversationId?: string;
-			channel?: string;
-			cursor?: string;
-			search?: string;
-			workspaceId?: string;
-			includeArchived?: boolean;
-			excludeAutomated?: boolean;
-		};
+		list: ListHomeConversationsInput;
 	},
 ): Promise<{
 	conversations: HomeConversation[];
@@ -90,7 +85,7 @@ export async function listKernelConversationsFromIndex(
 	// A filtered list consumes index rows without emitting them; over-fetch so a
 	// search/channel page is not starved by non-matching rows.
 	const fetchLimit =
-		input.list.search || input.list.channel
+		input.list.search || input.list.channel || input.list.answerCreated
 			? Math.min(input.limit * 5, 500)
 			: input.limit;
 	const exact = input.list.conversationId
@@ -123,7 +118,7 @@ export async function listKernelConversationsFromIndex(
 		(row) =>
 			!row.deletedAt &&
 			!isEphemeralHomeConversation(row.conversationId) &&
-			(row.workspaceId || input.list.search),
+			(row.workspaceId || input.list.search || input.list.answerCreated),
 	);
 	// An exact read was already checked above.
 	const readable = input.list.conversationId
@@ -132,8 +127,11 @@ export async function listKernelConversationsFromIndex(
 				organizationId: input.organizationId,
 				rows: checked,
 			});
-	const matches = new Map<string, { match: string; matchMessageId: string }>();
-	if (input.list.search) {
+	const matches = new Map<
+		string,
+		{ match: string; matchMessageId: string; matchCreatedAt: string }
+	>();
+	if (input.list.search || input.list.answerCreated) {
 		for (let start = 0; start < rows.length; start += 50) {
 			const conversationIds = rows
 				.slice(start, start + 50)
@@ -142,8 +140,14 @@ export async function listKernelConversationsFromIndex(
 			if (!conversationIds.length) continue;
 			const events = await listKernelRuntimeEvents(context.db, {
 				organizationId: input.organizationId,
-				kinds: ["message.received", "message.completed"],
-				messageSearch: { conversationIds, query: input.list.search },
+				kinds: input.list.answerCreated
+					? ["message.completed"]
+					: ["message.received", "message.completed"],
+				messageSearch: {
+					conversationIds,
+					query: input.list.search ?? "",
+					...input.list.answerCreated,
+				},
 				order: "desc",
 				limit: 500,
 			});
@@ -152,7 +156,7 @@ export async function listKernelConversationsFromIndex(
 				if (!id || matches.has(id) || !isHomeMessageEvent(event)) continue;
 				const sentence = matchingChatSentence(
 					event.delta ?? readPayloadText(nonNullRecord(event.payload)),
-					input.list.search,
+					input.list.search ?? "",
 				);
 				if (
 					!sentence ||
@@ -169,6 +173,7 @@ export async function listKernelConversationsFromIndex(
 				matches.set(id, {
 					match: sentence,
 					matchMessageId: event.messageId ?? event.id,
+					matchCreatedAt: event.createdAt,
 				});
 			}
 		}
@@ -214,6 +219,7 @@ export async function listKernelConversationsFromIndex(
 			},
 		};
 		const match = matches.get(conversation.id);
+		if (input.list.answerCreated && !match) continue;
 		if (match) Object.assign(conversation, match);
 		if (
 			!kernelConversationMatchesInput(

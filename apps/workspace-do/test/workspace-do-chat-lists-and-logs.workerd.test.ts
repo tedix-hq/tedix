@@ -9,6 +9,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { WorkspaceDO } from "../src/do";
+import { privateMemoryKey } from "../src/workspace-private-memory";
 import {
 	scope,
 	type Stub,
@@ -368,6 +369,86 @@ describe("Home lists each person's workspace chats", () => {
 			await failure(() => (index as unknown as Stub).listConversations(scope)),
 		).toContain("does not match this object");
 	});
+});
+
+test("answer search uses the responding tedi and answer date and omits private chats", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.listConversations(own);
+	const older = "2026-08-20T12:00:00.000Z";
+	const newer = "2026-09-01T12:00:00.000Z";
+	const cases = [
+		{ id: "older", tedi: "tedi1", at: older },
+		{ id: "newer", tedi: "tedi2", at: newer },
+		{ id: "private", tedi: "tedi1", at: older },
+	];
+	await insertRows(ws, {
+		table: "conversations",
+		rows: cases.map(({ id, at }) => ({
+			id,
+			title: id,
+			created_at: at,
+			updated_at: newer,
+		})),
+	});
+	await insertRows(ws, {
+		table: "turns",
+		rows: cases.map(({ id, tedi, at }) => ({
+			turn_id: id,
+			conversation_id: id,
+			started_at: at,
+			status: "completed",
+			actor_id: "u1",
+			actor_kind: "user",
+			tedi_id: tedi,
+		})),
+	});
+	await insertRows(ws, {
+		table: "events",
+		rows: cases.map(({ id, at }) => ({
+			conversation_id: id,
+			turn_id: id,
+			at,
+			type: "assistant.done",
+			body: JSON.stringify({
+				type: "assistant.done",
+				text: `${id} lighthouse answer`,
+				messageId: id,
+			}),
+		})),
+	});
+	await runInDurableObject(ws, (_instance, state) => {
+		state.storage.kv.put(privateMemoryKey("private"), "u2");
+	});
+	const search = async (params: Record<string, string>) => {
+		const response = await ws.fetch(
+			new Request(
+				`https://workspace.test/search?${new URLSearchParams(params)}`,
+				{
+					headers: {
+						"X-Workspace-Org": own.organizationId,
+						"X-Workspace-Id": own.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		expect(response.status).toBe(200);
+		return response.json();
+	};
+	expect(
+		await search({
+			search: "lighthouse",
+			answerTedi: "tedi1",
+			createdBefore: newer,
+		}),
+	).toMatchObject([
+		{ id: "older", match: "older lighthouse answer", matchMessageId: "older" },
+	]);
+	expect(
+		await search({ search: "", answerTedi: "tedi2", createdFrom: newer }),
+	).toMatchObject([{ id: "newer", match: "newer lighthouse answer" }]);
+	expect(await search({ search: "lighthouse", answerTedi: "u1" })).toEqual([]);
 });
 
 test("the chat list pages past its newest 200 chats without skipping or repeating one", async () => {

@@ -1,4 +1,5 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { osQuery } from "@/lib/os-query-options";
 
 /** One Home/kernel execution. Home ids are not skill-workflow run ids. */
@@ -81,6 +82,7 @@ export const workspaceChatSearchKey = (
 	organizationId?: string,
 	workspaceId?: string,
 	search?: string,
+	creation?: SearchCreation,
 ) =>
 	[
 		...homeConversationsQueryPrefix(),
@@ -88,6 +90,7 @@ export const workspaceChatSearchKey = (
 			organizationId,
 			workspaceId,
 			...(search ? { messageSearch: search } : {}),
+			...(creation ? { creation } : {}),
 		},
 	] as const;
 

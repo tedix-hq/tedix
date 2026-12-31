@@ -55,6 +55,12 @@ function messageSearchConditions(search: KernelMessageSearch) {
 	return [
 		sql`${conversationId} IN (SELECT value FROM json_each(${JSON.stringify(search.conversationIds)}))`,
 		sql`instr(lower(${text}), ${query}) > 0`,
+		...(search.createdFrom
+			? [gte(kernelRuntimeEvents.createdAt, search.createdFrom)]
+			: []),
+		...(search.createdBefore
+			? [lt(kernelRuntimeEvents.createdAt, search.createdBefore)]
+			: []),
 	];
 }
 

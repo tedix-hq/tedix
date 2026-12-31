@@ -206,6 +206,8 @@ export async function buildOsOutputLibrary(
 		search?: string;
 		before?: ListWorkspaceOutputLibraryOptions["before"];
 		maker?: OsOutputMakerFilter;
+		createdFrom?: string;
+		createdBefore?: string;
 		includeMakers?: boolean;
 		limit: number;
 		canReadRevision: (
@@ -239,6 +241,8 @@ export async function buildOsOutputLibrary(
 			status: params.status,
 			search: params.search,
 			maker: params.maker,
+			createdFrom: params.createdFrom,
+			createdBefore: params.createdBefore,
 			includeCreatorName: true,
 			includeArchive: true,
 			limit: pageSize,
@@ -248,7 +252,13 @@ export async function buildOsOutputLibrary(
 			const { output, revision } = outputLibraryRowsFromIndex(row);
 			const canRead = await params.canReadRevision(revision);
 			let cellLocation = canRead ? row.cellLocation : undefined;
-			if (params.search && !canRead) continue;
+			if (
+				(params.search !== undefined ||
+					params.createdFrom ||
+					params.createdBefore) &&
+				!canRead
+			)
+				continue;
 			if (params.search && row.needsCellIndex) {
 				cellLocation = await indexVisibleCells(
 					db,
