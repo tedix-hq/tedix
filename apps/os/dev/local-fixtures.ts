@@ -82,6 +82,7 @@ import { fileHandlers, resetLocalFiles } from "./local-fixtures/files";
 import { installSearchSample } from "./local-fixtures/search-sample";
 import { organizationHandlers } from "./local-fixtures/organization-handlers";
 import { outputHandlers } from "./local-fixtures/outputs-handlers";
+import { resetLocalOutputDownloads } from "./local-fixtures/output-downloads";
 import { runtimeHandlers } from "./local-fixtures/runtime-handlers";
 import { sharingHandlers } from "./local-fixtures/sharing-handlers";
 import { skillHandlers } from "./local-fixtures/skills-handlers";
@@ -164,6 +165,7 @@ export function resetLocalFixtures(): void {
 	resetMemoryPageFixtures();
 	resetLocalWorkItems();
 	resetLocalFiles();
+	resetLocalOutputDownloads();
 	setState(seedState());
 	setSeq(0);
 	localCollaborators.clear();
@@ -342,6 +344,21 @@ export function handleLocalRpc(
 				),
 			},
 		};
+	} catch (error) {
+		if (error instanceof RpcError) return errorEnvelope(error);
+		throw error;
+	}
+}
+
+/** Resolve download builders without making the in-memory fixture reads async. */
+export async function handleLocalHttpRpc(
+	...args: Parameters<typeof handleLocalRpc>
+) {
+	const result = handleLocalRpc(...args);
+	if (!result || result.status !== 200) return result;
+	const { json } = result.body as { json: unknown };
+	try {
+		return { status: 200, body: { json: await json } };
 	} catch (error) {
 		if (error instanceof RpcError) return errorEnvelope(error);
 		throw error;

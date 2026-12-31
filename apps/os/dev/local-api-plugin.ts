@@ -19,8 +19,12 @@ import {
 	enableDemoPack,
 	handleLocalGuestShare,
 	handleLocalPublicBlueprint,
-	handleLocalRpc,
+	handleLocalHttpRpc,
 } from "./local-fixtures";
+import {
+	configureLocalOutputDownloads,
+	readLocalOutputDownload,
+} from "./local-fixtures/output-downloads";
 import {
 	LOCAL_WIDGET_APP_SLUG,
 	LOCAL_WIDGET_RESOURCE_URI,
@@ -98,6 +102,37 @@ async function serveLocalApi(
 	res: ServerResponse,
 	url: string,
 ): Promise<void> {
+	const location = new URL(url, "http://localhost");
+	const zip = location.pathname === "/api/os-output-zip";
+	if (
+		req.method === "GET" &&
+		(zip || location.pathname.startsWith("/api/os-exports/sample/"))
+	) {
+		const download = readLocalOutputDownload(
+			location.searchParams.get("sample"),
+			zip,
+		);
+		if (!download) {
+			res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+			res.end("Sample download was not found. Export the file again.");
+			return;
+		}
+		const filename = encodeURIComponent(download.filename).replace(
+			/['()*]/g,
+			(char) => `%${char.charCodeAt(0).toString(16)}`,
+		);
+		res.writeHead(200, {
+			"content-type": download.contentType,
+			"content-length": download.bytes.byteLength,
+			"content-disposition": `attachment; filename*=UTF-8''${filename}`,
+			"cache-control": "no-store",
+			"x-content-type-options": "nosniff",
+			"content-security-policy": "sandbox; default-src 'none'",
+			...(zip && { "x-tedix-zip-omissions": String(download.omissions) }),
+		});
+		res.end(download.bytes);
+		return;
+	}
 	const upload = /^\/api\/local-files\/upload\/([\w-]+)$/.exec(url);
 	if (upload && req.method === "PUT") {
 		const receipt = await putLocalFile(upload[1]!, req);
@@ -224,7 +259,7 @@ async function serveLocalApi(
 		const host = req.headers.host ?? `localhost:${req.socket.localPort}`;
 		const origin = `${"encrypted" in req.socket ? "https" : "http"}://${host}`;
 		const sampleShareToken = req.headers[SAMPLE_SHARE_SESSION_HEADER];
-		const result = handleLocalRpc(
+		const result = await handleLocalHttpRpc(
 			url,
 			method,
 			envelope,
@@ -267,6 +302,14 @@ export function localApiPlugin(): Plugin {
 		name: "tedix-os-local-api",
 		apply: "serve",
 		configureServer(server) {
+			configureLocalOutputDownloads(
+				async () =>
+					(
+						await server.ssrLoadModule(
+							"/dev/local-fixtures/output-download-renderers.ts",
+						)
+					).outputDownloadRenderers,
+			);
 			if (fixturePackEnabled()) enableDemoPack();
 			// Browsers reuse keep-alive sockets well past Node's five-second
 			// idle close; a request landing on a just-closed socket fails as

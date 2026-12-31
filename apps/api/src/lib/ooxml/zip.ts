@@ -31,7 +31,7 @@ function crc32(bytes: Uint8Array): number {
 }
 
 async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-	const source = new Response(bytes).body;
+	const source = new Response(bytes.slice()).body;
 	if (!source) throw new Error("Deflate source stream was not readable");
 	const deflated = source.pipeThrough(new CompressionStream("deflate-raw"));
 	return new Uint8Array(await new Response(deflated).arrayBuffer());

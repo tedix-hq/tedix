@@ -63,6 +63,7 @@ import {
 	localOutputLibraryItem,
 } from "./lookups";
 import { localOutputAssets, state } from "./state";
+import { downloadLocalOutputZip, exportLocalOutput } from "./output-downloads";
 
 /** A document in a saved look, with its logo embedded. */
 function inLook(content: OsOutputContent, lookOutputId?: string) {
@@ -730,22 +731,10 @@ export const outputHandlers: Record<
 		output.updatedAt = revision.createdAt;
 		return { output, revision };
 	},
-	"osWorkspaces/outputs/export": (input: {
-		outputId: string;
-		format: "pdf" | "png";
-	}) => {
-		const output = findOutput(input.outputId);
-		const current = latestRevision(
-			state.outputRevisions.filter((row) => row.outputId === output.id),
-		);
-		return {
-			key: `exports/${output.id}/rev-${current?.revision ?? 1}.${input.format}`,
-			format: input.format,
-			revision: current?.revision ?? 1,
-			sizeBytes: 128_000,
-			url: `https://local.invalid/exports/${output.id}.${input.format}`,
-		};
-	},
+	"osWorkspaces/outputs/export": (input, origin = "http://localhost") =>
+		exportLocalOutput(input, origin),
+	"osWorkspaces/outputs/downloadZip": (input, origin = "http://localhost") =>
+		downloadLocalOutputZip(input, origin),
 	"osWorkspaces/outputs/archive": (input: { outputId: string }) => {
 		const output = findOutput(input.outputId);
 		output.status = "archived";
