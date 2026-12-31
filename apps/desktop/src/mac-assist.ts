@@ -620,7 +620,7 @@ export function createMacAssist(
 			const most = compacted ? 264 : Math.min(600, area.height - 16);
 			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
 		});
-		handle("compact", async () => {
+		handle("compact", async (typed) => {
 			guiding = false;
 			clearInk();
 			clearMarkers();
@@ -631,8 +631,21 @@ export function createMacAssist(
 			if (compacted) return true;
 			compacted = true;
 			const signal = controller.signal;
-			if (selected && !teach && !background)
-				await input.activate(selected, signal).catch(() => undefined);
+			if (selected && !teach && !background) {
+				try {
+					await input.activate(selected, signal);
+				} catch (error) {
+					// A selected document behind another one was explicitly refused.
+					// Never raise it or pay for a plan just to reject that action.
+					if (
+						typed === true &&
+						!signal.aborted &&
+						error instanceof Error &&
+						error.message === "Another window is focused in its app"
+					)
+						return "wrongWindow";
+				}
+			}
 			if (selected) return !signal.aborted;
 			const current = await input
 				.snapshot(signal, 0, false)

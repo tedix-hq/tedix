@@ -13,6 +13,7 @@ type Stage = (typeof stages)[number];
 
 const results = [
 	"reportedDone",
+	"wrongWindow",
 	"stopped",
 	"interrupted",
 	"reviewExpired",

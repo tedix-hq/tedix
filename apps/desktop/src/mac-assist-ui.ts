@@ -80,7 +80,7 @@ declare const macVoice: {
 	notice: (cb: (text: string) => void) => void;
 	listen: (wav: Uint8Array) => Promise<string>;
 
-	compact: () => Promise<boolean>;
+	compact: (typed: boolean) => Promise<boolean | "wrongWindow">;
 	focusPrompt: () => Promise<void>;
 	height: (pixels: number) => void;
 	prepareStep: (input: object) => Promise<void>;
@@ -1073,8 +1073,13 @@ function runTask(
 }
 /** The shared picture as the model gets it. */
 /** Makes the panel small, and waits until the picture shows what was behind. */
-async function makeRoom() {
-	if (!(await macVoice.compact()))
+async function makeRoom(onWrongWindow?: () => void) {
+	const ready = await macVoice.compact(!!onWrongWindow);
+	if (ready === "wrongWindow") {
+		onWrongWindow?.();
+		throw Error("Bring the shared window to the front before continuing.");
+	}
+	if (!ready)
 		throw Error(
 			"Bring the app you want to control to the front and reopen Control Mac.",
 		);
@@ -1819,7 +1824,13 @@ async function share(task?: string) {
 			if (stopped) return;
 			setup.hidden = true;
 			revise.disabled = revise.hidden = false;
-			await makeRoom();
+			await makeRoom(() => {
+				screenReady?.();
+				if (typedTiming && !stopped)
+					void macVoice
+						.timing(typedTiming.report("wrongWindow"))
+						.catch(() => {});
+			});
 			screenReady?.();
 			const outcome = await drive(
 				task,
@@ -2195,6 +2206,7 @@ async function share(task?: string) {
 		}
 		await openPeer(microphone, screen, receive);
 	} catch (error) {
+		if (stopped) return;
 		finish(error instanceof Error ? error.message : "Could not start sharing.");
 	}
 }

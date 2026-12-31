@@ -73,7 +73,10 @@ mock.module("electron", () => ({
 	}),
 	BrowserWindow: FakeWindow,
 	desktopCapturer: {
-		getSources: async () => [{ id: "screen:1:0", display_id: "1" }],
+		getSources: async () => [
+			{ id: "screen:1:0", display_id: "1" },
+			{ id: "window:31:0", name: "Fixture B" },
+		],
 	},
 	globalShortcut: { register: noop },
 	powerMonitor: new EventEmitter(),
@@ -121,6 +124,17 @@ mock.module("./local-model-scan", () => ({
 	],
 }));
 
+let activation:
+	| "panel"
+	| "obscured"
+	| "ambiguous"
+	| "stopActivation"
+	| undefined;
+let heldActivation: { signal: AbortSignal; finish: () => void } | undefined;
+function readActivation() {
+	if (!heldActivation) throw Error("No activation pending");
+	return heldActivation;
+}
 let frontWindow = 30;
 let frontPid = 42;
 let frontMonitor: PassThrough;
@@ -171,6 +185,29 @@ mock.module("node:child_process", () => ({
 							null,
 							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600`,
 						);
+					if (mode === "activate") {
+						expect(args[0]).toBe("31");
+						expect(frontPid).toBe(process.pid);
+						activateFixture(42);
+						if (activation === "panel") {
+							frontWindow = 31;
+							return reply(null, "");
+						}
+						const finish = () =>
+							reply(
+								Error("not front"),
+								activation === "ambiguous"
+									? "Select the window in its app"
+									: "Another window is focused in its app",
+							);
+						if (activation === "stopActivation") {
+							heldActivation = { signal, finish };
+							return;
+						}
+						return finish();
+					}
+					if (mode === "window")
+						return reply(null, "42\nFixture\n31\ntest.fixture\n0,0,800,600");
 					if (mode === "restore") {
 						const [own, pid, window, bounds] = args;
 						if (
@@ -212,7 +249,24 @@ async function until(check: () => boolean, description: string) {
 	}
 }
 
-async function replay(mode: "voice" | "timeout" | "stop") {
+async function replay(
+	mode:
+		| "voice"
+		| "timeout"
+		| "stop"
+		| "obscured"
+		| "ambiguous"
+		| "panel"
+		| "stopActivation",
+) {
+	activation =
+		mode === "obscured" ||
+		mode === "ambiguous" ||
+		mode === "panel" ||
+		mode === "stopActivation"
+			? mode
+			: undefined;
+	heldActivation = undefined;
 	ipc.mockClear();
 	log.mockClear();
 	frontPid = 42;
@@ -459,10 +513,57 @@ async function replay(mode: "voice" | "timeout" | "stop") {
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
+			if (activation) {
+				const capture = browser.document.querySelector("select#capture")!;
+				await ipc("mac-assist:windows");
+				const option = browser.document.createElement("option");
+				option.value = "window:31:0";
+				capture.append(option);
+				Object.assign(capture, { value: option.value });
+			}
 			Object.assign(prompt, { value: apple });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
+			if (mode === "stopActivation") {
+				await until(() => !!heldActivation, "native activation started");
+				const pending = readActivation();
+				element("stop").click();
+				expect(pending.signal.aborted).toBe(true);
+				pending.finish();
+				await Bun.sleep(0);
+				expect(calls("planStep")).toBe(0);
+				expect(calls("approve")).toBe(0);
+				expect(calls("end")).toBe(0);
+				expect(inputs).toHaveLength(0);
+				expect(panel.webContents.isDestroyed()).toBe(true);
+				return;
+			}
+			if (mode === "obscured" || mode === "ambiguous") {
+				await until(() => calls("end") === 1, "wrong window refusal");
+				expect(plans).toHaveLength(mode === "obscured" ? 0 : 1);
+				expect(calls("planStep")).toBe(plans.length);
+				expect(
+					log.mock.calls
+						.flat()
+						.some((x) => x.includes('"result":"wrongWindow"')),
+				).toBe(mode === "obscured");
+				expect(calls("approve")).toBe(0);
+				expect(inputs).toHaveLength(0);
+				expect(element("status").textContent).toContain("front");
+				return;
+			}
 			await until(() => !!expireReview, "typed action awaiting review");
+			if (mode === "panel") {
+				expect(inputs).toHaveLength(0);
+				activateFixture(process.pid);
+				element("allow").click();
+				await until(() => calls("end") === 1, "approved selected window");
+				await until(() => calls("timing") === 1, "approved timing");
+				expect(restored).toEqual([31]);
+				expect(inputs).toMatchObject([{ window: 31 }]);
+				expect(calls("approve")).toBe(1);
+				return;
+			}
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 
@@ -678,3 +779,12 @@ test("an unanswered typed task explains the timeout and cannot send the action",
 	replay("timeout"));
 test("Stop cancels a typed task with an open approval immediately", () =>
 	replay("stop"));
+
+test("obscured selected window stops before review", () => replay("obscured"));
+test("unresolved activation still requires the post-plan target check", () =>
+	replay("ambiguous"));
+test("Stop aborts pending activation and ignores a late refusal", () =>
+	replay("stopActivation"));
+
+test("the selected window can recover focus from Tedix before planning and after Allow once", () =>
+	replay("panel"));

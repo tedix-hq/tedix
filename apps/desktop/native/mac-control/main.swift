@@ -442,7 +442,8 @@ if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLi
           let owner = NSRunningApplication(processIdentifier: pid),
           let frame = rect(id) else { fail("Shared window unavailable") }
     if CommandLine.arguments[1] == "activate" {
-        guard frontWindow(pid) == id else { fail("Select the window in its app") }
+        guard let activeWindow = frontWindow(pid) else { fail("Select the window in its app") }
+        guard activeWindow == id else { fail("Another window is focused in its app") }
         _ = owner.activate(options: [.activateIgnoringOtherApps])
         exit(0)
     }
