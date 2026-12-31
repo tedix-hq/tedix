@@ -419,7 +419,7 @@ it.each([chatJob, tediJob])(
 			await openAction("Pause");
 			await vi.waitFor(() =>
 				expect(view.node.querySelector("tbody")?.textContent).toContain(
-					"Paused",
+					job.kind === "chat" ? "No automatic runs while paused." : "Paused",
 				),
 			);
 			await openAction("Resume");

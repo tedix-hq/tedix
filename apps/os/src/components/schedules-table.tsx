@@ -287,6 +287,12 @@ export function SchedulesTable({
 										Runs for {row.usage.runsFor ?? "an unnamed person"}
 									</Text>
 								)}
+								{row.kind === "chat" && scheduleStatus(row) === "paused" && (
+									<Text as="p" tone="secondary" className="whitespace-normal">
+										No automatic runs while paused. A run already in progress
+										can still finish.
+									</Text>
+								)}
 								{row.kind === "tedi" && row.expiresAt ? (
 									<ScheduleStopDate
 										at={row.expiresAt}

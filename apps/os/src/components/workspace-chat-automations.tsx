@@ -228,6 +228,12 @@ function Automation({
 					variant="ghost"
 				/>
 			</div>
+			{item.paused && (
+				<Text role="caption" tone="secondary">
+					No automatic runs while paused. A run already in progress can still
+					finish.
+				</Text>
+			)}
 			<WorkspaceChatAutomationRuns
 				item={item}
 				workspaceId={workspaceId}
