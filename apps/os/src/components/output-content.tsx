@@ -1,18 +1,30 @@
 import { useShareCopy } from "@/components/guest-app-copy";
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import { lazy, Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { DeckReadView } from "@/components/deck-read-view";
 import { RichDocumentView } from "@/components/document-read-view";
 import { FileOutputView } from "@/components/file-output-view";
 import { LoadingArea } from "@/components/loading-area";
 import { VideoOutputView } from "@/components/video-output-view";
+import { optionalLazy } from "@/lib/optional-lazy";
 import type { StagedOutputMarks } from "@/lib/staged-output-diff";
 
-const WorkbookView = lazy(() =>
-	import("./sheet-read-view").then((module) => ({
-		default: module.WorkbookView,
-	})),
+function SheetOpening() {
+	const { t } = useShareCopy();
+	return <LoadingArea label={t("share_opening_sheet")} />;
+}
+
+const WorkbookView = optionalLazy(
+	async () => (await import("./sheet-read-view")).WorkbookView,
+	{
+		loading: <SheetOpening />,
+		offline: (
+			<p className="p-4 type-tedix-body" role="status">
+				No connection. This sheet opens when you are back online.
+			</p>
+		),
+	},
 );
 
 type DocumentFile = NonNullable<
@@ -68,14 +80,12 @@ export function OutputContentView({
 			);
 		case "sheet":
 			return (
-				<Suspense fallback={<LoadingArea label={t("share_opening_sheet")} />}>
-					<WorkbookView
-						key={cellLocation}
-						content={content}
-						changedCells={stagedMarks?.cells}
-						cellLocation={cellLocation}
-					/>
-				</Suspense>
+				<WorkbookView
+					key={cellLocation}
+					content={content}
+					changedCells={stagedMarks?.cells}
+					cellLocation={cellLocation}
+				/>
 			);
 		case "presentation":
 			return (

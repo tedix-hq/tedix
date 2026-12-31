@@ -3,6 +3,7 @@ import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
+import { optionalLazy } from "@/lib/optional-lazy";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import {
 	operationalContextQueryOptions,
@@ -39,7 +40,6 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import {
-	lazy,
 	type ReactNode,
 	type RefObject,
 	Suspense,
@@ -49,6 +49,7 @@ import {
 	useState,
 } from "react";
 import { OsCommandPaletteContext } from "@/lib/os-command-palette-context";
+import { registerOfflineShell } from "@/lib/os-offline-shell";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OsQuickChat } from "@/components/os-quick-chat";
 import { SharedDeckInboxProvider } from "@/lib/shared-deck-inbox";
@@ -59,31 +60,27 @@ import {
 	useOsOrganizationTheme,
 } from "@/lib/use-os-preferences";
 
-const FirstRunWelcome = lazy(() =>
-	import("@/components/first-run-welcome").then((module) => ({
-		default: module.FirstRunWelcome,
-	})),
+const FirstRunWelcome = optionalLazy(
+	async () => (await import("@/components/first-run-welcome")).FirstRunWelcome,
 );
 
-const GetStartedChecklist = lazy(() =>
-	import("@/components/get-started-checklist").then((module) => ({
-		default: module.GetStartedChecklist,
-	})),
+const GetStartedChecklist = optionalLazy(
+	async () =>
+		(await import("@/components/get-started-checklist")).GetStartedChecklist,
 );
 
-const OsCommandPalette = lazy(() =>
-	import("@/components/os-command-palette").then((module) => ({
-		default: module.OsCommandPalette,
-	})),
+const OsCommandPalette = optionalLazy(
+	async () =>
+		(await import("@/components/os-command-palette")).OsCommandPalette,
 );
 
-const UnsavedAnswerToasts = lazy(async () => ({
-	default: (await import("@/components/unsaved-answer-toasts"))
-		.UnsavedAnswerToasts,
-}));
-const WorkspaceToasts = lazy(async () => ({
-	default: (await import("@/components/workspace-toasts")).WorkspaceToasts,
-}));
+const UnsavedAnswerToasts = optionalLazy(
+	async () =>
+		(await import("@/components/unsaved-answer-toasts")).UnsavedAnswerToasts,
+);
+const WorkspaceToasts = optionalLazy(
+	async () => (await import("@/components/workspace-toasts")).WorkspaceToasts,
+);
 
 const SIDEBAR_COLLAPSED_KEY = "tedix-os-sidebar-collapsed";
 
@@ -159,8 +156,11 @@ const stoppedWorking = (row: ConnectionInventoryRow) =>
 
 export function OsShell({
 	workspaceContent,
+	pageUnavailable = false,
 }: {
 	workspaceContent?: ReactNode;
+	/** A workspace that did not load has no bar of its own to leave it by. */
+	pageUnavailable?: boolean;
 }) {
 	const profile = useQuery(userProfileQueryOptions());
 	// The problems recorded by earlier checks: asking the sign-in provider about
@@ -269,7 +269,8 @@ export function OsShell({
 			: tenant.kind === "tenant"
 				? tenant.slug
 				: "Tedix";
-	const workspaceWorkbench = shouldUseWorkspaceWorkbench(pathname);
+	const workspaceWorkbench =
+		!pageUnavailable && shouldUseWorkspaceWorkbench(pathname);
 	// An open workspace keeps the main navigation as an icon rail until the
 	// screen has room for the full sidebar. Phones open it from the
 	// workspace's bottom bar instead.
@@ -406,3 +407,5 @@ export function OsShell({
 		</OsCommandPaletteContext.Provider>
 	);
 }
+
+registerOfflineShell(OsShell);

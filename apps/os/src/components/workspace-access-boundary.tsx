@@ -167,6 +167,11 @@ export function WorkspaceAccessBoundary({
 				</WorkspaceEventStreamProvider>
 			</Suspense>
 		);
+	// Offline, a workspace this tab already verified opens again from what the
+	// tab holds, as one that stayed open does. Nothing new can be read or saved,
+	// and the check runs again with the connection.
+	const offlineReturn = !navigator.onLine && access.data?.role === "build";
+	if (offlineReturn && !denied) retainedWorkspace.current = workspaceId;
 	if (!verified && retainedWorkspace.current !== workspaceId) {
 		if (access.isPaused || failed) {
 			return (

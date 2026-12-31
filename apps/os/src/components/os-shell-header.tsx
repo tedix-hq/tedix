@@ -12,6 +12,7 @@ import { SampleDataBadge } from "@/components/sample-data-badge";
 import { SupportGetHelp } from "@/components/support-get-help";
 import { TransportStatus } from "@/components/transport-status";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
+import { optionalLazy } from "@/lib/optional-lazy";
 import { desktopShell } from "@/lib/desktop-shell";
 import { OS_COPY } from "@/shared/os-copy";
 import {
@@ -22,12 +23,12 @@ import {
 	MagnifyingGlass,
 } from "@phosphor-icons/react";
 import { Link, useRouter } from "@tanstack/react-router";
-import { lazy, type RefObject, Suspense } from "react";
+import { type RefObject, Suspense } from "react";
 
-const ApprovalNotifications = lazy(async () => ({
-	default: (await import("@/components/approval-notifications"))
-		.ApprovalNotifications,
-}));
+const ApprovalNotifications = optionalLazy(
+	async () =>
+		(await import("@/components/approval-notifications")).ApprovalNotifications,
+);
 
 function TopbarSearch({
 	onOpenPalette,

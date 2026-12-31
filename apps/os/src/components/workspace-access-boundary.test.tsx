@@ -1,4 +1,5 @@
 import {
+	onlineManager,
 	QueryClient,
 	QueryClientProvider,
 	useQuery,
@@ -97,6 +98,48 @@ describe("open workspace permission changes", () => {
 		} finally {
 			act(() => root.unmount());
 			client.clear();
+		}
+	});
+
+	it("reopens a verified workspace only while the browser is offline", async () => {
+		const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+		onlineManager.setOnline(false);
+		const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		client.setQueryData(
+			osQuery.osCollaborators.access.queryOptions({
+				input: { workspaceId: id },
+			}).queryKey,
+			{ role: "build", leave: "organization" },
+		);
+		const root = createRoot(document.createElement("div"));
+		const PrivateCanvas = vi.fn(() => null);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkspaceAccessBoundary workspaceId={id}>
+							<PrivateCanvas />
+						</WorkspaceAccessBoundary>
+					</QueryClientProvider>,
+				);
+			});
+			expect(PrivateCanvas).toHaveBeenCalled();
+			// Back online, a refused check still retires it.
+			mocks.access.mockRejectedValue({ code: "FORBIDDEN", status: 403 });
+			onLine.mockReturnValue(true);
+			await act(async () => {
+				onlineManager.setOnline(true);
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			});
+			expect(mocks.dispose).toHaveBeenCalled();
+		} finally {
+			act(() => root.unmount());
+			client.clear();
+			onlineManager.setOnline(true);
+			onLine.mockRestore();
 		}
 	});
 

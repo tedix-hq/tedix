@@ -1,5 +1,6 @@
+import { optionalLazy } from "@/lib/optional-lazy";
 import { Question } from "@phosphor-icons/react";
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { OsTopbarMenuContext } from "@/components/os-topbar-actions-context";
@@ -12,9 +13,9 @@ export type HelpPrefill = Partial<
 >;
 
 const loadDialog = () => import("@/components/support-get-help-dialog");
-const SupportGetHelpDialog = lazy(async () => ({
-	default: (await loadDialog()).SupportGetHelpDialog,
-}));
+const SupportGetHelpDialog = optionalLazy(
+	async () => (await loadDialog()).SupportGetHelpDialog,
+);
 /** Fetches the form while the pointer is on its way to the click. */
 const preloadDialog = () => void loadDialog().catch(() => {});
 
@@ -73,16 +74,14 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 				</Button>
 			)}
 			{request ? (
-				<Suspense fallback={null}>
-					<SupportGetHelpDialog
-						key={request.key}
-						organization={organization}
-						prefill={request.prefill}
-						open={open}
-						onOpenChange={setOpen}
-						finalFocus={menu?.anchor}
-					/>
-				</Suspense>
+				<SupportGetHelpDialog
+					key={request.key}
+					organization={organization}
+					prefill={request.prefill}
+					open={open}
+					onOpenChange={setOpen}
+					finalFocus={menu?.anchor}
+				/>
 			) : null}
 		</>
 	);

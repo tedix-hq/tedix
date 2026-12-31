@@ -21,6 +21,7 @@ import { Page } from "@/components/kumo/page";
 import { osToastManager } from "@/components/kumo/toast";
 import { reportOsIssue } from "@/lib/error-reporting/install";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
+import { offlineShell } from "@/lib/os-offline-shell";
 import { hasUnsavedOsInput, OS_RELOAD_NOTICE_ID } from "@/lib/reload-safety";
 import { OS_COPY } from "@/shared/os-copy";
 import {
@@ -163,6 +164,10 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 	}, [error, queryErrorResetBoundary]);
 
 	const offline = !navigator.onLine;
+	const inShell = useOpenCommandPalette() !== null;
+	// A layout or a workspace that was never loaded fails above the shell. Put
+	// the menu back, so the person can return to pages already opened.
+	const Shell = offline && !inShell ? offlineShell() : undefined;
 	useEffect(() => {
 		if (!offline) return;
 		const onOnline = () => {
@@ -187,8 +192,11 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 		void router.invalidate();
 	};
 
-	return (
-		<Page className="min-h-dvh items-center justify-center" role="alert">
+	const panel = (
+		<Page
+			className={`items-center justify-center ${inShell || Shell ? "" : "min-h-dvh"}`}
+			role="alert"
+		>
 			<Empty className="min-h-64">
 				<EmptyHeader>
 					<EmptyMedia variant="icon">
@@ -231,6 +239,11 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 					) : (
 						<>
 							<Button onClick={retry}>Try again</Button>
+							{offline && router.history.canGoBack() ? (
+								<Button variant="outline" onClick={() => router.history.back()}>
+									Go back
+								</Button>
+							) : null}
 							{offline ? null : (
 								<Button variant="outline" onClick={reload}>
 									Reload
@@ -242,6 +255,7 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 			</Empty>
 		</Page>
 	);
+	return Shell ? <Shell pageUnavailable workspaceContent={panel} /> : panel;
 }
 
 /**
