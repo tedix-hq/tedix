@@ -376,9 +376,9 @@ export function useCommandPaletteGroups({
 			title: chat.title || CONVERSATION_TITLE_FALLBACK,
 			description: [
 				filtering ? "Chat answer" : "Chat",
-				filtering
-					? chat.matchCreatedAt && relativeTime(chat.matchCreatedAt)
-					: relativeTime(at),
+				chat.matchCreatedAt
+					? `Sent ${relativeTime(chat.matchCreatedAt)}`
+					: `Active ${relativeTime(at)}`,
 				chat.match,
 			]
 				.filter(Boolean)

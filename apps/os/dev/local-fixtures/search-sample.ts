@@ -21,11 +21,12 @@ function buildSample(
 	builtAt: number,
 ) {
 	const createdAt = new Date(builtAt).toISOString();
-	// Make the older file appear under an earlier month even on the last day
-	// of a long month.
+	// Keep the original evidence in the month three months back, even when
+	// today falls on a day that month doesn't have.
 	const older = new Date(builtAt);
 	older.setUTCDate(1);
-	older.setUTCMonth(older.getUTCMonth() - 2);
+	older.setUTCMonth(older.getUTCMonth() - 3);
+	const originalAt = older.toISOString();
 	const bytes = Buffer.from(
 		"Cypress price audit\nSample checkout total: €49 including delivery.\n",
 	);
@@ -39,7 +40,7 @@ function buildSample(
 			bytes,
 		},
 		SAMPLE_FILE_CREATOR,
-		older.toISOString(),
+		originalAt,
 		true,
 		"Cypress/Receipts",
 	);
@@ -47,12 +48,14 @@ function buildSample(
 		...workItem(
 			0xc1,
 			"Check the checkout total",
-			"accepted",
+			"done",
 			null,
 			"normal",
-			createdAt,
+			originalAt,
 		),
 		projectId,
+		completedAt: originalAt,
+		landedAt: originalAt,
 		description:
 			"Compare the sample checkout with the listing before replying.",
 		sourceIntentId: `workspace:${workspace.id}:task:${TASK_ID}`,
@@ -65,7 +68,7 @@ function buildSample(
 		authorId: SAMPLE_FILE_CREATOR,
 		body: "The Cypress delivery fee is already included in the €49 checkout total.",
 		metadata: null,
-		createdAt,
+		createdAt: originalAt,
 	};
 	const conversation: ConversationSummary = {
 		id: CHAT_ID,
@@ -73,7 +76,12 @@ function buildSample(
 		updatedAt: createdAt,
 		lastTurnAt: createdAt,
 	};
-	const stamp = { conversationId: CHAT_ID, turnId: TURN_ID, at: createdAt };
+	const stamp = { conversationId: CHAT_ID, turnId: TURN_ID, at: originalAt };
+	const followUp = {
+		conversationId: CHAT_ID,
+		turnId: fid("97", 0xc3),
+		at: createdAt,
+	};
 	const events: WorkspaceChatLedgerEvent[] = [
 		{
 			...stamp,
@@ -88,9 +96,31 @@ function buildSample(
 			seq: 2,
 			type: "assistant.done",
 			messageId: fid("97", 0xc2),
-			text: "The Cypress basket total was €49 including delivery.",
+			text: "We agreed to €49 for Cypress, including delivery.",
 		},
 		{ ...stamp, seq: 3, type: "turn.finished", status: "done", durationMs: 0 },
+		{
+			...followUp,
+			seq: 4,
+			type: "turn.started",
+			text: "Does the old quote still apply?",
+			authorId: "dev-operator",
+			authorKind: "person",
+		},
+		{
+			...followUp,
+			seq: 5,
+			type: "assistant.done",
+			messageId: fid("97", 0xc4),
+			text: "The old quote expired. Request a new one before placing an order.",
+		},
+		{
+			...followUp,
+			seq: 6,
+			type: "turn.finished",
+			status: "done",
+			durationMs: 0,
+		},
 	];
 	const recentChat: WorkspaceRecentChat = {
 		workspaceId: workspace.id,

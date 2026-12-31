@@ -183,6 +183,7 @@ export function OsCommandPaletteContent({
 								{(item: PaletteCommand) => {
 									const Icon = item.icon;
 									const taskResult = group.id === "work-items";
+									const wrapsSubtitle = taskResult || item.serverMatch;
 									const target =
 										item.workspace?.name ?? item.target ?? organizationName;
 									const subtitle = [
@@ -199,6 +200,7 @@ export function OsCommandPaletteContent({
 									return (
 										<CommandPalette.Item
 											key={item.id}
+											className={wrapsSubtitle ? "items-start" : undefined}
 											disabled={item.disabled}
 											onClick={() => select(item)}
 											value={item}
@@ -215,10 +217,12 @@ export function OsCommandPaletteContent({
 															? "private"
 															: undefined
 													}
-													className="size-6 rounded-md"
+													className="size-6 shrink-0 rounded-md"
 												/>
 											) : (
-												<Icon size={16} className="shrink-0 text-kumo-subtle" />
+												<span className="flex h-lh shrink-0 items-center text-kumo-subtle">
+													<Icon size={16} />
+												</span>
 											)}
 											<div className="min-w-0 flex-1">
 												<div className="wrap-anywhere font-medium text-kumo-default">
@@ -229,7 +233,7 @@ export function OsCommandPaletteContent({
 													/>
 												</div>
 												<div
-													className={`type-tedix-caption text-kumo-subtle ${taskResult ? "wrap-anywhere" : "truncate"}`}
+													className={`type-tedix-caption text-kumo-subtle ${wrapsSubtitle ? "wrap-anywhere" : "truncate"}`}
 													title={subtitle}
 												>
 													<Highlighted text={subtitle} query={searchQuery} />
