@@ -1027,11 +1027,48 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 			{
 				title: "Order packaging",
 				description: "Source: [Open the document](/outputs/launch-plan)",
+				idempotencyKey: expect.any(String),
 				sourceDocumentId: "launch-plan",
 				projectId: "launch-project",
 			},
 		]);
 		expect(mutations("osWorkspaces.work.attachProject")).toEqual([]);
+	} finally {
+		await view.unmount();
+	}
+});
+
+it("keeps the document's owner name when a task is filed without an assignee", async () => {
+	api.reads["userSettings.getContext"] = { authority: { role: "member" } };
+	api.reads["osWorkspaces.work.listProjects"] = { items: [] };
+	api.reads["workItems.importTasks"] = {
+		accepted: false,
+		results: [{ status: "added" }],
+	};
+	const view = await mount(
+		<DocTaskDialog
+			workspaceId="workspace"
+			outputId="meeting"
+			draft={{ rows: [{ title: "Confirm receipt", owner: "Alex" }] }}
+			onClose={() => {}}
+		/>,
+	);
+	try {
+		const form = document.querySelector('[role="dialog"] form')!;
+		await act(async () => (form as HTMLFormElement).requestSubmit());
+		await settle();
+		expect(mutations("workItems.importTasks")).toMatchObject([
+			{
+				sourceDocumentId: "meeting",
+				tasks: [
+					{
+						title: "Confirm receipt",
+						ownerId: null,
+						description: "Owner named in the document: Alex",
+					},
+				],
+			},
+		]);
 	} finally {
 		await view.unmount();
 	}

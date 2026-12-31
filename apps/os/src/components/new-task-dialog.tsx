@@ -445,12 +445,19 @@ export function NewTaskDialog({
 	const busy = create.isPending || undoing;
 	const locked = retryDoc || busy;
 	const submitDoc = () =>
-		docRows?.map((row, index) => ({
-			key: `list:${importId}:${index}`,
-			title: row.title.trim(),
-			dueDate: row.dueDate || undefined,
-			ownerId: ownerOf(row) || null,
-		}));
+		docRows?.map((row, index) => {
+			const ownerId = ownerOf(row) || null;
+			return {
+				key: `list:${importId}:${index}`,
+				title: row.title.trim(),
+				dueDate: row.dueDate || undefined,
+				ownerId,
+				description:
+					!ownerId && row.owner
+						? `${germanCopy("Owner named in the document:", "Im Dokument genannte Zuständigkeit:")} ${row.owner}`
+						: undefined,
+			};
+		});
 
 	return (
 		<Dialog
