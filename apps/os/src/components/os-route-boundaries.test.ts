@@ -48,6 +48,12 @@ describe("reloadOnceForStaleChunk", () => {
 		expect(harness.reload).toHaveBeenCalledTimes(1);
 	});
 
+	it("stays on the page while offline, where a reload would leave Tedix", () => {
+		vi.spyOn(navigator, "onLine", "get").mockReturnValueOnce(false);
+		expect(reloadOnceForStaleChunk(harness.win, staleChunk)).toBe(false);
+		expect(harness.reload).not.toHaveBeenCalled();
+	});
+
 	it("does not reload over an unsaved draft or consume the reload guard", () => {
 		const input = document.createElement("textarea");
 		input.value = "unfinished message";

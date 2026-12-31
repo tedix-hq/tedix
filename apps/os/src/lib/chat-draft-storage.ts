@@ -19,7 +19,9 @@ const SAVED = "tedix.workspace-chat.saved.";
 const STASHED = "tedix.workspace-chat.stash.";
 /** File edits not saved yet, see `FileDrafts`; removed together with the rest. */
 export const SAVED_FILE_DRAFTS = "tedix.file-draft.saved.";
-const PER_ACCOUNT = [SAVED, STASHED, SAVED_FILE_DRAFTS];
+/** Sent messages not confirmed yet, see `workspace-chat-waiting`. */
+export const WAITING_CHAT_SENDS = "tedix.workspace-chat.waiting.";
+const PER_ACCOUNT = [SAVED, STASHED, SAVED_FILE_DRAFTS, WAITING_CHAT_SENDS];
 
 const stashPrefix = (owner: string) =>
 	`${STASHED}${encodeURIComponent(owner)}.`;

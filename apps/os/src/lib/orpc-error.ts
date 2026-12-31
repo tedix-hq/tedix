@@ -59,13 +59,23 @@ export function isNotFoundError(error: unknown): boolean {
 	return orpcErrorCode(error) === "NOT_FOUND";
 }
 
-/** Browser/transport texts that tell a person nothing. */
-const RAW_TRANSPORT_MESSAGES = new Set([
-	"Malformed Orpc Error Response",
+/** What browsers throw when a request got no answer at all. */
+const NO_ANSWER_MESSAGES = [
 	"Failed to fetch",
 	"Load failed",
 	"NetworkError when attempting to fetch resource.",
+];
+
+/** Browser/transport texts that tell a person nothing. */
+const RAW_TRANSPORT_MESSAGES = new Set([
+	"Malformed Orpc Error Response",
+	...NO_ANSWER_MESSAGES,
 ]);
+
+/** The connection failed, so the server may or may not have done the work. */
+export function isConnectionError(error: unknown): boolean {
+	return error instanceof Error && NO_ANSWER_MESSAGES.includes(error.message);
+}
 
 /**
  * Human-readable failure text. Prefers the server's message, falls back to the

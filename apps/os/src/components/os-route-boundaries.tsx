@@ -162,6 +162,18 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 		return () => clearTimeout(retrying);
 	}, [error, queryErrorResetBoundary]);
 
+	const offline = !navigator.onLine;
+	useEffect(() => {
+		if (!offline) return;
+		const onOnline = () => {
+			queryErrorResetBoundary.reset();
+			reset();
+			void router.invalidate();
+		};
+		window.addEventListener("online", onOnline, { once: true });
+		return () => window.removeEventListener("online", onOnline);
+	}, [offline, queryErrorResetBoundary, reset, router]);
+
 	const reload = () => {
 		if (!confirmingReload && hasUnsavedOsInput(document)) {
 			setConfirmingReload(true);
@@ -187,14 +199,20 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 						)}
 					</EmptyMedia>
 					<EmptyTitle>
-						{updated ? "Tedix OS was updated" : "This view could not be loaded"}
+						{updated
+							? "Tedix OS was updated"
+							: offline
+								? "No connection"
+								: "This view could not be loaded"}
 					</EmptyTitle>
 					<EmptyDescription>
 						{confirmingReload
 							? "Drafts and unsaved changes on this page may be lost."
 							: updated
 								? "This view needs the new version. Reload to keep working."
-								: "Retry first. If it keeps failing, reload Tedix OS."}
+								: offline
+									? "This page opens by itself when you are back online."
+									: "Retry first. If it keeps failing, reload Tedix OS."}
 					</EmptyDescription>
 				</EmptyHeader>
 				<EmptyContent className="flex-row justify-center gap-2">
@@ -213,9 +231,11 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 					) : (
 						<>
 							<Button onClick={retry}>Try again</Button>
-							<Button variant="outline" onClick={reload}>
-								Reload
-							</Button>
+							{offline ? null : (
+								<Button variant="outline" onClick={reload}>
+									Reload
+								</Button>
+							)}
 						</>
 					)}
 				</EmptyContent>

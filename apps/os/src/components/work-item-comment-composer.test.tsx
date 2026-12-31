@@ -136,6 +136,7 @@ it("preserves a denied draft and focuses the empty composer after posting with E
 		expect(add).toHaveBeenCalledExactlyOnceWith({
 			id: "task",
 			body: "Delegated to Codex yesterday.",
+			idempotencyKey: expect.any(String),
 			requestOwnerUpdate: true,
 		});
 		expect(textarea.value).toBe("Delegated to Codex yesterday.");
@@ -154,6 +155,8 @@ it("preserves a denied draft and focuses the empty composer after posting with E
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		});
 		expect(add).toHaveBeenCalledTimes(2);
+		// The first try may have been saved: the same key keeps it to one comment.
+		expect(add.mock.calls[1]).toEqual(add.mock.calls[0]);
 		expect(textarea.value).toBe("");
 		await vi.waitFor(() => expect(document.activeElement).toBe(textarea));
 	} finally {
@@ -202,6 +205,7 @@ it("posts the identity of the person selected from the mention menu", async () =
 		expect(add).toHaveBeenCalledExactlyOnceWith({
 			id: "task",
 			body: "@Ada",
+			idempotencyKey: expect.any(String),
 			requestOwnerUpdate: true,
 			pickedMentions: [{ userId: "member-2", start: 0, end: 4 }],
 		});

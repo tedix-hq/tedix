@@ -50,16 +50,18 @@ export function showEditorSaveStatus(
 			: dirty || saving
 				? "saving"
 				: "saved";
+	const waiting = dirty || saving;
 	const label = {
-		offline: "Offline",
+		// A phone has no tooltip, so the words themselves say what is kept.
+		offline: waiting ? "Offline, saves later" : "Offline",
 		error: "Not saved",
 		saving: "Saving…",
 		saved: "Saved",
 	}[state];
 	element.dataset.state = state;
 	element.title = offline
-		? dirty
-			? "Offline. Changes are waiting to be saved."
+		? waiting
+			? "Offline. Changes are kept in this browser and saved when you are back online."
 			: "Offline. All changes saved."
 		: error
 			? `Not saved. ${error}`

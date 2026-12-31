@@ -408,6 +408,9 @@ export function WorkItemAcceptance({
 				queryKey: osQuery.workItems.key(),
 			});
 		},
+		// The answer can be lost after the task was accepted: show what is true.
+		onError: () =>
+			client.invalidateQueries({ queryKey: osQuery.workItems.key() }),
 		// The Accept button leaves with the proposal.
 		onSettled: () => void focusWhenDropped(),
 	});
@@ -476,6 +479,11 @@ export function WorkItemAcceptance({
 						onClose={() => setDeclining(false)}
 					/>
 				</Suspense>
+			) : null}
+			{accept.isPaused ? (
+				<Text as="p" role="label" tone="secondary" aria-live="polite">
+					{OS_COPY.work.acceptWaiting}
+				</Text>
 			) : null}
 			{accept.isError ? (
 				<Text role="label" tone="error">

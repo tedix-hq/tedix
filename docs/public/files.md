@@ -78,6 +78,9 @@ your changes in the browser, and saves them when you are back online. They are
 still there if you close the tab and open the file again in the same browser.
 Signing out removes changes that were not saved.
 
+An upload that loses the connection stays in the list with **Retry**. Keep the
+page open until it is done: the browser cannot pick the file again for you.
+
 Several people can edit the same document, sheet or presentation at once. You
 see each person's name at their place in the file, and **Undo** only takes back
 your own changes. If someone replaces your cell or deletes the row you were

@@ -82,6 +82,8 @@ export const WORK_COPY = {
 		accept: "Accept",
 		accepting: "Accepting…",
 		acceptError: "Could not accept this task. Please try again.",
+		acceptWaiting:
+			"No connection. Not accepted yet: this happens when you are back online. Keep Tedix open until then.",
 		complete: "Mark complete",
 		completeTitle: "Mark this task complete?",
 		completeDescription: "The task will move out of open work.",

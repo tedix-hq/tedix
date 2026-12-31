@@ -3,6 +3,7 @@ import { selectedTaskRows } from "./doc-task-rows";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
+import { isConnectionError } from "../lib/orpc-error";
 import { parseOutputPassage } from "../lib/output-passage";
 import { withoutSuggestions } from "@tedix/document-model/suggestion-marks";
 import { isReceived } from "@tedix/document-model/steps";
@@ -113,7 +114,11 @@ export async function mountDocClient(
 	}[] = [];
 
 	const reason = (error: unknown, fallback: string) =>
-		error instanceof Error && error.message ? error.message : fallback;
+		isConnectionError(error)
+			? "No connection"
+			: error instanceof Error && error.message
+				? error.message
+				: fallback;
 
 	const session = createDocSession({
 		bridge,

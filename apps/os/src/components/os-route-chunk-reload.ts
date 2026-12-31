@@ -46,6 +46,8 @@ export function reloadOnceForStaleChunk(
 	error: unknown,
 ): boolean {
 	if (!isStaleChunkError(error)) return false;
+	// With no network a reload ends on the browser's own error page.
+	if (!navigator.onLine) return false;
 	// Safari cancels in-flight imports when a document navigation starts. A
 	// reload here would cancel that navigation and return to this page.
 	if (isOsDocumentLeaving(document)) return true;

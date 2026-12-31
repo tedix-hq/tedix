@@ -73,6 +73,12 @@ export type WorkspaceChatCore = {
 		string,
 		Extract<WorkspaceChatClientMessage, { type: "send_turn" }>
 	>;
+	/** Sends an earlier page left; the message box no longer holds their text. */
+	readonly restored: Set<string>;
+	/** Nobody shows this chat any more; it stays until its sends are confirmed. */
+	leaving: boolean;
+	/** Stops listening for the browser to be back online. */
+	stopOnline: () => void;
 	draftEvents: WorkspaceChatLedgerEvent[];
 	/** Rewinds and forks not answered yet, by request id. */
 	readonly historyRequests: Map<

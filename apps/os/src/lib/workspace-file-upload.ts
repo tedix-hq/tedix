@@ -20,6 +20,12 @@ function partUploadUrl(partUrl: string): string {
 	return `${window.location.origin}${path}${url.search}`;
 }
 
+/** A file whose bytes arrived; saving it again returns the same file. */
+export type SentWorkspaceFile = {
+	resourceId: string;
+	parts: { partNumber: number; etag: string }[];
+};
+
 async function uploadParts(
 	workspaceId: string,
 	file: File,
@@ -111,19 +117,24 @@ export async function uploadWorkspaceFile(
 		folderPath?: string;
 		versionOfOutputId?: string;
 		signal?: AbortSignal;
-		onSaving?: () => void;
+		onSaving?: (sent: SentWorkspaceFile) => void;
+		/** From an earlier try whose last answer was lost: only save it again. */
+		sent?: SentWorkspaceFile;
 	},
 ) {
-	const { resourceId, parts } = await uploadParts(
-		workspaceId,
-		file,
-		onProgress,
-		undefined,
-		options?.signal,
-		options?.versionOfOutputId,
-	);
+	const sent =
+		options?.sent ??
+		(await uploadParts(
+			workspaceId,
+			file,
+			onProgress,
+			undefined,
+			options?.signal,
+			options?.versionOfOutputId,
+		));
+	const { resourceId, parts } = sent;
 	options?.signal?.throwIfAborted();
-	options?.onSaving?.();
+	options?.onSaving?.(sent);
 	return confirmUpload(() =>
 		osApi.osWorkspaces.resources.confirmFileUpload({
 			workspaceId,

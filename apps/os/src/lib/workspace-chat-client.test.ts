@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	createWorkspaceChatClient,
 	type SocketLike,
 } from "./workspace-chat-client";
+import { openChatDrafts } from "./chat-draft-storage";
+import { readWorkspaceChatDraft } from "./workspace-chat-draft";
 import {
 	openWorkspaceChatEarly,
 	takeWorkspaceChatClient,
@@ -321,6 +323,70 @@ describe("a chat opened before its page", () => {
 		} finally {
 			vi.runOnlyPendingTimers();
 			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("a message sent without a connection", () => {
+	beforeEach(() => {
+		localStorage.clear();
+		sessionStorage.clear();
+		openChatDrafts("person-1");
+	});
+	const sends = (sockets: FakeSocket[]) =>
+		sockets.flatMap(({ sent }) => sent.filter((m) => m.type === "send_turn"));
+	const accepted = {
+		type: "turn.accepted",
+		clientTurnId: "client-turn",
+		turnId: "client-turn",
+		conversationId: "c1",
+	} as const;
+
+	it("is sent under the same id by the next page after a closed tab, then forgotten", () => {
+		harness().client.sendTurn({ text: "Before the tunnel" });
+
+		const next = harness();
+		expect(next.client.getSnapshot().state.pendingSend?.text).toBe(
+			"Before the tunnel",
+		);
+		next.sockets[0]!.open();
+		next.hello(next.sockets[0]!);
+		expect(sends(next.sockets)).toMatchObject([
+			{ clientTurnId: "client-turn", text: "Before the tunnel" },
+		]);
+		next.sockets[0]!.receive(accepted);
+
+		const later = harness();
+		later.sockets[0]!.open();
+		later.hello(later.sockets[0]!);
+		expect(sends(later.sockets)).toEqual([]);
+	});
+
+	it("still goes out when the person has left the chat", () => {
+		const { client, sockets, hello } = harness();
+		client.sendTurn({ text: "Then to another page" });
+		client.close();
+		const [socket] = sockets;
+		socket!.open();
+		hello(socket!);
+		expect(sends(sockets)).toHaveLength(1);
+		expect(socket!.readyState).toBe(1);
+		socket!.receive(accepted);
+		expect(socket!.readyState).toBe(3);
+	});
+
+	it("goes back into the message box instead when it is a day old", () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+		try {
+			harness().client.sendTurn({ text: "Yesterday's question" });
+			vi.setSystemTime(1_000_000 + 25 * 60 * 60 * 1000);
+			const next = harness();
+			next.sockets[0]!.open();
+			next.hello(next.sockets[0]!);
+			expect(sends(next.sockets)).toEqual([]);
+			expect(readWorkspaceChatDraft("ws-1", "c1")).toBe("Yesterday's question");
+		} finally {
 			vi.useRealTimers();
 		}
 	});

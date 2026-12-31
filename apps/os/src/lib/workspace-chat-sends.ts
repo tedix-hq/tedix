@@ -23,6 +23,11 @@ import {
 	messageAccepted,
 } from "./workspace-chat-state";
 import { applyWorkspaceChatEvents } from "./workspace-chat-turn-events";
+import {
+	forgetWaitingSend,
+	keepWaitingSend,
+	waitingSends,
+} from "./workspace-chat-waiting";
 
 /** Send a decision and remember what it was for until the object answers. */
 export function decide(
@@ -117,6 +122,32 @@ export function dismissApprovalNotice(core: WorkspaceChatCore): void {
 	publish(core);
 }
 
+/** Take over what an earlier page sent and never saw confirmed. */
+export function restoreWaitingSends(core: WorkspaceChatCore): void {
+	for (const { at, message } of waitingSends(core.options.workspaceId)) {
+		const id = message.clientTurnId;
+		if (messageAccepted(core.state, id)) {
+			forgetWaitingSend(core.options.workspaceId, id);
+			continue;
+		}
+		core.outbox.set(id, message);
+		core.restored.add(id);
+		if (
+			message.conversationId !== null &&
+			message.conversationId === core.conversationId &&
+			!core.state.pendingSend
+		)
+			core.state = markPendingSend(core.state, {
+				clientTurnId: id,
+				text: message.text,
+				sentAt: at,
+				...(message.focus ? { focus: message.focus } : {}),
+			});
+		else core.alongside.add(id);
+	}
+	if (core.outbox.size) publish(core);
+}
+
 export function sendTurn(
 	core: WorkspaceChatCore,
 	input: Parameters<WorkspaceChatClient["sendTurn"]>[0],
@@ -203,6 +234,7 @@ export function sendTurn(
 	};
 	if (input.alongside) core.alongside.add(clientTurnId);
 	core.outbox.set(clientTurnId, message);
+	keepWaitingSend(core.options.workspaceId, message);
 	if (!send(core, message)) {
 		core.state = {
 			...core.state,
@@ -328,6 +360,7 @@ export function handleTurnAccepted(
 	message: Extract<WorkspaceChatServerMessage, { type: "turn.accepted" }>,
 ): void {
 	core.outbox.delete(message.clientTurnId);
+	forgetWaitingSend(core.options.workspaceId, message.clientTurnId);
 	if (
 		core.conversationId === null &&
 		core.state.pendingSend?.clientTurnId === message.clientTurnId
@@ -404,7 +437,7 @@ export function handleServerError(
 	core: WorkspaceChatCore,
 	message: Extract<WorkspaceChatServerMessage, { type: "error" }>,
 ): void {
-	const error = { code: message.code, message: message.message };
+	let error = { code: message.code, message: message.message };
 	// The refused model is gone, so the picker offers what is left.
 	if (message.models) core.state = { ...core.state, models: message.models };
 	if (message.requestId) {
@@ -415,13 +448,25 @@ export function handleServerError(
 		return;
 	}
 	if (message.clientTurnId) {
+		const refused = core.outbox.get(message.clientTurnId);
 		core.outbox.delete(message.clientTurnId);
+		// Nobody would see why: the next page that opens asks again and says so.
+		if (!core.leaving)
+			forgetWaitingSend(core.options.workspaceId, message.clientTurnId);
+		const restored = core.restored.delete(message.clientTurnId);
+		if (restored && refused)
+			error = {
+				...error,
+				message: `A message you sent earlier was not delivered: “${refused.text}” ${error.message}`,
+			};
 		if (core.alongside.delete(message.clientTurnId)) {
 			core.state = {
 				...core.state,
 				lastError: {
 					code: message.code,
-					message: `One of the chats did not start: ${message.message}`,
+					message: restored
+						? error.message
+						: `One of the chats did not start: ${message.message}`,
 				},
 			};
 			publish(core);

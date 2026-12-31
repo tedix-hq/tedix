@@ -84,6 +84,10 @@ import {
 	readWorkspaceChatDraft,
 	writeWorkspaceChatDraft,
 } from "@/lib/workspace-chat-draft";
+import {
+	forgetWaitingSend,
+	keepQueuedSend,
+} from "@/lib/workspace-chat-waiting";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import { activeTurn } from "@/lib/workspace-chat-selectors";
 import {
@@ -239,6 +243,17 @@ export function Composer({
 		delivery?: "queue";
 	};
 	const waitingToSend = useRef<Submission[]>([]);
+	/** Copies of `waitingToSend` that outlive a closed tab, by where they are. */
+	const keptWaiting = useRef(
+		new Map<Submission, { scope: string; id: string }>(),
+	);
+	const forgetSentWaiting = () => {
+		for (const [submission, { scope, id }] of keptWaiting.current)
+			if (!waitingToSend.current.includes(submission)) {
+				keptWaiting.current.delete(submission);
+				forgetWaitingSend(scope, id);
+			}
+	};
 	const [waitingCount, setWaitingCount] = useState(0);
 	const [waitingFor, setWaitingFor] = useState<"recipient" | "mention">();
 	useLayoutEffect(() => {
@@ -299,6 +314,7 @@ export function Composer({
 	const keepWaiting = (from: typeof previousDraft.current) => {
 		if (!waitingToSend.current.length) return;
 		const waiting = waitingToSend.current.splice(0);
+		forgetSentWaiting();
 		writeWorkspaceChatDraft(
 			from.textScope,
 			from.draftConversationId,
@@ -462,6 +478,16 @@ export function Composer({
 	// can leave pending work after every commit and trip React's depth limit.
 	useEffect(() => {
 		const queue = waitingToSend.current;
+		forgetSentWaiting();
+		for (const submission of queue)
+			if (!keptWaiting.current.has(submission)) {
+				const id = crypto.randomUUID();
+				keptWaiting.current.set(submission, { scope: textScope, id });
+				keepQueuedSend(textScope, id, {
+					conversationId: draftConversationId,
+					text: submission.text,
+				});
+			}
 		const reason = submitted ? undefined : queue[0]?.answererUnread;
 		if (waitingCount !== queue.length) setWaitingCount(queue.length);
 		if (waitingFor !== reason) setWaitingFor(reason);

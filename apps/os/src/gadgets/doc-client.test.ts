@@ -614,7 +614,7 @@ describe("portable rich Doc client", () => {
 		expect(saveStatus(root)).toBe("Saving…");
 		const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
 		window.dispatchEvent(new Event("offline"));
-		expect(saveStatus(root)).toBe("Offline");
+		expect(saveStatus(root)).toBe("Offline, saves later");
 		online.mockReturnValue(true);
 		window.dispatchEvent(new Event("online"));
 		editor.commands.insertContentAt(1, "Second ");

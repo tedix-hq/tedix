@@ -1,4 +1,5 @@
 import { getChatDraftItem, setChatDraftItem } from "./chat-draft-storage";
+import { takeWaitingText } from "./workspace-chat-waiting";
 
 /**
  * The unsent message of a workspace chat, kept per conversation for this
@@ -15,7 +16,13 @@ export function readWorkspaceChatDraft(
 	conversationId: string | null,
 ): string {
 	try {
-		return getChatDraftItem(draftKey(workspaceId, conversationId)) ?? "";
+		const key = draftKey(workspaceId, conversationId);
+		const waiting = takeWaitingText(workspaceId, conversationId);
+		const draft = getChatDraftItem(key) ?? "";
+		if (!waiting) return draft;
+		const text = [waiting, draft].filter(Boolean).join("\n\n");
+		setChatDraftItem(key, text);
+		return text;
 	} catch {
 		return "";
 	}

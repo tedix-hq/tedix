@@ -15,8 +15,11 @@ import { toast } from "@/components/kumo/toast";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
-import { errorMessage } from "@/lib/orpc-error";
-import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
+import { errorMessage, isConnectionError } from "@/lib/orpc-error";
+import {
+	type SentWorkspaceFile,
+	uploadWorkspaceFile,
+} from "@/lib/workspace-file-upload";
 import {
 	canPickFolder,
 	droppedFolderFiles,
@@ -35,6 +38,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 
 const RECONCILIATION_RETRY_MS = 1_000;
+const NO_CONNECTION = "No connection. Choose Retry when you are back online.";
 
 /** Refresh the uploaded resource, then the file lists and revision readers. */
 export async function refreshWorkspaceFileLists(
@@ -53,20 +57,25 @@ export async function refreshWorkspaceFileLists(
 	}
 }
 
-type FileUpload = FolderFile & {
-	versionOfOutputId?: string;
+type FileUpload = UploadChoice & {
 	id: number;
 	workspaceId: string;
 	status: "Queued" | "Saving…" | `Uploading ${string}`;
 	/** Why it was not uploaded. The row stays until someone retries or removes it. */
 	failure?: string;
+	/** Picked with no connection, so nobody looked for a file of the same name. */
+	unchecked?: true;
 	cancel: () => void;
 };
 
 const uploadPath = ({ file, folderPath }: FolderFile) =>
 	folderPath ? `${folderPath}/${file.name}` : file.name;
 
-type UploadChoice = FolderFile & { versionOfOutputId?: string };
+type UploadChoice = FolderFile & {
+	versionOfOutputId?: string;
+	/** All bytes arrived before the connection went; see `uploadWorkspaceFile`. */
+	sent?: SentWorkspaceFile;
+};
 
 export async function findUploadVersions(
 	queryClient: QueryClient,
@@ -208,7 +217,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const addFiles = (files: UploadChoice[]) => {
 		if (!workspaceId) return;
-		for (const { file, folderPath, versionOfOutputId } of files) {
+		for (const { file, folderPath, versionOfOutputId, sent } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
 			const { signal } = controller;
@@ -248,9 +257,10 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 							folderPath,
 							versionOfOutputId,
 							signal,
-							onSaving: () => {
+							sent,
+							onSaving: (sent) => {
 								saving = true;
-								update({ status: "Saving…" });
+								update({ status: "Saving…", sent });
 							},
 						},
 					);
@@ -268,9 +278,13 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 						.finally(() => remove(id));
 				} catch (error) {
 					if (signal.aborted) return;
-					const reason = errorMessage(error, "File upload failed.");
+					const dropped = isConnectionError(error);
+					const reason = dropped
+						? NO_CONNECTION
+						: errorMessage(error, "File upload failed.");
 					finished.current.failed.push({ name: file.name, reason });
-					update({ failure: reason });
+					// The server answered, so trying again starts over.
+					update({ failure: reason, ...(dropped ? {} : { sent: undefined }) });
 				}
 			});
 		}
@@ -278,6 +292,21 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const prepareBatch = async (files: FolderFile[]) => {
 		if (!workspaceId || files.length === 0) return;
+		if (!navigator.onLine) {
+			setUploads((items) => [
+				...items,
+				...files.map((item) => ({
+					...item,
+					id: ++nextId.current,
+					workspaceId,
+					status: "Queued" as const,
+					failure: NO_CONNECTION,
+					unchecked: true as const,
+					cancel: () => {},
+				})),
+			]);
+			return;
+		}
 		try {
 			const choices = await findUploadVersions(queryClient, workspaceId, files);
 			if (currentWorkspace.current !== workspaceId) return;
@@ -292,7 +321,12 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
-		addFiles(items);
+		addFiles(items.filter((item) => !item.unchecked));
+		void prepareBatch(
+			items
+				.filter((item) => item.unchecked)
+				.map(({ file, folderPath }) => ({ file, folderPath })),
+		);
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");

@@ -512,6 +512,12 @@ see the rest. On your own follow-ups you can choose **Send next**, **Edit** or
 files stay. If you lose the connection, the list says so, and messages you
 send meanwhile go out when chat reconnects.
 
+A message sent without a connection also goes out if you leave the chat, or
+close the tab and open Tedix again in the same browser within a day. After a
+day it is back in the message box instead, so you can decide. Further messages
+behind it return to the message box when you close the tab. Signing out removes
+messages that were not sent.
+
 If a run fails, choose **Try again** on it.
 
 To keep long chats short, turn on **Hide steps of finished replies** in **Chat

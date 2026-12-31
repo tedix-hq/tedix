@@ -10,7 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isConnectionError } from "@/lib/orpc-error";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 
 export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput {
@@ -187,7 +187,9 @@ export function useWorkspaceChatUploads({
 				})
 				.catch((error: unknown) =>
 					patch({
-						error: errorMessage(error, "File upload failed."),
+						error: isConnectionError(error)
+							? "No connection. Remove it and add it again when you are back online."
+							: errorMessage(error, "File upload failed."),
 					}),
 				)
 				.finally(() => {

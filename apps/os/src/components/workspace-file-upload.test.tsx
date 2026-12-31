@@ -318,4 +318,48 @@ describe("WorkspaceFileUpload", () => {
 		).toEqual(["5.txt"]);
 		expect(toasts.error).not.toHaveBeenCalled();
 	});
+
+	it("saves the same upload again when the last answer was lost", async () => {
+		resources.requestFileUpload.mockResolvedValue({
+			resourceId: "resource-1",
+			partSize: 4,
+			parts: [{ partNumber: 1, size: 4, url: "/upload" }],
+		});
+		resources.confirmFileUpload.mockRejectedValueOnce(
+			new TypeError("Failed to fetch"),
+		);
+		function DropTarget() {
+			const upload = useWorkspaceFileUploads(WORKSPACE_ID);
+			return <div {...upload.dropHandlers}>{upload.progress}</div>;
+		}
+		act(() => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<DropTarget />
+				</QueryClientProvider>,
+			);
+		});
+		const drop = new Event("drop", { bubbles: true, cancelable: true });
+		Object.defineProperty(drop, "dataTransfer", {
+			value: { types: ["Files"], files: [new File(["demo"], "sample.txt")] },
+		});
+		act(() => {
+			container.firstElementChild!.dispatchEvent(drop);
+		});
+		await flush();
+		expect(container.textContent).toContain("No connection.");
+		act(() => {
+			container
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Upload sample.txt again"]',
+				)!
+				.click();
+		});
+		await flush();
+		// A second request would leave a second copy of the file.
+		expect(resources.requestFileUpload).toHaveBeenCalledOnce();
+		expect(resources.confirmFileUpload.mock.calls[1]).toEqual(
+			resources.confirmFileUpload.mock.calls[0],
+		);
+	});
 });

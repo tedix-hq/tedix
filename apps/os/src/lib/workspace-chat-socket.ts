@@ -42,6 +42,7 @@ import { setWorkspaceUsage } from "./workspace-chat-usage";
 
 const WORKSPACE_CHAT_LIVENESS_IDLE_MS = 30_000;
 const WORKSPACE_CHAT_PONG_TIMEOUT_MS = 10_000;
+const LEAVING_LIMIT_MS = 10 * 60_000;
 
 function clearTimers(core: WorkspaceChatCore): void {
 	for (const handle of [core.helloTimer, core.livenessTimer, core.pongTimer]) {
@@ -157,6 +158,7 @@ export function establish(core: WorkspaceChatCore): void {
 		const message = parseWorkspaceChatServerMessage(event.data);
 		if (!message) return;
 		handle(core, message);
+		if (core.leaving && !core.outbox.size) close(core);
 	};
 	candidate.onclose = () => {
 		if (core.socket !== candidate) return;
@@ -384,8 +386,23 @@ export function retry(core: WorkspaceChatCore): void {
 }
 
 export function close(core: WorkspaceChatCore): void {
+	if (
+		!core.closed &&
+		!core.leaving &&
+		core.outbox.size &&
+		core.connection.phase !== "unavailable"
+	) {
+		// The person left with a message on its way: see it delivered first. The
+		// kept copy sends it from the next page if this one does not manage.
+		core.leaving = true;
+		core.listeners.clear();
+		core.setTimeoutFn(() => close(core), LEAVING_LIMIT_MS);
+		return;
+	}
+	if (core.closed) return;
 	core.closed = true;
-	if (!core.catchingUp && !core.outbox.size)
+	core.stopOnline();
+	if (!core.leaving && !core.catchingUp && !core.outbox.size)
 		keepChat(core.options.workspaceId, core.state);
 	if (core.retryTimer !== null) core.clearTimeoutFn(core.retryTimer);
 	const current = core.socket;

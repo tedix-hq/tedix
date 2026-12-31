@@ -9,6 +9,7 @@ import {
 	installOsRealtimeWakeProbes,
 } from "@/lib/capability-lifecycle";
 import { openChatDrafts } from "@/lib/chat-draft-storage";
+import { sendWaitingChats } from "@/lib/workspace-chat-waiting";
 import { clearUnownedWorkRunDrafts } from "@/lib/work-run-drafts";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import {
@@ -136,8 +137,10 @@ function BrokerSessionBoundary({
 		return renderLogin(brokerPrefix);
 	}
 	// Before any chat below reads its unsent message.
-	if (brokerPrefix === "/auth/session-broker" && preservedStatus.subject)
+	if (brokerPrefix === "/auth/session-broker" && preservedStatus.subject) {
 		openChatDrafts(preservedStatus.subject);
+		sendWaitingChats();
+	}
 	return (
 		<OsIdentityContext.Provider
 			value={{
@@ -196,6 +199,7 @@ export function SessionBoundary({
 	const host = resolveOsTenant(window.location.hostname);
 	if (host.kind === "local") {
 		openChatDrafts("local");
+		sendWaitingChats();
 		return (
 			<OsCapabilityLifecycleBoundary>
 				<OsIdentityContext.Provider value={LOCAL_IDENTITY}>

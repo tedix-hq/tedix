@@ -418,7 +418,9 @@ export function Thread({
 							)}
 							<Working
 								label={
-									sendConnectionOpen ? "Sending" : "Waiting to confirm send"
+									sendConnectionOpen
+										? "Sending"
+										: "No connection. Your message is kept and goes out by itself"
 								}
 								since={pendingSend.sentAt}
 							/>

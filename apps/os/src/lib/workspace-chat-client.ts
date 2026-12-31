@@ -42,6 +42,7 @@ import {
 	dismissApprovalNotice,
 	forkConversation,
 	readStaged,
+	restoreWaitingSends,
 	sendTurn,
 	trackWork,
 	selectInvestigationOffer,
@@ -255,6 +256,9 @@ export function createWorkspaceChatClient(
 		pongTimer: null,
 		outbox: new Map(),
 		alongside: new Set(),
+		restored: new Set(),
+		leaving: false,
+		stopOnline: () => {},
 		draftEvents: [],
 		runs: new Map(),
 		historyRequests: new Map(),
@@ -266,6 +270,11 @@ export function createWorkspaceChatClient(
 		stopping: null,
 	};
 
+	restoreWaitingSends(core);
+	// The next try can be 30 seconds away when the connection returns.
+	const onOnline = () => retry(core);
+	globalThis.addEventListener?.("online", onOnline);
+	core.stopOnline = () => globalThis.removeEventListener?.("online", onOnline);
 	establish(core);
 
 	return {
