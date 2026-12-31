@@ -253,8 +253,8 @@ export function RemovalConfirm(props: {
 					{isLink
 						? "The link stops working. People who joined only through it lose access."
 						: pending.tedi
-							? "It loses the access you gave it."
-							: "They lose the access you gave them."}
+							? "It loses the access you gave it. You can invite it again later."
+							: "They lose the access you gave them. You can invite them again later."}
 				</p>
 				{removed.length > 0 ? (
 					<p className="m-0">

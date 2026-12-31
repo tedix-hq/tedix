@@ -20,6 +20,7 @@ import {
 import {
 	MoveToFolderDialog,
 	patchWorkspaceOutputs,
+	reportFolderMove,
 } from "./output-folder-dialog";
 import { MoveOutputDialog } from "./output-move-dialog";
 import type { WorkspaceOutputsPanelItem } from "./workspace-outputs-model";
@@ -134,20 +135,21 @@ export function useWorkspaceOutputsListActions({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 		onSuccess: ({ applied: moved, refusals }, { files, path }, undo) => {
-			if (refusals.length) {
-				undo?.();
-				toast.error(
-					moved.length
-						? `Moved ${moved.length} of ${files.length} files`
-						: "Could not move the dragged files",
-					{ description: describeFileRefusals(refusals) },
-				);
-			} else {
-				toast.message(
-					`Moved ${files.length === 1 ? `“${files[0]!.title}”` : `${files.length} files`} to ${path ? `“${path}”` : "the workspace root"}`,
-				);
-			}
-			if (moved.length) {
+			const problem = refusals.length
+				? describeFileRefusals(refusals)
+				: undefined;
+			if (problem) undo?.();
+			if (!moved.length)
+				toast.error("Could not move the dragged files", {
+					description: problem,
+				});
+			else {
+				reportFolderMove(queryClient, {
+					path,
+					moved,
+					total: files.length,
+					problem,
+				});
 				removeFromSelection(moved.map((file) => file.key));
 				onMoved?.(moved);
 			}
@@ -223,7 +225,13 @@ export function useWorkspaceOutputsListActions({
 					workspaceId={workspaceId}
 					files={filesToFolder.items.flatMap((item) =>
 						item.outputId
-							? [{ outputId: item.outputId, title: item.title }]
+							? [
+									{
+										outputId: item.outputId,
+										title: item.title,
+										folderPath: item.folderPath ?? null,
+									},
+								]
 							: [],
 					)}
 					folders={folders}

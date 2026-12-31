@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { Folder, FolderPlus } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
@@ -19,6 +24,7 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
+import { reportFileMove } from "@/lib/file-move-undo";
 import {
 	applyFileSelection,
 	describeFileRefusals,
@@ -26,12 +32,47 @@ import {
 import { osQueryKeys } from "@/lib/os-query-options";
 import { workspaceOutputFoldersQueryOptions } from "@/lib/query-options/workspaces";
 import {
+	NO_FOLDER,
 	normalizeFolderInput,
 	patchWorkspaceOutputs,
 	renamedFolderPath,
 } from "./output-folder-helpers";
 
 export { normalizeFolderInput, patchWorkspaceOutputs, renamedFolderPath };
+
+/** Says which folder files went to, with an Undo back to their own folders. */
+export function reportFolderMove(
+	queryClient: QueryClient,
+	{
+		path,
+		moved,
+		total,
+		problem,
+	}: {
+		path: string | null;
+		moved: readonly {
+			outputId: string;
+			title: string;
+			folderPath?: string | null;
+		}[];
+		total: number;
+		problem?: string;
+	},
+) {
+	const subject = problem
+		? `${moved.length} of ${total} files`
+		: moved.length === 1
+			? `“${moved[0]!.title}”`
+			: `${moved.length} files`;
+	reportFileMove(
+		queryClient,
+		`Moved ${subject} to ${path ? `“${path}”` : `the ${NO_FOLDER}`}`,
+		moved.map((file) => ({ ...file, from: file.folderPath ?? null })),
+		(selection, folderPath) =>
+			osApi.osWorkspaces.outputs.setFolder({ ...selection, folderPath }),
+		problem,
+	);
+}
 
 /**
  * Pick the workspace folder a file (or the selected files) moves to. The
@@ -49,7 +90,12 @@ export function MoveToFolderDialog({
 	onMoved,
 }: {
 	workspaceId: string;
-	files: readonly { outputId: string; title: string }[];
+	files: readonly {
+		outputId: string;
+		title: string;
+		/** The folder it is in now, so a move can be undone. */
+		folderPath: string | null;
+	}[];
 	/** Offer the supplied files as choices for a new folder. */
 	chooseFiles?: boolean;
 	/** Preselected choice; "__new__" opens straight on the new-folder field. */
@@ -122,19 +168,15 @@ export function MoveToFolderDialog({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 		onSuccess: ({ applied: moved, refusals }, path, undo) => {
-			const where = path ? `“${path}”` : "the workspace root";
-			if (refusals.length) {
-				// A partial refusal leaves the list to the refetch rather than
-				// guessing which rows the server kept.
-				undo();
-				toast.error(
-					`Moved ${moved.length} of ${files.length} files to ${where}`,
-					{ description: describeFileRefusals(refusals) },
-				);
-			} else {
-				toast.message(`Moved ${subject} to ${where}`);
-			}
-			if (!moved.length) return;
+			// A partial refusal leaves the list to the refetch rather than
+			// guessing which rows the server kept.
+			if (refusals.length) undo();
+			reportFolderMove(queryClient, {
+				path,
+				moved,
+				total: files.length,
+				problem: refusals.length ? describeFileRefusals(refusals) : undefined,
+			});
 			setOpen(false);
 			onMoved?.(moved, path);
 		},
@@ -224,7 +266,10 @@ export function MoveToFolderDialog({
 						disabled={move.isPending}
 					>
 						{currentFolder !== null && (
-							<Radio.Item value="__root__" label="Workspace root (no folder)" />
+							<Radio.Item
+								value="__root__"
+								label="Main Files list (no folder)"
+							/>
 						)}
 						{folders.map((path) => (
 							<Radio.Item
@@ -294,7 +339,7 @@ export function MoveToFolderDialog({
 						aria-live="polite"
 					>
 						{target === "__root__"
-							? "Destination: Workspace root"
+							? `Destination: ${NO_FOLDER}`
 							: folderPath
 								? `Destination: ${folderPath}`
 								: "Choose a destination folder."}

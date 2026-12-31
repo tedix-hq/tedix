@@ -84,10 +84,21 @@ export function impactNarrows(impact: ShareImpact): boolean {
  */
 export function shareImpactSentences(
 	impact: ShareImpact,
-	options: { noun: string; organization: string; done?: boolean },
+	options: {
+		noun: string;
+		organization: string;
+		done?: boolean;
+		/** The change removes this one person, so the sentences are about them. */
+		person?: boolean;
+	},
 ): string[] {
 	const { noun, organization, done } = options;
 	const sentences: string[] = [];
+	const staysThroughWorkspace =
+		options.person && impact.keepThroughWorkspace > 0
+			? `They can still open this ${noun} through the workspace.`
+			: null;
+	if (staysThroughWorkspace) sentences.push(staysThroughWorkspace);
 	const loses = audienceText(impact.loses, organization);
 	if (loses)
 		sentences.push(
@@ -105,7 +116,7 @@ export function shareImpactSentences(
 	if (done) return sentences;
 	const left = loses ? audienceText(impact.remaining, organization) : null;
 	if (left) sentences.push(`Still able to open it: ${left.toLowerCase()}.`);
-	if (impact.keepThroughWorkspace > 0)
+	if (impact.keepThroughWorkspace > 0 && !staysThroughWorkspace)
 		sentences.push(
 			`${countPeople(impact.keepThroughWorkspace)} on the invite list still ${
 				impact.keepThroughWorkspace === 1 ? "opens" : "open"

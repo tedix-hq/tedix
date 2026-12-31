@@ -3,6 +3,9 @@ import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 
+/** Where a file sits that is in no folder, as people read it. */
+export const NO_FOLDER = "main Files list";
+
 /**
  * Apply a pin or folder change to the workspace's Files list before the
  * server confirms it, so the row moves the moment the person acts instead of

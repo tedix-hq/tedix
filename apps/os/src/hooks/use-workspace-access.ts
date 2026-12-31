@@ -6,6 +6,7 @@ import type {
 	OsInviteSuggestion,
 } from "@tedix/api-contract/schemas/os-collaborators";
 import { type ClipboardEvent, type FormEvent, useState } from "react";
+import { useUndoOffer } from "@/components/share-change-feedback";
 import { useCanLimitLinks } from "@/components/share-limit-access";
 import {
 	type AccessChoice,
@@ -66,7 +67,9 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 		text: string;
 		error?: boolean;
 	} | null>(null);
+	const undoRemoval = useUndoOffer(() => void refresh());
 	const clearAccessNotice = () => {
+		undoRemoval.show(null);
 		setInvited(null);
 		setAccessNotice(null);
 	};
@@ -258,6 +261,31 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 				text = removed
 					? `Removed ${label}.`
 					: `Removed access you gave ${label}.`;
+				// Inviting them again gives back the same access, unless others
+				// lost theirs too.
+				const person = data?.collaborators.find(
+					(entry) => entry.userId === target.userId,
+				);
+				if (removed && affected.length === 1 && person) {
+					const recipient =
+						person.principalKind === "tedi"
+							? { tediId: person.userId }
+							: person.email
+								? { email: person.email }
+								: null;
+					if (recipient) {
+						undoRemoval.show({
+							text,
+							run: () =>
+								osApi.osCollaborators.add({
+									workspaceId,
+									...recipient,
+									role: person.role,
+								}),
+						});
+						return refresh();
+					}
+				}
 			}
 			setAccessNotice({ text });
 			return refresh();
@@ -386,6 +414,7 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			setRole,
 			preview,
 			accessNotice,
+			undoRemoval,
 		},
 		linkSection: {
 			visibility: props.visibility,

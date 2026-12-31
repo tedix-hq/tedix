@@ -188,9 +188,9 @@ export function useChatActions({
 				toast.error(
 					`${failed} of ${chats(targets.length)} could not be deleted. ${errorMessage(problem, "Try again.")}`,
 				);
-			else if (!only)
+			else
 				toast.message(
-					`${chats(deleted.length)} deleted${kept ? `. ${chats(kept)} left out: still replying.` : ""}`,
+					`${only ? "Chat" : chats(deleted.length)} deleted${kept ? `. ${chats(kept)} left out: still replying.` : ""}`,
 				);
 			deleting?.clear();
 			setDeleting(null);
@@ -371,6 +371,9 @@ export function useChatActions({
 									? "Files saved in a workspace stay there."
 									: "",
 								`You can’t undo this.${sideChats.note}`,
+								removable.every((chat) => !chat.archived)
+									? `To only hide ${removable.length === 1 ? "it" : "them"}, choose Archive instead.`
+									: "",
 								kept
 									? `${chats(kept)} still replying ${kept === 1 ? "is" : "are"} left out.`
 									: "",

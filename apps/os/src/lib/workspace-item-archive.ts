@@ -142,10 +142,13 @@ function showArchiveToast(
 	items: readonly WorkspaceArchiveTarget[],
 	{
 		local,
+		reopen,
 		canRestore,
 		failure,
 	}: {
 		local: boolean;
+		/** The item was open, so Undo opens it again. */
+		reopen: boolean;
 		canRestore: boolean;
 		failure?: { count: number; description: string };
 	},
@@ -175,7 +178,7 @@ function showArchiveToast(
 			toast.message(`Restored ${subject}`);
 		}
 		await refreshWorkspaceItems(queryClient);
-		if (single && !refusals.length)
+		if (reopen && single && !refusals.length)
 			await reopenItem(queryClient, single).catch(() =>
 				toast.info(`Open ${single.title} from Files`),
 			);
@@ -229,7 +232,11 @@ export async function reportUnavailableWorkspaceItem(
 					.then(({ gadget }) => gadget.status)
 	).catch(() => null);
 	if (status === "archived")
-		showArchiveToast(queryClient, [item], { local: false, canRestore });
+		showArchiveToast(queryClient, [item], {
+			local: false,
+			reopen: true,
+			canRestore,
+		});
 	else
 		toast.info(
 			status === "moved"
@@ -251,11 +258,19 @@ export function reportWorkspaceArchives(
 	items: readonly WorkspaceArchiveTarget[],
 	failure?: { count: number; description: string },
 ) {
+	// Read before the event below closes the item's tab.
+	const { href } = window.location;
+	const reopen = items.some(
+		({ outputId, gadgetId }) =>
+			(outputId && href.includes(outputId)) ||
+			(gadgetId && href.includes(gadgetId)),
+	);
 	window.dispatchEvent(
 		new CustomEvent(WORKSPACE_ITEM_ARCHIVED, { detail: items }),
 	);
 	showArchiveToast(queryClient, items, {
 		local: true,
+		reopen,
 		canRestore: true,
 		failure,
 	});

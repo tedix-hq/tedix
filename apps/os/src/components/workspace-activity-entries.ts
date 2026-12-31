@@ -297,7 +297,7 @@ export function workspaceActivityEntries(
 		const wording = sentence(actorName(item, names), spec, outcome);
 		const folder = item.action?.folderPath;
 		if (deed === "moved" && folder !== undefined)
-			wording.tail = ` to ${folder ?? "the workspace root"}${wording.tail}`;
+			wording.tail = ` to ${folder ?? "the main Files list"}${wording.tail}`;
 		drafts.push({
 			id: item.id,
 			...(outcome === "applied" && item.action?.automaticRun

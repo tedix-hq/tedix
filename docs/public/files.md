@@ -63,6 +63,10 @@ you can search first and select what was found. The bar above the list moves the
 files to a folder or another workspace, or archives them. On a computer you can
 also select with ⌘-click, Ctrl-click or Shift-click.
 
+After you move or archive files, **Undo** is offered for ten seconds. It puts
+each file back where it was. After that, move a file back from its menu, or
+restore it from **Archived**.
+
 ## Open and edit a file
 
 Select a file to open it in its workspace, ready to edit. Changes are saved as
@@ -596,7 +600,7 @@ file actions on this page. Both act within your organization's access rules.
 | Sign in to or connect an account                      | No: this step is yours                | No: this step is yours                                   |
 
 A folder exists only while a file is in it, so filing a file creates the
-folder. Removing a folder keeps its files and moves them to the top level.
+folder. Removing a folder keeps its files and moves them to the main Files list.
 The chat cannot confirm the list of links that still use a file, so if a
 permanent delete is refused for that reason, finish it from the file's menu.
 

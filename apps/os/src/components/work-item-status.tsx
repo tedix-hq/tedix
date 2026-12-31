@@ -38,7 +38,11 @@ import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workStatusDetail, workTediId } from "@/lib/work-display";
 import { useTaskTedis } from "./task-tedi-choice";
-import { notReadyReason, type QueuedCheck } from "./work-wait-reasons";
+import {
+	holdReason,
+	notReadyReason,
+	type QueuedCheck,
+} from "./work-wait-reasons";
 
 export { type PrincipalNames, workOwnerName } from "@/lib/work-display";
 
@@ -108,7 +112,15 @@ export function WorkItemStatusSummary({
 	escalatedReviewAction?: ReactNode;
 	checkLine?: ReactNode;
 }) {
+	// A reopened task keeps runners away; that hold is no news to the person
+	// who does it.
+	const personCanStart =
+		!!assignedPerson &&
+		(readiness?.ready ||
+			(readiness?.state === "evaluation_required" &&
+				holdReason(readiness) === null));
 	const wait =
+		!personCanStart &&
 		readiness &&
 		readiness.state !== "not_accepted" &&
 		!readiness.ready &&
@@ -198,13 +210,13 @@ export function WorkItemStatusSummary({
 						? OS_COPY.work.needsExecutor
 						: readyForRunner && readiness?.ready
 							? OS_COPY.work.queuedForRunner
-							: readiness?.ready
-								? assignedPerson
-									? `Waiting for ${sanitizeUntrustedText(assignedPerson)} to do it and hand in the result.`
-									: assignedTedi
+							: personCanStart
+								? `Waiting for ${sanitizeUntrustedText(assignedPerson!)} to do it and hand in the result.`
+								: readiness?.ready
+									? assignedTedi
 										? `Waiting for ${sanitizeUntrustedText(assignedTedi)} to start.`
 										: OS_COPY.work.ready
-								: OS_COPY.work.waitingNextStep}
+									: OS_COPY.work.waitingNextStep}
 				</Text>
 			) : disposition === "cancelled" ? (
 				<Text as="p" tone="secondary">

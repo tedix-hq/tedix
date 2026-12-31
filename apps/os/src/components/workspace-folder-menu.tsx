@@ -138,7 +138,7 @@ export function WorkspaceFolderRow({
 			})),
 		onSuccess: ({ moved }) => {
 			toast.message(
-				`Removed “${path}”; ${moved} ${moved === 1 ? "file" : "files"} moved to the workspace root`,
+				`Removed “${path}”; ${moved} ${moved === 1 ? "file" : "files"} moved to the main Files list`,
 			);
 		},
 		onError: (error, _variables, undo) => {
@@ -271,7 +271,7 @@ export function WorkspaceFolderRow({
 				open={dialog === "delete"}
 				onOpenChange={(open) => !open && setDialog(null)}
 				title={`Remove folder “${path}”?`}
-				description={`Archiving includes subfolders. Restore archived files to bring them back to their folders. If you keep the active files, they move to the workspace root.${shared ? " Keeping the files also removes access through the folder’s share links." : ""}`}
+				description={`Archiving includes subfolders. Restore archived files to bring them back to their folders. If you keep the active files, they move to the main Files list.${shared ? " Keeping the files also removes access through the folder’s share links." : ""}`}
 				confirmLabel={
 					archiveCount === undefined
 						? "Archive the folder and its files"

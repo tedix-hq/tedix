@@ -447,6 +447,22 @@ describe("editor gadget attach on create", () => {
 			gadgetId,
 		});
 		expect(gadget.status).toBe("active");
+
+		// The old workspace must not keep the editor as an app of its own, and
+		// moving the file back brings that editor back.
+		const listed = async (workspaceId: string) =>
+			(await c.org1.gadgets.list({ workspaceId })).items
+				.filter((app) => app.status === "active")
+				.map((app) => app.id);
+		expect(await listed(from.workspace.id)).toEqual([]);
+		await c.org1.outputs.move({
+			outputId: made.output.id,
+			workspaceId: from.workspace.id,
+		});
+		expect(await listed(from.workspace.id)).toEqual([
+			await boundEditorId(c, from.workspace.id, made.output.id),
+		]);
+		expect(await listed(workspace.id)).toEqual([]);
 	});
 
 	it("still moves an output whose source access cannot be checked, without forcing an editor", async () => {

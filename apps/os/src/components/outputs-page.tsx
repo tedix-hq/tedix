@@ -150,7 +150,12 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	const selection = useOutputLibrarySelection();
 	const [move, setMove] = useState<{
 		destination: "folder" | "workspace";
-		files: { outputId: string; title: string }[];
+		files: {
+			outputId: string;
+			title: string;
+			workspaceId: string | null;
+			folderPath: string | null;
+		}[];
 		sourceIds: string[];
 		currentFolder?: string | null;
 	} | null>(null);
@@ -311,6 +316,8 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			files: selected.map(({ output }) => ({
 				outputId: output.id,
 				title: output.title,
+				workspaceId: output.workspaceId,
+				folderPath: output.folderPath ?? null,
 			})),
 			sourceIds,
 			currentFolder:

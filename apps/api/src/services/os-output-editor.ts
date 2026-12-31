@@ -43,6 +43,7 @@ import {
 } from "../rpc/routers/workspace-guards";
 import {
 	bindInstalledOutputEditor,
+	boundOutputEditor,
 	linkedGadgetId,
 	outputEditorGadgetId,
 } from "./os-output-editor-binding";
@@ -446,6 +447,51 @@ export async function attachOutputEditor(
 }
 
 /**
+ * After a file moved: its editor in the new workspace opens it, and the one it
+ * left is archived, because an editor without its file lists as an app of its
+ * own. Moving back restores that editor. The move itself already happened, so
+ * a failure here is logged and never reported as a failed move.
+ */
+export async function moveOutputEditor(
+	context: BaseContext,
+	output: Parameters<typeof attachOutputEditor>[1],
+	previousWorkspaceId: string | null,
+): Promise<void> {
+	try {
+		await setOutputEditorArchived(context, output, false);
+	} catch (error) {
+		logMovedEditorFailure(output, "restore", error);
+	}
+	await attachOutputEditor(context, output);
+	try {
+		await setOutputEditorArchived(
+			context,
+			{ ...output, workspaceId: previousWorkspaceId },
+			true,
+			"file_editor",
+		);
+	} catch (error) {
+		logMovedEditorFailure(output, "archive", error);
+	}
+}
+
+function logMovedEditorFailure(
+	output: { id: string; organizationId: string },
+	step: "restore" | "archive",
+	error: unknown,
+) {
+	console.warn(
+		JSON.stringify({
+			event: "output_editor_move_failed",
+			organizationId: output.organizationId,
+			outputId: output.id,
+			step,
+			exception: safeExceptionTopology(error),
+		}),
+	);
+}
+
+/**
  * A file and the editor app that opens it leave and return together:
  * archiving the file archives its linked editor, so Files never shows an
  * editor whose file is gone; restoring the file restores that editor.
@@ -454,6 +500,8 @@ export async function setOutputEditorArchived(
 	context: BaseContext,
 	output: { id: string; organizationId: string; workspaceId: string | null },
 	archived: boolean,
+	/** "file_editor" leaves an app alone that someone linked to the file. */
+	only?: "file_editor",
 ): Promise<void> {
 	if (!output.workspaceId) return;
 	const db = queryDb(context);
@@ -467,6 +515,7 @@ export async function setOutputEditorArchived(
 			? linkedGadgetId(resource.metadata)
 			: null;
 	if (!gadgetId) return;
+	if (only && !(resource && (await boundOutputEditor(resource)))) return;
 	const gadget = await getOsGadget(db, {
 		organizationId: output.organizationId,
 		gadgetId,

@@ -218,7 +218,9 @@ export function InviteList(props: {
 			undo.show(
 				removedEmail
 					? {
-							text: `Removed ${target.label}.`,
+							text: target.impact.keepThroughWorkspace
+								? `Removed ${target.label}. They can still open this ${props.noun} through the workspace.`
+								: `Removed ${target.label}.`,
 							run: () =>
 								osApi.osShares.shares.invitees.add({
 									shareId: props.shareId,
@@ -396,7 +398,11 @@ export function InviteList(props: {
 								impact={removal.impact}
 								noun={props.noun}
 								organization={props.organization}
+								person
 							/>
+							<p className="m-0">
+								You can undo this right after, or invite them again later.
+							</p>
 							<div className="flex flex-wrap gap-2">
 								<Button
 									size="sm"

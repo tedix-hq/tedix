@@ -18,8 +18,8 @@ import {
 import { SearchInput } from "@/components/kumo/search-input";
 import { Radio } from "@/components/kumo/radio";
 import { Text } from "@/components/kumo/text";
-import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { reportFileMove } from "@/lib/file-move-undo";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
 	applyFileSelection,
@@ -33,7 +33,12 @@ import { LoadingArea } from "@/components/loading-area";
  * Pick the workspace a file moves to. The list is the active workspaces the
  * person can open; the server checks each move.
  */
-type MoveFile = { outputId: string; title: string };
+type MoveFile = {
+	outputId: string;
+	title: string;
+	/** Its own workspace, when the files come from several. */
+	workspaceId?: string | null;
+};
 
 export function MoveOutputDialog({
 	files,
@@ -80,17 +85,21 @@ export function MoveOutputDialog({
 			return result;
 		},
 		onSuccess: async ({ applied: moved, refusals }, to) => {
-			if (refusals.length) {
-				toast.error(
-					`Moved ${moved.length} of ${files.length} files to ${to.name}`,
-					{
-						description: describeFileRefusals(refusals),
-					},
-				);
-			} else {
-				toast.message(`Moved ${subject} to ${to.name}`);
-			}
-			if (!moved.length) return;
+			const sources = moved.flatMap((file) => {
+				const from = file.workspaceId ?? workspaceId;
+				return from ? [{ ...file, from }] : [];
+			});
+			reportFileMove(
+				queryClient,
+				refusals.length
+					? `Moved ${moved.length} of ${files.length} files to ${to.name}`
+					: `Moved ${subject} to ${to.name}`,
+				// A file from outside any workspace has no place to go back to.
+				sources.length === moved.length ? sources : [],
+				(selection, from) =>
+					osApi.osWorkspaces.outputs.move({ ...selection, workspaceId: from }),
+				refusals.length ? describeFileRefusals(refusals) : undefined,
+			);
 			setOpen(false);
 			onMoved?.(moved, to);
 			await Promise.all([

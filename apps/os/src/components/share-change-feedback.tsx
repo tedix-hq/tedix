@@ -67,6 +67,7 @@ export function ImpactSentences(props: {
 	impact: ShareImpact;
 	noun: string;
 	organization: string;
+	person?: boolean;
 }) {
 	return (
 		<div className="grid gap-1" data-share-impact>

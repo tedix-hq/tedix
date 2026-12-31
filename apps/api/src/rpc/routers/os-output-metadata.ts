@@ -10,7 +10,7 @@ import { listOsOutputRevisions } from "../../services/workspace-output-storage-r
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { mapOsOutputRow } from "../../services/os-output-library";
 import {
-	attachOutputEditor,
+	moveOutputEditor,
 	setOutputEditorArchived,
 } from "../../services/os-output-editor";
 import { assertRowDependentsClear } from "../row-dependents";
@@ -148,8 +148,8 @@ async function moveOutput(
 	if (!moved.ok) throw moveRefusal(moved.reason);
 	const row = moved.output;
 	await publishOutputTransfer(context, row);
-	// Editor bindings are per workspace; the target needs its own.
-	await attachOutputEditor(context, row);
+	// Editor bindings are per workspace: the target needs its own.
+	await moveOutputEditor(context, row, output.workspaceId);
 	return {
 		output: mapOsOutputRow(row),
 		previousWorkspaceId: output.workspaceId,

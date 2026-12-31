@@ -8,6 +8,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import { UndoNotice } from "@/components/share-change-feedback";
 import type { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import {
 	EveryoneRow,
@@ -28,6 +29,7 @@ export function PeopleSection({
 	setRole,
 	preview,
 	accessNotice,
+	undoRemoval,
 }: ReturnType<typeof useWorkspaceAccess>["peopleSection"]) {
 	const isOwner = Boolean(data?.isOwner);
 	const showViewer = visibility === "org" && isOwner;
@@ -130,6 +132,7 @@ export function PeopleSection({
 					{accessNotice.text}
 				</Text>
 			) : null}
+			<UndoNotice undo={undoRemoval} />
 		</section>
 	);
 }

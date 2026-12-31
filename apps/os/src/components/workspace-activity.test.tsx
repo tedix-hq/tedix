@@ -119,7 +119,7 @@ it("names the member for each file operation and only credits the agent for its 
 		entries.map(({ lead, file, tail }) => `${lead} ${file?.title}${tail}`),
 	).toEqual([
 		"Someone changed the details of contract.docx",
-		"The agent moved contract.docx to the workspace root",
+		"The agent moved contract.docx to the main Files list",
 		"Kai Rivera restored contract.docx",
 		"Kai Rivera archived contract.docx",
 		"Kai Rivera moved contract.docx to Handbook/Safety",

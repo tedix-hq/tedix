@@ -5,6 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
 	MoveToFolderDialog,
 	normalizeFolderInput,
+	reportFolderMove,
 } from "./output-folder-dialog";
 import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
 import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
@@ -141,6 +142,32 @@ it("lists the files of a workspace that has more than one page", async () => {
 	expect(files.truncated).toBe(false);
 });
 
+it("undoes a move by putting each file back in its own folder", async () => {
+	outputs.setFolder.mockReset().mockResolvedValue({ output: { id: "any" } });
+	folderToast.message.mockClear();
+	const client = new QueryClient();
+	reportFolderMove(client, {
+		path: "Reports",
+		moved: [
+			{ outputId: "first", title: "First", folderPath: null },
+			{ outputId: "second", title: "Second", folderPath: "Old" },
+		],
+		total: 2,
+	});
+	expect(folderToast.message.mock.lastCall![0]).toBe(
+		"Moved 2 files to “Reports”",
+	);
+	folderToast.message.mock.lastCall![1].actions[0].onClick();
+	await vi.waitFor(() =>
+		expect(folderToast.message).toHaveBeenLastCalledWith("Moved 2 files back"),
+	);
+	expect(outputs.setFolder.mock.calls).toEqual([
+		[{ outputId: "first", folderPath: null }],
+		[{ outputId: "second", folderPath: "Old" }],
+	]);
+	client.clear();
+});
+
 it("shows the refusal in the open dialog when every file is refused", async () => {
 	const reason = "These files cannot be moved to this folder.";
 	outputs.listFolders.mockResolvedValue({ items: [] });
@@ -166,8 +193,8 @@ it("shows the refusal in the open dialog when every file is refused", async () =
 					<MoveToFolderDialog
 						workspaceId="workspace-1"
 						files={[
-							{ outputId: "first", title: "First" },
-							{ outputId: "second", title: "Second" },
+							{ outputId: "first", title: "First", folderPath: null },
+							{ outputId: "second", title: "Second", folderPath: "Old" },
 						]}
 						folders={["Reports"]}
 						initialTarget="Reports"
