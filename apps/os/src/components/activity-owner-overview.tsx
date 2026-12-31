@@ -324,7 +324,7 @@ export function ActivityOwnerOverview({
 												<div className="min-w-0">
 													<Text as="p" role="caption" tone="secondary">
 														{formatCount(finished)} of {formatCount(total)}{" "}
-														tasks complete
+														{total === 1 ? "task" : "tasks"} complete
 													</Text>
 													<Progress
 														aria-label={`Task completion for ${area.project.name}`}

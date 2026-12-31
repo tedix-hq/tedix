@@ -337,12 +337,12 @@ export function RegionalPreferencesSection({
 	return (
 		<SettingsSection
 			heading="Language and region"
-			description="How dates, times and numbers are written."
+			description="Choose how dates, times and numbers appear. This does not translate menus or buttons."
 		>
 			<SettingsRows>
-				<SettingsRow title="Language">
+				<SettingsRow title="Format language">
 					<RegionalSelect
-						label="Language"
+						label="Format language"
 						defaultLabel="Tedix default (English – US)"
 						value={draft.locale}
 						options={LOCALE_OPTIONS}

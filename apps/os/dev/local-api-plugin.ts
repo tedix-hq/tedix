@@ -185,7 +185,9 @@ async function serveLocalApi(
 			});
 			return;
 		}
-		const result = handleLocalRpc(url, method, envelope);
+		const host = req.headers.host ?? `localhost:${req.socket.localPort}`;
+		const origin = `${"encrypted" in req.socket ? "https" : "http"}://${host}`;
+		const result = handleLocalRpc(url, method, envelope, origin);
 		if (result) {
 			sendJson(res, result.status, result.body);
 			return;

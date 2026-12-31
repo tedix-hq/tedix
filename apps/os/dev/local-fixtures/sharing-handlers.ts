@@ -18,7 +18,10 @@ import {
 	localShareTitle,
 } from "./sharing";
 
-export const sharingHandlers: Record<string, (input: never) => unknown> = {
+export const sharingHandlers: Record<
+	string,
+	(input: never, origin: string) => unknown
+> = {
 	"osCollaborators/access": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		return { role: "build", leave: "owner" };
@@ -207,23 +210,26 @@ export const sharingHandlers: Record<string, (input: never) => unknown> = {
 		items:
 			localShareLinks.get(`${input.resourceType}:${input.resourceId}`) ?? [],
 	}),
-	"osShares/shares/create": (input: {
-		resourceType: OsShareLink["resourceType"];
-		resourceId: string;
-		folderPath?: string;
-		role?: OsShareLink["role"];
-		access?: OsShareLink["access"];
-		revisionMode?: OsShareLink["revisionMode"];
-		pinnedRevisionId?: string;
-		note?: string;
-		expiresAt?: string;
-	}) => {
+	"osShares/shares/create": (
+		input: {
+			resourceType: OsShareLink["resourceType"];
+			resourceId: string;
+			folderPath?: string;
+			role?: OsShareLink["role"];
+			access?: OsShareLink["access"];
+			revisionMode?: OsShareLink["revisionMode"];
+			pinnedRevisionId?: string;
+			note?: string;
+			expiresAt?: string;
+		},
+		origin,
+	) => {
 		const publicId = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
 		const slug = osShareTitleSlug(localShareTitle(input));
 		const share: OsShareLink = {
 			id: crypto.randomUUID(),
 			publicId,
-			url: `${globalThis.location?.origin ?? "http://localhost:5173"}/s/${publicId}${slug ? `/${slug}` : ""}`,
+			url: `${origin}/s/${publicId}${slug ? `/${slug}` : ""}`,
 			organizationId: ORG_ID,
 			resourceType: input.resourceType,
 			resourceId: input.resourceId,

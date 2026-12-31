@@ -83,7 +83,7 @@ import {
 import { workspaceHandlers } from "./local-fixtures/workspaces-handlers";
 
 /** Every procedure the lane serves, assembled from the per-domain handler modules. */
-const handlers: Record<string, (input: never) => unknown> = {
+const handlers: Record<string, (input: never, origin: string) => unknown> = {
 	...outputHandlers,
 	...blueprintHandlers,
 	...gadgetHandlers,
@@ -259,6 +259,7 @@ export function handleLocalRpc(
 	path: string,
 	method: string,
 	body: unknown,
+	origin = "http://localhost",
 ): { status: number; body: unknown } | null {
 	const cleanPath = path.split("?")[0] ?? path;
 	const match = cleanPath.match(/^\/api\/rpc\/(.+)$/);
@@ -283,7 +284,7 @@ export function handleLocalRpc(
 	try {
 		return {
 			status: 200,
-			body: { json: (handler as (value: unknown) => unknown)(input) },
+			body: { json: handler(input as never, origin) },
 		};
 	} catch (error) {
 		if (error instanceof RpcError) return errorEnvelope(error);
