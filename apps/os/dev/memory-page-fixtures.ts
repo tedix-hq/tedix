@@ -152,15 +152,18 @@ export const memoryPageHandlers = {
 	"memoryGraph/listRevisions": ({
 		factId,
 		beforeRevision,
+		includeContent,
 		limit = 20,
 	}: z.input<typeof MemoryFactHistoryInputSchema>) => ({
 		revisions: factHistory(findFact(factId))
-			.map(({ receipt }) => receipt)
 			.filter(
-				({ revision }) =>
+				({ receipt: { revision } }) =>
 					beforeRevision === undefined || revision < beforeRevision,
 			)
-			.slice(0, limit),
+			.slice(0, limit)
+			.map(({ receipt, content }) =>
+				includeContent === true ? { ...receipt, content } : receipt,
+			),
 	}),
 	"memoryGraph/rollbackRevision": ({
 		factId,

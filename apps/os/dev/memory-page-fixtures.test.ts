@@ -1,5 +1,5 @@
 import { MemoryBrowseOutputSchema } from "@tedix/api-contract/schemas/memory-browser";
-import { MemoryRevisionHistorySchema } from "@tedix/api-contract/schemas/memory-revision";
+import { OrganizationFactRevisionHistorySchema } from "@tedix/api-contract/schemas/memory-revision";
 import { afterEach, expect, test } from "vite-plus/test";
 import { handleLocalRpc, resetLocalFixtures } from "./local-fixtures";
 
@@ -17,8 +17,10 @@ const browse = (factId: string) =>
 	MemoryBrowseOutputSchema.parse(
 		rpc("browse", { view: "observations", factId }),
 	).facts;
-const history = (factId: string) =>
-	MemoryRevisionHistorySchema.parse(rpc("listRevisions", { factId })).revisions;
+const history = (factId: string, includeContent?: boolean) =>
+	OrganizationFactRevisionHistorySchema.parse(
+		rpc("listRevisions", { factId, includeContent }),
+	).revisions;
 
 test("sample Brain writes update browse, versions and related facts together", () => {
 	const factId = "fixture-memory-1";
@@ -34,6 +36,11 @@ test("sample Brain writes update browse, versions and related facts together", (
 		summary: null,
 	});
 	expect(history(factId).map(({ revision }) => revision)).toEqual([2, 1]);
+	expect(history(factId)[1]?.content).toBeUndefined();
+	expect(history(factId, true).map(({ content }) => content)).toEqual([
+		corrected,
+		original,
+	]);
 	expect(related()).toMatchObject({
 		facts: expect.arrayContaining([
 			expect.objectContaining({ factId, content: corrected }),
