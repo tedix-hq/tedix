@@ -47,8 +47,8 @@ export function OutputZipDialog({
 			description={
 				workspaceScope
 					? germanCopy(
-							`Files you can open: Word, Excel, PowerPoint, MP4 and original uploads. “${inventoryFilename}” lists included and skipped files. Excludes chats, tasks, change history and memory. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,
-							`Dateien, die du öffnen kannst: Word, Excel, PowerPoint, MP4 und Uploads im Originalformat. „${inventoryFilename}“ nennt enthaltene und ausgelassene Dateien. Ohne Chats, Aufgaben, Änderungsverlauf und Erinnerungen. Maximal ${OS_OUTPUT_ZIP_FILE_LIMIT} Dateien und ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB Dateiinhalt.`,
+							`Files you can open: Word, Excel, PowerPoint, MP4 and original uploads. “${inventoryFilename}” lists included and skipped files. Excludes apps, chats, tasks, change history and memory. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,
+							`Dateien, die du öffnen kannst: Word, Excel, PowerPoint, MP4 und Uploads im Originalformat. „${inventoryFilename}“ nennt enthaltene und ausgelassene Dateien. Ohne Apps, Chats, Aufgaben, Änderungsverlauf und Erinnerungen. Maximal ${OS_OUTPUT_ZIP_FILE_LIMIT} Dateien und ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB Dateiinhalt.`,
 						)
 					: germanCopy(
 							`Word, Excel, PowerPoint, MP4 and original uploads. Excludes chats, tasks and version history. Limit: ${OS_OUTPUT_ZIP_FILE_LIMIT} files, ${OS_OUTPUT_ZIP_MIB_LIMIT} MiB of content.`,

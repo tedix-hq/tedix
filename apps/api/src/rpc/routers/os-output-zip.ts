@@ -197,7 +197,7 @@ function inventoryText(included: string[], omissions: number) {
 			? `Files left out: ${omissions}. See "${notesFilename}".`
 			: "Files left out: none.",
 		"",
-		"Not included: chats, tasks, change records, memory and version history.",
+		"Not included: apps, chats, tasks, change records, memory and version history.",
 		"Files you cannot open are not listed.",
 		"",
 	].join("\n");
