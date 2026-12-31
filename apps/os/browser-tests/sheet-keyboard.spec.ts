@@ -79,6 +79,29 @@ try {
 	assert.equal(await range.inputValue(), "B2:B5");
 	await press("Shift+ArrowDown");
 	assert.equal(await range.inputValue(), "B2:B6");
+
+	// A change landing repaints the Sheet; the reference being typed stays.
+	await range.fill("C4");
+	await frame.getByText("Saved", { exact: true }).waitFor({ timeout: 5_000 });
+	const { sheets } = (await tabs.saved()).content.workbook;
+	await tabs.writeAsAgent({
+		kind: "sheet",
+		ops: [
+			{
+				op: "set",
+				path: ["workbook", "sheets", { id: sheets[0].id }, "rows", 0, 0],
+				value: { input: "7", value: 7 },
+			},
+		],
+	});
+	await frame
+		.getByRole("gridcell", { name: "A1", exact: true })
+		.getByText("7", { exact: true })
+		.waitFor({ timeout: 5_000 });
+	assert.equal(await range.inputValue(), "C4");
+	await range.press("Enter");
+	await expectFocus(grid);
+	assert.equal(await range.inputValue(), "C4");
 	console.log(
 		"PASS 1024px Sheet: mouse drag, keyboard range extension, and Tab navigation while editing",
 	);

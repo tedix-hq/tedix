@@ -106,10 +106,18 @@ export function createSheetChrome({
 		markTabs();
 	}
 
-	/** Everything outside the grid that follows the selection. */
-	function syncChrome() {
-		if (!state.draft) return;
-		const s = sheet();
+	// A reference being typed in the cell box outlasts a later repaint, such as
+	// a recalculation or a save landing. Leaving the box drops it.
+	let typingRange = false;
+	namebox.addEventListener("input", () => {
+		typingRange = true;
+	});
+	namebox.addEventListener("blur", () => {
+		typingRange = false;
+		syncChrome();
+	});
+
+	function syncRange() {
 		namebox.value = state.tabBounds
 			? rangeLabel({
 					anchor: {
@@ -122,6 +130,13 @@ export function createSheetChrome({
 					},
 				})
 			: rangeLabel(state.selection);
+	}
+
+	/** Everything outside the grid that follows the selection. */
+	function syncChrome() {
+		if (!state.draft) return;
+		const s = sheet();
+		if (!typingRange) syncRange();
 		const cell =
 			s.rows[state.selection.focus.row]?.[state.selection.focus.column];
 		if (!state.formulaDirty && !state.editing)
