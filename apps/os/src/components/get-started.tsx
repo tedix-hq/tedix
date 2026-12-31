@@ -6,6 +6,7 @@ import { SidebarMenu, SidebarMenuButton } from "@/components/kumo/sidebar";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { isLocalAiUnavailable } from "@/lib/local-inference";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -112,13 +113,19 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 	const computerSkipped =
 		!hasComputer && profile.data?.computerStepSkipped === true;
 	const steps: GetStartedStep[] = [
-		{
-			id: "question",
-			title: "Ask your first question",
-			description: "Start a chat and ask Tedix to research, draft or plan.",
-			to: "/chat",
-			done: chats.data?.hasChats === true,
-		},
+		// Chat is off on this Mac: nobody can do this step, so it is not listed.
+		...(isLocalAiUnavailable()
+			? []
+			: [
+					{
+						id: "question",
+						title: "Ask your first question",
+						description:
+							"Start a chat and ask Tedix to research, draft or plan.",
+						to: "/chat",
+						done: chats.data?.hasChats === true,
+					},
+				]),
 		{
 			id: "workspace",
 			title: "Create a workspace",
