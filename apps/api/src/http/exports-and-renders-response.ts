@@ -51,12 +51,12 @@ type ExportFilename = {
 };
 
 export function parseExportFilename(name: string): ExportFilename | null {
-	const review = /^rev-(\d+)-comments-[a-f0-9-]{36}\.docx$/.exec(name);
+	const review = /^rev-(\d+)-comments-[a-f0-9-]{36}\.(docx|xlsx)$/.exec(name);
 	if (review)
 		return {
 			name,
 			revision: review[1]!,
-			extension: "docx",
+			extension: review[2] as "docx" | "xlsx",
 			withComments: true,
 		};
 	const match =

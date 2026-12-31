@@ -130,24 +130,35 @@ describe("authenticated output exports", () => {
 			`filename*=UTF-8''Meeting%20notes%20%28rev%202%29.pdf`,
 		);
 	});
-	it("checks comment access before serving a comment-bearing Word download", async () => {
-		const file = "rev-2-comments-10000000-0000-4000-8000-000000000001.docx";
-		expect((await request({}, {}, file)).status).toBe(401);
-		mocks.authorize.mockResolvedValueOnce(false);
-		expect((await request({}, undefined, file)).status).toBe(403);
-		expect(mocks.authorize).toHaveBeenLastCalledWith(
-			expect.any(Request),
-			expect.anything(),
-			expect.objectContaining({ commentOutputId: "output-1" }),
-		);
-		expect(mocks.object).not.toHaveBeenCalled();
-		expect(await (await request({}, undefined, file)).text()).toBe(
-			"docx-bytes",
-		);
-		expect(mocks.object).toHaveBeenCalledWith(
-			`os-exports/local-org/output-1/${file}`,
-		);
-	});
+	it.each(["docx", "xlsx"])(
+		"checks access to a comment-bearing %s download",
+		async (extension) => {
+			const file = `rev-2-comments-10000000-0000-4000-8000-000000000001.${extension}`;
+			if (extension === "xlsx") {
+				mocks.output.mockResolvedValue({
+					id: "output-1",
+					title: "",
+					kind: "sheet",
+				});
+				mocks.object.mockResolvedValue({ body: "xlsx-bytes", size: 10 });
+			}
+			expect((await request({}, {}, file)).status).toBe(401);
+			mocks.authorize.mockResolvedValueOnce(false);
+			expect((await request({}, undefined, file)).status).toBe(403);
+			expect(mocks.authorize).toHaveBeenLastCalledWith(
+				expect.any(Request),
+				expect.anything(),
+				expect.objectContaining({ commentOutputId: "output-1" }),
+			);
+			expect(mocks.object).not.toHaveBeenCalled();
+			expect(await (await request({}, undefined, file)).text()).toBe(
+				`${extension}-bytes`,
+			);
+			expect(mocks.object).toHaveBeenCalledWith(
+				`os-exports/local-org/output-1/${file}`,
+			);
+		},
+	);
 	it("denies retained export bytes after source access is revoked", async () => {
 		mocks.authorize.mockResolvedValue(false);
 		expect((await request()).status).toBe(403);
