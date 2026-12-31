@@ -3056,7 +3056,7 @@ describe("WorkspaceChat", () => {
 			{ newConversation: true, modelId: "m1" },
 		]);
 	});
-	it("warns a member of low organization credits and keeps the message box open", async () => {
+	it("shows exhausted credit recovery beside an existing workspace chat", async () => {
 		queryClient.setQueryData<unknown>(
 			operationalContextQueryOptions().queryKey,
 			{
@@ -3076,6 +3076,7 @@ describe("WorkspaceChat", () => {
 		queryClient.setQueryData(queryKey, {
 			...credits,
 			organizationTooLow: true,
+			organizationCreditsExhausted: true,
 		});
 		const fake = fakeClient("c1");
 		fake.set({ catchingUp: true });
@@ -3096,11 +3097,14 @@ describe("WorkspaceChat", () => {
 		expect(notice()).toBeNull();
 		expect(reveal).toBeDefined();
 		act(() => reveal!());
-		expect(notice()?.textContent).toContain("Low on Tedix credits");
+		expect(notice()?.textContent).toContain("No Tedix credits left");
 		expect(host.querySelector('[data-chat-turn-id="t1"]')).toBe(turn);
 		expect(host.querySelector("textarea")?.value).toBe("");
 		act(() => notice()!.querySelector("button")!.click());
 		const details = document.querySelector('[role="dialog"][data-open]');
+		expect(details?.textContent).toContain(
+			"Tedix-funded replies need more credits before they can start.",
+		);
 		expect(
 			[...details!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
 		).toEqual([
@@ -3119,6 +3123,51 @@ describe("WorkspaceChat", () => {
 		});
 		await vi.waitFor(() => expect(notice()).toBeNull());
 	});
+
+	it.each([
+		{ payer: "tedix", exhausted: false, warning: "A reply may not start." },
+		{
+			payer: "tedix",
+			exhausted: true,
+			warning: "Tedix-funded replies need more credits before they can start.",
+		},
+		{ payer: "tenant", exhausted: true, warning: null },
+	] as const)(
+		"shows credit guidance in a new chat with payer $payer (exhausted=$exhausted)",
+		async ({ payer, exhausted, warning }) => {
+			queryClient.setQueryData<unknown>(
+				operationalContextQueryOptions().queryKey,
+				{
+					authority: { role: "member", permissions: [] },
+					panelAccess: { myCredits: true },
+				},
+			);
+			queryClient.setQueryData<unknown>(myCreditsQueryOptions().queryKey, {
+				organizationTooLow: true,
+				organizationCreditsExhausted: exhausted,
+			});
+			const fake = fakeClient(null);
+			fake.set({
+				state: {
+					...fake.getSnapshot().state,
+					models: [{ id: "m1", label: "Sample", payer }],
+				},
+			});
+			mount(fake, undefined, undefined, {
+				conversationId: null,
+				initialDraft: "Hello",
+			});
+			const notice = host.querySelector("[data-credits-low]");
+			if (warning) expect(notice?.textContent).toContain(warning);
+			else expect(notice).toBeNull();
+			await act(async () =>
+				host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+			);
+			expect(sendTurns(fake)).toEqual([
+				["sendTurn", expect.objectContaining({ modelId: "m1", text: "Hello" })],
+			]);
+		},
+	);
 
 	it("restores the selected conversation draft before the socket connects", () => {
 		sessionStorage.setItem(

@@ -243,11 +243,12 @@ describe("OsQuickChat mount", () => {
 		},
 	);
 
-	it("offers the trial owner's credit links when the composer opens before any turn", async () => {
+	it("explains exhausted credits and offers the trial owner's recovery links before any turn", async () => {
 		const { listeners } = await mount();
 		api.handlers["billing.getMyCredits"] = () => ({
 			accountStatus: "trial",
 			organizationTooLow: true,
+			organizationCreditsExhausted: true,
 		});
 		const widget = document.createElement("div");
 		widget.dataset.tedixWidget = "acme";
@@ -255,6 +256,11 @@ describe("OsQuickChat mount", () => {
 		try {
 			await act(async () => listeners.get("opened")!({}));
 			await vi.waitFor(() => {
+				expect(
+					widget.querySelector('[slot="composer-notice"]')?.textContent,
+				).toContain(
+					"Tedix-funded replies need more credits before they can start.",
+				);
 				const links = widget.querySelectorAll('[slot="composer-notice"] a');
 				expect(Array.from(links, (link) => link.textContent)).toEqual([
 					"Buy credits",

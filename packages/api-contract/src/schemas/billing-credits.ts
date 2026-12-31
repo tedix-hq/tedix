@@ -178,12 +178,18 @@ export const CreditAllowanceSchema = z.object({
 	capCredits: CreditCountSchema.nullable(),
 	/** Credits left under the cap; null when uncapped. */
 	remainingCredits: CreditCountSchema.nullable(),
-	/** Only on a member's own allowance: a yes or no, never the pool's figures. */
+	/** Only on a member's own allowance; never exposes the pool's figures. */
 	organizationTooLow: z
 		.boolean()
 		.optional()
 		.describe(
 			"True when the organization's Tedix credits may not cover a typical turn or the latest reply's needs. False when it has its own API key or Tedix credits are off.",
+		),
+	organizationCreditsExhausted: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when the organization has spent all its Tedix credits, including any pay-as-you-go allowance. Shares the same exceptions as organizationTooLow.",
 		),
 });
 export type CreditAllowance = z.infer<typeof CreditAllowanceSchema>;

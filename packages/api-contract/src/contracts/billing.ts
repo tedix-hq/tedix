@@ -320,7 +320,7 @@ export const billingContract = oc
 				path: "/my-credits",
 				summary: "Get my monthly credit cap",
 				description:
-					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when the period ends (periodEnd). On an active plan the cap renews then; when accountStatus is trial, the trial ends and nothing renews. The cap is null when the member has no cap. organizationTooLow says whether the organization has too few credits left to start a chat reply; the organization's figures are never shown.",
+					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when the period ends (periodEnd). On an active plan the cap renews then; when accountStatus is trial, the trial ends and nothing renews. The cap is null when the member has no cap. organizationTooLow warns that a typical Tedix-funded reply may not fit; organizationCreditsExhausted distinguishes a zero balance. The organization's figures are never shown.",
 				mcp: { endpointScope: true, scope: "mcp:apps.read" },
 			})
 			.output(CreditAllowanceSchema),

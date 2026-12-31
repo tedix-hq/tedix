@@ -21,8 +21,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { whenIdle } from "@/lib/when-idle";
 
 /**
- * Warns when the organization is low on credits. It gives no figures and
- * stops nothing. Shows nothing until the read has answered.
+ * Shows credit recovery guidance without disclosing the balance or blocking a send.
  */
 export function CreditsLowNotice({
 	ownPlans = [],
@@ -50,6 +49,8 @@ export function CreditsLowNotice({
 		retry: false,
 	});
 	const low = credits.data?.organizationTooLow === true;
+	const exhausted =
+		!forTask && credits.data?.organizationCreditsExhausted === true;
 	const [revealed, setRevealed] = useState(false);
 	useEffect(() => {
 		if (!afterMessages || !low) {
@@ -65,12 +66,13 @@ export function CreditsLowNotice({
 		(authority.role === "owner" ||
 			authority.role === "admin" ||
 			authority.permissions.includes("platform:admin"));
+	const label = exhausted ? "No Tedix credits left" : "Low on Tedix credits";
 	const details = (
 		<Alert
 			variant="warning"
 			role={afterMessages ? undefined : "status"}
 			data-credits-low={afterMessages ? undefined : true}
-			title="Your organization is low on Tedix credits"
+			title={exhausted ? label : "Your organization is low on Tedix credits"}
 			action={
 				ownPlans.length > 0 && (
 					<div className="flex flex-wrap gap-2">
@@ -91,7 +93,9 @@ export function CreditsLowNotice({
 				<>
 					{forTask
 						? "The tedi may not be able to start this task."
-						: "A reply may not start."}{" "}
+						: exhausted
+							? "Tedix-funded replies need more credits before they can start."
+							: "A reply may not start."}{" "}
 					{ownPlans.length > 0
 						? `To use your own plan: ${OWN_COMPUTER_NEEDS} ${OWN_PLAN_LIMITS} ${missedFiles ? `${missedFiles} ` : ""}`
 						: null}
@@ -119,10 +123,10 @@ export function CreditsLowNotice({
 					render={<Button size="xs" variant="ghost" />}
 					className="max-w-full text-kumo-warning"
 				>
-					<span className="truncate">Low on Tedix credits</span>
+					<span className="truncate">{label}</span>
 				</PopoverTrigger>
 				<PopoverContent align="start" side="top" className="p-0">
-					<PopoverTitle className="sr-only">Low on Tedix credits</PopoverTitle>
+					<PopoverTitle className="sr-only">{label}</PopoverTitle>
 					{details}
 				</PopoverContent>
 			</PopoverRoot>

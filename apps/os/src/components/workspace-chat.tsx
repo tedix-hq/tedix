@@ -553,7 +553,7 @@ export function WorkspaceChat({
 				: null));
 	const canWarnAboutCredits =
 		disabledReason === null &&
-		!isOwnComputerModelId(sentModelId ?? shownModelId) &&
+		!(chosenPlan && runsOnOwnAi(chosenPlan, shownModel)) &&
 		// A refused reply says it itself.
 		(listOpen || !refusedForCredits(state.turns.at(-1)));
 	const canAnswer = Boolean(client) && !chatOff && disabledReason === null;

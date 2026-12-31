@@ -662,7 +662,7 @@ describe("own-organization billing authorization", () => {
 		});
 	}
 	it("lets a member without billing read see only their own cap", async () => {
-		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+		const snapshot = {
 			status: "trial",
 			periodStart: "2026-12-01T00:00:00.000Z",
 			periodEnd: "2027-01-01T00:00:00.000Z",
@@ -674,8 +674,14 @@ describe("own-organization billing authorization", () => {
 			topUpCredits: 3,
 			usedCredits: 98_765,
 			breakdown: { ai: 98_765, toolRuns: 0, services: 0 },
-			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
-		});
+			payAsYouGo: {
+				allowed: false,
+				enabled: false,
+				monthlyCapMicros: null,
+				spentMicros: 0,
+			},
+		};
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue(snapshot);
 		const wallet = vi.fn(async () => ({
 			aiCredits: 0,
 			toolRunCredits: 0,
@@ -685,9 +691,10 @@ describe("own-organization billing authorization", () => {
 		creditStorage.getOrganizationRunnerPolicy.mockResolvedValue(undefined);
 		const ctx = context(["os:read"], true);
 		ctx.env = { ...ctx.env, MCP_SERVICE: { wallet } } as never;
-		// Exactly these: whether the organization is too low, never its figures.
+		// Only warning flags for the organization, never its figures.
 		await expect(client(ctx).getMyCredits()).resolves.toEqual({
 			organizationTooLow: true,
+			organizationCreditsExhausted: false,
 			accountStatus: "trial",
 			periodStart: "2026-12-01T00:00:00.000Z",
 			periodEnd: "2027-01-01T00:00:00.000Z",
@@ -699,11 +706,35 @@ describe("own-organization billing authorization", () => {
 			ctx.db,
 			expect.objectContaining({ organizationId, subject: { userId: "owner" } }),
 		);
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			...snapshot,
+			topUpCredits: 0,
+		});
+		await expect(client(ctx).getMyCredits()).resolves.toMatchObject({
+			organizationTooLow: true,
+			organizationCreditsExhausted: true,
+		});
+		creditStorage.getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			status: "active",
+			topUpCredits: 0,
+			payAsYouGo: {
+				allowed: true,
+				enabled: true,
+				monthlyCapMicros: 1_000_000,
+				spentMicros: 0,
+			},
+		});
+		await expect(client(ctx).getMyCredits()).resolves.toMatchObject({
+			organizationTooLow: false,
+			organizationCreditsExhausted: false,
+		});
 		creditStorage.getOrganizationRunnerPolicy.mockResolvedValue({
 			providers: { own: { kind: "api_key", enabled: true } },
 		});
 		await expect(client(ctx).getMyCredits()).resolves.toMatchObject({
 			organizationTooLow: false,
+			organizationCreditsExhausted: false,
 		});
 		await expect(
 			client(context(["billing:read"])).getMyCredits(),

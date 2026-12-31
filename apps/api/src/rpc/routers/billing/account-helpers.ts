@@ -66,8 +66,8 @@ export async function readCreditAllowance(
 }
 
 /**
- * A member's own cap, and whether the organization has too few credits left to
- * start a chat reply. That is a yes or no: the pool's figures stay private.
+ * A member's own cap and the organization's chat credit warning, without
+ * exposing the pool's figures.
  */
 export async function readMyCredits(
 	context: BaseContext,
@@ -76,21 +76,25 @@ export async function readMyCredits(
 ): Promise<CreditAllowance> {
 	const subject = { kind: "member" as const, key: userId };
 	const snapshot = await readSubjectPool(context, organizationId, subject);
-	const [allowance, organizationTooLow] = await Promise.all([
+	const [allowance, creditStatus] = await Promise.all([
 		allowanceFrom(context, snapshot, subject),
-		tooLowForReply(context, organizationId, snapshot),
+		replyCreditStatus(context, organizationId, snapshot),
 	]);
-	return { ...allowance, organizationTooLow };
+	return {
+		...allowance,
+		organizationTooLow: creditStatus !== "ok",
+		organizationCreditsExhausted: creditStatus === "exhausted",
+	};
 }
 
-async function tooLowForReply(
+async function replyCreditStatus(
 	context: BaseContext,
 	organizationId: string,
 	snapshot: CreditPoolSnapshot,
-): Promise<boolean> {
+): Promise<"ok" | "low" | "exhausted"> {
 	// Without a running plan, more credits would not help.
 	if (snapshot.status === "cancelled" || snapshot.status === "suspended")
-		return false;
+		return "ok";
 	const [pending, policy] = await Promise.all([
 		readPendingCredits(context, organizationId, snapshot),
 		getOrganizationRunnerPolicy(context.db, organizationId).catch(
@@ -106,12 +110,16 @@ async function tooLowForReply(
 				(provider.kind === "api_key" || provider.kind === "gateway"),
 		)
 	)
-		return false;
+		return "ok";
+	// Holds can come back when work finishes. Only spent credits can exhaust the pool.
 	const left =
 		unspentCredits(snapshot) - pending.aiCredits - pending.toolRunCredits;
+	if (left <= 0) return "exhausted";
 	// The next prompt and model are unknown. Warn if a typical turn or a
 	// repeat of the last reply might not fit; the actual request decides.
-	return left < Math.max(NOMINAL_TURN_CREDITS, pending.replyCredits ?? 0);
+	return left < Math.max(NOMINAL_TURN_CREDITS, pending.replyCredits ?? 0)
+		? "low"
+		: "ok";
 }
 
 type CreditSubject = { kind: "tedi" | "member"; key: string };
