@@ -70,7 +70,7 @@ import {
 	encodeTediMcpCaller,
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
-import { resolveSlugFromHost } from "./slug-routing";
+import { resolveSlugFromHost, tediRequestHost } from "./slug-routing";
 import {
 	handleVoiceCall,
 	handleVoiceInput,
@@ -176,7 +176,7 @@ const worker = {
 		// only for trusted internal service-binding forwards (neutral internal
 		// host); public ingress must resolve its slug from the Host header.
 		const slug = resolveSlugFromHost(
-			url.hostname,
+			tediRequestHost(url.hostname, request.headers, env),
 			url,
 			isServiceBinding(request.headers),
 			env,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { resolveSlugFromHost } from "./slug-routing";
+import { resolveSlugFromHost, tediRequestHost } from "./slug-routing";
 
 function resolve(rawUrl: string, allowQueryFallback: boolean): string | null {
 	const url = new URL(rawUrl);
@@ -108,4 +108,31 @@ function resolve(rawUrl: string, allowQueryFallback: boolean): string | null {
 		null,
 		"trusted service binding with no ?slug= and no hostname slug resolves to null",
 	);
+}
+
+// --- X-Tedix-Host ----------------------------------------------------------
+// Only a local copy, which runs no tedi edge Worker, reads the header here.
+// Anywhere else it would let a request choose another organization's tedi.
+{
+	const local = {
+		ENVIRONMENT: "development",
+		TEDIX_LOCAL_DEMO_ENABLED: "true",
+	};
+	const host = (env: typeof local | object, serviceBinding: boolean) =>
+		tediRequestHost(
+			"tedi",
+			new Headers({
+				"X-Tedix-Host": "cto.tedi.tedix.tech:3014",
+				...(serviceBinding ? { "X-Service-Binding": "true" } : {}),
+			}),
+			env,
+		);
+	assert.equal(host(local, true), "cto.tedi.tedix.tech");
+	assert.equal(host(local, false), "tedi", "ignores an outside caller");
+	assert.equal(
+		host({ ...local, ENVIRONMENT: "production" }, true),
+		"tedi",
+		"a deployment ignores the header",
+	);
+	assert.equal(host({ ENVIRONMENT: "development" }, true), "tedi");
 }

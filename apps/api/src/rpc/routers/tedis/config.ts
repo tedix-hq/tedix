@@ -3,7 +3,6 @@ import {
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
 import {
-	PLATFORM_DEFAULT_MODEL_REF,
 	findCatalogEntry,
 	type ModelCatalogEntry,
 } from "@tedix/api-contract/schemas/model-catalog";
@@ -33,6 +32,7 @@ import { resolveWorkspaceFiles } from "@tedix/context-core/tedi-workspace";
 import {
 	chatModelRefFromRuntimeOverrides,
 	ownDefaultRuntimeRef,
+	defaultTediModel,
 	tediPrimaryModel,
 	tediProfileModelPolicy,
 } from "../../../lib/tedi-model-overrides";
@@ -143,10 +143,7 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 			tedi.runtimeOverrides,
 			catalog.entries,
 		);
-		const defaultRef = policyRefOrNull(
-			PLATFORM_DEFAULT_MODEL_REF,
-			catalog.entries,
-		);
+		const defaultRef = defaultTediModel(catalog.entries)?.ref ?? null;
 		const runtimeProfile = tedi.runtimeProfileId
 			? await getRuntimeProfileById(context.db, tedi.runtimeProfileId)
 			: null;

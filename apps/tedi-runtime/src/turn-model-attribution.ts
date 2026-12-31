@@ -5,6 +5,7 @@ export interface SelectedConversationModelIdentity {
 		| "azure-openai"
 		| "aws-bedrock"
 		| "workers-ai"
+		| "local-openai"
 		| VendorKeyModelProvider
 		| "gateway";
 	model: string;

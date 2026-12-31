@@ -140,6 +140,11 @@ Use commas to list several model IDs for the same server. The first is the
 default. Set `TEDIX_LOCAL_MODEL_API_KEY` in your environment if the server
 requires a bearer key. This mode needs no Tedix or Cloudflare account.
 
+Tedis use the default model too, unless you choose another one for a tedi.
+Mention a tedi in a comment on a file or a task, and it answers there.
+It sees the comment and the text you commented on, but cannot open the file or
+task itself yet.
+
 Models on your computer get a short prompt. Home first picks what to do, then
 writes the reply in a second request. This lets small models such as Qwen2.5
 0.5B and 1.5B answer simple questions and repeat exact text you ask for.

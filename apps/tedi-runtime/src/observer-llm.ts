@@ -129,6 +129,7 @@ function catalogObserverDefault(
 			entry.provider === "aws-bedrock" ||
 			entry.provider === "workers-ai" ||
 			entry.provider === "gateway" ||
+			entry.provider === "local-openai" ||
 			isVendorKeyModelProvider(entry.provider));
 	return (
 		catalog.entries.find((entry) => entry.payer === "tenant" && eligible(entry))

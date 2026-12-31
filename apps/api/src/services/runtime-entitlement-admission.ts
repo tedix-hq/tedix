@@ -132,13 +132,12 @@ export async function authorizeRuntimeInference(
 		if (identity.provider === "local-openai") {
 			const local = localModelConfig(input.env);
 			if (
-				input.plane === "remote_runtime" ||
 				mode !== "disabled" ||
 				!local?.ids.includes(identity.requestModel) ||
 				new URL(local.baseUrl).origin !== identity.providerOrigin
 			)
 				throw new Error(
-					"Local inference requires the configured loopback model and a trusted local caller",
+					"Local inference requires the configured loopback model",
 				);
 		}
 		context.settlementMode = mode;

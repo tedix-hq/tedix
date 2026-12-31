@@ -23,6 +23,7 @@
 		"./model-fallback": "./src/model-fallback.ts",
 		"./stream-deadlines": "./src/stream-deadlines.ts",
 		"./customer-gateway": "./src/customer-gateway.ts",
+		"./local-model": "./src/local-model.ts",
 		"./ended-call-usage": "./src/ended-call-usage.ts",
 		"./gemini-tool-signatures": "./src/gemini-tool-signatures.ts"
 	},

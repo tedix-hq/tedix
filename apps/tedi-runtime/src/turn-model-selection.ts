@@ -125,7 +125,9 @@ function chatModelChoice(
 		: useWorkersAI
 			? `workers-ai/${workersAiId}`
 			: overrideRef &&
-				  /^(?:aws-bedrock|anthropic|openai|google|gateway)\//.test(overrideRef)
+				  /^(?:aws-bedrock|anthropic|openai|google|gateway|local-openai)\//.test(
+						overrideRef,
+				  )
 				? overrideRef
 				: `azure-openai/${deployment}`;
 	return { primaryRef, deployment, useAuto, useWorkersAI, workersAiId };
@@ -161,6 +163,7 @@ export function selectChatModelForTurn(
 		: useWorkersAI
 			? ({ provider: "workers-ai", model: workersAiId } as const)
 			: route.apiType === "aws-bedrock" ||
+				  route.apiType === "local-openai" ||
 				  isVendorKeyModelProvider(route.apiType)
 				? ({ provider: route.apiType, model: route.modelId } as const)
 				: route.apiType === "gateway"

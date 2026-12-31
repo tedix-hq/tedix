@@ -43,6 +43,17 @@ export function tediProfileModelPolicy(
 		: undefined;
 }
 
+/**
+ * What a tedi runs on when nothing else is chosen. Only a local copy of Tedix
+ * lists models on this computer; the first one is what its chats start with.
+ */
+export function defaultTediModel(catalog: readonly ModelCatalogEntry[]) {
+	return (
+		findCatalogEntry(PLATFORM_DEFAULT_MODEL_REF, catalog) ??
+		catalog.find(({ provider }) => provider === "local-openai")
+	);
+}
+
 /** The published model selected by the runtime's primary chat policy. */
 export function tediPrimaryModel(
 	tedi: Pick<Tedi, "organizationId" | "runtimeOverrides">,
@@ -62,7 +73,7 @@ export function tediPrimaryModel(
 	return (
 		(choice ? findCatalogEntry(choice.ref, catalog) : undefined) ??
 		(inherited ? findCatalogEntry(inherited, catalog) : undefined) ??
-		findCatalogEntry(PLATFORM_DEFAULT_MODEL_REF, catalog)
+		defaultTediModel(catalog)
 	);
 }
 

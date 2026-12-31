@@ -8,6 +8,7 @@
  */
 
 import { platformDomains } from "@tedix/worker-kit/platform-hosts";
+import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 
 /**
  * Parse `{slug}.tedi.{platformDomain}` → slug. Returns null if the hostname
@@ -49,4 +50,23 @@ export function resolveSlugFromHost(
 		return slug && /^[a-z0-9][a-z0-9-]{0,62}$/.test(slug) ? slug : null;
 	}
 	return null;
+}
+
+/**
+ * The host that names the tedi. In a deployment the tedi edge Worker reads
+ * `X-Tedix-Host` and forwards the slug it found. A local copy does not run that
+ * Worker: the API calls this one, so the header is read here, and only there.
+ */
+export function tediRequestHost(
+	hostname: string,
+	headers: Headers,
+	env: { ENVIRONMENT?: string; TEDIX_LOCAL_DEMO_ENABLED?: string },
+): string {
+	const local =
+		env.ENVIRONMENT === "development" &&
+		env.TEDIX_LOCAL_DEMO_ENABLED === "true" &&
+		isServiceBinding(headers);
+	return (
+		(local && headers.get("X-Tedix-Host")?.replace(/:\d+$/, "")) || hostname
+	);
 }

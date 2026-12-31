@@ -337,9 +337,9 @@ function alignLocalServiceIdentities(config: JsonObject): void {
 		) {
 			service.service = LOCAL_API_WORKER_NAME;
 		}
-		// Workspace app calls leave the API on TEDI_SERVICE. A deployment relays
-		// them through the tedi edge Worker, which does not run locally, so the
-		// local API calls the runtime that hosts the apps directly.
+		// Workspace app calls and a tedi's wakes leave the API on TEDI_SERVICE. A
+		// deployment relays them through the tedi edge Worker, which does not run
+		// locally, so the local API calls the runtime that hosts both directly.
 		if (
 			config.name === LOCAL_API_WORKER_NAME &&
 			isObject(service) &&
@@ -436,7 +436,12 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		config.vars = vars;
 		vars.KERNEL_ROUTE_HEDGE_AFTER_MS = "0";
 	}
-	if (localModel && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) {
+	// The API, workspace chat and a tedi's own turns all call the local model.
+	const callsLocalModel =
+		isApi ||
+		config.name === LOCAL_WORKSPACE_WORKER_NAME ||
+		config.name === LOCAL_RUNTIME_WORKER_NAME;
+	if (localModel && callsLocalModel) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
 		vars.TEDIX_LOCAL_MODEL_BASE_URL = localModel.baseUrl;
@@ -449,6 +454,10 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 			);
 		}
 	}
+	// Wrangler gives `--env-file` only to the first Worker of a process. The
+	// runtime runs second, so it names the key to take from the environment.
+	if (localModel?.apiKey && config.name === LOCAL_RUNTIME_WORKER_NAME)
+		config.secrets = { required: ["TEDIX_LOCAL_MODEL_API_KEY"] };
 	if (localFolder && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
@@ -457,8 +466,9 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	}
 	// Both answer on this computer's own address.
 	if (
-		(localModel || localFolder) &&
-		(isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME) &&
+		((localModel && callsLocalModel) ||
+			(localFolder &&
+				(isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME))) &&
 		Array.isArray(config.compatibility_flags)
 	)
 		config.compatibility_flags = config.compatibility_flags.filter(
@@ -673,6 +683,24 @@ function useWorkerBuild(configPath: string): void {
 	writeFileSync(configPath, `${JSON.stringify(config, null, "\t")}\n`);
 }
 
+/**
+ * This process's environment without the names the Workers set themselves. A
+ * Worker that reads a secret from the environment would also take those from
+ * it, such as an `API_URL` in the person's shell.
+ */
+function environmentWithoutVars(args: string[]): NodeJS.ProcessEnv {
+	const env = { ...process.env };
+	args.forEach((flag, index) => {
+		if (flag !== "--config") return;
+		const { vars } = JSON.parse(
+			readFileSync(args[index + 1]!, "utf8"),
+		) as JsonObject;
+		for (const name of Object.keys(isObject(vars) ? vars : {}))
+			delete env[name];
+	});
+	return env;
+}
+
 async function run(): Promise<void> {
 	const rawArguments = process.argv.slice(2);
 	const requested =
@@ -810,7 +838,7 @@ async function run(): Promise<void> {
 	const child = spawn(executable, args, {
 		cwd: process.cwd(),
 		env: {
-			...process.env,
+			...(localModelDev ? environmentWithoutVars(args) : process.env),
 			...LOCAL_PROCESS_ENV,
 			...(localModelDev
 				? {

@@ -1,9 +1,16 @@
 import type { LanguageModel } from "ai";
-import { gatewayExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	gatewayExecutionIdentity,
+	localModelExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { cloudflareAutoRouterModel } from "@tedix/workers-ai/auto-router-model";
 import { bedrockGatewayModel } from "@tedix/workers-ai/bedrock";
 import { customerGatewayModel } from "@tedix/workers-ai/customer-gateway";
-import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
+import {
+	assertProviderDispatchReady,
+	type ProviderBeforeDispatch,
+} from "@tedix/workers-ai/gateway-transport";
+import { localChatModel } from "@tedix/workers-ai/local-model";
 import {
 	isVendorKeyModelProvider,
 	vendorKeyModel,
@@ -124,6 +131,24 @@ export function modelForRoute(
 				};
 			},
 		);
+	}
+	if (route.apiType === "local-openai") {
+		const env = route.environment;
+		return localChatModel({
+			local: route.local,
+			model: route.modelId,
+			authorize: async ({ body, signal }) => {
+				assertAiRequestSize(body, env.TEDI_MAX_AI_REQUEST_BYTES);
+				const admitted = await authorizeInferenceEntitlement(env, {
+					execution: localModelExecutionIdentity(route.baseUrl, route.modelId),
+					body,
+					metadata,
+					signal,
+					beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
+				});
+				assertProviderDispatchReady(admitted.beforeDispatch);
+			},
+		});
 	}
 	if (route.apiType === "gateway") {
 		const env = route.environment;

@@ -3,6 +3,10 @@ import {
 	parseModelRef,
 	type ModelCatalogEntry,
 } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	localModelConfig,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 import { bedrockAdmissionRoute } from "@tedix/workers-ai/bedrock";
 import {
 	isVendorKeyModelProvider,
@@ -19,6 +23,10 @@ export type ResolvedModelRoute = (
 			bedrock: ReturnType<typeof bedrockAdmissionRoute>;
 	  }
 	| {
+			apiType: "local-openai";
+			local: NonNullable<ReturnType<typeof localModelConfig>>;
+	  }
+	| {
 			apiType:
 				| "azure-responses"
 				| "workers-ai"
@@ -32,7 +40,8 @@ export type ResolvedModelRoute = (
 		| "gateway-byok"
 		| "account-binding"
 		| "gateway-token"
-		| "organization-key";
+		| "organization-key"
+		| "this-computer";
 	credentialRef: string;
 	modelRef: string;
 	modelId: string;
@@ -71,6 +80,21 @@ export function resolveModelRoute(
 			baseUrl: bedrock.transport?.providerRoot ?? bedrock.baseURL,
 			auth: bedrock.transport ? "gateway-byok" : "organization-key",
 			credentialRef: "admission:aws-bedrock",
+			modelRef,
+			modelId: parsed.modelId,
+			environment,
+		};
+	}
+	if (parsed.provider === "local-openai") {
+		const local = localModelConfig(environment as LocalModelEnv);
+		if (!local?.ids.includes(parsed.modelId))
+			throw new Error("This model does not run on this computer");
+		return {
+			apiType: "local-openai",
+			local,
+			baseUrl: local.baseUrl,
+			auth: "this-computer",
+			credentialRef: "env:TEDIX_LOCAL_MODEL_API_KEY",
 			modelRef,
 			modelId: parsed.modelId,
 			environment,
