@@ -481,7 +481,10 @@ export function WorkBlockers({
 						})}
 						variant="navigation"
 					>
-						See all accepted tasks
+						{germanCopy(
+							"See all accepted tasks",
+							"Alle angenommenen Aufgaben anzeigen",
+						)}
 					</Link>
 				)}
 			</LayerCardSecondary>

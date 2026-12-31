@@ -28,15 +28,20 @@ function stalledReason(
 	row: Row,
 	up: ReadonlySet<string>,
 	down: ReadonlySet<string>,
+	language: "en" | "de" = "en",
 ): string {
 	const { executor, attemptState } = row;
 	if (row.executorType === "tedi" && executor !== "tedi")
-		return `${row.tediName || "The assigned tedi"} has not reported recent progress on this task.`;
+		return language === "de"
+			? `${row.tediName || "Der zuständige Tedi"} hat seit einiger Zeit keinen Fortschritt bei dieser Aufgabe gemeldet.`
+			: `${row.tediName || "The assigned tedi"} has not reported recent progress on this task.`;
 	if (
 		attemptState &&
 		["running", "waiting", "queued", "retrying"].includes(attemptState)
 	)
-		return "An agent started it but has not reported anything since.";
+		return language === "de"
+			? "Ein Agent hat die Aufgabe begonnen, seitdem aber nichts mehr gemeldet."
+			: "An agent started it but has not reported anything since.";
 	if (
 		executor &&
 		executor !== "human" &&
@@ -44,15 +49,27 @@ function stalledReason(
 		!up.has(executor)
 	) {
 		const agents = workExecutorAgents(executor);
+		if (language === "de") {
+			const name = executor === "any-local" ? "lokale Agenten" : agents;
+			return down.has(executor)
+				? `Der Computer für ${name} ist offline. Kein Agent kann die Aufgabe übernehmen.`
+				: `Kein Computer für ${name} ist online. Kein Agent kann die Aufgabe übernehmen.`;
+		}
 		return down.has(executor)
 			? `The computer that runs ${agents} is offline, so no agent can pick it up.`
 			: `No computer that runs ${agents} is online, so no agent picks it up.`;
 	}
 	if (row.lastComment)
-		return `No progress since the last note: “${row.lastComment.slice(0, 240)}”`;
+		return language === "de"
+			? `Kein Fortschritt seit der letzten Notiz: „${row.lastComment.slice(0, 240)}“`
+			: `No progress since the last note: “${row.lastComment.slice(0, 240)}”`;
 	if (row.lastEventType)
-		return `No progress since its last event (${row.lastEventType.replaceAll("_", " ")}).`;
-	return "Accepted but never started.";
+		return language === "de"
+			? "Kein Fortschritt seit dem letzten Ereignis."
+			: `No progress since its last event (${row.lastEventType.replaceAll("_", " ")}).`;
+	return language === "de"
+		? "Angenommen, aber nie begonnen."
+		: "Accepted but never started.";
 }
 
 const HELD_COMMENT = /held|holds? /i;
@@ -63,6 +80,7 @@ export function buildWorkMap(
 		organizationId: string;
 		now: number;
 		stalledAfterHours: number;
+		language?: "en" | "de";
 		viewerTediId?: string;
 	},
 ): WorkMap {
@@ -214,7 +232,7 @@ export function buildWorkMap(
 			!signals.length &&
 			!workNotBefore(row, nowIso)
 		) {
-			const reason = stalledReason(row, upExecutors, downExecutors);
+			const reason = stalledReason(row, upExecutors, downExecutors, p.language);
 			signals.push({ kind: "stalled", reason, since: lastAt, actor: owner });
 		}
 		for (const other of duplicates.get(row.id) ?? [])

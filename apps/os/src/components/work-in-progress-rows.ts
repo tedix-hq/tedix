@@ -6,6 +6,7 @@ import type {
 	WorkMapSignal,
 } from "@tedix/api-contract/schemas/work-map";
 import { workDate } from "@/lib/work-detail";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ProgressView } from "@/lib/work-home-search";
 import { workExecutorLabel } from "@tedix/api-contract/utils/work-executor-label";
 import {
@@ -79,26 +80,50 @@ function isViewer(actor: WorkMapActor, viewerId: string | undefined) {
 
 export function agentName(executor: string | null) {
 	if (!executor || executor === "human") return null;
-	if (executor === "t3" || executor === "any-local") return "Local agent";
+	if (executor === "t3" || executor === "any-local")
+		return germanCopy("Local agent", "Lokaler Agent");
 	return workExecutorLabel(executor as WorkExecutor);
 }
 
 /** Held and stalled reasons can quote a whole note from an agent. */
 function stuckSummary(signal: WorkMapSignal) {
 	if (signal.kind === "held") return heldSummary(signal.reason);
-	if (signal.since && signal.reason.startsWith("No progress since "))
-		return `No progress since ${workDate(signal.since)}.`;
+	if (
+		signal.since &&
+		/^(No progress since |Kein Fortschritt seit )/.test(signal.reason)
+	) {
+		const date = workDate(signal.since);
+		return germanCopy(
+			`No progress since ${date}.`,
+			`Kein Fortschritt seit ${date}.`,
+		);
+	}
 	return undefined;
 }
 
 /** Why queued work has not started, in plain words. */
 function queuedReason(item: WorkMapItem, blocked: WorkMapSignal | undefined) {
 	if (blocked) return blocked.reason;
-	if (item.attemptState === "queued") return "Waiting for a free agent.";
+	if (item.attemptState === "queued")
+		return germanCopy(
+			"Waiting for a free agent.",
+			"Wartet auf einen freien Agenten.",
+		);
 	const agent = agentName(item.executor);
-	if (agent) return `Waiting for ${agent} to pick it up.`;
-	if (item.executor === "human") return "Waiting for a person to start it.";
-	return "Nobody is assigned to do it yet.";
+	if (agent)
+		return germanCopy(
+			`Waiting for ${agent} to pick it up.`,
+			`Wartet auf Übernahme (${agent}).`,
+		);
+	if (item.executor === "human")
+		return germanCopy(
+			"Waiting for a person to start it.",
+			"Wartet darauf, dass eine Person die Aufgabe beginnt.",
+		);
+	return germanCopy(
+		"Nobody is assigned to do it yet.",
+		"Die Aufgabe ist noch niemandem zugewiesen.",
+	);
 }
 
 /**
@@ -181,7 +206,10 @@ export function inProgressRows(
 						? queuedReason(item, undefined)
 						: notReadyReason(check, blocked)
 					: readiness && check === undefined
-						? "Checking whether it can start."
+						? germanCopy(
+								"Checking whether it can start.",
+								"Es wird geprüft, ob die Aufgabe beginnen kann.",
+							)
 						: queuedReason(item, blocked),
 				since: item.lastEventAt,
 				actor: blocked?.actor ?? null,

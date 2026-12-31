@@ -4,6 +4,7 @@ import {
 	type WorkHomeSearch,
 } from "@/lib/work-home-search";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { isGermanOsLocale } from "@/shared/os-copy-de";
 import { WorkMapReadInputSchema } from "@tedix/api-contract/schemas/work-map";
 import { CONNECTION_ACCESS_REQUEST_SUBJECT } from "@tedix/api-contract/schemas/connection-credentials";
 import { queryOptions } from "@tanstack/react-query";
@@ -195,10 +196,16 @@ export const workMapQueryOptions = (
 	stalledAfterHours: number,
 	scope: Omit<
 		z.output<typeof WorkMapReadInputSchema>,
-		"stalledAfterHours"
+		"stalledAfterHours" | "language"
 	> = {},
 ) =>
-	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours, ...scope } });
+	osQuery.workMap.read.queryOptions({
+		input: {
+			stalledAfterHours,
+			...scope,
+			...(isGermanOsLocale() ? { language: "de" as const } : {}),
+		},
+	});
 
 export function progressMapQueryOptions(search: WorkHomeSearch) {
 	const titleContains = workTitleFilter(search.q);

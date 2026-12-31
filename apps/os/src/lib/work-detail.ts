@@ -1,6 +1,7 @@
 import type { TaskDatesMoved } from "@tedix/api-contract/schemas/workspace-unread";
 import { dayKey, formatDateTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const UUID =
 	/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
@@ -33,7 +34,8 @@ export function describedDoneWhen(item: {
 
 export function workDate(value: string, withTime = false): string {
 	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) return "Date unavailable";
+	if (Number.isNaN(date.getTime()))
+		return germanCopy("Date unavailable", "Datum nicht verfügbar");
 	const zone = value.length === 10 ? { timeZone: "UTC" } : {};
 	const year = { year: "numeric" } as const;
 	return formatDateTime(date, {
@@ -64,11 +66,14 @@ export function workDue(value: string, now = new Date()): string {
 	if (!dueDay) return OS_COPY.work.noDue;
 	const today = dayKey(now.toISOString());
 	const days = (Date.parse(dueDay) - Date.parse(today)) / 86_400_000;
-	if (days === 0) return "due today";
-	if (days === 1) return "due tomorrow";
+	if (days === 0) return germanCopy("due today", "heute fällig");
+	if (days === 1) return germanCopy("due tomorrow", "morgen fällig");
 	return days > 0
-		? `due in ${days} days`
-		: `${Math.abs(days)} ${days === -1 ? "day" : "days"} overdue`;
+		? germanCopy(`due in ${days} days`, `in ${days} Tagen fällig`)
+		: germanCopy(
+				`${Math.abs(days)} ${days === -1 ? "day" : "days"} overdue`,
+				`seit ${Math.abs(days)} ${days === -1 ? "Tag" : "Tagen"} überfällig`,
+			);
 }
 
 /** An open task whose due day is over where the reader is. */
@@ -99,6 +104,7 @@ export function workStartDay(value: string | null): string {
 export function workDatesMoved(dates: TaskDatesMoved): string[] {
 	const line = (
 		name: string,
+		germanName: string,
 		change: { from: string | null; to: string | null } | undefined,
 		day: (value: string) => string,
 	) => {
@@ -108,15 +114,24 @@ export function workDatesMoved(dates: TaskDatesMoved): string[] {
 		);
 		return [
 			from && to
-				? `moved the ${name} from ${from} to ${to}`
+				? germanCopy(
+						`moved the ${name} from ${from} to ${to}`,
+						`hat das ${germanName} von ${from} auf ${to} verschoben`,
+					)
 				: to
-					? `set the ${name} to ${to}`
-					: `removed the ${name} ${from ?? ""}`.trim(),
+					? germanCopy(
+							`set the ${name} to ${to}`,
+							`hat das ${germanName} auf ${to} gesetzt`,
+						)
+					: germanCopy(
+							`removed the ${name} ${from ?? ""}`.trim(),
+							`hat das ${germanName}${from ? ` (${from})` : ""} entfernt`,
+						),
 		];
 	};
 	return [
-		...line("due date", dates.dueDate, (value) => value),
-		...line("start date", dates.startAt, workStartDay),
+		...line("due date", "Fälligkeitsdatum", dates.dueDate, (value) => value),
+		...line("start date", "Startdatum", dates.startAt, workStartDay),
 	];
 }
 

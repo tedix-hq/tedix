@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { unreadItemLabel, unreadRowPreview, unreadRows } from "./unread-rows";
 import { unreadItemHref } from "./unread-item-href";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
+import { readOsLocale, setOsLocale } from "@/shared/os-locale";
 
 const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 	id,
@@ -14,6 +15,27 @@ const file = (id: string, outputId?: string): WorkspaceUnreadItem => ({
 });
 
 describe("unreadRows", () => {
+	it("switches generated labels and grouped previews without translating record content", () => {
+		const item = {
+			...file("comment"),
+			kind: "task_comment" as const,
+			actorName: "Someone",
+		};
+		const locale = readOsLocale();
+		try {
+			setOsLocale("de-DE");
+			expect(unreadItemLabel(item)).toBe("Neuer Aufgabenkommentar");
+			expect(unreadRowPreview({ item, count: 1 })).toBe(
+				"Someone: 1 neuer Kommentar",
+			);
+			expect(unreadRowPreview({ item, count: 2 })).toBe("2 neue Kommentare");
+			expect(unreadItemLabel({ ...item, title: "New task comment" })).toBe(
+				"New task comment",
+			);
+		} finally {
+			setOsLocale(locale);
+		}
+	});
 	it("keeps a scheduled reminder visible beside chat replies and links to its settings", () => {
 		const conversationId = "00000000-0000-4000-8000-000000000001";
 		const reminder = {

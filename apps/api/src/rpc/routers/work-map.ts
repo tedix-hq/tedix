@@ -39,6 +39,7 @@ const readProcedure = os.read
 			organizationId,
 			now,
 			stalledAfterHours: input.stalledAfterHours,
+			language: input.language,
 			viewerTediId: context.tediId,
 		});
 	});
