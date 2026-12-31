@@ -55,6 +55,7 @@ import {
 } from "@/lib/query-options/workspaces";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useLibraryApps } from "@/lib/use-library-apps";
+import { useDuplicateOutput } from "@/lib/use-duplicate-output";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOutputLibraryMutations } from "@/lib/use-output-library-mutations";
 import { useOutputLibrarySelection } from "@/lib/use-output-library-selection";
@@ -129,6 +130,13 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	const surface = getOsSurface("outputs");
 	const EmptyIcon = SURFACE_ICONS.outputs;
 	const navigate = useNavigate();
+	const duplicate = useDuplicateOutput(
+		(copy) =>
+			void navigate({
+				to: "/outputs/$outputId",
+				params: { outputId: copy.id },
+			}),
+	);
 	const apps = useLibraryApps();
 	// Until permissions load, nobody is promised editing or deleting.
 	const permissions = useOsOperationalContext().data?.authority.permissions;
@@ -940,6 +948,11 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 										onOpenStandalone={() => openStandaloneOutput(item)}
 										onOpenReadOnly={() => openReadOnlyOutput(item)}
 										onOpenWorkspace={() => openWorkspace(item)}
+										onDuplicate={
+											canEdit && !duplicate.isPending
+												? () => duplicate.mutate(item.output)
+												: undefined
+										}
 										onRename={(trigger) => {
 											renameTrigger.current = trigger;
 											rename.reset();

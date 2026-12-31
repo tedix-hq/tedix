@@ -33,6 +33,7 @@ import {
 	ArrowSquareOut,
 	CheckSquare,
 	Checks,
+	Copy,
 	DotsThree,
 	Eye,
 	FolderOpen,
@@ -52,6 +53,7 @@ type OutputActions = {
 	onOpenStandalone: () => void;
 	onOpenReadOnly: () => void;
 	onOpenWorkspace: () => void;
+	onDuplicate?: () => void;
 	onRename: (trigger: HTMLButtonElement | null) => void;
 	onShare: (trigger: HTMLButtonElement | null) => void;
 	onArchive: () => void;
@@ -131,6 +133,11 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					>
 						<PencilSimple size={14} /> {germanCopy("Rename", "Umbenennen")}
 					</DropdownMenuItem>
+					{contentAvailable && !archived && props.onDuplicate && (
+						<DropdownMenuItem onClick={props.onDuplicate}>
+							<Copy size={14} /> {germanCopy("Make a copy", "Kopie erstellen")}
+						</DropdownMenuItem>
+					)}
 					{contentAvailable && !archived ? (
 						<DropdownMenuItem onClick={() => props.onShare(trigger.current)}>
 							<ShareNetwork size={14} /> {germanCopy("Share…", "Teilen …")}

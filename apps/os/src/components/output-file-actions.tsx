@@ -24,10 +24,9 @@ import { MoveOutputDialog } from "@/components/output-move-dialog";
 import { OutputVersionHistoryDialog } from "@/components/output-version-history";
 import { ResourceNewsDialog } from "@/components/resource-news-dialog";
 import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
-import { osApi } from "@/lib/api";
+import { useDuplicateOutput } from "@/lib/use-duplicate-output";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { localChatOffHint } from "@/lib/local-inference";
-import { osQueryKeys } from "@/lib/os-query-options";
 import { offerWorkspaceChatDraft } from "@/lib/workspace-chat-draft-handoff";
 import { useArchiveWorkspaceItem } from "@/lib/workspace-item-archive";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
@@ -130,22 +129,7 @@ export function useOutputFileActions(
 			}),
 	});
 	const [open, setOpen] = useState<"history" | "move" | "news" | null>(null);
-	const duplicate = useMutation({
-		mutationFn: () =>
-			osApi.osWorkspaces.outputs.duplicate({ outputId: file.outputId }),
-		onSuccess: async ({ output }) => {
-			toast.success(`Created “${output.title}”`);
-			events.onDuplicated?.(output);
-			await Promise.all([
-				queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-				queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() }),
-			]);
-		},
-		onError: (error) =>
-			toast.error(`“${file.title}” was not duplicated`, {
-				description: fileActionRefusal(error, "duplicate this file"),
-			}),
-	});
+	const duplicate = useDuplicateOutput(events.onDuplicated);
 	const presentation = file.canStartPresentation
 		? presentationFromDocumentAction(file)
 		: null;
@@ -188,7 +172,9 @@ export function useOutputFileActions(
 				key: "duplicate",
 				label: germanCopy("Duplicate", "Duplizieren"),
 				icon: <Copy size={14} />,
-				onSelect: () => !duplicate.isPending && duplicate.mutate(),
+				onSelect: () =>
+					!duplicate.isPending &&
+					duplicate.mutate({ id: file.outputId, title: file.title }),
 			},
 			{
 				key: "move",
