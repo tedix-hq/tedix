@@ -3458,6 +3458,37 @@ describe("epic owner controls", () => {
 	});
 });
 
+it("shows a verified Markdown budget and remainder in the attempt page used by Overview and Runs", async () => {
+	await seed({ id: ITEM, disposition: "completed" });
+	await allowDirectAttemptSeeds();
+	const request =
+		"Check a $50 picnic budget for $30 sandwiches, $12 drinks and $5 plates. Report the budget, Total and Remaining in dollars. No external action.";
+	await sql("UPDATE work_items SET description=$1 WHERE id=$2", [
+		request,
+		ITEM,
+	]);
+	const summary =
+		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**";
+	const attempts = [
+		summary,
+		summary.replace("**$3**", "**$4**"),
+		`${summary}\nProvider cost: $98765.`,
+	];
+	for (const [index, report] of attempts.entries()) {
+		await sql(
+			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES (gen_random_uuid()::text,$1,$2,'tedi','tedi-nova','finished','succeeded',$3,$4,$4,$4,$5,'{"showsAnswer":true}')`,
+			[ITEM, ORG_ID, index + 1, inDays(-index), report],
+		);
+	}
+	for (const kind of ["owner", "api"] as const) {
+		const { data } = await client(kind).listAttempts({ id: ITEM, limit: 3 });
+		expect(data[0]?.summary).toBe(summary);
+		expect(data[1]?.summary).toContain("Remaining: **[see /usage]**");
+		expect(data[2]?.summary).not.toContain("$98765");
+		expect(data[2]?.summary).not.toContain("Remaining: **$3**");
+	}
+});
+
 it("withholds figures quoted in Work notes from everyone and leaves the stored records whole", async () => {
 	await seed({ id: ITEM, disposition: "accepted" });
 	await allowDirectAttemptSeeds();

@@ -8,12 +8,11 @@ import {
 import { withAuth } from "../../orpc-forwarded-identity";
 
 export const workItemsOs = implement(workItemsContract).$context<BaseContext>();
+const signedInOs = workItemsOs.use(withAuth);
 /** On the shared builder, so a Work read added later is covered too. */
-export const authOs = workItemsOs
-	.use(withAuth)
-	.use(withBillingFiguresPerReader);
+export const authOs = signedInOs.use(withBillingFiguresPerReader);
 
-export const factoryOs = authOs.use(
+const authorizedFactoryOs = signedInOs.use(
 	withAuthorization(
 		{
 			handlerOwnedUserAuthorization:
@@ -22,6 +21,9 @@ export const factoryOs = authOs.use(
 		"mcp:messaging.write",
 	),
 );
+export const factoryOs = authorizedFactoryOs.use(withBillingFiguresPerReader);
+/** The handler projects the attempt page alongside its original Work request. */
+export const listAttemptsOs = authorizedFactoryOs.listAttempts;
 
 export const cliLedgerOs = authOs.use(
 	withAuthorization(

@@ -302,6 +302,15 @@ const VERBATIM_READS = new Set([
 const withoutSavedAnswers = (value: JsonValue) =>
 	withoutQuotedReads(withoutQuotedAnswers(value));
 
+export function projectWorkResponseForReader<T>(
+	context: BaseContext,
+	output: T,
+): T {
+	return callerReceivesBillingFigures(context)
+		? workResponseWithFigures(output)
+		: (publicWorkResponse(withoutQuotedAnswers(output as JsonValue)) as T);
+}
+
 /**
  * For Work and routing answers. A signed-in person with billing access gets
  * the amounts, in the fields that hold them. Everyone else, agents included,
@@ -315,11 +324,7 @@ export const withBillingFiguresPerReader = base.middleware(
 		if (VERBATIM_READS.has(path.at(-1) ?? "")) return result;
 		return {
 			...result,
-			output: (callerReceivesBillingFigures(context)
-				? workResponseWithFigures(result.output)
-				: publicWorkResponse(
-						withoutQuotedAnswers(result.output as JsonValue),
-					)) as never,
+			output: projectWorkResponseForReader(context, result.output) as never,
 		};
 	},
 );

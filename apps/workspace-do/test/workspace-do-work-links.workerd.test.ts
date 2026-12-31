@@ -599,6 +599,75 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	expect(completionInput).not.toContain("evt_work_settled-w1");
 });
 
+test("a reopened task chat keeps the verified budget from a finished tedi run", async () => {
+	const ws = workspace();
+	const request =
+		"Check a $50 picnic budget for $30 sandwiches, $12 drinks and $5 plates. Report the budget, Total and Remaining in dollars. No external action.";
+	const summary =
+		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**";
+	await fixtureSql(
+		"UPDATE work_items SET description = ? WHERE id = 'w1'",
+		request,
+	).run();
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	const { conversationId } = await runScriptedTurn(
+		ws,
+		scope,
+		request,
+		[
+			{ code: 'export default async (env) => env.work.link("w1")' },
+			{ text: "Linked." },
+		],
+		{ tediId: "tedi1" },
+	);
+	await finishAlarm(ws);
+	const now = new Date().toISOString();
+	await coreSql.batch([
+		fixtureSql(
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, finished_at) VALUES ('picnic-attempt', 'w1', ?1, 'tedi', 'tedi1', 'finished', 'succeeded', ?2, 1, ?3, ?3, ?3)",
+			scope.organizationId,
+			summary,
+			now,
+		),
+		fixtureSql(
+			"INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, occurred_at, payload) VALUES ('picnic-settled', ?, 'w1', 'picnic-attempt', 'attempt.settled', 'user', 'u1', ?, ?)",
+			scope.organizationId,
+			now,
+			JSON.stringify({ outcome: "succeeded" }),
+		),
+	]);
+	await ws.scriptModel(scope, [{ text: summary }]);
+	await deliverWorkChanges(ws, { ...scope, conversationId, workItemId: "w1" });
+	await finishAlarm(ws);
+	const reports = ofType(
+		await ws.readEvents(scope, { conversationId }),
+		"turn.started",
+	);
+	const report = reports.find((turn) => turn.runReport);
+	expect(report?.text).toContain(JSON.stringify(summary));
+	await expectFinished(ws, scope, report!.turnId);
+	expect((await ws.readModelCalls(scope)).at(-1)?.join("\n")).toContain(
+		JSON.stringify(summary),
+	);
+
+	const socket = await openWorkspaceSocket(ws, scope);
+	onTestFinished(() => socket.close());
+	const replay = collectFrames(socket);
+	replay.send({ type: "subscribe", conversationId, cursor: null });
+	await replay.got({ type: "caught_up", conversationId });
+	expect(
+		replay.frames.findLast((frame) => frame.type === "ledger.page")?.events,
+	).toContainEqual(
+		expect.objectContaining({
+			type: "assistant.done",
+			turnId: report!.turnId,
+			text: summary,
+		}),
+	);
+});
+
 test.each(["shared", "private"])(
 	"a person tracks the tedi's offer only in a linked project (%s)",
 	async (visibility) => {
