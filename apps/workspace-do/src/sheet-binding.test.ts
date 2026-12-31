@@ -10,6 +10,8 @@ import type {
 import { buildSheetBinding } from "./sheet-binding";
 import { type StagedCapture, stagedDataPort } from "./staged-changes";
 import type { StagedChanges } from "./staged-change-store";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { stagedTitle } from "./staged-change-review";
 
 function fixture(ask = false, stage?: StagedCapture) {
 	const content: Extract<OsOutputContent, { kind: "sheet" }> = {
@@ -150,6 +152,61 @@ function fixture(ask = false, stage?: StagedCapture) {
 	return { binding, edit, adapters, writes: () => writes };
 }
 describe("Sheet binding", () => {
+	test("filtering overdue unpaid invoices keeps every row and identifies dates needing review", async () => {
+		const { binding } = fixture();
+		const content = {
+			kind: "sheet",
+			columns: ["A", "B", "C"],
+			rows: [
+				["Due", "Amount", "Paid"],
+				["2026-12-01", 100, 0],
+				["2026-12-31", 100, 0],
+				["2026-12-01", 100, 100],
+				["2026-02-30", 100, 0],
+				[null, 100, 0],
+			],
+		};
+		const before = await binding.replace({
+			outputId: "sheet",
+			expectedRevision: 1,
+			content,
+		});
+		const filtered = await binding.filter({
+			outputId: "sheet",
+			expectedRevision: before.revision,
+			filter: {
+				row: 0,
+				endRow: 5,
+				columns: [0, 1, 2],
+				criteria: {},
+				conditions: {
+					0: { kind: "dateBefore", day: "2026-12-31" },
+					1: { kind: "openBalance", paidColumn: 2 },
+				},
+			},
+		});
+		if (filtered.content?.kind !== "sheet" || before.content?.kind !== "sheet")
+			throw new Error("Expected sheet");
+		const sheet = filtered.content.workbook.sheets[0]!;
+		expect(sheet.rows).toEqual(before.content.workbook.sheets[0]!.rows);
+		expect(filtered.content.rows).toEqual(content.rows);
+		expect(filteredRows(sheet)).toEqual(new Set([2, 3]));
+		expect(filtered.reviewRows).toEqual([5, 6]);
+		const shortened = await binding.replace({
+			outputId: "sheet",
+			expectedRevision: filtered.revision,
+			content: { ...content, rows: content.rows.slice(0, 2) },
+		});
+		expect(
+			stagedTitle({
+				kind: "output",
+				creates: false,
+				output: shortened,
+				before: filtered.content,
+				edits: 1,
+			}),
+		).toContain("delete 4 rows");
+	});
 	test("holds a range write for approval without mutating the output", async () => {
 		const { edit, adapters, writes } = fixture(true);
 		await expect(edit()).rejects.toThrow();

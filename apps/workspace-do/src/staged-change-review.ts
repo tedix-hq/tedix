@@ -181,7 +181,13 @@ const dayWords = (day: string) =>
 /** One line for the card and the agent: what the staged change does. */
 export function stagedTitle(
 	change:
-		| { kind: "output"; creates: boolean; output: OutputDetail; edits: number }
+		| {
+				kind: "output";
+				creates: boolean;
+				output: OutputDetail;
+				edits: number;
+				before?: OsOutputContent | null;
+		  }
 		| {
 				kind: "work";
 				method: StagedWorkState["method"];
@@ -191,6 +197,22 @@ export function stagedTitle(
 ): string {
 	if (change.kind === "output") {
 		const label = KIND_LABEL[change.output.kind] ?? "file";
+		const before = change.before;
+		const after = change.output.content;
+		if (before?.kind === "sheet" && after?.kind === "sheet") {
+			const previous = before.workbook.sheets;
+			const next = after.workbook.sheets;
+			const deleted = previous.reduce((count, sheet) => {
+				// A replacement supplied as plain rows gets a fresh single-tab workbook.
+				const tab =
+					previous.length === 1 && next.length === 1
+						? next[0]
+						: next.find((t) => t.id === sheet.id);
+				return count + Math.max(0, sheet.rows.length - (tab?.rows.length ?? 0));
+			}, 0);
+			if (deleted)
+				return `Accepting will delete ${deleted} ${deleted === 1 ? "row" : "rows"} from “${change.output.title}”`;
+		}
 		return change.creates
 			? `New ${label} “${change.output.title}”`
 			: `Edit ${label} “${change.output.title}”${change.edits > 1 ? ` (${change.edits} edits)` : ""}`;

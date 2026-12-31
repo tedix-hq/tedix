@@ -331,6 +331,7 @@ export function createWorkspaceStagedCalls(host: Host) {
 				creates,
 				output: write.output,
 				edits: (existing?.edits ?? 0) + 1,
+				before: real?.content,
 			}) + (taskResultVersion === undefined ? "" : " · Hand in as task result");
 		const card = {
 			kind: "output" as const,

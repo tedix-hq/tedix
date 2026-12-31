@@ -243,6 +243,7 @@ export function stepLabel(
 			read: "Reading a sheet",
 			replace: "Saving a sheet revision",
 			edit: "Editing sheet cells",
+			filter: "Filtering sheet rows",
 		},
 		presentations: {
 			read: "Reading slides",
@@ -623,6 +624,7 @@ export function stepLabel(
 			["write_file", "edit_file"].includes(
 				(input as { tool?: string } | null | undefined)?.tool ?? "",
 			)) ||
+		(binding === "sheets" && method === "filter") ||
 		method === "create" ||
 		method === "revise" ||
 		(["documents", "sheets", "presentations"].includes(binding) &&

@@ -80,7 +80,10 @@ function filterAmount(cell: Cell, blank: number): number {
 
 type FilterSheet = Pick<OsWorkbookSheet, "rows"> & DateValidationSheet;
 
-export function filteredRows(sheet: FilterSheet): Set<number> {
+export function filteredRows(
+	sheet: FilterSheet,
+	onUnknown?: (row: number) => void,
+): Set<number> {
 	const { filter, rows } = sheet;
 	if (!filter) return new Set();
 	const hidden = hiddenFilterRows(filter, rows.length, (row, column) =>
@@ -103,7 +106,10 @@ export function filteredRows(sheet: FilterSheet): Set<number> {
 					rule.paidColumn === undefined
 						? 0
 						: filterAmount(rows[row]?.[rule.paidColumn], 0);
-				if (!(filterAmount(cell, NaN) > paid)) hidden.add(row);
+				const amount = filterAmount(cell, NaN);
+				if (!Number.isFinite(amount) || !Number.isFinite(paid))
+					onUnknown?.(row);
+				if (!(amount > paid)) hidden.add(row);
 			} else {
 				const day = filterDateDay(
 					cell,
@@ -111,6 +117,7 @@ export function filteredRows(sheet: FilterSheet): Set<number> {
 				);
 				if (day !== undefined && cutoff !== undefined && day >= cutoff)
 					hidden.add(row);
+				if (day === undefined) onUnknown?.(row);
 			}
 		}
 	}

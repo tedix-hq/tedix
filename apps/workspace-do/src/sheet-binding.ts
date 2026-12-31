@@ -10,6 +10,12 @@ import {
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { OsSheetChartSourceSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import {
+	OsWorkbookSheetSchema,
+	type OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-workbook";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { BindingDeps } from "./bindings";
 import type { OutputDetail } from "./data-port";
@@ -47,6 +53,77 @@ export function buildSheetBinding(deps: BindingDeps) {
 	return wrapBinding(
 		{
 			read,
+			filter: async (input: {
+				outputId: string;
+				expectedRevision: number;
+				filter: Pick<
+					NonNullable<OsWorkbookSheet["filter"]>,
+					"row" | "endRow" | "columns" | "criteria" | "conditions"
+				> | null;
+			}) => {
+				const { content } = await read(input);
+				const { workbook } = content;
+				const active = activeWorkbookSheet(workbook);
+				const sheet = { ...active };
+				const reviewRows = new Set<number>();
+				if (input.filter === null) delete sheet.filter;
+				else {
+					const filter = parseInput(
+						OsWorkbookSheetSchema.shape.filter.unwrap(),
+						input.filter,
+					);
+					const columns = [
+						...filter.columns,
+						...Object.keys(filter.criteria).map(Number),
+						...Object.keys(filter.conditions ?? {}).map(Number),
+					];
+					for (const rule of Object.values(filter.conditions ?? {}))
+						if (rule.kind === "openBalance" && rule.paidColumn !== undefined)
+							columns.push(rule.paidColumn);
+					if (
+						filter.row > filter.endRow ||
+						filter.endRow >= sheet.rows.length ||
+						columns.some(
+							(column) =>
+								!Number.isInteger(column) ||
+								column < 0 ||
+								column >= sheet.columns.length,
+						)
+					)
+						throw new CallNotApplied(
+							"Choose a filter range inside the active sheet",
+						);
+					const previous = active.filter;
+					const sameRange =
+						previous?.row === filter.row && previous.endRow === filter.endRow;
+					sheet.filter = {
+						...filter,
+						sort: sameRange ? previous.sort : null,
+						rowOrder: sameRange
+							? previous.rowOrder
+							: Array.from(
+									{ length: filter.endRow - filter.row },
+									(_, i) => filter.row + i + 1,
+								),
+					};
+					filteredRows(sheet, (row) => reviewRows.add(row + 1));
+				}
+				const output = await deps.data.reviseOutput({
+					outputId: input.outputId,
+					expectedRevision: input.expectedRevision,
+					content: {
+						...content,
+						workbook: {
+							...workbook,
+							sheets: workbook.sheets.map((tab) =>
+								tab.id === sheet.id ? sheet : tab,
+							),
+						},
+					},
+					actorId: deps.actor.id,
+				});
+				return { ...output, reviewRows: [...reviewRows] };
+			},
 			readChart: async (input: unknown) => {
 				const source = parseInput(OsSheetChartSourceSchema, input);
 				const { content } = await read(source);
@@ -135,6 +212,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 				read: { riskTier: "read", blastRadius: "none" },
 				readChart: { riskTier: "read", blastRadius: "none" },
 				replace: sheetWrite,
+				filter: sheetWrite,
 				edit: sheetWrite,
 			},
 		},

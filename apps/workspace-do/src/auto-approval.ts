@@ -15,7 +15,7 @@ import {
 const FILE_WRITES: Record<string, readonly string[]> = {
 	outputs: ["create", "revise"],
 	documents: ["replace", "edit"],
-	sheets: ["replace", "edit"],
+	sheets: ["replace", "edit", "filter"],
 	presentations: ["replace", "edit"],
 };
 

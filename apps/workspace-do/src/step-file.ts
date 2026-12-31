@@ -32,7 +32,7 @@ const FILE_VERBS: Record<string, Record<string, string>> = {
 	},
 	folder: { read: "Reading", write: "Writing", edit: "Editing" },
 	documents: READ_AND_EDIT,
-	sheets: READ_AND_EDIT,
+	sheets: { ...READ_AND_EDIT, filter: "Filtering" },
 	presentations: READ_AND_EDIT,
 	apps: { readFile: "Reading", editFile: "Editing", writeFile: "Writing" },
 	resources: { readDriveFile: "Reading" },
