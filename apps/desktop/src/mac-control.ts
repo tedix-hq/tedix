@@ -673,14 +673,17 @@ export function recentScreens() {
 	return (frame: string) => {
 		const now = Date.now();
 		while (frames.length && now - frames[0]!.time > 60000) frames.shift();
-		// One picture per pair, up to seven. The last pair contributes the
-		// picture just before the current one, so a brief change isn't lost.
+		// Keep short transitions intact: source, destination, then focus.
+		// Once over the seven-image limit, sample older frames in pairs
+		// and always include the last picture before the current one.
 		const previous =
 			frames.at(-1)?.frame === frame ? frames.slice(0, -1) : frames;
 		const recent = previous
 			.filter(
 				(_, i) =>
-					i === previous.length - 1 || (i % 2 === 0 && i < previous.length - 2),
+					previous.length <= 7 ||
+					i === previous.length - 1 ||
+					(i % 2 === 0 && i < 12),
 			)
 			.map((f) => ({ frame: f.frame, ageMs: Math.max(0, now - f.time) }));
 		if (frame.length <= 250000 && frames.at(-1)?.frame !== frame) {

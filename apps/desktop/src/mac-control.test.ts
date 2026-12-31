@@ -642,6 +642,16 @@ test("local planning asks for a fresh frame after an unsupported completion", as
 	}
 });
 
+test("focusing a destination keeps the source visible to the next plan", () => {
+	const remember = recentScreens();
+	remember("source");
+	remember("empty form");
+	expect(remember("focused form").map((x) => x.frame)).toEqual([
+		"source",
+		"empty form",
+	]);
+});
+
 test("the last change before a stable screen survives history sampling", () => {
 	const remember = recentScreens();
 	for (let i = 0; i < 13; i++) remember(String(i));
