@@ -158,6 +158,21 @@ function useComposerEditor(
 	};
 }
 
+/**
+ * Where the caret was in each unsent text, so returning to a chat keeps the
+ * place instead of jumping to the end.
+ */
+const caretPlaces = new Map<string, readonly [number, number]>();
+
+function rememberCaret(field: ComposerField) {
+	const { value, selectionStart, selectionEnd } = field;
+	caretPlaces.delete(value);
+	if (!value) return;
+	caretPlaces.set(value, [selectionStart, selectionEnd]);
+	const [oldest] = caretPlaces.keys();
+	if (caretPlaces.size > 20) caretPlaces.delete(oldest!);
+}
+
 export function ComposerInput({
 	formatting = false,
 	children,
@@ -786,7 +801,16 @@ export function ComposerInput({
 			if (!event.repeat) submit(alternate);
 		}
 	};
+	// A draft that was not typed here, as after a switch of chat.
+	const typedDraft = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		if (typedDraft.current === draft || historyPosition.current) return;
+		const place = caretPlaces.get(draft);
+		if (place) textarea.current?.setSelectionRange(...place);
+	}, [draft]);
 	const changed = (input: ComposerField) => {
+		rememberCaret(input);
+		typedDraft.current = input.value;
 		historyPosition.current = null;
 		setSelection({ draft: input.value, caret: input.selectionStart });
 		setCommandDismissed(false);
@@ -794,6 +818,7 @@ export function ComposerInput({
 		setDraft(input.value);
 	};
 	const selected = (input: ComposerField) => {
+		rememberCaret(input);
 		const next =
 			input.selectionStart === input.selectionEnd ? input.selectionStart : null;
 		if (next === caret && input.value === draft) return;

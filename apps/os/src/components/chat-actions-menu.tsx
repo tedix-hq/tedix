@@ -63,6 +63,8 @@ export function ChatActionsMenu({
 									reading.detailsTrigger.current = node;
 							}}
 							aria-label="Chat actions"
+							// Cmd or Ctrl+F looks for it, and Find hands focus back here.
+							data-chat-find-trigger={showDetails || undefined}
 							size="icon-sm"
 							variant="ghost"
 						/>

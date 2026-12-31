@@ -1,11 +1,12 @@
 import { Question } from "@phosphor-icons/react";
 import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { hasOpenShortcutOverlay } from "@/lib/keyboard";
 
 /** The answers an agent offers, for a coding run and a chat reply alike. */
 export function QuestionChoices({
@@ -77,11 +78,26 @@ export function ComposerQuestion({
 	/** `null` while a reply runs or a message is on its way. */
 	onAnswer: ((choice: string) => void) | null;
 }) {
+	const section = useRef<HTMLElement>(null);
 	useEffect(() => {
 		if (!onAnswer) return;
 		const pick = (event: KeyboardEvent) => {
-			if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+			if (
+				!event.altKey ||
+				event.metaKey ||
+				event.ctrlKey ||
+				event.shiftKey ||
+				event.defaultPrevented ||
+				event.repeat ||
+				hasOpenShortcutOverlay()
+			)
 				return;
+			// With two chats open, the keys answer the one being typed in.
+			const box = section.current?.closest('[data-slot="chat-message-box"]');
+			const boxes = Array.from(
+				document.querySelectorAll('[data-slot="chat-message-box"]'),
+			).filter((element) => element.getClientRects().length > 0);
+			if (boxes.length > 1 && !box?.contains(event.target as Node)) return;
 			const choice =
 				question.choices[Number(/^Digit([1-9])$/.exec(event.code)?.[1]) - 1];
 			if (!choice) return;
@@ -93,6 +109,7 @@ export function ComposerQuestion({
 	}, [question, onAnswer]);
 	return (
 		<section
+			ref={section}
 			data-testid="workspace-chat-question"
 			aria-label="Question from the agent"
 			className="grid gap-1 border-kumo-line border-b px-1 pb-2"

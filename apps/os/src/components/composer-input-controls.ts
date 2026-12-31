@@ -22,6 +22,20 @@ export type ComposerField = HTMLElement & {
 	enterStaysInEditor?(): boolean;
 };
 
+/**
+ * Text typed or pasted into the chat lands at the end of the draft. After a
+ * divider or a closed code block it starts on its own line, so it does not
+ * break either.
+ */
+export function appendTypedText(draft: string, text: string): string {
+	const last = draft.slice(draft.lastIndexOf("\n") + 1).trim();
+	const fences = draft.match(/^[ \t]*(?:```|~~~)/gmu)?.length ?? 0;
+	const closed = /^(?:```|~~~)$/u.test(last) && fences % 2 === 0;
+	const divider = /^(?:-{3,}|\*{3,}|_{3,})$/u.test(last);
+	const newLine = (closed || divider) && !/^\r?\n/u.test(text);
+	return `${draft}${newLine ? "\n" : ""}${text}`;
+}
+
 export function useComposerInputControls({
 	canFocus,
 	workspaceId,

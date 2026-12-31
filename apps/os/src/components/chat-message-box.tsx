@@ -48,6 +48,10 @@ import {
 } from "./chat-group-section";
 
 const STOP_PENDING_MAX_MS = 8_000;
+/** Stop takes Send's place, so the second half of a double click lands on it. */
+const SEND_REPEAT_STOP_GUARD_MS = 500;
+/** Kept here, as the first message of a chat remounts its message box. */
+let sendClickedAt = Number.NEGATIVE_INFINITY;
 
 const isVisible = (element: HTMLElement) =>
 	element.getClientRects().length > 0 &&
@@ -260,7 +264,16 @@ export function ChatMessageBox({
 							<ComposerStopButton
 								pending={pending}
 								disabled={stop.disabled}
-								onStop={stopReply}
+								onStop={(event) => {
+									// `detail` is 0 for the keyboard, which cannot double click.
+									if (
+										event.detail > 0 &&
+										performance.now() - sendClickedAt <
+											SEND_REPEAT_STOP_GUARD_MS
+									)
+										return;
+									stopReply();
+								}}
 								tooltip="Stop. Messages the agent has not read come back here."
 							/>
 						) : (
@@ -283,6 +296,9 @@ export function ChatMessageBox({
 										sendBlocked ||
 										empty
 									}
+									onClick={(event) => {
+										if (event.detail > 0) sendClickedAt = performance.now();
+									}}
 									size="icon-sm"
 									type="submit"
 								>

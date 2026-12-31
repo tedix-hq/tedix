@@ -93,8 +93,16 @@ export function ChatSelectionActions({
 			// While the pointer drags, the bar would chase the selection.
 			if (!pressing) read();
 		};
+		let scrolled = thread.scrollTop;
 		const hide = () => {
-			if (!commenting.current) setSelected(null);
+			const moved = thread.scrollTop - scrolled;
+			scrolled = thread.scrollTop;
+			// An open comment box stays with its quote.
+			if (commenting.current)
+				setSelected((current) =>
+					current ? { ...current, top: current.top - moved } : current,
+				);
+			else setSelected(null);
 		};
 		document.addEventListener("pointerdown", onDown);
 		document.addEventListener("pointerup", onUp);

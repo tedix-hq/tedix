@@ -310,6 +310,8 @@ export function Thread({
 							!event.altKey &&
 							!event.metaKey &&
 							event.key.length === 1 &&
+							// Space and Shift+Space scroll the chat.
+							event.key !== " " &&
 							onInput(event.key)
 						)
 							event.preventDefault();

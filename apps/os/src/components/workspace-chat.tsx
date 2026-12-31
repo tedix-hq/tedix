@@ -68,6 +68,7 @@ import {
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { appendTypedText } from "./composer-input-controls";
 import { activeTurn } from "@/lib/workspace-chat-selectors";
 import {
 	ConversationList,
@@ -790,7 +791,8 @@ export function WorkspaceChat({
 				searchMessageId={searchMessageId}
 				createdId={conversationId === null ? state.conversationId : null}
 				onInput={(text) =>
-					fillComposer.current?.((draft) => draft + text) ?? false
+					fillComposer.current?.((draft) => appendTypedText(draft, text)) ??
+					false
 				}
 				onQuote={
 					viewOnly

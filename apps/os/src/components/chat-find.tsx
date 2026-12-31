@@ -1,9 +1,17 @@
 import { CaretDown, CaretUp, MagnifyingGlass, X } from "@phosphor-icons/react";
-import { type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
+import {
+	type RefObject,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
-import { isImeComposing } from "@/lib/keyboard";
+import { hasOpenShortcutOverlay, isImeComposing } from "@/lib/keyboard";
 import { ChatReadingContext } from "./chat-reading-context";
 
 export function ChatFindButton({ className }: { className?: string }) {
@@ -66,6 +74,25 @@ function OpenChatFind({
 			? "prompt"
 			: "prompts";
 	useEffect(() => input.current?.focus(), []);
+	// Cmd or Ctrl+G steps through the matches from anywhere in the chat.
+	const step = useEffectEvent((event: KeyboardEvent) => {
+		if (
+			event.defaultPrevented ||
+			isImeComposingKey(event) ||
+			!(event.metaKey || event.ctrlKey) ||
+			event.altKey ||
+			event.key.toLowerCase() !== "g" ||
+			hasOpenShortcutOverlay()
+		)
+			return;
+		event.preventDefault();
+		move(event.shiftKey ? -1 : 1);
+	});
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => step(event);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, []);
 	const close = () => {
 		document
 			.querySelector<HTMLButtonElement>("[data-chat-find-trigger]")

@@ -1,4 +1,5 @@
 import { Button } from "@/components/kumo/button";
+import type { MouseEvent } from "react";
 import {
 	Tooltip,
 	TooltipContent,
@@ -16,7 +17,7 @@ export function ComposerStopButton({
 	tooltip = "Stop",
 }: {
 	pending: boolean;
-	onStop: () => void;
+	onStop: (event: MouseEvent) => void;
 	disabled?: boolean;
 	tooltip?: string;
 }) {
