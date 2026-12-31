@@ -15,7 +15,7 @@ import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { memberIdentityLabel } from "@/components/member-identity-dialog";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { formatNumber, useOsFormattingPreferences } from "@/lib/format";
 import { normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import {
 	DropdownMenu,
@@ -102,6 +102,8 @@ export function MemberStatusBadge({ status }: { status: Member["status"] }) {
 export function MemberActionsMenu({
 	member,
 	canEditMember,
+	invitationActionsInline,
+	sendingInvitation,
 	onAudit,
 	onIdentify,
 	onInviteAgain,
@@ -109,6 +111,8 @@ export function MemberActionsMenu({
 }: {
 	member: Member;
 	canEditMember: boolean;
+	invitationActionsInline: boolean;
+	sendingInvitation: boolean;
 	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
 	onInviteAgain: (member: Member) => void;
@@ -134,8 +138,13 @@ export function MemberActionsMenu({
 					<ShieldCheck className="size-4" />
 					{canEditMember ? "Change role or access" : "View access"}
 				</DropdownMenuItem>
-				{canEditMember && member.status === "invited" ? (
-					<DropdownMenuItem onClick={() => onInviteAgain(member)}>
+				{canEditMember &&
+				member.status === "invited" &&
+				!invitationActionsInline ? (
+					<DropdownMenuItem
+						disabled={sendingInvitation}
+						onClick={() => onInviteAgain(member)}
+					>
 						<PaperPlaneTilt className="size-4" />
 						Send invitation again
 					</DropdownMenuItem>
@@ -145,7 +154,9 @@ export function MemberActionsMenu({
 						Edit identity
 					</DropdownMenuItem>
 				) : null}
-				{canEditMember && member.status !== "left" ? (
+				{canEditMember &&
+				member.status !== "left" &&
+				!invitationActionsInline ? (
 					<DropdownMenuItem
 						onClick={() => onRemove(member)}
 						variant="destructive"
@@ -158,6 +169,57 @@ export function MemberActionsMenu({
 				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+}
+
+export function olderInvitationAge(member: Member, now: number): number | null {
+	if (member.status !== "invited" || !member.invitedAt) return null;
+	const invitedAt = Date.parse(normalizeD1Timestamp(member.invitedAt));
+	const days = Math.floor((now - invitedAt) / 86_400_000);
+	// Flag at the email link's seven-day window; the invitation stays open.
+	return days >= 7 ? days : null;
+}
+
+export function OlderInvitationDetails({
+	member,
+	days,
+	sendingInvitation,
+	onInviteAgain,
+	onRemove,
+}: {
+	member: Member;
+	days: number;
+	sendingInvitation: boolean;
+	onInviteAgain: (member: Member) => void;
+	onRemove: (member: Member) => void;
+}) {
+	useOsFormattingPreferences();
+	return (
+		<div className="flex flex-col items-start gap-2">
+			<Badge variant="warning">
+				Still open · {formatNumber(days)} days old
+			</Badge>
+			<div className="flex flex-wrap gap-1.5">
+				<Button
+					size="sm"
+					variant="outline"
+					aria-label={`Send again to ${member.email}`}
+					disabled={sendingInvitation}
+					onClick={() => onInviteAgain(member)}
+				>
+					Send again
+				</Button>
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-label={`Withdraw invitation for ${member.email}`}
+					disabled={sendingInvitation}
+					onClick={() => onRemove(member)}
+				>
+					Withdraw
+				</Button>
+			</div>
+		</div>
 	);
 }
 

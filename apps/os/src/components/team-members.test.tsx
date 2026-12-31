@@ -125,6 +125,7 @@ it.each([
 			id: "last-member",
 			email: "last@example.com",
 			status,
+			invitedAt: "2020-01-01 00:00:00",
 		};
 		listMembers.mockReset().mockImplementation(async ({ offset }) => {
 			const removed = removeMember.mock.calls.length > 0;
@@ -155,19 +156,24 @@ it.each([
 				);
 			});
 
-			const actions = await vi.waitFor(async () => {
+			const actionButton = await vi.waitFor(async () => {
 				await act(async () => {});
 				const button = host.querySelector<HTMLButtonElement>(
-					'[aria-label="Actions for last@example.com"]',
+					status === "invited"
+						? '[aria-label="Withdraw invitation for last@example.com"]'
+						: '[aria-label="Actions for last@example.com"]',
 				);
 				expect(button).not.toBeNull();
 				return button!;
 			});
-			await act(async () => actions.click());
-			const remove = [
-				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-			].find((item) => item.textContent?.trim() === action);
-			await act(async () => remove!.click());
+			await act(async () => actionButton.click());
+			if (status === "active") {
+				const remove = [
+					...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+				].find((item) => item.textContent?.trim() === action);
+				await act(async () => remove!.click());
+			}
+			expect(removeMember).not.toHaveBeenCalled();
 			const confirm = [
 				...document.querySelectorAll<HTMLButtonElement>(
 					'[role="alertdialog"] button',
@@ -218,7 +224,8 @@ it("separates member read, management, and platform diagnostic access", async ()
 					id: "teammate",
 					email: "teammate@example.com",
 					role: "member",
-					status: "active",
+					status: "invited",
+					invitedAt: "2020-01-01T00:00:00Z",
 				},
 			],
 			pagination: { total: 2 },
@@ -242,10 +249,22 @@ it("separates member read, management, and platform diagnostic access", async ()
 		});
 		expect(document.querySelector("#invite-recipients")).toBeNull();
 		expect(host.textContent).not.toContain("Invite member");
+		expect(
+			host.querySelector('[aria-label="Send again to teammate@example.com"]'),
+		).toBeNull();
+		expect(
+			host.querySelector(
+				'[aria-label="Withdraw invitation for teammate@example.com"]',
+			),
+		).toBeNull();
 
 		permissions.push("team:manage");
 		await render();
 		expect(host.textContent).toContain("Invite member");
+		expect(host.textContent).toMatch(/Still open.*days old/);
+		expect(
+			host.querySelector('[aria-label="Send again to teammate@example.com"]'),
+		).not.toBeNull();
 		expect(host.textContent).not.toContain("Membership check");
 
 		permissions.push("platform:admin");

@@ -5,6 +5,8 @@ import {
 	MemberAvatar,
 	MemberIdentityCell,
 	MemberStatusBadge,
+	OlderInvitationDetails,
+	olderInvitationAge,
 	roleLabel,
 } from "@/components/team-member-cells";
 import { Badge } from "@/components/kumo/badge";
@@ -29,6 +31,7 @@ export function TeamMemberList({
 	onIdentify,
 	onInviteAgain,
 	onRemove,
+	sendingInvitation,
 	page,
 	onPageChange,
 	total,
@@ -41,6 +44,7 @@ export function TeamMemberList({
 	onIdentify: (member: Member) => void;
 	onInviteAgain: (member: Member) => void;
 	onRemove: (member: Member) => void;
+	sendingInvitation: boolean;
 	page: number;
 	onPageChange: (page: number) => void;
 	total: number;
@@ -49,6 +53,20 @@ export function TeamMemberList({
 	const isCurrentUser = (member: Member) =>
 		normalizedIdentityEmail.length > 0 &&
 		member.email.toLowerCase() === normalizedIdentityEmail;
+	const now = Date.now();
+	const olderInvitationDetails = (member: Member, canEditMember: boolean) => {
+		const days =
+			canEditMember && showActivity ? olderInvitationAge(member, now) : null;
+		return days === null ? null : (
+			<OlderInvitationDetails
+				member={member}
+				days={days}
+				sendingInvitation={sendingInvitation}
+				onInviteAgain={onInviteAgain}
+				onRemove={onRemove}
+			/>
+		);
+	};
 
 	return (
 		<>
@@ -59,7 +77,11 @@ export function TeamMemberList({
 							<TableHead>Member</TableHead>
 							<TableHead className="w-28">Status</TableHead>
 							<TableHead className="w-28">Role</TableHead>
-							{showActivity && <TableHead className="w-36">Activity</TableHead>}
+							{showActivity && (
+								<TableHead className={canManage ? "w-48" : "w-36"}>
+									Activity
+								</TableHead>
+							)}
 							<TableHead className="w-14">
 								<span className="sr-only">Actions</span>
 							</TableHead>
@@ -70,6 +92,10 @@ export function TeamMemberList({
 							const self = isCurrentUser(member);
 							const canEditMember =
 								canManage && member.role !== "owner" && !self;
+							const invitationDetails = olderInvitationDetails(
+								member,
+								canEditMember,
+							);
 
 							return (
 								<TableRow key={member.id}>
@@ -91,13 +117,17 @@ export function TeamMemberList({
 									</TableCell>
 									{showActivity && (
 										<TableCell className="whitespace-normal text-kumo-subtle">
-											<MemberActivityCell member={member} />
+											{invitationDetails ?? (
+												<MemberActivityCell member={member} />
+											)}
 										</TableCell>
 									)}
 									<TableCell>
 										<MemberActionsMenu
 											member={member}
 											canEditMember={canEditMember}
+											invitationActionsInline={invitationDetails !== null}
+											sendingInvitation={sendingInvitation}
 											onAudit={onAudit}
 											onIdentify={onIdentify}
 											onInviteAgain={onInviteAgain}
@@ -119,6 +149,10 @@ export function TeamMemberList({
 				{members.map((member) => {
 					const self = isCurrentUser(member);
 					const canEditMember = canManage && member.role !== "owner" && !self;
+					const invitationDetails = olderInvitationDetails(
+						member,
+						canEditMember,
+					);
 
 					return (
 						<li
@@ -130,6 +164,8 @@ export function TeamMemberList({
 							<MemberActionsMenu
 								member={member}
 								canEditMember={canEditMember}
+								invitationActionsInline={invitationDetails !== null}
+								sendingInvitation={sendingInvitation}
 								onAudit={onAudit}
 								onIdentify={onIdentify}
 								onInviteAgain={onInviteAgain}
@@ -139,8 +175,15 @@ export function TeamMemberList({
 							<div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-2">
 								<MemberStatusBadge status={member.status} />
 								<Badge variant="secondary">{roleLabel(member.role)}</Badge>
-								{showActivity && <MemberActivityCell member={member} compact />}
+								{showActivity && !invitationDetails && (
+									<MemberActivityCell member={member} compact />
+								)}
 							</div>
+							{invitationDetails && (
+								<div className="col-span-2 col-start-2">
+									{invitationDetails}
+								</div>
+							)}
 						</li>
 					);
 				})}

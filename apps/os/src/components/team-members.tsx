@@ -493,6 +493,7 @@ function TeamMembersPanelBody({
 							onIdentify={setMemberToIdentify}
 							onInviteAgain={(member) => inviteAgainMutation.mutate(member)}
 							onRemove={setMemberToRemove}
+							sendingInvitation={inviteAgainMutation.isPending}
 							page={page}
 							onPageChange={onPageChange}
 							total={total}
