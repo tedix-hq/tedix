@@ -128,7 +128,9 @@ async function unreadFileComments(context: BaseContext) {
 		FILE_COMMENT_LIMIT + 1,
 	);
 	const commentsWithNotices = rows.flatMap(({ actorType, ...notice }) =>
-		actorType === "imported_word" ? [] : [{ ...notice, actorType }],
+		actorType === "imported_word" || actorType === "imported_excel"
+			? []
+			: [{ ...notice, actorType }],
 	);
 	const byWorkspace = Map.groupBy(
 		commentsWithNotices.slice(0, FILE_COMMENT_LIMIT),

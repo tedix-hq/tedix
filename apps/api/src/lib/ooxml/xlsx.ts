@@ -9,6 +9,8 @@
 
 import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { decodeOsExportImage } from "../os-export-images";
+import type { OsOutputCommentThread } from "@tedix/api-contract/schemas/os-output-comments";
+import { xlsxCommentParts } from "./xlsx-comments";
 import { chartXml, drawingXml } from "./xlsx-charts";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import { normalizeSheets, type SheetContent } from "./xlsx-sheet-model";
@@ -18,6 +20,13 @@ import { createZip, relationships, xmlEscape, xmlPart } from "./zip";
 
 /** Build the `.xlsx` bytes for a sheet output's current revision. */
 export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
+	return (await buildXlsxWithComments(content, [])).bytes;
+}
+
+export async function buildXlsxWithComments(
+	content: SheetContent,
+	threads: readonly OsOutputCommentThread[],
+) {
 	const sheets = normalizeSheets(
 		content.workbook
 			? { ...content, workbook: refreshWorkbookTextCaches(content.workbook) }
@@ -58,8 +67,19 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 		});
 		return { index, parts, pictures, sheetIndex };
 	});
+	const comments = xlsxCommentParts(
+		content,
+		sheets.map(({ headers }) => (headers.length ? 1 : 0)),
+		threads,
+	);
 	const worksheets = sheets.map((sheet, index) =>
-		worksheetXml(sheet, styles, headerRows, drawings[index] !== null),
+		worksheetXml(
+			sheet,
+			styles,
+			headerRows,
+			drawings[index] !== null,
+			comments.sheets.has(index),
+		),
 	);
 
 	const sheetOverrides = sheets
@@ -82,6 +102,7 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 	).join("");
 
 	const workbookRels = relationships([
+		...(comments.people ? [comments.people.rel] : []),
 		...sheets.map((_sheet, index) => ({
 			id: `rId${index + 1}`,
 			type: `${REL_NS}/worksheet`,
@@ -111,6 +132,7 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 		const drawing = drawings[index];
 		const entries = [
 			...linkRelationships,
+			...(comments.sheets.get(index)?.rels ?? []),
 			...(drawing
 				? [
 						{
@@ -162,7 +184,7 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 		];
 	});
 
-	return createZip([
+	const bytes = await createZip([
 		xmlPart(
 			"[Content_Types].xml",
 			'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -175,6 +197,10 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 					)
 					.join("") +
 				'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+				(comments.people?.types ?? "") +
+				[...comments.sheets.values()]
+					.map(({ overrides }) => overrides)
+					.join("") +
 				sheetOverrides +
 				drawingOverrides +
 				chartOverrides +
@@ -203,5 +229,8 @@ export async function buildXlsx(content: SheetContent): Promise<Uint8Array> {
 			name: `xl/media/${name}`,
 			data,
 		})),
+		...(comments.people ? [comments.people.part] : []),
+		...[...comments.sheets.values()].flatMap(({ parts }) => parts),
 	]);
+	return { bytes, commentCounts: comments.counts };
 }

@@ -206,7 +206,9 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			context,
 			output.organizationId,
 			rows.flatMap(({ authorType, authorId }) =>
-				authorType === "imported_word" ? [] : [{ authorType, authorId }],
+				authorType === "imported_word" || authorType === "imported_excel"
+					? []
+					: [{ authorType, authorId }],
 			),
 		);
 		const threads = new Map<string, OsOutputCommentThread>();
@@ -231,7 +233,8 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			const thread = threads.get(row.threadId);
 			if (!thread) continue;
 			const { authorType } = row;
-			const imported = authorType === "imported_word";
+			const imported =
+				authorType === "imported_word" || authorType === "imported_excel";
 			const comment = {
 				id: row.id,
 				authorType,

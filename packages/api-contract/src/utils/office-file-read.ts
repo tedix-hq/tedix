@@ -13,7 +13,10 @@
  */
 
 import type { OfficeColorRule } from "./office-xlsx-color-rules";
-import type { WordCommentReview } from "../schemas/os-output-comments";
+import type {
+	ImportedExcelComment,
+	WordCommentReview,
+} from "../schemas/os-output-comments";
 import type { OsDocumentAppearance } from "../schemas/os-output-document";
 import type {
 	OsWorkbookCellFormat,
@@ -66,6 +69,8 @@ export interface OfficeSheet {
 	filter?: OsWorkbookSheet["filter"];
 	charts?: OfficeChart[];
 	pictures?: OsWorkbookSheet["pictures"];
+	comments?: ImportedExcelComment[];
+	commentDetailsLost?: boolean;
 	colorRules?: OfficeColorRule[];
 	choiceLists?: OsWorkbookSheet["choiceLists"];
 }

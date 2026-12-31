@@ -55,7 +55,8 @@ import {
 	AddOsOutputCommentInputSchema,
 	DeleteOsOutputCommentInputSchema,
 	ImportedWordCommentSchema,
-	includeWordComments,
+	ImportedExcelCommentSchema,
+	includeOfficeComments,
 	WordExportCommentCountsSchema,
 	ListOsOutputCommentsInputSchema,
 	ListOsOutputCommentsResultSchema,
@@ -238,6 +239,13 @@ export const outputsContract = oc.router({
 						"For a document: the saved look to write it in, from list_os_outputs with savedAs=look",
 					),
 				note: z.string().max(2_000).optional().describe("Revision note"),
+				importedExcelComments: z
+					.array(ImportedExcelCommentSchema)
+					.max(OS_OUTPUT_COMMENT_THREADS_MAX)
+					.optional()
+					.describe(
+						"Open Excel comments and notes on cells in the copied workbook, attributed to the display names in the file.",
+					),
 				importedWordComments: z
 					.array(ImportedWordCommentSchema)
 					.max(OS_OUTPUT_COMMENT_THREADS_MAX)
@@ -672,7 +680,7 @@ export const outputsContract = oc.router({
 					.describe(
 						"Add title, revision and save time to document or sheet PDF, PNG or HTML.",
 					),
-				includeComments: includeWordComments,
+				includeComments: includeOfficeComments,
 				linkedSheetView: OsSlideSheetViewSchema.optional().describe(
 					"Download the linked values shown in an unsaved presentation view. Requires expectedRevision and returns a private inline download instead of a saved export.",
 				),

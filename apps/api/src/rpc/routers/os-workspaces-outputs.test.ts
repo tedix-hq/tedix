@@ -25,8 +25,10 @@ import {
 	workspaceFeedLedger,
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
+import { editableCopyContent } from "../../../../os/src/lib/office-file-copy";
+import { buildXlsx } from "../../lib/ooxml/xlsx";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createRouterClient } from "@orpc/server";
 import {
@@ -2127,6 +2129,164 @@ describe("outputs", () => {
 				10,
 			),
 		).toEqual([]);
+	});
+
+	it("copies Excel threads and notes with their authors and exports only open threads on saved cells", async () => {
+		const parts = unzipSync(
+			await buildXlsx({
+				kind: "sheet",
+				columns: ["Item", "Price"],
+				rows: [["Cardamom bun", 4]],
+			}),
+		);
+		const workbookRels = "xl/_rels/workbook.xml.rels";
+		parts[workbookRels] = strToU8(
+			strFromU8(parts[workbookRels]!).replace(
+				"</Relationships>",
+				'<Relationship Id="people" Type="http://schemas.microsoft.com/office/2017/10/relationships/person" Target="persons/person.xml"/></Relationships>',
+			),
+		);
+		parts["xl/persons/person.xml"] = strToU8(
+			'<personList><person id="{P1}" displayName="Mina Vale"/><person id="{P2}" displayName="Ari Finch"/></personList>',
+		);
+		parts["xl/worksheets/_rels/sheet1.xml.rels"] = strToU8(`<Relationships>
+			<Relationship Id="modern" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/review.xml"/>
+			<Relationship Id="notes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/>
+		</Relationships>`);
+		parts["xl/threadedComments/review.xml"] = strToU8(`<ThreadedComments>
+			<threadedComment ref="B2" id="{C1}" personId="{P1}" dT="2025-01-02T03:04:05Z"><text>Check tomorrow’s price &amp; tax.</text></threadedComment>
+			<threadedComment ref="B2" id="{R1}" parentId="{C1}" personId="{P2}"><text>Confirmed at the counter.</text></threadedComment>
+			<threadedComment ref="A2" id="{C2}" personId="{P2}" done="1"><text>Already finished.</text></threadedComment>
+		</ThreadedComments>`);
+		parts["xl/comments1.xml"] =
+			strToU8(`<comments><authors><author>Bea Moss</author><author>tc={C1}</author><author>tc={C2}</author></authors><commentList>
+			<comment ref="C3" authorId="0"><text><r><t>Deliver on Friday.</t></r></text></comment>
+			<comment ref="B2" authorId="1"><text><t>Compatibility copy</t></text></comment>
+			<comment ref="A2" authorId="2"><text><t>Compatibility copy of resolved thread</t></text></comment>
+		</commentList></comments>`);
+		const source = await readOfficeFile(zipSync(parts), "xlsx", {
+			forEditableCopy: true,
+		});
+		if (source.kind !== "sheet") throw new Error("Expected a sheet");
+		expect(source.copyLosses?.comments).toBe(1);
+		expect(source.sheets[0]?.commentDetailsLost).toBe(true);
+		const { output } = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "sheet",
+			title: "Bakery orders",
+			content: editableCopyContent(source),
+			importedExcelComments: source.sheets.flatMap(
+				({ comments }) => comments ?? [],
+			),
+		});
+		const outputId = output.id;
+		const { threads } = await c.org1.outputs.listComments({ outputId });
+		const threadAt = (range: string) =>
+			threads.find(
+				({ anchor }) => anchor.kind === "cells" && anchor.cells.range === range,
+			);
+		expect(threads).toHaveLength(2);
+		expect(threadAt("B2")).toMatchObject({
+			present: true,
+			comments: [
+				{
+					authorType: "imported_excel",
+					authorName: "Mina Vale",
+					body: "Check tomorrow’s price & tax.",
+					createdAt: "2025-01-02T03:04:05.000Z",
+				},
+				{
+					authorType: "imported_excel",
+					authorName: "Ari Finch",
+					body: "Confirmed at the counter.",
+				},
+			],
+		});
+		expect(threadAt("C3")).toMatchObject({
+			present: true,
+			comments: [
+				{
+					authorType: "imported_excel",
+					authorName: "Bea Moss",
+					body: "Deliver on Friday.",
+				},
+			],
+		});
+		await c.org1.outputs.setSheetRange({
+			outputId,
+			startRow: 1,
+			startColumn: 1,
+			cells: [[5]],
+			expectedRevision: 1,
+		});
+		const resolved = await c.org1.outputs.addComment({
+			outputId,
+			cells: { sheet: "sheet-1", range: "A1" },
+			body: "Resolved in Tedix.",
+		});
+		await c.org1.outputs.resolveComment({
+			outputId,
+			threadId: resolved.threadId,
+			resolved: true,
+		});
+		c.env.R2_BUCKET = workerEnv.R2_BUCKET;
+		const plain = await c.org1.outputs.export({ outputId, format: "xlsx" });
+		const review = await c.org1.outputs.export({
+			outputId,
+			format: "xlsx",
+			includeComments: true,
+			expectedRevision: 2,
+		});
+		const readExport = async (key: string) =>
+			readOfficeFile(
+				new Uint8Array(
+					await (await workerEnv.R2_BUCKET.get(key))!.arrayBuffer(),
+				),
+				"xlsx",
+				{ forEditableCopy: true },
+			);
+		const plainContent = await readExport(plain.key);
+		expect(plainContent).toMatchObject({
+			sheets: [
+				{
+					rows: [
+						["Item", "Price"],
+						["Cardamom bun", 5],
+					],
+				},
+			],
+		});
+		if (plainContent.kind !== "sheet") throw new Error("Expected a sheet");
+		expect(plainContent.sheets[0]?.comments).toBeUndefined();
+		expect(review.commentCounts).toEqual({ included: 2, skipped: 0 });
+		expect(await readExport(review.key)).toMatchObject({
+			copyLosses: { comments: 0 },
+			sheets: [
+				{
+					rows: [
+						["Item", "Price"],
+						["Cardamom bun", 5],
+					],
+					comments: [
+						{
+							row: 1,
+							column: 1,
+							authorName: "Mina Vale",
+							body: "Check tomorrow’s price & tax.",
+							replies: [
+								{ authorName: "Ari Finch", body: "Confirmed at the counter." },
+							],
+						},
+						{
+							row: 2,
+							column: 2,
+							authorName: "Bea Moss",
+							body: "Deliver on Friday.",
+						},
+					],
+				},
+			],
+		});
 	});
 
 	it("keeps comments on cells through a sort until they are deleted, and on slides", async () => {

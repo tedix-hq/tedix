@@ -51,8 +51,10 @@ export type OsOutputCommentAnchor = z.infer<typeof OsOutputCommentAnchorSchema>;
 
 export const OsOutputCommentSchema = z.object({
 	id: z.string(),
-	/** Word provided the name for imported_word; it is not a Tedix identity. */
-	authorType: WorkItemCommentAuthorTypeSchema.or(z.literal("imported_word")),
+	/** Imported authors are display names from the source file. */
+	authorType: WorkItemCommentAuthorTypeSchema.or(
+		z.enum(["imported_word", "imported_excel"]),
+	),
 	authorId: z.string(),
 	authorName: z.string(),
 	/** Set when an agent wrote it for this person in a workspace chat. */
@@ -109,6 +111,14 @@ export type ImportedWordComment = z.infer<typeof ImportedWordCommentSchema>;
 export type WordCommentReview = WordCommentMessage &
 	Pick<ImportedWordComment, "replies">;
 
+export const ImportedExcelCommentSchema = WordCommentMessageSchema.extend({
+	sheetId: z.string().min(1).max(80),
+	row: z.number().int().nonnegative(),
+	column: z.number().int().nonnegative(),
+	replies: ImportedWordCommentSchema.shape.replies,
+});
+export type ImportedExcelComment = z.infer<typeof ImportedExcelCommentSchema>;
+
 export const WordExportCommentCountsSchema = z.object({
 	included: z.number().int().nonnegative(),
 	skipped: z.number().int().nonnegative(),
@@ -117,11 +127,11 @@ export type WordExportCommentCounts = z.infer<
 	typeof WordExportCommentCountsSchema
 >;
 
-export const includeWordComments = z
+export const includeOfficeComments = z
 	.boolean()
 	.optional()
 	.describe(
-		"Word only. Include internal open comments and their replies. Defaults to false. Set true only when the person asks to include comments.",
+		"Word or Excel only. Include internal open comments and their replies. Defaults to false. Set true only when the person asks to include comments.",
 	);
 
 export const ListOsOutputCommentsInputSchema = z.strictObject({

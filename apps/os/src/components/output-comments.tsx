@@ -760,12 +760,13 @@ function Comment({
 	const name = sanitizeUntrustedText(comment.authorName);
 	return (
 		<div className="flex min-w-0 items-start gap-2">
-			{comment.authorType !== "imported_word" && (
-				<WorkActorAvatar
-					actor={workActorReference(comment.authorType, comment.authorId)}
-					name={name}
-				/>
-			)}
+			{comment.authorType !== "imported_word" &&
+				comment.authorType !== "imported_excel" && (
+					<WorkActorAvatar
+						actor={workActorReference(comment.authorType, comment.authorId)}
+						name={name}
+					/>
+				)}
 			<div className="grid min-w-0 flex-1 gap-0.5">
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					<Text as="span" role="label" weight="medium">
@@ -773,7 +774,9 @@ function Comment({
 					</Text>
 					{comment.authorType === "imported_word"
 						? " (imported from Word)"
-						: ""}
+						: comment.authorType === "imported_excel"
+							? " (imported from Excel)"
+							: ""}
 					{comment.throughAgent ? ", through the workspace agent" : ""} ·{" "}
 					<time
 						dateTime={comment.createdAt}

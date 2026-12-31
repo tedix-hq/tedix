@@ -1,3 +1,4 @@
+import { XLSX_NOTE_DRAWING_ID } from "./xlsx-comments";
 import type {
 	OsSheetCell,
 	OsWorkbookCell,
@@ -299,6 +300,7 @@ export function worksheetXml(
 	styles: StyleTable,
 	headerRows: ReadonlyMap<string, number>,
 	hasDrawing: boolean,
+	hasNotes: boolean,
 ) {
 	const shiftFormula = (formula: string) =>
 		shiftFormulaForHeader(formula, sheet.name, headerRows);
@@ -438,6 +440,7 @@ export function worksheetXml(
 			? `<hyperlinks>${hyperlinks.join("")}</hyperlinks>`
 			: "") +
 		(hasDrawing ? '<drawing r:id="rId1"/>' : "") +
+		(hasNotes ? `<legacyDrawing r:id="${XLSX_NOTE_DRAWING_ID}"/>` : "") +
 		"</worksheet>";
 	return { xml, linkRelationships };
 }

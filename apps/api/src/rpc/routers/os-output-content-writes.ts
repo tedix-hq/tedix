@@ -1,5 +1,7 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
+import { cellPlaceAt } from "@tedix/api-contract/utils/cell-place";
 import { requireSavableText } from "../../lib/savable-text";
 import {
 	keepSuggestions,
@@ -14,7 +16,11 @@ import {
 } from "@tedix/api-contract/utils/os-document-template";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { editableStoredContent } from "../../services/os-output-patch";
-import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
+import type {
+	ImportedExcelComment,
+	ImportedWordComment,
+	OsOutputCommentAnchor,
+} from "@tedix/api-contract/schemas/os-output-comments";
 import {
 	passageAt,
 	passageTextOf,
@@ -136,33 +142,60 @@ function normalizeOutputBody(
 	return parsed.data;
 }
 
-function initialWordComments(
+function initialOfficeComments(
 	content: OsOutputContent,
-	imports: ImportedWordComment[] | undefined,
+	word: ImportedWordComment[] | undefined,
+	excel: ImportedExcelComment[] | undefined,
 	scope: { organizationId: string; outputId: string; createdAt: string },
 ): NewOutputCommentRow[] | undefined {
-	if (!imports?.length) return;
-	if (content.kind !== "document")
+	if (!word?.length && !excel?.length) return;
+	if (word?.length && content.kind !== "document")
 		throw createError(ErrorCodes.BAD_REQUEST, "Word comments need a document.");
-	const text = passageTextOf(content.richText);
-	return imports.flatMap((review) => {
-		const end = review.start + review.text.length;
-		if (!text.startsWith(review.text, review.start))
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"A Word comment does not match the text at its imported position.",
-			);
+	if (excel?.length && content.kind !== "sheet")
+		throw createError(ErrorCodes.BAD_REQUEST, "Excel comments need a sheet.");
+	const text =
+		content.kind === "document" ? passageTextOf(content.richText) : "";
+	return [...(word ?? []), ...(excel ?? [])].flatMap((review) => {
+		let anchor: OsOutputCommentAnchor;
+		const authorType = "sheetId" in review ? "imported_excel" : "imported_word";
+		if ("sheetId" in review) {
+			const sheet =
+				content.kind === "sheet" &&
+				content.workbook.sheets.find(({ id }) => id === review.sheetId);
+			const { row, column } = review;
+			if (!sheet || row >= OS_SHEET_MAX_ROWS || !sheet.columns[column])
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"An Excel comment is outside the copied cells.",
+				);
+			anchor = {
+				kind: "cells",
+				cells: cellPlaceAt(
+					sheet,
+					{ from: row, to: row },
+					{ from: column, to: column },
+				),
+			};
+		} else {
+			const end = review.start + review.text.length;
+			if (!text.startsWith(review.text, review.start))
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"A Word comment does not match the text at its imported position.",
+				);
+			anchor = { kind: "text", passage: passageAt(text, review.start, end) };
+		}
 		const id = crypto.randomUUID();
 		const rows: NewOutputCommentRow[] = [
 			{
 				...scope,
 				id,
 				threadId: id,
-				authorType: "imported_word",
+				authorType,
 				authorId: review.authorName,
 				body: review.body,
 				createdAt: review.createdAt ?? scope.createdAt,
-				anchor: { kind: "text", passage: passageAt(text, review.start, end) },
+				anchor,
 				anchorRevision: 1,
 			},
 		];
@@ -171,7 +204,7 @@ function initialWordComments(
 				...scope,
 				id: crypto.randomUUID(),
 				threadId: id,
-				authorType: "imported_word",
+				authorType,
 				authorId: reply.authorName,
 				body: reply.body,
 				createdAt: reply.createdAt ?? scope.createdAt,
@@ -231,11 +264,16 @@ export const outputsCreate = authorOs.outputs.create.handler(
 		const now = new Date().toISOString();
 		const outputId = crypto.randomUUID();
 		const revisionId = crypto.randomUUID();
-		const comments = initialWordComments(content, input.importedWordComments, {
-			organizationId,
-			outputId,
-			createdAt: now,
-		});
+		const comments = initialOfficeComments(
+			content,
+			input.importedWordComments,
+			input.importedExcelComments,
+			{
+				organizationId,
+				outputId,
+				createdAt: now,
+			},
+		);
 		const accountability = {
 			organizationId,
 			createdByKind: creator.kind,

@@ -600,6 +600,7 @@ export function editableCopyContent(
 					1,
 					spanWidth,
 					...pictures.map(({ column }) => column + 1),
+					...(sheet.comments ?? []).map(({ column }) => column + 1),
 					...Object.keys(sheet.columnWidths ?? {}).map(
 						(key) => Number(key) + 1,
 					),

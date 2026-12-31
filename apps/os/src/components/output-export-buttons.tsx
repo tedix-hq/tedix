@@ -23,6 +23,7 @@ import {
 } from "@/components/save-to-drive";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { osApi, OS_API_URL } from "@/lib/api";
+import { sheetExportCommentNotice } from "@/lib/sheet-export-comment-notice";
 import { wordExportCommentNotice } from "@/lib/word-export-comment-notice";
 import { errorMessage } from "@/lib/orpc-error";
 
@@ -190,14 +191,19 @@ export function OutputExportButtons({
 							{FORMAT_LABELS[format] ?? format.toUpperCase()}
 						</DropdownMenuItem>
 					))}
-					{kind === "document" && (
+					{(kind === "document" || kind === "sheet") && (
 						<DropdownMenuItem
 							disabled={exportOutput.isPending}
 							onClick={() =>
-								exportOutput.mutate({ format: "docx", includeComments: true })
+								exportOutput.mutate({
+									format: kind === "sheet" ? "xlsx" : "docx",
+									includeComments: true,
+								})
 							}
 						>
-							Word with comments (.docx)
+							{kind === "sheet"
+								? "Excel with comments (.xlsx)"
+								: "Word with comments (.docx)"}
 						</DropdownMenuItem>
 					)}
 					{kind === "document" || kind === "sheet" ? (
@@ -249,7 +255,9 @@ export function OutputExportButtons({
 			) : null}
 			{exportOutput.data?.commentCounts && (
 				<span role="status">
-					{wordExportCommentNotice(exportOutput.data.commentCounts)}
+					{kind === "sheet"
+						? sheetExportCommentNotice(exportOutput.data.commentCounts)
+						: wordExportCommentNotice(exportOutput.data.commentCounts)}
 				</span>
 			)}
 			{exportOutput.isError ? (

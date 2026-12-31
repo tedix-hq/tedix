@@ -57,6 +57,6 @@ export interface MenusContext {
 	toggleFilter: () => void;
 	download: (
 		kind: "csv" | "xlsx" | "pdf",
-		revisionHeader?: boolean,
+		options?: { revisionHeader?: boolean; includeComments?: boolean },
 	) => Promise<void>;
 }

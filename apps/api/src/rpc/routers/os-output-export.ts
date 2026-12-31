@@ -229,10 +229,14 @@ export const outputsExport = authorOs.outputs.export.handler(
 				`${input.format} export applies to ${applicableKinds.join(", ")} outputs; this output is a ${output.kind}`,
 			);
 		}
-		if (input.includeComments && input.format !== "docx")
+		if (
+			input.includeComments &&
+			input.format !== "docx" &&
+			input.format !== "xlsx"
+		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Comments can only be included in Word exports.",
+				"Comments can only be included in Word and Excel exports.",
 			);
 		const revisionRow = await requireCurrentOutputRevision(context, output);
 		const revision = mapOsOutputRevisionRow(revisionRow);
@@ -328,7 +332,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 		let extension: string = input.format === "markdown" ? "md" : input.format;
 		let contentType: string = EXPORT_CONTENT_TYPES[input.format];
 		let commentCounts: { included: number; skipped: number } | undefined;
-		if (input.includeComments && revision.content.kind === "document") {
+		if (
+			input.includeComments &&
+			(revision.content.kind === "document" ||
+				revision.content.kind === "sheet")
+		) {
 			const { threads } = await call(
 				outputsListComments,
 				{ outputId: output.id, resolved: false },
@@ -343,13 +351,21 @@ export const outputsExport = authorOs.outputs.export.handler(
 					ErrorCodes.CONFLICT,
 					"The saved revision changed. Reload before exporting.",
 				);
-			const content = await inlineOsOutputAssets(revision.content, readAsset);
-			const { buildDocx } = await import("../../lib/ooxml/docx");
-			({ bytes, commentCounts } = await buildDocx(
-				content,
-				output.title,
-				threads,
-			));
+			if (revision.content.kind === "sheet") {
+				const { buildXlsxWithComments } = await import("../../lib/ooxml/xlsx");
+				({ bytes, commentCounts } = await buildXlsxWithComments(
+					revision.content,
+					threads,
+				));
+			} else {
+				const content = await inlineOsOutputAssets(revision.content, readAsset);
+				const { buildDocx } = await import("../../lib/ooxml/docx");
+				({ bytes, commentCounts } = await buildDocx(
+					content,
+					output.title,
+					threads,
+				));
+			}
 		} else if (input.format === "pdf" || input.format === "png") {
 			bytes = await renderExportBytes(
 				context,

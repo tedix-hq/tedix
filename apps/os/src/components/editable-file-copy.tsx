@@ -1,7 +1,10 @@
 import { useContext, useId, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { OsOutputContentInput } from "@tedix/api-contract/schemas/os-output-content";
-import type { ImportedWordComment } from "@tedix/api-contract/schemas/os-output-comments";
+import type {
+	ImportedExcelComment,
+	ImportedWordComment,
+} from "@tedix/api-contract/schemas/os-output-comments";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
@@ -14,6 +17,12 @@ const KIND_LABEL = {
 	document: "doc",
 	presentation: "presentation",
 } as const;
+
+type PreparedCopy = {
+	content: OsOutputContentInput;
+	comments?: ImportedWordComment[];
+	excelComments?: ImportedExcelComment[];
+};
 
 export function EditableFileCopy({
 	workspaceId,
@@ -30,12 +39,7 @@ export function EditableFileCopy({
 	changes?: string[];
 	/** What else helps to know before making it. */
 	notes?: string[];
-	prepare: () =>
-		| { content: OsOutputContentInput; comments?: ImportedWordComment[] }
-		| Promise<{
-				content: OsOutputContentInput;
-				comments?: ImportedWordComment[];
-		  }>;
+	prepare: () => PreparedCopy | Promise<PreparedCopy>;
 }) {
 	const queryClient = useQueryClient();
 	const links = useContext(ChatOutputLinkContext);
@@ -53,13 +57,16 @@ export function EditableFileCopy({
 			// If opening the editor fails, retry with the copy we already saved.
 			let outputId = createdId.current;
 			if (!outputId) {
-				const { content, comments } = await prepare();
+				const { content, comments, excelComments } = await prepare();
 				const { output } = await create.mutateAsync({
 					kind,
 					title,
 					workspaceId,
 					content,
 					...(comments?.length ? { importedWordComments: comments } : {}),
+					...(excelComments?.length
+						? { importedExcelComments: excelComments }
+						: {}),
 				});
 				outputId = output.id;
 				createdId.current = outputId;

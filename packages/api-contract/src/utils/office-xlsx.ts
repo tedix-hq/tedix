@@ -49,6 +49,8 @@ import {
 	type OfficeColorRule,
 } from "./office-xlsx-color-rules";
 import { xlsxColor, type XlsxColor } from "./office-xlsx-colors";
+import { OS_OUTPUT_COMMENT_THREADS_MAX } from "../schemas/os-output-comments";
+import { readExcelComments, readExcelPeople } from "./office-xlsx-comments";
 import type { ZipReader } from "./office-zip";
 
 const BUILT_IN_DATE_FORMATS = new Set([
@@ -686,7 +688,6 @@ async function readSheetDrawings(
 		charts: number;
 		mergedRanges: number;
 		pictures: number;
-		comments: number;
 	},
 ) {
 	const pictures: OsWorkbookPicture[] = [];
@@ -699,13 +700,6 @@ async function readSheetDrawings(
 		await zip.text(relsPath(sheetPart)),
 		sheetPart.slice(0, sheetPart.lastIndexOf("/") + 1),
 	);
-	if (losses)
-		for (const rel of sheetRels.values()) {
-			if (!rel.type.endsWith("/comments")) continue;
-			const xml = await zip.text(rel.target);
-			if (xml)
-				losses.comments += [...descendants(parseXml(xml), "comment")].length;
-		}
 	const charts: OfficeChart[] = [];
 	for (const drawing of descendants(sheetRoot, "drawing")) {
 		const drawingPart = sheetRels.get(relationshipId(drawing) ?? "")?.target;
@@ -903,6 +897,13 @@ export async function readXlsx(
 		rel.type.endsWith("/sharedStrings"),
 	)?.target;
 	const stringTable = await sharedStrings(zip, sharedPart);
+	const people = forEditableCopy
+		? await readExcelPeople(
+				zip,
+				[...rels.values()].find((rel) => rel.type.endsWith("/person"))?.target,
+			)
+		: new Map<string, string>();
+	let availableComments = OS_OUTPUT_COMMENT_THREADS_MAX;
 	const styles = await workbookStyles(
 		zip,
 		[...rels.values()].find((rel) => rel.type.endsWith("/theme"))?.target,
@@ -950,6 +951,7 @@ export async function readXlsx(
 		const xml = target ? await zip.text(target) : null;
 		if (xml === null) continue;
 		const state = attr(sheet, "state");
+		const relXml = await zip.text(relsPath(target!));
 		const { truncated: sheetTruncated, ...read } = readWorksheet(
 			xml,
 			stringTable,
@@ -958,7 +960,7 @@ export async function readXlsx(
 			limits,
 			losses,
 			unsupportedFilters,
-			await zip.text(relsPath(target!)),
+			relXml,
 			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
 		const name = attr(sheet, "name") || `Sheet${sheets.length + 1}`;
@@ -986,7 +988,25 @@ export async function readXlsx(
 				? { hidden: state }
 				: {}),
 		};
-		if (losses) unsupportedTextFormats += countUnsupportedTextFormats(imported);
+		if (losses) {
+			const sheetRels = relationships(
+				relXml,
+				target!.slice(0, target!.lastIndexOf("/") + 1),
+			);
+			const review = await readExcelComments(
+				zip,
+				sheetRels.values(),
+				people,
+				limits,
+				`sheet-${sheets.length + 1}`,
+				availableComments,
+			);
+			availableComments -= review.comments.length;
+			losses.comments += review.omitted;
+			if (review.comments.length) imported.comments = review.comments;
+			if (review.detailsLost) imported.commentDetailsLost = true;
+			unsupportedTextFormats += countUnsupportedTextFormats(imported);
+		}
 		sheets.push(imported);
 	}
 	if (sheets.length === 0)

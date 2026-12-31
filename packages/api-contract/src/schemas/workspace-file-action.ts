@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-	includeWordComments,
+	includeOfficeComments,
 	type WordExportCommentCounts,
 } from "./os-output-comments";
 import {
@@ -91,7 +91,7 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("export"),
 		id,
 		format: OsOutputExportFormatSchema,
-		includeComments: includeWordComments,
+		includeComments: includeOfficeComments,
 	}),
 	// Folders belong to the workspace the chat is in.
 	z.object({

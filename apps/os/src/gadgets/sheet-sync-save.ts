@@ -1,3 +1,5 @@
+import type { WordExportCommentCounts } from "@tedix/api-contract/schemas/os-output-comments";
+import { sheetExportCommentNotice } from "../lib/sheet-export-comment-notice";
 import { draftPace } from "./draft-pace";
 import { unsavedWords } from "./unsaved-words";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
@@ -40,7 +42,7 @@ export interface SheetSave {
 	save(now?: boolean): Promise<void>;
 	download(
 		kind: "csv" | "xlsx" | "pdf",
-		revisionHeader?: boolean,
+		options?: { revisionHeader?: boolean; includeComments?: boolean },
 	): Promise<void>;
 	leaving(): void;
 	left(): void;
@@ -471,7 +473,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 	}
 	async function download(
 		kind: "csv" | "xlsx" | "pdf",
-		revisionHeader = false,
+		options: { revisionHeader?: boolean; includeComments?: boolean } = {},
 	): Promise<void> {
 		if (!state.loaded || !state.available || state.busy) return;
 		try {
@@ -497,13 +499,18 @@ export function createSheetSave(s: SheetSync): SheetSave {
 					mimeType: "text/csv;charset=utf-8",
 					text: sheetCsvText(sheetCsvRows(sheet, invisibleRows(sheet))),
 				});
-			} else
-				await bridge.call("app.exportOutput", {
+			} else {
+				const result = await bridge.call<
+					{ commentCounts?: WordExportCommentCounts } | undefined
+				>("app.exportOutput", {
 					slot: s.slot,
 					format: kind,
-					...(revisionHeader ? { revisionHeader: true } : {}),
+					...options,
 					expectedRevision: state.loaded.revision.revision,
 				});
+				if (result?.commentCounts)
+					s.note(sheetExportCommentNotice(result.commentCounts));
+			}
 		} catch (error) {
 			if (state.destroyed || !(await s.verifyAccess())) return;
 			s.note("Couldn't download the sheet. " + s.text(error), true);

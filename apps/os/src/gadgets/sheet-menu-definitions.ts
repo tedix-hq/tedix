@@ -243,6 +243,11 @@ export function createSheetMenuDefinitions(
 						run: () => void ctx.download("xlsx"),
 					},
 					{
+						label: "Excel with comments",
+						action: "xlsx-comments",
+						run: () => void ctx.download("xlsx", { includeComments: true }),
+					},
+					{
 						label: "PDF",
 						action: "pdf",
 						run: () => void ctx.download("pdf"),
@@ -250,7 +255,7 @@ export function createSheetMenuDefinitions(
 					{
 						label: "PDF with title and revision",
 						action: "pdf-revision",
-						run: () => void ctx.download("pdf", true),
+						run: () => void ctx.download("pdf", { revisionHeader: true }),
 					},
 				]),
 	];

@@ -52,7 +52,7 @@ function copyNotice(
 			`${suggestions ? "That includes formatting such as bold or a heading. " : ""}Tracked changes of fonts, spacing and layout are copied as they look now.`,
 		);
 	const omitted = list(
-		content.format !== "pptx"
+		content.format === "docx"
 			? count(Math.max(0, (loss.comments ?? 0) - importedComments), "comment")
 			: "",
 		count(loss.endnotes, "endnote"),
@@ -79,6 +79,24 @@ function copyNotice(
 		if (content.sheets.some((sheet) => sheet.pictures?.length))
 			changes.push(
 				"Copied pictures keep their size when you resize rows or columns. PDF and print fit pictures to the page layout.",
+			);
+	}
+	if (content.format === "xlsx") {
+		const imported = content.sheets.reduce(
+			(total, sheet) => total + (sheet.comments?.length ?? 0),
+			0,
+		);
+		if (imported)
+			notes.push(
+				`The copy keeps ${formatCount(imported)} ${imported === 1 ? "cell comment or note" : "cell comments or notes"} with the authors’ names. Notes become comments. Choose Excel with comments to include open comments in a download.`,
+			);
+		if (content.sheets.some((sheet) => sheet.commentDetailsLost))
+			changes.push(
+				"The copy leaves out note formatting and live mentions. It keeps mention text and available author names. Long messages may be shortened, and unreadable replies are left out.",
+			);
+		if (loss.comments)
+			changes.push(
+				`The copy leaves out ${formatCount(loss.comments)} ${loss.comments === 1 ? "Excel comment or note" : "Excel comments or notes"} that are resolved, unreadable, or beyond the copy limits.`,
 			);
 	}
 	if (loss.equations)
@@ -449,6 +467,10 @@ function EditableCopy({
 			prepare={() => ({
 				content: wordCopy?.body ?? editableCopyContent(content),
 				comments: wordCopy?.comments,
+				excelComments:
+					content.kind === "sheet"
+						? content.sheets.flatMap((sheet) => sheet.comments ?? [])
+						: undefined,
 			})}
 		/>
 	);
