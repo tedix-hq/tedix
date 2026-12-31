@@ -112,10 +112,15 @@ export function FilesUploadDialog({
 							: germanCopy("Upload files", "Dateien hochladen")}
 					</DialogTitle>
 					<DialogDescription>
-						{germanCopy(
-							"Choose where to upload your selection.",
-							"Wähle aus, wohin du deine Auswahl hochladen möchtest.",
-						)}
+						{single
+							? germanCopy(
+									"Choose where to upload your file.",
+									"Wähle aus, wohin du deine Datei hochladen möchtest.",
+								)
+							: germanCopy(
+									`${files.length} files selected`,
+									`${files.length} Dateien ausgewählt`,
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				{ready.length > 0 && (
