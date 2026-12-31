@@ -51,7 +51,7 @@ Tedix Nightly and Tedix Local Build each have their own macOS profile and
 browser sign-in link. They run the CLI bundled in the app for desktop
 commands. The shared shell CLI and background runners are managed by Tedix.
 
-### Control Mac in Nightly and Local Build
+### Control Mac
 
 Open **File → Talk to your Mac** or press Option+Shift+Space. Select
 **Start voice** or type a task and choose **Run text**. To share one window

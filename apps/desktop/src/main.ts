@@ -163,7 +163,7 @@ const {
 	openOsPage,
 	zoomItems,
 } = createDesktopWindows({
-	openMacVoice: isolatedDesktop ? () => macAssist.open() : undefined,
+	openMacVoice: () => macAssist.open(),
 	root,
 	localPage,
 	getAppSignIn: (): AppSignIn => desktopSignIn.appSignIn,
@@ -225,7 +225,7 @@ const desktopMenu = createDesktopMenu({
 	getStatus: () => panel.status,
 	getAppSignIn: () => desktopSignIn.appSignIn,
 	openInputBar: inputBar.openInputBar,
-	openMacVoice: isolatedDesktop ? () => macAssist.open() : undefined,
+	openMacVoice: () => macAssist.open(),
 	openSettings,
 	openSetup,
 	reopenTedix,
@@ -289,10 +289,7 @@ else {
 		});
 	});
 	void app.whenReady().then(async () => {
-		// Not ready for Stable yet.
-		if (isolatedDesktop) {
-			macAssist.install(macTour(root));
-		}
+		macAssist.install(macTour(root));
 		if (placesWindows())
 			startDesktopBrowser(windowState, log, {
 				enableAgentSocket: app.isPackaged,
@@ -353,7 +350,7 @@ else {
 			panel,
 			runners,
 			inputBar,
-			macVoice: isolatedDesktop ? macAssist : undefined,
+			macVoice: macAssist,
 			windows: {
 				backToSetup,
 				closeSettings,
