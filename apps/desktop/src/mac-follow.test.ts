@@ -371,3 +371,101 @@ test("its own ring does not move a still button to the one beside it", () => {
 		expect(Math.hypot(gone.x - 24, gone.y)).toBeLessThan(6);
 	}
 });
+
+// Twenty round keys on a 1440 by 900 screen that differ only in their signs.
+function keys(moved: { x: number; y: number }) {
+	const screen = new Uint8Array(1440 * 900).fill(120);
+	const box = (x: number, y: number, w: number, h: number, shade: number) => {
+		for (let row = y; row < y + h; row++)
+			screen.fill(shade, row * 1440 + x, row * 1440 + x + w);
+	};
+	box(270 + moved.x, 390 + moved.y, 230, 408, 32);
+	let seed = 11;
+	for (let row = 0; row < 5; row++)
+		for (let column = 0; column < 4; column++) {
+			const cx = 304 + column * 54 + moved.x;
+			const cy = 547 + row * 54 + moved.y;
+			for (let y = -24; y <= 24; y++)
+				for (let x = -24; x <= 24; x++)
+					if (Math.hypot(x, y) <= 24) box(cx + x, cy + y, 1, 1, 70);
+			// A sign of its own, in three by four squares.
+			for (let part = 0; part < 12; part++) {
+				seed = (seed * 48271) % 2147483647;
+				if (seed > 2147483647 * 0.45)
+					box(
+						cx - 8 + (part % 3) * 6,
+						cy - 12 + Math.floor(part / 3) * 6,
+						6,
+						6,
+						235,
+					);
+			}
+		}
+	const light = new Uint8Array(480 * 300);
+	for (let y = 0; y < 900; y++)
+		for (let x = 0; x < 1440; x++)
+			light[Math.floor(y / 3) * 480 + Math.floor(x / 3)]! +=
+				screen[y * 1440 + x]! / 9;
+	return { width: 480, height: 300, light };
+}
+
+/** The pointer arrow, on the small picture. */
+function pointing(picture: Glance, x: number, y: number): Glance {
+	const light = picture.light.slice();
+	for (let row = 0; row < 6; row++)
+		for (let column = 0; column <= row * 0.7; column++)
+			light[(Math.round(y / 3) + row) * 480 + Math.round(x / 3) + column] = 255;
+	return { ...picture, light };
+}
+
+test("among look-alike keys it follows the right one or says it is lost", () => {
+	const still = () => ({ x: 0, y: 0 });
+	const moves = {
+		slide: (i: number) => {
+			const part = Math.max(0, Math.min(i - 4, 10));
+			return { x: part * 13, y: part * -5 };
+		},
+		jump: (i: number) => (i > 5 ? { x: 90, y: -30 } : { x: 0, y: 0 }),
+		sweep: still,
+		dimmed: (i: number) => (i > 5 ? { x: 90, y: -30 } : { x: 0, y: 0 }),
+	};
+	const drawn = new Map<string, Glance>();
+	const picture = (moved: { x: number; y: number }) => {
+		const id = `${moved.x},${moved.y}`;
+		const got = drawn.get(id) ?? keys(moved);
+		drawn.set(id, got);
+		return got;
+	};
+	const first = picture({ x: 0, y: 0 });
+	for (const [move, to] of Object.entries(moves)) {
+		let followed = 0;
+		for (let key = 0; key < 20; key++) {
+			const at = {
+				x: 304 + (key % 4) * 54,
+				y: 547 + Math.floor(key / 4) * 54,
+			};
+			const asked = { x: (at.x * 1000) / 1440, y: (at.y * 1000) / 900 };
+			const button = follow(first, asked, 0)!;
+			for (let i = 1; i <= 24; i++) {
+				let now = picture(to(i));
+				if (move === "dimmed" && i > 8)
+					now = { ...now, light: now.light.map((shade) => shade * 0.75) };
+				button.next(
+					move === "sweep" && i < 22
+						? pointing(now, at.x - 110 + i * 10, at.y - 20 + i * 2)
+						: now,
+					i * 66,
+				);
+			}
+			const found = button.place();
+			if (!found) continue;
+			const off = Math.hypot(
+				((found.x - asked.x) * 1440) / 1000 - to(24).x,
+				((found.y - asked.y) * 900) / 1000 - to(24).y,
+			);
+			expect(`${move} ${key} ${off < 8}`).toBe(`${move} ${key} true`);
+			followed++;
+		}
+		expect(followed).toBeGreaterThanOrEqual(18);
+	}
+});

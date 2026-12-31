@@ -1,3 +1,4 @@
+import { surroundings } from "./mac-follow-around";
 import { smallTarget } from "./mac-follow-small";
 import { type Course, courseTo, type Glance, type Place } from "./mac-picture";
 import type { Area } from "./mac-show";
@@ -305,6 +306,9 @@ export function follow(
 	/** More than this, and it is something else. */
 	const other = Math.max(10, detail * 0.55);
 	let latest = first;
+	const around = surroundings(picture, home);
+	/** It was seen to go somewhere without its surroundings. */
+	let onItsOwn = false;
 	/** How far the middle of it is from the middle of `latest`. */
 	let slip: Spot = { x: 0, y: 0 };
 	let speed: Spot = { x: 0, y: 0 };
@@ -387,17 +391,31 @@ export function follow(
 				};
 				push = { x: 0, y: 0 };
 			}
-			let best = small?.active ? compact?.found : look(gap ? spot : onward);
-			if (best && !small?.active && gap && (speed.x || speed.y)) {
+			// What is around it says which of several look-alikes it is.
+			const tell = onItsOwn || small?.active ? undefined : around;
+			// While all around it is as it was, it can only have moved by itself.
+			const shifted = !!tell?.changed(now, masked);
+			const whole = shifted ? tell!.find(now, onward, masked) : undefined;
+			let best = small?.active
+				? compact?.found
+				: whole
+					? { ...whole, alike: 0 }
+					: look(gap ? spot : onward);
+			if (best && !whole && !small?.active && gap && (speed.x || speed.y)) {
 				const moved = look(onward);
 				if (moved.alike < best.alike) best = moved;
 			}
+			/** Too far to have moved there: it is just there now. */
+			const leapt =
+				!!whole && Math.hypot(whole.x - spot.x, whole.y - spot.y) > REACH / 4;
 			// Under our ring little of it shows, and a button beside it can
 			// look nearly the same. Where all that shows is as it was, it stands
 			// still, unless the very same is somewhere else.
 			const unchanged = (x: number, y: number) =>
 				difference(now, x, y, first, 1, masked) < SAME;
 			if (
+				(!shifted ||
+					(whole && Math.hypot(whole.x - home.x, whole.y - home.y) <= 1)) &&
 				overlaps({ x: corner.x + HALF, y: corner.y + HALF }) &&
 				unchanged(corner.x, corner.y) &&
 				!(
@@ -416,6 +434,18 @@ export function follow(
 				said = [];
 				fitted = undefined;
 				return;
+			}
+			if (tell && !whole && best && best.alike <= other) {
+				const away = Math.hypot(best.x - home.x, best.y - home.y) > JOLT;
+				// All around it went elsewhere, or the one found was there all
+				// along: that is not it.
+				if (shifted || (away && tell.wasThere(now, best, masked))) {
+					missing++;
+					speed = { x: 0, y: 0 };
+					push = { x: 0, y: 0 };
+					return;
+				}
+				onItsOwn = away;
 			}
 			if (!best || best.alike > other) {
 				missing++;
@@ -465,7 +495,7 @@ export function follow(
 			// for a moment.
 			covered = jolt && !gap && best.alike > other / 3 ? covered + 1 : 0;
 			const hidden = covered > 0 && covered <= COVERED_PICTURES;
-			if (!hidden && (gap || jolt)) {
+			if (!hidden && (gap || jolt || leapt)) {
 				seen = [];
 				said = [];
 			}
@@ -484,7 +514,10 @@ export function follow(
 						(wrong(earlier.fitted) - missed.fitted) * JUDGE_SHARE;
 			}
 			if (hidden) push = { x: 0, y: 0 };
-			else if (gap || jolt || firstStep) {
+			else if (leapt) {
+				speed = { x: 0, y: 0 };
+				push = { x: 0, y: 0 };
+			} else if (gap || jolt || firstStep) {
 				// Start with measured speed when there is no useful prior motion.
 				speed = {
 					x: (found.x - spot.x) / passed,
