@@ -11,6 +11,7 @@ import {
 	useState,
 } from "react";
 import { CanvasStagePending } from "@/routes/-pending";
+import { germanCopy } from "@/shared/os-copy-de";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { WORKSPACE_CLOUD_BROWSER_ENTRY } from "@tedix/api-contract/schemas/app-entries";
 import { CanvasResourceRail } from "@/components/canvas-resource-rail";
@@ -290,7 +291,7 @@ export function CanvasStagePane({
 		: undefined;
 	return (
 		<section
-			aria-label="Side panel"
+			aria-label={germanCopy("Side panel", "Seitenleiste")}
 			aria-hidden={!stageOpen || undefined}
 			className="canvas-stage"
 			data-simple-mode={simpleMode}
@@ -490,7 +491,7 @@ export function CanvasStagePane({
 				(side.request > 0 || panelView === "side") ? (
 					<div
 						role="tabpanel"
-						aria-label="Side chat"
+						aria-label={germanCopy("Side chat", "Nebenchat")}
 						hidden={panelView !== "side"}
 						className="flex min-h-0 flex-1 flex-col"
 					>

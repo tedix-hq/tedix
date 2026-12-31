@@ -6,6 +6,8 @@ import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-rev
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { Button } from "./kumo/button";
 import {
 	Dialog,
@@ -74,6 +76,7 @@ export function WorkspaceChatBrief({
 	ask?: (request: string) => string | undefined;
 	canWrite: boolean;
 }) {
+	useOsLocale();
 	const [open, setOpen] = useState(false);
 	const changes = useWorkspaceChatReturn(
 		workspaceId,
@@ -140,13 +143,15 @@ export function WorkspaceChatBrief({
 			total + ("messages" in change ? (change.messages ?? 0) : 0),
 		0,
 	);
+	const catchUp = germanCopy("Catch up", "Zusammenfassung");
+	const memory = germanCopy("Memory", "Gedächtnis");
 	const label = unseen.length
 		? unseen.every((change) => "messages" in change && change.messages)
 			? newMessagesLabel(messages)
-			: `Catch up · ${unseen.length}`
+			: `${catchUp} · ${unseen.length}`
 		: reviewCount
-			? `Catch up · ${reviewCount}`
-			: "Catch up";
+			? `${catchUp} · ${reviewCount}`
+			: catchUp;
 	return (
 		<>
 			<Button
@@ -154,11 +159,14 @@ export function WorkspaceChatBrief({
 				size="sm"
 				className={
 					// The top bar shows it once something is new; the menu always has it.
-					label === "Catch up" ? "hidden" : "shrink-0"
+					!unseen.length && !reviewCount ? "hidden" : "shrink-0"
 				}
 				data-chat-catch-up
 				aria-label={label}
-				title="What is new and what tedis remember here"
+				title={germanCopy(
+					"What is new and what tedis remember here",
+					"Was neu ist und was sich Tedis hier merken",
+				)}
 				onClick={() => {
 					// Open on the notes to review when they are the only thing waiting.
 					setTab(
@@ -175,21 +183,27 @@ export function WorkspaceChatBrief({
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="lg">
 					<DialogHeader>
-						<DialogTitle>Catch up</DialogTitle>
+						<DialogTitle>{catchUp}</DialogTitle>
 						<DialogDescription>
-							What happened in this workspace, and what tedis remember about it.
+							{germanCopy(
+								"What happened in this workspace, and what tedis remember about it.",
+								"Was in diesem Arbeitsbereich passiert ist und was sich Tedis darüber merken.",
+							)}
 						</DialogDescription>
 					</DialogHeader>
 					<KumoTabs
-						aria-label="Catch up"
+						aria-label={catchUp}
 						variant="underline"
 						value={tab}
 						onValueChange={(value) => setTab(value as typeof tab)}
 						tabs={[
-							{ value: "catch-up", label: "What's new" },
+							{
+								value: "catch-up",
+								label: germanCopy("What's new", "Was ist neu?"),
+							},
 							{
 								value: "memory",
-								label: memoryReviews ? `Memory · ${memoryReviews}` : "Memory",
+								label: memoryReviews ? `${memory} · ${memoryReviews}` : memory,
 							},
 						]}
 					/>
@@ -221,26 +235,39 @@ export function WorkspaceChatBrief({
 											onFreshChat();
 										}}
 									>
-										Start a new chat
+										{germanCopy("Start a new chat", "Neuen Chat starten")}
 									</Button>
 								)}
 								<Link href="/work?tab=needs-you">
-									Everything waiting for you
+									{germanCopy(
+										"Everything waiting for you",
+										"Alles, was auf dich wartet",
+									)}
 								</Link>
-								<Link href="/work?tab=in-progress">All work in progress</Link>
+								<Link href="/work?tab=in-progress">
+									{germanCopy(
+										"All work in progress",
+										"Alle laufenden Aufgaben",
+									)}
+								</Link>
 							</div>
 						</div>
 					) : (
 						<div className="grid max-h-[60vh] gap-5 overflow-y-auto type-tedix-body">
 							<Text as="p" tone="secondary">
-								Tedis remember approved notes about this workspace, even in a
-								new chat. Notes waiting for your review are not used yet.
+								{germanCopy(
+									"Tedis remember approved notes about this workspace, even in a new chat. Notes waiting for your review are not used yet.",
+									"Tedis merken sich freigegebene Notizen zu diesem Arbeitsbereich auch in neuen Chats. Notizen, die auf deine Prüfung warten, werden noch nicht verwendet.",
+								)}
 							</Text>
 							{brief.isError ? (
 								<div role="alert">
-									Could not load what tedis remember.{" "}
+									{germanCopy(
+										"Could not load what tedis remember.",
+										"Die gespeicherten Notizen konnten nicht geladen werden.",
+									)}{" "}
 									<Button size="sm" onClick={() => void brief.refetch()}>
-										Try again
+										{germanCopy("Try again", "Erneut versuchen")}
 									</Button>
 								</div>
 							) : brief.data ? (
@@ -281,7 +308,12 @@ export function WorkspaceChatBrief({
 											setPolicyOpen(event.currentTarget.open)
 										}
 									>
-										<summary>Rules for what may be remembered</summary>
+										<summary>
+											{germanCopy(
+												"Rules for what may be remembered",
+												"Regeln für gespeicherte Informationen",
+											)}
+										</summary>
 										{policyOpen && (
 											<Suspense fallback={<LoadingArea className="h-24" />}>
 												<WorkspaceMemoryPolicy workspaceId={workspaceId} />
@@ -290,10 +322,15 @@ export function WorkspaceChatBrief({
 									</details>
 								</Suspense>
 							) : (
-								<p role="status">Loading…</p>
+								<p role="status">{germanCopy("Loading…", "Wird geladen …")}</p>
 							)}
 							<div className="border-t border-kumo-line pt-4">
-								<Link href="/brain">See everything in Brain</Link>
+								<Link href="/brain">
+									{germanCopy(
+										"See everything in Brain",
+										"Alles in Brain ansehen",
+									)}
+								</Link>
 							</div>
 						</div>
 					)}

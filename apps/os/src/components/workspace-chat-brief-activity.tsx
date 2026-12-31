@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { Button } from "./kumo/button";
@@ -64,6 +65,15 @@ export function WorkspaceChatBriefActivity({
 		"Done and checked": [] as typeof work,
 		"Other tasks": [] as typeof work,
 	};
+	const groupLabels: Record<keyof typeof groups, string> = {
+		"Needs your decision": germanCopy(
+			"Needs your decision",
+			"Wartet auf deine Entscheidung",
+		),
+		"In progress": germanCopy("In progress", "In Bearbeitung"),
+		"Done and checked": germanCopy("Done and checked", "Erledigt und geprüft"),
+		"Other tasks": germanCopy("Other tasks", "Weitere Aufgaben"),
+	};
 	for (const card of work) {
 		const status =
 			card.status?.workItemId === card.workItemId ? card.status : undefined;
@@ -95,15 +105,21 @@ export function WorkspaceChatBriefActivity({
 			{(card.landed || card.deployment) && (
 				<Text role="caption" tone="secondary">
 					{[
-						card.landed && "Change saved",
+						card.landed && germanCopy("Change saved", "Änderung gespeichert"),
 						card.deployment === "deployed"
-							? "Released"
+							? germanCopy("Released", "Veröffentlicht")
 							: card.deployment === "failed"
-								? "Release failed"
+								? germanCopy(
+										"Release failed",
+										"Veröffentlichung fehlgeschlagen",
+									)
 								: card.deployment === "not_deployed"
-									? "Not released yet"
-									: "Release status unknown",
-						"Not checked live",
+									? germanCopy("Not released yet", "Noch nicht veröffentlicht")
+									: germanCopy(
+											"Release status unknown",
+											"Veröffentlichungsstatus unbekannt",
+										),
+						germanCopy("Not checked live", "Nicht im Live-System geprüft"),
 					]
 						.filter(Boolean)
 						.join(" · ")}
@@ -111,11 +127,14 @@ export function WorkspaceChatBriefActivity({
 			)}
 		</div>
 	);
+	const waiting = germanCopy("Waiting for you", "Wartet auf dich");
+	const recentLabel = germanCopy("Recently updated", "Kürzlich aktualisiert");
+	const untitledChat = germanCopy("Untitled chat", "Chat ohne Titel");
 	return (
 		<>
-			<section className="grid gap-1" aria-label="Waiting for you">
+			<section className="grid gap-1" aria-label={waiting}>
 				<Text as="h3" role="label">
-					Waiting for you
+					{waiting}
 				</Text>
 				{requests.length ? (
 					requests.map((row) => (
@@ -127,31 +146,50 @@ export function WorkspaceChatBriefActivity({
 							onClick={() => onSelect(row.id)}
 						>
 							<span className="truncate">
-								{sanitizeUntrustedText(row.title || "Untitled chat")}
+								{sanitizeUntrustedText(row.title || untitledChat)}
 							</span>
-							<span className="shrink-0">{row.pendingApprovals} to review</span>
+							<span className="shrink-0">
+								{germanCopy(
+									`${row.pendingApprovals} to review`,
+									`${row.pendingApprovals} zu prüfen`,
+								)}
+							</span>
 						</Button>
 					))
 				) : (
 					<Text role="caption" tone="secondary">
-						Nothing is waiting for you.
+						{germanCopy(
+							"Nothing is waiting for you.",
+							"Hier wartet nichts auf dich.",
+						)}
 					</Text>
 				)}
 			</section>
 			{conversationId && (
-				<section className="grid gap-2" aria-label="Tasks from this chat">
+				<section
+					className="grid gap-2"
+					aria-label={germanCopy(
+						"Tasks from this chat",
+						"Aufgaben aus diesem Chat",
+					)}
+				>
 					{catchingUp ? (
 						<Text role="caption" tone="secondary">
-							Loading tasks…
+							{germanCopy("Loading tasks…", "Aufgaben werden geladen …")}
 						</Text>
 					) : !work.length ? (
 						<Text role="caption" tone="secondary">
-							No tasks were started from this chat.
+							{germanCopy(
+								"No tasks were started from this chat.",
+								"Aus diesem Chat wurden keine Aufgaben gestartet.",
+							)}
 						</Text>
 					) : (
-						Object.entries(groups).map(([label, cards]) =>
-							cards.length ? (
-								<section key={label} aria-label={label} className="grid gap-2">
+						(Object.keys(groups) as (keyof typeof groups)[]).map((group) => {
+							const cards = groups[group];
+							const label = groupLabels[group];
+							return cards.length ? (
+								<section key={group} aria-label={label} className="grid gap-2">
 									<Text as="h3" role="label">
 										{label} ({cards.length})
 									</Text>
@@ -159,7 +197,10 @@ export function WorkspaceChatBriefActivity({
 									{cards.length > PREVIEW_LIMIT && (
 										<details>
 											<summary>
-												Show {cards.length - PREVIEW_LIMIT} more
+												{germanCopy(
+													`Show ${cards.length - PREVIEW_LIMIT} more`,
+													`${cards.length - PREVIEW_LIMIT} weitere anzeigen`,
+												)}
 											</summary>
 											<div className="mt-2 grid gap-2">
 												{cards.slice(PREVIEW_LIMIT).map(renderCard)}
@@ -167,19 +208,22 @@ export function WorkspaceChatBriefActivity({
 										</details>
 									)}
 								</section>
-							) : null,
-						)
+							) : null;
+						})
 					)}
 					{hasEarlier && loadEarlier && (
 						<Button size="sm" variant="ghost" onClick={loadEarlier}>
-							Look for tasks in earlier messages
+							{germanCopy(
+								"Look for tasks in earlier messages",
+								"In älteren Nachrichten nach Aufgaben suchen",
+							)}
 						</Button>
 					)}
 				</section>
 			)}
-			<section className="grid gap-1" aria-label="Recently updated">
+			<section className="grid gap-1" aria-label={recentLabel}>
 				<Text as="h3" role="label">
-					Recently updated
+					{recentLabel}
 				</Text>
 				{recent.map((row) => (
 					<Button
@@ -190,13 +234,15 @@ export function WorkspaceChatBriefActivity({
 						onClick={() => onSelect(row.id)}
 					>
 						<span className="truncate">
-							{sanitizeUntrustedText(row.title || "Untitled chat")}
+							{sanitizeUntrustedText(row.title || untitledChat)}
 						</span>
 						<span className="flex shrink-0 items-center gap-2">
-							{row.running && !row.pendingApprovals ? "Replying" : null}
+							{row.running && !row.pendingApprovals
+								? germanCopy("Replying", "Antwortet")
+								: null}
 							<UnreadBadge
 								count={unread?.get(row.id) ?? 0}
-								label="unread messages"
+								label={germanCopy("unread messages", "ungelesene Nachrichten")}
 							/>
 							<time dateTime={lastMessage(row)}>
 								{relativeTime(lastMessage(row))}
@@ -210,11 +256,14 @@ export function WorkspaceChatBriefActivity({
 						variant="ghost"
 						onClick={() => void files.refetch()}
 					>
-						Could not load files. Try again
+						{germanCopy(
+							"Could not load files. Try again",
+							"Dateien konnten nicht geladen werden. Erneut versuchen",
+						)}
 					</Button>
 				) : files.isPending ? (
 					<Text role="caption" tone="secondary">
-						Loading files…
+						{germanCopy("Loading files…", "Dateien werden geladen …")}
 					</Text>
 				) : files.data.items.length ? (
 					<ul className="grid">
@@ -227,7 +276,10 @@ export function WorkspaceChatBriefActivity({
 									className="min-w-0 truncate"
 									href={`/outputs/${encodeURIComponent(item.entityId)}`}
 								>
-									{sanitizeUntrustedText(item.title || "Untitled file")}
+									{sanitizeUntrustedText(
+										item.title ||
+											germanCopy("Untitled file", "Datei ohne Titel"),
+									)}
 								</Link>
 								<Text role="caption" tone="secondary" className="shrink-0">
 									<time dateTime={item.occurredAt}>
@@ -240,8 +292,14 @@ export function WorkspaceChatBriefActivity({
 				) : (
 					<Text role="caption" tone="secondary">
 						{recent.length
-							? "No files changed recently."
-							: "No chats or files changed recently."}
+							? germanCopy(
+									"No files changed recently.",
+									"Kürzlich wurden keine Dateien geändert.",
+								)
+							: germanCopy(
+									"No chats or files changed recently.",
+									"Kürzlich wurden keine Chats oder Dateien geändert.",
+								)}
 					</Text>
 				)}
 			</section>

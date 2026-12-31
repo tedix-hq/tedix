@@ -22,6 +22,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { workItemAttemptsQueryOptions } from "@/lib/query-options/work";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	type ChatPanel,
 	ChatPanelContext,
@@ -174,8 +175,12 @@ const TAB_ICON = {
 
 function tabLabel(tab: ChatPanelTab, title: string) {
 	if (tab.kind === "terminal") return `Terminal: ${title}`;
-	if (tab.kind === "device") return `Device: ${title}`;
-	return tab.kind === "changes" ? `Changes: ${title}` : title;
+	if (tab.kind === "device")
+		return `${germanCopy("Device", "Gerät")}: ${title}`;
+	if (tab.kind === "changes")
+		return `${germanCopy("Changes", "Änderungen")}: ${title}`;
+	if (tab.kind === "subagents") return germanCopy("Subagents", "Unteragenten");
+	return title;
 }
 
 export function ChatPanelTabButton({
@@ -197,7 +202,7 @@ export function ChatPanelTabButton({
 			icon={<Icon aria-hidden />}
 			iconOnly={false}
 			label={label}
-			closeLabel={`Close ${label}`}
+			closeLabel={germanCopy(`Close ${label}`, `${label} schließen`)}
 			closeIcon={<X aria-hidden />}
 			onSelect={onSelect}
 			onClose={onClose}
@@ -258,7 +263,7 @@ function RunMenuItems({
 	panel: ChatPanel;
 	run: ChatPanelItems["runs"][number];
 }) {
-	const title = run.title || "Agent run";
+	const title = run.title || germanCopy("Agent run", "Agentenlauf");
 	const attempts = useQuery(workItemAttemptsQueryOptions(run.workItemId));
 	const coding = attempts.data?.data.some((row) => row.metadata?.repository);
 	return (
@@ -291,23 +296,32 @@ export function ChatPanelTabBody({
 	items?: ChatPanelItems;
 }) {
 	const panel = useChatPanel();
-	if (tab.kind === "subagents")
+	if (tab.kind === "subagents") {
+		const label = tabLabel(tab, tab.title);
+		const runs = items?.runs.filter((run) => run.delegated).reverse() ?? [];
 		return (
 			<div
 				role="tabpanel"
-				aria-label={tab.title}
+				aria-label={label}
 				className="min-h-0 flex-1 overflow-auto p-3"
 			>
-				<ul aria-label={tab.title} className="m-0 list-none p-0">
-					{items?.runs
-						.filter((run) => run.delegated)
-						.reverse()
-						.map((run) => (
+				{runs.length ? (
+					<ul aria-label={label} className="m-0 list-none p-0">
+						{runs.map((run) => (
 							<ChatAgentRunRow key={run.workItemId} agentRun={run} />
 						))}
-				</ul>
+					</ul>
+				) : (
+					<Text role="caption" tone="secondary">
+						{germanCopy(
+							"No subagents in this chat.",
+							"Keine Unteragenten in diesem Chat.",
+						)}
+					</Text>
+				)}
 			</div>
 		);
+	}
 	if (tab.kind === "terminal" || tab.kind === "device")
 		return (
 			<div
@@ -339,7 +353,7 @@ export function ChatPanelTabBody({
 						className={buttonVariants({ variant: "ghost", size: "sm" })}
 					>
 						<ArrowSquareOut aria-hidden />
-						Open page
+						{germanCopy("Open page", "Seite öffnen")}
 					</Link>
 				</div>
 				{tab.kind === "run" ? (
@@ -371,11 +385,23 @@ export function ChatPanelTabBody({
 function ChangesTab({ workItemId }: { workItemId: string }) {
 	const attempts = useQuery(workItemAttemptsQueryOptions(workItemId));
 	if (attempts.isPending)
-		return <LoadingArea className="h-40" label="Loading changes" />;
+		return (
+			<LoadingArea
+				className="h-40"
+				label={germanCopy("Loading changes", "Änderungen werden geladen")}
+			/>
+		);
 	if (attempts.isError)
 		return (
 			<LoadError
-				title="The changes could not be loaded"
+				title={germanCopy(
+					"The changes could not be loaded",
+					"Die Änderungen konnten nicht geladen werden",
+				)}
+				help={germanCopy(
+					"Try again in a moment.",
+					"Versuche es gleich noch einmal.",
+				)}
 				error={attempts.error}
 				onRetry={() => void attempts.refetch()}
 				retrying={attempts.isFetching}
@@ -385,7 +411,10 @@ function ChangesTab({ workItemId }: { workItemId: string }) {
 	if (!attempt)
 		return (
 			<Text role="caption" tone="secondary">
-				This run has no repository changes.
+				{germanCopy(
+					"This run has no repository changes.",
+					"Dieser Lauf hat keine Änderungen am Repository.",
+				)}
 			</Text>
 		);
 	return (

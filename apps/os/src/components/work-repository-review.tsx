@@ -20,6 +20,7 @@ import { workRepositoryReviewQueryOptions } from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { RepositorySharedCandidate } from "@/components/repository-shared-candidate-editor";
 import { WorkAttemptRepositoryPanel } from "@/components/work-attempt-repository-panel";
+import { germanCopy } from "@/shared/os-copy-de";
 import { WorkRepositoryFileComparison } from "./work-repository-file-comparison";
 import { WorkRepositoryReceipts } from "./work-repository-receipts";
 import {
@@ -154,7 +155,10 @@ export function WorkRepositoryReview({
 		return (
 			<div className="grid gap-2">
 				<Text role="label" tone="secondary">
-					No saved repository result is available for this session.
+					{germanCopy(
+						"No saved repository result is available for this session.",
+						"Für diese Sitzung ist kein gespeichertes Repository-Ergebnis verfügbar.",
+					)}
 				</Text>
 				{sharedCandidate}
 			</div>
@@ -167,33 +171,48 @@ export function WorkRepositoryReview({
 					className="ms-0"
 					render={<Button size="sm" variant="secondary" />}
 				>
-					{open ? "Hide repository result" : "Review repository result"}
+					{open
+						? germanCopy(
+								"Hide repository result",
+								"Repository-Ergebnis ausblenden",
+							)
+						: germanCopy(
+								"Review repository result",
+								"Repository-Ergebnis prüfen",
+							)}
 				</CollapsibleTrigger>
 				<CollapsibleContent>
 					{open ? (
 						<section
-							aria-label="Repository result"
+							aria-label={germanCopy(
+								"Repository result",
+								"Repository-Ergebnis",
+							)}
 							className="mt-2 grid min-w-0 gap-3"
 						>
 							<Text role="label" tone="secondary">
-								Immutable recorded result, pinned to the exact reviewed head.
+								{germanCopy(
+									"Immutable recorded result, pinned to the exact reviewed head.",
+									"Das gespeicherte Ergebnis bezieht sich auf den geprüften Commit und ist unveränderlich.",
+								)}
 							</Text>
 							<Text role="label" tone="mono-secondary" className="break-all">
 								Repository:{" "}
 								{repository.success
 									? `${repository.data.repositoryName}${repository.data.defaultBranch ? ` · ${repository.data.defaultBranch}` : ""}${
 											repository.data.mode === "fork"
-												? ` · fork of ${repository.data.sourceRepositoryName}:${repository.data.sourceRef}`
+												? ` · ${germanCopy("fork of", "Fork von")} ${repository.data.sourceRepositoryName}:${repository.data.sourceRef}`
 												: ""
 										}`
-									: "Unavailable"}
+									: germanCopy("Unavailable", "Nicht verfügbar")}
 								<br />
-								Base:{" "}
+								{germanCopy("Base:", "Basis:")}{" "}
 								{repository.success
-									? (repository.data.baseRevision ?? "Empty repository")
-									: "Unavailable"}
+									? (repository.data.baseRevision ??
+										germanCopy("Empty repository", "Leeres Repository"))
+									: germanCopy("Unavailable", "Nicht verfügbar")}
 								<br />
-								Result: {head}
+								{germanCopy("Result:", "Ergebnis:")} {head}
 							</Text>
 							{lifecycle.success ? (
 								<WorkRepositoryReceipts
@@ -214,7 +233,7 @@ export function WorkRepositoryReview({
 										setFile(null);
 									}}
 								>
-									Files
+									{germanCopy("Files", "Dateien")}
 								</Button>
 								<Button
 									size="sm"
@@ -225,7 +244,7 @@ export function WorkRepositoryReview({
 										setOffset(0);
 									}}
 								>
-									History
+									{germanCopy("History", "Verlauf")}
 								</Button>
 								{path && !history ? (
 									<Button
@@ -236,24 +255,33 @@ export function WorkRepositoryReview({
 											setFile(null);
 										}}
 									>
-										Parent directory
+										{germanCopy("Parent directory", "Übergeordneter Ordner")}
 									</Button>
 								) : null}
 							</div>
 							{verificationPaused ? (
 								<div role="status">
 									<Text role="label" tone="secondary">
-										Workspace verification is paused.
+										{germanCopy(
+											"Workspace verification is paused.",
+											"Die Überprüfung des Arbeitsbereichs ist pausiert.",
+										)}
 									</Text>
 								</div>
 							) : tree.isPending ? (
 								<LoadingArea
 									className="h-20"
-									label="Loading repository result"
+									label={germanCopy(
+										"Loading repository result",
+										"Repository-Ergebnis wird geladen",
+									)}
 								/>
 							) : tree.isError ? (
 								<LoadError
-									title="Repository result unavailable"
+									title={germanCopy(
+										"Repository result unavailable",
+										"Repository-Ergebnis nicht verfügbar",
+									)}
 									error={tree.error}
 									onRetry={() => tree.refetch()}
 									retrying={tree.isFetching}

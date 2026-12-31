@@ -17,6 +17,7 @@ import { Text } from "@/components/kumo/text";
 import type { ChatPanelConnections } from "./chat-panel-connections";
 import { computer } from "@/lib/this-computer";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 import type {
 	ChatPanel,
 	ChatPanelItems,
@@ -25,7 +26,11 @@ import type {
 import { useChatFileTitle } from "./use-chat-file-title";
 
 function FileLabel({ tab }: { tab: Extract<ChatPanelTab, { kind: "file" }> }) {
-	return <span className="truncate">{useChatFileTitle(tab) || "File"}</span>;
+	return (
+		<span className="truncate">
+			{useChatFileTitle(tab) || germanCopy("File", "Datei")}
+		</span>
+	);
 }
 
 export function ChatSurfacePicker({
@@ -69,7 +74,10 @@ export function ChatSurfacePicker({
 			available: personal || !!browser,
 			expand: personal,
 			action: browser,
-			reason: "Tedi’s cloud browser appears here when it opens a page.",
+			reason: germanCopy(
+				"Tedi’s cloud browser appears here when it opens a page.",
+				"Hier erscheint der Cloud-Browser von Tedi, sobald Tedi eine Seite öffnet.",
+			),
 		},
 		{
 			label: "Terminal",
@@ -77,26 +85,37 @@ export function ChatSurfacePicker({
 			icon: TerminalWindow,
 			available: !!panel && Boolean(connections?.terminals.length),
 			expand: true,
-			reason: connections?.terminalReason ?? "Needs a computer linked by you.",
+			reason:
+				connections?.terminalReason ??
+				germanCopy(
+					"Needs a computer linked by you.",
+					"Verknüpfe zuerst einen eigenen Computer.",
+				),
 		},
 		{
-			label: "Files",
+			label: germanCopy("Files", "Dateien"),
 			key: "F",
 			icon: Files,
 			available: !!panel && files.length > 0,
 			expand: true,
-			reason: "Files made or linked in this chat appear here.",
+			reason: germanCopy(
+				"Files made or linked in this chat appear here.",
+				"Hier erscheinen Dateien, die in diesem Chat erstellt oder verknüpft wurden.",
+			),
 		},
 		{
-			label: "Diff",
+			label: germanCopy("Diff", "Änderungen"),
 			key: "D",
 			icon: GitDiff,
 			available: !!panel && runs.length > 0,
 			expand: true,
-			reason: "Changes appear here after an agent works on code for this chat.",
+			reason: germanCopy(
+				"Changes appear here after an agent works on code for this chat.",
+				"Hier erscheinen Änderungen, sobald ein Agent in diesem Chat Code bearbeitet.",
+			),
 		},
 		{
-			label: "Pull request",
+			label: germanCopy("Pull request", "Pull Request"),
 			key: "P",
 			icon: GitPullRequest,
 			available:
@@ -104,43 +123,66 @@ export function ChatSurfacePicker({
 			expand: true,
 			reason: !pullRequests
 				? personal
-					? `Update the Tedix app on this ${computer} to open pull requests here.`
-					: "Pull requests open in the Tedix desktop app."
+					? germanCopy(
+							`Update the Tedix app on this ${computer} to open pull requests here.`,
+							`Aktualisiere Tedix auf diesem ${computer}, um hier Pull Requests zu öffnen.`,
+						)
+					: germanCopy(
+							"Pull requests open in the Tedix desktop app.",
+							"Pull Requests werden in Tedix Desktop geöffnet.",
+						)
 				: (connections?.pullRequestReason ??
-					"Link a GitHub repository and pull request."),
+					germanCopy(
+						"Link a GitHub repository and pull request.",
+						"Verknüpfe ein GitHub-Repository und einen Pull Request.",
+					)),
 		},
 		{
-			label: "Linked items",
+			label: germanCopy("Linked items", "Verknüpfte Elemente"),
 			key: "L",
 			icon: Link,
 			available: !!panel && !!(runs.length + files.length),
 			expand: true,
-			reason: "Files and agent runs from this chat appear here.",
+			reason: germanCopy(
+				"Files and agent runs from this chat appear here.",
+				"Hier erscheinen Dateien und Agentenläufe aus diesem Chat.",
+			),
 		},
 		{
-			label: "Device",
+			label: germanCopy("Device", "Gerät"),
 			key: "M",
 			icon: DeviceMobile,
 			available: !!panel && Boolean(connections?.devices.length),
 			expand: true,
-			reason: connections?.deviceReason ?? "Needs a linked computer.",
+			reason:
+				connections?.deviceReason ??
+				germanCopy(
+					"Needs a linked computer.",
+					"Ein verknüpfter Computer ist erforderlich.",
+				),
 		},
 		{
-			label: "Subagents",
+			label: germanCopy("Subagents", "Unteragenten"),
 			key: "A",
 			icon: Robot,
 			available: !!panel && runs.some((run) => run.delegated),
 			action: () =>
 				panel?.open({ kind: "subagents", id: "subagents", title: "Subagents" }),
-			reason: "Agents started from this chat appear here.",
+			reason: germanCopy(
+				"Agents started from this chat appear here.",
+				"Hier erscheinen Agenten, die aus diesem Chat gestartet wurden.",
+			),
 		},
 		{
-			label: "Side chat",
+			label: germanCopy("Side chat", "Nebenchat"),
 			key: "S",
 			icon: ChatCircleDots,
 			available: !!sideChat,
 			action: sideChat,
-			reason: "Not available in this chat.",
+			reason: germanCopy(
+				"Not available in this chat.",
+				"In diesem Chat nicht verfügbar.",
+			),
 		},
 	];
 	const ready = choices.filter((choice) => choice.available);
@@ -210,7 +252,7 @@ export function ChatSurfacePicker({
 	if (expanded === "L" || expanded === "D")
 		for (const run of [...runs].reverse()) {
 			const id = run.workItemId,
-				title = run.title || "Agent run";
+				title = run.title || germanCopy("Agent run", "Agentenlauf");
 			targets.push(
 				expanded === "D"
 					? { kind: "changes", id, title }
@@ -276,7 +318,12 @@ export function ChatSurfacePicker({
 							<div hidden={expanded !== "B"}>
 								{["default", "private"].map((mode) => {
 									const name =
-										mode === "default" ? "Default (saved sign-ins)" : "Private";
+										mode === "default"
+											? germanCopy(
+													"Default (saved sign-ins)",
+													"Standard (gespeicherte Anmeldungen)",
+												)
+											: germanCopy("Private", "Privat");
 									return menu ? (
 										<DropdownMenuItem
 											key={mode}
@@ -353,8 +400,14 @@ export function ChatSurfacePicker({
 			{waiting.length > 0 ? (
 				<div className="px-2 pt-3 pb-1 type-tedix-caption text-kumo-subtle">
 					{started
-						? "Not ready in this chat yet"
-						: "Send your first message to use these"}
+						? germanCopy(
+								"Not ready in this chat yet",
+								"In diesem Chat noch nicht verfügbar",
+							)
+						: germanCopy(
+								"Send your first message to use these",
+								"Sende zuerst eine Nachricht",
+							)}
 				</div>
 			) : null}
 			{rows(waiting)}
@@ -371,14 +424,19 @@ export function ChatSurfacePicker({
 			<div
 				ref={group}
 				role="group"
-				aria-label="Open beside this chat"
+				aria-label={germanCopy(
+					"Open beside this chat",
+					"Neben diesem Chat öffnen",
+				)}
 				tabIndex={0}
 				onKeyDownCapture={shortcut}
 				onKeyDown={moveFocus}
 				className="m-auto w-full max-w-80"
 			>
 				<div className="mb-3 text-center">
-					<Text role="body">Open beside this chat</Text>
+					<Text role="body">
+						{germanCopy("Open beside this chat", "Neben diesem Chat öffnen")}
+					</Text>
 				</div>
 				{content}
 			</div>

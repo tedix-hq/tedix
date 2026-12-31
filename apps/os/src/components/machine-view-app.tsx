@@ -6,6 +6,7 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 import { useChatPanelConnections } from "./chat-panel-connections";
 
 type MachineRequest = Parameters<typeof osApi.machines.requestToolCall>[0];
@@ -14,7 +15,12 @@ async function callMachine(input: MachineRequest) {
 	const signal = AbortSignal.timeout(90_000);
 	const queued = await osApi.machines.requestToolCall(input, { signal });
 	if (queued.approvalRequestId)
-		throw new Error("This request needs approval on the computer.");
+		throw new Error(
+			germanCopy(
+				"This request needs approval on the computer.",
+				"Diese Anfrage muss am Computer genehmigt werden.",
+			),
+		);
 	while (!signal.aborted) {
 		const call = await osApi.machines.readToolCall(
 			{ callId: queued.callId },
@@ -23,12 +29,19 @@ async function callMachine(input: MachineRequest) {
 		if (call.status === "done") return call;
 		if (call.status === "failed" || call.status === "expired")
 			throw new Error(
-				call.error ?? "The computer did not complete the request.",
+				call.error ??
+					germanCopy(
+						"The computer did not complete the request.",
+						"Der Computer hat die Anfrage nicht abgeschlossen.",
+					),
 			);
 		await new Promise((resolve) => setTimeout(resolve, 1_000));
 	}
 	throw new Error(
-		"The computer did not answer in time. The request may have run.",
+		germanCopy(
+			"The computer did not answer in time. The request may have run.",
+			"Der Computer hat nicht rechtzeitig geantwortet. Möglicherweise wurde die Anfrage ausgeführt.",
+		),
 	);
 }
 
@@ -36,7 +49,13 @@ function MachineError({ error }: { error: unknown }) {
 	return error ? (
 		<p role="alert" className="type-tedix-caption text-kumo-danger">
 			{sanitizeUntrustedText(
-				errorMessage(error, "Couldn't confirm the computer's answer."),
+				errorMessage(
+					error,
+					germanCopy(
+						"Couldn't confirm the computer's answer.",
+						"Die Antwort des Computers konnte nicht bestätigt werden.",
+					),
+				),
 			)}
 		</p>
 	) : null;
@@ -100,7 +119,7 @@ function Device({
 				{sanitizeUntrustedText(machine)}
 			</Text>
 			<Text role="caption" tone="secondary">
-				Connected Mac
+				{germanCopy("Connected Mac", "Verknüpfter Mac")}
 				{version ? ` · Tedix CLI ${sanitizeUntrustedText(version)}` : ""}
 			</Text>
 			<Button
@@ -109,14 +128,17 @@ function Device({
 				onClick={() => inspect.mutate()}
 			>
 				{inspect.isPending
-					? "Checking device…"
+					? germanCopy("Checking device…", "Gerät wird geprüft …")
 					: inspect.data
-						? "Refresh device health"
-						: "Inspect device health"}
+						? germanCopy("Refresh device health", "Gerätestatus aktualisieren")
+						: germanCopy("Inspect device health", "Gerätestatus prüfen")}
 			</Button>
 			<MachineError error={inspect.error} />
 			{inspect.data?.result ? (
-				<MachineOutput label="Device health" output={inspect.data.result} />
+				<MachineOutput
+					label={germanCopy("Device health", "Gerätestatus")}
+					output={inspect.data.result}
+				/>
 			) : null}
 		</section>
 	);
@@ -138,7 +160,12 @@ export function appendTerminalOutput(session: TerminalSession, report: string) {
 	const header = report.slice(0, divider);
 	const offset = Number(/^next offset: (\d+)$/m.exec(header)?.[1]);
 	if (divider < 0 || !Number.isSafeInteger(offset) || offset < session.offset)
-		throw new Error("The computer returned an unreadable terminal result.");
+		throw new Error(
+			germanCopy(
+				"The computer returned an unreadable terminal result.",
+				"Die Terminalausgabe des Computers war nicht lesbar.",
+			),
+		);
 	const output =
 		offset === session.offset
 			? ""
@@ -218,9 +245,14 @@ function Terminal({
 			</Text>
 			{session ? (
 				<>
-					<MachineOutput label="Terminal output" output={session.output} />
+					<MachineOutput
+						label={germanCopy("Terminal output", "Terminalausgabe")}
+						output={session.output}
+					/>
 					{session.ended ? (
-						<Text role="caption">The program ended.</Text>
+						<Text role="caption">
+							{germanCopy("The program ended.", "Das Programm wurde beendet.")}
+						</Text>
 					) : (
 						<form
 							className="flex gap-2"
@@ -231,7 +263,7 @@ function Terminal({
 							}}
 						>
 							<Input
-								aria-label="Terminal command"
+								aria-label={germanCopy("Terminal command", "Terminalbefehl")}
 								value={command}
 								onChange={(event) => setCommand(event.target.value)}
 								disabled={operation.isPending}
@@ -242,7 +274,7 @@ function Terminal({
 								type="submit"
 								disabled={operation.isPending || !command.trim()}
 							>
-								Send
+								{germanCopy("Send", "Senden")}
 							</Button>
 						</form>
 					)}
@@ -252,7 +284,7 @@ function Terminal({
 							disabled={operation.isPending}
 							onClick={() => operation.mutate({ type: "read" })}
 						>
-							Read output
+							{germanCopy("Read output", "Ausgabe lesen")}
 						</Button>
 						<Button
 							variant="outline"
@@ -261,14 +293,14 @@ function Terminal({
 								operation.mutate({ type: "write", input: { key: "ctrl_c" } })
 							}
 						>
-							Interrupt
+							{germanCopy("Interrupt", "Unterbrechen")}
 						</Button>
 						<Button
 							variant="outline"
 							disabled={operation.isPending}
 							onClick={() => operation.mutate({ type: "close" })}
 						>
-							End terminal
+							{germanCopy("End terminal", "Terminal beenden")}
 						</Button>
 					</div>
 				</>
@@ -278,12 +310,12 @@ function Terminal({
 					disabled={operation.isPending}
 					onClick={() => operation.mutate({ type: "open" })}
 				>
-					Open my terminal
+					{germanCopy("Open my terminal", "Mein Terminal öffnen")}
 				</Button>
 			)}
 			{operation.isPending ? (
 				<p role="status" className="type-tedix-caption">
-					Waiting for the computer…
+					{germanCopy("Waiting for the computer…", "Wartet auf den Computer …")}
 				</p>
 			) : null}
 			<MachineError error={operation.error} />

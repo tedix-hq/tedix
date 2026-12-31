@@ -10,6 +10,7 @@ import {
 import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
 import { ChatRailContext } from "./chat-reading-context";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
@@ -58,7 +59,9 @@ export function ChatSideChat({
 				keepMounted
 			>
 				<SheetHeader>
-					<SheetTitle>{session.title || "Side chat"}</SheetTitle>
+					<SheetTitle>
+						{session.title || germanCopy("Side chat", "Nebenchat")}
+					</SheetTitle>
 					{sessions.length > 1 ? (
 						<div className="flex gap-1 overflow-x-auto">
 							{sessions.map((tab, i) => (
@@ -69,14 +72,17 @@ export function ChatSideChat({
 									aria-pressed={tab.id === session.id}
 									onClick={() => show(tab.id)}
 								>
-									{tab.title || `Side chat ${i + 1}`}
+									{tab.title ||
+										`${germanCopy("Side chat", "Nebenchat")} ${i + 1}`}
 								</Button>
 							))}
 						</div>
 					) : null}
 					<SheetDescription className="max-sm:sr-only">
-						This chat runs in your private Chats workspace. Your parent chat
-						keeps running on its own.
+						{germanCopy(
+							"This chat runs in your private Chats workspace. Your parent chat keeps running on its own.",
+							"Dieser Chat läuft in deinem privaten Arbeitsbereich Chats. Der Hauptchat läuft unabhängig davon weiter.",
+						)}
 					</SheetDescription>
 				</SheetHeader>
 				<SideChatBody
@@ -157,14 +163,26 @@ export function SideChatBody({
 							hideHeader
 							onCaughtUp={setCaughtUp}
 							useWorkspaceAgent
-							composerLabel="Message side chat"
-							placeholder="Ask on the side…"
+							composerLabel={germanCopy(
+								"Message side chat",
+								"Nachricht im Nebenchat",
+							)}
+							placeholder={germanCopy(
+								"Ask on the side…",
+								"Im Nebenchat fragen …",
+							)}
 							starters={[]}
 							emptyText={
 								// Home chats are kept elsewhere, so theirs stays unknown here.
 								session.parentId.startsWith("ws:")
-									? "Ask about your chat without interrupting it. This side chat can read its latest messages."
-									: "Ask something on the side."
+									? germanCopy(
+											"Ask about your chat without interrupting it. This side chat can read its latest messages.",
+											"Stelle Fragen zum Hauptchat, ohne ihn zu unterbrechen. Der Nebenchat kann seine neuesten Nachrichten lesen.",
+										)
+									: germanCopy(
+											"Ask something on the side.",
+											"Stelle eine Frage im Nebenchat.",
+										)
 							}
 						/>
 					</WorkspaceChatFocusProvider>

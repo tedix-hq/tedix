@@ -9,6 +9,7 @@ import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
 import { formatDurationBetween } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	chatPanelTabHref,
 	openInPanel,
@@ -49,20 +50,25 @@ export function ChatAgentRunRow({
 					: (attempt?.finishedAt ??
 							(finished ? new Date(finished.at).toISOString() : null)),
 			);
-	let status = "Loading";
-	if (unavailable) status = "Unavailable";
-	else if (runError) status = "Status unavailable";
+	let status = germanCopy("Loading", "Wird geladen");
+	if (unavailable) status = germanCopy("Unavailable", "Nicht verfügbar");
+	else if (runError)
+		status = germanCopy("Status unavailable", "Status nicht verfügbar");
 	else if (run?.attemptId === null)
-		status = run.usageHold ? "Waiting for allowance" : "Queued";
-	else if (outcome === "succeeded" || (finished && !outcome)) status = "Done";
-	else if (attempt?.runtimeState === "paused" && !outcome) status = "Paused";
+		status = run.usageHold
+			? germanCopy("Waiting for allowance", "Wartet auf verfügbares Kontingent")
+			: germanCopy("Queued", "In der Warteschlange");
+	else if (outcome === "succeeded" || (finished && !outcome))
+		status = germanCopy("Done", "Fertig");
+	else if (attempt?.runtimeState === "paused" && !outcome)
+		status = germanCopy("Paused", "Pausiert");
 	else if (outcome || (live && attempt?.runtimeState))
 		status = workRunStateLabel({
 			runtimeState: attempt?.runtimeState ?? "running",
 			outcome,
 		});
-	else if (live) status = "Running";
-	else if (run) status = "Inactive";
+	else if (live) status = germanCopy("Running", "Läuft");
+	else if (run) status = germanCopy("Inactive", "Inaktiv");
 
 	const actor = resolveWorkActor(
 		workActorReference(
@@ -78,7 +84,7 @@ export function ChatAgentRunRow({
 	const tab = {
 		kind: "run" as const,
 		id: agentRun.workItemId,
-		title: agentRun.title || "Agent run",
+		title: agentRun.title || germanCopy("Agent run", "Agentenlauf"),
 		executor: agentRun.executor,
 	};
 	return (

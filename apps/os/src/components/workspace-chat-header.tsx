@@ -119,7 +119,7 @@ export function WorkspaceChatHeader({
 				...(onOpenSideChat
 					? [
 							{
-								label: "Side chat",
+								label: germanCopy("Side chat", "Nebenchat"),
 								icon: <ChatCircleDots aria-hidden />,
 								onSelect: onOpenSideChat,
 							},

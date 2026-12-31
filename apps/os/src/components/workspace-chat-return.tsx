@@ -4,6 +4,7 @@ import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { osApi } from "@/lib/api";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "./kumo/button";
 import { Link } from "./kumo/link";
 import { latestLinkedWork } from "./workspace-chat-linked-work";
@@ -21,7 +22,10 @@ type Change = { label: string } & (
 );
 
 export function newMessagesLabel(count: number) {
-	return `${count} new ${count === 1 ? "message" : "messages"}`;
+	return germanCopy(
+		`${count} new ${count === 1 ? "message" : "messages"}`,
+		`${count} ${count === 1 ? "neue Nachricht" : "neue Nachrichten"}`,
+	);
 }
 
 function readVisit(key: string): Visit | null {
@@ -114,7 +118,7 @@ async function changedActivity(
 				continue;
 			if (item.kind === "output" && !files.has(item.entityId)) {
 				files.set(item.entityId, {
-					label: `Updated · ${item.title || "File"}`,
+					label: `${germanCopy("Updated", "Aktualisiert")} · ${item.title || germanCopy("File", "Datei")}`,
 					href: `/outputs/${encodeURIComponent(item.entityId)}`,
 				});
 			} else if (
@@ -212,12 +216,12 @@ async function changedWork(
 			)
 				continue;
 			const label = decision
-				? "Needs a decision"
+				? germanCopy("Needs a decision", "Wartet auf eine Entscheidung")
 				: stalled
-					? "Stalled"
+					? germanCopy("Stalled", "Ins Stocken geraten")
 					: run?.runtimeState === "queued"
-						? "Queued"
-						: "Task updated";
+						? germanCopy("Queued", "In der Warteschlange")
+						: germanCopy("Task updated", "Aufgabe aktualisiert");
 			changes.push({
 				label: `${label} · ${row?.workItem.title || card.title}`,
 				href: `/work/items/${encodeURIComponent(id)}`,
@@ -253,7 +257,7 @@ async function loadVisit(
 			)
 		) {
 			requests.push({
-				label: `Needs a decision · ${title}`,
+				label: `${germanCopy("Needs a decision", "Wartet auf eine Entscheidung")} · ${title}`,
 				chat: row.id,
 				decision: true,
 			});
@@ -346,9 +350,13 @@ export function BriefChanges({
 }) {
 	const [expanded, setExpanded] = useState(false);
 	if (!changes.length) return null;
+	const heading = germanCopy(
+		"Since your last visit",
+		"Seit deinem letzten Besuch",
+	);
 	return (
-		<section aria-label="Since your last visit" className="grid gap-1">
-			<h3 className="type-tedix-label">Since your last visit</h3>
+		<section aria-label={heading} className="grid gap-1">
+			<h3 className="type-tedix-label">{heading}</h3>
 			<ul>
 				{changes.slice(0, expanded ? undefined : 3).map((change) => (
 					<li
@@ -378,7 +386,12 @@ export function BriefChanges({
 					aria-expanded={expanded}
 					onClick={() => setExpanded(!expanded)}
 				>
-					{expanded ? "Show fewer" : `Show all ${changes.length} changes`}
+					{expanded
+						? germanCopy("Show fewer", "Weniger anzeigen")
+						: germanCopy(
+								`Show all ${changes.length} changes`,
+								`Alle ${changes.length} Änderungen anzeigen`,
+							)}
 				</Button>
 			)}
 		</section>

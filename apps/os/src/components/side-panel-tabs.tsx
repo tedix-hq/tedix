@@ -14,6 +14,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import { germanCopy } from "@/shared/os-copy-de";
 import { RecordingIcon } from "./person-browser-tabs";
 
 export type SideChatTab = { id: string; title?: string | null };
@@ -75,7 +76,7 @@ export function SidePanelTabs({
 		<>
 			<div
 				role="tablist"
-				aria-label="Side panel tabs"
+				aria-label={germanCopy("Side panel tabs", "Tabs der Seitenleiste")}
 				className="flex min-w-0 items-center gap-1 overflow-x-auto"
 			>
 				{leadingTabs}
@@ -89,7 +90,12 @@ export function SidePanelTabs({
 						label="Browser"
 						live={browserLive}
 						closeLabel={
-							macBrowser ? "Float browser over chat" : "Close browser tab"
+							macBrowser
+								? germanCopy(
+										"Float browser over chat",
+										"Browser über dem Chat anzeigen",
+									)
+								: germanCopy("Close browser tab", "Browser-Tab schließen")
 						}
 						closeIcon={
 							macBrowser ? <PictureInPicture aria-hidden /> : <X aria-hidden />
@@ -104,8 +110,11 @@ export function SidePanelTabs({
 						active={shown === tab.id}
 						icon={<ChatCircleDots aria-hidden />}
 						iconOnly={compact && shown !== tab.id}
-						label={tab.title || "Side chat"}
-						closeLabel="Close side chat tab"
+						label={tab.title || germanCopy("Side chat", "Nebenchat")}
+						closeLabel={germanCopy(
+							"Close side chat tab",
+							"Nebenchat-Tab schließen",
+						)}
 						closeIcon={<X aria-hidden />}
 						onSelect={() => onShowSideChat(tab.id)}
 						onClose={() => onCloseSideChat(tab.id)}
@@ -160,7 +169,11 @@ export function SidePanelMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				render={
-					<Button aria-label="Add a tab" size="icon-sm" variant="ghost" />
+					<Button
+						aria-label={germanCopy("Add a tab", "Tab hinzufügen")}
+						size="icon-sm"
+						variant="ghost"
+					/>
 				}
 			>
 				<Plus aria-hidden />
@@ -170,18 +183,23 @@ export function SidePanelMenu({
 				{onDockBrowser ? (
 					<DropdownMenuItem onClick={onDockBrowser}>
 						<Monitor aria-hidden />
-						{browserLive ? "Dock Tedi browser" : "Browser"}
+						{browserLive
+							? germanCopy("Dock Tedi browser", "Tedi-Browser andocken")
+							: "Browser"}
 					</DropdownMenuItem>
 				) : null}
 				{!customPicker ? (
 					<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
 						<ChatCircleDots aria-hidden />
-						Side chat
+						{germanCopy("Side chat", "Nebenchat")}
 					</DropdownMenuItem>
 				) : null}
 				{closedSideChats.map((tab) => (
 					<DropdownMenuItem key={tab.id} onClick={() => onShowSideChat(tab.id)}>
-						Reopen {tab.title || "Side chat"}
+						{germanCopy(
+							`Reopen ${tab.title || "Side chat"}`,
+							`${tab.title || "Nebenchat"} erneut öffnen`,
+						)}
 					</DropdownMenuItem>
 				))}
 				{trailingItems}
@@ -303,8 +321,10 @@ export function SidePanelBrowser({
 					role="caption"
 					tone="secondary"
 				>
-					No browser is open in this chat. Ask for a page to be opened and it
-					shows here.
+					{germanCopy(
+						"No browser is open in this chat. Ask for a page to be opened and it shows here.",
+						"In diesem Chat ist kein Browser geöffnet. Bitte darum, eine Seite zu öffnen, damit sie hier erscheint.",
+					)}
 				</Text>
 			)}
 		</div>

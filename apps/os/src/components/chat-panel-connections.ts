@@ -4,6 +4,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import { sourceTarget, type WorkspaceSource } from "@/lib/workspace-sources";
+import { germanCopy } from "@/shared/os-copy-de";
 
 function githubPath(source: WorkspaceSource) {
 	const target = sourceTarget(source);
@@ -92,24 +93,57 @@ export function useChatPanelConnections(
 		requests,
 		terminalReason:
 			machines.isError || profile.isError
-				? "Couldn't check your terminal connection."
+				? germanCopy(
+						"Couldn't check your terminal connection.",
+						"Die Terminalverbindung konnte nicht geprüft werden.",
+					)
 				: machines.isPending || profile.isPending
-					? "Checking your terminal connection…"
-					: "Needs a computer of yours that runs tasks. Set one up under Computers.",
+					? germanCopy(
+							"Checking your terminal connection…",
+							"Terminalverbindung wird geprüft …",
+						)
+					: germanCopy(
+							"Needs a computer of yours that runs tasks. Set one up under Computers.",
+							"Richte unter „Computer“ einen eigenen Computer ein, der Aufgaben ausführt.",
+						),
 		deviceReason: machines.isError
-			? "Couldn't check connected devices."
+			? germanCopy(
+					"Couldn't check connected devices.",
+					"Verknüpfte Geräte konnten nicht geprüft werden.",
+				)
 			: machines.isPending
-				? "Checking connected devices…"
-				: "Needs a computer that runs tasks. Set one up under Computers.",
+				? germanCopy(
+						"Checking connected devices…",
+						"Verknüpfte Geräte werden geprüft …",
+					)
+				: germanCopy(
+						"Needs a computer that runs tasks. Set one up under Computers.",
+						"Richte unter „Computer“ einen Computer ein, der Aufgaben ausführt.",
+					),
 		pullRequestReason: !workspaceId
-			? "Works in a workspace chat with a linked GitHub repository."
+			? germanCopy(
+					"Works in a workspace chat with a linked GitHub repository.",
+					"Verfügbar in Chats eines Arbeitsbereichs mit verknüpftem GitHub-Repository.",
+				)
 			: links.isError
-				? "Couldn't check this workspace's linked repositories."
+				? germanCopy(
+						"Couldn't check this workspace's linked repositories.",
+						"Die verknüpften Repositories dieses Arbeitsbereichs konnten nicht geprüft werden.",
+					)
 				: links.isPending
-					? "Checking workspace links…"
+					? germanCopy(
+							"Checking workspace links…",
+							"Verknüpfungen des Arbeitsbereichs werden geprüft …",
+						)
 					: hasRepository
-						? "Link a pull request from this workspace's repository."
-						: "Link a GitHub repository to this workspace.",
+						? germanCopy(
+								"Link a pull request from this workspace's repository.",
+								"Verknüpfe einen Pull Request aus dem Repository dieses Arbeitsbereichs.",
+							)
+						: germanCopy(
+								"Link a GitHub repository to this workspace.",
+								"Verknüpfe ein GitHub-Repository mit diesem Arbeitsbereich.",
+							),
 	};
 }
 

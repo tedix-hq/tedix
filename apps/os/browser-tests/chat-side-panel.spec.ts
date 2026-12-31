@@ -204,79 +204,186 @@ async function verifyBrowserPresentation(page: Page, url: string) {
 }
 
 const server = await startFixtureServer("/chat");
+async function captureGermanPanel(page: Page, name: string, width: number) {
+	const directory = process.env.TEDIX_CHAT_PANEL_PROOF_DIR;
+	if (directory)
+		await page.screenshot({ path: `${directory}/${name}-${width}.png` });
+}
+
+async function verifyGermanPanels(page: Page, width: number) {
+	await mockWorkspaceChat(page);
+	await page.route("**/api/rpc/userSettings/getPreferences", async (route) => {
+		const response = await route.fetch();
+		const body = await response.json();
+		body.json.preferences.locale = "de-DE";
+		await route.fulfill({ response, json: body });
+	});
+	await page.route("**/api/rpc/osWorkspaces/workspaces/readBrief", (route) =>
+		route.fulfill({
+			status: 403,
+			json: { json: { code: "FORBIDDEN", message: "Fixture access denied" } },
+		}),
+	);
+	await page.goto(
+		`${server.origin}/chat?conversation=${encodeURIComponent(parentAddress)}`,
+	);
+	await page.getByText("Parent reply", { exact: true }).waitFor();
+	if (width > 375) {
+		await page
+			.getByRole("button", { name: "Seitenleiste", exact: true })
+			.click();
+		const panel = page.getByRole("complementary", { name: "Seitenleiste" });
+		await panel.getByRole("tab", { name: savedSideChat.title }).waitFor();
+		await panel
+			.getByRole("button", { name: "Seitenleiste vergrößern" })
+			.click();
+		await panel
+			.getByRole("button", { name: "Seitenleiste wieder verkleinern" })
+			.click();
+		await panel.getByRole("button", { name: "Tab hinzufügen" }).click();
+		for (const label of [
+			"Dateien",
+			"Änderungen",
+			"Pull Request",
+			"Verknüpfte Elemente",
+			"Gerät",
+			"Unteragenten",
+			"Nebenchat",
+		])
+			await page.getByRole("menuitem", { name: label, exact: true }).waitFor();
+		await page
+			.getByText(
+				"Hier erscheinen Dateien, die in diesem Chat erstellt oder verknüpft wurden.",
+			)
+			.waitFor();
+		await captureGermanPanel(page, "seitenleiste", width);
+		await page.keyboard.press("Escape");
+		await panel.getByRole("button", { name: "Seitenleiste schließen" }).click();
+	} else {
+		await page.getByRole("button", { name: "Chat-Aktionen" }).click();
+		await page.getByRole("menuitem", { name: "Nebenchat fortsetzen" }).click();
+		const sideChat = page.getByRole("dialog", { name: savedSideChat.title });
+		await sideChat.getByText("Side reply", { exact: true }).waitFor();
+		await sideChat
+			.getByRole("textbox", { name: "Nachricht im Nebenchat" })
+			.waitFor();
+		await captureGermanPanel(page, "nebenchat", width);
+		await sideChat
+			.getByRole("button", { name: "Schließen", exact: true })
+			.click();
+	}
+	await page.getByRole("button", { name: "Chat-Aktionen" }).click();
+	await page
+		.getByRole("menuitem", { name: "Zusammenfassung", exact: true })
+		.click();
+	const summary = page.getByRole("dialog", { name: "Zusammenfassung" });
+	await summary
+		.getByText("Hier wartet nichts auf dich.", { exact: true })
+		.waitFor();
+	await summary.getByRole("tab", { name: "Gedächtnis", exact: true }).click();
+	const error = summary.getByRole("alert");
+	await error
+		.getByText("Die gespeicherten Notizen konnten nicht geladen werden.")
+		.waitFor();
+	await error.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+	const bounds = await summary.boundingBox();
+	assert(bounds && bounds.x >= -1 && bounds.x + bounds.width <= width + 1);
+	await captureGermanPanel(page, "zusammenfassung", width);
+	console.log(`PASS German chat panels and summary failure at ${width}px`);
+}
+
 try {
 	const browser = await chromium.launch();
 	try {
-		const page = await browser.newPage({
-			viewport: { width: 1400, height: 900 },
-		});
-		const depthWarnings: string[] = [];
-		const record = (message: string) => {
-			if (message.includes("Maximum update depth exceeded"))
-				depthWarnings.push(message);
-		};
-		page.on("console", (message) => record(message.text()));
-		page.on("pageerror", (error) => record(error.message));
-		await mockWorkspaceChat(page);
-		await page.goto(
-			`${server.origin}/chat?conversation=${encodeURIComponent(parentAddress)}`,
-		);
-		await page
-			.locator('article.workspace-chat-turn[data-status="done"]')
-			.getByText("Parent reply")
-			.waitFor();
-		await page.getByRole("button", { name: "Side panel", exact: true }).click();
-		const panel = page.getByRole("complementary", { name: "Side panel" });
-		const saved = panel.getByRole("tab", { name: savedSideChat.title });
-		const sideReply = panel.getByText("Side reply", { exact: true });
-		await saved.waitFor();
-		await sideReply.waitFor();
-		assert.deepEqual(depthWarnings, [], "opening the side panel");
-
-		await panel.getByRole("button", { name: "Add a tab" }).click();
-		await page
-			.getByRole("menuitem", { name: "Side chat", exact: true })
-			.click();
-		await panel
-			.getByRole("tab", { name: "Side chat", selected: true })
-			.waitFor();
-		await panel.getByRole("textbox", { name: "Message side chat" }).waitFor();
-		await sideReply.waitFor({ state: "hidden" });
-		assert.deepEqual(depthWarnings, [], "opening a new side chat");
-
-		await saved.click({ button: "middle" });
-		await saved.waitFor({ state: "detached" });
-		await panel
-			.getByRole("tab", { name: "Side chat", selected: true })
-			.waitFor();
-
-		await panel.getByRole("button", { name: "Add a tab" }).click();
-		await page
-			.getByRole("menuitem", { name: `Reopen ${savedSideChat.title}` })
-			.click();
-		await panel
-			.getByRole("tab", { name: savedSideChat.title, selected: true })
-			.waitFor();
-		await sideReply.waitFor();
-		assert.deepEqual(depthWarnings, [], "returning to the saved side tab");
-		console.log(
-			"PASS middle-click closes only the inactive side chat, which can reopen",
-		);
-		await page.close();
-		for (const path of [
-			`/workspace/${shared.id}?conversation=${parent.id}`,
-			`/chat?conversation=${encodeURIComponent(parentAddress)}`,
-		]) {
-			const browserPage = await browser.newPage({
-				viewport: { width: 1400, height: 900 },
+		for (const width of [1400, 375]) {
+			const germanPage = await browser.newPage({
+				viewport: { width, height: 900 },
+				locale: "de-DE",
+				hasTouch: width === 375,
 			});
 			try {
-				await verifyBrowserPresentation(browserPage, `${server.origin}${path}`);
-				console.log(
-					`PASS ${path.split("?")[0]} renders and updates the requested page beside chat without clicks`,
-				);
+				await verifyGermanPanels(germanPage, width);
 			} finally {
-				await browserPage.close();
+				await germanPage.close();
+			}
+		}
+		if (!process.argv.includes("--german-copy")) {
+			const page = await browser.newPage({
+				viewport: { width: 1400, height: 900 },
+			});
+			const depthWarnings: string[] = [];
+			const record = (message: string) => {
+				if (message.includes("Maximum update depth exceeded"))
+					depthWarnings.push(message);
+			};
+			page.on("console", (message) => record(message.text()));
+			page.on("pageerror", (error) => record(error.message));
+			await mockWorkspaceChat(page);
+			await page.goto(
+				`${server.origin}/chat?conversation=${encodeURIComponent(parentAddress)}`,
+			);
+			await page
+				.locator('article.workspace-chat-turn[data-status="done"]')
+				.getByText("Parent reply")
+				.waitFor();
+			await page
+				.getByRole("button", { name: "Side panel", exact: true })
+				.click();
+			const panel = page.getByRole("complementary", { name: "Side panel" });
+			const saved = panel.getByRole("tab", { name: savedSideChat.title });
+			const sideReply = panel.getByText("Side reply", { exact: true });
+			await saved.waitFor();
+			await sideReply.waitFor();
+			assert.deepEqual(depthWarnings, [], "opening the side panel");
+
+			await panel.getByRole("button", { name: "Add a tab" }).click();
+			await page
+				.getByRole("menuitem", { name: "Side chat", exact: true })
+				.click();
+			await panel
+				.getByRole("tab", { name: "Side chat", selected: true })
+				.waitFor();
+			await panel.getByRole("textbox", { name: "Message side chat" }).waitFor();
+			await sideReply.waitFor({ state: "hidden" });
+			assert.deepEqual(depthWarnings, [], "opening a new side chat");
+
+			await saved.click({ button: "middle" });
+			await saved.waitFor({ state: "detached" });
+			await panel
+				.getByRole("tab", { name: "Side chat", selected: true })
+				.waitFor();
+
+			await panel.getByRole("button", { name: "Add a tab" }).click();
+			await page
+				.getByRole("menuitem", { name: `Reopen ${savedSideChat.title}` })
+				.click();
+			await panel
+				.getByRole("tab", { name: savedSideChat.title, selected: true })
+				.waitFor();
+			await sideReply.waitFor();
+			assert.deepEqual(depthWarnings, [], "returning to the saved side tab");
+			console.log(
+				"PASS middle-click closes only the inactive side chat, which can reopen",
+			);
+			await page.close();
+			for (const path of [
+				`/workspace/${shared.id}?conversation=${parent.id}`,
+				`/chat?conversation=${encodeURIComponent(parentAddress)}`,
+			]) {
+				const browserPage = await browser.newPage({
+					viewport: { width: 1400, height: 900 },
+				});
+				try {
+					await verifyBrowserPresentation(
+						browserPage,
+						`${server.origin}${path}`,
+					);
+					console.log(
+						`PASS ${path.split("?")[0]} renders and updates the requested page beside chat without clicks`,
+					);
+				} finally {
+					await browserPage.close();
+				}
 			}
 		}
 	} finally {

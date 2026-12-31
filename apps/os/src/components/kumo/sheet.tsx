@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
 import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "./button";
 import { EditsContext, useKeepEdits, useRememberFields } from "./keep-edits";
 
@@ -137,7 +138,7 @@ function SheetContent({
 							<SheetPrimitive.Close
 								render={
 									<Button
-										aria-label="Close"
+										aria-label={germanCopy("Close", "Schließen")}
 										className="pointer-events-auto absolute top-3 right-3 min-h-11 min-w-11"
 										size="icon-sm"
 										variant="ghost"

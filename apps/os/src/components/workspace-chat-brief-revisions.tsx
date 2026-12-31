@@ -3,6 +3,7 @@ import {
 	type WorkspaceBrief,
 } from "@tedix/api-contract/schemas/memory-revision";
 import { formatDateTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "./kumo/button";
 import { Link } from "./kumo/link";
 import { Text } from "./kumo/text";
@@ -36,11 +37,16 @@ export function WorkspaceChatBriefRevisions({
 	onUpdate?: () => void;
 }) {
 	const { approvedBrief, approvedKeys, pending, pendingCount } = brief;
+	const summary = germanCopy("Summary", "Zusammenfassung");
+	const waiting = germanCopy(
+		"Waiting for your review",
+		"Wartet auf deine Prüfung",
+	);
 	return (
 		<>
-			<section className="grid gap-1" aria-label="Summary">
+			<section className="grid gap-1" aria-label={summary}>
 				<Text as="h3" role="label">
-					Summary
+					{summary}
 				</Text>
 				{approvedBrief ? (
 					<>
@@ -48,7 +54,7 @@ export function WorkspaceChatBriefRevisions({
 							{memoryText(approvedBrief.value)}
 						</p>
 						<Text role="caption" tone="secondary">
-							Updated{" "}
+							{germanCopy("Updated", "Aktualisiert")}{" "}
 							{formatDateTime(
 								approvedBrief.reviewedAt ?? approvedBrief.writtenAt,
 							)}
@@ -56,27 +62,44 @@ export function WorkspaceChatBriefRevisions({
 					</>
 				) : (
 					<Text role="caption" tone="secondary">
-						No summary yet. It holds the goal, decisions and open questions for
-						this workspace.
+						{germanCopy(
+							"No summary yet. It holds the goal, decisions and open questions for this workspace.",
+							"Noch keine Zusammenfassung. Hier stehen das Ziel, die Entscheidungen und die offenen Fragen dieses Arbeitsbereichs.",
+						)}
 					</Text>
 				)}
 				{onUpdate && (
 					<div>
 						<Button size="sm" variant="outline" onClick={onUpdate}>
 							{approvedBrief
-								? "Update the summary from this chat"
-								: "Write a summary from this chat"}
+								? germanCopy(
+										"Update the summary from this chat",
+										"Zusammenfassung anhand dieses Chats aktualisieren",
+									)
+								: germanCopy(
+										"Write a summary from this chat",
+										"Zusammenfassung aus diesem Chat erstellen",
+									)}
 						</Button>
 					</div>
 				)}
 			</section>
-			<section className="grid gap-2" aria-label="Waiting for your review">
+			<section className="grid gap-2" aria-label={waiting}>
 				<Text as="h3" role="label">
-					Waiting for your review
+					{waiting}
 				</Text>
 				<Text role="caption" tone="secondary">
-					{pendingCount ? `${pendingCount} to review` : "Nothing to review"} ·{" "}
-					{approvedKeys} {approvedKeys === 1 ? "note" : "notes"} in use
+					{pendingCount
+						? germanCopy(
+								`${pendingCount} to review`,
+								`${pendingCount} zu prüfen`,
+							)
+						: germanCopy("Nothing to review", "Nichts zu prüfen")}{" "}
+					·{" "}
+					{germanCopy(
+						`${approvedKeys} ${approvedKeys === 1 ? "note" : "notes"} in use`,
+						`${approvedKeys} ${approvedKeys === 1 ? "Notiz" : "Notizen"} in Verwendung`,
+					)}
 				</Text>
 				{pending.map((proposal) => {
 					const value = proposal.value;
@@ -94,15 +117,18 @@ export function WorkspaceChatBriefRevisions({
 						>
 							<h4 className="type-tedix-label">
 								{proposal.key === AREA_BRIEF_KEY
-									? "New summary"
-									: "Suggested note"}
+									? germanCopy("New summary", "Neue Zusammenfassung")
+									: germanCopy("Suggested note", "Vorgeschlagene Notiz")}
 							</h4>
 							<p className="whitespace-pre-wrap break-words">
 								{memoryText(value)}
 							</p>
 							{workId && (
 								<Link href={`/work/items/${encodeURIComponent(workId)}`}>
-									Open the task this came from
+									{germanCopy(
+										"Open the task this came from",
+										"Zugehörige Aufgabe öffnen",
+									)}
 								</Link>
 							)}
 							{onReview && (
@@ -117,7 +143,7 @@ export function WorkspaceChatBriefRevisions({
 											})
 										}
 									>
-										Approve
+										{germanCopy("Approve", "Freigeben")}
 									</Button>
 									<Button
 										size="sm"
@@ -130,7 +156,7 @@ export function WorkspaceChatBriefRevisions({
 											})
 										}
 									>
-										Reject
+										{germanCopy("Reject", "Ablehnen")}
 									</Button>
 								</div>
 							)}
@@ -139,11 +165,19 @@ export function WorkspaceChatBriefRevisions({
 				})}
 				{pendingCount > pending.length && (
 					<Text role="caption" tone="secondary">
-						Showing the latest {pending.length}.
+						{germanCopy(
+							`Showing the latest ${pending.length}.`,
+							`Die neuesten ${pending.length} werden angezeigt.`,
+						)}
 					</Text>
 				)}
 				{reviewError && (
-					<p role="alert">Could not save your review. Try again.</p>
+					<p role="alert">
+						{germanCopy(
+							"Could not save your review. Try again.",
+							"Deine Entscheidung konnte nicht gespeichert werden. Versuche es erneut.",
+						)}
+					</p>
 				)}
 			</section>
 		</>

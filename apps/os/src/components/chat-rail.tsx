@@ -15,6 +15,8 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/kumo/sheet";
 import type { CloudBrowserChat } from "@/lib/workspace-cloud-browser";
 import { ChatSurfacePicker } from "./chat-surface-picker";
 import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
+import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import type { ChatPanelConnections } from "./chat-panel-connections";
 import {
 	ChatPanelMenuItems,
@@ -141,6 +143,7 @@ export function useChatRail({
 	/** Opens tabs beside the chat; null where no panel can. */
 	chatPanel: ChatPanel | null;
 } {
+	useOsLocale();
 	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
 		null,
 	);
@@ -403,7 +406,7 @@ export function useChatRail({
 	};
 	const panel = (
 		<aside
-			aria-label="Side panel"
+			aria-label={germanCopy("Side panel", "Seitenleiste")}
 			hidden={!open}
 			className={`${covers ? "absolute inset-0 z-20 bg-kumo-base" : "relative shrink-0 border-s"} flex min-h-0 flex-col border-kumo-line`}
 			style={covers ? undefined : { width: shownWidth }}
@@ -411,7 +414,10 @@ export function useChatRail({
 			<div
 				role="separator"
 				aria-orientation="vertical"
-				aria-label="Resize side panel"
+				aria-label={germanCopy(
+					"Resize side panel",
+					"Breite der Seitenleiste ändern",
+				)}
 				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none after:absolute after:inset-y-0 after:left-1 after:w-px after:-translate-x-1/2 hover:after:bg-kumo-line active:after:bg-kumo-brand"
 				hidden={covers}
 				onPointerDown={(event) => {
@@ -489,7 +495,14 @@ export function useChatRail({
 				/>
 				<span className="flex-1" />
 				<Button
-					aria-label={expanded ? "Restore side panel" : "Expand side panel"}
+					aria-label={
+						expanded
+							? germanCopy(
+									"Restore side panel",
+									"Seitenleiste wieder verkleinern",
+								)
+							: germanCopy("Expand side panel", "Seitenleiste vergrößern")
+					}
 					hidden={!fits}
 					size="icon-sm"
 					variant="ghost"
@@ -502,7 +515,7 @@ export function useChatRail({
 					)}
 				</Button>
 				<Button
-					aria-label="Close side panel"
+					aria-label={germanCopy("Close side panel", "Seitenleiste schließen")}
 					size="icon-sm"
 					variant="ghost"
 					onClick={() => setOpen(false)}
@@ -561,7 +574,7 @@ export function useChatRail({
 			{sideChat?.active ? (
 				<div
 					role="tabpanel"
-					aria-label="Side chat"
+					aria-label={germanCopy("Side chat", "Nebenchat")}
 					hidden={shown !== sideChat.active}
 					className="flex min-h-0 flex-1 flex-col"
 				>

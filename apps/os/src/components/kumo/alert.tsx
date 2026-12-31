@@ -13,6 +13,7 @@ import {
 } from "../../lib/orpc-error";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
+import { germanCopy } from "../../shared/os-copy-de";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -187,7 +188,7 @@ type LoadErrorProps = Omit<ComponentProps<"div">, "title"> & {
 
 /** One load-failure composition; retry callbacks must only repeat reads. */
 function LoadError({
-	title = "This couldn't be loaded",
+	title = germanCopy("This couldn't be loaded", "Konnte nicht geladen werden"),
 	help,
 	error,
 	details,
@@ -223,9 +224,11 @@ function LoadError({
 						aria-busy={retrying}
 					>
 						{retrying
-							? "Trying again…"
+							? germanCopy("Trying again…", "Erneuter Versuch …")
 							: (retryLabel ??
-								(code === "FORBIDDEN" ? "Check access" : "Try again"))}
+								(code === "FORBIDDEN"
+									? germanCopy("Check access", "Zugriff prüfen")
+									: germanCopy("Try again", "Erneut versuchen")))}
 					</Button>
 				)
 			}
@@ -236,7 +239,10 @@ function LoadError({
 					{help ||
 						(isNoAnswerError(error) && NO_ANSWER_HELP) ||
 						(code && LOAD_ERROR_HELP[code]) ||
-						"Try again in a moment."}
+						germanCopy(
+							"Try again in a moment.",
+							"Versuche es gleich noch einmal.",
+						)}
 				</AlertDescription>
 			)}
 			{(message || details || typeof trace === "string") && (
