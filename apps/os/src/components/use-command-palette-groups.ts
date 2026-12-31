@@ -209,17 +209,20 @@ export function useCommandPaletteGroups({
 			);
 			const target = primaryOutputNavigationTarget(output, activeWorkspaceIds);
 			const match = filesSearched ? item.match : undefined;
+			const pdfMatch = filesSearched ? item.pdfMatch : undefined;
 			const passage = match
 				? `${output.id}:${item.currentRevision.revision}:${match.index}`
 				: undefined;
 			return {
 				id: `output-${output.id}`,
 				title: output.title,
-				description: match
-					? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : type.label} · ${match.snippet}`
-					: item.cellLocation
-						? `${type.label} · Row ${Number(item.cellLocation.split(":")[1]) + 1}`
-						: type.label,
+				description: pdfMatch
+					? `Page ${pdfMatch.page} · ${pdfMatch.snippet}`
+					: match
+						? `${output.kind === "presentation" ? `Slide ${match.index + 1}` : type.label} · ${match.snippet}`
+						: item.cellLocation
+							? `${type.label} · Row ${Number(item.cellLocation.split(":")[1]) + 1}`
+							: type.label,
 				target: item.workspace
 					? fileLocationLabel(item.workspace.name, output.folderPath)
 					: undefined,
@@ -241,14 +244,14 @@ export function useCommandPaletteGroups({
 						void navigate({
 							to: "/workspace/$workspaceId",
 							params: { workspaceId: target.workspaceId },
-							search: { ...target.search, passage },
+							search: { ...target.search, passage, page: pdfMatch?.page },
 						});
 						return;
 					}
 					void navigate({
 						to: "/outputs/$outputId",
 						params: { outputId: target.outputId },
-						search: { passage },
+						search: { passage, page: pdfMatch?.page },
 					});
 				},
 			};

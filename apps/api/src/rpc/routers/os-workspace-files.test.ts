@@ -433,10 +433,21 @@ describe("workspace file uploads", () => {
 				[confirmed[0]!.outputId],
 			);
 		} finally {
-			conversion.resolve({ format: "markdown", data: pdfText, tokens: 8 });
+			conversion.resolve({
+				format: "markdown",
+				data: `### Page 1\nCover\n### Page 2\nTable 4\n${pdfText}`,
+				tokens: 18,
+			});
 			await Promise.all(background);
 		}
 		expect(toMarkdown).toHaveBeenCalledTimes(1);
+		expect((await search({ search: pdfText })).items[0]?.pdfMatch).toEqual({
+			page: 2,
+			snippet: `Table 4 ${pdfText}`,
+		});
+		expect(
+			(await search({ search: "cover lantern" })).items[0]?.pdfMatch,
+		).toBeUndefined();
 		for (const { filename, sentence, fileKind, outputId } of confirmed) {
 			expect((await search({ search: sentence })).items).toMatchObject([
 				{ output: { id: outputId, title: filename }, fileKind },

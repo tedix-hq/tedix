@@ -165,6 +165,7 @@ export interface WorkspaceOutputLibraryRow {
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
+	pdfMatch?: { page: number; snippet: string };
 	/** Anyone with the file's link can open it right now. */
 	publicLink?: boolean;
 	/** A current share link gives someone else access to the file. */
@@ -492,6 +493,23 @@ export async function listWorkspaceOutputLibrary(
 	// A moved preview can still point at bytes in the original workspace.
 	const body = sql`case when ${uploadedFile.id} is null or (${uploadInWorkspace} and ${uploadedFile.status} = 'active')
 		then coalesce(nullif(${workspaceOutputIndex.bodySearchText}, ''), ${workspaceOutputIndex.searchText}) else '' end`;
+	// PDF extraction keeps "## Page N" headings in the saved revision's text.
+	// Only cite a page when all the words occur in its body.
+	const pdfMatch = contextWord
+		? sql<
+				WorkspaceOutputLibraryRow["pdfMatch"] | null
+			>`case when ${uploadInWorkspace} and ${uploadedFile.status} = 'active' then (
+			select jsonb_build_object('page', page_number::int,
+				'snippet', substr(page_text, greatest(1, strpos(lower(page_text), ${contextWord}) - 72), 280))
+			from string_to_table(chr(10) || ${workspaceOutputIndex.bodySearchText}, chr(10) || '## Page ')
+				with ordinality as sections(section, position)
+			cross join lateral (select split_part(section, chr(10), 1) as page_number,
+				btrim(replace(substr(section, strpos(section, chr(10)) + 1), chr(10), ' ')) as page_text) as pdf
+			where position > 1 and page_number ~ '^[1-9][0-9]{0,4}$' and strpos(section, chr(10)) > 0
+				and ${and(...containsWords(sql`lower(page_text)`, words.join(" ")))}
+			order by position limit 1
+		) end`
+		: sql<null>`null`;
 	if (options.before)
 		conditions.push(
 			orderByArchive
@@ -529,6 +547,7 @@ export async function listWorkspaceOutputLibrary(
 	const query = db
 		.select({
 			index: metadata,
+			pdfMatch: pdfMatch.as("pdf_page_match"),
 			creatorName: creatorName.as("output_creator_name"),
 			archivedAt: archivedAt.as("output_archived_at"),
 			archivedByName: archivedByName.as("output_archived_by_name"),
@@ -651,6 +670,7 @@ export async function listWorkspaceOutputLibrary(
 		...(row.archivedAt ? { archivedAt: row.archivedAt } : {}),
 		...(row.archivedByName ? { archivedByName: row.archivedByName } : {}),
 		...(row.match ? { match: row.match } : {}),
+		...(row.pdfMatch ? { pdfMatch: row.pdfMatch } : {}),
 		publicLink: row.publicLink,
 		shared: row.shared,
 		cellLocation: row.location ?? undefined,

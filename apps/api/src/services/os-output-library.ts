@@ -303,6 +303,7 @@ export async function buildOsOutputLibrary(
 			if (canRead && row.uploadedFile && items.length < params.limit) {
 				const setKind = (kind: OsOutputLibraryItem["fileKind"]) => {
 					if (kind) item.fileKind = kind;
+					if (kind === "pdf" && row.pdfMatch) item.pdfMatch = row.pdfMatch;
 					if (isWorkspaceFileMediaKind(kind)) item.fileMediaKind = kind;
 				};
 				if (revision.revision === 1)

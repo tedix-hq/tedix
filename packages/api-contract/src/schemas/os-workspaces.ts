@@ -343,6 +343,9 @@ export const OsOutputLibraryItemSchema = z.object({
 			"Caller-relative provenance derived from the canonical creator principal; organization means another authorized org principal created it",
 		),
 	preview: OsOutputLibraryPreviewSchema,
+	pdfMatch: z
+		.object({ page: z.number().int().min(1).max(99_999), snippet: z.string() })
+		.optional(),
 	match: z
 		.object({
 			index: z.number().int().nonnegative(),
