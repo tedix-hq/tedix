@@ -17,6 +17,12 @@ export const MemberRemovalCountsSchema = z.object({
 export const MemberRemovalChoiceSchema = z.object({
 	newOwnerMemberId: MemberIdParamSchema.shape.memberId.optional(),
 	reviewedInventory: z.string().max(128).optional(),
+	acceptUncheckedScheduleHosts: z.boolean().optional(),
+});
+
+const UncheckedScheduleHostSchema = z.object({
+	slug: z.string(),
+	reason: z.string(),
 });
 
 export const MemberRemovalPreviewSchema = z.object({
@@ -26,6 +32,7 @@ export const MemberRemovalPreviewSchema = z.object({
 		z.object({ memberId: z.string(), name: z.string(), email: z.string() }),
 	),
 	blockedByRepeatingTasks: z.boolean(),
+	uncheckedScheduleHosts: z.array(UncheckedScheduleHostSchema).optional(),
 });
 
 const HandoverItemSchema = z.object({
@@ -62,3 +69,4 @@ export const MemberRemovalRecordSchema = MemberRemovalSummarySchema.extend({
 
 export type MemberRemovalSummary = z.infer<typeof MemberRemovalSummarySchema>;
 export type HandoverItem = z.infer<typeof HandoverItemSchema>;
+export type UncheckedScheduleHost = z.infer<typeof UncheckedScheduleHostSchema>;

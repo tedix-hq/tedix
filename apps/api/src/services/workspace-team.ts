@@ -736,7 +736,10 @@ async function changeAccess(
 					organizationId,
 					memberId: input.memberId,
 					newOwnerMemberId: input.transfer?.newOwnerMemberId,
-					reviewedInventory: input.transfer?.reviewedInventory,
+					reviewedInventory:
+						input.uncheckedScheduleReview?.reviewedInventory ??
+						input.transfer?.reviewedInventory,
+					acceptUncheckedScheduleHosts: Boolean(input.uncheckedScheduleReview),
 				},
 				rpc,
 			);

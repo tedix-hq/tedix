@@ -350,7 +350,7 @@ export const membersContract = oc
 				path: "/{organizationId}/members/{memberId}/removal-preview",
 				summary: "Count what an organization member owns before removal",
 				description:
-					"Return ownership counts and eligible recipients without exposing private content.",
+					"Return checked ownership counts, any tedi hosts whose schedules could not be checked, and eligible recipients without exposing private content.",
 				mcp: {
 					tool: "preview_member_removal",
 					scope: "mcp:settings.admin",
@@ -371,7 +371,7 @@ export const membersContract = oc
 				path: "/{organizationId}/members/{memberId}",
 				summary: "Remove a member from the organization",
 				description:
-					"Remove an organization member. If they own anything, first review the inventory and supply an active member as the new owner. Requires admin/owner role; cannot remove an owner.",
+					"Remove an organization member. If they own anything, first review the inventory and supply an active member as the new owner. If the preview lists unchecked tedi hosts, the admin must explicitly accept proceeding and submit that reviewed inventory. Requires admin/owner role; cannot remove an owner.",
 				successStatus: 200,
 			})
 			.input(

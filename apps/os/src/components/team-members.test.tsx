@@ -124,11 +124,12 @@ it("clears the address error on edit and shows an alert if the member list refre
 });
 
 it.each([
-	{ status: "active", action: "Remove member" },
-	{ status: "invited", action: "Withdraw invitation" },
+	{ status: "active", action: "Remove member", partial: false },
+	{ status: "active", action: "Remove member", partial: true },
+	{ status: "invited", action: "Withdraw invitation", partial: false },
 ])(
-	"$action returns to the first page when the last row on page two is gone",
-	async ({ status, action }) => {
+	"$action returns to the first page when the last row on page two is gone (partial: $partial)",
+	async ({ status, action, partial }) => {
 		const firstMember = {
 			id: "first-member",
 			email: "first@example.com",
@@ -163,6 +164,9 @@ it.each([
 			recipients: [],
 			blockedByRepeatingTasks: false,
 			reviewedInventory: "empty-inventory",
+			uncheckedScheduleHosts: partial
+				? [{ slug: "offline-tedi", reason: "The runtime returned HTTP 404" }]
+				: [],
 		});
 
 		function MembersWithPagination() {
@@ -210,9 +214,23 @@ it.each([
 						'[role="alertdialog"] button',
 					),
 				].find((item) => item.textContent?.trim() === action);
-				expect(button?.disabled).toBe(false);
+				expect(button?.disabled).toBe(partial);
+				if (partial)
+					expect(
+						button?.closest('[role="alertdialog"]')?.textContent,
+					).toContain("offline-tedi: The runtime returned HTTP 404");
 				return button!;
 			});
+			if (partial) {
+				const dialog = confirm.closest('[role="alertdialog"]');
+				expect(dialog?.textContent).toContain("Checked: 0");
+				const acknowledge = dialog?.querySelector<HTMLInputElement>(
+					'input[type="checkbox"]',
+				);
+				expect(acknowledge).toBeTruthy();
+				await act(async () => acknowledge!.click());
+				expect(confirm.disabled).toBe(false);
+			}
 			await act(async () => confirm!.click());
 
 			await vi.waitFor(async () => {
@@ -222,6 +240,12 @@ it.each([
 			expect(removeMember).toHaveBeenCalledWith({
 				organizationId: "org-1",
 				memberId: lastMember.id,
+				...(partial
+					? {
+							acceptUncheckedScheduleHosts: true,
+							reviewedInventory: "empty-inventory",
+						}
+					: {}),
 			});
 		} finally {
 			await act(async () => root.unmount());

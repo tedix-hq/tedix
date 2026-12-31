@@ -2,7 +2,10 @@ import { assertDescopeOk } from "@tedix/auth/descope";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
+import type {
+	HandoverItem,
+	UncheckedScheduleHost,
+} from "@tedix/api-contract/schemas/member-removal";
 import {
 	commitMemberRemoval,
 	getMemberRemovalRecord,
@@ -243,6 +246,39 @@ async function memberRemovalTarget(
 	};
 }
 
+async function readScheduleHost(context: BaseContext, host: { slug: string }) {
+	try {
+		const result = await agentAdminFetch(context, host, "/__admin/schedules", {
+			method: "GET",
+			timeoutMs: 5_000,
+		});
+		if ("failure" in result) {
+			const reasons = {
+				no_provisioning_config: "No runtime is configured",
+				secrets_master_key_unavailable: "Runtime authentication is unavailable",
+				timeout: "The runtime did not respond in time",
+				transport_failure: "The runtime could not be reached",
+			};
+			return { reason: reasons[result.failure] };
+		}
+		if (!result.ok)
+			return { reason: `The runtime returned HTTP ${result.status}` };
+		const body = result.json;
+		if (!isRecord(body) || body.ok !== true || !Array.isArray(body.schedules)) {
+			return { reason: "The runtime did not return a schedule list" };
+		}
+		return {
+			schedules: body.schedules as unknown[],
+			reason:
+				body.error || body.scheduleError
+					? "The runtime could not read all schedules"
+					: undefined,
+		};
+	} catch {
+		return { reason: "The runtime schedule request failed" };
+	}
+}
+
 // The runtime stores person-bound jobs separately from skill schedules. The
 // scheduler's authorization is not an ownership field and must not be reassigned.
 async function readRepeatingTasks(
@@ -250,8 +286,10 @@ async function readRepeatingTasks(
 	{ organizationId, userIds }: { organizationId: string; userIds: string[] },
 ) {
 	const inherited: Omit<HandoverItem, "newOwner">[] = [];
+	const uncheckedScheduleHosts: UncheckedScheduleHost[] = [];
 	let needsAuthorization = 0;
-	if (userIds.length === 0) return { inherited, needsAuthorization };
+	if (userIds.length === 0)
+		return { inherited, needsAuthorization, uncheckedScheduleHosts };
 	const hosts = await listMemberRemovalScheduleHosts(
 		context.db,
 		organizationId,
@@ -259,28 +297,9 @@ async function readRepeatingTasks(
 	for (let offset = 0; offset < hosts.length; offset += 6) {
 		await Promise.all(
 			hosts.slice(offset, offset + 6).map(async (host) => {
-				const result = await agentAdminFetch(
-					context,
-					host,
-					"/__admin/schedules",
-					{
-						method: "GET",
-						timeoutMs: 5_000,
-					},
-				);
-				if (!(
-					"ok" in result &&
-					result.ok &&
-					isRecord(result.json) &&
-					result.json.ok === true &&
-					!result.json.scheduleError &&
-					Array.isArray(result.json.schedules)
-				))
-					throw createError(
-						ErrorCodes.SERVICE_UNAVAILABLE,
-						"Repeating tasks could not be checked. Try again before removing this member.",
-					);
-				for (const job of result.json.schedules as unknown[]) {
+				const { schedules, reason } = await readScheduleHost(context, host);
+				if (reason) uncheckedScheduleHosts.push({ slug: host.slug, reason });
+				for (const job of schedules ?? []) {
 					if (
 						!isRecord(job) ||
 						job.callback !== "onCronFire" ||
@@ -331,7 +350,8 @@ async function readRepeatingTasks(
 			);
 		}
 	}
-	return { inherited, needsAuthorization };
+	uncheckedScheduleHosts.sort((a, b) => a.slug.localeCompare(b.slug));
+	return { inherited, needsAuthorization, uncheckedScheduleHosts };
 }
 
 export const listRemovalsContract = authedMembersOs.listRemovals
@@ -353,11 +373,20 @@ export const getRemovalContract = authedMembersOs.getRemoval
 		return record;
 	});
 
-async function repeatingTaskFingerprint(items: { id: string }[]) {
-	const ids = JSON.stringify(items.map(({ id }) => id).sort());
+async function repeatingTaskFingerprint(
+	{
+		inherited,
+		uncheckedScheduleHosts,
+	}: Awaited<ReturnType<typeof readRepeatingTasks>>,
+	memberId: string,
+) {
+	const ids = inherited.map(({ id }) => id).sort();
+	const snapshot = uncheckedScheduleHosts.length
+		? { memberId, ids, uncheckedScheduleHosts }
+		: ids;
 	const hash = await crypto.subtle.digest(
 		"SHA-256",
-		new TextEncoder().encode(ids),
+		new TextEncoder().encode(JSON.stringify(snapshot)),
 	);
 	return Array.from(new Uint8Array(hash), (byte) =>
 		byte.toString(16).padStart(2, "0"),
@@ -385,10 +414,11 @@ export const removalPreviewContract = authedMembersOs.removalPreview
 					repeatingTasks.inherited.length +
 					repeatingTasks.needsAuthorization,
 			},
-			reviewedInventory: `${reviewedInventory}:${await repeatingTaskFingerprint(repeatingTasks.inherited)}`,
+			reviewedInventory: `${reviewedInventory}:${await repeatingTaskFingerprint(repeatingTasks, input.memberId)}`,
 			recipients,
 			blockedByRepeatingTasks:
 				needsScheduleAuthorization || repeatingTasks.needsAuthorization > 0,
+			uncheckedScheduleHosts: repeatingTasks.uncheckedScheduleHosts,
 		};
 	});
 
@@ -396,8 +426,13 @@ export const removeMemberContract = authedMembersOs.removeMember
 	.use(withAuthorization("team:manage", "team:write"))
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const { organizationId, memberId, newOwnerMemberId, reviewedInventory } =
-			input;
+		const {
+			organizationId,
+			memberId,
+			newOwnerMemberId,
+			reviewedInventory,
+			acceptUncheckedScheduleHosts,
+		} = input;
 		const { member, scope, descopeTenantId } = await memberRemovalTarget(
 			context,
 			input,
@@ -411,10 +446,23 @@ export const removeMemberContract = authedMembersOs.removeMember
 		}
 		const [coreInventory, inheritedFingerprint] =
 			reviewedInventory?.split(":") ?? [];
+		const { uncheckedScheduleHosts } = repeatingTasks;
+		if (uncheckedScheduleHosts.length && !acceptUncheckedScheduleHosts) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Some repeating tasks could not be checked. Review and acknowledge the unchecked tedi hosts before removing this member.",
+			);
+		}
+		if (repeatingTasks.inherited.length && !newOwnerMemberId) {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Choose a new owner for this person’s repeating tasks before removing them.",
+			);
+		}
 		if (
-			newOwnerMemberId &&
+			(newOwnerMemberId || acceptUncheckedScheduleHosts) &&
 			inheritedFingerprint !==
-				(await repeatingTaskFingerprint(repeatingTasks.inherited))
+				(await repeatingTaskFingerprint(repeatingTasks, memberId))
 		) {
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -493,6 +541,7 @@ export const removeMemberContract = authedMembersOs.removeMember
 				email: member.email,
 				newOwnerMemberId,
 				providerSyncPending,
+				...(uncheckedScheduleHosts.length ? { uncheckedScheduleHosts } : {}),
 			},
 		});
 

@@ -47,6 +47,7 @@ import {
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
+import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -245,6 +246,9 @@ function TeamMembersPanelBody({
 	};
 	const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
 	const [newOwnerMemberId, setNewOwnerMemberId] = useState<string | null>(null);
+	const [acceptedPartialInventory, setAcceptedPartialInventory] = useState<
+		string | null
+	>(null);
 	const withdrawingInvitation = memberToRemove?.status === "invited";
 	const removalPreview = useQuery({
 		...osQuery.members.removalPreview.queryOptions({
@@ -254,6 +258,11 @@ function TeamMembersPanelBody({
 		retry: false,
 	});
 	const inventory = removalPreview.data;
+	const uncheckedScheduleHosts = inventory?.uncheckedScheduleHosts ?? [];
+	const hasUncheckedSchedules = uncheckedScheduleHosts.length > 0;
+	const acceptUncheckedScheduleHosts =
+		hasUncheckedSchedules &&
+		acceptedPartialInventory === inventory?.reviewedInventory;
 	const needsNewOwner =
 		inventory && Object.values(inventory.counts).some((count) => count > 0);
 	const [memberToAudit, setMemberToAudit] = useState<Member | null>(null);
@@ -357,19 +366,26 @@ function TeamMembersPanelBody({
 			member,
 			recipient,
 			reviewedInventory,
+			acceptUncheckedScheduleHosts,
 		}: {
 			member: Member;
 			recipient?: string;
 			reviewedInventory?: string;
+			acceptUncheckedScheduleHosts?: boolean;
 		}) =>
 			osApi.members.removeMember({
 				organizationId,
 				memberId: member.id,
-				...(recipient
-					? { newOwnerMemberId: recipient, reviewedInventory }
+				...(recipient ? { newOwnerMemberId: recipient } : {}),
+				...(recipient || acceptUncheckedScheduleHosts
+					? { reviewedInventory }
+					: {}),
+				...(acceptUncheckedScheduleHosts
+					? { acceptUncheckedScheduleHosts }
 					: {}),
 			}),
 		onError: () => {
+			setAcceptedPartialInventory(null);
 			if (!withdrawingInvitation) void removalPreview.refetch();
 		},
 		onSuccess: async (result, { member }) => {
@@ -567,6 +583,7 @@ function TeamMembersPanelBody({
 							onInviteAgain={(member) => inviteAgainMutation.mutate(member)}
 							onRemove={(member) => {
 								setNewOwnerMemberId(null);
+								setAcceptedPartialInventory(null);
 								removeMutation.reset();
 								setMemberToRemove(member);
 							}}
@@ -666,6 +683,7 @@ function TeamMembersPanelBody({
 							removalPreview.isFetching ||
 							removalPreview.isError ||
 							inventory.blockedByRepeatingTasks ||
+							(hasUncheckedSchedules && !acceptUncheckedScheduleHosts) ||
 							(Boolean(needsNewOwner) &&
 								!inventory.recipients.some(
 									(recipient) => recipient.memberId === newOwnerMemberId,
@@ -680,6 +698,7 @@ function TeamMembersPanelBody({
 								? (newOwnerMemberId ?? undefined)
 								: undefined,
 							reviewedInventory: inventory?.reviewedInventory,
+							acceptUncheckedScheduleHosts,
 						});
 				}}
 			>
@@ -699,6 +718,9 @@ function TeamMembersPanelBody({
 										<div key={kind} className="flex justify-between gap-4">
 											<dt>{label}</dt>
 											<dd>
+												{kind === "repeatingTasks" && hasUncheckedSchedules
+													? "Checked: "
+													: null}
 												{formatNumber(
 													inventory.counts[
 														kind as keyof typeof ownershipLabels
@@ -708,6 +730,52 @@ function TeamMembersPanelBody({
 										</div>
 									))}
 								</dl>
+								{hasUncheckedSchedules && (
+									<>
+										<Alert>
+											<AlertTitle>
+												Some repeating tasks could not be checked
+											</AlertTitle>
+											<AlertDescription>
+												<ul className="list-disc pl-5 break-words">
+													{uncheckedScheduleHosts.map(({ slug, reason }) => (
+														<li key={slug}>
+															{slug}: {reason}
+														</li>
+													))}
+												</ul>
+												Repeating tasks on these tedis may need follow-up after
+												removal.
+											</AlertDescription>
+										</Alert>
+										<Button
+											variant="secondary"
+											onClick={() => {
+												setAcceptedPartialInventory(null);
+												void removalPreview.refetch();
+											}}
+											disabled={
+												removalPreview.isFetching || removeMutation.isPending
+											}
+										>
+											Check again
+										</Button>
+										<Checkbox
+											label="Continue without checking these tedis"
+											checked={acceptUncheckedScheduleHosts}
+											disabled={
+												removalPreview.isFetching ||
+												removeMutation.isPending ||
+												inventory.blockedByRepeatingTasks
+											}
+											onCheckedChange={(checked) =>
+												setAcceptedPartialInventory(
+													checked ? inventory.reviewedInventory : null,
+												)
+											}
+										/>
+									</>
+								)}
 								{needsNewOwner && (
 									<>
 										<Text role="caption" tone="secondary">

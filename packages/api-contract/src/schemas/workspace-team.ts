@@ -223,6 +223,14 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 				reviewedInventory: z.string().min(1).max(128),
 			})
 			.optional(),
+		uncheckedScheduleReview: z
+			.strictObject({
+				reviewedInventory: z.string().min(1).max(128),
+			})
+			.describe(
+				"Include only if the admin explicitly accepts removal with the unchecked tedi hosts from this inventory.",
+			)
+			.optional(),
 	}),
 	z.strictObject({
 		action: action("createTedi"),

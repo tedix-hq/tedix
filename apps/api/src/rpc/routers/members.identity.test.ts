@@ -459,6 +459,86 @@ describe("member removal handover", () => {
 		);
 	});
 
+	it("keeps checked ownership visible when a host fails and requires the exact partial inventory to remove", async () => {
+		const { db, client, agentRow } = await fixture();
+		await db
+			.update(tedis)
+			.set({ ownerUserId: "juniper" })
+			.where(eq(tedis.id, tediId));
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: crypto.randomUUID(),
+			organizationId: org,
+			name: "Offline tedi",
+			slug: "offline-tedi",
+		});
+		let failed = {
+			ok: true,
+			status: 200,
+			json: { ok: true, schedules: [], error: "Private runtime details" },
+		};
+		schedules.list.mockImplementation(async (_context, host) =>
+			host.slug === "offline-tedi"
+				? failed
+				: {
+						ok: true,
+						status: 200,
+						json: {
+							ok: true,
+							schedules: [
+								{ id: "weekly", callback: "onCronFire", kind: "cron" },
+							],
+						},
+					},
+		);
+
+		const preview = await client.removalPreview(seat);
+		expect(preview.counts).toMatchObject({ tedis: 1, repeatingTasks: 1 });
+		expect(preview.uncheckedScheduleHosts).toEqual([
+			{
+				slug: "offline-tedi",
+				reason: "The runtime could not read all schedules",
+			},
+		]);
+		const reviewed = {
+			...seat,
+			newOwnerMemberId: person,
+			reviewedInventory: preview.reviewedInventory,
+		};
+		await expect(client.removeMember(reviewed)).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("acknowledge"),
+		});
+		failed = { ...failed, ok: false, status: 503 };
+		await expect(
+			client.removeMember({ ...reviewed, acceptUncheckedScheduleHosts: true }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("Review what this person owns again"),
+		});
+		expect(await agentRow()).toMatchObject({ status: "active" });
+
+		const fresh = await client.removalPreview(seat);
+		expect(fresh.uncheckedScheduleHosts).toEqual([
+			{ slug: "offline-tedi", reason: "The runtime returned HTTP 503" },
+		]);
+		await expect(
+			client.removeMember({
+				...reviewed,
+				reviewedInventory: fresh.reviewedInventory,
+				acceptUncheckedScheduleHosts: true,
+			}),
+		).resolves.toMatchObject({ success: true });
+		const [removal] = (await client.listRemovals({ organizationId: org })).data;
+		expect(
+			await client.getRemoval({ organizationId: org, removalId: removal!.id }),
+		).toMatchObject({
+			items: expect.arrayContaining([
+				expect.objectContaining({ kind: "repeatingTask", id: "cmo:weekly" }),
+			]),
+		});
+	});
+
 	it("counts person-authorized jobs without revealing their prompts or removing the member", async () => {
 		const { client, agentRow } = await fixture();
 		schedules.list.mockResolvedValue({
