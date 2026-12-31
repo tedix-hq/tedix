@@ -1,6 +1,7 @@
 import "./outputs-page.css";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
+import { FilesUploadDialog } from "@/components/files-upload-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Collection } from "@/components/kumo/page";
@@ -10,6 +11,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { OutputCard } from "@/components/output-card";
 import { DeleteOutputDialog, RenameDialog } from "@/components/output-dialogs";
@@ -147,6 +149,8 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 		entry?.visibleLimit ?? OUTPUT_LIBRARY_PAGE_SIZE,
 	);
 	const [allShared, setAllShared] = useState(entry?.allShared ?? false);
+	const uploadInput = useRef<HTMLInputElement>(null);
+	const [uploadFile, setUploadFile] = useState<File | null>(null);
 	const selection = useOutputLibrarySelection();
 	const [move, setMove] = useState<{
 		destination: "folder" | "workspace";
@@ -578,6 +582,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 				canEdit && (
 					<NewResourceMenu
 						size="default"
+						onUpload={() => uploadInput.current?.click()}
 						onAppCreated={(gadget) =>
 							void navigate({
 								to: "/workspace/$workspaceId",
@@ -608,6 +613,38 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 				)
 			}
 		>
+			{canEdit && (
+				<input
+					ref={(input) => {
+						uploadInput.current = input;
+						if (!input) return;
+						const cancelled = () => toast.info("Upload cancelled");
+						input.addEventListener("cancel", cancelled);
+						return () => {
+							uploadInput.current = null;
+							input.removeEventListener("cancel", cancelled);
+						};
+					}}
+					type="file"
+					className="hidden"
+					aria-label="Choose a file to upload"
+					onChange={(event) => {
+						const file = event.currentTarget.files?.[0];
+						event.currentTarget.value = "";
+						if (file) setUploadFile(file);
+					}}
+				/>
+			)}
+			{canEdit && uploadFile && (
+				<FilesUploadDialog
+					file={uploadFile}
+					onClose={() => setUploadFile(null)}
+					onUploaded={(outputId) => {
+						setUploadFile(null);
+						void navigate({ to: "/outputs/$outputId", params: { outputId } });
+					}}
+				/>
+			)}
 			<ListLayout
 				onKeyDown={moveSearchFocus}
 				toolbarProps={{

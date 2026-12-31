@@ -68,7 +68,7 @@ const uploadPath = ({ file, folderPath }: FolderFile) =>
 
 type UploadChoice = FolderFile & { versionOfOutputId?: string };
 
-async function findUploadVersions(
+export async function findUploadVersions(
 	queryClient: QueryClient,
 	workspaceId: string,
 	files: FolderFile[],
@@ -97,7 +97,7 @@ async function findUploadVersions(
 	});
 }
 
-function UploadConflictDialog({
+export function UploadConflictDialog({
 	files,
 	onChoose,
 }: {
