@@ -1,4 +1,5 @@
 import { latestPictures, screenFrames, type Reaction } from "./mac-frames";
+import { approvalDeclined, reviewTimedOut } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 import {
@@ -234,7 +235,9 @@ for (const part of [document.body, ...setup.children]) sizes.observe(part);
 const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
 let muted = false;
-let decide: ((allow: false | "once" | "task") => void) | undefined;
+// null means the review expired; false is an explicit denial or interruption.
+type ReviewAnswer = "once" | "task" | false | null;
+let decide: ((allow: ReviewAnswer) => void) | undefined;
 function ask(
 	ticket: string,
 	description: string,
@@ -254,10 +257,10 @@ function ask(
 		.join(" ");
 	document.getElementById("description")!.textContent = description;
 	review.hidden = false;
-	return new Promise<false | "once" | "task">((resolve) => {
+	return new Promise<ReviewAnswer>((resolve) => {
 		const timer = setTimeout(() => {
 			void macVoice.drop(ticket, true).catch(() => {});
-			decide?.(false);
+			decide?.(null);
 		}, 30000);
 		decide = (allowed) => {
 			clearTimeout(timer);
@@ -1508,9 +1511,11 @@ async function execute(task: string, version: number, history: string[]) {
 				}
 			}
 			if (!decision) {
+				if (decision === null && current()) return reviewTimedOut;
 				if (current()) {
 					label.textContent = "Cancelled · Screen shared";
 					await interrupt();
+					return approvalDeclined;
 				}
 				break;
 			}
@@ -1747,7 +1752,8 @@ async function share(task?: string) {
 		await monitor.play();
 		if (stopped) return finish();
 		if (task) {
-			screen.getVideoTracks()[0]!.onended = () => finish();
+			screen.getVideoTracks()[0]!.onended = () =>
+				finish("Screen sharing ended.");
 			const result = await macVoice.connect(
 				null,
 				model.value,

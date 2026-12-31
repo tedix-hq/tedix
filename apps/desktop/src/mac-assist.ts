@@ -1,4 +1,5 @@
 import { openMacLive, type MacLive } from "./mac-live";
+import { approvalExpired, sessionEndReason } from "./mac-assist-result";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import {
 	type Hidden,
@@ -140,7 +141,7 @@ export function createMacAssist(
 	openOsPage?: (path: string) => unknown,
 ) {
 	let panel: BrowserWindow | undefined;
-	let endSession: (() => void) | undefined;
+	let endSession: ((reason: string) => void) | undefined;
 	const input = macInput(root);
 	// The jobs outlive this panel, so "What is Codex doing?" works after reopening.
 	const handoff = macHandoff(
@@ -153,10 +154,7 @@ export function createMacAssist(
 	function install() {
 		if (process.platform !== "darwin") return;
 		ipcMain.on("mac-assist:stop", (event) => {
-			if (event.sender === panel?.webContents) {
-				close();
-				log("Control Mac ended: stopped");
-			}
+			if (event.sender === panel?.webContents) close("stopped");
 		});
 		globalShortcut.register(shortcut, () => open());
 		listenForMacTasks(async (job) => {
@@ -170,14 +168,14 @@ export function createMacAssist(
 		});
 		app.once("will-quit", () => {
 			globalShortcut.unregister(shortcut);
-			close();
+			close("app quit");
 		});
-		powerMonitor.on("lock-screen", close);
-		powerMonitor.on("suspend", close);
+		powerMonitor.on("lock-screen", () => close("screen locked"));
+		powerMonitor.on("suspend", () => close("Mac suspended"));
 	}
 
-	function close() {
-		endSession?.();
+	function close(reason: string) {
+		endSession?.(reason);
 		panel?.destroy();
 	}
 
@@ -186,7 +184,7 @@ export function createMacAssist(
 		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
 	) {
 		if (process.platform !== "darwin") return;
-		if (panel) return close();
+		if (panel) return close("stopped");
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
 		const url = pathToFileURL(page).href;
@@ -222,7 +220,8 @@ export function createMacAssist(
 			"abort",
 			() => {
 				// After a refusal it stays open, with the way to System Settings.
-				if (panel === window && !controller.signal.aborted) close();
+				if (panel === window && !controller.signal.aborted)
+					close("device task cancelled");
 			},
 			{ once: true },
 		);
@@ -240,7 +239,7 @@ export function createMacAssist(
 				next.rotation !== display.rotation ||
 				JSON.stringify(next.bounds) !== JSON.stringify(display.bounds)
 			)
-				close();
+				close("display changed");
 		};
 		screen.on("display-metrics-changed", changed);
 		screen.on("display-removed", changed);
@@ -316,7 +315,12 @@ export function createMacAssist(
 		let connecting = false;
 		let connected = false;
 		const active = () => panel === window && !controller.signal.aborted;
-		endSession = () => controller.abort();
+		function end(reason: string) {
+			if (controller.signal.aborted) return;
+			controller.abort();
+			log(`Control Mac ended: ${reason}`);
+		}
+		endSession = end;
 		const trustedPage = () => active() && contents.getURL() === url;
 		const channels: string[] = [];
 		function handle(name: string, handler: (value: unknown) => unknown) {
@@ -345,7 +349,7 @@ export function createMacAssist(
 		});
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
-			close();
+			close("sign-in required");
 			openTedix();
 		});
 		contents.on("will-navigate", (event) => event.preventDefault());
@@ -385,7 +389,7 @@ export function createMacAssist(
 			),
 		);
 		window.once("closed", () => {
-			controller.abort();
+			end("window closed");
 			panel = undefined;
 			endSession = undefined;
 			for (const channel of channels) ipcMain.removeHandler(channel);
@@ -393,7 +397,7 @@ export function createMacAssist(
 			isolation.setPermissionRequestHandler(null);
 			isolation.setDisplayMediaRequestHandler(null);
 		});
-		contents.once("render-process-gone", close);
+		contents.once("render-process-gone", () => close("renderer exited"));
 
 		/** Lets a question of macOS come in front, until the person is back here. */
 		const stepBehind = () => {
@@ -2109,14 +2113,12 @@ export function createMacAssist(
 			resize(68);
 			if (request.expires < Date.now()) {
 				log("Control Mac approval expired");
-				return "Cancelled. Ask again.";
+				return approvalExpired;
 			}
-			if (
-				request.revision !== revision ||
-				!connected ||
-				!systemPreferences.isTrustedAccessibilityClient(false)
-			)
+			if (request.revision !== revision || !connected)
 				return "Cancelled. Ask again.";
+			if (!systemPreferences.isTrustedAccessibilityClient(false))
+				return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
 			acting = true;
 			const operation = actionController.signal;
 			const reviewed = {
@@ -2165,8 +2167,8 @@ export function createMacAssist(
 				})) !== "ready"
 			)
 				return "Target changed. Check the window and ask again.";
-			if (operation.aborted || request.expires < Date.now())
-				return "Cancelled. Ask again.";
+			if (operation.aborted) return "Cancelled. Ask again.";
+			if (request.expires < Date.now()) return approvalExpired;
 			job?.progress("acting");
 			const bar = window.getBounds();
 			const hitsBar = (x: number, y: number) => {
@@ -2199,10 +2201,10 @@ export function createMacAssist(
 						operation.aborted ||
 						!watching ||
 						!connected ||
-						request.revision !== revision ||
-						request.expires < Date.now()
+						request.revision !== revision
 					)
 						return "Cancelled. Ask again.";
+					if (request.expires < Date.now()) return approvalExpired;
 					// Node and the helper use the same boot-relative continuous clock.
 					const uptimeMs = Number(process.hrtime.bigint()) / 1e6;
 					const remainingMs = request.delivery.expiry - sequenceNow();
@@ -2582,22 +2584,16 @@ export function createMacAssist(
 			};
 		});
 		handle("end", (message) => {
+			end(sessionEndReason(message));
 			if (job) {
 				job.finish(
 					typeof message === "string" ? message.slice(0, 400) : "Stopped.",
 				);
 				if (!screenRefused()) {
-					close();
-					log("Control Mac ended: device task returned");
+					window.destroy();
 					return;
 				}
 			}
-			controller.abort();
-			log(
-				typeof message === "string" && message.startsWith("Sharing stopped")
-					? "Control Mac ended: stopped"
-					: "Control Mac ended: sharing closed",
-			);
 			compacted = false;
 			window.setFocusable(true);
 		});
@@ -2757,7 +2753,7 @@ export function createMacAssist(
 			shell.showItemInFolder(latest.path);
 			return "Asked Finder to reveal the most recently modified PDF in Downloads.";
 		});
-		void window.loadFile(page).catch(close);
+		void window.loadFile(page).catch(() => close("panel failed to open"));
 	}
 
 	return { install, open };

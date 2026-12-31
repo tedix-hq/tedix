@@ -108,7 +108,8 @@ mock.module("electron", () => ({
 	},
 }));
 mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
-mock.module("./log", () => ({ log: noop }));
+const log = mock((_message: string) => {});
+mock.module("./log", () => ({ log }));
 mock.module("./mac-installed-apps", () => ({
 	installedMacApps: async () => [],
 }));
@@ -209,7 +210,12 @@ async function until(check: () => boolean, description: string) {
 	}
 }
 
-test("delayed speech drives Control Mac without sending input to a stale target", async () => {
+async function replay(mode: "voice" | "timeout" | "stop") {
+	ipc.mockClear();
+	log.mockClear();
+	frontPid = 42;
+	frontWindow = 30;
+	inputs.length = restored.length = 0;
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
 	});
@@ -313,6 +319,7 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			getDisplayMedia: async () =>
 				Object.assign(new browser.MediaStream(), {
 					getTracks: () => [track],
+					getVideoTracks: () => [track],
 					getAudioTracks: () => [],
 				}),
 			getUserMedia: async () =>
@@ -426,13 +433,51 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		const controller = createMacAssist(root);
 		controller.install();
 		controller.open();
-		await import("./mac-assist-preload");
-		await import("./mac-assist-ui");
+		await import(`./mac-assist-preload.ts?${mode}`);
+		await import(`./mac-assist-ui.ts?${mode}`);
 		await until(
 			() => !element("start").hasAttribute("disabled"),
-			"voice setup",
+			"panel setup",
 		);
 		activateFixture(process.pid);
+		if (mode !== "voice") {
+			const schedule = globalThis.setTimeout;
+			let expireReview: (() => void) | undefined;
+			replace(globalThis, "setTimeout", (callback: () => void, ms: number) => {
+				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
+				return schedule(callback, ms);
+			});
+			const prompt = browser.document.querySelector(
+				"textarea#prompt, input#prompt",
+			)!;
+			Object.assign(prompt, { value: apple });
+			prompt.dispatchEvent(new browser.Event("input"));
+			element("run").click();
+			await until(() => !!expireReview, "typed action awaiting review");
+			if (mode === "stop") element("stop").click();
+			else expireReview!();
+			await until(() => calls("end") === 1, "typed task ended");
+			expect(element("status").textContent).toContain(
+				mode === "stop"
+					? "Stop button"
+					: "within 30 seconds. Reopen Control Mac and run the task again",
+			);
+			element("allow").click();
+			element("stop").click();
+			expect(calls("approve")).toBe(0);
+			expect(inputs).toHaveLength(0);
+			expect(
+				log.mock.calls
+					.flat()
+					.filter((line) => line.startsWith("Control Mac ended:")),
+			).toEqual([
+				mode === "stop"
+					? "Control Mac ended: stopped"
+					: "Control Mac ended: approval timed out",
+			]);
+			expect(log.mock.calls.flat().join("\n")).not.toContain(apple);
+			return;
+		}
 		element("start").click();
 		await until(() => {
 			if (element("label").textContent === "Sharing stopped")
@@ -576,6 +621,11 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		await Bun.sleep(0);
 		expect(calls("planStep")).toBe(beforeStop);
 		expect(inputs).toHaveLength(3);
+		expect(
+			log.mock.calls
+				.flat()
+				.filter((line) => line.startsWith("Control Mac ended:")),
+		).toEqual(["Control Mac ended: stopped"]);
 		console.log(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
@@ -585,6 +635,8 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 		stoppedPlan.resolve();
 		figNext.resolve();
 		clearInterval(tick);
+		mainEvents.removeAllListeners();
+		rendererEvents.removeAllListeners();
 		await browser.close();
 		restoreVersion();
 		restorePlatform();
@@ -593,4 +645,14 @@ test("delayed speech drives Control Mac without sending input to a stale target"
 			else Reflect.deleteProperty(globalThis, key);
 		}
 	}
-}, 10000);
+}
+
+test(
+	"delayed speech drives Control Mac without sending input to a stale target",
+	() => replay("voice"),
+	10000,
+);
+test("an unanswered typed task explains the timeout and cannot send the action", () =>
+	replay("timeout"));
+test("Stop cancels a typed task with an open approval immediately", () =>
+	replay("stop"));
