@@ -56,7 +56,7 @@ struct Request: Decodable {
     }
     let action: String
     let x, y, x2, y2: Double
-    let text: String
+    var text: String
     let display: UInt32
     let pid: Int32
     let window: UInt32?
@@ -116,6 +116,17 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
         usleep(50_000)
     }
     return false
+}
+/// A model that spells out a full name may carry the space between the words
+/// into the next field. An empty one-line field has no use for it.
+func typedText(_ text: String, into field: AXUIElement) -> String {
+    let role = Reads(field, [kAXRoleAttribute]).text(kAXRoleAttribute)
+    var value: CFTypeRef?
+    guard role == kAXTextFieldRole || role == kAXComboBoxRole,
+          AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
+          value as? String == "" else { return text }
+    let rest = String(text.drop(while: \.isWhitespace))
+    return rest.isEmpty ? text : rest
 }
 let nameKeys = [kAXTitleAttribute, kAXDescriptionAttribute, kAXTitleUIElementAttribute]
 /// Throws instead of passing over a name that the app failed to give.

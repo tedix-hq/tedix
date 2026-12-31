@@ -1,7 +1,7 @@
 // Runs ../target.swift on made-up controls for src/mac-control.test.ts. The
 // functions below replace the system's, so nothing here reads or moves the
-// desktop. Usage: check <click|type|said|field> [batch=<busy|refused|short>]
-// [<control>.<attribute>=<text|!missing|!failed|!null>]...
+// desktop. Usage: check <click|type|said|field|typed> [batch=<busy|refused|short>]
+// [<control>.<attribute>=<text|!empty|!missing|!failed|!null>]...
 import AppKit
 import ApplicationServices
 
@@ -76,6 +76,7 @@ for argument in CommandLine.arguments.dropFirst(2) {
     if pair[0] == "batch" { batch = pair[1]; continue }
     let place = pair[0].split(separator: ".").map(String.init), number = Int32(place[0])!
     switch pair[1] {
+    case "!empty": controls[number]![place[1]] = "" as CFString
     case "!missing": controls[number]![place[1]] = nil
     case "!failed": failed.insert(pair[0])
     case "!null": nulls.insert(pair[0])
@@ -89,6 +90,7 @@ let mode = CommandLine.arguments[1]
 let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
                       window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
 switch mode {
+case "typed": print("[" + typedText(" Lane", into: control(1)) + "]")
 case "field": print(acceptsText(control(1)))
 case "said": print(outcome(request) ?? "nothing")
 default:

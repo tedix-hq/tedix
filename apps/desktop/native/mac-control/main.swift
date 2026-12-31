@@ -408,7 +408,7 @@ if CommandLine.arguments.last == "keyboard" {
     print(keyboardOwner() ?? 0)
     exit(0)
 }
-guard let r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+guard var r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
       CGDisplayIsActive(r.display) != 0, AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
 if let bundle = NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier?.lowercased(),
    ["com.apple.securityagent", "com.apple.usernotificationcenter", "com.apple.coreauthui", "com.apple.security.authorizationhost"].contains(bundle) {
@@ -588,14 +588,15 @@ if r.background == true {
             guard r.target == hash, cancelled == 0, rect(id) == frame else { fail("Background control changed") }
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
-                guard emptyWritableField(), cancelled == 0,
-                      AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, r.text as CFString) == .success
+                guard emptyWritableField(), cancelled == 0 else { fail("Could not verify text") }
+                let text = typedText(r.text, into: node)
+                guard AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, text as CFString) == .success
                 else { fail("Could not verify text") }
                 // Chromium can acknowledge the write before its accessibility tree updates.
                 // Only wait on the original empty value. Never send the text again.
                 let deadline = ProcessInfo.processInfo.systemUptime + 0.2
                 while cancelled == 0, let value = read(node, kAXValueAttribute) as? String {
-                    if value == r.text {
+                    if value == text {
                         print(["Text inserted.", holds(node)].compactMap { $0 }.joined(separator: " "))
                         exit(0)
                     }
@@ -616,7 +617,7 @@ if r.background == true {
     }
     fail("No supported background control")
 }
-let action: WireGUIAction
+var action: WireGUIAction
 switch r.action {
 case "move": action = .move(x: r.x, y: r.y)
 case "click", "double_click", "right_click":
@@ -692,6 +693,10 @@ guard let target = r.target, target == fingerprint else { fail("Control changed"
 if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
 if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
+if r.action == "type", noteEditor == nil, let field = typingTarget {
+    r.text = typedText(r.text, into: field)
+    action = .typeText(r.text)
+}
 guard cancelled == 0 else { fail("Interrupted") }
 if let editor = noteEditor {
     // Notes can drop chunks of a stream of key events. Insert once into the

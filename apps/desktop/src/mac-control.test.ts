@@ -837,6 +837,13 @@ test.skipIf(process.platform !== "darwin")(
 					"messages=1",
 				]);
 
+			// Only an empty one-line field drops the space before a name: text
+			// added to what a field holds keeps it.
+			const empty = "1.AXValue=!empty";
+			expect(check("typed", field, empty)[0]).toBe("[Lane]");
+			expect(check("typed", field)[0]).toBe("[ Lane]");
+			expect(check("typed", "1.AXRole=AXTextArea", empty)[0]).toBe("[ Lane]");
+
 			expect(check("field")[0]).toBe("true");
 			for (const refused of [
 				secure,
