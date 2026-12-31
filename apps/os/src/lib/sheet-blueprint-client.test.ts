@@ -1279,6 +1279,23 @@ describe("Portable Sheet grid", () => {
 		expect(app.drafts.size).toBe(0);
 	});
 
+	it("shows a save announced while the save before it is being read", async () => {
+		const app = await editor(),
+			original = app.call.getMockImplementation()!;
+		let release: (() => void) | undefined;
+		app.call.mockImplementation(async (method, args) => {
+			const answer = await original(method, args);
+			if (method === "outputs.changes" && !release)
+				await new Promise<void>((resolve) => (release = resolve));
+			return answer;
+		});
+		app.changeExternal(3);
+		await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+		app.changeExternal(4);
+		release!();
+		await vi.waitFor(() => expect(display("C1")).toBe("6"));
+	});
+
 	it("orders draft clear after pending retention writes during Save", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;

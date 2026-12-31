@@ -134,9 +134,6 @@ try {
 	assert((await grid.evaluate((el) => el.scrollTop)) > 0);
 	assert.equal(await range.inputValue(), "B2:B5");
 	await touch.detach();
-	await grid.evaluate((el) => {
-		el.scrollTop = 0;
-	});
 
 	// The fixture server does not run gadget methods. Run the real Sheet
 	// export against the revision saved by this browser before downloading.
@@ -169,6 +166,10 @@ try {
 	const [file] = await Promise.all([page.waitForEvent("download"), csv.tap()]);
 	assert.match(file.suggestedFilename(), /\.csv$/);
 	assert.match(await readFile((await file.path())!, "utf8"), /Bolts,37,East/);
+	// Only now: the swipe's glide outlives a reset, until a tap stops it.
+	await grid.evaluate((el) => {
+		el.scrollTop = 0;
+	});
 	assert.equal(
 		(await tabs.saved()).content.workbook.sheets[0].rows[0][1].format.bold,
 		true,

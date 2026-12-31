@@ -315,10 +315,19 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 						: `${name}: someone else cleared your “${short(first.input)}”.`,
 		};
 	}
+	/**
+	 * A read is over: the save it was `asked` for, and any up to the `revision`
+	 * it returned, need no other. A newer save announced while it was on its
+	 * way stays pending, or nobody would fetch it until the next change.
+	 */
+	function noticesRead(asked: number, revision = 0) {
+		if (s.pendingRevision <= Math.max(asked, revision)) s.pendingRevision = 0;
+	}
 	/** Show someone else's save in place when nothing here is unsaved. */
 	async function refresh() {
 		if (!state.loaded || !state.draft) return;
 		s.refreshing = true;
+		const asked = s.pendingRevision;
 		const version = s.generation;
 		let again = false;
 		try {
@@ -326,13 +335,16 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			if (latest.output.id !== state.loaded?.output.id)
 				throw new Error("The sheet binding changed");
 			if (state.destroyed) return;
-			s.pendingRevision = 0;
+			noticesRead(asked, latest.revision.revision);
 			if (latest.revision.revision <= s.basis) return;
 			const content = await s.evaluate(latest.revision.content);
 			if (state.destroyed) return;
 			if (version !== s.generation || s.unsaved()) {
 				// Edited meanwhile: the merge path takes it from here.
-				s.pendingRevision = latest.revision.revision;
+				s.pendingRevision = Math.max(
+					s.pendingRevision,
+					latest.revision.revision,
+				);
 				again = true;
 				return;
 			}
@@ -348,11 +360,11 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			s.showLanded();
 			external();
 		} catch (error) {
-			s.pendingRevision = 0;
+			noticesRead(asked);
 			if (!state.destroyed && s.denied(error)) await s.unavailable(error);
 		} finally {
 			s.refreshing = false;
-			if (again) external();
+			if (again || s.pendingRevision > s.basis) external();
 		}
 	}
 	/**
@@ -377,13 +389,14 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		)
 			return;
 		s.merging = true;
+		const asked = s.pendingRevision;
 		const version = s.generation;
 		let again = false;
 		try {
 			const latest = s.parse(await s.readLatest());
 			if (state.destroyed) return;
 			// Never retry in a loop: the next change notice or save tries again.
-			s.pendingRevision = 0;
+			noticesRead(asked, latest.revision.revision);
 			if (latest.revision.revision <= s.basis) {
 				s.choice = 0;
 				return;
@@ -395,7 +408,10 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			if (state.destroyed) return;
 			const stale = () => {
 				if (version === s.generation) return false;
-				s.pendingRevision = latest.revision.revision;
+				s.pendingRevision = Math.max(
+					s.pendingRevision,
+					latest.revision.revision,
+				);
 				again = true;
 				return true;
 			};
@@ -425,7 +441,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			void s.retainDraft();
 			s.scheduleSave(0);
 		} catch (error) {
-			s.pendingRevision = 0;
+			noticesRead(asked);
 			if (state.destroyed) return;
 			if (s.denied(error)) await s.unavailable(error);
 			else {

@@ -28,6 +28,7 @@ import { createSheetState } from "./sheet-state";
 import { mountPeoplePlaces } from "./people-places";
 import { createSheetSync } from "./sheet-sync";
 import type { SheetClientBridge } from "./sheet-sync-types";
+import { bindTouchPresses } from "./sheet-touch-press";
 
 /** Icons only the Sheet toolbar uses, drawn like the shared editor icons. */
 const ICONS = {
@@ -788,6 +789,7 @@ ${chartSettingsMarkup}
 		const url = state.draft && workbookCellLink(sheet().rows[row]?.[column]);
 		if (url) openLink(url);
 	};
+	const stopTouchPresses = bindTouchPresses(q(".bar"));
 	const mouseup = bindSheetGridEvents({
 		state,
 		grid,
@@ -864,6 +866,7 @@ ${chartSettingsMarkup}
 		dispose: () => {
 			comments.stop();
 			places.stop();
+			stopTouchPresses();
 			return dispose(observer, mouseup);
 		},
 		save: () => save(true),
