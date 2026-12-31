@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { WebPushPreferences } from "@tedix/api-contract/schemas/web-push";
+import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
@@ -60,7 +61,105 @@ try {
 					});
 				});
 			}
-			await page.goto(`${server.origin}/account/settings/notifications`);
+			let getsComments = true;
+			await page.route(
+				"**/api/rpc/workspaceUnread/setResourceNews",
+				async (route) => {
+					const response = await route.fetch();
+					getsComments = (await response.json()).json.getsUpdates;
+					await route.fulfill({ response });
+				},
+			);
+			const notice = {
+				occurredAt: new Date().toISOString(),
+				actorId: "teammate",
+				actorName: "Teammate",
+				byAgent: false,
+				workItemId: crypto.randomUUID(),
+			};
+			await page.route("**/api/rpc/workspaceUnread/list", (route) => {
+				const taskNews: WorkspaceUnreadItem[] = [
+					{
+						...notice,
+						id: "assigned",
+						kind: "task_assigned",
+						title: "Direct task request",
+					},
+					{
+						...notice,
+						id: "finished",
+						kind: "task_completed",
+						title: "Unrelated task update",
+					},
+				];
+				if (getsComments)
+					taskNews.push({
+						...notice,
+						id: "routine",
+						kind: "task_comment",
+						title: "A followed task",
+					});
+				return route.fulfill({
+					json: {
+						json: {
+							total: taskNews.length + 1,
+							groups: [],
+							taskNews,
+							workMentions: [
+								{
+									...notice,
+									id: "mentioned",
+									kind: "work_mention",
+									title: "Direct mention",
+								},
+							],
+						},
+					},
+				});
+			});
+			const reason = page
+				.getByText("You follow this task.")
+				.filter({ visible: true });
+			const openSettings = async () => {
+				await page.getByRole("link", { name: "Change Inbox settings" }).click();
+				await page.getByRole("region", { name: "Inbox updates" }).waitFor();
+			};
+			await page.goto(`${server.origin}/inbox`);
+			await reason.waitFor();
+			assert(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth <= innerWidth,
+				),
+			);
+			await openSettings();
+			const comments = page.getByRole("switch", {
+				name: "Comments on followed tasks",
+			});
+			await comments
+				.and(page.getByRole("switch", { checked: true }))
+				.press("Space");
+			await comments
+				.and(page.getByRole("switch", { checked: false }))
+				.waitFor();
+			await page.goto(`${server.origin}/inbox`);
+			for (const title of [
+				"Direct task request",
+				"Unrelated task update",
+				"Direct mention",
+			])
+				await page
+					.getByText(title, { exact: true })
+					.filter({ visible: true })
+					.waitFor();
+			await reason.waitFor({ state: "detached" });
+			await openSettings();
+			await comments
+				.and(page.getByRole("switch", { checked: false }))
+				.press("Space");
+			await comments.and(page.getByRole("switch", { checked: true })).waitFor();
+			await page.goto(`${server.origin}/inbox`);
+			await reason.waitFor();
+			await openSettings();
 			for (const name of ["projects", "workspaces"]) {
 				const group = page.getByRole("region", {
 					name: new RegExp(`^${name}$`, "i"),
@@ -98,7 +197,7 @@ try {
 			);
 			assert.equal(prompts, 0);
 			console.log(
-				`${width}px: later-page mute/restore, project retry, focus, counts, overflow and no permission prompts passed`,
+				`${width}px: Inbox reason, kind off/on, preserved notices; project and workspace mutes, focus, overflow and no permission prompts passed`,
 			);
 			await page.close();
 		}

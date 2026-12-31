@@ -96,6 +96,15 @@ function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 	);
 }
 
+function NoticeReason({ item }: { item: WorkspaceUnreadItem }) {
+	if (item.kind !== "task_comment") return null;
+	return (
+		<Text as="span" role="caption" tone="secondary" className="block">
+			{germanCopy("You follow this task.", "Du folgst dieser Aufgabe.")}
+		</Text>
+	);
+}
+
 function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 	return [
 		{
@@ -118,10 +127,13 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			headerClassName: "md:w-80",
 			cellClassName: "whitespace-normal",
 			accessor: (row) => (
-				<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-					<UnreadAskBadge item={row.item} />
-					<span className="wrap-anywhere">{unreadRowPreview(row)}</span>
-				</span>
+				<>
+					<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+						<UnreadAskBadge item={row.item} />
+						<span className="wrap-anywhere">{unreadRowPreview(row)}</span>
+					</span>
+					<NoticeReason item={row.item} />
+				</>
 			),
 		},
 		{
@@ -174,6 +186,7 @@ function NoticeTable({
 							{unreadRowPreview(row)}
 							<NoticeTime item={row.item} />
 						</Text>
+						<NoticeReason item={row.item} />
 					</Link>
 				</li>
 			)}
@@ -347,7 +360,13 @@ export function UnreadNotices() {
 										{germanCopy(
 											"To mute a task, open it and choose More task actions → Task updates. Mentions and review requests still reach you.",
 											"Um eine Aufgabe stummzuschalten, öffne sie und wähle „Weitere Aufgabenaktionen“ → „Aufgabenmeldungen“. Erwähnungen und Prüfanfragen erhältst du weiterhin.",
-										)}
+										)}{" "}
+										<Link href={settingsPagePath("notifications")}>
+											{germanCopy(
+												"Change Inbox settings",
+												"Posteingang einstellen",
+											)}
+										</Link>
 									</Text>
 								) : null}
 								{rows.length > 0 ? (

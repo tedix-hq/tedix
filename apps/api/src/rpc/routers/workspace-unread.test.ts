@@ -620,6 +620,12 @@ describe("workspace unread API", () => {
 			choice: "follow",
 			getsUpdates: true,
 		});
+		const kind = { type: "inbox_kind", kind: "task_comment" } as const;
+		await chat({ type: "set_resource_news", target: kind, choice: "mute" });
+		expect(await colleague.resourceNews(kind)).toEqual({
+			choice: "mute",
+			getsUpdates: false,
+		});
 	});
 
 	it("starts chat notifications when a person takes part", async () => {

@@ -1122,6 +1122,30 @@ describe("Work Item router collaboration ledgers", () => {
 		await recipient.setResourceNews({ target, choice: "follow" });
 		expect((await recipient.summary({})).total).toBe(0);
 
+		const commentKind = { type: "inbox_kind", kind: "task_comment" } as const;
+		expect(await recipient.resourceNews(commentKind)).toEqual({
+			choice: "default",
+			getsUpdates: true,
+		});
+		await recipient.setResourceNews({ target: commentKind, choice: "mute" });
+		await recipient.setResourceNews({
+			target: { type: "task", id: PARENT },
+			choice: "follow",
+		});
+		await author.addComment({ id: ITEM, body: "Muted on the first task" });
+		await author.addComment({ id: PARENT, body: "Muted on the second task" });
+		const mentionWhileMuted = await author.addComment({
+			id: ITEM,
+			body: "@Member please check this.",
+			pickedMentions: [{ start: 0, end: 7, userId: "recipient" }],
+		});
+		expect(await recipient.list({})).toMatchObject({
+			total: 1,
+			workMentions: [{ id: mentionWhileMuted.id, kind: "work_mention" }],
+		});
+		expect((await recipient.list({})).taskNews).toBeUndefined();
+		expect((await bystander.resourceNews(commentKind)).getsUpdates).toBe(true);
+
 		const proposal = await readAsRecipient.create({
 			...(await fileable()),
 			title: "Member's proposal",
@@ -1185,6 +1209,18 @@ describe("Work Item router collaboration ledgers", () => {
 			eventId: news![0]!.id,
 		});
 		expect((await recipient.summary({})).total).toBe(0);
+		await author.addComment({ id: ITEM, body: "Still muted" });
+		await recipient.setResourceNews({ target: commentKind, choice: "default" });
+		expect((await recipient.summary({})).total).toBe(0);
+		const resumed = await author.addComment({
+			id: ITEM,
+			body: "After restoring",
+		});
+		await recipient.setResourceNews({ target: commentKind, choice: "default" });
+		expect((await recipient.list({})).taskNews).toMatchObject([
+			{ id: resumed.id, kind: "task_comment" },
+		]);
+		await recipient.markTaskNewsRead({ workItemId: ITEM, eventId: resumed.id });
 		// Filing the task differently is no news; asking for more is.
 		const filed = await author.updateSpecification({
 			id: given.id,

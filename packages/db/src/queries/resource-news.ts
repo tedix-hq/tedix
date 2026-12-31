@@ -31,16 +31,18 @@ import {
 	listUserConfigsByKeys,
 } from "./user-configs";
 import { REPEATING_TASK_ACTOR } from "./work-items/repeating-task-actor";
-import type { TaskDatesMoved } from "@tedix/api-contract/schemas/workspace-unread";
+import type {
+	ResourceNewsTarget,
+	TaskDatesMoved,
+} from "@tedix/api-contract/schemas/workspace-unread";
 import type { WorkspaceUnreadScope } from "./workspace-unread";
 
 type Scope = WorkspaceUnreadScope;
 type Choice = "default" | "follow" | "mute";
-type Resource =
-	| { type: "task"; id: string }
-	| { type: "file"; id: string; workspaceId: string };
 const taskNamespace = (org: string) => `os.task-news:${org}`;
 const fileNamespace = (org: string) => `os.file-news:${org}`;
+const inboxKindNamespace = (org: string) => `os.inbox-kind:${org}`;
+const taskCommentKind = { type: "inbox_kind", kind: "task_comment" } as const;
 const taskReadNamespace = (org: string) => `os.task-news-read:${org}`;
 const allTasks = "all";
 const newsTypes = ["comment", "work.completed", "work.cancelled"];
@@ -68,7 +70,13 @@ const requestFields = [
 /** A task given to someone long ago stays under Your tasks; it is no longer news. */
 const HANDOFF_DAYS = 14;
 
-function preferenceKey(scope: Scope, resource: Resource) {
+function preferenceKey(scope: Scope, resource: ResourceNewsTarget) {
+	if (resource.type === "inbox_kind")
+		return {
+			userId: scope.userId,
+			namespace: inboxKindNamespace(scope.organizationId),
+			key: resource.kind,
+		};
 	return {
 		userId: scope.userId,
 		namespace: (resource.type === "task" ? taskNamespace : fileNamespace)(
@@ -99,7 +107,7 @@ function preference(value: unknown) {
 export async function getResourceNewsChoice(
 	db: DbQueryClient,
 	scope: Scope,
-	resource: Resource,
+	resource: ResourceNewsTarget,
 ) {
 	return preference(
 		(await getUserConfig(db, preferenceKey(scope, resource)))?.value,
@@ -109,21 +117,23 @@ export async function getResourceNewsChoice(
 export async function setResourceNewsChoice(
 	db: DbQueryClient,
 	scope: Scope,
-	resource: Resource,
+	resource: ResourceNewsTarget,
 	choice: Choice,
 	after: number,
 ) {
+	const value = {
+		choice,
+		after,
+		...(resource.type === "file" && { workspaceId: resource.workspaceId }),
+	};
 	await buildUpsertUserConfigStatement(
 		db,
 		{
 			...preferenceKey(scope, resource),
-			value: {
-				choice,
-				after,
-				...(resource.type === "file" && { workspaceId: resource.workspaceId }),
-			},
+			// With no previous kind setting, turning it on is already the default.
+			value: resource.type === "inbox_kind" ? { ...value, after: 0 } : value,
 		},
-		sql`excluded.value`,
+		resource.type === "inbox_kind" ? value : sql`excluded.value`,
 		sql`${jsonRead(userConfigs.value, ["choice"])} is distinct from ${choice} OR
 			${jsonRead(userConfigs.value, ["workspaceId"])} is distinct from ${resource.type === "file" ? resource.workspaceId : null}`,
 	);
@@ -166,6 +176,11 @@ export async function listUnreadTaskNews(
 	const event = workEvents;
 	const read = aliasedTable(userConfigs, "task_news_read");
 	const readAll = aliasedTable(userConfigs, "all_task_news_read");
+	const commentPreference = aliasedTable(
+		userConfigs,
+		"inbox_comment_preference",
+	);
+	const commentKey = preferenceKey(scope, taskCommentKind);
 	const ns = taskReadNamespace(scope.organizationId);
 	// Page from the index of each followed task, not from the organization's
 	// event history. The global page cannot need more than `limit` from any task.
@@ -184,11 +199,17 @@ export async function listUnreadTaskNews(
 				eq(event.orgId, scope.organizationId),
 				eq(event.workItemId, userConfigs.key),
 				inArray(event.eventType, newsTypes),
+				// Filter before pagination, so muted comments can't crowd out task outcomes.
+				or(
+					ne(event.eventType, "comment"),
+					sql`${jsonRead(commentPreference.value, ["choice"])} is distinct from 'mute'`,
+				),
 				sql`${event.sequence} > greatest(
 					(${jsonRead(userConfigs.value, ["after"])})::bigint,
 					(${jsonRead(read.value, ["after"])})::bigint,
 					CASE WHEN ${event.eventType} = 'comment'
-						THEN (${jsonRead(read.value, ["commentsAfter"])})::bigint END,
+						THEN greatest((${jsonRead(read.value, ["commentsAfter"])})::bigint,
+							(${jsonRead(commentPreference.value, ["after"])})::bigint) END,
 					(${jsonRead(readAll.value, ["after"])})::bigint, 0)`,
 				sql`(${event.actorType} <> 'user' or ${event.actorId} <> ${scope.userId})`,
 				// A mention owns its comment's notice even after it has been read.
@@ -243,6 +264,14 @@ export async function listUnreadTaskNews(
 				eq(readAll.userId, scope.userId),
 				eq(readAll.namespace, ns),
 				eq(readAll.key, allTasks),
+			),
+		)
+		.leftJoin(
+			commentPreference,
+			and(
+				eq(commentPreference.userId, commentKey.userId),
+				eq(commentPreference.namespace, commentKey.namespace),
+				eq(commentPreference.key, commentKey.key),
 			),
 		)
 		.crossJoinLateral(recent)

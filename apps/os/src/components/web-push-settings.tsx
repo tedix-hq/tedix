@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { desktopShell } from "@/lib/desktop-shell";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { errorMessage } from "@/lib/orpc-error";
 import { commandPaletteWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
@@ -31,6 +32,98 @@ import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { germanCopy } from "@/shared/os-copy-de";
 
 const INITIAL_ROWS = 4;
+const taskCommentKind = { type: "inbox_kind", kind: "task_comment" } as const;
+
+function InboxNotificationSettings() {
+	const cache = useQueryClient();
+	const options = osQuery.workspaceUnread.resourceNews.queryOptions({
+		input: taskCommentKind,
+	});
+	const settings = useQuery({ ...options, meta: LIVE_QUERY_META });
+	const save = useMutation({
+		...osQuery.workspaceUnread.setResourceNews.mutationOptions(),
+		onSuccess: async (result) => {
+			await cache.cancelQueries({ queryKey: options.queryKey, exact: true });
+			cache.setQueryData(options.queryKey, result);
+			await Promise.all([
+				cache.invalidateQueries({
+					queryKey: osQuery.workspaceUnread.list.key(),
+				}),
+				cache.invalidateQueries({
+					queryKey: osQuery.workspaceUnread.summary.key(),
+				}),
+			]);
+		},
+	});
+	const title = germanCopy("Inbox updates", "Meldungen im Posteingang");
+	const label = germanCopy(
+		"Comments on followed tasks",
+		"Kommentare zu Aufgaben, denen du folgst",
+	);
+	return (
+		<PageSection aria-label={title}>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>{title}</SectionTitle>
+					<SectionDescription>
+						{germanCopy(
+							"Mentions, direct requests and other updates still reach you.",
+							"Erwähnungen, direkte Anfragen und andere Meldungen erhältst du weiterhin.",
+						)}
+					</SectionDescription>
+				</SectionHeading>
+			</SectionHeader>
+			{settings.data ? (
+				<SettingsRows>
+					<SettingsRow
+						title={label}
+						description={germanCopy(
+							"When you turn this back on, only new comments appear.",
+							"Wenn du dies wieder einschaltest, erscheinen nur neue Kommentare.",
+						)}
+					>
+						<Switch
+							aria-label={label}
+							checked={settings.data.getsUpdates}
+							disabled={save.isPending}
+							onCheckedChange={(on) =>
+								save.mutate({
+									target: taskCommentKind,
+									choice: on ? "default" : "mute",
+								})
+							}
+						/>
+					</SettingsRow>
+				</SettingsRows>
+			) : settings.isError ? (
+				<LoadError
+					title={germanCopy(
+						"Inbox settings could not be loaded.",
+						"Die Posteingangseinstellungen konnten nicht geladen werden.",
+					)}
+					onRetry={() => settings.refetch()}
+					retrying={settings.isFetching}
+				/>
+			) : (
+				<Text tone="secondary" role="label">
+					{germanCopy(
+						"Loading Inbox settings…",
+						"Posteingangseinstellungen werden geladen …",
+					)}
+				</Text>
+			)}
+			{save.isError && (
+				<Text role="label" tone="error" aria-live="polite">
+					{germanCopy(
+						"Inbox settings could not be saved. Try again.",
+						"Die Posteingangseinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
+					)}
+				</Text>
+			)}
+		</PageSection>
+	);
+}
+
 function MuteGroup({
 	name,
 	description,
@@ -370,6 +463,7 @@ export function WebPushSettings() {
 	}
 	return (
 		<>
+			<InboxNotificationSettings />
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>

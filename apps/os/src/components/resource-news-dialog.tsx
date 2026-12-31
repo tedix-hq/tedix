@@ -20,12 +20,14 @@ import { osQuery } from "@/lib/os-query-options";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { germanCopy } from "@/shared/os-copy-de";
 
+type ResourceTarget = Exclude<ResourceNewsTarget, { type: "inbox_kind" }>;
+
 export function ResourceNewsDialog({
 	target,
 	open,
 	onOpenChange,
 }: {
-	target: ResourceNewsTarget;
+	target: ResourceTarget;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -67,7 +69,7 @@ function ResourceNewsChoices({
 	target,
 	open,
 }: {
-	target: ResourceNewsTarget;
+	target: ResourceTarget;
 	open: boolean;
 }) {
 	const client = useQueryClient();
@@ -146,8 +148,8 @@ function ResourceNewsChoices({
 				{settings.data.getsUpdates
 					? task
 						? germanCopy(
-								"While you’re away, new comments, completion and cancellation appear in Inbox.",
-								"In deiner Abwesenheit erscheinen neue Kommentare sowie ein Abschluss oder Abbruch im Posteingang.",
+								"Completion and cancellation appear in Inbox. Your Inbox settings decide whether comments appear too.",
+								"Abschluss und Abbruch erscheinen im Posteingang. Deine Posteingangseinstellungen bestimmen, ob dort auch Kommentare erscheinen.",
 							)
 						: germanCopy(
 								"While you’re away, new changes to this file appear in Inbox.",

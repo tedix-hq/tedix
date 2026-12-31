@@ -122,6 +122,17 @@ export async function resourceNewsSettings(
 		"News settings",
 	);
 	const db = queryDb(context);
+	if (target.type === "inbox_kind") {
+		if (change) {
+			const choice = change === "mute" ? "mute" : "default";
+			// Restore new comments only. Repeating a save leaves the cutoff alone.
+			const after = choice === "default" ? await latestTaskNewsPosition(db) : 0;
+			await setResourceNewsChoice(db, scope, target, choice, after);
+			return { choice, getsUpdates: choice !== "mute" } as const;
+		}
+		const choice = await getResourceNewsChoice(db, scope, target);
+		return { choice, getsUpdates: choice !== "mute" };
+	}
 	let defaultUpdates = false;
 	let position = 0;
 	if (target.type === "task") {

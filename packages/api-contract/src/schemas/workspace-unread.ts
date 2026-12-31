@@ -39,6 +39,7 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"file_suggestion_accepted",
 	"file_suggestion_refused",
 	"file_thread_resolved",
+	/** A routine comment on a task the reader follows. Mentions are separate. */
 	"task_comment",
 	"task_failed",
 	"task_completed",
@@ -187,6 +188,10 @@ export const ResourceNewsTargetSchema = z.discriminatedUnion("type", [
 		type: z.literal("file"),
 		id: z.string().uuid(),
 		workspaceId: z.string().uuid(),
+	}),
+	z.strictObject({
+		type: z.literal("inbox_kind"),
+		kind: z.literal("task_comment"),
 	}),
 ]);
 export type ResourceNewsTarget = z.infer<typeof ResourceNewsTargetSchema>;

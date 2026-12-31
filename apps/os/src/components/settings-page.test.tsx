@@ -40,6 +40,10 @@ vi.mock("@/lib/api", () => ({
 		userSettings: userSettingsApi,
 		analytics: analyticsApi,
 		webPush: webPushApi,
+		workspaceUnread: {
+			resourceNews: async () => ({ choice: "default", getsUpdates: true }),
+			setResourceNews: vi.fn(),
+		},
 		browserSignIns: { list: async () => ({ data: [] }) },
 		osWorkspaces: {
 			workspaces: {
@@ -213,7 +217,7 @@ describe("SettingsPage", () => {
 				(control) =>
 					control.getAttribute("aria-label") ?? control.textContent?.trim(),
 			),
-		).toEqual(["Muted · 0", "Mute Launch"]);
+		).toEqual(["Comments on followed tasks", "Muted · 0", "Mute Launch"]);
 		expect(
 			container.querySelector('[role="switch"][aria-label="Mute Launch"]'),
 		).not.toBeNull();

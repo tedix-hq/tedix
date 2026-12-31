@@ -108,13 +108,13 @@ function sampleChatSchedules() {
 
 const resourceNewsChoices = new Map<string, ResourceNewsChoice>();
 const resourceNewsKey = (target: ResourceNewsTarget) =>
-	`${target.type}:${target.id}`;
+	`${target.type}:${target.type === "inbox_kind" ? target.kind : target.id}`;
 function resourceNews(target: ResourceNewsTarget) {
 	const choice = resourceNewsChoices.get(resourceNewsKey(target)) ?? "default";
 	return {
 		choice,
 		getsUpdates:
-			choice === "follow" || (choice === "default" && target.type === "file"),
+			choice === "follow" || (choice === "default" && target.type !== "task"),
 	};
 }
 
@@ -158,7 +158,12 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		target: ResourceNewsTarget;
 		choice: ResourceNewsChoice;
 	}) => {
-		resourceNewsChoices.set(resourceNewsKey(input.target), input.choice);
+		resourceNewsChoices.set(
+			resourceNewsKey(input.target),
+			input.target.type === "inbox_kind" && input.choice === "follow"
+				? "default"
+				: input.choice,
+		);
 		return resourceNews(input.target);
 	},
 	"workspaceUnread/markTaskNewsRead": () => ({ ok: true }),

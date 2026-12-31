@@ -48,11 +48,11 @@ describe("Home lists each person's workspace chats", () => {
 		{ agent: "workspace agent", tediId: undefined },
 		{ agent: "named tedi", tediId: "tedi1" },
 	])(
-		"$agent changes task updates for the person who sent the turn",
+		"$agent changes the Inbox comment preference for the person who sent the turn",
 		async ({ tediId }) => {
 			const { own, ws } = await newWorkspace("private");
 			await seedWorkspaceApprovalPreference(ws, "auto");
-			const target = { type: "task", id: crypto.randomUUID() };
+			const target = { type: "inbox_kind", kind: "task_comment" } as const;
 			await runInDurableObject(ws, (instance: WorkspaceDO) => {
 				const { env } = instance as unknown as { env: Record<string, unknown> };
 				const before = env.API_SERVICE;
@@ -68,27 +68,28 @@ describe("Home lists each person's workspace chats", () => {
 							input.workspaceId !== own.workspaceId ||
 							input.organizationId !== own.organizationId ||
 							!("target" in action) ||
-							action.target.id !== target.id
+							action.target.type !== target.type ||
+							action.target.kind !== target.kind
 						)
 							throw new Error("Wrong sender or target");
 						if (action.type === "set_resource_news") choice = action.choice;
-						return { choice, getsUpdates: choice === "follow" };
+						return { choice, getsUpdates: choice !== "mute" };
 					},
 				};
 			});
 			const run = await runCode(
 				ws,
 				own,
-				"Follow this task for me.",
+				"Turn off routine comments from followed tasks.",
 				`export default async (env) => {
 			const target = ${JSON.stringify(target)};
-			await env.chat.setResourceNews({ target, choice: "follow" });
+			await env.chat.setResourceNews({ target, choice: "mute" });
 			return env.chat.resourceNews({ target });
 		}`,
 				{ tediId },
 			);
 			expect(await codeReturn(ws, own, run.conversationId, run.turnId)).toEqual(
-				{ choice: "follow", getsUpdates: true },
+				{ choice: "mute", getsUpdates: false },
 			);
 		},
 	);
