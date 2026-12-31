@@ -56,6 +56,12 @@ what happened. **Use sample data only in the demo**: when it is more than a
 week old, the next demo start deletes and rebuilds it. Your own local
 organization is separate.
 
+To try a team question, leave `bun run-local --demo` running and run
+`bun scripts/local-team-question.ts` in a second terminal in the checkout.
+Local Owner asks Alex and Maya about a sample invoice. Each fictional teammate
+reads a separate inbox and saves a different answer. Open the printed link as
+Local Owner to read both replies. No login is needed and sending stays off.
+
 ### A first offline task
 
 Choose **Workspaces → New workspace**. Name it **Supplier review**, describe

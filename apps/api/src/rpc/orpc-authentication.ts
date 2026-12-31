@@ -2,7 +2,10 @@ import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { ORPCError } from "@orpc/server";
 import { isM2MToken, validateToken } from "@tedix/auth/jwt";
 import { validateUserSession } from "@tedix/auth/user-session";
-import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
+import {
+	LOCAL_DEMO_USER_ID,
+	resolveLocalDemoUser,
+} from "@tedix/auth/local-demo";
 import {
 	descopeServiceIdentity,
 	descopeTenantIdentity,
@@ -136,6 +139,9 @@ export async function authenticateUserJwt(
 		token,
 		url: context.url,
 		hostname: context.headers.get("Host")?.replace(/:\d+$/, ""),
+		sendingOff:
+			(context.env as CloudflareEnv & { TEDIX_DEMO_SENDING_OFF?: string })
+				.TEDIX_DEMO_SENDING_OFF === "true",
 		enabled:
 			(context.env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string })
 				.TEDIX_LOCAL_DEMO_ENABLED === "true",
@@ -315,7 +321,7 @@ export async function authenticateUserJwt(
 	// On a local install the owner's own Mac runs tasks through harnesses such
 	// as Claude Code. With no MCP edge in that path, the owner names one of its
 	// own owner-host Agent-Sessions directly, under the same checks the edge uses.
-	if (localDemoUser && context.organizationId)
+	if (localDemoUser?.sub === LOCAL_DEMO_USER_ID && context.organizationId)
 		await bindForwardedOwnerHostSession(
 			context,
 			context.organizationId,

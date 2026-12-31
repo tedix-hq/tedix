@@ -8,6 +8,7 @@ import {
 } from "@tedix/api-client/client";
 import { demoTodayId, uid } from "../apps/os/dev/demo-pack";
 import { verifyLocalFiles } from "./local-file-acceptance";
+import { tryTeamQuestion } from "./local-team-question";
 import { readToday } from "../apps/os/src/lib/today-digest";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import type { RouterContractClient } from "@tedix/api-contract/types";
@@ -130,6 +131,7 @@ if (demo) {
 		workspaces.items.some((workspace) => workspace.name === "Revenue Ops"),
 		"Tedix OS did not expose the seeded Revenue Ops Workspace",
 	);
+	await tryTeamQuestion();
 	const revenueOps = workspaces.items.find(
 		(workspace) => workspace.name === "Revenue Ops",
 	);

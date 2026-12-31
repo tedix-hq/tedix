@@ -7,6 +7,10 @@
  * with sending switched off (TEDIX_DEMO_SENDING_OFF).
  */
 import { createHash } from "node:crypto";
+import {
+	LOCAL_DEMO_TEAMMATES,
+	LOCAL_DEMO_ISSUER,
+} from "../packages/auth/src/local-demo";
 import { runLocalPostgresSql } from "@tedix/db/test/local-postgres";
 import {
 	demoDecisionEnvelope,
@@ -64,6 +68,13 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		`INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(REVENUE_OPS)}, ${q(ORG)}, 'Revenue Ops', 'A sample workspace to try Tedix with.', 'active', 'user', 'local-demo-owner', '2026-08-10T00:00:00.000Z', '2026-08-10T00:00:00.000Z') ON CONFLICT DO NOTHING;`,
 		`UPDATE organizations SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('decisionLearning', ${json({ enabled: false, focusFeed: demoFeedPolicy, timezone: "Europe/Berlin" })}::jsonb) WHERE id = ${q(ORG)} AND metadata->'decisionLearning' IS NULL;`,
 	];
+	for (const person of LOCAL_DEMO_TEAMMATES) {
+		sql.push(
+			`INSERT INTO users (id, email, name) VALUES (${q(person.id)}, ${q(person.email)}, ${q(person.name)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES (${q(person.id)}, ${q(ORG)}, ${q(person.id)}, ${q(person.email)}, ${q(person.name)}, 'member', 'active') ON CONFLICT DO NOTHING;`,
+			`INSERT INTO principal_identities (id, principal_type, principal_id, provider, issuer, subject, status) VALUES (${q(person.id)}, 'user', ${q(person.id)}, 'descope', ${q(LOCAL_DEMO_ISSUER)}, ${q(person.subject)}, 'active') ON CONFLICT DO NOTHING;`,
+		);
+	}
 	demoPackWorkspaces.forEach((space, i) => {
 		sql.push(
 			`INSERT INTO projects (id, org_id, key, name, description, status, lead_tedi_id, created_at, updated_at) VALUES (${q(uid(118, i + 1))}, ${q(ORG)}, ${q(PROJECT_KEYS[i])}, ${q(space.name)}, ${q(space.description)}, 'active', ${q(TEDI)}, ${q(daysAgo(7))}, ${q(now)}) ON CONFLICT DO NOTHING;`,

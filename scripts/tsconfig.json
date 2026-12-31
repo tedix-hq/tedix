@@ -153,6 +153,7 @@
 		"local-stack.ts",
 		"local-workspace-seed.ts",
 		"local-file-acceptance.ts",
+		"local-team-question.ts",
 		"secrets/rotate-master-key.ts",
 		"vite/task-config.ts"
 	],

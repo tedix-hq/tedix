@@ -6,6 +6,33 @@ import {
 } from "./local-demo";
 
 describe("local demo identity", () => {
+	test("the sample recipients can use only the offline loopback inbox and reply calls", () => {
+		const demo = {
+			environment: "development",
+			projectId: LOCAL_DEMO_PROJECT_ID,
+			token: "local-demo-alex",
+			url: "http://localhost/rpc/workInteractions/listInbox",
+			enabled: true,
+			sendingOff: true,
+		};
+		expect(resolveLocalDemoUser(demo)).toMatchObject({
+			sub: "local-demo-alex",
+			roles: ["member"],
+		});
+		for (const override of [
+			{ environment: "production" },
+			{ projectId: "other" },
+			{ enabled: false },
+			{ sendingOff: false },
+			{ token: "local-demo-stranger" },
+			{
+				url: "https://api.example.com/rpc/workInteractions/respond",
+				hostname: "localhost",
+			},
+			{ url: "http://localhost/rpc/workInteractions/create" },
+		])
+			expect(resolveLocalDemoUser({ ...demo, ...override })).toBeNull();
+	});
 	test("accepts the exact demo token only on an isolated loopback runtime", () => {
 		expect(
 			resolveLocalDemoUser({

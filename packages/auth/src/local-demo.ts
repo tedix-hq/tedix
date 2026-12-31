@@ -13,6 +13,20 @@ export const LOCAL_DEMO_ORGANIZATION_NAME = "Local Tedix";
 export const LOCAL_DEMO_ORGANIZATION_SLUG = "local-tedix";
 export const LOCAL_DEMO_TENANT_ID = `personal_${LOCAL_DEMO_USER_ID}`;
 export const LOCAL_DEMO_TEDI_ID = "00000000-0000-4000-8000-000000000004";
+export const LOCAL_DEMO_TEAMMATES = [
+	{
+		name: "Alex",
+		id: "00000000-0000-4000-8000-0000000000b1",
+		subject: "local-demo-alex",
+		email: "alex@localhost.invalid",
+	},
+	{
+		name: "Maya",
+		id: "00000000-0000-4000-8000-0000000000b2",
+		subject: "local-demo-maya",
+		email: "maya@localhost.invalid",
+	},
+] as const;
 
 export function isLoopbackHostname(hostname: string): boolean {
 	const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -77,9 +91,28 @@ export function resolveLocalDemoUser(input: {
 	url: string | URL;
 	hostname?: string;
 	enabled?: boolean;
+	sendingOff?: boolean;
 }): JWTPayload | null {
-	if (input.token !== LOCAL_DEMO_TOKEN || !isLocalDemoRequest(input)) {
+	if (!isLocalDemoRequest(input)) return null;
+	if (input.token === LOCAL_DEMO_TOKEN) return createLocalDemoUserPayload();
+	if (!input.enabled || !input.sendingOff || !isLoopbackUrl(input.url))
 		return null;
-	}
-	return createLocalDemoUserPayload();
+	if (
+		![
+			"/rpc/workInteractions/listInbox",
+			"/rpc/workInteractions/respond",
+		].includes(new URL(input.url).pathname)
+	)
+		return null;
+	const teammate = LOCAL_DEMO_TEAMMATES.find(
+		({ subject }) => input.token === subject,
+	);
+	if (!teammate) return null;
+	return {
+		...createLocalDemoUserPayload(),
+		sub: teammate.subject,
+		name: teammate.name,
+		email: teammate.email,
+		roles: ["member"],
+	};
 }
