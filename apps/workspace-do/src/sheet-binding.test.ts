@@ -2,10 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
-import type { OutputDetail, WorkspaceDataPort } from "./data-port";
+import type {
+	OutputDetail,
+	WorkspaceDataPort,
+	WorkspaceRunPort,
+} from "./data-port";
 import { buildSheetBinding } from "./sheet-binding";
+import { type StagedCapture, stagedDataPort } from "./staged-changes";
+import type { StagedChanges } from "./staged-change-store";
 
-function fixture(ask = false) {
+function fixture(ask = false, stage?: StagedCapture) {
 	const content: Extract<OsOutputContent, { kind: "sheet" }> = {
 		kind: "sheet",
 		columns: ["A", "B"],
@@ -115,7 +121,18 @@ function fixture(ask = false) {
 		ask ? { policies: { output: { disposition: "ask" } } } : {},
 	);
 	const binding = buildSheetBinding({
-		data,
+		data: stage
+			? stagedDataPort(
+					data as WorkspaceDataPort & WorkspaceRunPort,
+					{
+						pendingFor: () => undefined,
+						creating: () => undefined,
+						pending: () => [],
+					} as unknown as StagedChanges,
+					"conversation",
+					stage,
+				)
+			: data,
 		...adapters,
 		actor: { id: "agent", kind: "tedi", organizationId: "org" },
 		source: { surface: "workspace_object", traceId: "test" },
@@ -161,6 +178,26 @@ describe("Sheet binding", () => {
 			}),
 		).rejects.toThrow("Revision conflict");
 		expect(writes()).toBe(1);
+	});
+	test("refuses rows changed against the old workbook instead of staging them", async () => {
+		const capture: StagedCapture = { writes: [] };
+		const { binding } = fixture(false, capture);
+		const read = await binding.read({ outputId: "sheet" });
+		await expect(
+			binding.replace({
+				outputId: "sheet",
+				expectedRevision: 1,
+				content: { ...read.content, rows: [[3, 6]] },
+			}),
+		).rejects.toThrow("rows and its workbook disagree");
+		expect(capture.writes).toEqual([]);
+		const staged = await binding.replace({
+			outputId: "sheet",
+			expectedRevision: 1,
+			content: { kind: "sheet", columns: ["A", "B"], rows: [[3, 6]] },
+		});
+		expect(staged.revision).toBe(2);
+		expect(capture.writes).toHaveLength(1);
 	});
 	test("rejects unavailable documents, malformed ranges and writes outside sheet bounds", async () => {
 		const { binding, edit, writes } = fixture();

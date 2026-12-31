@@ -9,7 +9,11 @@ import {
 	getOsOutputRevisionByNumber,
 	listOsOutputRevisions,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
-import { CallNotApplied, parseInput } from "./call-failure";
+import {
+	CallNotApplied,
+	parseInput,
+	refuseDisagreeingSheet,
+} from "./call-failure";
 import { Buffer } from "node:buffer";
 import {
 	outputAssetDigest,
@@ -365,6 +369,7 @@ export async function createOutput(
 	const content = canonicalizeOutputContent(
 		parseInput(OsOutputContentInputSchema, input.content),
 	);
+	refuseDisagreeingSheet(content);
 	const body = JSON.stringify(content);
 	const stored = await storeOutputBody(
 		host.deps.bucket,
@@ -423,6 +428,7 @@ export async function reviseOutput(
 	const written = canonicalizeOutputContent(
 		parseInput(OsOutputContentInputSchema, input.content),
 	);
+	refuseDisagreeingSheet(written);
 	const content = existing.content
 		? keepSuggestions(written, existing.content)
 		: written;

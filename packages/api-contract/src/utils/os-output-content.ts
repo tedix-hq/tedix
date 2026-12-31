@@ -13,7 +13,11 @@ import {
 	blocksFromRichText,
 	richTextFromBlocks,
 } from "@tedix/api-contract/utils/os-document";
-import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
+import {
+	activeWorkbookSheet,
+	isFormulaCell,
+	projectWorkbook,
+} from "@tedix/api-contract/utils/workbook-literals";
 import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import type {
 	DocumentContent,
@@ -186,6 +190,37 @@ export function canonicalizeOutputContent(
 		case "video":
 			return content;
 	}
+}
+
+const shownCell = (value: unknown) =>
+	value === null || value === undefined ? "empty" : JSON.stringify(value);
+
+/**
+ * Where a sheet's rows and its workbook say different things, or null when
+ * they agree. Only the workbook is stored; the rows are its projection, so a
+ * body whose rows were changed without the workbook would save nothing.
+ * Formula cells are skipped: their values come from a calculation.
+ */
+export function sheetRowsDisagreement(content: SheetContent): string | null {
+	const sheet = activeWorkbookSheet(content.workbook);
+	const width = Math.max(content.columns.length, sheet.columns.length);
+	for (let column = 0; column < width; column++) {
+		const label = content.columns[column] ?? null;
+		const stored = sheet.columns[column]?.label ?? null;
+		if (label !== stored)
+			return `column ${column + 1} is named ${shownCell(label)} in columns but ${shownCell(stored)} in the workbook`;
+	}
+	const height = Math.max(content.rows.length, sheet.rows.length);
+	for (let row = 0; row < height; row++)
+		for (let column = 0; column < width; column++) {
+			const cell = sheet.rows[row]?.[column];
+			if (cell && isFormulaCell(cell)) continue;
+			const wanted = content.rows[row]?.[column] ?? null;
+			const stored = cell?.value ?? null;
+			if (wanted !== stored)
+				return `row ${row + 1}, column ${column + 1} is ${shownCell(wanted)} in rows but ${shownCell(stored)} in the workbook`;
+		}
+	return null;
 }
 
 /**

@@ -69,6 +69,26 @@ function changedOutput(
 	return { outputId: id, revision };
 }
 
+/**
+ * A refusal when an approved file write returned the revision it was based on:
+ * the content was already there, so no new version was saved.
+ */
+function unsavedRevision(
+	args: unknown[],
+	outcome: { ok: true; value: unknown } | { ok: false; error: string },
+): { ok: false; error: string } | null {
+	if (!outcome.ok) return null;
+	const expected = (args[0] as { expectedRevision?: unknown } | undefined)
+		?.expectedRevision;
+	const changed = changedOutput(outcome.value);
+	if (typeof expected !== "number" || !changed || changed.revision > expected)
+		return null;
+	return {
+		ok: false,
+		error: `Nothing was saved: the file is still at revision ${changed.revision} because it already holds this content.`,
+	};
+}
+
 /** The app an approved `env.apps.create` saved, read from its result. */
 function createdApp(value: unknown): { appId: string; name: string } | null {
 	if (!value || typeof value !== "object") return null;
@@ -885,7 +905,7 @@ export function createWorkspaceApprovals(host: Host) {
 				approval.method,
 				call.args[0],
 			);
-			const outcome =
+			const invoked =
 				refused ??
 				(await host
 					.invokeBinding(
@@ -915,7 +935,8 @@ export function createWorkspaceApprovals(host: Host) {
 						schedulerChange ? approval.step_id : undefined,
 					)
 					.catch(() => null));
-			if (!outcome) return recordUnknown(approval);
+			if (!invoked) return recordUnknown(approval);
+			const outcome = unsavedRevision(call.args, invoked) ?? invoked;
 			applied = outcome.ok;
 			result = outcome;
 			const status = applied ? "applied" : "failed";

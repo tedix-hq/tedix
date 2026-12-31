@@ -1,4 +1,6 @@
+import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
 import { halfCharacterPath } from "@tedix/api-contract/utils/half-character-path";
+import { sheetRowsDisagreement } from "@tedix/api-contract/utils/os-output-content";
 /**
  * What the model reads when one of its calls fails. A call that throws, is
  * refused or carries text that cannot be saved ends that call only: the
@@ -22,6 +24,19 @@ export function parseInput<T>(
 	} catch (error) {
 		throw new CallNotApplied(callFailureText(error));
 	}
+}
+
+/**
+ * Refuse a sheet whose rows and workbook disagree: only the workbook is
+ * saved, so the rows would be shown as a change that never happens.
+ */
+export function refuseDisagreeingSheet(content: { kind: string }): void {
+	if (content.kind !== "sheet") return;
+	const disagreement = sheetRowsDisagreement(content as SheetContent);
+	if (disagreement)
+		throw new CallNotApplied(
+			`Nothing was changed: the sheet's rows and its workbook disagree (${disagreement}). Only the workbook is saved. To change cells, use env.sheets.edit; to replace the sheet, send the same change in both rows and workbook, or send columns and rows without a workbook to rebuild it from the rows (cell formats and other sheets are then lost).`,
+		);
 }
 
 export const unknownActionResult =
