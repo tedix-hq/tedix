@@ -1,4 +1,5 @@
 import type { OwnPlanMiss } from "@tedix/api-contract/schemas/workspace-files";
+import type { LocalDemoChats } from "./local-demo-chats";
 import type {
 	ChatGroups,
 	ChatGroupsChange,
@@ -213,6 +214,7 @@ export interface WorkspaceRpc
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
+		chats?: LocalDemoChats,
 	): Promise<{ seeded: boolean; purged: boolean }>;
 	sendTurn(
 		scope: WorkspaceScope,

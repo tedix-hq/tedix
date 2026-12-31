@@ -31,12 +31,17 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import type { SqlEventLedger } from "./event-ledger";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
+import { seedLocalDemoChats, type LocalDemoChats } from "./local-demo-chats";
+import type { WireEvent } from "./wire-events";
 
 export interface WorkspaceOutputAdminDeps {
 	env: WorkspaceEnv;
 	ctx: DurableObjectState;
 	store: WorkspaceStorage;
 	events: SqlEventLedger;
+	recordConversationActivity(event: WireEvent): void;
+	markPersonChats(userIds: string[]): void;
+	flushActivity(): Promise<void>;
 	db: TenantStoreDb;
 	bindScope(scope: WorkspaceScope): unknown;
 	importRowsSync(
@@ -73,7 +78,7 @@ export class WorkspaceOutputAdmin {
 	}
 
 	/**
-	 * Local demo only: seed files and fill in missing resource bindings.
+	 * Local demo only: seed files, chats and missing resource bindings.
 	 * A restart keeps edits made in the demo. Bodies that arrived inline, now or
 	 * from an older version, are stored the way a save stores them; a sheet left
 	 * inline opens but cannot be saved.
@@ -82,8 +87,9 @@ export class WorkspaceOutputAdmin {
 	async seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
+		chats?: LocalDemoChats,
 	): Promise<{ seeded: boolean; purged: boolean }> {
-		const { env, ctx, projection, db } = this.#d;
+		const { env, ctx, projection, db, store, events } = this.#d;
 		return withWorkspaceCoreStore(env, ctx, async () => {
 			if (env.ENVIRONMENT !== "development")
 				throw new Error("Demo seeding runs only in local development");
@@ -139,6 +145,17 @@ export class WorkspaceOutputAdmin {
 				await projection.serializePublish(() =>
 					projection.flushOutputProjections(outputIds),
 				);
+			if (chats) {
+				ctx.storage.transactionSync(() => {
+					if (
+						seedLocalDemoChats(scope, chats, store, events, (event) =>
+							this.#d.recordConversationActivity(event),
+						)
+					)
+						this.#d.markPersonChats([chats.personId]);
+				});
+				await this.#d.flushActivity();
+			}
 			return { seeded, purged: false };
 		});
 	}

@@ -11,7 +11,13 @@ type OutputDependencies = Omit<
 	Parameters<typeof createWorkspaceOutputProjection>[0],
 	"initializeOutputs" | "outputTransfers"
 > &
-	Pick<WorkspaceOutputAdminDeps, "events" | "importRowsSync"> &
+	Pick<
+		WorkspaceOutputAdminDeps,
+		| "events"
+		| "importRowsSync"
+		| "recordConversationActivity"
+		| "markPersonChats"
+	> &
 	Pick<
 		Parameters<typeof createWorkspaceOutputQuery>[0],
 		"activityRecords" | "documentSaved"
@@ -37,6 +43,9 @@ export function createWorkspaceOutputServices(deps: OutputDependencies) {
 	const outputAdmin = new WorkspaceOutputAdmin({
 		...workspace,
 		events: deps.events,
+		recordConversationActivity: deps.recordConversationActivity,
+		markPersonChats: deps.markPersonChats,
+		flushActivity: deps.flushActivity,
 		db,
 		importRowsSync: deps.importRowsSync,
 		projection,

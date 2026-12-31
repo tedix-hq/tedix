@@ -1,5 +1,6 @@
 import { secureEqual } from "@tedix/worker-kit/request-auth";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import type { LocalDemoChats } from "./local-demo-chats";
 import { workspaceStub } from "./workspace-service-stubs";
 
 const LOCAL_SEED_PATH = /^\/local-demo\/workspaces\/([^/]+)\/([^/]+)$/;
@@ -21,12 +22,12 @@ async function seedLocalDemo(
 		organizationId: decodeURIComponent(match[1] ?? ""),
 		workspaceId: decodeURIComponent(match[2] ?? ""),
 	};
-	const tables = (await request.json()) as Record<
-		string,
-		Record<string, string | number | null>[]
-	>;
+	const { tables, chats } = (await request.json()) as {
+		tables: Record<string, Record<string, string | number | null>[]>;
+		chats?: LocalDemoChats;
+	};
 	return Response.json(
-		await workspaceStub(env, scope).seedLocalDemo(scope, tables),
+		await workspaceStub(env, scope).seedLocalDemo(scope, tables, chats),
 	);
 }
 

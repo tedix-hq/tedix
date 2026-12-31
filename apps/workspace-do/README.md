@@ -252,7 +252,8 @@ the image bytes are loaded for the model request.
   its active owner binding and the operation's scopes. Guest selection cannot
   impersonate another person's personal tedi.
 - Local demo only: `POST /local-demo/workspaces/{org}/{workspace}` seeds the
-  sample files once, guarded by the launcher's `LOCAL_WORKSPACE_SEED_TOKEN`.
+  sample files and recorded chats once, guarded by the launcher's
+  `LOCAL_WORKSPACE_SEED_TOKEN`.
   For a permanently deleted workspace it writes nothing and returns
   `purged: true`; the launcher then removes the row its SQL seed put back.
   It is not served outside `ENVIRONMENT=development`.

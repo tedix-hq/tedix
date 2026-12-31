@@ -34,6 +34,9 @@ import {
 	REPLY_COLLECTION_SHARE,
 	REPLY_COLLECTION_SHEET,
 	REVENUE_OPS,
+	SHARED_DRAFT,
+	TEDI,
+	USER,
 	WORKSPACE,
 } from "./local-demo-pack-ids";
 import {
@@ -42,8 +45,6 @@ import {
 } from "./lib/local-core-postgres";
 import { LOCAL_OS_URL } from "./lib/local-ports";
 
-const USER = "00000000-0000-4000-8000-000000000002";
-const TEDI = "00000000-0000-4000-8000-000000000004";
 const PROJECT_KEYS = ["REDDIT", "FINANCE", "ONCALL"];
 const DAY_MS = 86_400_000;
 
@@ -58,13 +59,14 @@ const json = (value: unknown): string => q(JSON.stringify(value));
 export function demoPackSeedSql(nowMs: number = Date.now()): string {
 	const at = (ms: number) => new Date(ms).toISOString();
 	const now = at(nowMs);
+	const daysAgo = (days: number) => at(nowMs - days * DAY_MS);
 	const sql: string[] = [
 		`INSERT INTO os_workspaces (id, organization_id, name, description, status, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(REVENUE_OPS)}, ${q(ORG)}, 'Revenue Ops', 'A sample workspace to try Tedix with.', 'active', 'user', 'local-demo-owner', '2026-08-10T00:00:00.000Z', '2026-08-10T00:00:00.000Z') ON CONFLICT DO NOTHING;`,
 		`UPDATE organizations SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('decisionLearning', ${json({ enabled: false, focusFeed: demoFeedPolicy, timezone: "Europe/Berlin" })}::jsonb) WHERE id = ${q(ORG)} AND metadata->'decisionLearning' IS NULL;`,
 	];
 	demoPackWorkspaces.forEach((space, i) => {
 		sql.push(
-			`INSERT INTO projects (id, org_id, key, name, description, status, lead_tedi_id, created_at, updated_at) VALUES (${q(uid(118, i + 1))}, ${q(ORG)}, ${q(PROJECT_KEYS[i])}, ${q(space.name)}, ${q(space.description)}, 'active', ${q(TEDI)}, ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO projects (id, org_id, key, name, description, status, lead_tedi_id, created_at, updated_at) VALUES (${q(uid(118, i + 1))}, ${q(ORG)}, ${q(PROJECT_KEYS[i])}, ${q(space.name)}, ${q(space.description)}, 'active', ${q(TEDI)}, ${q(daysAgo(7))}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		);
 	});
 	sql.push(
@@ -182,12 +184,107 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 	for (const [i, event] of demoPackFeed(nowMs).entries()) {
 		const group =
 			event.agent === "Reconciler" ? 1 : event.agent === "On-call" ? 2 : 0;
+		const completedAt = at(
+			Date.parse(event.createdAt) - ([0, 1, 2, 3, 5, 6][i] ?? 0) * DAY_MS,
+		);
+		const createdAt = at(Date.parse(completedAt) - DAY_MS);
 		sql.push(
-			`INSERT INTO work_items (id, org_id, project_id, title, description, disposition, created_at, completed_at, admission_spec_revision, metadata) VALUES (${q(uid(172, i + 1))}, ${q(ORG)}, ${q(uid(118, group + 1))}, ${q(event.title)}, ${q(event.detail)}, 'completed', ${q(event.createdAt)}, ${q(event.createdAt)}, 'sample-pack-v1', ${json({ sampleData: true })}) ON CONFLICT DO NOTHING;`,
-			`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (${q(uid(171, i + 1))}, ${q(ORG)}, ${q(uid(172, i + 1))}, 'work.completed', 'tedi', ${q(TEDI)}, ${json({ summary: event.body, sampleData: true })}, ${q(event.createdAt)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO work_items (id, org_id, project_id, title, description, disposition, created_at, updated_at, completed_at, admission_spec_revision, metadata) VALUES (${q(uid(172, i + 1))}, ${q(ORG)}, ${q(uid(118, group + 1))}, ${q(event.title)}, ${q(event.detail)}, 'completed', ${q(createdAt)}, ${q(completedAt)}, ${q(completedAt)}, 'sample-pack-v1', ${json({ sampleData: true })}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (${q(uid(171, i + 1))}, ${q(ORG)}, ${q(uid(172, i + 1))}, 'work.completed', 'tedi', ${q(TEDI)}, ${json({ summary: event.body, sampleData: true })}, ${q(completedAt)}) ON CONFLICT DO NOTHING;`,
 		);
 	}
-	for (const { card, requestedAt } of demoPackCards(nowMs)) {
+	const failures = [
+		{
+			group: 1,
+			title: "Reconciler: check the Lindenquay credit note",
+			requested: 7,
+			failed: 4,
+			reason: "The supplier’s packing list was missing from the sample export.",
+		},
+		{
+			group: 2,
+			title: "On-call: check payment replay readiness",
+			requested: 6,
+			failed: 2,
+			reason: "The processor report was missing. No orders were replayed.",
+		},
+	];
+	for (const [index, failure] of failures.entries()) {
+		const id = uid(172, index + 7);
+		const attempt = uid(173, index + 1);
+		const admission = uid(178, index + 1);
+		const requestedAt = daysAgo(failure.requested);
+		const failedAt = daysAgo(failure.failed);
+		const startedAt = at(Date.parse(failedAt) - 10 * 60_000);
+		const expiresAt = at(Date.parse(failedAt) + 20 * 60_000);
+		sql.push(
+			`INSERT INTO work_items (id, org_id, project_id, title, description, disposition, accountable_owner_type, accountable_owner_id, executor_type, executor_id, accepted_at, created_at, updated_at, admission_spec_revision, metadata) VALUES (${q(id)}, ${q(ORG)}, ${q(uid(118, failure.group + 1))}, ${q(failure.title)}, ${q(failure.reason)}, 'accepted', 'user', ${q(USER)}, 'tedi', ${q(TEDI)}, ${q(requestedAt)}, ${q(requestedAt)}, ${q(failedAt)}, 'sample-pack-v1', ${json({ sampleData: true })}) ON CONFLICT DO NOTHING;`,
+			// Admission guards run before conflict handling, so skip both inserts on reboot.
+			`INSERT INTO work_admissions (id, org_id, work_item_id, work_item_version, admission_spec_revision, executor_type, executor_id, decision, decided_at, expires_at, created_at) SELECT ${q(admission)}, ${q(ORG)}, ${q(id)}, 1, 'sample-pack-v1', 'tedi', ${q(TEDI)}, 'admitted', ${q(startedAt)}, ${q(expiresAt)}, ${q(startedAt)} WHERE NOT EXISTS (SELECT 1 FROM work_admissions WHERE id = ${q(admission)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO work_attempts (id, org_id, work_item_id, admission_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, summary) SELECT ${q(attempt)}, ${q(ORG)}, ${q(id)}, ${q(admission)}, 'tedi', ${q(TEDI)}, 'failed', 'failed', 1, ${q(startedAt)}, ${q(failedAt)}, ${q(expiresAt)}, ${q(failedAt)}, ${q(failure.reason)} WHERE NOT EXISTS (SELECT 1 FROM work_attempts WHERE id = ${q(attempt)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (${q(uid(171, index + 7))}, ${q(ORG)}, ${q(id)}, ${q(attempt)}, 'attempt.settled', 'tedi', ${q(TEDI)}, ${json({ outcome: "failed", summary: failure.reason, sampleData: true })}, ${q(failedAt)}) ON CONFLICT DO NOTHING;`,
+		);
+	}
+	const comments = [
+		{
+			task: 7,
+			day: 4,
+			body: "I saved the signed receipt with the invoice evidence.",
+		},
+		{
+			task: 7,
+			day: 3,
+			body: "@Local Owner, can you check that the 20 missing units are still open before we request the credit?",
+		},
+		{
+			task: 8,
+			day: 2,
+			body: "The retry is on hold until we can match the processor report to the 132 affected orders.",
+		},
+		{
+			task: 8,
+			day: 1,
+			body: "I added the rollback and health-check results to the incident notes.",
+		},
+	];
+	for (const [index, comment] of comments.entries()) {
+		const id = uid(174, index + 1);
+		const task = uid(172, comment.task);
+		const createdAt = daysAgo(comment.day);
+		const metadata = { sampleData: true };
+		sql.push(
+			`INSERT INTO work_item_comments (id, org_id, work_item_id, author_type, author_id, body, metadata, created_at) VALUES (${q(id)}, ${q(ORG)}, ${q(task)}, 'tedi', ${q(TEDI)}, ${q(comment.body)}, ${json(metadata)}, ${q(createdAt)}) ON CONFLICT DO NOTHING;`,
+			`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (${q(id)}, ${q(ORG)}, ${q(task)}, 'comment', 'tedi', ${q(TEDI)}, ${json({ ...metadata, summary: comment.body, commentId: id })}, ${q(createdAt)}) ON CONFLICT DO NOTHING;`,
+		);
+		if (comment.body.startsWith("@Local Owner"))
+			sql.push(
+				`INSERT INTO work_comment_mentions (comment_id, org_id, user_id, created_at) VALUES (${q(id)}, ${q(ORG)}, ${q(USER)}, ${q(createdAt)}) ON CONFLICT DO NOTHING;`,
+			);
+	}
+	const thread = uid(175, 1);
+	const anchor = {
+		kind: "text",
+		passage: { text: "Shared local draft", before: "", after: "", start: 0 },
+	};
+	sql.push(
+		`INSERT INTO user_configs (user_id, namespace, key, value) VALUES (${q(USER)}, ${q(`os.unread:${ORG}`)}, ${q(REVENUE_OPS)}, ${json({ floor: 0, chat: 0, chats: {}, files: {} })}), (${q(USER)}, ${q(`os.task-news:${ORG}`)}, ${q(uid(172, 7))}, ${json({ choice: "follow", after: 0 })}), (${q(USER)}, ${q(`os.task-news:${ORG}`)}, ${q(uid(172, 8))}, ${json({ choice: "follow", after: 0 })}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO output_comments (id, organization_id, output_id, thread_id, author_type, author_id, body, created_at, anchor, anchor_revision) SELECT ${q(thread)}, ${q(ORG)}, ${q(SHARED_DRAFT)}, ${q(thread)}, 'user', ${q(USER)}, 'Leave invoice and checkout updates here while I’m away.', ${q(daysAgo(7))}, ${json(anchor)}::jsonb, 1 WHERE NOT EXISTS (SELECT 1 FROM workspace_output_deletions WHERE organization_id = ${q(ORG)} AND output_id = ${q(SHARED_DRAFT)}) ON CONFLICT DO NOTHING;`,
+	);
+	for (const [index, body] of [
+		"The invoice section now points to the signed receipt.",
+		"The checkout section explains why payment replay is still on hold.",
+	].entries()) {
+		const id = uid(175, index + 2);
+		const createdAt = daysAgo(4 - index * 2);
+		sql.push(
+			`INSERT INTO output_comments (id, organization_id, output_id, thread_id, author_type, author_id, body, created_at) SELECT ${q(id)}, ${q(ORG)}, ${q(SHARED_DRAFT)}, ${q(thread)}, 'tedi', ${q(TEDI)}, ${q(body)}, ${q(createdAt)} FROM output_comments WHERE id = ${q(thread)} ON CONFLICT DO NOTHING;`,
+			`INSERT INTO output_comment_notices (comment_id, organization_id, user_id, mentioned, created_at) SELECT ${q(id)}, ${q(ORG)}, ${q(USER)}, false, ${q(createdAt)} FROM output_comments WHERE id = ${q(id)} ON CONFLICT DO NOTHING;`,
+		);
+	}
+	for (const [
+		index,
+		{ card, requestedAt: originalRequestedAt },
+	] of demoPackCards(nowMs).entries()) {
 		const group = groupOf(card);
 		const lesson = memoryFacts[group === 0 ? 1 : group === 1 ? 5 : 6]![1]!;
 		const decision = demoDecisionEnvelope(card, group, {
@@ -195,6 +292,11 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 			text: lesson,
 		});
 		const resolved = card.status === "decided";
+		const earlier = [0, 1, 3, 5, 6][index % 5]!;
+		const requestedAt = at(
+			Date.parse(originalRequestedAt) -
+				Math.min(earlier, 6 - card.day) * DAY_MS,
+		);
 		const resolvedAt = at(Date.parse(requestedAt) + 40 * 60_000);
 		const fence = uid(166, Number.parseInt(card.id.slice(-12), 16));
 		sql.push(

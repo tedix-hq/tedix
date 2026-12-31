@@ -472,6 +472,9 @@ export function wireWorkspaceDo(
 		flushActivity: () => activity.flushActivity(),
 		events,
 		activityRecords,
+		recordConversationActivity: (event) =>
+			activity.recordConversationActivity(event),
+		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
 		importRowsSync: host.importRowsSync.bind(host),
 	});
 	const activity = createWorkspaceActivity({

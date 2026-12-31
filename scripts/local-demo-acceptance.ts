@@ -147,21 +147,90 @@ if (demo) {
 	);
 	// The seeded demo skips onboarding, so install the Work apps Decisions reads.
 	await osClient.osWorkspaces.gadgets.installWorkDefaults({});
-	const deck = await osClient.attention.listDeckCards({ limit: 100 });
+	const deck = await osClient.attention.listDeckCards({
+		limit: 100,
+		presentation: "stored",
+	});
+	const severalDaysAgo = Date.now() - 3 * 86_400_000;
 	assert(
-		deck.complete && deck.count > 0,
-		"Sample Decisions is empty or incomplete",
+		deck.complete &&
+			deck.cards.some((card) => Date.parse(card.requestedAt) <= severalDaysAgo),
+		"Sample Decisions did not include requests from several days ago",
 	);
-	const activity = await osClient.workItems.listActivity({ limit: 50 });
+	const [activity, recentChats, unread, inbox, comments] = await Promise.all([
+		osClient.workItems.listActivity({ limit: 50 }),
+		osClient.workspaceUnread.recentChats({}),
+		osClient.workspaceUnread.workspace({ workspaceId: revenueOps.id }),
+		osClient.workspaceUnread.list({}),
+		osClient.workItems.listComments({ id: uid(172, 7) }),
+	]);
 	assert(
-		activity.events.length === 6 &&
-			activity.events.every(
+		activity.events.some(
+			(event) =>
+				event.eventType === "work.completed" &&
+				Date.parse(event.createdAt) <= severalDaysAgo,
+		) &&
+			activity.events.some(
 				(event) =>
-					event.workItemTitle.startsWith("Reddit Scout") ||
-					event.workItemTitle.startsWith("Reconciler") ||
-					event.workItemTitle.startsWith("On-call"),
+					event.eventType === "attempt.settled" &&
+					event.workItemId === uid(172, 8),
 			),
-		"Sample Activity is missing or contains classic fixtures",
+		"Sample Activity did not include older finished and failed tasks",
+	);
+	const invoiceChat = unread.conversations.find(
+		({ conversationId }) => conversationId === uid(176, 1),
+	);
+	assert(
+		recentChats.chats.filter((chat) => chat.workspaceId === revenueOps.id)
+			.length >= 3 &&
+			invoiceChat?.count === 2 &&
+			invoiceChat.firstUnread?.part === "reply" &&
+			unread.chat >= 6,
+		"The sample chats or their unread replies were not returned",
+	);
+	const firstReply = await osClient.osWorkspaces.conversations.readChatTurn({
+		workspaceId: revenueOps.id,
+		turnId: invoiceChat.firstUnread.turnId,
+	});
+	assert(
+		firstReply.model === null &&
+			firstReply.reply?.includes("€840") &&
+			Date.parse(firstReply.startedAt) <= severalDaysAgo,
+		"The oldest unread reply was not available as saved, model-free chat history",
+	);
+	assert(
+		comments.comments.some((comment) =>
+			comment.body.includes("@Local Owner"),
+		) &&
+			inbox.workMentions?.some((item) => item.id === uid(174, 2)) &&
+			inbox.taskNews?.some(
+				(item) =>
+					item.kind === "task_comment" && item.workItemId === uid(172, 7),
+			) &&
+			inbox.taskNews?.some(
+				(item) =>
+					item.kind === "task_failed" && item.workItemId === uid(172, 8),
+			) &&
+			(inbox.groups
+				.find((group) => group.workspaceId === revenueOps.id)
+				?.items.filter((item) => item.kind === "file_comment").length ?? 0) >=
+				2,
+		"Inbox did not include the sample task comments, mention, failure and workspace file notices",
+	);
+	const afterReading = await osClient.workspaceUnread.markRead({
+		workspaceId: revenueOps.id,
+		target: {
+			type: "chat",
+			conversationId: invoiceChat.conversationId,
+			position: invoiceChat.position,
+		},
+	});
+	assert(
+		afterReading.chat === unread.chat - invoiceChat.count &&
+			!afterReading.conversations.some(
+				({ conversationId }) => conversationId === invoiceChat.conversationId,
+			),
+		"Reading a seeded conversation did not clear only its unread replies",
 	);
 	const today = await osClient.osWorkspaces.outputs.get({
 		outputId: demoTodayId,
@@ -370,6 +439,9 @@ console.log(
 			workspace: directWorkspace.workspace.name,
 			persistence: "OS proxy write -> API/Postgres -> direct API readback",
 			collaborationSeed: demo ? "Local Shared Draft" : "not seeded",
+			weekAway: demo
+				? "older requests, completed and failed tasks, saved unread replies, task comments, mention and file notices"
+				: "not seeded",
 			inference,
 			restart:
 				restartMarker === ""

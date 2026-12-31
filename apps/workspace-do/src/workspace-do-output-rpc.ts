@@ -17,6 +17,7 @@ import type {
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
+import type { LocalDemoChats } from "./local-demo-chats";
 
 export type OutputRpcServices = Pick<
 	WorkspaceServices,
@@ -28,14 +29,15 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 	protected abstract readonly svc: OutputRpcServices;
 
 	/**
-	 * Local demo only: seed files and fill in missing resource bindings.
+	 * Local demo only: seed files, chats and missing resource bindings.
 	 * A restart keeps edits made in the demo.
 	 */
 	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
+		chats?: LocalDemoChats,
 	): Promise<{ seeded: boolean; purged: boolean }> {
-		return this.svc.outputAdmin.seedLocalDemo(scope, tables);
+		return this.svc.outputAdmin.seedLocalDemo(scope, tables, chats);
 	}
 
 	rehearseStorageRecovery(

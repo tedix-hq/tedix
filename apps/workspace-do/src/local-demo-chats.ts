@@ -1,0 +1,112 @@
+import type { Message } from "@earendil-works/pi-ai";
+import type { WorkspaceScope } from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import type { WorkspaceStorage } from "./runtime";
+import type { WireEvent, WireEventBody } from "./wire-events";
+
+export interface LocalDemoChats {
+	personId: string;
+	tediId: string;
+	conversations: {
+		id: string;
+		title: string;
+		turns: { id: string; at: string; question: string; reply: string }[];
+	}[];
+}
+
+export function seedLocalDemoChats(
+	scope: WorkspaceScope,
+	{ personId, tediId, conversations }: LocalDemoChats,
+	store: WorkspaceStorage,
+	events: SqlEventLedger,
+	recordActivity: (event: WireEvent) => void,
+): boolean {
+	// Checked inside the caller's transaction so retries preserve read state,
+	// titles and chats the person has deleted.
+	if (store.get("local-demo-chats-seeded")) return false;
+	store.put("activity-scope", scope);
+	for (const { id, title, turns } of conversations) {
+		const first = turns[0]!.at;
+		const last = new Date(Date.parse(turns.at(-1)!.at) + 60_000).toISOString();
+		store.run(
+			"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+			id,
+			title,
+			first,
+			last,
+			last,
+		);
+		for (const { id: turnId, at, question, reply } of turns) {
+			const finishedAt = new Date(Date.parse(at) + 60_000).toISOString();
+			const append = (body: WireEventBody, time: string) =>
+				events.append(id, body, { broadcast: false, at: time });
+			const started = append(
+				{
+					type: "turn.started",
+					turnId,
+					text: question,
+					authorId: personId,
+					authorKind: "person",
+					respondingTediId: tediId,
+				},
+				at,
+			);
+			store.run(
+				"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, tedi_id, text, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?, ?, ?)",
+				turnId,
+				id,
+				at,
+				finishedAt,
+				personId,
+				tediId,
+				reply,
+				started.seq,
+			);
+			append(
+				{ type: "assistant.done", turnId, messageId: turnId, text: reply },
+				finishedAt,
+			);
+			recordActivity(started);
+			recordActivity(
+				append(
+					{ type: "turn.finished", turnId, status: "done", durationMs: 60_000 },
+					finishedAt,
+				),
+			);
+			const assistant: Message = {
+				role: "assistant",
+				content: [{ type: "text", text: reply }],
+				timestamp: Date.parse(finishedAt),
+				api: "openai-completions",
+				provider: "tedix-local-demo",
+				model: "recorded",
+				stopReason: "stop",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+			};
+			store.run(
+				"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?), (?, ?, ?, ?)",
+				id,
+				turnId,
+				at,
+				JSON.stringify({
+					role: "user",
+					content: question,
+					timestamp: Date.parse(at),
+				}),
+				id,
+				turnId,
+				finishedAt,
+				JSON.stringify(assistant),
+			);
+		}
+	}
+	store.put("local-demo-chats-seeded", true);
+	return true;
+}
