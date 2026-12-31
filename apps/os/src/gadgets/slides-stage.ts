@@ -283,8 +283,14 @@ export function createSlidesStage(ctx: SlidesContext) {
 			node.classList.toggle("cropping", cropping);
 			node.setAttribute("aria-pressed", String(chosen));
 			const grips = node.querySelector(":scope > .slides-resize");
-			if (resizable && !grips) addHandles(node, element);
-			else if (!resizable && grips)
+			if (resizable && !grips) {
+				addHandles(node, element);
+				// On a low or narrow box finger-sized handles would cover each
+				// other and the text; its corners are enough.
+				const scale = stage.getBoundingClientRect().height / 675;
+				node.classList.toggle("low", element.height * scale < 56);
+				node.classList.toggle("slim", element.width * scale < 56);
+			} else if (!resizable && grips)
 				node
 					.querySelectorAll(":scope > .slides-resize")
 					.forEach((grip) => grip.remove());

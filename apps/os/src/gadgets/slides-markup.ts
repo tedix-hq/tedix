@@ -63,7 +63,7 @@ export function slidesShellHtml(mac: boolean) {
 		`<button id="${id}" class="icon" title="${label}${shortcut ? ` (${shortcut})` : ""}" aria-label="${label}" ${attrs}>${icon}</button>`;
 	const icon = (name: EditorIcon) => editorIcon(name);
 	const divider = '<span class="bar-divider" aria-hidden="true"></span>';
-	const slideMenu = `<span class="slides-menu-anchor"><button id="slide-menu-toggle" class="ghost" aria-haspopup="menu" aria-expanded="false">Slide</button><div class="slides-menu" id="slide-menu" role="menu" aria-label="Slide" hidden><button id="skip-slide" role="menuitem">Skip slide</button><button id="show-slide" role="menuitem">Show slide</button></div></span>`;
+	const slideMenu = `<span class="slides-menu-anchor"><button id="slide-menu-toggle" class="ghost" aria-haspopup="menu" aria-expanded="false">Slide</button><div class="slides-menu" id="slide-menu" role="menu" aria-label="Slide" hidden><button id="move-slide-earlier" role="menuitem">Move slide earlier</button><button id="move-slide-later" role="menuitem">Move slide later</button><hr><button id="skip-slide" role="menuitem">Skip slide</button><button id="show-slide" role="menuitem">Show slide</button></div></span>`;
 	return `<main class="slides-app" aria-label="Slides gadget" data-loading>
 <header class="slides-bar"><div class="slides-bar-left"><h1>Slides</h1>${EDITOR_SAVE_STATUS}</div>
 <div class="slides-bar-tools" role="toolbar" aria-label="Slide tools">${tool("undo", "Undo", icon("undo"), keys("Z"))}${tool("redo", "Redo", icon("redo"), keys("Z", true))}${divider}${tool("add-slide", "New slide", glyph(GLYPHS.addSlide))}<span class="slides-menu-anchor">${tool("layouts", "New slide layout", glyph(GLYPHS.caret), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="layout-menu" role="menu" aria-label="New slide layout" hidden></div></span>${slideMenu}<span class="slides-menu-anchor">${tool("insert", "Insert", glyph(GLYPHS.insert), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="insert-menu" role="menu" aria-label="Insert" hidden><input type="search" class="slides-menu-search" placeholder="Search elements" aria-label="Search elements" autocomplete="off">${INSERT_GROUPS.map(
@@ -123,6 +123,7 @@ export function slidesShellHtml(mac: boolean) {
 		.map(([what, key]) => `<dt>${what}</dt><dd>${key}</dd>`)
 		.join("")}</dl><dl id="slides-editing-shortcuts" hidden>${[
 		["New slide", keys("M")],
+		["Move the slide chosen in the list", mac ? "⌥↑ ⌥↓" : "Alt+↑ Alt+↓"],
 		["Select all elements on the canvas", keys("A")],
 		["Insert an element", "/"],
 		["Move the selected element", "Arrow keys, Shift for 10 pixels"],

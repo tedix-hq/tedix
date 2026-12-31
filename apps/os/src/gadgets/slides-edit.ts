@@ -202,14 +202,26 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		const slide = state.deck?.slides[index];
 		if (!slide) return;
 		state.viewedId = slide.id;
-		if (ctx.editable && state.deck!.activeSlideId !== slide.id) {
-			state.deck = { ...state.deck!, activeSlideId: slide.id };
-			ctx.changed();
-		}
 		ctx.selectOnly();
 		state.lastNav = Date.now();
 		ctx.render();
 		if (focus) ctx.focusThumb(slide.id);
+	}
+	/** Move the chosen slides one place, as one change, for touch and hidden lists. */
+	function moveSlides(ids: ReadonlySet<string>, by: 1 | -1) {
+		ctx.commitText();
+		commitNotes();
+		const places = (state.deck?.slides ?? []).flatMap((slide, index) =>
+			ids.has(slide.id) ? [index] : [],
+		);
+		const last = (state.deck?.slides.length ?? 0) - 1;
+		if (!places.length || places.some((at) => at + by < 0 || at + by > last))
+			return;
+		if (by > 0) places.reverse();
+		mutate(() => {
+			for (const at of places)
+				state.deck = reorderSlide(state.deck!, at, at + by);
+		});
 	}
 	function commitNotes() {
 		const slide = ctx.active();
@@ -277,6 +289,7 @@ export function createSlidesEdit(ctx: SlidesContext) {
 		placeSlides,
 		deleteSlide,
 		moveSlide,
+		moveSlides,
 		selectSlide,
 		commitNotes,
 		alignSelection,

@@ -5,9 +5,51 @@ import {
 	fileToSlideImageSource,
 	slideImageFile,
 } from "../lib/slide-image-upload";
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { SlidesContext } from "./slides-context";
 import { newSlideElement, updateElementGeometry } from "./slides-engine";
 import { DECK_LOGO } from "./slides-inspector-deck";
+
+/** The largest a new picture is drawn when it cannot go beside the text. */
+const NEW_IMAGE = { width: 600, height: 450 };
+const NEW_IMAGE_MIN = 200;
+
+/** A picture's own size, at least large enough to grab; none if it is unreadable. */
+async function pictureSize(source: string) {
+	const image = new Image();
+	if (typeof image.decode !== "function") return undefined;
+	image.src = source;
+	try {
+		await image.decode();
+	} catch {
+		return undefined;
+	}
+	const { naturalWidth: width, naturalHeight: height } = image;
+	if (!width || !height) return undefined;
+	const scale = Math.max(1, NEW_IMAGE_MIN / Math.max(width, height));
+	return { width: width * scale, height: height * scale };
+}
+
+/** Shrink a new picture's box to the picture, inside the right half of the slide. */
+function shrinkToHalf(
+	element: OsPresentationElement,
+	size: { width: number; height: number },
+) {
+	const scale = Math.min(
+		1,
+		NEW_IMAGE.width / size.width,
+		NEW_IMAGE.height / size.height,
+	);
+	const width = Math.round(size.width * scale),
+		height = Math.round(size.height * scale);
+	return {
+		...element,
+		width,
+		height,
+		x: Math.round(900 - width / 2),
+		y: Math.round((675 - height) / 2),
+	};
+}
 
 /**
  * Images on the slide: uploads, drops and pastes are stored with the file
@@ -38,7 +80,11 @@ export function createSlidesImages(ctx: SlidesContext) {
 		const target = ctx.active()?.id;
 		if (!ctx.canWrite() || !target) return;
 		try {
-			const src = await storeImage(await fileToSlideImageSource(file));
+			const source = await fileToSlideImageSource(file);
+			const [src, size] = await Promise.all([
+				storeImage(source),
+				pictureSize(source),
+			]);
 			const slide = ctx.active();
 			if (!ctx.canWrite() || state.destroyed) return;
 			if (slide?.id !== target) {
@@ -54,10 +100,14 @@ export function createSlidesImages(ctx: SlidesContext) {
 				return;
 			}
 			const type = file.type === "image/svg+xml" ? "svg" : "image";
-			const element = newSlideElement(type, ctx.sameType(slide, type));
+			let element = newSlideElement(type, ctx.sameType(slide, type));
 			element.src = src;
 			element.text = file.name;
-			element.style.fit = "contain";
+			element.style = { fit: "contain" };
+			if (size) {
+				element = shrinkToHalf(element, size);
+				if (!at) element = ctx.placeFreely(element, size);
+			}
 			const deck = state.deck!;
 			ctx.addElement(
 				at

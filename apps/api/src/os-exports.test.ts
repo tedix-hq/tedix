@@ -98,21 +98,27 @@ describe("authenticated output exports", () => {
 			expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		},
 	);
-	it("suggests the presentation title without a revision for PDF downloads", async () => {
-		mocks.output.mockResolvedValue({
-			id: "output-1",
-			title: "Launch canvas",
-			kind: "presentation",
-		});
-		const response = await request({}, undefined, "rev-2.pdf");
-		expect(response.status).toBe(200);
-		expect(response.headers.get("Content-Disposition")).toContain(
-			`filename*=UTF-8''Launch%20canvas.pdf`,
-		);
-		expect(response.headers.get("Content-Disposition")).not.toContain(
-			"(rev 2)",
-		);
-	});
+	it.each([
+		["pdf", "rev-2.pdf"],
+		["pptx", "rev-2.pptx"],
+	])(
+		"suggests the presentation title without a revision for %s downloads",
+		async (extension, name) => {
+			mocks.output.mockResolvedValue({
+				id: "output-1",
+				title: "Launch canvas",
+				kind: "presentation",
+			});
+			const response = await request({}, undefined, name);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Content-Disposition")).toContain(
+				`filename*=UTF-8''Launch%20canvas.${extension}`,
+			);
+			expect(response.headers.get("Content-Disposition")).not.toContain(
+				"(rev 2)",
+			);
+		},
+	);
 	it("keeps revision details in document PDF filenames", async () => {
 		mocks.output.mockResolvedValue({
 			id: "output-1",

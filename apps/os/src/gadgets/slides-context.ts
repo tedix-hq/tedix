@@ -148,6 +148,7 @@ export interface SlidesContext {
 	duplicateSlide(id: string): void;
 	deleteSlide(id: string): void;
 	moveSlide(id: string, to: number): void;
+	moveSlides(ids: ReadonlySet<string>, by: 1 | -1): void;
 	logoOf(slide: OsPresentationCanvasSlide): OsPresentationLogo | undefined;
 	paintCanvas(
 		container: HTMLElement,
@@ -177,6 +178,11 @@ export interface SlidesContext {
 	commitNotes(): void;
 	addSlide(layout?: string): void;
 	addElement(element: OsPresentationElement): void;
+	/** A new picture or chart, moved to where it does not cover the text. */
+	placeFreely(
+		element: OsPresentationElement,
+		size?: { width: number; height: number },
+	): OsPresentationElement;
 	sameType(
 		slide: OsPresentationCanvasSlide,
 		type: OsPresentationElementType,

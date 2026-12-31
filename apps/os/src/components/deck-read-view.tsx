@@ -39,7 +39,7 @@ export function DeckReadView({
 	const passageSlideId =
 		passageIndex === undefined ? undefined : deck.slides[passageIndex]?.id;
 	const [activeSlideId, setActiveSlideId] = useState(
-		passageSlideId ?? deck.activeSlideId,
+		passageSlideId ?? deck.slides[0]?.id,
 	);
 	useEffect(() => {
 		if (passageSlideId) setActiveSlideId(passageSlideId);

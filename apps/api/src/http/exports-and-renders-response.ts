@@ -86,11 +86,11 @@ export function exportResponse(
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 120);
-	// Keep revision details in filenames except a presentation PDF, which is
+	// Keep revision details in filenames except for a presentation, which is
 	// named after the deck for people who download it.
 	const suggestedName =
-		extension === "pdf" && outputKind === "presentation"
-			? `${title}.pdf`
+		outputKind === "presentation"
+			? `${title}.${extension}`
 			: `${title} (rev ${revision})${file.withComments ? " with comments.docx" : name.slice(`rev-${revision}`.length)}`;
 	const named = title
 		? `; filename*=UTF-8''${encodeURIComponent(suggestedName).replace(

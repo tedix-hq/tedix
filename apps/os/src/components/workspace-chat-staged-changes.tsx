@@ -140,13 +140,16 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 		<pre className="workspace-chat-approval-preview m-0">
 			{[
 				...diff.removed.map((line) => `− ${line}`),
-				...(diff.moreRemoved ? [`− and ${diff.moreRemoved} more`] : []),
+				...(diff.moreRemoved ? [`− and ${moreLines(diff.moreRemoved)}`] : []),
 				...diff.added.map((line) => `+ ${line}`),
-				...(diff.moreAdded ? [`+ and ${diff.moreAdded} more`] : []),
+				...(diff.moreAdded ? [`+ and ${moreLines(diff.moreAdded)}`] : []),
 			].join("\n")}
 		</pre>
 	);
 }
+
+const moreLines = (count: number) =>
+	`${count} more ${count === 1 ? "line" : "lines"}`;
 
 /**
  * The conversation's one review card: every file change the agent staged in it.

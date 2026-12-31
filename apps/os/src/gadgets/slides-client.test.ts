@@ -551,18 +551,36 @@ describe("portable Slides canvas", () => {
 		]);
 	});
 
-	it("reopens on the last slide selected by an editor", async () => {
+	it("looks through slides without saving, and reopens on the first", async () => {
 		const api = await edit();
 		button("add-slide").click();
-		document
-			.querySelectorAll<HTMLButtonElement>(".slides-thumbnail")[0]!
-			.click();
 		await api.app.save();
-		expect(api.content().deck?.activeSlideId).toBe("slide-1");
+		const saves = () =>
+			api.call.mock.calls.filter(([method]) => /patch|write/.test(method))
+				.length;
+		const before = saves();
+		button("slide-previous").click();
+		button("slide-next").click();
+		await api.app.save();
+		expect(saves()).toBe(before);
 		api.close();
 
 		await mount(api);
 		expect(button("slide-count").textContent).toBe("1 / 2");
+	});
+
+	it("moves a slide from the Slide menu, for touch and a hidden slide list", async () => {
+		const api = await edit();
+		button("add-slide").click();
+		button("slide-menu-toggle").click();
+		expect(button("move-slide-later").disabled).toBe(true);
+		button("move-slide-earlier").click();
+		await api.app.save();
+		expect(api.content().deck.slides[1]!.id).toBe("slide-1");
+		expect(button("slide-count").textContent).toBe("1 / 2");
+		button("undo").click();
+		await api.app.save();
+		expect(api.content().deck.slides[0]!.id).toBe("slide-1");
 	});
 
 	it("saves layout edits across slides without replacing a slide's own position or text", async () => {
@@ -1107,6 +1125,7 @@ describe("portable Slides canvas", () => {
 			),
 		).toEqual(["Winter plan", "Spring plan"]);
 
+		button("slide-next").click();
 		button("mode").click();
 		button("format").click();
 		const name = field("Slide name");

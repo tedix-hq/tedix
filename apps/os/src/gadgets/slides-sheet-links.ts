@@ -246,14 +246,14 @@ export function createSlidesSheetLinks(ctx: SlidesContext, canLink: boolean) {
 		const element: OsPresentationElement =
 			values.kind === "table"
 				? sheetTableElement(ctx, slide, values.rows)
-				: {
+				: ctx.placeFreely({
 						...newSlideElement("chart", ctx.sameType(slide, "chart")),
 						x: 120,
 						y: 135,
 						width: 960,
 						height: 450,
 						props: { chart: values.chart },
-					};
+					});
 		if (proof)
 			element.props = {
 				...element.props,

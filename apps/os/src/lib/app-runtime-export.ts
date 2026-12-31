@@ -1,5 +1,6 @@
 import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsSlideSheetView } from "@tedix/api-contract/schemas/os-output-presentation";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 
 export async function exportAppRuntimeOutput(input: {
 	workspaceId: string;
@@ -19,12 +20,15 @@ export async function exportAppRuntimeOutput(input: {
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 120);
-	const downloadName =
-		input.format === "pdf" && title ? `${title}.pdf` : undefined;
-	const result = await osApi.osWorkspaces.outputs.export({
-		...request,
-		expectedWorkspaceId: workspaceId,
-	});
+	const downloadName = title ? `${title}.${input.format}` : undefined;
+	const result = await osApi.osWorkspaces.outputs
+		.export({ ...request, expectedWorkspaceId: workspaceId })
+		.catch((error: unknown) => {
+			// The person waited for a file, not for a request.
+			if (/request timed out/i.test(errorMessage(error)))
+				throw new Error("The download took too long. Try again.");
+			throw error;
+		});
 	if (result.revision !== input.expectedRevision)
 		throw new Error("The saved revision changed. Reload before exporting.");
 	if (result.inline) {

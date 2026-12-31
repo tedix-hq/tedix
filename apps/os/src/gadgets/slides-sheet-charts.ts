@@ -81,13 +81,18 @@ export function createSlidesSheetCharts(
 			);
 			status.textContent = accessible.length
 				? ""
-				: "No accessible Sheet files in this workspace.";
+				: "This workspace has no Sheet you can use yet. Create one under Files, add a chart to it, then come back here.";
 			if (accessible.length) files.focus();
+			// Nothing to choose between: go straight to its charts.
+			if (accessible.length === 1) {
+				files.value = accessible[0]!.id;
+				void showCharts();
+			}
 		} catch (error) {
 			if (current(request)) status.textContent = errorMessage(error);
 		}
 	};
-	files.onchange = async () => {
+	async function showCharts() {
 		const request = ++generation;
 		charts = [];
 		insert.disabled = true;
@@ -109,11 +114,17 @@ export function createSlidesSheetCharts(
 			);
 			status.textContent = found.length
 				? ""
-				: "This Sheet has no saved charts.";
+				: "This Sheet has no chart yet. Open it, select the cells and choose More actions > Add a chart for the selection.";
+			if (found.length === 1) {
+				choices.value = "0";
+				insert.disabled = false;
+				insert.focus();
+			}
 		} catch (error) {
 			if (current(request)) status.textContent = errorMessage(error);
 		}
-	};
+	}
+	files.onchange = () => void showCharts();
 	choices.onchange = () => {
 		insert.disabled = !choices.value;
 	};
@@ -140,17 +151,19 @@ export function createSlidesSheetCharts(
 				slide.elements.length >= OS_SLIDE_MAX_ELEMENTS
 			)
 				throw new Error("This slide is no longer available for insertion.");
-			ctx.addElement({
-				...newSlideElement("svg", 0),
-				x: 120,
-				y: 160,
-				width: 960,
-				height: 480,
-				src,
-				text: chart.text,
-				props: { sheetChart: source },
-				style: { fit: "contain" },
-			});
+			ctx.addElement(
+				ctx.placeFreely({
+					...newSlideElement("svg", 0),
+					x: 120,
+					y: 160,
+					width: 960,
+					height: 480,
+					src,
+					text: chart.text,
+					props: { sheetChart: source },
+					style: { fit: "contain" },
+				}),
+			);
 			dialog.close();
 		} catch (error) {
 			if (!current(request)) return;

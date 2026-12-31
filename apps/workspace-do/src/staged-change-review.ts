@@ -23,8 +23,36 @@ const isDocumentTable = (
 	"headers" in value &&
 	"rows" in value;
 
+/** The words on the slides and in the notes, without colors or positions. */
+function slideLines(
+	content: Extract<OsOutputContent, { kind: "presentation" }>,
+) {
+	const texts = content.slides.flatMap((slide, index) => [
+		slide.title,
+		...slide.bullets,
+		...(content.deck?.slides[index]?.elements ?? []).flatMap(
+			({ text, props }) => [
+				text,
+				props?.eyebrow,
+				props?.title,
+				props?.body,
+				props?.label,
+				props?.chart?.title,
+				...(props?.rows ?? []).map((row) => row.join(" · ")),
+			],
+		),
+		slide.notes,
+	]);
+	return texts
+		.flatMap((text) => (typeof text === "string" ? text.split("\n") : []))
+		.map((line) => line.trim().slice(0, 200))
+		.filter(Boolean)
+		.slice(0, 400);
+}
+
 /** Text lines of a file's content, for a short before/after comparison. */
 function contentLines(content: OsOutputContent | null | undefined) {
+	if (content?.kind === "presentation") return slideLines(content);
 	const lines: string[] = [];
 	const visit = (value: unknown, key?: string) => {
 		if (lines.length >= 400) return;
@@ -102,6 +130,14 @@ export function contentDiff(
 	// Slides and sheets repeat text in derived fields: show each line once.
 	const added = [...new Set(only(now, wasCount))];
 	const removed = [...new Set(only(was, nowCount))];
+	if (
+		!added.length &&
+		!removed.length &&
+		before &&
+		after?.kind === "presentation" &&
+		JSON.stringify(before) !== JSON.stringify(after)
+	)
+		added.push("Same words; the order, look or layout changes");
 	return {
 		added: added.slice(0, DIFF_LINES),
 		removed: removed.slice(0, DIFF_LINES),

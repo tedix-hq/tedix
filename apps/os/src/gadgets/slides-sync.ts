@@ -411,6 +411,8 @@ export function createSlidesSync(ctx: SlidesContext) {
 			loaded = value;
 			const retained = editable ? await draft.read() : null;
 			state.deck = deckOf(retained?.content ?? value.revision.content);
+			// Where someone stopped editing is no place for the next person to start.
+			state.viewedId = state.deck.slides[0]?.id;
 			basis = retained?.revision ?? value.revision.revision;
 			dirty = !!retained;
 			texts.clear();

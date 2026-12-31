@@ -62,7 +62,7 @@ export async function exportSlides(
 			format,
 			expectedRevision,
 			...(linkedSheetView?.length ? { linkedSheetView } : {}),
-			...(format === "pdf" && downloadName ? { downloadName } : {}),
+			...(downloadName ? { downloadName } : {}),
 		});
 	}
 }

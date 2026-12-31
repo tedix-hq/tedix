@@ -16,6 +16,17 @@ export function createSlidesMenus(
 	const menus: Array<(focus?: boolean) => void> = [];
 	let shortcutsFrom: HTMLElement | null = null;
 
+	/** On a narrow screen a menu slides left or right until all of it shows. */
+	function keepInView(list: HTMLElement) {
+		// Measured from its button: the list itself is still growing into place.
+		const anchor = list.parentElement!.getBoundingClientRect();
+		const width = list.offsetWidth;
+		const left = list.classList.contains("end")
+			? anchor.right - width
+			: anchor.left;
+		const fits = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+		list.style.translate = fits === left ? "" : `${fits - left}px`;
+	}
 	function menu(trigger: HTMLButtonElement, list: HTMLElement) {
 		const close = (focus = false) => {
 			if (list.hidden) return;
@@ -49,6 +60,7 @@ export function createSlidesMenus(
 				filter();
 			}
 			list.hidden = false;
+			keepInView(list);
 			trigger.setAttribute("aria-expanded", "true");
 			(search ?? items()[0])?.focus();
 		};
@@ -86,12 +98,17 @@ export function createSlidesMenus(
 	const slideMenuToggle = button("slide-menu-toggle");
 	const skipSlide = button("skip-slide");
 	const showSlide = button("show-slide");
+	const earlier = button("move-slide-earlier");
+	const later = button("move-slide-later");
 	menu(slideMenuToggle, slideMenu);
 	const toggleSlideMenu = slideMenuToggle.onclick!;
 	slideMenuToggle.onclick = (event) => {
 		const selected = selectedSlides();
 		skipSlide.hidden = !selected.some((slide) => !slide.skipped);
 		showSlide.hidden = !selected.some((slide) => slide.skipped);
+		const slides = state.deck?.slides ?? [];
+		earlier.disabled = selected.includes(slides[0]!);
+		later.disabled = selected.includes(slides.at(-1)!);
 		toggleSlideMenu.call(slideMenuToggle, event);
 	};
 	function setSkipped(skipped: boolean) {
@@ -117,6 +134,10 @@ export function createSlidesMenus(
 			};
 		});
 	}
+	const move = (by: 1 | -1) =>
+		ctx.moveSlides(new Set(selectedSlides().map((slide) => slide.id)), by);
+	earlier.onclick = () => move(-1);
+	later.onclick = () => move(1);
 	skipSlide.onclick = () => setSkipped(true);
 	showSlide.onclick = () => setSkipped(false);
 	const layoutMenu = find("#layout-menu");
@@ -168,7 +189,7 @@ export function createSlidesMenus(
 	}
 	button("toggle-rail").onclick = toggleRail;
 	// On a phone the slide itself gets the room; the count and arrows move on.
-	if (window.matchMedia?.("(max-width:600px)").matches) toggleRail();
+	if (window.matchMedia?.("(max-width:480px)").matches) toggleRail();
 	function showShortcuts(show: boolean) {
 		if (show === !shortcuts.hidden) return;
 		shortcuts.hidden = !show;
