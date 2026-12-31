@@ -134,12 +134,22 @@ it.each(previews)(
 							url="/file"
 							filename={`file.${content.format}`}
 							format={content.format}
-							allowEditableCopy={content.format === "xlsx"}
+							allowEditableCopy={
+								content.format === "csv" || content.format === "xlsx"
+							}
 						/>
 					</QueryClientProvider>,
 				);
 			});
 			expect(host.querySelector(selector)?.textContent).toBe(text);
+			if (content.format === "csv") {
+				const copy = host.querySelector("button");
+				expect(copy?.textContent).toBe("Make an editable copy");
+				const noticeId = copy?.getAttribute("aria-describedby");
+				expect(host.querySelector(`[id="${noticeId}"]`)?.textContent).toContain(
+					"Dates come in as text, as do amounts with decimal commas",
+				);
+			}
 			if (content.format === "xlsx") {
 				const percent = host.querySelectorAll("td")[1]!;
 				expect(percent.textContent).toBe("12.5%");
