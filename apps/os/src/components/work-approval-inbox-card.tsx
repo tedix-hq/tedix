@@ -1,4 +1,5 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ApprovalListItem } from "@/components/approval-inbox-items";
@@ -66,22 +67,35 @@ export function ApprovalCard({
 			<SectionActions>
 				<Badge variant="secondary">
 					{item.resolution?.kind === "recording"
-						? "Recording decision"
+						? germanCopy("Recording decision", "Entscheidung wird gespeichert")
 						: item.resolution?.kind === "finish"
-							? "Decision incomplete"
-							: "Waiting for approval"}
+							? germanCopy(
+									"Decision incomplete",
+									"Entscheidung noch nicht abgeschlossen",
+								)
+							: germanCopy("Waiting for approval", "Wartet auf Genehmigung")}
 				</Badge>
-				{item.urgent ? <Badge variant="warning">Urgent</Badge> : null}
+				{item.urgent ? (
+					<Badge variant="warning">{germanCopy("Urgent", "Dringend")}</Badge>
+				) : null}
 				{item.chip.tone === "error" ? (
 					<Badge variant="error">{item.chip.label}</Badge>
 				) : null}
 				{expiresAt ? (
-					<Badge title={`Expires ${absoluteTime(expiresAt)}`} variant="outline">
+					<Badge
+						title={`${germanCopy("Expires", "Läuft ab am")} ${absoluteTime(expiresAt)}`}
+						variant="outline"
+					>
 						<time dateTime={expiresAt}>{expiryLabel(expiresAt)}</time>
 					</Badge>
 				) : null}
 				{repeats > 1 ? (
-					<Badge variant="outline">{repeats} identical</Badge>
+					<Badge variant="outline">
+						{germanCopy(
+							`${repeats} identical`,
+							`${repeats} identische Anfragen`,
+						)}
+					</Badge>
 				) : null}
 			</SectionActions>
 			<div className="flex min-w-0 items-start gap-3">
@@ -137,26 +151,34 @@ export function ApprovalCard({
 			/>
 			<Text as="p" className="m-0" role="body">
 				{!item.approvalBlocker && (
-					<span className="text-kumo-subtle">If you approve: </span>
+					<span className="text-kumo-subtle">
+						{germanCopy("If you approve: ", "Bei Genehmigung: ")}
+					</span>
 				)}
 				{item.ifApproved}
 			</Text>
 			{item.noUndo && !item.approvalBlocker ? (
 				<Text as="p" className="m-0" role="body">
-					<span className="text-kumo-subtle">Undo: </span>
+					<span className="text-kumo-subtle">
+						{germanCopy("Undo: ", "Rückgängig machen: ")}
+					</span>
 					{sanitizeUntrustedText(item.noUndo)}
 				</Text>
 			) : null}
 			<Text as="p" className="m-0" role="body">
-				<span className="text-kumo-subtle">If you reject: </span>
+				<span className="text-kumo-subtle">
+					{germanCopy("If you reject: ", "Bei Ablehnung: ")}
+				</span>
 				{sanitizeUntrustedText(item.ifRejected)}
 			</Text>
 			{!item.approvalBlocker &&
 			item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
 				<Text as="p" className="m-0" role="label" tone="secondary">
-					Tedix suggests:{" "}
+					{germanCopy("Tedix suggests:", "Tedix empfiehlt:")}{" "}
 					<strong className="font-medium text-kumo-default">
-						{item.recommendation === "approved" ? "approve" : "reject"}
+						{item.recommendation === "approved"
+							? germanCopy("approve", "genehmigen")
+							: germanCopy("reject", "ablehnen")}
 					</strong>
 					. {item.recommendationReason}
 				</Text>
@@ -178,7 +200,9 @@ export function ApprovalCard({
 			) : null}
 			<SectionActions>
 				{machineWriteId ? (
-					<Button onClick={() => setLinkedOpen(true)}>Review request</Button>
+					<Button onClick={() => setLinkedOpen(true)}>
+						{germanCopy("Review request", "Anfrage prüfen")}
+					</Button>
 				) : (
 					<ApprovalCardActions
 						busy={busy}
@@ -199,7 +223,7 @@ export function ApprovalCard({
 						href={`/chat?conversation=${encodeURIComponent(item.conversationId)}`}
 					>
 						<ChatCircle aria-hidden size={14} />
-						Ask the tedi
+						{germanCopy("Ask the tedi", "Tedi fragen")}
 					</Link>
 				) : null}
 			</SectionActions>
@@ -252,7 +276,10 @@ export function ApprovalCard({
 									size="sm"
 									variant="ghost"
 								>
-									Check linked requests
+									{germanCopy(
+										"Check linked requests",
+										"Verknüpfte Anfragen prüfen",
+									)}
 								</Button>
 							)}
 						</div>
@@ -285,7 +312,7 @@ function ApprovalCardActions({
 	if (resolution?.kind === "recording")
 		return (
 			<Button disabled={busy} onClick={onRefresh} variant="secondary">
-				Try again
+				{germanCopy("Try again", "Erneut versuchen")}
 			</Button>
 		);
 	if (resolution?.kind === "finish") {
@@ -297,7 +324,9 @@ function ApprovalCardActions({
 				loading={busy}
 				onClick={() => onDecide(approve ? "approved" : "rejected")}
 			>
-				{approve ? "Finish approval" : "Finish rejection"}
+				{approve
+					? germanCopy("Finish approval", "Genehmigung abschließen")
+					: germanCopy("Finish rejection", "Ablehnung abschließen")}
 			</Button>
 		);
 	}
@@ -310,7 +339,9 @@ function ApprovalCardActions({
 				loading={busy}
 				onClick={() => onDecide("approved")}
 			>
-				{repeats > 1 ? `Approve all ${repeats}` : "Approve"}
+				{repeats > 1
+					? germanCopy(`Approve all ${repeats}`, `Alle ${repeats} genehmigen`)
+					: germanCopy("Approve", "Genehmigen")}
 			</Button>
 			<Button
 				disabled={busy}
@@ -323,7 +354,9 @@ function ApprovalCardActions({
 				}
 				variant="secondary"
 			>
-				{repeats > 1 ? `Reject all ${repeats}` : "Reject"}
+				{repeats > 1
+					? germanCopy(`Reject all ${repeats}`, `Alle ${repeats} ablehnen`)
+					: germanCopy("Reject", "Ablehnen")}
 			</Button>
 			<RejectApprovalDialog
 				busy={busy}

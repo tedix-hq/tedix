@@ -17,6 +17,7 @@ import { dayKey, startOfToday } from "@/lib/time";
 import { useToday } from "@/lib/use-today";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import { showConversationOnScreen } from "@/lib/workspace-toasts";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /**
  * What is new for the signed-in person: chat messages, agent results and file
@@ -123,7 +124,7 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 			? [
 					{
 						workspaceId: SHARES_GROUP,
-						workspaceName: "Shared with you",
+						workspaceName: germanCopy("Shared with you", "Mit dir geteilt"),
 						latestAt: shares[0]!.occurredAt,
 						items: shares,
 					},
@@ -133,7 +134,7 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 			? [
 					{
 						workspaceId: TASK_NEWS_GROUP,
-						workspaceName: "Work",
+						workspaceName: germanCopy("Work", "Aufgaben"),
 						latestAt: items[0]!.occurredAt,
 						items,
 					},
@@ -174,7 +175,10 @@ export function useUnreadNoticeCount() {
 }
 
 export function unreadNoticeCountLabel(count: number, partial = false) {
-	return `${count}${partial ? " or more" : ""} unread`;
+	return germanCopy(
+		`${count}${partial ? " or more" : ""} unread`,
+		`${partial ? "Mindestens " : ""}${count} ungelesen`,
+	);
 }
 
 /** Unread counts for one workspace, from the shared summary. */

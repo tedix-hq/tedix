@@ -23,6 +23,7 @@ import {
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useToday } from "@/lib/use-today";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	unreadListQueryOptions,
 	unreadNoticeCountLabel,
@@ -39,7 +40,10 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		return (
 			<div
 				role="status"
-				aria-label="Loading unread items"
+				aria-label={germanCopy(
+					"Loading unread items",
+					"Ungelesene Mitteilungen werden geladen",
+				)}
 				className="px-4 py-3"
 			>
 				<ListSkeleton rows={3} />
@@ -49,7 +53,10 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 		return (
 			<LoadError
 				className="m-4 w-auto"
-				title="Unread items could not be loaded."
+				title={germanCopy(
+					"Unread items could not be loaded.",
+					"Ungelesene Mitteilungen konnten nicht geladen werden.",
+				)}
 				onRetry={() => list.refetch()}
 				retrying={list.isFetching}
 			/>
@@ -70,8 +77,14 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 					appearance="inline"
 					className="px-4! py-6!"
 					icon={<Checks aria-hidden className="text-kumo-subtle" size={24} />}
-					title="You're all caught up"
-					description="Task mentions, updates you follow, and news from workspaces appear here."
+					title={germanCopy(
+						"You're all caught up",
+						"Du bist auf dem Laufenden",
+					)}
+					description={germanCopy(
+						"Task mentions, updates you follow, and news from workspaces appear here.",
+						"Hier erscheinen Erwähnungen in Aufgaben, Meldungen, denen du folgst, und Neuigkeiten aus Arbeitsbereichen.",
+					)}
 				/>
 			)
 		);
@@ -95,21 +108,27 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 						markAll.mutate(
 							{},
 							{
-								onError: () => toast.error("Could not mark all items as read."),
+								onError: () =>
+									toast.error(
+										germanCopy(
+											"Could not mark all items as read.",
+											"Die Mitteilungen konnten nicht als gelesen markiert werden.",
+										),
+									),
 							},
 						)
 					}
 					size="sm"
 					variant="ghost"
 				>
-					Mark all as read
+					{germanCopy("Mark all as read", "Alle als gelesen markieren")}
 				</Button>
 			</div>
 			{groups.map((group) => {
 				const { rows, agentFiles } = orderUnreadItems(group.items);
 				return (
 					<section
-						aria-label={`${group.workspaceName}: ${group.items.length} unread`}
+						aria-label={`${group.workspaceName}: ${unreadNoticeCountLabel(group.items.length)}`}
 						className="border-b border-kumo-hairline last:border-b-0"
 						key={group.workspaceId}
 					>

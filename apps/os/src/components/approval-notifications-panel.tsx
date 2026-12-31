@@ -17,7 +17,7 @@ import {
 } from "@/components/approval-inbox-filters";
 import { ApprovalRow } from "@/components/approval-notifications-row";
 import {
-	ACTIVITY_SCOPES,
+	activityScopes,
 	type ActivityScope,
 	type ActivityTab,
 } from "@/components/approval-notifications-scope";
@@ -41,6 +41,8 @@ import {
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const approvalGroupHeadingClassName =
 	"m-0 flex min-w-0 items-center gap-2 wrap-anywhere px-4 pb-1 pt-3 text-kumo-subtle type-tedix-caption font-semibold";
@@ -66,6 +68,7 @@ export function ActivityPanel({
 	/** The title and the one-line summary, drawn by the surface that hosts the panel. */
 	heading: (summary: string) => ReactNode;
 }) {
+	useOsLocale();
 	const [scope, setScope] = useState<ActivityScope>("workspace");
 	const here = workspaceId !== null && scope === "workspace";
 	const inbox = useApprovalInbox({
@@ -113,29 +116,62 @@ export function ActivityPanel({
 					<div className="grid min-w-0 gap-0.5">
 						{heading(
 							tab === "history"
-								? "Review recent approvals and app actions."
+								? germanCopy(
+										"Review recent approvals and app actions.",
+										"Letzte Genehmigungen und App-Aktionen ansehen.",
+									)
 								: tab === "unread"
-									? "Updates you haven’t read."
+									? germanCopy(
+											"Updates you haven’t read.",
+											"Deine ungelesenen Mitteilungen.",
+										)
 									: tab === "auto"
-										? "Manage rules for automatic approval."
+										? germanCopy(
+												"Manage rules for automatic approval.",
+												"Regeln für automatische Genehmigungen verwalten.",
+											)
 										: tab === "workspace"
-											? "Activity in this workspace."
+											? germanCopy(
+													"Activity in this workspace.",
+													"Aktivität in diesem Arbeitsbereich.",
+												)
 											: loading
-												? "Checking for approval requests…"
+												? germanCopy(
+														"Checking for approval requests…",
+														"Anfragen werden geprüft …",
+													)
 												: waitingHere > 0 && !here
 													? needsYouText(waitingHere, more)
 													: readError
-														? "Approvals could not be loaded."
+														? germanCopy(
+																"Approvals could not be loaded.",
+																"Genehmigungen konnten nicht geladen werden.",
+															)
 														: shown.count === 0
 															? here
-																? "No requests awaiting approval in this workspace."
-																: "No requests awaiting approval."
-															: `${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
+																? germanCopy(
+																		"No requests awaiting approval in this workspace.",
+																		"In diesem Arbeitsbereich wartet keine Anfrage auf Genehmigung.",
+																	)
+																: germanCopy(
+																		"No requests awaiting approval.",
+																		"Keine offenen Genehmigungen.",
+																	)
+															: germanCopy(
+																	`${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
+																	`${shown.count} ${shown.count === 1 ? "Anfrage wartet" : "Anfragen warten"} ${here ? "hier " : ""}auf deine Entscheidung.`,
+																),
 						)}
 					</div>
-					<TabsList aria-label="Activity and approvals sections" variant="line">
+					<TabsList
+						aria-label={germanCopy(
+							"Activity and approvals sections",
+							"Bereiche für Aktivität und Genehmigungen",
+						)}
+						variant="line"
+					>
 						<TabsTrigger className="px-2!" value="review">
-							Needs you
+							{germanCopy("Needs you", "Für dich")}
 							{waitingHere > 0 ? (
 								<Badge className="ml-1.5 tabular-nums" variant="secondary">
 									{needsYouLabel(waitingHere, !here && more)}
@@ -143,18 +179,22 @@ export function ActivityPanel({
 							) : null}
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="unread">
-							Unread
-							<UnreadBadge className="ml-1.5" {...unread} label="unread" />
+							{germanCopy("Unread", "Ungelesen")}
+							<UnreadBadge
+								className="ml-1.5"
+								{...unread}
+								label={germanCopy("unread", "ungelesen")}
+							/>
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="auto">
-							Automatic rules
+							{germanCopy("Automatic rules", "Regeln")}
 						</TabsTrigger>
 						<TabsTrigger className="px-2!" value="history">
-							History
+							{germanCopy("History", "Verlauf")}
 						</TabsTrigger>
 						{workspaceId ? (
 							<TabsTrigger className="px-2!" value="workspace">
-								Workspace
+								{germanCopy("Workspace", "Bereich")}
 							</TabsTrigger>
 						) : null}
 					</TabsList>
@@ -167,16 +207,22 @@ export function ActivityPanel({
 					{workspaceId && (tab === "review" || tab === "history") ? (
 						<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3">
 							<SegmentedControl
-								ariaLabel="Show activity from"
+								ariaLabel={germanCopy(
+									"Show activity from",
+									"Aktivität anzeigen aus",
+								)}
 								className="sm:w-fit"
 								compact
 								onValueChange={setScope}
-								options={ACTIVITY_SCOPES}
+								options={activityScopes()}
 								value={scope}
 							/>
 							{here && tab === "review" && elsewhere > 0 ? (
 								<Text as="span" role="label" tone="secondary">
-									{elsewhere} more waiting elsewhere
+									{germanCopy(
+										`${elsewhere} more waiting elsewhere`,
+										`${elsewhere} weitere ${elsewhere === 1 ? "Anfrage" : "Anfragen"} außerhalb dieses Bereichs`,
+									)}
 								</Text>
 							) : null}
 						</div>
@@ -193,15 +239,16 @@ export function ActivityPanel({
 									id="workspace-applies-without-asking-title"
 									role="label"
 								>
-									What applies without asking
+									{germanCopy(
+										"What applies without asking",
+										"Was ohne Nachfrage angewendet wird",
+									)}
 								</Text>
 								<Text as="p" className="m-0" role="caption" tone="secondary">
-									In Auto, new files and edits the agent makes to docs, sheets
-									and slides here apply at once; undo them from the reply or
-									from the file's version history. In the asking modes they are
-									staged for your review on one card in the chat, and nothing
-									changes until you accept. Removing content, deleting, sharing
-									and anything outside this workspace always wait for you.
+									{germanCopy(
+										"In Auto, new files and edits the agent makes to docs, sheets and slides here apply at once; undo them from the reply or from the file's version history. In the asking modes they are staged for your review on one card in the chat, and nothing changes until you accept. Removing content, deleting, sharing and anything outside this workspace always wait for you.",
+										"Im Automatikmodus werden neue Dateien und Änderungen an Dokumenten, Tabellen und Folien sofort übernommen. Du kannst sie über die Antwort oder den Versionsverlauf rückgängig machen. In Modi mit Rückfrage siehst du die Vorschläge auf einer Karte im Chat. Erst nach deiner Zustimmung ändert sich etwas. Inhalte entfernen, Dateien löschen oder freigeben und Aktionen außerhalb dieses Arbeitsbereichs erfordern immer deine Zustimmung.",
+									)}
 								</Text>
 							</section>
 							<WorkspaceActivity workspaceId={workspaceId} />
@@ -225,7 +272,10 @@ export function ActivityPanel({
 							error={readError}
 							onRetry={retryReads}
 							retrying={inbox.readRetrying || (!here && handIns.isRefetching)}
-							title="Approvals could not be loaded"
+							title={germanCopy(
+								"Approvals could not be loaded",
+								"Genehmigungen konnten nicht geladen werden",
+							)}
 						/>
 					) : empty ? (
 						<Empty
@@ -240,13 +290,25 @@ export function ActivityPanel({
 							}
 							title={
 								here
-									? "No approvals waiting in this workspace"
-									: "No approvals waiting"
+									? germanCopy(
+											"No approvals waiting in this workspace",
+											"Keine offenen Genehmigungen in diesem Arbeitsbereich",
+										)
+									: germanCopy(
+											"No approvals waiting",
+											"Keine offenen Genehmigungen",
+										)
 							}
 							description={
 								here
-									? "When an agent needs your OK for something in this workspace, it waits here."
-									: "When an agent needs your OK to change, send or pay for something, it waits here."
+									? germanCopy(
+											"When an agent needs your OK for something in this workspace, it waits here.",
+											"Hier erscheinen Anfragen von Agenten für diesen Arbeitsbereich.",
+										)
+									: germanCopy(
+											"When an agent needs your OK to change, send or pay for something, it waits here.",
+											"Hier erscheinen Anfragen, wenn ein Agent etwas ändern, senden oder bezahlen möchte.",
+										)
 							}
 						/>
 					) : (
@@ -259,7 +321,10 @@ export function ActivityPanel({
 									retrying={
 										inbox.readRetrying || (!here && handIns.isRefetching)
 									}
-									title="Some approvals could not be loaded"
+									title={germanCopy(
+										"Some approvals could not be loaded",
+										"Einige Genehmigungen konnten nicht geladen werden",
+									)}
 								/>
 							) : null}
 							{!here && waiting > 0 && (
@@ -268,7 +333,10 @@ export function ActivityPanel({
 									className="px-4 py-3"
 									onClick={onClose}
 								>
-									Open Needs you ({needsYouLabel(waiting, more)} waiting)
+									{germanCopy(
+										`Open Needs you (${needsYouLabel(waiting, more)} waiting)`,
+										`„Für dich“ öffnen (${needsYouLabel(waiting, more)} offen)`,
+									)}
 								</Link>
 							)}
 							{!here && handIns.data?.data.length ? (
@@ -277,7 +345,10 @@ export function ActivityPanel({
 										className={approvalGroupHeadingClassName}
 										id="activity-hand-ins"
 									>
-										Results awaiting your approval
+										{germanCopy(
+											"Results awaiting your approval",
+											"Ergebnisse, die auf deine Genehmigung warten",
+										)}
 									</h3>
 									<ul className="m-0 list-none p-0">
 										{handIns.data.data.map((item) => (
@@ -301,13 +372,18 @@ export function ActivityPanel({
 									className="px-4 py-3"
 									onClick={onClose}
 								>
-									Review requests to start Work ({inbox.workStartPending.length}
-									)
+									{germanCopy(
+										`Review requests to start Work (${inbox.workStartPending.length})`,
+										`Anfragen zum Aufgabenstart prüfen (${inbox.workStartPending.length})`,
+									)}
 								</Link>
 							)}
 							{urgent.length > 0 ? (
 								<ul
-									aria-label="Immediate approvals"
+									aria-label={germanCopy(
+										"Immediate approvals",
+										"Dringende Genehmigungen",
+									)}
 									className="m-0 list-none p-0"
 								>
 									{urgent.map((item) => renderRow([item]))}
@@ -316,12 +392,18 @@ export function ActivityPanel({
 							{routine.length > 0 ? (
 								<Collapsible className="px-4">
 									<CollapsibleDefaultTrigger>
-										Waiting requests ({routine.length})
+										{germanCopy(
+											`Waiting requests (${routine.length})`,
+											`Offene Anfragen (${routine.length})`,
+										)}
 									</CollapsibleDefaultTrigger>
 									<CollapsibleDefaultContent>
 										{groupApprovalItems(routine).map((group) => (
 											<section
-												aria-label={`${group.label}: ${group.items.length} waiting`}
+												aria-label={germanCopy(
+													`${group.label}: ${group.items.length} waiting`,
+													`${group.label}: ${group.items.length} offen`,
+												)}
 												className="border-b border-kumo-hairline last:border-b-0"
 												key={group.key}
 											>
@@ -353,8 +435,14 @@ export function ActivityPanel({
 			) : null}
 			{tab === "review" && inbox.error ? (
 				<Text className="m-0 px-4 py-2" role="label" tone="error">
-					The decision could not be recorded:{" "}
-					{errorMessage(inbox.error, "Please try again")}
+					{germanCopy(
+						"The decision could not be recorded:",
+						"Die Entscheidung konnte nicht gespeichert werden:",
+					)}{" "}
+					{errorMessage(
+						inbox.error,
+						germanCopy("Please try again", "Bitte erneut versuchen"),
+					)}
 				</Text>
 			) : null}
 			<footer className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-2 py-1.5">
@@ -364,7 +452,7 @@ export function ActivityPanel({
 					onClick={onClose}
 					variant="collection"
 				>
-					Open the approvals page
+					{germanCopy("Open the approvals page", "Genehmigungen öffnen")}
 					<CaretRight aria-hidden size={14} />
 				</Link>
 			</footer>

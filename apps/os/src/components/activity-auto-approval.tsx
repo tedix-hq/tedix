@@ -19,49 +19,70 @@ import { OrganizationAutoApproval } from "@/components/organization-auto-approva
 import { ProviderIdentityProfiles } from "@/components/provider-identity-profiles";
 import { TenantToolPolicies } from "@/components/tenant-tool-policies";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 import { personOnlyClasses } from "./activity-approval-authority";
 import { ActivitySavedApprovals } from "./activity-saved-approvals";
 
 const APPROVAL_PRESENTATION = [
 	{
 		mode: "Allow",
+		modeDe: "Erlauben",
 		title: "Runs when permitted",
+		titleDe: "Wird ausgeführt, wenn es erlaubt ist",
 		tone: "success",
 		Icon: Lightning,
 		description:
 			"When a matching rule and the connection permit the action, it can run without a decision. Check History for the result.",
+		descriptionDe:
+			"Wenn eine passende Regel und die Verbindung es erlauben, kann die Aktion ohne Rückfrage ausgeführt werden. Das Ergebnis steht im Verlauf.",
 	},
 	{
 		mode: "Notify",
+		modeDe: "Benachrichtigen",
 		title: "Shows an update",
+		titleDe: "Zeigt eine Mitteilung an",
 		tone: "secondary",
 		Icon: BookOpen,
 		description:
 			"Updates arrive in Unread. Reading an update never approves an action.",
+		descriptionDe:
+			"Mitteilungen erscheinen unter „Ungelesen“. Das Lesen einer Mitteilung genehmigt keine Aktion.",
 	},
 	{
 		mode: "Stage",
+		modeDe: "Vorbereiten",
 		title: "Saves a draft",
+		titleDe: "Speichert einen Entwurf",
 		tone: "secondary",
 		Icon: BookOpen,
 		description:
 			"Staged drafts and proposals stay unapplied. Applying a change follows its own approval rules.",
+		descriptionDe:
+			"Entwürfe und Vorschläge werden nicht angewendet. Für die Übernahme einer Änderung gelten eigene Genehmigungsregeln.",
 	},
 	{
 		mode: "Ask",
+		modeDe: "Nachfragen",
 		title: "Waits for a decision",
+		titleDe: "Wartet auf eine Entscheidung",
 		tone: "warning",
 		Icon: UserCircleCheck,
 		description:
 			"Routine approval requests appear in the digest. Urgent requests stay visible on their own. Some actions always need a person.",
+		descriptionDe:
+			"Routineanfragen werden zusammengefasst. Dringende Anfragen bleiben einzeln sichtbar. Einige Aktionen brauchen immer eine menschliche Entscheidung.",
 	},
 	{
 		mode: "Deny",
+		modeDe: "Verweigern",
 		title: "Stops the action",
+		titleDe: "Stoppt die Aktion",
 		tone: "warning",
 		Icon: ShieldCheck,
 		description:
 			"A denied action does not run. An approval request that expires unanswered is denied by default.",
+		descriptionDe:
+			"Eine abgelehnte Aktion wird nicht ausgeführt. Läuft eine Anfrage unbeantwortet ab, wird sie standardmäßig abgelehnt.",
 	},
 ] as const;
 
@@ -116,6 +137,10 @@ function Chips({ items }: { items: readonly string[] }) {
 }
 
 export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
+	const helpLabel = germanCopy(
+		"How approvals work",
+		"So funktionieren Genehmigungen",
+	);
 	return (
 		<div className="grid min-w-0">
 			<ActivitySavedApprovals canChange={canChange} />
@@ -124,25 +149,29 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 			<GovernanceOverview />
 			<ProviderIdentityProfiles canChange={canChange} />
 			<Collapsible className="border-t border-kumo-hairline px-2 py-2">
-				<CollapsibleDefaultTrigger>
-					How approvals work
-				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultTrigger>{helpLabel}</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
-					<ul
-						aria-label="How approvals work"
-						className="m-0 grid list-none p-0"
-					>
+					<ul aria-label={helpLabel} className="m-0 grid list-none p-0">
 						{APPROVAL_PRESENTATION.map(
-							({ mode, title, description, tone, Icon }) => (
+							({
+								mode,
+								modeDe,
+								title,
+								titleDe,
+								description,
+								descriptionDe,
+								tone,
+								Icon,
+							}) => (
 								<PolicyRow
 									key={mode}
 									icon={<Icon size={14} />}
-									title={title}
-									mode={mode}
+									title={germanCopy(title, titleDe)}
+									mode={germanCopy(mode, modeDe)}
 									tone={tone}
 								>
 									<Text as="p" className="m-0" role="label" tone="secondary">
-										{description}
+										{germanCopy(description, descriptionDe)}
 									</Text>
 									{mode === "Ask" ? (
 										<Chips items={personOnlyClasses()} />
@@ -156,11 +185,20 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 			<div className="grid gap-1 border-t border-kumo-hairline px-4 py-3">
 				<Text as="p" className="m-0" role="label" tone="secondary">
 					{canChange
-						? "You can also save an approval from a decision card. Turn a saved approval off before deleting it."
-						: "Owners and admins with approval rights can change these. You can see them."}
+						? germanCopy(
+								"You can also save an approval from a decision card. Turn a saved approval off before deleting it.",
+								"Du kannst eine Genehmigung auch direkt auf einer Entscheidungskarte speichern. Deaktiviere sie, bevor du sie löschst.",
+							)
+						: germanCopy(
+								"Owners and admins with approval rights can change these. You can see them.",
+								"Die Organisationsleitung und Admins mit Genehmigungsrechten können diese Regeln ändern. Du kannst sie ansehen.",
+							)}
 				</Text>
 				<Link className="type-tedix-label" href="/team">
-					Per-tedi limits: Team → tedi → Settings
+					{germanCopy(
+						"Per-tedi limits: Team → tedi → Settings",
+						"Limits pro Tedi: Team → Tedi → Einstellungen",
+					)}
 				</Link>
 			</div>
 		</div>

@@ -24,14 +24,25 @@ export function ActivitySavedApprovals({ canChange }: { canChange: boolean }) {
 	const actionGrants = grants.data?.data ?? [];
 	return (
 		<>
-			<h3 className={sectionHeading}>Saved approvals</h3>
+			<h3 className={sectionHeading}>
+				{germanCopy("Saved approvals", "Gespeicherte Genehmigungen")}
+			</h3>
 			<ApplyRulesNow canChange={canChange} rules={savedRules} />
 			{rules.isPending ? (
-				<LoadingArea className="h-20" label="Loading saved rules" />
+				<LoadingArea
+					className="h-20"
+					label={germanCopy(
+						"Loading saved rules",
+						"Gespeicherte Regeln werden geladen",
+					)}
+				/>
 			) : rules.isError ? (
 				<LoadError
 					className="mx-4 my-3 w-auto"
-					title="Saved rules could not be loaded."
+					title={germanCopy(
+						"Saved rules could not be loaded.",
+						"Gespeicherte Regeln konnten nicht geladen werden.",
+					)}
 					error={rules.error}
 					onRetry={() => void rules.refetch()}
 					retrying={rules.isFetching}
@@ -40,14 +51,20 @@ export function ActivitySavedApprovals({ canChange }: { canChange: boolean }) {
 				<Empty
 					appearance="inline"
 					className="px-4! py-4!"
-					description="Choose “Always allow” on a decision card and that exact action stops asking. It appears here."
+					description={germanCopy(
+						"Choose “Always allow” on a decision card and that exact action stops asking. It appears here.",
+						"Wähle auf einer Entscheidungskarte „Immer erlauben“. Für genau diese Aktion entfällt die Rückfrage und die Regel erscheint hier.",
+					)}
 					icon={
 						<ListChecks aria-hidden className="text-kumo-subtle" size={24} />
 					}
-					title="No saved rules"
+					title={germanCopy("No saved rules", "Keine gespeicherten Regeln")}
 				/>
 			) : (
-				<ul aria-label="Saved rules" className="m-0 grid list-none p-0">
+				<ul
+					aria-label={germanCopy("Saved rules", "Gespeicherte Regeln")}
+					className="m-0 grid list-none p-0"
+				>
 					{savedRules.map((rule) => (
 						<SavedRuleRow key={rule.id} rule={rule} canChange={canChange} />
 					))}
@@ -63,3 +80,4 @@ export function ActivitySavedApprovals({ canChange }: { canChange: boolean }) {
 		</>
 	);
 }
+import { germanCopy } from "@/shared/os-copy-de";

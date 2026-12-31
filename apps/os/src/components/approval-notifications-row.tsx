@@ -21,6 +21,7 @@ import { Text } from "@/components/kumo/text";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { expiryLabel } from "./approval-expiry";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** One waiting request, or several identical ones, with its decision buttons. */
 export function ApprovalRow({
@@ -53,7 +54,9 @@ export function ApprovalRow({
 	const summary = item.inputs?.length
 		? item.inputs.map(({ label, value }) => `${label}: ${value}`)
 		: item.details;
-	const recommended = item.recommendation === "approved" ? "Approve" : "Reject";
+	const approve = germanCopy("Approve", "Genehmigen");
+	const reject = germanCopy("Reject", "Ablehnen");
+	const recommended = item.recommendation === "approved" ? approve : reject;
 	return (
 		<li className="grid min-w-0 gap-2 px-4 py-2.5">
 			<Collapsible open={expanded} onOpenChange={setExpanded}>
@@ -77,7 +80,7 @@ export function ApprovalRow({
 					)}
 					<div className="grid min-w-0 flex-1 gap-1">
 						<CollapsibleTrigger
-							aria-label={`${title}. ${expanded ? "Hide" : "Show"} details`}
+							aria-label={`${title}. ${expanded ? germanCopy("Hide details", "Details ausblenden") : germanCopy("Show details", "Details anzeigen")}`}
 							className="group/disclosure min-h-0 items-start py-0.5 text-kumo-default"
 						>
 							<span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere font-medium type-tedix-control">
@@ -95,12 +98,21 @@ export function ApprovalRow({
 							</p>
 						) : null}
 						<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
-							{item.urgent ? <Badge variant="warning">Urgent</Badge> : null}
+							{item.urgent ? (
+								<Badge variant="warning">
+									{germanCopy("Urgent", "Dringend")}
+								</Badge>
+							) : null}
 							{item.chip.label !== "Needs you" ? (
 								<Badge variant={item.chip.tone}>{item.chip.label}</Badge>
 							) : null}
 							{repeats > 1 ? (
-								<Badge variant="outline">{repeats} identical</Badge>
+								<Badge variant="outline">
+									{germanCopy(
+										`${repeats} identical`,
+										`${repeats} identische Anfragen`,
+									)}
+								</Badge>
 							) : null}
 							<span className="min-w-0 wrap-anywhere">
 								{item.kind}
@@ -109,7 +121,7 @@ export function ApprovalRow({
 							{item.requestedAt ? (
 								<time
 									dateTime={item.requestedAt}
-									title={`Asked ${absoluteTime(item.requestedAt)}`}
+									title={`${germanCopy("Asked", "Angefragt am")} ${absoluteTime(item.requestedAt)}`}
 								>
 									{relativeTime(item.requestedAt)}
 								</time>
@@ -117,7 +129,7 @@ export function ApprovalRow({
 							{expiresAt ? (
 								<time
 									dateTime={expiresAt}
-									title={`Expires ${absoluteTime(expiresAt)}`}
+									title={`${germanCopy("Expires", "Läuft ab am")} ${absoluteTime(expiresAt)}`}
 								>
 									{expiryLabel(expiresAt)}
 								</time>
@@ -131,9 +143,12 @@ export function ApprovalRow({
 						className="m-0 mt-2 grid gap-1.5 p-3 type-tedix-label"
 					>
 						{[
-							["What", item.what],
-							["If you approve", item.ifApproved],
-							["If you reject", item.ifRejected],
+							[germanCopy("What", "Worum es geht"), item.what],
+							[
+								germanCopy("If you approve", "Bei Genehmigung"),
+								item.ifApproved,
+							],
+							[germanCopy("If you reject", "Bei Ablehnung"), item.ifRejected],
 						].map(([label, text]) => (
 							<div className="grid gap-0.5" key={label}>
 								<dt className="text-kumo-subtle">{label}</dt>
@@ -142,7 +157,9 @@ export function ApprovalRow({
 						))}
 						{item.technical ? (
 							<div className="grid gap-0.5">
-								<dt className="text-kumo-subtle">Why it stopped</dt>
+								<dt className="text-kumo-subtle">
+									{germanCopy("Why it stopped", "Warum es angehalten wurde")}
+								</dt>
 								<dd className="m-0 break-words font-mono text-kumo-default">
 									{sanitizeUntrustedText(item.technical)}
 								</dd>
@@ -152,7 +169,7 @@ export function ApprovalRow({
 						item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
 							<div className="pt-1">
 								<Badge title={item.recommendationReason} variant="outline">
-									Suggested: {recommended}
+									{germanCopy("Suggested:", "Empfohlen:")} {recommended}
 								</Badge>
 							</div>
 						) : null}
@@ -167,7 +184,7 @@ export function ApprovalRow({
 						href={`/work?tab=needs-you&type=approvals&approval=${encodeURIComponent(item.key)}`}
 						onClick={onNavigate}
 					>
-						Review full request
+						{germanCopy("Review full request", "Vollständige Anfrage prüfen")}
 					</Link>
 				</div>
 			) : null}
@@ -207,7 +224,7 @@ export function ApprovalRow({
 						size="sm"
 						variant="secondary"
 					>
-						Try again
+						{germanCopy("Try again", "Erneut versuchen")}
 					</Button>
 				) : item.resolution?.kind === "finish" ? (
 					<Button
@@ -230,8 +247,8 @@ export function ApprovalRow({
 						size="sm"
 					>
 						{item.resolution.decision === "approve"
-							? "Finish approval"
-							: "Finish rejection"}
+							? germanCopy("Finish approval", "Genehmigung abschließen")
+							: germanCopy("Finish rejection", "Ablehnung abschließen")}
 					</Button>
 				) : (
 					<>
@@ -242,7 +259,12 @@ export function ApprovalRow({
 							size="sm"
 							variant="secondary"
 						>
-							{repeats > 1 ? `Approve all ${repeats}` : "Approve"}
+							{repeats > 1
+								? germanCopy(
+										`Approve all ${repeats}`,
+										`Alle ${repeats} genehmigen`,
+									)
+								: approve}
 						</Button>
 						<Button
 							disabled={busy}
@@ -251,7 +273,12 @@ export function ApprovalRow({
 							size="sm"
 							variant="secondary"
 						>
-							{repeats > 1 ? `Reject all ${repeats}` : "Reject"}
+							{repeats > 1
+								? germanCopy(
+										`Reject all ${repeats}`,
+										`Alle ${repeats} ablehnen`,
+									)
+								: reject}
 						</Button>
 					</>
 				)}
@@ -262,7 +289,7 @@ export function ApprovalRow({
 						onClick={onNavigate}
 					>
 						<ChatCircle aria-hidden size={14} />
-						Ask the tedi
+						{germanCopy("Ask the tedi", "Tedi fragen")}
 					</Link>
 				) : null}
 			</div>

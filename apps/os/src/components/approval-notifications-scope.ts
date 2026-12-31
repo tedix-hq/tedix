@@ -9,10 +9,16 @@ export type ActivityTab =
 /** Inside a workspace: what belongs to it, or the whole organization. */
 export type ActivityScope = "workspace" | "everywhere";
 
-export const ACTIVITY_SCOPES: readonly {
+export function activityScopes(): readonly {
 	value: ActivityScope;
 	label: string;
-}[] = [
-	{ value: "workspace", label: "This workspace" },
-	{ value: "everywhere", label: "Everywhere" },
-];
+}[] {
+	return [
+		{
+			value: "workspace",
+			label: germanCopy("This workspace", "Dieser Arbeitsbereich"),
+		},
+		{ value: "everywhere", label: germanCopy("Everywhere", "Überall") },
+	];
+}
+import { germanCopy } from "@/shared/os-copy-de";

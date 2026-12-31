@@ -34,6 +34,8 @@ import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useToday } from "@/lib/use-today";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	SHARES_GROUP,
 	TEAM_GROUP,
@@ -57,9 +59,17 @@ function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
 				: groupId === TEAM_GROUP
 					? "team"
 					: undefined;
-	const onError = () => toast.error(`Could not mark ${name} as read.`);
+	const onError = () =>
+		toast.error(
+			germanCopy(
+				`Could not mark ${name} as read.`,
+				`„${name}“ konnte nicht als gelesen markiert werden.`,
+			),
+		);
 	return (
-		<RowActionsMenu label={`Actions for ${name}`}>
+		<RowActionsMenu
+			label={germanCopy(`Actions for ${name}`, `Aktionen für „${name}“`)}
+		>
 			<DropdownMenuItem
 				disabled={workspace.isPending || all.isPending}
 				onClick={() =>
@@ -71,7 +81,7 @@ function GroupReadMenu({ groupId, name }: { groupId: string; name: string }) {
 							)
 				}
 			>
-				Mark {name} as read
+				{germanCopy(`Mark ${name} as read`, `„${name}“ als gelesen markieren`)}
 			</DropdownMenuItem>
 		</RowActionsMenu>
 	);
@@ -88,7 +98,7 @@ function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
 function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 	return [
 		{
-			header: "Notice",
+			header: germanCopy("Notice", "Mitteilung"),
 			cellClassName: "whitespace-normal",
 			accessor: ({ item }) => (
 				<Link
@@ -103,7 +113,7 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			),
 		},
 		{
-			header: "What happened",
+			header: germanCopy("What happened", "Was passiert ist"),
 			headerClassName: "md:w-80",
 			cellClassName: "whitespace-normal",
 			accessor: (row) => (
@@ -111,7 +121,7 @@ function noticeColumns(workspaceId: string): TableColumn<UnreadRow>[] {
 			),
 		},
 		{
-			header: "Received",
+			header: germanCopy("Received", "Erhalten"),
 			headerClassName: "md:w-28",
 			cellClassName: "whitespace-nowrap",
 			accessor: ({ item }) => <NoticeTime item={item} />,
@@ -179,6 +189,7 @@ export function InboxAccessRequests() {
 }
 
 export function UnreadNotices() {
+	useOsLocale();
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markAll = useMarkAllRead();
@@ -191,10 +202,16 @@ export function UnreadNotices() {
 		/>
 	) : null;
 	return (
-		<LayerCard render={<section aria-label="Unread notices" />}>
+		<LayerCard
+			render={
+				<section
+					aria-label={germanCopy("Unread notices", "Ungelesene Mitteilungen")}
+				/>
+			}
+		>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					Unread notices
+					{germanCopy("Unread notices", "Ungelesene Mitteilungen")}
 				</Text>
 				{list.data ? (
 					<div className="flex shrink-0 items-center gap-2">
@@ -206,7 +223,12 @@ export function UnreadNotices() {
 								)}
 							</Text>
 						) : null}
-						<RowActionsMenu label="Unread notice actions">
+						<RowActionsMenu
+							label={germanCopy(
+								"Unread notice actions",
+								"Aktionen für ungelesene Mitteilungen",
+							)}
+						>
 							<DropdownMenuItem
 								disabled={markAll.isPending || groups.length === 0}
 								onClick={() =>
@@ -214,15 +236,23 @@ export function UnreadNotices() {
 										{},
 										{
 											onError: () =>
-												toast.error("Could not mark all items as read."),
+												toast.error(
+													germanCopy(
+														"Could not mark all items as read.",
+														"Die Mitteilungen konnten nicht als gelesen markiert werden.",
+													),
+												),
 										},
 									)
 								}
 							>
-								Mark all as read
+								{germanCopy("Mark all as read", "Alle als gelesen markieren")}
 							</DropdownMenuItem>
 							<DropdownMenuLinkItem href={settingsPagePath("notifications")}>
-								Choose what you get
+								{germanCopy(
+									"Choose what you get",
+									"Benachrichtigungen auswählen",
+								)}
 							</DropdownMenuLinkItem>
 						</RowActionsMenu>
 					</div>
@@ -232,14 +262,20 @@ export function UnreadNotices() {
 				{refreshWarning}
 				{list.isLoadingError ? (
 					<LoadError
-						title="Unread notices could not be loaded"
+						title={germanCopy(
+							"Unread notices could not be loaded",
+							"Ungelesene Mitteilungen konnten nicht geladen werden",
+						)}
 						onRetry={() => list.refetch()}
 						retrying={list.isFetching}
 					/>
 				) : list.isPending ? (
 					<div
 						aria-busy="true"
-						aria-label="Loading unread notices"
+						aria-label={germanCopy(
+							"Loading unread notices",
+							"Ungelesene Mitteilungen werden geladen",
+						)}
 						className="px-4 py-3"
 						role="status"
 					>
@@ -250,8 +286,14 @@ export function UnreadNotices() {
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"
-							title="No unread notices"
-							description="Workspace news and updates you follow appear here."
+							title={germanCopy(
+								"No unread notices",
+								"Keine ungelesenen Mitteilungen",
+							)}
+							description={germanCopy(
+								"Workspace news and updates you follow appear here.",
+								"Hier erscheinen Neuigkeiten aus Arbeitsbereichen und Meldungen, denen du folgst.",
+							)}
 						/>
 					)
 				) : (
@@ -275,7 +317,10 @@ export function UnreadNotices() {
 									</Text>
 									<div className="flex shrink-0 items-center gap-2">
 										<Text as="span" role="label" tone="secondary">
-											{group.items.length} unread
+											{germanCopy(
+												`${group.items.length} unread`,
+												`${group.items.length} ungelesen`,
+											)}
 										</Text>
 										<GroupReadMenu groupId={group.workspaceId} name={name} />
 									</div>
@@ -298,7 +343,10 @@ export function UnreadNotices() {
 									>
 										<NoticeTable
 											workspaceId={group.workspaceId}
-											label={`File changes in ${name}`}
+											label={germanCopy(
+												`File changes in ${name}`,
+												`Dateiänderungen in „${name}“`,
+											)}
 											rows={unreadRows(agentFiles)}
 										/>
 									</AgentFileChanges>

@@ -14,6 +14,7 @@ import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 import { MutationError } from "./work-operations-shared";
 
 type HandedInRow = Awaited<
@@ -34,20 +35,26 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 	return (
 		<PageSection aria-labelledby="handed-in-title">
 			<SectionTitle id="handed-in-title">
-				Results awaiting your approval
+				{germanCopy(
+					"Results awaiting your approval",
+					"Ergebnisse zur Genehmigung",
+				)}
 			</SectionTitle>
 			<Collection aria-labelledby="handed-in-title">
 				{rows.map((item) => (
 					<li className="grid gap-3 p-4" data-approval-card="" key={item.id}>
 						<SectionActions>
-							<Badge variant="secondary">Waiting for approval</Badge>
+							<Badge variant="secondary">
+								{germanCopy("Waiting for approval", "Wartet auf Genehmigung")}
+							</Badge>
 							{item.reviewDueAt ? (
 								<Badge
-									title={`Due ${absoluteTime(item.reviewDueAt)}`}
+									title={`${germanCopy("Due", "Fällig am")} ${absoluteTime(item.reviewDueAt)}`}
 									variant="outline"
 								>
 									<time dateTime={item.reviewDueAt}>
-										due {relativeTime(item.reviewDueAt)}
+										{germanCopy("due", "fällig")}{" "}
+										{relativeTime(item.reviewDueAt)}
 									</time>
 								</Badge>
 							) : null}
@@ -61,8 +68,13 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 							{typeof item.metadata?.humanHandInNote === "string" && (
 								<span className="block">{item.metadata.humanHandInNote}</span>
 							)}
-							<span className="text-kumo-subtle">If you approve: </span>
-							the Work is completed and dependent items are released.
+							<span className="text-kumo-subtle">
+								{germanCopy("If you approve: ", "Bei Genehmigung: ")}
+							</span>
+							{germanCopy(
+								"the Work is completed and dependent items are released.",
+								"Die Aufgabe wird abgeschlossen und nachfolgende Aufgaben werden freigegeben.",
+							)}
 						</Text>
 						<SectionActions>
 							<Button
@@ -70,7 +82,9 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 								icon={<Check size={14} />}
 								onClick={() => approve.mutate(item)}
 							>
-								{item.executorType === "human" ? "Finish task" : "Approve"}
+								{item.executorType === "human"
+									? germanCopy("Finish task", "Aufgabe abschließen")
+									: germanCopy("Approve", "Genehmigen")}
 							</Button>
 							<WorkHandInSendBack
 								key={item.version}
@@ -82,7 +96,7 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 								render={<Link href={`/work/items/${item.id}`} />}
 								variant="secondary"
 							>
-								Open
+								{germanCopy("Open", "Öffnen")}
 							</Button>
 						</SectionActions>
 					</li>

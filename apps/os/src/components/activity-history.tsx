@@ -7,7 +7,7 @@ import { approvalHistoryEntries } from "@/components/activity-history-approval-e
 import type { HistoryFilter } from "@/components/activity-history-entry";
 import {
 	EMPTY_COPY,
-	HISTORY_FILTERS,
+	historyFilters,
 	filterHistory,
 } from "@/components/activity-history-filters";
 import { PartialFailure } from "@/components/activity-history-partial-failure";
@@ -141,22 +141,37 @@ export function ActivityHistory({
 			{!attentionOnly ? (
 				<Text as="p" className="m-0 px-4 pt-3" role="caption" tone="secondary">
 					{workspaceId === null
-						? "Approval decisions and app actions across your organization. Your answers to questions and review cards are in Work → Needs you → Filter → Decision history."
-						: "Decisions on requests made in this workspace. App tool calls are listed under Everywhere."}
+						? germanCopy(
+								"Approval decisions and app actions across your organization. Your answers to questions and review cards are in Work → Needs you → Filter → Decision history.",
+								"Entscheidungen und App-Aktionen in deiner Organisation. Deine Antworten auf Fragen und Prüfkarten findest du unter Aufgaben → Für dich → Filter → Entscheidungsverlauf.",
+							)
+						: germanCopy(
+								"Decisions on requests made in this workspace. App tool calls are listed under Everywhere.",
+								"Entscheidungen zu Anfragen aus diesem Arbeitsbereich. App-Aktionen findest du unter „Überall“.",
+							)}
 				</Text>
 			) : null}
 			{attentionOnly ? (
 				<Text as="h2" className="m-0 px-4 pt-3" role="label" tone="strong">
-					Approved actions that need attention
+					{germanCopy(
+						"Approved actions that need attention",
+						"Genehmigte Aktionen, die deine Aufmerksamkeit brauchen",
+					)}
 				</Text>
 			) : null}
 			{!attentionOnly && filter !== "actions" ? (
 				<div className="px-4 pt-3">
 					<SearchInput
-						aria-label="Search decisions"
+						aria-label={germanCopy(
+							"Search decisions",
+							"Entscheidungen durchsuchen",
+						)}
 						maxLength={200}
 						onChange={(event) => setTyped(event.currentTarget.value)}
-						placeholder="Search recipient, subject or app"
+						placeholder={germanCopy(
+							"Search recipient, subject or app",
+							"Nach Empfänger, Betreff oder App suchen",
+						)}
 						value={typed}
 					/>
 				</div>
@@ -164,15 +179,15 @@ export function ActivityHistory({
 			<div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pb-2 pt-3">
 				{only || attentionOnly ? null : (
 					<SegmentedControl
-						ariaLabel="Show in history"
+						ariaLabel={germanCopy("Show in history", "Im Verlauf anzeigen")}
 						className="sm:w-fit"
 						compact
 						fill
 						onValueChange={setFilter}
 						options={
 							showActions
-								? HISTORY_FILTERS
-								: HISTORY_FILTERS.filter(({ value }) => value !== "actions")
+								? historyFilters()
+								: historyFilters().filter(({ value }) => value !== "actions")
 						}
 						value={filter}
 					/>
@@ -183,15 +198,21 @@ export function ActivityHistory({
 					role="label"
 					tone="secondary"
 				>
-					{`${entries.length} shown`}
+					{germanCopy(`${entries.length} shown`, `${entries.length} angezeigt`)}
 					{loading
-						? ` · Loading ${loadingApprovals && loadingActions ? "decisions and actions" : loadingApprovals ? "decisions" : "actions"}…`
+						? germanCopy(
+								` · Loading ${loadingApprovals && loadingActions ? "decisions and actions" : loadingApprovals ? "decisions" : "actions"}…`,
+								` · ${loadingApprovals && loadingActions ? "Entscheidungen und Aktionen" : loadingApprovals ? "Entscheidungen" : "Aktionen"} werden geladen …`,
+							)
 						: ""}
 				</Text>
 			</div>
 			{failed && entries.length > 0 ? (
 				<PartialFailure
-					message="History could not be refreshed. Showing earlier results."
+					message={germanCopy(
+						"History could not be refreshed. Showing earlier results.",
+						"Der Verlauf konnte nicht aktualisiert werden. Ältere Ergebnisse werden angezeigt.",
+					)}
 					onRetry={retryFailedReads}
 					retrying={retrying}
 				/>
@@ -202,11 +223,18 @@ export function ActivityHistory({
 						error={approvals.error ?? actions.error}
 						onRetry={retryFailedReads}
 						retrying={retrying}
-						title="History could not be loaded"
+						title={germanCopy(
+							"History could not be loaded",
+							"Der Verlauf konnte nicht geladen werden",
+						)}
 					/>
 				</div>
 			) : loading && entries.length === 0 ? (
-				<div className="px-4 pb-3" role="status" aria-label="Loading history">
+				<div
+					className="px-4 pb-3"
+					role="status"
+					aria-label={germanCopy("Loading history", "Verlauf wird geladen")}
+				>
 					<ListSkeleton />
 				</div>
 			) : entries.length === 0 ? (
@@ -215,9 +243,15 @@ export function ActivityHistory({
 					className="px-4! py-6!"
 					description={
 						searching
-							? "Try a recipient, a word from the subject or an app name."
+							? germanCopy(
+									"Try a recipient, a word from the subject or an app name.",
+									"Suche nach einem Empfänger, einem Stichwort aus dem Betreff oder einem App-Namen.",
+								)
 							: workspaceId !== null && filter === "all"
-								? "Requests made in this workspace appear here once they are approved, rejected or expire."
+								? germanCopy(
+										"Requests made in this workspace appear here once they are approved, rejected or expire.",
+										"Hier erscheinen Anfragen aus diesem Arbeitsbereich, sobald sie genehmigt oder abgelehnt wurden oder abgelaufen sind.",
+									)
 								: EMPTY_COPY[filter].body
 					}
 					icon={
@@ -229,15 +263,24 @@ export function ActivityHistory({
 					}
 					title={
 						searching
-							? "No decisions match your search"
+							? germanCopy(
+									"No decisions match your search",
+									"Keine Entscheidungen passen zu deiner Suche",
+								)
 							: workspaceId !== null && filter === "all"
-								? "No decisions in this workspace yet"
+								? germanCopy(
+										"No decisions in this workspace yet",
+										"Noch keine Entscheidungen in diesem Arbeitsbereich",
+									)
 								: EMPTY_COPY[filter].title
 					}
 				/>
 			) : (
 				<ol
-					aria-label="Activity and approvals history"
+					aria-label={germanCopy(
+						"Activity and approvals history",
+						"Verlauf für Aktivitäten und Genehmigungen",
+					)}
 					className="m-0 grid list-none p-0"
 				>
 					{entries.map((entry) => (
@@ -251,19 +294,22 @@ export function ActivityHistory({
 						disabled={offset === 0}
 						onClick={() => setOffset(Math.max(0, offset - HISTORY_PAGE_SIZE))}
 					>
-						Newer
+						{germanCopy("Newer", "Neuere")}
 					</Button>
 					<Button
 						disabled={!approvals.data?.pagination.hasMore}
 						onClick={() => setOffset(offset + HISTORY_PAGE_SIZE)}
 					>
-						Older
+						{germanCopy("Older", "Ältere")}
 					</Button>
 				</div>
 			) : null}
 			{approvalsHidden && !failed ? (
 				<PartialFailure
-					message="Decisions could not be loaded. Available actions are shown."
+					message={germanCopy(
+						"Decisions could not be loaded. Available actions are shown.",
+						"Entscheidungen konnten nicht geladen werden. Verfügbare Aktionen werden angezeigt.",
+					)}
 					onRetry={() => void approvals.refetch()}
 					retrying={approvals.isFetching}
 				/>
@@ -271,11 +317,17 @@ export function ActivityHistory({
 			{actionsHidden && !failed ? (
 				orpcErrorCode(actions.error) === "FORBIDDEN" ? (
 					<Text className="m-0 px-4 pb-3" role="label" tone="secondary">
-						Your role can’t view app actions.
+						{germanCopy(
+							"Your role can’t view app actions.",
+							"Mit deiner Rolle kannst du keine App-Aktionen ansehen.",
+						)}
 					</Text>
 				) : (
 					<PartialFailure
-						message="App actions could not be loaded."
+						message={germanCopy(
+							"App actions could not be loaded.",
+							"App-Aktionen konnten nicht geladen werden.",
+						)}
 						onRetry={() => void actions.refetch()}
 						retrying={actions.isFetching}
 					/>
@@ -284,3 +336,4 @@ export function ActivityHistory({
 		</div>
 	);
 }
+import { germanCopy } from "@/shared/os-copy-de";

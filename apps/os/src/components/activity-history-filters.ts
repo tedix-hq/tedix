@@ -2,36 +2,73 @@ import type {
 	HistoryEntry,
 	HistoryFilter,
 } from "@/components/activity-history-entry";
+import { germanCopy } from "@/shared/os-copy-de";
 
-export const HISTORY_FILTERS: readonly {
+export function historyFilters(): readonly {
 	value: HistoryFilter;
 	label: string;
-}[] = [
-	{ value: "all", label: "All" },
-	{ value: "approvals", label: "Approvals" },
-	{ value: "actions", label: "Actions" },
-	{ value: "automatic", label: "Automatic" },
-];
+}[] {
+	return [
+		{ value: "all", label: germanCopy("All", "Alle") },
+		{ value: "approvals", label: germanCopy("Approvals", "Genehmigungen") },
+		{ value: "actions", label: germanCopy("Actions", "Aktionen") },
+		{ value: "automatic", label: germanCopy("Automatic", "Automatisch") },
+	];
+}
 
 export const EMPTY_COPY: Record<
 	HistoryFilter,
 	{ title: string; body: string }
 > = {
 	all: {
-		title: "No activity yet",
-		body: "Recent approval decisions and recorded app tool calls appear here.",
+		get title() {
+			return germanCopy("No activity yet", "Noch keine Aktivitäten");
+		},
+		get body() {
+			return germanCopy(
+				"Recent approval decisions and recorded app tool calls appear here.",
+				"Hier erscheinen die letzten Entscheidungen und protokollierten App-Aktionen.",
+			);
+		},
 	},
 	approvals: {
-		title: "No decisions yet",
-		body: "Requests you or a teammate approved, rejected or let expire appear here.",
+		get title() {
+			return germanCopy("No decisions yet", "Noch keine Entscheidungen");
+		},
+		get body() {
+			return germanCopy(
+				"Requests you or a teammate approved, rejected or let expire appear here.",
+				"Hier erscheinen Anfragen, die du oder dein Team genehmigt, abgelehnt oder ablaufen lassen habt.",
+			);
+		},
 	},
 	actions: {
-		title: "No actions recorded",
-		body: "Tool calls agents make in your apps appear here once they run.",
+		get title() {
+			return germanCopy(
+				"No actions recorded",
+				"Keine protokollierten Aktionen",
+			);
+		},
+		get body() {
+			return germanCopy(
+				"Tool calls agents make in your apps appear here once they run.",
+				"Hier erscheinen Aktionen, die Agenten in deinen Apps ausgeführt haben.",
+			);
+		},
 	},
 	automatic: {
-		title: "No automatic approvals yet",
-		body: "Actions approved automatically appear here.",
+		get title() {
+			return germanCopy(
+				"No automatic approvals yet",
+				"Noch keine automatischen Genehmigungen",
+			);
+		},
+		get body() {
+			return germanCopy(
+				"Actions approved automatically appear here.",
+				"Hier erscheinen automatisch genehmigte Aktionen.",
+			);
+		},
 	},
 };
 

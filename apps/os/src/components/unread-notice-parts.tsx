@@ -2,6 +2,7 @@ import { CaretDown } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -21,7 +22,10 @@ export function AgentFileChanges({
 		<Collapsible>
 			<CollapsibleTrigger className="group/agent-files w-full justify-between rounded-none px-4 py-2">
 				<span className="min-w-0 flex-1 text-left">
-					{count} file {count === 1 ? "change" : "changes"} by agents
+					{germanCopy(
+						`${count} file ${count === 1 ? "change" : "changes"} by agents`,
+						`${count} ${count === 1 ? "Dateiänderung" : "Dateiänderungen"} durch Agenten`,
+					)}
 					{example && (
 						<span className="block truncate text-kumo-subtle type-tedix-caption group-aria-expanded/agent-files:hidden">
 							{example}
@@ -53,7 +57,10 @@ export function UnreadRefreshWarning({
 			className={className}
 			role="status"
 			variant="warning"
-			description="Unread items could not be refreshed."
+			description={germanCopy(
+				"Unread items could not be refreshed.",
+				"Ungelesene Mitteilungen konnten nicht aktualisiert werden.",
+			)}
 			action={
 				<Button
 					disabled={retrying}
@@ -61,7 +68,7 @@ export function UnreadRefreshWarning({
 					size="sm"
 					variant="outline"
 				>
-					Try again
+					{germanCopy("Try again", "Erneut versuchen")}
 				</Button>
 			}
 		/>
