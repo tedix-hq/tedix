@@ -1,4 +1,4 @@
-function reportedDetail(reason: string): string {
+function reportedDetail(reason: string, de: boolean): string {
 	const readiness = /(?:Error: )?Admission not ready:/i.exec(reason);
 	const jsonStart = reason.indexOf("[{", readiness?.index ?? 0);
 	if (jsonStart !== -1) {
@@ -16,34 +16,61 @@ function reportedDetail(reason: string): string {
 			if (detail?.[1]) return detail[1];
 		}
 	}
-	if (readiness) return "The runner could not start this work.";
+	if (readiness)
+		return de
+			? "Der Runner konnte die Aufgabe nicht starten."
+			: "The runner could not start this work.";
 	return reason;
 }
 
 /** Formats diagnostics saved by current and older runners for people reading them. */
-export function runnerProblemDetail(reason: string): string {
-	const detail = reportedDetail(reason)
-		.replace(/^Dispatcher admission held\b/i, "Dispatcher paused new runs")
+export function runnerProblemDetail(
+	reason: string,
+	language: "de" | "en" = "en",
+): string {
+	const de = language === "de";
+	const detail = reportedDetail(reason, de)
+		.replace(
+			/^Dispatcher admission held\b/i,
+			de ? "Neue Läufe sind pausiert" : "Dispatcher paused new runs",
+		)
+		.replace(
+			/^(?:Dispatcher execution held|Automatic execution held)\b/i,
+			(prefix) => (de ? "Die automatische Ausführung ist pausiert" : prefix),
+		)
 		.replace(
 			/^Machine admission (?:check failed; new runs are held|could not read its state)\b/i,
-			"Could not check whether this machine can start new runs",
+			de
+				? "Es ließ sich nicht prüfen, ob dieser Computer neue Läufe starten kann"
+				: "Could not check whether this machine can start new runs",
 		)
-		.replace(/\bAdmission held:/gi, "Run paused:")
+		.replace(/\bAdmission held:/gi, de ? "Lauf pausiert:" : "Run paused:")
 		.replace(
 			/\badmission remains held\b/gi,
-			"the runner will not start it again",
+			de
+				? "der Runner startet die Aufgabe nicht erneut"
+				: "the runner will not start it again",
 		)
 		.replace(
 			/\bAdmission retry is deferred\b/gi,
-			"The runner will try again later",
+			de
+				? "Der Runner versucht es später erneut"
+				: "The runner will try again later",
 		)
 		.replace(
 			/\bfresh admission required\b/gi,
-			"the runner must start a new run",
+			de
+				? "der Runner muss einen neuen Lauf starten"
+				: "the runner must start a new run",
 		)
-		.replace(/\bunknown error\b/gi, "no error details were reported");
+		.replace(
+			/\bunknown error\b/gi,
+			de ? "keine Angaben zum Fehler" : "no error details were reported",
+		);
 	return /unknown|admission/i.test(detail)
-		? "The runner did not report details that can be shown here."
+		? de
+			? "Der Runner hat keine anzeigbaren Details gemeldet."
+			: "The runner did not report details that can be shown here."
 		: detail;
 }
 

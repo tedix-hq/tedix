@@ -85,6 +85,7 @@ export function buildWorkMap(
 	},
 ): WorkMap {
 	const { now } = p;
+	const de = p.language === "de";
 	const nowIso = new Date(now).toISOString();
 	// Withheld rows (a private review project) must not leak through a kept
 	// row's parent reference either; detach them instead of dropping the row.
@@ -165,7 +166,9 @@ export function buildWorkMap(
 			signals.push({
 				kind: "stalled",
 				creditStopped: true,
-				reason: WORK_CREDIT_STOP_REASON,
+				reason: de
+					? "Für diese Aufgabe reicht das verbleibende Tedix-Guthaben nicht aus."
+					: WORK_CREDIT_STOP_REASON,
 				since: lastAt,
 				actor: owner,
 			});
@@ -180,8 +183,12 @@ export function buildWorkMap(
 				kind:
 					ask.targetType === "user" ? "waiting_on_person" : "waiting_on_agent",
 				reason: canOpen
-					? `Waiting for an answer to “${ask.subject.slice(0, 200)}”.`
-					: "Waiting for an answer to a Work request.",
+					? de
+						? `Die Antwort auf „${ask.subject.slice(0, 200)}“ steht noch aus.`
+						: `Waiting for an answer to “${ask.subject.slice(0, 200)}”.`
+					: de
+						? "Eine Anfrage zur Aufgabe ist noch unbeantwortet."
+						: "Waiting for an answer to a Work request.",
 				since: iso(ask.createdAt),
 				actor: principal(ask.targetType, ask.targetId) ?? owner,
 				...(canOpen ? { interactionId: ask.id } : {}),
@@ -193,8 +200,12 @@ export function buildWorkMap(
 						? row.lastComment
 						: null) ??
 					(row.laneState === "blocked"
-						? "It failed twice in a row and stopped. Check the latest run, fix the cause and start it again."
-						: "Its owner paused it, so no agent will start it."))
+						? de
+							? "Nach zwei Fehlschlägen in Folge wurde die Aufgabe gestoppt. Prüfe den letzten Lauf, behebe die Ursache und starte die Aufgabe erneut."
+							: "It failed twice in a row and stopped. Check the latest run, fix the cause and start it again."
+						: de
+							? "Die zuständige Person hat die Aufgabe pausiert. Bis sie wieder freigegeben ist, startet sie kein Agent."
+							: "Its owner paused it, so no agent will start it."))
 				: row.lastComment &&
 					  /^Dispatcher (admission|execution) held|Automatic execution held/.test(
 							row.lastComment,
@@ -204,7 +215,12 @@ export function buildWorkMap(
 		if (heldNote)
 			signals.push({
 				kind: "held",
-				reason: runnerProblemDetail(heldNote),
+				reason:
+					/^(?:Dispatcher (?:admission|execution) held|Automatic execution held)/.test(
+						heldNote,
+					)
+						? runnerProblemDetail(heldNote, p.language)
+						: heldNote,
 				since: lastAt,
 				actor: owner,
 			});
@@ -212,7 +228,9 @@ export function buildWorkMap(
 			const other = live.get(blocker)!;
 			signals.push({
 				kind: "blocked",
-				reason: `Blocked by “${other.title.slice(0, 200)}”, which is still open.`,
+				reason: de
+					? `Die Aufgabe „${other.title.slice(0, 200)}“ ist noch offen und muss zuerst abgeschlossen werden.`
+					: `Blocked by “${other.title.slice(0, 200)}”, which is still open.`,
 				since: lastAt,
 				actor: ownerOf(other),
 				relatedWorkItemId: blocker,
@@ -221,8 +239,9 @@ export function buildWorkMap(
 		if (row.disposition === "proposed" && quiet)
 			signals.push({
 				kind: "waiting_for_approval",
-				reason:
-					"Proposed and not yet approved: approve it to start, or cancel it.",
+				reason: de
+					? "Der Vorschlag wartet auf Freigabe. Gib ihn zum Starten frei oder brich ihn ab."
+					: "Proposed and not yet approved: approve it to start, or cancel it.",
 				since: iso(row.createdAt),
 				actor: owner,
 			});

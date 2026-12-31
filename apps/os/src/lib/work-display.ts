@@ -2,6 +2,7 @@ import type { FactoryScoreboardEntry } from "@tedix/api-contract/contracts/proje
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import { isLocalSession } from "./local-inference";
 
 export type PrincipalNames = ReadonlyMap<string, string>;
@@ -41,7 +42,10 @@ export function workStatusDetail(detail: string): string {
 	if (isLocalSession())
 		detail = detail.replace(
 			"Someone asked to stop this run. Choose a runner to start the task again.",
-			"The run was stopped. To try again, choose Start again or assign an agent.",
+			germanCopy(
+				"The run was stopped. To try again, choose Start again or assign an agent.",
+				"Der Lauf wurde gestoppt. Starte ihn erneut oder weise einen Agenten zu.",
+			),
 		);
 	return detail
 		.replace(/\b([Aa])n (?=attempt\b)/gi, "$1 ")
