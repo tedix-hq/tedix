@@ -1,4 +1,8 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import {
+	readCreditStop,
+	taskCreditStopGuidance,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { hasDelegatedOutput, stripSyntheticMarkers } from "./delegated-output";
 import type { DelegatedStopClassification } from "./delegated-stop";
 import { stripDelegationOutcome } from "./delegation-outcome";
@@ -126,6 +130,11 @@ export function homeDelegationCompletionContent(input: {
 		"detail" | "outcome" | "blocker"
 	> | null;
 }): string {
+	if (input.status === "failed" && input.stop?.outcome !== "partial") {
+		const creditStop =
+			readCreditStop(input.preview) ?? readCreditStop(input.finalMessage);
+		if (creditStop) return taskCreditStopGuidance(creditStop.code);
+	}
 	// Proof and output-contract verdicts are NOT part of the body: they ride as
 	// message metadata (`homeDelegationVerdictMetadata`) and the OS renders
 	// the verdict as a chip. Runtime diagnostics do not belong in the reply.

@@ -1,6 +1,6 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
-	isWorkCreditStop,
+	workCreditStop,
 	workPlanStop,
 } from "@tedix/api-contract/utils/work-credit-stop";
 import { WorkCreditStop, WorkPlanStop } from "./work-credit-stop";
@@ -114,11 +114,10 @@ export function RunHeader({
 		["Expected cost before the run", telemetry.expectedCostLabel],
 		["Plan allowance", telemetry.planAllowanceLabel],
 	];
-	const creditStop = !run.live && isWorkCreditStop(attempt);
+	const creditStop = !run.live && workCreditStop(attempt);
 	const planStop = workPlanStop(attempt);
-	// Try again is the next step after a credit stop.
 	const next =
-		run.live || (creditStop && retryItemId)
+		run.live || creditStop
 			? null
 			: attempt?.outcome === "landed_unverified"
 				? "Next: check the result once the change is released. A saved change still needs that check."
@@ -187,7 +186,12 @@ export function RunHeader({
 				) : null}
 			</dl>
 			{creditStop ? (
-				<WorkCreditStop retryItemId={retryItemId} />
+				<WorkCreditStop
+					retryItemId={retryItemId}
+					code={creditStop}
+					tediId={attempt?.executorId}
+					childRunId={attempt?.metadata?.childRunId}
+				/>
 			) : !run.live && planStop ? (
 				<WorkPlanStop code={planStop} />
 			) : !run.live && attempt?.summary ? (

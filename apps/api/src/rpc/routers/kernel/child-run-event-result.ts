@@ -1,4 +1,5 @@
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import { readCreditStop } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { nonNullRecord } from "./runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
 
@@ -88,9 +89,15 @@ export function humanizeRunFailedPayload(
 		recoveryReason ?? (reason === "recovery_exhausted" ? undefined : reason),
 	);
 	if (recoveryMessage) return recoveryMessage;
+	const error = optionalString(payload.error);
+	const creditStop =
+		readCreditStop(error) ?? readCreditStop(optionalString(payload.message));
+	// Previews travel to chat and Work. Figures stay in the terminal evidence.
+	if (creditStop)
+		return `Inference blocked by billing policy: ${creditStop.code}`;
 	const message =
 		optionalString(payload.message) ??
-		optionalString(payload.error) ??
+		error ??
 		(reason !== undefined ? reason : null);
 	if (!message) return null;
 	const cleaned = stripHttpDetails(message);

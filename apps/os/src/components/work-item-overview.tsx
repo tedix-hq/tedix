@@ -2,7 +2,7 @@ import { germanCopy } from "@/shared/os-copy-de";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import {
-	isWorkCreditStop,
+	workCreditStop,
 	workPlanStop,
 	isWorkDispatchFailure,
 } from "@tedix/api-contract/utils/work-credit-stop";
@@ -162,6 +162,7 @@ export function WorkItemOverview({
 			: undefined;
 	const localChat = useLocalTaskChat(latestAttempt);
 	const planStop = workPlanStop(latestAttempt);
+	const creditStop = workCreditStop(latestAttempt);
 	const tediName =
 		item.executorType === "tedi"
 			? (workDoerName(item, principalNames, latestAttempt) ?? "Tedi")
@@ -173,6 +174,7 @@ export function WorkItemOverview({
 		!latestAttempts.data?.data.some(isLiveAttempt);
 	const canRestart =
 		readiness?.ready &&
+		!creditStop &&
 		item.executorType === "tedi" &&
 		latestAttempt?.executorType === "tedi" &&
 		latestAttempt.executorId === item.executorId &&
@@ -337,10 +339,13 @@ export function WorkItemOverview({
 						) : null
 					}
 					delegationStop={
-						isWorkCreditStop(latestAttempt) ? (
+						creditStop ? (
 							<WorkCreditStop
 								key={latestAttempt?.id}
 								retryItemId={readiness?.ready ? item.id : undefined}
+								code={creditStop}
+								tediId={latestAttempt?.executorId}
+								childRunId={latestAttempt?.metadata?.childRunId}
 							/>
 						) : planStop ? (
 							<WorkPlanStop

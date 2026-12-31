@@ -1,4 +1,8 @@
 import { ownProviderFailedText } from "@tedix/api-contract/schemas/model-fallback";
+import {
+	readCreditStop,
+	taskCreditStopGuidance,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 
 const TURN_FAILURE_NOTICE_PREFIX =
 	/^This turn ended without a reply\b[^]*?\bReason:\s*/;
@@ -154,6 +158,8 @@ export function delegationFailureNotice(finalMessage: string): string | null {
 		.trim();
 	const ownProvider = ownProviderFailedText(reasonText);
 	if (ownProvider) return `I couldn't finish this request. ${ownProvider}`;
+	const creditStop = readCreditStop(reasonText);
+	if (creditStop) return taskCreditStopGuidance(creditStop.code);
 	const reading = FAILURE_READINGS.find((entry) =>
 		entry.match.test(reasonText),
 	);

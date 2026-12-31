@@ -366,6 +366,29 @@ describe("managed execution fence", () => {
 		);
 	});
 
+	it("reports the actual quote on a trial that still has usable credits", async () => {
+		mocks.priceWithPlanFx.mockReturnValue({
+			credits: 40,
+			creditsFor: () => 24,
+		});
+		mocks.wallet.mockResolvedValue({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			limit: { status: "trial", includedCredits: 100, leftCredits: 18.5 },
+		});
+		const decision = await admit({ userId: "user-1" }, { capsOutput: true });
+		expect(decision).toMatchObject({
+			allowed: false,
+			shortfall: { leftCredits: 18.5, neededCredits: 24 },
+			message: expect.stringContaining(
+				"Only 18.5 credits are left, and this needs at least 24.",
+			),
+		});
+		expect(decision.allowed ? "" : decision.message).toContain(
+			"Trial credits do not renew.",
+		);
+	});
+
 	// Production, 27 Dec 2026: a plan assigned until that day made the refusal
 	// name it as the renewal, and it offered to turn on what was already on.
 	it("names the reached pay-as-you-go limit, its next start and what the call was short of", async () => {

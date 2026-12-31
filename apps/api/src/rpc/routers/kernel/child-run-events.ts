@@ -1,4 +1,5 @@
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import { readCreditStop } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { latestActivityLabelFromEvents } from "./child-run-activity";
 import { latestFinalAssistantContent } from "./child-run-assistant-result";
 import {
@@ -147,6 +148,7 @@ export function summarizeChildRuntimeEvents(
 	const failedPreview = terminalPayload
 		? humanizeRunFailedPayload(terminalPayload)
 		: null;
+	const creditPreview = readCreditStop(failedPreview) ? failedPreview : null;
 	return {
 		childRunEventCount: rows.length,
 		childRunLatestEventAt: latest?.createdAt ?? null,
@@ -158,13 +160,14 @@ export function summarizeChildRuntimeEvents(
 		// result so the Tedix OS typed-card detector activates; prose otherwise.
 		// For run.failed with no other content, use the humanized failure reason.
 		childRunPreview:
-			failedPreview !== null && rawPreview === null
+			creditPreview ??
+			(failedPreview !== null && rawPreview === null
 				? failedPreview
 				: workstationOutcome && rawPreview === null
 					? workstationOutcome.preview
 					: stop?.outcome === "failed" && !stop.output
 						? `No output was produced. ${stop.detail}`
-						: childRunPreviewFromEvents(rows, rawPreview),
+						: childRunPreviewFromEvents(rows, rawPreview)),
 		childRunStatus: status,
 		childTaskOutcome: declaredDelegationOutcome(
 			latestFinalAssistantContent(rows),

@@ -118,7 +118,7 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	billing_period_inactive:
 		"This organization's trial or billing period has ended, so AI is paused.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. They can also buy a credit pack in Billing.",
+		"There aren't enough Tedix credits left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. They can also buy a credit pack in Billing.",
 	credits_set_aside:
 		"The credits left are set aside for replies in progress. Credits they don't use come back when they end. Try again shortly.",
 	tedi_monthly_credit_cap_reached:
@@ -249,7 +249,7 @@ export function creditRenewalSentence(
 }
 
 const counted = (credits: number) =>
-	`${credits.toLocaleString("en-US")} ${credits === 1 ? "credit" : "credits"}`;
+	`${credits.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${credits === 1 ? "credit" : "credits"}`;
 
 /**
  * Why the organization's credits do not cover some work, what an owner can do
@@ -278,7 +278,9 @@ export function creditLimitDetail(
 			? `Only ${counted(left)} ${left === 1 ? "is" : "are"} left${limit ? ` under the monthly ${limit}` : ""}${needed === undefined ? "" : `, and this needs at least ${needed.toLocaleString("en-US")}`}.`
 			: left === 0 && needed !== undefined && !limit
 				? `No credits are left, and this needs at least ${needed.toLocaleString("en-US")}.`
-				: null;
+				: needed !== undefined
+					? `This needs at least ${counted(needed)}.`
+					: null;
 	const reached = limit
 		? (short ??
 			`The monthly ${limit} is reached${left === undefined ? ", or too little of it is left" : ""}.`)
@@ -295,9 +297,12 @@ export function creditLimitDetail(
 	}`;
 	const renews = limit
 		? `The ${facts.includedCredits ? "plan's credits and the " : ""}pay-as-you-go limit ${facts.includedCredits ? "start" : "starts"} again ${renewalDate(facts.periodEnd)}.`
-		: facts.status !== "trial" && facts.includedCredits === 0
-			? "The plan includes no monthly credits."
-			: creditRenewalSentence(facts.periodEnd, facts);
+		: facts.status === "active" && facts.includedCredits === 0
+			? "The plan includes no monthly credits. Credit packs do not renew."
+			: facts.status === "trial" ||
+				  (paid && facts.includedCredits !== undefined)
+				? creditRenewalSentence(facts.periodEnd, facts)
+				: "";
 	return [reached, next, renews].filter(Boolean).join(" ");
 }
 
@@ -318,7 +323,7 @@ export function creditLimitMessage(
 ): string {
 	return code === "monthly_credit_limit_reached"
 		? creditLimitDetail(facts, { neededCredits, ownKeyPays: true })
-		: creditRenewalSentence(facts.periodEnd, facts);
+		: `${neededCredits === undefined ? "" : `This needs at least ${counted(neededCredits)}. `}${creditRenewalSentence(facts.periodEnd, facts)}`;
 }
 
 /**
@@ -331,6 +336,36 @@ export function billingPolicyDenialDetail(errorMessage: string): string {
 			/Inference blocked by billing policy: [a-z_]+ — ([^\n]+)/,
 		)?.[1] ?? ""
 	).trim();
+}
+
+/** The credit gate recorded by runtime settlement or a managed task summary. */
+export function readCreditStop(message: string | null | undefined) {
+	if (!message) return null;
+	const marker =
+		/(?:\bInference blocked by billing policy: (monthly_credit_limit_reached|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\b(?: — )?|\((monthly_credit_limit_reached|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\))/.exec(
+			message,
+		);
+	const code = RuntimeEntitlementDenialCodeSchema.safeParse(
+		marker?.[1] ?? marker?.[2],
+	);
+	return marker && code.success
+		? {
+				code: code.data,
+				detail: message.slice(marker.index + marker[0].length).trim(),
+			}
+		: null;
+}
+
+/** Safe to show in shared task comments and chat without billing figures. */
+export function taskCreditStopGuidance(code: RuntimeEntitlementDenialCode) {
+	switch (code) {
+		case "member_monthly_credit_cap_reached":
+			return "This task needs more credits than are left under the requesting member's monthly cap. Ask an organization owner or admin to raise the cap or grant extra credits in Billing > Limits.";
+		case "tedi_monthly_credit_cap_reached":
+			return "This task needs more credits than are left under the tedi's monthly cap. Ask an organization owner or admin to raise the cap in Billing > Limits.";
+		default:
+			return "The organization doesn't have enough Tedix credits left for this task. An organization owner can add credits in Billing. Retry after credits are available.";
+	}
 }
 
 const microusdPerMillion = z

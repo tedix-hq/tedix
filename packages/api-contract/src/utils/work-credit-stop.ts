@@ -1,5 +1,6 @@
 import {
 	isPlanStop,
+	readCreditStop,
 	type RuntimeEntitlementDenialCode,
 	RuntimeEntitlementDenialCodeSchema,
 } from "../schemas/runtime-entitlements";
@@ -9,18 +10,21 @@ export const CREDIT_STOP_MARKER = "(monthly_credit_limit_reached)";
 export const WORK_CREDIT_STOP_REASON =
 	"There aren’t enough Tedix credits left for this task.";
 
-export function isWorkCreditStop(attempt?: {
+export function workCreditStop(attempt?: {
 	executorType: string;
 	runtimeState?: string;
 	summary?: string | null;
 }) {
-	return (
-		attempt?.executorType === "tedi" &&
-		attempt.runtimeState === "failed" &&
-		attempt.summary?.includes(CREDIT_STOP_MARKER) === true
-	);
+	if (attempt?.executorType !== "tedi" || attempt.runtimeState !== "failed")
+		return null;
+	return readCreditStop(attempt.summary)?.code ?? null;
 }
 
+export function isWorkCreditStop(
+	attempt?: Parameters<typeof workCreditStop>[0],
+) {
+	return workCreditStop(attempt) !== null;
+}
 /** Why a tedi's task stopped when the organization has no running plan. */
 export function workPlanStop(attempt?: {
 	executorType: string;

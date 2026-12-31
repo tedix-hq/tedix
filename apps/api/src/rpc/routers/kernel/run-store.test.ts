@@ -573,6 +573,31 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 		).not.toMatch(/workflow errored|TypeError/);
 	});
 
+	it.each([
+		[
+			"monthly_credit_limit_reached",
+			"enough Tedix credits left",
+			"add credits",
+		],
+		[
+			"member_monthly_credit_cap_reached",
+			"member's monthly cap",
+			"raise the cap",
+		],
+	])(
+		"explains a failed task's %s without urging an immediate retry",
+		(code, reason, recovery) => {
+			const reply = homeDelegationCompletionContent({
+				status: "failed",
+				preview: `Inference blocked by billing policy: ${code} — Only 18 credits are left, and this needs at least 24. Trial credits do not renew.`,
+				finalMessage: "The monthly Tedix credit limit was reached. Try again.",
+			});
+			expect(reply).toContain(reason);
+			expect(reply).toContain(recovery);
+			expect(reply).not.toMatch(/18|24|monthly Tedix credit limit|Try again/);
+		},
+	);
+
 	it("strips raw reasons from stored failure replies and preserves normal answers", () => {
 		expect(
 			plainDelegationFailureContent(

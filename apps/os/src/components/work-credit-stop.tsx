@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-	creditRenewalSentence,
+	monthlyCreditCapPath,
+	readCreditStop,
+	taskCreditStopGuidance,
 	type RuntimeEntitlementDenialCode,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { Button } from "@/components/kumo/button";
@@ -18,42 +20,78 @@ import {
 	billingOverviewQueryOptions,
 	myCreditsQueryOptions,
 } from "@/lib/query-options/billing";
+import { homeChildRunActivityQueryOptions } from "@/lib/query-options/home";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
-/** Old run summaries can quote a different plan, private figures and raw addresses. */
-export function WorkCreditStop({ retryItemId }: { retryItemId?: string }) {
+/** Read the refused run's own credit evidence through existing chat access. */
+export function WorkCreditStop({
+	retryItemId,
+	code = "monthly_credit_limit_reached",
+	tediId,
+	childRunId,
+}: {
+	retryItemId?: string;
+	code?: RuntimeEntitlementDenialCode;
+	tediId?: string | null;
+	childRunId?: unknown;
+}) {
 	const { data: context } = useOsOperationalContext();
 	const canManage = canManageCredits(context?.authority);
+	const cap = monthlyCreditCapPath(code);
+	const childId = typeof childRunId === "string" ? childRunId : "";
+	const evidence = useQuery({
+		...homeChildRunActivityQueryOptions(tediId ?? "", childId),
+		enabled: Boolean(canManage && tediId && childId),
+		retry: false,
+	}).data?.evidence;
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
-		enabled: canManage,
+		enabled: canManage && !cap,
 	});
 	const allowance = useQuery({
 		...myCreditsQueryOptions(),
-		enabled: !canManage && context?.panelAccess?.myCredits === true,
+		enabled: !cap && !canManage && context?.panelAccess?.myCredits === true,
 	});
-	const account = canManage ? overview.data?.account : undefined;
-	const status = canManage ? account?.status : allowance.data?.accountStatus;
+	const status = canManage
+		? overview.data?.account?.status
+		: allowance.data?.accountStatus;
 	const trial = status === undefined ? undefined : status === "trial";
-	const renewal =
-		trial || (account && status === "active")
-			? creditRenewalSentence(account?.periodEnd ?? allowance.data?.periodEnd, {
-					status,
-					includedCredits: canManage
-						? overview.data?.credits.includedCredits
-						: undefined,
-				})
-			: "";
+	const terminal = asRecord(
+		evidence?.events?.find((event) => event.kind === "run.failed")?.payload,
+	);
+	const refusal =
+		readCreditStop(
+			typeof terminal?.error === "string" ? terminal.error : null,
+		) ??
+		readCreditStop(
+			typeof terminal?.message === "string" ? terminal.message : null,
+		) ??
+		readCreditStop(evidence?.preview);
+	const detail =
+		(refusal?.code === code ? refusal.detail : "") ||
+		(trial ? "Trial credits do not renew." : "");
+	const capQuote =
+		canManage && /^This needs at least [\d,]+ credits?\./.exec(detail)?.[0];
+	const links = cap
+		? [
+				canManage
+					? { label: "Open monthly credit caps", href: cap }
+					: { label: "See who can help", href: "/team?tab=members&role=owner" },
+			]
+		: outOfCreditsLinks({ canManage, trial, forTask: true });
 	return (
 		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-			<Text as="span">{outOfCreditsText(renewal, canManage, "task")}</Text>
-			{outOfCreditsLinks({ canManage, trial, forTask: true }).map(
-				({ label, href }) => (
-					<Link key={href} href={href}>
-						{label}
-					</Link>
-				),
-			)}
+			<Text as="span">
+				{cap
+					? [capQuote, taskCreditStopGuidance(code)].filter(Boolean).join(" ")
+					: outOfCreditsText(detail, canManage, "task")}
+			</Text>
+			{links.map(({ label, href }) => (
+				<Link key={href} href={href}>
+					{label}
+				</Link>
+			))}
 			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
 		</span>
 	);

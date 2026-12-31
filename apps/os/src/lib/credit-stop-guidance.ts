@@ -75,7 +75,7 @@ export function outOfCreditsText(
 	}
 	const renewal = sentences
 		.filter((sentence) =>
-			/^(Credits and caps renew|Trial credits do not renew|The trial ends|The plan includes no monthly credits|Monthly limits start again|The (plan's credits and the )?pay-as-you-go limit starts? again)\b/.test(
+			/^(Credits and caps renew|Trial credits do not renew|The trial ends|Credit packs do not renew|The plan includes no monthly credits|Monthly limits start again|The (plan's credits and the )?pay-as-you-go limit starts? again)\b/.test(
 				sentence,
 			),
 		)
@@ -84,9 +84,10 @@ export function outOfCreditsText(
 		)
 		.join("; ");
 	const amounts =
-		/\b(?:Only ([\d,]+)|No) credits? (is|are) left( under the monthly .+?)?, and this needs at least ([\d,]+)\./.exec(
+		/\b(?:Only ([\d,]+(?:\.\d+)?)|No) credits? (is|are) left( under the monthly pay-as-you-go limit of €[\d,.]+)?, and this needs at least ([\d,]+)\./.exec(
 			detail,
 		);
+	const needed = /^This needs at least ([\d,]+) credits?\./.exec(detail)?.[1];
 	const limitReached = sentences.find((sentence) =>
 		/^The monthly pay-as-you-go limit .+ is reached/.test(sentence),
 	);
@@ -94,7 +95,9 @@ export function outOfCreditsText(
 		? `This ${subject} needs at least ${amounts[4]} Tedix ${amounts[4] === "1" ? "credit" : "credits"} and ${amounts[1] ?? "none"} ${amounts[2]} left${amounts[3] ?? ""}.`
 		: limitReached
 			? `${limitReached}, so this ${subject} stopped.`
-			: `There aren’t enough Tedix credits left for this ${subject}.`;
+			: needed
+				? `This ${subject} needs at least ${needed} Tedix ${needed === "1" ? "credit" : "credits"}.`
+				: `There aren’t enough Tedix credits left for this ${subject}.`;
 	const next = sentences.some((sentence) =>
 		sentence.startsWith("Start a new chat"),
 	)

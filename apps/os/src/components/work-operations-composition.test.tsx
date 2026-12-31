@@ -72,6 +72,7 @@ const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
 const { WorkMapApp } = await import("./work-map-app");
 const { WorkItemPage } = await import("./work-item-page");
+const { HomeChildRunsPanel } = await import("./home-child-runs-panel");
 const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");
@@ -1037,7 +1038,7 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 });
 
 it.each(["member", "admin"])(
-	"shows a legacy credit stop on Overview and the run for a trial %s",
+	"shows the trial stop on Overview and Runs for a trial %s, with figures from the run only for billing managers",
 	async (role) => {
 		const itemId = "44444444-4444-4444-8444-444444444444";
 		const admin = role === "admin";
@@ -1086,14 +1087,76 @@ it.each(["member", "admin"])(
 					id: "run",
 					attemptNumber: 1,
 					executorType: "tedi",
+					executorId: "assigned",
 					runtimeState: "failed",
 					outcome: "failed",
+					metadata: { childRunId: "trial-run" },
 					summary:
 						"Failed: delegation_failed\n\nToo few credits (monthly_credit_limit_reached). Only 23 credits remain. Open /admin/billing. Credits and caps renew on January 8.",
 				},
 			],
 			nextCursor: null,
 		};
+		api.reads["kernelRuntime.readChildRunEvidence"] = {
+			evidence: {
+				preview:
+					"Inference blocked by billing policy: monthly_credit_limit_reached",
+				events: [
+					{
+						kind: "run.failed",
+						payload: {
+							error:
+								"Inference blocked by billing policy: monthly_credit_limit_reached — Only 18.5 credits are left, and this needs at least 24. Trial credits do not renew.",
+						},
+					},
+				],
+			},
+		};
+		const chat = await mount(
+			<HomeChildRunsPanel
+				tree={{
+					organizationId: "org",
+					conversationId: "chat",
+					nodes: [
+						{
+							id: "trial-run",
+							conversationId: "chat",
+							homeRunId: "parent",
+							parentRunId: null,
+							childRunId: "trial-run",
+							delegatedTediId: "assigned",
+							label: "Assistant",
+							depth: 0,
+							children: [],
+							updatedAt: null,
+							active: false,
+							status: "failed",
+							metadata: {
+								workItemId: itemId,
+								preview:
+									"Inference blocked by billing policy: monthly_credit_limit_reached",
+							},
+						},
+					],
+				}}
+				tediNames={{}}
+				onRetry={vi.fn()}
+			/>,
+		);
+		try {
+			expect(chat.host.textContent).toMatch(/trial credits do not renew/i);
+			expect(
+				chat.host.textContent?.includes("24 Tedix credits and 18.5 are left"),
+			).toBe(admin);
+			expect(chat.host.textContent).not.toMatch(
+				/try again|monthly credit limit/i,
+			);
+			expect(
+				chat.host.querySelector(`a[href="/work/items/${itemId}"]`),
+			).not.toBeNull();
+		} finally {
+			await chat.unmount();
+		}
 		const run = api.reads["workItems.listAttempts"] as { data: object[] };
 		api.reads["workItems.listAttempts"] = {
 			data: [
@@ -1135,6 +1198,9 @@ it.each(["member", "admin"])(
 					(button) => button.textContent === "Try again",
 				);
 			expect(shown().textContent).toMatch(/trial credits do not renew/i);
+			expect(
+				shown().textContent?.includes("24 Tedix credits and 18.5 are left"),
+			).toBe(admin);
 			expect(runs.host.textContent).not.toMatch(
 				/delegation_failed|monthly_credit_limit_reached/,
 			);
@@ -1165,6 +1231,9 @@ it.each(["member", "admin"])(
 			expect(status.textContent).toMatch(
 				/trial credits do not renew(; the trial ends on January 8)?\./i,
 			);
+			expect(
+				status.textContent?.includes("24 Tedix credits and 18.5 are left"),
+			).toBe(admin);
 			expect(view.host.textContent).not.toMatch(
 				/delegation_failed|monthly_credit_limit_reached|23 credits|\/admin\/billing|Credits and caps renew|Ready for someone to pick up/,
 			);

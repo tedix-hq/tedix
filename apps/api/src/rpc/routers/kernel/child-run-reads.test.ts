@@ -316,6 +316,23 @@ describe("summarizeChildRuntimeEvents", () => {
 			},
 		})),
 		{
+			name: "keeps the terminal credit gate without publishing the quote in the preview",
+			events: [
+				makeEvent("run.failed", {
+					payload: {
+						error:
+							"Inference blocked by billing policy: monthly_credit_limit_reached — Only 18 credits are left, and this needs at least 128. Trial credits do not renew.",
+					},
+				}),
+				assistant("I couldn't finish the task."),
+			],
+			expected: {
+				childRunStatus: "failed",
+				childRunPreview:
+					"Inference blocked by billing policy: monthly_credit_limit_reached",
+			},
+		},
+		{
 			name: "fails a marker-only stop without a structured reason, using the marker's reason",
 			events: [
 				makeEvent("run.completed"),

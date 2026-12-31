@@ -1,5 +1,9 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { PendingWorkReview } from "@tedix/api-contract/schemas/work-item-verification";
+import {
+	readCreditStop,
+	taskCreditStopGuidance,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { DelegatedStopClassification } from "./delegated-stop";
 import type { DelegationBlocker } from "./delegation-blocker";
 import {
@@ -164,25 +168,23 @@ function readFailedChildDisposition(input: {
 		input.delegationError?.replace(/[.\s]+$/, "") || "unknown error";
 	// The refusal carries a code and amounts; a Work comment shows neither, and
 	// another tedi would be refused the same way.
-	const outOfCredits = /\bmonthly_credit_limit_reached\b/.test(
-		input.delegationError ?? "",
-	);
+	const creditStop = readCreditStop(input.delegationError);
 	// The stop reason stays in metadata; the default detail repeats the headline.
 	const detail =
 		stop?.detail && stop.detail !== "The tedi reported a partial result"
 			? ` ${stop.detail.replace(/[.\s]+$/, "")}.`
 			: "";
 	const body =
-		stop?.outcome === "partial"
-			? `${headline}${detail} It stays open so it can be continued or sent again with fresh proof.`
-			: stop?.output
-				? `${headline}${detail} ${delegationProofTranscriptPreview(stop.output)}`
-				: stop
-					? `${headline}${detail} Nothing was delivered, so it needs to be sent again with a smaller scope or a larger budget.`
-					: failureReason === "dispatch_never_landed"
-						? `${headline} ${tediName} never received it, so this is not their failure. Reason: ${reason}.`
-						: outOfCredits
-							? `${headline} The organization does not have enough Tedix credits for it. An owner can add credits in Billing, then choose Try again on the task.`
+		creditStop && stop?.outcome !== "partial"
+			? `${headline} ${taskCreditStopGuidance(creditStop.code)}`
+			: stop?.outcome === "partial"
+				? `${headline}${detail} It stays open so it can be continued or sent again with fresh proof.`
+				: stop?.output
+					? `${headline}${detail} ${delegationProofTranscriptPreview(stop.output)}`
+					: stop
+						? `${headline}${detail} Nothing was delivered, so it needs to be sent again with a smaller scope or a larger budget.`
+						: failureReason === "dispatch_never_landed"
+							? `${headline} ${tediName} never received it, so this is not their failure. Reason: ${reason}.`
 							: `${headline} Reason: ${reason}. Home can send it to another tedi, or ${tediName} can try again another way.`;
 	return { releaseReason, failureReason, recoveryHints, feedOutcome, body };
 }

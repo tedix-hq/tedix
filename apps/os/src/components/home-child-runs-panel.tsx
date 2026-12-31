@@ -10,6 +10,9 @@ import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { Link } from "@/components/kumo/link";
+import { WorkCreditStop } from "@/components/work-credit-stop";
+import { readCreditStop } from "@tedix/api-contract/schemas/runtime-entitlements";
 
 const STATUS_LABEL: Record<HomeChildRunTreeNode["status"], string> = {
 	queued: "Queued",
@@ -129,6 +132,12 @@ export function HomeChildRunsPanel({
 			<ul className="flex flex-col gap-2">
 				{nodes.map((node) => {
 					const recovery = node.recovery;
+					const preview = node.metadata?.preview;
+					const creditStop =
+						node.status === "failed" && typeof preview === "string"
+							? readCreditStop(preview)
+							: null;
+					const workItemId = node.metadata?.workItemId;
 					const tedi =
 						(node.delegatedTediId
 							? tediNames[node.delegatedTediId]
@@ -165,7 +174,18 @@ export function HomeChildRunsPanel({
 									name={tedi}
 								/>
 							) : null}
-							{recovery?.canRetry ? (
+							{creditStop ? (
+								<>
+									<WorkCreditStop
+										code={creditStop.code}
+										tediId={node.delegatedTediId}
+										childRunId={node.childRunId}
+									/>
+									{typeof workItemId === "string" && (
+										<Link href={`/work/items/${workItemId}`}>Open task</Link>
+									)}
+								</>
+							) : recovery?.canRetry ? (
 								<Button
 									size="sm"
 									variant="secondary"

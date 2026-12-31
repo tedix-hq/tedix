@@ -1,5 +1,9 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import {
+	readCreditStop,
+	taskCreditStopGuidance,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -234,7 +238,15 @@ export function applyDelegatedRunPreviews(
 		// transcript gets a plain line and the run details keep the exact text.
 		const failure =
 			run.status === "failed" ? asRecord(metadata?.delegationFailure) : null;
-		if (failure) {
+		const creditStop =
+			run.status === "failed"
+				? (readCreditStop(
+						typeof failure?.error === "string" ? failure.error : null,
+					) ?? readCreditStop(typeof preview === "string" ? preview : null))
+				: null;
+		if (creditStop) {
+			previews.set(run.id, taskCreditStopGuidance(creditStop.code));
+		} else if (failure) {
 			const line = plainFailure({
 				reason: typeof failure.reason === "string" ? failure.reason : null,
 				error: typeof failure.error === "string" ? failure.error : null,
