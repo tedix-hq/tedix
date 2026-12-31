@@ -171,7 +171,7 @@ export function WorkInteractionsList({
 		},
 		{ header: "State", accessor: "state" },
 		{ header: "From", accessor: "sender" },
-		{ header: "Target", accessor: "target" },
+		{ header: "To", accessor: "target" },
 		{ header: "Responses", accessor: "responseCount" },
 	];
 	const requestTable = (rows: InteractionRow[], label: string) => (
@@ -209,7 +209,7 @@ export function WorkInteractionsList({
 						<RequestRowMenu row={row} />
 					</div>
 					{context}
-					<Text as="p" role="label" tone="secondary" className="truncate">
+					<Text as="p" role="label" tone="secondary" className="break-words">
 						From {sender} · To {target} ·{" "}
 						{responseCount === 1 ? "1 response" : `${responseCount} responses`}
 					</Text>
@@ -275,7 +275,9 @@ export function WorkInteractionsList({
 									? "No other requests assigned to you"
 									: "Nothing assigned to you"
 								: listView === "outbox"
-									? "No requests from you"
+									? search.state === "open"
+										? "No open requests from you"
+										: "No requests from you"
 									: search.state === "open"
 										? "No open organization requests"
 										: "No organization requests"
@@ -283,7 +285,7 @@ export function WorkInteractionsList({
 						description={
 							listView === "inbox" && search.state === "all"
 								? "Open Requested by me to see requests you sent."
-								: listView !== "outbox" && search.state === "open"
+								: search.state === "open"
 									? "Choose All to see past requests."
 									: "Choose Ask for input to send a request."
 						}

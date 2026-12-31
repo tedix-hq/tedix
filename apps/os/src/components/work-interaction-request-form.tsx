@@ -119,7 +119,9 @@ export function InteractionRequestForm({
 				<SectionHeading>
 					<SectionTitle id="ask-for-input-title">Ask for input</SectionTitle>
 					<SectionDescription>
-						Pick what the request is about and who should answer it.
+						Need replies from several people? Send a separate request to each
+						person about the same task, work group or project. Track their
+						answers under Requested by me.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -157,7 +159,7 @@ export function InteractionRequestForm({
 					<FormField form={form} name="targetType" label="Who should answer?">
 						{(field, meta) => (
 							<FormSelect field={field} {...meta}>
-								<SelectItem value="user">User</SelectItem>
+								<SelectItem value="user">Person</SelectItem>
 								<SelectItem value="tedi">Tedi</SelectItem>
 								<SelectItem value="external_agent">Connected agent</SelectItem>
 							</FormSelect>
@@ -222,7 +224,7 @@ export function InteractionRequestForm({
 							{(field, meta) => <FormInput field={field} {...meta} />}
 						</FormField>
 					))}
-					<FormField form={form} name="prompt" label="Prompt">
+					<FormField form={form} name="prompt" label="What should they answer?">
 						{(field, meta) => <FormTextarea field={field} {...meta} />}
 					</FormField>
 					<Button disabled={create.isPending} type="submit">
