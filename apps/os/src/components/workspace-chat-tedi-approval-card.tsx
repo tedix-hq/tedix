@@ -131,7 +131,15 @@ export function TediApprovalCard({ request }: { request: ChatTediApproval }) {
 										? "Request declined"
 										: "Request expired"
 			}
-			status={<Badge variant="secondary">{request.tool}</Badge>}
+			status={
+				<Badge
+					variant="secondary"
+					className="min-w-0 max-w-1/2"
+					title={request.tool}
+				>
+					<span className="truncate">{request.tool}</span>
+				</Badge>
+			}
 			actions={
 				<>
 					{detail?.canWithdraw ? (
