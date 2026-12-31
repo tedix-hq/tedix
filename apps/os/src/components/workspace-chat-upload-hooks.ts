@@ -10,7 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { errorMessage, isConnectionError } from "@/lib/orpc-error";
+import { errorMessage } from "@/lib/orpc-error";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 
 export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput {
@@ -99,6 +99,8 @@ export type WorkspaceChatUpload = {
 	id: number;
 	name: string;
 	progress: number;
+	/** The connection went; the upload goes on by itself. */
+	waiting?: boolean;
 	error: string | null;
 };
 
@@ -140,7 +142,7 @@ export function useWorkspaceChatUploads({
 	const nextId = useRef(0);
 	const generation = useRef(0);
 	const inFlight = useRef(0);
-	const removed = useRef(new Set<number>());
+	const cancels = useRef(new Map<number, AbortController>());
 	const room = () =>
 		Math.max(
 			0,
@@ -156,6 +158,9 @@ export function useWorkspaceChatUploads({
 		for (const file of files.slice(0, capacity)) {
 			const id = ++nextId.current;
 			inFlight.current += 1;
+			const controller = new AbortController();
+			const { signal } = controller;
+			cancels.current.set(id, controller);
 			setUploads((items) => [
 				...items,
 				{ id, name: file.name, progress: 0, error: null },
@@ -167,14 +172,16 @@ export function useWorkspaceChatUploads({
 				);
 			};
 			void inTurn(() => {
-				if (generation.current !== run || removed.current.has(id))
-					throw new Error("Removed before it was uploaded.");
-				return uploadWorkspaceChatFile(workspaceId, file, (progress) =>
-					patch({ progress }),
+				signal.throwIfAborted();
+				return uploadWorkspaceChatFile(
+					workspaceId,
+					file,
+					(progress) => patch({ progress }),
+					{ signal, onWaiting: (waiting) => patch({ waiting }) },
 				);
 			})
 				.then((result) => {
-					if (generation.current !== run || removed.current.has(id)) return;
+					if (generation.current !== run || signal.aborted) return;
 					setUploads((items) => items.filter((item) => item.id !== id));
 					latest.current.onAttached({
 						outputId: result.resourceId,
@@ -186,13 +193,10 @@ export function useWorkspaceChatUploads({
 					});
 				})
 				.catch((error: unknown) =>
-					patch({
-						error: isConnectionError(error)
-							? "No connection. Remove it and add it again when you are back online."
-							: errorMessage(error, "File upload failed."),
-					}),
+					patch({ error: errorMessage(error, "File upload failed.") }),
 				)
 				.finally(() => {
+					cancels.current.delete(id);
 					if (generation.current === run) inFlight.current -= 1;
 				});
 		}
@@ -207,12 +211,13 @@ export function useWorkspaceChatUploads({
 		addFiles,
 		/** Takes a file off the message; one still uploading is not attached when it lands. */
 		remove: (id: number) => {
-			removed.current.add(id);
+			cancels.current.get(id)?.abort();
 			setUploads((items) => items.filter((item) => item.id !== id));
 		},
 		/** Forgets every upload, for a switch to another conversation. */
 		clear: () => {
 			generation.current += 1;
+			for (const controller of cancels.current.values()) controller.abort();
 			inFlight.current = 0;
 			setUploads([]);
 			setNotice(null);

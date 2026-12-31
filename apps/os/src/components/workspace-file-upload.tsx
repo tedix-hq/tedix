@@ -15,10 +15,12 @@ import { toast } from "@/components/kumo/toast";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
-import { errorMessage, isConnectionError } from "@/lib/orpc-error";
+import { errorMessage } from "@/lib/orpc-error";
 import {
-	type SentWorkspaceFile,
+	holdPageForUpload,
+	resumeOnReconnect,
 	uploadWorkspaceFile,
+	WAITING_FOR_CONNECTION,
 } from "@/lib/workspace-file-upload";
 import {
 	canPickFolder,
@@ -38,7 +40,6 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 
 const RECONCILIATION_RETRY_MS = 1_000;
-const NO_CONNECTION = "No connection. Choose Retry when you are back online.";
 
 /** Refresh the uploaded resource, then the file lists and revision readers. */
 export async function refreshWorkspaceFileLists(
@@ -60,11 +61,15 @@ export async function refreshWorkspaceFileLists(
 type FileUpload = UploadChoice & {
 	id: number;
 	workspaceId: string;
-	status: "Queued" | "Saving…" | `Uploading ${string}`;
+	status:
+		| "Queued"
+		| "Saving…"
+		| `Uploading ${string}`
+		| typeof WAITING_FOR_CONNECTION;
+	/** Its bytes arrived, so it can no longer be cancelled. */
+	saving?: boolean;
 	/** Why it was not uploaded. The row stays until someone retries or removes it. */
 	failure?: string;
-	/** Picked with no connection, so nobody looked for a file of the same name. */
-	unchecked?: true;
 	cancel: () => void;
 };
 
@@ -73,8 +78,6 @@ const uploadPath = ({ file, folderPath }: FolderFile) =>
 
 type UploadChoice = FolderFile & {
 	versionOfOutputId?: string;
-	/** All bytes arrived before the connection went; see `uploadWorkspaceFile`. */
-	sent?: SentWorkspaceFile;
 };
 
 export async function findUploadVersions(
@@ -217,7 +220,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const addFiles = (files: UploadChoice[]) => {
 		if (!workspaceId) return;
-		for (const { file, folderPath, versionOfOutputId, sent } of files) {
+		for (const { file, folderPath, versionOfOutputId } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
 			const { signal } = controller;
@@ -245,23 +248,34 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 				);
 			queue.current.push(async () => {
 				if (signal.aborted) return;
-				update({ status: `Uploading ${formatPercentPoints(0)}` });
+				// What the row goes back to when a lost connection returns.
+				let status: FileUpload["status"] = `Uploading ${formatPercentPoints(0)}`;
+				const show = (next: FileUpload["status"]) => {
+					status = next;
+					update({ status, saving });
+				};
+				show(status);
 				try {
 					const result = await uploadWorkspaceFile(
 						workspaceId,
 						file,
-						(percent) =>
-							update({ status: `Uploading ${formatPercentPoints(percent)}` }),
+						(percent) => {
+							saving = false;
+							show(`Uploading ${formatPercentPoints(percent)}`);
+						},
 						{
 							document: true,
 							folderPath,
 							versionOfOutputId,
 							signal,
-							sent,
-							onSaving: (sent) => {
+							onSaving: () => {
 								saving = true;
-								update({ status: "Saving…", sent });
+								show("Saving…");
 							},
+							onWaiting: (waiting) =>
+								update({
+									status: waiting ? WAITING_FOR_CONNECTION : status,
+								}),
 						},
 					);
 					finished.current.uploaded.push(result.resource.name);
@@ -278,37 +292,62 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 						.finally(() => remove(id));
 				} catch (error) {
 					if (signal.aborted) return;
-					const dropped = isConnectionError(error);
-					const reason = dropped
-						? NO_CONNECTION
-						: errorMessage(error, "File upload failed.");
+					const reason = errorMessage(error, "File upload failed.");
 					finished.current.failed.push({ name: file.name, reason });
-					// The server answered, so trying again starts over.
-					update({ failure: reason, ...(dropped ? {} : { sent: undefined }) });
+					update({ failure: reason, saving: false });
 				}
 			});
 		}
 		startNext();
 	};
-	const prepareBatch = async (files: FolderFile[]) => {
-		if (!workspaceId || files.length === 0) return;
-		if (!navigator.onLine) {
+	/**
+	 * Look for files of the same name, waiting for a connection if there is
+	 * none; the waiting files are listed and can be taken off meanwhile.
+	 */
+	const lookUp = async (workspaceId: string, files: FolderFile[]) => {
+		const cancelled = new Set<FolderFile>();
+		const rows = new Map(files.map((item) => [++nextId.current, item]));
+		const unlist = () =>
+			setUploads((items) => items.filter((item) => !rows.has(item.id)));
+		let release: (() => void) | undefined;
+		const list = () => {
+			release ??= holdPageForUpload();
+			unlist();
 			setUploads((items) => [
 				...items,
-				...files.map((item) => ({
-					...item,
-					id: ++nextId.current,
-					workspaceId,
-					status: "Queued" as const,
-					failure: NO_CONNECTION,
-					unchecked: true as const,
-					cancel: () => {},
-				})),
+				...[...rows]
+					.filter(([, item]) => !cancelled.has(item))
+					.map<FileUpload>(([id, item]) => ({
+						...item,
+						id,
+						workspaceId,
+						status: WAITING_FOR_CONNECTION,
+						cancel: () => {
+							cancelled.add(item);
+							remove(id);
+						},
+					})),
 			]);
-			return;
-		}
+		};
 		try {
-			const choices = await findUploadVersions(queryClient, workspaceId, files);
+			const choices = await resumeOnReconnect(
+				() => {
+					// Queries pause without a connection, so do not start one.
+					if (!navigator.onLine) throw new TypeError("Failed to fetch");
+					return findUploadVersions(queryClient, workspaceId, files);
+				},
+				{ onWaiting: (waiting) => waiting && list() },
+			);
+			return choices.filter((_, index) => !cancelled.has(files[index]!));
+		} finally {
+			unlist();
+			release?.();
+		}
+	};
+	const prepareBatch = async (files: FolderFile[]) => {
+		if (!workspaceId || files.length === 0) return;
+		try {
+			const choices = await lookUp(workspaceId, files);
 			if (currentWorkspace.current !== workspaceId) return;
 			if (choices.some((item) => item.versionOfOutputId))
 				setBatches((pending) => [...pending, { workspaceId, files: choices }]);
@@ -321,12 +360,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
-		addFiles(items.filter((item) => !item.unchecked));
-		void prepareBatch(
-			items
-				.filter((item) => item.unchecked)
-				.map(({ file, folderPath }) => ({ file, folderPath })),
-		);
+		addFiles(items);
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");
@@ -470,7 +504,7 @@ export function useWorkspaceFileUploads(workspaceId: string | null) {
 											<X size={14} aria-hidden="true" />
 										</Button>
 									</div>
-								) : item.status !== "Saving…" ? (
+								) : !item.saving ? (
 									<Button
 										size="sm"
 										variant="ghost"
@@ -553,12 +587,14 @@ export function WorkspaceFileUpload({
 	const latest = useRef({ workspaceId, onUploaded, document });
 	latest.current = { workspaceId, onUploaded, document };
 	const [progress, setProgress] = useState<number | null>(null);
+	const [waiting, setWaiting] = useState(false);
 	const [matching, setMatching] = useState<UploadChoice[]>([]);
 	const queryClient = useQueryClient();
 	const role = useWorkspaceRole(document ? workspaceId : null);
 	const authority = useOsOperationalContext().data?.authority;
 	useEffect(() => {
 		setProgress(null);
+		setWaiting(false);
 		setMatching([]);
 	}, [workspaceId]);
 	const refresh = () => refreshWorkspaceFileLists(queryClient, workspaceId);
@@ -574,7 +610,13 @@ export function WorkspaceFileUpload({
 				(percent) => {
 					if (current()) setProgress(percent);
 				},
-				{ document: latest.current.document, versionOfOutputId },
+				{
+					document: latest.current.document,
+					versionOfOutputId,
+					onWaiting: (next) => {
+						if (current()) setWaiting(next);
+					},
+				},
 			);
 			toast.success(`Uploaded ${result.resource.name}`);
 			if (current()) {
@@ -600,11 +642,17 @@ export function WorkspaceFileUpload({
 		} finally {
 			busyRef.current = false;
 			setProgress(null);
+			setWaiting(false);
 			if (input.current) input.current.value = "";
 		}
 	}
-	const buttonLabel =
-		progress === null ? label : `Uploading ${formatPercentPoints(progress)}`;
+	const state =
+		progress === null
+			? null
+			: waiting
+				? WAITING_FOR_CONNECTION
+				: `Uploading ${formatPercentPoints(progress)}`;
+	const buttonLabel = state ?? label;
 	async function chooseFile(file: File) {
 		if (
 			!document ||
@@ -669,11 +717,7 @@ export function WorkspaceFileUpload({
 					/>
 				</WithTooltip>
 				<span className="sr-only" aria-live="polite">
-					{progress === 100
-						? "Saving file…"
-						: progress === null
-							? ""
-							: buttonLabel}
+					{progress === 100 && !waiting ? "Saving file…" : (state ?? "")}
 				</span>
 			</>
 		);
@@ -691,9 +735,7 @@ export function WorkspaceFileUpload({
 			</Button>
 			{progress !== null ? (
 				<Text as="p" role="label" aria-live="polite">
-					{progress === 100
-						? "Saving file…"
-						: `Uploading ${formatPercentPoints(progress)}`}
+					{progress === 100 && !waiting ? "Saving file…" : state}
 				</Text>
 			) : null}
 		</div>

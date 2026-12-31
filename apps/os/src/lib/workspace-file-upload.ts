@@ -2,6 +2,7 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { OS_API_URL, osApi } from "./api";
 import { holdReload } from "./background-reload";
+import { isConnectionError } from "./orpc-error";
 
 /**
  * Part URLs are signed capabilities minted on the API origin, which some
@@ -20,76 +21,94 @@ function partUploadUrl(partUrl: string): string {
 	return `${window.location.origin}${path}${url.search}`;
 }
 
-/** A file whose bytes arrived; saving it again returns the same file. */
-export type SentWorkspaceFile = {
-	resourceId: string;
-	parts: { partNumber: number; etag: string }[];
+/** What a row or button says while an upload waits to go on. */
+export const WAITING_FOR_CONNECTION = "Waiting for connection…";
+/** Between tries while the browser still reports a connection; the last repeats. */
+const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
+export type UploadConnection = {
+	/** Cancels the upload, also while it waits for the connection. */
+	signal?: AbortSignal;
+	/** The connection went (`true`), or it is being tried again (`false`). */
+	onWaiting?: (waiting: boolean) => void;
+	/** For a caller that handles a lost connection itself. */
+	failWhenOffline?: true;
 };
 
-async function uploadParts(
-	workspaceId: string,
-	file: File,
-	onProgress?: (percent: number) => void,
-	chatOnly?: true,
-	signal?: AbortSignal,
-	versionOfOutputId?: string,
-) {
+let holding = 0;
+function askFirst(event: BeforeUnloadEvent) {
+	// The Mac app closes without asking: a question there would hold up a quit.
+	if (!navigator.userAgent.includes("TedixDesktop/")) event.preventDefault();
+}
+
+/**
+ * Keep the page while it holds a file that is not uploaded yet: no silent
+ * reload, and closing it asks first. Returns the release.
+ */
+export function holdPageForUpload(): () => void {
 	const release = holdReload();
-	try {
-		return await sendParts(
-			workspaceId,
-			file,
-			onProgress,
-			chatOnly,
-			signal,
-			versionOfOutputId,
-		);
-	} finally {
+	if (!holding++) window.addEventListener("beforeunload", askFirst);
+	return () => {
 		release();
+		if (!--holding) window.removeEventListener("beforeunload", askFirst);
+	};
+}
+
+/** Resolves when it is worth trying again; offline, only once back online. */
+function connectionReturns(delayMs: number, signal?: AbortSignal) {
+	return new Promise<void>((resolve, reject) => {
+		const done = () => {
+			clearTimeout(timer);
+			window.removeEventListener("online", again);
+			signal?.removeEventListener("abort", cancelled);
+		};
+		const again = () => {
+			done();
+			resolve();
+		};
+		const cancelled = () => {
+			done();
+			reject(signal!.reason);
+		};
+		const timer = navigator.onLine ? setTimeout(again, delayMs) : undefined;
+		window.addEventListener("online", again);
+		signal?.addEventListener("abort", cancelled);
+		if (signal?.aborted) cancelled();
+	});
+}
+
+/**
+ * Run `step` until it gets an answer. Only a lost connection is tried again,
+ * so `step` has to be safe to repeat.
+ */
+export async function resumeOnReconnect<T>(
+	step: () => Promise<T>,
+	{ signal, onWaiting, failWhenOffline }: UploadConnection = {},
+): Promise<T> {
+	for (let tries = 0; ; tries++) {
+		try {
+			return await step();
+		} catch (error) {
+			if (failWhenOffline || signal?.aborted || !isConnectionError(error))
+				throw error;
+			onWaiting?.(true);
+			await connectionReturns(
+				RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]!,
+				signal,
+			);
+			onWaiting?.(false);
+		}
 	}
 }
 
-async function sendParts(
-	workspaceId: string,
-	file: File,
-	onProgress?: (percent: number) => void,
-	chatOnly?: true,
-	signal?: AbortSignal,
-	versionOfOutputId?: string,
-) {
-	signal?.throwIfAborted();
-	if (file.size < 1 || file.size > WORKSPACE_FILE_MAX_BYTES)
-		throw new Error("Choose a file between 1 byte and 200 MiB.");
-	const mimeType = file.type || "application/octet-stream";
-	const upload = await osApi.osWorkspaces.resources.requestFileUpload({
-		workspaceId,
-		filename: file.name,
-		mimeType,
-		size: file.size,
-		...(chatOnly ? { chatOnly } : {}),
-		...(versionOfOutputId ? { versionOfOutputId } : {}),
-	});
-	const parts: { partNumber: number; etag: string }[] = [];
-	for (const part of upload.parts) {
-		const offset = (part.partNumber - 1) * upload.partSize;
-		const response = await fetch(partUploadUrl(part.url), {
-			method: "PUT",
-			body: file.slice(offset, offset + part.size),
-			credentials: "omit",
-			headers: { "Content-Type": "application/octet-stream" },
-			signal,
-		});
-		if (!response.ok)
-			throw new Error(
-				`Upload failed (${response.status}). Choose the file again to retry.`,
-			);
-		const saved = asRecord(await response.json());
-		if (typeof saved?.partNumber !== "number" || typeof saved.etag !== "string")
-			throw new Error("Upload failed. Choose the file again to retry.");
-		parts.push({ partNumber: saved.partNumber, etag: saved.etag });
-		onProgress?.(Math.round(((offset + part.size) / file.size) * 100));
+/** A connection lost halfway through an answer is still a lost connection. */
+async function readReceipt(response: Response) {
+	try {
+		return asRecord(await response.json());
+	} catch (error) {
+		if (error instanceof TypeError) throw new TypeError("Failed to fetch");
+		throw error;
 	}
-	return { resourceId: upload.resourceId, parts };
 }
 
 async function confirmUpload<T>(confirm: () => Promise<T>): Promise<T> {
@@ -108,42 +127,121 @@ async function confirmUpload<T>(confirm: () => Promise<T>): Promise<T> {
 	return confirm();
 }
 
+/** A long wait can outlive the upload's signed links. */
+const outlived = (error: unknown) =>
+	error instanceof Error && /^Upload (expired|failed \(4)/.test(error.message);
+
+type UploadOptions = UploadConnection & {
+	onProgress?: (percent: number) => void;
+	/** All bytes arrived; the file is being saved. */
+	onSaving?: () => void;
+	chatOnly?: true;
+	versionOfOutputId?: string;
+};
+
+/**
+ * Upload the bytes and save them. A lost connection waits and goes on with the
+ * same upload, so the file is saved once.
+ */
+async function sendFile<T>(
+	workspaceId: string,
+	file: File,
+	options: UploadOptions,
+	confirm: (sent: {
+		resourceId: string;
+		parts: { partNumber: number; etag: string }[];
+	}) => Promise<T>,
+): Promise<T> {
+	const { signal, onProgress, chatOnly, versionOfOutputId } = options;
+	signal?.throwIfAborted();
+	if (file.size < 1 || file.size > WORKSPACE_FILE_MAX_BYTES)
+		throw new Error("Choose a file between 1 byte and 200 MiB.");
+	let interrupted = false;
+	const connection: UploadConnection = {
+		signal,
+		failWhenOffline: options.failWhenOffline,
+		onWaiting: (waiting) => {
+			interrupted = true;
+			options.onWaiting?.(waiting);
+		},
+	};
+	const attempt = async () => {
+		const upload = await resumeOnReconnect(
+			() =>
+				osApi.osWorkspaces.resources.requestFileUpload({
+					workspaceId,
+					filename: file.name,
+					mimeType: file.type || "application/octet-stream",
+					size: file.size,
+					...(chatOnly ? { chatOnly } : {}),
+					...(versionOfOutputId ? { versionOfOutputId } : {}),
+				}),
+			connection,
+		);
+		const parts: { partNumber: number; etag: string }[] = [];
+		for (const part of upload.parts) {
+			const offset = (part.partNumber - 1) * upload.partSize;
+			const saved = await resumeOnReconnect(async () => {
+				const response = await fetch(partUploadUrl(part.url), {
+					method: "PUT",
+					body: file.slice(offset, offset + part.size),
+					credentials: "omit",
+					headers: { "Content-Type": "application/octet-stream" },
+					signal,
+				});
+				if (!response.ok)
+					throw new Error(
+						`Upload failed (${response.status}). Choose the file again to retry.`,
+					);
+				return readReceipt(response);
+			}, connection);
+			if (
+				typeof saved?.partNumber !== "number" ||
+				typeof saved.etag !== "string"
+			)
+				throw new Error("Upload failed. Choose the file again to retry.");
+			parts.push({ partNumber: saved.partNumber, etag: saved.etag });
+			onProgress?.(Math.round(((offset + part.size) / file.size) * 100));
+		}
+		signal?.throwIfAborted();
+		options.onSaving?.();
+		return resumeOnReconnect(
+			() =>
+				confirmUpload(() => confirm({ resourceId: upload.resourceId, parts })),
+			connection,
+		);
+	};
+	const release = holdPageForUpload();
+	try {
+		return await attempt();
+	} catch (error) {
+		// A file already saved is returned however old its upload is, so
+		// starting over after a refusal cannot make a second copy.
+		if (!interrupted || !outlived(error)) throw error;
+		return await attempt();
+	} finally {
+		release();
+	}
+}
+
 export async function uploadWorkspaceFile(
 	workspaceId: string,
 	file: File,
 	onProgress?: (percent: number) => void,
-	options?: {
+	options?: UploadConnection & {
 		document?: boolean;
 		folderPath?: string;
 		versionOfOutputId?: string;
-		signal?: AbortSignal;
-		onSaving?: (sent: SentWorkspaceFile) => void;
-		/** From an earlier try whose last answer was lost: only save it again. */
-		sent?: SentWorkspaceFile;
+		onSaving?: () => void;
 	},
 ) {
-	const sent =
-		options?.sent ??
-		(await uploadParts(
-			workspaceId,
-			file,
-			onProgress,
-			undefined,
-			options?.signal,
-			options?.versionOfOutputId,
-		));
-	const { resourceId, parts } = sent;
-	options?.signal?.throwIfAborted();
-	options?.onSaving?.(sent);
-	return confirmUpload(() =>
+	const { document, folderPath, ...upload } = options ?? {};
+	return sendFile(workspaceId, file, { ...upload, onProgress }, (sent) =>
 		osApi.osWorkspaces.resources.confirmFileUpload({
 			workspaceId,
-			resourceId,
-			parts,
-			...(options?.document === undefined
-				? {}
-				: { document: options.document }),
-			...(options?.folderPath ? { folderPath: options.folderPath } : {}),
+			...sent,
+			...(document === undefined ? {} : { document }),
+			...(folderPath ? { folderPath } : {}),
 		}),
 	);
 }
@@ -152,18 +250,16 @@ export async function uploadWorkspaceChatFile(
 	workspaceId: string,
 	file: File,
 	onProgress?: (percent: number) => void,
+	options?: UploadConnection,
 ) {
-	const { resourceId, parts } = await uploadParts(
+	return sendFile(
 		workspaceId,
 		file,
-		onProgress,
-		true,
-	);
-	return confirmUpload(() =>
-		osApi.osWorkspaces.resources.confirmChatFileUpload({
-			workspaceId,
-			resourceId,
-			parts,
-		}),
+		{ ...options, onProgress, chatOnly: true },
+		(sent) =>
+			osApi.osWorkspaces.resources.confirmChatFileUpload({
+				workspaceId,
+				...sent,
+			}),
 	);
 }

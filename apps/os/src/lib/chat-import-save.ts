@@ -220,8 +220,12 @@ export async function saveChatImport(
 		if (!picked || !workspaceId) return file;
 		let outputId = uploads.get(picked);
 		if (!outputId) {
-			outputId = (await uploadWorkspaceChatFile(workspaceId, picked))
-				.resourceId;
+			// The import stops on a lost connection and is started again.
+			outputId = (
+				await uploadWorkspaceChatFile(workspaceId, picked, undefined, {
+					failWhenOffline: true,
+				})
+			).resourceId;
 			uploads.set(picked, outputId);
 		}
 		// The chat names the file that was really added.

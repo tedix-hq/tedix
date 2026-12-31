@@ -339,7 +339,9 @@ it("shows new messages and missing files of a newer thread file, then saves only
 		);
 		await act(async () => button("Update and open chat").click());
 		await vi.waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
-		expect(upload).toHaveBeenCalledExactlyOnceWith("private", plan);
+		expect(upload).toHaveBeenCalledExactlyOnceWith("private", plan, undefined, {
+			failWhenOffline: true,
+		});
 		expect(refresh).toHaveBeenLastCalledWith({
 			conversationId: "saved",
 			savedMessages: 1,

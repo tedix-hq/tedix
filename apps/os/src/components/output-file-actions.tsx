@@ -100,6 +100,10 @@ export function useOutputFileActions(
 		mutationFn: (body: File) =>
 			uploadWorkspaceFile(file.workspaceId!, body, undefined, {
 				versionOfOutputId: file.outputId,
+				onWaiting: (waiting) => {
+					if (waiting)
+						toast.info(`Waiting for connection to upload “${file.title}”`);
+				},
 			}),
 		onSuccess: () => {
 			toast.success(`Uploaded a new version of “${file.title}”`);

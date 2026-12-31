@@ -317,9 +317,16 @@ describe("WorkspaceFileUpload", () => {
 			resources.confirmFileUpload.mock.calls.map(([input]) => input.resourceId),
 		).toEqual(["5.txt"]);
 		expect(toasts.error).not.toHaveBeenCalled();
+		// Settle the uploads left open, so they do not hold the page.
+		act(() => {
+			[...container.querySelectorAll("button")]
+				.find((button) => button.textContent === "Cancel all")
+				?.click();
+		});
+		await flush();
 	});
 
-	it("saves the same upload again when the last answer was lost", async () => {
+	it("saves the same upload again when the connection returns", async () => {
 		resources.requestFileUpload.mockResolvedValue({
 			resourceId: "resource-1",
 			partSize: 4,
@@ -347,15 +354,19 @@ describe("WorkspaceFileUpload", () => {
 			container.firstElementChild!.dispatchEvent(drop);
 		});
 		await flush();
-		expect(container.textContent).toContain("No connection.");
+		expect(container.textContent).toContain("Waiting for connection…");
+		// Closing the page now would forget the file.
+		const leave = () => {
+			const event = new Event("beforeunload", { cancelable: true });
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(leave()).toBe(true);
 		act(() => {
-			container
-				.querySelector<HTMLButtonElement>(
-					'[aria-label="Upload sample.txt again"]',
-				)!
-				.click();
+			window.dispatchEvent(new Event("online"));
 		});
 		await flush();
+		expect(leave()).toBe(false);
 		// A second request would leave a second copy of the file.
 		expect(resources.requestFileUpload).toHaveBeenCalledOnce();
 		expect(resources.confirmFileUpload.mock.calls[1]).toEqual(

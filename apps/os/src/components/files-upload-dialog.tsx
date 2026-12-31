@@ -19,7 +19,10 @@ import {
 import { formatPercentPoints } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
-import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
+import {
+	uploadWorkspaceFile,
+	WAITING_FOR_CONNECTION,
+} from "@/lib/workspace-file-upload";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
@@ -60,6 +63,7 @@ export function FilesUploadDialog({
 	} | null>(null);
 	useEffect(() => () => transfer.current?.controller.abort(), []);
 
+	const [waiting, setWaiting] = useState(false);
 	const saving = status === "Saving file…";
 	const readOnly = role === "use";
 	const noWorkspaces =
@@ -99,6 +103,7 @@ export function FilesUploadDialog({
 					document: true,
 					versionOfOutputId: choice?.versionOfOutputId,
 					signal,
+					onWaiting: setWaiting,
 					onSaving: () => {
 						attempt.saving = true;
 						setStatus("Saving file…");
@@ -172,7 +177,7 @@ export function FilesUploadDialog({
 				)}
 				{status && (
 					<Text as="p" role="body" aria-live="polite">
-						{status}
+						{waiting ? WAITING_FOR_CONNECTION : status}
 					</Text>
 				)}
 				<DialogFooter>

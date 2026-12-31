@@ -1,6 +1,7 @@
 import { ChatFileIcon } from "./output-workshop";
 import { useChatFileDrop } from "./use-chat-file-drop";
 import { formatPercentPoints } from "@/lib/format";
+import { WAITING_FOR_CONNECTION } from "@/lib/workspace-file-upload";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	type ComponentProps,
@@ -190,9 +191,11 @@ export function WorkspaceChatComposerFiles({
 									<>
 										<span className="truncate">{upload.name}</span>
 										<Text as="span" role="caption" aria-live="polite">
-											{upload.progress >= 100
-												? "Saving file…"
-												: `Uploading ${formatPercentPoints(upload.progress)}`}
+											{upload.waiting
+												? WAITING_FOR_CONNECTION
+												: upload.progress >= 100
+													? "Saving file…"
+													: `Uploading ${formatPercentPoints(upload.progress)}`}
 										</Text>
 									</>
 								)}

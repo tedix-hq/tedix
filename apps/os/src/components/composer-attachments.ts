@@ -205,6 +205,15 @@ export function useComposerAttachments(
 				const saved = await uploadWorkspaceChatFile(
 					workspaceId,
 					file.localFile!,
+					undefined,
+					{
+						onWaiting: (waiting) =>
+							uploads.setNotice(
+								waiting
+									? "Waiting for connection. Your message is sent when its files are uploaded."
+									: null,
+							),
+					},
 				);
 				ready.set(file.outputId, {
 					...file,
