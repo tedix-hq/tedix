@@ -4,9 +4,13 @@ import {
 	type GuestToolRow,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { asSchema, type ToolSet } from "ai";
 import * as z from "zod";
-import { discoveryRows } from "./code-mode-preflight-results";
+import {
+	discoveryRows,
+	resolveCodeModeResultHandle,
+} from "./code-mode-preflight-results";
 import { guestNativeTools } from "./guest-native-tools";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
@@ -173,27 +177,45 @@ export async function guestToolCatalog(
 		// The hosted Poppy identity is the tedi's own and stays available.
 		if (input.othersCanOpen)
 			return { ...empty, skills, tools: poppyRows, refusal: SHARED_WORKSPACE };
+		const describe = input.describe;
+		if (describe && (poppyRows.length || !describe.includes(".")))
+			return { ...empty, tools: poppyRows };
 		try {
 			const mcp = await this.getMcpRuntime();
-			const rows = mcp
-				? (discoveryRows(
-						await mcp.executeTool(
-							"tedix_mcp_search_tools",
-							{
-								query: search,
-								limit: MAX_SEARCH_TOOLS,
-								includeParameters: Boolean(input.describe),
-							},
-							{ binding: null, resultAudience: "machine" },
-						),
-					) ?? [])
-				: [];
-			const connected = rows.flatMap((row) =>
-				toolRow(row, Boolean(input.describe)),
+			if (!mcp) throw new Error("The tedi's tool connection is unavailable.");
+			const options = { binding: null, resultAudience: "machine" } as const;
+			const execute = (code: string) =>
+				mcp.executeTool("tedix_mcp_code", { code }, options);
+			// Search stays lightweight. Read only the exact tool's input schema,
+			// then page it back if it exceeds the gateway's inline result budget.
+			const result = describe
+				? await execute(
+						`async () => { const row = await discover.describe(${codeModeLiteral(describe)}); return [{ callable: row.callable, authorized: row.authorized, description: row.description, annotations: row.annotations, parameters: row.parameters }]; }`,
+					)
+				: await mcp.executeTool(
+						"tedix_mcp_search_tools",
+						{ query: search, limit: MAX_SEARCH_TOOLS },
+						options,
+					);
+			const rows = discoveryRows(
+				await resolveCodeModeResultHandle(result, execute),
 			);
-			const tools = input.describe
-				? connected.filter((tool) => tool.name === input.describe)
-				: connected;
+			if (!rows)
+				throw new Error("The tool catalog response could not be read.");
+			if (describe) {
+				const [row] = rows;
+				if (
+					rows.length !== 1 ||
+					!isRecord(row) ||
+					row.callable !== describe ||
+					typeof row.authorized !== "boolean"
+				)
+					throw new Error("The tool definition could not be read.");
+				if (!row.authorized) return empty;
+				if (!isRecord(row.parameters) && typeof row.parameters !== "boolean")
+					throw new Error("The tool definition did not include a schema.");
+			}
+			const tools = rows.flatMap((row) => toolRow(row, Boolean(describe)));
 			return {
 				...empty,
 				skills,
@@ -207,7 +229,9 @@ export async function guestToolCatalog(
 				...empty,
 				skills,
 				tools: [...nativeRows, ...poppyRows],
-				refusal: errorText(error),
+				refusal: describe
+					? "The tedi could not look up the tool details. Check the exact name with env.tedi.list({ query }) or try again."
+					: errorText(error),
 			};
 		}
 	}

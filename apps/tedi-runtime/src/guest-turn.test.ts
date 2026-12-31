@@ -4,6 +4,12 @@ import {
 	MEMORY_READS_BELONG_TO_CHAT,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import {
+	buildCodeModeResultHandle,
+	type CodeModeResultPageInput,
+	readCodeModeResultPage,
+	serializeCodeModeResultForHandle,
+} from "@tedix/tedi-codemode-core/bounded-result";
 import { tool } from "ai";
 import * as z from "zod";
 import { guestToolCatalog } from "./guest-tool-catalog";
@@ -120,6 +126,94 @@ const procedure = await guestToolRun.call(skillHost, {
 assert.equal(procedure.status, "ok");
 assert.match(JSON.stringify(procedure), /Group updates by audience/);
 assert.equal(toolCalls, 0);
+
+// Search can list a compact row whose exact definition must be read in pages.
+const updateTool = {
+	callable: "cms.content_update",
+	authorized: true,
+	parameters: {
+		type: "object",
+		properties: {
+			body: { type: "string", description: "editor ".repeat(4_000) },
+		},
+	},
+};
+const hiddenTool = {
+	...updateTool,
+	callable: "cms.content_delete",
+	authorized: false,
+};
+const storedDefinition = serializeCodeModeResultForHandle([updateTool]);
+const handle = "guest-tool-definition";
+let pagesRead = 0;
+let failPage = false;
+const connectedHost: GuestTurnHost = {
+	...host,
+	getMcpRuntime: async () => ({
+		executeTool: async (name, args, options) => {
+			assert.equal(options?.resultAudience, "machine");
+			if (name === "tedix_mcp_search_tools") {
+				assert.notEqual(args.includeParameters, true);
+				return {
+					results: [
+						{ callable: updateTool.callable, authorized: true },
+						hiddenTool,
+					],
+				};
+			}
+			assert.equal(name, "tedix_mcp_code");
+			const code = String(args.code);
+			if (code.includes(`discover.describe("${updateTool.callable}")`))
+				return buildCodeModeResultHandle([updateTool], storedDefinition, {
+					handle,
+					expiresAt: "2026-12-31T18:00:00.000Z",
+				});
+			if (code.includes(`discover.describe("${hiddenTool.callable}")`))
+				return [hiddenTool];
+			const page = /discover\.read_result\((\{.+\})\)/.exec(code);
+			assert.ok(page);
+			const request: CodeModeResultPageInput = JSON.parse(page[1]!);
+			pagesRead++;
+			return failPage
+				? { __tedix_truncated: true }
+				: {
+						result: JSON.stringify(
+							readCodeModeResultPage(handle, storedDefinition, request),
+						),
+					};
+		},
+	}),
+};
+const connected = await guestToolCatalog.call(connectedHost, {
+	...turn,
+	query: "cms",
+});
+assert.deepEqual(
+	connected.tools.map(({ name }) => name),
+	[updateTool.callable],
+);
+const describeUpdate = { ...turn, describe: connected.tools[0]!.name };
+const updateDetails = await guestToolCatalog.call(
+	connectedHost,
+	describeUpdate,
+);
+assert.deepEqual(updateDetails.tools[0]?.inputSchema, updateTool.parameters);
+assert.ok(pagesRead > 1);
+const hiddenDetails = await guestToolCatalog.call(connectedHost, {
+	...turn,
+	describe: hiddenTool.callable,
+});
+assert.deepEqual(hiddenDetails.tools, []);
+failPage = true;
+const unreadableDetails = await guestToolCatalog.call(
+	connectedHost,
+	describeUpdate,
+);
+assert.deepEqual(unreadableDetails.tools, []);
+assert.match(
+	unreadableDetails.refusal ?? "",
+	/could not look up the tool details/,
+);
 
 const usage = { groups: [{ id: "w1" }], more: [{ count: 56 }] };
 const usageHost: GuestTurnHost = {
