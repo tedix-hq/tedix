@@ -37,14 +37,7 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 		proposed: { label: "Review", variant: "info" },
 	};
 
-/** Home and Inbox show pending chat approvals alongside the Work queue. */
-export function NeedsYouCard({
-	limit,
-	prioritize = false,
-	HandInCards,
-	inlineRuleApprovals = false,
-	beforeProposals,
-}: {
+type NeedsYouCardProps = {
 	limit: number;
 	prioritize?: boolean;
 	HandInCards?: ComponentType<{
@@ -52,8 +45,22 @@ export function NeedsYouCard({
 	}>;
 	inlineRuleApprovals?: boolean;
 	beforeProposals?: ReactElement;
-}) {
+};
+
+/** Home and Inbox show pending chat approvals alongside the Work queue. */
+export function NeedsYouCard(props: NeedsYouCardProps) {
 	const list = useNeedsYouList();
+	return <NeedsYouCardContent {...props} list={list} />;
+}
+
+export function NeedsYouCardContent({
+	list,
+	limit,
+	prioritize = false,
+	HandInCards,
+	inlineRuleApprovals = false,
+	beforeProposals,
+}: NeedsYouCardProps & { list: ReturnType<typeof useNeedsYouList> }) {
 	const { ruleApprovals } = list;
 	const rules = inlineRuleApprovals ? list.rules : [];
 	const now = new Date(useNow(list.rows.length > 0, 60_000));

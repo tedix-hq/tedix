@@ -70,7 +70,10 @@ function AccessRequestRow({ request }: { request: OsAccessRequest }) {
 		if (!done) answer.mutate({ requestId: request.id, give });
 	};
 	return (
-		<li className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+		<li
+			id={`access-request-${request.id}`}
+			className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+		>
 			<div className="grid min-w-0 flex-1 basis-60 gap-0.5">
 				<Text as="p" role="control" className="m-0 wrap-anywhere">
 					{who} wants to {ASKS[request.role ?? "view"]}{" "}

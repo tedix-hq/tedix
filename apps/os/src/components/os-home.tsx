@@ -25,7 +25,9 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { NeedsYouCard } from "@/components/needs-you-card";
+import { HomeUpdates } from "@/components/home-updates";
+import { NeedsYouCardContent } from "@/components/needs-you-card";
+import { useNeedsYouList } from "@/components/use-needs-you-list";
 import { fileType, workspaceLabel } from "@/components/outputs-labels";
 import { HomePlanEndedNotice } from "@/components/plan-ended-notice";
 import { RecentlyFinishedWork } from "@/components/recently-finished-work";
@@ -294,6 +296,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 /** `/`: search, what is running, recent work and what needs you. */
 export function OsHome() {
 	const outage = useContext(HomeOutageContext);
+	const needsYou = useNeedsYouList();
 	const identity = useOsIdentity();
 	const firstName = identity.name.trim().split(/\s+/)[0];
 	const salutation = greeting(new Date());
@@ -347,9 +350,10 @@ export function OsHome() {
 			)}
 			<HomePlanEndedNotice />
 			<CreditsLowNotice />
+			<HomeUpdates needsYou={needsYou} />
 			<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 				<div className="grid min-w-0 gap-4">
-					<NeedsYouCard limit={5} prioritize />
+					<NeedsYouCardContent list={needsYou} limit={5} prioritize />
 					<YourTasksCard />
 					<RecentlyFinishedWork />
 				</div>

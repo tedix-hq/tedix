@@ -69,6 +69,8 @@ import {
 	CatalogSurfaceConfigSchema,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { ActivityFeedNavigation } from "@/components/focus-feed-filters";
+import { HomeUpdatesCard } from "@/components/home-updates-card";
+import { HOME_UPDATES_ENTRY } from "@/components/home-updates-model";
 import type { ComputersNavigation } from "@/components/computers-app";
 import { ComputersApp, UsageApp } from "@/components/sidebar-page-code";
 import { PLANNED_WORK_ENTRY } from "@/lib/work-home-search";
@@ -315,6 +317,7 @@ export function WorkspaceAppRenderer({
 	onSelectChat,
 	pageWidth,
 	sessionControls,
+	homeUpdates,
 }: {
 	manifest: OsGadgetManifest;
 	browserPresentation?: string;
@@ -329,7 +332,13 @@ export function WorkspaceAppRenderer({
 	onSelectChat?: (conversationId: string) => void;
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	sessionControls?: boolean;
+	homeUpdates?: ComponentProps<typeof HomeUpdatesCard>;
 }) {
+	if (manifest.entry.trim() === HOME_UPDATES_ENTRY) {
+		return homeUpdates && manifest.config?.enabled !== false ? (
+			<HomeUpdatesCard {...homeUpdates} />
+		) : null;
+	}
 	if (
 		manifest.entry === WORKSPACE_CLOUD_BROWSER_ENTRY &&
 		workspaceId &&

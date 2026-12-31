@@ -18,9 +18,16 @@ export const workAppsQueryOptions = (organizationOnly = true) =>
 		},
 	});
 
-export const installedAppQueryOptions = (entry: string) =>
+export const installedAppQueryOptions = (
+	entry: string,
+	organizationOnly = false,
+) =>
 	osQuery.osWorkspaces.gadgets.workApps.queryOptions({
-		input: { limit: 1, entry },
+		input: {
+			limit: 1,
+			entry,
+			...(organizationOnly ? { organizationOnly } : {}),
+		},
 	});
 
 /**
