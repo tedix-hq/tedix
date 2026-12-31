@@ -35,7 +35,6 @@ export interface GuestAppScope {
 	shareLinkId: string;
 	shareAccess: OsShareLinkRow["access"];
 	shareSessionId: string;
-	workspaceName: string;
 	verifiedEmail?: string | null;
 	/**
 	 * True when this visitor may save changes to the app's files: the link
@@ -167,8 +166,6 @@ export async function resolveGuestAppLinkScope(
 	return {
 		organizationId: link.organizationId,
 		workspaceId: workspace.id,
-		// A file-only visitor never learns what a private workspace is called.
-		workspaceName: workspace.visibility === "private" ? "" : workspace.name,
 		gadgetId: gadget.id,
 		revisionId,
 		shareLinkId: link.id,

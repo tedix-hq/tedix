@@ -15,7 +15,7 @@ import type {
 	OsShareAccess,
 	OsShareLink,
 } from "@tedix/api-contract/schemas/os-share-links";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type LinkChangeRequest = { shareId: string } & (
 	| { kind: "access"; access: OsShareAccess; previous: OsShareAccess }
@@ -265,58 +265,66 @@ export function ShareLinkConfirmation({
 	onCancel: () => void;
 }) {
 	const impactOptions = { noun, organization };
+	// The menu that asked is above; on a phone the question would open unseen
+	// below the visible part of the dialog.
+	const question = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		question.current?.scrollIntoView?.({ block: "nearest" });
+	}, [pending]);
 	return (
-		<Alert variant="warning" data-share-pending={pending.kind}>
-			<Prohibit aria-hidden />
-			<AlertTitle>
-				{pending.kind === "access"
-					? `Change to “${accessLabel(pending.access, organization)}”?`
-					: pending.kind === "off"
-						? "Turn off this link?"
-						: "Delete this link?"}
-			</AlertTitle>
-			<AlertDescription className="space-y-3">
-				<ImpactSentences impact={pending.impact} {...impactOptions} />
-				{pending.kind === "access" &&
-				link.role === "edit" &&
-				pending.access !== "invited" ? (
-					<p className="m-0" data-share-ends-editing>
-						Nobody will be able to edit through this link any more: only people
-						you invite by email can edit.
-					</p>
-				) : null}
-				<p className="m-0">
-					{pending.kind === "delete"
-						? "The address stops working for good and this can't be undone. A new link would get a new address."
+		<div ref={question}>
+			<Alert variant="warning" data-share-pending={pending.kind}>
+				<Prohibit aria-hidden />
+				<AlertTitle>
+					{pending.kind === "access"
+						? `Change to “${accessLabel(pending.access, organization)}”?`
 						: pending.kind === "off"
-							? "The link keeps its address, so you can turn it back on any time."
-							: impactNarrows(pending.impact)
-								? "You can undo this right after."
-								: "The address stays the same."}
-				</p>
-				<div className="flex flex-wrap gap-2">
-					<Button
-						size="sm"
-						variant={
-							pending.kind === "access" && !impactNarrows(pending.impact)
-								? "default"
-								: "destructive"
-						}
-						loading={loading}
-						onClick={() => confirmPending(pending)}
-						data-share-pending-confirm
-					>
-						{pending.kind === "access"
-							? "Change access"
+							? "Turn off this link?"
+							: "Delete this link?"}
+				</AlertTitle>
+				<AlertDescription className="space-y-3">
+					<ImpactSentences impact={pending.impact} {...impactOptions} />
+					{pending.kind === "access" &&
+					link.role === "edit" &&
+					pending.access !== "invited" ? (
+						<p className="m-0" data-share-ends-editing>
+							Nobody will be able to edit through this link any more: only
+							people you invite by email can edit.
+						</p>
+					) : null}
+					<p className="m-0">
+						{pending.kind === "delete"
+							? "The address stops working for good and this can't be undone. A new link would get a new address."
 							: pending.kind === "off"
-								? "Turn off link"
-								: "Delete link"}
-					</Button>
-					<Button size="sm" variant="ghost" onClick={onCancel}>
-						{pending.kind === "access" ? "Keep as it is" : "Keep link"}
-					</Button>
-				</div>
-			</AlertDescription>
-		</Alert>
+								? "The link keeps its address, so you can turn it back on any time."
+								: impactNarrows(pending.impact)
+									? "You can undo this right after."
+									: "The address stays the same."}
+					</p>
+					<div className="flex flex-wrap gap-2">
+						<Button
+							size="sm"
+							variant={
+								pending.kind === "access" && !impactNarrows(pending.impact)
+									? "default"
+									: "destructive"
+							}
+							loading={loading}
+							onClick={() => confirmPending(pending)}
+							data-share-pending-confirm
+						>
+							{pending.kind === "access"
+								? "Change access"
+								: pending.kind === "off"
+									? "Turn off link"
+									: "Delete link"}
+						</Button>
+						<Button size="sm" variant="ghost" onClick={onCancel}>
+							{pending.kind === "access" ? "Keep as it is" : "Keep link"}
+						</Button>
+					</div>
+				</AlertDescription>
+			</Alert>
+		</div>
 	);
 }

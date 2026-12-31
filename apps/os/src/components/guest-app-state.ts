@@ -2,6 +2,7 @@ import { isGuestOpen, isGuestShare } from "@/components/share-payload-checks";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { AppRuntimeGuestNameSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
+import { ShareRequestError } from "@/lib/share-session-refresh";
 
 export type GuestOpen = {
 	verifiedEmail?: string | null;
@@ -15,7 +16,6 @@ export type GuestOpen = {
 		name: string;
 		description: string | null;
 		workspaceId: string;
-		workspaceName?: string;
 		revision: number;
 		/** Every browser file of the revision. */
 		files: Record<string, string>;
@@ -116,7 +116,7 @@ export async function guestRequest(
 	body: unknown,
 ): Promise<unknown> {
 	const response = await postGuestJson(path, body);
-	if (!response.ok) throw new Error("Share unavailable");
+	if (!response.ok) throw new ShareRequestError(response.status);
 	return response.json();
 }
 

@@ -7,6 +7,7 @@ import {
 } from "@/components/guest-app-state";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
+import { isConnectionFailure } from "@/lib/share-session-refresh";
 
 /** A guest's app once its share session is known, in the organization's words. */
 export function GuestAppScreen({
@@ -14,15 +15,12 @@ export function GuestAppScreen({
 	state,
 	setState,
 	forget,
-	back,
 }: {
 	embedded?: boolean;
 	state: GuestPageState;
 	setState: (state: GuestPageState) => void;
 	/** Drops the stored share session after the server refuses it. */
 	forget: () => void;
-	/** Returns to the shared workspace the app was opened from. */
-	back?: { label: string; onBack: () => void };
 }) {
 	const organization =
 		state.status === "ready" || state.status === "identify"
@@ -61,35 +59,18 @@ export function GuestAppScreen({
 				t={t}
 				embedded={embedded}
 				appName={state.app.app.name}
-				back={
-					back ??
-					(embedded
-						? undefined
-						: {
-								label:
-									state.app.app.workspaceName ??
-									state.share.organization?.name ??
-									state.app.app.name,
-								onBack: () => window.history.back(),
-							})
-				}
+				share={state.share}
 				onContinue={async (guestName) => {
 					try {
 						setState(await identifyGuest(state, guestName));
-					} catch {
+					} catch (error) {
+						// Keep the name on screen when only the connection dropped.
+						if (isConnectionFailure(error)) throw error;
 						forget();
 						setState({ status: "unavailable" });
 					}
 				}}
 			/>
 		);
-	return (
-		<GuestApp
-			state={state}
-			t={t}
-			locale={locale}
-			back={back}
-			embedded={embedded}
-		/>
-	);
+	return <GuestApp state={state} t={t} locale={locale} embedded={embedded} />;
 }

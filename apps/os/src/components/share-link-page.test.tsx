@@ -250,7 +250,7 @@ it("keeps speaker notes out of a public deck reader and presenter after updates 
 	expect(reloaded.textContent).not.toContain("Synthetic violet note");
 });
 
-it("keeps the permanent share open after a 503 and stops after three consecutive failures", async () => {
+it("keeps the visitor's session through a lost connection and opens again when back online", async () => {
 	await import("./shared-resource-page");
 	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 	const updated = opened();
@@ -259,7 +259,7 @@ it("keeps the permanent share open after a 503 and stops after three consecutive
 		.mockResolvedValueOnce(json(opened()))
 		.mockResolvedValueOnce(new Response(null, { status: 503 }))
 		.mockResolvedValueOnce(json(updated))
-		.mockImplementation(async () => new Response(null, { status: 503 }));
+		.mockRejectedValue(new TypeError("Failed to fetch"));
 	const container = await renderPage();
 	const advance = (ms: number) =>
 		act(async () => {
@@ -268,13 +268,75 @@ it("keeps the permanent share open after a 503 and stops after three consecutive
 
 	await advance(3000);
 	expect(container.querySelector("h1")?.textContent).toBe("Launch room");
-	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBe(SESSION);
 	await advance(3000);
 	expect(container.querySelector("h1")?.textContent).toBe("Updated room");
 	await advance(6000);
 	expect(container.querySelector("h1")?.textContent).toBe("Updated room");
-	await advance(6000);
+	await advance(3000);
+	expect(container.querySelector("h1")).toBeNull();
+	expect(
+		container.querySelector("[data-share-connection-lost]"),
+	).not.toBeNull();
+	expect(container.querySelector("[data-share-unavailable]")).toBeNull();
+	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBe(SESSION);
+
+	// Opening again while still offline must not drop the session either.
+	const online = () =>
+		act(async () => {
+			window.dispatchEvent(new Event("online"));
+			for (let tick = 0; tick < 5; tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+	await online();
+	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBe(SESSION);
+	vi.mocked(fetch).mockResolvedValue(json(updated));
+	await online();
+	expect(container.querySelector("h1")?.textContent).toBe("Updated room");
+});
+
+it("closes an open app when its link is turned off, but not when the connection drops", async () => {
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	const base = opened();
+	const app = opened({
+		share: { ...base.share, resourceType: "gadget" },
+		resource: {
+			type: "gadget",
+			gadget: { id: "app-1", name: "Checklist", workspaceId: "workspace-1" },
+			revision: { id: "rev", manifest: { entry: "tedix:runtime/v1" } },
+			openPath: null,
+		},
+	});
+	vi.mocked(fetch)
+		.mockResolvedValueOnce(json(app))
+		.mockResolvedValueOnce(
+			json({
+				session: "app-session",
+				expiresAt: 0,
+				role: "use",
+				revisionId: "rev",
+				app: {
+					id: "app-1",
+					name: "Checklist",
+					description: null,
+					workspaceId: "workspace-1",
+					revision: 1,
+					files: { "client.js": "" },
+					settings: {},
+					grants: [],
+				},
+			}),
+		)
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockResolvedValue(new Response(null, { status: 404 }));
+	const container = await renderPage();
+	expect(container.querySelector("[data-app-frame]")).not.toBeNull();
+	await act(async () => vi.advanceTimersByTimeAsync(12_000));
+	expect(container.querySelector("[data-app-frame]")).not.toBeNull();
+	await act(async () => vi.advanceTimersByTimeAsync(3000));
+	expect(container.querySelector("[data-app-frame]")).toBeNull();
 	expect(container.querySelector("[data-share-unavailable]")).not.toBeNull();
 	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBeNull();
-	expect(fetch).toHaveBeenCalledTimes(6);
 });

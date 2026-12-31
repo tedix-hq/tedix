@@ -652,7 +652,7 @@ export const osSharesContract = oc
 							.int()
 							.nonnegative()
 							.describe(
-								"Open sessions the change would end; zero when it ends none",
+								"Pages showing it within the last minute that the change would close; zero when it closes none",
 							),
 					}),
 				),

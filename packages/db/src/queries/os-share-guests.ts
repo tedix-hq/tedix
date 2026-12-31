@@ -306,11 +306,16 @@ export async function getOsShareCreatorName(
 	return row?.name ?? null;
 }
 
-/** Count live sessions for revocation-impact preview. */
+/**
+ * Count live sessions for revocation-impact preview. A session outlives the
+ * page it was opened in by hours; `seenSince` counts only those an open page
+ * has used since then.
+ */
 export async function countActiveOsShareSessions(
 	db: DbQueryClient,
 	shareLinkId: string,
 	now: string,
+	seenSince?: string,
 ): Promise<number> {
 	const [row] = await db
 		.select({ value: count() })
@@ -320,6 +325,7 @@ export async function countActiveOsShareSessions(
 				eq(osShareSessions.shareLinkId, shareLinkId),
 				isNull(osShareSessions.revokedAt),
 				gt(osShareSessions.expiresAt, now),
+				seenSince ? gt(osShareSessions.lastSeenAt, seenSince) : undefined,
 			),
 		);
 	return row?.value ?? 0;

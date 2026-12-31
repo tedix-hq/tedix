@@ -7,6 +7,7 @@ import {
 import { LoadingArea } from "@/components/loading-area";
 import { ShareEmailForm } from "@/components/share-email-form";
 import {
+	type EmailGate,
 	keepShownContent,
 	type Opened,
 	type OpenedPage,
@@ -17,6 +18,7 @@ import {
 } from "@/components/share-link-open";
 import {
 	ShareArchivedFileScreen,
+	ShareConnectionLostScreen,
 	ShareOpeningScreen,
 	SharePreviewUnavailable,
 	ShareUnavailableScreen,
@@ -27,7 +29,11 @@ import {
 	shareLinkPath,
 	storeShareLinkSession,
 } from "@/lib/share-link-session";
-import { pollShareSession, shareRequest } from "@/lib/share-session-refresh";
+import {
+	isConnectionFailure,
+	pollShareSession,
+	shareRequest,
+} from "@/lib/share-session-refresh";
 
 // App links do not need the file viewers or workspace sharing controls.
 const SharedResourceView = lazy(() =>
@@ -38,9 +44,14 @@ const SharedResourceView = lazy(() =>
 
 type PageState =
 	| { status: "loading" }
-	| { status: "email"; mayAsk: boolean }
+	| {
+			status: "email";
+			mayAsk: boolean;
+			organization: EmailGate["organization"];
+	  }
 	| { status: "not-invited" }
 	| { status: "archived" }
+	| { status: "connection-lost" }
 	| { status: "unavailable"; signedIn: boolean }
 	| {
 			status: "guest";
@@ -141,8 +152,14 @@ export function ShareLinkPage({
 			storeShareLinkSession(id, null);
 			setState({ status: "archived" });
 		};
-		const fail = () => {
+		const fail = (error?: unknown) => {
 			if (!alive) return;
+			if (!preview && isConnectionFailure(error)) {
+				// The session is kept: only the server can say the link ended.
+				lastReady.current = null;
+				setState({ status: "connection-lost" });
+				return;
+			}
 			if (!preview) storeShareLinkSession(id, null);
 			lastReady.current = null;
 			setState({ status: "unavailable", signedIn: backFromSignIn });
@@ -156,15 +173,6 @@ export function ShareLinkPage({
 					showArchived();
 					return;
 				}
-				if (result === "email" || result === "ask") {
-					opening.current = null;
-					setState(
-						preview
-							? { status: "not-invited" }
-							: { status: "email", mayAsk: result === "ask" },
-					);
-					return;
-				}
 				if (result === "sign-in") {
 					opening.current = null;
 					// Signed in and still refused: this account is not on the link.
@@ -172,10 +180,41 @@ export function ShareLinkPage({
 					else window.location.assign(`${shareLinkPath(id)}?${SIGN_IN_PARAM}`);
 					return;
 				}
+				if ("gate" in result) {
+					opening.current = null;
+					setState(
+						preview
+							? { status: "not-invited" }
+							: {
+									status: "email",
+									mayAsk: result.mayAsk,
+									organization: result.organization,
+								},
+					);
+					return;
+				}
 				const { guest, from, ...opened } = result;
 				if (guest) setState({ status: "guest", guest, from });
 				else setState({ status: "ready", ...opened });
-				if (guest && from === undefined) return;
+				if (guest && from === undefined) {
+					// The app keeps running through a lost connection, so nothing
+					// typed in it is lost, and closes when the link ends.
+					stopRefreshing = pollShareSession(
+						async () => {
+							try {
+								await shareRequest("/api/os-shared/session", {
+									sessionToken: opened.sessionToken,
+									...(preview ? { preview: true } : {}),
+								});
+							} catch (error) {
+								if (!isConnectionFailure(error)) throw error;
+							}
+						},
+						() => {},
+						fail,
+					);
+					return;
+				}
 				lastReady.current = opened;
 				// The readable suffix makes the permanent address tell people what
 				// it opens; only the id resolves it.
@@ -236,7 +275,12 @@ export function ShareLinkPage({
 
 	if (state.status === "email")
 		return (
-			<ShareEmailForm id={id} mayAsk={state.mayAsk} onVerified={openAgain} />
+			<ShareEmailForm
+				id={id}
+				mayAsk={state.mayAsk}
+				organization={state.organization}
+				onVerified={openAgain}
+			/>
 		);
 
 	if (preview && state.status === "loading")
@@ -250,6 +294,8 @@ export function ShareLinkPage({
 		);
 	if (state.status === "loading") return <ShareOpeningScreen />;
 	if (state.status === "archived") return <ShareArchivedFileScreen />;
+	if (state.status === "connection-lost")
+		return <ShareConnectionLostScreen onRetry={openAgain} />;
 	if (state.status === "unavailable")
 		return (
 			<ShareUnavailableScreen
@@ -266,17 +312,6 @@ export function ShareLinkPage({
 					setState({ status: "guest", guest, from: state.from })
 				}
 				forget={() => storeShareLinkSession(id, null)}
-				back={
-					state.from
-						? {
-								label: state.from,
-								onBack: () => {
-									const ready = lastReady.current;
-									if (ready) setState({ status: "ready", ...ready });
-								},
-							}
-						: undefined
-				}
 			/>
 		);
 		const ready = lastReady.current;

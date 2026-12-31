@@ -2,9 +2,10 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
-import type { OpenedShare } from "@/components/share-link-open";
+import type { EmailGate } from "@/components/share-link-open";
 import { storeShareLinkSession } from "@/lib/share-link-session";
 import { shareRequest } from "@/lib/share-session-refresh";
+import { OrganizationMark } from "@/shared/organization-mark";
 import { lazy, Suspense, useState } from "react";
 
 // Only a signed-in member of the organization can ask.
@@ -17,10 +18,13 @@ const AskForAccess = lazy(() =>
 export function ShareEmailForm({
 	id,
 	mayAsk,
+	organization,
 	onVerified,
 }: {
 	id: string;
 	mayAsk: boolean;
+	/** Whose link it is; the shared item stays unnamed until the code is checked. */
+	organization: EmailGate["organization"];
 	onVerified: () => void;
 }) {
 	const [email, setEmail] = useState("");
@@ -42,6 +46,20 @@ export function ShareEmailForm({
 	};
 	return (
 		<main className="mx-auto grid min-h-dvh w-full max-w-sm content-center gap-4 p-4">
+			{organization ? (
+				<div
+					className="flex min-w-0 items-center gap-2"
+					data-share-email-organization
+				>
+					<OrganizationMark
+						name={organization.name}
+						logoUrl={organization.logoUrl}
+					/>
+					<Text as="p" role="body" className="m-0 min-w-0 wrap-anywhere">
+						Private link from {organization.name}
+					</Text>
+				</div>
+			) : null}
 			{mayAsk ? (
 				<section className="grid gap-3" aria-label="Ask for access">
 					<Text as="h1" role="title">
@@ -59,7 +77,12 @@ export function ShareEmailForm({
 				{mayAsk ? "Invited with another email?" : "Enter your email"}
 			</Text>
 			<Text as="p" tone="secondary">
-				Open this invitation with an email code. You need no Tedix account.
+				Use the address you were invited with. We send it a code that opens the
+				link. You don’t need a Tedix account.
+			</Text>
+			<Text as="p" role="label" tone="secondary">
+				{organization ? organization.name : "The person who invited you"} can
+				see your email address and when you open the link.
 			</Text>
 			<form
 				className="grid gap-3"
@@ -114,10 +137,13 @@ export function ShareEmailForm({
 				{sent ? (
 					<>
 						<Text as="p" role="body" aria-live="polite">
-							If this email is invited, we sent a code
+							If {email} is invited, a 6-digit code is on its way. It works for
+							10 minutes. Nothing there? Check spam, or ask the person who sent
+							you the link which address they invited.
 						</Text>
 						<Input
 							aria-label="6-digit code"
+							placeholder="6-digit code"
 							inputMode="numeric"
 							autoComplete="one-time-code"
 							pattern="[0-9]{6}"

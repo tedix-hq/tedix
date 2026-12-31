@@ -1,6 +1,6 @@
 import { sharedOutputContent } from "@/components/share-payload-checks";
 import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
-import { ArrowLeft, ShieldCheck } from "@phosphor-icons/react";
+import { ShieldCheck } from "@phosphor-icons/react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { AppRuntimeGuestNameSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { Translate } from "@tedix/widget-i18n";
@@ -8,9 +8,14 @@ import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { GuestThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
-import { sharedOn } from "@/components/guest-app-copy";
+import {
+	guestAttribution,
+	guestSource,
+	sharedOn,
+} from "@/components/guest-app-copy";
 import {
 	type GuestPageState,
+	type GuestShare,
 	guestRequest,
 	guestSave,
 	requestGuestApp,
@@ -44,18 +49,20 @@ function isAppCallAnswer(value: unknown): value is { result: JsonValue } {
 export function GuestName({
 	embedded,
 	appName,
-	back,
+	share,
 	t,
 	onContinue,
 }: {
 	embedded?: boolean;
 	appName: string;
-	back?: { label: string; onBack: () => void };
+	share: GuestShare;
 	t: Translate;
 	onContinue: (name: string) => Promise<void>;
 }) {
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const organization = share.organization?.name;
 	const parsed = AppRuntimeGuestNameSchema.safeParse(name);
 	return (
 		<div
@@ -67,25 +74,43 @@ export function GuestName({
 					event.preventDefault();
 					if (!parsed.success || busy) return;
 					setBusy(true);
-					void onContinue(parsed.data);
+					setError("");
+					onContinue(parsed.data).catch(() => {
+						setBusy(false);
+						setError(t("share_connection_lost_hint"));
+					});
 				}}
 			>
-				{back ? (
-					<Button type="button" variant="ghost" onClick={back.onBack}>
-						<ArrowLeft size={16} aria-hidden />
-						{t("share_back", { name: back.label })}
-					</Button>
-				) : null}
-				<Text as="p" role="body" className="m-0">
-					{appName}
-					{back ? ` · ${back.label}` : ""}
-				</Text>
-				<Text as="h1" role="section">
-					{t("share_guest_name")}
-				</Text>
-				<Text as="p" className="m-0" tone="secondary" id="guest-name-hint">
-					{t("share_guest_name_hint")}
-				</Text>
+				<div className="flex min-w-0 items-start gap-3">
+					<OrganizationMark
+						name={organization ?? appName}
+						logoUrl={share.organization?.logoUrl ?? null}
+					/>
+					<div className="grid min-w-0 gap-1">
+						<Text as="h1" role="section" className="m-0 wrap-anywhere">
+							{appName}
+						</Text>
+						<Text
+							as="p"
+							role="label"
+							tone="secondary"
+							className="m-0 wrap-anywhere"
+							data-shared-by
+						>
+							{guestSource(share, t)}
+						</Text>
+					</div>
+				</div>
+				<div className="grid gap-1">
+					<Text as="h2" role="body" weight="semibold" className="m-0">
+						{t("share_guest_name")}
+					</Text>
+					<Text as="p" className="m-0" tone="secondary" id="guest-name-hint">
+						{t("share_guest_name_hint", {
+							name: organization ?? share.share.sharedByName ?? "Tedix",
+						})}
+					</Text>
+				</div>
 				<Input
 					className="min-h-11"
 					aria-label={t("share_guest_name")}
@@ -97,6 +122,11 @@ export function GuestName({
 					onChange={(event) => setName(event.target.value)}
 					disabled={busy}
 				/>
+				{error ? (
+					<Text as="p" tone="error" className="m-0" aria-live="polite">
+						{error}
+					</Text>
+				) : null}
 				<Button
 					className="min-h-11"
 					style={{ color: "var(--primary-foreground)" }}
@@ -115,13 +145,11 @@ export function GuestApp({
 	state,
 	t,
 	locale,
-	back,
 }: {
 	embedded?: boolean;
 	state: Extract<GuestPageState, { status: "ready" }>;
 	t: Translate;
 	locale: string;
-	back?: { label: string; onBack: () => void };
 }) {
 	// A workspace link names the app on every call; an app link names its own.
 	const { app, sessionToken, share, guestName, appId } = state;
@@ -261,32 +289,34 @@ export function GuestApp({
 					{/* One row, the organization's mark and name only. Viewer tools
 				    such as Translate join the trailing group. */}
 					<header className="flex min-h-10 min-w-0 items-center gap-2 px-3 sm:px-4">
-						{back ? (
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={t("share_back", { name: back.label })}
-								onClick={back.onBack}
-								data-guest-back
-							>
-								<ArrowLeft size={16} aria-hidden />
-							</Button>
-						) : null}
 						<OrganizationMark
 							name={share.organization?.name ?? app.app.name}
 							logoUrl={share.organization?.logoUrl ?? null}
 						/>
-						<Text
-							as="h1"
-							role="body"
-							weight="semibold"
-							className="m-0 min-w-0 flex-1 truncate"
-						>
-							{share.organization?.name && `${share.organization.name} · `}
-							<Text as="span" tone="secondary">
-								{app.app.name}
+						<div className="min-w-0 flex-1">
+							<Text
+								as="h1"
+								role="body"
+								weight="semibold"
+								className="m-0 truncate"
+							>
+								{share.organization?.name ? (
+									<span className="max-sm:hidden">
+										{share.organization.name} ·{" "}
+									</span>
+								) : null}
+								<span className="sm:text-kumo-subtle">{app.app.name}</span>
 							</Text>
-						</Text>
+							{/* A phone has no room beside the name, so this goes below. */}
+							<Text
+								as="p"
+								role="label"
+								tone="secondary"
+								className="m-0 truncate sm:hidden"
+							>
+								{guestSource(share, t)}
+							</Text>
+						</div>
 						<Text
 							as="p"
 							role="label"
@@ -294,14 +324,7 @@ export function GuestApp({
 							className="m-0 shrink-0 max-sm:hidden"
 							data-shared-by
 						>
-							{!share.share.sharedByName &&
-							share.share.access === "anyone_with_link"
-								? t("share_shared_from", {
-										name: share.organization?.name ?? "Tedix",
-									})
-								: t("share_shared_by", {
-										name: share.share.sharedByName ?? t("share_someone"),
-									})}
+							{guestAttribution(share, t)}
 							{share.share.createdAt
 								? ` · ${sharedOn(share.share.createdAt, locale)}`
 								: ""}

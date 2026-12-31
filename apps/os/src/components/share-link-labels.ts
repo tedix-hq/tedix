@@ -122,9 +122,9 @@ export function accessHint(
 	publicFileSenderName?: string | null,
 ): string {
 	if (access === "anyone_with_link" && publicFileSenderName !== undefined)
-		return `Anyone with the link can read this file without signing in, but can’t edit it. They see “${publicShareAttribution(publicFileSenderName, organization)}”.`;
+		return `Anyone with the link can read this file without signing in, but can’t edit it. They see “${publicShareAttribution(publicFileSenderName, organization)}”. You can’t see who opened it.`;
 	if (access === "anyone_with_link")
-		return "Anyone who has the address can open it, without signing in.";
+		return "Anyone who has the address can open it, without signing in. You can’t see who opened it.";
 	if (access === "organization")
 		return `People in ${organization} open it after signing in with their ${organization} account.`;
 	return "Only people you invite can open this link. Colleagues sign in. Guests can use a code sent to their email.";

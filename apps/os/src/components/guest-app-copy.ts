@@ -33,6 +33,25 @@ export function guestCopy(organization?: GuestShare["organization"]): {
 	};
 }
 
+/** Who the guest got the link from: a person, else the organization. */
+export function guestAttribution(share: GuestShare, t: Translate): string {
+	const { access, sharedByName } = share.share;
+	if (!sharedByName && access === "anyone_with_link")
+		return t("share_shared_from", {
+			name: share.organization?.name ?? "Tedix",
+		});
+	return t("share_shared_by", { name: sharedByName ?? t("share_someone") });
+}
+
+/** The person and their organization in one line, e.g. "Shared by Ana · Acme". */
+export function guestSource(share: GuestShare, t: Translate): string {
+	const attribution = guestAttribution(share, t);
+	const organization = share.organization?.name;
+	return share.share.sharedByName && organization
+		? `${attribution} · ${organization}`
+		: attribution;
+}
+
 /** The link's date in the guest's language, e.g. "27. Okt. 2026". */
 export function sharedOn(iso: string, locale: string): string {
 	const date = new Date(iso);

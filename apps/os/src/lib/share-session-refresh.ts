@@ -9,6 +9,16 @@ export class ShareRequestError extends Error {
 	}
 }
 
+/**
+ * True when the server never answered about the link: no connection, a
+ * timeout, or a server that is briefly down. The link itself may be fine.
+ */
+export function isConnectionFailure(error: unknown): boolean {
+	if (error instanceof ShareRequestError)
+		return error.status === 429 || error.status >= 500;
+	return error instanceof TypeError || error instanceof DOMException;
+}
+
 export async function shareRequest(
 	path: string,
 	body: unknown,
@@ -27,7 +37,7 @@ export async function shareRequest(
 export function pollShareSession<Result>(
 	refresh: () => Promise<Result>,
 	onRefresh: (result: Result) => void,
-	onUnavailable: () => void,
+	onUnavailable: (error: unknown) => void,
 ): () => void {
 	let stopped = false;
 	let pending = false;
@@ -54,7 +64,7 @@ export function pollShareSession<Result>(
 				consecutiveFailures >= MAX_CONSECUTIVE_FAILURES
 			) {
 				stop();
-				onUnavailable();
+				onUnavailable(error);
 			}
 		} finally {
 			pending = false;

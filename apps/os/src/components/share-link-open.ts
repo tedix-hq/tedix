@@ -12,7 +12,7 @@ import {
 	readShareLinkSession,
 	storeShareLinkSession,
 } from "@/lib/share-link-session";
-import { shareRequest } from "@/lib/share-session-refresh";
+import { isConnectionFailure, shareRequest } from "@/lib/share-session-refresh";
 
 export type OpenedShare = SharePayload &
 	GuestShare & {
@@ -21,7 +21,13 @@ export type OpenedShare = SharePayload &
 
 export type Opened = { payload: OpenedShare; sessionToken: string };
 export type OpenedPage = Opened & { guest?: GuestPageState; from?: string };
-export type ShareGate = "sign-in" | "email" | "ask" | "archived";
+/** An invited link: the guest proves their email before anything is shown. */
+export type EmailGate = {
+	gate: "email";
+	mayAsk: boolean;
+	organization: GuestShare["organization"];
+};
+export type ShareGate = "sign-in" | "archived" | EmailGate;
 
 export async function readOpenedShare(
 	body: Record<string, unknown>,
@@ -105,7 +111,10 @@ async function openShareLink(
 			});
 			if (payload === "archived") return payload;
 			return { payload, sessionToken: stored };
-		} catch {
+		} catch (error) {
+			// Without an answer the session may still be good: a guest who proved
+			// their email must not need a second code after a lost connection.
+			if (isConnectionFailure(error)) throw error;
 			// Preview can refuse a session that still works for this person.
 			if (!preview) storeShareLinkSession(id, null);
 		}
@@ -117,7 +126,23 @@ async function openShareLink(
 	// A link that needs a person first answers without its content.
 	const gate = asRecord(payload);
 	if (gate?.ownFile === "archived") return "archived";
-	if (gate?.needsEmailCode) return gate.mayAskForAccess ? "ask" : "email";
+	if (gate?.needsEmailCode) {
+		const organization = asRecord(gate.organization);
+		return {
+			gate: "email",
+			mayAsk: gate.mayAskForAccess === true,
+			organization:
+				typeof organization?.name === "string"
+					? {
+							name: organization.name,
+							logoUrl:
+								typeof organization.logoUrl === "string"
+									? organization.logoUrl
+									: null,
+						}
+					: null,
+		};
+	}
 	if (gate?.needsSignIn) return "sign-in";
 	if (!isSharePayload(payload) || !payload.sessionToken)
 		throw new Error("Share unavailable");
@@ -130,7 +155,7 @@ export async function openSharePage(
 	preview: boolean,
 ): Promise<OpenedPage | ShareGate> {
 	const opened = await openShareLink(id, preview);
-	if (typeof opened === "string") return opened;
+	if (typeof opened === "string" || "gate" in opened) return opened;
 	if (preview) opened.payload.canManage = false;
 	const { payload, sessionToken } = opened;
 	if (opensAsGuestApp(payload))

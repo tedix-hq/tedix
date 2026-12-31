@@ -396,7 +396,10 @@ export function LinkForm(props: {
 					/>
 				</ShareField>
 			)}
-			<ShareField label="Note (optional)">
+			<ShareField
+				label="Note (optional)"
+				hint="Everyone who opens the link sees this note."
+			>
 				<Input
 					value={settings.note}
 					onChange={(event) => set({ note: event.target.value })}

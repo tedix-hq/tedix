@@ -136,7 +136,6 @@ export async function handleGuestAppOpen(
 		app: {
 			...scope.app,
 			workspaceId: scope.workspaceId,
-			...(scope.workspaceName ? { workspaceName: scope.workspaceName } : {}),
 			revision: code.revision,
 			client: code.files[APP_RUNTIME_CLIENT_MODULE] ?? "",
 			files: appRuntimeBrowserFiles(code.files),

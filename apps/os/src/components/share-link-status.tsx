@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { guestCopy } from "@/components/guest-app-copy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -51,6 +52,43 @@ export function ShareArchivedFileScreen() {
 					In Tedix, open Files → Archived and choose Restore from the file’s
 					menu.
 				</AlertDescription>
+			</Alert>
+		</main>
+	);
+}
+
+/**
+ * The connection dropped, so nothing is known about the link. The page opens
+ * again by itself once the browser is back online.
+ */
+export function ShareConnectionLostScreen({
+	onRetry,
+}: {
+	onRetry: () => void;
+}) {
+	const { t } = guestCopy();
+	const retry = useRef(onRetry);
+	useEffect(() => {
+		retry.current = onRetry;
+	});
+	useEffect(() => {
+		const again = () => retry.current();
+		window.addEventListener("online", again);
+		return () => window.removeEventListener("online", again);
+	}, []);
+	return (
+		<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
+			<Alert variant="warning" data-share-connection-lost>
+				<AlertTitle>{t("share_connection_lost")}</AlertTitle>
+				<AlertDescription>{t("share_connection_lost_hint")}</AlertDescription>
+				<Button
+					size="sm"
+					variant="outline"
+					className="mt-2 justify-self-start"
+					onClick={onRetry}
+				>
+					{t("share_check_again")}
+				</Button>
 			</Alert>
 		</main>
 	);

@@ -202,6 +202,9 @@ export const sharesPreviewRevoke = readOs.shares.previewRevoke.handler(
 	},
 );
 
+/** A page used this recently counts as open now; a closed one drops out. */
+const OPEN_PAGE_WINDOW_MS = 60_000;
+
 /**
  * Say what a change would do before it is made: who the link stops reaching
  * and who it starts reaching. Reads only; the change itself goes through its
@@ -279,7 +282,13 @@ export const sharesPreviewChange = authorOs.shares.previewChange.handler(
 		return {
 			...result,
 			openNow: endsSessions
-				? await countActiveOsShareSessions(db, link.id, now)
+				? await countActiveOsShareSessions(
+						db,
+						link.id,
+						now,
+						// An open page checks its session every few seconds.
+						new Date(Date.parse(now) - OPEN_PAGE_WINDOW_MS).toISOString(),
+					)
 				: 0,
 		};
 	},

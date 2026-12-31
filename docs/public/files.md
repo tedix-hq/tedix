@@ -444,7 +444,15 @@ Under **More options** you can also choose:
 
 - **Link shows**: the **Latest version**, which follows later saves, or
   **This version**, which stays on the version you have now.
-- A **note** for yourself and an optional **expiry date**.
+- A **note** that everyone who opens the link sees, and an optional
+  **expiry date**.
+
+To stop a link, open **Link options** (the … button next to the address) and
+choose **Turn off link**. Pages that show the file or app close within a few
+seconds, and the link's visitors read that it no longer opens. You can turn the
+same address back on later. With **Only people you invite**, the window also
+lists who opened the link and when. For **Anyone with the link** Tedix can't
+name the people, because nobody signs in.
 
 You can also ask in the workspace's chat, for example **Share the launch brief
 with Kai so they can comment** or **Stop sharing this with Kai**. It works for a
