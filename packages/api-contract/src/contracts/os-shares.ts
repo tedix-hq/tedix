@@ -22,7 +22,7 @@ import {
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
 } from "@tedix/api-contract/schemas/os-share-links";
-import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-folder";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsShareGuestRefusalSchema } from "@tedix/api-contract/schemas/os-share-open";
 import {

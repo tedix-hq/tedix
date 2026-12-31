@@ -22,7 +22,6 @@ import {
 	OsOutputImageResultSchema,
 	OsOutputImageUploadInputSchema,
 	OsOutputImageUploadResultSchema,
-	OsOutputFolderPathSchema,
 	OsOutputKindSchema,
 	OsOutputRevisionSchema,
 	OsOutputSavedAsSchema,
@@ -30,6 +29,7 @@ import {
 	OsSavedDocumentSchema,
 	OsOutputStatusSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-folder";
 import {
 	editOutputResult,
 	outputChangesInput,

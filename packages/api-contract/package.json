@@ -663,6 +663,7 @@
 		"./utils/cell-place": "./src/utils/cell-place.ts",
 		"./utils/comment-place": "./src/utils/comment-place.ts",
 		"./schemas/os-output-document": "./src/schemas/os-output-document.ts",
+		"./schemas/os-output-folder": "./src/schemas/os-output-folder.ts",
 		"./schemas/os-output-presentation": "./src/schemas/os-output-presentation.ts",
 		"./schemas/os-output-workbook": "./src/schemas/os-output-workbook.ts",
 		"./schemas/os-collaboration": "./src/schemas/os-collaboration.ts",

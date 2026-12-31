@@ -1,4 +1,4 @@
-import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-folder";
 import { optionalUuidSearchParam } from "@/lib/route-params";
 import { parseCommentPassage, parseOutputPassage } from "./output-passage";
 import { pdfPageFromSearch } from "./output-navigation";

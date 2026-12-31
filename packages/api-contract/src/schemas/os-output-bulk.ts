@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { OsOutputFolderPathSchema, OsOutputSchema } from "./os-output-content";
+import { OsOutputSchema } from "./os-output-content";
+import { OsOutputFolderPathSchema } from "./os-output-folder";
 
 export const OS_OUTPUT_BATCH_LIMIT = 200;
 export const OsOutputIdsSchema = z

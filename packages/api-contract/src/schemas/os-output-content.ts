@@ -4,7 +4,6 @@ import { DOCUMENT_FIELD_KINDS } from "../utils/os-document-template";
 import {
 	OS_DECK_MAX_SLIDES,
 	OS_DOCUMENT_MAX_BLOCKS,
-	OS_OUTPUT_FOLDER_PATH_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "../utils/os-output-limits";
@@ -394,29 +393,6 @@ export const OsOutputSchema = z.object({
 			"Folder-like grouping inside the workspace (slash-separated); null for the workspace root, and absent on rows served by a storage version that predates workspace organization",
 		),
 });
-
-/**
- * A slash-separated folder path inside a workspace's file list. Folders exist
- * only through the files placed in them; an empty folder has no record.
- */
-export const OsOutputFolderPathSchema = z
-	.string()
-	.min(1)
-	.max(OS_OUTPUT_FOLDER_PATH_MAX_LENGTH)
-	.refine(
-		(path) =>
-			path
-				.split("/")
-				.every(
-					(segment) =>
-						segment.length > 0 &&
-						segment === segment.trim() &&
-						segment !== "." &&
-						segment !== ".." &&
-						!/[\u0000-\u001f]/.test(segment),
-				),
-		"Folder paths must use non-empty names without surrounding whitespace, dot segments, or control characters",
-	);
 
 /**
  * Which skill run authored an output revision. Carries no FK and is never

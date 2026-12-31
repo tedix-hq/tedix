@@ -11,10 +11,10 @@ import "./composer-editor.css";
 import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
 import {
 	deleteMarkupBackward,
-	markdown,
 	markdownLanguage,
+	pasteURLAsLink,
 } from "@codemirror/lang-markdown";
-import { indentUnit } from "@codemirror/language";
+import { indentUnit, LanguageSupport } from "@codemirror/language";
 import {
 	Annotation,
 	Compartment,
@@ -58,7 +58,9 @@ export type ComposerEditorProps = {
 
 export function composerEditorExtensions() {
 	return [
-		markdown({ base: markdownLanguage, addKeymap: false }),
+		// Not markdown(): it also loads the HTML, CSS and JavaScript grammars,
+		// which a message box does not need.
+		new LanguageSupport(markdownLanguage, pasteURLAsLink),
 		indentUnit.of("  "),
 		history(),
 		keymap.of([

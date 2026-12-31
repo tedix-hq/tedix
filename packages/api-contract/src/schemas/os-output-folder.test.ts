@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OsOutputFolderPathSchema } from "./os-output-content";
+import { OsOutputFolderPathSchema } from "./os-output-folder";
 
 describe("OsOutputFolderPathSchema", () => {
 	it("accepts nested folder names with spaces inside a segment", () => {

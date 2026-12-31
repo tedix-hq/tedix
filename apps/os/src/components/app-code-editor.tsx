@@ -19,6 +19,7 @@ import {
 	foldKeymap,
 	indentOnInput,
 	indentUnit,
+	LanguageSupport,
 } from "@codemirror/language";
 import {
 	highlightSelectionMatches,
@@ -66,8 +67,16 @@ async function appCodeLanguage(path: string): Promise<Extension> {
 		case "json":
 			return (await import("@codemirror/lang-json")).json();
 		case "md":
-		case "markdown":
-			return (await import("@codemirror/lang-markdown")).markdown();
+		case "markdown": {
+			// Not markdown(): it brings the HTML grammar into the chat's message
+			// box too, which shares this package's file.
+			const { markdownKeymap, markdownLanguage, pasteURLAsLink } =
+				await import("@codemirror/lang-markdown");
+			return new LanguageSupport(markdownLanguage, [
+				pasteURLAsLink,
+				Prec.high(keymap.of(markdownKeymap)),
+			]);
+		}
 		default:
 			return [];
 	}

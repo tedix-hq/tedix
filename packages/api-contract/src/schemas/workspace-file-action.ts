@@ -3,10 +3,8 @@ import {
 	includeOfficeComments,
 	type WordExportCommentCounts,
 } from "./os-output-comments";
-import {
-	OsOutputExportFormatSchema,
-	OsOutputFolderPathSchema,
-} from "./os-output-content";
+import { OsOutputExportFormatSchema } from "./os-output-content";
+import { OsOutputFolderPathSchema } from "./os-output-folder";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { duplicateDocumentInput } from "./os-output-revision-procedures";
 import {

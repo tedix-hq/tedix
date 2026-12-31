@@ -5,7 +5,7 @@ import {
 	LinkWorkspaceConnectionsInputSchema,
 	LinkWorkspaceConnectionsResultSchema,
 } from "../schemas/workspace-available-connections";
-import { OsOutputFolderPathSchema } from "../schemas/os-output-content";
+import { OsOutputFolderPathSchema } from "../schemas/os-output-folder";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
