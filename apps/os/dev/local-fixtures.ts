@@ -91,6 +91,7 @@ import {
 	tediMemoryHandlers,
 } from "./local-fixtures/tedi-memory";
 import {
+	addLocalTaskComment,
 	createLocalTask,
 	resetLocalWorkItems,
 	workHandlers,
@@ -127,6 +128,8 @@ const handlers: Record<
 	...billingHandlers,
 	"workItems/create": (input: Parameters<typeof createLocalTask>[0]) =>
 		createLocalTask(input, localViewerId()),
+	"workItems/addComment": (input: Parameters<typeof addLocalTaskComment>[0]) =>
+		addLocalTaskComment(input, localViewerId()),
 	// Sent by whoever `userProfile/getMine` says is signed in, which the
 	// sample company replaces, so the sender's own messages read as "You".
 	"workItems/sendAttemptMessage": (input: {

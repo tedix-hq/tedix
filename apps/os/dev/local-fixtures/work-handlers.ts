@@ -7,6 +7,7 @@ import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
+import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	attentionFixture,
@@ -34,7 +35,7 @@ import {
 } from "./office";
 import { LOCAL_CASE_ITEMS, localCases } from "./policies";
 import {
-	localSearchTaskComments,
+	localSearchTaskComments as seedComments,
 	localSearchTaskCreator,
 	localSearchWorkItems,
 } from "./search-sample";
@@ -95,6 +96,7 @@ const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 /** Tasks given a project in this local session, by Work Item id. */
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
+const taskComments = new Map<string, Map<string, WorkItemComment>>();
 const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
 
 const workspaceTaskIntentPrefix = (workspaceId: string) =>
@@ -103,6 +105,56 @@ const workspaceTaskIntentPrefix = (workspaceId: string) =>
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
 	LOCAL_TASK_SENDS.clear();
+	taskComments.clear();
+}
+
+function localSearchTaskComments(id: string) {
+	return [...(taskComments.get(id)?.values() ?? [])]
+		.reverse()
+		.concat(seedComments(id));
+}
+
+function commentTaskId(id: string) {
+	const item = localSearchWorkItems().find((row) => row.id.startsWith(id));
+	if (item) return item.id;
+	if (repeatingWorkItem(id) || MAP_WORK_ITEMS.some((row) => row.id === id))
+		return id;
+	throw new RpcError("NOT_FOUND", "Work item not found");
+}
+
+export function addLocalTaskComment(
+	input: {
+		id: string;
+		body: string;
+		idempotencyKey?: string;
+		metadata?: WorkItemComment["metadata"];
+	},
+	viewerId: string,
+): WorkItemComment {
+	const workItemId = commentTaskId(input.id);
+	if (!input.body?.trim() || input.body.length > 10000)
+		throw new RpcError(
+			"BAD_REQUEST",
+			"Enter a comment of 1 to 10000 characters",
+		);
+	const comments =
+		taskComments.get(workItemId) ?? new Map<string, WorkItemComment>();
+	const key = input.idempotencyKey ?? crypto.randomUUID();
+	const existing = comments.get(key);
+	if (existing) return existing;
+	const comment: WorkItemComment = {
+		id: crypto.randomUUID(),
+		workItemId,
+		orgId: ORG_ID,
+		authorType: "user",
+		authorId: viewerId,
+		body: input.body,
+		metadata: input.metadata ?? null,
+		createdAt: new Date().toISOString(),
+	};
+	comments.set(key, comment);
+	taskComments.set(workItemId, comments);
+	return comment;
 }
 
 export function createLocalTask(
@@ -831,16 +883,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		focusCommentId?: string;
 		cursor?: { at: string; id: string };
 	}) => {
-		const item = localSearchWorkItems().find((row) =>
-			row.id.startsWith(input.id),
-		);
-		if (
-			!item &&
-			!repeatingWorkItem(input.id) &&
-			!MAP_WORK_ITEMS.some((row) => row.id === input.id)
-		)
-			throw new RpcError("NOT_FOUND", "Work item not found");
-		const comments = localSearchTaskComments(item?.id ?? input.id).filter(
+		const comments = localSearchTaskComments(commentTaskId(input.id)).filter(
 			(comment) =>
 				!input.cursor &&
 				(!input.focusCommentId || comment.id === input.focusCommentId),

@@ -423,6 +423,12 @@
 	color: inherit;
 }
 
+@media (max-width: 639px) {
+	.workspace-outputs-folder-toggle.workspace-outputs-folder-toggle {
+		min-height: 44px;
+	}
+}
+
 .workspace-outputs-folder-toggle:hover {
 	background: var(--color-kumo-tint);
 }
