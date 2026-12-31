@@ -41,6 +41,7 @@ import {
 } from "../projects/crud";
 import { resolveStartingSteward, resolveWorkItemSteward } from "./stewardship";
 import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
+import { buildCloseAcceptedCiAlertStatements } from "./interaction-ci-alerts";
 import { acceptanceRefusal, missingForAcceptance } from "./acceptance-rule";
 import {
 	getScopedWorkItem,
@@ -208,8 +209,23 @@ export async function acceptWorkItem(
 	const doneLooksLike = params.acceptanceContract.doneLooksLike;
 	const riskLevel = acceptedWorkRiskLevel(prior, doneLooksLike);
 	const riskChanged = riskLevel !== prior.riskLevel;
+	const ciDecision =
+		params.actor.type === "user" &&
+		!params.imported &&
+		(prior.metadata?.repositoryObserver === true ||
+			prior.metadata?.repositoryObserver === 1) &&
+		typeof prior.metadata.event === "object" &&
+		prior.metadata.event !== null &&
+		"kind" in prior.metadata.event &&
+		prior.metadata.event.kind === "ci_red"
+			? doneLooksLike
+			: undefined;
 	const specificationUpdateId =
-		inbox || defaultOwnerId || riskChanged || params.websiteAuthorization
+		inbox ||
+		defaultOwnerId ||
+		riskChanged ||
+		params.websiteAuthorization ||
+		ciDecision
 			? crypto.randomUUID()
 			: undefined;
 	let websiteReceipt: Record<string, JsonValue> | undefined;
@@ -324,6 +340,16 @@ export async function acceptWorkItem(
 	const acceptanceStatements = [
 		acceptMutation,
 		acceptEvent,
+		...(ciDecision && specificationUpdateId
+			? buildCloseAcceptedCiAlertStatements(db, {
+					orgId: params.orgId,
+					workItemId: params.workItemId,
+					specificationUpdateId,
+					actorId: params.actor.id,
+					doneLooksLike: ciDecision,
+					now: acceptedAt,
+				})
+			: []),
 		buildRetireDecidedProposalDigestsStatement(db, {
 			orgId: params.orgId,
 			workItemId: params.workItemId,

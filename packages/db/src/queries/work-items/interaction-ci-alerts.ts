@@ -1,10 +1,19 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/tables/work";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
-import { and, eq, inArray, notExists, type SQLWrapper, sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	exists,
+	inArray,
+	notExists,
+	type SQLWrapper,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import { nextInteractionDigestAt } from "./interaction-digests";
@@ -28,6 +37,100 @@ interface RepositoryCiAlertParams {
 	escalationUserId: string;
 	occurredAt?: string;
 	now: string;
+}
+
+/** Acceptance supplies the CI decision. Close the ask and record that decision
+ * together, without claiming that the checks recovered or the recipient replied. */
+export function buildCloseAcceptedCiAlertStatements(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		specificationUpdateId: string;
+		actorId: string;
+		doneLooksLike: string;
+		now: string;
+	},
+) {
+	const request = workInteractions;
+	const fence = p.specificationUpdateId;
+	const scope = and(
+		eq(request.orgId, p.orgId),
+		eq(request.workItemId, p.workItemId),
+	);
+	const workAccepted = exists(
+		db
+			.select({ one: sql`1` })
+			.from(workItems)
+			.where(
+				and(
+					eq(workItems.orgId, p.orgId),
+					eq(workItems.id, p.workItemId),
+					eq(workItems.disposition, "accepted"),
+					eq(workItems.admissionSpecRevision, fence),
+				),
+			),
+	);
+	const ownerOrAdmin = exists(
+		db
+			.select({ one: sql`1` })
+			.from(organizationMembers)
+			.where(
+				and(
+					eq(organizationMembers.organizationId, p.orgId),
+					eq(organizationMembers.userId, p.actorId),
+					eq(organizationMembers.kind, "human"),
+					eq(organizationMembers.status, "active"),
+					inArray(organizationMembers.role, ["owner", "admin"]),
+				),
+			),
+	);
+	return [
+		db
+			.update(request)
+			.set({
+				status: "cancelled",
+				cancelledAt: p.now,
+				resolutionFence: fence,
+				version: sql`${request.version}+1`,
+			})
+			.where(
+				and(
+					scope,
+					workAccepted,
+					ownerOrAdmin,
+					eq(request.status, "open"),
+					eq(request.kind, "coordination"),
+					eq(request.creatorType, "tedi"),
+					eq(request.targetType, "user"),
+					sql`${jsonRead(request.metadata, ["reason"])}=${ciAlertReason}`,
+					sql`(${request.metadata}->'resolveWhen' IS NULL OR (
+				${jsonRead(request.metadata, ["resolveWhen", "kind"])}='ci_green'
+				AND ${jsonRead(request.metadata, ["resolveWhen", "workItemId"])}=${request.workItemId}
+			))`,
+				),
+			),
+		db.insert(workItemComments).select(
+			db
+				.select({
+					id: sql<string>`${fence} || ':' || ${request.id}`.as("id"),
+					workItemId: request.workItemId,
+					orgId: request.orgId,
+					authorType: sql<string>`'system'`.as("author_type"),
+					authorId: sql<string>`'tedix'`.as("author_id"),
+					body: sql<string>`${`Closed CI diagnosis request. The accepted decision is: ${p.doneLooksLike}`}`.as(
+						"body",
+					),
+					metadata: sql<Record<string, JsonValue>>`jsonb_build_object(
+					'source', 'ci-diagnosis-acceptance', 'requestId', ${request.id},
+					'acceptedBy', ${p.actorId}::text
+				)`.as("metadata"),
+					createdAt: sql<string>`${p.now}`.as("created_at"),
+				})
+				.from(request)
+				.where(and(scope, eq(request.resolutionFence, fence))),
+		),
+	] as const;
 }
 
 function repositoryCiScope(

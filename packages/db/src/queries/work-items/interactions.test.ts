@@ -8,6 +8,7 @@ import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { configureLogStore, createLogPartitionClient } from "../../log-stores";
 import { searchAuditEvents } from "../audit/search";
@@ -26,6 +27,8 @@ import {
 import { createWorkInteraction } from "./interaction-creation";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { getWorkRunBlockWait } from "./run-block-waits";
+import { deriveWorkItemReadiness } from "./readiness";
+import { acceptWorkItem } from "./work-item-accept";
 import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,
@@ -1501,6 +1504,119 @@ it("reads old typed approvals before LIMIT while preserving the recipient fence"
 	expect(page.data.map((row) => row.request.id)).toEqual(["approval"]);
 	expect(page.hasMore).toBe(false);
 });
+
+it.each([
+	{ blocker: "none", role: "owner" },
+	{ blocker: "question", role: "admin" },
+	{ blocker: "approval", role: "owner" },
+])(
+	"records the CI decision on acceptance with blocker=$blocker",
+	async ({ blocker, role }) => {
+		const { engine, db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(
+			"INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org')",
+		);
+		await addMembers(engine, "approver", "recipient");
+		await engine.query(
+			"UPDATE organization_members SET role=$1 WHERE user_id='approver'",
+			[role],
+		);
+		await engine.exec(`
+		INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','ci','Project','${NOW}');
+		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('watcher','org','Watcher','watcher','active');
+		INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at)
+		VALUES ('work','org','Red CI','test','${NOW}');
+	`);
+		const event = {
+			kind: "ci_red",
+			repository: "example/repo",
+			branch: "main",
+			surface: "hourly",
+			sha: "a".repeat(40),
+		};
+		await db
+			.update(workItems)
+			.set({
+				projectId: "project",
+				accountableOwnerType: "user",
+				accountableOwnerId: "approver",
+				workKind: "coding",
+				requiredAuthorities: blocker === "approval" ? ["deploy"] : [],
+				admissionSpecRevision: "ci-proposal",
+				version: sql`${workItems.version}+1`,
+				metadata: { repositoryObserver: 1, event },
+			})
+			.where(eq(workItems.id, "work"));
+		await createRepositoryCiAlert(db, {
+			...event,
+			id: "ci-alert",
+			orgId: "org",
+			projectId: "project",
+			workItemId: "work",
+			ownerTediId: "watcher",
+			escalationUserId: "recipient",
+			subject: "Red CI",
+			prompt: "Decide what to do about the failing checks.",
+			now: NOW,
+		});
+		expect(await statusOf(engine, "ci-alert")).toBe("open");
+		if (blocker === "question") {
+			await createWorkInteraction(db, {
+				id: "other-question",
+				orgId: "org",
+				workItemId: "work",
+				kind: "question",
+				subject: "Release owner",
+				prompt: "Who owns the release?",
+				creator: { type: "user", id: "approver" },
+				targetType: "user",
+				targetId: "recipient",
+				now: NOW,
+			});
+		}
+		const doneLooksLike =
+			"Fix the failing check and verify the hourly workflow.";
+		await acceptWorkItem(db, {
+			orgId: "org",
+			workItemId: "work",
+			actor: { type: "user", id: "approver" },
+			acceptanceContract: { version: 1, doneLooksLike },
+			acceptedAt: NOW,
+		});
+		expect(await statusOf(engine, "ci-alert")).toBe("cancelled");
+		const decision = await engine.query<{ body: string; metadata: object }>(
+			"SELECT body, metadata FROM work_item_comments WHERE metadata->>'requestId'='ci-alert'",
+		);
+		expect(decision.rows).toEqual([
+			{
+				body: expect.stringContaining(doneLooksLike),
+				metadata: {
+					source: "ci-diagnosis-acceptance",
+					requestId: "ci-alert",
+					acceptedBy: "approver",
+				},
+			},
+		]);
+		const readiness = await deriveWorkItemReadiness(db, {
+			orgId: "org",
+			workItemId: "work",
+			derivedAt: NOW,
+			budgetAdmissible: true,
+			resourcesAvailable: true,
+		});
+		if (blocker === "question") {
+			expect(await statusOf(engine, "other-question")).toBe("open");
+			expect(readiness.ready).toBe(false);
+			expect(readiness.reassignmentWait).toContain("other-question");
+		} else {
+			expect(readiness.reassignmentWait).toBeUndefined();
+			expect(readiness.state).toBe(
+				blocker === "approval" ? "approval_blocked" : "ready",
+			);
+		}
+	},
+);
 
 it("refreshes CI alerts in their workflow scope and closes them on recovery", async () => {
 	const f = await fixture();
