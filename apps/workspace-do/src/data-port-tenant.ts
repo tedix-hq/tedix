@@ -26,6 +26,7 @@ import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/wo
 import {
 	type OsOutputContent,
 	type OsOutputContentInput,
+	type OsOutputKind,
 } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	AppCode,
@@ -169,9 +170,13 @@ export interface TenantDataPortDeps {
 	) => Promise<void>;
 	commitOutput: <T>(outputId: string, write: () => Promise<T>) => Promise<T>;
 	commitResource: <T>(write: () => Promise<T>) => Promise<T>;
-	/** Tells everyone with the workspace open that a file has a new revision. */
+	/**
+	 * Tells everyone with the workspace open that a file has a new revision, and
+	 * for a document everyone editing it, who may not have the workspace.
+	 */
 	notifyOutputRevision: (
 		notice: WorkspaceOutputRevisionNotice,
+		kind: OsOutputKind,
 	) => Promise<void>;
 }
 

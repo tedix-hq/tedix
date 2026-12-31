@@ -76,6 +76,8 @@ function setup(
 	truncated = false,
 	editor: string | null = null,
 	content = canonicalizeOutputContent({ kind: "document", blocks: [] }),
+	// Someone given this one file: no workspace list or app is read for them.
+	alone = false,
 ) {
 	const workspaceId = "11111111-1111-4111-8111-111111111111",
 		gadgetId = "22222222-2222-4222-8222-222222222222",
@@ -103,16 +105,18 @@ function setup(
 		resourceType: "output",
 		providerResourceId: outputId,
 	};
-	client.setQueryData<unknown>(resourcesKey, {
-		items: truncated ? [] : [resource],
-		truncated,
-	});
+	if (!alone)
+		client.setQueryData<unknown>(resourcesKey, {
+			items: truncated ? [] : [resource],
+			truncated,
+		});
 	if (truncated)
 		client.setQueryData<unknown>(
 			workspaceResourcesQueryOptions(workspaceId, ["file"]).queryKey,
 			{ items: [resource], truncated: false },
 		);
-	client.setQueryData<unknown>(openKey, { role: "build", isOwner: true });
+	if (!alone)
+		client.setQueryData<unknown>(openKey, { role: "build", isOwner: true });
 	client.setQueryData<unknown>(outputKey, detail);
 	const listKey = canvasOutputsQueryOptions(workspaceId).queryKey;
 	client.setQueryData<unknown>(listKey, {
@@ -162,6 +166,11 @@ function setup(
 								],
 							}}
 							files={{ "client.js": "document.body.textContent='Office'" }}
+							sharedFile={
+								alone
+									? { role: "build", resource: resource as never }
+									: undefined
+							}
 						/>
 					</AppRuntimeDraftProvider>
 				</QueryClientProvider>
@@ -201,6 +210,11 @@ async function settle(change: () => void) {
 
 it("opens a sheet whose binding is outside the workspace resource list", () => {
 	const view = setup("readSheet", true);
+	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+});
+
+it("opens the editor for someone who was given only that file", () => {
+	const view = setup("readDocument", false, null, undefined, true);
 	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
 });
 

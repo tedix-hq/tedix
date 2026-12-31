@@ -378,7 +378,8 @@ export function AppRuntimeSandbox({
 		) : undefined;
 	if (
 		html === null ||
-		resources.isPending ||
+		// One shared file reads no workspace list, so that read stays pending.
+		(!sharedFile && resources.isPending) ||
 		role === null ||
 		(officeEditor && missingSlotResources.isLoading)
 	)

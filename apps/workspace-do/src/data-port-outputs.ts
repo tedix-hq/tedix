@@ -463,11 +463,14 @@ export async function reviseOutput(
 	);
 	if (!result.ok) throw new CallNotApplied(`Revise failed: ${result.reason}`);
 	if (result.revision.revision !== existing.revision)
-		await host.deps.notifyOutputRevision({
-			outputId: input.outputId,
-			revisionId: result.revision.id,
-			revision: result.revision.revision,
-		});
+		await host.deps.notifyOutputRevision(
+			{
+				outputId: input.outputId,
+				revisionId: result.revision.id,
+				revision: result.revision.revision,
+			},
+			existing.kind,
+		);
 	return {
 		...existing,
 		content,

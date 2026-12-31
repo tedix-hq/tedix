@@ -281,14 +281,14 @@ export function createWorkspaceDataPorts(host: Host) {
 				host.commitOutput(scope, outputId, write),
 			commitResource: (write) => host.writeOutputs(write),
 			// Saves through the API notify there; the agent's saves land here.
-			notifyOutputRevision: (notice) =>
+			notifyOutputRevision: (notice, kind) =>
 				notifyOutputRevision(
 					{
 						db: coreQueryDb(host.env),
 						rooms: host.env.COLLAB_ROOM,
 						development: host.env.ENVIRONMENT === "development",
 					},
-					scope,
+					{ ...scope, kind },
 					notice,
 				),
 		});
