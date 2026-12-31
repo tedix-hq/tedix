@@ -114,6 +114,7 @@ export function createSheetGridCells(
 				if (f?.fillColor) td.style.backgroundColor = f.fillColor;
 			}
 			td.classList.toggle("cell-link", !!link);
+			td.classList.toggle("cell-sourced", !!cell?.source);
 			td.classList.toggle("wrap", !!f?.wrap);
 			const failed = isErrorValue(cell?.value);
 			td.classList.toggle("error", failed);
@@ -136,7 +137,13 @@ export function createSheetGridCells(
 				"comment-on",
 				about.some(({ on }) => on),
 			);
-			if (corner) td.setAttribute("aria-description", "Has a comment");
+			if (corner || cell?.source)
+				td.setAttribute(
+					"aria-description",
+					[corner ? "Has a comment" : "", cell?.source ? "Has a source" : ""]
+						.filter(Boolean)
+						.join(". "),
+				);
 			else td.removeAttribute("aria-description");
 			if (here || td.classList.contains("landed"))
 				td.classList.toggle("landed", !!here?.has(row + ":" + col));

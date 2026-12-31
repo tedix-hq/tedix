@@ -1,5 +1,7 @@
 import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
+import { workbookSourceRange } from "@tedix/api-contract/utils/sheet-source";
 import {
 	officeSheetCellText,
 	spreadsheetColumnLabel,
@@ -30,10 +32,16 @@ const PREVIEW_COLUMNS = 52;
 
 export function SheetPreview({
 	content,
+	sourceLocator,
 }: {
 	content: Extract<OfficeFileContent, { kind: "sheet" }>;
+	sourceLocator?: Extract<SheetSourceLocator, { kind: "workbook" }>;
 }) {
-	const [active, setActive] = useState(0);
+	const citedTab = sourceLocator
+		? content.sheets.findIndex(({ name }) => name === sourceLocator.sheet)
+		: -1;
+	const [active, setActive] = useState(Math.max(0, citedTab));
+	const body = useRef<HTMLDivElement>(null);
 	const sheet = content.sheets[active] ?? content.sheets[0]!;
 	const pictures = sheet.pictures ?? [];
 	const picturesByCell = workbookPicturesByCell(pictures);
@@ -41,29 +49,63 @@ export function SheetPreview({
 		sheet.rows.length,
 		...pictures.map(({ row }) => row + 1),
 	);
-	const rows = Array.from(
-		{ length: Math.min(rowCount, PREVIEW_ROWS) },
-		(_, index) => sheet.rows[index] ?? [],
-	);
 	const widest = Math.max(
 		sheet.rows.reduce((max, row) => Math.max(max, row.length), 0),
 		...pictures.map(({ column }) => column + 1),
 	);
-	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest));
+	const range =
+		sourceLocator && active === citedTab
+			? workbookSourceRange(sourceLocator.range)
+			: undefined;
+	const start = range?.start;
+	const end = range?.end;
+	const containsStart =
+		start && start.row <= rowCount && start.column <= widest;
+	const rowOffset = containsStart ? Math.max(0, start.row - 4) : 0;
+	const columnOffset = containsStart ? Math.max(0, start.column - 2) : 0;
+	const rows = Array.from(
+		{ length: Math.min(rowCount - rowOffset, PREVIEW_ROWS) },
+		(_, index) => sheet.rows[index + rowOffset] ?? [],
+	);
+	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest - columnOffset));
+	useEffect(() => {
+		body.current
+			?.querySelector("[data-source-start]")
+			?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [active, sourceLocator]);
 	const cellText = officeSheetCellText(sheet, { amounts: true });
 	// Some programs save formulas without their results.
 	const formulas = new Map(
 		sheet.formulas
-			.filter(({ row, column }) => row < rows.length && column < width)
+			.filter(
+				({ row, column }) =>
+					row >= rowOffset &&
+					row < rowOffset + rows.length &&
+					column >= columnOffset &&
+					column < columnOffset + width,
+			)
 			.map(({ row, column, formula }) => [`${row}:${column}`, formula]),
 	);
 	const formats = new Map(
 		sheet.cellFormats
-			?.filter(({ row, column }) => row < rows.length && column < width)
+			?.filter(
+				({ row, column }) =>
+					row >= rowOffset &&
+					row < rowOffset + rows.length &&
+					column >= columnOffset &&
+					column < columnOffset + width,
+			)
 			.map(({ row, column, format }) => [`${row}:${column}`, format] as const),
 	);
 	return (
-		<div className="grid min-w-0 gap-2">
+		<div ref={body} className="grid min-w-0 gap-2">
+			{sourceLocator &&
+				(citedTab < 0 || (active === citedTab && !containsStart)) && (
+					<Text as="p" role="body">
+						This cell or sheet is outside the preview. Download the original to
+						check the location.
+					</Text>
+				)}
 			{content.sheets.length > 1 && (
 				<KumoTabs
 					aria-label="Sheets"
@@ -82,7 +124,7 @@ export function SheetPreview({
 				</Text>
 			) : (
 				<Table
-					scrollLabel={`${sheet.name}, first rows`}
+					scrollLabel={`${sheet.name}, ${rowOffset ? "cited rows" : "first rows"}`}
 					containerClassName="max-h-[70vh] rounded-lg border border-kumo-line"
 				>
 					<TableHeader>
@@ -92,97 +134,121 @@ export function SheetPreview({
 							</TableHead>
 							{Array.from({ length: width }, (_, column) => (
 								<TableHead key={column} scope="col">
-									{spreadsheetColumnLabel(column)}
+									{spreadsheetColumnLabel(column + columnOffset)}
 								</TableHead>
 							))}
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{rows.map((row, rowIndex) => (
-							<TableRow key={rowIndex}>
-								<TableHead
-									scope="row"
-									className="text-right text-kumo-subtle tabular-nums"
-								>
-									{rowIndex + 1}
-								</TableHead>
-								{Array.from({ length: width }, (_, column) => {
-									const cell = row[column] ?? null;
-									const format = formats.get(`${rowIndex}:${column}`);
-									return (
-										<TableCell
-											key={column}
-											style={{
-												...(format && sheetCellAppearance(format)),
-												position: picturesByCell.has(`${rowIndex}:${column}`)
-													? "relative"
-													: undefined,
-												// The row holds its pictures, so the table's last row cannot cut one off.
-												height: picturesByCell
+						{rows.map((row, index) => {
+							const rowIndex = index + rowOffset;
+							return (
+								<TableRow key={rowIndex}>
+									<TableHead
+										scope="row"
+										className="text-right text-kumo-subtle tabular-nums"
+									>
+										{rowIndex + 1}
+									</TableHead>
+									{Array.from({ length: width }, (_, index) => {
+										const column = index + columnOffset;
+										const cell = row[column] ?? null;
+										const format = formats.get(`${rowIndex}:${column}`);
+										const cited =
+											start &&
+											end &&
+											rowIndex + 1 >= start.row &&
+											rowIndex + 1 <= end.row &&
+											column + 1 >= start.column &&
+											column + 1 <= end.column;
+										return (
+											<TableCell
+												key={column}
+												data-source-start={
+													rowIndex + 1 === start?.row &&
+													column + 1 === start.column
+														? ""
+														: undefined
+												}
+												data-source-cell={cited ? "" : undefined}
+												style={{
+													...(format && sheetCellAppearance(format)),
+													position: picturesByCell.has(`${rowIndex}:${column}`)
+														? "relative"
+														: undefined,
+													// The row holds its pictures, so the table's last row cannot cut one off.
+													height: picturesByCell
+														.get(`${rowIndex}:${column}`)
+														?.reduce(
+															(tallest, { rowOffset, height }) =>
+																Math.max(tallest, rowOffset + height),
+															0,
+														),
+													backgroundColor: cited
+														? "var(--color-kumo-tint)"
+														: format?.fillColor,
+													boxShadow: cited
+														? "inset 0 0 0 2px var(--color-kumo-brand)"
+														: undefined,
+													color: format?.textColor,
+													fontSize: format?.fontSize,
+													fontWeight: format?.bold ? "bold" : undefined,
+													fontStyle: format?.italic ? "italic" : undefined,
+													textDecoration:
+														[
+															format?.underline && "underline",
+															format?.strike && "line-through",
+														]
+															.filter(Boolean)
+															.join(" ") || undefined,
+													textAlign: format?.horizontalAlign,
+													whiteSpace: format?.wrap ? "pre-wrap" : undefined,
+												}}
+												className={
+													typeof cell === "number"
+														? "text-right tabular-nums whitespace-nowrap"
+														: `max-w-[24rem] whitespace-pre-wrap wrap-anywhere${cell === null ? "" : " min-w-24"}`
+												}
+											>
+												{cell === null && formulas.has(`${rowIndex}:${column}`)
+													? `=${formulas.get(`${rowIndex}:${column}`)}`
+													: cellText(rowIndex, column)}
+												{picturesByCell
 													.get(`${rowIndex}:${column}`)
-													?.reduce(
-														(tallest, { rowOffset, height }) =>
-															Math.max(tallest, rowOffset + height),
-														0,
-													),
-												backgroundColor: format?.fillColor,
-												color: format?.textColor,
-												fontSize: format?.fontSize,
-												fontWeight: format?.bold ? "bold" : undefined,
-												fontStyle: format?.italic ? "italic" : undefined,
-												textDecoration:
-													[
-														format?.underline && "underline",
-														format?.strike && "line-through",
-													]
-														.filter(Boolean)
-														.join(" ") || undefined,
-												textAlign: format?.horizontalAlign,
-												whiteSpace: format?.wrap ? "pre-wrap" : undefined,
-											}}
-											className={
-												typeof cell === "number"
-													? "text-right tabular-nums whitespace-nowrap"
-													: `max-w-[24rem] whitespace-pre-wrap wrap-anywhere${cell === null ? "" : " min-w-24"}`
-											}
-										>
-											{cell === null && formulas.has(`${rowIndex}:${column}`)
-												? `=${formulas.get(`${rowIndex}:${column}`)}`
-												: cellText(rowIndex, column)}
-											{picturesByCell
-												.get(`${rowIndex}:${column}`)
-												?.map((picture, index) => (
-													<img
-														key={index}
-														src={picture.src}
-														alt={picture.alt || "Spreadsheet picture"}
-														style={{
-															position: "absolute",
-															zIndex: 1,
-															pointerEvents: "none",
-															maxWidth: "none",
-															left: picture.columnOffset,
-															top: picture.rowOffset,
-															width: picture.width,
-															height: picture.height,
-														}}
-													/>
-												))}
-										</TableCell>
-									);
-								})}
-							</TableRow>
-						))}
+													?.map((picture, index) => (
+														<img
+															key={index}
+															src={picture.src}
+															alt={picture.alt || "Spreadsheet picture"}
+															style={{
+																position: "absolute",
+																zIndex: 1,
+																pointerEvents: "none",
+																maxWidth: "none",
+																left: picture.columnOffset,
+																top: picture.rowOffset,
+																width: picture.width,
+																height: picture.height,
+															}}
+														/>
+													))}
+											</TableCell>
+										);
+									})}
+								</TableRow>
+							);
+						})}
 					</TableBody>
 				</Table>
 			)}
 			{(rowCount > rows.length || widest > width) && (
 				<Text as="p" role="caption" tone="secondary">
-					Showing {rows.length} of {rowCount} rows
+					Showing rows {rowOffset + 1}–{rowOffset + rows.length} of {rowCount}
 					{widest > width
-						? ` and columns A to ${spreadsheetColumnLabel(width - 1)}`
+						? ` and columns ${spreadsheetColumnLabel(columnOffset)} to ${spreadsheetColumnLabel(columnOffset + width - 1)}`
 						: ""}
-					. Make an editable copy to see every cell.
+					. {sourceLocator ? "Download the original" : "Make an editable copy"}{" "}
+					to see every cell.
 				</Text>
 			)}
 		</div>

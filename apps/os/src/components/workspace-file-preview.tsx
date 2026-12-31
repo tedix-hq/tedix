@@ -26,6 +26,7 @@ import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ZoomableImage } from "@/components/zoomable-image";
 import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
+import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import {
 	TEXT_PREVIEW_MAX_BYTES,
 	TextFilePreview,
@@ -58,6 +59,7 @@ export function WorkspaceFilePreview({
 	chat,
 	embedded = false,
 	page,
+	sourceLocator,
 }: {
 	workspaceId: string;
 	resourceId: string;
@@ -65,17 +67,25 @@ export function WorkspaceFilePreview({
 	embedded?: boolean;
 	/** The page a PDF opens at. */
 	page?: number;
+	sourceLocator?: SheetSourceLocator;
 }) {
 	const query = useQuery({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
 			input: { workspaceId, resourceId, ...(chat ? { chat } : {}) },
 		}),
-		staleTime: FILE_LINK_FRESH_MS,
+		staleTime: sourceLocator ? 0 : FILE_LINK_FRESH_MS,
 	});
 	const renewLink = () => {
-		if (query.isStale && !query.isFetching) void query.refetch();
+		if (
+			Date.now() - query.dataUpdatedAt >= FILE_LINK_FRESH_MS &&
+			!query.isFetching
+		)
+			void query.refetch();
 	};
-	if (query.isPending) {
+	if (
+		query.isPending ||
+		(sourceLocator && query.isFetching && !query.isFetchedAfterMount)
+	) {
 		return <LoadingArea className="h-60" label="Loading file" />;
 	}
 	if (query.isError) {
@@ -94,8 +104,9 @@ export function WorkspaceFilePreview({
 			workspaceId={workspaceId}
 			resourceId={resourceId}
 			file={query.data}
-			page={page}
-			allowEditableCopy={!chat && !embedded}
+			page={sourceLocator?.kind === "pdf" ? sourceLocator.page : page}
+			sourceLocator={sourceLocator}
+			allowEditableCopy={!chat && !embedded && !sourceLocator}
 			getCopyUrl={async () => {
 				if (!query.isStale) return query.data.url;
 				const { data } = await query.refetch({
@@ -157,6 +168,7 @@ function FilePreviewContent({
 	resourceId,
 	file,
 	page,
+	sourceLocator,
 	allowEditableCopy,
 	getCopyUrl,
 	onUse,
@@ -171,6 +183,7 @@ function FilePreviewContent({
 		source?: WorkspaceFileSource;
 	};
 	page?: number;
+	sourceLocator?: SheetSourceLocator;
 	allowEditableCopy: boolean;
 	getCopyUrl?: () => Promise<string>;
 	/** The person points at the file, focuses it, or it needs more data. */
@@ -219,13 +232,27 @@ function FilePreviewContent({
 		file.size <= OFFICE_PREVIEW_MAX_BYTES
 			? officeFileFormat(file.filename, file.mimeType)
 			: null;
+	const textFile =
+		!officeFileFormat(file.filename, file.mimeType) &&
+		isTextFile(file.filename, file.mimeType);
+	const wrongSourceFormat =
+		sourceLocator &&
+		(sourceLocator.kind === "pdf"
+			? file.mimeType !== "application/pdf"
+			: sourceLocator.kind === "workbook"
+				? officeFileFormat(file.filename, file.mimeType) !== "xlsx"
+				: !textFile);
 	return (
 		<figure
 			className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
 			onPointerEnter={onUse}
 			onFocusCapture={onUse}
 		>
-			{(isVideo || isAudio) && failedSource !== src ? (
+			{wrongSourceFormat ? (
+				<Text as="p" role="body">
+					The saved location does not match this file format.
+				</Text>
+			) : (isVideo || isAudio) && failedSource !== src ? (
 				<Player
 					key={`${fileKey}/${src}`}
 					{...mediaProps}
@@ -265,16 +292,21 @@ function FilePreviewContent({
 						filename={file.filename}
 						format={officeFormat}
 						allowEditableCopy={allowEditableCopy}
+						sourceLocator={
+							sourceLocator?.kind === "workbook" ? sourceLocator : undefined
+						}
 					/>
 				</Suspense>
-			) : !officeFileFormat(file.filename, file.mimeType) &&
-			  isTextFile(file.filename, file.mimeType) ? (
+			) : textFile ? (
 				<TextFilePreview
 					key={fileKey}
 					partial={file.size > TEXT_PREVIEW_MAX_BYTES}
 					workspaceId={workspaceId}
 					resourceId={resourceId}
 					url={src}
+					sourceLocator={
+						sourceLocator?.kind === "text" ? sourceLocator : undefined
+					}
 					copy={
 						allowEditableCopy && getCopyUrl
 							? { filename: file.filename, size: file.size, getUrl: getCopyUrl }

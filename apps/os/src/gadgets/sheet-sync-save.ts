@@ -181,11 +181,13 @@ export function createSheetSave(s: SheetSync): SheetSave {
 						cell &&
 						(cell.input ||
 							cell.format ||
+							cell.source ||
 							cell.exportColumnSpan ||
 							cell.exportRowSpan)
 							? [
 									cell.input,
 									cell.format,
+									cell.source,
 									cell.exportColumnSpan,
 									cell.exportRowSpan,
 								]

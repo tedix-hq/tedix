@@ -18,6 +18,7 @@ import {
 	workbookBorderStyles,
 } from "../utils/workbook-borders";
 import { OsLocaleSchema } from "./user-settings";
+import { SheetCellSourceSchema } from "./os-sheet-source";
 
 export const OsSheetCellSchema = z.union([
 	z.string().max(OS_SHEET_CELL_MAX_LENGTH),
@@ -116,6 +117,9 @@ export const OsWorkbookCellSchema = z.object({
 	input: z.string().max(OS_SHEET_CELL_MAX_LENGTH).default(""),
 	/** Deterministic cached display value; recalculated by editors after writes. */
 	value: OsSheetCellSchema.default(null),
+	source: SheetCellSourceSchema.optional().describe(
+		"Reference to an original file version; opening it requires the reader's own access.",
+	),
 	link: z
 		.string()
 		.max(WORKBOOK_LINK_MAX_LENGTH)

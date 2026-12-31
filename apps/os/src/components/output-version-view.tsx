@@ -12,6 +12,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LoadingArea } from "@/components/loading-area";
 import { SavedOutputContentView } from "@/components/saved-output-content";
+import { CopyFileVersionLink } from "@/components/sheet-source-file-view";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
 import type { DocumentVersionChange } from "@/lib/version-changes";
@@ -64,6 +65,9 @@ export function VersionView({
 				<Button variant="outline" size="sm" onClick={onBack}>
 					<ArrowLeft size={14} /> All versions
 				</Button>
+				{!version.isError && content?.kind === "document" && content.file && (
+					<CopyFileVersionLink outputId={outputId} revision={revision} />
+				)}
 				{!version.isError && content && base?.content && (
 					<Button size="sm" onClick={() => onRestore({ revision, base })}>
 						Restore this version

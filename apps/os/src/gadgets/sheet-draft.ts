@@ -61,6 +61,7 @@ export function createSheetDraft(
 						: literalCellValue({ input: value, value: null, format: kept }),
 			...(kept ? { format: kept } : {}),
 		};
+		if (!value) delete cells[column].source;
 	}
 
 	return { sheet, put };

@@ -7,6 +7,7 @@ import {
 	type OfficeFileContent,
 } from "@tedix/api-contract/utils/office-file-read";
 import type { OfficeFileFormat } from "@tedix/api-contract/utils/office-file-format";
+import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import { Text } from "@/components/kumo/text";
 import {
 	editableCopyContent,
@@ -296,6 +297,7 @@ export function OfficeFilePreview({
 	filename,
 	format,
 	allowEditableCopy,
+	sourceLocator,
 }: {
 	workspaceId: string;
 	resourceId: string;
@@ -303,6 +305,7 @@ export function OfficeFilePreview({
 	filename: string;
 	format: OfficeFileFormat;
 	allowEditableCopy: boolean;
+	sourceLocator?: Extract<SheetSourceLocator, { kind: "workbook" }>;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
 	// The signed link rotates while the file stays the same; read it once.
@@ -420,7 +423,7 @@ export function OfficeFilePreview({
 					</Text>
 				))}
 			{content.kind === "sheet" ? (
-				<SheetPreview content={content} />
+				<SheetPreview content={content} sourceLocator={sourceLocator} />
 			) : content.kind === "document" ? (
 				!revisions && <DocumentPreview blocks={content.blocks} />
 			) : (

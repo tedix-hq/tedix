@@ -671,6 +671,8 @@
 		"./schemas/os-output-folder": "./src/schemas/os-output-folder.ts",
 		"./schemas/os-output-presentation": "./src/schemas/os-output-presentation.ts",
 		"./schemas/os-output-workbook": "./src/schemas/os-output-workbook.ts",
+		"./schemas/os-sheet-source": "./src/schemas/os-sheet-source.ts",
+		"./utils/sheet-source": "./src/utils/sheet-source.ts",
 		"./schemas/os-collaboration": "./src/schemas/os-collaboration.ts",
 		"./schemas/os-guest-chat": "./src/schemas/os-guest-chat.ts",
 		"./schemas/os-share-links": "./src/schemas/os-share-links.ts",

@@ -26,6 +26,8 @@ import {
 	uploadOutputImage,
 } from "./app-runtime-output-writers";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
+import { SheetCellSourceSchema } from "@tedix/api-contract/schemas/os-sheet-source";
+import { sheetSourceHref } from "./sheet-source-link";
 
 /**
  * The browser half of the workspace app host. `client.js` runs in the OS
@@ -47,6 +49,15 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["context", readRuntimeContext],
 	["billing.platformCosts", readPlatformCosts],
 	["app.openLink", openAppLink],
+	[
+		"sheet.openSource",
+		(deps, args) => {
+			const source = SheetCellSourceSchema.safeParse(args);
+			if (!source.success) return { ok: false, error: "bad_arguments" };
+			const url = new URL(sheetSourceHref(source.data), window.location.origin);
+			return openAppLink(deps, { url: url.href, newTab: true });
+		},
+	],
 	[
 		"outputs.open",
 		(deps, args) => {

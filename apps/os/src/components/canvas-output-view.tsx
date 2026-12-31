@@ -20,6 +20,7 @@ import {
 } from "@/lib/output-editor-attach";
 import { LoadingArea } from "@/components/loading-area";
 import { outputPassageIndex } from "@/lib/output-passage";
+import { CopyFileVersionLink } from "@/components/sheet-source-file-view";
 
 /**
  * An output opened in a Workspace by someone who cannot attach its editor
@@ -90,6 +91,10 @@ export function CanvasOutputView({
 				className="mx-auto w-full max-w-5xl p-4"
 			>
 				<div className="mb-3 flex justify-end gap-2">
+					<CopyFileVersionLink
+						outputId={output.id}
+						revision={currentRevision.revision}
+					/>
 					{onShare && (
 						<ItemShareButton type="output" id={output.id} onClick={onShare} />
 					)}

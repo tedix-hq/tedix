@@ -7,7 +7,10 @@ import {
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import { withDocumentLook } from "@tedix/api-contract/utils/os-document-template";
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
-import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import {
+	applySheetRange,
+	SheetSourceEditError,
+} from "@tedix/api-contract/utils/sheet-range";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { SheetChoiceInputError } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -353,18 +356,31 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 	async ({ input, context }) => {
 		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
-		if (!input.cells.length && !input.choiceList && !input.visibility)
+		if (
+			!input.cells.length &&
+			!input.choiceList &&
+			!input.visibility &&
+			input.source === undefined
+		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send cells, a list of choices, or a visibility change.",
+				"Send cells, a cell source, a list of choices, or a visibility change.",
 			);
 		if (
-			(input.choiceList || input.visibility) &&
+			(input.choiceList || input.visibility || input.source !== undefined) &&
 			input.expectedRevision === undefined
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Send the expected revision when changing a list of choices or visibility.",
+				"Send the expected revision when changing a cell source, a list of choices or visibility.",
+			);
+		if (
+			input.source !== undefined &&
+			(input.cells.length > 1 || (input.cells[0]?.length ?? 0) > 1)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A source edit targets one cell.",
 			);
 		const { startRow, startColumn } = input;
 		const output = await requireOutput(
@@ -382,6 +398,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		const blockSave =
 			!input.choiceList &&
 			!input.visibility &&
+			input.source === undefined &&
 			(await saveSheetCellPatch(
 				queryDb(context),
 				{
@@ -453,9 +470,14 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 				startColumn,
 				input.cells,
 				input.choiceList,
+				input.source,
 			);
 		} catch (error) {
-			if (!(error instanceof SheetChoiceInputError)) throw error;
+			if (!(
+				error instanceof SheetChoiceInputError ||
+				error instanceof SheetSourceEditError
+			))
+				throw error;
 			throw createError(ErrorCodes.BAD_REQUEST, error.message);
 		}
 		if (input.visibility) {

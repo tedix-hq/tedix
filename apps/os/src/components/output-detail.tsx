@@ -52,6 +52,8 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
 import { isNotFoundError } from "@/lib/orpc-error";
+import { SheetSourceFileView } from "@/components/sheet-source-file-view";
+import { sheetSourceSearch } from "@/lib/sheet-source-link";
 
 export function OutputDetailPage() {
 	useOsFormattingPreferences();
@@ -59,9 +61,17 @@ export function OutputDetailPage() {
 	const { outputId } = useParams({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
-	const { view, passage, cell, heading, page } = useSearch({
+	const search = useSearch({
 		from: "/_session/_tenant/outputs_/$outputId",
 	});
+	if (search.sourceVersion !== undefined)
+		return (
+			<SheetSourceFileView
+				outputId={outputId}
+				source={sheetSourceSearch(search)}
+			/>
+		);
+	const { view, passage, cell, heading, page } = search;
 	return (
 		<OutputDetail
 			outputId={outputId}

@@ -19,6 +19,7 @@ import {
 	osSheetRangeEditFields,
 } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
+import { SheetCellSourceSchema } from "./os-sheet-source";
 
 /** A patch save that touched parts someone else changed since its base. */
 export const patchConflictErrors = {
@@ -175,6 +176,11 @@ export const patchSlidesInput = outputIdInput.extend({
 
 export const setSheetRangeInput = outputIdInput.extend({
 	...osSheetRangeEditFields,
+	source: SheetCellSourceSchema.nullable()
+		.optional()
+		.describe(
+			"Set the original file version and location for a numeric cell, or pass null to remove it. Targets startRow/startColumn; pass expectedRevision and either cells: [] or one cell. Omit to keep the source on a corrected figure.",
+		),
 	visibility: OsSheetVisibilityEditSchema.optional().describe(
 		"Hide or show a sheet by id, or an inclusive zero-based row or column range on that sheet. The last visible sheet cannot be hidden.",
 	),

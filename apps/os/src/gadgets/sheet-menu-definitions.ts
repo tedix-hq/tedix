@@ -61,6 +61,7 @@ export function createSheetMenuDefinitions(
 	structure: (action: string) => void,
 	{ menuCopy, menuPaste }: ReturnType<typeof bindSheetClipboard>,
 	openColorRules: () => void,
+	sourceItems: () => MenuItem[],
 ) {
 	const { state, toolbar, sheet, bounds, clear } = ctx;
 	const act = (
@@ -270,6 +271,7 @@ export function createSheetMenuDefinitions(
 				]
 			: []),
 		...overflowItems(),
+		...sourceItems(),
 		...linkItems(),
 		"-",
 		{
@@ -339,6 +341,7 @@ export function createSheetMenuDefinitions(
 				]),
 	];
 	const cell = (): MenuItem[] => [
+		...sourceItems(),
 		...clipboardItems(),
 		...linkItems(),
 		...commentItems(),

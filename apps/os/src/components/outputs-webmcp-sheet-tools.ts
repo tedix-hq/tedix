@@ -1,4 +1,5 @@
 import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
+import { SheetCellSourceSchema } from "@tedix/api-contract/schemas/os-sheet-source";
 import type {
 	WebMcpToolDef,
 	WebMcpToolResult,
@@ -38,6 +39,7 @@ const SET_SHEET_RANGE_SCHEMA = deriveToolSchema(
 			"startRow",
 			"startColumn",
 			"cells",
+			"source",
 			"expectedRevision",
 			"note",
 		],
@@ -69,7 +71,7 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 			consequentialHint: true,
 		},
 		description:
-			"Write a rectangle of cells into a sheet output at zero-based numeric coordinates (startRow, startColumn — no A1 notation) as one saved compare-and-swap revision (this does not merge a live shared draft); the rectangle must fit the sheet's existing columns (max 702), at most 200 rows per call within the 50,000-row sheet cap, and pass read_output's `revision` as `expectedRevision`.",
+			"Write a rectangle of cells or attach an original file version and location to one figure at zero-based coordinates. Pass read_output's revision as expectedRevision. For a source-only edit send cells: [].",
 		inputSchema: SET_SHEET_RANGE_SCHEMA,
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
@@ -86,7 +88,20 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 						"startRow and startColumn are required zero-based non-negative integers (numeric coordinates, not A1 notation)",
 					);
 				}
-				const cells = parseSheetCells(args["cells"]);
+				const source = SheetCellSourceSchema.nullable()
+					.optional()
+					.safeParse(args["source"]);
+				if (!source.success)
+					return webMcpError(
+						"Enter a file version and a valid source location.",
+					);
+				const rawCells = args["cells"];
+				const cells =
+					source.data !== undefined &&
+					Array.isArray(rawCells) &&
+					rawCells.length === 0
+						? []
+						: parseSheetCells(rawCells);
 				if (typeof cells === "string") return webMcpError(cells);
 				const note = optionalString(args["note"])?.trim();
 				const runtime = await loadRuntime();
@@ -96,6 +111,7 @@ export function buildSheetTool(deps: OutputsWebMcpDeps): WebMcpToolDef {
 						startRow,
 						startColumn,
 						cells,
+						source: source.data,
 						expectedRevision,
 						...(note ? { note } : {}),
 					},

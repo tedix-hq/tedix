@@ -631,7 +631,7 @@ describe("outputs", () => {
 			workspaceId,
 			kind: "sheet",
 			title: "Offers",
-			content: { kind: "sheet", columns: ["Result"], rows: [] },
+			content: { kind: "sheet", columns: ["Result"], rows: [[120]] },
 		});
 		const resource = await findWorkspaceOutputResource(db, {
 			organizationId: "org-1",
@@ -694,7 +694,9 @@ describe("outputs", () => {
 			});
 		const read = () =>
 			workflow("get_os_output").outputs.get({ outputId: output.id });
-		expect((await read()).currentRevision.content).toMatchObject({ rows: [] });
+		expect((await read()).currentRevision.content).toMatchObject({
+			rows: [[120]],
+		});
 		expect(
 			(
 				await workflow("get_os_output").outputs.get({
@@ -702,7 +704,7 @@ describe("outputs", () => {
 					workspaceId,
 				})
 			).currentRevision.content,
-		).toMatchObject({ rows: [] });
+		).toMatchObject({ rows: [[120]] });
 		await expect(
 			workflow("get_os_output").outputs.get({
 				outputId: output.id,
@@ -714,7 +716,12 @@ describe("outputs", () => {
 				outputId: output.id,
 				startRow: 0,
 				startColumn: 0,
-				cells: [["Ready"]],
+				cells: [],
+				source: {
+					outputId: "feed1000-0000-4000-8000-000000000001",
+					revision: 2,
+					locator: { kind: "pdf", page: 3 },
+				},
 				expectedRevision: 1,
 			});
 		const setRun = (values: Partial<typeof skillRuns.$inferInsert>) =>
@@ -738,7 +745,35 @@ describe("outputs", () => {
 		await setRun({ resourceAccessEnvelope: envelope });
 		expect((await write()).revision.revision).toBe(2);
 		expect((await read()).currentRevision.content).toMatchObject({
-			rows: [["Ready"]],
+			rows: [[120]],
+			workbook: {
+				sheets: [
+					{
+						rows: [
+							[{ source: { revision: 2, locator: { kind: "pdf", page: 3 } } }],
+						],
+					},
+				],
+			},
+		});
+		await workflow("set_os_sheet_range").outputs.setSheetRange({
+			outputId: output.id,
+			startRow: 0,
+			startColumn: 0,
+			cells: [[125]],
+			expectedRevision: 2,
+		});
+		expect((await read()).currentRevision.content).toMatchObject({
+			rows: [[125]],
+			workbook: {
+				sheets: [
+					{
+						rows: [
+							[{ source: { revision: 2, locator: { kind: "pdf", page: 3 } } }],
+						],
+					},
+				],
+			},
 		});
 		await expect(
 			workflow("get_os_output", "1").outputs.get({ outputId: output.id }),

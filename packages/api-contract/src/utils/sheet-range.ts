@@ -1,5 +1,6 @@
 import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkbookChoiceEdit } from "../schemas/os-output-workbook";
+import type { SheetCellSource } from "../schemas/os-sheet-source";
 import {
 	allowsSheetInput,
 	choicesAt,
@@ -22,6 +23,7 @@ export function applySheetRange(
 	startColumn: number,
 	cells: readonly (readonly Cell[])[],
 	choiceList?: OsWorkbookChoiceEdit,
+	source?: SheetCellSource | null,
 ) {
 	const columnCount = content.columns.length;
 	const endRow = cells.length ? startRow + cells.length : 0;
@@ -78,8 +80,18 @@ export function applySheetRange(
 						input,
 						value,
 						...(previous?.format ? { format: previous.format } : {}),
+						...(input && previous?.source ? { source: previous.source } : {}),
 					};
 				}
+			}
+			if (source !== undefined) {
+				const cell = richRows[startRow]?.[startColumn];
+				if (!cell || (source !== null && typeof cell.value !== "number"))
+					throw new SheetSourceEditError();
+				const updated = { ...cell };
+				if (source) updated.source = source;
+				else delete updated.source;
+				richRows[startRow]![startColumn] = updated;
 			}
 			return { ...next, rows: richRows };
 		}),
@@ -90,4 +102,10 @@ export function applySheetRange(
 		rows,
 		workbook,
 	};
+}
+
+export class SheetSourceEditError extends Error {
+	constructor() {
+		super("Set a source on an existing numeric cell.");
+	}
 }

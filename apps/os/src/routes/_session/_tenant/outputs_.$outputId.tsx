@@ -6,6 +6,7 @@ import {
 	READ_ONLY_OUTPUT_VIEW,
 } from "@/lib/output-navigation";
 import { parseCommentPassage, parseOutputPassage } from "@/lib/output-passage";
+import { sheetSourceSearch } from "@/lib/sheet-source-link";
 
 export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 	// `?view=read` keeps the saved file here instead of opening its editor.
@@ -17,7 +18,10 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 		cell?: string;
 		heading?: string;
 		page?: number;
+		sourceVersion?: number;
+		sourceLocation?: string;
 	} => ({
+		...sourceSearch(search),
 		page: pdfPageFromSearch(search.page),
 		...(search.view === READ_ONLY_OUTPUT_VIEW
 			? {
@@ -41,10 +45,30 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 			? { passage: search.passage }
 			: {}),
 	}),
-	loader: ({ context, params }) =>
-		import("@/lib/workspace-route-loaders").then(({ prefetchOutputRoute }) =>
-			prefetchOutputRoute(context.queryClient, params.outputId),
-		),
+	loaderDeps: ({ search }) => ({
+		sourceRequested: search.sourceVersion !== undefined,
+	}),
+	loader: ({ context, params, deps }) =>
+		deps.sourceRequested
+			? undefined
+			: import("@/lib/workspace-route-loaders").then(
+					({ prefetchOutputRoute }) =>
+						prefetchOutputRoute(context.queryClient, params.outputId),
+				),
 	component: OutputDetailPage,
 	pendingComponent: OutputDetailPending,
 });
+
+function sourceSearch(search: Record<string, unknown>) {
+	if (search.sourceVersion === undefined && search.sourceLocation === undefined)
+		return {};
+	const source = sheetSourceSearch(search);
+	return source
+		? {
+				sourceVersion: source.revision,
+				sourceLocation: source.locator
+					? JSON.stringify(source.locator)
+					: undefined,
+			}
+		: { sourceVersion: 0 };
+}

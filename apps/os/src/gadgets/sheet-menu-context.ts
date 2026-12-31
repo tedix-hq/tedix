@@ -16,6 +16,7 @@ export interface MenusContext {
 		| "visitor"
 		| "available"
 		| "selection"
+		| "tabBounds"
 		| "editing"
 		| "copied"
 		| "headCells"

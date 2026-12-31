@@ -27,7 +27,11 @@ import {
 	savedDocument,
 	withDocumentLook,
 } from "@tedix/api-contract/utils/os-document-template";
-import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import {
+	applySheetRange,
+	SheetSourceEditError,
+} from "@tedix/api-contract/utils/sheet-range";
+import type { SheetCellSource } from "@tedix/api-contract/schemas/os-sheet-source";
 import type { OsSlideSheetSource } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	dropSlideSheetLink,
@@ -664,6 +668,7 @@ export const outputHandlers: Record<
 		cells: (string | number | boolean | null)[][];
 		note?: string;
 		expectedRevision?: number;
+		source?: SheetCellSource | null;
 	}) => {
 		const output = findOutput(input.outputId);
 		const current = latestRevision(
@@ -671,6 +676,16 @@ export const outputHandlers: Record<
 		);
 		if (!current || current.content.kind !== "sheet")
 			throw new RpcError("BAD_REQUEST", "Range writes need a sheet output");
+		if (
+			input.source !== undefined &&
+			(input.expectedRevision === undefined ||
+				input.cells.length > 1 ||
+				(input.cells[0]?.length ?? 0) > 1)
+		)
+			throw new RpcError(
+				"BAD_REQUEST",
+				"A source edit targets one cell and needs the expected revision.",
+			);
 		if (
 			input.expectedRevision !== undefined &&
 			input.expectedRevision !== current.revision
@@ -683,17 +698,26 @@ export const outputHandlers: Record<
 					throw new RpcError("BAD_REQUEST", "The range exceeds the columns");
 			});
 		});
+		let content;
+		try {
+			content = applySheetRange(
+				current.content,
+				input.startRow,
+				input.startColumn,
+				input.cells,
+				undefined,
+				input.source,
+			);
+		} catch (error) {
+			if (!(error instanceof SheetSourceEditError)) throw error;
+			throw new RpcError("BAD_REQUEST", error.message);
+		}
 		const revision: OsOutputRevision = {
 			id: nextId(),
 			organizationId: ORG_ID,
 			outputId: output.id,
 			revision: current.revision + 1,
-			content: applySheetRange(
-				current.content,
-				input.startRow,
-				input.startColumn,
-				input.cells,
-			),
+			content,
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: null,

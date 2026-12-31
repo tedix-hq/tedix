@@ -7,6 +7,7 @@ import {
 } from "./sheet-menu-definitions";
 import { createSheetMenuPopover } from "./sheet-menu-popover";
 import { createSheetStructureActions } from "./sheet-menu-structure";
+import { sheetSourceMenu } from "./sheet-source-menu";
 
 export function createSheetMenus(ctx: MenusContext) {
 	const { state, q, table, bounds, selectColumn, selectRow, choose } = ctx;
@@ -18,6 +19,7 @@ export function createSheetMenus(ctx: MenusContext) {
 		structure,
 		clipboard,
 		createSheetColorRules(ctx, popover),
+		() => sheetSourceMenu(ctx, popover),
 	);
 
 	const more = q("#more");

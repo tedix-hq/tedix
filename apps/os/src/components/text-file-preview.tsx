@@ -3,6 +3,7 @@ import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { EditableFileCopy } from "@/components/editable-file-copy";
+import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 
 /** Read only the start of larger files; one long block would stall the page. */
 export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
@@ -29,14 +30,20 @@ export function TextFilePreview({
 	partial,
 	url,
 	copy,
+	sourceLocator,
 }: {
 	workspaceId: string;
 	resourceId: string;
 	partial: boolean;
 	url: string;
 	copy?: TextCopySource;
+	sourceLocator?: Extract<SheetSourceLocator, { kind: "text" }>;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+	const passage = useRef<HTMLElement>(null);
+	useEffect(() => {
+		passage.current?.scrollIntoView({ block: "nearest" });
+	}, [loaded, sourceLocator]);
 	// The signed link rotates while the file stays the same; read it once.
 	const latestUrl = useRef(url);
 	latestUrl.current = url;
@@ -90,6 +97,9 @@ export function TextFilePreview({
 				{loaded.message} Download it to open it.
 			</Text>
 		);
+	const lines = sourceLocator ? loaded.text.split(/\r\n|\n|\r/) : [];
+	if (partial) lines.pop();
+	const located = sourceLocator && sourceLocator.lastLine <= lines.length;
 	return (
 		<>
 			{copy && (
@@ -102,6 +112,12 @@ export function TextFilePreview({
 			{partial && (
 				<Text as="p" role="body" tone="secondary">
 					Showing the first 512 KiB. Download the file to read the rest.
+				</Text>
+			)}
+			{sourceLocator && !located && (
+				<Text as="p" role="body">
+					These lines are outside the preview. Download the original to check
+					the passage.
 				</Text>
 			)}
 			{!partial && !loaded.text.trim() ? (
@@ -119,7 +135,26 @@ export function TextFilePreview({
 					}
 					className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
 				>
-					{loaded.text}
+					{located ? (
+						<>
+							{lines
+								.slice(0, sourceLocator.firstLine - 1)
+								.map((line) => line + "\n")
+								.join("")}
+							<mark
+								ref={passage}
+								className="bg-kumo-tint text-kumo-default ring-1 ring-kumo-brand"
+							>
+								{lines
+									.slice(sourceLocator.firstLine - 1, sourceLocator.lastLine)
+									.join("\n")}
+							</mark>
+							{sourceLocator.lastLine < lines.length &&
+								"\n" + lines.slice(sourceLocator.lastLine).join("\n")}
+						</>
+					) : (
+						loaded.text
+					)}
 				</Surface>
 			)}
 		</>
