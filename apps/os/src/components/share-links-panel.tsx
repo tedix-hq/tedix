@@ -282,6 +282,12 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 									organization,
 									shares.data.publicFileSenderName,
 								)}
+						{resourceType === "output" &&
+							access === "organization" &&
+							germanCopy(
+								" The link can give them access to this file even if they can’t open its workspace.",
+								" Über den Link können sie diese Datei auch öffnen, wenn sie keinen Zugriff auf den Arbeitsbereich haben.",
+							)}
 						{resourceType === "gadget" &&
 							access !== "invited" &&
 							(link?.role ?? defaultRole) !== "viewer" &&

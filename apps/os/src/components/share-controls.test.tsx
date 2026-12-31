@@ -419,6 +419,9 @@ describe("ShareControls", () => {
 			token: TOKEN,
 		});
 		const container = await openDialog();
+		expect(
+			container.querySelector("[data-share-explainer]")?.textContent,
+		).toContain("even if they can’t open its workspace");
 		click(findButton(container, "Create link"));
 		await flush();
 		expect(sharesApi.create).toHaveBeenCalledWith({
