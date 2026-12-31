@@ -162,6 +162,34 @@ adding a different hostname still requires the custom-domain feature. Removing
 or deprovisioning the site also removes its Cloudflare hostname. Deprovisioning
 waits and retries if provisioning is still in progress.
 
+## Change a page yourself
+
+You need editor sign-in on the site (see [Availability](#availability)).
+
+1. In Tedix OS, open **Sites**, select the site, and select **Open editor**.
+2. Under **Pages**, choose the page. Select a section to change its text, or
+   use **Replace** on its picture. **Add block** adds a new section.
+3. The editor saves a draft as you work. Visitors keep seeing the published
+   page. **Preview** opens the draft in a new tab. To check it on a phone, open
+   the editor on the phone and preview there, or make the browser window narrow.
+4. Select **Publish now**, or **Publish changes** on a page that is already
+   live, and confirm.
+
+To undo a published change, open **Revisions** in the page's settings, choose
+the earlier version, and select **Restore**. It becomes your draft; publish it
+to put it back on the site.
+
+For another language, select **Translate** next to that language in the page's
+settings. This copies the page so you can write the translation, which has its
+own draft and its own address, such as `/de/contact`. To find it again, choose
+the language at the top of **Pages**. Sites built from the **Marketing** and
+**Tedix** starters show translated pages. The other starters, and Marketing
+sites created before 31 December 2026, need a theme change first.
+
+A new site is marked **Staging**: visitors can open it, but search engines are
+asked not to list it. When it is ready to be found, a site administrator
+selects **Staging**, then **Go live**.
+
 ## Publish one small item
 
 1. Confirm the intended organization with `tedix -w acme auth status`, replacing

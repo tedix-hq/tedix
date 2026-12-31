@@ -1,32 +1,21 @@
 ---
-import { decodeSlug, getEmDashEntry, getSeoMeta } from "emdash";
-import Base from "../layouts/Base.astro";
-import PageView from "../components/PageView.astro";
-import { heroSeoDefaults } from "../utils/page";
+import { decodeSlug, getEmDashEntry } from "emdash";
+import ContentPage from "../components/ContentPage.astro";
+import HomePage from "../components/HomePage.astro";
+import { findTranslation } from "../utils/translation";
 
 const slug = decodeSlug(Astro.params.slug);
 if (!slug) return Astro.rewrite("/404");
 
-const { entry: page, cacheHint } = await getEmDashEntry("pages", slug);
+// "/de" is the German home page, not a page with the slug "de".
+const translation = await findTranslation(slug, "home");
+// Without a locale, EmDash can answer with the same slug in another language.
+const { entry: page, cacheHint } = translation
+	? translation
+	: await getEmDashEntry("pages", slug, { locale: Astro.currentLocale });
 if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 
 if (!page) return Astro.rewrite("/404");
-
-const seo = getSeoMeta(page, {
-	siteUrl: Astro.url.origin,
-	path: `/${page.id}`,
-	...heroSeoDefaults(page.data.content, Astro.url.origin),
-});
 ---
 
-<Base
-	title={seo.title}
-	pageTitle={page.data.title}
-	description={seo.description}
-	image={seo.ogImage}
-	canonical={seo.canonical}
-	robots={seo.robots}
-	content={{ collection: "pages", id: page.data.id, slug: page.id }}
->
-	<PageView page={page} />
-</Base>
+{translation ? <HomePage translation={slug} /> : <ContentPage page={page} slug={slug} />}

@@ -10,6 +10,9 @@ upstream block re-export file is omitted; components use direct imports.
 Tedix files continue to supply hosting, authentication and trusted plugins.
 The Astro config keeps that platform integration and adopts upstream fonts
 and the explicit icon list, preserving native `light-dark()` CSS.
+Tedix adds translated pages: upstream serves only the default language, so a
+published German page had no address. `/de` and `/de/contact` now show it, and
+every page lookup names its language.
 
 Seed schemas and collection routing apply only when scaffolding a fresh site.
 Existing sites' stored schemas are not migrated. Sample content stays in drafts

@@ -5,6 +5,7 @@ import { EmDashBodyEnd, EmDashBodyStart, EmDashHead } from "emdash/ui";
 import { createPublicPageContext } from "emdash/page";
 import { Font } from "astro:assets";
 import { resolveSiteIdentity } from "../utils/site";
+import { findTranslation } from "../utils/translation";
 import "../styles/tokens.css";
 import "../styles/theme.css";
 
@@ -74,6 +75,8 @@ const pageCtx = createPublicPageContext({
 	siteName: siteTitle,
 });
 
+const locale = Astro.currentLocale ?? "en";
+const homeHref = (await findTranslation(locale, "home")) ? `/${locale}` : "/";
 const isLoggedIn = !!Astro.locals.user;
 const hasMenuPanel = navLinks.length > 0 || panelButtons.length > 0 || isLoggedIn;
 const year = new Date().getFullYear();
@@ -81,7 +84,7 @@ const wordmarkLength = [...siteTitle].length;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={locale}>
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -107,7 +110,7 @@ const wordmarkLength = [...siteTitle].length;
 		<a href="#main" class="skip-link">Skip to content</a>
 		<header class="site-header">
 			<div class="nav">
-				<a href="/" class="nav__logo">
+				<a href={homeHref} class="nav__logo">
 					{
 						siteLogo ? (
 							<img
@@ -195,7 +198,7 @@ const wordmarkLength = [...siteTitle].length;
 			<div class="container">
 				<div class="footer__grid">
 					<div class="footer__brand">
-						<a href="/" class="footer__logo">
+						<a href={homeHref} class="footer__logo">
 							{
 								siteLogo ? (
 									<img

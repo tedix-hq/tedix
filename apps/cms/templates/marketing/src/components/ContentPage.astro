@@ -1,0 +1,32 @@
+---
+import { getSeoMeta, type ContentEntry } from "emdash";
+import type { Page } from "../../emdash-env";
+import Base from "../layouts/Base.astro";
+import PageView from "./PageView.astro";
+import { heroSeoDefaults } from "../utils/page";
+
+interface Props {
+	page: ContentEntry<Page>;
+	slug: string;
+}
+
+const { page, slug } = Astro.props;
+// EmDash prefixes the id of a translated page with its language: "de/contact".
+const seo = getSeoMeta(page, {
+	siteUrl: Astro.url.origin,
+	path: `/${page.id}`,
+	...heroSeoDefaults(page.data.content, Astro.url.origin),
+});
+---
+
+<Base
+	title={seo.title}
+	pageTitle={page.data.title}
+	description={seo.description}
+	image={seo.ogImage}
+	canonical={seo.canonical}
+	robots={seo.robots}
+	content={{ collection: "pages", id: page.data.id, slug }}
+>
+	<PageView page={page} />
+</Base>

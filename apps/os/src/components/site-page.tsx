@@ -4,7 +4,6 @@ import { REVIEWABLE_DOCS_CHANGE_STATUSES } from "@/components/docs-change-review
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { DropdownMenuLinkItem } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
 import { PageBack, PageSection, SectionTitle } from "@/components/kumo/page";
 import { DetailLayout } from "@/components/kumo/page-shell";
@@ -101,27 +100,32 @@ export function SitePage({ siteId }: { siteId: string }) {
 					) : undefined
 				}
 				actions={
-					siteUrl ? (
-						<Button
-							onClick={() =>
-								window.open(siteUrl.href, "_blank", "noopener,noreferrer")
-							}
-						>
-							Visit site
-						</Button>
-					) : undefined
-				}
-				menuLabel="More site actions"
-				menu={
-					site.editorUrl ? (
-						<DropdownMenuLinkItem
-							href={site.editorUrl}
-							target="_blank"
-							rel="noreferrer"
-						>
-							Open editor
-						</DropdownMenuLinkItem>
-					) : undefined
+					<>
+						{siteUrl ? (
+							<Button
+								variant={site.editorUrl ? "outline" : undefined}
+								onClick={() =>
+									window.open(siteUrl.href, "_blank", "noopener,noreferrer")
+								}
+							>
+								Visit site
+							</Button>
+						) : null}
+						{site.editorUrl ? (
+							<Button
+								nativeButton={false}
+								render={
+									<a
+										href={site.editorUrl}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								}
+							>
+								Open editor
+							</Button>
+						) : null}
+					</>
 				}
 				tabs={
 					<TabsList variant="line" aria-label="Site">

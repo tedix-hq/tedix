@@ -5,9 +5,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { createRoutesFromEntries } from "../templates/marketing/node_modules/astro/dist/core/routing/create-manifest.js";
 import { Router } from "../templates/marketing/node_modules/astro/dist/core/routing/router.js";
 
-function starterRoutes() {
+function starterRoutes(starter = "tedix") {
 	const pages = fileURLToPath(
-		new URL("../templates/tedix/src/pages/", import.meta.url),
+		new URL(`../templates/${starter}/src/pages/`, import.meta.url),
 	);
 	const entries: Array<{ path: string; isDir: boolean }> = [];
 	function walk(directory: string, prefix = "") {
@@ -71,4 +71,11 @@ describe("tedix starter locale routes", () => {
 			.map((route) => route.pattern.source);
 		expect(new Set(patterns).size).toBe(patterns.length);
 	});
+});
+
+// A published translation answered "Page not found" when this route went missing.
+it("gives translated pages of the marketing starter an address", () => {
+	const { match } = starterRoutes("marketing");
+	expect(match("/de/contact")).toBe("/[locale]/[slug]");
+	expect(match("/de")).toBe("/[slug]");
 });

@@ -1,0 +1,19 @@
+---
+import { decodeSlug } from "emdash";
+import ContentPage from "../../components/ContentPage.astro";
+import { findTranslation } from "../../utils/translation";
+
+const { locale } = Astro.params;
+const slug = decodeSlug(Astro.params.slug);
+if (!locale || !slug) return Astro.rewrite("/404");
+
+// Like "/home", the translated Home page has one address: "/de".
+// Keep the query string so signed preview links still work.
+if (slug === "home") return Astro.redirect(`/${locale}${Astro.url.search}`, 301);
+
+const translation = await findTranslation(locale, slug);
+if (!translation) return Astro.rewrite("/404");
+if (Astro.cache?.enabled) Astro.cache.set(translation.cacheHint);
+---
+
+<ContentPage page={translation.entry} slug={slug} />

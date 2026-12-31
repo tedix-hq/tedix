@@ -835,7 +835,7 @@
 		},
 		{
 			"name": "footer_product",
-			"label": "Footer: Product",
+			"label": "Product",
 			"items": [
 				{
 					"type": "custom",
@@ -856,7 +856,7 @@
 		},
 		{
 			"name": "footer_company",
-			"label": "Footer: Company",
+			"label": "Company",
 			"items": [
 				{
 					"type": "custom",
@@ -877,7 +877,7 @@
 		},
 		{
 			"name": "footer_support",
-			"label": "Footer: Support",
+			"label": "Support",
 			"items": [
 				{
 					"type": "custom",
