@@ -1,46 +1,70 @@
-/**
- * Local timing only. It records how long each part of a Control Mac turn took
- * and writes one line to the local log. It never records words, screens,
- * targets or results, and nothing leaves the machine.
- */
-export type TurnPhase = "speech" | "planning" | "review" | "dispatch";
+const stages = [
+	"screenSetup",
+	"transcription",
+	"frameWait",
+	"capture",
+	"encode",
+	"plan",
+	"correction",
+	"review",
+	"dispatch",
+] as const;
+type Stage = (typeof stages)[number];
 
-export type TurnEnd = "done" | "timeout" | "cancelled" | "failed";
+const results = [
+	"reportedDone",
+	"stopped",
+	"interrupted",
+	"reviewExpired",
+	"declined",
+	"frameTimeout",
+	"requestTimeout",
+	"firstStepTimeout",
+	"other",
+] as const;
+type Result = (typeof results)[number];
 
-export function turnTiming(
-	write: (line: string) => void,
-	now: () => number = () => performance.now(),
-) {
-	let open = new Map<TurnPhase, number>();
-	let totals = new Map<TurnPhase, number>();
-	function stop(phase: TurnPhase) {
-		const since = open.get(phase);
-		if (since === undefined) return;
-		open.delete(phase);
-		totals.set(phase, (totals.get(phase) ?? 0) + now() - since);
-	}
+const maxSamples = 192;
+const maxMs = 30 * 60_000;
+
+export function macTurnTiming(now = () => performance.now()) {
+	const start = now();
+	const samples: [Stage, number, number][] = [];
 	return {
-		start(phase: TurnPhase) {
-			if (!open.has(phase)) open.set(phase, now());
+		stage(stage: Stage) {
+			const at = now();
+			return () => {
+				if (samples.length < maxSamples)
+					samples.push([stage, Math.round(at - start), Math.round(now() - at)]);
+			};
 		},
-		stop,
-		/** Runs `work` and records how long it took in `phase`. */
-		async time<T>(phase: TurnPhase, work: Promise<T>): Promise<T> {
-			this.start(phase);
-			try {
-				return await work;
-			} finally {
-				stop(phase);
-			}
-		},
-		finish(end: TurnEnd) {
-			for (const phase of [...open.keys()]) stop(phase);
-			if (totals.size === 0) return;
-			const parts = [...totals]
-				.map(([phase, ms]) => `${phase} ${Math.round(ms)} ms`)
-				.join(", ");
-			write(`Control Mac timing: ${parts}; ${end}`);
-			totals = new Map();
+		report(result: Result) {
+			return { result, totalMs: Math.round(now() - start), samples };
 		},
 	};
+}
+
+/** Rebuild from a fixed vocabulary. IPC may never put user content in this log. */
+export function safeMacTurnTiming(value: unknown) {
+	if (!value || typeof value !== "object") return;
+	const { result, totalMs, samples } = value as Record<string, unknown>;
+	const duration = (n: unknown): n is number =>
+		typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= maxMs;
+	if (
+		!results.some((item) => item === result) ||
+		!duration(totalMs) ||
+		!Array.isArray(samples) ||
+		samples.length > maxSamples
+	)
+		return;
+	const checked = [];
+	for (const entry of samples) {
+		if (!Array.isArray(entry) || entry.length !== 3) return;
+		const [stage, at, ms] = entry;
+		const name = stages.find((item) => item === stage);
+		if (!name || !duration(at) || !duration(ms) || at + ms > totalMs + 1)
+			return;
+		checked.push([name, at, ms]);
+	}
+	return { result, totalMs, samples: checked };
 }

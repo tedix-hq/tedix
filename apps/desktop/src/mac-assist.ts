@@ -1,5 +1,11 @@
 import { openMacLive, type MacLive } from "./mac-live";
-import { approvalExpired, sessionEndReason } from "./mac-assist-result";
+import { safeMacTurnTiming } from "./mac-turn-timing";
+import {
+	approvalExpired,
+	firstStepTimedOut,
+	screenRequestTimedOut,
+	sessionEndReason,
+} from "./mac-assist-result";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import {
 	type Hidden,
@@ -37,7 +43,6 @@ import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
 import { OsCallError, OsStreamTimeout } from "./os-call";
 import { recognizeSpeech } from "./mac-speech";
-import { turnTiming } from "./mac-turn-timing";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
 import { discoverLocalModels } from "./local-model-scan";
@@ -300,11 +305,9 @@ export function createMacAssist(
 			const focused = BrowserWindow.getFocusedWindow();
 			return !focused || focused === window;
 		};
-		const timing = turnTiming((line) => log(line));
-		const cloud = macCloud(account, (phase) => {
-			log(`Control Mac timed out: cloud ${phase}`);
-			timing.finish("timeout");
-		});
+		const cloud = macCloud(account, (phase) =>
+			log(`Control Mac timed out: cloud ${phase}`),
+		);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
 		/** Never in a picture of the display. The person picks these. */
@@ -346,7 +349,7 @@ export function createMacAssist(
 					!(
 						trustedPage() ||
 						// Still used when the session is over.
-						(["draft", "height", "screenSettings"].includes(name) &&
+						(["draft", "height", "screenSettings", "timing"].includes(name) &&
 							controller.signal.aborted &&
 							panel === window &&
 							contents.getURL() === url)
@@ -356,6 +359,10 @@ export function createMacAssist(
 				return handler(value);
 			});
 		}
+		handle("timing", (value) => {
+			const timing = safeMacTurnTiming(value);
+			if (timing) log(`Control Mac turn timing: ${JSON.stringify(timing)}`);
+		});
 		handle("hideable", async () => {
 			hideableNow = await pictures.windows(controller.signal);
 			return [...hideableNow];
@@ -841,7 +848,6 @@ export function createMacAssist(
 		};
 		let actionController = new AbortController();
 		const cancel = () => {
-			timing.finish("cancelled");
 			sequence = undefined;
 			screenWait = undefined;
 			observations = undefined;
@@ -861,7 +867,6 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
-			timing.finish("done");
 			sequence = undefined;
 			screenWait = undefined;
 			observations = undefined;
@@ -990,10 +995,7 @@ export function createMacAssist(
 		});
 		handle("listen", (wav) =>
 			turnSpeech && connected && !job
-				? timing.time(
-						"speech",
-						recognizeSpeech(wav, actionController.signal, cloud?.transcribe),
-					)
+				? recognizeSpeech(wav, actionController.signal, cloud?.transcribe)
 				: undefined,
 		);
 		// Looks for something the person waits for. Its answer is only text.
@@ -1008,7 +1010,7 @@ export function createMacAssist(
 				return;
 			const operation = actionController.signal;
 			summary = undefined;
-			const next = await timing.time("planning", plan(input, operation, true));
+			const next = await plan(input, operation, true);
 			if (
 				!job &&
 				!next.action &&
@@ -1673,46 +1675,43 @@ export function createMacAssist(
 						noteStep ??
 						queued?.step ??
 						ready?.step ??
-						(await timing.time(
-							"planning",
-							plan(
-								background
-									? {
-											...command.input,
-											task:
-												"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
-												command.input.task,
-										}
-									: remaining
-										? { ...command.input, task: remaining }
-										: command.input,
-								signal,
-								false,
-								show,
-								observations?.remember,
-								stepwise,
-							).catch((error: unknown) => ({
-								action: undefined,
-								routineEdit: false,
-								message:
-									error instanceof OsStreamTimeout
-										? error.phase === "first-step"
-											? "Screen analysis timed out. Check the screen before retrying."
-											: "Tedix Cloud didn’t open the screen analysis stream in time. Check your connection and try again."
-										: cloud
-											? error instanceof OsCallError &&
-												error.code === "TOO_MANY_REQUESTS"
-												? "Screen analysis is busy. Try again shortly."
+						(await plan(
+							background
+								? {
+										...command.input,
+										task:
+											"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+											command.input.task,
+									}
+								: remaining
+									? { ...command.input, task: remaining }
+									: command.input,
+							signal,
+							false,
+							show,
+							observations?.remember,
+							stepwise,
+						).catch((error: unknown) => ({
+							action: undefined,
+							routineEdit: false,
+							message:
+								error instanceof OsStreamTimeout
+									? error.phase === "first-step"
+										? firstStepTimedOut
+										: screenRequestTimedOut
+									: cloud
+										? error instanceof OsCallError &&
+											error.code === "TOO_MANY_REQUESTS"
+											? "Screen analysis is busy. Try again shortly."
+											: error instanceof OsCallError &&
+												  error.code === "UNAUTHORIZED"
+												? "Sign in to Tedix and reopen Control Mac."
 												: error instanceof OsCallError &&
-													  error.code === "UNAUTHORIZED"
-													? "Sign in to Tedix and reopen Control Mac."
-													: error instanceof OsCallError &&
-														  error.code === "FORBIDDEN"
-														? "Your workspace did not allow screen analysis."
-														: "Tedix Cloud couldn’t read the screen. Try again."
-											: "The model could not read the screen or returned an invalid action.",
-							})),
-						)));
+													  error.code === "FORBIDDEN"
+													? "Your workspace did not allow screen analysis."
+													: "Tedix Cloud couldn’t read the screen. Try again."
+										: "The model could not read the screen or returned an invalid action.",
+						}))));
 			if (signal.aborted) return;
 			if (!next.action) {
 				if ("region" in next && next.region) {
@@ -2077,7 +2076,6 @@ export function createMacAssist(
 				acting = false;
 				resize(290);
 				job?.progress("review");
-				timing.start("review");
 			}
 			const beats = keyCycle(action);
 			return {
@@ -2121,13 +2119,12 @@ export function createMacAssist(
 			};
 			if (!pending || pending.ticket !== ticket) return;
 			pending = undefined;
-			timing.stop("review");
 			sequence = undefined;
 			clearMarkers();
 			resize(68);
 			if (expired === true) log("Control Mac review timed out");
 		});
-		const approve = async (value: unknown) => {
+		handle("approve", async (value) => {
 			const { ticket, decision, place } = value as {
 				ticket: string;
 				decision: "automatic" | "once" | "task";
@@ -2135,7 +2132,6 @@ export function createMacAssist(
 				place?: Heading;
 			};
 			const request = pending;
-			timing.stop("review");
 			// The steps after this one stay only if exactly it is delivered below.
 			const following = sequence?.ticket === ticket ? sequence : undefined;
 			sequence = undefined;
@@ -2406,8 +2402,7 @@ export function createMacAssist(
 				commands.failed();
 				return "Action failed. Check the active app and what Tedix may do in Privacy & Security.";
 			}
-		};
-		handle("approve", (value) => timing.time("dispatch", approve(value)));
+		});
 		const models = new Map<string, LocalScreenModel>();
 		const preferences = join(
 			app.getPath("userData"),

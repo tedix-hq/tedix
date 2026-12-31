@@ -469,6 +469,16 @@ async function replay(mode: "voice" | "timeout" | "stop") {
 			if (mode === "stop") element("stop").click();
 			else expireReview!();
 			await until(() => calls("end") === 1, "typed task ended");
+			await until(() => calls("timing") === 1, "typed task timing");
+			const timing = log.mock.calls
+				.flat()
+				.find((line) => line.startsWith("Control Mac turn timing: "));
+			expect(timing).toContain(
+				mode === "stop" ? '"result":"stopped"' : '"result":"reviewExpired"',
+			);
+			expect(timing).toContain('"screenSetup"');
+			expect(timing).toContain('"review"');
+			expect(timing).not.toContain(apple);
 			expect(element("status").textContent).toContain(
 				mode === "stop"
 					? "Stop button"

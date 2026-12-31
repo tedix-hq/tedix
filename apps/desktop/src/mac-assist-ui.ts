@@ -1,5 +1,11 @@
+import { macTurnTiming } from "./mac-turn-timing";
 import { latestPictures, screenFrames, type Reaction } from "./mac-frames";
-import { approvalDeclined, reviewTimedOut } from "./mac-assist-result";
+import {
+	approvalDeclined,
+	frameTimedOut,
+	reviewTimedOut,
+	turnResult,
+} from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 import {
@@ -57,6 +63,7 @@ declare const macVoice: {
 	 */
 	aim: (place?: Place) => Promise<Area[] | undefined>;
 	done: () => Promise<void>;
+	timing: (report: unknown) => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number) => void) => void;
 	hideable: () => Promise<[string, string][]>;
@@ -979,6 +986,7 @@ async function drive(
 	version: number,
 	conversing = false,
 	done?: string[],
+	timing = macTurnTiming(),
 ) {
 	if (stopsWatching(task)) {
 		if (!watching) return "Nothing is being watched.";
@@ -1023,7 +1031,7 @@ async function drive(
 		).catch(() => undefined);
 		if (said?.startsWith("done:")) return said;
 	}
-	return runTask(task, version, done);
+	return runTask(task, version, done, timing);
 }
 /**
  * What a task that new words interrupted had already done, for the task that
@@ -1037,7 +1045,12 @@ function interrupted(paused: { task: string; history: string[] }) {
 		`The person interrupted “${paused.task.slice(0, 300)}” with new words. The steps above were done for it. Check in the picture what is still true, and do not repeat what is done. Follow the new words where they differ.`,
 	];
 }
-function runTask(task: string, version: number, done = conversation.slice()) {
+function runTask(
+	task: string,
+	version: number,
+	done = conversation.slice(),
+	timing = macTurnTiming(),
+) {
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
@@ -1046,7 +1059,10 @@ function runTask(task: string, version: number, done = conversation.slice()) {
 		answer = "";
 		const own = { task, history: done };
 		running = own;
-		const result = await execute(task, version, done);
+		const result = await execute(task, version, done, timing);
+		void macVoice
+			.timing(timing.report(turnResult(result, stopped, revision !== version)))
+			.catch(() => {});
 		if (version === revision) {
 			answer = result;
 			if (running === own) running = undefined;
@@ -1220,7 +1236,12 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		stop: () => monitor.cancelVideoFrameCallback(frame),
 	};
 }
-async function execute(task: string, version: number, history: string[]) {
+async function execute(
+	task: string,
+	version: number,
+	history: string[],
+	timing: ReturnType<typeof macTurnTiming>,
+) {
 	const current = () => !stopped && !muted && revision === version;
 	let moving: ReturnType<typeof motion> | undefined;
 	/** The callout of a shown step is kept on its target until the next plan. */
@@ -1250,13 +1271,16 @@ async function execute(task: string, version: number, history: string[]) {
 		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
 			state("thinking");
 			label.textContent = "Working…";
+			const frameWait = timing.stage("frameWait");
 			const unchanged =
 				i &&
 				!wakeFrame &&
-				(await frames.after(
-					performance.now() + (acted && slower.checked && !agent ? 750 : 0),
-					acted,
-				));
+				(await frames
+					.after(
+						performance.now() + (acted && slower.checked && !agent ? 750 : 0),
+						acted,
+					)
+					.finally(frameWait));
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
 				useless = !verifiedChange && !!unchanged;
@@ -1265,7 +1289,9 @@ async function execute(task: string, version: number, history: string[]) {
 			}
 			acted = undefined;
 			if (!current()) break;
+			const captured = timing.stage("capture");
 			const picture = wakeFrame ?? captureTimedPicture();
+			captured();
 			let canvas = picture.canvas;
 			wakeFrame = undefined;
 			const before = glance(monitor);
@@ -1276,28 +1302,34 @@ async function execute(task: string, version: number, history: string[]) {
 				ready.history === JSON.stringify(history);
 			moving.planned();
 			const now = kept?.follow.place();
-			const request = await macVoice.planStep(
-				{
-					prepared: fits ? ready.id : undefined,
-					taskId,
-					task,
-					show,
-					capturedAt: picture.capturedAt,
-					by: version === liveRevision ? "live" : undefined,
-					history: kept
-						? [
-								...history,
-								now
-									? `Followed “${kept.what}”. It is now at ${followedPosition(now, !cloud && model.value ? undefined : canvas)}.`
-									: `Lost sight of “${kept.what}”.`,
-							]
-						: history,
-					width: canvas.width,
-					height: canvas.height,
-					frame: canvas.toDataURL("image/jpeg", 0.88),
-				},
-				version,
-			);
+			const encoded = timing.stage("encode");
+			const frame = canvas.toDataURL("image/jpeg", 0.88);
+			encoded();
+			const planned = timing.stage("plan");
+			const request = await macVoice
+				.planStep(
+					{
+						prepared: fits ? ready.id : undefined,
+						taskId,
+						task,
+						show,
+						capturedAt: picture.capturedAt,
+						by: version === liveRevision ? "live" : undefined,
+						history: kept
+							? [
+									...history,
+									now
+										? `Followed “${kept.what}”. It is now at ${followedPosition(now, !cloud && model.value ? undefined : canvas)}.`
+										: `Lost sight of “${kept.what}”.`,
+								]
+							: history,
+						width: canvas.width,
+						height: canvas.height,
+						frame,
+					},
+					version,
+				)
+				.finally(planned);
 			pointing?.abort();
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
@@ -1465,7 +1497,9 @@ async function execute(task: string, version: number, history: string[]) {
 				request.automatic &&
 				streams.some((stream) => stream.getAudioTracks().length > 0)
 			)
-				await corrections.beforeAction(current, speechPending);
+				await corrections
+					.beforeAction(current, speechPending)
+					.finally(timing.stage("correction"));
 			let decision = request.automatic
 				? ("automatic" as const)
 				: await ask(
@@ -1474,7 +1508,7 @@ async function execute(task: string, version: number, history: string[]) {
 						task,
 						request.app,
 						request.reviewReason,
-					);
+					).finally(timing.stage("review"));
 			if (decision && current() && !frames.isFresh(performance.now()))
 				await frames.after(performance.now());
 			const heading = moving.heading(target);
@@ -1506,7 +1540,7 @@ async function execute(task: string, version: number, history: string[]) {
 						task,
 						request.app,
 						"The screen is moving near the target.",
-					);
+					).finally(timing.stage("review"));
 					if (decision && current()) {
 						if (!frames.isFresh(performance.now()))
 							await frames.after(performance.now());
@@ -1548,9 +1582,13 @@ async function execute(task: string, version: number, history: string[]) {
 						},
 					)
 				: undefined;
+			const dispatched = timing.stage("dispatch");
 			const outcome = await macVoice
 				.approve(request.ticket, decision, moved)
-				.finally(() => unwatch?.());
+				.finally(() => {
+					dispatched();
+					unwatch?.();
+				});
 			if (unwatch && !current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
@@ -1573,10 +1611,11 @@ async function execute(task: string, version: number, history: string[]) {
 		return current()
 			? "Step limit reached. Ask to continue."
 			: "Cancelled. Wait for a new request.";
-	} catch {
-		return current()
-			? "Could not check the screen. Try again."
-			: "Task cancelled.";
+	} catch (error) {
+		if (!current()) return "Task cancelled.";
+		return error instanceof Error && error.message === "No fresh frame"
+			? frameTimedOut
+			: "Could not check the screen. Try again.";
 	} finally {
 		activeFrames = undefined;
 		stopScreenWait = undefined;
@@ -1739,6 +1778,8 @@ async function share(task?: string) {
 		: "Connecting microphone and screen…";
 	start.disabled = true;
 
+	const typedTiming = task ? macTurnTiming() : undefined;
+	const screenReady = typedTiming?.stage("screenSetup");
 	try {
 		const shared = await macVoice.share({
 			windowId: sharedWindow(),
@@ -1779,7 +1820,14 @@ async function share(task?: string) {
 			setup.hidden = true;
 			revise.disabled = revise.hidden = false;
 			await makeRoom();
-			const outcome = await drive(task, revision);
+			screenReady?.();
+			const outcome = await drive(
+				task,
+				revision,
+				false,
+				undefined,
+				typedTiming,
+			);
 			if (!stopped) finish(outcome);
 			return;
 		}
@@ -1954,6 +2002,7 @@ async function share(task?: string) {
 				sentenceDone?: Promise<void>,
 			) => {
 				const v = speechRevision;
+				const timing = macTurnTiming();
 				await advancing;
 				if (stopped || muted || revision !== v) return;
 				try {
@@ -1963,7 +2012,11 @@ async function share(task?: string) {
 							? "Transcribing…"
 							: "Transcribing locally…";
 					const words =
-						typeof input === "string" ? input : await macVoice.listen(input);
+						typeof input === "string"
+							? input
+							: await macVoice
+									.listen(input)
+									.finally(timing.stage("transcription"));
 					if (stopped || muted || revision !== v) return;
 					clearCaption();
 					const paused = running;
@@ -1998,8 +2051,9 @@ async function share(task?: string) {
 									),
 									v,
 									paused.history,
+									timing,
 								)
-							: drive(words, v, true, paused && interrupted(paused)));
+							: drive(words, v, true, paused && interrupted(paused), timing));
 						if (sentenceDone) {
 							await sentenceDone;
 							if (!remote) return;

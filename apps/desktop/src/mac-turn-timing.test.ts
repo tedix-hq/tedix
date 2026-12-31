@@ -1,70 +1,30 @@
 import { expect, test } from "bun:test";
-import { turnTiming } from "./mac-turn-timing";
+import { macTurnTiming, safeMacTurnTiming } from "./mac-turn-timing";
 
-function clock() {
-	let now = 0;
-	return { now: () => now, advance: (ms: number) => (now += ms) };
-}
+test("an interrupted turn retains relative stage timings without admitting diagnostic payloads", () => {
+	let now = 1000;
+	const turn = macTurnTiming(() => now);
+	const planned = turn.stage("plan");
+	now += 170;
+	planned();
+	const reviewed = turn.stage("review");
+	now += 35;
+	reviewed();
+	const report = turn.report("interrupted");
 
-test("writes one timing line with only phase names and durations", () => {
-	const lines: string[] = [];
-	const time = clock();
-	const timing = turnTiming((line) => lines.push(line), time.now);
-	timing.start("speech");
-	time.advance(120);
-	timing.stop("speech");
-	timing.start("planning");
-	time.advance(800.4);
-	timing.stop("planning");
-	timing.finish("done");
-	expect(lines).toEqual([
-		"Control Mac timing: speech 120 ms, planning 800 ms; done",
-	]);
-});
-
-test("closes phases still open when the turn ends", () => {
-	const lines: string[] = [];
-	const time = clock();
-	const timing = turnTiming((line) => lines.push(line), time.now);
-	timing.start("review");
-	time.advance(50);
-	timing.finish("cancelled");
-	expect(lines).toEqual(["Control Mac timing: review 50 ms; cancelled"]);
-});
-
-test("writes nothing for a turn with no timed phase", () => {
-	const lines: string[] = [];
-	const timing = turnTiming((line) => lines.push(line), clock().now);
-	timing.finish("timeout");
-	timing.stop("dispatch");
-	expect(lines).toEqual([]);
-});
-
-test("times a promise and keeps its result", async () => {
-	const lines: string[] = [];
-	const time = clock();
-	const timing = turnTiming((line) => lines.push(line), time.now);
-	const value = await timing.time(
-		"dispatch",
-		Promise.resolve().then(() => {
-			time.advance(30);
-			return "ok";
-		}),
-	);
-	expect(value).toBe("ok");
-	timing.finish("done");
-	expect(lines).toEqual(["Control Mac timing: dispatch 30 ms; done"]);
-});
-
-test("a second start keeps the first start time", () => {
-	const lines: string[] = [];
-	const time = clock();
-	const timing = turnTiming((line) => lines.push(line), time.now);
-	timing.start("speech");
-	time.advance(10);
-	timing.start("speech");
-	time.advance(10);
-	timing.stop("speech");
-	timing.finish("done");
-	expect(lines).toEqual(["Control Mac timing: speech 20 ms; done"]);
+	expect(safeMacTurnTiming({ ...report, request: "private" })).toEqual({
+		result: "interrupted",
+		totalMs: 205,
+		samples: [
+			["plan", 0, 170],
+			["review", 170, 35],
+		],
+	});
+	expect(safeMacTurnTiming({ ...report, result: "private" })).toBeUndefined();
+	expect(
+		safeMacTurnTiming({ ...report, samples: [["private", 0, 1]] }),
+	).toBeUndefined();
+	expect(
+		safeMacTurnTiming({ ...report, samples: [["plan", 0, 206, "private"]] }),
+	).toBeUndefined();
 });

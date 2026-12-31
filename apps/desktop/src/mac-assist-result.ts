@@ -3,6 +3,26 @@ export const reviewTimedOut =
 export const approvalExpired =
 	"The approval expired before the action could run. Run the task again.";
 export const approvalDeclined = "Cancelled. You declined the approval.";
+export const frameTimedOut = "Could not get a fresh picture. Try again.";
+export const screenRequestTimedOut =
+	"Tedix Cloud didn’t open the screen analysis stream in time. Check your connection and try again.";
+export const firstStepTimedOut =
+	"Screen analysis timed out. Check the screen before retrying.";
+
+export function turnResult(
+	result: string,
+	stopped: boolean,
+	interrupted: boolean,
+) {
+	if (result === reviewTimedOut) return "reviewExpired";
+	if (result === approvalDeclined) return "declined";
+	if (stopped) return "stopped";
+	if (interrupted) return "interrupted";
+	if (result === frameTimedOut) return "frameTimeout";
+	if (result === screenRequestTimedOut) return "requestTimeout";
+	if (result === firstStepTimedOut) return "firstStepTimeout";
+	return result.startsWith("done:") ? "reportedDone" : "other";
+}
 
 /** Only these fixed descriptions go to tedix.log. Results can include screen content. */
 export function sessionEndReason(result: unknown) {
