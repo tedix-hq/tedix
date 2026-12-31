@@ -188,7 +188,8 @@ export function MoveOutputDialog({
 							: "Choose a destination workspace."}
 					</Text>
 					<Text as="p" role="caption" tone="secondary">
-						Versions and share links stay. Workspace access may change.
+						People in the destination workspace may gain access. Version history
+						and existing share links stay in place.
 					</Text>
 				</div>
 				<DialogFooter>
@@ -203,8 +204,9 @@ export function MoveOutputDialog({
 						loading={move.isPending}
 						disabled={!target || move.isPending}
 						onClick={() => target && move.mutate(target)}
+						className="h-auto min-h-9 min-w-0 wrap-anywhere whitespace-normal"
 					>
-						{move.isPending ? "Moving…" : "Move"}
+						{target ? `Move to ${target.name}` : "Move"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

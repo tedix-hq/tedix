@@ -71,9 +71,8 @@ export function WorkspaceShareDialog(props: {
 							Share {sharingItem ? `this ${itemNoun}` : "workspace"}
 						</DialogTitle>
 						<DialogDescription className="wrap-anywhere">
-							{sharingItem
-								? (itemName ?? `From ${props.workspaceName}`)
-								: props.workspaceName}
+							{sharingItem && itemName ? `${itemName} · ` : null}
+							{props.workspaceName}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogBody className="space-y-4 pb-4 sm:pb-5">

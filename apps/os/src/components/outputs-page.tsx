@@ -1077,7 +1077,11 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 				<ShareDialog
 					outputId={shareTarget.item.output.id}
 					currentRevisionId={shareTarget.item.output.currentRevisionId}
-					resourceName={shareTarget.item.output.title}
+					resourceName={
+						shareTarget.item.workspace
+							? `${shareTarget.item.output.title} · ${shareTarget.item.workspace.name}`
+							: shareTarget.item.output.title
+					}
 					finalFocus={shareTarget.trigger}
 					open={shareOpen}
 					onOpenChange={setShareOpen}
