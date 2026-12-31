@@ -30,6 +30,9 @@ import {
 } from "./workspace-cloud-browser-state";
 import type { AgentTediDO } from "./do";
 
+/** How long a tedi's browser action waits for the one before it. */
+const BROWSER_TURN_WAIT_MS = 10_000;
+
 interface RuntimeGuestHost extends GuestTurnHost {
 	env: AgentTediDO["env"];
 	ctx: AgentTediDO["ctx"];
@@ -133,6 +136,7 @@ export function runWorkspaceGuestTool(
 				viewer,
 			);
 		},
+		BROWSER_TURN_WAIT_MS,
 	);
 }
 

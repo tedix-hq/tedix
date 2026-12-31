@@ -419,6 +419,8 @@ const options = { toolCallId: "domain-test", messages: [] };
 		guardrails?: { mode: string };
 	}> = [];
 	let launches = 0;
+	let closable = 0;
+	let whileViewing: (() => Promise<void>) | undefined;
 	let charged = 0;
 	let executed = 0;
 	const agent = tediDo({
@@ -440,6 +442,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 				charged++;
 			},
 			observePersistentWindow: () => {},
+			endPersistentWindow: () => {},
 		}),
 		ctx: { storage, waitUntil: () => {} },
 		env: {
@@ -455,6 +458,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 					return { sessionId: "same-browser" };
 				},
 				closeSession: async () => {
+					if (closable-- > 0) return;
 					assert.fail("Handoff must keep the original browser");
 				},
 				fetch: async (url: string) => {
@@ -477,6 +481,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 					},
 				) => {
 					assert.equal(options.mode, "full");
+					await whileViewing?.();
 					grants.push({
 						sessionId,
 						targetId: options.targetId,
@@ -542,7 +547,9 @@ const options = { toolCallId: "domain-test", messages: [] };
 	assert.equal(charged, 0);
 	const opened = await panel("open", { url: target.url });
 	assert.equal(opened.state, "person");
-	assert.equal((await browse()).status, "error");
+	const refused = await browse();
+	assert.equal(refused.status, "refused", "Nothing ran, so nothing is unknown");
+	assert.match(refused.reason, /press "Let Tedi continue"/);
 	assert.equal(executed, 1);
 	assert.equal(
 		(await panel("status", { connect: true })).view.url,
@@ -586,7 +593,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 			targets: [],
 		},
 	);
-	assert.equal((await browse()).status, "error");
+	assert.equal((await browse()).status, "refused");
 	const returned = await panel("give", { revision: handedOff.revision });
 	assert.equal(returned.state, "tedi");
 	const status = await tool("get_browser_takeover_status", {
@@ -631,7 +638,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 	assert.equal(
 		(await agent.guestToolRun({ ...scope, tool: "browser_open", args }, viewer))
 			.status,
-		"error",
+		"refused",
 	);
 	assert.equal(charged, 2, "A Tedi cannot take over a person's browser");
 	assert.equal(
@@ -645,7 +652,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 				viewer,
 			)
 		).status,
-		"error",
+		"refused",
 	);
 	assert.equal(launches, 1, "A denied hostname cannot start a presentation");
 	const result = await agent.guestToolRun(
@@ -719,6 +726,31 @@ const options = { toolCallId: "domain-test", messages: [] };
 		JSON.stringify({ preview, view, storage: [...storage.data] }),
 		/fixture-preview-secret/,
 	);
+	// The panel's status check is still running when the tedi opens a page.
+	target.url = "https://example.com/";
+	closable = 1;
+	let opening: ReturnType<typeof agent.guestToolRun> | undefined;
+	whileViewing = async () => {
+		whileViewing = undefined;
+		opening = agent.guestToolRun(
+			{ ...previewChat, tool: "browser_open", args },
+			viewer,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	};
+	const checked = await agent.workspaceCloudBrowser(previewChat, {
+		type: "status",
+		connect: true,
+	});
+	assert.equal(checked.privatePreview, true);
+	const replaced = await opening;
+	assert.equal(replaced.status, "ok");
+	assert.equal(closable, 0, "The draft's own browser is closed");
+	const shown = await agent.workspaceCloudBrowser(previewChat, {
+		type: "status",
+	});
+	assert.equal(shown.state, "tedi");
+	assert.equal(shown.privatePreview, undefined);
 }
 
 // A watched tedi's page takes the panel's size by resizing the window only.

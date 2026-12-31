@@ -15,6 +15,9 @@ import {
 	releasePointerUrls,
 } from "@tedix/worker-kit/release-manifest-read";
 
+/** Refused before the browser did anything. The message is safe to show. */
+export class BrowserActionRefused extends Error {}
+
 export interface BrowserToolGates {
 	approvalRequired: boolean;
 	hostnamePolicies: readonly (BrowserHostnamePolicy | undefined)[];
@@ -82,7 +85,7 @@ export function governBrowserTools(
 								);
 							if (egress?.decision === "deny") {
 								await gates.onEgressDenied(name, egress);
-								throw new Error(
+								throw new BrowserActionRefused(
 									`Browser egress denied (${egress.reason}${egress.hostname ? `: ${egress.hostname}` : ""})`,
 								);
 							}

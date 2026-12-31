@@ -35,25 +35,39 @@ export interface WorkspaceCloudBrowser {
 	signedInSite?: string;
 }
 
+/** An approved draft has its own browser, which no model browser tool can use. */
+export function approvedPreviewKey(key: string) {
+	return `${key}:approved-preview`;
+}
+
 export function cloudBrowserStateKey(key: string) {
 	return `${key}:control`;
 }
 
 const active = new WeakMap<DurableObjectStorage, Set<string>>();
 
-/** One operation at a time per chat, including a complete model browser call. */
+/**
+ * One operation at a time per chat, including a complete model browser call.
+ * The open panel asks for its status every few seconds, so anything a person
+ * or tedi asked for waits its turn for up to `waitMs` instead of failing.
+ */
 export async function withWorkspaceCloudBrowser<T>(
 	storage: DurableObjectStorage,
 	key: string,
 	busy: T,
 	run: () => Promise<T>,
+	waitMs = 0,
 ): Promise<T> {
 	let keys = active.get(storage);
 	if (!keys) {
 		keys = new Set();
 		active.set(storage, keys);
 	}
-	if (keys.has(key)) return busy;
+	const deadline = Date.now() + waitMs;
+	while (keys.has(key)) {
+		if (Date.now() >= deadline) return busy;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
 	keys.add(key);
 	try {
 		return await run();

@@ -33,6 +33,7 @@ import { reviewedPersonalAccountName } from "@tedix/api-contract/utils/personal-
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
 import { asSchema } from "ai";
+import { BrowserActionRefused } from "./browser-tool-gates";
 import { guestNativeTools } from "./guest-native-tools";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
@@ -262,7 +263,10 @@ export async function guestToolRun(
 			},
 		);
 	} catch (error) {
-		if (error instanceof SignedInSiteRefused)
+		if (
+			error instanceof SignedInSiteRefused ||
+			error instanceof BrowserActionRefused
+		)
 			return done({ status: "refused", reason: error.message });
 		const message = error instanceof Error ? error.message : String(error);
 		if (message.includes(PERSONAL_ACCOUNT_OWN_CHAT_ONLY))

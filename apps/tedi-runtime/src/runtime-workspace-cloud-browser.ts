@@ -29,6 +29,7 @@ import {
 	restoreWorkspaceBrowserSignIn,
 } from "./workspace-browser-sign-in";
 import {
+	approvedPreviewKey,
 	cloudBrowserStateKey,
 	type WorkspaceCloudBrowser,
 	workspaceCloudBrowserKey,
@@ -36,6 +37,8 @@ import {
 } from "./workspace-cloud-browser-state";
 
 const LIVE_VIEW_TTL_MS = 60_000;
+/** How long a person's own request waits for the panel's status check. */
+const PERSON_WAIT_MS = 5_000;
 
 async function workspaceBrowserView(
 	browser: BrowserRun,
@@ -81,7 +84,29 @@ export async function presentWorkspaceBrowser(
 	};
 	if (!(await workspaceBrowserView(host.env.BROWSER, stored))) return;
 	await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
+	// The panel shows an open draft first, so the new page takes its place.
+	const previewKey = approvedPreviewKey(key);
+	if (await host.ctx.storage.get(cloudBrowserStateKey(previewKey)))
+		await closeApprovedPreview(
+			host,
+			previewKey,
+			workspaceBrowserSession(host, previewKey),
+		).catch((error: unknown) =>
+			console.warn("[cloud-browser] replaced draft preview not closed", {
+				exception: exceptionTopology(error),
+			}),
+		);
 	return revision;
+}
+
+async function closeApprovedPreview(
+	host: RuntimeToolAuthorityHost,
+	previewKey: string,
+	session: TediBrowserSession,
+) {
+	// Forgotten first: a draft that failed to close must not stay in front.
+	await host.ctx.storage.delete(cloudBrowserStateKey(previewKey));
+	await session.close("operator_end");
 }
 
 export async function activeWorkspaceCloudBrowser(
@@ -237,6 +262,57 @@ export async function sizeTediPage(
 	});
 }
 
+/** Turn the wheel over the middle of the shown page. Nothing is clicked. */
+export async function scrollShownPage(
+	cdp: Pick<CdpConnection, "send" | "attachToTarget">,
+	deltaY: number,
+	targetId?: string,
+) {
+	const { targetInfos } = await cdp.send("Target.getTargets", {});
+	const pages = targetInfos.filter((target) => target.type === "page");
+	const tab = targetId
+		? pages.find((target) => target.targetId === targetId)
+		: (pages.find((target) => /^https?:/.test(target.url)) ?? pages[0]);
+	if (!tab) return;
+	const sessionId = await cdp.attachToTarget(tab.targetId);
+	const { cssLayoutViewport } = await cdp.send(
+		"Page.getLayoutMetrics",
+		{},
+		{ sessionId },
+	);
+	await cdp.send(
+		"Input.dispatchMouseEvent",
+		{
+			type: "mouseWheel",
+			x: Math.round(cssLayoutViewport.clientWidth / 2),
+			y: Math.round(cssLayoutViewport.clientHeight / 2),
+			deltaX: 0,
+			deltaY,
+		},
+		{ sessionId },
+	);
+}
+
+/** A read-only Live View takes no input, so a watching person scrolls here. */
+async function scrollWatchedPage(
+	host: RuntimeToolAuthorityHost,
+	stored: WorkspaceCloudBrowser,
+	deltaY: number,
+) {
+	const cdp = await connectBrowserSession(host.env.BROWSER, stored.sessionId, {
+		timeoutMs: 10_000,
+	});
+	try {
+		await scrollShownPage(cdp, deltaY, stored.presentation?.targetId);
+	} catch (error) {
+		console.warn("[cloud-browser] watched page not scrolled", {
+			exception: exceptionTopology(error),
+		});
+	} finally {
+		cdp.disconnect();
+	}
+}
+
 async function fitTediPage(
 	host: RuntimeToolAuthorityHost,
 	stored: WorkspaceCloudBrowser,
@@ -258,15 +334,14 @@ async function approvedPreviewBrowser(
 	chatKey: string,
 	command: WorkspaceCloudBrowserCommand,
 ): Promise<WorkspaceCloudBrowserStatus | undefined> {
-	const key = `${chatKey}:approved-preview`;
+	const key = approvedPreviewKey(chatKey);
 	const session = workspaceBrowserSession(host, key);
 	let stored = await activeWorkspaceCloudBrowser(host, key, session);
 	if (
 		stored &&
 		(!stored.privatePreview || stored.privatePreview.expiresAt <= Date.now())
 	) {
-		await session.close("operator_end");
-		await host.ctx.storage.delete(cloudBrowserStateKey(key));
+		await closeApprovedPreview(host, key, session);
 		stored = undefined;
 	}
 	if (command.type === "approved_preview") {
@@ -276,8 +351,7 @@ async function approvedPreviewBrowser(
 					state: "error",
 					message: "The approved draft preview expired.",
 				};
-			await session.close("operator_end");
-			await host.ctx.storage.delete(cloudBrowserStateKey(key));
+			await closeApprovedPreview(host, key, session);
 			stored = await startCloudBrowser(host, key, session, command.url, scope, {
 				approvalId: command.approvalId,
 				expiresAt: command.expiresAt,
@@ -286,11 +360,16 @@ async function approvedPreviewBrowser(
 	}
 	if (!stored) return;
 	if (command.type === "close" && command.revision === stored.revision) {
-		await session.close("operator_end");
-		await host.ctx.storage.delete(cloudBrowserStateKey(key));
+		await closeApprovedPreview(host, key, session);
 		return { state: "closed" };
 	}
-	if (command.type !== "approved_preview" && command.type !== "status")
+	const scrolls =
+		command.type === "scroll" && command.revision === stored.revision;
+	if (
+		command.type !== "approved_preview" &&
+		command.type !== "status" &&
+		!scrolls
+	)
 		return {
 			state: "error",
 			message: "This draft preview is read-only. Close it to use the browser.",
@@ -301,6 +380,8 @@ async function approvedPreviewBrowser(
 		revision: stored.revision,
 		presentationRevision: stored.presentation?.revision,
 	};
+	if (command.type === "scroll")
+		await scrollWatchedPage(host, stored, command.deltaY);
 	if (command.type !== "status") return status;
 	if (command.fit) await fitTediPage(host, stored, command.fit).catch(() => {});
 	if (!command.connect || command.viewRevision === stored.revision)
@@ -407,7 +488,11 @@ export async function workspaceCloudBrowser(
 						state: "error",
 						message: `This browser holds your sign-in to ${stored.signedInSite}, so a Tedi cannot take it over. Ask the Tedi in the chat to open ${stored.signedInSite} instead.`,
 					};
-				if (command.type === "sign_in") {
+				if (command.type === "scroll") {
+					// A person in control scrolls in the Live View itself.
+					if (stored.owner === "tedi")
+						await scrollWatchedPage(host, stored, command.deltaY);
+				} else if (command.type === "sign_in") {
 					const offer = await browserSignInOffer(host, scope, stored);
 					if ("error" in offer) return { state: "error", message: offer.error };
 					signIn = offer;
@@ -458,5 +543,6 @@ export async function workspaceCloudBrowser(
 			const view = await workspaceBrowserView(host.env.BROWSER, stored);
 			return { ...status, ...(view && { view }) };
 		},
+		command.type === "status" ? 0 : PERSON_WAIT_MS,
 	);
 }

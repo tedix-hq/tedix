@@ -35,6 +35,12 @@ export const WorkspaceCloudBrowserActionSchema = z.object({
 		z.object({ type: z.literal("give"), revision: browserRevision }),
 		z.object({ type: z.literal("take"), revision: browserRevision }),
 		z.object({ type: z.literal("close"), revision: browserRevision }),
+		/** Scrolls a page the person watches but does not control. */
+		z.object({
+			type: z.literal("scroll"),
+			revision: browserRevision,
+			deltaY: z.int().min(-10_000).max(10_000),
+		}),
 		/** Which site the open page's sign-in could be kept for. */
 		z.object({ type: z.literal("sign_in"), revision: browserRevision }),
 		z.object({

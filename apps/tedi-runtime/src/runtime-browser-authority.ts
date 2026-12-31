@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import { observeChatBrowser } from "./browser-chat-view";
 import { isBrowserInteractionTool } from "./browser-interaction-program";
+import { BrowserActionRefused } from "./browser-tool-gates";
 import { browserOpenInput } from "./browser-interaction-tools";
 import {
 	BROWSER_TAKEOVER_GATE_KEY,
@@ -32,7 +33,11 @@ import {
 	activeWorkspaceCloudBrowser,
 	presentWorkspaceBrowser,
 } from "./runtime-workspace-cloud-browser";
-import { workspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
+import {
+	approvedPreviewKey,
+	cloudBrowserStateKey,
+	workspaceCloudBrowserKey,
+} from "./workspace-cloud-browser-state";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import { guestSignInPerson, signedInSiteTool } from "./signed-in-site-tool";
@@ -137,7 +142,7 @@ export const runtimeBrowserAuthority = {
 				chatKey,
 			);
 			if (result.status === "pending")
-				throw new Error(
+				throw new BrowserActionRefused(
 					`The browser is paused. Use the handoff panel for approval ${gate.approvalRequestId}.`,
 				);
 		};
@@ -151,13 +156,21 @@ export const runtimeBrowserAuthority = {
 				);
 				reusingSharedBrowser = Boolean(stored);
 				if (!stored && !chat.presentBrowser)
-					throw new Error(
+					throw new BrowserActionRefused(
 						"The shared browser closed. Ask the person to open it again in the Browser tab.",
 					);
-				if (stored && (stored.owner !== "tedi" || stored.signedInSite))
-					throw new Error(
-						"The person controls the cloud browser. Ask them to choose Give to Tedi in the Browser tab.",
+				if (stored?.signedInSite)
+					throw new BrowserActionRefused(
+						`Nothing was opened or changed. The Browser panel beside this chat holds the person's own sign-in to ${stored.signedInSite}, so a tedi cannot use it. Ask them to choose "Close this browser" in the panel's menu, then try again.`,
 					);
+				if (stored && stored.owner !== "tedi") {
+					const previewShown = await this.ctx.storage.get(
+						cloudBrowserStateKey(approvedPreviewKey(chatKey)),
+					);
+					throw new BrowserActionRefused(
+						`Nothing was opened or changed. The person controls the browser beside this chat. Ask them to ${previewShown ? 'choose "Close this browser" in the menu of the draft preview, then ' : ""}press "Let Tedi continue" at the top of the Browser panel, then try again.`,
+					);
+				}
 			}
 			await checkChatTakeover();
 		};
