@@ -120,7 +120,7 @@ export function CreditsPausedAlert({
 								? `New work that uses credits has stopped. Trial credits do not renew. To continue, ${ways}.`
 								: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, ${ways}.`}
 				{trial &&
-					" Unused trial credits end when a paid plan starts. A plan with no included AI credits still needs enough pack credits, pay-as-you-go with room under its limit, or your organization's own API key."}
+					" Unused trial credits end when a paid plan starts. A plan with no included AI credits still needs one of these."}
 			</AlertDescription>
 		</Alert>
 	);

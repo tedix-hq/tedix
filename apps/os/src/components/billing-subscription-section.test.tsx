@@ -197,7 +197,7 @@ describe("a plan out of credits", () => {
 			expect(alert).toContain(
 				"Unused trial credits end when a paid plan starts",
 			);
-			expect(alert).toContain("pay-as-you-go with room under its limit");
+			expect(alert).toContain("still needs one of these");
 		}
 	});
 });
