@@ -16,12 +16,14 @@
 
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { applyOsPreferences } from "@/lib/os-presentation";
 import { setOrganizationTheme } from "@/lib/organization-theme";
 import { setPresentationAppearance } from "@/lib/presentation-appearance";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	operationalContextQueryOptions,
 	userPreferencesQueryOptions,
@@ -50,7 +52,7 @@ export function useOsPreferences() {
 	// refetch pulls in after another tab saved. applyOsPreferences publishes the
 	// formatting snapshot so consumers rendered before this effect update too.
 	const state = query.data;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (state) applyOsPreferences(state.preferences);
 	}, [state]);
 
@@ -98,7 +100,7 @@ const THEME_CYCLE = {
 } as const;
 
 /**
- * Shell-chrome theme control, and the app-wide hydration point.
+ * Shell language and theme controls, and the app-wide hydration point.
  *
  * Mounting this in the shell is what makes the durable preferences apply to
  * EVERY surface rather than only to the settings page. The cycle button applies
@@ -107,30 +109,24 @@ const THEME_CYCLE = {
  * back through `applyOsPreferences`, so the optimistic flip corrects itself
  * instead of drifting from the row.
  */
-export function useOsDurableTheme() {
+export function useOsShellPreferences() {
 	const queryClient = useQueryClient();
 	const queryOptions = userPreferencesQueryOptions();
 	const { query, save } = useOsPreferences();
 	const { mode } = useOsTheme();
 	const preferences = query.data?.preferences;
 	const inFlight = useRef(false);
-	const queued = useRef<OsUserPreferences | null>(null);
+	const queuedTheme = useRef<OsThemePreference | null>(null);
 
-	function persist(next: OsUserPreferences) {
-		if (inFlight.current) {
-			queued.current = next;
-			return;
-		}
+	function persist(next: OsUserPreferences, onError?: () => void) {
 		inFlight.current = true;
 		save.mutate(next, {
 			onSettled: (_result, error) => {
 				inFlight.current = false;
-				const waiting = queued.current;
-				queued.current = null;
-				if (waiting && !error) {
-					applyOsPreferences(waiting);
-					persist(waiting);
-				}
+				const waiting = queuedTheme.current;
+				queuedTheme.current = null;
+				if (error) onError?.();
+				else if (waiting !== null) persistTheme(waiting);
 			},
 		});
 	}
@@ -139,6 +135,10 @@ export function useOsDurableTheme() {
 		const current =
 			queryClient.getQueryData(queryOptions.queryKey)?.preferences ??
 			preferences;
+		if (inFlight.current) {
+			queuedTheme.current = theme;
+			return;
+		}
 		if (!current || current.theme === theme) return;
 		const next = { ...current, theme };
 		applyOsPreferences(next);
@@ -157,6 +157,22 @@ export function useOsDurableTheme() {
 	return {
 		mode,
 		preference: preferences?.theme ?? "system",
+		loading: query.isLoading,
+		canSetLocale: Boolean(preferences) && !save.isPending,
+		setLocale(locale: string) {
+			const current = queryClient.getQueryData(
+				queryOptions.queryKey,
+			)?.preferences;
+			if (!current || inFlight.current || current.locale === locale) return;
+			persist({ ...current, locale }, () => {
+				toast.error(
+					germanCopy(
+						"Could not save your language. Try again.",
+						"Die Sprache konnte nicht gespeichert werden. Versuche es erneut.",
+					),
+				);
+			});
+		},
 		setTheme,
 		toggleTheme: () => {
 			setTheme(mode === "dark" ? "light" : "dark");

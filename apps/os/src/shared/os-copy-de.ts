@@ -1,4 +1,4 @@
-import { readOsLocale } from "@/shared/os-locale";
+import { isGermanLocale, readOsLocale } from "@/shared/os-locale";
 
 /** Translate interface copy at the call site; never look up record content. */
 export function germanCopy(english: string, german: string): string {
@@ -6,6 +6,5 @@ export function germanCopy(english: string, german: string): string {
 }
 
 export function isGermanOsLocale(): boolean {
-	const locale = readOsLocale();
-	return locale === "de" || locale.startsWith("de-");
+	return isGermanLocale(readOsLocale());
 }

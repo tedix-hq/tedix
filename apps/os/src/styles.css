@@ -619,7 +619,12 @@ html:has(.canvas-route-shell) {
 		padding: 0;
 	}
 
-	.topbar button:is([data-share-button], [data-chat-catch-up]) {
+	.topbar
+		button:is(
+			[data-share-button],
+			[data-chat-catch-up],
+			[data-language-switch]
+		) {
 		width: auto;
 		padding-inline: 8px;
 	}

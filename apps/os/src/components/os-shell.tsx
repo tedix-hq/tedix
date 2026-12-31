@@ -25,6 +25,8 @@ import {
 	OsTopbarMenuContext,
 } from "@/components/os-topbar-actions-context";
 import { OsShellHeader } from "@/components/os-shell-header";
+import { OsLanguageSwitch } from "@/components/os-language-switch";
+import { LoadingArea } from "@/components/loading-area";
 import { ChatImportProgressLine } from "@/components/chat-import-progress-line";
 import {
 	CloseMobileNavigationOnNavigate,
@@ -58,8 +60,8 @@ import { SharedDeckInboxProvider } from "@/lib/shared-deck-inbox";
 import { shouldUseWorkspaceWorkbench } from "@/lib/os-layout-routing";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import {
-	useOsDurableTheme,
 	useOsOrganizationTheme,
+	useOsShellPreferences,
 } from "@/lib/use-os-preferences";
 
 const FirstRunWelcome = optionalLazy(
@@ -266,7 +268,11 @@ export function OsShell({
 	// Also the app-wide hydration point for durable preferences: mounting this
 	// applies the stored theme/density/motion/contrast/locale to every surface,
 	// not just the settings page.
-	useOsDurableTheme();
+	const {
+		canSetLocale,
+		loading: loadingPreferences,
+		setLocale,
+	} = useOsShellPreferences();
 	useOsOrganizationTheme();
 	const tenant = resolveOsTenant(window.location.hostname);
 	// A local installation has no organization directory to read the name from.
@@ -311,6 +317,18 @@ export function OsShell({
 		return () => window.removeEventListener("keydown", handleShortcut);
 	}, []);
 
+	// Give a saved language a chance to load before showing Home or the welcome.
+	if (loadingPreferences && (pathname === "/" || getStartedOpen === "welcome"))
+		return (
+			<LoadingArea
+				className="h-[var(--viewport-tedix-height)]"
+				label={germanCopy("Loading", "Wird geladen")}
+			/>
+		);
+
+	const languageSwitch = (
+		<OsLanguageSwitch ready={canSetLocale} onChange={setLocale} />
+	);
 	const shell = (
 		<OsCommandPaletteContext.Provider value={openPalette}>
 			<SharedDeckInboxProvider>
@@ -318,7 +336,10 @@ export function OsShell({
 					<WorkspaceToasts />
 					<UnsavedAnswerToasts />
 					{getStartedOpen === "welcome" ? (
-						<FirstRunWelcome onDone={() => setGetStarted(null)} />
+						<FirstRunWelcome
+							languageSwitch={languageSwitch}
+							onDone={() => setGetStarted(null)}
+						/>
 					) : getStartedOpen === "checklist" ? (
 						<GetStartedChecklist onClose={() => setGetStarted(null)} />
 					) : null}
@@ -372,6 +393,7 @@ export function OsShell({
 								<OsShellHeader
 									actionsRef={setTopbarActions}
 									breadcrumbsRef={setTopbarBreadcrumbs}
+									languageSwitch={pathname === "/" ? languageSwitch : null}
 									menuActionsRef={setMenuActions}
 									onOpenPalette={() => openPalette()}
 									overflowTriggerRef={overflowTrigger}

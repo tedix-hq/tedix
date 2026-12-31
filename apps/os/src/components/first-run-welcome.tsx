@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { modelsForNewSelection } from "@/lib/model-selection";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
@@ -40,7 +41,13 @@ const html = buildAppRuntimeDocument({ "client.js": `${kit}\n${client}` });
  * The first-run steps: name, model, this computer, then "You're ready".
  * The shell mounts it, and it is the only Get started dialog open at a time.
  */
-export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
+export function FirstRunWelcome({
+	languageSwitch,
+	onDone,
+}: {
+	languageSwitch: ReactNode;
+	onDone: () => void;
+}) {
 	useOsLocale();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -219,6 +226,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 						)}
 					</DialogDescription>
 				</DialogHeader>
+				<div className="flex justify-start">{languageSwitch}</div>
 				<AppRuntimeFrame
 					html={html}
 					title={germanCopy("Tedix welcome", "Einführung in Tedix")}

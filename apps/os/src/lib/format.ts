@@ -3,20 +3,20 @@ import { useSyncExternalStore } from "react";
 import { STORAGE_GB_BYTES } from "@tedix/api-contract/utils/billing-meters";
 import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { DEFAULT_OS_LOCALE, setOsLocale } from "@/shared/os-locale";
+import { resolveOsLocale, setOsLocale } from "@/shared/os-locale";
 
 /**
- * The operator's stored locale/timezone, or the platform fallback.
+ * The operator's stored locale/timezone. Without a saved locale, use the
+ * browser's German locale when applicable and US English otherwise.
  *
  * Pure formatters read the shared snapshot; React render paths subscribe with
  * `useOsFormattingPreferences` so preferences arriving after first paint also
  * update mounted timestamps, including memoized rows.
- *
- * `locale` is `null` when unset — deliberately NOT the browser's locale by
- * default, because the OS's date dialect is month-name based on purpose (see
- * ./time) and the platform default stays `en-US` until an operator opts in.
  */
-let resolvedLocale: string = DEFAULT_OS_LOCALE;
+const browserLanguage = globalThis.navigator?.language;
+export const defaultOsLocale = resolveOsLocale(null, browserLanguage);
+let resolvedLocale: string = defaultOsLocale;
+setOsLocale(resolvedLocale);
 let preferredLocale: string | undefined;
 let resolvedTimeZone: string | undefined;
 let formattingPreferences: Readonly<{
@@ -73,7 +73,7 @@ export function setOsFormattingPreferences({
 	)
 		return;
 	formattingPreferences = { locale, timezone };
-	resolvedLocale = locale ?? DEFAULT_OS_LOCALE;
+	resolvedLocale = resolveOsLocale(locale, browserLanguage);
 	preferredLocale = locale ?? undefined;
 	resolvedTimeZone = timezone ?? undefined;
 	setOsLocale(resolvedLocale);

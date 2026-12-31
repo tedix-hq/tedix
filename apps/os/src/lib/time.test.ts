@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { formatNumber, setOsFormattingPreferences } from "@/lib/format";
+import { resolveOsLocale } from "@/shared/os-locale";
 import {
 	absoluteTime,
 	dayHeading,
@@ -14,6 +15,14 @@ const hour = 60 * minute;
 const day = 24 * hour;
 
 afterEach(() => setOsFormattingPreferences({ locale: null, timezone: null }));
+
+it("starts in German for German browsers and gives a saved locale precedence", () => {
+	expect(resolveOsLocale(null, "de-AT")).toBe("de-AT");
+	expect(resolveOsLocale(null, "en-GB")).toBe("en-US");
+	expect(resolveOsLocale(null, "fr-FR")).toBe("en-US");
+	expect(resolveOsLocale("en-US", "de-DE")).toBe("en-US");
+	expect(resolveOsLocale("de-DE", "en-US")).toBe("de-DE");
+});
 
 it("uses default number and date formatting when saved preferences are invalid", () => {
 	const localNow = new Date(2026, 7, 6, 1);

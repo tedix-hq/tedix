@@ -25,7 +25,7 @@ import {
 	MagnifyingGlass,
 } from "@phosphor-icons/react";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { type RefObject, Suspense } from "react";
+import { type ReactNode, type RefObject, Suspense } from "react";
 
 const ApprovalNotifications = optionalLazy(
 	async () =>
@@ -129,6 +129,7 @@ function SettingsBack({
 export function OsShellHeader({
 	actionsRef,
 	breadcrumbsRef,
+	languageSwitch,
 	menuActionsRef,
 	onOpenPalette,
 	overflowTriggerRef,
@@ -141,6 +142,7 @@ export function OsShellHeader({
 }: {
 	actionsRef: (node: HTMLDivElement | null) => void;
 	breadcrumbsRef: (node: HTMLDivElement | null) => void;
+	languageSwitch: ReactNode;
 	menuActionsRef: (node: HTMLDivElement | null) => void;
 	onOpenPalette: () => void;
 	overflowTriggerRef: RefObject<HTMLButtonElement | null>;
@@ -214,6 +216,7 @@ export function OsShellHeader({
 				)}
 			</div>
 			<div className="topbar-actions">
+				{languageSwitch}
 				{!phone || workspaceWorkbench ? (
 					<div
 						ref={actionsRef}

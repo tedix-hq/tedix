@@ -23,10 +23,9 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { RegionalSelect } from "@/components/regional-select";
-import { formatNumber } from "@/lib/format";
+import { defaultOsLocale, formatNumber } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { DEFAULT_OS_LOCALE } from "@/shared/os-locale";
 
 const THEME_OPTIONS = [
 	{
@@ -395,7 +394,7 @@ export function RegionalPreferencesSection({
 	draft,
 	onChange,
 }: PreferenceSectionProps) {
-	const locale = draft.locale ?? DEFAULT_OS_LOCALE;
+	const locale = draft.locale ?? defaultOsLocale;
 	const timeZone = draft.timezone ?? undefined;
 	const examples = [
 		{
@@ -432,8 +431,8 @@ export function RegionalPreferencesSection({
 					<RegionalSelect
 						label={germanCopy("Format language", "Sprache")}
 						defaultLabel={germanCopy(
-							"Tedix default (English – US)",
-							"Tedix-Standard (Englisch – USA)",
+							"Automatic (browser language)",
+							"Automatisch (Browsersprache)",
 						)}
 						value={draft.locale}
 						options={LOCALE_OPTIONS}
