@@ -62,6 +62,8 @@ type WorkItemSummary = Pick<
 	| "workKind"
 	| "accountableOwnerType"
 	| "accountableOwnerId"
+	| "dueDate"
+	| "deadline"
 	| "createdAt"
 	| "updatedAt"
 >;
@@ -118,9 +120,12 @@ export function WorkItemsTable({
 		{
 			header: "Outcome",
 			accessor: (item) => (
-				<Link variant="record" href={href(item)} className="wrap-anywhere">
-					{plainWorkText(item.title)}
-				</Link>
+				<span className="grid gap-0.5">
+					<Link variant="record" href={href(item)} className="wrap-anywhere">
+						{plainWorkText(item.title)}
+					</Link>
+					<WorkDueDate item={item} />
+				</span>
 			),
 			width: "34%",
 			cellClassName: "whitespace-normal",
@@ -159,6 +164,7 @@ export function WorkItemsTable({
 						<Text as="span" className="wrap-anywhere">
 							{plainWorkText(item.title)}
 						</Text>
+						<WorkDueDate item={item} />
 						<span className="flex flex-wrap items-center gap-2">
 							{status(item)}
 							<Text as="span" role="label" tone="secondary">
