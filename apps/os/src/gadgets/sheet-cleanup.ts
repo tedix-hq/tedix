@@ -1,11 +1,8 @@
 import { OS_SHEET_MAX_COLUMNS } from "@tedix/api-contract/utils/os-output-limits";
 import { germanCopy as copy } from "@/shared/os-copy-de";
 import { columnLabel } from "../lib/sheet-grid";
-import {
-	appendCleanupColumns,
-	type DateOrder,
-	planSheetCleanup,
-} from "./sheet-cleanup-plan";
+import type { DateOrder } from "../lib/sheet-text-dates";
+import { appendCleanupColumns, planSheetCleanup } from "./sheet-cleanup-plan";
 import type { MenusContext } from "./sheet-menu-context";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {

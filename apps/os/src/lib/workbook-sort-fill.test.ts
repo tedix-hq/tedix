@@ -116,6 +116,61 @@ describe("workbook sort and fill", () => {
 			workbook.sheets[0],
 		);
 	});
+
+	it("recognizes a heading above text dates without moving it or splitting rows", () => {
+		const rows = [
+			["Contract", "End date", "Owner", "Stage"],
+			["Contract 1", "2026-12-20", "Alex", "Active"],
+			["Contract 12", "2026-01-15", "Sam", "Review"],
+		];
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["A", "B", "C", "D"],
+			rows,
+		});
+		const { id } = workbook.sheets[0]!;
+		const selection = { rowStart: 1, rowEnd: 1, columnStart: 1, columnEnd: 1 };
+		const sort = (headers?: boolean) =>
+			sortRange(
+				workbook,
+				id,
+				selection,
+				1,
+				"ascending",
+				headers,
+			).sheets[0]!.rows.map((row) => row.map((cell) => cell?.input));
+
+		expect(sort()).toEqual([rows[0], rows[2], rows[1]]);
+		expect(sort(false)).toEqual([rows[2], rows[1], rows[0]]);
+	});
+
+	it("includes the first row of headerless text data unless explicitly excluded", () => {
+		const rows = [
+			["Zoe", "2026-12-20"],
+			["Alex", "2026-01-15"],
+			["Sam", "2026-06-19"],
+		];
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["A", "B"],
+			rows,
+		});
+		const sheet = workbook.sheets[0]!;
+		sheet.frozenRows = 1;
+		const selection = { rowStart: 1, rowEnd: 1, columnStart: 0, columnEnd: 0 };
+		const sort = (headers?: boolean) =>
+			sortRange(
+				workbook,
+				sheet.id,
+				selection,
+				0,
+				"ascending",
+				headers,
+			).sheets[0]!.rows.map((row) => row.map((cell) => cell?.input));
+
+		expect(sort()).toEqual([rows[1], rows[2], rows[0]]);
+		expect(sort(true)).toEqual(rows);
+	});
 });
 
 it("moves color rules with inserted and deleted rows, also for a whole column", () => {

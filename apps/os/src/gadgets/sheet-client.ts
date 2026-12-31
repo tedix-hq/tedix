@@ -53,11 +53,11 @@ const css = [
 	`:root{--bg:var(--tedix-bg,Canvas);--fg:var(--tedix-fg,CanvasText);--line:var(--tedix-border,color-mix(in srgb,var(--fg) 14%,transparent));--surface:var(--tedix-surface,color-mix(in srgb,var(--fg) 3%,var(--bg)));--muted:var(--tedix-muted,color-mix(in srgb,var(--fg) 6%,var(--bg)));--muted-fg:var(--tedix-muted-fg,color-mix(in srgb,var(--fg) 62%,var(--bg)));--primary:var(--tedix-primary,Highlight);--on-primary:var(--tedix-on-primary,HighlightText);--danger:var(--tedix-danger,#d92d20);--success:var(--tedix-success,#16a34a);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--ease:cubic-bezier(.23,1,.32,1);font:13px var(--tedix-font,system-ui,sans-serif);color:var(--fg);background:var(--bg)}`,
 	`*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:0!important;overflow:hidden}[hidden]{display:none!important}`,
 	`button,input,select{font:inherit;color:inherit}`,
-	`#pivot-dialog,#csv-dialog{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#pivot-dialog::backdrop,#csv-dialog::backdrop{background:rgb(0 0 0 / .3)}`,
+	`#pivot-dialog,#csv-dialog,#sort-dialog{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#pivot-dialog::backdrop,#csv-dialog::backdrop,#sort-dialog::backdrop{background:rgb(0 0 0 / .3)}`,
 	`#csv-form{display:grid;gap:10px}#csv-form h2,#csv-form p{margin:0}#csv-form h2{font-size:16px}#csv-form p,#csv-form small{color:var(--muted-fg);overflow-wrap:anywhere}#csv-form button{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);text-align:start;cursor:pointer}#csv-form button:hover:not(:disabled){background:var(--hover)}#csv-form button:disabled{opacity:.5;cursor:default}#csv-form small{display:block;margin-top:2px}#csv-form .csv-cancel{justify-self:end}`,
 	`.sheet-cleanup{width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);overflow-wrap:anywhere}.sheet-cleanup::backdrop{background:rgb(0 0 0 / .3)}.sheet-cleanup h2,.sheet-cleanup h3,.sheet-cleanup p{margin:0 0 8px}.sheet-cleanup h2{font-size:16px}.sheet-cleanup h3{font-size:14px}.sheet-cleanup p{color:var(--muted-fg)}.cleanup-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:12px 0}.sheet-cleanup label{display:grid;gap:4px;min-width:0}.sheet-cleanup label:has(input){display:flex;align-items:center;gap:8px;min-height:32px}.sheet-cleanup section>div{padding:8px 0;border-top:1px solid var(--line)}.sheet-cleanup summary{cursor:pointer;padding:8px 0}.sheet-cleanup details label{margin-bottom:8px}.sheet-cleanup select,.sheet-cleanup button{min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.sheet-cleanup select{width:100%;min-width:0}.sheet-cleanup footer{position:sticky;bottom:-16px;background:var(--surface);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px 0 12px}.sheet-cleanup button{cursor:pointer}.sheet-cleanup button:last-child:not(:disabled){background:var(--primary);color:var(--on-primary)}.sheet-cleanup button:disabled{opacity:.55}@media(pointer:coarse){.sheet-cleanup select,.sheet-cleanup button,.sheet-cleanup label:has(input){min-height:44px}}`,
-	`#pivot-form{display:grid;gap:10px}#pivot-form h2,#pivot-form p{margin:0}#pivot-form h2{font-size:16px}#pivot-form p{color:var(--muted-fg)}#pivot-form label{display:grid;gap:4px;min-width:0}#pivot-form label:has(input){display:flex;align-items:center;gap:6px}`,
-	`#pivot-form select,#pivot-form button{min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}#pivot-form select{width:100%;min-width:0}#pivot-form footer{display:flex;justify-content:flex-end;gap:8px}#pivot-form button{cursor:pointer}#pivot-form button[type=submit]{background:var(--primary);color:var(--on-primary)}#pivot-form #pivot-error{color:var(--danger)}`,
+	`.sheet-options{display:grid;gap:10px}.sheet-options h2,.sheet-options p{margin:0}.sheet-options h2{font-size:16px}.sheet-options p{color:var(--muted-fg)}.sheet-options label{display:grid;gap:4px;min-width:0}.sheet-options label:has(input){display:flex;align-items:center;gap:6px}`,
+	`.sheet-options select,.sheet-options button{min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.sheet-options select{width:100%;min-width:0}.sheet-options footer{display:flex;justify-content:flex-end;gap:8px}.sheet-options button{cursor:pointer}.sheet-options button[type=submit]{background:var(--primary);color:var(--on-primary)}#pivot-form #pivot-error{color:var(--danger)}@media(pointer:coarse){#sort-form button,#sort-form label{min-height:44px}}`,
 	`.sheet-app{height:100%;display:flex;flex-direction:column;min-height:0;background:var(--bg);overflow-wrap:normal}`,
 	`.sr,.hidden-field{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
 	`:focus-visible{outline:2px solid var(--primary);outline-offset:1px}`,
@@ -219,6 +219,7 @@ const SHEET_CHROME_DE = {
 	"Fill right": "Nach rechts ausfüllen",
 	"Sort A to Z": "Von A bis Z sortieren",
 	"Sort Z to A": "Von Z bis A sortieren",
+	Sort: "Sortieren",
 	"Add a chart for the selection": "Diagramm für Auswahl erstellen",
 	"Add chart": "Diagramm hinzufügen",
 	Chart: "Diagramm",
@@ -314,8 +315,16 @@ export async function mountSheetClient(
 		<button class="csv-cancel" type="submit" value="cancel" autofocus>Cancel</button>
 	</form>
 </dialog>
+<dialog id="sort-dialog" aria-labelledby="sort-title" aria-describedby="sort-source">
+	<form id="sort-form" class="sheet-options">
+		<h2 id="sort-title"></h2>
+		<p id="sort-source"></p>
+		<label><input id="sort-headers" type="checkbox" autofocus> First row contains headers</label>
+		<footer><button type="button" id="sort-cancel">Cancel</button><button type="submit">Sort</button></footer>
+	</form>
+</dialog>
 <dialog id="pivot-dialog" aria-labelledby="pivot-title" aria-describedby="pivot-source">
-	<form id="pivot-form">
+	<form id="pivot-form" class="sheet-options">
 		<h2 id="pivot-title">Create pivot table</h2>
 		<p id="pivot-source"></p>
 		<label><input id="pivot-headers" type="checkbox"> First row contains headers</label>

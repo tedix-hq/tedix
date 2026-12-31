@@ -1,6 +1,5 @@
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { germanCopy } from "@/shared/os-copy-de";
-import { sortRange } from "../lib/workbook-sort-fill";
 import { openSheetCleanup } from "./sheet-cleanup";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
@@ -64,7 +63,7 @@ export function createSheetMenuDefinitions(
 	openColorRules: () => void,
 	sourceItems: () => MenuItem[],
 ) {
-	const { state, toolbar, sheet, bounds, clear } = ctx;
+	const { state, toolbar, sheet, clear } = ctx;
 	const act = (
 		label: string,
 		action: string,
@@ -250,17 +249,22 @@ export function createSheetMenuDefinitions(
 	const sortItems = (): MenuItem[] =>
 		(
 			[
-				[germanCopy("Sort A to Z", "Von A bis Z sortieren"), "ascending"],
-				[germanCopy("Sort Z to A", "Von Z bis A sortieren"), "descending"],
+				[
+					germanCopy("Sort A to Z", "Von A bis Z sortieren"),
+					"ascending",
+					"#sort-asc",
+				],
+				[
+					germanCopy("Sort Z to A", "Von Z bis A sortieren"),
+					"descending",
+					"#sort-desc",
+				],
 			] as const
-		).map(([label, direction]) => ({
+		).map(([label, direction, selector]) => ({
 			label,
 			action: "sort-" + direction,
 			disabled: !ctx.editable(),
-			run: () =>
-				ctx.workbook((w) =>
-					sortRange(w, sheet().id, bounds(), bounds().columnStart, direction),
-				),
+			run: () => ctx.q<HTMLButtonElement>(selector).click(),
 		}));
 	/** Tools the toolbar had no room for stay reachable from More actions. */
 	const overflowItems = (): MenuItem[] =>

@@ -2,8 +2,11 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-
-export type DateOrder = "ymd" | "dmy" | "mdy";
+import {
+	readDates,
+	type DateOrder,
+	type DateParts,
+} from "../lib/sheet-text-dates";
 
 export interface CleanupOptions {
 	nameColumn?: number;
@@ -15,31 +18,7 @@ export interface CleanupOptions {
 	skipFirstRow: boolean;
 }
 
-type DateParts = [year: number, month: number, day: number];
 type ReviewRow = { row: number; text: string };
-
-function validDate(year: number, month: number, day: number): DateParts[] {
-	if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return [];
-	const date = new Date(0);
-	date.setUTCFullYear(year, month - 1, day);
-	return date.getUTCMonth() === month - 1 ? [[year, month, day]] : [];
-}
-
-function readDates(text: string, order: DateOrder): DateParts[] {
-	const iso = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(text);
-	if (iso) return validDate(Number(iso[1]), Number(iso[3]), Number(iso[4]));
-	const local = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/.exec(text);
-	if (!local) return [];
-	const first = Number(local[1]);
-	const second = Number(local[3]);
-	const year = Number(local[4]);
-	const monthFirst = validDate(year, first, second);
-	const dayFirst = validDate(year, second, first);
-	if (first === second) return monthFirst;
-	return order === "dmy"
-		? [...dayFirst, ...monthFirst]
-		: [...monthFirst, ...dayFirst];
-}
 
 function formatDate([year, month, day]: DateParts, format: DateOrder) {
 	const y = String(year).padStart(4, "0");

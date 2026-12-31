@@ -7,6 +7,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { compareSortValues } from "./sheet-grid";
+import { readDates } from "./sheet-text-dates";
 import { changeSheet, columnLabel, emptyCell } from "./workbook-references";
 import type { WorkbookRange } from "./workbook-structure";
 import {
@@ -67,16 +68,45 @@ function sortedChoiceLists(
 	});
 }
 
+export function sortBounds(sheet: OsWorkbookSheet, selection: WorkbookRange) {
+	return withoutTotalRow(sheet, tableRange(sheet, selection));
+}
+
+export function sortHasHeaders(sheet: OsWorkbookSheet, range: WorkbookRange) {
+	if (hasHeaderRow(sheet, range, false)) return true;
+	const isDate = (text: string) => readDates(text, "ymd").length > 0;
+	for (let column = range.columnStart; column <= range.columnEnd; column++) {
+		const heading = sheet.rows[range.rowStart]?.[column]?.value;
+		if (typeof heading !== "string" || !/\p{L}/u.test(heading)) continue;
+		// A label above consistently date-shaped text is a strong hint. No
+		// locale or date conversion is needed to tell the label from the data.
+		let dates = 0;
+		for (let row = range.rowStart + 1; row <= range.rowEnd; row++) {
+			const value = sheet.rows[row]?.[column]?.value;
+			if (value == null || value === "") continue;
+			if (typeof value !== "string" || !isDate(value.trim())) {
+				dates = 0;
+				break;
+			}
+			dates++;
+		}
+		if (dates >= 2) return true;
+	}
+	return false;
+}
+
 export function sortRange(
 	workbook: OsWorkbook,
 	sheetId: string,
 	range: WorkbookRange,
 	column: number,
 	direction: "ascending" | "descending",
+	firstRowHeaders?: boolean,
 ): OsWorkbook {
 	return changeSheet(workbook, sheetId, (sheet) => {
-		range = withoutTotalRow(sheet, tableRange(sheet, range));
-		const start = range.rowStart + (hasHeaderRow(sheet, range) ? 1 : 0);
+		range = sortBounds(sheet, range);
+		const start =
+			range.rowStart + Number(firstRowHeaders ?? sortHasHeaders(sheet, range));
 		const entries = sheet.rows
 			.slice(start, range.rowEnd + 1)
 			.map((row, index) => ({

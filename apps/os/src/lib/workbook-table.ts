@@ -70,6 +70,7 @@ export function tableRange(
 export function hasHeaderRow(
 	sheet: OsWorkbookSheet,
 	range: WorkbookRange,
+	includeFormatting = true,
 ): boolean {
 	if (range.rowStart >= range.rowEnd) return false;
 	const first = sheet.rows[range.rowStart] ?? [];
@@ -84,6 +85,7 @@ export function hasHeaderRow(
 		headings ||= typeof value === "string" && value !== "";
 	}
 	if (numbers) return headings;
+	if (!includeFormatting) return false;
 	const filled = first
 		.slice(range.columnStart, range.columnEnd + 1)
 		.filter((cell) => cell?.input.trim());

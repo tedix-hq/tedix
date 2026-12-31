@@ -12,6 +12,7 @@ import {
 	osWorkbookPivotFields,
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	columnLabel,
 	jumpToDataEdge,
@@ -19,7 +20,13 @@ import {
 	type Coordinate,
 } from "../lib/sheet-grid";
 import { insertColumns, insertRows } from "../lib/workbook-rows-columns";
-import { autoSum, fillRange, sortRange } from "../lib/workbook-sort-fill";
+import {
+	autoSum,
+	fillRange,
+	sortBounds,
+	sortHasHeaders,
+	sortRange,
+} from "../lib/workbook-sort-fill";
 import { refreshPivotSheet } from "../lib/workbook-visuals";
 import type { createSheetFind } from "./sheet-find";
 import type { createSheetFormulaEditor } from "./sheet-formula-editor";
@@ -629,13 +636,61 @@ export function createSheetCommands(ctx: CommandsContext) {
 		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "down"));
 	q("#fill-right").onclick = () =>
 		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "right"));
+	const sortDialog = q<HTMLDialogElement>("#sort-dialog");
+	const sortForm = q<HTMLFormElement>("#sort-form");
+	const sortHeaders = q<HTMLInputElement>("#sort-headers");
+	q("#sort-cancel").onclick = () => sortDialog.close();
 	for (const [id, direction] of [
 		["#sort-asc", "ascending"],
 		["#sort-desc", "descending"],
-	] as const)
-		q(id).onclick = () =>
-			workbook((w) =>
-				sortRange(w, sheet().id, bounds(), bounds().columnStart, direction),
-			);
+	] as const) {
+		const button = q<HTMLButtonElement>(id);
+		button.setAttribute("aria-haspopup", "dialog");
+		button.onclick = () => {
+			if (!editable()) return;
+			commitCell();
+			commitFormula();
+			const source = sheet();
+			const selected = bounds();
+			const range = sortBounds(source, selected);
+			if (range.rowStart >= range.rowEnd) return;
+			const address = workbookRangeText(range);
+			q("#sort-title").textContent = button.title;
+			q("#sort-source").textContent =
+				`${address} · ${germanCopy("Column", "Spalte")} ${columnLabel(selected.columnStart)}`;
+			sortHeaders.checked = sortHasHeaders(source, range);
+			sortForm.onsubmit = (event) => {
+				event.preventDefault();
+				sortDialog.close();
+				if (!editable()) return;
+				const current = sheet();
+				if (
+					current.id !== source.id ||
+					workbookRangeText(sortBounds(current, selected)) !== address
+				) {
+					note(
+						germanCopy(
+							"The sort range changed. Select the data and try again.",
+							"Der Sortierbereich hat sich geändert. Wähle die Daten erneut aus.",
+						),
+						true,
+					);
+					return;
+				}
+				workbook((w) =>
+					sortRange(
+						w,
+						source.id,
+						selected,
+						selected.columnStart,
+						direction,
+						sortHeaders.checked,
+					),
+				);
+				table.focus({ preventScroll: true });
+			};
+			sortDialog.showModal();
+		};
+	}
 	return { format, clear, switchTab };
 }
