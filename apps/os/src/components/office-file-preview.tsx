@@ -37,10 +37,25 @@ function copyNotice(
 	const loss = content.copyLosses ?? {};
 	const changes: string[] = [];
 	const notes: string[] = [];
-	if (content.format === "csv")
+	if (content.format === "csv") {
 		notes.push(
 			"Check dates and amounts before sorting or adding them up. Dates come in as text, as do amounts with decimal commas, currency symbols, or quotation marks around them in the CSV.",
 		);
+		if (
+			content.sheets.some((sheet) =>
+				sheet.rows.some((row) =>
+					row.some(
+						(value) =>
+							typeof value === "string" &&
+							/^\d{1,2}([./-])\d{1,2}\1\d{4}$/.test(value.trim()),
+					),
+				),
+			)
+		)
+			notes.push(
+				"03/04/2027 could mean March 4 or April 3. Use year-month-day (2027-04-03 for April 3) throughout the column.",
+			);
+	}
 	const count = (n: number | undefined, label: string) =>
 		n ? `${formatCount(n)} ${label}${n === 1 ? "" : "s"}` : "";
 	const list = (...items: string[]) => formatNameList(items.filter(Boolean));
