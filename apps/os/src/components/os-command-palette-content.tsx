@@ -182,6 +182,7 @@ export function OsCommandPaletteContent({
 							<CommandPalette.Items>
 								{(item: PaletteCommand) => {
 									const Icon = item.icon;
+									const taskResult = group.id === "work-items";
 									const target =
 										item.workspace?.name ?? item.target ?? organizationName;
 									const subtitle = [
@@ -190,8 +191,9 @@ export function OsCommandPaletteContent({
 										.filter(
 											(part) =>
 												part &&
-												part !== item.title &&
-												`Go to ${part}` !== item.title,
+												((taskResult && part === target) ||
+													(part !== item.title &&
+														`Go to ${part}` !== item.title)),
 										)
 										.join(" · ");
 									return (
@@ -227,7 +229,7 @@ export function OsCommandPaletteContent({
 													/>
 												</div>
 												<div
-													className="type-tedix-caption truncate text-kumo-subtle"
+													className={`type-tedix-caption text-kumo-subtle ${taskResult ? "wrap-anywhere" : "truncate"}`}
 													title={subtitle}
 												>
 													<Highlighted text={subtitle} query={searchQuery} />

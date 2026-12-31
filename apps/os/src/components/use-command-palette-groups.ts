@@ -98,7 +98,6 @@ export function useCommandPaletteGroups({
 		sharesReceived,
 		foundSkills,
 		installedApps,
-		isWorkId,
 		lookupReady,
 		lookupText,
 		outputs,
@@ -109,9 +108,9 @@ export function useCommandPaletteGroups({
 		searchQuery,
 		skills,
 		tedis,
-		workIds,
-		workTitles,
-		workContent,
+		taskItems,
+		taskMatches,
+		taskWorkspaceLabel,
 		workspaceApps,
 		workspaceOutputs,
 		workspaceResources,
@@ -432,19 +431,11 @@ export function useCommandPaletteGroups({
 							chatCommand(chat, chat.updatedAt, chat.workspaceName),
 						),
 					];
-		const workItems = new Map(
-			(!filtering && lookupReady
-				? [
-						...(canSearchWork ? (workTitles.data?.data ?? []) : []),
-						...(isWorkId ? (workIds.data?.data ?? []) : []),
-					]
-				: []
-			).map((item) => [item.id, item]),
-		);
-		const workItemCommands: PaletteCommand[] = [...workItems.values()].map(
+		const workItemCommands: PaletteCommand[] = [...taskItems.values()].map(
 			(item) => ({
 				id: `work-item-${item.id}`,
 				title: item.title,
+				target: taskWorkspaceLabel(item.id),
 				searchName: item.id,
 				description: `Task · ${item.id.slice(0, 8)}`,
 				icon: SURFACE_ICONS.work,
@@ -455,17 +446,14 @@ export function useCommandPaletteGroups({
 					}),
 			}),
 		);
-		for (const match of (
-			filtering ? creationReady : lookupReady && canSearchWork
-		)
-			? (workContent.data ?? [])
-			: []) {
-			if (!match.commentId && workItems.has(match.workItemId)) continue;
+		for (const match of taskMatches) {
+			if (!match.commentId && taskItems.has(match.workItemId)) continue;
 			workItemCommands.push({
 				id: match.commentId
 					? `work-comment-${match.commentId}`
 					: `work-item-${match.workItemId}`,
 				title: match.title,
+				target: taskWorkspaceLabel(match.workItemId),
 				description: match.snippet
 					? `${match.commentId ? "Comment" : filtering ? "Task" : "Description"} · ${match.snippet}`
 					: "Task",
@@ -702,7 +690,6 @@ export function useCommandPaletteGroups({
 		sharesReceived.data,
 		foundSkills.data,
 		installedApps.data,
-		isWorkId,
 		lookupReady,
 		lookupText,
 		navigate,
@@ -719,9 +706,9 @@ export function useCommandPaletteGroups({
 		searchQuery,
 		skills.data,
 		tedis.data,
-		workIds.data,
-		workTitles.data,
-		workContent.data,
+		taskItems,
+		taskMatches,
+		taskWorkspaceLabel,
 		workspaceActions,
 		workspaceName,
 		workspaceApps.data,

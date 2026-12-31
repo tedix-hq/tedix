@@ -5,6 +5,10 @@ import { OS_COPY } from "@/shared/os-copy";
 const UUID =
 	/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
+export function taskWorkspaceId(sourceIntentId: string | null | undefined) {
+	return sourceIntentId?.match(/^workspace:([^:]+):task:/)?.[1];
+}
+
 export function plainWorkText(text: string): string {
 	return text
 		.replace(/\bRun [0-9a-f-]{36} failed:\s*/gi, "Last run failed: ")

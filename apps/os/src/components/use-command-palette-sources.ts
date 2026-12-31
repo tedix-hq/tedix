@@ -27,10 +27,12 @@ import {
 	commandPaletteWorkspacesQueryOptions,
 	sharesReceivedQueryOptions,
 	workspaceAppSearchQueryOptions,
+	workspaceDetailQueryOptions,
 	workspaceOutputFoldersQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
+import { taskWorkspaceId } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
 
 function useLoadPalettePages(
@@ -168,6 +170,71 @@ export function useCommandPaletteSources({
 		}),
 		enabled: unfilteredLookupReady && isWorkId,
 	});
+	const taskItems = new Map(
+		(unfilteredLookupReady
+			? [
+					...(canSearchWork ? (workTitles.data?.data ?? []) : []),
+					...(isWorkId ? (workIds.data?.data ?? []) : []),
+				]
+			: []
+		).map((item) => [item.id, item]),
+	);
+	const taskMatches = (
+		filtering ? creationReady : unfilteredLookupReady && canSearchWork
+	)
+		? (workContent.data ?? [])
+		: [];
+	const contentOnlyIds = [
+		...new Set(taskMatches.map((match) => match.workItemId)),
+	]
+		.filter((id) => !taskItems.has(id))
+		.sort();
+	const contentTasks = useQuery({
+		...osQuery.workItems.getMany.queryOptions({
+			input: { ids: contentOnlyIds },
+			meta: LIVE_QUERY_META,
+		}),
+		enabled: contentOnlyIds.length > 0,
+		retry: false,
+	});
+	const workspaceByTask = new Map(
+		[...taskItems.values(), ...(contentTasks.data?.items ?? [])].map((item) => [
+			item.id,
+			taskWorkspaceId(item.sourceIntentId),
+		]),
+	);
+	const taskWorkspaceIds = [
+		...new Set([...workspaceByTask.values()].filter((id) => id !== undefined)),
+	];
+	// Resolve names through the normal workspace read, which also checks access
+	// to private workspaces. Search hits alone do not grant that access.
+	const taskWorkspaces = useQueries({
+		queries: taskWorkspaceIds.map((id) => ({
+			...workspaceDetailQueryOptions(id),
+			retry: false,
+		})),
+	});
+	const workspaceLabels = new Map(
+		taskWorkspaceIds.map((id, index) => {
+			const query = taskWorkspaces[index]!;
+			return [
+				id,
+				query.isSuccess
+					? query.data.workspace.name
+					: query.isPending
+						? OS_COPY.work.workspaceLoading
+						: OS_COPY.work.workspaceUnavailable,
+			];
+		}),
+	);
+	const taskWorkspaceLabel = (taskId: string) => {
+		const workspaceId = workspaceByTask.get(taskId);
+		if (workspaceId) return workspaceLabels.get(workspaceId);
+		if (workspaceByTask.has(taskId)) return OS_COPY.work.noWorkspace;
+		return contentTasks.isPending
+			? OS_COPY.work.workspaceLoading
+			: OS_COPY.work.workspaceUnavailable;
+	};
 	const tedis = useQuery({
 		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
 		enabled: unfilteredLookupReady && canSearchTerms,
@@ -469,6 +536,9 @@ export function useCommandPaletteSources({
 		).then(() => setRetryingResources([]));
 	};
 	return {
+		taskItems,
+		taskMatches,
+		taskWorkspaceLabel,
 		commandsOnly,
 		filtering,
 		creationReady,
@@ -491,16 +561,12 @@ export function useCommandPaletteSources({
 		chats,
 		recentChats,
 		workspaceChatHits,
-		isWorkId,
 		workspaces,
 		outputs,
 		folders,
 		apps,
 		foundApps,
 		sharesReceived,
-		workTitles,
-		workContent,
-		workIds,
 		tedis,
 		people,
 		installedApps,

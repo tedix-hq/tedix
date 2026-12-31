@@ -235,6 +235,21 @@ export const WORK_COPY = {
 		get noProject() {
 			return germanCopy("No project", "Kein Projekt");
 		},
+		get workspace() {
+			return germanCopy("Workspace", "Arbeitsbereich");
+		},
+		get noWorkspace() {
+			return germanCopy("No workspace", "Kein Arbeitsbereich");
+		},
+		get workspaceLoading() {
+			return germanCopy("Loading workspace…", "Arbeitsbereich wird geladen …");
+		},
+		get workspaceUnavailable() {
+			return germanCopy(
+				"Workspace unavailable",
+				"Arbeitsbereich nicht verfügbar",
+			);
+		},
 		get description() {
 			return germanCopy("What needs to happen", "Was zu tun ist");
 		},

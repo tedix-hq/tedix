@@ -452,6 +452,55 @@ it("shows a document handed in from chat as a task result awaiting review", asyn
 	}
 });
 
+it.each(["Alder Studio", "Workspace unavailable", "No workspace"])(
+	"labels a task's workspace as %s",
+	async (label) => {
+		const id = "44444444-4444-4444-8444-444444444444";
+		const workspaceId = "55555555-5555-4555-8555-555555555555";
+		api.reads["workItems.getReadiness"] = { reasons: [] };
+		api.reads["workItems.getProposalVerdict"] = null;
+		api.reads["workItems.matchRules"] = { rules: [] };
+		api.reads["externalAgentIdentity.listPrincipals"] = [];
+		api.reads["workItems.getById"] = {
+			comments: [],
+			project: { id: "project", name: "Launch plan" },
+			workItem: {
+				id,
+				title: "Review launch notes",
+				disposition: "accepted",
+				workKind: "other",
+				priority: "normal",
+				createdAt: "2026-12-01T00:00:00Z",
+				version: 1,
+				requiredCapabilities: [],
+				requiredAuthorities: [],
+				sourceIntentId:
+					label === "No workspace"
+						? null
+						: `workspace:${workspaceId}:task:${id}`,
+			},
+		};
+		api.reads["osWorkspaces.workspaces.get"] =
+			label === "Alder Studio"
+				? { workspace: { id: workspaceId, name: label } }
+				: new Error("Workspace not found");
+		const { host, unmount } = await mount(<WorkItemPage itemId={id} />);
+		try {
+			expect(host.textContent).toContain(label);
+			expect(host.textContent).toContain("Launch plan");
+			const link = host.querySelector(`a[href="/workspace/${workspaceId}"]`);
+			expect(link?.textContent).toBe(
+				label === "Alder Studio" ? label : undefined,
+			);
+			expect(mutations("osWorkspaces.workspaces.get")).toEqual(
+				label === "No workspace" ? [] : [{ workspaceId }],
+			);
+		} finally {
+			await unmount();
+		}
+	},
+);
+
 it("explains a saved skill failure proposal without exposing the error until details are opened", async () => {
 	const id = "44444444-4444-4444-8444-444444444444";
 	const diagnostic =

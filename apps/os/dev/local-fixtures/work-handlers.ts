@@ -700,6 +700,14 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			evidenceNextCursor: null,
 		};
 	},
+	"workItems/getMany": ({ ids }: { ids: string[] }) => {
+		const byId = new Map(WORK_ITEMS.map((item) => [item.id, item]));
+		const uniqueIds = [...new Set(ids.map((id) => id.toLowerCase()))];
+		return {
+			items: uniqueIds.flatMap((id) => byId.get(id) ?? []),
+			missingIds: uniqueIds.filter((id) => !byId.has(id)),
+		};
+	},
 	"workItems/matchRules": (input: { id: string }) => ({
 		workItemId: input.id,
 		checked: 0,

@@ -7,9 +7,11 @@ import { Link } from "@/components/kumo/link";
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	describedDoneWhen,
 	plainWorkText,
+	taskWorkspaceId,
 	workDate,
 	workDue,
 	workReminders,
@@ -45,6 +47,12 @@ export function WorkItemFacts({
 		executorId: string | null;
 	};
 }) {
+	const workspaceId = taskWorkspaceId(item.sourceIntentId);
+	const workspace = useQuery({
+		...workspaceDetailQueryOptions(workspaceId ?? ""),
+		enabled: Boolean(workspaceId),
+		retry: false,
+	});
 	const parent = useQuery({
 		...workItemDetailQueryOptions(item.parentWorkItemId ?? ""),
 		enabled: Boolean(item.parentWorkItemId),
@@ -71,6 +79,25 @@ export function WorkItemFacts({
 	);
 	return (
 		<DetailFacts>
+			<DetailFact label={OS_COPY.work.workspace}>
+				{workspace.isSuccess ? (
+					<Link
+						variant="record"
+						className="tap-target-y"
+						href={`/workspace/${workspace.data.workspace.id}`}
+					>
+						{workspace.data.workspace.name}
+					</Link>
+				) : (
+					<Text as="span" tone="secondary">
+						{!workspaceId
+							? OS_COPY.work.noWorkspace
+							: workspace.isPending
+								? OS_COPY.work.workspaceLoading
+								: OS_COPY.work.workspaceUnavailable}
+					</Text>
+				)}
+			</DetailFact>
 			<DetailFact label={germanCopy("Done when", "Erledigt, wenn")}>
 				{doneWhen ? (
 					<span className="line-clamp-6" title={doneWhen}>
