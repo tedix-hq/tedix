@@ -21,6 +21,7 @@ import { steerRun } from "./run-steering";
 import { settleRun } from "./run-settlement";
 import type { WorkRunner } from "./work-runner";
 import { earlierUsageOf } from "./runner-usage-recovery";
+import { collectsPendingTurn } from "./runner-live-checkouts";
 import {
 	runProviderRouteHost,
 	runCheckoutHost,
@@ -242,6 +243,7 @@ export async function prepareAndRun(
 		if (!checkout) return;
 		if (
 			!savedResult &&
+			!collectsPendingTurn(adopted) &&
 			runner.offers.routeBackoff(
 				routed.item,
 				routed.executor,

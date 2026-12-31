@@ -84,6 +84,8 @@ export function routeAdoptedSession(
 		rule: "restart-resume",
 		executor: adoptedExecutor!,
 		model,
+		// A hosted run takes its effort through its model options.
+		...(supportsModelOptions && { effort: undefined }),
 		...(retainedRouting &&
 			(retainsChoice || supportsModelOptions) &&
 			(supportsModelOptions

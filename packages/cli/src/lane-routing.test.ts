@@ -368,6 +368,33 @@ it("resumes a run on the weekly pace of its own subscription", () => {
 	});
 });
 
+it("continues a hosted run on a fallback route without that route's effort", () => {
+	const offers = {
+		route: () => ({
+			executor: "t3",
+			model: "opencode/azure/gpt-6.2-sol",
+			effort: "high",
+			options: undefined,
+		}),
+		modelAllowance: () => ({ headroom: undefined, pace: undefined }),
+	} as unknown as Pick<RunnerOffers, "route" | "modelAllowance">;
+	const item = {
+		id: "11111111-1111-4111-8111-111111111111",
+		version: 1,
+		executorType: "external_agent",
+		executorId: "t3",
+	} as DispatchItem;
+	const selection = routeAdoptedSession(
+		offers,
+		item,
+		testRoutingPolicy,
+		{ model: "opencode/azure/gpt-6.2-sol" } as Receipt,
+		"t3",
+	);
+	expect(selection.effort).toBeUndefined();
+	expect(selection.model).toBe("opencode/azure/gpt-6.2-sol");
+});
+
 it("shares picks by allowance per hour and waits when both plans are over the line", () => {
 	const now = Date.parse("2026-12-25T23:07:00Z");
 	const plan = (id: string, usedPercent: number, hoursLeft: number) => ({

@@ -1717,6 +1717,83 @@ describe("dispatcher admission", () => {
 		expect(f.briefs[1]).toBe(f.briefs[0]!);
 		expect(readReceipt(f.dir).firstTurnPending).toBeUndefined();
 	});
+	it("collects the result of a finished T3 thread while its model is paused", async () => {
+		const f = fixture({ executor: "t3" });
+		f.items[0]!.metadata = {
+			executor: "t3",
+			laneDispatch: { executor: "t3", model: "claudeAgent/test" },
+		};
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		f.control.releaseTurnsImmediately = true;
+		f.deps.t3Probe = async () => ({
+			environmentId: "test",
+			capabilities: [],
+			providers: [
+				{
+					id: "claudeAgent",
+					available: true,
+					models: [{ id: "test" }],
+					headroom: () => 90,
+				},
+			],
+		});
+		f.deps.prepareHostedSession = async () => ({
+			thread: { id: "thread-1", cliVersion: "0.1.17" },
+			model: "test",
+			modelProvider: "claudeAgent",
+			openSession: async () => {
+				throw new Error("Use the simulated launcher");
+			},
+		});
+		const launch = f.deps.launch!;
+		const turns: Array<LaneSessionDelivery | undefined> = [];
+		f.deps.launch = async (args, deps) => {
+			turns.push(deps?.managedSession);
+			if (turns.length === 1) {
+				deps!.managedSession!.checkpoint!({ marker: "first", turnId: "run-1" });
+				throw new AgentTurnUnconfirmedError("runner stopped");
+			}
+			return launch(args, deps);
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		const { routing } = readReceipt(f.dir);
+		for (const failedAttempt of ["prior-one", "prior-two"])
+			recordRouteResult(
+				f.dir,
+				{
+					itemId: item().id,
+					version: item().version,
+					phase: "settled",
+					attemptId: failedAttempt,
+					outcome: "failed",
+					routing,
+					failure: {
+						source: "runner",
+						category: "runner_error",
+						step: "execution",
+					},
+				},
+				Date.now(),
+			);
+		expect(
+			dispatcher.offers.routeBackoff(item(), "t3", "claudeAgent/test"),
+		).toContain("infrastructure backoff");
+		exposeLiveAttempt(f);
+		const replacement = f.restart();
+		await replacement.tick();
+		await until(() => turns.length === 2);
+		await replacement.drain();
+		expect(turns[1]).toMatchObject({
+			pending: { marker: "first", turnId: "run-1" },
+		});
+	});
 	it("reads the Attempt limit once per Work version and checks again after a grant", async () => {
 		const { dispatcher, items, events, control } = fixture({
 			itemCount: 2,

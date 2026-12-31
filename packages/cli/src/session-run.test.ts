@@ -15,7 +15,11 @@ import {
 import { agentTraits } from "./agent-traits";
 import { createLaneObservation } from "./lane-run-observations";
 import { parseLaneResult } from "./lane-result-parse";
+import { runnerFailure } from "./lane-receipt-schema";
+import type { Receipt } from "./lane-receipts";
+import { localRouteBackoffs, recordRouteResult } from "./lane-route-health";
 import { runSessionProcess } from "./session-run";
+import { SessionCommandLineError } from "./session-run-usage";
 import { createLaneRunHeartbeat } from "./session-run-heartbeat";
 import { codexTranscript } from "./lane-transcript-parsers";
 
@@ -72,6 +76,51 @@ describe("lane launcher", () => {
 			).rejects.toThrow("--model-options");
 		},
 	);
+	it.each(["--reasoning", "--permission"])(
+		"names %s when a hosted run is given it, not the usage text",
+		async (option) => {
+			const error = await runSessionProcess([
+				"run",
+				"--executor",
+				"t3",
+				"--project",
+				"00000000-0000-4000-8000-000000000001",
+				"--brief",
+				import.meta.path,
+				option,
+				"high",
+			]).catch((caught: unknown) => caught);
+			expect(error).toBeInstanceOf(SessionCommandLineError);
+			expect((error as Error).message).toContain(option);
+			expect((error as Error).message).not.toContain("tedix session run");
+			expect(runnerFailure(error, "execution")).toMatchObject({
+				category: "invalid_command_line",
+			});
+		},
+	);
+	it("does not count a refused command line against its route", () => {
+		const dir = mkdtempSync(join(tmpdir(), "lane-wrapper-test-"));
+		dirs.push(dir);
+		const now = Date.now();
+		for (const attemptId of ["one", "two"])
+			recordRouteResult(
+				dir,
+				{
+					itemId: "00000000-0000-4000-8000-000000000001",
+					version: 1,
+					phase: "settled",
+					attemptId,
+					outcome: "failed",
+					routing: { executor: "t3", configuredModel: "opencode/azure/x" },
+					failure: runnerFailure(
+						new SessionCommandLineError("--reasoning is not supported"),
+						"execution",
+					),
+				} as Receipt,
+				now,
+			);
+		expect(localRouteBackoffs(dir, now).size).toBe(0);
+	});
 	it("does not launch the child when registration fails", async () => {
 		const { args, out } = fixture();
 		await expect(

@@ -13,3 +13,6 @@ Claude JSON output selects its native transcript. Configured executors receive a
 endpoint in OTEL_EXPORTER_OTLP_ENDPOINT or write the common telemetry JSON to TEDIX_LANE_TELEMETRY_PATH.
 Missing facts remain unknown. Import previews by default. Retry a saved observation with
 tedix session report --input-file <receipt> [--session-transcript <file>]`;
+
+/** The command line was refused before any model ran, so no route is at fault. */
+export class SessionCommandLineError extends Error {}

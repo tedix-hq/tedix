@@ -11,7 +11,7 @@ import {
 } from "./managed-request-samples";
 import type { hostedAgentAdapters } from "./t3";
 import type { SessionRunDeps } from "./session-run-options";
-import { sessionRunUsage } from "./session-run-usage";
+import { SessionCommandLineError, sessionRunUsage } from "./session-run-usage";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 import type { reportLaneObservation } from "./lane-run-observations";
 
@@ -28,15 +28,13 @@ export async function runHostedLane(
 	const projectId = options.get("--project");
 	const briefPath = options.get("--brief");
 	const workItemId = options.get("--work-item");
-	if (
-		args[0] !== "run" ||
-		command.length ||
-		!briefPath ||
-		!projectId ||
-		options.has("--reasoning") ||
-		options.has("--permission")
-	)
-		throw new Error(sessionRunUsage);
+	if (args[0] !== "run" || command.length || !briefPath || !projectId)
+		throw new SessionCommandLineError(sessionRunUsage);
+	for (const option of ["--reasoning", "--permission"])
+		if (options.has(option))
+			throw new SessionCommandLineError(
+				`${option} is not supported for ${executor}; set model effort through --model-options`,
+			);
 	if (
 		workItemId &&
 		(!deps.admitted || !deps.managedSession || !deps.sessionKey)

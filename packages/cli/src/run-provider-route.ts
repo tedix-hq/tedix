@@ -57,7 +57,7 @@ import { dispatchSkip } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import { routeAdoptedSession } from "./run-adopted-route";
-import { rejoinsLiveTurn } from "./runner-live-checkouts";
+import { collectsPendingTurn, rejoinsLiveTurn } from "./runner-live-checkouts";
 import { resolveCredentialRoute } from "./run-credential-route";
 import { checkRouteModelPin } from "./run-model-pin";
 import type { runProviderRouteHost } from "./runner-run-hosts";
@@ -532,7 +532,9 @@ export async function selectProviderRoute(
 			return;
 		}
 	}
-	const backoff = runner.offers.routeBackoff(item, executor, selection.model);
+	const backoff = collectsPendingTurn(adopted)
+		? undefined
+		: runner.offers.routeBackoff(item, executor, selection.model);
 	if (backoff && !input.savedResult) {
 		laneState.preflightPaused = true;
 		return;

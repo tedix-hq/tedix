@@ -3,6 +3,7 @@ import * as z from "zod";
 import { credentialExpired, sessionStatementFailure } from "./agent-failure";
 import { CliReadError } from "./hooks/cli-json-read";
 import type { LaneDeferral } from "./lane-result";
+import { SessionCommandLineError } from "./session-run-usage";
 
 /** How many follow-up turns one Attempt takes on its thread. */
 export const MAX_FOLLOW_UP_TURNS = 5;
@@ -106,6 +107,7 @@ export interface RunnerFailure {
 		| "session_store_unavailable"
 		| "transport_interrupted"
 		| "provider_process_exited"
+		| "invalid_command_line"
 		| "runner_error";
 	step: string;
 	source: "agent" | "tedix" | "runner";
@@ -120,6 +122,13 @@ export function runnerFailure(
 	model?: string,
 ): RunnerFailure {
 	const message = String(error);
+	if (error instanceof SessionCommandLineError)
+		return {
+			category: "invalid_command_line",
+			step,
+			source: "runner",
+			detail: error.message,
+		};
 	if (credentialExpired.test(message))
 		return {
 			category: "credential_expired",

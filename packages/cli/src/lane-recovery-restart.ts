@@ -12,6 +12,7 @@ import type { LaneRecoveryHost } from "./lane-recovery-host";
 import { receiptSessionExecutor } from "./lane-retry-state";
 import type { LocalExecutor } from "./lane-routing";
 import { startOwnRun } from "./own-runs";
+import { collectsPendingTurn } from "./runner-live-checkouts";
 
 /**
  * True once the process recorded for a run left by a stopped runner is gone.
@@ -86,6 +87,7 @@ export function resumeAfterRestart(
 	const routePaused = () => {
 		const reason =
 			resumeExecutor &&
+			!collectsPendingTurn(row) &&
 			host.offers.routeBackoff({ id: row.itemId }, resumeExecutor, model);
 		if (!reason) return false;
 		host.log("restart-resume-paused", row.itemId, reason);

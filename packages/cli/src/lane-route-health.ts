@@ -72,7 +72,8 @@ export function recordRouteResult(
 		failed &&
 		(failure?.category === "credential_exchange" ||
 			failure?.category === "credential_expired" ||
-			failure?.category === "provider_process_exited")
+			failure?.category === "provider_process_exited" ||
+			failure?.category === "invalid_command_line")
 	)
 		return;
 	if (!failed && outcome !== "succeeded" && outcome !== "landed_unverified")

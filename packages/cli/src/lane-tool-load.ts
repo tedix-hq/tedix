@@ -228,7 +228,8 @@ export function readToolLoad(
 				if (
 					failed &&
 					(receipt.failure?.category === "credential_exchange" ||
-						receipt.failure?.category === "credential_expired")
+						receipt.failure?.category === "credential_expired" ||
+						receipt.failure?.category === "invalid_command_line")
 				)
 					continue;
 				if (finished || failed) {

@@ -14,6 +14,20 @@ export function liveCheckout(row: Receipt): LiveCheckout | undefined {
 }
 
 /**
+ * A restarted run waits on a turn its thread already has. Reading that turn's
+ * result sends the provider nothing, so a route in backoff does not hold it:
+ * the thread may have finished and its lease is running out.
+ */
+export function collectsPendingTurn(row: Receipt | undefined) {
+	return (
+		!!row?.t3Turn &&
+		!row.firstTurnPending &&
+		!row.t3Turn.abandoned &&
+		!row.t3Turn.stopRequested
+	);
+}
+
+/**
  * The earlier run's Attempt lapsed, for example over a restart, and the multi-agent
  * app went on with its turn by itself. A new Attempt for that session joins the turn. A
  * Check is not joined: it is read again from the start.
