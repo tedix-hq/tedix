@@ -246,7 +246,10 @@ export function createSheetMenuDefinitions(
 	/** Tools the toolbar had no room for stay reachable from More actions. */
 	const overflowItems = (): MenuItem[] =>
 		[...toolbar.querySelectorAll<HTMLButtonElement>("button[title]")]
-			.filter((button) => button.getClientRects().length === 0)
+			.filter(
+				(button) =>
+					button.id !== "filter-toggle" && button.getClientRects().length === 0,
+			)
 			// What people look for most comes before alignment and decimals.
 			.sort((a, b) => Number(FIRST.has(b.id)) - Number(FIRST.has(a.id)))
 			.map((button) => ({
@@ -270,6 +273,9 @@ export function createSheetMenuDefinitions(
 					},
 				]
 			: []),
+		sheet().filter
+			? act(germanCopy("Remove filter", "Filter entfernen"), "filter-remove")
+			: act(germanCopy("Create a filter", "Filter erstellen"), "filter-create"),
 		...overflowItems(),
 		...sourceItems(),
 		...linkItems(),
@@ -294,9 +300,6 @@ export function createSheetMenuDefinitions(
 		),
 		act(germanCopy("Unfreeze", "Fixierung aufheben"), "unfreeze"),
 		"-",
-		sheet().filter
-			? act(germanCopy("Remove filter", "Filter entfernen"), "filter-remove")
-			: act(germanCopy("Create a filter", "Filter erstellen"), "filter-create"),
 		colorRulesItem(),
 		...choiceItems(),
 		"-",

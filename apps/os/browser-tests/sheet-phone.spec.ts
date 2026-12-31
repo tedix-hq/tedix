@@ -72,6 +72,20 @@ try {
 	);
 	await more.tap();
 	const menu = frame.getByRole("menu", { name: "More actions" });
+	const createFilter = menu.getByRole("menuitem", { name: "Create a filter" });
+	await assertTarget(createFilter);
+	assert.equal(
+		await menu.getByRole("menuitem", { name: "Filter", exact: true }).count(),
+		0,
+	);
+	await createFilter.tap();
+	await frame.getByRole("button", { name: "Filter column A" }).waitFor();
+	await more.tap();
+	await menu.getByRole("menuitem", { name: "Remove filter" }).tap();
+	await frame
+		.getByRole("button", { name: "Filter column A" })
+		.waitFor({ state: "hidden" });
+	await more.tap();
 	await assertTarget(menu.getByRole("menuitem", { name: "Strikethrough" }));
 	await assertPageFits();
 	await menu.getByRole("menuitem", { name: "Formatting options" }).tap();
