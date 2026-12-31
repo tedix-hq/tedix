@@ -705,9 +705,10 @@ it("records a fact review as a new organization memory revision with a readable 
 		.where(eq(memoryFacts.id, fact.id));
 	const {
 		revisions: [replacement, prior],
-	} = await client.listRevisions({ factId: fact.id });
+	} = await client.listRevisions({ factId: fact.id, includeContent: true });
 	expect(prior).toMatchObject({
 		revisionId: revision.revisionId,
+		content: fact.content,
 		review: "approved",
 		provenance: { changeRecordId: record!.id },
 	});
@@ -735,7 +736,7 @@ it("records a fact review as a new organization memory revision with a readable 
 	expect(
 		await db.query.memoryFacts.findFirst({ where: { id: fact.id } }),
 	).toMatchObject({
-		content: fact.content,
+		content: prior!.content,
 		reviewStatus: "pending",
 		summary: null,
 	});
@@ -743,9 +744,9 @@ it("records a fact review as a new organization memory revision with a readable 
 		.update(memoryFacts)
 		.set({ visibility: "private" })
 		.where(eq(memoryFacts.id, fact.id));
-	await expect(client.listRevisions({ factId: fact.id })).rejects.toMatchObject(
-		{ code: "NOT_FOUND" },
-	);
+	await expect(
+		client.listRevisions({ factId: fact.id, includeContent: true }),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 	await expect(
 		client.rollbackRevision({ factId: fact.id, revisionId: prior!.revisionId }),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });

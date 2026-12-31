@@ -65,8 +65,13 @@ export const tediMemoryNoteRevisionsQueryOptions = (
 ) => osQuery.tediMemory.listRevisions.queryOptions({ input: { tediId, name } });
 
 /** Revision receipts of an organization fact, newest first. Other facts are NOT_FOUND. */
-export const memoryFactRevisionsQueryOptions = (factId: string) =>
-	osQuery.memoryGraph.listRevisions.queryOptions({ input: { factId } });
+export const memoryFactRevisionsQueryOptions = (
+	factId: string,
+	canRestore: boolean,
+) =>
+	osQuery.memoryGraph.listRevisions.queryOptions({
+		input: canRestore ? { factId, includeContent: true } : { factId },
+	});
 
 export const tediExpertiseQueryOptions = (tediId: string) =>
 	osQuery.memoryGraph.expertise.queryOptions({ input: { tediId } });

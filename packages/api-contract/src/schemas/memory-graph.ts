@@ -29,6 +29,8 @@ const MemoryFactRevisionTargetSchema = z.strictObject({
 export const MemoryFactHistoryInputSchema =
 	MemoryFactRevisionTargetSchema.extend({
 		beforeRevision: z.number().int().positive().optional(),
+		/** Include wording only when the caller can restore the fact. */
+		includeContent: z.boolean().optional(),
 		limit: z.number().int().min(1).max(100).default(20),
 	});
 

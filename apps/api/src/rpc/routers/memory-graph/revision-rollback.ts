@@ -1,11 +1,17 @@
 import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import { auditActor } from "../../audit-helpers";
 import { OrganizationMemoryRevisionError } from "@tedix/db/queries/memory-graph/fact-review";
-import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
+import {
+	OrganizationMemoryAdapter,
+	organizationMemoryRevisionContent,
+} from "@tedix/db/queries/memory-graph/memory-adapter";
 import { listRecentOrganizationMemoryRevisions } from "@tedix/db/queries/memory-graph/memory-revisions";
-import { rollbackOrganizationMemoryRevision } from "../../../services/organization-memory-binding";
+import {
+	isRuleFact,
+	rollbackOrganizationMemoryRevision,
+} from "../../../services/organization-memory-binding";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, hasTedisWriteAuthorization } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import { withOrg } from "../../org-scope";
@@ -41,6 +47,10 @@ export const listRevisions = authed.listRevisions
 		const history = await new OrganizationMemoryAdapter(context.db, {
 			organizationId,
 		}).history(fact.id, fact);
+		const includeContent =
+			input.includeContent &&
+			hasTedisWriteAuthorization(context) &&
+			!isRuleFact(fact);
 		return {
 			revisions: history
 				.reverse()
@@ -49,7 +59,15 @@ export const listRevisions = authed.listRevisions
 						input.beforeRevision === undefined ||
 						revision.revision < input.beforeRevision,
 				)
-				.slice(0, input.limit),
+				.slice(0, input.limit)
+				.map((revision) =>
+					includeContent
+						? {
+								...revision,
+								content: organizationMemoryRevisionContent(revision.value),
+							}
+						: revision,
+				),
 		};
 	});
 

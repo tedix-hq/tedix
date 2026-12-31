@@ -28,7 +28,7 @@ const factStatus = {
 	approved: "confirmed",
 	rejected: "rejected",
 } as const;
-const contentFor = (value: unknown): string =>
+export const organizationMemoryRevisionContent = (value: unknown): string =>
 	typeof value === "string" ? value : JSON.stringify(value);
 
 /** Organization store only. Workspace and personal owners use separate stores.
@@ -64,7 +64,10 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		);
 		let current = history.at(-1);
 		// Capture a fact written, or edited, by a writer other than this adapter.
-		if (!current || contentFor(current.value) !== fact.content) {
+		if (
+			!current ||
+			organizationMemoryRevisionContent(current.value) !== fact.content
+		) {
 			const hash = await hashValue(fact.content);
 			current = {
 				key: fact.id,
@@ -169,7 +172,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 		const { updatedAt = revision.writtenAt, ...factUpdates } =
 			factReview?.updates ?? {};
 		const updates = {
-			content: contentFor(snapshot.value),
+			content: organizationMemoryRevisionContent(snapshot.value),
 			...factUpdates,
 			reviewStatus: factReview
 				? (factReview.updates.reviewStatus ?? factReview.fact.reviewStatus)
@@ -394,7 +397,8 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 				fact,
 				updates: {
 					reviewStatus,
-					...(authorizedFact && contentFor(target.value) !== fact.content
+					...(authorizedFact &&
+					organizationMemoryRevisionContent(target.value) !== fact.content
 						? { summary: null, lastVerifiedAt: null }
 						: {}),
 				},

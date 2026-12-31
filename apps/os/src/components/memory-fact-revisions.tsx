@@ -29,7 +29,7 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 	const canEdit = useCanManageTedis();
 	const queryClient = useQueryClient();
 	const history = useQuery({
-		...memoryFactRevisionsQueryOptions(factId),
+		...memoryFactRevisionsQueryOptions(factId, canEdit),
 		retry: (count, error) => !isNotFoundError(error) && count < 2,
 	});
 	const people = usePersonNames(Boolean(history.data?.revisions.length));
@@ -139,11 +139,26 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 				pendingLabel="Restoring…"
 				retryLabel="Try again"
 				isPending={restore.isPending}
+				confirmDisabled={!canEdit || target?.content === undefined}
 				error={restore.error}
 				onConfirm={() => {
-					if (target) restore.mutate(target.revisionId);
+					if (canEdit && target?.content !== undefined)
+						restore.mutate(target.revisionId);
 				}}
-			/>
+			>
+				{target?.content === undefined ? (
+					<Text tone="secondary">
+						The wording is unavailable. This version cannot be restored here.
+					</Text>
+				) : (
+					<div className="grid gap-1">
+						<Text weight="medium">Wording to restore</Text>
+						<Text as="p" className="m-0 whitespace-pre-wrap wrap-anywhere">
+							{target.content || "This version has no text."}
+						</Text>
+					</div>
+				)}
+			</ConfirmDialog>
 		</div>
 	);
 }

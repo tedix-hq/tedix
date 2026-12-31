@@ -23,8 +23,8 @@ import {
 	MemoryImportOutputSchema,
 } from "../schemas/memory-import";
 import {
-	MemoryRevisionHistorySchema,
 	MemoryRevisionReceiptSchema,
+	OrganizationFactRevisionHistorySchema,
 } from "../schemas/memory-revision";
 
 export const memoryGraphLifecycle = {
@@ -104,7 +104,7 @@ export const memoryGraphLifecycle = {
 			mcp: { tool: "list_memory_graph_revisions", scope: "mcp:memory.read" },
 		})
 		.input(MemoryFactHistoryInputSchema)
-		.output(MemoryRevisionHistorySchema),
+		.output(OrganizationFactRevisionHistorySchema),
 	listRecentRevisions: oc
 		.route({
 			method: "GET",

@@ -46,7 +46,7 @@ const READS: Record<string, unknown[]> = {
 	synthesize: [{ domain: "harvest" }],
 	healthFindings: [undefined],
 	"gaps.list": [{}, { tediId: ANAS_TEDI }],
-	listRevisions: HIDDEN.map((factId) => ({ factId })),
+	listRevisions: HIDDEN.map((factId) => ({ factId, includeContent: true })),
 	listRecentRevisions: [{}],
 	correct: HIDDEN.map((factId) => ({ factId, content: "Changed" })),
 	forget: HIDDEN.map((factId) => ({ factId })),
@@ -169,6 +169,7 @@ async function fixture() {
 			...fact,
 			id: TEAM_FACT,
 			content: "The harvest starts in September.",
+			memoryScope: "org",
 			visibility: "org",
 		},
 		...rows,
@@ -260,6 +261,20 @@ it("answers no memory call with another person's private facts", async () => {
 	expect([...new Set(answered)]).toEqual(
 		Object.keys(READS).filter((path) => !BY_FACT.includes(path)),
 	);
+
+	const member = createRouterClient(memoryGraphContractRouter, {
+		context: {
+			...context("ben"),
+			user: { sub: "ben", permissions: ["tedis:read"] },
+		} as BaseContext,
+	});
+	const { revisions } = await member.listRevisions({
+		factId: TEAM_FACT,
+		includeContent: true,
+	});
+	expect(revisions).toHaveLength(1);
+	expect(revisions[0]).not.toHaveProperty("content");
+	expect(revisions[0]).not.toHaveProperty("value");
 
 	const seen = async (sub: string) =>
 		(
