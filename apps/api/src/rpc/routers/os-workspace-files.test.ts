@@ -608,6 +608,10 @@ describe("workspace file uploads", () => {
 
 	it("keeps previous PDF bytes, advances a living share, and restores without adding a file", async () => {
 		const f = await fixture();
+		await f.engine.exec(`
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind)
+			VALUES ('robin-member', 'fictional-a', 'robin', 'robin@example.test', 'owner', 'active', 'human')
+		`);
 		const priorBindings = {
 			AI: workerEnv.AI,
 			R2_BUCKET: workerEnv.R2_BUCKET,

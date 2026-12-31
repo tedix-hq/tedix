@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
 	osGadgetRevisions,
 	osGadgets,
@@ -44,6 +45,15 @@ async function fixture() {
 		createdByKind: "user" as const,
 		createdById: "user-1",
 	};
+	await db.insert(organizationMembers).values({
+		id: "share-review-owner",
+		organizationId: creator.organizationId,
+		userId: creator.createdById,
+		email: "owner@example.test",
+		role: "owner",
+		status: "active",
+		kind: "human",
+	});
 	await db.insert(osWorkspaces).values({
 		...creator,
 		id: workspaceId,
