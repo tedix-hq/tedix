@@ -340,3 +340,29 @@ it("closes an open app when its link is turned off, but not when the connection 
 	expect(container.querySelector("[data-share-unavailable]")).not.toBeNull();
 	expect(window.sessionStorage.getItem(`tedix.os.share.${ID}`)).toBeNull();
 });
+
+it("asks for an invited email in the organization's language and keeps a dead link neutral", async () => {
+	vi.mocked(fetch).mockImplementation(async (_url, init) =>
+		String(init?.body).includes(ID)
+			? json({
+					needsSignIn: false,
+					needsEmailCode: true,
+					access: "invited",
+					organization: {
+						name: "Musterwerk",
+						logoUrl: null,
+						locale: "de",
+						copy: {},
+					},
+				})
+			: json("Share link not found", 404),
+	);
+	const gate = await renderPage();
+	expect(gate.textContent).toContain("Privater Link von Musterwerk");
+	expect(document.documentElement.lang).toBe("de");
+
+	const dead = await renderPage(OTHER_ID);
+	expect(dead.textContent).toContain("This link doesn't open for you");
+	expect(dead.textContent).not.toContain("Musterwerk");
+	expect(document.documentElement.lang).toBe(navigator.language);
+});

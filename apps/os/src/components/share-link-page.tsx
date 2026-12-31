@@ -1,3 +1,5 @@
+import { guestCopy } from "@/components/guest-app-copy";
+import type { GuestShare } from "@/components/guest-app-state";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { GuestAppScreen } from "@/components/guest-app-screen";
 import {
@@ -14,7 +16,6 @@ import {
 	openSharePage,
 	readOpenedShare,
 	type ShareGate,
-	subtitle,
 } from "@/components/share-link-open";
 import {
 	ShareArchivedFileScreen,
@@ -51,7 +52,7 @@ type PageState =
 	  }
 	| { status: "not-invited" }
 	| { status: "archived" }
-	| { status: "connection-lost" }
+	| { status: "connection-lost"; organization?: GuestShare["organization"] }
 	| { status: "unavailable"; signedIn: boolean }
 	| {
 			status: "guest";
@@ -90,6 +91,12 @@ export function ShareLinkPage({
 	const opening = useRef<{
 		id: string;
 		promise: Promise<OpenedPage | ShareGate>;
+	} | null>(null);
+	// Who the open link belongs to, so a lost connection keeps their language.
+	// A dead link forgets it: a refusal names no one.
+	const known = useRef<{
+		id: string;
+		organization: GuestShare["organization"];
 	} | null>(null);
 	// The latest opened share, so an app opened from a workspace can go back.
 	const lastReady = useRef<Opened | null>(null);
@@ -157,9 +164,14 @@ export function ShareLinkPage({
 			if (!preview && isConnectionFailure(error)) {
 				// The session is kept: only the server can say the link ended.
 				lastReady.current = null;
-				setState({ status: "connection-lost" });
+				setState({
+					status: "connection-lost",
+					organization:
+						known.current?.id === id ? known.current.organization : null,
+				});
 				return;
 			}
+			known.current = null;
 			if (!preview) storeShareLinkSession(id, null);
 			lastReady.current = null;
 			setState({ status: "unavailable", signedIn: backFromSignIn });
@@ -182,6 +194,7 @@ export function ShareLinkPage({
 				}
 				if ("gate" in result) {
 					opening.current = null;
+					known.current = { id, organization: result.organization };
 					setState(
 						preview
 							? { status: "not-invited" }
@@ -194,6 +207,7 @@ export function ShareLinkPage({
 					return;
 				}
 				const { guest, from, ...opened } = result;
+				known.current = { id, organization: opened.payload.organization };
 				if (guest) setState({ status: "guest", guest, from });
 				else setState({ status: "ready", ...opened });
 				if (guest && from === undefined) {
@@ -267,6 +281,19 @@ export function ShareLinkPage({
 		};
 	}, [id, verification, preview]);
 
+	const organization =
+		state.status === "email" || state.status === "connection-lost"
+			? state.organization
+			: state.status === "ready" || state.status === "guest"
+				? lastReady.current?.payload.organization
+				: null;
+	const { locale, t } = guestCopy(organization);
+	// A guest app sets the document's language itself.
+	const ownsLanguage = !preview && state.status !== "guest";
+	useEffect(() => {
+		if (ownsLanguage) document.documentElement.lang = locale;
+	}, [ownsLanguage, locale]);
+
 	const openAgain = () => {
 		opening.current = null;
 		setState({ status: "loading" });
@@ -295,7 +322,12 @@ export function ShareLinkPage({
 	if (state.status === "loading") return <ShareOpeningScreen />;
 	if (state.status === "archived") return <ShareArchivedFileScreen />;
 	if (state.status === "connection-lost")
-		return <ShareConnectionLostScreen onRetry={openAgain} />;
+		return (
+			<ShareConnectionLostScreen
+				organization={state.organization}
+				onRetry={openAgain}
+			/>
+		);
 	if (state.status === "unavailable")
 		return (
 			<ShareUnavailableScreen
@@ -317,13 +349,12 @@ export function ShareLinkPage({
 		const ready = lastReady.current;
 		if (state.from && ready)
 			return (
-				<Suspense fallback={<LoadingArea label="Opening shared workspace" />}>
+				<Suspense
+					fallback={<LoadingArea label={t("share_opening_workspace")} />}
+				>
 					<SharedResourceView
 						payload={ready.payload}
 						sessionToken={ready.sessionToken}
-						subtitle={subtitle(
-							ready.payload.access ?? ready.payload.share.access,
-						)}
 						onOpenApp={(appId) => void openWorkspaceApp(appId)}
 						appView={appView}
 						embedded={preview}
@@ -334,11 +365,12 @@ export function ShareLinkPage({
 	}
 
 	return (
-		<Suspense fallback={<LoadingArea label="Opening shared content" />}>
+		<Suspense
+			fallback={<LoadingArea label={t("share_opening_link_content")} />}
+		>
 			<SharedResourceView
 				payload={state.payload}
 				sessionToken={state.sessionToken}
-				subtitle={subtitle(state.payload.access ?? state.payload.share.access)}
 				onOpenApp={(appId) => void openWorkspaceApp(appId)}
 				back={back}
 				embedded={preview}

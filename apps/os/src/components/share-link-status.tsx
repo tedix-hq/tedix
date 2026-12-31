@@ -1,3 +1,4 @@
+import type { GuestShare } from "@/components/guest-app-state";
 import { useEffect, useRef } from "react";
 import { guestCopy } from "@/components/guest-app-copy";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -44,14 +45,12 @@ export function ShareOpeningScreen() {
 }
 
 export function ShareArchivedFileScreen() {
+	const { t } = guestCopy();
 	return (
 		<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
 			<Alert variant="warning">
-				<AlertTitle>Your file is archived</AlertTitle>
-				<AlertDescription>
-					In Tedix, open Files → Archived and choose Restore from the file’s
-					menu.
-				</AlertDescription>
+				<AlertTitle>{t("share_archived_title")}</AlertTitle>
+				<AlertDescription>{t("share_archived_hint")}</AlertDescription>
 			</Alert>
 		</main>
 	);
@@ -62,11 +61,14 @@ export function ShareArchivedFileScreen() {
  * again by itself once the browser is back online.
  */
 export function ShareConnectionLostScreen({
+	organization,
 	onRetry,
 }: {
+	/** Known only when this page had already opened the link. */
+	organization?: GuestShare["organization"];
 	onRetry: () => void;
 }) {
-	const { t } = guestCopy();
+	const { t } = guestCopy(organization);
 	const retry = useRef(onRetry);
 	useEffect(() => {
 		retry.current = onRetry;

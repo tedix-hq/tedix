@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -10,20 +11,19 @@ import { errorMessage } from "@/lib/orpc-error";
  */
 export function AskForAccess({
 	target,
-	label = "Ask for access",
+	label,
 }: {
 	target:
 		| { workspaceId: string; role: "use" | "build" }
 		| { publicId: string; fileRole?: "comment" | "edit" };
 	label?: string;
 }) {
+	const { t } = useShareCopy();
 	const ask = useMutation(osQuery.osCollaborators.askAccess.mutationOptions());
 	if (ask.isSuccess)
 		return (
 			<Text as="p" role="label" className="m-0" aria-live="polite">
-				{ask.data.isNew
-					? "Asked. The answer will be in your Inbox."
-					: "You already asked. The answer will be in your Inbox."}
+				{t(ask.data.isNew ? "share_asked" : "share_asked_already")}
 			</Text>
 		);
 	return (
@@ -37,7 +37,7 @@ export function AskForAccess({
 					if (!ask.isPending) ask.mutate(target);
 				}}
 			>
-				{label}
+				{label ?? t("share_ask_access")}
 			</Button>
 			{ask.isError ? (
 				<Text
@@ -47,7 +47,7 @@ export function AskForAccess({
 					className="m-0"
 					aria-live="polite"
 				>
-					{errorMessage(ask.error, "Could not ask. Try again in a moment.")}
+					{errorMessage(ask.error, t("share_ask_failed"))}
 				</Text>
 			) : null}
 		</div>

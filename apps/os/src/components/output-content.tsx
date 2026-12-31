@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { lazy, Suspense, type ReactNode } from "react";
@@ -42,6 +43,7 @@ export function OutputContentView({
 	passageIndex?: number;
 	cellLocation?: string;
 }) {
+	const { t } = useShareCopy();
 	switch (content.kind) {
 		case "document":
 			return (
@@ -52,7 +54,7 @@ export function OutputContentView({
 						) : allowFileEmbeds ? (
 							<FileOutputView {...content.file} />
 						) : (
-							<p>Workspace file</p>
+							<p>{t("share_workspace_file")}</p>
 						)
 					) : null}
 					<RichDocumentView
@@ -66,7 +68,7 @@ export function OutputContentView({
 			);
 		case "sheet":
 			return (
-				<Suspense fallback={<LoadingArea label="Opening sheet" />}>
+				<Suspense fallback={<LoadingArea label={t("share_opening_sheet")} />}>
 					<WorkbookView
 						key={cellLocation}
 						content={content}

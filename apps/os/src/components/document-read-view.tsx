@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
@@ -41,6 +42,7 @@ export function RichDocumentView({
 	changedBlocks?: ReadonlySet<number>;
 	passageIndex?: number;
 }) {
+	const { t } = useShareCopy();
 	const { richText: document } = useMemo(
 		() => readableDocument(content, { mark: () => ({ type: "highlight" }) }),
 		[content],
@@ -92,11 +94,11 @@ export function RichDocumentView({
 				appearance="quiet"
 				className="document-read-empty mx-auto w-full max-w-[52rem]"
 				icon={<FileText size={28} aria-hidden />}
-				title="This document is empty"
+				title={t("share_document_empty")}
 				description={
 					onEdit
 						? "Open the editor to start writing. Type / on an empty line to add headings, lists, tables and images."
-						: "Nothing has been written here yet."
+						: t("share_document_empty_hint")
 				}
 			>
 				{onEdit ? (
@@ -170,7 +172,7 @@ export function RichDocumentView({
 							}
 							return changedBlocks?.has(index) ? (
 								<div key={key} data-staged-change="">
-									<span className="sr-only">Changed block</span>
+									<span className="sr-only">{t("share_changed_block")}</span>
 									{block}
 								</div>
 							) : (
@@ -183,7 +185,7 @@ export function RichDocumentView({
 				{withOutline ? (
 					<aside className="document-read-outline">
 						<DocumentOutline
-							label="Contents"
+							label={t("share_contents")}
 							items={outline}
 							activeIndex={activeOutline}
 							onSelect={jump}

@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import { formatBytes } from "@/lib/format";
 import {
 	OsSharedFileSchema,
@@ -22,6 +23,7 @@ const VIDEO_MIME_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
 /** A shared file by type: a player, an image, a PDF viewer, or a download. */
 function SharedFileBody({ file }: { file: OsSharedFile }) {
+	const { t } = useShareCopy();
 	const download = (
 		<Link
 			variant="plain"
@@ -30,7 +32,7 @@ function SharedFileBody({ file }: { file: OsSharedFile }) {
 			download={file.filename}
 			data-shared-file-download
 		>
-			Download file
+			{t("share_download")}
 		</Link>
 	);
 	const caption = (
@@ -106,6 +108,7 @@ export function SharedFileView({
 	sessionToken: string;
 	outputId: string;
 }) {
+	const { t } = useShareCopy();
 	const [state, setState] = useState<Loaded>({ status: "loading" });
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
@@ -134,12 +137,14 @@ export function SharedFileView({
 			);
 		return () => controller.abort();
 	}, [sessionToken, outputId, attempt]);
-	if (state.status === "loading") return <LoadingArea label="Loading file" />;
+	if (state.status === "loading")
+		return <LoadingArea label={t("share_loading_file")} />;
 	if (state.status === "unavailable")
 		return (
 			<LoadError
-				title="This file could not be loaded"
-				help="The link may have expired or been revoked."
+				title={t("share_file_failed")}
+				help={t("share_file_failed_hint")}
+				retryLabel={t("share_try_again")}
 				onRetry={() => setAttempt((value) => value + 1)}
 			/>
 		);

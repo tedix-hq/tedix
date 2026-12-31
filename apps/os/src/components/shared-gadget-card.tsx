@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsShareRole } from "@tedix/api-contract/schemas/os-share-links";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -36,6 +37,7 @@ export function SharedGadgetCard({
 	gadget: SharedGadget;
 	role: OsShareRole;
 }) {
+	const { t } = useShareCopy();
 	const manifest = gadget.revision?.manifest;
 	const widgetTarget = gadgetWidgetTargetFromManifest(
 		manifest?.entry
@@ -52,12 +54,14 @@ export function SharedGadgetCard({
 			<CardHeader>
 				<CardTitle>{gadget.name}</CardTitle>
 				<Text as="p" role="body" tone="secondary" className="m-0">
-					{gadget.description ?? "Shared app"}
+					{gadget.description ?? t("share_shared_app")}
 				</Text>
 			</CardHeader>
 			<CardContent className="grid gap-3">
 				{gadget.revision && (
-					<Badge variant="secondary">Version {gadget.revision.revision}</Badge>
+					<Badge variant="secondary">
+						{t("share_version", { number: gadget.revision.revision })}
+					</Badge>
 				)}
 				{widgetTarget ? (
 					<WidgetFrame
@@ -67,16 +71,14 @@ export function SharedGadgetCard({
 					/>
 				) : (
 					<Alert variant="warning">
-						<AlertTitle>This app has nothing to show here</AlertTitle>
-						<AlertDescription>
-							This version does not include a screen that can open in Tedix.
-						</AlertDescription>
+						<AlertTitle>{t("share_app_no_screen")}</AlertTitle>
+						<AlertDescription>{t("share_app_no_screen_hint")}</AlertDescription>
 					</Alert>
 				)}
 				{role === "build" && manifest && (
 					<Collapsible>
 						<CollapsibleDefaultTrigger className="group/disclosure">
-							Setup details for builders
+							{t("share_builder_details")}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>
 							<CodeBlock

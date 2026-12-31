@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import "./output-views.css";
 import { CaretDown, CaretUp, Table } from "@phosphor-icons/react";
@@ -65,6 +66,7 @@ export function WorkbookView({
 	changedCells?: ReadonlyMap<string, ReadonlySet<string>>;
 	cellLocation?: string;
 }) {
+	const { t, shared } = useShareCopy();
 	// Evaluate formulas once per content, not on every tab click.
 	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
 	const [jump, setJump] = useState<string>();
@@ -199,8 +201,8 @@ export function WorkbookView({
 					{filterable && !empty ? (
 						<div className="sheet-read-bar">
 							<SearchInput
-								aria-label="Filter rows"
-								placeholder="Filter rows"
+								aria-label={t("share_filter_rows")}
+								placeholder={t("share_filter_rows")}
 								value={query}
 								onChange={(event) => {
 									setQuery(event.target.value);
@@ -215,7 +217,7 @@ export function WorkbookView({
 						// The grid scrolls on its own; a keyboard user reaches it as one stop.
 						tabIndex={0}
 						role="region"
-						aria-label={`${sheet.name} cells`}
+						aria-label={t("share_cells_of", { name: sheet.name })}
 					>
 						{empty ? (
 							<Empty
@@ -224,8 +226,12 @@ export function WorkbookView({
 								icon={
 									<Table size={28} aria-hidden className="text-kumo-subtle" />
 								}
-								title="This sheet is empty"
-								description="Nothing has been entered on this sheet yet. Open the editor to add rows, or ask in chat to fill it."
+								title={t("share_sheet_empty")}
+								description={
+									shared
+										? t("share_sheet_empty_hint")
+										: "Nothing has been entered on this sheet yet. Open the editor to add rows, or ask in chat to fill it."
+								}
 							/>
 						) : (
 							<table
@@ -239,7 +245,7 @@ export function WorkbookView({
 											className="sheet-corner"
 											style={{ width: ROW_HEADER_WIDTH }}
 										>
-											<span className="sr-only">Row</span>
+											<span className="sr-only">{t("share_row")}</span>
 										</th>
 										{drawnColumns.map(({ column, index: columnIndex }) => {
 											const sorted =
@@ -270,7 +276,7 @@ export function WorkbookView({
 														variant="ghost"
 														size="xs"
 														className="sheet-column-sort"
-														title={`Sort by ${column.label}`}
+														title={t("share_sort_by", { name: column.label })}
 														onClick={() => cycleSort(columnIndex)}
 													>
 														<SheetColumnHeading
@@ -360,7 +366,9 @@ export function WorkbookView({
 															}}
 														>
 															{changed ? (
-																<span className="sr-only">Changed cell: </span>
+																<span className="sr-only">
+																	{t("share_changed_cell")}{" "}
+																</span>
 															) : null}
 															{internal ? (
 																<Button
@@ -424,7 +432,7 @@ export function WorkbookView({
 						)}
 						{filtered && shownRows === 0 ? (
 							<p className="sheet-read-no-match type-tedix-label">
-								No rows match “{query.trim()}”.
+								{t("share_no_match", { query: query.trim() })}
 							</p>
 						) : null}
 					</div>
@@ -436,7 +444,10 @@ export function WorkbookView({
 							onValueChange={(id) => openSheet(id)}
 							className="sheet-tab-strip"
 						>
-							<TabsList aria-label="Workbook sheets" variant="filter">
+							<TabsList
+								aria-label={t("share_workbook_sheets")}
+								variant="filter"
+							>
 								{workbook.sheets
 									.filter((candidate) => !candidate.hidden)
 									.map((candidate) => (
@@ -452,12 +463,15 @@ export function WorkbookView({
 						</Tabs>
 						<span className="sheet-status type-tedix-label" aria-live="polite">
 							{empty
-								? "Empty"
+								? t("share_empty")
 								: filtered
-									? `${shownRows} of ${bodyRows} rows`
-									: `${sheet.rows.length} ${sheet.rows.length === 1 ? "row" : "rows"} · ${sheet.columns.length} ${sheet.columns.length === 1 ? "column" : "columns"}`}
+									? t("share_rows_filtered", {
+											shown: shownRows,
+											total: bodyRows,
+										})
+									: `${t(sheet.rows.length === 1 ? "share_rows_one" : "share_rows_other", { count: sheet.rows.length })} · ${t(sheet.columns.length === 1 ? "share_columns_one" : "share_columns_other", { count: sheet.columns.length })}`}
 							{clipped && !changedCells && !cellLocation && !jump
-								? ` · showing the first ${drawnOrder.length} rows and ${drawnColumns.length} columns; filter to find the rest`
+								? ` · ${t("share_clipped", { rows: drawnOrder.length, columns: drawnColumns.length })}`
 								: ""}
 						</span>
 					</div>
@@ -471,7 +485,7 @@ export function WorkbookView({
 										disabled={rowStart === 0}
 										onClick={() => setRowPage(rowStart / rowLimit - 1)}
 									>
-										Previous rows
+										{t("share_rows_previous")}
 									</Button>
 									<Button
 										size="xs"
@@ -479,7 +493,7 @@ export function WorkbookView({
 										disabled={rowStart + rowLimit >= order.length}
 										onClick={() => setRowPage(rowStart / rowLimit + 1)}
 									>
-										Next rows
+										{t("share_rows_next")}
 									</Button>
 								</>
 							) : null}
@@ -491,7 +505,7 @@ export function WorkbookView({
 										disabled={columnStart === 0}
 										onClick={() => setColumnPage(columnStart / columnLimit - 1)}
 									>
-										Previous columns
+										{t("share_columns_previous")}
 									</Button>
 									<Button
 										size="xs"
@@ -501,7 +515,7 @@ export function WorkbookView({
 										}
 										onClick={() => setColumnPage(columnStart / columnLimit + 1)}
 									>
-										Next columns
+										{t("share_columns_next")}
 									</Button>
 								</>
 							) : null}

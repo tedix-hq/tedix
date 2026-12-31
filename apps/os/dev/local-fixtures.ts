@@ -556,7 +556,7 @@ export function handleLocalGuestShare(
 						description: app.gadget.description,
 						workspaceId: app.gadget.workspaceId,
 						revision: app.revision.revision,
-						client: app.files["client.js"] ?? "",
+						files: app.files,
 						workspaceName: workspace?.name,
 						recordsGuestInput:
 							"recordsGuestInput" in config &&

@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import "./output-views.css";
 import {
 	ArrowLeft,
@@ -59,6 +60,7 @@ export function SlidePresenter({
 	hasSelection?: boolean;
 	onDeselect?: () => void;
 }) {
+	const { t } = useShareCopy();
 	const [jumpOpen, setJumpOpen] = useState(false);
 	const [notesOpen, setNotesOpen] = useState(false);
 	const showNotes = !hideSpeakerNotes && notesOpen;
@@ -143,7 +145,7 @@ export function SlidePresenter({
 			<DialogStage
 				ref={dialogRef}
 				className="slides-present grid grid-rows-[minmax(0,1fr)_auto] gap-4 bg-(--tedix-presentation-stage) p-4 text-(--tedix-presentation-stage-text)"
-				aria-label="Presentation mode"
+				aria-label={t("share_presentation_mode")}
 				data-show-notes={showNotes || undefined}
 				onKeyDown={(event: React.KeyboardEvent) => {
 					event.stopPropagation();
@@ -158,7 +160,7 @@ export function SlidePresenter({
 							aria-pressed={showNotes}
 							onClick={() => setNotesOpen((visible) => !visible)}
 						>
-							<Notepad size={14} /> Notes
+							<Notepad size={14} /> {t("share_notes")}
 						</Button>
 					)}
 					<Button
@@ -170,14 +172,14 @@ export function SlidePresenter({
 								.catch(() => {});
 						}}
 					>
-						<ArrowsOut size={14} /> Full screen
+						<ArrowsOut size={14} /> {t("share_full_screen")}
 					</Button>
 					<Button autoFocus size="sm" variant="secondary" onClick={onExit}>
-						Exit
+						{t("share_exit")}
 					</Button>
 				</div>
 				<Progress
-					aria-label="Presentation progress"
+					aria-label={t("share_progress")}
 					min={0}
 					max={navigation.count}
 					value={navigation.position}
@@ -215,10 +217,10 @@ export function SlidePresenter({
 					</div>
 					{showNotes && (
 						<aside
-							aria-label="Speaker notes"
+							aria-label={t("share_speaker_notes")}
 							className="slides-present-notes overflow-y-auto whitespace-pre-wrap rounded-md p-4"
 						>
-							{slide.notes || "No speaker notes for this slide."}
+							{slide.notes || t("share_no_notes")}
 						</aside>
 					)}
 				</div>
@@ -226,7 +228,7 @@ export function SlidePresenter({
 					<Button
 						size="sm"
 						variant="secondary"
-						aria-label="Previous slide"
+						aria-label={t("share_slide_previous")}
 						disabled={navigation.previous === undefined}
 						onClick={() => go(navigation.previous)}
 					>
@@ -255,7 +257,7 @@ export function SlidePresenter({
 									ref={jumpTriggerRef}
 									size="sm"
 									variant="secondary"
-									aria-label="Jump to slide"
+									aria-label={t("share_jump")}
 								/>
 							}
 						>
@@ -273,9 +275,9 @@ export function SlidePresenter({
 							}}
 							className="slides-present-jump max-h-[50vh] p-2"
 						>
-							<PopoverTitle className="sr-only">Jump to slide</PopoverTitle>
+							<PopoverTitle className="sr-only">{t("share_jump")}</PopoverTitle>
 							<nav
-								aria-label="Slides"
+								aria-label={t("share_slides")}
 								className="grid justify-center grid-cols-[repeat(auto-fill,2.5rem)] gap-1"
 							>
 								{slideIndices.map((candidateIndex) => {
@@ -286,7 +288,10 @@ export function SlidePresenter({
 											size="sm"
 											variant={candidateIndex === index ? "default" : "ghost"}
 											aria-current={candidateIndex === index || undefined}
-											aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
+											aria-label={t("share_slide_named", {
+												number: candidateIndex + 1,
+												name: candidate.name,
+											})}
 											className="tabular-nums"
 											onClick={() => {
 												jumpFinalFocusRef.current = false;
@@ -305,7 +310,7 @@ export function SlidePresenter({
 					<Button
 						size="sm"
 						variant="secondary"
-						aria-label="Next slide"
+						aria-label={t("share_slide_next")}
 						disabled={navigation.next === undefined}
 						onClick={() => go(navigation.next)}
 					>

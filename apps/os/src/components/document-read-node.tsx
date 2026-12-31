@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useId, useState } from "react";
 import { INDENT_STEP_PX, MAX_INDENT } from "@tedix/document-model/indent";
 import { safeImageSource } from "@/lib/output-models";
 import { FileOutputView } from "@/components/file-output-view";
+import { useShareCopy } from "@/components/guest-app-copy";
 
 export const DocumentReadImages = createContext<ReadonlyMap<
 	string,
@@ -27,6 +28,7 @@ export function RichNode({
 	allowFileEmbeds: boolean;
 }) {
 	const taskLabelId = useId();
+	const { t } = useShareCopy();
 	const images = useContext(DocumentReadImages);
 	const contents = useContext(DocumentContents);
 	if (node.type === "text") {
@@ -131,7 +133,7 @@ export function RichNode({
 			return allowFileEmbeds && reference.success ? (
 				<FileOutputView {...reference.data} embedded />
 			) : (
-				<p>Workspace file</p>
+				<p>{t("share_workspace_file")}</p>
 			);
 		}
 		case "heading": {
@@ -169,7 +171,7 @@ export function RichNode({
 				<div
 					className="document-table-scroll"
 					role="region"
-					aria-label="Document table"
+					aria-label={t("share_document_table")}
 					tabIndex={0}
 				>
 					<table>
@@ -280,7 +282,7 @@ export function RichNode({
 			return <hr />;
 		case "tableOfContents":
 			return (
-				<nav className="doc-contents" aria-label="Table of contents">
+				<nav className="doc-contents" aria-label={t("share_table_of_contents")}>
 					{[...contents.values()].map(({ id, level, text }) => (
 						<a
 							key={id}
@@ -302,7 +304,12 @@ export function RichNode({
 				</nav>
 			);
 		case "pageBreak":
-			return <hr className="document-page-break" aria-label="Page break" />;
+			return (
+				<hr
+					className="document-page-break"
+					aria-label={t("share_page_break")}
+				/>
+			);
 		case "inlineImage":
 		case "image": {
 			const source = node.attrs?.src;

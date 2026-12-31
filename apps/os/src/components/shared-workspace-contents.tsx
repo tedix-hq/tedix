@@ -1,3 +1,5 @@
+import { useShareCopy } from "@/components/guest-app-copy";
+import type { Translate } from "@tedix/widget-i18n";
 import { sharedOutputContent } from "@/components/share-payload-checks";
 import {
 	AppWindow,
@@ -32,14 +34,11 @@ export type SharedWorkspaceApp = {
 	opensWithoutSignIn?: boolean;
 };
 
-const KIND: Record<
-	SharedWorkspaceFile["kind"],
-	{ label: string; Icon: typeof FileText }
-> = {
-	document: { label: "Doc", Icon: FileText },
-	sheet: { label: "Sheet", Icon: Table },
-	presentation: { label: "Slides", Icon: PresentationChart },
-	video: { label: "Video", Icon: VideoCamera },
+const KIND: Record<SharedWorkspaceFile["kind"], typeof FileText> = {
+	document: FileText,
+	sheet: Table,
+	presentation: PresentationChart,
+	video: VideoCamera,
 };
 
 type OpenedFile =
@@ -51,16 +50,15 @@ type OpenedFile =
 export function workspaceLeftOutText(
 	hiddenFiles: number,
 	appsNeedingSignIn: number,
+	t: Translate,
 ): string | null {
-	const parts = [
-		hiddenFiles > 0
-			? `${hiddenFiles === 1 ? "1 file isn't" : `${hiddenFiles} files aren't`} shown because ${hiddenFiles === 1 ? "it holds" : "they hold"} data from connected accounts`
-			: null,
-		appsNeedingSignIn > 0
-			? `${appsNeedingSignIn === 1 ? "1 app needs" : `${appsNeedingSignIn} apps need`} a Tedix sign-in to open`
-			: null,
-	].filter(Boolean);
-	return parts.length ? `${parts.join(", and ")}.` : null;
+	const counted = (key: string, count: number) =>
+		count > 0 ? t(`${key}_${count === 1 ? "one" : "other"}`, { count }) : null;
+	const files = counted("share_hidden_files", hiddenFiles);
+	const apps = counted("share_locked_apps", appsNeedingSignIn);
+	if (files && apps) return t("share_left_out_both", { files, apps });
+	const only = files ?? apps;
+	return only ? `${only}.` : null;
 }
 
 /**
@@ -79,6 +77,7 @@ export function SharedWorkspaceContents(props: {
 	onOpenApp?: (appId: string) => void;
 	appView?: ReactNode;
 }) {
+	const { t } = useShareCopy();
 	const noun = props.noun ?? "workspace";
 	const [opened, setOpened] = useState<OpenedFile | null>(null);
 	const openedId = opened?.file.id ?? null;
@@ -130,6 +129,7 @@ export function SharedWorkspaceContents(props: {
 	const leftOut = workspaceLeftOutText(
 		props.hiddenFileCount,
 		appsNeedingSignIn,
+		t,
 	);
 	const empty = props.files.length === 0 && props.apps.length === 0;
 
@@ -140,7 +140,13 @@ export function SharedWorkspaceContents(props: {
 		>
 			<Surface
 				tier="panel"
-				render={<nav aria-label={`In this ${noun}`} />}
+				render={
+					<nav
+						aria-label={t(
+							noun === "folder" ? "share_in_folder" : "share_in_workspace",
+						)}
+					/>
+				}
 				className={`grid content-start gap-6 p-3 lg:w-80 lg:shrink-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
 			>
 				{leftOut ? (
@@ -157,15 +163,17 @@ export function SharedWorkspaceContents(props: {
 				) : null}
 				{empty ? (
 					<Text as="p" role="body" tone="secondary" className="m-0">
-						{noun === "folder"
-							? "This folder has no files to show right now."
-							: "Nothing in this workspace can be shown without signing in yet."}
+						{t(
+							noun === "folder"
+								? "share_folder_empty"
+								: "share_workspace_empty",
+						)}
 					</Text>
 				) : null}
 				{props.apps.length > 0 ? (
-					<section className="grid gap-1" aria-label="Apps">
+					<section className="grid gap-1" aria-label={t("share_apps")}>
 						<Text as="h2" role="label" tone="strong" className="m-0 px-3">
-							Apps
+							{t("share_apps")}
 						</Text>
 						<ul className="m-0 grid list-none gap-0.5 p-0">
 							{props.apps.map((app) => (
@@ -179,7 +187,7 @@ export function SharedWorkspaceContents(props: {
 											setShowNavigation(false);
 											props.onOpenApp?.(app.id);
 										}}
-										aria-label={`Open ${app.name}`}
+										aria-label={t("share_open_app_named", { name: app.name })}
 									>
 										<AppWindow size={16} aria-hidden className="shrink-0" />
 										<span className="grid min-w-0 flex-1">
@@ -191,8 +199,8 @@ export function SharedWorkspaceContents(props: {
 												className="truncate"
 											>
 												{app.opensWithoutSignIn
-													? (app.description ?? "App")
-													: "Needs a Tedix sign-in to open"}
+													? (app.description ?? t("share_app"))
+													: t("share_app_needs_sign_in")}
 											</Text>
 										</span>
 									</Button>
@@ -202,13 +210,14 @@ export function SharedWorkspaceContents(props: {
 					</section>
 				) : null}
 				{props.files.length > 0 ? (
-					<section className="grid gap-1" aria-label="Files">
+					<section className="grid gap-1" aria-label={t("share_files")}>
 						<Text as="h2" role="label" tone="strong" className="m-0 px-3">
-							Files
+							{t("share_files")}
 						</Text>
 						<ul className="m-0 grid list-none gap-0.5 p-0">
 							{props.files.map((file) => {
-								const { label, Icon } = KIND[file.kind] ?? KIND.document;
+								const kind = KIND[file.kind] ? file.kind : "document";
+								const Icon = KIND[kind];
 								const selected = file.id === openedId;
 								return (
 									<li key={file.id}>
@@ -226,7 +235,7 @@ export function SharedWorkspaceContents(props: {
 											<span className="grid min-w-0 flex-1">
 												<span className="truncate">{file.title}</span>
 												<Text as="span" role="label" tone="secondary">
-													{label}
+													{t(`share_kind_${kind}`)}
 												</Text>
 											</span>
 										</Button>
@@ -238,7 +247,7 @@ export function SharedWorkspaceContents(props: {
 				) : null}
 			</Surface>
 			<section
-				aria-label={opened ? opened.file.title : "Reader"}
+				aria-label={opened ? opened.file.title : t("share_reader")}
 				className={`flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? "" : " max-lg:hidden"}`}
 				data-shared-reader
 			>
@@ -254,7 +263,7 @@ export function SharedWorkspaceContents(props: {
 						data-shared-back
 					>
 						<ArrowLeft size={14} aria-hidden />{" "}
-						{noun === "folder" ? "All files" : "All files and apps"}
+						{t(noun === "folder" ? "share_all_files" : "share_all_files_apps")}
 					</Button>
 				) : null}
 				{opened ? (
@@ -266,15 +275,12 @@ export function SharedWorkspaceContents(props: {
 						) : null}
 						{opened.status === "loading" ? (
 							<Text as="p" role="body" tone="secondary" className="m-0">
-								Opening…
+								{t("share_opening")}
 							</Text>
 						) : opened.status === "unavailable" ? (
 							<Alert variant="warning">
-								<AlertTitle>This file can't be shown</AlertTitle>
-								<AlertDescription>
-									It may have been removed, or it now holds data from connected
-									accounts.
-								</AlertDescription>
+								<AlertTitle>{t("share_file_gone")}</AlertTitle>
+								<AlertDescription>{t("share_file_gone_hint")}</AlertDescription>
 							</Alert>
 						) : (
 							<div className="shared-reader-output" data-shared-output>
@@ -300,9 +306,7 @@ export function SharedWorkspaceContents(props: {
 						tone="secondary"
 						className="m-0 grid flex-1 place-items-center"
 					>
-						{props.files.length > 0
-							? "Choose a document, sheet or slide deck to read it here."
-							: ""}
+						{props.files.length > 0 ? t("share_choose_file") : ""}
 					</Text>
 				)}
 			</section>

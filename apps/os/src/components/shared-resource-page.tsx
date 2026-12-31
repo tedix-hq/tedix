@@ -1,5 +1,11 @@
+import {
+	guestCopy,
+	ShareCopyContext,
+	sharedOn,
+} from "@/components/guest-app-copy";
+import type { GuestShare } from "@/components/guest-app-state";
+import { subtitle } from "@/components/share-link-open";
 import { sharePayloadRequest } from "@/components/share-payload-checks";
-import { publicShareAttribution } from "./share-link-labels";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import type {
@@ -18,6 +24,7 @@ import {
 	Suspense,
 	type ReactNode,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -36,7 +43,6 @@ import { GuestThemeButton } from "@/components/app-theme-button";
 import { OutputContentView } from "@/components/output-content";
 import { SharedFileView } from "@/components/shared-file-view";
 import { followDeviceTheme } from "@/lib/theme";
-import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
 import { pollShareSession } from "@/lib/share-session-refresh";
 
@@ -62,7 +68,9 @@ export type SharePayload = {
 	/** What a signed-in colleague may do with the one file they were given. */
 	fileRole?: OsShareFileRole;
 	mayAskForMore?: boolean;
-	organization?: { name: string; logoUrl: string | null } | null;
+	/** Carries the organization's visitor language and wording. */
+	organization?: GuestShare["organization"];
+	access?: OsShareAccess;
 	share: {
 		id: string;
 		/** The link's permanent id; an old `#token=` link moves to `/s/<id>`. */
@@ -239,7 +247,6 @@ export function SharedResourcePage() {
 export function SharedResourceView({
 	payload,
 	sessionToken,
-	subtitle = "Shared with you · opened with your own Tedix sign-in",
 	onOpenApp,
 	appView,
 	back,
@@ -247,7 +254,6 @@ export function SharedResourceView({
 }: {
 	payload: SharePayload;
 	sessionToken: string;
-	subtitle?: string;
 	appView?: ReactNode;
 	/** Set when the person came here from another Tedix page. */
 	back?: () => void;
@@ -256,6 +262,11 @@ export function SharedResourceView({
 	/** Opens one of a shared workspace's apps in the guest sandbox. */
 	onOpenApp?: (appId: string) => void;
 }) {
+	const copy = useMemo(
+		() => guestCopy(payload.organization),
+		[payload.organization],
+	);
+	const { locale, t } = copy;
 	const resource = payload.resource;
 	const role = payload.share.effectiveRole;
 	const sharedDeckOrSheet =
@@ -293,12 +304,13 @@ export function SharedResourceView({
 		</section>
 	);
 	const attribution =
-		payload.share.access === "anyone_with_link"
-			? publicShareAttribution(
-					payload.share.sharedByName,
-					payload.organization?.name ?? "Tedix",
-				)
-			: `Shared by ${payload.share.sharedByName ?? "someone"}`;
+		!payload.share.sharedByName && payload.share.access === "anyone_with_link"
+			? t("share_shared_from", {
+					name: payload.organization?.name ?? "Tedix",
+				})
+			: t("share_shared_by", {
+					name: payload.share.sharedByName ?? t("share_someone"),
+				});
 	const shareResource =
 		resource.type === "output"
 			? {
@@ -333,193 +345,224 @@ export function SharedResourceView({
 		</div>
 	);
 	return (
-		// Desktop is a full-height app whose panes scroll on their own; on small
-		// screens the page scrolls normally. The content is full width below the
-		// header, like a shared artifact.
-		<main
-			className={
-				embedded
-					? "flex w-full min-w-0 flex-col gap-3"
-					: "flex min-h-dvh w-full flex-col gap-3 px-3 py-3 sm:px-6 sm:py-4 lg:h-dvh lg:overflow-hidden"
-			}
-		>
-			<header
-				className="flex shrink-0 flex-wrap items-start gap-3 border-b border-kumo-line pb-3"
-				data-share-page-header={embedded ? undefined : ""}
+		<ShareCopyContext value={{ ...copy, shared: true }}>
+			{/* Desktop is a full-height app whose panes scroll on their own; on small
+		screens the page scrolls normally. The content is full width below the
+		header, like a shared artifact. */}
+			<main
+				className={
+					embedded
+						? "flex w-full min-w-0 flex-col gap-3"
+						: "flex min-h-dvh w-full flex-col gap-3 px-3 py-3 sm:px-6 sm:py-4 lg:h-dvh lg:overflow-hidden"
+				}
 			>
-				{back && !embedded ? (
-					<Button
-						aria-label="Back"
-						className="-my-1 -ms-2"
-						onClick={back}
-						size="icon-sm"
-						variant="ghost"
+				<header
+					className="flex shrink-0 flex-wrap items-start gap-3 border-b border-kumo-line pb-3"
+					data-share-page-header={embedded ? undefined : ""}
+				>
+					{back && !embedded ? (
+						<Button
+							aria-label={t("share_back")}
+							className="-my-1 -ms-2"
+							onClick={back}
+							size="icon-sm"
+							variant="ghost"
+						>
+							<ArrowLeft aria-hidden size={18} />
+						</Button>
+					) : null}
+					<OrganizationMark
+						name={payload.organization?.name ?? "Tedix"}
+						logoUrl={payload.organization?.logoUrl}
+						size="sm"
+					/>
+					<div className="grid min-w-0 flex-1 gap-1">
+						<Text
+							as="h1"
+							role="section"
+							className="m-0 break-words"
+							data-share-owner
+						>
+							{title}
+						</Text>
+						<Text
+							as="p"
+							role="label"
+							tone="secondary"
+							className="m-0"
+							data-shared-by
+						>
+							{attribution}
+							{payload.share.createdAt ? (
+								<span className="max-sm:hidden">
+									{` · ${sharedOn(payload.share.createdAt, locale)}`}
+								</span>
+							) : null}
+						</Text>
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							{/* A phone has room for what you can do here, not how you got in. */}
+							{payload.ownFile === "active" ? (
+								<span>{t("share_your_file")} · </span>
+							) : (
+								<span className="max-sm:hidden">
+									{subtitle(payload.access ?? payload.share.access, t)} ·{" "}
+								</span>
+							)}
+							{t(
+								role === "build" || payload.fileRole === "edit"
+									? "share_you_can_edit"
+									: payload.fileRole === "comment"
+										? "share_you_can_comment"
+										: sharedDeckOrSheet
+											? "share_view_only"
+											: role === "edit"
+												? "share_you_can_change_app"
+												: role === "use"
+													? "share_you_can_use"
+													: "share_you_can_read",
+							)}
+							{payload.share.revisionMode === "pinned" ? (
+								` · ${t("share_saved_version")}`
+							) : (
+								<span className="max-sm:hidden">
+									{" "}
+									· {t("share_updates_appear")}
+								</span>
+							)}
+						</Text>
+					</div>
+					<div
+						className="flex shrink-0 items-center gap-1"
+						data-share-bar-tools
 					>
-						<ArrowLeft aria-hidden size={18} />
-					</Button>
-				) : null}
-				<OrganizationMark
-					name={payload.organization?.name ?? "Tedix"}
-					logoUrl={payload.organization?.logoUrl}
-					size="sm"
-				/>
-				<div className="grid min-w-0 flex-1 gap-1">
-					<Text
-						as="h1"
-						role="section"
-						className="m-0 break-words"
-						data-share-owner
-					>
-						{title}
-					</Text>
-					<Text
-						as="p"
-						role="label"
-						tone="secondary"
-						className="m-0"
-						data-shared-by
-					>
-						{attribution}
-						{payload.share.createdAt ? (
-							<span className="max-sm:hidden">
-								{` · ${absoluteTime(payload.share.createdAt)}`}
-							</span>
-						) : null}
-					</Text>
-					<Text as="p" role="label" tone="secondary" className="m-0">
-						{/* A phone has room for what you can do here, not how you got in. */}
-						{payload.ownFile === "active" ? (
-							<span>Your file · </span>
-						) : (
-							<span className="max-sm:hidden">{subtitle} · </span>
-						)}
-						{role === "build" || payload.fileRole === "edit"
-							? "You can edit"
-							: payload.fileRole === "comment"
-								? "Can comment"
-								: sharedDeckOrSheet
-									? "View only"
-									: role === "edit"
-										? "You can change this app's files"
-										: role === "use"
-											? "You can use apps and read files"
-											: "You can read"}
-						{payload.share.revisionMode === "pinned" ? (
-							" · Saved version"
-						) : (
-							<span className="max-sm:hidden"> · Updates appear here</span>
-						)}
-					</Text>
-				</div>
-				<div className="flex shrink-0 items-center gap-1" data-share-bar-tools>
-					{!embedded ? <GuestThemeButton compact /> : null}
-					{payload.mayAskForMore && !embedded && payload.share.publicId ? (
-						<Suspense fallback={null}>
-							<AskForAccess
-								target={{
-									publicId: payload.share.publicId,
-									fileRole: "edit",
+						{!embedded ? (
+							<GuestThemeButton
+								compact
+								labels={{
+									light: t("share_light_mode"),
+									dark: t("share_dark_mode"),
+									switchToLight: t("share_switch_to_light"),
+									switchToDark: t("share_switch_to_dark"),
 								}}
-								label="Ask to edit"
 							/>
-						</Suspense>
-					) : null}
-					{payload.canManage && payload.share.resourceType !== "folder" ? (
-						<ShareControls {...shareResource} />
-					) : null}
-				</div>
-			</header>
-			{payload.share.note && (
-				<Text as="p" role="body" tone="secondary" className="m-0 shrink-0">
-					{payload.share.note}
-				</Text>
-			)}
-			{payload.share.policyReason && (
-				<Alert variant="warning" className="shrink-0">
-					<AlertTitle>Your organization's rules limit this link</AlertTitle>
-					<AlertDescription>{payload.share.policyReason}</AlertDescription>
-				</Alert>
-			)}
-			{role === "build" && resource.type !== "output" && resource.openPath && (
-				<div className="shrink-0">
-					<Button onClick={() => window.location.assign(resource.openPath!)}>
-						Open authenticated Canvas <ArrowRight size={14} />
-					</Button>
-					<Text as="p" role="label" tone="secondary" className="mt-1">
-						Before saving each change, Tedix checks that you still belong to the
-						organization and have permission to edit.
+						) : null}
+						{payload.mayAskForMore && !embedded && payload.share.publicId ? (
+							<Suspense fallback={null}>
+								<AskForAccess
+									target={{
+										publicId: payload.share.publicId,
+										fileRole: "edit",
+									}}
+									label={t("share_ask_edit")}
+								/>
+							</Suspense>
+						) : null}
+						{payload.canManage && payload.share.resourceType !== "folder" ? (
+							<ShareControls {...shareResource} />
+						) : null}
+					</div>
+				</header>
+				{payload.share.note && (
+					<Text as="p" role="body" tone="secondary" className="m-0 shrink-0">
+						{payload.share.note}
 					</Text>
-				</div>
-			)}
-			{resource.type === "workspace" &&
-			resource.files &&
-			(payload.share.access === "anyone_with_link" ||
-				payload.share.resourceType === "folder") &&
-			role !== "build" ? (
-				<SharedWorkspaceContents
-					files={resource.files}
-					apps={resource.gadgets}
-					hiddenFileCount={resource.hiddenFileCount ?? 0}
-					noun={
-						payload.share.resourceType === "folder" ? "folder" : "workspace"
-					}
-					sessionToken={sessionToken}
-					onOpenApp={onOpenApp}
-					appView={appView}
-				/>
-			) : resource.type === "output" ? (
-				(payload.fileRole === "comment" || payload.fileRole === "edit") &&
-				!embedded &&
-				!(
-					resource.revision.content.kind === "document" &&
-					resource.revision.content.file
-				) ? (
-					<Suspense fallback={<LoadingArea label="Opening editor" />}>
-						<SharedFileEditor
-							key={payload.fileRole}
-							outputId={resource.output.id}
-							title={resource.output.title}
-							fallback={readView}
-						/>
-					</Suspense>
-				) : (
-					readView
-				)
-			) : dashboard ? (
-				<div className="min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto">
-					{dashboardConfig?.success ? (
-						<Suspense fallback={<LoadingArea label="Opening dashboard" />}>
-							<CatalogSurfaceApp
-								key={dashboard.revision.id}
-								config={dashboardConfig.data}
-								workspaceId={dashboard.gadget.workspaceId}
-								shared
+				)}
+				{payload.share.policyReason && (
+					<Alert variant="warning" className="shrink-0">
+						<AlertTitle>{t("share_rules_limit")}</AlertTitle>
+						<AlertDescription>{payload.share.policyReason}</AlertDescription>
+					</Alert>
+				)}
+				{role === "build" &&
+					resource.type !== "output" &&
+					resource.openPath && (
+						<div className="shrink-0">
+							<Button
+								onClick={() => window.location.assign(resource.openPath!)}
+							>
+								{t("share_open_canvas")} <ArrowRight size={14} />
+							</Button>
+							<Text as="p" role="label" tone="secondary" className="mt-1">
+								{t("share_canvas_hint")}
+							</Text>
+						</div>
+					)}
+				{resource.type === "workspace" &&
+				resource.files &&
+				(payload.share.access === "anyone_with_link" ||
+					payload.share.resourceType === "folder") &&
+				role !== "build" ? (
+					<SharedWorkspaceContents
+						files={resource.files}
+						apps={resource.gadgets}
+						hiddenFileCount={resource.hiddenFileCount ?? 0}
+						noun={
+							payload.share.resourceType === "folder" ? "folder" : "workspace"
+						}
+						sessionToken={sessionToken}
+						onOpenApp={onOpenApp}
+						appView={appView}
+					/>
+				) : resource.type === "output" ? (
+					(payload.fileRole === "comment" || payload.fileRole === "edit") &&
+					!embedded &&
+					!(
+						resource.revision.content.kind === "document" &&
+						resource.revision.content.file
+					) ? (
+						<Suspense
+							fallback={<LoadingArea label={t("share_opening_editor")} />}
+						>
+							<SharedFileEditor
+								key={payload.fileRole}
+								outputId={resource.output.id}
+								title={resource.output.title}
+								fallback={readView}
 							/>
 						</Suspense>
 					) : (
-						<Alert variant="warning">
-							<AlertTitle>This dashboard couldn't open</AlertTitle>
-							<AlertDescription>
-								{canUseDashboard
-									? "This version is missing valid dashboard settings. Ask the app owner to check its setup."
-									: "To open it here, ask the app owner for an organization link with Can use access."}
-							</AlertDescription>
-						</Alert>
-					)}
-				</div>
-			) : resource.type === "gadget" && role === "use" ? (
-				<div className="flex flex-1 flex-col lg:min-h-0 lg:overflow-hidden">
-					<SharedReviewBatch
-						shareId={payload.share.id}
-						sessionToken={sessionToken}
-						fallback={gadgetCards}
-					/>
-				</div>
-			) : (
-				<div className="flex-1 lg:min-h-0 lg:overflow-y-auto">
-					{gadgetCards}
-				</div>
-			)}
-		</main>
+						readView
+					)
+				) : dashboard ? (
+					<div className="min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto">
+						{dashboardConfig?.success ? (
+							<Suspense
+								fallback={<LoadingArea label={t("share_opening_dashboard")} />}
+							>
+								<CatalogSurfaceApp
+									key={dashboard.revision.id}
+									config={dashboardConfig.data}
+									workspaceId={dashboard.gadget.workspaceId}
+									shared
+								/>
+							</Suspense>
+						) : (
+							<Alert variant="warning">
+								<AlertTitle>{t("share_dashboard_failed")}</AlertTitle>
+								<AlertDescription>
+									{t(
+										canUseDashboard
+											? "share_dashboard_settings"
+											: "share_dashboard_access",
+									)}
+								</AlertDescription>
+							</Alert>
+						)}
+					</div>
+				) : resource.type === "gadget" && role === "use" ? (
+					<div className="flex flex-1 flex-col lg:min-h-0 lg:overflow-hidden">
+						<SharedReviewBatch
+							shareId={payload.share.id}
+							sessionToken={sessionToken}
+							fallback={gadgetCards}
+						/>
+					</div>
+				) : (
+					<div className="flex-1 lg:min-h-0 lg:overflow-y-auto">
+						{gadgetCards}
+					</div>
+				)}
+			</main>
+		</ShareCopyContext>
 	);
 }

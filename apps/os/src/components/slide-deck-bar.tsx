@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import {
 	CaretLeft,
 	CaretRight,
@@ -88,11 +89,16 @@ export function SlideDeckBar({
 	/** Extra controls, after the navigation group. */
 	children?: ReactNode;
 }) {
+	const { t } = useShareCopy();
 	const isEmpty = count === 0;
 	return (
-		<div role="group" aria-label="Slide controls" className="slide-deck-bar">
+		<div
+			role="group"
+			aria-label={t("share_slide_controls")}
+			className="slide-deck-bar"
+		>
 			<DeckBarButton
-				label="Previous slide"
+				label={t("share_slide_previous")}
 				shortcut="ArrowLeft"
 				shortcutLabel="←"
 				disabled={isEmpty || index <= 0}
@@ -101,14 +107,14 @@ export function SlideDeckBar({
 				<CaretLeft size={16} weight="bold" />
 			</DeckBarButton>
 			<span className="slide-deck-bar-count" role="status">
-				<span className="sr-only">Slide </span>
+				<span className="sr-only">{t("share_slide")} </span>
 				{isEmpty ? 0 : index + 1}
 				<span aria-hidden> / </span>
-				<span className="sr-only"> of </span>
+				<span className="sr-only"> {t("share_of")} </span>
 				{count}
 			</span>
 			<DeckBarButton
-				label="Next slide"
+				label={t("share_slide_next")}
 				shortcut="ArrowRight"
 				shortcutLabel="→"
 				disabled={isEmpty || index >= count - 1}
@@ -124,7 +130,7 @@ export function SlideDeckBar({
 				</DeckBarButton>
 			) : null}
 			<DeckBarButton
-				label="Present"
+				label={t("share_present")}
 				shortcut="F"
 				disabled={isEmpty}
 				onClick={onPresent}

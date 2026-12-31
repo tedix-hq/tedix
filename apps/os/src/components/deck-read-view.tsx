@@ -1,3 +1,4 @@
+import { useShareCopy } from "@/components/guest-app-copy";
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -35,6 +36,7 @@ export function DeckReadView({
 	changedSlides?: ReadonlySet<string>;
 	passageIndex?: number;
 }) {
+	const { t } = useShareCopy();
 	const deck = content.deck;
 	const passageSlideId =
 		passageIndex === undefined ? undefined : deck.slides[passageIndex]?.id;
@@ -117,21 +119,24 @@ export function DeckReadView({
 		return (
 			<div className="grid justify-items-center gap-3">
 				<Text role="body" tone="secondary">
-					This presentation has no slides yet.
+					{t("share_no_slides")}
 				</Text>
 				{controls}
 			</div>
 		);
 	return (
 		<div className="deck-read">
-			<ol className="deck-read-rail m-0 list-none p-0" aria-label="Slides">
+			<ol
+				className="deck-read-rail m-0 list-none p-0"
+				aria-label={t("share_slides")}
+			>
 				{deck.slides.map((candidate, candidateIndex) => {
 					const label = slideNavigationLabel(candidate);
 					return (
 						<li key={candidate.id}>
 							<Button
 								aria-current={candidate.id === slide.id || undefined}
-								aria-label={`Slide ${candidateIndex + 1}: ${label}${candidate.skipped ? " (skipped)" : ""}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
+								aria-label={`${t("share_slide_named", { number: candidateIndex + 1, name: label })}${candidate.skipped ? ` (${t("share_skipped")})` : ""}${changedSlides?.has(candidate.id) ? ` (${t("share_changed")})` : ""}`}
 								className="deck-read-thumb w-full flex-col items-stretch gap-1 p-1 text-left"
 								data-skipped={candidate.skipped || undefined}
 								data-staged-change={
@@ -183,7 +188,7 @@ export function DeckReadView({
 					{controls}
 					{allSkipped && requestedPresentation && (
 						<Text role="body" tone="secondary">
-							<span role="status">All slides are skipped.</span>
+							<span role="status">{t("share_all_skipped")}</span>
 						</Text>
 					)}
 					{!hideSpeakerNotes && slide.notes ? (
@@ -192,7 +197,7 @@ export function DeckReadView({
 							tone="secondary"
 							className="deck-read-notes m-0 justify-self-stretch"
 						>
-							{`Notes: ${slide.notes}`}
+							{t("share_notes_text", { notes: slide.notes })}
 						</Text>
 					) : null}
 				</div>

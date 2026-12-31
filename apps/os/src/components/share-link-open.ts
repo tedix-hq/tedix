@@ -1,3 +1,4 @@
+import type { Translate } from "@tedix/widget-i18n";
 import { isSharePayload } from "@/components/share-payload-checks";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
@@ -28,6 +29,22 @@ export type EmailGate = {
 	organization: GuestShare["organization"];
 };
 export type ShareGate = "sign-in" | "archived" | EmailGate;
+
+/** Keeps only the organization's text overrides, keyed by locale. */
+function guestCopyRecord(
+	value: unknown,
+): Record<string, Record<string, string>> {
+	return Object.fromEntries(
+		Object.entries(asRecord(value) ?? {}).map(([locale, entries]) => [
+			locale,
+			Object.fromEntries(
+				Object.entries(asRecord(entries) ?? {}).filter(
+					(entry): entry is [string, string] => typeof entry[1] === "string",
+				),
+			),
+		]),
+	);
+}
 
 export async function readOpenedShare(
 	body: Record<string, unknown>,
@@ -84,12 +101,14 @@ export function opensAsGuestApp(payload: SharePayload): boolean {
 	);
 }
 
-export function subtitle(access: OsShareAccess | undefined): string {
-	if (access === "anyone_with_link")
-		return "Shared with you · no sign-in needed";
-	if (access === "invited") return "Shared with you · by invitation";
-	if (access) return "Shared with you · opened with your Tedix sign-in";
-	return "Shared with you";
+export function subtitle(
+	access: OsShareAccess | undefined,
+	t: Translate,
+): string {
+	if (access === "anyone_with_link") return t("share_no_sign_in");
+	if (access === "invited") return t("share_with_you_invited");
+	if (access) return t("share_with_you_signed_in");
+	return t("share_with_you");
 }
 
 /**
@@ -139,6 +158,11 @@ async function openShareLink(
 								typeof organization.logoUrl === "string"
 									? organization.logoUrl
 									: null,
+							locale:
+								typeof organization.locale === "string"
+									? organization.locale
+									: null,
+							copy: guestCopyRecord(organization.copy),
 						}
 					: null,
 		};

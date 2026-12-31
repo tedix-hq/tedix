@@ -4,6 +4,7 @@ import {
 	WIDGET_CATALOGS,
 	WIDGET_SOURCE_LOCALE,
 } from "@tedix/widget-i18n/catalogs";
+import { createContext, useContext } from "react";
 import type { GuestShare } from "@/components/guest-app-state";
 import { formatDateTime } from "@/lib/time";
 
@@ -31,6 +32,25 @@ export function guestCopy(organization?: GuestShare["organization"]): {
 			WIDGET_CATALOGS[WIDGET_SOURCE_LOCALE],
 		),
 	};
+}
+
+/**
+ * The words of the screens behind a share link. The viewers are also used in
+ * the signed-in app, which provides nothing and so keeps English.
+ */
+export const ShareCopyContext = createContext<{
+	locale: string;
+	t: Translate;
+	/** False in the signed-in app, where hints may point at its own tools. */
+	shared: boolean;
+}>({
+	locale: WIDGET_SOURCE_LOCALE,
+	t: buildTranslate(WIDGET_CATALOGS[WIDGET_SOURCE_LOCALE]),
+	shared: false,
+});
+
+export function useShareCopy() {
+	return useContext(ShareCopyContext);
 }
 
 /** Who the guest got the link from: a person, else the organization. */
