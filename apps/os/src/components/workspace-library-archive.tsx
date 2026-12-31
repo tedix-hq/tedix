@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Archive, Trash } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
@@ -270,5 +271,8 @@ function archivedDate(workspace: OsWorkspace) {
 }
 
 function workspaceActionsLabel(workspace: OsWorkspace) {
-	return `Actions for ${workspace.name}`;
+	return germanCopy(
+		`Actions for ${workspace.name}`,
+		`Aktionen für ${workspace.name}`,
+	);
 }

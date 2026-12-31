@@ -8,7 +8,7 @@ export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 export const SETTINGS_PAGES = {
 	preferences: {
 		get label() {
-			return germanCopy("Preferences", "Persönliche Einstellungen");
+			return germanCopy("Preferences", "Meine Einstellungen");
 		},
 		get description() {
 			return germanCopy(
@@ -61,7 +61,7 @@ export const SETTINGS_PAGES = {
 		get label() {
 			return isLocalSession()
 				? germanCopy("Overview", "Übersicht")
-				: germanCopy("Organization overview", "Organisationsübersicht");
+				: germanCopy("Organization overview", "Organisationsinfo");
 		},
 		get description() {
 			return isLocalSession()

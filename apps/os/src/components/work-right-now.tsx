@@ -230,7 +230,7 @@ export function WorkRightNow({
 		notes.push(
 			germanCopy(
 				"Tasks could not be refreshed. These counts may be old.",
-				"Aufgaben konnten nicht aktualisiert werden. Die Anzahlen sind möglicherweise veraltet.",
+				"Aufgaben konnten nicht aktualisiert werden. Die Zahlen sind möglicherweise veraltet.",
 			),
 		);
 	if (rows && truncated)
@@ -286,8 +286,8 @@ export function WorkRightNow({
 					<Button
 						variant="ghost"
 						size="icon"
-						aria-label={germanCopy("Refresh counts", "Anzahlen aktualisieren")}
-						title={germanCopy("Refresh counts", "Anzahlen aktualisieren")}
+						aria-label={germanCopy("Refresh counts", "Zahlen aktualisieren")}
+						title={germanCopy("Refresh counts", "Zahlen aktualisieren")}
 						loading={refreshing}
 						onClick={() => void refresh()}
 					>
@@ -469,7 +469,7 @@ export function WorkBlockers({
 		<LayerCard>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					What’s holding up work
+					{germanCopy("What’s holding up work", "Was die Arbeit aufhält")}
 				</Text>
 				{blockedRows.length > 3 && (
 					<Link

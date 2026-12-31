@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -20,17 +21,32 @@ export function summarizeAccounts(rows: readonly ConnectionInventoryRow[]) {
 		({ status }) => status.kind === "unchecked",
 	).length;
 	const uncheckedNote = unchecked
-		? ` ${unchecked} ${unchecked === 1 ? "account was" : "accounts were"} not checked.`
+		? germanCopy(
+				` ${unchecked} ${unchecked === 1 ? "account was" : "accounts were"} not checked.`,
+				` ${unchecked} ${unchecked === 1 ? "Konto wurde" : "Konten wurden"} nicht geprüft.`,
+			)
 		: "";
 	const title = attention.length
 		? attention.length === 1
-			? "1 account needs attention"
-			: `${attention.length} accounts need attention`
+			? germanCopy(
+					"1 account needs attention",
+					"1 Konto erfordert deine Aufmerksamkeit",
+				)
+			: germanCopy(
+					`${attention.length} accounts need attention`,
+					`${attention.length} Konten erfordern deine Aufmerksamkeit`,
+				)
 		: unchecked
-			? `${total - unchecked} of ${total} accounts are connected`
+			? germanCopy(
+					`${total - unchecked} of ${total} accounts are connected`,
+					`Verbunden: ${total - unchecked} von ${total} ${total === 1 ? "Konto" : "Konten"}`,
+				)
 			: total === 1
-				? "1 account is connected"
-				: `All ${total} accounts are connected`;
+				? germanCopy("1 account is connected", "1 Konto ist verbunden")
+				: germanCopy(
+						`All ${total} accounts are connected`,
+						`Alle ${total} Konten sind verbunden`,
+					);
 	return { total, attention, uncheckedNote, title };
 }
 

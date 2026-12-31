@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Moon, Sun } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -15,10 +16,18 @@ export interface AppThemeLabels {
 }
 
 const DEFAULT_LABELS: AppThemeLabels = {
-	light: "Light",
-	dark: "Dark",
-	switchToLight: "Switch to light mode",
-	switchToDark: "Switch to dark mode",
+	get light() {
+		return germanCopy("Light", "Hell");
+	},
+	get dark() {
+		return germanCopy("Dark", "Dunkel");
+	},
+	get switchToLight() {
+		return germanCopy("Switch to light mode", "Zur hellen Ansicht wechseln");
+	},
+	get switchToDark() {
+		return germanCopy("Switch to dark mode", "Zur dunklen Ansicht wechseln");
+	},
 };
 
 /**

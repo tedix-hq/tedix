@@ -3,7 +3,10 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { WithTooltip } from "@/components/kumo/tooltip";
 
-const LABEL = "Chat without memory";
+import { germanCopy } from "@/shared/os-copy-de";
+
+const memoryLabel = () =>
+	germanCopy("Chat without memory", "Chat ohne Gedächtnis");
 
 /** Beside the message box of a new chat. */
 export function ChatWithoutMemoryToggle({
@@ -14,9 +17,11 @@ export function ChatWithoutMemoryToggle({
 	onChange: (on: boolean) => void;
 }) {
 	return (
-		<WithTooltip label={on ? `${LABEL}: on` : LABEL}>
+		<WithTooltip
+			label={on ? `${memoryLabel()}: ${germanCopy("on", "an")}` : memoryLabel()}
+		>
 			<Button
-				aria-label={LABEL}
+				aria-label={memoryLabel()}
 				aria-pressed={on}
 				className={on ? undefined : "text-kumo-subtle"}
 				icon={<Ghost aria-hidden size={16} weight={on ? "fill" : "regular"} />}
@@ -48,12 +53,15 @@ export function ChatWithoutMemoryNote({
 				tone="secondary"
 				className="m-0 min-w-0 flex-1"
 			>
-				<strong>{LABEL}.</strong> Tedix uses nothing it remembers here and
-				remembers nothing from this chat. It stays in your chat list.
+				<strong>{memoryLabel()}.</strong>{" "}
+				{germanCopy(
+					"Tedix uses nothing it remembers here and remembers nothing from this chat. It stays in your chat list.",
+					"Tedix verwendet hier keine Erinnerungen und merkt sich nichts aus diesem Chat. Der Chat bleibt in deiner Liste.",
+				)}
 			</Text>
 			{onTurnOff ? (
 				<Button onClick={onTurnOff} size="xs" type="button" variant="ghost">
-					Turn off
+					{germanCopy("Turn off", "Ausschalten")}
 				</Button>
 			) : null}
 		</div>

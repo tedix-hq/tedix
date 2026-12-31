@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	CheckSquare,
 	GitBranch,
@@ -91,7 +92,10 @@ export function WorkspaceChatResources({
 						<PopoverTrigger
 							render={
 								<Button
-									aria-label="Add to your message"
+									aria-label={germanCopy(
+										"Add to your message",
+										"Zur Nachricht hinzufügen",
+									)}
 									disabled={disabled}
 									size="icon-sm"
 									variant="ghost"
@@ -102,7 +106,9 @@ export function WorkspaceChatResources({
 				>
 					<Plus aria-hidden />
 				</TooltipTrigger>
-				<TooltipContent>Add to your message</TooltipContent>
+				<TooltipContent>
+					{germanCopy("Add to your message", "Zur Nachricht hinzufügen")}
+				</TooltipContent>
 			</Tooltip>
 			<PopoverContent
 				align="start"
@@ -110,22 +116,28 @@ export function WorkspaceChatResources({
 				className="grid w-72 grid-cols-[minmax(0,1fr)] gap-3 p-4"
 				finalFocus={messageBox}
 			>
-				<PopoverTitle>Add to your message</PopoverTitle>
+				<PopoverTitle>
+					{germanCopy("Add to your message", "Zur Nachricht hinzufügen")}
+				</PopoverTitle>
 				<PopoverDescription>
-					Add up to {CHAT_FILE_LIMIT} files per message. Uploads are saved in
-					this workspace chat.
+					{germanCopy(
+						`Add up to ${CHAT_FILE_LIMIT} files per message. Uploads are saved in this workspace chat.`,
+						`Du kannst bis zu ${CHAT_FILE_LIMIT} Dateien pro Nachricht hinzufügen. Hochgeladene Dateien bleiben in diesem Chat gespeichert.`,
+					)}
 				</PopoverDescription>
 				{onBrowseResources && (multiple || activeFiles.length > 0) ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" aria-live="polite">
-							{selectedIds.length} attached
+							{selectedIds.length} {germanCopy("attached", "angehängt")}
 						</Text>
 						<Button
 							size="sm"
 							variant={multiple ? undefined : "outline"}
 							onClick={() => (multiple ? setOpen(false) : setMultiple(true))}
 						>
-							{multiple ? "Done" : "Select multiple"}
+							{multiple
+								? germanCopy("Done", "Fertig")
+								: germanCopy("Select multiple", "Mehrere auswählen")}
 						</Button>
 					</div>
 				) : null}
@@ -137,7 +149,10 @@ export function WorkspaceChatResources({
 				{!onBrowseResources ? null : outputs.isError ? (
 					<div className="flex items-center justify-between gap-2">
 						<Text role="caption" tone="error">
-							Files could not be loaded.
+							{germanCopy(
+								"Files could not be loaded.",
+								"Dateien konnten nicht geladen werden.",
+							)}
 						</Text>
 						<Button
 							size="sm"
@@ -145,17 +160,21 @@ export function WorkspaceChatResources({
 							disabled={outputs.isFetching}
 							onClick={() => void outputs.refetch()}
 						>
-							Try again
+							{germanCopy("Try again", "Erneut versuchen")}
 						</Button>
 					</div>
 				) : outputs.isPending ? (
-					<LoadingArea className="h-16" size="base" label="Loading files" />
+					<LoadingArea
+						className="h-16"
+						size="base"
+						label={germanCopy("Loading files", "Dateien werden geladen")}
+					/>
 				) : (
 					<>
 						{searchable ? (
 							<SearchInput
-								aria-label="Search files"
-								placeholder="Search files"
+								aria-label={germanCopy("Search files", "Dateien suchen")}
+								placeholder={germanCopy("Search files", "Dateien suchen")}
 								value={query}
 								onChange={(event) => setQuery(event.target.value)}
 							/>
@@ -163,7 +182,10 @@ export function WorkspaceChatResources({
 						<div
 							className="grid max-h-48 grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto"
 							data-focus-ring="inset"
-							aria-label="Select message files"
+							aria-label={germanCopy(
+								"Select message files",
+								"Dateien für die Nachricht auswählen",
+							)}
 						>
 							{shownFiles.map((file) => {
 								const attached = selectedIds.includes(file.id);
@@ -200,8 +222,14 @@ export function WorkspaceChatResources({
 							{shownFiles.length === 0 ? (
 								<Text role="caption">
 									{activeFiles.length === 0
-										? "No files to select."
-										: "No matching files."}
+										? germanCopy(
+												"No files to select.",
+												"Keine Dateien zur Auswahl.",
+											)
+										: germanCopy(
+												"No matching files.",
+												"Keine passenden Dateien.",
+											)}
 								</Text>
 							) : null}
 						</div>
@@ -212,7 +240,7 @@ export function WorkspaceChatResources({
 					type="file"
 					multiple
 					className="hidden"
-					aria-label="Choose files"
+					aria-label={germanCopy("Choose files", "Dateien auswählen")}
 					onChange={(event) => {
 						const files = Array.from(event.currentTarget.files ?? []);
 						event.currentTarget.value = "";
@@ -228,7 +256,7 @@ export function WorkspaceChatResources({
 					disabled={selectedIds.length >= CHAT_FILE_LIMIT}
 					icon={<UploadSimple size={14} aria-hidden />}
 				>
-					Upload files
+					{germanCopy("Upload files", "Dateien hochladen")}
 				</Button>
 				{onBrowseResources && (
 					<Button
@@ -239,7 +267,7 @@ export function WorkspaceChatResources({
 						size="sm"
 						variant="outline"
 					>
-						Browse all files
+						{germanCopy("Browse all files", "Alle Dateien durchsuchen")}
 					</Button>
 				)}
 				<Button

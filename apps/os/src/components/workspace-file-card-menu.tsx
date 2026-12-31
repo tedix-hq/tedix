@@ -73,7 +73,10 @@ export function WorkspaceFileCardMenu({
 					<DropdownMenuTrigger
 						render={
 							<Button
-								aria-label={`Actions for ${title}`}
+								aria-label={germanCopy(
+									`Actions for ${title}`,
+									`Aktionen für ${title}`,
+								)}
 								size="icon-sm"
 								variant="ghost"
 								className="relative z-10"

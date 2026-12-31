@@ -36,9 +36,8 @@ export function Breadcrumbs({
 	items: readonly BreadcrumbItem[];
 	section?: string;
 }) {
-	// Small screens drop the section only when there are several crumbs to
-	// fit; a one-page trail such as Settings › Billing keeps it.
-	const sectionClass = items.length > 1 ? "max-sm:hidden" : "";
+	const sectionClass =
+		items.length > 1 ? "max-sm:hidden" : "max-[400px]:hidden";
 	return (
 		<div className="flex min-w-0 items-center gap-1.5 type-tedix-control">
 			{section ? (

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import type { CreditAllowance } from "@tedix/api-contract/schemas/billing-credits";
 import { LoadError } from "@/components/kumo/alert";
@@ -78,11 +79,16 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>
-						{tediId === undefined ? "Your credits" : "Monthly credits"}
+						{tediId === undefined
+							? germanCopy("Your credits", "Dein Guthaben")
+							: germanCopy("Monthly credits", "Monatliches Guthaben")}
 					</SectionTitle>
 					<SectionDescription>
 						{tediId === undefined
-							? "Your personal monthly limit. The organization’s credit balance still applies."
+							? germanCopy(
+									"Your personal monthly limit. The organization’s credit balance still applies.",
+									"Dein persönliches Monatslimit. Du kannst höchstens das verfügbare Guthaben deiner Organisation nutzen.",
+								)
 							: "Credits this tedi can use this month."}
 					</SectionDescription>
 				</SectionHeading>
@@ -91,7 +97,12 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 				<ListSkeleton rows={1} rowClassName="h-12" />
 			)}
 			{!checkingAccess && unavailable && (
-				<Text tone="secondary">Credits are unavailable for this account.</Text>
+				<Text tone="secondary">
+					{germanCopy(
+						"Credits are unavailable for this account.",
+						"Für dieses Konto ist kein Guthaben verfügbar.",
+					)}
+				</Text>
 			)}
 			{!unavailable && query.isError && (
 				<LoadError

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Archive,
 	ArrowsLeftRight,
@@ -179,7 +180,10 @@ export function WorkspaceItemRow({
 						handle={handle}
 						render={
 							<Button
-								aria-label={`Actions for ${item.title}`}
+								aria-label={germanCopy(
+									`Actions for ${item.title}`,
+									`Aktionen für ${item.title}`,
+								)}
 								className="workspace-outputs-more"
 								size="icon-sm"
 								variant="ghost"

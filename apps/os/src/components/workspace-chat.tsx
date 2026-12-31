@@ -1048,7 +1048,14 @@ export function WorkspaceChat({
 			  !viewOnly ? (
 				<Alert className="workspace-chat-notice" variant="destructive">
 					<WarningCircle aria-hidden />
-					<AlertDescription>{state.lastError.message}</AlertDescription>
+					<AlertDescription>
+						{state.lastError.code === "sample_data"
+							? germanCopy(
+									state.lastError.message,
+									"In den Beispieldaten kannst du Chats nur lesen. Deine Nachricht wurde nicht gesendet.",
+								)
+							: state.lastError.message}
+					</AlertDescription>
 				</Alert>
 			) : null}
 			{viewOnly ? null : (

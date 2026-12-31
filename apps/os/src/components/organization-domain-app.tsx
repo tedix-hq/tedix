@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -89,13 +90,19 @@ export function OrganizationDomainApp({
 			</p>
 		);
 	return (
-		<SettingsSection aria-label="Organization domain">
+		<SettingsSection
+			aria-label={germanCopy("Organization domain", "Domain der Organisation")}
+		>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Share domain</SectionTitle>
+					<SectionTitle>
+						{germanCopy("Share domain", "Domain für Freigabelinks")}
+					</SectionTitle>
 					<SectionDescription>
-						Use your own hostname for this organization's share links. Add the
-						DNS records below, then verify the domain.
+						{germanCopy(
+							"Use your own hostname for this organization's share links. Add the DNS records below, then verify the domain.",
+							"Verwende für Freigabelinks deiner Organisation eine eigene Adresse. Füge die angezeigten DNS-Einträge bei deinem Domainanbieter hinzu und bestätige dann die Domain.",
+						)}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -200,7 +207,11 @@ export function OrganizationDomainApp({
 							void form.handleSubmit();
 						}}
 					>
-						<FormField form={form} name="hostname" label="Hostname">
+						<FormField
+							form={form}
+							name="hostname"
+							label={germanCopy("Hostname", "Internetadresse")}
+						>
 							{(field, meta) => (
 								<FormInput
 									field={field}
@@ -217,7 +228,7 @@ export function OrganizationDomainApp({
 							className="self-end"
 							disabled={change.isPending}
 						>
-							Add domain
+							{germanCopy("Add domain", "Domain hinzufügen")}
 						</Button>
 					</SettingsForm>
 				)}

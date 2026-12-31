@@ -174,7 +174,7 @@ export function OsShellHeader({
 					}
 					label={
 						backToSettings
-							? "Back to Settings"
+							? germanCopy("Back to Settings", "Zurück zu den Einstellungen")
 							: germanCopy("Back to Tedix", "Zurück zu Tedix")
 					}
 				/>

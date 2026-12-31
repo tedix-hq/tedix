@@ -5,6 +5,7 @@ import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	plainFeedText,
 	plainReceipt,
@@ -154,35 +155,58 @@ export function ActivityOwnerOverview({
 	];
 
 	return (
-		<div className="min-w-0 break-words" aria-label="Owner overview">
+		<div
+			className="min-w-0 break-words"
+			aria-label={germanCopy("Owner overview", "Aufgabenübersicht")}
+		>
 			<SegmentedControl
-				ariaLabel="Overview section"
+				ariaLabel={germanCopy("Overview section", "Ansicht auswählen")}
 				value={section}
 				onValueChange={setSection}
 				options={sections.map((value) => ({
 					value,
-					label: value === "Running by area" ? "Running" : value,
+					label: {
+						"By area": germanCopy(value, "Bereiche"),
+						"Running by area": germanCopy("Running", "Läuft"),
+						"Live and held": germanCopy(value, "Freigaben"),
+						"Needs you": germanCopy(value, "Anfragen"),
+					}[value],
 				}))}
 			/>
 			{section === "Needs you" && (
-				<Section title="Needs you">
+				<Section title={germanCopy("Needs you", "Wartet auf dich")}>
 					<p className="text-kumo-subtle">
-						Hard to undo, money, outside people, publication, or a choice of
-						direction.
+						{germanCopy(
+							"Hard to undo, money, outside people, publication, or a choice of direction.",
+							"Hier geht es um Geld, Außenstehende, Veröffentlichungen oder Entscheidungen, die weitreichende Folgen haben.",
+						)}
 					</p>
 					{deck.isError && (
 						<WorkReadFailure
-							title="Owner questions unavailable"
+							title={germanCopy(
+								"Owner questions unavailable",
+								"Anfragen sind nicht verfügbar",
+							)}
 							error={deck.error}
 							onRetry={() => deck.refetch()}
 						/>
 					)}
 					{deck.isPending ? (
-						<PendingRows label="Loading owner questions" />
+						<PendingRows
+							label={germanCopy(
+								"Loading owner questions",
+								"Anfragen werden geladen",
+							)}
+						/>
 					) : (
 						!deck.isError &&
 						!questions.length && (
-							<p>No owner questions in the loaded decisions.</p>
+							<p>
+								{germanCopy(
+									"No owner questions in the loaded decisions.",
+									"Bei den geladenen Entscheidungen ist keine Antwort von dir nötig.",
+								)}
+							</p>
 						)
 					)}
 					{!deck.isError &&
@@ -197,7 +221,10 @@ export function ActivityOwnerOverview({
 								<p>
 									{card.presentation?.recommendation ??
 										card.decision?.recommendation ??
-										"No recommendation recorded."}
+										germanCopy(
+											"No recommendation recorded.",
+											"Keine Empfehlung vorhanden.",
+										)}
 								</p>
 								<Button
 									variant="outline"
@@ -208,9 +235,20 @@ export function ActivityOwnerOverview({
 										setAnswering(answering === card.id ? undefined : card.id)
 									}
 								>
-									{answering === card.id ? "Close answer" : "Answer"}
+									{answering === card.id
+										? germanCopy("Close answer", "Antwort schließen")
+										: germanCopy("Answer", "Antworten")}
 								</Button>
-								<Suspense fallback={<PendingRows label="Loading answer" />}>
+								<Suspense
+									fallback={
+										<PendingRows
+											label={germanCopy(
+												"Loading answer",
+												"Antwort wird geladen",
+											)}
+										/>
+									}
+								>
 									{answering !== card.id ? null : !deck.data?.complete ? (
 										<Link href="/work?tab=needs-you&type=decisions">
 											{card.label}
@@ -241,39 +279,58 @@ export function ActivityOwnerOverview({
 						))}
 					{questions.length > shown && (
 						<Button variant="ghost" onClick={() => setShown(shown + 3)}>
-							More owner questions
+							{germanCopy("More owner questions", "Weitere Anfragen")}
 						</Button>
 					)}
 					{deck.data && !deck.data.complete && (
 						<p role="status">
-							Some decision sources could not be read. The list is incomplete.
+							{germanCopy(
+								"Some decision sources could not be read. The list is incomplete.",
+								"Einige Entscheidungen konnten nicht geladen werden. Die Liste ist unvollständig.",
+							)}
 						</p>
 					)}
 					<Link href="/work?tab=needs-you&type=decisions">
-						All requests and decisions
+						{germanCopy(
+							"All requests and decisions",
+							"Alle Anfragen und Entscheidungen",
+						)}
 					</Link>
 				</Section>
 			)}
 			{section === "By area" && (
-				<Section title="By area">
+				<Section title={germanCopy("By area", "Nach Bereich")}>
 					{portfolio.isError && (
 						<WorkReadFailure
-							title="Areas unavailable"
+							title={germanCopy(
+								"Areas unavailable",
+								"Bereiche sind nicht verfügbar",
+							)}
 							error={portfolio.error}
 							onRetry={() => portfolio.refetch()}
 						/>
 					)}
 					{attention.isError && (
 						<WorkReadFailure
-							title="Area activity unavailable"
+							title={germanCopy(
+								"Area activity unavailable",
+								"Aktivitäten der Bereiche sind nicht verfügbar",
+							)}
 							error={attention.error}
 							onRetry={() => attention.refetch()}
 						/>
 					)}
-					{portfolio.isPending && <PendingRows label="Loading areas" />}
+					{portfolio.isPending && (
+						<PendingRows
+							label={germanCopy("Loading areas", "Bereiche werden geladen")}
+						/>
+					)}
 					{!portfolio.isPending && !portfolio.isError && areas.length === 0 && (
 						<Text as="p" tone="secondary">
-							No active projects to show.
+							{germanCopy(
+								"No active projects to show.",
+								"Keine aktiven Projekte.",
+							)}
 						</Text>
 					)}
 					<ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
@@ -323,18 +380,30 @@ export function ActivityOwnerOverview({
 											{total > 0 ? (
 												<div className="min-w-0">
 													<Text as="p" role="caption" tone="secondary">
-														{formatCount(finished)} of {formatCount(total)}{" "}
-														{total === 1 ? "task" : "tasks"} complete
+														{formatCount(finished)} {germanCopy("of", "von")}{" "}
+														{formatCount(total)}{" "}
+														{total === 1
+															? germanCopy("task complete", "Aufgabe erledigt")
+															: germanCopy(
+																	"tasks complete",
+																	"Aufgaben erledigt",
+																)}
 													</Text>
 													<Progress
-														aria-label={`Task completion for ${area.project.name}`}
+														aria-label={germanCopy(
+															`Task completion for ${area.project.name}`,
+															`Aufgabenfortschritt für ${area.project.name}`,
+														)}
 														value={finished}
 														max={total}
 													/>
 												</div>
 											) : (
 												<Text as="p" role="caption" tone="secondary">
-													No accepted or completed tasks
+													{germanCopy(
+														"No accepted or completed tasks",
+														"Keine angenommenen oder erledigten Aufgaben",
+													)}
 												</Text>
 											)}
 											{update && (
@@ -344,11 +413,12 @@ export function ActivityOwnerOverview({
 											)}
 											{todayReport?.next ? (
 												<Text as="p" role="caption" className="wrap-anywhere">
-													Next · {plainFeedText(todayReport.next)}
+													{germanCopy("Next", "Als Nächstes")} ·{" "}
+													{plainFeedText(todayReport.next)}
 												</Text>
 											) : area.next ? (
 												<Text as="p" role="caption" className="wrap-anywhere">
-													Next ·{" "}
+													{germanCopy("Next", "Als Nächstes")} ·{" "}
 													<Link href={`/work/items/${area.next.id}`}>
 														{plainFeedText(area.next.title)}
 													</Link>
@@ -363,18 +433,38 @@ export function ActivityOwnerOverview({
 				</Section>
 			)}
 			{section === "Running by area" && (
-				<Section title="Running by area">
+				<Section
+					title={germanCopy(
+						"Running by area",
+						"Laufende Aufgaben nach Bereich",
+					)}
+				>
 					{running.error ? (
 						<WorkReadFailure
-							title="Running work unavailable"
+							title={germanCopy(
+								"Running work unavailable",
+								"Laufende Aufgaben sind nicht verfügbar",
+							)}
 							error={running.error}
 							onRetry={running.refetch}
 							retrying={running.fetching}
 						/>
 					) : running.pending ? (
-						<PendingRows label="Loading running work" />
+						<PendingRows
+							label={germanCopy(
+								"Loading running work",
+								"Laufende Aufgaben werden geladen",
+							)}
+						/>
 					) : (
-						!running.rows.length && <p>Nothing is running now.</p>
+						!running.rows.length && (
+							<p>
+								{germanCopy(
+									"Nothing is running now.",
+									"Zurzeit läuft keine Aufgabe.",
+								)}
+							</p>
+						)
 					)}
 					{groups.map((id) => (
 						<div key={id ?? "unfiled"} className="grid min-w-0 gap-2">
@@ -383,7 +473,7 @@ export function ActivityOwnerOverview({
 									?.project.name ??
 									attention.data?.projects.find((project) => project.id === id)
 										?.name ??
-									"No area assigned"}
+									germanCopy("No area assigned", "Keinem Bereich zugeordnet")}
 							</h3>
 							<ul className="grid gap-2">
 								{running.rows
@@ -403,31 +493,52 @@ export function ActivityOwnerOverview({
 				</Section>
 			)}
 			{section === "Live and held" && (
-				<Section title="Live and held">
+				<Section
+					title={germanCopy(
+						"Live and held",
+						"Veröffentlicht und zurückgestellt",
+					)}
+				>
 					<p className="text-kumo-subtle">
-						Dated reports from each area’s lead. A finished task alone does not
-						prove it is live.
+						{germanCopy(
+							"Dated reports from each area’s lead. A finished task alone does not prove it is live.",
+							"Berichte der Bereichsleitungen mit Datum. Auch bei einer erledigten Aufgabe kann die Veröffentlichung noch ausstehen.",
+						)}
 					</p>
 					{portfolio.isError ? (
 						<WorkReadFailure
-							title="Release reports unavailable"
+							title={germanCopy(
+								"Release reports unavailable",
+								"Berichte zu Veröffentlichungen sind nicht verfügbar",
+							)}
 							error={portfolio.error}
 							onRetry={() => portfolio.refetch()}
 						/>
 					) : portfolio.isPending ? (
-						<PendingRows label="Loading release reports" />
+						<PendingRows
+							label={germanCopy(
+								"Loading release reports",
+								"Berichte werden geladen",
+							)}
+						/>
 					) : (
 						!releases.length && (
 							<p>
-								No live or held release report recorded. Deployment state is
-								unknown.
+								{germanCopy(
+									"No live or held release report recorded. Deployment state is unknown.",
+									"Es liegen keine Berichte vor. Ob die Änderungen veröffentlicht wurden, ist unbekannt.",
+								)}
 							</p>
 						)
 					)}
 					<ul className="grid gap-2">
 						{releases.map((release, index) => (
 							<li key={`${release.area}:${index}`}>
-								<strong>{release.state === "live" ? "Live" : "Held"}</strong>
+								<strong>
+									{release.state === "live"
+										? germanCopy("Live", "Veröffentlicht")
+										: germanCopy("Held", "Zurückgestellt")}
+								</strong>
 								{" · "}
 								{release.area}
 								{" · "}

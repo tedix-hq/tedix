@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { CaretRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
@@ -40,29 +41,61 @@ function creditStatus({
 	const left = creditsLeft(credits);
 	const allowance = monthlyAllowanceCredits(credits);
 	const detail = [
-		`${plan.name} plan`,
+		germanCopy(`${plan.name} plan`, `Tarif: ${plan.name}`),
 		allowance
-			? `${formatCount(credits.usedCredits)} of ${formatCredits(allowance)} used`
-			: `${formatCredits(credits.usedCredits)} used`,
-		`${formatCredits(left.plan)} left from ${account.status === "trial" ? "trial" : "plan"}`,
-		left.packs > 0 && `${formatCredits(left.packs)} in packs`,
+			? germanCopy(
+					`${formatCount(credits.usedCredits)} of ${formatCredits(allowance)} used`,
+					`${formatCount(credits.usedCredits)} von ${formatCount(allowance)} Guthabenpunkten verbraucht`,
+				)
+			: germanCopy(
+					`${formatCredits(credits.usedCredits)} used`,
+					`Verbraucht: ${formatCount(credits.usedCredits)}`,
+				),
+		germanCopy(
+			`${formatCredits(left.plan)} left from ${account.status === "trial" ? "trial" : "plan"}`,
+			`${account.status === "trial" ? "Testguthaben" : "Tarifguthaben"} übrig: ${formatCount(left.plan)}`,
+		),
+		left.packs > 0 &&
+			germanCopy(
+				`${formatCredits(left.packs)} in packs`,
+				`Aus Paketen: ${formatCount(left.packs)}`,
+			),
 		credits.setAsideCredits > 0 &&
-			`${formatCredits(credits.setAsideCredits)} set aside`,
-		credits.payAsYouGo.enabled && "Pay-as-you-go enabled",
+			germanCopy(
+				`${formatCredits(credits.setAsideCredits)} set aside`,
+				`Reserviert: ${formatCount(credits.setAsideCredits)}`,
+			),
+		credits.payAsYouGo.enabled &&
+			germanCopy("Pay-as-you-go enabled", "Abrechnung nach Verbrauch aktiv"),
 	]
 		.filter(Boolean)
 		.join(" · ");
 	if (admission.blockingReason === "billing_period_inactive")
-		return { label: "Billing period ended", variant: "warning", detail };
-	if (creditsPaused(credits))
-		return { label: "No credits left", variant: "warning", detail };
-	if (creditsTooLowForReply(credits))
 		return {
-			label: "Too few credits to start a reply",
+			label: germanCopy("Billing period ended", "Abrechnungszeitraum beendet"),
 			variant: "warning",
 			detail,
 		};
-	return { label: "Credit balance", variant: "outline", detail };
+	if (creditsPaused(credits))
+		return {
+			label: germanCopy("No credits left", "Kein Guthaben mehr"),
+			variant: "warning",
+			detail,
+		};
+	if (creditsTooLowForReply(credits))
+		return {
+			label: germanCopy(
+				"Too few credits to start a reply",
+				"Zu wenig Guthaben für eine Antwort",
+			),
+			variant: "warning",
+			detail,
+		};
+	return {
+		label: germanCopy("Credit balance", "Guthaben"),
+		variant: "outline",
+		detail,
+	};
 }
 
 function StatusRow({
@@ -142,16 +175,19 @@ export function OrganizationStatusSummary() {
 			!connections.data.referencesComplete;
 		connectionsStatus = {
 			label: attention.length
-				? "Needs attention"
+				? germanCopy("Needs attention", "Bitte prüfen")
 				: partial
-					? "Not fully checked"
+					? germanCopy("Not fully checked", "Prüfung unvollständig")
 					: total
-						? "All signed in"
-						: "No accounts",
+						? germanCopy("All signed in", "Alle angemeldet")
+						: germanCopy("No accounts", "Keine Konten"),
 			variant: attention.length ? "warning" : partial ? "secondary" : "outline",
 			detail: total
 				? `${title}.${uncheckedNote}`
-				: "No accounts are connected to this organization.",
+				: germanCopy(
+						"No accounts are connected to this organization.",
+						"Mit dieser Organisation sind keine Konten verbunden.",
+					),
 		};
 	}
 	const billingStatus = billing.data ? creditStatus(billing.data) : null;
@@ -160,7 +196,7 @@ export function OrganizationStatusSummary() {
 		...(canReadConnections
 			? [
 					{
-						title: "Connected accounts",
+						title: germanCopy("Connected accounts", "Verbundene Konten"),
 						to: "/admin/connections",
 						status: connectionsStatus,
 						query: connections,
@@ -172,7 +208,7 @@ export function OrganizationStatusSummary() {
 		...(canReadBilling
 			? [
 					{
-						title: "Plan and credits",
+						title: germanCopy("Plan and credits", "Tarif und Guthaben"),
 						to: "/admin/billing",
 						status: billingStatus,
 						query: billing,
@@ -188,7 +224,10 @@ export function OrganizationStatusSummary() {
 			{rows.length > 0 ? (
 				<SettingsSection
 					heading="Status"
-					description="What needs attention in this organization."
+					description={germanCopy(
+						"What needs attention in this organization.",
+						"Was du in dieser Organisation prüfen solltest.",
+					)}
 					aria-label="Status"
 				>
 					<SettingsRows className="overflow-hidden">

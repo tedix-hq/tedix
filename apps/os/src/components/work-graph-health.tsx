@@ -1,4 +1,5 @@
 import { Warning } from "@phosphor-icons/react";
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OrgGraphHealthReportOutput,
@@ -52,11 +53,14 @@ function workGraphIssues(report: WorkGraphHealthReportOutput) {
 	if (report.idleAccepted.length) {
 		issues.push({
 			key: "stale",
-			label: "Stale tasks: accepted but quiet",
+			label: germanCopy(
+				"Stale tasks: accepted but quiet",
+				"Angenommene Aufgaben ohne Fortschritt",
+			),
 			count: report.counts.idleAccepted,
 			links: report.idleAccepted.map((finding) => ({
 				id: finding.workItemId,
-				label: `${finding.title} (${Math.round(finding.idleDays)} days quiet)`,
+				label: `${finding.title} (${Math.round(finding.idleDays)} ${Math.round(finding.idleDays) === 1 ? germanCopy("day quiet", "Tag ohne Aktivität") : germanCopy("days quiet", "Tage ohne Aktivität")})`,
 			})),
 		});
 	}
@@ -77,22 +81,28 @@ function workGraphIssues(report: WorkGraphHealthReportOutput) {
 	if (report.duplicates.length) {
 		issues.push({
 			key: "duplicates",
-			label: "Likely duplicate tasks",
+			label: germanCopy(
+				"Likely duplicate tasks",
+				"Vermutlich doppelte Aufgaben",
+			),
 			count: report.counts.duplicateClusters,
 			links: report.duplicates.map((cluster) => ({
 				id: cluster.canonicalWorkItemId,
-				label: `${cluster.normalizedTitle} (${cluster.duplicateWorkItemIds.length + 1} copies)`,
+				label: `${cluster.normalizedTitle} (${cluster.duplicateWorkItemIds.length + 1} ${germanCopy("copies", "Einträge")})`,
 			})),
 		});
 	}
 	if (report.expiredAttempts.length) {
 		issues.push({
 			key: "expired",
-			label: "Runs that stopped reporting",
+			label: germanCopy(
+				"Runs that stopped reporting",
+				"Ausführungen ohne weitere Rückmeldung",
+			),
 			count: report.counts.expiredAttempts,
 			links: report.expiredAttempts.map((finding) => ({
 				id: finding.workItemId,
-				label: `Task ${finding.workItemId.slice(0, 8)}`,
+				label: `${germanCopy("Task", "Aufgabe")} ${finding.workItemId.slice(0, 8)}`,
 			})),
 		});
 	}
@@ -102,7 +112,7 @@ function workGraphIssues(report: WorkGraphHealthReportOutput) {
 function IssueList({ issues }: { issues: WorkGraphIssue[] }) {
 	return (
 		<ul
-			aria-label="Work graph issues"
+			aria-label={germanCopy("Work graph issues", "Probleme bei Aufgaben")}
 			className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
 		>
 			{issues.map((issue) => (
@@ -116,7 +126,7 @@ function IssueList({ issues }: { issues: WorkGraphIssue[] }) {
 								<Link
 									variant="record"
 									href={workItemHref(link.id)}
-									className="block max-w-full min-w-0 truncate"
+									className="block max-w-full min-w-0 whitespace-normal wrap-anywhere"
 								>
 									{link.label}
 								</Link>
@@ -125,7 +135,8 @@ function IssueList({ issues }: { issues: WorkGraphIssue[] }) {
 						{issue.count > LINKS_PER_ISSUE && (
 							<li>
 								<Text as="span" role="caption" tone="secondary">
-									and {issue.count - LINKS_PER_ISSUE} more
+									{germanCopy("and", "und")} {issue.count - LINKS_PER_ISSUE}{" "}
+									{germanCopy("more", "weitere")}
 								</Text>
 							</li>
 						)}
@@ -142,10 +153,19 @@ function BlockerRanking({
 	blockers: OrgGraphHealthReportOutput["rootBlockers"];
 }) {
 	return (
-		<LayerCard render={<section aria-label="Top blockers" />}>
+		<LayerCard
+			render={
+				<section
+					aria-label={germanCopy("Top blockers", "Größte Hindernisse")}
+				/>
+			}
+		>
 			<LayerCardSecondary>
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					Holding up the most work
+					{germanCopy(
+						"Holding up the most work",
+						"Was die meisten Aufgaben aufhält",
+					)}
 				</Text>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
@@ -158,7 +178,7 @@ function BlockerRanking({
 							<Link
 								variant="record"
 								href={workItemHref(blocker.id)}
-								className="block min-w-0 truncate"
+								className="block min-w-0 whitespace-normal wrap-anywhere"
 							>
 								{blocker.title}
 							</Link>
@@ -168,7 +188,8 @@ function BlockerRanking({
 								tone="secondary"
 								className="shrink-0"
 							>
-								{blocker.downstreamBlockedCount} blocked
+								{blocker.downstreamBlockedCount}{" "}
+								{germanCopy("blocked", "blockiert")}
 							</Text>
 						</li>
 					))}
@@ -217,7 +238,10 @@ export function WorkGraphHealth() {
 	const total = issues.reduce((sum, issue) => sum + issue.count, 0);
 
 	return (
-		<section aria-label="Work graph health" className="grid min-w-0 gap-3">
+		<section
+			aria-label={germanCopy("Work graph health", "Aufgaben prüfen")}
+			className="grid min-w-0 gap-3"
+		>
 			{issues.length > 0 && (
 				<LayerCard>
 					<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
@@ -229,7 +253,11 @@ export function WorkGraphHealth() {
 								className="text-kumo-warning"
 							/>
 							<Text as="h2" role="label" weight="semibold" tone="strong">
-								{total} {total === 1 ? "problem" : "problems"} in your work
+								{total}{" "}
+								{total === 1
+									? germanCopy("problem", "Problem")
+									: germanCopy("problems", "Probleme")}{" "}
+								{germanCopy("in your work", "bei deinen Aufgaben")}
 							</Text>
 						</span>
 						{isAdmin ? (
@@ -239,7 +267,7 @@ export function WorkGraphHealth() {
 								loading={steward.isPending}
 								onClick={() => steward.mutate()}
 							>
-								Tidy up
+								{germanCopy("Tidy up", "Aufräumen")}
 							</Button>
 						) : null}
 					</LayerCardSecondary>

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { X } from "@phosphor-icons/react";
 import type { ReactNode, Ref } from "react";
 import { Button } from "@/components/kumo/button";
@@ -23,9 +24,9 @@ export function CanvasStageControls({
 				ref={actionsRef}
 			/>
 			{children}
-			<WithTooltip label="Close (Esc)">
+			<WithTooltip label={germanCopy("Close (Esc)", "Schließen (Esc)")}>
 				<Button
-					aria-label="Close"
+					aria-label={germanCopy("Close", "Schließen")}
 					className="canvas-stage-close"
 					icon={<X size={16} />}
 					onClick={onClose}

@@ -164,7 +164,10 @@ function WorkspaceBreadcrumbTitle({
 			className="block max-w-full truncate"
 			title={item.title}
 			role="button"
-			aria-label={`Rename ${item.title}`}
+			aria-label={germanCopy(
+				`Rename ${item.title}`,
+				`${item.title} umbenennen`,
+			)}
 			tabIndex={0}
 			onDoubleClick={() => onRenameChange(true)}
 			onKeyDown={(event) => {

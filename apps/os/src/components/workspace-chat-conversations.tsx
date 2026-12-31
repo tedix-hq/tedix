@@ -372,7 +372,7 @@ export function ConversationList({
 		>
 			{conversations.length > 0 && (
 				<Button onClick={() => onSelect(null)} size="sm" variant="secondary">
-					New chat
+					{germanCopy("New chat", "Neuer Chat")}
 				</Button>
 			)}
 			{brief}

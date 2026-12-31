@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	CheckSquare,
 	DotsThree,
@@ -482,11 +483,16 @@ function ConversationRow({
 			)}
 			{hasMenu && !renaming ? (
 				<DropdownMenu>
-					<WithTooltip label={`Actions for ${label}`}>
+					<WithTooltip
+						label={germanCopy(`Actions for ${label}`, `Aktionen für ${label}`)}
+					>
 						<DropdownMenuTrigger
 							render={
 								<Button
-									aria-label={`Actions for ${label}`}
+									aria-label={germanCopy(
+										`Actions for ${label}`,
+										`Aktionen für ${label}`,
+									)}
 									className="absolute top-1/2 right-1 -translate-y-1/2 bg-transparent text-kumo-subtle opacity-0 transition-opacity hover:bg-kumo-tint group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 data-[popup-open]:opacity-100 max-sm:opacity-100 coarse:opacity-100"
 									disabled={disabled}
 									size="icon"

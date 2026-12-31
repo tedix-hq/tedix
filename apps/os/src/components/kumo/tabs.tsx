@@ -1,4 +1,5 @@
 "use client";
+import { germanCopy } from "@/shared/os-copy-de";
 
 import {
 	Tabs as KumoTabsPrimitive,
@@ -143,7 +144,13 @@ function KumoTabs({
 					<Button
 						type="button"
 						data-kumo-part="overflow-control"
-						aria-label={labels?.scrollStart ?? `Scroll ${ariaLabel} left`}
+						aria-label={
+							labels?.scrollStart ??
+							germanCopy(
+								`Scroll ${ariaLabel} left`,
+								`${ariaLabel}: nach links scrollen`,
+							)
+						}
 						className="absolute start-0 top-0 z-10 hidden !rounded-none bg-gradient-to-r from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-l group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="ghost"
@@ -154,7 +161,13 @@ function KumoTabs({
 					<Button
 						type="button"
 						data-kumo-part="overflow-control"
-						aria-label={labels?.scrollEnd ?? `Scroll ${ariaLabel} right`}
+						aria-label={
+							labels?.scrollEnd ??
+							germanCopy(
+								`Scroll ${ariaLabel} right`,
+								`${ariaLabel}: nach rechts scrollen`,
+							)
+						}
 						className="absolute end-0 top-0 z-10 hidden !rounded-none bg-gradient-to-l from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-r group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="ghost"
@@ -243,7 +256,10 @@ function TabsList({
 				<div className="pointer-events-none absolute top-0 bottom-px left-0 z-10 flex items-center bg-gradient-to-r from-kumo-canvas via-kumo-canvas via-70% to-transparent pr-7">
 					<Button
 						type="button"
-						aria-label={`Scroll ${accessibleName} left`}
+						aria-label={germanCopy(
+							`Scroll ${accessibleName} left`,
+							`${accessibleName}: nach links scrollen`,
+						)}
 						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"
@@ -257,7 +273,10 @@ function TabsList({
 				<div className="pointer-events-none absolute top-0 right-0 bottom-px z-10 flex items-center bg-gradient-to-l from-kumo-canvas via-kumo-canvas via-70% to-transparent pl-7">
 					<Button
 						type="button"
-						aria-label={`Scroll ${accessibleName} right`}
+						aria-label={germanCopy(
+							`Scroll ${accessibleName} right`,
+							`${accessibleName}: nach rechts scrollen`,
+						)}
 						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"

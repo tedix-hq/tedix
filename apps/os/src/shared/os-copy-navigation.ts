@@ -90,7 +90,7 @@ export const NAVIGATION_COPY = {
 			return germanCopy("Billing", "Abrechnung");
 		},
 		get personalSettings() {
-			return germanCopy("Personal settings", "Persönliche Einstellungen");
+			return germanCopy("Personal settings", "Meine Einstellungen");
 		},
 		get signOut() {
 			return germanCopy("Sign out", "Abmelden");

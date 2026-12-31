@@ -52,10 +52,7 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 		id: "admin-runtime-profiles",
 		path: "/admin/runtime-profiles",
 		get label() {
-			return germanCopy(
-				"Agent settings profiles",
-				"Einstellungsprofile für Agenten",
-			);
+			return germanCopy("Agent settings profiles", "Agentenprofile");
 		},
 		parentId: "admin",
 		palette: true,
@@ -142,7 +139,9 @@ export const ACCOUNT_PAGES: readonly OsPage[] = [
 	{
 		id: "account-profile",
 		path: "/account/profile",
-		label: "Profile",
+		get label() {
+			return germanCopy("Profile", "Profil");
+		},
 		parentId: "account",
 		palette: true,
 		settings: true,

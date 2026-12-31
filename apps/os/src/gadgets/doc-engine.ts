@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Editor } from "@tiptap/core";
 import type { Slice } from "@tiptap/pm/model";
 import { Landed, Placeholder } from "./doc-engine-extensions";
@@ -36,7 +37,10 @@ export function createDocEngine(options: {
 				(plain ? null : markdownSlice(text, view.state.schema)) as Slice,
 			attributes: {
 				role: "textbox",
-				"aria-label": "Document writing area",
+				"aria-label": germanCopy(
+					"Document writing area",
+					"Dokument bearbeiten",
+				),
 				"aria-multiline": "true",
 			},
 		},

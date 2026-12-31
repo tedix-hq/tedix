@@ -123,7 +123,10 @@ export function Composer({
 		"Ask this workspace…",
 		"Frage an diesen Arbeitsbereich …",
 	),
-	label = "Message the workspace",
+	label = germanCopy(
+		"Message the workspace",
+		"Nachricht an den Arbeitsbereich",
+	),
 	onSend,
 	onDirectReadCreated,
 	disabledReason,

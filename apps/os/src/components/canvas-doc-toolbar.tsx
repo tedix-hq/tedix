@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowsIn,
@@ -145,11 +146,11 @@ export function CanvasDocStatusActions({
 						<WorkspaceThemeButton workspaceId={workspaceId} />
 					)}
 				{(file || (isRuntimeApp && gadgetDetail.data?.currentRevision)) && (
-					<WithTooltip label="Version history">
+					<WithTooltip label={germanCopy("Version history", "Versionsverlauf")}>
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							aria-label="Version history"
+							aria-label={germanCopy("Version history", "Versionsverlauf")}
 							onClick={() => setVersionsOpen(true)}
 						>
 							<ClockCounterClockwise size={16} />

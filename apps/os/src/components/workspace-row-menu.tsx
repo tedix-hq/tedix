@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Archive,
 	Bell,
@@ -159,7 +160,10 @@ export function WorkspaceRowMenu({
 								render={
 									<Button
 										ref={actionsButton}
-										aria-label={`Actions for ${workspace.name}`}
+										aria-label={germanCopy(
+											`Actions for ${workspace.name}`,
+											`Aktionen für ${workspace.name}`,
+										)}
 										className={cn("shrink-0", buttonClassName)}
 										size="icon-sm"
 										variant="ghost"

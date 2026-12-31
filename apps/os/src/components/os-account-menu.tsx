@@ -246,9 +246,15 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 				</DropdownMenu>
 				<SidebarTrigger
 					aria-label={
-						state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"
+						state === "collapsed"
+							? germanCopy("Expand sidebar", "Seitenleiste ausklappen")
+							: germanCopy("Collapse sidebar", "Seitenleiste einklappen")
 					}
-					title={state === "collapsed" ? "Expand sidebar" : "Collapse sidebar"}
+					title={
+						state === "collapsed"
+							? germanCopy("Expand sidebar", "Seitenleiste ausklappen")
+							: germanCopy("Collapse sidebar", "Seitenleiste einklappen")
+					}
 					// Kumo's own trigger: 34px with its animated panel icon, inset
 					// 1px inside the 36px account row so both share a centre line.
 					// Phones and touch keep the 44px target the row grows to there.

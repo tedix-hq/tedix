@@ -62,7 +62,7 @@ export function CanvasPaneSwitcher({
 		<div className="canvas-pane-switcher">
 			<Button
 				ref={navigationTrigger}
-				aria-label="Open navigation"
+				aria-label={germanCopy("Open navigation", "Navigation öffnen")}
 				aria-haspopup="dialog"
 				aria-expanded={navigationOpen}
 				className="min-h-11 min-w-11 shrink-0"

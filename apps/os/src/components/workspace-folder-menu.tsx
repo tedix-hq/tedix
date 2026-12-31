@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	CaretRight,
 	DotsThree,
@@ -224,7 +225,10 @@ export function WorkspaceFolderRow({
 							<DropdownMenuTrigger
 								render={
 									<Button
-										aria-label={`Actions for folder ${path}`}
+										aria-label={germanCopy(
+											`Actions for folder ${path}`,
+											`Aktionen für den Ordner ${path}`,
+										)}
 										className="workspace-outputs-more"
 										size="icon-sm"
 										variant="ghost"

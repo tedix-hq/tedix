@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import { ShareButton } from "@/components/share-controls";
 import { shareStatus } from "@/components/share-status";
@@ -28,11 +29,21 @@ export function ItemShareButton(props: {
 	);
 	return (
 		<ShareButton
-			label={isPublic ? "Public link" : `Share this ${noun}`}
+			label={
+				isPublic
+					? germanCopy("Public link", "Öffentlicher Link")
+					: germanCopy(
+							`Share this ${noun}`,
+							props.type === "output" ? "Datei teilen" : "App teilen",
+						)
+			}
 			isPublic={isPublic}
 			title={
 				isPublic
-					? `Anyone with the link can open this ${noun}. Select to change or stop it.`
+					? germanCopy(
+							`Anyone with the link can open this ${noun}. Select to change or stop it.`,
+							"Alle mit dem Link haben Zugriff. Hier kannst du die Freigabe ändern oder beenden.",
+						)
 					: undefined
 			}
 			onClick={props.onClick}

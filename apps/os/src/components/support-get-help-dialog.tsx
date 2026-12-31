@@ -24,6 +24,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { Link } from "@/components/kumo/link";
 import type { HelpPrefill } from "@/components/support-get-help";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** The help form. Mounted anew each time it opens, so it starts empty. */
 export function SupportGetHelpDialog({
@@ -91,7 +92,13 @@ export function SupportGetHelpDialog({
 			);
 		} catch (cause) {
 			setError(
-				errorMessage(cause, "Could not file the support request. Try again."),
+				errorMessage(
+					cause,
+					germanCopy(
+						"Could not file the support request. Try again.",
+						"Die Anfrage konnte nicht gesendet werden. Versuche es erneut.",
+					),
+				),
 			);
 		} finally {
 			setBusy(false);
@@ -101,50 +108,72 @@ export function SupportGetHelpDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="xl" finalFocus={finalFocus}>
 				<DialogHeader>
-					<DialogTitle>Get help</DialogTitle>
+					<DialogTitle>{germanCopy("Get help", "Hilfe")}</DialogTitle>
 					<DialogDescription>
-						Share a short report with your organization and Tedix Support.
-						Review exactly what is shared before filing.
+						{germanCopy(
+							"Share a short report with your organization and Tedix Support. Review exactly what is shared before filing.",
+							"Beschreibe das Problem für deine Organisation und den Tedix-Support. Prüfe vor dem Senden in der Vorschau, welche Angaben du teilst.",
+						)}
 					</DialogDescription>
 				</DialogHeader>
 				{receipt ? (
 					<Text as="p" role="body" tone="secondary" aria-live="polite">
-						Request filed:{" "}
-						<Link href={receipt.statusUrl}>{receipt.ticketId}</Link>. Support
-						will review it; this receipt is not an answer.
+						{germanCopy("Request filed:", "Anfrage gesendet:")}{" "}
+						<Link href={receipt.statusUrl}>{receipt.ticketId}</Link>.{" "}
+						{germanCopy(
+							"Support will review it; this receipt is not an answer.",
+							"Der Support prüft deine Anfrage. Du erhältst die Antwort später.",
+						)}
 					</Text>
 				) : (
 					<>
-						<p>Organization: {organization}</p>
+						<p>
+							{germanCopy("Organization:", "Organisation:")} {organization}
+						</p>
 						<div className="support-report-fields grid gap-4">
 							<div className="grid content-start gap-3">
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-title`}>Summary</Label>
+									<Label htmlFor={`${id}-title`}>
+										<span id={`${id}-title-label`}>
+											{germanCopy("Summary", "Kurzbeschreibung")}
+										</span>
+									</Label>
 									<Input
 										id={`${id}-title`}
+										aria-labelledby={`${id}-title-label`}
 										autoFocus
 										value={report.title}
-										aria-label="Summary"
 										maxLength={200}
 										onChange={(e) => update("title", e.target.value)}
 									/>
 								</div>
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-expected`}>What did you expect?</Label>
+									<Label htmlFor={`${id}-expected`}>
+										<span id={`${id}-expected-label`}>
+											{germanCopy(
+												"What did you expect?",
+												"Was hast du erwartet?",
+											)}
+										</span>
+									</Label>
 									<Textarea
 										id={`${id}-expected`}
+										aria-labelledby={`${id}-expected-label`}
 										value={report.expected}
-										aria-label="What did you expect?"
 										maxLength={2000}
 										onChange={(e) => update("expected", e.target.value)}
 									/>
 								</div>
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-actual`}>What happened?</Label>
+									<Label htmlFor={`${id}-actual`}>
+										<span id={`${id}-actual-label`}>
+											{germanCopy("What happened?", "Was ist passiert?")}
+										</span>
+									</Label>
 									<Textarea
 										id={`${id}-actual`}
+										aria-labelledby={`${id}-actual-label`}
 										value={report.actual}
-										aria-label="What happened?"
 										maxLength={2000}
 										onChange={(e) => update("actual", e.target.value)}
 									/>
@@ -152,43 +181,63 @@ export function SupportGetHelpDialog({
 							</div>
 							<div className="grid content-start gap-3">
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-steps`}>Steps to reproduce</Label>
+									<Label htmlFor={`${id}-steps`}>
+										<span id={`${id}-steps-label`}>
+											{germanCopy(
+												"Steps to reproduce",
+												"Wie lässt sich das Problem nachstellen?",
+											)}
+										</span>
+									</Label>
 									<Textarea
 										id={`${id}-steps`}
+										aria-labelledby={`${id}-steps-label`}
 										value={report.steps}
-										aria-label="Steps to reproduce"
 										maxLength={2000}
 										onChange={(e) => update("steps", e.target.value)}
 									/>
 								</div>
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-impact`}>Impact</Label>
+									<Label htmlFor={`${id}-impact`}>
+										<span id={`${id}-impact-label`}>
+											{germanCopy("Impact", "Auswirkungen")}
+										</span>
+									</Label>
 									<Input
 										id={`${id}-impact`}
+										aria-labelledby={`${id}-impact-label`}
 										value={report.impact}
-										aria-label="Impact"
 										maxLength={500}
 										onChange={(e) => update("impact", e.target.value)}
 									/>
 								</div>
 								<div className="grid gap-1">
-									<Label htmlFor={`${id}-page`}>Page</Label>
+									<Label htmlFor={`${id}-page`}>
+										<span id={`${id}-page-label`}>
+											{germanCopy("Page", "Seite")}
+										</span>
+									</Label>
 									<Input
 										id={`${id}-page`}
+										aria-labelledby={`${id}-page-label`}
 										value={report.page}
-										aria-label="Page"
 										maxLength={500}
 										onChange={(e) => update("page", e.target.value)}
 									/>
 								</div>
 								<div className="grid gap-1">
 									<Label htmlFor={`${id}-lastError`}>
-										Last error, if known
+										<span id={`${id}-lastError-label`}>
+											{germanCopy(
+												"Last error, if known",
+												"Letzte Fehlermeldung, falls bekannt",
+											)}
+										</span>
 									</Label>
 									<Input
 										id={`${id}-lastError`}
+										aria-labelledby={`${id}-lastError-label`}
 										value={report.lastError}
-										aria-label="Last error, if known"
 										maxLength={500}
 										onChange={(e) => update("lastError", e.target.value)}
 									/>
@@ -196,7 +245,10 @@ export function SupportGetHelpDialog({
 							</div>
 						</div>
 						<Checkbox
-							label="Let Tedix Support view a diagnostic snapshot for 72 hours"
+							label={germanCopy(
+								"Let Tedix Support view a diagnostic snapshot for 72 hours",
+								"Dem Tedix-Support 72 Stunden lang Einblick in die Diagnosedaten geben",
+							)}
 							checked={includeDiagnostics}
 							disabled={busy}
 							onCheckedChange={(value) => {
@@ -206,9 +258,10 @@ export function SupportGetHelpDialog({
 							}}
 						/>
 						<Text role="caption" tone="secondary">
-							The snapshot shows online status, whether cookies are enabled,
-							window layout and the number of failed requests. It stays out of
-							Work history. No messages, cookies or logs are included.
+							{germanCopy(
+								"The snapshot shows online status, whether cookies are enabled, window layout and the number of failed requests. It stays out of Work history. No messages, cookies or logs are included.",
+								"Die Diagnose zeigt, ob du online bist und Cookies aktiviert hast, wie das Fenster aufgeteilt ist und wie viele Anfragen fehlgeschlagen sind. Sie erscheint nicht im Aufgabenverlauf und enthält keine Nachrichten, Cookies oder Protokolle.",
+							)}
 						</Text>
 						{preview ? (
 							<>
@@ -216,7 +269,10 @@ export function SupportGetHelpDialog({
 									{JSON.stringify(preview, null, 2)}
 								</pre>
 								<Checkbox
-									label="I approve sharing this exact report with my organization and Tedix Support"
+									label={germanCopy(
+										"I approve sharing this exact report with my organization and Tedix Support",
+										"Ich stimme zu, genau diesen Bericht mit meiner Organisation und dem Tedix-Support zu teilen.",
+									)}
 									checked={approved}
 									onCheckedChange={(value) => setApproved(value === true)}
 								/>
@@ -229,7 +285,10 @@ export function SupportGetHelpDialog({
 						) : null}
 						<DialogFooter className="max-sm:flex-col max-sm:items-stretch sm:justify-between">
 							<p className="text-kumo-subtle type-tedix-caption">
-								Leave out private messages, customer data and credentials.
+								{germanCopy(
+									"Leave out private messages, customer data and credentials.",
+									"Lass private Nachrichten, Kundendaten und Zugangsdaten weg.",
+								)}
 							</p>
 							<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
 								<Button
@@ -264,18 +323,23 @@ export function SupportGetHelpDialog({
 											setError("");
 										} catch {
 											setError(
-												"Add a summary, expected behavior and actual behavior before previewing.",
+												germanCopy(
+													"Add a summary, expected behavior and actual behavior before previewing.",
+													"Fülle für die Vorschau die ersten drei Felder aus: Kurzbeschreibung, was du erwartet hast und was passiert ist.",
+												),
 											);
 										}
 									}}
 								>
-									Preview report
+									{germanCopy("Preview report", "Vorschau")}
 								</Button>
 								<Button
 									disabled={!approved || !preview || busy}
 									onClick={() => void send()}
 								>
-									{busy ? "Filing…" : "File support request"}
+									{busy
+										? germanCopy("Filing…", "Wird gesendet …")
+										: germanCopy("File support request", "Anfrage senden")}
 								</Button>
 							</div>
 						</DialogFooter>
