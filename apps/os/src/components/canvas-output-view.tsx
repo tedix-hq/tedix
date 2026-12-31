@@ -83,7 +83,7 @@ export function CanvasOutputView({
 			</Alert>
 		);
 	const content = currentRevision.content;
-	if (mediaKind && content.kind === "document" && content.file) {
+	if (content.kind === "document" && content.file) {
 		return (
 			<section
 				aria-label={output.title}
