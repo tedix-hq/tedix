@@ -97,6 +97,32 @@ const draftContent = {
 };
 
 describe("app runtime host", () => {
+	it("only reads active people for a signed-in app role with the declared capability", async () => {
+		const people = [{ value: "u-1", label: "Alex" }];
+		const readActivePeople = vi.fn(async () => people);
+		const call = (role: AppRuntimeContext["role"], capabilities: string[]) => {
+			const host = deps(role);
+			return handleAppRuntimeCall(
+				{
+					...host,
+					context: { ...host.context, capabilities },
+					readActivePeople,
+				},
+				"members.activePeople",
+				{},
+			);
+		};
+		const denied = { ok: false, error: "not_permitted" };
+		expect(await call("use", [])).toEqual(denied);
+		expect(await call("edit", ["members.activePeople"])).toEqual(denied);
+		expect(await call("viewer", ["members.activePeople"])).toEqual(denied);
+		expect(await call("use", ["members.activePeople"])).toEqual({
+			ok: true,
+			value: people,
+		});
+		expect(readActivePeople).toHaveBeenCalledTimes(1);
+	});
+
 	it("only gives an opted-in app's organizer its reply link", async () => {
 		const url = "https://workspace.example/s/abcdefghijklmnopqrstuv";
 		const readReplyLink = vi.fn(async () => url);

@@ -5,6 +5,7 @@ export async function replaceAppRuntimeOutput(input: {
 	outputId: string;
 	content: OsOutputContent;
 	expectedRevision: number;
+	expectedRevisionId?: string;
 }) {
 	const { osApi } = await import("./api");
 	return osApi.osWorkspaces.outputs.revise({
@@ -12,6 +13,9 @@ export async function replaceAppRuntimeOutput(input: {
 		expectedWorkspaceId: input.workspaceId,
 		content: input.content,
 		expectedRevision: input.expectedRevision,
+		...(input.expectedRevisionId && {
+			expectedRevisionId: input.expectedRevisionId,
+		}),
 		note: "Saved from workspace app",
 	});
 }

@@ -15,6 +15,7 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 import { sheetContent } from "./local-output-content";
 import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.json";
 import holidayHandoffManifest from "../src/runtime-apps/holiday-handoff/manifest.json";
+import contractRemindersManifest from "../src/runtime-apps/contract-reminders/manifest.json";
 import { RpcError } from "./local-fixtures/core";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
@@ -138,6 +139,8 @@ export const uid = (family: number, n: number): string =>
 
 export const demoWorkOutcomesId = uid(49, 42);
 export const demoHolidayHandoffId = uid(49, 43);
+export const demoContractRemindersId = uid(49, 44);
+export const demoContractRegisterId = uid(64, 44);
 export const demoRevenueSheetId = uid(64, 21);
 export const demoRevenueRevisionId = uid(65, 21);
 
@@ -1638,9 +1641,73 @@ export function applyDemoPack(
 		gadgetId: demoHolidayHandoffId,
 		manifest: holidayHandoffManifest,
 	});
+	const registerRevisionId = uid(65, 44);
+	const register = canonicalizeOutputContent({
+		kind: "sheet",
+		columns: Object.values(contractRemindersManifest.config.settings.columns),
+		rows: [
+			["Sample equipment lease", "2020-10-31", "demo-former-teammate", "Yes"],
+			["Sample support agreement", "2099-03-31", "demo-alex", "No"],
+			["Sample office rental", "2099-06-15", null, "No"],
+			["Sample invalid date", "2099-02-30", "demo-alex", "No"],
+		],
+	});
+	if (register.kind === "sheet")
+		register.workbook.sheets[0]!.name =
+			contractRemindersManifest.config.settings.sheetName;
+	list(state, "outputs").push({
+		...outputTemplate,
+		id: demoContractRegisterId,
+		workspaceId: workspaces[0]!.id,
+		title: "Sample contract register",
+		kind: "sheet",
+		currentRevisionId: registerRevisionId,
+	});
+	list(state, "outputRevisions").push({
+		...revisionTemplate,
+		id: registerRevisionId,
+		outputId: demoContractRegisterId,
+		content: register,
+	});
+	list(state, "workspaceResources").push({
+		...list(state, "workspaceResources").find(
+			(row) => row.slot === "opportunities",
+		),
+		id: uid(70, 44),
+		slot: "register",
+		providerAccess: { canRead: true, canWrite: true },
+		providerResourceId: demoContractRegisterId,
+		name: "Sample contract register",
+	});
+	list(state, "gadgets").push({
+		...gadgetTemplate,
+		id: demoContractRemindersId,
+		name: contractRemindersManifest.config.settings.copy.title,
+		description: contractRemindersManifest.description,
+		workspaceId: workspaces[0]!.id,
+		currentRevisionId: uid(50, 44),
+	});
+	list(state, "gadgetRevisions").push({
+		...gadgetRevisionTemplate,
+		id: uid(50, 44),
+		gadgetId: demoContractRemindersId,
+		manifest: contractRemindersManifest,
+	});
 	(state.gadgetCode as Record<string, unknown>) = {
 		...((state.gadgetCode as Record<string, unknown>) ?? {}),
 		[uid(50, 14)]: opportunityCardsApp,
+		[uid(50, 44)]: Object.fromEntries(
+			["client.js", "server.js", "reminder.ts"].map((name) => [
+				name,
+				readFileSync(
+					new URL(
+						`../src/runtime-apps/contract-reminders/${name}`,
+						import.meta.url,
+					),
+					"utf8",
+				),
+			]),
+		),
 		[uid(50, 43)]: {
 			"client.js": readFileSync(
 				new URL(

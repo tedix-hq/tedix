@@ -515,6 +515,7 @@ export const outputHandlers: Record<
 		content: OsOutputContentDraft;
 		note?: string;
 		expectedRevision?: number;
+		expectedRevisionId?: string;
 	}) => {
 		const output = findOutput(input.outputId);
 		if (input.content.kind !== output.kind) {
@@ -528,10 +529,15 @@ export const outputHandlers: Record<
 		);
 		const currentNumber = current?.revision ?? 0;
 		if (
-			input.expectedRevision !== undefined &&
-			input.expectedRevision !== currentNumber
+			(input.expectedRevision !== undefined &&
+				input.expectedRevision !== currentNumber) ||
+			(input.expectedRevisionId !== undefined &&
+				input.expectedRevisionId !== current?.id)
 		) {
-			throw revisionConflict(input.expectedRevision, current?.revision ?? null);
+			throw revisionConflict(
+				input.expectedRevision ?? currentNumber,
+				current?.revision ?? null,
+			);
 		}
 		const revision: OsOutputRevision = {
 			id: nextId(),

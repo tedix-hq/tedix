@@ -21,7 +21,10 @@ export async function replaceOutput(
 		!isRecord(args) ||
 		typeof args.slot !== "string" ||
 		!Number.isInteger(args.expectedRevision) ||
-		Number(args.expectedRevision) < 1
+		Number(args.expectedRevision) < 1 ||
+		(args.expectedRevisionId !== undefined &&
+			(typeof args.expectedRevisionId !== "string" ||
+				args.expectedRevisionId.length === 0))
 	)
 		return { ok: false, error: "bad_arguments" };
 	if (outputPayloadTooLarge(args.content))
@@ -46,15 +49,19 @@ export async function replaceOutput(
 			outputId,
 			content: canonicalizeOutputContent(content.data),
 			expectedRevision: Number(args.expectedRevision),
+			...(typeof args.expectedRevisionId === "string" && {
+				expectedRevisionId: args.expectedRevisionId,
+			}),
 		});
 	} catch (error) {
 		if (
 			isRecord(error) &&
 			error.code === "CONFLICT" &&
 			isRecord(error.data) &&
-			error.data.expectedRevision === args.expectedRevision &&
 			Number.isSafeInteger(error.data.currentRevision) &&
-			Number(error.data.currentRevision) > Number(args.expectedRevision)
+			(args.expectedRevisionId !== undefined ||
+				(error.data.expectedRevision === args.expectedRevision &&
+					Number(error.data.currentRevision) > Number(args.expectedRevision)))
 		)
 			return {
 				ok: false,

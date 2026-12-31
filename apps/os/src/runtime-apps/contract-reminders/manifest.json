@@ -1,0 +1,50 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review contract notice reminders and reassign their recipients.",
+	"capabilities": ["members.activePeople"],
+	"resourceGrants": [
+		{ "slot": "register", "operations": ["outputs.read", "outputs.write"] }
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"sheetName": "Reminders",
+			"columns": {
+				"contract": "Contract",
+				"notice": "Notice date",
+				"recipient": "Recipient ID",
+				"muted": "Muted"
+			},
+			"copy": {
+				"title": "Contract reminders",
+				"intro": "Check who is set to receive each reminder, two calendar months before the notice date. Dates are checked in UTC. This app does not send reminders or change access.",
+				"notice": "Notice date",
+				"reminder": "Reminder date",
+				"recipient": "Active recipient",
+				"delivery": "Reminder setup",
+				"noOwner": "No active owner",
+				"unknownOwner": "Could not check the recipient",
+				"muted": "Muted",
+				"ready": "Enabled in register",
+				"invalidMute": "Check mute setting",
+				"invalidDate": "Use a valid notice date (YYYY-MM-DD)",
+				"reminderOverdue": "Reminder overdue",
+				"noticeOverdue": "Notice overdue",
+				"dueToday": "Reminder due today",
+				"choose": "Choose an active teammate",
+				"save": "Reassign",
+				"saved": "Recipient updated. Nothing was sent.",
+				"stale": "The register changed. Reload it before reassigning.",
+				"left": "That teammate is no longer active. Reload to see available recipients.",
+				"saveError": "Could not confirm the change. Reload the register before trying again.",
+				"loadError": "Could not read the reminder register. Check the app’s sheet connection, then reload.",
+				"rosterError": "Could not check active teammates. Reload to try again.",
+				"invalidSheet": "The linked sheet needs the configured reminder tab and column headings.",
+				"reload": "Reload",
+				"loading": "Checking reminders…",
+				"empty": "No contracts are listed."
+			}
+		}
+	}
+}

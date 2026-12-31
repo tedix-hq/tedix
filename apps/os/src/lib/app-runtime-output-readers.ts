@@ -55,6 +55,7 @@ export async function readOutputRevision(
 			outputId,
 			args.revision === undefined ? undefined : Number(args.revision),
 			args.slot,
+			...(args.fresh === true ? [true] : []),
 		),
 	};
 }

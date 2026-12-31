@@ -142,6 +142,30 @@ export function useAppRuntimeBridge({
 							: { ok: reply.ok, version: reply.version };
 					},
 					readOutputChanges,
+					readActivePeople:
+						fileOnly || appRevisionId
+							? undefined
+							: async () => {
+									const { organization } = await queryClient.fetchQuery(
+										operationalContextQueryOptions(),
+									);
+									const people = [];
+									let offset = 0;
+									while (true) {
+										const { data, pagination } =
+											await osApi.members.listMembers({
+												organizationId: organization.id,
+												status: "active",
+												limit: 100,
+												offset,
+											});
+										people.push(
+											...data.filter(({ kind }) => !kind || kind === "human"),
+										);
+										if (!pagination.hasMore) return activeMemberOptions(people);
+										offset += pagination.limit;
+									}
+								},
 					coverageHandoff:
 						fileOnly || appRevisionId
 							? undefined
@@ -310,17 +334,18 @@ export function useAppRuntimeBridge({
 							);
 						return detail.currentRevision.content;
 					},
-					readOutputRevision: async (outputId, revision) => {
+					readOutputRevision: async (outputId, revision, _slot, fresh) => {
 						const options = outputDetailQueryOptions(outputId);
 						const cached = queryClient.getQueryData(options.queryKey);
 						const detail = await queryClient.fetchQuery({
 							...options,
 							// Reuse the host's read on open. A local patch invalidates
 							// it; a newer remote notice can also make it out of date.
-							...(revision === undefined &&
-							cached &&
-							(getKnownRevision(outputId) ?? 0) >
-								cached.currentRevision.revision
+							...(fresh ||
+							(revision === undefined &&
+								cached &&
+								(getKnownRevision(outputId) ?? 0) >
+									cached.currentRevision.revision)
 								? { staleTime: 0 }
 								: {}),
 						});

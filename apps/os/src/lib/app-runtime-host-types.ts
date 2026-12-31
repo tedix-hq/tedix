@@ -86,6 +86,7 @@ export interface AppRuntimeHostDeps {
 		outputId: string,
 		revision?: number,
 		slot?: string,
+		fresh?: boolean,
 	) => Promise<{ output: unknown; revision: unknown }>;
 	/**
 	 * Save only the changed parts of the bound Output, as a patch against the
@@ -123,6 +124,7 @@ export interface AppRuntimeHostDeps {
 		sinceRevision: number;
 	}) => Promise<unknown>;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
+	readActivePeople?: () => Promise<{ value: string; label: string }[]>;
 	readReplyLink?: () => Promise<string | null>;
 	coverageHandoff?: {
 		options: () => Promise<unknown>;
@@ -143,6 +145,7 @@ export interface AppRuntimeHostDeps {
 		outputId: string;
 		content: OsOutputContent;
 		expectedRevision: number;
+		expectedRevisionId?: string;
 	}) => Promise<unknown>;
 	exportOutput?: (input: {
 		workspaceId: string;

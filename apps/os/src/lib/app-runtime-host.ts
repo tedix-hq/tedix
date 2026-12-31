@@ -106,6 +106,18 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["agent.status", handleAgentCall],
 	["work.coverageHandoff.options", handleCoverageHandoff],
 	["work.coverageHandoff.send", handleCoverageHandoff],
+	[
+		"members.activePeople",
+		async ({ context, readActivePeople }) => {
+			if (
+				!readActivePeople ||
+				!context.capabilities?.includes("members.activePeople") ||
+				!["owner", "build", "use"].includes(context.role)
+			)
+				return { ok: false, error: "not_permitted" };
+			return { ok: true, value: await readActivePeople() };
+		},
+	],
 	["app.call", callAppServer],
 
 	["outputs.read", readOutput],
