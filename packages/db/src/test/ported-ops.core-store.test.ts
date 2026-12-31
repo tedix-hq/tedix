@@ -18,6 +18,7 @@ import {
 	activateCmsBundle,
 	readCmsBundleGeneration,
 	readCmsFleetBundles,
+	replaceCmsBundleSourceRevision,
 } from "../queries/cms-control-plane/bundles";
 import {
 	compareAndSetCmsDeployAdmission,
@@ -186,6 +187,21 @@ describe("ported ops queries", () => {
 					defaultLocale: "en",
 				},
 			]);
+		});
+
+		it("names a saved commit only on the exact version it came from", async () => {
+			const digest = `editable-sha256:${"a".repeat(64)}`;
+			const commit = `artifacts-commit:${"b".repeat(40)}`;
+			await db.update(tenantBundles).set({ sourceRevision: digest });
+			const change = { slug: "acme", version: 1, from: digest, to: commit };
+			await replaceCmsBundleSourceRevision(db, { ...change, etag: "other" });
+			expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
+				hasArtifactsHistory: 0,
+			});
+			await replaceCmsBundleSourceRevision(db, { ...change, etag: "etag-v1" });
+			expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
+				hasArtifactsHistory: 1,
+			});
 		});
 
 		it("activates bundles and carries the human auth marker", async () => {

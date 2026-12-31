@@ -139,7 +139,7 @@ export async function startCmsDeployWorkflow(input: {
 			!input.candidateId
 		) {
 			throw new Error(
-				`CMS theme deploy for ${input.orgSlug} requires sourceCommit because an Artifacts-backed bundle exists. Commit the complete editable theme to its cms-theme-${input.orgSlug} Artifacts repository, then retry theme_deploy with the full 40-character sourceCommit.`,
+				`CMS theme deploy for ${input.orgSlug} requires sourceCommit because an Artifacts-backed bundle exists. Read its current commit with read_theme_artifact_head, commit the changed files to its cms-theme-${input.orgSlug} Artifacts repository with commit_theme_artifact_files, then retry theme_deploy with the full 40-character sourceCommit.`,
 			);
 		}
 		const previousJobId = previous?.split(":", 1)[0];

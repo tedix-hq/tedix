@@ -296,10 +296,10 @@ Capture does not freeze tenant edits, and owner manifests stay
 1. `preflight` materializes the starter, applies the `sourceCommit` source,
    restores locked files, and pins the editable-source digest. Without a
    `sourceCommit` it copies the Builder workspace. Every Builder starts with the
-   `tedix` starter there, so while nobody has opened it, a site made from another
-   starter builds from its own starter instead. That applies only to a site with
-   no healthy live version; otherwise the deploy stops with
-   `THEME_SOURCE_UNAVAILABLE` instead of replacing the live theme.
+   `tedix` starter there, so while nobody has opened it, a new site builds from
+   its own starter instead. If the site has a healthy live theme that differs
+   from that starter, the deploy stops with `THEME_SOURCE_UNAVAILABLE` instead of
+   replacing it.
 2. `build-theme` builds in a private per-attempt workspace and fails if the
    source differs from the pin. The Builder workspace is never the source for
    an Artifacts-backed deploy.
@@ -308,6 +308,11 @@ Capture does not freeze tenant edits, and owner manifests stay
    for the Workflow to finish and reconcile the build process and permit first.
 4. `publish-bundle` writes and activates the bundle; `health-check` rolls back
    on failure; `cleanup-staging` runs after both settle.
+5. `save-theme-source` runs after a healthy deploy without a `sourceCommit`. It
+   commits the exact deployed files to the site's `cms-theme-<slug>` repository
+   and records that commit on the version, so the theme survives a Builder
+   restart. Later deploys of the site must name a `sourceCommit`. If the save
+   fails, the deploy still completes and its status says the theme is not saved.
 
 ## Publish deliveries
 

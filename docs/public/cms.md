@@ -32,7 +32,11 @@ tools such as `get_site_overview` work only after the site's first theme deploy.
    uses in the browser can read and edit content but does not hold this
    permission. If this first version fails, there is no earlier version to
    return to: `theme_deploy_status` says what to do next, and you can call
-   `theme_deploy` again.
+   `theme_deploy` again. Once the site works, Tedix keeps a saved copy of its
+   theme, so later changes always start from what is live. To change the theme,
+   the agent finds the latest saved copy with `read_theme_artifact_head`, saves
+   the changed files with `commit_theme_artifact_files`, and passes the new
+   `commit` to `theme_deploy` as `sourceCommit`.
 2. Ask [Tedix support](./support.md) to turn on editor sign-in for the site. This
    lets people use the content tools with their own sign-in. A Tedix platform
    admin checks the deployed theme with `get_human_auth_activation` and turns

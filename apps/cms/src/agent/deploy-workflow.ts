@@ -25,6 +25,7 @@ import { CmsDeployFailure, type DeployRollback } from "./deploy-failure";
 import { checkDeployHealth } from "./deploy-health-check";
 import { releaseLiveThemeDeployBlocks } from "./deploy-live-theme";
 import { publishStagedCmsBundle } from "./deploy-publish";
+import { saveDeployedThemeSource } from "./deployed-theme-source";
 import { stageDeploySnapshot } from "./deploy-snapshot-io";
 import {
 	createSourceWorkspace,
@@ -57,7 +58,7 @@ function cmsUrlFor(orgSlug: string, env: string): string {
  *
  * Flow:
  *   preflight → build-theme → snapshot-theme → cleanup-build-workspace →
- *   publish-bundle → health-check → cleanup-staging
+ *   publish-bundle → health-check → save-theme-source → cleanup-staging
  *
  * The bundle (~500KB-1MB) is staged in R2 between steps rather than serialized
  * through workflow state, since step-return state has size limits and the
@@ -403,6 +404,7 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 							sandbox: getExecutionSandbox(),
 							bucket: env.SITE_BUILDER_STORAGE,
 							orgSlug,
+							templateSlug,
 							built,
 							buildAttempt,
 							sourceRevision,
@@ -554,6 +556,40 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				);
 			}
 
+			// The builder is the only place that holds a theme deployed without a
+			// commit, and it is disposable. Save the live source so the theme can be
+			// opened again. The site is already healthy: a failed save is reported,
+			// and the live theme stays protected by the deploy source checks.
+			let themeSaved = false;
+			if (revision?.kind === "editable_source_digest" && env.ARTIFACTS) {
+				try {
+					themeSaved = await step.do(
+						"save-theme-source",
+						{
+							retries: { limit: 3, delay: "10 seconds" },
+							timeout: "5 minutes",
+						},
+						() =>
+							withCoreStore(env, () =>
+								withSitePermit(
+									async () =>
+										(await saveDeployedThemeSource({
+											env,
+											orgSlug,
+											stagingAttemptId: snapshot.stagingAttemptId,
+											published: { ...published, sourceRevision: revision },
+										})) !== null,
+								),
+							),
+					);
+				} catch (error) {
+					console.error("cms.deploy.theme-source-not-saved", {
+						jobId,
+						errorMessage: errorMessage(error),
+					});
+				}
+			}
+
 			// Cleanup is deliberately separate from publish-bundle. A retried publish
 			// must always see the same immutable staged inputs, even when a prior
 			// attempt completed its R2/D1 writes but failed before its result was
@@ -564,7 +600,13 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 			// recovery cleanup after the whole Workflow is terminal.
 			if (!candidate) await cleanupStaging(snapshot.stagingAttemptId);
 
-			await record("complete", "complete", "Deploy completed", {
+			const completion =
+				revision?.kind !== "editable_source_digest" || !env.ARTIFACTS
+					? "Deploy completed"
+					: themeSaved
+						? "Deploy completed. The theme is saved in the site's Artifacts repository. To change it, commit to that repository and pass the commit to theme_deploy as sourceCommit."
+						: "Deploy completed, but the theme is not saved outside the builder. Call theme_deploy again before the builder restarts, or commit the theme to the site's Artifacts repository.";
+			await record("complete", "complete", completion, {
 				version: published.version,
 				url,
 				fileCount: snapshot.fileCount,

@@ -10,6 +10,7 @@ import { isPathEditable } from "./constraints";
 import {
 	commitRepoFiles,
 	ARTIFACTS_ZERO_OID,
+	refHead,
 	type ThemeArtifactFileChange,
 } from "./theme-artifact-commit";
 import {
@@ -64,11 +65,6 @@ export interface StarterMarker {
 
 function starterMarkerContent(marker: StarterMarker): string {
 	return `${JSON.stringify(marker, null, 2)}\n`;
-}
-
-async function refHead(repo: ArtifactsRepo, ref: string) {
-	const [commit] = await repo.log({ ref, limit: 1 });
-	return commit && /^[a-f0-9]{40}$/.test(commit.hash) ? commit.hash : null;
 }
 
 function isTreeEntry(entry: { type: string; mode: string }) {

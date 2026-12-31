@@ -1,3 +1,5 @@
+import type { ExactCmsActiveSite } from "./cms-restore-permit";
+import { cmsDeployWorkflowInstanceId } from "./deploy-admission";
 import { safeDeployDetails, safeDeployMessage } from "./deploy-status-safety";
 
 export type RecordDeployPhase = (
@@ -84,4 +86,25 @@ export async function recordDeployPhase(
 		details: entry.details,
 	};
 	await storage.put(deployStatusKey(event.jobId), JSON.stringify(snapshot));
+}
+
+/** A first version that failed its health check stays active; nothing healthy is lost by replacing it. */
+export async function activeVersionFailedHealthCheck(
+	storage: R2Bucket,
+	site: ExactCmsActiveSite,
+	activeVersion: number,
+): Promise<boolean> {
+	const receipt = await storage.get(
+		deployStatusKey(
+			cmsDeployWorkflowInstanceId(
+				site.siteId,
+				site.slug,
+				activeVersion,
+				site.restoreEpoch,
+			),
+		),
+	);
+	if (!receipt) return false;
+	const { status, details } = (await receipt.json()) as DeployStatusSnapshot;
+	return status === "failed" && details?.phase === "health-check";
 }

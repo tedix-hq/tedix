@@ -31,7 +31,8 @@ export function registerDeployTools(
 				"Pass sourceCommit to build the editable theme from that commit of the tenant's Artifacts theme repo " +
 				"(a private build workspace preserves authoring drafts, and the bundle records the commit); " +
 				"without it the builder's current workspace is built only when no prior Artifacts-backed bundle exists. " +
-				"A new site nobody has edited builds its own starter template.",
+				"A new site nobody has edited builds its own starter template. " +
+				"Once a deploy without sourceCommit is healthy, its theme is saved to that repo and later deploys need sourceCommit.",
 			inputSchema: schema(
 				z.object({
 					candidateId: z

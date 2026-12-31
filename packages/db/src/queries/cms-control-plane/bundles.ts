@@ -58,6 +58,33 @@ export async function reserveCmsBundle(
 	);
 }
 
+/** Replace one exact source identity; a bundle's files and etag never change. */
+export async function replaceCmsBundleSourceRevision(
+	db: DbQueryClient,
+	input: {
+		slug: string;
+		version: number;
+		etag: string;
+		from: string;
+		to: string;
+	},
+) {
+	await runCmsWrite(
+		db,
+		db
+			.update(bundles)
+			.set({ sourceRevision: input.to })
+			.where(
+				and(
+					eq(bundles.slug, input.slug),
+					eq(bundles.version, input.version),
+					eq(bundles.etag, input.etag),
+					eq(bundles.sourceRevision, input.from),
+				),
+			),
+	);
+}
+
 export async function listCmsBundleVersions(db: DbQueryClient, slug: string) {
 	return db
 		.select()

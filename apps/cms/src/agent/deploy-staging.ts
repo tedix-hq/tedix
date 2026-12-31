@@ -26,6 +26,11 @@ export function stagingStaticKey(
 	return `${stagingPrefix(orgSlug, jobId)}/static/${filename}`;
 }
 
+/** Editable theme files of a deploy that named no source commit. */
+export function stagingThemeSourceKey(orgSlug: string, jobId: string): string {
+	return `${stagingPrefix(orgSlug, jobId)}/theme-source.json`;
+}
+
 /**
  * Delete staging inputs only after every publish attempt and the health check
  * have settled. Calling this inside `publish-bundle` would let an attempt that
@@ -62,7 +67,11 @@ export async function cleanupStagedBundle(
 	for (let offset = 0; offset < keys.length; offset += 1_000) {
 		await storage.delete(keys.slice(offset, offset + 1_000));
 	}
-	await storage.delete([manifestKey, staticManifestKey]);
+	await storage.delete([
+		manifestKey,
+		staticManifestKey,
+		stagingThemeSourceKey(orgSlug, jobId),
+	]);
 	return keys.length + 2;
 }
 

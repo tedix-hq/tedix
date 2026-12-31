@@ -7,12 +7,16 @@ import {
 import type { CmsProxyContext } from "./agent/cms-proxy-runtime";
 import { type DeployContext, listVersions, rollback } from "./agent/deploy";
 import { startCmsDeployWorkflow } from "./agent/deploy-admission";
+import { getActiveCmsSiteForPermit } from "./agent/cms-restore-permit";
+import { activeVersionFailedHealthCheck } from "./agent/deploy-status";
 import {
+	getCmsBundleDeployGeneration,
 	getCmsTemplateSelection,
 	getCmsHumanSiteAuthority,
 } from "./agent/storage";
 import {
 	THEME_ARTIFACTS_NAMESPACE,
+	isArtifactsNotFound,
 	themeArtifactRepoName,
 	themeArtifactRemote,
 } from "./agent/theme-artifact-repo";
@@ -29,6 +33,20 @@ import { getSiteBuilderSandbox } from "./sandbox";
 import { loadServiceKey } from "./service-key-storage";
 import { normalizeCmsTemplateSlug } from "./template-policy";
 import type { AppEnv } from "./types";
+
+/** A site whose first version never became healthy still opens from its starter. */
+async function onlyFailedFirstVersion(env: AppEnv["Bindings"], slug: string) {
+	const db = coreQueryDb(env);
+	const { activeVersion } = await getCmsBundleDeployGeneration(db, slug);
+	return (
+		activeVersion !== null &&
+		activeVersionFailedHealthCheck(
+			env.SITE_BUILDER_STORAGE,
+			await getActiveCmsSiteForPermit(db, slug),
+			activeVersion,
+		)
+	);
+}
 
 export async function buildSiteBuilderContext(
 	orgSlug: string,
@@ -103,20 +121,13 @@ export async function buildSiteBuilderContext(
 				coreQueryDb(env),
 				orgSlug,
 			);
-			const existingSite = Boolean(authority?.activeBundleEtag);
 			let source: { remote: string; token: string } | undefined;
 			if (env.ARTIFACTS) {
 				let repo;
 				try {
 					repo = await env.ARTIFACTS.get(themeArtifactRepoName(orgSlug));
 				} catch (error) {
-					if (
-						existingSite ||
-						!/not.?found|NOT_FOUND|404/i.test(
-							error instanceof Error ? error.message : String(error),
-						)
-					)
-						throw error;
+					if (!isArtifactsNotFound(error)) throw error;
 				}
 				if (repo)
 					source = {
@@ -126,7 +137,9 @@ export async function buildSiteBuilderContext(
 			}
 			await sandbox.prepareAuthoringWorkspace({
 				templateSlug,
-				existingSite,
+				existingSite:
+					Boolean(authority?.activeBundleEtag) &&
+					!(await onlyFailedFirstVersion(env, orgSlug)),
 				source,
 			});
 		},

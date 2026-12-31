@@ -30,8 +30,8 @@ export interface EditableThemeSource {
 }
 
 /** Sorted editable `src/...` paths under `root` (a workspace or checkout). */
-async function listEditablePaths(
-	sandbox: EditableSourceSandbox,
+export async function listEditablePaths(
+	sandbox: Pick<EditableSourceSandbox, "listFiles">,
 	root: string,
 	templateSlug: string,
 ): Promise<string[]> {

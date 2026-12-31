@@ -78,6 +78,7 @@ vi.mock("./template-sync", async (importOriginal) => ({
 	resyncTemplate: vi.fn(async () => ({ copied: [], skipped: [] })),
 }));
 vi.mock("./source-provenance", () => ({
+	listEditablePaths: vi.fn(async () => []),
 	digestEditableThemeSource: vi.fn(async () => ({
 		digest: "pinned",
 		fileCount: 1,
@@ -198,6 +199,7 @@ function buildSandbox() {
 		})),
 		writeFile: vi.fn(async () => undefined),
 		exec: execOutput(),
+		getAuthoringWorkspaceState: async () => "ready",
 	};
 }
 
@@ -459,6 +461,7 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 			exec: execOutput((argv) =>
 				argv[2]?.includes("find . -name") ? "entry.mjs\n" : "",
 			),
+			getAuthoringWorkspaceState: async () => "ready",
 		};
 		vi.mocked(getSiteBuilderSandbox).mockReturnValue(sandbox as never);
 		trackPermits();
@@ -596,6 +599,7 @@ describe("cleanupStagedBundle", () => {
 		expect(deleteObjects).toHaveBeenCalledWith([
 			`${prefix}manifest.json`,
 			`${prefix}static-manifest.json`,
+			`${prefix}theme-source.json`,
 		]);
 	});
 

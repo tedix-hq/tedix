@@ -9,6 +9,7 @@ import {
 	stagingPrefix,
 	stagingStaticKey,
 } from "./deploy-staging";
+import { stageDeployedThemeSource } from "./deployed-theme-source";
 import type { RecordDeployPhase } from "./deploy-status";
 import type { ThemeRelease } from "./theme-release";
 
@@ -73,6 +74,7 @@ export async function stageDeploySnapshot({
 	sandbox,
 	bucket,
 	orgSlug,
+	templateSlug,
 	built,
 	buildAttempt,
 	sourceRevision,
@@ -82,6 +84,7 @@ export async function stageDeploySnapshot({
 	sandbox: CmsSandbox;
 	bucket: R2Bucket;
 	orgSlug: string;
+	templateSlug: string;
 	built: BuiltTheme;
 	buildAttempt: () => Promise<BuiltTheme>;
 	sourceRevision: TenantBundleSourceRevision | null;
@@ -167,6 +170,19 @@ export async function stageDeploySnapshot({
 				outcome.status === "rejected",
 		);
 		if (failed) throw failed.reason;
+	}
+
+	if (!sourceRevision) {
+		await withSnapshotIoRetry("stage theme source", () =>
+			stageDeployedThemeSource({
+				sandbox,
+				bucket,
+				orgSlug,
+				stagingAttemptId,
+				templateSlug,
+				workspace: currentBuild.workspace,
+			}),
+		);
 	}
 
 	const manifest = {

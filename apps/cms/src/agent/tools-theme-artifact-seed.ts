@@ -1,6 +1,7 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
 import {
+	openThemeArtifactRepo,
 	themeArtifactRemote,
 	themeArtifactRepoName,
 } from "./theme-artifact-repo";
@@ -119,21 +120,13 @@ export function registerThemeArtifactProvisionTool(
 					"seedFromSandbox pushes theme source to Git; request scope:'write' so the short-lived token can push.",
 				);
 			}
-			let created = false;
-			let repo: ArtifactsRepo;
-			try {
-				repo = await ctx.artifacts.get(repoName);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				if (!/not.?found|NOT_FOUND|404/i.test(message)) throw error;
-				await ctx.artifacts.create(repoName, {
-					description: `CMS theme source for ${ctx.orgSlug}`,
-					readOnly: false,
-					setDefaultBranch: "main",
-				});
-				repo = await ctx.artifacts.get(repoName);
-				created = true;
-			}
+			// A restarted builder holds the default starter. Open the site's own theme
+			// first, or stop, so a seed never pushes another starter's files.
+			if (args.seedFromSandbox) await ctx.prepareAuthoringWorkspace?.();
+			const { repo, created } = await openThemeArtifactRepo(
+				ctx.artifacts,
+				ctx.orgSlug,
+			);
 
 			const tokenResult = await repo.createToken(scope, ttlSeconds);
 			const remote = themeArtifactRemote(

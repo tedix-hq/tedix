@@ -18,6 +18,7 @@ import {
 	getCmsBundle,
 	listCmsBundleVersions,
 	readCmsBundleGeneration,
+	replaceCmsBundleSourceRevision,
 	reserveCmsBundle,
 } from "@tedix/db/queries/cms-control-plane/bundles";
 import {
@@ -345,6 +346,35 @@ export async function uploadTenantBundle(
 			activation.carried,
 		),
 	};
+}
+
+/** Name the Artifacts commit that holds the exact source a version was built from. */
+export async function recordTenantBundleSourceCommit(
+	platformDb: CmsDatabase,
+	input: {
+		slug: string;
+		version: number;
+		etag: string;
+		from: TenantBundleSourceRevision;
+		commit: string;
+	},
+): Promise<void> {
+	const { slug, version, etag } = input;
+	const db = cmsQueryDb(platformDb);
+	const to = serializeSourceRevision({
+		kind: "artifacts_commit",
+		value: input.commit,
+	});
+	await replaceCmsBundleSourceRevision(db, {
+		slug,
+		version,
+		etag,
+		from: serializeSourceRevision(input.from),
+		to,
+	});
+	const stored = await getCmsBundle(db, slug, version);
+	if (stored?.etag !== etag || stored.sourceRevision !== to)
+		throw new Error(`CMS bundle v${version} for ${slug} changed its source`);
 }
 
 /**

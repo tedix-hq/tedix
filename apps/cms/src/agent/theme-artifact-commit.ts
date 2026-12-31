@@ -22,7 +22,7 @@ export type RepoCommitResult =
 	| { committed: false; unchanged: true; commit: string }
 	| { committed: false; conflict: true; remoteHead: string | null };
 
-async function refHead(repo: ArtifactsRepo, ref: string) {
+export async function refHead(repo: ArtifactsRepo, ref: string) {
 	const [commit] = await repo.log({ ref, limit: 1 });
 	return commit && /^[a-f0-9]{40}$/.test(commit.hash) ? commit.hash : null;
 }

@@ -1,4 +1,6 @@
 import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { listTenantBundleVersions } from "@tedix/provisioning/cms";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { CmsSandbox } from "../sandbox";
 import { normalizeCmsTemplateSlug } from "../template-policy";
@@ -7,15 +9,17 @@ import {
 	CmsUnknownProcessOutcomeError,
 	type ExactCmsActiveSite,
 } from "./cms-restore-permit";
-import { cmsDeployWorkflowInstanceId } from "./deploy-admission";
 import {
 	createDeployAttemptWorkspace,
 	removeDeployAttemptWorkspace,
 } from "./deploy-attempt-workspace";
 import { processFailureMessage, shellQuote } from "./deploy-build-process";
 import { CmsDeployFailure } from "./deploy-failure";
-import { type DeployStatusSnapshot, deployStatusKey } from "./deploy-status";
-import { materializeEditableThemeSource } from "./source-provenance";
+import { activeVersionFailedHealthCheck } from "./deploy-status";
+import {
+	digestEditableThemeSource,
+	materializeEditableThemeSource,
+} from "./source-provenance";
 import { getCmsTemplateSelection } from "./storage";
 import { resyncTemplate } from "./template-sync";
 import {
@@ -75,22 +79,36 @@ async function restoreSourceCommit(
 	});
 }
 
-/** A first version that failed its health check stays active; nothing healthy is lost by replacing it. */
-async function activeVersionFailedHealthCheck(
-	storage: R2Bucket,
-	jobId: string,
+/** The live version was built from exactly this starter, so nothing customized is lost. */
+async function liveThemeIsStarter(
+	sandbox: CmsSandbox,
+	env: AppBindings,
+	slug: string,
+	version: number,
+	templateSlug: string,
+	starter: string,
 ): Promise<boolean> {
-	const receipt = await storage.get(deployStatusKey(jobId));
-	if (!receipt) return false;
-	const { status, details } = (await receipt.json()) as DeployStatusSnapshot;
-	return status === "failed" && details?.phase === "health-check";
+	const live = (
+		await listTenantBundleVersions(
+			{ platformDb: coreQueryDb(env), bundlesBucket: env.BUNDLES_BUCKET },
+			slug,
+		)
+	).find((entry) => entry.version === version)?.sourceRevision;
+	if (live?.kind !== "editable_source_digest") return false;
+	const source = await digestEditableThemeSource(
+		sandbox,
+		templateSlug,
+		starter,
+	);
+	return source.digest === live.value;
 }
 
 /**
  * Where an attempt copies its source from. Every builder container starts with
  * the "tedix" starter in /workspace, and only the authoring tools switch it to
- * the site's own starter. Building an untouched one for another starter would
- * mix the two, so those sites build from their starter directly.
+ * the site's own theme. An untouched one says nothing about this site: a new
+ * site builds from its starter directly, and a customized live theme is never
+ * replaced.
  */
 async function resolveSourceRoot(
 	sandbox: CmsSandbox,
@@ -111,21 +129,22 @@ async function resolveSourceRoot(
 	const starter =
 		`${WORKSPACE_TEMPLATES}/${normalizeCmsTemplateSlug(templateSlug)}` as const;
 	if (sourceCommit) return starter;
-	if (
-		templateSlug === DEFAULT_TEMPLATE_SLUG ||
-		(await sandbox.getAuthoringWorkspaceState()) !== "pristine"
-	)
+	if ((await sandbox.getAuthoringWorkspaceState()) !== "pristine")
 		return "/workspace" as const;
 	if (
 		expectedActiveVersion !== null &&
 		!(await activeVersionFailedHealthCheck(
 			env.SITE_BUILDER_STORAGE,
-			cmsDeployWorkflowInstanceId(
-				site.siteId,
-				site.slug,
-				expectedActiveVersion,
-				site.restoreEpoch,
-			),
+			site,
+			expectedActiveVersion,
+		)) &&
+		!(await liveThemeIsStarter(
+			sandbox,
+			env,
+			site.slug,
+			expectedActiveVersion,
+			templateSlug,
+			starter,
 		))
 	)
 		throw new CmsDeployFailure(
