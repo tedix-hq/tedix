@@ -1534,8 +1534,8 @@ describe("Work Item router collaboration ledgers", () => {
 		expect((await owner.getById({ id: next.id })).canRepeat).toBe(true);
 		// Every run stays within reach, also those filed at the same moment.
 		await sql(
-			`INSERT INTO work_items (id, org_id, title, disposition, executor_type, executor_id, metadata, created_at, updated_at)
-			SELECT ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0')), org_id, title, 'completed', executor_type, executor_id, metadata, created_at, updated_at
+			`INSERT INTO work_items (id, org_id, title, disposition, executor_type, executor_id, metadata, admission_spec_revision, created_at, updated_at)
+			SELECT ('b1000000-0000-4000-8000-' || lpad(n::text, 12, '0')), org_id, title, 'completed', executor_type, executor_id, metadata, admission_spec_revision, created_at, updated_at
 			FROM work_items, generate_series(1, 45) AS n WHERE id = $1`,
 			[next.id],
 		);
