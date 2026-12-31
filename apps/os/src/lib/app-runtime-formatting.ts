@@ -11,6 +11,7 @@ const PREFERENCES_MARKER = "/*__TEDIX_FORMATTING_PREFERENCES__*/null";
 
 export type AppRuntimeFormatters = ReturnType<typeof createNumberFormatters> & {
 	date: ReturnType<typeof createDateFormatter>["format"];
+	locale?: () => string;
 	spreadsheetLocale?: () => string | undefined;
 };
 
@@ -23,6 +24,7 @@ export function appRuntimeFormattingBootstrap(): string {
 		(${createNumberFormatters.toString()})(locale),
 		{
 			date:(${createDateFormatter.toString()})(locale,zone).format,
+			locale:locale,
 			spreadsheetLocale:function(){return preferences?.spreadsheetLocale;}
 		}
 	);
@@ -34,9 +36,9 @@ export function appRuntimeFormattingBootstrap(): string {
 	});`;
 }
 
-export function appRuntimeFormattingPreferences() {
+export function appRuntimeFormattingPreferences(locale = osLocale()) {
 	return {
-		locale: osLocale(),
+		locale,
 		timeZone: osTimeZone(),
 		spreadsheetLocale: osSpreadsheetLocale(),
 	};

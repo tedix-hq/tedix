@@ -2,6 +2,7 @@ import {
 	DOCUMENT_COLOR_OPTIONS,
 	documentColorCss,
 } from "@tedix/api-contract/utils/os-document-colors";
+import { germanCopy } from "@/shared/os-copy-de";
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
@@ -50,10 +51,14 @@ function wordCount(editor: Editor | undefined): string {
 			.split(/\s+/)
 			.filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 	const all = count(0, doc.content.size);
-	const label = `${all} ${all === 1 ? "word" : "words"}`;
-	return selection.empty
-		? label
-		: `${count(selection.from, selection.to)} of ${label}`;
+	const english = `${all} ${all === 1 ? "word" : "words"}`;
+	if (selection.empty)
+		return germanCopy(english, `${all} ${all === 1 ? "Wort" : "Wörter"}`);
+	const selected = count(selection.from, selection.to);
+	return germanCopy(
+		`${selected} of ${english}`,
+		`${selected} von ${all} ${all === 1 ? "Wort" : "Wörtern"}`,
+	);
 }
 
 export function buildDocToolbarCommands(
@@ -139,7 +144,7 @@ export function buildDocToolbarCommands(
 	if (editable) {
 		button(
 			toolbar,
-			"Undo" + keys("Z"),
+			germanCopy("Undo", "Rückgängig") + keys("Z"),
 			"undo",
 			() => run().undo().run(),
 			undefined,
@@ -147,7 +152,7 @@ export function buildDocToolbarCommands(
 		);
 		button(
 			toolbar,
-			"Redo" + keys("Z", true),
+			germanCopy("Redo", "Wiederholen") + keys("Z", true),
 			"redo",
 			() => run().redo().run(),
 			undefined,
@@ -155,15 +160,18 @@ export function buildDocToolbarCommands(
 		);
 		divider();
 		const styles = (blockStyle = document.createElement("select"));
-		styles.setAttribute("aria-label", "Block style");
+		styles.setAttribute(
+			"aria-label",
+			germanCopy("Block style", "Absatzformat"),
+		);
 		for (const [value, text] of [
 			["paragraph", "Text"],
-			["title", "Title"],
-			["1", "Heading 1"],
-			["2", "Heading 2"],
-			["3", "Heading 3"],
-			["quote", "Quote"],
-			["code", "Code block"],
+			["title", germanCopy("Title", "Titel")],
+			["1", germanCopy("Heading 1", "Überschrift 1")],
+			["2", germanCopy("Heading 2", "Überschrift 2")],
+			["3", germanCopy("Heading 3", "Überschrift 3")],
+			["quote", germanCopy("Quote", "Zitat")],
+			["code", germanCopy("Code block", "Codeblock")],
 		]) {
 			const option = document.createElement("option");
 			option.value = value!;
@@ -181,10 +189,18 @@ export function buildDocToolbarCommands(
 		toolbar.append(styles, sizeField.field);
 		divider();
 		for (const [name, label, icon] of [
-			["bold", "Bold" + keys("B"), "bold"],
-			["italic", "Italic" + keys("I"), "italic"],
-			["underline", "Underline" + keys("U"), "underline"],
-			["strike", "Strikethrough" + keys("X", true), "strike"],
+			["bold", germanCopy("Bold", "Fett") + keys("B"), "bold"],
+			["italic", germanCopy("Italic", "Kursiv") + keys("I"), "italic"],
+			[
+				"underline",
+				germanCopy("Underline", "Unterstreichen") + keys("U"),
+				"underline",
+			],
+			[
+				"strike",
+				germanCopy("Strikethrough", "Durchstreichen") + keys("X", true),
+				"strike",
+			],
 			["code", "Code" + keys("E"), "code"],
 		] as const) {
 			const mark = button(
@@ -197,24 +213,29 @@ export function buildDocToolbarCommands(
 			if (name === "bold") mark.dataset.phoneFirst = "";
 		}
 		// Text color and highlight from one small palette.
-		const paint = button(toolbar, "Text color and highlight", undefined, () => {
-			if (isPopOpen(colors)) return closePop(colors);
-			const box = paint.getBoundingClientRect();
-			showPop(
-				{
-					pop: colors,
-					owner: paint,
-					kind: "dialog",
-					onClose: focusEditorOnClose,
-				},
-				{ left: box.left, top: box.bottom + 4 },
-			);
-			colors.querySelector("button")?.focus();
-		});
+		const paint = button(
+			toolbar,
+			germanCopy("Text color and highlight", "Textfarbe und Hervorhebung"),
+			undefined,
+			() => {
+				if (isPopOpen(colors)) return closePop(colors);
+				const box = paint.getBoundingClientRect();
+				showPop(
+					{
+						pop: colors,
+						owner: paint,
+						kind: "dialog",
+						onClose: focusEditorOnClose,
+					},
+					{ left: box.left, top: box.bottom + 4 },
+				);
+				colors.querySelector("button")?.focus();
+			},
+		);
 		paint.innerHTML =
 			'<span class="doc-paint" aria-hidden="true"><i class="doc-paint-fill"></i><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 16.5 12 4l5.5 12.5"/><path d="M8.6 12h6.8"/></svg><i class="doc-paint-bar"></i></span>';
-		paint.title = "Color";
-		paint.setAttribute("aria-label", "Color");
+		paint.title = germanCopy("Color", "Farbe");
+		paint.setAttribute("aria-label", paint.title);
 		paint.setAttribute("aria-haspopup", "dialog");
 		paintButton = paint;
 		const current = () => ({
@@ -225,13 +246,16 @@ export function buildDocToolbarCommands(
 				context.editor?.getAttributes("highlight").color ?? "",
 			).toLowerCase(),
 		});
-		for (const kind of ["Text", "Highlight"] as const) {
+		for (const [kind, kindLabel] of [
+			["Text", "Text"],
+			["Highlight", germanCopy("Highlight", "Hervorhebung")],
+		] as const) {
 			const heading = document.createElement("p");
-			heading.textContent = kind;
+			heading.textContent = kindLabel;
 			const grid = document.createElement("div");
 			grid.className = "doc-swatches";
 			grid.setAttribute("role", "group");
-			grid.setAttribute("aria-label", kind);
+			grid.setAttribute("aria-label", kindLabel);
 			for (const { label, name: color } of PALETTE) {
 				const swatch = document.createElement("button");
 				swatch.type = "button";
@@ -245,8 +269,10 @@ export function buildDocToolbarCommands(
 					swatch.style.backgroundColor = documentColorCss(color, "highlight")!;
 				else swatch.classList.add("none");
 				swatch.title =
-					kind === "Highlight" && !color ? "Clear highlight" : label;
-				swatch.setAttribute("aria-label", `${kind} ${label}`);
+					kind === "Highlight" && !color
+						? germanCopy("Clear highlight", "Hervorhebung entfernen")
+						: label;
+				swatch.setAttribute("aria-label", `${kindLabel} ${label}`);
 				swatch.onmousedown = (event) => event.preventDefault();
 				swatch.onclick = () => {
 					if (kind === "Text")
@@ -273,9 +299,21 @@ export function buildDocToolbarCommands(
 		});
 		divider();
 		for (const [name, label, icon] of [
-			["bulletList", "Bulleted list" + keys("8", true), "bullets"],
-			["orderedList", "Numbered list" + keys("7", true), "numbers"],
-			["taskList", "To-do list" + keys("9", true), "todo"],
+			[
+				"bulletList",
+				germanCopy("Bulleted list", "Aufzählung") + keys("8", true),
+				"bullets",
+			],
+			[
+				"orderedList",
+				germanCopy("Numbered list", "Nummerierte Liste") + keys("7", true),
+				"numbers",
+			],
+			[
+				"taskList",
+				germanCopy("To-do list", "Aufgabenliste") + keys("9", true),
+				"todo",
+			],
 		] as const) {
 			const list = button(
 				toolbar,
@@ -294,23 +332,29 @@ export function buildDocToolbarCommands(
 			() => openLink(linkButton),
 			() => context.editor!.isActive("link"),
 		);
-		if (!visitor) button(toolbar, "Image", "image", () => imageInput.click());
-		const tableButton = button(toolbar, "Table", "table", () =>
-			openTablePicker(tableButton),
+		if (!visitor)
+			button(toolbar, germanCopy("Image", "Bild"), "image", () =>
+				imageInput.click(),
+			);
+		const tableButton = button(
+			toolbar,
+			germanCopy("Table", "Tabelle"),
+			"table",
+			() => openTablePicker(tableButton),
 		);
 		tableButton.dataset.phoneFirst = "";
 		const row = document.createElement("div");
 		row.setAttribute("role", "group");
 		menu.append(row);
-		for (const [align, icon] of [
-			["left", "alignLeft"],
-			["center", "alignCenter"],
-			["right", "alignRight"],
-			["justify", "alignJustify"],
+		for (const [align, icon, label] of [
+			["left", "alignLeft", germanCopy("Align left", "Linksbündig")],
+			["center", "alignCenter", germanCopy("Align center", "Zentriert")],
+			["right", "alignRight", germanCopy("Align right", "Rechtsbündig")],
+			["justify", "alignJustify", germanCopy("Align justify", "Blocksatz")],
 		] as const)
 			button(
 				row,
-				`Align ${align}`,
+				label,
 				icon,
 				() => run().setTextAlign(align).run(),
 				() => context.editor!.isActive({ textAlign: align }),
@@ -319,8 +363,8 @@ export function buildDocToolbarCommands(
 		raised.setAttribute("role", "group");
 		menu.append(raised);
 		for (const [name, label, key] of [
-			["superscript", "Superscript", "."],
-			["subscript", "Subscript", ","],
+			["superscript", germanCopy("Superscript", "Hochstellen"), "."],
+			["subscript", germanCopy("Subscript", "Tiefstellen"), ","],
 		] as const)
 			button(
 				raised,
@@ -329,27 +373,49 @@ export function buildDocToolbarCommands(
 				() => run().toggleMark(name).run(),
 				() => context.editor!.isActive(name),
 			);
-		button(raised, "Clear formatting" + keys("\\"), "eraser", () =>
-			clearFormatting(context.editor!),
+		button(
+			raised,
+			germanCopy("Clear formatting", "Formatierung löschen") + keys("\\"),
+			"eraser",
+			() => clearFormatting(context.editor!),
 		);
 		divider(menu);
-		button(menu, "Note", undefined, addNote);
-		button(menu, "Collapsible section", undefined, addSection);
-		button(menu, "Divider", undefined, () => run().setHorizontalRule().run());
-		button(menu, "Page break" + keys("↵"), undefined, () =>
-			insertPageBreak(context.editor!),
+		button(menu, germanCopy("Note", "Hinweis"), undefined, addNote);
+		button(
+			menu,
+			germanCopy("Collapsible section", "Aufklappbarer Abschnitt"),
+			undefined,
+			addSection,
 		);
-		button(menu, "Table of contents", undefined, () =>
-			run().insertContent({ type: "tableOfContents" }).run(),
+		button(menu, germanCopy("Divider", "Trennlinie"), undefined, () =>
+			run().setHorizontalRule().run(),
+		);
+		button(
+			menu,
+			germanCopy("Page break", "Seitenumbruch") + keys("↵"),
+			undefined,
+			() => insertPageBreak(context.editor!),
+		);
+		button(
+			menu,
+			germanCopy("Table of contents", "Inhaltsverzeichnis"),
+			undefined,
+			() => run().insertContent({ type: "tableOfContents" }).run(),
 		);
 		divider(menu);
-		button(menu, "Find and replace" + keys("H", true), undefined, () =>
-			openFind(true),
+		button(
+			menu,
+			germanCopy("Find and replace", "Suchen und ersetzen") + keys("H", true),
+			undefined,
+			() => openFind(true),
 		);
 		if (taskDraft)
 			button(
 				menu,
-				"Create task from to-do",
+				germanCopy(
+					"Create task from to-do",
+					"Aufgabe aus Listeneintrag erstellen",
+				),
 				undefined,
 				taskDraft.open,
 				undefined,
@@ -358,23 +424,34 @@ export function buildDocToolbarCommands(
 		if (taskBatch)
 			button(
 				menu,
-				"Create tasks from this table or list",
+				germanCopy(
+					"Create tasks from this table or list",
+					"Aufgaben aus Tabelle oder Liste erstellen",
+				),
 				undefined,
 				taskBatch.open,
 				undefined,
 				taskBatch.canOpen,
 			);
-		button(menu, "Keyboard shortcuts" + keys("/"), undefined, showShortcuts);
+		button(
+			menu,
+			germanCopy("Keyboard shortcuts", "Tastenkürzel") + keys("/"),
+			undefined,
+			showShortcuts,
+		);
 		divider(menu);
 	} else {
 		const note = document.createElement("span");
 		note.className = "doc-readonly";
-		note.textContent = "Read only";
+		note.textContent = germanCopy("Read only", "Nur lesen");
 		toolbar.append(note);
 	}
 	for (const [format, name, options] of exports)
-		button(menu, `Export as ${name}`, undefined, () =>
-			exportAs(format, name, options),
+		button(
+			menu,
+			germanCopy(`Export as ${name}`, `Als ${name} exportieren`),
+			undefined,
+			() => exportAs(format, name, options),
 		);
 	// Exporting and the menu itself also work for someone who can only read.
 	buttons.splice(-exports.length);
@@ -387,13 +464,16 @@ export function buildDocToolbarCommands(
 	const pinned = document.createElement("span");
 	pinned.className = "doc-pinned";
 	toolbar.append(pinned);
-	const headings = button(pinned, "Headings", "headings", () =>
-		toggleHeadings(headings),
+	const headings = button(
+		pinned,
+		germanCopy("Headings", "Überschriften"),
+		"headings",
+		() => toggleHeadings(headings),
 	);
 	buttons.pop();
 	headings.setAttribute("aria-haspopup", "true");
 	if (innerWidth < PHONE_WIDTH) toolbar.insertBefore(headings, pinned);
-	const more = button(pinned, "More", "more", () => {
+	const more = button(pinned, germanCopy("More", "Mehr"), "more", () => {
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
 		words.textContent = wordCount(context.editor);

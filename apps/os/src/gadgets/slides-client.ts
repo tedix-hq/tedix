@@ -11,6 +11,7 @@ import {
 	type SlidesClientBridge,
 	type SlidesContext,
 } from "./slides-context";
+import { germanCopy } from "@/shared/os-copy-de";
 import { mountPeoplePlaces } from "./people-places";
 import { createSlidesClipboard } from "./slides-clipboard";
 import { createSlidesComments } from "./slides-comments";
@@ -361,8 +362,12 @@ export async function mountSlidesClient(
 		state.editMode = edit;
 		main.dataset.mode = edit ? "edit" : "view";
 		const mode = button("mode");
-		mode.textContent = edit ? "Done" : "Edit";
-		mode.title = edit ? "Done editing (E)" : "Edit (E)";
+		mode.textContent = edit
+			? germanCopy("Done", "Fertig")
+			: germanCopy("Edit", "Bearbeiten");
+		mode.title = edit
+			? germanCopy("Done editing (E)", "Bearbeitung beenden (E)")
+			: germanCopy("Edit (E)", "Bearbeiten (E)");
 		mode.setAttribute("aria-pressed", String(edit));
 		for (const item of nav.querySelectorAll<HTMLElement>(".slides-thumb"))
 			item.draggable = edit;

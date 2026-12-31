@@ -102,8 +102,8 @@ export function clearFormatting(editor: Editor) {
 export function textSizeField(getEditor: () => Editor | undefined) {
 	const field = document.createElement("select");
 	field.className = "doc-size";
-	field.title = "Font size";
-	field.setAttribute("aria-label", "Font size");
+	field.title = germanCopy("Font size", "Schriftgröße");
+	field.setAttribute("aria-label", field.title);
 	const fill = (extra?: number) => {
 		const sizes = TEXT_SIZES.includes(extra ?? 12)
 			? TEXT_SIZES
@@ -134,3 +134,4 @@ export function textSizeField(getEditor: () => Editor | undefined) {
 		},
 	};
 }
+import { germanCopy } from "@/shared/os-copy-de";

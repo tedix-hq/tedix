@@ -22,11 +22,16 @@ export function createSheetMenus(ctx: MenusContext) {
 
 	const more = q("#more");
 	const shortcuts = (anchor: HTMLElement) =>
-		popover(anchor, "Keyboard shortcuts", "dialog", renderSheetShortcuts);
+		popover(
+			anchor,
+			germanCopy("Keyboard shortcuts", "Tastenkürzel"),
+			"dialog",
+			renderSheetShortcuts,
+		);
 	const formatting = () =>
 		popover(
 			more,
-			"Formatting options",
+			germanCopy("Formatting options", "Formatoptionen"),
 			"dialog",
 			(panel, close) => {
 				panel.classList.add("format-options");
@@ -50,7 +55,7 @@ export function createSheetMenus(ctx: MenusContext) {
 				});
 				const done = document.createElement("button");
 				done.type = "button";
-				done.textContent = "Done";
+				done.textContent = germanCopy("Done", "Fertig");
 				done.onclick = () => {
 					close();
 					more.focus();
@@ -68,12 +73,16 @@ export function createSheetMenus(ctx: MenusContext) {
 	more.onclick = () =>
 		openMenu(
 			more,
-			"More actions",
+			germanCopy("More actions", "Weitere Aktionen"),
 			items.more(formatting, () => shortcuts(more)),
 		);
 	q("#help").onclick = (event) => shortcuts(event.currentTarget as HTMLElement);
 	q("#download").onclick = (event) =>
-		openMenu(event.currentTarget as HTMLElement, "Download", items.download());
+		openMenu(
+			event.currentTarget as HTMLElement,
+			germanCopy("Download", "Herunterladen"),
+			items.download(),
+		);
 
 	function gridMenu(target: Element | null, at: { x: number; y: number }) {
 		if (!state.draft || !state.available) return;
@@ -97,14 +106,18 @@ export function createSheetMenus(ctx: MenusContext) {
 				ctx.commitCell();
 				choose(row, col);
 			}
-			openMenu(at, "Cell actions", items.cell());
+			openMenu(at, germanCopy("Cell actions", "Zellaktionen"), items.cell());
 		} else if (rowHead) {
 			const row = Number(rowHead.dataset.head);
 			if (row < b.rowStart || row > b.rowEnd) selectRow(row);
-			openMenu(at, "Row actions", items.row());
+			openMenu(at, germanCopy("Row actions", "Zeilenaktionen"), items.row());
 		} else if (column >= 0) {
 			if (column < b.columnStart || column > b.columnEnd) selectColumn(column);
-			openMenu(at, "Column actions", items.column());
+			openMenu(
+				at,
+				germanCopy("Column actions", "Spaltenaktionen"),
+				items.column(),
+			);
 		}
 	}
 	table.addEventListener("contextmenu", (event) => {
@@ -130,3 +143,4 @@ export function createSheetMenus(ctx: MenusContext) {
 		pasteTable: clipboard.paste,
 	};
 }
+import { germanCopy } from "@/shared/os-copy-de";

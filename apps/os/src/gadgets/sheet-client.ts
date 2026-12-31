@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/utils/workbook-links";
 import { columnLabel } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
+import { editorChrome } from "./editor-locale";
 import {
 	EDITOR_SAVE_STATUS,
 	EDITOR_SAVE_STATUS_CSS,
@@ -162,6 +163,110 @@ const whenIdle = (run: () => void) =>
 		? requestIdleCallback(run, { timeout: 500 })
 		: setTimeout(run, 100);
 
+const SHEET_CHROME_DE = {
+	Sheet: "Tabelle",
+	"Sheet tools": "Tabellenwerkzeuge",
+	Undo: "Rückgängig",
+	Redo: "Wiederholen",
+	Bold: "Fett",
+	Italic: "Kursiv",
+	Underline: "Unterstreichen",
+	Strikethrough: "Durchstreichen",
+	Font: "Schriftart",
+	"Default font": "Standardschrift",
+	Borders: "Rahmen",
+	"All borders": "Alle Rahmen",
+	"Outside borders": "Außenrahmen",
+	"Top border": "Rahmen oben",
+	"Bottom border": "Rahmen unten",
+	"Left border": "Rahmen links",
+	"Right border": "Rahmen rechts",
+	"No borders": "Kein Rahmen",
+	"Font size": "Schriftgröße",
+	"Text color": "Textfarbe",
+	"Fill color": "Füllfarbe",
+	Alignment: "Ausrichtung",
+	Left: "Links",
+	Center: "Mittig",
+	Right: "Rechts",
+	"Align left": "Linksbündig",
+	"Align center": "Zentriert",
+	"Align right": "Rechtsbündig",
+	"Wrap text": "Text umbrechen",
+	"Number format": "Zahlenformat",
+	Automatic: "Automatisch",
+	Number: "Zahl",
+	Integer: "Ganzzahl",
+	Currency: "Währung",
+	"Pound (£)": "Pfund (£)",
+	Percent: "Prozent",
+	Scientific: "Wissenschaftlich",
+	Date: "Datum",
+	Time: "Uhrzeit",
+	"Date & time": "Datum und Uhrzeit",
+	"Decimal places": "Dezimalstellen",
+	"Fewer decimals": "Weniger Dezimalstellen",
+	"More decimals": "Mehr Dezimalstellen",
+	"Sum the selection": "Auswahl summieren",
+	"Insert function": "Funktion einfügen",
+	"Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)":
+		"Bezug ändern ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)",
+	"Lock reference": "Bezug fixieren",
+	"Fill down": "Nach unten ausfüllen",
+	"Fill right": "Nach rechts ausfüllen",
+	"Sort A to Z": "Von A bis Z sortieren",
+	"Sort Z to A": "Von Z bis A sortieren",
+	"Add a chart for the selection": "Diagramm für Auswahl erstellen",
+	"Add chart": "Diagramm hinzufügen",
+	Chart: "Diagramm",
+	"Summarize the selection in a pivot table":
+		"Auswahl in einer Pivot-Tabelle zusammenfassen",
+	"Add pivot table": "Pivot-Tabelle hinzufügen",
+	"Create pivot table": "Pivot-Tabelle erstellen",
+	"First row contains headers": "Erste Zeile enthält Überschriften",
+	"Row field": "Zeilenfeld",
+	"Column field (optional)": "Spaltenfeld (optional)",
+	"Value field": "Wertfeld",
+	"Summarize by": "Zusammenfassen nach",
+	Sum: "Summe",
+	Count: "Anzahl",
+	Average: "Durchschnitt",
+	"Create pivot": "Erstellen",
+	"Add row": "Zeile hinzufügen",
+	"Add column": "Spalte hinzufügen",
+	"Clear formatting": "Formatierung löschen",
+	"Clear cells": "Zellen leeren",
+	"More actions": "Weitere Aktionen",
+	"Save status": "Speicherstatus",
+	"Keyboard shortcuts": "Tastenkürzel",
+	Download: "Herunterladen",
+	"Cell or range": "Zelle oder Bereich",
+	"Formula bar": "Formelleiste",
+	Open: "Öffnen",
+	"Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.":
+		"Mit den Pfeiltasten zwischen Zellen wechseln. Mit Tab oder Umschalt+Tab die Tabelle verlassen.",
+	"Sheet cells": "Tabellenzellen",
+	Charts: "Diagramme",
+	"Find in sheet": "In Tabelle suchen",
+	"Previous match": "Vorheriger Treffer",
+	"Next match": "Nächster Treffer",
+	"Search options": "Suchoptionen",
+	Replace: "Ersetzen",
+	Close: "Schließen",
+	"Replace with": "Ersetzen durch",
+	Range: "Bereich",
+	"This sheet": "Dieses Tabellenblatt",
+	"Use A1:C10 or leave blank for this sheet. Formulas and filtered rows are skipped.":
+		"A1:C10 eingeben oder für das ganze Blatt leer lassen. Formeln und ausgefilterte Zeilen werden übersprungen.",
+	"Replace current": "Treffer ersetzen",
+	"Replace all": "Alle ersetzen",
+	Apply: "Übernehmen",
+	Cancel: "Abbrechen",
+	"Add sheet": "Tabellenblatt hinzufügen",
+	Sheets: "Tabellenblätter",
+	"Active sheet": "Aktives Tabellenblatt",
+};
+
 export async function mountSheetClient(
 	root: HTMLElement,
 	bridge: SheetClientBridge,
@@ -190,7 +295,8 @@ export async function mountSheetClient(
 		value: string,
 	) =>
 		`<label class="icon" title="${label}">${glyph(name)}<i class="swatch" aria-hidden="true"></i><input id="${id}" aria-label="${label}" type="color" value="${value}"></label>`;
-	root.innerHTML = `<h1 class="sr">Sheet</h1>
+	root.innerHTML = editorChrome(
+		`<h1 class="sr">Sheet</h1>
 <div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
@@ -224,7 +330,9 @@ ${chartSettingsMarkup}
 		<div class="find-row"><button type="button" id="find-replace-one">Replace current</button><button type="button" id="find-replace-all">Replace all</button><span id="find-replace-status" role="status" aria-live="polite"></span></div>
 	</div>
 </div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
-<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><span id="sheet-locale"></span></div>`;
+<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><span id="sheet-locale"></span></div>`,
+		SHEET_CHROME_DE,
+	);
 	const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
 		root.querySelector<T>(selector)!;
 	const grid = q(".grid"),

@@ -1,4 +1,5 @@
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
+import { germanCopy } from "@/shared/os-copy-de";
 import { sortRange } from "../lib/workbook-sort-fill";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
@@ -44,7 +45,7 @@ export function renderSheetShortcuts(panel: HTMLElement) {
 	panel.classList.add("keys");
 	const title = document.createElement("h2"),
 		list = document.createElement("dl");
-	title.textContent = "Keyboard shortcuts";
+	title.textContent = germanCopy("Keyboard shortcuts", "Tastenkürzel");
 	for (const [keys, what] of SHORTCUTS) {
 		const term = document.createElement("dt"),
 			detail = document.createElement("dd");
@@ -75,87 +76,162 @@ export function createSheetMenuDefinitions(
 	});
 	const clipboardItems = (): MenuItem[] => [
 		{
-			label: "Cut",
+			label: germanCopy("Cut", "Ausschneiden"),
 			action: "cut",
 			run: () => menuCopy(true),
 			disabled: !ctx.editable(),
 		},
-		{ label: "Copy", action: "copy", run: () => menuCopy() },
 		{
-			label: "Paste",
+			label: germanCopy("Copy", "Kopieren"),
+			action: "copy",
+			run: () => menuCopy(),
+		},
+		{
+			label: germanCopy("Paste", "Einfügen"),
 			action: "paste",
 			run: () => void menuPaste(),
 			disabled: !ctx.editable(),
 		},
 	];
 	const clearItem = (): MenuItem => ({
-		label: "Clear cells",
+		label: germanCopy("Clear cells", "Zellen leeren"),
 		action: "clear",
 		run: clear,
 		disabled: !ctx.editable(),
 	});
 	const choiceItems = (): MenuItem[] => [
-		act("List of choices…", "choice-list"),
+		act(germanCopy("List of choices…", "Auswahlliste …"), "choice-list"),
 		...(sheet().choiceLists?.length
-			? [act("Remove list of choices", "choice-list-remove")]
+			? [
+					act(
+						germanCopy("Remove list of choices", "Auswahlliste entfernen"),
+						"choice-list-remove",
+					),
+				]
 			: []),
 	];
 	const linkItems = (): MenuItem[] => {
 		const { row, column } = state.selection.focus;
 		return workbookCellLink(sheet().rows[row]?.[column])
-			? [act("Change link…", "set-link"), act("Remove link", "remove-link")]
-			: [act("Add link…", "set-link")];
+			? [
+					act(germanCopy("Change link…", "Link ändern …"), "set-link"),
+					act(germanCopy("Remove link", "Link entfernen"), "remove-link"),
+				]
+			: [act(germanCopy("Add link…", "Link hinzufügen …"), "set-link")];
 	};
 	const commentItems = (): MenuItem[] => {
 		const show = ctx.comments.here();
 		return [
 			...(show
-				? [{ label: "Show comment", action: "show-comment", run: show }]
+				? [
+						{
+							label: germanCopy("Show comment", "Kommentar anzeigen"),
+							action: "show-comment",
+							run: show,
+						},
+					]
 				: []),
 			...(ctx.comments.available
-				? [{ label: "Comment", action: "comment", run: ctx.comments.start }]
+				? [
+						{
+							label: germanCopy("Comment", "Kommentieren"),
+							action: "comment",
+							run: ctx.comments.start,
+						},
+					]
 				: []),
 		];
 	};
 	const colorRulesItem = (): MenuItem => ({
-		label: "Color cells by value…",
+		label: germanCopy("Color cells by value…", "Zellen nach Wert einfärben …"),
 		action: "color-rules",
 		run: openColorRules,
 		disabled: !ctx.editable(),
 	});
 	const rowItems = (): MenuItem[] => [
-		act("Insert rows above", "insert-row"),
-		act("Hide selected rows", "hide-row"),
+		act(
+			germanCopy("Insert rows above", "Zeilen oberhalb einfügen"),
+			"insert-row",
+		),
+		act(
+			germanCopy("Hide selected rows", "Ausgewählte Zeilen ausblenden"),
+			"hide-row",
+		),
 		...(sheet().hiddenRows?.length
-			? [act("Show all hidden rows", "show-row")]
+			? [
+					act(
+						germanCopy(
+							"Show all hidden rows",
+							"Alle ausgeblendeten Zeilen anzeigen",
+						),
+						"show-row",
+					),
+				]
 			: []),
-		act("Delete selected rows", "delete-row", { danger: true }),
+		act(
+			germanCopy("Delete selected rows", "Ausgewählte Zeilen löschen"),
+			"delete-row",
+			{ danger: true },
+		),
 	];
 	const columnItems = (): MenuItem[] => [
-		act("Insert columns before", "insert-column"),
-		act("Hide selected columns", "hide-column"),
+		act(
+			germanCopy("Insert columns before", "Spalten davor einfügen"),
+			"insert-column",
+		),
+		act(
+			germanCopy("Hide selected columns", "Ausgewählte Spalten ausblenden"),
+			"hide-column",
+		),
 		...(sheet().hiddenColumns?.length
-			? [act("Show all hidden columns", "show-column")]
+			? [
+					act(
+						germanCopy(
+							"Show all hidden columns",
+							"Alle ausgeblendeten Spalten anzeigen",
+						),
+						"show-column",
+					),
+				]
 			: []),
-		act("Delete selected columns", "delete-column", { danger: true }),
+		act(
+			germanCopy("Delete selected columns", "Ausgewählte Spalten löschen"),
+			"delete-column",
+			{ danger: true },
+		),
 	];
 	const sheetItems = (): MenuItem[] => [
-		act("Rename sheet", "rename-sheet"),
-		act("Duplicate sheet", "duplicate-sheet"),
-		act("Move sheet left", "move-left"),
-		act("Move sheet right", "move-right"),
-		act("Hide sheet", "hide-sheet"),
+		act(germanCopy("Rename sheet", "Tabellenblatt umbenennen"), "rename-sheet"),
+		act(
+			germanCopy("Duplicate sheet", "Tabellenblatt duplizieren"),
+			"duplicate-sheet",
+		),
+		act(
+			germanCopy("Move sheet left", "Blatt nach links verschieben"),
+			"move-left",
+		),
+		act(
+			germanCopy("Move sheet right", "Blatt nach rechts verschieben"),
+			"move-right",
+		),
+		act(germanCopy("Hide sheet", "Tabellenblatt ausblenden"), "hide-sheet"),
 		...(state.draft?.workbook?.sheets
 			.filter((sheet) => sheet.hidden)
-			.map((sheet) => act(`Show ${sheet.name}`, `show-sheet:${sheet.id}`)) ??
-			[]),
-		act("Delete sheet", "delete-sheet", { danger: true }),
+			.map((sheet) =>
+				act(
+					germanCopy(`Show ${sheet.name}`, `„${sheet.name}“ einblenden`),
+					`show-sheet:${sheet.id}`,
+				),
+			) ?? []),
+		act(germanCopy("Delete sheet", "Tabellenblatt löschen"), "delete-sheet", {
+			danger: true,
+		}),
 	];
 	const sortItems = (): MenuItem[] =>
 		(
 			[
-				["Sort A to Z", "ascending"],
-				["Sort Z to A", "descending"],
+				[germanCopy("Sort A to Z", "Von A bis Z sortieren"), "ascending"],
+				[germanCopy("Sort Z to A", "Von Z bis A sortieren"), "descending"],
 			] as const
 		).map(([label, direction]) => ({
 			label,
@@ -186,7 +262,7 @@ export function createSheetMenuDefinitions(
 		...(ctx.q("#font-size").getClientRects().length === 0
 			? [
 					{
-						label: "Formatting options",
+						label: germanCopy("Formatting options", "Formatoptionen"),
 						action: "format-options",
 						run: openFormatting,
 						disabled: !ctx.editable(),
@@ -197,7 +273,7 @@ export function createSheetMenuDefinitions(
 		...linkItems(),
 		"-",
 		{
-			label: "Find and replace",
+			label: germanCopy("Find and replace", "Suchen und ersetzen"),
 			action: "find-and-replace",
 			run: () => ctx.openReplace(),
 			disabled: !ctx.editable(),
@@ -206,26 +282,29 @@ export function createSheetMenuDefinitions(
 		...rowItems(),
 		...columnItems(),
 		"-",
-		act("Rename column", "rename-column"),
-		act("Row height", "row-height"),
-		act("Column width", "column-width"),
+		act(germanCopy("Rename column", "Spalte umbenennen"), "rename-column"),
+		act(germanCopy("Row height", "Zeilenhöhe"), "row-height"),
+		act(germanCopy("Column width", "Spaltenbreite"), "column-width"),
 		"-",
-		act("Freeze up to the selection", "freeze"),
-		act("Unfreeze", "unfreeze"),
+		act(
+			germanCopy("Freeze up to the selection", "Bis zur Auswahl fixieren"),
+			"freeze",
+		),
+		act(germanCopy("Unfreeze", "Fixierung aufheben"), "unfreeze"),
 		"-",
 		sheet().filter
-			? act("Remove filter", "filter-remove")
-			: act("Create a filter", "filter-create"),
+			? act(germanCopy("Remove filter", "Filter entfernen"), "filter-remove")
+			: act(germanCopy("Create a filter", "Filter erstellen"), "filter-create"),
 		colorRulesItem(),
 		...choiceItems(),
 		"-",
-		act("Add sheet", "add-sheet"),
+		act(germanCopy("Add sheet", "Tabellenblatt hinzufügen"), "add-sheet"),
 		...sheetItems(),
 		...(ctx.q("#help").getClientRects().length === 0
 			? [
 					"-" as const,
 					{
-						label: "Keyboard shortcuts",
+						label: germanCopy("Keyboard shortcuts", "Tastenkürzel"),
 						action: "shortcuts",
 						run: openShortcuts,
 					},

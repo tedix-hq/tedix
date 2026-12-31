@@ -1,3 +1,5 @@
+import { germanCopy } from "@/shared/os-copy-de";
+
 export const EDITOR_SAVE_STATUS =
 	'<span class="editor-save-status" role="status" aria-label="Save status" hidden></span>';
 
@@ -53,20 +55,28 @@ export function showEditorSaveStatus(
 	const waiting = dirty || saving;
 	const label = {
 		// A phone has no tooltip, so the words themselves say what is kept.
-		offline: waiting ? "Offline, saves later" : "Offline",
-		error: "Not saved",
-		saving: "Saving…",
-		saved: "Saved",
+		offline: waiting
+			? germanCopy("Offline, saves later", "Offline, speichert später")
+			: "Offline",
+		error: germanCopy("Not saved", "Nicht gespeichert"),
+		saving: germanCopy("Saving…", "Speichert …"),
+		saved: germanCopy("Saved", "Gespeichert"),
 	}[state];
 	element.dataset.state = state;
 	element.title = offline
 		? waiting
-			? "Offline. Changes are kept in this browser and saved when you are back online."
-			: "Offline. All changes saved."
+			? germanCopy(
+					"Offline. Changes are kept in this browser and saved when you are back online.",
+					"Offline. Änderungen bleiben in diesem Browser und werden gespeichert, sobald du wieder online bist.",
+				)
+			: germanCopy(
+					"Offline. All changes saved.",
+					"Offline. Alle Änderungen wurden gespeichert.",
+				)
 		: error
-			? `Not saved. ${error}`
+			? germanCopy(`Not saved. ${error}`, `Nicht gespeichert. ${error}`)
 			: state === "saved"
-				? "All changes saved"
+				? germanCopy("All changes saved", "Alle Änderungen gespeichert")
 				: label;
 	if (element.textContent !== label) element.textContent = label;
 }

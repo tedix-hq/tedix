@@ -1,4 +1,6 @@
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
+import { germanCopy, isGermanOsLocale } from "@/shared/os-copy-de";
+import { editorChrome } from "./editor-locale";
 import {
 	EDITOR_SAVE_STATUS,
 	EDITOR_SAVE_STATUS_CSS,
@@ -50,6 +52,37 @@ const featureCss = `
 .doc-agent-caret{position:fixed;z-index:4;width:2px;min-height:8px;background:var(--pri);opacity:0;pointer-events:none;transition:left .28s var(--ease),top .28s var(--ease),height .28s var(--ease),opacity .35s}.doc-agent-caret.on{opacity:.85;transition:left .28s var(--ease),top .28s var(--ease),height .28s var(--ease),opacity .12s}
 `;
 
+const DOC_CHROME_DE = {
+	"Doc gadget": "Dokumenteditor",
+	"Document formatting": "Dokument formatieren",
+	"Link URL": "Linkadresse",
+	"Paste or type a link": "Link einfügen oder eingeben",
+	Apply: "Übernehmen",
+	Open: "Öffnen",
+	Copy: "Kopieren",
+	Remove: "Entfernen",
+	"Find and replace": "Suchen und ersetzen",
+	More: "Mehr",
+	Insert: "Einfügen",
+	Block: "Block",
+	"Add below": "Darunter einfügen",
+	"Add a block below · ⌥-click adds one above":
+		"Block darunter einfügen · Mit ⌥-Klick darüber einfügen",
+	"Drag to move, or click for block options":
+		"Zum Verschieben ziehen oder für Blockoptionen klicken",
+	"Drag to move · Click for options":
+		"Ziehen zum Verschieben · Klicken für Optionen",
+	"Insert table": "Tabelle einfügen",
+	Table: "Tabelle",
+	Column: "Spalte",
+	Row: "Zeile",
+	"Add row": "Zeile hinzufügen",
+	"Add column": "Spalte hinzufügen",
+	"Text color and highlight": "Textfarbe und Hervorhebung",
+	"Document page": "Dokumentseite",
+	"Save status": "Speicherstatus",
+};
+
 export function mountDocLayout(root: HTMLElement) {
 	const style = document.createElement("style");
 	style.textContent =
@@ -59,23 +92,34 @@ export function mountDocLayout(root: HTMLElement) {
 		`.tiptap mark:not([data-color]){color:inherit;background-color:${documentColorCss(DEFAULT_HIGHLIGHT, "highlight")}}`;
 	document.head.append(style);
 	root.innerHTML = `<main aria-label="Doc gadget"><div class="doc-top"><div class="doc-toolbar" role="toolbar" aria-label="Document formatting"></div>${EDITOR_SAVE_STATUS}</div><div class="doc-status" role="status" aria-live="polite"></div><form class="doc-link" hidden><input type="text" aria-label="Link URL" placeholder="Paste or type a link"><button type="submit">Apply</button><span class="doc-link-actions" hidden><button type="button" name="open">Open</button><button type="button" name="copy">Copy</button><button type="button" name="remove">Remove</button></span></form><div class="doc-find" role="search" aria-label="Find and replace" hidden></div><div class="doc-menu" role="menu" aria-label="More" hidden></div><div class="doc-menu doc-slash" role="listbox" aria-label="Insert" hidden></div><div class="doc-menu doc-block-menu" role="menu" aria-label="Block" hidden></div><div class="doc-gutter" hidden><button type="button" class="doc-add" aria-label="Add below" title="Add a block below · ⌥-click adds one above"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg></button><button type="button" class="doc-handle" aria-label="Drag to move, or click for block options" title="Drag to move · Click for options"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor"><circle cx="2.5" cy="3.5" r="1.3"/><circle cx="7.5" cy="3.5" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="12.5" r="1.3"/><circle cx="7.5" cy="12.5" r="1.3"/></svg></button></div><i class="doc-drop" hidden></i><div class="doc-ghost" hidden></div><div class="doc-menu doc-table-picker" role="dialog" aria-label="Insert table" hidden></div><div class="doc-menu doc-table-menu" role="menu" aria-label="Table" hidden></div><button type="button" class="doc-table-pill col" title="Column" aria-label="Column" hidden>⋯</button><button type="button" class="doc-table-pill row" title="Row" aria-label="Row" hidden>⋮</button><button type="button" class="doc-table-add row" title="Add row" aria-label="Add row" hidden>+</button><button type="button" class="doc-table-add col" title="Add column" aria-label="Add column" hidden>+</button><div class="doc-menu doc-colors" role="dialog" aria-label="Text color and highlight" hidden></div><div class="doc-keys" hidden></div><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden><section class="doc-page" aria-label="Document page"><div class="doc-skel"><i></i><i></i><i></i><i></i><i></i></div></section></main>`;
+	if (isGermanOsLocale())
+		root.innerHTML = editorChrome(root.innerHTML, DOC_CHROME_DE);
 	const main = root.querySelector("main")!;
 	const appearanceMenu = document.createElement("div");
 	appearanceMenu.className = "doc-menu doc-appearance";
 	appearanceMenu.setAttribute("role", "dialog");
 	appearanceMenu.setAttribute(
 		"aria-label",
-		"Typeface, width, page footer, company look",
+		germanCopy(
+			"Typeface, width, page footer, company look",
+			"Schrift, Breite, Fußzeile und Erscheinungsbild",
+		),
 	);
 	appearanceMenu.hidden = true;
 	const outline = document.createElement("nav");
 	outline.className = "doc-outline";
-	outline.setAttribute("aria-label", "Document outline");
+	outline.setAttribute(
+		"aria-label",
+		germanCopy("Document outline", "Dokumentgliederung"),
+	);
 	outline.hidden = true;
 	const headingsMenu = document.createElement("div");
 	headingsMenu.className = "doc-menu doc-headings";
 	headingsMenu.setAttribute("role", "navigation");
-	headingsMenu.setAttribute("aria-label", "Headings");
+	headingsMenu.setAttribute(
+		"aria-label",
+		germanCopy("Headings", "Überschriften"),
+	);
 	headingsMenu.hidden = true;
 	const agentCaret = document.createElement("i");
 	agentCaret.className = "doc-agent-caret";

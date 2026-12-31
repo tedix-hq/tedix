@@ -385,6 +385,7 @@ export function GuestApp({
 				onCall={onCall}
 				layout="fill"
 				translation={translation.channel}
+				visitorLocale={locale}
 			/>
 		</div>
 	);

@@ -69,6 +69,8 @@ export interface AppRuntimeBridgeOptions {
 	preview?: boolean;
 	/** The host's Translate, wired to the app document once it is ready. */
 	translation?: AppRuntimeTranslationChannel;
+	/** A share link uses its visitor language instead of personal OS preferences. */
+	visitorLocale?: string;
 	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
 	colorMode?: "light" | "dark";
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
@@ -124,10 +126,14 @@ function leftFrames(): HTMLElement {
 	return place;
 }
 
-function appRuntimeResourceReady(html: string, colorMode?: "light" | "dark") {
+function appRuntimeResourceReady(
+	html: string,
+	colorMode?: "light" | "dark",
+	visitorLocale?: string,
+) {
 	return buildAppRuntimeResourceReady(
 		html,
-		appRuntimeFormattingPreferences(),
+		appRuntimeFormattingPreferences(visitorLocale),
 		readAppRuntimeTheme(document.documentElement, colorMode),
 	);
 }
@@ -141,6 +147,7 @@ export function useAppRuntimeFrameBridge({
 	layout = "content",
 	preview = false,
 	translation,
+	visitorLocale,
 	colorMode,
 	outputRevisions = [],
 	liveWorkspaceId,
@@ -156,6 +163,7 @@ export function useAppRuntimeFrameBridge({
 		onCall,
 		speaker,
 		translation,
+		visitorLocale,
 		colorMode,
 		outputRevisions,
 		onError,
@@ -166,6 +174,7 @@ export function useAppRuntimeFrameBridge({
 		onCall,
 		speaker,
 		translation,
+		visitorLocale,
 		colorMode,
 		outputRevisions,
 		onError,
@@ -294,6 +303,7 @@ export function useAppRuntimeFrameBridge({
 					appRuntimeResourceReady(
 						latest.current.html,
 						latest.current.colorMode,
+						latest.current.visitorLocale,
 					),
 				);
 				latest.current.translation?.attach(post);
@@ -602,9 +612,9 @@ export function useAppRuntimeFrameBridge({
 		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
 			jsonrpc: "2.0",
 			method: APP_RUNTIME_FORMATTING_METHOD,
-			params: appRuntimeFormattingPreferences(),
+			params: appRuntimeFormattingPreferences(visitorLocale),
 		});
-	}, [preferences, state]);
+	}, [preferences, state, visitorLocale]);
 
 	// A change of light/dark, organization colors or the motion setting
 	// restyles the running app without reloading it.
@@ -631,7 +641,11 @@ export function useAppRuntimeFrameBridge({
 		if (running.current) running.current.unsaved = false;
 		postToAppRuntimeProxy(
 			iframe,
-			appRuntimeResourceReady(html, latest.current.colorMode),
+			appRuntimeResourceReady(
+				html,
+				latest.current.colorMode,
+				latest.current.visitorLocale,
+			),
 		);
 		// The new document starts in its original language, returning to its last reported spot.
 		if (lastFocus.current?.anchor) {
