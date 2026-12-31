@@ -202,33 +202,51 @@ export function createSheetMenuDefinitions(
 			{ danger: true },
 		),
 	];
-	const sheetItems = (): MenuItem[] => [
-		act(germanCopy("Rename sheet", "Tabellenblatt umbenennen"), "rename-sheet"),
-		act(
-			germanCopy("Duplicate sheet", "Tabellenblatt duplizieren"),
-			"duplicate-sheet",
-		),
-		act(
-			germanCopy("Move sheet left", "Blatt nach links verschieben"),
-			"move-left",
-		),
-		act(
-			germanCopy("Move sheet right", "Blatt nach rechts verschieben"),
-			"move-right",
-		),
-		act(germanCopy("Hide sheet", "Tabellenblatt ausblenden"), "hide-sheet"),
-		...(state.draft?.workbook?.sheets
-			.filter((sheet) => sheet.hidden)
-			.map((sheet) =>
+	const sheetItems = (): MenuItem[] => {
+		const sheets = state.draft?.workbook?.sheets ?? [];
+		const index = sheets.findIndex((item) => item.id === sheet().id);
+		const items = [
+			act(
+				germanCopy("Rename sheet", "Tabellenblatt umbenennen"),
+				"rename-sheet",
+			),
+			act(
+				germanCopy("Duplicate sheet", "Tabellenblatt duplizieren"),
+				"duplicate-sheet",
+			),
+		];
+		if (index > 0)
+			items.push(
 				act(
-					germanCopy(`Show ${sheet.name}`, `„${sheet.name}“ einblenden`),
-					`show-sheet:${sheet.id}`,
+					germanCopy("Move sheet left", "Blatt nach links verschieben"),
+					"move-left",
 				),
-			) ?? []),
-		act(germanCopy("Delete sheet", "Tabellenblatt löschen"), "delete-sheet", {
-			danger: true,
-		}),
-	];
+			);
+		if (index >= 0 && index < sheets.length - 1)
+			items.push(
+				act(
+					germanCopy("Move sheet right", "Blatt nach rechts verschieben"),
+					"move-right",
+				),
+			);
+		for (const hidden of sheets.filter((item) => item.hidden))
+			items.push(
+				act(
+					germanCopy(`Show ${hidden.name}`, `„${hidden.name}“ einblenden`),
+					`show-sheet:${hidden.id}`,
+				),
+			);
+		if (sheets.some((item) => item.id !== sheet().id && !item.hidden))
+			items.push(
+				act(germanCopy("Hide sheet", "Tabellenblatt ausblenden"), "hide-sheet"),
+				act(
+					germanCopy("Delete sheet", "Tabellenblatt löschen"),
+					"delete-sheet",
+					{ danger: true },
+				),
+			);
+		return items;
+	};
 	const sortItems = (): MenuItem[] =>
 		(
 			[
@@ -324,17 +342,21 @@ export function createSheetMenuDefinitions(
 			: []),
 	];
 	const download = (): MenuItem[] => [
-		{ label: "CSV file", action: "csv", run: () => void ctx.download("csv") },
+		{
+			label: germanCopy("CSV file", "CSV-Datei"),
+			action: "csv",
+			run: () => void ctx.download("csv"),
+		},
 		...(state.visitor
 			? []
 			: [
 					{
-						label: "Excel file",
+						label: germanCopy("Excel file", "Excel-Datei"),
 						action: "xlsx",
 						run: () => void ctx.download("xlsx"),
 					},
 					{
-						label: "Excel with comments",
+						label: germanCopy("Excel with comments", "Excel mit Kommentaren"),
 						action: "xlsx-comments",
 						run: () => void ctx.download("xlsx", { includeComments: true }),
 					},
@@ -344,7 +366,10 @@ export function createSheetMenuDefinitions(
 						run: () => void ctx.download("pdf"),
 					},
 					{
-						label: "PDF with title and revision",
+						label: germanCopy(
+							"PDF with title and revision",
+							"PDF mit Titel und Revision",
+						),
 						action: "pdf-revision",
 						run: () => void ctx.download("pdf", { revisionHeader: true }),
 					},

@@ -19,7 +19,6 @@ import { Surface } from "@/components/kumo/surface";
 import { SelectItem } from "@/components/kumo/select";
 import { WORK_QUESTION_RECIPIENT_LIMIT } from "@tedix/api-contract/schemas/work-interactions";
 import { osApi } from "@/lib/api";
-import { sentenceCase } from "@/lib/format";
 import { workSchedulerQueryOptions } from "@/lib/query-options/work-operations";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -33,6 +32,7 @@ import {
 import { interactionRequestSchema } from "@/components/request-rows";
 import { MutationError } from "./work-operations-shared";
 import { OperationPicker } from "./operation-picker";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** The "Ask for input" form. Stays mounted while closed so a draft survives. */
 export function InteractionRequestForm({
@@ -141,14 +141,34 @@ export function InteractionRequestForm({
 				: projectOptions;
 	const targetPicker = usePrincipalOptions(targetType);
 	if (!open) return null;
+	const contexts = {
+		work_item: germanCopy("Task", "Aufgabe"),
+		case: germanCopy("Work group", "Aufgabengruppe"),
+		project: germanCopy("Project", "Projekt"),
+	};
+	const recipients = {
+		user: germanCopy("Person", "Person"),
+		tedi: "Tedi",
+		external_agent: germanCopy("Connected agent", "Verbundener Agent"),
+	};
+	const kinds = {
+		question: germanCopy("Question", "Frage"),
+		input: germanCopy("Input", "Rückmeldung"),
+		handoff: germanCopy("Handoff", "Übergabe"),
+		coordination: germanCopy("Coordination", "Abstimmung"),
+	};
 	return (
 		<PageSection id="ask-for-input-form" aria-labelledby="ask-for-input-title">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle id="ask-for-input-title">Ask for input</SectionTitle>
+					<SectionTitle id="ask-for-input-title">
+						{germanCopy("Ask for input", "Rückfrage stellen")}
+					</SectionTitle>
 					<SectionDescription>
-						Ask several people the same question about a task. Each person
-						replies separately. Track replies under Requested by me.
+						{germanCopy(
+							"Each person replies separately. Find answers under Requested by me.",
+							"Jede Person antwortet einzeln. Antworten findest du unter „Von mir“.",
+						)}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -161,53 +181,63 @@ export function InteractionRequestForm({
 						void form.handleSubmit();
 					}}
 				>
-					<FormField form={form} name="contextType" label="What is it about?">
+					<FormField
+						form={form}
+						name="contextType"
+						label={germanCopy("What is it about?", "Worum geht es?")}
+					>
 						{(field, meta) => (
 							<FormSelect field={field} {...meta}>
-								<SelectItem value="work_item">Task</SelectItem>
-								<SelectItem value="case">Work group</SelectItem>
-								<SelectItem value="project">Project</SelectItem>
-							</FormSelect>
-						)}
-					</FormField>
-					<FormField form={form} name="kind" label="What are you asking for?">
-						{(field, meta) => (
-							<FormSelect field={field} {...meta}>
-								{["question", "input", "handoff", "coordination"].map(
-									(value) => (
-										<SelectItem key={value} value={value}>
-											{sentenceCase(value)}
-										</SelectItem>
-									),
-								)}
-							</FormSelect>
-						)}
-					</FormField>
-					<FormField form={form} name="targetType" label="Who should answer?">
-						{(field, meta) => (
-							<FormSelect field={field} {...meta}>
-								<SelectItem value="user">Person</SelectItem>
-								<SelectItem value="tedi">Tedi</SelectItem>
-								<SelectItem value="external_agent">Connected agent</SelectItem>
+								{Object.entries(contexts).map(([value, label]) => (
+									<SelectItem key={value} value={value}>
+										{label}
+									</SelectItem>
+								))}
 							</FormSelect>
 						)}
 					</FormField>
 					<FormField
 						form={form}
-						name="contextId"
-						label={
-							contextType === "work_item"
-								? "Task"
-								: contextType === "case"
-									? "Work group"
-									: "Project"
-						}
+						name="kind"
+						label={germanCopy(
+							"What are you asking for?",
+							"Welche Art von Anfrage?",
+						)}
 					>
+						{(field, meta) => (
+							<FormSelect field={field} {...meta}>
+								{Object.entries(kinds).map(([value, label]) => (
+									<SelectItem key={value} value={value}>
+										{label}
+									</SelectItem>
+								))}
+							</FormSelect>
+						)}
+					</FormField>
+					<FormField
+						form={form}
+						name="targetType"
+						label={germanCopy("Who should answer?", "Wer soll antworten?")}
+					>
+						{(field, meta) => (
+							<FormSelect field={field} {...meta}>
+								{Object.entries(recipients).map(([value, label]) => (
+									<SelectItem key={value} value={value}>
+										{label}
+									</SelectItem>
+								))}
+							</FormSelect>
+						)}
+					</FormField>
+					<FormField form={form} name="contextId" label={contexts[contextType]}>
 						{(field) => (
 							<FormPicker
 								key={contextType}
 								field={field}
-								label={`Choose ${contextType === "work_item" ? "a task" : contextType === "case" ? "a work group" : "a project"}`}
+								label={germanCopy(
+									`Choose ${contextType === "work_item" ? "a task" : contextType === "case" ? "a work group" : "a project"}`,
+									`${contexts[contextType]} auswählen`,
+								)}
 								options={contextPicker.options}
 								status={contextPicker.status}
 								onRetry={contextPicker.retry}
@@ -219,22 +249,15 @@ export function InteractionRequestForm({
 							/>
 						)}
 					</FormField>
-					<FormField
-						form={form}
-						name="targetId"
-						label={
-							targetType === "user"
-								? "Person to ask"
-								: targetType === "tedi"
-									? "Tedi to ask"
-									: "Agent to ask"
-						}
-					>
+					<FormField form={form} name="targetId" label={recipients[targetType]}>
 						{(field) => (
 							<FormPicker
 								key={targetType}
 								field={field}
-								label={`Choose ${targetType === "user" ? "a person" : targetType === "tedi" ? "a tedi" : "an agent"}`}
+								label={germanCopy(
+									`Choose ${targetType === "user" ? "a person" : targetType === "tedi" ? "a tedi" : "an agent"}`,
+									`${recipients[targetType]} auswählen`,
+								)}
 								options={targetPicker.options.filter(
 									({ value }) => !additionalUserIds.includes(value),
 								)}
@@ -247,7 +270,7 @@ export function InteractionRequestForm({
 						<FormField
 							form={form}
 							name="additionalUserIds"
-							label="Other people to ask"
+							label={germanCopy("Other people to ask", "Weitere Personen")}
 						>
 							{(field) => (
 								<div className="grid min-w-0 gap-2">
@@ -263,7 +286,7 @@ export function InteractionRequestForm({
 												)
 											}
 										>
-											Remove{" "}
+											{germanCopy("Remove:", "Entfernen:")}{" "}
 											{targetPicker.options.find(({ value }) => value === id)
 												?.label ?? id}
 										</Button>
@@ -271,7 +294,10 @@ export function InteractionRequestForm({
 									{additionalUserIds.length <
 										WORK_QUESTION_RECIPIENT_LIMIT - 1 && (
 										<OperationPicker
-											label="Add another person"
+											label={germanCopy(
+												"Add another person",
+												"Person hinzufügen",
+											)}
 											options={targetPicker.options.filter(
 												({ value }) =>
 													value !== targetId &&
@@ -291,19 +317,26 @@ export function InteractionRequestForm({
 					)}
 					{(
 						[
-							["subject", "Subject"],
-							["reason", "Why you need their input (one line)"],
+							["subject", germanCopy("Subject", "Betreff")],
+							["reason", germanCopy("Reason (optional)", "Grund (optional)")],
 						] as const
 					).map(([name, label]) => (
 						<FormField key={name} form={form} name={name} label={label}>
 							{(field, meta) => <FormInput field={field} {...meta} />}
 						</FormField>
 					))}
-					<FormField form={form} name="prompt" label="What should they answer?">
+					<FormField
+						form={form}
+						name="prompt"
+						label={germanCopy(
+							"What should they answer?",
+							"Was sollen sie beantworten?",
+						)}
+					>
 						{(field, meta) => <FormTextarea field={field} {...meta} />}
 					</FormField>
 					<Button disabled={create.isPending} type="submit">
-						Create {sentenceCase(kind)}
+						{germanCopy("Send request", "Anfrage senden")}
 					</Button>
 					<MutationError error={create.error} />
 				</form>

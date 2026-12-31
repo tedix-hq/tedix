@@ -9,7 +9,7 @@ import {
 	nextCalendarRun,
 } from "@tedix/api-contract/utils/chat-schedule-time";
 import { useState } from "react";
-import { chatScheduleAudience } from "@/components/chat-schedule-details";
+import { ChatScheduleAudience } from "@/components/chat-schedule-details";
 import {
 	ChatScheduleRepeatFields,
 	chatRepeatDraft,
@@ -157,9 +157,7 @@ function NewAutomationForm({
 					something at the scheduled time.
 				</DialogDescription>
 			</DialogHeader>
-			<Text as="p" role="caption" tone="secondary">
-				Who can read results: {chatScheduleAudience}
-			</Text>
+			<ChatScheduleAudience />
 			<KumoSelect<NewChatSchedule["kind"]>
 				label="Type"
 				value={kind}

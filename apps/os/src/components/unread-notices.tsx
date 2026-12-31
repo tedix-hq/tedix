@@ -4,10 +4,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import { RowActionsMenu } from "@/components/kumo/row-actions-menu";
-import {
-	DropdownMenuItem,
-	DropdownMenuLinkItem,
-} from "@/components/kumo/dropdown-menu";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { Empty } from "@/components/kumo/empty";
 import {
@@ -216,19 +213,12 @@ export function UnreadNotices() {
 								)}
 							</Button>
 						) : null}
-						<RowActionsMenu
-							label={germanCopy(
-								"Unread notice actions",
-								"Aktionen für ungelesene Mitteilungen",
+						<Link href={settingsPagePath("notifications")}>
+							{germanCopy(
+								"Notification settings",
+								"Benachrichtigungseinstellungen",
 							)}
-						>
-							<DropdownMenuLinkItem href={settingsPagePath("notifications")}>
-								{germanCopy(
-									"Notification settings",
-									"Benachrichtigungseinstellungen",
-								)}
-							</DropdownMenuLinkItem>
-						</RowActionsMenu>
+						</Link>
 					</div>
 				) : null}
 			</LayerCardSecondary>
@@ -264,10 +254,6 @@ export function UnreadNotices() {
 							title={germanCopy(
 								"No unread notices",
 								"Keine ungelesenen Mitteilungen",
-							)}
-							description={germanCopy(
-								"Workspace news and updates you follow appear here.",
-								"Hier erscheinen Neuigkeiten aus Arbeitsbereichen und Meldungen, denen du folgst.",
 							)}
 						/>
 					)
@@ -328,15 +314,9 @@ export function UnreadNotices() {
 										className="px-4 pb-2"
 									>
 										{germanCopy(
-											"To mute a task, open it and choose More task actions → Task updates. Mentions and review requests still reach you.",
-											"Um eine Aufgabe stummzuschalten, öffne sie und wähle „Weitere Aufgabenaktionen“ → „Aufgabenmeldungen“. Erwähnungen und Prüfanfragen erhältst du weiterhin.",
-										)}{" "}
-										<Link href={settingsPagePath("notifications")}>
-											{germanCopy(
-												"Change Inbox settings",
-												"Posteingang einstellen",
-											)}
-										</Link>
+											"Mute task comments under More task actions → Task updates. Mentions and review requests stay on.",
+											"Aufgabenkommentare unter „Weitere Aufgabenaktionen“ → „Aufgabenmeldungen“ stummschalten. Erwähnungen und Prüfanfragen bleiben aktiv.",
+										)}
 									</Text>
 								) : null}
 								{rows.length > 0 ? (

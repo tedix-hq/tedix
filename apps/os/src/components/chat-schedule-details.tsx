@@ -1,9 +1,20 @@
 import type { OsChatSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 
-export const chatScheduleAudience =
-	"People with Build access to this workspace, and admins with an approved inspection.";
+export function ChatScheduleAudience() {
+	useOsLocale();
+	return (
+		<Text as="p" role="caption" tone="secondary">
+			{germanCopy(
+				"Who can read results: People with Build access to this workspace, and admins with an approved inspection.",
+				"Ergebnisse sehen Personen mit Build-Zugriff auf diesen Arbeitsbereich sowie Admins mit genehmigter Einsicht.",
+			)}
+		</Text>
+	);
+}
 
 export function ChatScheduleDetails({
 	details,
@@ -12,14 +23,18 @@ export function ChatScheduleDetails({
 	details: OsChatSchedule["chatDetails"];
 	href?: string;
 }) {
-	const destination = details?.conversationTitle?.trim() || "Chat name unknown";
+	useOsLocale();
+	const destination =
+		details?.conversationTitle?.trim() ||
+		germanCopy("Chat name unknown", "Chatname unbekannt");
 	return (
 		<div className="min-w-0 max-w-prose break-words whitespace-normal">
 			<Text as="p" role="caption" tone="secondary">
-				Set up by: {details?.createdBy || "Unknown"}
+				{germanCopy("Set up by:", "Erstellt von:")}{" "}
+				{details?.createdBy || germanCopy("Unknown", "Unbekannt")}
 			</Text>
 			<Text as="p" role="caption" tone="secondary">
-				Posts to:{" "}
+				{germanCopy("Posts to:", "Zielchat:")}{" "}
 				{href ? (
 					<Link href={href} variant="prose">
 						{destination}
@@ -28,22 +43,19 @@ export function ChatScheduleDetails({
 					destination
 				)}
 			</Text>
-			<Text as="p" role="caption" tone="secondary">
-				Who can read results: {chatScheduleAudience}
-			</Text>
+			<ChatScheduleAudience />
 		</div>
 	);
 }
 
 export function ChatScheduleReplacementGuide() {
+	useOsLocale();
 	return (
 		<Text as="p" role="caption" tone="secondary">
-			To post to a different chat, pause this automation first and let any run
-			in progress finish. In the destination chat, go to Chat details →
-			Automations → New automation. Check who can read results before entering
-			instructions you want to share there. Previous results stay in the
-			original chat. Naming someone in the instructions does not give them
-			access.
+			{germanCopy(
+				"To switch chats, pause this automation and wait for any run to finish. In the new chat, check who has access, then choose Chat details → Automations → New automation. Previous results stay in the original chat. Mentions don’t grant access.",
+				"Für einen Chatwechsel diese Automatisierung pausieren und laufende Aufträge abwarten. Im neuen Chat den Zugriff prüfen und unter Chatdetails → Automatisierungen eine neue Automatisierung anlegen. Bisherige Ergebnisse bleiben im alten Chat. Erwähnungen gewähren keinen Zugriff.",
+			)}
 		</Text>
 	);
 }

@@ -121,7 +121,7 @@ try {
 				.getByText("You follow this task.")
 				.filter({ visible: true });
 			const openSettings = async () => {
-				await page.getByRole("link", { name: "Change Inbox settings" }).click();
+				await page.getByRole("link", { name: "Notification settings" }).click();
 				await page.getByRole("region", { name: "Inbox updates" }).waitFor();
 			};
 			await page.goto(`${server.origin}/inbox`);

@@ -14,7 +14,6 @@ import { Link } from "@/components/kumo/link";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import {
 	PageSection,
-	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
@@ -22,6 +21,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Badge } from "@/components/kumo/badge";
 import { sentenceCase } from "@/lib/format";
+import { germanCopy } from "@/shared/os-copy-de";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	workInteractionsQueryOptions,
@@ -247,26 +247,12 @@ export function WorkInteractionsList({
 			)}
 		/>
 	);
-	const activeView =
+	const queueTitle =
 		listView === "inbox"
-			? {
-					title: "Assigned to me",
-					description:
-						"Requests addressed to you. Open a record to review or respond.",
-				}
+			? germanCopy("Assigned to me", "An mich")
 			: listView === "outbox"
-				? {
-						title: "Requested by me",
-						description:
-							"Requests you sent. Open a record to see the recipient and any response.",
-					}
-				: {
-						title: "Organization requests",
-						description:
-							search.state === "open"
-								? "Open requests across your organization. Check the recipient to see who can respond."
-								: "Requests across your organization, including past responses.",
-					};
+				? germanCopy("Requested by me", "Von mir")
+				: germanCopy("Organization requests", "Anfragen der Organisation");
 	return (
 		<>
 			{listView === "inbox" && urgentQuery.isError && (
@@ -282,9 +268,8 @@ export function WorkInteractionsList({
 				<SectionHeader>
 					<SectionHeading>
 						<SectionTitle id="interaction-queue-title">
-							{activeView.title}
+							{queueTitle}
 						</SectionTitle>
-						<SectionDescription>{activeView.description}</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
 				{query.isPending ? (
@@ -313,10 +298,19 @@ export function WorkInteractionsList({
 						}
 						description={
 							listView === "inbox" && search.state === "all"
-								? "Open Requested by me to see requests you sent."
+								? germanCopy(
+										"See your sent requests under Requested by me.",
+										"Gesendete Anfragen findest du unter „Von mir“.",
+									)
 								: search.state === "open"
-									? "Choose All to see past requests."
-									: "Choose Ask for input to send a request."
+									? germanCopy(
+											"Choose All to see past requests.",
+											"Unter „Alle“ findest du frühere Anfragen.",
+										)
+									: germanCopy(
+											"Choose Ask for input to send a request.",
+											"Mit „Rückfrage stellen“ sendest du eine Anfrage.",
+										)
 						}
 					/>
 				) : (

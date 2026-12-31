@@ -1,5 +1,7 @@
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { useEffect, useState } from "react";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "@/components/kumo/button";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { InteractionRequestForm } from "@/components/work-interaction-request-form";
@@ -19,6 +21,7 @@ export function WorkInteractionsPage({
 	onSearchChange: (next: WorkQuestionsView) => void;
 }) {
 	const paging = useCursorPaging<{ at: string; id: string }>();
+	useOsLocale();
 	const listView = search.view;
 	useEffect(() => {
 		paging.reset();
@@ -48,7 +51,9 @@ export function WorkInteractionsPage({
 					aria-expanded={interactionFormOpen}
 					aria-controls="ask-for-input-form"
 				>
-					{interactionFormOpen ? "Close form" : "Ask for input"}
+					{interactionFormOpen
+						? germanCopy("Close form", "Formular schließen")
+						: germanCopy("Ask for input", "Rückfrage stellen")}
 				</Button>
 			}
 		>

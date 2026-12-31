@@ -8,6 +8,8 @@ import {
 	type MemorySearch,
 } from "@/lib/memory-browser";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { germanCopy } from "@/shared/os-copy-de";
 import { osQuery } from "@/lib/os-query-options";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import { LoadError } from "./kumo/alert";
@@ -48,6 +50,7 @@ export function MemoryBrowser({
 	onSearch: (patch: Partial<MemorySearch>) => void;
 }) {
 	// A related fact may not be on the current page, so keep what the walk returned.
+	useOsLocale();
 	const [walked, setWalked] = useState<RelatedFact | null>(null);
 	const { tab } = search;
 	// Search when the typing pauses, not on every letter.
@@ -315,7 +318,10 @@ export function MemoryBrowser({
 				: search.tab === "gaps"
 					? "Questions Tedix could not answer yet because supporting records are missing. Only memories you can access are listed."
 					: factView
-						? "What Tedix remembers and you can read: what the whole organization shares, and what was learned in chats you can open. Open a memory to see where it came from, or to correct or delete it."
+						? germanCopy(
+								"Shared memories and memories from chats you can open. Select one to see its source or make a correction.",
+								"Gemeinsame Erinnerungen und Erinnerungen aus Chats, die du öffnen kannst. Wähle eine aus, um die Quelle zu sehen oder sie zu korrigieren.",
+							)
 						: search.tab === "rules"
 							? "Owners and admins can review new team rules and proposed changes. To retire a rule, open it and choose Retire."
 							: search.tab === "decisions"
