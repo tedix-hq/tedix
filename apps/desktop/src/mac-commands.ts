@@ -33,7 +33,25 @@ export type MacCommand =
 			routine: boolean;
 	  };
 
+export type PreferredApps = { browser?: string; editor?: string };
+
+export function appChoices(installed: readonly string[]) {
+	const available = (name: string) => installed.includes(name);
+	return {
+		browser: ["Safari", "Google Chrome"].filter(available),
+		editor: ["TextEdit", "Pages"].filter(available),
+	};
+}
+
+function appName(name: string, preferred?: PreferredApps) {
+	if (name === "browser" && preferred?.browser) return preferred.browser;
+	if ((name === "text editor" || name === "texteditor") && preferred?.editor)
+		return preferred.editor;
+	return Object.hasOwn(APP_NAMES, name) ? APP_NAMES[name]! : name;
+}
+
 export interface MacCommandContext {
+	preferred?: PreferredApps;
 	/** Names of the installed apps, as `open -a` takes them. */
 	apps: readonly string[];
 	/** The bundle id of the app the action would go to. */
@@ -395,8 +413,12 @@ function pressCommand(said: string) {
 	return act("press " + text, "press", text, MOVING_KEYS.test(text));
 }
 
-function openApp(said: string, apps: readonly string[]) {
-	const wanted = (APP_NAMES[said] ?? said).toLowerCase();
+function openApp(
+	said: string,
+	apps: readonly string[],
+	preferred?: PreferredApps,
+) {
+	const wanted = appName(said, preferred).toLowerCase();
 	const app = apps.find((name) => name.toLowerCase() === wanted);
 	return app && !NEVER_OPEN.test(app)
 		? act(`open ${app}`, "open_app", app)
@@ -447,7 +469,11 @@ export function keyCommand(text: string) {
  * mode" may name anything. Given the installed and visible app names, such a
  * request counts only if one of them has that name.
  */
-export function requestedWindow(text: string, known?: readonly string[]) {
+export function requestedWindow(
+	text: string,
+	known?: readonly string[],
+	preferred?: PreferredApps,
+) {
 	const said = spoken(text);
 	// "Switch to the next tab" and "neues Fenster" name no app.
 	if (KEYS.some(([words]) => words.test(said))) return;
@@ -473,7 +499,7 @@ export function requestedWindow(text: string, known?: readonly string[]) {
 	// "Switch to Notes and write a list" names a window and a task. The
 	// model gets all of it.
 	if (!app || /(?:^| )(?:and|then|und|dann) |\. /.test(app)) return;
-	const wanted = (Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app)
+	const wanted = appName(app, preferred)
 		.toLowerCase()
 		.replace(/^([a-z]) (\d)/, "$1$2");
 	if (
@@ -504,12 +530,12 @@ export function focusTarget<T extends { app: string; bundle: string }>(
  * second one only looks or moves around in a browser: a tab, the address
  * bar, the zoom.
  */
-export function browserFocus(text: string) {
+export function browserFocus(text: string, preferred?: PreferredApps) {
 	const pair = /^(.+?),? (?:and(?: then)?|then|und(?: dann)?|dann) (.+)$/.exec(
 		spoken(text),
 	);
 	if (!pair) return;
-	const app = requestedWindow(pair[1]!);
+	const app = requestedWindow(pair[1]!, undefined, preferred);
 	const navigation = KEYS.some(
 		([words, , keys, where, routine]) =>
 			routine &&
@@ -522,11 +548,11 @@ export function browserFocus(text: string) {
 /** The command that this whole sentence says, or nothing. */
 export function macCommand(
 	text: string,
-	{ apps, bundle, frontApp }: MacCommandContext,
+	{ apps, bundle, frontApp, preferred }: MacCommandContext,
 ): MacCommand | undefined {
 	const said = spoken(text);
 	if (STOP.test(once(said))) return { type: "stop" };
-	const pair = frontApp && browserFocus(text);
+	const pair = frontApp && browserFocus(text, preferred);
 	// The app named first is in front, so only the second clause is left.
 	const left =
 		pair && pair.app === frontApp?.toLowerCase() ? pair.navigation : said;
@@ -570,7 +596,7 @@ export function macCommand(
 	}
 	for (const pattern of OPEN) {
 		const app = pattern.exec(said)?.groups?.app;
-		const command = app && openApp(app, apps);
+		const command = app && openApp(app, apps, preferred);
 		if (command) return command;
 	}
 	return undefined;
@@ -585,6 +611,7 @@ export function macCommand(
 export function earlyCommands(
 	apps: () => readonly string[],
 	acrossApps = false,
+	preferred?: PreferredApps,
 ) {
 	let sentence: string | number | undefined;
 	let early: string | undefined;
@@ -593,14 +620,14 @@ export function earlyCommands(
 		const installed = apps();
 		// A partial app name must never pick a window by prefix. The main
 		// process still checks visibility, scope and focus before activating it.
-		const wanted = acrossApps && requestedWindow(text, installed);
+		const wanted = acrossApps && requestedWindow(text, installed, preferred);
 		if (
 			wanted &&
 			installed.some((app) => app.toLowerCase() === wanted) &&
 			!installed.some((app) => app.toLowerCase().startsWith(wanted + " "))
 		)
 			return "focus " + wanted;
-		const command = macCommand(text, { apps: installed });
+		const command = macCommand(text, { apps: installed, preferred });
 		if (command?.type !== "action" || command.action.action === "press")
 			return undefined;
 		// "Open Notion" may still become "Open Notion Calendar".

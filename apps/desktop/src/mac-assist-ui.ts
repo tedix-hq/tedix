@@ -123,6 +123,10 @@ declare const macVoice: {
 		model: string;
 		teach: boolean;
 		routine: boolean;
+		slower: boolean;
+		browser: string;
+		editor: string;
+		choices: { browser: string[]; editor: string[] };
 		acrossApps: boolean;
 		/** This Mac recognizes speech without another program. */
 		hears: boolean;
@@ -285,6 +289,9 @@ const background = document.querySelector<HTMLInputElement>("#background")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
+const slower = document.querySelector<HTMLInputElement>("#slower")!;
+const browser = document.querySelector<HTMLSelectElement>("#browser")!;
+const editor = document.querySelector<HTMLSelectElement>("#editor")!;
 const routine = document.querySelector<HTMLSelectElement>("#routine")!;
 const aloud = document.querySelector<HTMLInputElement>("#speak")!;
 const sound = document.querySelector<HTMLInputElement>("#sound")!;
@@ -489,6 +496,9 @@ save.onclick = async () => {
 				resource: resource.value.trim(),
 				teach: teach.checked,
 				routine: routine.value !== "ask",
+				slower: slower.checked,
+				browser: browser.value,
+				editor: editor.value,
 				acrossApps: routine.value === "display",
 				speak: aloud.checked,
 				sound: sound.checked,
@@ -1211,7 +1221,12 @@ async function execute(task: string, version: number, history: string[]) {
 			state("thinking");
 			label.textContent = "Working…";
 			const unchanged =
-				i && !wakeFrame && (await frames.after(performance.now(), acted));
+				i &&
+				!wakeFrame &&
+				(await frames.after(
+					performance.now() + (acted && slower.checked && !agent ? 750 : 0),
+					acted,
+				));
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
 				useless = !verifiedChange && !!unchanged;
@@ -1762,6 +1777,7 @@ async function share(task?: string) {
 			const early = earlyCommands(
 				() => result.apps ?? [],
 				routine.value === "display" && !sharedWindow() && !background.checked,
+				{ browser: browser.value, editor: editor.value },
 			);
 			let sentence = 0;
 			let begun: Promise<string | undefined> | undefined;
@@ -2210,6 +2226,13 @@ void macVoice.options().then((options) => {
 	}
 	resource.value = options.resource;
 	teach.checked = options.teach;
+	document.getElementById("actionSettings")!.hidden = !!options.task;
+	slower.checked = options.slower;
+	for (const name of options.choices.browser)
+		if (name !== "Safari") browser.add(new Option(name, name));
+	for (const name of options.choices.editor) editor.add(new Option(name, name));
+	browser.value = options.browser;
+	editor.value = options.editor;
 	routine.value = options.routine
 		? options.acrossApps
 			? "display"

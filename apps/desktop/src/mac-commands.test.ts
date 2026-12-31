@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { correctionWindow } from "./mac-audio";
 import {
+	appChoices,
 	browserFocus,
 	earlyCommands,
 	pendingMacCommand,
@@ -19,6 +20,28 @@ const name = (text: string, context = safari) => {
 	const command = macCommand(text, context);
 	return command?.type === "action" ? command.name : command?.type;
 };
+
+test("only generic app requests use installed preferences", () => {
+	const apps = [...safari.apps, "Pages", "TextEdit"];
+	const preferred = { browser: "Google Chrome", editor: "Pages" };
+	const context = { ...safari, apps, preferred };
+	expect(appChoices(["Terminal", "Pages"])).toEqual({
+		browser: [],
+		editor: ["Pages"],
+	});
+	expect(name("open the browser")).toBe("open Safari");
+	expect(name("open the browser", context)).toBe("open Google Chrome");
+	expect(name("open Safari", context)).toBe("open Safari");
+	expect(name("Texteditor öffnen", context)).toBe("open Pages");
+	expect(name("open TextEdit", context)).toBe("open TextEdit");
+	expect(name("open the text editor and type yes", context)).toBeUndefined();
+	expect(requestedWindow("switch to the browser", apps, preferred)).toBe(
+		"google chrome",
+	);
+	expect(
+		browserFocus("focus the browser and open a new tab", preferred)?.app,
+	).toBe("google chrome");
+});
 
 test("only uninterrupted quiet shortens the pause before an automatic action", async () => {
 	async function elapsed(levels: number[], pending = false) {

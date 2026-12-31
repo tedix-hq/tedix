@@ -22,6 +22,8 @@ import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
 import {
 	type HeardBy,
+	type PreferredApps,
+	appChoices,
 	macCommand,
 	macCommands,
 	requestedWindow,
@@ -578,6 +580,7 @@ export function createMacAssist(
 		let startedTask: string | undefined;
 		const commands = macCommands();
 		const apps = installedMacApps();
+		let preferred: PreferredApps = {};
 		const eligible = (bundle: string | undefined) =>
 			bundle &&
 			bundle !== "-" &&
@@ -1006,8 +1009,8 @@ export function createMacAssist(
 				transferRequest(step.task) ||
 				handoffRequest(step.task, JOB_AGENTS) ||
 				keyCommand(step.task) ||
-				requestedWindow(step.task, await apps) ||
-				macCommand(step.task, { apps: await apps }) ||
+				requestedWindow(step.task, await apps, preferred) ||
+				macCommand(step.task, { apps: await apps, preferred }) ||
 				signal.aborted
 			)
 				return;
@@ -1369,6 +1372,7 @@ export function createMacAssist(
 							command.input.task,
 							{
 								apps: await apps,
+								preferred,
 								bundle: before.bundle,
 								frontApp: !selected && !background ? before.name : undefined,
 							},
@@ -1386,7 +1390,7 @@ export function createMacAssist(
 				first &&
 				!localKeys &&
 				typeof command.input.task === "string"
-					? browserFocus(command.input.task)
+					? browserFocus(command.input.task, preferred)
 					: undefined;
 			const named =
 				!transferStep &&
@@ -1416,10 +1420,11 @@ export function createMacAssist(
 			// "Focus the search field" names no app that is installed or visible.
 			const requested =
 				named && visible
-					? requestedWindow(named, [
-							...(await apps),
-							...visible.map((w) => w.app),
-						])
+					? requestedWindow(
+							named,
+							[...(await apps), ...visible.map((w) => w.app)],
+							preferred,
+						)
 					: undefined;
 			const focus = requested ?? opening;
 			let namedWindow;
@@ -1449,6 +1454,7 @@ export function createMacAssist(
 						pair &&
 						!macCommand(command.input.task, {
 							apps: await apps,
+							preferred,
 							bundle: namedWindow.bundle,
 							frontApp: namedWindow.name,
 						})
@@ -2293,7 +2299,11 @@ export function createMacAssist(
 			cloud ? "mac-assist-cloud.json" : "mac-assist.json",
 		);
 		handle("save", async (value) => {
+			const choices = appChoices(await apps);
 			const config = value as {
+				slower: boolean;
+				browser: string;
+				editor: string;
 				resource: string;
 				model: string;
 				routine: boolean;
@@ -2308,6 +2318,9 @@ export function createMacAssist(
 			if (
 				source ||
 				!Array.isArray(config.hide) ||
+				typeof config.slower !== "boolean" ||
+				(config.browser !== "" && !choices.browser.includes(config.browser)) ||
+				(config.editor !== "" && !choices.editor.includes(config.editor)) ||
 				connecting ||
 				typeof config.resource !== "string" ||
 				typeof config.model !== "string" ||
@@ -2332,6 +2345,9 @@ export function createMacAssist(
 				JSON.stringify({
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
+					slower: config.slower,
+					browser: config.browser,
+					editor: config.editor,
 					speak: config.speak,
 					sound: config.sound,
 					display: config.display ?? "main",
@@ -2342,6 +2358,7 @@ export function createMacAssist(
 				{ mode: 0o600 },
 			);
 			if (!job) {
+				preferred = { browser: config.browser, editor: config.editor };
 				autoRoutine = config.routine;
 				acrossApps = config.acrossApps;
 			}
@@ -2434,6 +2451,12 @@ export function createMacAssist(
 					: resourceName
 						? ""
 						: (recommended ?? found.models[0] ?? "");
+			const choices = appChoices(await apps);
+			const browser = choices.browser.includes(saved?.browser)
+				? saved.browser
+				: "";
+			const editor = choices.editor.includes(saved?.editor) ? saved.editor : "";
+			if (!job) preferred = { browser, editor };
 			autoRoutine = saved?.routine === true;
 			acrossApps = saved?.acrossApps === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
@@ -2472,6 +2495,10 @@ export function createMacAssist(
 						controller.signal,
 					)),
 				teach: saved?.teach === true,
+				slower: saved?.slower === true,
+				choices,
+				browser,
+				editor,
 				speak: saved?.speak === true,
 				sound: saved?.sound === true,
 				routine: autoRoutine,

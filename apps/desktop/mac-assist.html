@@ -773,6 +773,35 @@
 					</div>
 				</div>
 				<div class="group">
+					<details id="actionSettings">
+						<summary data-de="Tempo und bevorzugte Apps">
+							Pace and preferred apps
+						</summary>
+						<label
+							><input type="checkbox" id="slower" /><span
+								data-de="Zwischen Aktionen 0,75 Sekunden länger warten"
+								>Wait an extra 0.75 seconds between actions</span
+							></label
+						>
+						<p
+							data-de="Für „Browser öffnen“ und „Texteditor öffnen“. Wenn du eine App nennst, gilt deine Wahl."
+						>
+							For “open the browser” and “open the text editor”. Naming an app
+							takes priority.
+						</p>
+						<label for="browser" data-de="Browser">Browser</label>
+						<select id="browser">
+							<option value="" data-de="Standard (Safari)">
+								Default (Safari)
+							</option>
+						</select>
+						<label for="editor" data-de="Texteditor">Text editor</label>
+						<select id="editor">
+							<option value="" data-de="Keine Präferenz">No preference</option>
+						</select>
+					</details>
+				</div>
+				<div class="group">
 					<h2 id="provider" data-de="Online oder auf diesem Mac">
 						Online or on this Mac
 					</h2>
