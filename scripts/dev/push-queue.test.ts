@@ -26,7 +26,10 @@ import { GATE_TIMEOUT_MS, pushLoadBudget, TIMED_OUT } from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
-test("stages regenerated MCP lists in the caller's checkout after rebasing", () => {
+test.each([
+	{ scenario: "amends and pushes when only MCP lists changed", extra: false },
+	{ scenario: "stops when another file also changed", extra: true },
+])("after rebasing, $scenario", ({ extra }) => {
 	const root = tmp();
 	const cwd = join(root, "work");
 	const remote = join(root, "origin.git");
@@ -55,8 +58,9 @@ test("stages regenerated MCP lists in the caller's checkout after rebasing", () 
 		write("apps/mcp/src/mcp/aggregate-tedi-catalog.generated.json", "{}\n");
 		write(
 			"generate.ts",
-			`await Bun.write(${JSON.stringify(routes)}, (await Bun.file(${JSON.stringify(contract)}).text()) + (await Bun.file(${JSON.stringify(upstream)}).text()));\n`,
+			`await Bun.write(${JSON.stringify(routes)}, (await Bun.file(${JSON.stringify(contract)}).text()) + (await Bun.file(${JSON.stringify(upstream)}).text()));\n${extra ? 'await Bun.write("notes.txt", "changed\\n");\n' : ""}`,
 		);
+		write("notes.txt", "base\n");
 		write(
 			"package.json",
 			JSON.stringify({ scripts: { "mcp:generate": "bun generate.ts" } }),
@@ -67,8 +71,15 @@ test("stages regenerated MCP lists in the caller's checkout after rebasing", () 
 		git("push", "origin", "main");
 		const main = git("rev-parse", "HEAD");
 		write(contract, 'export const description = "after";\n');
-		git("commit", "-am", "Change a contract description");
+		git(
+			"commit",
+			"-am",
+			"Change a contract description\n\nWork-Item: example",
+			"--author=Author <author@example.com>",
+		);
 		const head = git("rev-parse", "HEAD");
+		const commit = () => git("log", "-1", "--format=%an <%ae> %ad%n%B");
+		const original = commit();
 		// Main advances after the candidate was based on the old snapshots.
 		git("switch", "--detach", main);
 		write(upstream, 'export const upstream = "new on main";\n');
@@ -78,23 +89,38 @@ test("stages regenerated MCP lists in the caller's checkout after rebasing", () 
 		git("push", remote, "HEAD:main");
 		git("switch", "--detach", head);
 		write("scratch.txt", "leave this alone\n");
+		const checked = join(root, "checked");
+		writeFileSync(
+			join(cwd, ".git", "hooks", "pre-push"),
+			`#!/bin/sh\ncat > '${checked}'\n`,
+			{ mode: 0o755 },
+		);
 
 		const result = spawnSync(
 			process.execPath,
 			[join(import.meta.dir, "push-queue.ts")],
 			{ cwd, env, encoding: "utf8" },
 		);
-		expect(result.status, result.stderr).toBe(1);
-		expect(result.stderr.trim().split("\n").at(-1)).toContain(
-			"rebuilt MCP tool lists are staged; amend your commit",
-		);
-		expect(git("diff", "--cached", "--name-only")).toBe(routes);
-		expect(git("show", `:${routes}`)).toContain('upstream = "new on main"');
 		expect(git("status", "--short", "--", "scratch.txt")).toBe(
 			"?? scratch.txt",
 		);
 		expect(git("rev-parse", "HEAD^")).toBe(newMain);
-		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(newMain);
+		if (extra) {
+			expect(result.status, result.stderr).toBe(1);
+			expect(result.stderr.trim().split("\n").at(-1)).toContain(
+				"other files are staged or changed (notes.txt)",
+			);
+			expect(git("diff", "--cached", "--name-only")).toBe(routes);
+			expect(existsSync(checked)).toBe(false);
+			expect(git("--git-dir", remote, "rev-parse", "main")).toBe(newMain);
+			return;
+		}
+		expect(result.status, result.stderr).toBe(0);
+		const landed = git("rev-parse", "HEAD");
+		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(landed);
+		expect(readFileSync(checked, "utf8")).toContain(landed);
+		expect(commit()).toBe(original);
+		expect(git("show", `HEAD:${routes}`)).toContain('upstream = "new on main"');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

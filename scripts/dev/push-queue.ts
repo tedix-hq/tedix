@@ -23,6 +23,9 @@
  * takes its turn like any other push but never joins a train and never runs
  * the pre-push hook, which would run the commit's code; see assigned-publish.ts.
  *
+ * When the rebase makes the generated MCP tool lists stale, the queue rebuilds
+ * them and amends the last commit, unless any other tracked file also changed.
+ *
  * Previous failures are diagnostic history, never a reason to skip new gates.
  * Every refusal ends with one sentence that says what stopped this push and
  * what to do next.
@@ -250,8 +253,37 @@ function rebuildMcpToolLists(timeoutMs: number): string | undefined {
 	const after = status();
 	if (!after.ok || (after.out && !git(["add", "--", ...MCP_TOOL_LISTS]).ok))
 		return "Push refused: could not stage the rebuilt MCP tool lists.";
-	if (after.out)
-		return "Push stopped: rebuilt MCP tool lists are staged; amend your commit and run bun run push again.";
+	if (!after.out) return;
+	const stop = (why: string) =>
+		`Push stopped: rebuilt MCP tool lists are staged, but ${why}; amend your commit and run bun run push again.`;
+	const others = git([
+		"status",
+		"--porcelain",
+		"--untracked-files=no",
+		"--",
+		":/",
+		...MCP_TOOL_LISTS.map((file) => `:(top,exclude)${file}`),
+	]);
+	if (!others.ok || others.out)
+		return stop(
+			`other files are staged or changed (${
+				others.out
+					.split("\n")
+					.map((line) => line.trim().replace(/^\S+\s+/, ""))
+					.join(", ") || "git status failed"
+			})`,
+		);
+	// Amending with no commit of our own would rewrite a commit already on main.
+	const own = git(["rev-list", "--count", "origin/main..HEAD"]);
+	if (!own.ok || own.out === "0") return stop("you have no commit to amend");
+	// The commit already passed its hooks; skipping them keeps its message as is.
+	const amend = runBounded(
+		["git", "commit", "--amend", "--no-edit", "--no-verify"],
+		GIT_TIMEOUT_MS,
+		{ encoding: "utf8", stdio: "inherit" },
+	);
+	if (amend.status !== 0) return stop("git commit --amend failed");
+	console.log("push: added the rebuilt MCP tool lists to your last commit.");
 }
 
 function fetchAndRebase(
@@ -822,7 +854,7 @@ async function main() {
 				);
 				continue queue;
 			}
-			const rebased = git(["rev-parse", "HEAD"]);
+			let rebased = git(["rev-parse", "HEAD"]);
 			if (!rebased.ok) throw new Error(rebased.err);
 			expectedHead = rebased.out;
 			if (Date.now() >= deadline) {
@@ -835,6 +867,10 @@ async function main() {
 					console.error(refusal);
 					process.exit(1);
 				}
+				// The rebuild may have amended the commit this push sends.
+				rebased = git(["rev-parse", "HEAD"]);
+				if (!rebased.ok) throw new Error(rebased.err);
+				expectedHead = rebased.out;
 			}
 			const outcome = pushOnce(
 				rebased.out,
