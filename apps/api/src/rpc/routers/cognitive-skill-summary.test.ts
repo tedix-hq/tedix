@@ -18,4 +18,27 @@ describe("summarizeSkillEntry", () => {
 		expect(entry.content).not.toContain("tools:");
 		expect(entry.tools).toEqual(["google_gmail.search_messages", "work"]);
 	});
+
+	it.each([
+		["readOnly: true", true],
+		["readOnly: false", undefined],
+		['readOnly: "true"', undefined],
+		["destructive: false", undefined],
+	])(
+		"projects only an explicit read-only declaration (%s)",
+		(annotation, expected) => {
+			const entry = summarizeSkillEntry({
+				content: [
+					"---",
+					`description: ${"Read and summarize new requests. ".repeat(10)}`,
+					"capabilities:",
+					"  expectedAnnotations:",
+					`    ${annotation}`,
+					"---",
+				].join("\n"),
+			});
+			expect(entry.content).not.toContain("expectedAnnotations");
+			expect(entry.declaresReadOnly).toBe(expected);
+		},
+	);
 });

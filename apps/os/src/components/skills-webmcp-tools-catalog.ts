@@ -1,4 +1,5 @@
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { skillDeclaresReadOnly } from "@tedix/api-contract/utils/skill-frontmatter";
 import type { WebMcpToolDef } from "@tedix/webmcp-core/model-context";
 import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
 import {
@@ -21,6 +22,7 @@ function skillListRow(entry: SkillEntry) {
 		title: entry.title,
 		description: entry.summary ?? entry.description ?? null,
 		lifecycleState: entry.lifecycleState ?? null,
+		...(entry.declaresReadOnly ? { declaresReadOnly: true } : {}),
 		deepLink: skillDeepLink(entry.id),
 	};
 	if (entry.files && typeof entry.files === "object") {
@@ -130,6 +132,9 @@ export function buildSkillCatalogTools(
 							title: entry.title,
 							description: entry.summary ?? entry.description ?? null,
 							lifecycleState: entry.lifecycleState ?? null,
+							...(skillDeclaresReadOnly(entry.content)
+								? { declaresReadOnly: true }
+								: {}),
 							executable: Boolean(entry.files?.[WORKFLOW_FILE]),
 							revision: entry.revision,
 							successCount: entry.successCount,

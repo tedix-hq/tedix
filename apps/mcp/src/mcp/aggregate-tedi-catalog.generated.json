@@ -22030,6 +22030,11 @@
 									"type": "string"
 								}
 							},
+							"declaresReadOnly": {
+								"description": "The skill's own declaration that it changes nothing.",
+								"type": "boolean",
+								"const": true
+							},
 							"summary": {
 								"type": ["string", "null"]
 							},

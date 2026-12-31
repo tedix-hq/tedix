@@ -72,6 +72,10 @@ export const SkillEntrySchema = z.object({
 	 * so summary listings keep it after `content` is truncated.
 	 */
 	tools: z.array(z.string()).optional(),
+	declaresReadOnly: z
+		.literal(true)
+		.optional()
+		.describe("The skill's own declaration that it changes nothing."),
 	summary: z.string().nullable().optional(),
 	tags: z.array(z.string()).nullable().optional(),
 	audience: z.array(z.string()).nullable().optional(),

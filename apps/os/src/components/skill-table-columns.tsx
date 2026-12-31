@@ -185,6 +185,9 @@ export function SkillListDetails({
 		<>
 			{kind ? `${kind} · ` : null}
 			{skillOwnerLabel(skill, handlers.tediNames)}
+			{skill.declaresReadOnly ? (
+				<span className="block">Skill declares no changes</span>
+			) : null}
 		</>
 	);
 }

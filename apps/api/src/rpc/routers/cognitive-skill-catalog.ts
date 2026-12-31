@@ -18,7 +18,10 @@ import {
 import { moveSkillToFolder } from "@tedix/db/queries/cognitive/skill-folders";
 import { listSkillUsers } from "@tedix/db/queries/cognitive/skill-users";
 import { findSkillForTask } from "@tedix/db/queries/cognitive/skill-search";
-import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-frontmatter";
+import {
+	readSkillToolRefs,
+	skillDeclaresReadOnly,
+} from "@tedix/api-contract/utils/skill-frontmatter";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-utility";
 import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";
@@ -144,7 +147,7 @@ export const skillsMove = authedSkills.move
  */
 export function summarizeSkillEntry<
 	T extends { content: string; files?: Record<string, string> | null },
->(entry: T): T & { tools?: string[] } {
+>(entry: T): T & { tools?: string[]; declaresReadOnly?: true } {
 	const preview = entry.content.slice(0, 280);
 	// The frontmatter `tools` list usually sits past the preview cut, so it is
 	// read before truncation; discovery returns these tools with the skill.
@@ -157,6 +160,7 @@ export function summarizeSkillEntry<
 				: entry.content,
 		files: null,
 		...(tools.length > 0 ? { tools } : {}),
+		...(skillDeclaresReadOnly(entry.content) ? { declaresReadOnly: true } : {}),
 	};
 }
 

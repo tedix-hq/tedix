@@ -51,6 +51,25 @@ export function parseSkillFrontmatter(
 	return parsed as Record<string, unknown>;
 }
 
+/** An explicit statement in SKILL.md, independent of runtime permissions. */
+export function skillDeclaresReadOnly(source: string): boolean {
+	const capabilities = parseSkillFrontmatter(source)?.capabilities;
+	if (
+		!capabilities ||
+		typeof capabilities !== "object" ||
+		!("expectedAnnotations" in capabilities)
+	) {
+		return false;
+	}
+	const annotations = capabilities.expectedAnnotations;
+	return (
+		!!annotations &&
+		typeof annotations === "object" &&
+		"readOnly" in annotations &&
+		annotations.readOnly === true
+	);
+}
+
 const SKILL_TOOL_REF_RE = /^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)?$/;
 const MAX_SKILL_TOOL_REFS = 50;
 

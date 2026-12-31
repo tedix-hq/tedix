@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { skillDeclaresReadOnly } from "@tedix/api-contract/utils/skill-frontmatter";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -164,6 +165,9 @@ export function SkillDetailSummary({
 				<DetailFact label="Owner">{owner ?? "A tedi"}</DetailFact>
 			) : null}
 			<DetailFact label="Version">{skill.revision}</DetailFact>
+			{skillDeclaresReadOnly(skill.content) ? (
+				<DetailFact label="Skill declaration">Changes nothing</DetailFact>
+			) : null}
 			{pausedTediName ? (
 				<DetailFact label="Schedule">Paused with {pausedTediName}</DetailFact>
 			) : null}

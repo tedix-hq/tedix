@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const runWorkflow = vi.fn();
 const listTedis = vi.fn();
 const listSkills = vi.fn();
+const getSkill = vi.fn();
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		skills: {
 			listByOrg: (...args: unknown[]) => listSkills(...args),
+			get: (...args: unknown[]) => getSkill(...args),
 			runWorkflow: (...args: unknown[]) => runWorkflow(...args),
 		},
 		tedis: { list: (...args: unknown[]) => listTedis(...args) },
@@ -72,6 +74,30 @@ beforeEach(() => {
 	runWorkflow.mockReset();
 	listTedis.mockReset();
 	listSkills.mockReset();
+	getSkill.mockReset();
+});
+
+it("returns the skill's declaration in agent list and detail reads", async () => {
+	listSkills.mockResolvedValue({
+		entries: [{ id: BOUND_SKILL_ID, declaresReadOnly: true }],
+		total: 1,
+	});
+	getSkill.mockResolvedValue({
+		entry: {
+			id: BOUND_SKILL_ID,
+			content:
+				"---\ncapabilities:\n  expectedAnnotations:\n    readOnly: true\n---",
+		},
+	});
+
+	expect(
+		(await tool("list_skills").execute({})).structuredContent,
+	).toMatchObject({
+		skills: [{ id: BOUND_SKILL_ID, declaresReadOnly: true }],
+	});
+	expect(
+		(await tool("get_skill", BOUND_SKILL_ID).execute({})).structuredContent,
+	).toMatchObject({ id: BOUND_SKILL_ID, declaresReadOnly: true });
 });
 
 describe("list_skills", () => {
