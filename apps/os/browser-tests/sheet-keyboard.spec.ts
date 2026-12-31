@@ -63,8 +63,24 @@ try {
 	assert.equal(await range.inputValue(), "C4");
 	await press("ArrowRight");
 	assert.equal(await range.inputValue(), "D4");
+	const b2 = await frame
+		.getByRole("gridcell", { name: "B2", exact: true })
+		.boundingBox();
+	const b5 = await frame
+		.getByRole("gridcell", { name: "B5", exact: true })
+		.boundingBox();
+	assert(b2 && b5);
+	await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(b5.x + b5.width / 2, b5.y + b5.height / 2, {
+		steps: 3,
+	});
+	await page.mouse.up();
+	assert.equal(await range.inputValue(), "B2:B5");
+	await press("Shift+ArrowDown");
+	assert.equal(await range.inputValue(), "B2:B6");
 	console.log(
-		"PASS 1024px Sheet: Tab exits in both directions and still commits and moves between cells while editing",
+		"PASS 1024px Sheet: mouse drag, keyboard range extension, and Tab navigation while editing",
 	);
 } finally {
 	await tabs.stop();

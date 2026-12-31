@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { Bounds } from "../lib/sheet-grid";
 import { dragFill } from "../lib/workbook-sort-fill";
+import { HEAD, INDEX } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
 interface GridRangeContext {
@@ -11,10 +12,12 @@ interface GridRangeContext {
 		SheetState,
 		"draft" | "selection" | "tabBounds" | "editing" | "slots" | "headCells"
 	>;
+	grid: HTMLElement;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	dimensions: () => { rows: number; columns: number };
 	editable: () => boolean;
+	selectionChanged: () => void;
 	rangeWorkbook: (change: (workbook: OsWorkbook) => OsWorkbook) => void;
 	cellAt: (row: number, column: number) => Element | undefined;
 	rowEls: ReadonlyMap<number, HTMLTableRowElement>;
@@ -22,10 +25,12 @@ interface GridRangeContext {
 
 export function createSheetGridRanges({
 	state,
+	grid,
 	sheet,
 	bounds,
 	dimensions,
 	editable,
+	selectionChanged,
 	rangeWorkbook,
 	cellAt,
 	rowEls,
@@ -33,6 +38,127 @@ export function createSheetGridRanges({
 	let shownBounds: Bounds | undefined;
 	let shownWhole = "";
 	let activeCell: Element | undefined;
+
+	const touchTarget = 44;
+	let touchSelection = false;
+	let touchPointer: number | undefined;
+	const selectionHandles = (["start", "end"] as const).map((edge) => {
+		const start = edge === "start";
+		const handle = document.createElement("span");
+		handle.className = "selection-handle";
+		handle.dataset.corner = edge;
+		handle.hidden = true;
+		handle.setAttribute("aria-hidden", "true");
+		grid.append(handle);
+
+		handle.onpointerdown = (event) => {
+			if (event.pointerType !== "touch" || touchPointer !== undefined) return;
+			const b = bounds();
+			const row = start ? b.rowStart : b.rowEnd;
+			const column = start ? b.columnStart : b.columnEnd;
+			const cell = cellAt(row, column)?.getBoundingClientRect();
+			if (!cell) return;
+
+			event.preventDefault();
+			touchPointer = event.pointerId;
+			handle.setPointerCapture(event.pointerId);
+			const anchor = {
+				row: start ? b.rowEnd : b.rowStart,
+				column: start ? b.columnEnd : b.columnStart,
+			};
+			// Track the point just inside the cell corner, even if the finger
+			// lands off-center within the larger hit area.
+			const dx = (start ? cell.left + 1 : cell.right - 1) - event.clientX;
+			const dy = (start ? cell.top + 1 : cell.bottom - 1) - event.clientY;
+			let last = { row, column };
+			handle.onpointermove = (move) => {
+				if (move.pointerId !== touchPointer) return;
+				const td = cellUnderPoint(move.clientX + dx, move.clientY + dy);
+				if (!td || state.editing) return;
+				const focus = {
+					row: Number(td.dataset.row),
+					column: Number(td.dataset.column),
+				};
+				if (focus.row === last.row && focus.column === last.column) return;
+				last = focus;
+				state.tabBounds = undefined;
+				state.selection = { anchor, focus };
+				selectionChanged();
+			};
+		};
+		handle.onlostpointercapture = () => {
+			touchPointer = undefined;
+			handle.onpointermove = null;
+		};
+		handle.oncontextmenu = (event) => event.preventDefault();
+		return handle;
+	});
+
+	function cellUnderPoint(x: number, y: number) {
+		return document
+			.elementsFromPoint(x, y)
+			.find((element) => !element.classList.contains("selection-handle"))
+			?.closest<HTMLElement>("td[data-row]");
+	}
+
+	// Use the last pointer type so phones with a mouse still get mouse controls.
+	grid.addEventListener("pointerover", (event) => {
+		if (event.pointerType === "touch") {
+			touchSelection = true;
+			grid.classList.add("touch-selection");
+		} else if (touchSelection && touchPointer === undefined) {
+			touchSelection = false;
+			grid.classList.remove("touch-selection");
+			paintTouchHandles();
+		}
+	});
+
+	function paintTouchHandles() {
+		if (!touchSelection || !state.draft || state.editing) {
+			for (const handle of selectionHandles) handle.hidden = true;
+			return;
+		}
+		const b = bounds();
+		const d = dimensions();
+		const view = grid.getBoundingClientRect();
+		for (const [index, handle] of selectionHandles.entries()) {
+			const start = index === 0;
+			const cell = cellAt(
+				start ? b.rowStart : b.rowEnd,
+				start ? b.columnStart : b.columnEnd,
+			);
+			const box = cell?.getBoundingClientRect();
+			const wholeAxis =
+				(b.rowStart === 0 && b.rowEnd === d.rows - 1) ||
+				(b.columnStart === 0 && b.columnEnd === d.columns - 1);
+			if (!box || wholeAxis) {
+				handle.hidden = true;
+				continue;
+			}
+			const x = (start ? box.left : box.right) - view.left;
+			const y = (start ? box.top : box.bottom) - view.top;
+			const inside = start ? 1 : -1;
+			handle.hidden =
+				x < INDEX ||
+				x > grid.clientWidth ||
+				y < HEAD ||
+				y > grid.clientHeight ||
+				cellUnderPoint(view.left + x + inside, view.top + y + inside) !== cell;
+			if (handle.hidden) continue;
+			const left = Math.max(
+				INDEX,
+				Math.min(x - touchTarget / 2, grid.clientWidth - touchTarget),
+			);
+			const top = Math.max(
+				HEAD,
+				Math.min(y - touchTarget / 2, grid.clientHeight - touchTarget),
+			);
+			handle.style.left = `${grid.scrollLeft + left}px`;
+			handle.style.top = `${grid.scrollTop + top}px`;
+			handle.style.setProperty("--dot-x", `${x - left}px`);
+			handle.style.setProperty("--dot-y", `${y - top}px`);
+		}
+	}
 
 	const fillGrip = document.createElement("span");
 	fillGrip.className = "fill-grip";
@@ -150,6 +276,7 @@ export function createSheetGridRanges({
 		} else fillGrip.remove();
 		shownBounds = { ...b };
 		shownWhole = whole;
+		paintTouchHandles();
 	}
 
 	function paintActiveCell(force = false) {
@@ -168,9 +295,16 @@ export function createSheetGridRanges({
 	function resetSelection() {
 		shownBounds = activeCell = undefined;
 		shownWhole = "";
+		for (const handle of selectionHandles) handle.hidden = true;
 	}
 
-	return { markRow, paintSelection, paintActiveCell, resetSelection };
+	return {
+		markRow,
+		paintSelection,
+		paintTouchHandles,
+		paintActiveCell,
+		resetSelection,
+	};
 }
 
 /**

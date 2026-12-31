@@ -80,6 +80,7 @@ const css = [
 	`.stage{flex:1;min-height:0;position:relative;display:flex}`,
 	`.grid{flex:1;min-width:0;overflow:auto;outline:none;position:relative;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 24%,transparent) transparent;overscroll-behavior:contain}`,
 	`.grid:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}`,
+	`.selection-handle{position:absolute;z-index:4;width:44px;height:44px;touch-action:none;user-select:none}.selection-handle::after{content:"";position:absolute;left:var(--dot-x);top:var(--dot-y);transform:translate(-50%,-50%);width:12px;height:12px;border:1px solid var(--bg);border-radius:50%;background:var(--primary);pointer-events:none}.grid:has(.cell-edit) .selection-handle,.touch-selection .fill-grip{display:none}`,
 	`.chart-layer{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}.sheet-chart{position:absolute;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,#000 18%,transparent);pointer-events:auto;overflow:hidden}.sheet-chart>div{flex:1;min-height:0}.sheet-chart header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:24px}.sheet-chart header strong{flex:1 1 96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.sheet-chart button,.sheet-chart select{height:24px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:11px}.sheet-chart button{padding:0 6px;cursor:pointer}.sheet-chart select{max-width:100px;padding:0 4px}.sheet-chart svg{display:block;width:100%;height:100%;overflow:visible}.sheet-chart .chart-empty{margin:auto;color:var(--muted-fg);text-align:center;font-size:12px}`,
 	`.sheet-chart header label{display:flex;align-items:center;gap:4px;font-size:11px}.sheet-chart header label input{margin:0}`,
 	`table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content}`,
@@ -322,6 +323,7 @@ export async function mountSheetClient(
 		dimensions,
 		selectAll,
 		selectColumn,
+		selectionChanged,
 		get editable(): ReturnType<typeof createSheetSync>["editable"] {
 			return editable;
 		},

@@ -40,6 +40,7 @@ interface GridPaintContext {
 	dimensions: () => { rows: number; columns: number };
 	selectAll: () => void;
 	selectColumn: (column: number, extend?: boolean) => void;
+	selectionChanged: () => void;
 	editable: () => boolean;
 	ensure: (row: number, column: number) => void;
 	workbook: (change: (workbook: OsWorkbook) => OsWorkbook) => void;
@@ -168,17 +169,24 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	};
 
 	const { makeRow, paintRow } = createSheetGridCells(state);
-	const { markRow, paintSelection, paintActiveCell, resetSelection } =
-		createSheetGridRanges({
-			state,
-			sheet,
-			bounds,
-			dimensions,
-			editable,
-			rangeWorkbook,
-			cellAt,
-			rowEls,
-		});
+	const {
+		markRow,
+		paintSelection,
+		paintTouchHandles,
+		paintActiveCell,
+		resetSelection,
+	} = createSheetGridRanges({
+		state,
+		grid,
+		sheet,
+		bounds,
+		dimensions,
+		editable,
+		selectionChanged: ctx.selectionChanged,
+		rangeWorkbook,
+		cellAt,
+		rowEls,
+	});
 
 	/**
 	 * Fit columns to what their cells show, each in its own font: the column
@@ -290,7 +298,11 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	function follow() {
 		if (!state.draft) return;
 		const [from, to] = columnWindow(sheet(), dimensions().columns);
-		if (from === colFrom && to === colTo) return updateWindow();
+		if (from === colFrom && to === colTo) {
+			updateWindow();
+			paintTouchHandles();
+			return;
+		}
 		syncHeader();
 		updateWindow(true);
 		paintSelection(true);
