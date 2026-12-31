@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useContext, useRef } from "react";
 import {
@@ -105,7 +106,9 @@ export function WorkInteractionDecisionCard(
 				<Skeleton
 					className="h-60 w-full"
 					role="status"
-					aria-label={decisionText("Loading request")}
+					aria-label={decisionText(
+						germanCopy("Loading request", "Anfrage wird geladen"),
+					)}
 				/>
 			</div>
 		);

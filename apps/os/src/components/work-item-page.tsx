@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -68,17 +69,33 @@ import {
 } from "./work-operations-shared";
 
 const WORK_ITEM_TAB_LABELS: Record<WorkItemTab, string> = {
-	overview: "Overview",
-	runs: "Runs",
-	activity: "Activity",
-	evidence: "Evidence",
-	children: "Related tasks",
+	get overview() {
+		return germanCopy("Overview", "Übersicht");
+	},
+	get runs() {
+		return germanCopy("Runs", "Ausführungen");
+	},
+	get activity() {
+		return germanCopy("Activity", "Aktivität");
+	},
+	get evidence() {
+		return germanCopy("Evidence", "Nachweise");
+	},
+	get children() {
+		return germanCopy("Related tasks", "Verwandte Aufgaben");
+	},
 };
 
 /** Copies the Work item's link or ID from its '⋯' menu. */
 async function copyWithToast(value: string, done: string) {
 	if (await copyText(value)) toast.success(done);
-	else toast.warning("Copy it by hand; the clipboard is blocked");
+	else
+		toast.warning(
+			germanCopy(
+				"Copy it by hand; the clipboard is blocked",
+				"Kopiere den Text von Hand. Die Zwischenablage ist blockiert.",
+			),
+		);
 }
 
 export function WorkItemPage({
@@ -145,7 +162,9 @@ export function WorkItemPage({
 		if (resultMissing) void refetchAttempts();
 	}, [resultMissing, refetchAttempts]);
 	const operatorRole = useOsOperationalContext().data?.authority?.role;
-	useDocumentTitle(item ? `${item.title} · Work` : "Task");
+	useDocumentTitle(
+		item ? `${item.title} · Work` : germanCopy("Task", "Aufgabe"),
+	);
 	useWorkItemWebMcpTools(itemId);
 	const cancelTask = useCancelTask();
 	const client = useQueryClient();
@@ -172,7 +191,7 @@ export function WorkItemPage({
 			}),
 		onSuccess: () => {
 			setReopenVersion(null);
-			toast.success("Task reopened");
+			toast.success(germanCopy("Task reopened", "Aufgabe wieder geöffnet"));
 			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 	});
@@ -183,7 +202,12 @@ export function WorkItemPage({
 		return (
 			<DetailLayout
 				back={<WorkItemBack />}
-				error={<DetailUnavailable resource="Task" error={detail.error} />}
+				error={
+					<DetailUnavailable
+						resource={germanCopy("Task", "Aufgabe")}
+						error={detail.error}
+					/>
+				}
 			/>
 		);
 
@@ -234,10 +258,19 @@ export function WorkItemPage({
 	// With the checklist done, the next step is whatever the run panel says.
 	const runNextStep = hasActiveAttempt
 		? localChat.needsApproval
-			? "Approve or deny what Tedi asks in its chat"
-			: "Wait for the run in progress to finish"
+			? germanCopy(
+					"Approve or deny what Tedi asks in its chat",
+					"Genehmige oder lehne die Anfrage des Tedis im Chat ab",
+				)
+			: germanCopy(
+					"Wait for the run in progress to finish",
+					"Warte, bis die laufende Ausführung abgeschlossen ist",
+				)
 		: latestAttempt?.outcome === "landed_unverified"
-			? "Check that the change works in the live app"
+			? germanCopy(
+					"Check that the change works in the live app",
+					"Prüfe die Änderung in der produktiven App",
+				)
 			: undefined;
 	const checklistUpdates =
 		workDetail.checklistStates?.map((workChecklist) => ({
@@ -272,20 +305,32 @@ export function WorkItemPage({
 		? humanStep.reviewers
 			? workDetail.handedInByMe
 				? `${humanStep.reviewers.charAt(0).toUpperCase()}${humanStep.reviewers.slice(1)} reviews your result`
-				: "Review the handed-in result"
-			: "Make the requested changes and hand in the task again"
+				: germanCopy(
+						"Review the handed-in result",
+						"Prüfe das eingereichte Ergebnis",
+					)
+			: germanCopy(
+					"Make the requested changes and hand in the task again",
+					"Nimm die gewünschten Änderungen vor und reiche die Aufgabe erneut ein",
+				)
 		: (workChecklist(item.description ?? "", checklistUpdates).find(
 				(task) => !task.checked,
 			)?.text ??
 			runNextStep ??
 			(item.disposition === "proposed"
 				? isLocalSession() || mayDecide
-					? "Accept or decline it"
-					: "An organization owner or admin accepts or declines it"
+					? germanCopy("Accept or decline it", "Annehmen oder ablehnen")
+					: germanCopy(
+							"An organization owner or admin accepts or declines it",
+							"Ein Inhaber oder Administrator der Organisation nimmt sie an oder lehnt sie ab",
+						)
 				: item.disposition !== "accepted" || item.executorType !== "human"
 					? undefined
 					: workDetail.canHandIn
-						? "Do the task, then choose Hand in"
+						? germanCopy(
+								"Do the task, then choose Hand in",
+								"Erledige die Aufgabe und wähle dann „Einreichen“",
+							)
 						: `${workDoerName(item, principalNames) ?? "A person"} does it and hands in the result`));
 	const verdict =
 		proposalVerdict.data?.status === "current"
@@ -364,9 +409,16 @@ export function WorkItemPage({
 								` · ${humanStep.label}: ${humanStep.reviewers}`}
 						</li>
 					)}
-					{changes && <li>Sent back for changes</li>}
+					{changes && (
+						<li>
+							{germanCopy(
+								"Sent back for changes",
+								"Zur Überarbeitung zurückgegeben",
+							)}
+						</li>
+					)}
 					<li>
-						Updated{" "}
+						{germanCopy("Updated", "Aktualisiert")}{" "}
 						<time dateTime={updated} title={absoluteTime(updated)}>
 							{relativeTime(updated)}
 						</time>
@@ -374,21 +426,26 @@ export function WorkItemPage({
 				</>
 			}
 			actions={primaryAction}
-			menuLabel="More task actions"
+			menuLabel={germanCopy("More task actions", "Weitere Aufgabenaktionen")}
 			menu={
 				<>
 					<DropdownMenuItem
 						onClick={() =>
 							void copyWithToast(
 								`${window.location.origin}/work/items/${item.id}`,
-								"Link copied",
+								germanCopy("Link copied", "Link kopiert"),
 							)
 						}
 					>
 						{OS_COPY.work.copyLink}
 					</DropdownMenuItem>
 					<DropdownMenuItem
-						onClick={() => void copyWithToast(item.id, "Task ID copied")}
+						onClick={() =>
+							void copyWithToast(
+								item.id,
+								germanCopy("Task ID copied", "Aufgaben-ID kopiert"),
+							)
+						}
 					>
 						Copy task ID
 					</DropdownMenuItem>
@@ -415,7 +472,12 @@ export function WorkItemPage({
 								variant="danger"
 								onClick={() => cancelTask.ask(item, !canCancel)}
 							>
-								{canCancel ? "Cancel task…" : "Withdraw proposal…"}
+								{canCancel
+									? germanCopy("Cancel task…", "Aufgabe abbrechen …")
+									: germanCopy(
+											"Withdraw proposal…",
+											"Vorschlag zurückziehen …",
+										)}
 							</DropdownMenuItem>
 						</>
 					) : null}
@@ -423,7 +485,7 @@ export function WorkItemPage({
 			}
 			tabs={
 				<KumoTabs
-					aria-label="Task sections"
+					aria-label={germanCopy("Task sections", "Aufgabenbereiche")}
 					variant="underline"
 					value={tab}
 					onValueChange={(value) => onTabChange?.(value as WorkItemTab)}
@@ -442,7 +504,7 @@ export function WorkItemPage({
 					latestAttempt={latestAttempt}
 				/>
 			}
-			summaryLabel="Task summary"
+			summaryLabel={germanCopy("Task summary", "Aufgabenübersicht")}
 		>
 			{item.disposition === "proposed" && (
 				<WorkItemAcceptance
@@ -525,11 +587,11 @@ export function WorkItemPage({
 				onOpenChange={(open) => {
 					if (!open) setReopenVersion(null);
 				}}
-				title="Reopen this task?"
+				title={germanCopy("Reopen this task?", "Diese Aufgabe erneut öffnen?")}
 				description={`“${plainWorkText(item.title)}” will return to Accepted with the same assignment and approval requirements. Its cancellation stays in the history. ${item.executorType === "human" ? "No run will start." : "No run will start until someone chooses Start task."}`}
-				confirmLabel="Reopen task"
-				cancelLabel="Keep cancelled"
-				pendingLabel="Reopening…"
+				confirmLabel={germanCopy("Reopen task", "Aufgabe erneut öffnen")}
+				cancelLabel={germanCopy("Keep cancelled", "Abgebrochen lassen")}
+				pendingLabel={germanCopy("Reopening…", "Wird erneut geöffnet …")}
 				isPending={reopen.isPending}
 				error={reopen.error}
 				onConfirm={() => reopenVersion && reopen.mutate(reopenVersion)}

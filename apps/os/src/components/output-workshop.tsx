@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	File,
 	FileCsv,
@@ -44,7 +45,12 @@ export const WORKSPACE_UPLOAD_TYPES = {
 	xlsx: { label: "Excel", icon: FileXls },
 	docx: { label: "Word", icon: FileDoc },
 	pptx: { label: "PowerPoint", icon: FilePpt },
-	file: { label: "File", icon: File },
+	file: {
+		get label() {
+			return germanCopy("File", "Datei");
+		},
+		icon: File,
+	},
 } satisfies Record<WorkspaceUploadKind, { label: string; icon: typeof Image }>;
 
 export const OUTPUT_KIND_ICONS: Record<OsOutputKind, typeof FileText> = {
@@ -73,10 +79,13 @@ export function ChatFileIcon({ title }: { title: string }) {
 function outputWorkshopKindLabel(
 	kind: OsOutputKind | WorkspaceFileMediaKind | null | undefined,
 ) {
-	if (kind === "document") return "Doc";
-	if (kind === "sheet") return "Sheet";
-	if (kind === "presentation") return "Slides";
-	return (kind && WORKSPACE_MEDIA_TYPES[kind]?.label) || "Workpiece";
+	if (kind === "document") return germanCopy("Doc", "Dokument");
+	if (kind === "sheet") return germanCopy("Sheet", "Tabelle");
+	if (kind === "presentation") return germanCopy("Slides", "Präsentationen");
+	return (
+		(kind && WORKSPACE_MEDIA_TYPES[kind]?.label) ||
+		germanCopy("Workpiece", "Arbeitsdatei")
+	);
 }
 
 function OutputWorkshopCommandBar({

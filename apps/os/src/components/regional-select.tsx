@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Select,
 	SelectContent,
@@ -10,7 +11,7 @@ const FOLLOW_SYSTEM = "__system__";
 
 export function RegionalSelect({
 	label,
-	defaultLabel = "Follow browser",
+	defaultLabel = germanCopy("Follow browser", "Wie im Browser"),
 	value,
 	options,
 	onValueChange,

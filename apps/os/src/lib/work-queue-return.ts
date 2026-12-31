@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	workHref,
 	type WorkHomeSearch,
@@ -5,13 +6,27 @@ import {
 } from "@/lib/work-home-search";
 
 const WORK_TAB_LABELS: Record<WorkTab, string> = {
-	insights: "Insights",
-	overview: "Overview",
-	updates: "Updates",
-	"needs-you": "Needs you",
-	"in-progress": "In progress",
-	planned: "Planned",
-	done: "Done",
+	get insights() {
+		return germanCopy("Insights", "Einblicke");
+	},
+	get overview() {
+		return germanCopy("Overview", "Übersicht");
+	},
+	get updates() {
+		return germanCopy("Updates", "Aktualisierungen");
+	},
+	get "needs-you"() {
+		return germanCopy("Needs you", "Wartet auf dich");
+	},
+	get "in-progress"() {
+		return germanCopy("In progress", "In Bearbeitung");
+	},
+	get planned() {
+		return germanCopy("Planned", "Geplant");
+	},
+	get done() {
+		return germanCopy("Done", "Erledigt");
+	},
 };
 
 /**

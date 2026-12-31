@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ReactNode } from "react";
 import { Text } from "@/components/kumo/text";
 import { decisionText } from "@/shared/os-copy-decisions";
@@ -22,10 +23,16 @@ export function ChoiceEffects({
 }) {
 	return (
 		<div className="fd-outcomes-section grid gap-1.5">
-			<Text role="label">{decisionText("What each choice does")}</Text>
+			<Text role="label">
+				{decisionText(
+					germanCopy("What each choice does", "Was jede Auswahl bewirkt"),
+				)}
+			</Text>
 			<dl
 				className="m-0 grid gap-1.5 text-sm"
-				aria-label={decisionText("What happens")}
+				aria-label={decisionText(
+					germanCopy("What happens", "Was danach passiert"),
+				)}
 			>
 				{choices.map(({ id, label, effect, recommended }) => (
 					<div key={id ?? label} className="flex flex-wrap gap-x-1.5">
@@ -34,7 +41,12 @@ export function ChoiceEffects({
 							data-recommended={recommended || undefined}
 						>
 							{label}
-							{recommended && <span> · {decisionText("Recommended")}</span>}
+							{recommended && (
+								<span>
+									{" "}
+									· {decisionText(germanCopy("Recommended", "Empfohlen"))}
+								</span>
+							)}
 						</dt>
 						<dd className="m-0 text-kumo-subtle">{effect}</dd>
 					</div>
@@ -44,7 +56,10 @@ export function ChoiceEffects({
 				<Text as="p">
 					{advice ? (
 						<>
-							<strong>{decisionText("Recommended:")}</strong> {advice}
+							<strong>
+								{decisionText(germanCopy("Recommended:", "Empfehlung:"))}
+							</strong>{" "}
+							{advice}
 						</>
 					) : (
 						decisionText(NO_RECOMMENDATION)

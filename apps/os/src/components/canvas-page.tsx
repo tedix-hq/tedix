@@ -1,3 +1,5 @@
+import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import "./canvas-page.css";
 import "./output-views.css";
 import { lazy, Suspense, type CSSProperties } from "react";
@@ -43,6 +45,7 @@ export function CanvasPage({
 }: {
 	workspaceId: string;
 }) {
+	useOsLocale();
 	const {
 		workspaceId,
 		selectedWorkspace,
@@ -77,7 +80,10 @@ export function CanvasPage({
 		return (
 			<Page>
 				<LoadError
-					title="Workspace is unavailable"
+					title={germanCopy(
+						"Workspace is unavailable",
+						"Arbeitsbereich ist nicht verfügbar",
+					)}
 					error={workspaceDetail.error}
 					onRetry={() => void workspaceDetail.refetch()}
 					retrying={workspaceDetail.isFetching}
@@ -142,7 +148,10 @@ export function CanvasPage({
 							>
 								{agentWorking ? (
 									<Progress
-										aria-label="The agent is working"
+										aria-label={germanCopy(
+											"The agent is working",
+											"Der Agent arbeitet",
+										)}
 										className="canvas-working-bar"
 										value={null}
 									/>
@@ -174,7 +183,10 @@ export function CanvasPage({
 								{/* Stays in place while the pane is closed, so its width can animate. */}
 								<div
 									{...sidePanel.separator}
-									aria-label="Resize side panel"
+									aria-label={germanCopy(
+										"Resize side panel",
+										"Größe der Seitenleiste ändern",
+									)}
 									className="canvas-chat-resizer"
 								/>
 								<CanvasStagePane {...stage} />
@@ -183,7 +195,10 @@ export function CanvasPage({
 									aria-controls={
 										filesVisible ? WORKSPACE_OUTPUTS_PANEL_ID : undefined
 									}
-									aria-label="Resize files panel"
+									aria-label={germanCopy(
+										"Resize files panel",
+										"Größe des Dateibereichs ändern",
+									)}
 									className="canvas-files-resizer"
 									hidden={!filesVisible || filesCover}
 								/>

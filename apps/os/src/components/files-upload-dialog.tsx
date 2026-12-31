@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -31,10 +32,20 @@ import { useEffect, useRef, useState } from "react";
 
 function fileProblem(file: File) {
 	if (file.size > WORKSPACE_FILE_MAX_BYTES)
-		return "This file is too large. Choose a file up to 200 MiB.";
-	if (file.size === 0) return "This file is empty. Choose a file with content.";
+		return germanCopy(
+			"This file is too large. Choose a file up to 200 MiB.",
+			"Diese Datei ist zu groß. Wähle eine Datei bis 200 MiB.",
+		);
+	if (file.size === 0)
+		return germanCopy(
+			"This file is empty. Choose a file with content.",
+			"Diese Datei ist leer. Wähle eine Datei mit Inhalt.",
+		);
 	if (workspaceUploadKind(file.type, file.name) === "file")
-		return "This file type cannot be previewed in Files. Choose an Office file (.docx, .xlsx or .pptx), PDF, text, image, audio or video.";
+		return germanCopy(
+			"This file type cannot be previewed in Files. Choose an Office file (.docx, .xlsx or .pptx), PDF, text, image, audio or video.",
+			"Für diesen Dateityp gibt es keine Vorschau. Wähle eine Office-Datei (.docx, .xlsx oder .pptx), ein PDF, eine Text-, Bild-, Audio- oder Videodatei.",
+		);
 }
 
 export function FilesUploadDialog({
@@ -71,7 +82,8 @@ export function FilesUploadDialog({
 	const cancel = () => {
 		if (transfer.current?.saving) return;
 		transfer.current?.controller.abort();
-		if (!problem) toast.info("Upload cancelled");
+		if (!problem)
+			toast.info(germanCopy("Upload cancelled", "Upload abgebrochen"));
 		onClose();
 	};
 
@@ -82,7 +94,12 @@ export function FilesUploadDialog({
 		const { signal } = attempt.controller;
 		setFailure(undefined);
 		setStatus(
-			choice ? "Uploading 0%" : "Checking for files with the same name…",
+			choice
+				? germanCopy("Uploading 0%", "Upload: 0 %")
+				: germanCopy(
+						"Checking for files with the same name…",
+						"Gleichnamige Dateien werden gesucht …",
+					),
 		);
 		try {
 			if (!choice) {
@@ -106,20 +123,31 @@ export function FilesUploadDialog({
 					onWaiting: setWaiting,
 					onSaving: () => {
 						attempt.saving = true;
-						setStatus("Saving file…");
+						setStatus(germanCopy("Saving file…", "Datei wird gespeichert …"));
 					},
 				},
 			);
 			void refreshWorkspaceFileLists(client, workspaceId).catch(() => {});
 			if (signal.aborted) return;
 			if (!result.outputId)
-				throw new Error("The file was saved, but it could not be opened.");
+				throw new Error(
+					germanCopy(
+						"The file was saved, but it could not be opened.",
+						"Die Datei wurde gespeichert, konnte aber nicht geöffnet werden.",
+					),
+				);
 			toast.success(`Uploaded ${result.resource.name}`);
 			onUploaded(result.outputId);
 		} catch (error) {
 			if (!signal.aborted)
 				setFailure(
-					errorMessage(error, "The file could not be uploaded. Try again."),
+					errorMessage(
+						error,
+						germanCopy(
+							"The file could not be uploaded. Try again.",
+							"Die Datei konnte nicht hochgeladen werden. Versuche es erneut.",
+						),
+					),
 				);
 		} finally {
 			transfer.current = null;
@@ -131,18 +159,23 @@ export function FilesUploadDialog({
 		<Dialog open onOpenChange={(open) => !open && cancel()}>
 			<DialogContent size="sm">
 				<DialogHeader>
-					<DialogTitle>Upload file</DialogTitle>
+					<DialogTitle>
+						{germanCopy("Upload file", "Datei hochladen")}
+					</DialogTitle>
 					<DialogDescription className="wrap-anywhere">
 						{file.name}
 					</DialogDescription>
 				</DialogHeader>
 				{!problem && (
 					<KumoSelect
-						label="Workspace"
+						label={germanCopy("Workspace", "Arbeitsbereich")}
 						placeholder={
 							workspaces.isPending
-								? "Loading workspaces…"
-								: "Choose a workspace"
+								? germanCopy(
+										"Loading workspaces…",
+										"Arbeitsbereiche werden geladen …",
+									)
+								: germanCopy("Choose a workspace", "Arbeitsbereich auswählen")
 						}
 						value={workspaceId}
 						items={workspaces.data?.items.map(({ id, name }) => ({
@@ -158,7 +191,10 @@ export function FilesUploadDialog({
 				)}
 				{!problem && workspaces.isError && (
 					<LoadError
-						title="Workspaces could not be loaded"
+						title={germanCopy(
+							"Workspaces could not be loaded",
+							"Arbeitsbereiche konnten nicht geladen werden",
+						)}
 						error={workspaces.error}
 						onRetry={() => void workspaces.refetch()}
 						retrying={workspaces.isFetching}
@@ -170,8 +206,14 @@ export function FilesUploadDialog({
 							{problem ??
 								failure ??
 								(readOnly
-									? "You can view this workspace. Choose one where you have build access."
-									: "Create a workspace before uploading a file.")}
+									? germanCopy(
+											"You can view this workspace. Choose one where you have build access.",
+											"Diesen Arbeitsbereich kannst du ansehen. Wähle einen, in dem du Dateien erstellen darfst.",
+										)
+									: germanCopy(
+											"Create a workspace before uploading a file.",
+											"Erstelle zuerst einen Arbeitsbereich, um eine Datei hochzuladen.",
+										))}
 						</AlertDescription>
 					</Alert>
 				)}
@@ -182,14 +224,16 @@ export function FilesUploadDialog({
 				)}
 				<DialogFooter>
 					<Button variant="outline" disabled={saving} onClick={cancel}>
-						{problem ? "Close" : "Cancel"}
+						{problem
+							? germanCopy("Close", "Schließen")
+							: germanCopy("Cancel", "Abbrechen")}
 					</Button>
 					{!problem && (
 						<Button
 							disabled={!workspaceId || readOnly || status !== null}
 							onClick={() => void upload()}
 						>
-							Upload and open
+							{germanCopy("Upload and open", "Hochladen und öffnen")}
 						</Button>
 					)}
 				</DialogFooter>
@@ -197,7 +241,8 @@ export function FilesUploadDialog({
 					files={match ? [{ file, versionOfOutputId: match }] : []}
 					onChoose={(choice) => {
 						setMatch(undefined);
-						if (choice === "cancel") toast.info("Upload cancelled");
+						if (choice === "cancel")
+							toast.info(germanCopy("Upload cancelled", "Upload abgebrochen"));
 						else
 							void upload({
 								versionOfOutputId: choice === "version" ? match : undefined,

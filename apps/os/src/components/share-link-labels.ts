@@ -5,6 +5,7 @@ import type {
 	OsShareResourceType,
 } from "@tedix/api-contract/schemas/os-share-links";
 import type { OsShareGuestRefusal } from "@tedix/api-contract/schemas/os-share-open";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export const RESOURCE_NOUN: Record<OsShareResourceType, string> = {
 	output: "file",
@@ -95,9 +96,14 @@ export function accessLabel(
 	access: OsShareAccess,
 	organization: string,
 ): string {
-	if (access === "anyone_with_link") return "Anyone with the link";
-	if (access === "organization") return `People in ${organization}`;
-	return "Only people you invite";
+	if (access === "anyone_with_link")
+		return germanCopy("Anyone with the link", "Alle mit dem Link");
+	if (access === "organization")
+		return germanCopy(
+			`People in ${organization}`,
+			`Mitglieder von ${organization}`,
+		);
+	return germanCopy("Only people you invite", "Nur eingeladene Personen");
 }
 
 export function hasPerPersonFileRoles(share: OsShareLink): boolean {
@@ -122,10 +128,22 @@ export function accessHint(
 	publicFileSenderName?: string | null,
 ): string {
 	if (access === "anyone_with_link" && publicFileSenderName !== undefined)
-		return `Anyone with the link can read this file without signing in, but can’t edit it. They see “${publicShareAttribution(publicFileSenderName, organization)}”. You can’t see who opened it.`;
+		return germanCopy(
+			`Anyone with the link can read this file without signing in, but can’t edit it. They see “${publicShareAttribution(publicFileSenderName, organization)}”. You can’t see who opened it.`,
+			`Alle mit dem Link können diese Datei ohne Anmeldung lesen. Sie können sie nicht bearbeiten. Angezeigt wird „Geteilt von ${publicFileSenderName || organization}“. Du siehst nicht, wer den Link geöffnet hat.`,
+		);
 	if (access === "anyone_with_link")
-		return "Anyone who has the address can open it, without signing in. You can’t see who opened it.";
+		return germanCopy(
+			"Anyone who has the address can open it, without signing in. You can’t see who opened it.",
+			"Alle mit dem Link können ihn ohne Anmeldung öffnen. Du siehst nicht, wer ihn geöffnet hat.",
+		);
 	if (access === "organization")
-		return `People in ${organization} open it after signing in with their ${organization} account.`;
-	return "Only people you invite can open this link. Colleagues sign in. Guests can use a code sent to their email.";
+		return germanCopy(
+			`People in ${organization} open it after signing in with their ${organization} account.`,
+			`Mitglieder von ${organization} können den Link öffnen, nachdem sie sich mit ihrem Organisationskonto angemeldet haben.`,
+		);
+	return germanCopy(
+		"Only people you invite can open this link. Colleagues sign in. Guests can use a code sent to their email.",
+		"Nur eingeladene Personen können den Link öffnen. Teammitglieder melden sich an. Gäste können einen Code per E-Mail erhalten.",
+	);
 }

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";
@@ -16,7 +17,11 @@ const PROJECT_PAGE = 50;
 
 function ProjectPickerSkeleton() {
 	return (
-		<div className="grid gap-2" role="status" aria-label="Loading projects">
+		<div
+			className="grid gap-2"
+			role="status"
+			aria-label={germanCopy("Loading projects", "Projekte werden geladen")}
+		>
 			{Array.from({ length: 4 }, (_, index) => (
 				<div key={index} className="flex items-center gap-2">
 					<Skeleton className="size-4 shrink-0" />

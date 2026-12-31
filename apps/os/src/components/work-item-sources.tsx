@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	type QueryKey,
 	type UseQueryOptions,
@@ -163,7 +164,7 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 		<div className="grid min-w-0 gap-2">
 			{list.length ? (
 				<ul
-					aria-label="Sources"
+					aria-label={germanCopy("Sources", "Quellen")}
 					className="m-0 grid list-none gap-1 p-0 type-tedix-body"
 				>
 					{list.map((source) => (
@@ -189,11 +190,16 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 				</div>
 			) : (
 				<Text tone="secondary">
-					No sources yet. Use Attach source below to add a link.
+					{germanCopy(
+						"No sources yet. Use Attach source below to add a link.",
+						"Noch keine Quellen. Über „Quelle anhängen“ kannst du einen Link hinzufügen.",
+					)}
 				</Text>
 			)}
 			<Collapsible>
-				<CollapsibleDefaultTrigger>Attach source</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultTrigger>
+					{germanCopy("Attach source", "Quelle anhängen")}
+				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<form
 						className="grid gap-2 py-2"
@@ -227,7 +233,9 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 							size="sm"
 							disabled={!parsed || attach.isPending}
 						>
-							{attach.isPending ? "Attaching…" : "Attach source"}
+							{attach.isPending
+								? "Attaching…"
+								: germanCopy("Attach source", "Quelle anhängen")}
 						</Button>
 						{attach.error ? (
 							<Text tone="error" role="label">

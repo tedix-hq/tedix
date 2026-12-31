@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	CircleHalf,
 	Desktop,
@@ -28,25 +29,72 @@ import { cn } from "@/lib/utils";
 import { DEFAULT_OS_LOCALE } from "@/shared/os-locale";
 
 const THEME_OPTIONS = [
-	{ value: "system", label: "System", icon: Desktop },
-	{ value: "light", label: "Light", icon: Sun },
-	{ value: "dark", label: "Dark", icon: Moon },
+	{
+		value: "system",
+		label: "System",
+		icon: Desktop,
+	},
+	{
+		value: "light",
+		get label() {
+			return germanCopy("Light", "Hell");
+		},
+		icon: Sun,
+	},
+	{
+		value: "dark",
+		get label() {
+			return germanCopy("Dark", "Dunkel");
+		},
+		icon: Moon,
+	},
 ] as const;
 
 const DENSITY_OPTIONS = [
-	{ value: "comfortable", label: "Comfortable" },
-	{ value: "compact", label: "Compact" },
+	{
+		value: "comfortable",
+		get label() {
+			return germanCopy("Comfortable", "Geräumig");
+		},
+	},
+	{
+		value: "compact",
+		get label() {
+			return germanCopy("Compact", "Kompakt");
+		},
+	},
 ] as const;
 
 const MOTION_OPTIONS = [
-	{ value: "system", label: "System" },
-	{ value: "full", label: "Full" },
-	{ value: "reduced", label: "Reduced" },
+	{
+		value: "system",
+		label: "System",
+	},
+	{
+		value: "full",
+		get label() {
+			return germanCopy("Full", "Voll");
+		},
+	},
+	{
+		value: "reduced",
+		get label() {
+			return germanCopy("Reduced", "Reduziert");
+		},
+	},
 ] as const;
 
 const CONTRAST_OPTIONS = [
-	{ value: "system", label: "System" },
-	{ value: "high", label: "High" },
+	{
+		value: "system",
+		label: "System",
+	},
+	{
+		value: "high",
+		get label() {
+			return germanCopy("High", "Hoch");
+		},
+	},
 ] as const;
 
 /**
@@ -124,14 +172,23 @@ export function AgentDefaultsSection({
 	).length;
 	return (
 		<SettingsSection
-			heading="Agent defaults"
-			description="A chat choice or a stricter policy takes precedence."
+			heading={germanCopy(
+				"Agent defaults",
+				"Standardeinstellungen für Agenten",
+			)}
+			description={germanCopy(
+				"A chat choice or a stricter policy takes precedence.",
+				"Eine Auswahl im Chat oder eine strengere Richtlinie hat Vorrang.",
+			)}
 		>
 			<Collapsible defaultOpen={overrides > 0}>
 				<CollapsibleDefaultTrigger>
 					{overrides
 						? `${overrides} custom ${overrides === 1 ? "setting" : "settings"}`
-						: "Customize organization defaults for your account"}
+						: germanCopy(
+								"Customize organization defaults for your account",
+								"Passe die Voreinstellungen deiner Organisation für dein Konto an",
+							)}
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<SettingsRows>
@@ -144,7 +201,10 @@ export function AgentDefaultsSection({
 										ariaLabel={title}
 										compact
 										options={[
-											{ value: "inherit", label: "Inherit" },
+											{
+												value: "inherit",
+												label: germanCopy("Inherit", "Übernehmen"),
+											},
 											{ value: "enabled", label },
 										]}
 										value={draft.autonomy?.[key] ? "enabled" : "inherit"}
@@ -175,8 +235,11 @@ export function DisplayPreferencesSection({
 }: PreferenceSectionProps) {
 	return (
 		<SettingsSection
-			heading="Display"
-			description="How Tedix looks and moves on your devices."
+			heading={germanCopy("Display", "Darstellung")}
+			description={germanCopy(
+				"How Tedix looks and moves on your devices.",
+				"Passe Aussehen und Animationen von Tedix auf deinen Geräten an.",
+			)}
 		>
 			<div className="grid min-w-0 gap-4">
 				<Radio.Group<OsUserPreferences["theme"]>
@@ -184,7 +247,9 @@ export function DisplayPreferencesSection({
 					onValueChange={(theme) => onChange({ theme })}
 					value={draft.theme}
 				>
-					<Radio.Legend className="type-tedix-body">Appearance</Radio.Legend>
+					<Radio.Legend className="type-tedix-body">
+						{germanCopy("Appearance", "Erscheinungsbild")}
+					</Radio.Legend>
 					{THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
 						<Radio.Item
 							key={value}
@@ -219,7 +284,9 @@ export function DisplayPreferencesSection({
 					onValueChange={(density) => onChange({ density })}
 					value={draft.density}
 				>
-					<Radio.Legend className="type-tedix-body">Density</Radio.Legend>
+					<Radio.Legend className="type-tedix-body">
+						{germanCopy("Density", "Anzeigedichte")}
+					</Radio.Legend>
 					{DENSITY_OPTIONS.map(({ value, label }) => (
 						<Radio.Item
 							key={value}
@@ -263,11 +330,20 @@ export function DisplayPreferencesSection({
 			<SettingsRows>
 				<SettingsRow
 					icon={<Sparkle size={18} aria-hidden="true" />}
-					title="Suggest next message"
-					description="After a reply, press Tab to use the suggestion."
+					title={germanCopy(
+						"Suggest next message",
+						"Nächste Nachricht vorschlagen",
+					)}
+					description={germanCopy(
+						"After a reply, press Tab to use the suggestion.",
+						"Drücke nach einer Antwort die Tabulatortaste, um den Vorschlag zu übernehmen.",
+					)}
 				>
 					<Switch
-						aria-label="Suggest next message"
+						aria-label={germanCopy(
+							"Suggest next message",
+							"Nächste Nachricht vorschlagen",
+						)}
 						checked={draft.suggestNextMessage !== false}
 						onCheckedChange={(suggestNextMessage) =>
 							onChange({ suggestNextMessage })
@@ -276,11 +352,14 @@ export function DisplayPreferencesSection({
 				</SettingsRow>
 				<SettingsRow
 					icon={<WaveSine size={18} aria-hidden="true" />}
-					title="Motion"
-					description="System follows your device."
+					title={germanCopy("Motion", "Animationen")}
+					description={germanCopy(
+						"System follows your device.",
+						"„System“ verwendet die Einstellungen deines Geräts.",
+					)}
 				>
 					<SegmentedControl<OsUserPreferences["accessibility"]["motion"]>
-						ariaLabel="Motion"
+						ariaLabel={germanCopy("Motion", "Animationen")}
 						compact
 						onValueChange={(motion) =>
 							onChange({ accessibility: { ...draft.accessibility, motion } })
@@ -291,11 +370,14 @@ export function DisplayPreferencesSection({
 				</SettingsRow>
 				<SettingsRow
 					icon={<CircleHalf size={18} aria-hidden="true" />}
-					title="Contrast"
-					description="High makes borders and text clearer."
+					title={germanCopy("Contrast", "Kontrast")}
+					description={germanCopy(
+						"High makes borders and text clearer.",
+						"„Hoch“ macht Rahmen und Text deutlicher.",
+					)}
 				>
 					<SegmentedControl<OsUserPreferences["accessibility"]["contrast"]>
-						ariaLabel="Contrast"
+						ariaLabel={germanCopy("Contrast", "Kontrast")}
 						compact
 						onValueChange={(contrast) =>
 							onChange({ accessibility: { ...draft.accessibility, contrast } })
@@ -317,7 +399,7 @@ export function RegionalPreferencesSection({
 	const timeZone = draft.timezone ?? undefined;
 	const examples = [
 		{
-			label: "Date",
+			label: germanCopy("Date", "Datum"),
 			value: formatDateTime(
 				REGION_EXAMPLE_DATE,
 				{ year: "numeric", month: "short", day: "numeric", timeZone },
@@ -325,33 +407,42 @@ export function RegionalPreferencesSection({
 			),
 		},
 		{
-			label: "Time",
+			label: germanCopy("Time", "Uhrzeit"),
 			value: formatDateTime(
 				REGION_EXAMPLE_DATE,
 				{ timeStyle: "short", timeZone },
 				locale,
 			),
 		},
-		{ label: "Number", value: formatNumber(12345.67, undefined, locale) },
+		{
+			label: germanCopy("Number", "Zahl"),
+			value: formatNumber(12345.67, undefined, locale),
+		},
 	];
 	return (
 		<SettingsSection
-			heading="Language and region"
-			description="Choose how dates, times and numbers appear. This does not translate menus or buttons."
+			heading={germanCopy("Language and region", "Sprache und Region")}
+			description={germanCopy(
+				"Choose how dates, times and numbers appear. Supported languages also translate parts of the interface.",
+				"Lege fest, wie Datum, Uhrzeit und Zahlen angezeigt werden. Deutsch ist auch für Teile der Oberfläche verfügbar.",
+			)}
 		>
 			<SettingsRows>
-				<SettingsRow title="Format language">
+				<SettingsRow title={germanCopy("Format language", "Sprache")}>
 					<RegionalSelect
-						label="Format language"
-						defaultLabel="Tedix default (English – US)"
+						label={germanCopy("Format language", "Sprache")}
+						defaultLabel={germanCopy(
+							"Tedix default (English – US)",
+							"Tedix-Standard (Englisch – USA)",
+						)}
 						value={draft.locale}
 						options={LOCALE_OPTIONS}
 						onValueChange={(locale) => onChange({ locale })}
 					/>
 				</SettingsRow>
-				<SettingsRow title="Time zone">
+				<SettingsRow title={germanCopy("Time zone", "Zeitzone")}>
 					<RegionalSelect
-						label="Time zone"
+						label={germanCopy("Time zone", "Zeitzone")}
 						value={draft.timezone}
 						options={TIMEZONE_OPTIONS}
 						onValueChange={(timezone) => onChange({ timezone })}
@@ -360,7 +451,7 @@ export function RegionalPreferencesSection({
 			</SettingsRows>
 			<div className="grid gap-2 rounded-xl border bg-kumo-recessed px-4 py-3">
 				<h3 className="font-medium text-kumo-default type-tedix-label">
-					Format preview
+					{germanCopy("Format preview", "Formatvorschau")}
 				</h3>
 				<dl
 					aria-live="polite"

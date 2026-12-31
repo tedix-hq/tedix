@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { normalizeResource, RESOURCE_NOUN } from "./share-link-labels";
 import {
 	ShareLinksPanel,
@@ -44,7 +45,7 @@ export function ShareButton(props: {
 }) {
 	// Nobody else can open what is only on this computer.
 	if (isLocalSession()) return null;
-	const label = props.label ?? "Share";
+	const label = props.label ?? germanCopy("Share", "Teilen");
 	const Icon = props.isPublic ? Globe : ShareNetwork;
 	if (props.inToolbar) {
 		return props.compact ? (
@@ -177,7 +178,9 @@ export function ShareDialog(
 				}
 			>
 				<DialogHeader>
-					<DialogTitle>Share this {noun}</DialogTitle>
+					<DialogTitle>
+						{germanCopy(`Share this ${noun}`, "Freigabe")}
+					</DialogTitle>
 					{resourceName && (
 						<DialogDescription className="wrap-anywhere">
 							{resourceName}

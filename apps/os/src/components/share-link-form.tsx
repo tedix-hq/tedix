@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { ShareField } from "./share-field";
 import { hasPerPersonFileRoles } from "./share-link-labels";
 import {
@@ -50,14 +51,24 @@ import type {
 import { useState } from "react";
 
 const STATUS_LABEL: Record<ShareLinkStatus, string> = {
-	active: "Active",
-	off: "Off",
-	expired: "Expired",
-	revoked: "Deleted",
+	get active() {
+		return germanCopy("Active", "Aktiv");
+	},
+	get off() {
+		return germanCopy("Off", "Aus");
+	},
+	get expired() {
+		return germanCopy("Expired", "Abgelaufen");
+	},
+	get revoked() {
+		return germanCopy("Deleted", "Gelöscht");
+	},
 };
 
 export function revisionModeLabel(mode: OsShareRevisionMode): string {
-	return mode === "pinned" ? "This version" : "Latest version";
+	return mode === "pinned"
+		? germanCopy("This version", "Diese Version")
+		: germanCopy("Latest version", "Neueste Version");
 }
 
 /** What a share row asks before a link stops working. */
@@ -147,17 +158,20 @@ export function ShareRow(props: {
 								<DropdownMenuItem
 									onClick={() => props.onEditSettings?.(props.share)}
 								>
-									<PencilSimple size={14} /> Edit settings
+									<PencilSimple size={14} />{" "}
+									{germanCopy("Edit settings", "Einstellungen bearbeiten")}
 								</DropdownMenuItem>
 							) : null}
 							{canLimit ? (
 								<DropdownMenuItem onClick={() => setLimiting(true)}>
-									<ShieldCheck size={14} /> Limit access
+									<ShieldCheck size={14} />{" "}
+									{germanCopy("Limit access", "Zugriff beschränken")}
 								</DropdownMenuItem>
 							) : null}
 							{props.onEdit ? (
 								<DropdownMenuItem onClick={() => props.onEdit?.(props.share)}>
-									<ArrowsClockwise size={14} /> Get a new link
+									<ArrowsClockwise size={14} />{" "}
+									{germanCopy("Get a new link", "Neuen Link erstellen")}
 								</DropdownMenuItem>
 							) : null}
 							{props.onRevoke ? (
@@ -165,7 +179,8 @@ export function ShareRow(props: {
 									variant="destructive"
 									onClick={() => props.onRevoke?.(props.share.id)}
 								>
-									<Prohibit size={14} /> Turn off
+									<Prohibit size={14} />{" "}
+									{germanCopy("Turn off", "Deaktivieren")}
 								</DropdownMenuItem>
 							) : null}
 						</DropdownMenuContent>
@@ -182,18 +197,29 @@ export function ShareRow(props: {
 			{active && confirm && (
 				<Alert variant="warning">
 					<Prohibit aria-hidden />
-					<AlertTitle>Turn off this link?</AlertTitle>
+					<AlertTitle>
+						{germanCopy("Turn off this link?", "Diesen Link deaktivieren?")}
+					</AlertTitle>
 					<AlertDescription className="space-y-3">
 						<p>
-							It stops working right away.{" "}
+							{germanCopy(
+								"It stops working right away.",
+								"Er funktioniert danach sofort nicht mehr.",
+							)}{" "}
 							{confirm.activeSessionCount === 0
-								? "Nobody has it open now."
+								? germanCopy(
+										"Nobody has it open now.",
+										"Niemand hat ihn gerade geöffnet.",
+									)
 								: `${confirm.activeSessionCount} ${
 										confirm.activeSessionCount === 1
 											? "person has"
 											: "people have"
 									} it open now and will lose access.`}{" "}
-							You can make a new link any time.
+							{germanCopy(
+								"You can make a new link any time.",
+								"Du kannst jederzeit einen neuen Link erstellen.",
+							)}
 						</p>
 						<div className="flex flex-wrap gap-2">
 							<Button
@@ -202,10 +228,10 @@ export function ShareRow(props: {
 								disabled={props.revoking}
 								onClick={() => props.onConfirmRevoke?.(props.share.id)}
 							>
-								Turn off link
+								{germanCopy("Turn off link", "Link deaktivieren")}
 							</Button>
 							<Button size="sm" variant="ghost" onClick={props.onCancelRevoke}>
-								Keep link
+								{germanCopy("Keep link", "Link behalten")}
 							</Button>
 						</div>
 					</AlertDescription>
@@ -240,7 +266,7 @@ export function LinkCopyStatus(props: {
 			{failed
 				? COPY_FAILED_TEXT
 				: props.state === "copied"
-					? "Link copied"
+					? germanCopy("Link copied", "Link kopiert")
 					: ""}
 		</Text>
 	);
@@ -256,20 +282,21 @@ export function FreshLink(props: {
 	return (
 		<Surface className="grid gap-2 p-3" data-share-new-link>
 			<Text as="span" role="label" tone="strong" className="m-0">
-				{props.title ?? "Your link is ready"}
+				{props.title ??
+					germanCopy("Your link is ready", "Dein Link ist bereit")}
 			</Text>
 			<div className="min-w-0" data-share-url>
 				<ClipboardText
 					size="sm"
 					text={props.url}
-					labels={{ copyAction: "Copy link" }}
+					labels={{ copyAction: germanCopy("Copy link", "Link kopieren") }}
 					className="min-w-0 max-w-full"
 				/>
 			</div>
 			{props.onDismiss ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<Button variant="ghost" size="sm" onClick={props.onDismiss}>
-						Done
+						{germanCopy("Done", "Erledigt")}
 					</Button>
 				</div>
 			) : null}
@@ -295,7 +322,7 @@ export function InvitedRole(props: {
 	return (
 		<ShareField
 			as="div"
-			label="Invited people can"
+			label={germanCopy("Invited people can", "Eingeladene Personen dürfen")}
 			hint={
 				props.role === "edit"
 					? `They can change this ${props.noun}'s files after confirming their email. Each change is saved under the link they used.`
@@ -304,15 +331,18 @@ export function InvitedRole(props: {
 		>
 			<div data-share-invited-role={props.role}>
 				<SegmentedControl
-					ariaLabel="What invited people can do"
+					ariaLabel={germanCopy(
+						"What invited people can do",
+						"Was eingeladene Personen tun dürfen",
+					)}
 					fill
 					value={props.role}
 					onValueChange={(role) => {
 						if (role !== props.role && !props.pending) props.onChange(role);
 					}}
 					options={[
-						{ value: "use", label: "Use" },
-						{ value: "edit", label: "Edit" },
+						{ value: "use", label: germanCopy("Use", "Verwenden") },
+						{ value: "edit", label: germanCopy("Edit", "Bearbeiten") },
 					]}
 				/>
 			</div>
@@ -348,24 +378,38 @@ export function LinkForm(props: {
 			<Text as="h3" role="label" tone="strong" className="m-0">
 				{props.editing
 					? `Settings for “${props.editing.note || "Link"}”`
-					: "New link with options"}
+					: germanCopy("New link with options", "Neuer Link mit Optionen")}
 			</Text>
 			{(props.resourceType === "gadget" ||
 				props.resourceType === "workspace") && (
-				<ShareField as="div" label="People with the link can">
+				<ShareField
+					as="div"
+					label={germanCopy(
+						"People with the link can",
+						"Personen mit dem Link dürfen",
+					)}
+				>
 					<SegmentedControl
-						ariaLabel="Share access role"
+						ariaLabel={germanCopy(
+							"Share access role",
+							"Zugriffsrechte für den Link",
+						)}
 						fill
 						value={settings.role as "use" | "edit" | "build"}
 						onValueChange={(role) => set({ role })}
 						options={[
-							{ value: "use", label: "Use" },
+							{ value: "use", label: germanCopy("Use", "Verwenden") },
 							// Editing is for people the link names, one app at a time.
 							...(props.resourceType === "gadget" &&
 							props.editing?.access === "invited"
-								? [{ value: "edit" as const, label: "Edit" }]
+								? [
+										{
+											value: "edit" as const,
+											label: germanCopy("Edit", "Bearbeiten"),
+										},
+									]
 								: []),
-							{ value: "build", label: "Build" },
+							{ value: "build", label: germanCopy("Build", "Erstellen") },
 						]}
 					/>
 				</ShareField>
@@ -373,7 +417,7 @@ export function LinkForm(props: {
 			{props.editing || props.resourceType === "folder" ? null : (
 				<ShareField
 					as="div"
-					label="Link shows"
+					label={germanCopy("Link shows", "Der Link zeigt")}
 					hint={
 						cannotPin
 							? `Save this ${props.noun} first to share a fixed version.`
@@ -381,47 +425,73 @@ export function LinkForm(props: {
 					}
 				>
 					<SegmentedControl
-						ariaLabel="Share revision behavior"
+						ariaLabel={germanCopy(
+							"Share revision behavior",
+							"Version für die Freigabe",
+						)}
 						fill
 						value={settings.revisionMode}
 						onValueChange={(revisionMode) => set({ revisionMode })}
 						options={
 							cannotPin
-								? [{ value: "living", label: "Latest version" }]
+								? [
+										{
+											value: "living",
+											label: germanCopy("Latest version", "Neueste Version"),
+										},
+									]
 								: [
-										{ value: "living", label: "Latest version" },
-										{ value: "pinned", label: "This version" },
+										{
+											value: "living",
+											label: germanCopy("Latest version", "Neueste Version"),
+										},
+										{
+											value: "pinned",
+											label: germanCopy("This version", "Diese Version"),
+										},
 									]
 						}
 					/>
 				</ShareField>
 			)}
 			<ShareField
-				label="Note (optional)"
-				hint="Everyone who opens the link sees this note."
+				label={germanCopy("Note (optional)", "Notiz (optional)")}
+				hint={germanCopy(
+					"Everyone who opens the link sees this note.",
+					"Alle, die den Link öffnen, sehen diese Notiz.",
+				)}
 			>
 				<Input
 					value={settings.note}
 					onChange={(event) => set({ note: event.target.value })}
-					aria-label="Share note"
+					aria-label={germanCopy("Share note", "Notiz zur Freigabe")}
 					maxLength={240}
-					placeholder="For example: for the team to review"
+					placeholder={germanCopy(
+						"For example: for the team to review",
+						"Zum Beispiel: zur Prüfung durch das Team",
+					)}
 				/>
 			</ShareField>
 			{/* A composite control has no single labellable input, so this is a
 			    described group rather than an implicit <label>. */}
-			<ShareField as="div" label="Expires (optional)">
+			<ShareField
+				as="div"
+				label={germanCopy("Expires (optional)", "Läuft ab (optional)")}
+			>
 				<DateTimePicker
-					aria-label="Link expiry"
+					aria-label={germanCopy("Link expiry", "Ablaufdatum des Links")}
 					value={settings.expiresAt}
 					onChange={(expiresAt) => set({ expiresAt })}
 					min={new Date()}
-					placeholder="Never"
+					placeholder={germanCopy("Never", "Nie")}
 				/>
 			</ShareField>
 			{props.editing ? (
 				<Text role="label" tone="secondary" className="m-0">
-					The link stays the same; people who have it see the new settings.
+					{germanCopy(
+						"The link stays the same; people who have it see the new settings.",
+						"Der Link bleibt gleich. Personen mit dem Link sehen die neuen Einstellungen.",
+					)}
 				</Text>
 			) : null}
 			<div className="flex flex-wrap gap-2">
@@ -434,16 +504,17 @@ export function LinkForm(props: {
 					onClick={() => props.onSubmit(settings)}
 				>
 					{props.editing ? (
-						"Save"
+						germanCopy("Save", "Speichern")
 					) : (
 						<>
-							<LinkSimple size={14} /> Create link
+							<LinkSimple size={14} />{" "}
+							{germanCopy("Create link", "Link erstellen")}
 						</>
 					)}
 				</Button>
 				{props.onCancel && (
 					<Button variant="ghost" onClick={props.onCancel}>
-						Cancel
+						{germanCopy("Cancel", "Abbrechen")}
 					</Button>
 				)}
 			</div>
@@ -465,7 +536,7 @@ export function ReviewEntry(props: { onOpen: () => void }) {
 				onClick={props.onOpen}
 				data-share-review-entry
 			>
-				Ask people to review items
+				{germanCopy("Ask people to review items", "Andere um Prüfung bitten")}
 				<CaretRight size={12} aria-hidden />
 			</Button>
 		</div>
@@ -492,7 +563,7 @@ export function PermanentUrl(props: { url: string; off?: boolean }) {
 			<ClipboardText
 				size="sm"
 				text={props.url}
-				labels={{ copyAction: "Copy link" }}
+				labels={{ copyAction: germanCopy("Copy link", "Link kopieren") }}
 				className="min-w-0 max-w-full"
 			/>
 		</div>

@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/user-settings";
 import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 import { absoluteTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 
 /**
@@ -36,15 +37,32 @@ export function preferenceOrigin(
 ): string {
 	if (state.source === "default" && state.revision === 0) {
 		return localEvaluation
-			? "Local defaults — nothing saved to this isolated profile yet."
-			: "Platform defaults — nothing saved to your profile yet.";
+			? germanCopy(
+					"Local defaults — nothing saved to this isolated profile yet.",
+					"Lokale Voreinstellungen – in diesem isolierten Profil wurde noch nichts gespeichert.",
+				)
+			: germanCopy(
+					"Platform defaults — nothing saved to your profile yet.",
+					"Plattformstandard – in deinem Profil wurde noch nichts gespeichert.",
+				);
 	}
 	if (state.source === "default") {
-		return "Stored preferences could not be read and platform defaults are shown; saving replaces them.";
+		return germanCopy(
+			"Stored preferences could not be read and platform defaults are shown; saving replaces them.",
+			"Die gespeicherten Einstellungen konnten nicht geladen werden. Der Plattformstandard wird angezeigt und ersetzt sie beim Speichern.",
+		);
 	}
-	return `Saved to ${localEvaluation ? "this isolated local profile" : "your Tedix profile"}${
-		state.updatedAt ? ` · ${absoluteTime(state.updatedAt)}` : ""
-	}.`;
+	return `${
+		localEvaluation
+			? germanCopy(
+					"Saved to this isolated local profile",
+					"In diesem isolierten lokalen Profil gespeichert",
+				)
+			: germanCopy(
+					"Saved to your Tedix profile",
+					"In deinem Tedix-Profil gespeichert",
+				)
+	}${state.updatedAt ? ` · ${absoluteTime(state.updatedAt)}` : ""}.`;
 }
 
 export function inferenceAdmissionLabel(input: {

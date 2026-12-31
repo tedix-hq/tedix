@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import * as z from "zod";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import { sentenceCase } from "@/lib/format";
@@ -127,7 +128,7 @@ export function interactionContextLabel(
 	},
 ): string {
 	if (labels.workItemTitle) return labels.workItemTitle;
-	if (request.workItemId) return "Task";
+	if (request.workItemId) return germanCopy("Task", "Aufgabe");
 	if (request.caseId) return labels.epicTitle || "Work group name unavailable";
 	if (request.projectId)
 		return labels.projectName || "Project name unavailable";

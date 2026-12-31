@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { AgentIdentityStatusApp } from "@/components/agent-identity-status-app";
 import { AgentValidationReliabilityApp } from "@/components/agent-validation-reliability-app";
@@ -64,8 +65,14 @@ export function SettingsPage({
 		<LoadError
 			title={
 				localEvaluation
-					? "Settings couldn't be loaded"
-					: "Organization settings couldn't be loaded"
+					? germanCopy(
+							"Settings couldn't be loaded",
+							"Einstellungen konnten nicht geladen werden",
+						)
+					: germanCopy(
+							"Organization settings couldn't be loaded",
+							"Organisationseinstellungen konnten nicht geladen werden",
+						)
 			}
 			error={operationalContext.error}
 			onRetry={() => operationalContext.refetch()}
@@ -91,7 +98,12 @@ export function SettingsPage({
 			)}
 			{section === "memory" &&
 				(localEvaluation ? (
-					<Text tone="secondary">This page is available in Tedix Cloud.</Text>
+					<Text tone="secondary">
+						{germanCopy(
+							"This page is available in Tedix Cloud.",
+							"Diese Seite ist in Tedix Cloud verfügbar.",
+						)}
+					</Text>
 				) : (
 					<PersonalMemory />
 				))}
@@ -105,7 +117,12 @@ export function SettingsPage({
 				))}
 			{section === "organizations" &&
 				(localEvaluation ? (
-					<Text tone="secondary">Manage your memberships in Tedix Cloud.</Text>
+					<Text tone="secondary">
+						{germanCopy(
+							"Manage your memberships in Tedix Cloud.",
+							"Verwalte deine Mitgliedschaften in Tedix Cloud.",
+						)}
+					</Text>
 				) : (
 					<>
 						<SettingsSection>
@@ -193,7 +210,10 @@ export function SettingsPage({
 						/>
 					</>
 				) : (
-					<SettingsSection heading="Agents" aria-label="Agents">
+					<SettingsSection
+						heading={germanCopy("Agents", "Agenten")}
+						aria-label={germanCopy("Agents", "Agenten")}
+					>
 						{operationalContext.isPending ? (
 							<ListSkeleton label="Loading connected agents" />
 						) : (

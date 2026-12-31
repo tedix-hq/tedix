@@ -8,7 +8,16 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { formatCount } from "@/lib/format";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { HomeUpdateGroup } from "./home-updates-model";
+
+const GERMAN_UPDATE_LABELS = {
+	request: ["neue Anfrage", "neue Anfragen"],
+	finished: ["Aufgabe abgeschlossen", "Aufgaben abgeschlossen"],
+	failed: ["Aufgabe fehlgeschlagen", "Aufgaben fehlgeschlagen"],
+	comment: ["neuer Kommentar", "neue Kommentare"],
+	reply: ["neue Chatantwort", "neue Chatantworten"],
+} satisfies Record<HomeUpdateGroup["category"], readonly [string, string]>;
 
 export function HomeUpdatesCard({
 	groups,
@@ -25,7 +34,7 @@ export function HomeUpdatesCard({
 		<LayerCard role="region" aria-labelledby={heading}>
 			<LayerCardSecondary>
 				<Text as="h2" id={heading} role="label" weight="semibold" tone="strong">
-					Since your last visit
+					{germanCopy("Since your last visit", "Seit deinem letzten Besuch")}
 				</Text>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="grid gap-2">
@@ -41,7 +50,12 @@ export function HomeUpdatesCard({
 								<div className="grid min-w-0">
 									<Text as="h3" role="caption" tone="secondary">
 										{formatCount(items.length)}{" "}
-										{labels[items.length === 1 ? 0 : 1]}
+										{items.length === 1
+											? germanCopy(labels[0], GERMAN_UPDATE_LABELS[category][0])
+											: germanCopy(
+													labels[1],
+													GERMAN_UPDATE_LABELS[category][1],
+												)}
 									</Text>
 									<span className="truncate text-kumo-link underline underline-offset-2 type-tedix-control">
 										{sanitizeUntrustedText(items[0]!.title)}
@@ -54,14 +68,15 @@ export function HomeUpdatesCard({
 				{groups.some(({ items }) => items.length > 1) && (
 					<details>
 						<summary className="w-fit cursor-pointer type-tedix-control max-sm:min-h-11 max-sm:leading-11">
-							More updates
+							{germanCopy("More updates", "Weitere Aktualisierungen")}
 						</summary>
 						<ul className="m-0 grid list-none gap-2 p-0 pt-2">
-							{groups.flatMap(({ labels, items }) =>
+							{groups.flatMap(({ category, labels, items }) =>
 								items.slice(1).map((item) => (
 									<li key={item.id} className="min-w-0 wrap-anywhere">
 										<Text as="span" role="caption" tone="secondary">
-											{labels[0]} ·{" "}
+											{germanCopy(labels[0], GERMAN_UPDATE_LABELS[category][0])}{" "}
+											·{" "}
 										</Text>
 										<Link href={item.href}>
 											{sanitizeUntrustedText(item.title)}
@@ -74,9 +89,12 @@ export function HomeUpdatesCard({
 				)}
 				{partial && (
 					<Text as="p" role="caption" tone="secondary">
-						Showing the updates Home could load.{" "}
+						{germanCopy(
+							"Showing the updates Home could load.",
+							"Es werden nur die Aktualisierungen angezeigt, die geladen werden konnten.",
+						)}{" "}
 						<Link href="/inbox" variant="prose">
-							Open Inbox
+							{germanCopy("Open Inbox", "Posteingang öffnen")}
 						</Link>
 					</Text>
 				)}

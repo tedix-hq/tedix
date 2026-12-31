@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Lock, Star } from "@phosphor-icons/react";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { ReactNode } from "react";
@@ -16,7 +17,7 @@ export function WorkspaceAccess({
 		<PrivateWorkspaceBadge />
 	) : (
 		<Text as="span" role="label" tone="secondary">
-			Organization
+			{germanCopy("Organization", "Organisation")}
 		</Text>
 	);
 }
@@ -82,7 +83,7 @@ export function WorkspaceIdentity({
 							size={14}
 							weight="fill"
 							className="shrink-0 text-kumo-link"
-							aria-label="Pinned"
+							aria-label={germanCopy("Pinned", "Angeheftet")}
 						/>
 					) : null}
 					<WorkspaceMutedIcon workspaceId={workspace.id} />

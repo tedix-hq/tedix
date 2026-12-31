@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
 import { DataTable } from "@/components/kumo/data-table";
@@ -34,7 +35,7 @@ export function WorkspaceLibraryTable({
 				data={entries}
 				columns={[
 					{
-						header: "Workspace",
+						header: germanCopy("Workspace", "Arbeitsbereich"),
 						cellClassName: "whitespace-normal",
 						accessor: (entry) => (
 							<WorkspaceLibraryLink
@@ -44,20 +45,24 @@ export function WorkspaceLibraryTable({
 						),
 					},
 					{
-						header: "Access",
+						header: germanCopy("Access", "Zugriff"),
 						accessor: ({ workspace }) => (
 							<WorkspaceAccess workspace={workspace} />
 						),
 						cellClassName: "w-32",
 					},
 					{
-						header: "Last activity",
+						header: germanCopy("Last activity", "Letzte Aktivität"),
 						accessor: (entry) => <WorkspaceLastActivity entry={entry} />,
 						cellClassName: "w-40",
 					},
 					{
 						// The row menu owns its dialogs so they outlive the closed menu.
-						header: <span className="sr-only">Actions</span>,
+						header: (
+							<span className="sr-only">
+								{germanCopy("Actions", "Aktionen")}
+							</span>
+						),
 						cellClassName: "w-12",
 						accessor: (entry) => (
 							<WorkspaceRowMenu
@@ -68,7 +73,7 @@ export function WorkspaceLibraryTable({
 					},
 				]}
 				rowKey={({ workspace }) => workspace.id}
-				scrollLabel="Workspaces"
+				scrollLabel={germanCopy("Workspaces", "Arbeitsbereiche")}
 				collectionItem={(entry) => (
 					<WorkspaceRowMenu
 						workspace={entry.workspace}
@@ -97,7 +102,7 @@ export function WorkspaceLibraryTable({
 							onClick={onShowMore}
 							variant="outline"
 						>
-							Show more
+							{germanCopy("Show more", "Mehr anzeigen")}
 						</Button>
 					) : null}
 				</div>
@@ -137,7 +142,7 @@ function WorkspaceLastActivity({ entry }: { entry: WorkspaceLibraryEntry }) {
 			as="span"
 			role="label"
 			tone="secondary"
-			title={`${entry.preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`}
+			title={`${entry.preference?.lastOpenedAt ? germanCopy("Last opened", "Zuletzt geöffnet") : germanCopy("Last changed", "Zuletzt geändert")} ${absoluteTime(lastUsedAt)}`}
 			className="tabular-nums"
 		>
 			{formatWorkspaceLastUsed(lastUsedAt)}

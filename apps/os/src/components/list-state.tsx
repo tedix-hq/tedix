@@ -60,7 +60,7 @@ export function ListNoMatches({
 	title: string;
 	description: string;
 	onClear: () => void;
-	clearLabel?: "Clear filters" | "Clear search";
+	clearLabel?: string;
 }) {
 	return (
 		<ListEmpty

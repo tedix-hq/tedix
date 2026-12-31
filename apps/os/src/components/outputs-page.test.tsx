@@ -4,7 +4,31 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { LiveChangeNotice } from "@tedix/api-contract/schemas/dispatcher-health";
 import { installLiveQueryUpdates } from "@/lib/live-changes";
+import { setOsFormattingPreferences } from "@/lib/format";
+import { outputMetric } from "./outputs-labels";
 import { OutputsPage } from "./outputs-page";
+
+it("uses German singular and plural file counts and preserves the English wording", () => {
+	const metric = (rowCount: number, sheetCount: number) =>
+		outputMetric({
+			kind: "sheet",
+			columns: [],
+			rows: [],
+			columnCount: 0,
+			rowCount,
+			sheetCount,
+		});
+	try {
+		setOsFormattingPreferences({ locale: "de-DE", timezone: null });
+		expect(metric(1, 2)).toBe("1 Zeile · 2 Tabellenblätter");
+		expect(metric(2, 1)).toBe("2 Zeilen · 1 Tabellenblatt");
+		expect(metric(0, 1)).toBe("0 Zeilen · 1 Tabellenblatt");
+		setOsFormattingPreferences({ locale: "en-US", timezone: null });
+		expect(metric(1, 2)).toBe("1 rows · 2 sheets");
+	} finally {
+		setOsFormattingPreferences({ locale: null, timezone: null });
+	}
+});
 
 const { library, workspaces, apps, stream, received } = vi.hoisted(() => ({
 	stream: vi.fn(),

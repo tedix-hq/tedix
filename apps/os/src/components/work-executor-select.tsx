@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useId, useState } from "react";
 import {
 	BuiltInWorkExecutorSchema,
@@ -81,7 +82,12 @@ export function WorkExecutorSelect({
 	);
 	return (
 		<>
-			<Label htmlFor={id}>Who should do this task?</Label>
+			<Label htmlFor={id}>
+				{germanCopy(
+					"Who should do this task?",
+					"Wer soll diese Aufgabe übernehmen?",
+				)}
+			</Label>
 			<Select
 				value={value}
 				items={items}
@@ -94,10 +100,18 @@ export function WorkExecutorSelect({
 			>
 				<SelectTrigger
 					id={id}
-					aria-label="Who should do this task?"
+					aria-label={germanCopy(
+						"Who should do this task?",
+						"Wer soll diese Aufgabe übernehmen?",
+					)}
 					aria-describedby={describedBy}
 				>
-					<SelectValue placeholder="Choose a person or agent" />
+					<SelectValue
+						placeholder={germanCopy(
+							"Choose a person or agent",
+							"Person oder Agent auswählen",
+						)}
+					/>
 				</SelectTrigger>
 				<SelectContent>
 					{choices.map((executor) => (
@@ -116,7 +130,12 @@ export function WorkExecutorSelect({
 					aria-expanded={showLocalApps}
 					onClick={() => setShowLocalApps(!showLocalApps)}
 				>
-					{showLocalApps ? "Hide coding apps" : "Show optional coding apps"}
+					{showLocalApps
+						? "Hide coding apps"
+						: germanCopy(
+								"Show optional coding apps",
+								"Optionale Programmier-Apps anzeigen",
+							)}
 				</Button>
 			) : null}
 		</>

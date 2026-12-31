@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { BrowserSignIn } from "@tedix/api-contract/schemas/browser-sign-ins";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -39,9 +40,12 @@ export function SavedSignInsSection() {
 	});
 	return (
 		<SettingsSection
-			heading="Saved sign-ins"
+			heading={germanCopy("Saved sign-ins", "Gespeicherte Anmeldungen")}
 			headingId="saved-sign-ins"
-			description="Sites you chose to stay signed in to in the cloud browser. Only you can use them, and only the Tedis you allow."
+			description={germanCopy(
+				"Sites you chose to stay signed in to in the cloud browser. Only you can use them, and only the Tedis you allow.",
+				"Websites, bei denen du im Cloud-Browser angemeldet bleibst. Nur du und von dir zugelassene Tedis können die Anmeldungen nutzen.",
+			)}
 		>
 			{query.isPending ? <LoadingArea label="Loading saved sign-ins" /> : null}
 			{query.isError ? (
@@ -54,13 +58,15 @@ export function SavedSignInsSection() {
 			) : null}
 			{query.data?.length === 0 ? (
 				<Text tone="secondary">
-					No saved sign-ins. In a private chat, open the Browser tab, sign in to
-					a site and choose Keep me signed in.
+					{germanCopy(
+						"No saved sign-ins. In a private chat, open the Browser tab, sign in to a site and choose Keep me signed in.",
+						"Keine gespeicherten Anmeldungen. Öffne in einem privaten Chat den Tab „Browser“, melde dich auf einer Website an und wähle „Angemeldet bleiben“.",
+					)}
 				</Text>
 			) : null}
 			{query.data?.length ? (
 				<Collection
-					aria-label="Saved sign-ins"
+					aria-label={germanCopy("Saved sign-ins", "Gespeicherte Anmeldungen")}
 					className="[&>li]:px-4 [&>li]:py-3"
 				>
 					{query.data.map((signIn) => (
@@ -121,7 +127,7 @@ export function SavedSignInsSection() {
 				description="Tedix deletes the stored sign-in, and no Tedi can open the site as you. The site itself may still count that session as signed in; sign out there to end it."
 				confirmLabel="Remove sign-in"
 				pendingLabel="Removing…"
-				retryLabel="Try again"
+				retryLabel={germanCopy("Try again", "Erneut versuchen")}
 				destructive
 				isPending={remove.isPending}
 				error={remove.error}

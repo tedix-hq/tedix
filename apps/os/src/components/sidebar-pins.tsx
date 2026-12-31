@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	AppWindow,
 	ChatCircle,
@@ -145,7 +146,7 @@ function PinPicker({
 	return (
 		<div className="grid gap-2">
 			<Text as="p" role="label">
-				Pin to sidebar
+				{germanCopy("Pin to sidebar", "An Seitenleiste anheften")}
 			</Text>
 			<div className="flex gap-1">
 				{(["app", "file", "chat", "tedi"] as const).map((k) => (
@@ -156,7 +157,14 @@ function PinPicker({
 						aria-pressed={kind === k}
 						onClick={() => setKind(k)}
 					>
-						{{ app: "Apps", file: "Files", chat: "Chats", tedi: "Tedis" }[k]}
+						{
+							{
+								app: "Apps",
+								file: germanCopy("Files", "Dateien"),
+								chat: "Chats",
+								tedi: "Tedis",
+							}[k]
+						}
 					</Button>
 				))}
 			</div>
@@ -325,18 +333,23 @@ export function SidebarPins() {
 	}
 	return (
 		<SidebarGroup>
-			<SidebarMenu aria-label="Pinned shortcuts">
+			<SidebarMenu
+				aria-label={germanCopy("Pinned shortcuts", "Angeheftete Verknüpfungen")}
+			>
 				<Popover open={open} onOpenChange={setOpen}>
 					<PopoverTrigger
 						render={
 							<SidebarMenuButton
 								icon={PushPin}
-								tooltip="Pin to sidebar"
+								tooltip={germanCopy(
+									"Pin to sidebar",
+									"An Seitenleiste anheften",
+								)}
 								disabled={busy}
 							/>
 						}
 					>
-						Pin to sidebar
+						{germanCopy("Pin to sidebar", "An Seitenleiste anheften")}
 					</PopoverTrigger>
 					<PopoverContent className="w-80">
 						<PinPicker

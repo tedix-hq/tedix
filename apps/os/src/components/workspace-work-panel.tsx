@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { LinkSimple, Plus } from "@phosphor-icons/react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useQueries } from "@tanstack/react-query";
@@ -109,7 +110,10 @@ export function WorkspaceWorkPanel({
 			!linked.some((link) => link.projectId === project)
 		) {
 			toast.warning(
-				"This view’s project is no longer linked to the workspace.",
+				germanCopy(
+					"This view’s project is no longer linked to the workspace.",
+					"Das Projekt dieser Ansicht ist nicht mehr mit dem Arbeitsbereich verknüpft.",
+				),
 			);
 			return;
 		}
@@ -235,7 +239,7 @@ export function WorkspaceWorkPanel({
 
 	return (
 		<section
-			aria-label="Workspace Work"
+			aria-label={germanCopy("Workspace Work", "Aufgaben im Arbeitsbereich")}
 			className="min-h-0 min-w-0 flex-1 overflow-auto"
 		>
 			<WorkspaceWorkToolbar
@@ -298,7 +302,7 @@ export function WorkspaceWorkPanel({
 								setSelection((current) => ({ ...current, open: true }))
 							}
 						>
-							Move or assign
+							{germanCopy("Move or assign", "Verschieben oder zuweisen")}
 						</Button>
 						<Button
 							size="sm"
@@ -307,7 +311,7 @@ export function WorkspaceWorkPanel({
 								setSelection((current) => ({ ...current, ids: new Set() }))
 							}
 						>
-							Clear selection
+							{germanCopy("Clear selection", "Auswahl aufheben")}
 						</Button>
 					</div>
 				) : null}
@@ -315,8 +319,10 @@ export function WorkspaceWorkPanel({
 				attemptQueries.some((query) => query.data?.hasMore) ? (
 					<div className="flex flex-wrap items-baseline gap-x-2">
 						<Text role="caption" tone="secondary">
-							Some live progress is unavailable; work without a current run
-							shows its accepted status.
+							{germanCopy(
+								"Some live progress is unavailable; work without a current run shows its accepted status.",
+								"Einige Fortschrittsdaten fehlen. Aufgaben ohne laufende Ausführung zeigen den Status „Angenommen“.",
+							)}
 						</Text>
 						{hasFailedAttempts && (
 							<Button
@@ -331,7 +337,7 @@ export function WorkspaceWorkPanel({
 									}
 								}}
 							>
-								Try again
+								{germanCopy("Try again", "Erneut versuchen")}
 							</Button>
 						)}
 					</div>
@@ -348,20 +354,31 @@ export function WorkspaceWorkPanel({
 						retrying={
 							links.isFetching || itemQueries.some((query) => query.isFetching)
 						}
-						title="Some workspace work could not be loaded"
+						title={germanCopy(
+							"Some workspace work could not be loaded",
+							"Einige Aufgaben des Arbeitsbereichs konnten nicht geladen werden",
+						)}
 					/>
 				) : null}
 				{links.isError ? null : links.isPending ||
 				  reads.loadingOpen ||
 				  (!overdue && !work.length && reads.loadingFinished) ? (
-					<WorkspacePaneSkeleton label="Loading work" />
+					<WorkspacePaneSkeleton
+						label={germanCopy("Loading work", "Aufgaben werden geladen")}
+					/>
 				) : !linked.length && !allItems.length && !hasFilters ? (
 					<Empty
 						appearance="quiet"
-						title="No tasks here yet"
+						title={germanCopy(
+							"No tasks here yet",
+							"Hier gibt es noch keine Aufgaben",
+						)}
 						description={
 							canLinkProjects
-								? "Add a task, or link a project to see its tasks here."
+								? germanCopy(
+										"Add a task, or link a project to see its tasks here.",
+										"Füge eine Aufgabe hinzu oder verknüpfe ein Projekt, um seine Aufgaben hier zu sehen.",
+									)
 								: undefined
 						}
 					>
@@ -369,7 +386,7 @@ export function WorkspaceWorkPanel({
 							<div className="flex flex-wrap justify-center gap-2">
 								<Button size="sm" onClick={() => setCreatingTask(true)}>
 									<Plus size={16} aria-hidden />
-									New task
+									{germanCopy("New task", "Neue Aufgabe")}
 								</Button>
 								<Button
 									size="sm"
@@ -377,7 +394,7 @@ export function WorkspaceWorkPanel({
 									onClick={openProjectManager}
 								>
 									<LinkSimple size={16} aria-hidden />
-									Link a project
+									{germanCopy("Link a project", "Projekt verknüpfen")}
 								</Button>
 							</div>
 						) : null}
@@ -426,7 +443,10 @@ export function WorkspaceWorkPanel({
 				reads.hasMoreFinished ? (
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 						<Text role="caption" tone="secondary">
-							Only the newest finished work is shown.
+							{germanCopy(
+								"Only the newest finished work is shown.",
+								"Nur die zuletzt abgeschlossenen Aufgaben werden angezeigt.",
+							)}
 						</Text>
 						<Button
 							size="sm"
@@ -434,7 +454,10 @@ export function WorkspaceWorkPanel({
 							disabled={reads.loadingFinished}
 							onClick={reads.showMoreFinished}
 						>
-							Show more finished work
+							{germanCopy(
+								"Show more finished work",
+								"Weitere abgeschlossene Aufgaben anzeigen",
+							)}
 						</Button>
 					</div>
 				) : null}

@@ -14,6 +14,7 @@ import {
 	projectListQueryOptions,
 } from "@/lib/query-options/projects";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const ALL = "all";
 
@@ -128,6 +129,7 @@ export function WorkProjectFilter({
 		<FilterSelect
 			label={OS_COPY.work.project}
 			value={project}
+			anyLabel={germanCopy("Any project", "Alle Projekte")}
 			options={
 				project && !names[project]
 					? { ...names, [project]: selected.data?.name ?? "Selected project" }

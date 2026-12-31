@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
 	Coins,
@@ -96,7 +97,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	);
 
 	return (
-		<SidebarMenu aria-label="Account" className="w-full">
+		<SidebarMenu aria-label={germanCopy("Account", "Konto")} className="w-full">
 			<SidebarMenuItem className="relative flex flex-col gap-1">
 				<DropdownMenu
 					onOpenChange={(open) => {
@@ -114,10 +115,10 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 							<SidebarMenuButton
 								aria-label={
 									state === "collapsed"
-										? `${identity.name}, Account menu`
+										? `${identity.name}, ${germanCopy("Account menu", "Kontomenü")}`
 										: undefined
 								}
-								tooltip="Account"
+								tooltip={germanCopy("Account", "Konto")}
 								className="pr-14 font-medium! data-[popup-open]:bg-kumo-tint"
 								onPointerEnter={() => setReached(true)}
 								onFocus={() => setReached(true)}
@@ -131,7 +132,9 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 								}
 							>
 								{identity.name}
-								<span className="sr-only">, Account menu</span>
+								<span className="sr-only">
+									, {germanCopy("Account menu", "Kontomenü")}
+								</span>
 							</SidebarMenuButton>
 						}
 					/>

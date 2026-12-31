@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	ImpactSentences,
 	UndoNotice,
@@ -53,7 +54,7 @@ export function FileInviteForm({
 	return (
 		<form
 			className="grid gap-2"
-			aria-label="Share with a person"
+			aria-label={germanCopy("Share with a person", "Mit einer Person teilen")}
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!person || disabled) return;
@@ -76,8 +77,14 @@ export function FileInviteForm({
 			}}
 		>
 			<Input
-				aria-label="Name or email address"
-				placeholder="Name or email address"
+				aria-label={germanCopy(
+					"Name or email address",
+					"Name oder E-Mail-Adresse",
+				)}
+				placeholder={germanCopy(
+					"Name or email address",
+					"Name oder E-Mail-Adresse",
+				)}
 				autoComplete="off"
 				disabled={disabled}
 				value={text}
@@ -101,8 +108,14 @@ export function FileInviteForm({
 				</Button>
 			))}
 			<Input
-				aria-label="Note for your colleague (optional)"
-				placeholder="Add a note (optional)"
+				aria-label={germanCopy(
+					"Note for your colleague (optional)",
+					"Notiz für die eingeladene Person (optional)",
+				)}
+				placeholder={germanCopy(
+					"Add a note (optional)",
+					"Notiz hinzufügen (optional)",
+				)}
 				maxLength={500}
 				autoComplete="off"
 				disabled={disabled}
@@ -111,7 +124,7 @@ export function FileInviteForm({
 			/>
 			<div className="flex flex-wrap gap-2">
 				<KumoSelect
-					aria-label="File access"
+					aria-label={germanCopy("File access", "Dateizugriff")}
 					items={FILE_ROLE_LABEL}
 					value={fileRole}
 					disabled={disabled}
@@ -124,14 +137,17 @@ export function FileInviteForm({
 					disabled={!person || disabled}
 					loading={share.isPending}
 				>
-					Share
+					{germanCopy("Share", "Teilen")}
 				</Button>
 			</div>
 			<div aria-live="polite" data-shared-with>
 				{share.data?.status === "added" && <Text role="label">{shared}</Text>}
 			</div>
 			<Text role="caption" tone="secondary">
-				Colleagues sign in. Outside guests can only view with an email code.
+				{germanCopy(
+					"Colleagues sign in. Outside guests can only view with an email code.",
+					"Teammitglieder melden sich an. Gäste können die Datei nur mit einem E-Mail-Code ansehen.",
+				)}
 			</Text>
 			{share.error && (
 				<Text role="label" tone="error" aria-live="polite">
@@ -252,11 +268,11 @@ export function InviteList(props: {
 	return (
 		<section
 			className="grid gap-2"
-			aria-label="Invited people"
+			aria-label={germanCopy("Invited people", "Eingeladene Personen")}
 			data-share-invitees
 		>
 			<Text as="h3" role="label" tone="strong" className="m-0">
-				Invited people
+				{germanCopy("Invited people", "Eingeladene Personen")}
 			</Text>
 			{!props.hideForm && (
 				<>
@@ -273,10 +289,16 @@ export function InviteList(props: {
 						}}
 					>
 						<Input
-							aria-label="Email address to invite"
+							aria-label={germanCopy(
+								"Email address to invite",
+								"E-Mail-Adresse für die Einladung",
+							)}
 							type="email"
 							autoComplete="off"
-							placeholder="Colleague’s name, or any email address"
+							placeholder={germanCopy(
+								"Colleague’s name, or any email address",
+								"Name oder E-Mail-Adresse",
+							)}
 							value={email}
 							onChange={(event) => setEmail(event.target.value)}
 							className="min-w-0 flex-1"
@@ -321,7 +343,10 @@ export function InviteList(props: {
 				<Skeleton
 					className="h-4 w-32"
 					role="status"
-					aria-label="Loading invited people"
+					aria-label={germanCopy(
+						"Loading invited people",
+						"Eingeladene Personen werden geladen",
+					)}
 				/>
 			) : null}
 			{invitees.isError ? (
@@ -395,7 +420,10 @@ export function InviteList(props: {
 				</ul>
 			) : null}
 			{invitees.data?.opens?.length ? (
-				<div className="grid gap-1" aria-label="Link opens">
+				<div
+					className="grid gap-1"
+					aria-label={germanCopy("Link opens", "Linkaufrufe")}
+				>
 					<Text as="h3" role="label">
 						Opened by
 					</Text>

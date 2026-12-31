@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { workspaceCreationError } from "./workspace-creation-error";
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
 import {
@@ -111,17 +112,18 @@ export function NewResourceMenu(props: Props) {
 					disabled={appKind !== null}
 				>
 					<Plus size={16} />
-					New
+					{germanCopy("New", "Neu")}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={() => setAppKind("document")}>
-						<FileText size={16} aria-hidden /> Doc
+						<FileText size={16} aria-hidden /> {germanCopy("Doc", "Dokument")}
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setAppKind("sheet")}>
-						<Table size={16} aria-hidden /> Sheet
+						<Table size={16} aria-hidden /> {germanCopy("Sheet", "Tabelle")}
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setAppKind("presentation")}>
-						<PresentationChart size={16} aria-hidden /> Slides
+						<PresentationChart size={16} aria-hidden />{" "}
+						{germanCopy("Slides", "Präsentationen")}
 					</DropdownMenuItem>
 					{props.workspaceId && (
 						<DropdownMenuItem onClick={() => setStarting(true)}>
@@ -130,7 +132,8 @@ export function NewResourceMenu(props: Props) {
 					)}
 					{props.onNewFolder && (
 						<DropdownMenuItem onClick={props.onNewFolder}>
-							<FolderPlus size={16} aria-hidden /> Folder…
+							<FolderPlus size={16} aria-hidden />{" "}
+							{germanCopy("Folder…", "Ordner …")}
 						</DropdownMenuItem>
 					)}
 					{(props.onUpload || props.onUploadFolder) && (
@@ -139,12 +142,13 @@ export function NewResourceMenu(props: Props) {
 					{props.onUpload && (
 						<DropdownMenuItem onClick={props.onUpload}>
 							<UploadSimple size={16} aria-hidden />
-							Upload
+							{germanCopy("Upload", "Hochladen")}
 						</DropdownMenuItem>
 					)}
 					{props.onUploadFolder && (
 						<DropdownMenuItem onClick={props.onUploadFolder}>
-							<FolderOpen size={16} aria-hidden /> Upload folder
+							<FolderOpen size={16} aria-hidden />{" "}
+							{germanCopy("Upload folder", "Ordner hochladen")}
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuSeparator />
@@ -152,7 +156,8 @@ export function NewResourceMenu(props: Props) {
 						<FilePlus size={16} aria-hidden /> Document from a template
 					</DropdownMenuItem>
 					<DropdownMenuLinkItem href="/blueprints?view=explore">
-						<Layout size={16} aria-hidden /> Browse templates
+						<Layout size={16} aria-hidden />{" "}
+						{germanCopy("Browse templates", "Vorlagen durchsuchen")}
 					</DropdownMenuLinkItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -338,7 +343,9 @@ export function CreateDocumentDialog({
 		>
 			<DialogContent showCloseButton={!create.isPending}>
 				<DialogHeader>
-					<DialogTitle>New {label}</DialogTitle>
+					<DialogTitle>
+						{germanCopy("New", "Neu")} {label}
+					</DialogTitle>
 					<DialogDescription>
 						{kind === "document"
 							? "Choose a template to get started."
@@ -355,7 +362,7 @@ export function CreateDocumentDialog({
 				>
 					{kind === "document" && (
 						<Radio.Group
-							legend="Template"
+							legend={germanCopy("Template", "Vorlage")}
 							appearance="card"
 							className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
 							value={templateId}
@@ -431,7 +438,7 @@ export function CreateDocumentDialog({
 					{looks.length > 0 && (
 						<KumoSelect
 							id="new-document-look"
-							label="Look"
+							label={germanCopy("Look", "Design")}
 							value={lookId}
 							items={[
 								{
@@ -462,8 +469,11 @@ export function CreateDocumentDialog({
 						<div className="grid gap-2">
 							<KumoSelect
 								id="new-document-workspace"
-								label="Workspace"
-								placeholder="Choose a workspace"
+								label={germanCopy("Workspace", "Arbeitsbereich")}
+								placeholder={germanCopy(
+									"Choose a workspace",
+									"Arbeitsbereich auswählen",
+								)}
 								value={selectedWorkspace}
 								items={workspaceItems?.map(({ id, name }) => ({
 									value: id,
@@ -484,13 +494,22 @@ export function CreateDocumentDialog({
 							{noActiveWorkspaces && (
 								<Text as="p" role="body" tone="secondary">
 									Every file needs a workspace. Go to{" "}
-									<Link href="/workspaces">Workspaces</Link> and choose{" "}
-									<strong>New workspace</strong>.
+									<Link href="/workspaces">
+										{germanCopy("Workspaces", "Arbeitsbereiche")}
+									</Link>{" "}
+									and choose{" "}
+									<strong>
+										{germanCopy("New workspace", "Neuer Arbeitsbereich")}
+									</strong>
+									.
 								</Text>
 							)}
 							{workspaces.isError && (
 								<LoadError
-									title="Workspaces could not be loaded"
+									title={germanCopy(
+										"Workspaces could not be loaded",
+										"Arbeitsbereiche konnten nicht geladen werden",
+									)}
 									error={workspaces.error}
 									onRetry={() => void workspaces.refetch()}
 									retrying={workspaces.isFetching}
@@ -517,7 +536,7 @@ export function CreateDocumentDialog({
 							disabled={create.isPending}
 							onClick={onClose}
 						>
-							Cancel
+							{germanCopy("Cancel", "Abbrechen")}
 						</Button>
 						<Button
 							type="submit"

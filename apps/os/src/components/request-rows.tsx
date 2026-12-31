@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
@@ -97,11 +98,17 @@ export function CopyRequestLink({ id }: { id: string }) {
 				if (
 					await copyText(new URL(requestHref(id), window.location.origin).href)
 				)
-					toast.success("Link copied");
-				else toast.warning("Copy it by hand; the clipboard is blocked");
+					toast.success(germanCopy("Link copied", "Link kopiert"));
+				else
+					toast.warning(
+						germanCopy(
+							"Copy it by hand; the clipboard is blocked",
+							"Kopiere den Text von Hand. Die Zwischenablage ist blockiert.",
+						),
+					);
 			}}
 		>
-			Copy link
+			{germanCopy("Copy link", "Link kopieren")}
 		</DropdownMenuItem>
 	);
 }
@@ -152,7 +159,8 @@ export function requestStatus(
 ) {
 	return (
 		<Badge variant={state === "open" ? "warning" : "outline"}>
-			{decisionOutcome(request, state, response)?.label ?? sentenceCase(state)}
+			{decisionOutcome(request, state, response)?.label ??
+				(state === "open" ? germanCopy("Open", "Offen") : sentenceCase(state))}
 		</Badge>
 	);
 }

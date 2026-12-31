@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -75,12 +76,15 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					if (open) openingRename.current = false;
 				}}
 			>
-				<WithTooltip label="More actions">
+				<WithTooltip label={germanCopy("More actions", "Weitere Aktionen")}>
 					<DropdownMenuTrigger
 						render={
 							<Button
 								ref={trigger}
-								aria-label={`More actions for ${props.item.output.title}`}
+								aria-label={germanCopy(
+									`More actions for ${props.item.output.title}`,
+									`Weitere Aktionen für ${props.item.output.title}`,
+								)}
 								size="icon-sm"
 								variant="ghost"
 								className="relative z-10"
@@ -96,7 +100,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 				>
 					{props.onSelect && (
 						<DropdownMenuItem onClick={props.onSelect}>
-							<Checks size={14} /> Select
+							<Checks size={14} /> {germanCopy("Select", "Auswählen")}
 						</DropdownMenuItem>
 					)}
 					{contentAvailable && opensInWorkspace ? (
@@ -109,11 +113,13 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 								</DropdownMenuItem>
 							) : (
 								<DropdownMenuItem onClick={props.onOpenStandalone}>
-									<ArrowSquareOut size={14} /> Open file
+									<ArrowSquareOut size={14} />{" "}
+									{germanCopy("Open file", "Datei öffnen")}
 								</DropdownMenuItem>
 							)}
 							<DropdownMenuItem onClick={props.onOpenWorkspace}>
-								<FolderOpen size={14} /> Open workspace
+								<FolderOpen size={14} />{" "}
+								{germanCopy("Open workspace", "Arbeitsbereich öffnen")}
 							</DropdownMenuItem>
 						</>
 					) : null}
@@ -123,11 +129,11 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 							props.onRename(trigger.current);
 						}}
 					>
-						<PencilSimple size={14} /> Rename
+						<PencilSimple size={14} /> {germanCopy("Rename", "Umbenennen")}
 					</DropdownMenuItem>
 					{contentAvailable && !archived ? (
 						<DropdownMenuItem onClick={() => props.onShare(trigger.current)}>
-							<ShareNetwork size={14} /> Share…
+							<ShareNetwork size={14} /> {germanCopy("Share…", "Teilen …")}
 						</DropdownMenuItem>
 					) : null}
 					{archived ? (
@@ -136,17 +142,19 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 								onClick={props.onRestore}
 								disabled={props.restoreDisabled}
 							>
-								<ArrowCounterClockwise size={14} /> Restore
+								<ArrowCounterClockwise size={14} />{" "}
+								{germanCopy("Restore", "Wiederherstellen")}
 							</DropdownMenuItem>
 							{props.onDelete ? (
 								<DropdownMenuItem variant="danger" onClick={props.onDelete}>
-									<Trash size={14} /> Delete permanently
+									<Trash size={14} />{" "}
+									{germanCopy("Delete permanently", "Endgültig löschen")}
 								</DropdownMenuItem>
 							) : null}
 						</>
 					) : (
 						<DropdownMenuItem onClick={props.onArchive}>
-							<Archive size={14} /> Archive
+							<Archive size={14} /> {germanCopy("Archive", "Archivieren")}
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuContent>
@@ -158,10 +166,15 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 /** Says at a glance that people outside the organization can open the file. */
 function PublicLinkNote({ item }: { item: OsOutputLibraryItem }) {
 	return item.publicLink ? (
-		<span title="Anyone with the link can open this file">
+		<span
+			title={germanCopy(
+				"Anyone with the link can open this file",
+				"Alle mit dem Link können diese Datei öffnen",
+			)}
+		>
 			{" "}
-			· <Globe size={12} aria-hidden className="inline align-[-1px]" /> Public
-			link
+			· <Globe size={12} aria-hidden className="inline align-[-1px]" />{" "}
+			{germanCopy("Public link", "Öffentlicher Link")}
 		</span>
 	) : null;
 }
@@ -172,10 +185,16 @@ function SharedNote({ item }: { item: OsOutputLibraryItem }) {
 			{" "}
 			<Badge
 				variant="outline"
-				title="Other people can open this file"
-				aria-label="Shared with other people"
+				title={germanCopy(
+					"Other people can open this file",
+					"Andere Personen können diese Datei öffnen",
+				)}
+				aria-label={germanCopy(
+					"Shared with other people",
+					"Mit anderen Personen geteilt",
+				)}
 			>
-				Shared
+				{germanCopy("Shared", "Geteilt")}
 			</Badge>
 		</>
 	) : null;
@@ -203,7 +222,10 @@ export function OutputCard(
 				size="icon"
 				variant="ghost"
 				className="output-card-open !static after:absolute after:inset-px after:content-['']"
-				aria-label={`Select ${item.output.title}`}
+				aria-label={germanCopy(
+					`Select ${item.output.title}`,
+					`${item.output.title} auswählen`,
+				)}
 				aria-pressed={selection.checked}
 				disabled={selection.busy}
 				onClick={selection.toggle}
@@ -306,7 +328,11 @@ export function OutputCard(
 							tone="secondary"
 							className="inline-flex items-center gap-1"
 						>
-							<LockKey size={12} aria-hidden="true" /> Source access unavailable
+							<LockKey size={12} aria-hidden="true" />{" "}
+							{germanCopy(
+								"Source access unavailable",
+								"Zugriff auf die Quelle nicht verfügbar",
+							)}
 						</Text>
 					) : null}
 				</span>
@@ -359,7 +385,8 @@ export function OutputCard(
 							<>
 								{" · "}
 								<span className="sr-only">
-									{outputMetric(item.preview)}, updated{" "}
+									{outputMetric(item.preview)},{" "}
+									{germanCopy("updated", "aktualisiert")}{" "}
 								</span>
 								<time
 									dateTime={item.output.updatedAt}

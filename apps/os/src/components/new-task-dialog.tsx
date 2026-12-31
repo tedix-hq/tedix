@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -291,9 +292,18 @@ export function NewTaskDialog({
 			toast.message(undoneText(await undoImport(importId)));
 			after?.();
 		} catch (error) {
-			toast.error("The tasks could not be taken back", {
-				description: errorMessage(error, "Try again."),
-			});
+			toast.error(
+				germanCopy(
+					"The tasks could not be taken back",
+					"Die Aufgaben konnten nicht zurückgezogen werden",
+				),
+				{
+					description: errorMessage(
+						error,
+						germanCopy("Try again.", "Versuche es erneut."),
+					),
+				},
+			);
 		} finally {
 			setUndoing(false);
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
@@ -327,7 +337,9 @@ export function NewTaskDialog({
 				const { accepted } = await importTasks(
 					{
 						importId,
-						name: prepared ? "Document tasks" : "Pasted list",
+						name: prepared
+							? germanCopy("Document tasks", "Aufgaben aus dem Dokument")
+							: germanCopy("Pasted list", "Eingefügte Liste"),
 						sourceDocumentId: prepared ? sourceDocumentId : undefined,
 						target: target
 							? { projectId: target }
@@ -384,11 +396,11 @@ export function NewTaskDialog({
 				if (openTask) open();
 				else {
 					const id = `task:${result.id}`;
-					toast.success("Task created", {
+					toast.success(germanCopy("Task created", "Aufgabe erstellt"), {
 						id,
 						actions: [
 							{
-								children: "Open task",
+								children: germanCopy("Open task", "Aufgabe öffnen"),
 								onClick: () => {
 									toast.dismiss(id);
 									open();
@@ -401,15 +413,24 @@ export function NewTaskDialog({
 			}
 			const id = `task-list:${importId}`;
 			toast.success(
-				`${listCount} ${listCount === 1 ? "task" : "tasks"} added`,
+				germanCopy(
+					`${listCount} ${listCount === 1 ? "task" : "tasks"} added`,
+					`${listCount} ${listCount === 1 ? "Aufgabe hinzugefügt" : "Aufgaben hinzugefügt"}`,
+				),
 				{
 					id,
 					description: result.accepted
-						? "They are ready to start."
-						: "An owner or admin decides on them before work begins.",
+						? germanCopy(
+								"They are ready to start.",
+								"Sie können jetzt begonnen werden.",
+							)
+						: germanCopy(
+								"An owner or admin decides on them before work begins.",
+								"Ein Inhaber oder Administrator entscheidet darüber, bevor die Arbeit beginnt.",
+							),
 					actions: [
 						{
-							children: "Undo",
+							children: germanCopy("Undo", "Rückgängig machen"),
 							onClick: () => {
 								toast.dismiss(id);
 								void takeBack();
@@ -450,18 +471,38 @@ export function NewTaskDialog({
 				>
 					<DialogHeader>
 						<DialogTitle>
-							{docRows ? "Review document tasks" : "New task"}
+							{docRows
+								? germanCopy(
+										"Review document tasks",
+										"Aufgaben aus dem Dokument prüfen",
+									)
+								: germanCopy("New task", "Neue Aufgabe")}
 						</DialogTitle>
 						<DialogDescription>
 							{docRows
-								? "Check each task before creating it. You can decide on any open owner later."
+								? germanCopy(
+										"Check each task before creating it. You can decide on any open owner later.",
+										"Prüfe jede Aufgabe, bevor du sie erstellst. Offene Zuständigkeiten kannst du später festlegen.",
+									)
 								: list !== undefined && canAssign
-									? "The tasks are accepted right away, so work can begin."
+									? germanCopy(
+											"The tasks are accepted right away, so work can begin.",
+											"Die Aufgaben werden sofort angenommen und können begonnen werden.",
+										)
 									: canAssign
 										? !openTask
-											? "After creating the task, open it to accept it and start work."
-											: "You can accept this task on the next page so work can begin."
-										: "An owner or admin needs to accept this task before work can begin."}
+											? germanCopy(
+													"After creating the task, open it to accept it and start work.",
+													"Öffne die erstellte Aufgabe, um sie anzunehmen und mit der Arbeit zu beginnen.",
+												)
+											: germanCopy(
+													"You can accept this task on the next page so work can begin.",
+													"Du kannst die Aufgabe auf der nächsten Seite annehmen, damit die Arbeit beginnen kann.",
+												)
+										: germanCopy(
+												"An owner or admin needs to accept this task before work can begin.",
+												"Ein Inhaber oder Administrator muss die Aufgabe erst annehmen.",
+											)}
 						</DialogDescription>
 					</DialogHeader>
 					<fieldset disabled={locked} className="grid min-w-0 gap-4">
@@ -470,8 +511,14 @@ export function NewTaskDialog({
 								{canAssign && peopleStatus !== "ready" && (
 									<Text role="caption" tone="secondary">
 										{peopleStatus === "loading"
-											? "Checking member names…"
-											: "Member names could not be checked. Open owners can be assigned later."}
+											? germanCopy(
+													"Checking member names…",
+													"Namen der Mitglieder werden geprüft …",
+												)
+											: germanCopy(
+													"Member names could not be checked. Open owners can be assigned later.",
+													"Die Namen der Mitglieder konnten nicht geprüft werden. Offene Zuständigkeiten kannst du später festlegen.",
+												)}
 									</Text>
 								)}
 								{docRows.map((row, index) => {
@@ -483,7 +530,10 @@ export function NewTaskDialog({
 											className="grid min-w-0 gap-2 rounded-lg border border-kumo-hairline p-3"
 										>
 											<Input
-												label={`Task ${index + 1}`}
+												label={germanCopy(
+													`Task ${index + 1}`,
+													`Aufgabe ${index + 1}`,
+												)}
 												value={row.title}
 												maxLength={500}
 												onChange={(event) =>
@@ -494,9 +544,18 @@ export function NewTaskDialog({
 												<div className="grid min-w-0 content-start gap-1">
 													{canAssign ? (
 														<OperationPicker
-															label={`Owner for task ${index + 1}`}
+															label={germanCopy(
+																`Owner for task ${index + 1}`,
+																`Zuständigkeit für Aufgabe ${index + 1}`,
+															)}
 															options={[
-																{ value: "", label: "Decide later" },
+																{
+																	value: "",
+																	label: germanCopy(
+																		"Decide later",
+																		"Später entscheiden",
+																	),
+																},
 																...people,
 															]}
 															status={peopleStatus}
@@ -507,7 +566,12 @@ export function NewTaskDialog({
 															}
 														/>
 													) : (
-														<Text role="label">Owner · Decide later</Text>
+														<Text role="label">
+															{germanCopy(
+																"Owner · Decide later",
+																"Zuständigkeit · Später entscheiden",
+															)}
+														</Text>
 													)}
 													{!ownerId && row.owner && (
 														<Text
@@ -515,15 +579,21 @@ export function NewTaskDialog({
 															tone="secondary"
 															className="break-words"
 														>
-															In the document: {row.owner}
+															{germanCopy("In the document:", "Im Dokument:")}{" "}
+															{row.owner}
 														</Text>
 													)}
 												</div>
 												<div className="grid min-w-0 content-start gap-1">
-													<Label htmlFor={dueId}>Due date</Label>
+													<Label htmlFor={dueId}>
+														{germanCopy("Due date", "Fälligkeitsdatum")}
+													</Label>
 													<DateOnlyPicker
 														id={dueId}
-														aria-label={`Due date for task ${index + 1}`}
+														aria-label={germanCopy(
+															`Due date for task ${index + 1}`,
+															`Fälligkeitsdatum für Aufgabe ${index + 1}`,
+														)}
 														value={row.dueDate}
 														onChange={(value) =>
 															editRow(index, { dueDate: value })
@@ -536,7 +606,8 @@ export function NewTaskDialog({
 															tone="secondary"
 															className="break-words"
 														>
-															In the document: {row.due}
+															{germanCopy("In the document:", "Im Dokument:")}{" "}
+															{row.due}
 														</Text>
 													)}
 												</div>
@@ -550,7 +621,7 @@ export function NewTaskDialog({
 								{list === undefined ? (
 									<Input
 										autoFocus
-										label="What needs doing?"
+										label={germanCopy("What needs doing?", "Was ist zu tun?")}
 										maxLength={500}
 										onChange={(event) => setTitle(event.target.value)}
 										onPaste={(event) => {
@@ -571,7 +642,10 @@ export function NewTaskDialog({
 									<div className="grid gap-1">
 										<Textarea
 											autoFocus
-											label="One task per line"
+											label={germanCopy(
+												"One task per line",
+												"Eine Aufgabe pro Zeile",
+											)}
 											className="max-h-60"
 											onChange={(event) => setList(event.target.value)}
 											value={list}
@@ -598,7 +672,10 @@ export function NewTaskDialog({
 												setList(undefined);
 											}}
 										>
-											Make it one task
+											{germanCopy(
+												"Make it one task",
+												"Als eine Aufgabe erstellen",
+											)}
 										</Button>
 									</div>
 								)}
@@ -606,23 +683,32 @@ export function NewTaskDialog({
 									label="Details (optional)"
 									maxLength={10_000}
 									onChange={(event) => setDescription(event.target.value)}
-									placeholder="What the result should look like, and anything to know first."
+									placeholder={germanCopy(
+										"What the result should look like, and anything to know first.",
+										"Wie das Ergebnis aussehen soll und was vorher wichtig ist.",
+									)}
 									value={description}
 								/>
 								{sourceDocumentId ? (
 									<Text role="caption" tone="secondary">
-										The task links back to this document.
+										{germanCopy(
+											"The task links back to this document.",
+											"Die Aufgabe verweist auf dieses Dokument.",
+										)}
 									</Text>
 								) : null}
 								{unavailable ? (
 									<div role="alert">
-										This assignment is no longer available.{" "}
+										{germanCopy(
+											"This assignment is no longer available.",
+											"Diese Zuweisung ist nicht mehr verfügbar.",
+										)}{" "}
 										<Button
 											type="button"
 											variant="outline"
 											onClick={() => setAssignee("")}
 										>
-											Clear assignment
+											{germanCopy("Clear assignment", "Zuweisung aufheben")}
 										</Button>
 									</div>
 								) : (
@@ -632,12 +718,24 @@ export function NewTaskDialog({
 											className="grid min-w-0 gap-1"
 										>
 											<Text as="span" role="body" weight="medium">
-												Assign to (optional)
+												{germanCopy(
+													"Assign to (optional)",
+													"Zuweisen an (optional)",
+												)}
 											</Text>
 											<OperationPicker
-												label="Choose a person or agent"
+												label={germanCopy(
+													"Choose a person or agent",
+													"Person oder Agent auswählen",
+												)}
 												options={[
-													{ value: "", label: "Decide later" },
+													{
+														value: "",
+														label: germanCopy(
+															"Decide later",
+															"Später entscheiden",
+														),
+													},
 													...(list === undefined && tediDoesTasks()
 														? [{ value: tediAssignee, label: tediName }]
 														: []),
@@ -662,13 +760,28 @@ export function NewTaskDialog({
 												{assignedToTedi
 													? isLocalSession()
 														? (localTediGap() ??
-															"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
-														: "You’ll keep ownership. Once you accept the task, the tedi below does it in the cloud. It uses your credits."
+															germanCopy(
+																"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.",
+																"Du bleibst zuständig. Sobald du die Aufgabe annimmst, erledigt der Tedi sie in einem Chat auf diesem Computer.",
+															))
+														: germanCopy(
+																"You’ll keep ownership. Once you accept the task, the tedi below does it in the cloud. It uses your credits.",
+																"Du bleibst zuständig. Sobald du die Aufgabe annimmst, erledigt der Tedi unten sie in der Cloud. Das verbraucht dein Guthaben.",
+															)
 													: assignee
-														? "This person will own the task and can start once it’s accepted."
+														? germanCopy(
+																"This person will own the task and can start once it’s accepted.",
+																"Diese Person ist für die Aufgabe zuständig und kann beginnen, sobald sie angenommen wurde.",
+															)
 														: isLocalSession()
-															? "You can also choose who does it after you create it."
-															: "Choose a tedi or a teammate to do the task, or decide after you create it."}
+															? germanCopy(
+																	"You can also choose who does it after you create it.",
+																	"Du kannst die Aufgabe auch nach dem Erstellen zuweisen.",
+																)
+															: germanCopy(
+																	"Choose a tedi or a teammate to do the task, or decide after you create it.",
+																	"Wähle einen Tedi oder jemanden aus deinem Team, oder entscheide nach dem Erstellen.",
+																)}
 											</Text>
 											{assignedToTedi && !isLocalSession() ? (
 												<TaskTediChoice tediId={tediId} onChange={setTediId} />
@@ -677,10 +790,15 @@ export function NewTaskDialog({
 									)
 								)}
 								<div className="grid gap-1">
-									<Label htmlFor="new-task-due-date">Due date (optional)</Label>
+									<Label htmlFor="new-task-due-date">
+										{germanCopy(
+											"Due date (optional)",
+											"Fälligkeitsdatum (optional)",
+										)}
+									</Label>
 									<DateOnlyPicker
 										id="new-task-due-date"
-										aria-label="Due date"
+										aria-label={germanCopy("Due date", "Fälligkeitsdatum")}
 										value={dueDate}
 										onChange={setDueDate}
 										disabled={create.isPending}
@@ -689,7 +807,10 @@ export function NewTaskDialog({
 								{list !== undefined ? null : assignedToTedi ? (
 									<Text role="label" tone="secondary">
 										{isLocalSession()
-											? "Tedi does this task once."
+											? germanCopy(
+													"Tedi does this task once.",
+													"Der Tedi erledigt diese Aufgabe einmal.",
+												)
 											: `${tediName} does this task once. When it’s done, you can make it repeat from its page.`}
 									</Text>
 								) : (
@@ -704,11 +825,14 @@ export function NewTaskDialog({
 						)}
 						{linked?.length === 1 ? (
 							<Text role="label" tone="secondary">
-								Project: {linked[0]!.name}
+								{germanCopy("Project:", "Projekt:")} {linked[0]!.name}
 							</Text>
 						) : !linked && projects.isPending ? (
 							<Skeleton
-								aria-label="Loading projects"
+								aria-label={germanCopy(
+									"Loading projects",
+									"Projekte werden geladen",
+								)}
 								className="h-9"
 								role="status"
 							/>
@@ -717,17 +841,28 @@ export function NewTaskDialog({
 								error={projects.error}
 								onRetry={() => void projects.refetch()}
 								retrying={projects.isFetching}
-								title="Projects could not be loaded"
+								title={germanCopy(
+									"Projects could not be loaded",
+									"Projekte konnten nicht geladen werden",
+								)}
 							/>
 						) : first && !canCreateProject ? (
 							<Text role="label" tone="secondary">
-								Your organization has no project yet, and a task needs one. Ask
-								an owner or admin to add the first.
+								{germanCopy(
+									"Your organization has no project yet, and a task needs one. Ask an owner or admin to add the first.",
+									"Für die Aufgabe wird ein Projekt benötigt. Bitte einen Inhaber oder Administrator, das erste Projekt anzulegen.",
+								)}
 							</Text>
 						) : first ? (
 							<Input
-								description="A project keeps related tasks together. This is your first one."
-								label="Project name (required)"
+								description={germanCopy(
+									"A project keeps related tasks together. This is your first one.",
+									"Ein Projekt bündelt zusammengehörige Aufgaben. Dies ist dein erstes Projekt.",
+								)}
+								label={germanCopy(
+									"Project name (required)",
+									"Projektname (erforderlich)",
+								)}
 								required
 								maxLength={200}
 								onChange={(event) => setProjectName(event.target.value)}
@@ -736,10 +871,10 @@ export function NewTaskDialog({
 						) : (
 							<div className="grid gap-2">
 								<Text as="span" role="body" weight="medium">
-									Project
+									{germanCopy("Project", "Projekt")}
 								</Text>
 								<OperationPicker
-									label="Project"
+									label={germanCopy("Project", "Projekt")}
 									onSearch={
 										projects.data?.pagination.hasMore ? setSearch : undefined
 									}
@@ -749,7 +884,15 @@ export function NewTaskDialog({
 									}}
 									options={[
 										...(canFileInWorkspace
-											? [{ value: "workspace", label: "This workspace" }]
+											? [
+													{
+														value: "workspace",
+														label: germanCopy(
+															"This workspace",
+															"Dieser Arbeitsbereich",
+														),
+													},
+												]
 											: []),
 										...shown.map(({ id, name }) => ({
 											value: id,
@@ -770,7 +913,10 @@ export function NewTaskDialog({
 							<Text role="label" tone="error">
 								{errorMessage(
 									create.error,
-									"The task could not be created. Try again.",
+									germanCopy(
+										"The task could not be created. Try again.",
+										"Die Aufgabe konnte nicht erstellt werden. Versuche es erneut.",
+									),
 								)}
 							</Text>
 						</div>
@@ -782,7 +928,9 @@ export function NewTaskDialog({
 							type="button"
 							variant="outline"
 						>
-							{retryDoc ? "Undo import" : "Cancel"}
+							{retryDoc
+								? germanCopy("Undo import", "Import rückgängig machen")
+								: germanCopy("Cancel", "Abbrechen")}
 						</Button>
 						<Button
 							disabled={busy || (!ready && !retryDoc)}
@@ -790,10 +938,13 @@ export function NewTaskDialog({
 							type="submit"
 						>
 							{retryDoc
-								? "Retry import"
+								? germanCopy("Retry import", "Import erneut versuchen")
 								: bulk
-									? `Create ${listCount} ${listCount === 1 ? "task" : "tasks"}`
-									: "Create task"}
+									? germanCopy(
+											`Create ${listCount} ${listCount === 1 ? "task" : "tasks"}`,
+											`${listCount} ${listCount === 1 ? "Aufgabe" : "Aufgaben"} erstellen`,
+										)
+									: germanCopy("Create task", "Aufgabe erstellen")}
 						</Button>
 					</DialogFooter>
 				</form>
@@ -874,18 +1025,24 @@ function WorkspaceTaskDialog({
 			<Dialog open onOpenChange={(open) => !open && onClose()}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>New task</DialogTitle>
+						<DialogTitle>{germanCopy("New task", "Neue Aufgabe")}</DialogTitle>
 					</DialogHeader>
 					{links.isError ? (
 						<LoadError
 							error={links.error}
 							onRetry={() => void links.refetch()}
 							retrying={links.isFetching}
-							title="Workspace projects could not be loaded"
+							title={germanCopy(
+								"Workspace projects could not be loaded",
+								"Projekte des Arbeitsbereichs konnten nicht geladen werden",
+							)}
 						/>
 					) : (
 						<Skeleton
-							aria-label="Loading workspace projects"
+							aria-label={germanCopy(
+								"Loading workspace projects",
+								"Projekte des Arbeitsbereichs werden geladen",
+							)}
 							className="h-9"
 							role="status"
 						/>

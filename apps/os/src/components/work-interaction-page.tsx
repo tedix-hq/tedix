@@ -1,3 +1,5 @@
+import { germanCopy } from "@/shared/os-copy-de";
+import { useOsLocale } from "@/lib/use-os-locale";
 import {
 	WorkEmpty,
 	WorkReadFailure,
@@ -30,6 +32,7 @@ import {
 } from "./work-operations-shared";
 
 export function WorkInteractionPage({ requestId }: { requestId: string }) {
+	useOsLocale();
 	const visibilityRef = usePushConversation<HTMLElement>(
 		`work-interaction:${requestId}`,
 	);
@@ -55,12 +58,18 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 				!request && !query.isPending ? (
 					notFound || !query.error ? (
 						<WorkEmpty
-							title="Request not found"
-							description="Go back to Needs you to open another request."
+							title={germanCopy("Request not found", "Anfrage nicht gefunden")}
+							description={germanCopy(
+								"Go back to Needs you to open another request.",
+								"Gehe zu „Wartet auf dich“ zurück, um eine andere Anfrage zu öffnen.",
+							)}
 						/>
 					) : (
 						<WorkReadFailure
-							title="Request unavailable"
+							title={germanCopy(
+								"Request unavailable",
+								"Anfrage nicht verfügbar",
+							)}
 							error={query.error}
 							onRetry={() => query.refetch()}
 							retrying={query.isFetching}
@@ -76,14 +85,22 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 					resolvingResponseOf(detail),
 				)
 			}
-			meta={request && <li>{sentenceCase(request.kind)}</li>}
+			meta={
+				request && (
+					<li>
+						{request.kind === "question"
+							? germanCopy("Question", "Frage")
+							: sentenceCase(request.kind)}
+					</li>
+				)
+			}
 			menu={request && <CopyRequestLink id={request.id} />}
-			menuLabel="Request actions"
-			summaryLabel="Request details"
+			menuLabel={germanCopy("Request actions", "Anfrageaktionen")}
+			summaryLabel={germanCopy("Request details", "Anfragedetails")}
 			summary={
 				request ? (
 					<DetailFacts>
-						<DetailFact label="Requested from">
+						<DetailFact label={germanCopy("Requested from", "Gerichtet an")}>
 							{namedWorkPrincipal(
 								request.requestedFromType,
 								request.requestedFromId,
@@ -91,33 +108,33 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 							)}
 						</DetailFact>
 						{request.workItemId ? (
-							<DetailFact label="Task">
+							<DetailFact label={germanCopy("Task", "Aufgabe")}>
 								<Link
 									variant="record"
 									className="tap-target-y"
 									href={`/work/items/${request.workItemId}`}
 								>
-									Open linked Work
+									{germanCopy("Open linked Work", "Verknüpfte Aufgabe öffnen")}
 								</Link>
 							</DetailFact>
 						) : request.caseId ? (
-							<DetailFact label="Work group">
+							<DetailFact label={germanCopy("Work group", "Aufgabengruppe")}>
 								<Link
 									variant="record"
 									className="tap-target-y"
 									href={`/work/cases/${request.caseId}`}
 								>
-									Open work group
+									{germanCopy("Open work group", "Aufgabengruppe öffnen")}
 								</Link>
 							</DetailFact>
 						) : request.projectId ? (
-							<DetailFact label="Project">
+							<DetailFact label={germanCopy("Project", "Projekt")}>
 								<Link
 									variant="record"
 									className="tap-target-y"
 									href={`/work/projects/${request.projectId}`}
 								>
-									Open project
+									{germanCopy("Open project", "Projekt öffnen")}
 								</Link>
 							</DetailFact>
 						) : null}

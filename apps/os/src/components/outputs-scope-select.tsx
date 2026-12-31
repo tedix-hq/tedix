@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -34,15 +35,23 @@ type SharingScope = "all" | "mine" | "organization";
 export type ScopeFilter = SharingScope | OsOutputMaker;
 
 const SCOPE_LABELS: Record<SharingScope, string> = {
-	all: "Yours and shared",
-	mine: "Created by you",
-	organization: "Shared in team",
+	get all() {
+		return germanCopy("Yours and shared", "Eigene und geteilte Dateien");
+	},
+	get mine() {
+		return germanCopy("Created by you", "Von dir erstellt");
+	},
+	get organization() {
+		return germanCopy("Shared in team", "Im Team geteilt");
+	},
 };
 
 const MAKER_KIND = { user: "Person", tedi: "Tedi", external_agent: "Agent" };
 
 const SORT_LABELS: Record<FileSort, string> = {
-	updated: "Last changed",
+	get updated() {
+		return germanCopy("Last changed", "Zuletzt geändert");
+	},
 	title: "Name",
 };
 
@@ -68,7 +77,10 @@ export function FileTypeSelect(props: {
 					<Button
 						variant="secondary"
 						className="min-w-0 flex-1 sm:hidden"
-						aria-label={`Filter by type: ${label}`}
+						aria-label={germanCopy(
+							`Filter by type: ${label}`,
+							`Nach Typ filtern: ${label}`,
+						)}
 					/>
 				}
 			>

@@ -12,6 +12,7 @@ import { Buildings, Globe, LinkSimple, Lock } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
 import { z } from "zod";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	type OsShareAccess,
 	type OsShareFileRole,
@@ -152,9 +153,13 @@ export function ShareLinkAudience({
 		| undefined;
 }) {
 	return (
-		<section className="grid gap-2" aria-label="Access" data-share-access>
+		<section
+			className="grid gap-2"
+			aria-label={germanCopy("Access", "Zugriff")}
+			data-share-access
+		>
 			<Radio.Group<OsShareAccess>
-				legend="Who can open the link"
+				legend={germanCopy("Who can open the link", "Wer den Link öffnen kann")}
 				value={access}
 				onValueChange={chooseAccess}
 				disabled={disabled}
@@ -241,10 +246,10 @@ export function ShareLinkCreateActions({
 					})
 				}
 			>
-				<LinkSimple size={14} /> Create link
+				<LinkSimple size={14} /> {germanCopy("Create link", "Link erstellen")}
 			</Button>
 			<Button size="sm" variant="ghost" disabled={busy} onClick={onMoreOptions}>
-				More options
+				{germanCopy("More options", "Weitere Optionen")}
 			</Button>
 		</div>
 	);

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import {
@@ -26,19 +27,22 @@ export function RecentlyFinishedWork({
 		<LayerCard>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					Recently finished
+					{germanCopy("Recently finished", "Kürzlich abgeschlossen")}
 				</Text>
 				<Link
 					href={workHref({ tab: "done", project, group, q })}
 					variant="navigation"
 				>
-					All finished work
+					{germanCopy("All finished work", "Alle abgeschlossenen Aufgaben")}
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				{completed.isError && !covered ? (
 					<LoadError
-						title="Finished work could not be loaded"
+						title={germanCopy(
+							"Finished work could not be loaded",
+							"Abgeschlossene Aufgaben konnten nicht geladen werden",
+						)}
 						error={completed.error}
 						retrying={completed.isFetching}
 						onRetry={completed.refetch}
@@ -46,14 +50,20 @@ export function RecentlyFinishedWork({
 				) : !completed.data ? (
 					<div
 						aria-busy="true"
-						aria-label="Loading finished work"
+						aria-label={germanCopy(
+							"Loading finished work",
+							"Abgeschlossene Aufgaben werden geladen",
+						)}
 						className="px-4 py-3"
 					>
 						<ListSkeleton rows={2} rowClassName="h-8" />
 					</div>
 				) : completed.data.data.length === 0 ? (
 					<Text as="p" className="px-4 py-3" tone="secondary">
-						No finished tasks to show.
+						{germanCopy(
+							"No finished tasks to show.",
+							"Keine abgeschlossenen Aufgaben.",
+						)}
 					</Text>
 				) : (
 					<ul className="m-0 grid list-none divide-y divide-kumo-hairline p-0">

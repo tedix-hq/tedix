@@ -1,3 +1,4 @@
+import { germanCopy, isGermanOsLocale } from "@/shared/os-copy-de";
 import { LoadError } from "@/components/kumo/alert";
 import { WorkCreditStop } from "./work-credit-stop";
 import { ArrowClockwise } from "@phosphor-icons/react";
@@ -37,10 +38,34 @@ const SEGMENTS: readonly {
 	label: string;
 	color: string;
 }[] = [
-	{ view: "running", label: "Running", color: "bg-kumo-success" },
-	{ view: "stuck", label: "Stuck", color: "bg-kumo-danger" },
-	{ view: "waiting", label: "Waiting for you", color: "bg-kumo-warning" },
-	{ view: "not-started", label: "Not started", color: "bg-kumo-interact" },
+	{
+		view: "running",
+		get label() {
+			return germanCopy("Running", "Läuft");
+		},
+		color: "bg-kumo-success",
+	},
+	{
+		view: "stuck",
+		get label() {
+			return germanCopy("Stuck", "Steckt fest");
+		},
+		color: "bg-kumo-danger",
+	},
+	{
+		view: "waiting",
+		get label() {
+			return germanCopy("Waiting for you", "Wartet auf dich");
+		},
+		color: "bg-kumo-warning",
+	},
+	{
+		view: "not-started",
+		get label() {
+			return germanCopy("Not started", "Nicht begonnen");
+		},
+		color: "bg-kumo-interact",
+	},
 ];
 
 /** `undefined` while the count loads, `null` when it could not be read. */
@@ -91,11 +116,13 @@ function CountLink({
 				{count === undefined ? (
 					<>
 						<Skeleton aria-hidden className="h-7 w-10" />
-						<span className="sr-only">Loading</span>
+						<span className="sr-only">
+							{germanCopy("Loading", "Wird geladen")}
+						</span>
 					</>
 				) : count === null ? (
 					<Text as="span" role="label" weight="medium" className="py-1">
-						Unavailable
+						{germanCopy("Unavailable", "Nicht verfügbar")}
 					</Text>
 				) : (
 					<Text as="span" role="metric" className="tabular-nums">
@@ -165,18 +192,23 @@ export function WorkRightNow({
 		NEEDS_YOU_TYPES.filter((type) => needsYouCount && needsYou.counts[type] > 0)
 			.map((type) => {
 				const count = needsYou.counts[type];
+				const typeLabel =
+					count === 1 ? TYPE_LABELS[type] : NEEDS_YOU_LABELS[type];
 				const label =
 					type === "proposed"
 						? count === 1
-							? "proposal can wait"
-							: "proposals can wait"
-						: (count === 1
-								? TYPE_LABELS[type]
-								: NEEDS_YOU_LABELS[type]
-							).toLowerCase();
+							? germanCopy("proposal can wait", "Vorschlag kann warten")
+							: germanCopy("proposals can wait", "Vorschläge können warten")
+						: isGermanOsLocale()
+							? typeLabel
+							: typeLabel.toLowerCase();
 				return `${formatCount(count)} ${label}`;
 			})
-			.join(" · ") || "Decisions, approvals and questions";
+			.join(" · ") ||
+		germanCopy(
+			"Decisions, approvals and questions",
+			"Entscheidungen, Freigaben und Fragen",
+		);
 
 	const scope: WorkHomeSearch = {
 		...(search.group ? { group: search.group } : {}),
@@ -195,11 +227,26 @@ export function WorkRightNow({
 
 	const notes: ReactNode[] = [];
 	if (rows && (query.isError || running.error))
-		notes.push("Tasks could not be refreshed. These counts may be old.");
+		notes.push(
+			germanCopy(
+				"Tasks could not be refreshed. These counts may be old.",
+				"Aufgaben konnten nicht aktualisiert werden. Die Anzahlen sind möglicherweise veraltet.",
+			),
+		);
 	if (rows && truncated)
-		notes.push("Only the newest tasks are counted, so there may be more.");
+		notes.push(
+			germanCopy(
+				"Only the newest tasks are counted, so there may be more.",
+				"Nur die neuesten Aufgaben werden gezählt. Es können weitere vorhanden sein.",
+			),
+		);
 	if (needsYouPartial)
-		notes.push("Some requests could not be read, so more may need you.");
+		notes.push(
+			germanCopy(
+				"Some requests could not be read, so more may need you.",
+				"Einige Anfragen konnten nicht gelesen werden. Möglicherweise warten weitere auf dich.",
+			),
+		);
 
 	const refresh = async () => {
 		setRefreshing(true);
@@ -214,12 +261,12 @@ export function WorkRightNow({
 		<Surface
 			tier="panel"
 			role="region"
-			aria-label="Right now"
+			aria-label={germanCopy("Right now", "Gerade jetzt")}
 			className="grid min-w-0 gap-2 p-2"
 		>
 			<div className="flex min-w-0 items-center gap-2 px-2">
 				<Text as="h2" role="section" className="shrink-0">
-					Right now
+					{germanCopy("Right now", "Gerade jetzt")}
 				</Text>
 				<div className="ms-auto min-w-0">
 					<WorkProjectFilter
@@ -239,8 +286,8 @@ export function WorkRightNow({
 					<Button
 						variant="ghost"
 						size="icon"
-						aria-label="Refresh counts"
-						title="Refresh counts"
+						aria-label={germanCopy("Refresh counts", "Anzahlen aktualisieren")}
+						title={germanCopy("Refresh counts", "Anzahlen aktualisieren")}
 						loading={refreshing}
 						onClick={() => void refresh()}
 					>
@@ -250,7 +297,10 @@ export function WorkRightNow({
 			</div>
 			{failed ? (
 				<LoadError
-					title="Task counts could not be loaded"
+					title={germanCopy(
+						"Task counts could not be loaded",
+						"Aufgabenanzahlen konnten nicht geladen werden",
+					)}
 					error={query.error ?? viewer.error ?? running.error}
 					onRetry={refresh}
 					retrying={refreshing}
@@ -258,23 +308,29 @@ export function WorkRightNow({
 			) : null}
 			<div className="grid min-w-0 grid-cols-3 gap-1">
 				<CountLink
-					label="Running"
-					detail="Agents are working on these"
+					label={germanCopy("Running", "Läuft")}
+					detail={germanCopy(
+						"Agents are working on these",
+						"Agenten arbeiten daran",
+					)}
 					count={count("running")}
 					color={SEGMENTS[0]!.color}
 					href={progressHref("running")}
 					current={showing("running")}
 				/>
 				<CountLink
-					label="Stuck"
-					detail="Waiting for someone to step in"
+					label={germanCopy("Stuck", "Steckt fest")}
+					detail={germanCopy(
+						"Waiting for someone to step in",
+						"Wartet auf Unterstützung",
+					)}
 					count={count("stuck")}
 					color={SEGMENTS[1]!.color}
 					href={progressHref("stuck")}
 					current={showing("stuck")}
 				/>
 				<CountLink
-					label="Needs you"
+					label={germanCopy("Needs you", "Wartet auf dich")}
 					detail={needsYouDetail}
 					count={needsYouCount}
 					href={workHref({ tab: "needs-you", ...scope })}
@@ -285,7 +341,7 @@ export function WorkRightNow({
 				<div className="grid min-w-0 gap-1 px-2">
 					<div
 						role="img"
-						aria-label={`Accepted tasks by state: ${SEGMENTS.map(({ view, label }) => `${label} ${countText(count(view)!)}`).join(", ")}`}
+						aria-label={`${germanCopy("Accepted tasks by state:", "Angenommene Aufgaben nach Status:")} ${SEGMENTS.map(({ view, label }) => `${label} ${countText(count(view)!)}`).join(", ")}`}
 						className="flex h-1.5 min-w-0 gap-0.5 overflow-hidden rounded-full"
 					>
 						{SEGMENTS.map(({ view, color }) => {
@@ -302,8 +358,10 @@ export function WorkRightNow({
 					<div className="flex min-w-0 flex-wrap items-center gap-x-4">
 						<Link variant="record" href={progressHref()}>
 							<Text as="span" role="caption" tone="secondary">
-								{countText({ value: rows.length, more: truncated })} accepted{" "}
-								{rows.length === 1 ? "task" : "tasks"}
+								{countText({ value: rows.length, more: truncated })}{" "}
+								{rows.length === 1
+									? germanCopy("accepted task", "angenommene Aufgabe")
+									: germanCopy("accepted tasks", "angenommene Aufgaben")}
 							</Text>
 						</Link>
 						{SEGMENTS.slice(2).map(({ view, label, color }) => (
@@ -319,8 +377,11 @@ export function WorkRightNow({
 									{label} {countText(count(view)!)}
 									{view === "not-started" &&
 										(unknownSchedule && !scheduled
-											? " (schedule unknown)"
-											: ` (${countText({ value: scheduled, more: truncated || Boolean(unknownSchedule) })} scheduled)`)}
+											? germanCopy(
+													" (schedule unknown)",
+													" (Zeitplan unbekannt)",
+												)
+											: ` (${countText({ value: scheduled, more: truncated || Boolean(unknownSchedule) })} ${germanCopy("scheduled", "geplant")})`)}
 								</Text>
 							</Link>
 						))}
@@ -330,7 +391,7 @@ export function WorkRightNow({
 							tone="secondary"
 							className="tabular-nums sm:ms-auto"
 						>
-							Updated{" "}
+							{germanCopy("Updated", "Aktualisiert")}{" "}
 							{formatDateTime(new Date(query.dataUpdatedAt), {
 								hour: "2-digit",
 								minute: "2-digit",
@@ -341,8 +402,11 @@ export function WorkRightNow({
 			) : rows ? (
 				<Text role="caption" tone="secondary" className="px-2">
 					{progress.scoped
-						? "No accepted tasks match these filters."
-						: "No accepted tasks."}
+						? germanCopy(
+								"No accepted tasks match these filters.",
+								"Keine angenommenen Aufgaben entsprechen diesen Filtern.",
+							)
+						: germanCopy("No accepted tasks.", "Keine angenommenen Aufgaben.")}
 				</Text>
 			) : !failed ? (
 				// Reserve the progress strip and its wrapping touch targets.
@@ -353,7 +417,10 @@ export function WorkRightNow({
 					className="min-h-[1.625rem] px-2 max-sm:min-h-[4.375rem]"
 					aria-live="polite"
 				>
-					Checking task progress…
+					{germanCopy(
+						"Checking task progress…",
+						"Aufgabenfortschritt wird geprüft …",
+					)}
 				</Text>
 			) : null}
 			{search.tab === "overview" && narrowedBy.length > 0 ? (

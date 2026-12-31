@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Archive,
 	ArrowSquareOut,
@@ -68,7 +69,7 @@ export function WorkspaceFileCardMenu({
 	return (
 		<>
 			<DropdownMenu>
-				<WithTooltip label="File actions">
+				<WithTooltip label={germanCopy("File actions", "Dateiaktionen")}>
 					<DropdownMenuTrigger
 						render={
 							<Button
@@ -84,7 +85,7 @@ export function WorkspaceFileCardMenu({
 				</WithTooltip>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={onOpen}>
-						<ArrowSquareOut size={14} /> Open
+						<ArrowSquareOut size={14} /> {germanCopy("Open", "Offen")}
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onClick={() => {
@@ -92,7 +93,7 @@ export function WorkspaceFileCardMenu({
 							setDraft(title);
 						}}
 					>
-						<PencilSimple size={14} /> Rename
+						<PencilSimple size={14} /> {germanCopy("Rename", "Umbenennen")}
 					</DropdownMenuItem>
 					{file.entries.map((entry) => (
 						<DropdownMenuItem
@@ -105,7 +106,7 @@ export function WorkspaceFileCardMenu({
 					))}
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={archive.run} disabled={archive.isPending}>
-						<Archive size={14} /> Archive
+						<Archive size={14} /> {germanCopy("Archive", "Archivieren")}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -114,9 +115,12 @@ export function WorkspaceFileCardMenu({
 				open={draft !== null}
 				onOpenChange={(open) => !open && setDraft(null)}
 				title={`Rename “${title}”`}
-				description="The new name shows everywhere this file is listed."
-				confirmLabel="Rename"
-				pendingLabel="Renaming…"
+				description={germanCopy(
+					"The new name shows everywhere this file is listed.",
+					"Der neue Name erscheint überall, wo diese Datei angezeigt wird.",
+				)}
+				confirmLabel={germanCopy("Rename", "Umbenennen")}
+				pendingLabel={germanCopy("Renaming…", "Wird umbenannt …")}
 				isPending={rename.isPending}
 				confirmDisabled={!name}
 				form={formId}
@@ -130,7 +134,7 @@ export function WorkspaceFileCardMenu({
 					}}
 				>
 					<Input
-						aria-label="File name"
+						aria-label={germanCopy("File name", "Dateiname")}
 						autoFocus
 						maxLength={MAX_WORKSPACE_ITEM_NAME}
 						value={draft ?? ""}

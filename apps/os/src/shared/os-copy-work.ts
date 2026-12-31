@@ -1,12 +1,21 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { WorkItemKind } from "@tedix/api-contract/schemas/work-item-fields";
 import { ATTENTION_COPY } from "@tedix/api-contract/utils/attention-copy";
 
 export const WORK_COPY = {
 	workHome: {
-		feed: "Activity",
-		deck: "Decisions",
-		decide: "Decide",
-		views: "Work",
+		get feed() {
+			return germanCopy("Activity", "Aktivität");
+		},
+		get deck() {
+			return germanCopy("Decisions", "Entscheidungen");
+		},
+		get decide() {
+			return germanCopy("Decide", "Entscheiden");
+		},
+		get views() {
+			return germanCopy("Work", "Aufgaben");
+		},
 		moreViews: "More views",
 		more: "More",
 		apps: "Apps",
@@ -15,7 +24,9 @@ export const WORK_COPY = {
 		unavailable: "Your Work apps could not be loaded.",
 		missing: "This app is not available in your workspaces.",
 		workspaces: "Open workspaces",
-		retry: "Try again",
+		get retry() {
+			return germanCopy("Try again", "Erneut versuchen");
+		},
 		partial: "Some workspace apps could not be loaded.",
 		moreApps: "All workspace apps",
 		now: "Now",
@@ -37,24 +48,35 @@ export const WORK_COPY = {
 		} as Record<string, string>,
 		openWork: "Open Work record",
 		approvalLabels: {
-			what: "What",
+			get what() {
+				return germanCopy("What", "Was");
+			},
 			whyNow: "Why now",
 			ifApproved: "If you approve",
 			ifRejected: "If you reject",
 			suggests: "Tedix suggests",
 		},
-		approvalTechnicalDetails: "Technical details",
+		get approvalTechnicalDetails() {
+			return germanCopy("Technical details", "Technische Details");
+		},
 		decisionReason: "Your reason (required)",
 		reasonWhy:
 			"It is saved with your decision, so the requester and anyone who checks this approval later can see why.",
 		reasonRequired: "Write a short reason for this decision.",
-		approve: "Approve",
+		get approve() {
+			return germanCopy("Approve", "Genehmigen");
+		},
 		reject: "Reject",
 		approvalConfirmation: "Approve with the reason you wrote?",
 	},
 	portfolio: {
 		defaults: [
-			{ key: "projects", label: "Projects" },
+			{
+				key: "projects",
+				get label() {
+					return germanCopy("Projects", "Projekte");
+				},
+			},
 			{ key: "programs", label: "Programs" },
 			{ key: "prospects", label: "Prospects" },
 			{ key: "applications", label: "Applications" },
@@ -64,41 +86,117 @@ export const WORK_COPY = {
 	},
 	work: {
 		objective: "Goal",
-		objectives: "Goals",
-		status: "Status",
-		owner: "Owner",
-		searchTitle: "Title contains",
-		searchTitlePlaceholder: "Search by title",
-		noMatch: "No tasks match",
-		unassigned: ATTENTION_COPY.unassigned,
-		ownerUnavailable: "Owner name unavailable",
-		proposed: "Proposed",
-		dispositions: {
-			proposed: "Proposed",
-			accepted: "Accepted",
-			completed: "Completed",
-			cancelled: "Cancelled",
+		get objectives() {
+			return germanCopy("Goals", "Ziele");
 		},
-		accept: "Accept",
-		accepting: "Accepting…",
-		acceptError: "Could not accept this task. Please try again.",
+		status: "Status",
+		get owner() {
+			return germanCopy("Owner", "Zuständig");
+		},
+		get searchTitle() {
+			return germanCopy("Title contains", "Titel enthält");
+		},
+		get searchTitlePlaceholder() {
+			return germanCopy("Search by title", "Nach Titel suchen");
+		},
+		get noMatch() {
+			return germanCopy("No tasks match", "Keine passenden Aufgaben");
+		},
+		get unassigned() {
+			return germanCopy(ATTENTION_COPY.unassigned, "Nicht zugewiesen");
+		},
+		get ownerUnavailable() {
+			return germanCopy(
+				"Owner name unavailable",
+				"Name der zuständigen Person nicht verfügbar",
+			);
+		},
+		get proposed() {
+			return germanCopy("Proposed", "Vorgeschlagen");
+		},
+		dispositions: {
+			get proposed() {
+				return germanCopy("Proposed", "Vorgeschlagen");
+			},
+			get accepted() {
+				return germanCopy("Accepted", "Angenommen");
+			},
+			get completed() {
+				return germanCopy("Completed", "Abgeschlossen");
+			},
+			get cancelled() {
+				return germanCopy("Cancelled", "Abgebrochen");
+			},
+		},
+		get accept() {
+			return germanCopy("Accept", "Annehmen");
+		},
+		get accepting() {
+			return germanCopy("Accepting…", "Wird angenommen …");
+		},
+		get acceptError() {
+			return germanCopy(
+				"Could not accept this task. Please try again.",
+				"Die Aufgabe konnte nicht angenommen werden. Versuche es erneut.",
+			);
+		},
 		acceptWaiting:
 			"No connection. Not accepted yet: this happens when you are back online. Keep Tedix open until then.",
-		complete: "Mark complete",
-		completeTitle: "Mark this task complete?",
-		completeDescription: "The task will move out of open work.",
-		completing: "Marking complete…",
+		get complete() {
+			return germanCopy("Mark complete", "Als abgeschlossen markieren");
+		},
+		get completeTitle() {
+			return germanCopy(
+				"Mark this task complete?",
+				"Diese Aufgabe als abgeschlossen markieren?",
+			);
+		},
+		get completeDescription() {
+			return germanCopy(
+				"The task will move out of open work.",
+				"Die Aufgabe erscheint danach nicht mehr unter den offenen Aufgaben.",
+			);
+		},
+		get completing() {
+			return germanCopy("Marking complete…", "Wird abgeschlossen …");
+		},
 		ready: ATTENTION_COPY.readyToPickUp,
-		inProgress: (who = "an agent") =>
-			`In progress: ${who} is working on it now. No action needed.`,
-		waitingNextStep: "Waiting for the next step",
-		needsExecutor: "Choose who should do this task",
-		queuedForRunner: "Queued for a computer",
-		needsApproval: "Accepted · waiting for approval before it can run",
-		openApprovals: "Open approvals",
-		atAGlance: "At a glance",
+		inProgress: (who = germanCopy("an agent", "ein Agent")) =>
+			germanCopy(
+				`In progress: ${who} is working on it now. No action needed.`,
+				`In Bearbeitung: ${who} arbeitet gerade daran. Du musst nichts tun.`,
+			),
+		get waitingNextStep() {
+			return germanCopy(
+				"Waiting for the next step",
+				"Wartet auf den nächsten Schritt",
+			);
+		},
+		get needsExecutor() {
+			return germanCopy(
+				"Choose who should do this task",
+				"Wähle, wer diese Aufgabe übernehmen soll",
+			);
+		},
+		get queuedForRunner() {
+			return germanCopy("Queued for a computer", "Wartet auf einen Computer");
+		},
+		get needsApproval() {
+			return germanCopy(
+				"Accepted · waiting for approval before it can run",
+				"Angenommen · Ausführung wartet auf Freigabe",
+			);
+		},
+		get openApprovals() {
+			return germanCopy("Open approvals", "Freigaben öffnen");
+		},
+		get atAGlance() {
+			return germanCopy("At a glance", "Auf einen Blick");
+		},
 		relations: {
-			title: "Related tasks",
+			get title() {
+				return germanCopy("Related tasks", "Verwandte Aufgaben");
+			},
 			parent: "Part of",
 			subTasks: "Sub-tasks",
 			blockers: "Waiting for",
@@ -113,38 +211,100 @@ export const WORK_COPY = {
 			requiresVerification: "Check the result before continuing",
 			addLink: "Add link",
 		},
-		due: "Due",
-		noDue: "No due date",
-		nextStep: "Next step",
-		reminders: "Reminders",
-		noReminders: "No reminders",
-		reminder: "Reminder",
-		project: "Project",
-		noProject: "No project",
-		description: "What needs to happen",
-		activity: "Updates",
-		activityDescription: "Progress and questions from people and tedis.",
-		emptyActivity: "No updates yet.",
-		technicalDetails: "Technical details",
-		copyLink: "Copy link",
+		get due() {
+			return germanCopy("Due", "Fällig");
+		},
+		get noDue() {
+			return germanCopy("No due date", "Kein Fälligkeitsdatum");
+		},
+		get nextStep() {
+			return germanCopy("Next step", "Nächster Schritt");
+		},
+		get reminders() {
+			return germanCopy("Reminders", "Erinnerungen");
+		},
+		get noReminders() {
+			return germanCopy("No reminders", "Keine Erinnerungen");
+		},
+		get reminder() {
+			return germanCopy("Reminder", "Erinnerung");
+		},
+		get project() {
+			return germanCopy("Project", "Projekt");
+		},
+		get noProject() {
+			return germanCopy("No project", "Kein Projekt");
+		},
+		get description() {
+			return germanCopy("What needs to happen", "Was zu tun ist");
+		},
+		get activity() {
+			return germanCopy("Updates", "Aktualisierungen");
+		},
+		get activityDescription() {
+			return germanCopy(
+				"Progress and questions from people and tedis.",
+				"Fortschritte und Fragen von Menschen und Tedis.",
+			);
+		},
+		get emptyActivity() {
+			return germanCopy("No updates yet.", "Noch keine Aktualisierungen.");
+		},
+		get technicalDetails() {
+			return germanCopy("Technical details", "Technische Details");
+		},
+		get copyLink() {
+			return germanCopy("Copy link", "Link kopieren");
+		},
 		checklistError: "Could not save this checkbox. Please try again.",
 		checked: (task: string) => `Completed: ${task}`,
 		unchecked: (task: string) => `Reopened: ${task}`,
-		nothingProduced: "Nothing produced yet",
+		get nothingProduced() {
+			return germanCopy("Nothing produced yet", "Noch keine Ergebnisse");
+		},
 		kinds: {
-			coding: "Software change",
-			research: "Research task",
-			operations: "Operations task",
-			communication: "Chat and follow-up",
-			outbound: "Outreach and follow-up",
-			browser: "Web task",
-			design: "Design task",
-			document: "Document to prepare",
-			finance: "Finance task",
-			incident: "Problem to resolve",
-			legal: "Legal task",
-			stewardship: "Care and maintenance",
-			other: "Task",
+			get coding() {
+				return germanCopy("Software change", "Softwareänderung");
+			},
+			get research() {
+				return germanCopy("Research task", "Rechercheaufgabe");
+			},
+			get operations() {
+				return germanCopy("Operations task", "Betriebsaufgabe");
+			},
+			get communication() {
+				return germanCopy("Chat and follow-up", "Chat und Nachbereitung");
+			},
+			get outbound() {
+				return germanCopy(
+					"Outreach and follow-up",
+					"Kontaktaufnahme und Nachbereitung",
+				);
+			},
+			get browser() {
+				return germanCopy("Web task", "Webaufgabe");
+			},
+			get design() {
+				return germanCopy("Design task", "Designaufgabe");
+			},
+			get document() {
+				return germanCopy("Document to prepare", "Dokument vorbereiten");
+			},
+			get finance() {
+				return germanCopy("Finance task", "Finanzaufgabe");
+			},
+			get incident() {
+				return germanCopy("Problem to resolve", "Problem beheben");
+			},
+			get legal() {
+				return germanCopy("Legal task", "Rechtsaufgabe");
+			},
+			get stewardship() {
+				return germanCopy("Care and maintenance", "Pflege und Wartung");
+			},
+			get other() {
+				return germanCopy("Task", "Aufgabe");
+			},
 		} satisfies Record<WorkItemKind, string>,
 	},
 } as const;

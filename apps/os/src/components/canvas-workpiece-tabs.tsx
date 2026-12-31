@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	type KeyboardEvent,
 	useEffect,
@@ -175,7 +176,7 @@ export function CanvasWorkpieceTabs({
 			className="canvas-workpiece-tabs data-[orientation=horizontal]:flex-row"
 		>
 			<TabsList
-				aria-label="Open tabs"
+				aria-label={germanCopy("Open tabs", "Offene Tabs")}
 				variant="filter"
 				activateOnFocus
 				onKeyDown={onListKeyDown}
@@ -221,11 +222,18 @@ export function CanvasWorkpieceTabs({
 							: doc.type === "repository"
 								? "Repository"
 								: outputWorkshopKindLabel(mediaKind ?? output?.kind);
-					const closeLabel = `Close ${kindLabel.toLowerCase()} tab`;
+					const closeLabel = germanCopy(
+						`Close ${kindLabel.toLowerCase()} tab`,
+						"Tab schließen",
+					);
+					const tabPosition = germanCopy(
+						`tab ${index + 1}`,
+						`Tab ${index + 1}`,
+					);
 					const accessibleName =
 						doc.type === "repository"
-							? `${title} (tab ${index + 1})`
-							: `${title ?? "Untitled"} (${kindLabel}, tab ${index + 1})`;
+							? `${title} (${tabPosition})`
+							: `${title ?? germanCopy("Untitled", "Ohne Titel")} (${kindLabel}, ${tabPosition})`;
 					const selected = key === selectedKey;
 					// An output shown inside a gadget answers to the gadget's key too.
 					const inFile = [
@@ -292,7 +300,7 @@ export function CanvasWorkpieceTabs({
 								<WithTooltip
 									label={
 										<span className="flex items-center gap-2">
-											{`${title ?? "Untitled"} (${kindLabel})`}
+											{`${title ?? germanCopy("Untitled", "Ohne Titel")} (${kindLabel})`}
 											{index < 9 && (
 												<Kbd>{workspaceShortcutLabel(String(index + 1))}</Kbd>
 											)}
@@ -348,7 +356,7 @@ export function CanvasWorkpieceTabs({
 													renameItem ? () => setRenamingKey(key) : undefined
 												}
 											>
-												{title ?? "Untitled"}
+												{title ?? germanCopy("Untitled", "Ohne Titel")}
 											</span>
 										)}
 										<FilePresenceAvatars
@@ -382,7 +390,10 @@ export function CanvasWorkpieceTabs({
 									}
 								>
 									<Button
-										aria-label={`Close ${accessibleName}`}
+										aria-label={germanCopy(
+											`Close ${accessibleName}`,
+											`${accessibleName} schließen`,
+										)}
 										className="shrink-0"
 										onClick={() => onClose(key)}
 										size="icon-sm"
@@ -400,18 +411,18 @@ export function CanvasWorkpieceTabs({
 											menuRenameKey.current = key;
 										}}
 									>
-										Rename
+										{germanCopy("Rename", "Umbenennen")}
 									</ContextMenuItem>
 								)}
 								<ContextMenuItem onClick={() => onClose(key)}>
-									Close
+									{germanCopy("Close", "Schließen")}
 								</ContextMenuItem>
 								{onCloseOthers && (
 									<ContextMenuItem
 										disabled={opened.length < 2}
 										onClick={() => onCloseOthers(key)}
 									>
-										Close other tabs
+										{germanCopy("Close other tabs", "Andere Tabs schließen")}
 									</ContextMenuItem>
 								)}
 								{onCloseRight && (
@@ -419,12 +430,12 @@ export function CanvasWorkpieceTabs({
 										disabled={index === opened.length - 1}
 										onClick={() => onCloseRight(key)}
 									>
-										Close to the right
+										{germanCopy("Close to the right", "Tabs rechts schließen")}
 									</ContextMenuItem>
 								)}
 								{onCloseAll && (
 									<ContextMenuItem onClick={onCloseAll}>
-										Close all
+										{germanCopy("Close all", "Alle schließen")}
 									</ContextMenuItem>
 								)}
 								{onMove && opened.length > 1 && (
@@ -434,7 +445,10 @@ export function CanvasWorkpieceTabs({
 											disabled={opened[0] === doc}
 											onClick={() => onMove(key, canvasDocKey(opened[0]!))}
 										>
-											Move to the start
+											{germanCopy(
+												"Move to the start",
+												"An den Anfang verschieben",
+											)}
 										</ContextMenuItem>
 										<ContextMenuItem
 											disabled={opened[opened.length - 1] === doc}
@@ -442,7 +456,7 @@ export function CanvasWorkpieceTabs({
 												onMove(key, canvasDocKey(opened[opened.length - 1]!))
 											}
 										>
-											Move to the end
+											{germanCopy("Move to the end", "Ans Ende verschieben")}
 										</ContextMenuItem>
 									</>
 								)}

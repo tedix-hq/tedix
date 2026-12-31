@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useContext } from "react";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
@@ -52,7 +53,8 @@ export function DecisionRequestReason({
 		return null;
 	return (
 		<Text data-why-me>
-			<strong>{decisionText("Why you:")}</strong> {plainDecisionText(reason)}
+			<strong>{decisionText(germanCopy("Why you:", "Warum du:"))}</strong>{" "}
+			{plainDecisionText(reason)}
 		</Text>
 	);
 }
@@ -119,11 +121,20 @@ export function DecisionCardQuestion({
 				<p role="status">{waitingForAnswerFrom}</p>
 			)}
 			{capture?.attention === "fyi" ? (
-				<p>{decisionText("Update: nothing needed from you")}</p>
+				<p>
+					{decisionText(
+						germanCopy(
+							"Update: nothing needed from you",
+							"Aktualisierung: Du musst nichts tun",
+						),
+					)}
+				</p>
 			) : capture?.urgency === "now" ? (
 				<p className="text-kumo-danger">{capture.reasons.join(" · ")}</p>
 			) : capture?.urgency === "later" ? (
-				<p className="text-kumo-subtle">{decisionText("Can wait")}</p>
+				<p className="text-kumo-subtle">
+					{decisionText(germanCopy("Can wait", "Kann warten"))}
+				</p>
 			) : null}
 			{pastDeadline && <p role="status">{OS_COPY.decisionDeck.revalidate}</p>}
 			{ownershipRecipients && (
@@ -296,7 +307,9 @@ export function DecisionCardWhy({
 				</p>
 			) : null}
 			<Link href={`/work/interactions/${request.id}`}>
-				{decisionText("Open request history")}
+				{decisionText(
+					germanCopy("Open request history", "Anfrageverlauf öffnen"),
+				)}
 			</Link>
 
 			{canCancel && effectiveState === "open" ? (
@@ -306,7 +319,7 @@ export function DecisionCardWhy({
 					disabled={cancelPending}
 					onClick={() => onCancel()}
 				>
-					{decisionText("Cancel request")}
+					{decisionText(germanCopy("Cancel request", "Anfrage zurückziehen"))}
 				</Button>
 			) : null}
 			{cancelError ? (

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { WorkItemLaneRetry } from "./work-item-status";
 import { DecisionOutputSources } from "./cited-output";
@@ -114,7 +115,9 @@ export function DecisionCardPreview({
 							<Skeleton
 								className="h-4 w-28 max-w-full"
 								role="status"
-								aria-label={decisionText("Loading request")}
+								aria-label={decisionText(
+									germanCopy("Loading request", "Anfrage wird geladen"),
+								)}
 							/>
 						)}
 					</>

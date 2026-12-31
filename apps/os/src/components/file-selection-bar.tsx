@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { outputZipLimitLabel, useOutputZip } from "@/lib/use-output-zip";
@@ -14,12 +15,42 @@ import {
 } from "@phosphor-icons/react";
 
 const controls = {
-	selectAll: { label: "Select all", icon: Checks },
-	moveFolder: { label: "Move to folder", icon: FolderSimplePlus },
-	moveWorkspace: { label: "Move to workspace", icon: ArrowsLeftRight },
-	archive: { label: "Archive", icon: Archive },
-	restore: { label: "Restore", icon: ArrowCounterClockwise },
-	clear: { label: "Clear selection", icon: X },
+	selectAll: {
+		get label() {
+			return germanCopy("Select all", "Alle auswählen");
+		},
+		icon: Checks,
+	},
+	moveFolder: {
+		get label() {
+			return germanCopy("Move to folder", "In Ordner verschieben");
+		},
+		icon: FolderSimplePlus,
+	},
+	moveWorkspace: {
+		get label() {
+			return germanCopy("Move to workspace", "In Arbeitsbereich verschieben");
+		},
+		icon: ArrowsLeftRight,
+	},
+	archive: {
+		get label() {
+			return germanCopy("Archive", "Archivieren");
+		},
+		icon: Archive,
+	},
+	restore: {
+		get label() {
+			return germanCopy("Restore", "Wiederherstellen");
+		},
+		icon: ArrowCounterClockwise,
+	},
+	clear: {
+		get label() {
+			return germanCopy("Clear selection", "Auswahl aufheben");
+		},
+		icon: X,
+	},
 };
 
 export function FileSelectionBar({
@@ -44,7 +75,7 @@ export function FileSelectionBar({
 	return (
 		<div
 			role="toolbar"
-			aria-label="Selected files"
+			aria-label={germanCopy("Selected files", "Ausgewählte Dateien")}
 			aria-busy={busy || undefined}
 			className={cn(
 				"flex min-w-0 flex-wrap items-center rounded-lg bg-kumo-tint ps-2",
@@ -55,9 +86,11 @@ export function FileSelectionBar({
 				{count} selected
 			</span>
 			{download && (
-				<WithTooltip label={`Download ZIP · ${outputZipLimitLabel}`}>
+				<WithTooltip
+					label={`${germanCopy("Download ZIP", "ZIP herunterladen")} · ${outputZipLimitLabel}`}
+				>
 					<Button
-						aria-label="Download ZIP"
+						aria-label={germanCopy("Download ZIP", "ZIP herunterladen")}
 						size="icon-sm"
 						variant="ghost"
 						disabled={busy || !download.outputIds?.length}

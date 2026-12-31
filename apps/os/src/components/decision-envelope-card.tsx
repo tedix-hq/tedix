@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { formatPercent } from "@/lib/format";
 import { DecisionOutputSources } from "./cited-output";
 import { useRef, useState } from "react";
@@ -66,9 +67,9 @@ export function DecisionEnvelopeCard({
 	const scopeEdited = delegation && scope.trim() !== defaultScope.trim();
 	const reversibility = decisionText(
 		decision.reversibility === "two_way"
-			? "Easy to undo"
+			? germanCopy("Easy to undo", "Leicht rückgängig zu machen")
 			: decision.reversibility === "one_way"
-				? "Hard to undo"
+				? germanCopy("Hard to undo", "Schwer rückgängig zu machen")
 				: "Reversibility unknown",
 	);
 	const preferDelegation =
@@ -127,27 +128,33 @@ export function DecisionEnvelopeCard({
 						<dl className="fd-summary" data-risk>
 							{delegation && (
 								<div>
-									<dt>{decisionText("Allowed")}</dt>
+									<dt>{decisionText(germanCopy("Allowed", "Erlaubt"))}</dt>
 									<dd>
 										<span className="whitespace-pre-line">{permission}</span>{" "}
 										<CollapsibleTrigger
 											flush
 											className="fd-summary-edit inline min-h-0 align-baseline max-sm:min-h-0 coarse:min-h-0"
-											aria-label={decisionText("Edit permission")}
+											aria-label={decisionText(
+												germanCopy("Edit permission", "Berechtigung ändern"),
+											)}
 											disabled={disabled}
 										>
-											{decisionText("Edit")}
+											{decisionText(germanCopy("Edit", "Bearbeiten"))}
 										</CollapsibleTrigger>
 									</dd>
 								</div>
 							)}
 							<div>
-								<dt>{decisionText("Undo")}</dt>
+								<dt>{decisionText(germanCopy("Undo", "Rückgängig machen"))}</dt>
 								<dd>{reversibility}</dd>
 							</div>
 							{decision.blastRadius && (
 								<div>
-									<dt>{decisionText("If wrong")}</dt>
+									<dt>
+										{decisionText(
+											germanCopy("If wrong", "Bei einer Fehlentscheidung"),
+										)}
+									</dt>
 									<dd>{renderCardDateText(decision.blastRadius)}</dd>
 								</div>
 							)}
@@ -155,7 +162,9 @@ export function DecisionEnvelopeCard({
 						{delegation && (
 							<CollapsibleContent keepMounted>
 								<Textarea
-									aria-label={decisionText("Edit permission")}
+									aria-label={decisionText(
+										germanCopy("Edit permission", "Berechtigung ändern"),
+									)}
 									rows={4}
 									maxLength={500}
 									value={scope}
@@ -183,13 +192,15 @@ export function DecisionEnvelopeCard({
 					</Text>
 					<FeedDeckDisclosure title={OS_COPY.feed.details}>
 						<Text>
-							<strong>{decisionText("Why now:")}</strong>{" "}
+							<strong>
+								{decisionText(germanCopy("Why now:", "Warum jetzt:"))}
+							</strong>{" "}
 							{renderCardDateText(decision.whyNow)}
 						</Text>
 						<Text>
 							{decision.confidence !== null &&
-								`${decisionText("Confidence:")} ${formatPercent(decision.confidence)} · `}
-							{decisionText("Waiting:")}{" "}
+								`${decisionText(germanCopy("Confidence:", "Sicherheit:"))} ${formatPercent(decision.confidence)} · `}
+							{decisionText(germanCopy("Waiting:", "Wartet:"))}{" "}
 							{renderCardDateText(decision.costOfWaiting)}
 						</Text>
 					</FeedDeckDisclosure>
@@ -216,7 +227,7 @@ export function DecisionEnvelopeCard({
 				primary: preferDelegation
 					? option.intent === "delegate"
 					: option.intent === "approve",
-				description: `${option.consequence} ${decisionText("Cost:")} ${option.cost}`,
+				description: `${option.consequence} ${decisionText(germanCopy("Cost:", "Kosten:"))} ${option.cost}`,
 				// An answer with an effect is never picked for the person.
 				acts: Boolean(option.effect),
 				// Closing a task cannot be taken back, whatever the other answers do.
@@ -245,7 +256,12 @@ export function DecisionEnvelopeCard({
 				decision.kind === "question" ||
 				decision.options.some((option) => option.effect)
 					? undefined
-					: { id: "change", label: decisionText("Save changes") }
+					: {
+							id: "change",
+							label: decisionText(
+								germanCopy("Save changes", "Änderungen speichern"),
+							),
+						}
 			}
 			onDecision={(feedback) =>
 				onDecision(

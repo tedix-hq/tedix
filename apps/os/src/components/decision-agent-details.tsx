@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { DecisionCardView } from "@/components/decision-card-sections";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { WorkSourceProvenance } from "@/components/work-source-provenance";
@@ -23,7 +24,9 @@ export function DecisionAgentDetails({ view }: { view: DecisionCardView }) {
 				<FeedDeckDisclosure
 					inline
 					className="fd-agent-details"
-					title={decisionText("Details for agents")}
+					title={decisionText(
+						germanCopy("Details for agents", "Details für Agenten"),
+					)}
 					onOpenChange={(open) => {
 						if (open) rail?.openSection("details");
 					}}

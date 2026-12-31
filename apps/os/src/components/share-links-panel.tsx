@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { UndoNotice } from "./share-change-feedback";
 import { FileInviteForm, InviteList } from "./share-invite-list";
 import {
@@ -194,9 +195,9 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					<Text as="h3" role="label" tone="strong" className="m-0">
 						{link
 							? linkIsOff
-								? "Link is off"
-								: "Current link access"
-							: "No link yet"}
+								? germanCopy("Link is off", "Link ist deaktiviert")
+								: germanCopy("Current link access", "Aktueller Linkzugriff")
+							: germanCopy("No link yet", "Noch kein Link")}
 					</Text>
 					{link && !linkIsOff && (
 						<>
@@ -228,7 +229,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				<ShareLinkOpens key={`${link.id}:${link.access}`} shareId={link.id} />
 			) : null}
 			{Boolean(recipientAccounts?.length) && (
-				<section className="grid gap-1" aria-label="Connected accounts">
+				<section
+					className="grid gap-1"
+					aria-label={germanCopy("Connected accounts", "Verbundene Konten")}
+				>
 					<Text
 						as="p"
 						role="label"
@@ -312,7 +316,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						disabled={shares.isFetching}
 						onClick={() => void shares.refetch()}
 					>
-						Try again
+						{germanCopy("Try again", "Erneut versuchen")}
 					</Button>
 				</div>
 			)}

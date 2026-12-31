@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { OS_COPY } from "@/shared/os-copy";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
@@ -129,15 +130,24 @@ export function CanvasResourceRail({
 	return (
 		<aside
 			{...upload.dropHandlers}
-			aria-label="Workspace library"
+			aria-label={germanCopy(
+				"Workspace library",
+				"Dateien und Apps im Arbeitsbereich",
+			)}
 			className="canvas-resource-rail relative"
 		>
 			<WorkspacePaneHeader title={OS_COPY.workspace.overview}>
 				{!loadingWorkspace && (
 					<SearchInput
 						containerClassName="w-full sm:max-w-80"
-						aria-label="Search workspace"
-						placeholder="Search this workspace"
+						aria-label={germanCopy(
+							"Search workspace",
+							"Arbeitsbereich durchsuchen",
+						)}
+						placeholder={germanCopy(
+							"Search this workspace",
+							"Diesen Arbeitsbereich durchsuchen",
+						)}
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 					/>
@@ -147,14 +157,27 @@ export function CanvasResourceRail({
 			{upload.progress}
 			<div className="canvas-resource-library">
 				{loadingWorkspace && (
-					<WorkspacePaneSkeleton label="Loading workspace overview" />
+					<WorkspacePaneSkeleton
+						label={germanCopy(
+							"Loading workspace overview",
+							"Arbeitsbereichsübersicht wird geladen",
+						)}
+					/>
 				)}
 				{!loadingWorkspace && workspaceDetail.isPending && (
-					<WorkspacePaneSkeleton label="Loading workspace" />
+					<WorkspacePaneSkeleton
+						label={germanCopy(
+							"Loading workspace",
+							"Arbeitsbereich wird geladen",
+						)}
+					/>
 				)}
 				{workspaceDetail.isError && (
 					<LoadError
-						title="Workspace is unavailable"
+						title={germanCopy(
+							"Workspace is unavailable",
+							"Arbeitsbereich ist nicht verfügbar",
+						)}
 						error={workspaceDetail.error}
 						onRetry={() => {
 							void workspaceDetail.refetch();
@@ -165,11 +188,20 @@ export function CanvasResourceRail({
 				{emptyWorkspace && workspaceId && (
 					<Empty
 						appearance="quiet"
-						title="No files or apps yet"
+						title={germanCopy(
+							"No files or apps yet",
+							"Noch keine Dateien oder Apps",
+						)}
 						description={
 							canAuthorWorkspace
-								? "Create a document, a sheet, a slide deck, or an app to get started."
-								: "Files and apps shared in this workspace will appear here."
+								? germanCopy(
+										"Create a document, a sheet, a slide deck, or an app to get started.",
+										"Erstelle zum Einstieg ein Dokument, eine Tabelle, eine Präsentation oder eine App.",
+									)
+								: germanCopy(
+										"Files and apps shared in this workspace will appear here.",
+										"Hier erscheinen Dateien und Apps, die in diesem Arbeitsbereich geteilt werden.",
+									)
 						}
 					>
 						{canAuthorWorkspace && (
@@ -182,7 +214,7 @@ export function CanvasResourceRail({
 									onAppCreated={(gadget) => onOfficeEditorCreated(gadget.id)}
 								/>
 								<Button size="sm" variant="outline" onClick={upload.pick}>
-									Upload file
+									{germanCopy("Upload file", "Datei hochladen")}
 								</Button>
 								<Button
 									size="sm"
@@ -190,7 +222,7 @@ export function CanvasResourceRail({
 									nativeButton={false}
 									render={<a href="/blueprints?view=explore" />}
 								>
-									Browse templates
+									{germanCopy("Browse templates", "Vorlagen durchsuchen")}
 								</Button>
 							</div>
 						)}

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Archive,
 	ArrowCircleUp,
@@ -81,7 +82,13 @@ export function CanvasWorkspaceControls({
 	const mute = useWorkspaceMute(workspace?.id);
 
 	const workspaceToolbar = workspace ? (
-		<Toolbar aria-label="Workspace controls" size="sm">
+		<Toolbar
+			aria-label={germanCopy(
+				"Workspace controls",
+				"Steuerung der Arbeitsbereichsübersicht",
+			)}
+			size="sm"
+		>
 			{blueprintUpdate && !phone ? (
 				<BlueprintUpdateButton
 					compact={compactActions}
@@ -95,7 +102,7 @@ export function CanvasWorkspaceControls({
 				<ShareButton
 					buttonRef={shareTrigger}
 					inToolbar
-					label="Share workspace"
+					label={germanCopy("Share workspace", "Arbeitsbereich teilen")}
 					expanded={shareOpen}
 					onClick={() => setShareOpen(true)}
 				/>
@@ -108,7 +115,7 @@ export function CanvasWorkspaceControls({
 							className="hidden sm:inline-flex"
 							onClick={() => setEditOpen(true)}
 						>
-							<PencilSimple size={14} /> Edit
+							<PencilSimple size={14} /> {germanCopy("Edit", "Bearbeiten")}
 						</Toolbar.Button>
 					) : null}
 					<Toolbar.Button
@@ -129,7 +136,7 @@ export function CanvasWorkspaceControls({
 							className="hidden sm:inline-flex"
 							onClick={() => setArchiveOpen(true)}
 						>
-							<Archive size={14} /> Archive
+							<Archive size={14} /> {germanCopy("Archive", "Archivieren")}
 						</Toolbar.Button>
 					) : null}
 				</>
@@ -139,7 +146,10 @@ export function CanvasWorkspaceControls({
 					render={
 						<Toolbar.Button
 							ref={menuTriggerRef}
-							aria-label="Workspace actions"
+							aria-label={germanCopy(
+								"Workspace actions",
+								"Arbeitsbereichsaktionen",
+							)}
 							icon={<DotsThree size={16} weight="bold" />}
 						/>
 					}
@@ -147,7 +157,8 @@ export function CanvasWorkspaceControls({
 				<DropdownMenuContent align="end">
 					{shareInMenu ? (
 						<DropdownMenuItem onClick={() => setShareOpen(true)}>
-							<ShareNetwork size={14} /> Share workspace
+							<ShareNetwork size={14} />{" "}
+							{germanCopy("Share workspace", "Arbeitsbereich teilen")}
 						</DropdownMenuItem>
 					) : null}
 					{menuItems ? (
@@ -214,7 +225,8 @@ export function CanvasWorkspaceControls({
 					}
 				>
 					<Button onClick={() => setCreateOpen(true)}>
-						<Plus size={14} /> New workspace
+						<Plus size={14} />{" "}
+						{germanCopy("New workspace", "Neuer Arbeitsbereich")}
 					</Button>
 					{workspaceToolbar}
 				</div>

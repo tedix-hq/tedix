@@ -12,6 +12,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button } from "./button";
 import { EditsContext, useKeepEdits, useRememberFields } from "./keep-edits";
 
@@ -113,7 +114,7 @@ function DialogSurface({
 								<Drawer.Close
 									render={
 										<Button
-											aria-label="Close"
+											aria-label={germanCopy("Close", "Schließen")}
 											className="absolute top-2 right-[max(0.5rem,env(safe-area-inset-right))] z-20 max-sm:min-h-11 max-sm:min-w-11 sm:top-4 sm:right-4"
 											size="icon-sm"
 											variant="ghost"
@@ -298,7 +299,9 @@ function DialogFooter({
 		>
 			{children}
 			{showCloseButton && (
-				<Drawer.Close render={<Button variant="outline" />}>Close</Drawer.Close>
+				<Drawer.Close render={<Button variant="outline" />}>
+					{germanCopy("Close", "Schließen")}
+				</Drawer.Close>
 			)}
 		</div>
 	);

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	hasOsApprovalAuthority,
 	isActionableRuntimeApproval,
@@ -43,29 +44,57 @@ import {
 } from "@/lib/work-interaction-display";
 
 export const NEEDS_YOU_LABELS: Record<NeedsYouType, string> = {
-	decisions: "Decisions",
-	approvals: "Approvals",
-	questions: "Questions",
-	proposed: "Proposed work",
+	get decisions() {
+		return germanCopy("Decisions", "Entscheidungen");
+	},
+	get approvals() {
+		return germanCopy("Approvals", "Freigaben");
+	},
+	get questions() {
+		return germanCopy("Questions", "Fragen");
+	},
+	get proposed() {
+		return germanCopy("Proposed work", "Vorgeschlagene Aufgaben");
+	},
 };
 /** One row is one thing, so its type badge is singular. */
 export const TYPE_LABELS: Record<NeedsYouType, string> = {
-	decisions: "Decision",
-	approvals: "Approval",
-	questions: "Question",
-	proposed: "Proposed",
+	get decisions() {
+		return germanCopy("Decision", "Entscheidung");
+	},
+	get approvals() {
+		return germanCopy("Approval", "Freigabe");
+	},
+	get questions() {
+		return germanCopy("Question", "Frage");
+	},
+	get proposed() {
+		return germanCopy("Proposed", "Vorgeschlagen");
+	},
 };
 
 export const APPROVALS_VIEW_LABELS: Record<ApprovalsView, string> = {
-	waiting: "Waiting",
-	auto: "Automatic rules",
-	history: "History",
+	get waiting() {
+		return germanCopy("Waiting", "Wartend");
+	},
+	get auto() {
+		return germanCopy("Automatic rules", "Automatische Regeln");
+	},
+	get history() {
+		return germanCopy("History", "Verlauf");
+	},
 };
 
 export const SORT_LABELS = {
-	priority: "Priority",
-	recent: "Most recent",
-	blocked: "Most Work blocked",
+	get priority() {
+		return germanCopy("Priority", "Priorität");
+	},
+	get recent() {
+		return germanCopy("Most recent", "Neueste zuerst");
+	},
+	get blocked() {
+		return germanCopy("Most Work blocked", "Meiste blockierte Aufgaben");
+	},
 };
 
 type NeedsYouRow = {
@@ -95,7 +124,7 @@ export function needsYouPriority(row: NeedsYouRow, now: Date) {
 	);
 	const remaining = deadline - now.getTime();
 	const soon = remaining <= 86400000;
-	let reason = row.urgency === "now" ? "Urgent" : null;
+	let reason = row.urgency === "now" ? germanCopy("Urgent", "Dringend") : null;
 	if (soon && deadline === due && row.dueAt)
 		reason = deadlineOverdue(row.dueAt, now)
 			? "Overdue"
@@ -361,7 +390,10 @@ export function useNeedsYouList(
 				type: "approvals",
 				title: sanitizeUntrustedText(chat.title),
 				detail: [
-					sanitizeUntrustedText(chat.conversationTitle || "Untitled chat"),
+					sanitizeUntrustedText(
+						chat.conversationTitle ||
+							germanCopy("Untitled chat", "Chat ohne Titel"),
+					),
 					sanitizeUntrustedText(chat.workspaceName),
 					...(chat.count > 1 ? [`${chat.count} changes waiting`] : []),
 				].join(" · "),

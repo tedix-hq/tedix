@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Button, buttonVariants } from "@/components/kumo/button";
 import {
 	DropdownMenuContent,
@@ -44,7 +45,7 @@ function TopbarSearch({
 		return (
 			<WithTooltip label="Search (⌘/Ctrl+K)">
 				<Button
-					aria-label="Search"
+					aria-label={germanCopy("Search", "Suchen")}
 					aria-keyshortcuts="Meta+K Control+K"
 					onClick={onOpenPalette}
 					size="icon"
@@ -64,7 +65,7 @@ function TopbarSearch({
 			variant="outline"
 		>
 			<MagnifyingGlass size={15} />
-			<span>Search</span>
+			<span>{germanCopy("Search", "Suchen")}</span>
 			<SearchShortcut />
 		</Button>
 	);
@@ -75,9 +76,14 @@ function MobileNavigationTrigger() {
 	const { isMobile, openMobile, toggleSidebar } = useSidebar();
 	if (!isMobile || isPoppedOutWindow()) return null;
 	return (
-		<WithTooltip label="Toggle navigation">
+		<WithTooltip
+			label={germanCopy("Toggle navigation", "Navigation ein- oder ausblenden")}
+		>
 			<Button
-				aria-label="Toggle navigation"
+				aria-label={germanCopy(
+					"Toggle navigation",
+					"Navigation ein- oder ausblenden",
+				)}
 				aria-expanded={openMobile}
 				aria-keyshortcuts="Meta+B Control+B"
 				data-sidebar="trigger"
@@ -163,7 +169,7 @@ export function OsShellHeader({
 					label={
 						phone && pathname !== "/account/settings"
 							? "Back to Settings"
-							: "Back to Tedix"
+							: germanCopy("Back to Tedix", "Zurück zu Tedix")
 					}
 				/>
 			) : workspaceWorkbench ? (
@@ -185,7 +191,7 @@ export function OsShellHeader({
 			<div
 				// Without the menu button the name needs the chat's own inset.
 				className={`topbar-context ${isPoppedOutWindow() ? "max-md:pl-3" : ""}`}
-				aria-label="Current route"
+				aria-label={germanCopy("Current route", "Aktuelle Seite")}
 			>
 				{workspaceWorkbench || chat ? (
 					<>
@@ -240,7 +246,7 @@ export function OsShellHeader({
 							render={
 								<Button
 									ref={overflowTriggerRef}
-									aria-label="More options"
+									aria-label={germanCopy("More options", "Weitere Optionen")}
 									size="icon"
 									variant="ghost"
 								>
@@ -256,7 +262,7 @@ export function OsShellHeader({
 							{chat && !isPoppedOutWindow() && (
 								<DropdownMenuItem onClick={onOpenPalette}>
 									<MagnifyingGlass aria-hidden />
-									Search
+									{germanCopy("Search", "Suchen")}
 								</DropdownMenuItem>
 							)}
 							<div ref={actionsRef} className="flex flex-col" />

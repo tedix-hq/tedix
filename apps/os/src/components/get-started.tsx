@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { ListChecks } from "@phosphor-icons/react";
 import { installedAppsQueryOptions } from "@/lib/query-options/apps";
@@ -119,9 +120,11 @@ function useAllGetStartedSteps(): GetStartedStep[] | null {
 			: [
 					{
 						id: "question",
-						title: "Ask your first question",
-						description:
+						title: germanCopy("Ask your first question", "Erste Frage stellen"),
+						description: germanCopy(
 							"Start a chat and ask Tedix to research, draft or plan.",
+							"Starte einen Chat und bitte Tedix, etwas zu recherchieren, zu entwerfen oder zu planen.",
+						),
 						to: "/chat",
 						done: chats.data?.hasChats === true,
 					},
@@ -199,15 +202,21 @@ export function GetStartedEntry({ onOpen }: { onOpen: () => void }) {
 	}, [finished]);
 	if (!steps || finished) return null;
 	const done = steps.filter((step) => step.done).length;
-	const progress = `${done} of ${steps.length}`;
+	const progress = germanCopy(
+		`${done} of ${steps.length}`,
+		`${done} von ${steps.length}`,
+	);
 	return (
-		<SidebarMenu aria-label="Get started">
+		<SidebarMenu aria-label={germanCopy("Get started", "Loslegen")}>
 			<SidebarMenuButton
 				icon={ListChecks}
 				onClick={onOpen}
-				tooltip={`Get started: ${progress} done`}
+				tooltip={germanCopy(
+					`Get started: ${progress} done`,
+					`Loslegen: ${progress} erledigt`,
+				)}
 			>
-				Get started
+				{germanCopy("Get started", "Loslegen")}
 				<span className="ml-auto text-kumo-subtle tabular-nums group-data-[state=collapsed]/sidebar:hidden">
 					{progress}
 				</span>

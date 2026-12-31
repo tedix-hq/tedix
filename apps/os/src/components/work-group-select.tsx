@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
@@ -20,7 +21,10 @@ export function WorkGroupSelect({
 	const rows = groups.data?.pages.flatMap((page) => page.data) ?? [];
 	const selectedId = value && value !== "none" ? value : undefined;
 	const labels = new Map([
-		["all", decisionText("All work groups")],
+		[
+			"all",
+			decisionText(germanCopy("All work groups", "Alle Aufgabengruppen")),
+		],
 		["none", decisionText("No work group")],
 		...rows.map((row) => [row.id, row.title] as const),
 	]);

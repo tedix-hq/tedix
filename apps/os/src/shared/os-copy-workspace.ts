@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 export const WORKSPACE_COPY = {
 	slideFontFamilies: [
 		["Inter", "Inter, sans-serif"],
@@ -10,8 +11,12 @@ export const WORKSPACE_COPY = {
 		["JetBrains Mono", "JetBrains Mono, monospace"],
 	],
 	workspace: {
-		allWorkspaces: "All workspaces",
-		overview: "Overview",
+		get allWorkspaces() {
+			return germanCopy("All workspaces", "Alle Arbeitsbereiche");
+		},
+		get overview() {
+			return germanCopy("Overview", "Übersicht");
+		},
 	},
 	/** What archiving or permanently deleting a workspace does, in plain words. */
 	workspaceLifecycle: {

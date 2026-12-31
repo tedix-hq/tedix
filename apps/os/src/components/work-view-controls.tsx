@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -115,7 +116,7 @@ export function SavedWorkViews({
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger render={<Button variant="outline" />}>
-				Views
+				{germanCopy("Views", "Ansichten")}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="grid w-80 gap-3 p-3">
 				{href && (
@@ -210,7 +211,7 @@ export function SavedWorkViews({
 							loading={query.isFetching}
 							onClick={() => void query.refetch()}
 						>
-							Try again
+							{germanCopy("Try again", "Erneut versuchen")}
 						</Button>
 					</div>
 				) : null}

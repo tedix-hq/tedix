@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -95,7 +96,7 @@ export function CanvasResourceFilesSection({
 				workspaceId={workspaceId}
 				outputId={outputId}
 				title={item.output.title}
-				kindLabel="File"
+				kindLabel={germanCopy("File", "Datei")}
 				canStartPresentation={
 					canAuthorWorkspace &&
 					item.output.kind === "document" &&
@@ -118,19 +119,22 @@ export function CanvasResourceFilesSection({
 	return (
 		<section className="canvas-resource-section canvas-resource-outputs">
 			<SectionEyebrow
-				title="Files"
+				title={germanCopy("Files", "Dateien")}
 				count={shownOutputs.length}
 				variant="console"
 			/>
 			{onUpload && (
 				<Button size="sm" variant="outline" onClick={onUpload}>
-					Upload file
+					{germanCopy("Upload file", "Datei hochladen")}
 				</Button>
 			)}
 			{outputs.isPending && <ListSkeleton rows={2} rowClassName="h-9" />}
 			{outputs.isError && (
 				<LoadError
-					title="Files are unavailable"
+					title={germanCopy(
+						"Files are unavailable",
+						"Dateien sind nicht verfügbar",
+					)}
 					error={outputs.error}
 					onRetry={() => {
 						void outputs.refetch();
@@ -140,15 +144,22 @@ export function CanvasResourceFilesSection({
 			)}
 			{outputs.data && stateCounts.all > 0 && (
 				<SegmentedControl
-					ariaLabel="Filter files by state"
+					ariaLabel={germanCopy(
+						"Filter files by state",
+						"Dateien nach Status filtern",
+					)}
 					compact
 					value={stateFilter}
 					onValueChange={setStateFilter}
 					options={(
 						[
-							["active", "Active", stateCounts.active],
-							["archived", "Archived", stateCounts.archived],
-							["all", "All", stateCounts.all],
+							["active", germanCopy("Active", "Aktiv"), stateCounts.active],
+							[
+								"archived",
+								germanCopy("Archived", "Archiviert"),
+								stateCounts.archived,
+							],
+							["all", germanCopy("All", "Alle"), stateCounts.all],
 						] as const
 					).map(([value, label, count]) => ({
 						value,
@@ -164,23 +175,39 @@ export function CanvasResourceFilesSection({
 			{outputs.data && shownOutputs.length === 0 && (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					{hasSearch
-						? "No files match your search."
+						? germanCopy(
+								"No files match your search.",
+								"Keine Dateien entsprechen deiner Suche.",
+							)
 						: stateFilter === "active" && stateCounts.archived > 0
 							? `No active files. ${stateCounts.archived} archived.`
-							: "No files in this workspace."}
+							: germanCopy(
+									"No files in this workspace.",
+									"Keine Dateien in diesem Arbeitsbereich.",
+								)}
 				</Text>
 			)}
 			{outputs.data && !approvedDelivery && latestCandidate && (
 				<Alert>
-					<AlertTitle>No approved result yet</AlertTitle>
+					<AlertTitle>
+						{germanCopy(
+							"No approved result yet",
+							"Noch kein genehmigtes Ergebnis",
+						)}
+					</AlertTitle>
 					<AlertDescription>
-						Drafts still need a separate quality review before approval.
+						{germanCopy(
+							"Drafts still need a separate quality review before approval.",
+							"Entwürfe brauchen vor der Freigabe eine gesonderte Qualitätsprüfung.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
 			{outputs.data && approvedDelivery && (
 				<>
-					<p className="canvas-resource-group-label">Approved result</p>
+					<p className="canvas-resource-group-label">
+						{germanCopy("Approved result", "Genehmigtes Ergebnis")}
+					</p>
 					<ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
 						{[approvedDelivery].map((item) => (
 							<li key={item.output.id}>
@@ -198,7 +225,7 @@ export function CanvasResourceFilesSection({
 										variant="secondary"
 										data-kind={item.output.kind}
 									>
-										Approved
+										{germanCopy("Approved", "Genehmigt")}
 									</Badge>
 								</CanvasResourceFileCard>
 							</li>
@@ -208,7 +235,9 @@ export function CanvasResourceFilesSection({
 			)}
 			{outputs.data && latestCandidate && (
 				<>
-					<p className="canvas-resource-group-label">Latest draft</p>
+					<p className="canvas-resource-group-label">
+						{germanCopy("Latest draft", "Neuester Entwurf")}
+					</p>
 					<ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
 						<li key={latestCandidate.output.id}>
 							<CanvasResourceFileCard
@@ -265,7 +294,7 @@ export function CanvasResourceFilesSection({
 								onClick={() => setShowHistory((value) => !value)}
 							>
 								{showHistory
-									? "Show fewer drafts"
+									? germanCopy("Show fewer drafts", "Weniger Entwürfe anzeigen")
 									: `Show ${earlierIterations.length - 5} more drafts`}
 							</Button>
 						) : null}
@@ -274,7 +303,9 @@ export function CanvasResourceFilesSection({
 			)}
 			{outputs.data && references.length > 0 && (
 				<>
-					<p className="canvas-resource-group-label">Documents and files</p>
+					<p className="canvas-resource-group-label">
+						{germanCopy("Documents and files", "Dokumente und Dateien")}
+					</p>
 					<ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
 						{references.map((item) => (
 							<li key={item.output.id}>

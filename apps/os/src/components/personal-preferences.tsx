@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { SignOut } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -102,21 +103,31 @@ export function PersonalPreferences({
 		<>
 			{localEvaluation && (
 				<Alert>
-					<AlertTitle>Isolated local evaluation</AlertTitle>
+					<AlertTitle>
+						{germanCopy("Isolated local evaluation", "Isolierter lokaler Test")}
+					</AlertTitle>
 					<AlertDescription>
-						This preview uses sample data on this machine. Production accounts,
-						secrets, and connections are separate.
+						{germanCopy(
+							"This preview uses sample data on this machine. Production accounts, secrets, and connections are separate.",
+							"Diese Vorschau verwendet Beispieldaten auf diesem Gerät. Produktivkonten, Zugangsdaten und Verbindungen sind davon getrennt.",
+						)}
 					</AlertDescription>
 				</Alert>
 			)}
 
 			<SettingsSection
-				heading="Account"
-				description="The account you are signed in with."
+				heading={germanCopy("Account", "Konto")}
+				description={germanCopy(
+					"The account you are signed in with.",
+					"Das Konto, mit dem du angemeldet bist.",
+				)}
 			>
 				{query.isError && (
 					<LoadError
-						title="Preferences could not be loaded"
+						title={germanCopy(
+							"Preferences could not be loaded",
+							"Persönliche Einstellungen konnten nicht geladen werden",
+						)}
 						error={query.error}
 						onRetry={() => {
 							void query.refetch();
@@ -126,16 +137,28 @@ export function PersonalPreferences({
 				)}
 				{state === "conflict" && (
 					<Alert variant="destructive">
-						<AlertTitle>Someone else saved first</AlertTitle>
+						<AlertTitle>
+							{germanCopy(
+								"Someone else saved first",
+								"Jemand hat zuvor Änderungen gespeichert",
+							)}
+						</AlertTitle>
 						<AlertDescription>
-							Newer preferences have been loaded. Reapply your changes and save
-							again.
+							{germanCopy(
+								"Newer preferences have been loaded. Reapply your changes and save again.",
+								"Neuere Einstellungen wurden geladen. Nimm deine Änderungen erneut vor und speichere sie noch einmal.",
+							)}
 						</AlertDescription>
 					</Alert>
 				)}
 				{state === "error" && (
 					<Alert variant="destructive">
-						<AlertTitle>Preferences were not saved</AlertTitle>
+						<AlertTitle>
+							{germanCopy(
+								"Preferences were not saved",
+								"Die Einstellungen wurden nicht gespeichert",
+							)}
+						</AlertTitle>
 						<AlertDescription>{errorMessage(save.error)}</AlertDescription>
 					</Alert>
 				)}
@@ -146,7 +169,11 @@ export function PersonalPreferences({
 						description={
 							localEvaluation
 								? `${identity.email} · deterministic local identity, not a signed-in Tedix account`
-								: identity.email || "Signed in Tedix member"
+								: identity.email ||
+									germanCopy(
+										"Signed in Tedix member",
+										"Angemeldetes Tedix-Mitglied",
+									)
 						}
 					>
 						<Button
@@ -156,12 +183,12 @@ export function PersonalPreferences({
 							variant="outline"
 						>
 							<SignOut size={14} />
-							Sign out
+							{germanCopy("Sign out", "Abmelden")}
 						</Button>
 					</SettingsRow>
-					<SettingsRow title="Name and photo">
+					<SettingsRow title={germanCopy("Name and photo", "Name und Foto")}>
 						<Link href="/account/profile" className="inline-flex items-center">
-							Edit profile
+							{germanCopy("Edit profile", "Profil bearbeiten")}
 						</Link>
 					</SettingsRow>
 				</SettingsRows>
@@ -169,7 +196,10 @@ export function PersonalPreferences({
 
 			{query.isPending && (
 				<ListSkeleton
-					label="Loading preferences"
+					label={germanCopy(
+						"Loading preferences",
+						"Persönliche Einstellungen werden geladen",
+					)}
 					rows={10}
 					rowClassName="h-16"
 				/>
@@ -181,9 +211,9 @@ export function PersonalPreferences({
 					<AgentDefaultsSection draft={draft} onChange={patch} />
 					<Text aria-live="polite" as="p" role="label" tone="secondary">
 						{state === "saving"
-							? "Saving…"
+							? germanCopy("Saving…", "Wird gespeichert …")
 							: query.data
-								? `Changes save automatically. ${preferenceOrigin(query.data, localEvaluation)}`
+								? `${germanCopy("Changes save automatically.", "Änderungen werden automatisch gespeichert.")} ${preferenceOrigin(query.data, localEvaluation)}`
 								: null}
 					</Text>
 				</>

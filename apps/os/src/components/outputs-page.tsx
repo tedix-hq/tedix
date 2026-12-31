@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import "./outputs-page.css";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
@@ -618,7 +619,8 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					ref={(input) => {
 						uploadInput.current = input;
 						if (!input) return;
-						const cancelled = () => toast.info("Upload cancelled");
+						const cancelled = () =>
+							toast.info(germanCopy("Upload cancelled", "Upload abgebrochen"));
 						input.addEventListener("cancel", cancelled);
 						return () => {
 							uploadInput.current = null;
@@ -627,7 +629,10 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					}}
 					type="file"
 					className="hidden"
-					aria-label="Choose a file to upload"
+					aria-label={germanCopy(
+						"Choose a file to upload",
+						"Datei zum Hochladen auswählen",
+					)}
 					onChange={(event) => {
 						const file = event.currentTarget.files?.[0];
 						event.currentTarget.value = "";
@@ -648,7 +653,10 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			<ListLayout
 				onKeyDown={moveSearchFocus}
 				toolbarProps={{
-					"aria-label": "File library controls",
+					"aria-label": germanCopy(
+						"File library controls",
+						"Steuerung der Dateiübersicht",
+					),
 					className: "lg:flex-col lg:items-stretch",
 				}}
 				toolbar={
@@ -657,7 +665,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 							<SearchInput
 								ref={searchInputRef}
 								containerClassName="min-w-40 flex-1 sm:max-w-xs"
-								aria-label="Search files"
+								aria-label={germanCopy("Search files", "Dateien durchsuchen")}
 								maxLength={200}
 								value={query}
 								onChange={(event) => {
@@ -669,7 +677,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 										setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 									setQuery(event.target.value);
 								}}
-								placeholder="Search files"
+								placeholder={germanCopy("Search files", "Dateien durchsuchen")}
 							/>
 							<ScopeSelect
 								value={scope}
@@ -699,7 +707,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 									disabled={fileActionsBusy}
 									onClick={() => selection.select([])}
 								>
-									Select
+									{germanCopy("Select", "Auswählen")}
 								</Button>
 							) : null}
 						</div>
@@ -715,7 +723,10 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 								value={kind}
 								onValueChange={(value) => changeKind(value as KindFilter)}
 							>
-								<TabsList aria-label="Filter by type" variant="filter">
+								<TabsList
+									aria-label={germanCopy("Filter by type", "Nach Typ filtern")}
+									variant="filter"
+								>
 									{KIND_FILTERS.filter(
 										(filter) =>
 											filter === kind ||
@@ -734,7 +745,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 								</TabsList>
 							</Tabs>
 							<SegmentedControl
-								ariaLabel="Layout"
+								ariaLabel={germanCopy("Layout", "Ansicht")}
 								className="shrink-0"
 								iconOnly
 								value={layout}
@@ -742,12 +753,12 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 								options={[
 									{
 										value: "list",
-										label: "List view",
+										label: germanCopy("List view", "Listenansicht"),
 										icon: <ListIcon aria-hidden size={16} />,
 									},
 									{
 										value: "grid",
-										label: "Grid view",
+										label: germanCopy("Grid view", "Rasteransicht"),
 										icon: <SquaresFour aria-hidden size={16} />,
 									},
 								]}
@@ -804,21 +815,32 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					<LoadError
 						title={
 							apps.items.length
-								? "Some apps could not be loaded"
-								: "Apps are unavailable"
+								? germanCopy(
+										"Some apps could not be loaded",
+										"Einige Apps konnten nicht geladen werden",
+									)
+								: germanCopy(
+										"Apps are unavailable",
+										"Apps sind nicht verfügbar",
+									)
 						}
 						onRetry={apps.retry}
 					/>
 				)}
 				{showApps && apps.truncated && (
 					<Text role="label" tone="secondary">
-						Showing apps from the loaded workspaces. Open a workspace to see its
-						full library.
+						{germanCopy(
+							"Showing apps from the loaded workspaces. Open a workspace to see its full library.",
+							"Du siehst Apps aus den geladenen Arbeitsbereichen. Öffne einen Arbeitsbereich, um alle seine Apps zu sehen.",
+						)}
 					</Text>
 				)}
 				{searchFailed && (
 					<LoadError
-						title="File search could not be completed"
+						title={germanCopy(
+							"File search could not be completed",
+							"Die Dateisuche konnte nicht abgeschlossen werden",
+						)}
 						error={remoteSearch.error}
 						onRetry={() => remoteSearch.refetch()}
 						retrying={remoteSearch.isFetching}
@@ -844,19 +866,34 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 									icon={<EmptyIcon size={20} />}
 									title={
 										hasFilters
-											? "No matching files"
+											? germanCopy(
+													"No matching files",
+													"Keine passenden Dateien",
+												)
 											: kind === "archived"
-												? "No archived files"
+												? germanCopy(
+														"No archived files",
+														"Keine archivierten Dateien",
+													)
 												: kind === "all"
-													? "No files yet"
+													? germanCopy("No files yet", "Noch keine Dateien")
 													: `No ${kindLabel(kind).toLowerCase()} yet`
 									}
 									description={
 										hasFilters
-											? "Try a different search or file filter."
+											? germanCopy(
+													"Try a different search or file filter.",
+													"Versuche es mit einer anderen Suche oder einem anderen Dateifilter.",
+												)
 											: kind === "archived"
-												? "Archived files you can access appear here."
-												: "Use New to create a file, or open a workspace to browse what’s there."
+												? germanCopy(
+														"Archived files you can access appear here.",
+														"Hier erscheinen archivierte Dateien, auf die du Zugriff hast.",
+													)
+												: germanCopy(
+														"Use New to create a file, or open a workspace to browse what’s there.",
+														"Erstelle unter „Neu“ eine Datei oder öffne einen Arbeitsbereich, um vorhandene Dateien zu sehen.",
+													)
 									}
 									action={
 										hasFilters ? (
@@ -869,7 +906,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 													setScope("all");
 												}}
 											>
-												Clear filters
+												{germanCopy("Clear filters", "Filter zurücksetzen")}
 											</Button>
 										) : null
 									}
@@ -960,7 +997,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 									setVisibleLimit((limit) => limit + OUTPUT_LIBRARY_PAGE_SIZE)
 								}
 							>
-								Show more
+								{germanCopy("Show more", "Mehr anzeigen")}
 							</Button>
 						) : null}
 					</div>
@@ -969,9 +1006,18 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					<Text role="label" tone="secondary" className="text-center">
 						{serverSearch
 							? searchFailed
-								? "Some matching files could not be loaded."
-								: "Loading more matching files…"
-							: "Only the 200 most recently updated files are listed. Search finds the others."}
+								? germanCopy(
+										"Some matching files could not be loaded.",
+										"Einige passende Dateien konnten nicht geladen werden.",
+									)
+								: germanCopy(
+										"Loading more matching files…",
+										"Weitere passende Dateien werden geladen …",
+									)
+							: germanCopy(
+									"Only the 200 most recently updated files are listed. Search finds the others.",
+									"Die Liste zeigt nur die 200 zuletzt aktualisierten Dateien. Über die Suche findest du die übrigen.",
+								)}
 					</Text>
 				) : null}
 			</ListLayout>
@@ -1107,7 +1153,11 @@ function LibraryItems({
 /** Placeholder cards in the grid's shape, so files land where they load. */
 function FileCardsLoading() {
 	return (
-		<div role="status" aria-busy="true" aria-label="Loading files">
+		<div
+			role="status"
+			aria-busy="true"
+			aria-label={germanCopy("Loading files", "Dateien werden geladen")}
+		>
 			<div className={GRID_CLASSES} aria-hidden>
 				{Array.from({ length: 6 }, (_, index) => (
 					<Skeleton key={index} className="h-72 rounded-xl" />

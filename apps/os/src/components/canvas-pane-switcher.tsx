@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import "./canvas-pane-switcher.css";
 import { ChatCircle, Folder, List } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
@@ -126,7 +127,7 @@ export function CanvasPaneSwitcher({
 										weight={tab === "files" ? "fill" : "regular"}
 									/>
 								}
-								label="Files"
+								label={germanCopy("Files", "Dateien")}
 								count={unreadFiles || null}
 							/>
 						),

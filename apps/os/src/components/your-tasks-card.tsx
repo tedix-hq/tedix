@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
@@ -37,15 +38,24 @@ function dueDay(item: WorkItemListRow): string {
 }
 
 function taskNote(item: WorkItemListRow): string | null {
-	if (item.disposition === "proposed") return "Waiting to be accepted";
+	if (item.disposition === "proposed")
+		return germanCopy("Waiting to be accepted", "Wartet auf Annahme");
 	const due = item.dueDate ?? item.deadline;
 	const start = workStartDay(item.startAt);
 	return (
 		sentenceCase(
 			[
-				humanHandInStep(item)?.changes ? "Sent back for changes" : null,
+				humanHandInStep(item)?.changes
+					? germanCopy(
+							"Sent back for changes",
+							"Zur Überarbeitung zurückgegeben",
+						)
+					: null,
 				item.readiness?.state === "dependencies_blocked"
-					? "Waiting for another task"
+					? germanCopy(
+							"Waiting for another task",
+							"Wartet auf eine andere Aufgabe",
+						)
 					: null,
 				start > dayKey(new Date().toISOString())
 					? `Starts ${workDate(start)}`
@@ -99,19 +109,22 @@ export function YourTasksCard() {
 		<LayerCard>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					Your tasks
+					{germanCopy("Your tasks", "Deine Aufgaben")}
 				</Text>
 				<Link
 					variant="navigation"
 					href={workHref({ tab: "planned", due: "week" })}
 				>
-					Due in the team
+					{germanCopy("Due in the team", "Im Team fällig")}
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				{showError ? (
 					<LoadError
-						title="Your tasks could not be loaded"
+						title={germanCopy(
+							"Your tasks could not be loaded",
+							"Deine Aufgaben konnten nicht geladen werden",
+						)}
 						error={tasks.error}
 						retrying={tasks.isFetching}
 						onRetry={tasks.refetch}
@@ -154,7 +167,7 @@ export function YourTasksCard() {
 									})}
 								>
 									{tasks.data?.pagination.hasMore
-										? "All your tasks"
+										? germanCopy("All your tasks", "Alle deine Aufgaben")
 										: `All ${mine.length} of your tasks`}
 								</Link>
 							</li>

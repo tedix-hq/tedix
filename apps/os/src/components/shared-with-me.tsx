@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { AppWindow, Folder } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { OsShareReceived } from "@tedix/api-contract/schemas/os-share-links";
@@ -74,7 +75,10 @@ export function SharedWithMe({
 	if (received.isLoadingError)
 		return (
 			<LoadError
-				title="Files shared with you could not be loaded"
+				title={germanCopy(
+					"Files shared with you could not be loaded",
+					"Mit dir geteilte Dateien konnten nicht geladen werden",
+				)}
 				onRetry={() => void received.refetch()}
 				retrying={received.isFetching}
 			/>
@@ -107,7 +111,9 @@ export function SharedWithMe({
 									>
 										{sanitizeUntrustedText(share.title)}
 									</Link>
-									{share.unread ? <Badge variant="info">New</Badge> : null}
+									{share.unread ? (
+										<Badge variant="info">{germanCopy("New", "Neu")}</Badge>
+									) : null}
 								</span>
 								<Text
 									as="span"
@@ -118,7 +124,7 @@ export function SharedWithMe({
 									{type.label} ·{" "}
 									{share.sharedByName
 										? `${sanitizeUntrustedText(share.sharedByName)} shared it`
-										: "Shared"}{" "}
+										: germanCopy("Shared", "Geteilt")}{" "}
 									<time
 										dateTime={share.sharedAt}
 										title={absoluteTime(share.sharedAt)}

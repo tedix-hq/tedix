@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { FormInput } from "@/components/forms/form-input";
 import { Button } from "@/components/kumo/button";
 import {
@@ -51,13 +52,21 @@ export function RenameDialog(props: {
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>Rename file</DialogTitle>
+						<DialogTitle>
+							{germanCopy("Rename file", "Datei umbenennen")}
+						</DialogTitle>
 						<DialogDescription>
-							Everyone who can open this file sees the new name. Earlier
-							versions keep theirs.
+							{germanCopy(
+								"Everyone who can open this file sees the new name. Earlier versions keep theirs.",
+								"Alle mit Zugriff auf die Datei sehen den neuen Namen. Frühere Versionen behalten ihren Namen.",
+							)}
 						</DialogDescription>
 					</DialogHeader>
-					<FormField form={form} name="title" label="File title">
+					<FormField
+						form={form}
+						name="title"
+						label={germanCopy("File title", "Dateiname")}
+					>
 						{(field, meta) => (
 							<FormInput
 								field={field}
@@ -74,10 +83,10 @@ export function RenameDialog(props: {
 							disabled={props.busy}
 							onClick={props.onClose}
 						>
-							Cancel
+							{germanCopy("Cancel", "Abbrechen")}
 						</Button>
 						<Button type="submit" loading={props.busy} disabled={props.busy}>
-							Save
+							{germanCopy("Save", "Speichern")}
 						</Button>
 					</DialogFooter>
 				</form>
@@ -135,10 +144,19 @@ export function OutputRemovalDialog(props: {
 					</DialogTitle>
 					<DialogDescription>
 						{archiving
-							? "This file is still in use. Archiving it stops these uses from working:"
+							? germanCopy(
+									"This file is still in use. Archiving it stops these uses from working:",
+									"Diese Datei wird noch verwendet. Durch Archivieren werden diese Verwendungen unterbrochen:",
+								)
 							: inUse
-								? "This file is still in use. Deleting it stops these uses from working:"
-								: "The file and all its versions are removed for everyone in the organization. This cannot be undone."}
+								? germanCopy(
+										"This file is still in use. Deleting it stops these uses from working:",
+										"Diese Datei wird noch verwendet. Durch Löschen werden diese Verwendungen unterbrochen:",
+									)
+								: germanCopy(
+										"The file and all its versions are removed for everyone in the organization. This cannot be undone.",
+										"Die Datei und alle Versionen werden für alle in der Organisation gelöscht. Das lässt sich nicht rückgängig machen.",
+									)}
 					</DialogDescription>
 				</DialogHeader>
 				{inUse ? (
@@ -159,7 +177,7 @@ export function OutputRemovalDialog(props: {
 						disabled={props.busy}
 						onClick={props.onClose}
 					>
-						Cancel
+						{germanCopy("Cancel", "Abbrechen")}
 					</Button>
 					<Button
 						type="button"
@@ -169,10 +187,10 @@ export function OutputRemovalDialog(props: {
 						onClick={props.onConfirm}
 					>
 						{archiving
-							? "Archive anyway"
+							? germanCopy("Archive anyway", "Trotzdem archivieren")
 							: inUse
-								? "Delete anyway"
-								: "Delete permanently"}
+								? germanCopy("Delete anyway", "Trotzdem löschen")
+								: germanCopy("Delete permanently", "Endgültig löschen")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

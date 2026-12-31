@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
@@ -339,7 +340,7 @@ export function OsShell({
 									mainContent.current?.focus();
 								}}
 							>
-								Skip to main content
+								{germanCopy("Skip to main content", "Zum Hauptinhalt springen")}
 							</a>
 							<CloseMobileNavigationOnNavigate />
 							<FocusNewPage main={mainContent} />

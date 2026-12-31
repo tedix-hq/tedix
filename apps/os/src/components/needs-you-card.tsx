@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	useEffect,
 	useState,
@@ -31,10 +32,30 @@ const needsYouHref = workHref({ tab: "needs-you" });
 
 const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 	{
-		decisions: { label: "Decide", variant: "warning" },
-		approvals: { label: "Review request", variant: "warning" },
-		questions: { label: "Answer", variant: "warning" },
-		proposed: { label: "Review", variant: "info" },
+		decisions: {
+			get label() {
+				return germanCopy("Decide", "Entscheiden");
+			},
+			variant: "warning",
+		},
+		approvals: {
+			get label() {
+				return germanCopy("Review request", "Anfrage prüfen");
+			},
+			variant: "warning",
+		},
+		questions: {
+			get label() {
+				return germanCopy("Answer", "Antworten");
+			},
+			variant: "warning",
+		},
+		proposed: {
+			get label() {
+				return germanCopy("Review", "Prüfen");
+			},
+			variant: "info",
+		},
 	};
 
 type NeedsYouCardProps = {
@@ -97,7 +118,7 @@ export function NeedsYouCardContent({
 				row.detail,
 				distinctRun
 					? `Run ${run}`
-					: `${row.type === "proposed" ? "Work" : "Request"} ${recordId.slice(0, 8)}`,
+					: `${row.type === "proposed" ? germanCopy("Work", "Aufgaben") : germanCopy("Request", "Anfrage")} ${recordId.slice(0, 8)}`,
 			);
 		} else if (/^(chat-approval|rule):/.test(row.key)) {
 			// The title says what is asked, not which chat or person asks.
@@ -105,7 +126,10 @@ export function NeedsYouCardContent({
 		}
 		const count = row.blockedWorkItems?.length ?? 0;
 		const blocks = count
-			? `Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`
+			? germanCopy(
+					`Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`,
+					`Blockiert ${formatCount(count)} ${count === 1 ? "Aufgabe" : "Aufgaben"}`,
+				)
 			: null;
 		return {
 			...row,
@@ -141,7 +165,8 @@ export function NeedsYouCardContent({
 								tone="secondary"
 								className="px-4 pt-2.5"
 							>
-								Can wait · {formatCount(list.counts.proposed)} proposed
+								{germanCopy("Can wait ·", "Kann warten ·")}{" "}
+								{formatCount(list.counts.proposed)} proposed
 							</Text>
 						)}
 						<Link
@@ -186,7 +211,10 @@ export function NeedsYouCardContent({
 		list.counts.proposed > 0 &&
 		!total && (
 			<Text as="p" className="px-4 py-3" tone="secondary">
-				Open Work to review the waiting proposals.
+				{germanCopy(
+					"Open Work to review the waiting proposals.",
+					"Öffne Aufgaben, um die offenen Vorschläge zu prüfen.",
+				)}
 			</Text>
 		);
 	const loading = !settled && !failed;
@@ -195,7 +223,7 @@ export function NeedsYouCardContent({
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<Text as="h2" role="label" weight="semibold" tone="strong">
-						Needs you
+						{germanCopy("Needs you", "Wartet auf dich")}
 					</Text>
 					{total > 0 && (
 						<Badge variant="warning" className="tabular-nums">
@@ -210,30 +238,42 @@ export function NeedsYouCardContent({
 							className="truncate max-sm:sr-only"
 							aria-live="polite"
 						>
-							Checking for requests…
+							{germanCopy(
+								"Checking for requests…",
+								"Anfragen werden gesucht …",
+							)}
 						</Text>
 					)}
 				</div>
 				<Link href={needsYouHref} variant="navigation">
-					Open in Work
+					{germanCopy("Open in Work", "In Aufgaben öffnen")}
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				{failed && !covered && (
 					<LoadError
-						title="Some requests could not be loaded"
+						title={germanCopy(
+							"Some requests could not be loaded",
+							"Einige Anfragen konnten nicht geladen werden",
+						)}
 						error={list.error}
 						onRetry={list.retry}
 					/>
 				)}
 				{list.chatsPartial && (
 					<Text as="p" className="px-4 py-3" tone="secondary">
-						Some chat approvals may be missing.
+						{germanCopy(
+							"Some chat approvals may be missing.",
+							"Einige Freigabeanfragen aus Chats fehlen möglicherweise.",
+						)}
 					</Text>
 				)}
 				{rules.length > 0 && (
 					<ul
-						aria-label="Team rules waiting for approval"
+						aria-label={germanCopy(
+							"Team rules waiting for approval",
+							"Teamregeln, die auf Freigabe warten",
+						)}
 						className="m-0 grid list-none divide-y divide-kumo-hairline p-0"
 					>
 						{rules.map((rule) => (
@@ -243,23 +283,32 @@ export function NeedsYouCardContent({
 									role="control"
 									className="whitespace-pre-wrap wrap-anywhere"
 								>
-									Rule waiting: {sanitizeUntrustedText(rule.text)}
+									{germanCopy("Rule waiting:", "Regel zur Freigabe:")}{" "}
+									{sanitizeUntrustedText(rule.text)}
 								</Text>
 								<Text role="caption" tone="secondary">
 									{rule.authorName
 										? `Written by ${sanitizeUntrustedText(rule.authorName)}`
-										: "Author name unavailable"}
+										: germanCopy(
+												"Author name unavailable",
+												"Name nicht verfügbar",
+											)}
 								</Text>
 								<ChoiceEffects
 									choices={[
 										{
-											label: "Approve",
-											effect:
+											label: germanCopy("Approve", "Genehmigen"),
+											effect: germanCopy(
 												"Every tedi in your organization follows this rule.",
+												"Alle Tedis deiner Organisation befolgen diese Regel.",
+											),
 										},
 										{
-											label: "Decline",
-											effect: "The rule does not take effect.",
+											label: germanCopy("Decline", "Ablehnen"),
+											effect: germanCopy(
+												"The rule does not take effect.",
+												"Die Regel tritt nicht in Kraft.",
+											),
 										},
 									]}
 									advice=""
@@ -276,14 +325,17 @@ export function NeedsYouCardContent({
 							disabled={ruleApprovals.isFetching}
 							onClick={() => void ruleApprovals.fetchNextPage()}
 						>
-							Show more rules
+							{germanCopy("Show more rules", "Weitere Regeln anzeigen")}
 						</Button>
 					</div>
 				)}
 				{loading ? (
 					<div
 						aria-busy="true"
-						aria-label="Loading requests"
+						aria-label={germanCopy(
+							"Loading requests",
+							"Anfragen werden geladen",
+						)}
 						className="px-4 py-1"
 					>
 						<ListSkeleton rows={limit} rowClassName="h-9" />
@@ -296,7 +348,7 @@ export function NeedsYouCardContent({
 					<Empty
 						appearance="inline"
 						className="px-4! py-4!"
-						title="Nothing needs you"
+						title={germanCopy("Nothing needs you", "Nichts wartet auf dich")}
 					/>
 				) : null}
 				{HandInCards && handIns?.length ? (
@@ -315,7 +367,8 @@ export function NeedsYouCardContent({
 				<LayerCard>
 					<LayerCardSecondary>
 						<Text as="h2" role="label" weight="semibold" tone="strong">
-							Can wait · {formatCount(list.counts.proposed)} proposed
+							{germanCopy("Can wait ·", "Kann warten ·")}{" "}
+							{formatCount(list.counts.proposed)} proposed
 						</Text>
 					</LayerCardSecondary>
 					<LayerCardPrimary className="p-0">

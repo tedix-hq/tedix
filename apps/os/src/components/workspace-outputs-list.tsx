@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
@@ -444,7 +445,7 @@ export function WorkspaceOutputsList({
 						<span className="workspace-outputs-title">
 							{item.pinnedAt ? (
 								<PushPin
-									aria-label="Pinned"
+									aria-label={germanCopy("Pinned", "Angeheftet")}
 									className="workspace-outputs-pin"
 									size={12}
 									weight="fill"
@@ -535,7 +536,7 @@ export function WorkspaceOutputsList({
 	const list = (
 		<ul
 			className="workspace-outputs-list"
-			aria-label="Files"
+			aria-label={germanCopy("Files", "Dateien")}
 			data-drop-active={dropTarget === "" || undefined}
 			{...(hasMenus ? dropOn(null) : {})}
 		>
@@ -549,7 +550,7 @@ export function WorkspaceOutputsList({
 				<SearchInput
 					aria-label="Search this workspace’s files"
 					containerClassName="workspace-outputs-search"
-					placeholder="Search files"
+					placeholder={germanCopy("Search files", "Dateien durchsuchen")}
 					value={query}
 					onChange={(event) => {
 						setQuery(event.target.value);
@@ -592,7 +593,10 @@ export function WorkspaceOutputsList({
 			) : error ? (
 				<LoadError
 					className="workspace-outputs-empty"
-					title="Files are unavailable"
+					title={germanCopy(
+						"Files are unavailable",
+						"Dateien sind nicht verfügbar",
+					)}
 					onRetry={onRetry}
 					retrying={retrying}
 				/>
@@ -612,7 +616,7 @@ export function WorkspaceOutputsList({
 				<Empty
 					appearance="quiet"
 					className="workspace-outputs-empty"
-					title="No matching files"
+					title={germanCopy("No matching files", "Keine passenden Dateien")}
 				/>
 			) : hasMenus ? (
 				<WorkspaceItemMenus handle={menus} menuFor={menuFor}>
@@ -634,7 +638,7 @@ export function WorkspaceOutputsList({
 					data-workspace-outputs-library=""
 				/>
 				<FooterRow
-					label="Work"
+					label={germanCopy("Work", "Aufgaben")}
 					icon={
 						<Kanban aria-hidden className="workspace-outputs-icon" size={16} />
 					}
@@ -644,7 +648,7 @@ export function WorkspaceOutputsList({
 					data-workspace-outputs-work=""
 				/>
 				<FooterRow
-					label="Agents"
+					label={germanCopy("Agents", "Agenten")}
 					icon={
 						<Robot aria-hidden className="workspace-outputs-icon" size={16} />
 					}

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { ChatWithoutMemoryNote } from "./chat-without-memory";
 import { useRefreshChatApprovals } from "@/lib/workspace-unread";
 import { ChatSetting } from "./chat-message-box";
@@ -457,7 +458,7 @@ export function WorkspaceChat({
 		.filter(Boolean)
 		.join(" ");
 	const modelControl = state.models.length ? (
-		<ChatSetting label="Model" hint={modelHint}>
+		<ChatSetting label={germanCopy("Model", "Modell")} hint={modelHint}>
 			{modelPicker}
 		</ChatSetting>
 	) : null;
@@ -521,7 +522,7 @@ export function WorkspaceChat({
 			? shortModelName(shownModel.label)
 			: goneModelId
 				? shortModelName(goneModelId)
-				: "Model",
+				: germanCopy("Model", "Modell"),
 		effort: efforts?.length
 			? {
 					options: efforts,
@@ -1027,7 +1028,7 @@ export function WorkspaceChat({
 					description="Workspace chat is unavailable on this origin. Home chat still works."
 					action={
 						<Button onClick={() => client?.retry()} size="sm" variant="outline">
-							Try again
+							{germanCopy("Try again", "Erneut versuchen")}
 						</Button>
 					}
 				/>

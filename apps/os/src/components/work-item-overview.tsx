@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import {
@@ -446,7 +447,7 @@ export function WorkItemOverview({
 					{failure.details && (
 						<details>
 							<summary className="type-tedix-control cursor-pointer">
-								Technical details
+								{germanCopy("Technical details", "Technische Details")}
 							</summary>
 							<Text
 								as="p"
@@ -496,10 +497,10 @@ export function WorkItemOverview({
 			{detail.canRequestCheck ? (
 				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />
 			) : null}
-			<PageSection aria-label="Sources">
+			<PageSection aria-label={germanCopy("Sources", "Quellen")}>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Sources</SectionTitle>
+						<SectionTitle>{germanCopy("Sources", "Quellen")}</SectionTitle>
 					</SectionHeading>
 				</SectionHeader>
 				<WorkItemSources itemId={item.id} />

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { optionalLazy } from "@/lib/optional-lazy";
 import { Question } from "@phosphor-icons/react";
 import { useContext, useEffect, useState } from "react";
@@ -54,7 +55,7 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 						onPointerEnter={preloadDialog}
 					>
 						<Question aria-hidden size={18} />
-						Get help
+						{germanCopy("Get help", "Hilfe")}
 					</DropdownMenuItem>,
 					menu.target,
 				)
@@ -65,12 +66,14 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 					onClick={() => start()}
 					onFocus={preloadDialog}
 					onPointerEnter={preloadDialog}
-					aria-label="Get help"
-					title="Get help"
+					aria-label={germanCopy("Get help", "Hilfe")}
+					title={germanCopy("Get help", "Hilfe")}
 					className="max-sm:size-11 max-sm:p-0"
 				>
 					<Question aria-hidden size={20} className="sm:hidden" />
-					<span className="max-sm:sr-only">Get help</span>
+					<span className="max-sm:sr-only">
+						{germanCopy("Get help", "Hilfe")}
+					</span>
 				</Button>
 			)}
 			{request ? (

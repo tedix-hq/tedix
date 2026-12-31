@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	Archive,
 	ArrowsLeftRight,
@@ -63,20 +64,32 @@ export function presentationFromDocumentAction({
 	if (!workspaceId || !outputId) return null;
 	return {
 		key: "presentation",
-		label: "Create presentation from document",
+		label: germanCopy(
+			"Create presentation from document",
+			"Präsentation aus Dokument erstellen",
+		),
 		icon: <Presentation size={14} />,
 		onSelect: () => {
 			const aiOff = localChatOffHint();
 			if (aiOff) {
-				toast.message("Creating a presentation from a document needs AI", {
-					description: aiOff,
-				});
+				toast.message(
+					germanCopy(
+						"Creating a presentation from a document needs AI",
+						"Für eine Präsentation aus einem Dokument ist KI erforderlich",
+					),
+					{
+						description: aiOff,
+					},
+				);
 				return;
 			}
 			const prompt = `Read the document ${JSON.stringify(title)} (file ID: ${outputId}) and use it to create a short presentation. Prepare it for my review without changing the source document.`;
 			if (!offerWorkspaceChatDraft(workspaceId, prompt))
 				toast.message(
-					"Open this document in its workspace to start a presentation.",
+					germanCopy(
+						"Open this document in its workspace to start a presentation.",
+						"Öffne das Dokument in seinem Arbeitsbereich, um eine Präsentation zu erstellen.",
+					),
 				);
 		},
 	};
@@ -143,7 +156,7 @@ export function useOutputFileActions(
 				? [
 						{
 							key: "news" as const,
-							label: "File updates…",
+							label: germanCopy("File updates…", "Dateiaktualisierungen …"),
 							icon: <Bell size={14} />,
 							onSelect: () => setOpen("news"),
 						},
@@ -151,7 +164,7 @@ export function useOutputFileActions(
 				: []),
 			{
 				key: "history",
-				label: "Version history",
+				label: germanCopy("Version history", "Versionsverlauf"),
 				icon: <ClockCounterClockwise size={14} />,
 				onSelect: () => setOpen("history"),
 			},
@@ -160,8 +173,11 @@ export function useOutputFileActions(
 						{
 							key: "upload-version" as const,
 							label: uploadVersion.isPending
-								? "Uploading new version…"
-								: "Upload new version",
+								? germanCopy(
+										"Uploading new version…",
+										"Neue Version wird hochgeladen …",
+									)
+								: germanCopy("Upload new version", "Neue Version hochladen"),
 							icon: <UploadSimple size={14} />,
 							disabled: uploadVersion.isPending,
 							onSelect: () => versionPicker.current?.click(),
@@ -170,13 +186,16 @@ export function useOutputFileActions(
 				: []),
 			{
 				key: "duplicate",
-				label: "Duplicate",
+				label: germanCopy("Duplicate", "Duplizieren"),
 				icon: <Copy size={14} />,
 				onSelect: () => !duplicate.isPending && duplicate.mutate(),
 			},
 			{
 				key: "move",
-				label: "Move to workspace…",
+				label: germanCopy(
+					"Move to workspace…",
+					"In Arbeitsbereich verschieben …",
+				),
 				icon: <ArrowsLeftRight size={14} />,
 				onSelect: () => setOpen("move"),
 			},
@@ -235,7 +254,7 @@ export function useOutputArchiveAction(
 	if (!file) return null;
 	return {
 		key: "archive",
-		label: "Archive",
+		label: germanCopy("Archive", "Archivieren"),
 		icon: <Archive size={14} />,
 		onSelect: archive.run,
 		disabled: archive.isPending,

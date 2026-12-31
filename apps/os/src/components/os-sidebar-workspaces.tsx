@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useContext, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import {
@@ -251,15 +252,21 @@ export function OsSidebarWorkspaces() {
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SidebarMenuButton
-							aria-label="Retry workspace shortcuts"
+							aria-label={germanCopy(
+								"Retry workspace shortcuts",
+								"Arbeitsbereichsverknüpfungen erneut laden",
+							)}
 							icon={ArrowClockwise}
-							tooltip="Retry workspace shortcuts"
+							tooltip={germanCopy(
+								"Retry workspace shortcuts",
+								"Arbeitsbereichsverknüpfungen erneut laden",
+							)}
 							disabled={failed.some((query) => query.isFetching)}
 							onClick={() => {
 								for (const query of failed) void query.refetch();
 							}}
 						>
-							Try again
+							{germanCopy("Try again", "Erneut versuchen")}
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
@@ -278,7 +285,7 @@ export function OsSidebarWorkspaces() {
 		const remaining = shortcuts.length - compact.length;
 		return (
 			<SidebarGroup>
-				<SidebarMenu aria-label="Workspaces">
+				<SidebarMenu aria-label={germanCopy("Workspaces", "Arbeitsbereiche")}>
 					{compact.map((entry) => (
 						<SidebarMenuItem key={entry.workspace.id}>
 							{/* No room for a "⋯" button on the rail; right-click opens
@@ -289,7 +296,10 @@ export function OsSidebarWorkspaces() {
 								showButton={false}
 							>
 								<SidebarMenuButton
-									aria-label={`Open ${entry.workspace.name}`}
+									aria-label={germanCopy(
+										`Open ${entry.workspace.name}`,
+										`${entry.workspace.name} öffnen`,
+									)}
 									// The 24px mark goes in the ICON slot, never in the label:
 									// the label is what Kumo squeezes to zero on a collapsed
 									// rail, so a mark rendered as a child would survive as
@@ -310,10 +320,16 @@ export function OsSidebarWorkspaces() {
 					))}
 					{remaining > 0 ? (
 						<SidebarMenuButton
-							aria-label={`Show all workspaces, ${remaining} more`}
+							aria-label={germanCopy(
+								`Show all workspaces, ${remaining} more`,
+								`Alle Arbeitsbereiche anzeigen, ${remaining} weitere`,
+							)}
 							icon={SquaresFour}
 							onClick={() => void navigate({ to: "/workspaces" })}
-							tooltip={`Show all workspaces (${remaining} more)`}
+							tooltip={germanCopy(
+								`Show all workspaces (${remaining} more)`,
+								`Alle Arbeitsbereiche anzeigen (${remaining} weitere)`,
+							)}
 						/>
 					) : null}
 				</SidebarMenu>
@@ -324,13 +340,18 @@ export function OsSidebarWorkspaces() {
 	const recent = groups.recent.filter((entry) => !entry.preference?.favorite);
 	return (
 		<SidebarGroup>
-			<SidebarMenu aria-label="Workspace shortcuts">
+			<SidebarMenu
+				aria-label={germanCopy(
+					"Workspace shortcuts",
+					"Verknüpfungen zu Arbeitsbereichen",
+				)}
+			>
 				{groups.favorites.length ? (
 					<SidebarWorkspaceSection
 						defaultOpen
 						entries={groups.favorites}
 						icon={PushPin}
-						label="Pinned"
+						label={germanCopy("Pinned", "Angeheftet")}
 						expandInPlace
 						pinFor={pinFor}
 					/>
@@ -340,7 +361,7 @@ export function OsSidebarWorkspaces() {
 						defaultOpen={false}
 						entries={recent}
 						icon={ClockCounterClockwise}
-						label="Recent"
+						label={germanCopy("Recent", "Zuletzt geöffnet")}
 
 						pinFor={pinFor}
 					/>

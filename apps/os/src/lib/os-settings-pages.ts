@@ -1,61 +1,110 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { computer } from "@/lib/this-computer";
 import { isLocalSession } from "@/lib/local-inference";
 export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 
 export const SETTINGS_PAGES = {
 	preferences: {
-		label: "Preferences",
-		description:
-			"Manage your profile, appearance, language, time zone, and saved sign-ins.",
+		get label() {
+			return germanCopy("Preferences", "Persönliche Einstellungen");
+		},
+		get description() {
+			return germanCopy(
+				"Manage your profile, appearance, language, time zone, and saved sign-ins.",
+				"Verwalte dein Profil, die Darstellung, Sprache, Zeitzone und gespeicherte Anmeldungen.",
+			);
+		},
 	},
 	memory: {
-		label: "What Tedix knows",
-		description:
-			"See what Tedix remembers about you, and correct or delete it. Only you can open this page.",
+		get label() {
+			return germanCopy("What Tedix knows", "Was Tedix weiß");
+		},
+		get description() {
+			return germanCopy(
+				"See what Tedix remembers about you, and correct or delete it. Only you can open this page.",
+				"Sieh nach, was Tedix sich über dich gemerkt hat, und korrigiere oder lösche es. Nur du kannst diese Seite öffnen.",
+			);
+		},
 	},
 	notifications: {
-		label: "Notifications",
-		description: "Choose how Tedix notifies you in this browser or app.",
+		get label() {
+			return germanCopy("Notifications", "Benachrichtigungen");
+		},
+		get description() {
+			return germanCopy(
+				"Choose how Tedix notifies you in this browser or app.",
+				"Lege fest, wie Tedix dich in diesem Browser oder in dieser App benachrichtigt.",
+			);
+		},
 	},
 	organizations: {
 		get label() {
-			return isLocalSession() ? "Cloud memberships" : "Organizations";
+			return isLocalSession()
+				? germanCopy("Cloud memberships", "Cloud-Mitgliedschaften")
+				: germanCopy("Organizations", "Organisationen");
 		},
 		get description() {
 			return isLocalSession()
-				? "Manage memberships in Tedix Cloud."
-				: "Manage your organization memberships and personal agent contributions.";
+				? germanCopy(
+						"Manage memberships in Tedix Cloud.",
+						"Verwalte Mitgliedschaften in Tedix Cloud.",
+					)
+				: germanCopy(
+						"Manage your organization memberships and personal agent contributions.",
+						"Verwalte deine Organisationsmitgliedschaften und die Beiträge deiner persönlichen Agenten.",
+					);
 		},
 	},
 	workspace: {
 		get label() {
-			return isLocalSession() ? "Overview" : "Organization overview";
+			return isLocalSession()
+				? germanCopy("Overview", "Übersicht")
+				: germanCopy("Organization overview", "Organisationsübersicht");
 		},
 		get description() {
 			return isLocalSession()
 				? `Review access and services for Tedix on this ${computer}.`
-				: "Review access and services for the current organization.";
+				: germanCopy(
+						"Review access and services for the current organization.",
+						"Prüfe Zugriffsrechte und Dienste der aktuellen Organisation.",
+					);
 		},
 	},
 	routing: {
-		label: "Routing",
-		description:
-			"Decide which agent handles each kind of task, and what to try when one is unavailable.",
+		get label() {
+			return germanCopy("Routing", "Aufgabenverteilung");
+		},
+		get description() {
+			return germanCopy(
+				"Decide which agent handles each kind of task, and what to try when one is unavailable.",
+				"Lege fest, welcher Agent welche Aufgaben übernimmt und was passiert, wenn er nicht verfügbar ist.",
+			);
+		},
 	},
 	models: {
-		label: "Providers",
+		get label() {
+			return germanCopy("Providers", "Anbieter");
+		},
 		get description() {
 			return isLocalSession()
 				? `Choose the model Tedix uses on this ${computer}.`
-				: "Choose models for your organization, manage agent access, and set monthly spending limits.";
+				: germanCopy(
+						"Choose models for your organization, manage agent access, and set monthly spending limits.",
+						"Wähle Modelle für deine Organisation, verwalte den Zugriff für Agenten und lege monatliche Ausgabenlimits fest.",
+					);
 		},
 	},
 	"connected-agents": {
-		label: "Connected agents",
+		get label() {
+			return germanCopy("Connected agents", "Verbundene Agenten");
+		},
 		get description() {
 			return isLocalSession()
 				? `Review the agents and tools connected to Tedix on this ${computer}.`
-				: "Review the agents and tools that connect to this organization.";
+				: germanCopy(
+						"Review the agents and tools that connect to this organization.",
+						"Prüfe, welche Agenten und Werkzeuge mit dieser Organisation verbunden sind.",
+					);
 		},
 	},
 	"this-mac": {
@@ -63,7 +112,9 @@ export const SETTINGS_PAGES = {
 		description: `Manage Tedix access, tasks, startup, and updates on this ${computer}.`,
 	},
 	"coding-tools": {
-		label: "Agents",
+		get label() {
+			return germanCopy("Agents", "Agenten");
+		},
 		description: `Connect agents on this ${computer} and choose which ones can take tasks.`,
 	},
 } as const;

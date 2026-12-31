@@ -6,6 +6,7 @@ import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { decisionText } from "@/shared/os-copy-decisions";
+import { germanCopy } from "@/shared/os-copy-de";
 import { InternalDecisionUndo } from "./internal-decision-undo";
 
 export type DecisionSaveReceiptData = {
@@ -33,17 +34,21 @@ export function DecisionSaveReceipt({
 	return (
 		<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-kumo-tint px-3 py-2">
 			<Text as="p" role="caption" className="m-0 min-w-0 wrap-anywhere">
-				<strong>{decisionText("Saved:")}</strong> {label}
+				<strong>{germanCopy(decisionText("Saved:"), "Gespeichert:")}</strong>{" "}
+				{label}
 				{" · "}
 				<Link href={href} variant="prose">
-					{decisionText("View request")}
+					{germanCopy(decisionText("View request"), "Anfrage ansehen")}
 				</Link>
 			</Text>
 			{restoreCard && <InternalDecisionUndo target={restoreCard} />}
 			{restoreFiling &&
 				(filing.isSuccess ? (
 					<Text role="caption" tone="success">
-						{decisionText("Filing undone")}
+						{germanCopy(
+							decisionText("Filing undone"),
+							"Ablage rückgängig gemacht",
+						)}
 					</Text>
 				) : (
 					<Button
@@ -52,13 +57,22 @@ export function DecisionSaveReceipt({
 						disabled={filing.isPending}
 						onClick={() => filing.mutate(restoreFiling)}
 					>
-						{decisionText("Undo filing")}
+						{germanCopy(
+							decisionText("Undo filing"),
+							"Ablage rückgängig machen",
+						)}
 					</Button>
 				))}
 			{filing.error && (
 				<Text role="caption" tone="error">
 					<span role="alert">
-						{errorMessage(filing.error, decisionText("Could not undo filing."))}
+						{errorMessage(
+							filing.error,
+							germanCopy(
+								decisionText("Could not undo filing."),
+								"Die Ablage konnte nicht rückgängig gemacht werden.",
+							),
+						)}
 					</span>
 				</Text>
 			)}

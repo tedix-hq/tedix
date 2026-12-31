@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	ArrowLeft,
@@ -110,7 +111,7 @@ export function useCanvasWorkspaceMenu({
 				</DropdownMenuItem>
 			)}
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("connections")}>
-				<Plugs size={14} /> Connections
+				<Plugs size={14} /> {germanCopy("Connections", "Verbindungen")}
 			</DropdownMenuItem>
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("activity")}>
 				<ListChecks size={14} /> Review changes
@@ -259,7 +260,7 @@ export function CanvasHeader({
 			/>
 		) : undefined;
 	const workspaceCrumb = {
-		label: selectedWorkspace?.name ?? "Workspace",
+		label: selectedWorkspace?.name ?? germanCopy("Workspace", "Arbeitsbereich"),
 		href: breadcrumbTitle ? workspaceHref : undefined,
 	};
 	const itemCrumb = breadcrumbTitle
@@ -273,7 +274,10 @@ export function CanvasHeader({
 				phone
 					? [itemCrumb ?? workspaceCrumb]
 					: [
-							{ label: "Workspaces", href: "/workspaces" },
+							{
+								label: germanCopy("Workspaces", "Arbeitsbereiche"),
+								href: "/workspaces",
+							},
 							workspaceCrumb,
 							...(itemCrumb ? [itemCrumb] : []),
 						]
@@ -374,7 +378,10 @@ export function CanvasHeader({
 					) : null}
 					{/* Phones switch panes from the bottom switcher. */}
 					<Toolbar
-						aria-label="Workspace panes"
+						aria-label={germanCopy(
+							"Workspace panes",
+							"Bereiche des Arbeitsbereichs",
+						)}
 						className="canvas-pane-toolbar"
 						size="sm"
 					>
@@ -403,15 +410,19 @@ export function CanvasHeader({
 						<Toolbar.Button
 							aria-controls={WORKSPACE_OUTPUTS_PANEL_ID}
 							aria-expanded={outputsPanelExpanded}
-							aria-label={outputsPanelExpanded ? "Hide files" : "Show files"}
+							aria-label={
+								outputsPanelExpanded
+									? germanCopy("Hide files", "Dateien ausblenden")
+									: germanCopy("Show files", "Dateien anzeigen")
+							}
 							className="canvas-files-toggle"
 							icon={<FolderOpen size={16} />}
 							onClick={() => changeOutputsPanelExpanded(!outputsPanelExpanded)}
-							title={`${outputsPanelExpanded ? "Hide files" : "Show files"} (${workspaceShortcutLabel("B")})`}
+							title={`${outputsPanelExpanded ? germanCopy("Hide files", "Dateien ausblenden") : germanCopy("Show files", "Dateien anzeigen")} (${workspaceShortcutLabel("B")})`}
 						/>
 						{canvasView === "doc" && stageOpen ? (
 							<Toolbar.Button
-								aria-label="Focus"
+								aria-label={germanCopy("Focus", "Fokus")}
 								className="canvas-workspace-focus"
 								icon={<ArrowsOut size={16} />}
 								onClick={enterFocusMode}
@@ -439,12 +450,14 @@ export function CanvasHeader({
 												/>
 											}
 										>
-											<FolderOpen size={14} /> Open workspace
+											<FolderOpen size={14} />{" "}
+											{germanCopy("Open workspace", "Arbeitsbereich öffnen")}
 										</DropdownMenuLinkItem>
 									)}
 									{openSearch && (
 										<DropdownMenuItem onClick={openSearch}>
-											<MagnifyingGlass size={14} /> Search
+											<MagnifyingGlass size={14} />{" "}
+											{germanCopy("Search", "Suchen")}
 										</DropdownMenuItem>
 									)}
 									<DropdownMenuItem onClick={() => setOpenPanel("activity")}>
@@ -457,7 +470,7 @@ export function CanvasHeader({
 									)}
 									{canvasView === "doc" && stageOpen && (
 										<DropdownMenuItem onClick={enterFocusMode}>
-											<ArrowsOut size={14} /> Focus
+											<ArrowsOut size={14} /> {germanCopy("Focus", "Fokus")}
 										</DropdownMenuItem>
 									)}
 									{workspaceMenuItems}
@@ -476,7 +489,9 @@ export function CanvasHeader({
 	return (
 		<>
 			<h1 className="sr-only">
-				{breadcrumbTitle ?? selectedWorkspace?.name ?? "Workspace"}
+				{breadcrumbTitle ??
+					selectedWorkspace?.name ??
+					germanCopy("Workspace", "Arbeitsbereich")}
 			</h1>
 			{chrome}
 		</>

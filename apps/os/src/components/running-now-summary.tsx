@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Pulse } from "@phosphor-icons/react";
 import { Badge } from "@/components/kumo/badge";
 import { LayerCard, LayerCardPrimary } from "@/components/kumo/layer-card";
@@ -19,7 +20,7 @@ export function RunningNowSummary() {
 				>
 					<Pulse aria-hidden className="shrink-0 text-kumo-subtle" size={16} />
 					<span className="min-w-0 flex-1 text-kumo-default type-tedix-control">
-						Running now
+						{germanCopy("Running now", "Läuft gerade")}
 					</span>
 					{running.ready ? (
 						<Badge
@@ -30,12 +31,14 @@ export function RunningNowSummary() {
 						</Badge>
 					) : running.error ? (
 						<span className="text-kumo-subtle type-tedix-caption">
-							Unavailable
+							{germanCopy("Unavailable", "Nicht verfügbar")}
 						</span>
 					) : (
 						<>
 							<Skeleton aria-hidden className="h-5 w-8" />
-							<span className="sr-only">Loading</span>
+							<span className="sr-only">
+								{germanCopy("Loading", "Wird geladen")}
+							</span>
 						</>
 					)}
 				</Link>

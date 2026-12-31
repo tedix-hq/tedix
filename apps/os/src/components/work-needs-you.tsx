@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { DecisionToolbarSlots } from "./decision-toolbar-slots";
 import { UnsavedAnswerList } from "./unsaved-answer-list";
 import { WorkGroupSelect } from "./work-group-select";
@@ -114,35 +115,51 @@ function NeedsYouTable({
 			empty={
 				<ListEmpty
 					title={
-						list.scoped ? "No matching work needs you" : "Nothing needs you"
+						list.scoped
+							? germanCopy(
+									"No matching work needs you",
+									"Keine passenden Anfragen",
+								)
+							: germanCopy("Nothing needs you", "Nichts wartet auf dich")
 					}
 					description={
 						list.scoped
-							? "Try another title, project or work group."
-							: "Decisions, approvals, questions and proposed work appear here when someone asks you. Open Accepted to see which tasks are running."
+							? germanCopy(
+									"Try another title, project or work group.",
+									"Versuche es mit einem anderen Titel, Projekt oder einer anderen Aufgabengruppe.",
+								)
+							: germanCopy(
+									"Decisions, approvals, questions and proposed work appear here when someone asks you. Open Accepted to see which tasks are running.",
+									"Hier findest du Entscheidungen, Freigaben, Fragen und vorgeschlagene Aufgaben, die auf dich warten. Unter „Angenommen“ siehst du, welche Aufgaben gerade laufen.",
+								)
 					}
 				/>
 			}
 		>
-			<Table scrollLabel="Needs you" mobileLayout="stacked">
+			<Table
+				scrollLabel={germanCopy("Needs you", "Wartet auf dich")}
+				mobileLayout="stacked"
+			>
 				<TableHeader>
 					<TableRow>
-						<TableHead>What</TableHead>
-						<TableHead>Type</TableHead>
-						<TableHead>Waiting since</TableHead>
+						<TableHead>{germanCopy("What", "Was")}</TableHead>
+						<TableHead>{germanCopy("Type", "Typ")}</TableHead>
+						<TableHead>{germanCopy("Waiting since", "Wartet seit")}</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
 					{rows.map(({ row, canWait, reason }, index) => {
-						const label = row.handoff ? "Handoff" : TYPE_LABELS[row.type];
+						const label = row.handoff
+							? germanCopy("Handoff", "Übergabe")
+							: TYPE_LABELS[row.type];
 						const group =
 							sort !== "priority"
 								? null
 								: canWait
-									? "Can wait"
+									? germanCopy("Can wait", "Kann warten")
 									: index < firstCount
-										? "Check first"
-										: "Other requests";
+										? germanCopy("Check first", "Zuerst prüfen")
+										: germanCopy("Other requests", "Weitere Anfragen");
 						const start =
 							group &&
 							(index === 0
@@ -184,8 +201,10 @@ function NeedsYouTable({
 										{row.blockedWorkItems ? (
 											<div className="mt-1">
 												<Text as="p" role="caption" tone="secondary">
-													Blocks {row.blockedWorkItems.length} Work{" "}
-													{row.blockedWorkItems.length === 1 ? "Item" : "Items"}
+													{germanCopy(
+														`Blocks ${row.blockedWorkItems.length} Work ${row.blockedWorkItems.length === 1 ? "Item" : "Items"}`,
+														`Blockiert ${row.blockedWorkItems.length} ${row.blockedWorkItems.length === 1 ? "Aufgabe" : "Aufgaben"}`,
+													)}
 												</Text>
 												{row.blockedWorkItems.length > 0 ? (
 													<ul className="list-disc ps-4 type-tedix-body">
@@ -202,12 +221,15 @@ function NeedsYouTable({
 										) : null}
 									</div>
 								</TableCell>
-								<TableCell className="max-sm:hidden!" label="Type">
+								<TableCell
+									className="max-sm:hidden!"
+									label={germanCopy("Type", "Typ")}
+								>
 									<Badge variant={TYPE_BADGE[row.type]}>{label}</Badge>
 								</TableCell>
 								<TableCell
 									className="tabular-nums max-sm:hidden!"
-									label="Waiting since"
+									label={germanCopy("Waiting since", "Wartet seit")}
 								>
 									{row.at ? (
 										<time dateTime={row.at}>{relativeTime(row.at)}</time>
@@ -253,7 +275,7 @@ export function WorkNeedsYou({
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	const types: Record<NeedsYouType | "all", string> = {
-		all: decisionText("Everything"),
+		all: decisionText(germanCopy("Everything", "Alles")),
 		...(Object.fromEntries(
 			NEEDS_YOU_TYPES.map((value) => [
 				value,
@@ -284,7 +306,7 @@ export function WorkNeedsYou({
 			}
 		>
 			<SelectTrigger
-				aria-label={decisionText("Show")}
+				aria-label={decisionText(germanCopy("Show", "Anzeigen"))}
 				className="w-full lg:ms-auto lg:w-44"
 			>
 				<SelectValue />
@@ -356,7 +378,10 @@ export function WorkNeedsYou({
 							}}
 						>
 							<SelectTrigger
-								aria-label="Approvals view"
+								aria-label={germanCopy(
+									"Approvals view",
+									"Ansicht für Freigaben",
+								)}
 								className="w-full lg:w-48"
 							>
 								<SelectValue />
@@ -378,7 +403,10 @@ export function WorkNeedsYou({
 								if (value) setSort(value);
 							}}
 						>
-							<SelectTrigger aria-label="Sort" className="w-full lg:w-40">
+							<SelectTrigger
+								aria-label={germanCopy("Sort", "Sortieren")}
+								className="w-full lg:w-40"
+							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -470,7 +498,10 @@ export function WorkNeedsYou({
 							{list.unlistedProposed === 1 ? "task is" : "tasks are"} not listed
 							here.{" "}
 							<Link href={workHref({ tab: "needs-you", type: "proposed" })}>
-								Review proposed work by project
+								{germanCopy(
+									"Review proposed work by project",
+									"Vorgeschlagene Aufgaben nach Projekt prüfen",
+								)}
 							</Link>
 						</Text>
 					) : null}

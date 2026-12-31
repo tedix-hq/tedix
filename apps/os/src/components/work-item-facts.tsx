@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import type { GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
@@ -70,7 +71,7 @@ export function WorkItemFacts({
 	);
 	return (
 		<DetailFacts>
-			<DetailFact label="Done when">
+			<DetailFact label={germanCopy("Done when", "Erledigt, wenn")}>
 				{doneWhen ? (
 					<span className="line-clamp-6" title={doneWhen}>
 						{doneWhen}
@@ -89,7 +90,7 @@ export function WorkItemFacts({
 				)}
 				<WorkItemOwnerEditor key={`${item.id}:${item.version}`} item={item} />
 			</DetailFact>
-			<DetailFact label="Who does it">
+			<DetailFact label={germanCopy("Who does it", "Wer sie erledigt")}>
 				{executor ?? (
 					<Text as="span" tone="secondary">
 						{OS_COPY.work.unassigned}
@@ -144,7 +145,7 @@ export function WorkItemFacts({
 				</DetailFact>
 			) : null}
 			{detail.epics?.length ? (
-				<DetailFact label="Work groups">
+				<DetailFact label={germanCopy("Work groups", "Aufgabengruppen")}>
 					<span className="flex flex-wrap gap-x-3 gap-y-1">
 						{detail.epics.map((epic) => (
 							<Link
@@ -201,7 +202,7 @@ export function WorkItemFacts({
 				</DetailFact>
 			) : null}
 			{latestAttempt ? (
-				<DetailFact label="Latest run">
+				<DetailFact label={germanCopy("Latest run", "Letzte Ausführung")}>
 					Run {latestAttempt.attemptNumber} ·{" "}
 					{attemptOutcomeLabel(latestAttempt)}
 				</DetailFact>

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { SquaresFour } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
 import { getOsSurface } from "@/lib/os-surfaces";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { ArchivedApps } from "./archived-apps";
 import { ListNoMatches, ListEmpty, ListState } from "./list-state";
 import { SharedWorkspacesList } from "./shared-workspaces-list";
@@ -26,8 +28,18 @@ import { WorkspaceTemplateStarters } from "./workspace-template-starters";
 type LibraryView = "active" | "archived";
 
 const LIBRARY_VIEWS = [
-	{ value: "active", label: "Active" },
-	{ value: "archived", label: "Archived" },
+	{
+		value: "active",
+		get label() {
+			return germanCopy("Active", "Aktiv");
+		},
+	},
+	{
+		value: "archived",
+		get label() {
+			return germanCopy("Archived", "Archiviert");
+		},
+	},
 ] as const;
 
 export function WorkspaceLibraryPage({
@@ -37,6 +49,7 @@ export function WorkspaceLibraryPage({
 	view: LibraryView;
 	onViewChange: (view: LibraryView) => void;
 }) {
+	useOsLocale();
 	const navigate = useNavigate();
 	const surface = getOsSurface("workspaces");
 	const [restoredAt, setRestoredAt] = useState<ReadonlyMap<string, string>>(
@@ -78,12 +91,18 @@ export function WorkspaceLibraryPage({
 		>
 			<ListLayout
 				toolbarProps={{
-					"aria-label": "Workspace controls",
+					"aria-label": germanCopy(
+						"Workspace controls",
+						"Steuerung der Arbeitsbereichsübersicht",
+					),
 					className: "lg:items-center",
 				}}
 				filters={
 					<SegmentedControl
-						ariaLabel="Workspace status"
+						ariaLabel={germanCopy(
+							"Workspace status",
+							"Status des Arbeitsbereichs",
+						)}
 						className="shrink-0"
 						onValueChange={(next) => {
 							changeSearch("");
@@ -98,10 +117,16 @@ export function WorkspaceLibraryPage({
 					workspaces.data &&
 					(workspaces.data.items.length > 0 || normalizedSearch) ? (
 						<SearchInput
-							aria-label="Search workspaces"
+							aria-label={germanCopy(
+								"Search workspaces",
+								"Arbeitsbereiche durchsuchen",
+							)}
 							containerClassName="w-full lg:ms-auto lg:w-80"
 							onChange={(event) => changeSearch(event.target.value)}
-							placeholder="Search workspaces…"
+							placeholder={germanCopy(
+								"Search workspaces…",
+								"Arbeitsbereiche durchsuchen …",
+							)}
 							value={search}
 						/>
 					) : null
@@ -129,23 +154,40 @@ export function WorkspaceLibraryPage({
 								title={
 									<>
 										{favoriteRefreshFailed
-											? "Favorite saved; favorites could not refresh"
-											: "Favorites are unavailable"}
+											? germanCopy(
+													"Favorite saved; favorites could not refresh",
+													"Favorit gespeichert, aber die Favoritenliste konnte nicht aktualisiert werden",
+												)
+											: germanCopy(
+													"Favorites are unavailable",
+													"Favoriten sind nicht verfügbar",
+												)}
 									</>
 								}
 								error={preferences.error}
 								onRetry={() => void retryFavorites()}
 								retrying={preferences.isFetching}
-								help="Favorite state is unverified. You can still open workspaces."
+								help={germanCopy(
+									"Favorite state is unverified. You can still open workspaces.",
+									"Der Favoritenstatus ist unbekannt. Du kannst Arbeitsbereiche trotzdem öffnen.",
+								)}
 							/>
 						) : null}
 						{favorite.isError ? (
 							<Alert variant="destructive">
-								<AlertTitle>Could not save favorite</AlertTitle>
+								<AlertTitle>
+									{germanCopy(
+										"Could not save favorite",
+										"Favorit konnte nicht gespeichert werden",
+									)}
+								</AlertTitle>
 								<AlertDescription className="break-words">
 									{errorMessage(
 										favorite.error,
-										"The favorite could not be saved. Try again.",
+										germanCopy(
+											"The favorite could not be saved. Try again.",
+											"Der Favorit konnte nicht gespeichert werden. Versuche es erneut.",
+										),
 									)}
 								</AlertDescription>
 							</Alert>
@@ -164,13 +206,25 @@ export function WorkspaceLibraryPage({
 									icon={<SquaresFour size={20} />}
 									title={
 										workspaces.data?.truncated
-											? "No workspaces in this loaded page"
-											: "No workspaces yet"
+											? germanCopy(
+													"No workspaces in this loaded page",
+													"Keine Arbeitsbereiche auf dieser Seite",
+												)
+											: germanCopy(
+													"No workspaces yet",
+													"Noch keine Arbeitsbereiche",
+												)
 									}
 									description={
 										workspaces.data?.truncated
-											? "More workspaces may exist beyond this page."
-											: "Create a workspace, or start from one of the templates below."
+											? germanCopy(
+													"More workspaces may exist beyond this page.",
+													"Auf weiteren Seiten können Arbeitsbereiche vorhanden sein.",
+												)
+											: germanCopy(
+													"Create a workspace, or start from one of the templates below.",
+													"Erstelle einen Arbeitsbereich oder verwende eine der Vorlagen unten.",
+												)
 									}
 									action={
 										<Button
@@ -183,7 +237,7 @@ export function WorkspaceLibraryPage({
 											size="sm"
 											variant="outline"
 										>
-											Browse templates
+											{germanCopy("Browse templates", "Vorlagen durchsuchen")}
 										</Button>
 									}
 								/>
@@ -207,9 +261,18 @@ export function WorkspaceLibraryPage({
 										/>
 									) : workspaces.isSuccess && searchSettled ? (
 										<ListNoMatches
-											title="No matching workspaces"
-											description="Try another workspace name."
-											clearLabel="Clear search"
+											title={germanCopy(
+												"No matching workspaces",
+												"Keine passenden Arbeitsbereiche",
+											)}
+											description={germanCopy(
+												"Try another workspace name.",
+												"Versuche es mit einem anderen Namen.",
+											)}
+											clearLabel={germanCopy(
+												"Clear search",
+												"Suche zurücksetzen",
+											)}
 											onClear={() => changeSearch("")}
 										/>
 									) : null}

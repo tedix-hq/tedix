@@ -1,5 +1,6 @@
 import { formatDateTime } from "@/lib/time";
 import { SPANISH_DECISION_CONTROLS } from "@/shared/os-copy-es-decision-controls";
+import { germanCopy } from "@/shared/os-copy-de";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
 
 /** Only call for interface labels, never for source text or exact action payloads. */
@@ -203,24 +204,61 @@ export const DECISIONS_COPY = {
 			undo: "Undo",
 		},
 		outcome: {
-			notNeeded: "Not needed",
+			get notNeeded() {
+				return germanCopy("Not needed", "Nicht nötig");
+			},
 			notNeededLine: (reason: string, time?: string) =>
-				`You said not needed — ${reason}${time ? ` · ${time}` : ""}`,
-			withdrawn: "Withdrawn",
-			withdrawnLine: "Withdrawn by the agent that asked. No answer was needed.",
-			answered: "Answered",
-			answeredLine: "Answer saved",
-			declined: "Declined",
-			answeredBy: (name: string) => `By ${name}`,
-			unknownResponder: "Unknown responder",
-			expired: "Expired",
-			expiredLine: "Expired without an answer",
+				`${germanCopy("You said not needed", "Du hast „Nicht nötig“ gewählt")} — ${reason}${time ? ` · ${time}` : ""}`,
+			get withdrawn() {
+				return germanCopy("Withdrawn", "Zurückgezogen");
+			},
+			get withdrawnLine() {
+				return germanCopy(
+					"Withdrawn by the agent that asked. No answer was needed.",
+					"Der anfragende Agent hat die Anfrage zurückgezogen. Eine Antwort war nicht nötig.",
+				);
+			},
+			get answered() {
+				return germanCopy("Answered", "Beantwortet");
+			},
+			get answeredLine() {
+				return germanCopy("Answer saved", "Antwort gespeichert");
+			},
+			get declined() {
+				return germanCopy("Declined", "Abgelehnt");
+			},
+			answeredBy: (name: string) => `${germanCopy("By", "Von")} ${name}`,
+			get unknownResponder() {
+				return germanCopy("Unknown responder", "Antwortende Person unbekannt");
+			},
+			get expired() {
+				return germanCopy("Expired", "Abgelaufen");
+			},
+			get expiredLine() {
+				return germanCopy(
+					"Expired without an answer",
+					"Ohne Antwort abgelaufen",
+				);
+			},
 			reasons: {
-				already_decided: "already decided",
-				expired: "no longer current",
-				agent_could_do: "an agent can do this",
-				duplicate: "duplicate",
-				not_for_me: "not for me",
+				get already_decided() {
+					return germanCopy("already decided", "bereits entschieden");
+				},
+				get expired() {
+					return germanCopy("no longer current", "nicht mehr aktuell");
+				},
+				get agent_could_do() {
+					return germanCopy(
+						"an agent can do this",
+						"ein Agent kann das übernehmen",
+					);
+				},
+				get duplicate() {
+					return germanCopy("duplicate", "doppelt");
+				},
+				get not_for_me() {
+					return germanCopy("not for me", "nicht für mich");
+				},
 			},
 		},
 		pipeline: {

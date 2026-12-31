@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { CreditsLowNotice } from "@/components/credits-low-notice";
 import { useFirstStep } from "@/components/get-started";
 import { isLocalAiUnavailable } from "@/lib/local-inference";
@@ -49,6 +50,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useOsIdentity } from "@/lib/use-os-identity";
+import { useOsLocale } from "@/lib/use-os-locale";
 import { groupWorkspaceLibrary } from "@/lib/workspace-library";
 import {
 	unreadNoticeCountLabel,
@@ -70,10 +72,10 @@ type RecentItem = {
 
 function greeting(now: Date): string {
 	const hour = now.getHours();
-	if (hour < 5) return "Good evening";
-	if (hour < 12) return "Good morning";
-	if (hour < 18) return "Good afternoon";
-	return "Good evening";
+	if (hour < 5) return germanCopy("Good evening", "Guten Abend");
+	if (hour < 12) return germanCopy("Good morning", "Guten Morgen");
+	if (hour < 18) return germanCopy("Good afternoon", "Guten Tag");
+	return germanCopy("Good evening", "Guten Abend");
 }
 
 /** Workspaces you opened, chats you took part in, and files and apps that changed, newest first. */
@@ -98,7 +100,7 @@ function useRecentItems() {
 		.recent.slice(0, PER_KIND_LIMIT)
 		.map(({ workspace, preference }): RecentItem => ({
 			id: `workspace:${workspace.id}`,
-			label: "Workspace",
+			label: germanCopy("Workspace", "Arbeitsbereich"),
 			icon: SquaresFour,
 			title: workspace.name,
 			at: preference?.lastOpenedAt ?? workspace.updatedAt,
@@ -172,16 +174,19 @@ function RecentCard() {
 		<LayerCard>
 			<LayerCardSecondary className="flex min-w-0 items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
-					Recent
+					{germanCopy("Recent", "Zuletzt geöffnet")}
 				</Text>
 				<Link href="/workspaces" variant="navigation">
-					All workspaces
+					{germanCopy("All workspaces", "Alle Arbeitsbereiche")}
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
 				{showError ? (
 					<LoadError
-						title="Couldn't load all recent activity"
+						title={germanCopy(
+							"Couldn't load all recent activity",
+							"Nicht alle letzten Aktivitäten konnten geladen werden",
+						)}
 						error={error}
 						onRetry={retry}
 						retrying={retrying}
@@ -190,7 +195,10 @@ function RecentCard() {
 				{pending ? (
 					<div
 						aria-busy="true"
-						aria-label="Loading recent activity"
+						aria-label={germanCopy(
+							"Loading recent activity",
+							"Letzte Aktivitäten werden geladen",
+						)}
 						className="px-4 py-3"
 						role="status"
 					>
@@ -201,13 +209,19 @@ function RecentCard() {
 						<Empty
 							appearance="inline"
 							className="px-4! py-4!"
-							title="No recent activity"
-							description="Open a workspace to see it here."
+							title={germanCopy(
+								"No recent activity",
+								"Keine letzten Aktivitäten",
+							)}
+							description={germanCopy(
+								"Open a workspace to see it here.",
+								"Öffne einen Arbeitsbereich, damit er hier erscheint.",
+							)}
 						/>
 					)
 				) : (
 					<ul
-						aria-label="Recent"
+						aria-label={germanCopy("Recent", "Zuletzt geöffnet")}
 						className="m-0 grid list-none grid-cols-[minmax(0,1fr)] divide-y divide-kumo-hairline p-0"
 					>
 						{items.map((item) => {
@@ -264,7 +278,7 @@ function InboxSummary() {
 				>
 					<Tray aria-hidden className="shrink-0 text-kumo-subtle" size={16} />
 					<span className="min-w-0 flex-1 text-kumo-default type-tedix-control">
-						Inbox
+						{germanCopy("Inbox", "Posteingang")}
 					</span>
 					<Badge variant="info" className="tabular-nums">
 						{unreadNoticeCountLabel(count, partial)}
@@ -287,7 +301,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 			variant="outline"
 		>
 			<MagnifyingGlass aria-hidden size={18} />
-			Search
+			{germanCopy("Search", "Suchen")}
 			<Kbd>{apple ? "⌘K" : "Ctrl+K"}</Kbd>
 		</Button>
 	);
@@ -295,6 +309,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 
 /** `/`: search, what is running, recent work and what needs you. */
 export function OsHome() {
+	useOsLocale();
 	const outage = useContext(HomeOutageContext);
 	const needsYou = useNeedsYouList();
 	const identity = useOsIdentity();
@@ -310,18 +325,32 @@ export function OsHome() {
 			description={
 				start?.untouched
 					? isLocalAiUnavailable()
-						? "Create a workspace or connect an app."
-						: "Ask your first question, create a workspace or connect an app."
+						? germanCopy(
+								"Create a workspace or connect an app.",
+								"Erstelle einen Arbeitsbereich oder verbinde eine App.",
+							)
+						: germanCopy(
+								"Ask your first question, create a workspace or connect an app.",
+								"Stelle deine erste Frage, erstelle einen Arbeitsbereich oder verbinde eine App.",
+							)
 					: askFirst
-						? "You have not asked Tedix anything yet. Start with a question."
-						: "See what needs you and pick up where you left off."
+						? germanCopy(
+								"You have not asked Tedix anything yet. Start with a question.",
+								"Du hast Tedix noch nichts gefragt. Beginne mit einer Frage.",
+							)
+						: germanCopy(
+								"See what needs you and pick up where you left off.",
+								"Sieh, was auf dich wartet, und mach dort weiter, wo du aufgehört hast.",
+							)
 			}
 			actions={
 				start?.untouched ? (
-					<Button onClick={start.open}>Get started</Button>
+					<Button onClick={start.open}>
+						{germanCopy("Get started", "Loslegen")}
+					</Button>
 				) : askFirst ? (
 					<Button render={<OsRouterLink to="/chat" />}>
-						Ask your first question
+						{germanCopy("Ask your first question", "Erste Frage stellen")}
 					</Button>
 				) : openPalette ? (
 					<HomeSearch openPalette={openPalette} />
@@ -332,8 +361,14 @@ export function OsHome() {
 				<Alert
 					variant="warning"
 					role="status"
-					title="Tedix is not answering right now"
-					description="Your saved work is safe. This page will load by itself when Tedix responds."
+					title={germanCopy(
+						"Tedix is not answering right now",
+						"Tedix antwortet gerade nicht",
+					)}
+					description={germanCopy(
+						"Your saved work is safe. This page will load by itself when Tedix responds.",
+						"Deine gespeicherten Daten sind sicher. Sobald Tedix antwortet, lädt diese Seite von selbst.",
+					)}
 					action={
 						<Button
 							type="button"
@@ -343,7 +378,9 @@ export function OsHome() {
 							aria-busy={outage.retrying}
 							onClick={() => void outage.retry()}
 						>
-							{outage.retrying ? "Trying again…" : "Try again"}
+							{outage.retrying
+								? germanCopy("Trying again…", "Neuer Versuch …")
+								: germanCopy("Try again", "Erneut versuchen")}
 						</Button>
 					}
 				/>

@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { computer } from "@/lib/this-computer";
 import {
 	useEffect,
@@ -108,7 +109,9 @@ function settingsGroups({
 	const local = isLocalSession();
 	const personal: SettingsGroup[] = [
 		{
-			label: isDesktop ? "Account" : "Personal",
+			label: isDesktop
+				? germanCopy("Account", "Konto")
+				: germanCopy("Personal", "Persönlich"),
 			items: [
 				pageItem("/account/profile", UserCircle),
 				settingsItem("preferences", GearSix),
@@ -141,7 +144,9 @@ function settingsGroups({
 	return [
 		...personal,
 		{
-			label: local ? "Tedix settings" : "Organization",
+			label: local
+				? germanCopy("Tedix settings", "Tedix-Einstellungen")
+				: germanCopy("Organization", "Organisation"),
 			items: [
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
@@ -157,7 +162,7 @@ function settingsGroups({
 			],
 		},
 		{
-			label: "Connections",
+			label: germanCopy("Connections", "Verbindungen"),
 			items: [
 				...admin(pageItem("/admin/api-keys", Key)),
 				settingsItem("connected-agents", PlugsConnected),
@@ -166,10 +171,21 @@ function settingsGroups({
 		// Without a billing page to open, a Billing heading would promise one.
 		...(billing.length
 			? [
-					{ label: "Billing", items: [...usage, ...billing] },
-					{ label: "History", items: [surfaceItem("audit")] },
+					{
+						label: germanCopy("Billing", "Abrechnung"),
+						items: [...usage, ...billing],
+					},
+					{
+						label: germanCopy("History", "Verlauf"),
+						items: [surfaceItem("audit")],
+					},
 				]
-			: [{ label: "History", items: [...usage, surfaceItem("audit")] }]),
+			: [
+					{
+						label: germanCopy("History", "Verlauf"),
+						items: [...usage, surfaceItem("audit")],
+					},
+				]),
 	];
 }
 
@@ -282,7 +298,7 @@ function SettingsNavigation({
 		return router.subscribe("onRendered", () => queueMicrotask(reveal));
 	}, [activePath, itemCount, router, scrollItemIntoView]);
 	return (
-		<Sidebar aria-label="Settings menu">
+		<Sidebar aria-label={germanCopy("Settings menu", "Einstellungsmenü")}>
 			{/* The header trail already names Settings on wide screens; the
 			    phone sheet keeps a heading because it opens over the page. */}
 			{isMobile ? (
@@ -295,17 +311,29 @@ function SettingsNavigation({
 			) : null}
 			<div className="shrink-0 px-2 pt-2">
 				<SearchInput
-					aria-label="Search settings"
-					placeholder="Search settings"
+					aria-label={germanCopy(
+						"Search settings",
+						"Einstellungen durchsuchen",
+					)}
+					placeholder={germanCopy(
+						"Search settings",
+						"Einstellungen durchsuchen",
+					)}
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
 				/>
 			</div>
 			<SidebarContent>
-				<nav aria-label="Settings sections" className="grid gap-1">
+				<nav
+					aria-label={germanCopy("Settings sections", "Einstellungsbereiche")}
+					className="grid gap-1"
+				>
 					{!pending && itemCount === 0 && (
 						<p role="status" className="p-3 text-kumo-subtle type-tedix-body">
-							No matching settings
+							{germanCopy(
+								"No matching settings",
+								"Keine passenden Einstellungen",
+							)}
 						</p>
 					)}
 					{visibleGroups.map((group) =>
@@ -341,8 +369,14 @@ function SettingsNavigation({
 						<ListSkeleton
 							label={
 								isLocalSession()
-									? "Loading settings"
-									: "Loading organization settings"
+									? germanCopy(
+											"Loading settings",
+											"Einstellungen werden geladen",
+										)
+									: germanCopy(
+											"Loading organization settings",
+											"Organisationseinstellungen werden geladen",
+										)
 							}
 							rows={6}
 							rowClassName="h-7"

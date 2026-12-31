@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Plus } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -79,21 +80,41 @@ const TaskImportDialog = lazy(() =>
 );
 const PHONE = "(max-width: 639px)";
 const TAB_LABELS: Record<WorkTab, string> = {
-	insights: "Insights",
-	overview: "Overview",
-	updates: "Updates",
-	"needs-you": "Needs you",
-	"in-progress": "Accepted",
-	planned: "Planned",
-	done: "Done",
+	get insights() {
+		return germanCopy("Insights", "Einblicke");
+	},
+	get overview() {
+		return germanCopy("Overview", "Übersicht");
+	},
+	get updates() {
+		return germanCopy("Updates", "Aktualisierungen");
+	},
+	get "needs-you"() {
+		return germanCopy("Needs you", "Wartet auf dich");
+	},
+	get "in-progress"() {
+		return germanCopy("Accepted", "Angenommen");
+	},
+	get planned() {
+		return germanCopy("Planned", "Geplant");
+	},
+	get done() {
+		return germanCopy("Done", "Erledigt");
+	},
 };
 const PLANNED_LABELS: Record<PlannedView | "work", string> = {
-	work: "Tasks",
-	projects: "Projects",
+	get work() {
+		return germanCopy("Tasks", "Aufgaben");
+	},
+	get projects() {
+		return germanCopy("Projects", "Projekte");
+	},
 	get goals() {
 		return OS_COPY.work.objectives;
 	},
-	groups: "Work groups",
+	get groups() {
+		return germanCopy("Work groups", "Aufgabengruppen");
+	},
 };
 
 function plannedViewSelect(
@@ -112,7 +133,10 @@ function plannedViewSelect(
 				})
 			}
 		>
-			<SelectTrigger aria-label="Planned view" className="w-full sm:w-40">
+			<SelectTrigger
+				aria-label={germanCopy("Planned view", "Ansicht geplanter Aufgaben")}
+				className="w-full sm:w-40"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -153,7 +177,7 @@ function OpenedApproval({ search, navigate }: WorkPageProps) {
 		<PageShell
 			className="max-sm:gap-4"
 			above={<WorkQueueBack />}
-			title="Approval"
+			title={germanCopy("Approval", "Freigabe")}
 		>
 			<Suspense fallback={<ListLoading />}>
 				<WorkApprovalsPage
@@ -217,7 +241,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 	// Page sections use the same underlined tabs as Team and Skills.
 	const segments = (
 		<KumoTabs
-			aria-label={decisionText("Show Work")}
+			aria-label={decisionText(germanCopy("Show Work", "Aufgaben anzeigen"))}
 			variant="underline"
 			value={tab}
 			onValueChange={(value) =>
@@ -283,7 +307,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 	return (
 		<PageShell
 			className="max-sm:gap-4"
-			title="Work"
+			title={germanCopy("Work", "Aufgaben")}
 			description={
 				showFirstTask
 					? "Create a task here, or ask Tedix to plan one in chat. Track progress and review requests here."
@@ -300,7 +324,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 						</Button>
 					) : null}
 					<Button variant="outline" onClick={() => setImporting(true)}>
-						Import tasks
+						{germanCopy("Import tasks", "Aufgaben importieren")}
 					</Button>
 					<Button
 						icon={<Plus aria-hidden size={14} />}
@@ -308,7 +332,7 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 						onClick={() => setNewTask(true)}
 						variant="default"
 					>
-						New task
+						{germanCopy("New task", "Neue Aufgabe")}
 					</Button>
 				</>
 			}

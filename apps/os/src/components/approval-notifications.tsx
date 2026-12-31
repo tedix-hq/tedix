@@ -8,6 +8,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import type { ActivityTab } from "@/components/approval-notifications-scope";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	PopoverContent,
 	PopoverDescription,
@@ -42,6 +43,16 @@ export function ApprovalNotifications({
 	const [tab, setTab] = useState<ActivityTab>();
 	const { count: unread, partial } = useUnreadNoticeCount();
 	const hasUnread = unread > 0;
+	const title = germanCopy(
+		"Activity and approvals",
+		"Aktivitäten und Freigaben",
+	);
+	const attentionLabel = `${title}: ${needsYouText(count, needsYou.more)}`;
+	const unreadCount = `${unread}${partial ? germanCopy(" or more", " oder mehr") : ""}`;
+	const unreadLabel =
+		unread === 1 && !partial
+			? germanCopy("unread notice", "ungelesene Mitteilung")
+			: germanCopy("unread notices", "ungelesene Mitteilungen");
 	// Nothing to decide but something new: open on what is new.
 	const openPanel = (next: boolean) => {
 		if (next) setTab(count === 0 && hasUnread ? "unread" : "review");
@@ -52,13 +63,15 @@ export function ApprovalNotifications({
 	return (
 		<PopoverRoot open={overflow?.open ?? open} onOpenChange={openPanel}>
 			{!overflow && (
-				<WithTooltip
-					label={`Activity and approvals: ${needsYouText(count, needsYou.more)}`}
-				>
+				<WithTooltip label={attentionLabel}>
 					<PopoverTrigger
 						render={
 							<Button
-								aria-label={`Activity and approvals: ${needsYouText(count, needsYou.more)}${hasUnread ? `, ${unread}${partial ? " or more" : ""} unread ${unread === 1 && !partial ? "notice" : "notices"}` : ""}`}
+								aria-label={
+									hasUnread
+										? `${attentionLabel}, ${unreadCount} ${unreadLabel}`
+										: attentionLabel
+								}
 								className="relative"
 								onFocus={preloadPanel}
 								onPointerEnter={preloadPanel}
@@ -76,7 +89,12 @@ export function ApprovalNotifications({
 								) : hasUnread ? (
 									// Notices ask nothing of the person: a quiet dot, never a count.
 									<span className="absolute -right-0.5 -top-0.5 max-sm:top-1.5 max-sm:right-1.5 coarse:top-1.5 coarse:right-1.5">
-										<UnreadDot label="Unread notices" />
+										<UnreadDot
+											label={germanCopy(
+												"Unread notices",
+												"Ungelesene Mitteilungen",
+											)}
+										/>
 									</span>
 								) : null}
 							</Button>
@@ -98,7 +116,7 @@ export function ApprovalNotifications({
 						heading={(summary) => (
 							<>
 								<PopoverTitle className="m-0 font-semibold text-kumo-default type-tedix-body">
-									Activity and approvals
+									{title}
 								</PopoverTitle>
 								<PopoverDescription className="m-0 text-kumo-subtle type-tedix-label">
 									{summary}
