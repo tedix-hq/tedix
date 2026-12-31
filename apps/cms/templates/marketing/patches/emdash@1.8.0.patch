@@ -1110,6 +1110,24 @@ index 9fd1f87..a9096e1 100644
  			const updates: Record<string, unknown> = {};
  			let newName: string | undefined;
  			let newRole: RoleLevel | undefined;
+diff --git a/src/astro/routes/admin.astro b/src/astro/routes/admin.astro
+--- a/src/astro/routes/admin.astro
++++ b/src/astro/routes/admin.astro
+@@ -96,6 +96,14 @@ const faviconType = adminConfig?.favicon ? undefined : siteFaviconType;
+ 			})();
+ 		</script>
+ 		<link rel="stylesheet" href={adminStylesUrl} />
++		<style is:inline>
++			@media (width < 40rem) {
++				/* Keep the confirmation sheet above EmDash's toast portal (z-index: 60). */
++				[data-layer-dialog-backdrop] + :has(> :is([role="dialog"], [role="alertdialog"]) [data-emdash-confirm-body]) {
++					z-index: 61;
++				}
++			}
++		</style>
+ 		{componentDataByCssVariable.has("--font-emdash") ? <Font cssVariable="--font-emdash" /> : null}
+ 		{favicon ? (
+ 			<link rel="icon" href={favicon} type={faviconType} />
 diff --git a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts b/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
 index b03cc19..da4ef85 100644
 --- a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
