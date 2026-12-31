@@ -8,7 +8,11 @@ import { signedOutCookie } from "@tedix/auth/product-session-cookies";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import * as jwt from "@tedix/auth/jwt";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
-import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
+import {
+	LOCAL_DEMO_PROJECT_ID,
+	LOCAL_DEMO_TENANT_ID,
+	LOCAL_DEMO_TOKEN,
+} from "@tedix/auth/local-demo";
 import {
 	CLI_BROKER_SESSION_COOKIE,
 	OS_BROKER_SESSION_COOKIE,
@@ -552,6 +556,39 @@ describe("Tedix OS origin router", () => {
 		const bounce = new URL(signIn.headers.get("Location")!);
 		expect(bounce.pathname).toBe("/auth/session-broker/continue");
 		expect(bounce.searchParams.get("redirect_to")).toBe(signInPath);
+	});
+
+	it("opens share links on a local copy as its owner, and nowhere else", async () => {
+		const env = {
+			...recordingApi(),
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+			TEDIX_LOCAL_DEMO_ENABLED: "true",
+		};
+		const open = async (origin: string, path: string) => {
+			await handleOsRequest(
+				rpcPost(`${origin}/api/os-shared/${path}`, {
+					Authorization: "Bearer untrusted",
+				}),
+				env,
+				provisioned,
+			);
+			const { headers } = env.seen.pop()!;
+			return [headers.get("X-Tedix-Tenant-Id"), headers.get("Authorization")];
+		};
+		for (const origin of [
+			"http://localhost:3141",
+			"http://local-tedix.localhost:3141",
+		]) {
+			expect(await open(origin, "open")).toEqual([
+				LOCAL_DEMO_TENANT_ID,
+				`Bearer ${LOCAL_DEMO_TOKEN}`,
+			]);
+			expect(await open(origin, "app/open")).toEqual([
+				LOCAL_DEMO_TENANT_ID,
+				null,
+			]);
+		}
+		expect(await open(TENANT_ORIGIN, "open")).toEqual(["T-host-org", null]);
 	});
 
 	it("forwards only the recipient's host session to share APIs", async () => {

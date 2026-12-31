@@ -1,4 +1,5 @@
 import { DESCOPE_SESSION_COOKIE } from "@tedix/auth/web";
+import { LOCAL_DEMO_TENANT_ID, LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 import { WORKSPACE_FILE_PART_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import type { OsTenantRoute } from "@/shared/os-tenant";
@@ -11,6 +12,7 @@ import { isOrpcTransportPath, refuse, refuseApi } from "./os-worker-responses";
 import {
 	withBrokerApiSession,
 	hostRecipientSessionCookie,
+	isLocalDemoOrigin,
 	withLocalDemoAuthorization,
 } from "./os-worker-sessions";
 import type { OsRouterEnv } from "./worker";
@@ -253,21 +255,26 @@ export async function handleApiRequest({
 			const headers = new Headers(request.headers);
 			headers.delete("Cookie");
 			headers.delete("Authorization");
-			const recipientSession =
-				hostTenantId &&
-				(RECIPIENT_SHARE_API_PATH.test(url.pathname) || shareFileRead)
+			// A local copy has no organization host or sign-in: its links belong
+			// to its one organization, and its owner is who opens them.
+			const localCopy = !hostTenantId && isLocalDemoOrigin(request, env);
+			if (RECIPIENT_SHARE_API_PATH.test(url.pathname) || shareFileRead) {
+				const recipientSession = hostTenantId
 					? hostRecipientSessionCookie(
 							request.headers.get("Cookie"),
 							hostTenantId,
 							oidcOrganization,
 						)
 					: null;
-			if (recipientSession) headers.set("Cookie", recipientSession);
+				if (recipientSession) headers.set("Cookie", recipientSession);
+				if (localCopy)
+					headers.set("Authorization", `Bearer ${LOCAL_DEMO_TOKEN}`);
+			}
 			return proxyApiRequest(
 				new Request(request, { headers }),
 				env,
 				url,
-				hostTenantId,
+				localCopy ? LOCAL_DEMO_TENANT_ID : hostTenantId,
 			);
 		}
 		// Signed workspace-file part uploads carry their own HMAC capability
