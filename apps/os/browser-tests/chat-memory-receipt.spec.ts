@@ -56,6 +56,7 @@ try {
 			ledger.push(...events);
 			return events;
 		};
+		turn("question", "What format do we use?", "Use bullet lists.");
 		turn(
 			"ack",
 			"Actually, use bullet lists.",
@@ -116,15 +117,19 @@ try {
 			`${server.origin}/chat?conversation=ws:${WORKSPACE_REVENUE}:${conversationId}`,
 		);
 		const row = (id: string) => page.locator(`[data-chat-turn-id="${id}"]`);
-		await row("ack").getByText("Workspace memory save unconfirmed.").waitFor();
-		assert.equal(
-			await row("ack")
-				.getByRole("button", { name: "Open memory entry" })
-				.count(),
-			0,
-		);
+		const chatSaved = "Message and reply saved in this chat.";
+		for (const id of ["question", "ack"]) {
+			await row(id).getByText(chatSaved, { exact: true }).waitFor();
+			assert.equal(
+				await row(id)
+					.getByText(/workspace memory/i)
+					.count(),
+				0,
+			);
+		}
 		await row("refusal").getByText("No workspace memory change.").waitFor();
 		const saved = row(sourceId);
+		await saved.getByText(chatSaved, { exact: true }).waitFor();
 		await saved
 			.getByText("Saved to workspace memory.", { exact: true })
 			.waitFor();

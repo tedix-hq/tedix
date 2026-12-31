@@ -532,13 +532,20 @@ export function TurnView({
 				{turn.ownKeyFallback && turn.reply ? (
 					<OwnKeyFallbackNotice fallback={turn.ownKeyFallback} />
 				) : null}
-				{turn.replyDone &&
-				!foldedReply &&
-				(turn.memoryReceipt ||
-					(turn.text &&
-						turn.authorKind === "person" &&
-						!turn.runReport &&
-						!turn.plainNotice)) ? (
+				{turn.status === "done" &&
+				replyDoneSeq !== undefined &&
+				turn.reply.trim() &&
+				turn.authorKind === "person" &&
+				turn.authorId &&
+				!turn.runReport &&
+				!turn.commandReport &&
+				!turn.plainNotice &&
+				!foldedReply ? (
+					<Text as="p" role="caption" tone="secondary" className="m-0">
+						Message and reply saved in this chat.
+					</Text>
+				) : null}
+				{turn.replyDone && !foldedReply && turn.memoryReceipt ? (
 					<WorkspaceChatMemoryReceipt
 						receipt={turn.memoryReceipt}
 						onInspect={turn.authorId === viewerId ? onInspectMemory : undefined}

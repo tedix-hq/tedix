@@ -11,17 +11,15 @@ export function WorkspaceChatMemoryReceipt({
 	receipt,
 	onInspect,
 }: {
-	receipt?: Receipt;
+	receipt: Receipt;
 	onInspect?: (command: string) => void;
 }) {
-	if (!receipt || !("revisionId" in receipt)) {
+	if (!("revisionId" in receipt)) {
 		return (
 			<Text as="p" role="caption" tone="secondary" className="m-0">
-				{receipt?.status === "pending"
+				{receipt.status === "pending"
 					? "Waiting for review in Brief. This lesson is not used as memory yet."
-					: receipt?.status === "no_change"
-						? "No workspace memory change."
-						: "Workspace memory save unconfirmed."}
+					: "No workspace memory change."}
 			</Text>
 		);
 	}
