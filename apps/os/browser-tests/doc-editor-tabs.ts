@@ -5,45 +5,22 @@ import {
 	type Page,
 	type WebSocketRoute,
 } from "playwright";
-import { buildDocBlueprint } from "@tedix/api-contract/assets/doc-blueprint";
-import { buildSheetBlueprint } from "@tedix/api-contract/assets/sheet-blueprint";
-import { buildSlidesBlueprint } from "@tedix/api-contract/assets/slides-blueprint";
 import { startFixtureServer } from "./fixture-server";
 
 const seedDocumentId = "00000040-0000-4000-8000-000000000001";
-const blueprints = {
-	document: buildDocBlueprint,
-	sheet: buildSheetBlueprint,
-	presentation: buildSlidesBlueprint,
-};
+type EditorKind = "document" | "sheet" | "presentation";
 
 export async function installFixtureEditor(
 	rpc: (method: string, input: unknown) => Promise<unknown>,
 	workspaceId: string,
 	outputId: string,
-	kind: keyof typeof blueprints,
+	kind: EditorKind,
 ): Promise<{ id: string; name: string }> {
 	const { gadget } = (await rpc("osWorkspaces/gadgets/installOutputEditor", {
 		workspaceId,
 		outputId,
 		kind,
 	})) as { gadget: { id: string; name: string } };
-	// The fixture installs a placeholder. Give it the real editor client.
-	const installed = (await rpc("osWorkspaces/gadgets/get", {
-		workspaceId,
-		gadgetId: gadget.id,
-	})) as {
-		currentRevision: { manifest: { config: { settings: { slot: string } } } };
-	};
-	const app = blueprints[kind](
-		installed.currentRevision.manifest.config.settings.slot,
-	).gadgets![0]!;
-	await rpc("osWorkspaces/gadgets/revise", {
-		workspaceId,
-		gadgetId: gadget.id,
-		manifest: app.manifest,
-		files: app.files,
-	});
 	return gadget;
 }
 
@@ -59,7 +36,7 @@ export const startDocTabs = (
  * messages.
  */
 export async function startEditorTabs(options: {
-	kind: keyof typeof blueprints;
+	kind: EditorKind;
 	/** The initial content, defaulting to a copy of the fixture document. */
 	content?: unknown;
 	/** What marks the editor as ready inside its frame. */

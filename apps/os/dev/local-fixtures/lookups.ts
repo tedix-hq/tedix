@@ -3,8 +3,11 @@
  * editors, blueprints, the output library and the catalog.
  */
 
-import { SLIDES_BLUEPRINT_VERSION } from "../../../../packages/api-contract/src/assets/office-editor-versions";
+// Bundle these JSON-backed modules with Vite's config, as in office-editor-build.
+import { OFFICE_EDITOR_VERSIONS } from "../../../../packages/api-contract/src/assets/office-editor-versions";
 import { decodeClientSource } from "../../../../packages/api-contract/src/blueprints/decode-client-source";
+import docClient from "../../../../packages/api-contract/src/blueprints/docs/doc-client.v3.generated.json";
+import sheetClient from "../../../../packages/api-contract/src/blueprints/sheets/sheet-client.v3.generated.json";
 import slidesClient from "../../../../packages/api-contract/src/blueprints/slides/slides-client.v2.generated.json";
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
 import { gallerySheetInputs } from "@tedix/api-contract/utils/os-app-starter";
@@ -105,20 +108,26 @@ export const findOutput = (outputId: string): OsOutput => {
 
 const LOCAL_EDITORS = {
 	document: {
-		version: 2,
+		client: docClient,
 		label: "Doc",
+		readOperation: "readDocument",
+		capabilities: ["docs.workspaceLook"],
 		slot: "doc",
 		family: "d0",
 	},
 	sheet: {
-		version: 1,
+		client: sheetClient,
 		label: "Sheet",
+		readOperation: "readSheet",
+		capabilities: [],
 		slot: "sheet",
 		family: "d1",
 	},
 	presentation: {
-		version: SLIDES_BLUEPRINT_VERSION,
+		client: slidesClient,
 		label: "Slides",
+		readOperation: "readPresentation",
+		capabilities: ["slides.workspaceBrand"],
 		slot: "slides",
 		family: "d2",
 	},
@@ -134,19 +143,14 @@ function localEditorDefinition(
 				name: editor.label,
 				manifest: {
 					entry: APP_RUNTIME_ENTRY,
-					capabilities:
-						kind === "presentation"
-							? ["slides.workspaceBrand"]
-							: kind === "document"
-								? ["docs.workspaceLook"]
-								: [],
+					capabilities: editor.capabilities,
 					config: {
 						version: 1,
 						settings: {
 							slot,
-							...(kind === "presentation"
-								? { blueprintVersion: editor.version, readySignal: true }
-								: {}),
+							blueprintVersion: OFFICE_EDITOR_VERSIONS[kind],
+							readySignal: true,
+							...(kind === "document" ? { editor: "document-v4" } : {}),
 						},
 					},
 					resourceGrants: [
@@ -155,29 +159,22 @@ function localEditorDefinition(
 							operations: ["outputs.read", "outputs.write", "outputs.patch"],
 						},
 					],
-					...(kind === "presentation"
-						? {
-								operations: [
-									{
-										name: "readPresentation",
-										description: "Read the current presentation.",
-										input: {
-											type: "object",
-											properties: {},
-											additionalProperties: false,
-										},
-										effect: "read" as const,
-										outputSlot: slot,
-									},
-								],
-							}
-						: {}),
+					operations: [
+						{
+							name: editor.readOperation,
+							description: `Read the current ${kind}.`,
+							input: {
+								type: "object",
+								properties: {},
+								additionalProperties: false,
+							},
+							effect: "read",
+							outputSlot: slot,
+						},
+					],
 				},
 				files: {
-					"client.js":
-						kind === "presentation"
-							? decodeClientSource(slidesClient.sourceBrotliBase64)
-							: "document.getElementById('app').textContent = 'Local editor preview';",
+					"client.js": decodeClientSource(editor.client.sourceBrotliBase64),
 					"server.js": "export class App {}",
 				},
 			},
@@ -222,6 +219,7 @@ export function installLocalOutputEditor(input: {
 			"Output source access is unavailable locally",
 		);
 	const editor = LOCAL_EDITORS[input.kind];
+	const version = OFFICE_EDITOR_VERSIONS[input.kind];
 	const resource = state.workspaceResources.find(
 		(row) =>
 			row.workspaceId === input.workspaceId &&
@@ -237,7 +235,7 @@ export function installLocalOutputEditor(input: {
 	const slot =
 		resource?.slot ?? `${editor.slot}_${output.id.replaceAll("-", "")}`;
 	const blueprintId = fid(editor.family, 1);
-	const blueprintRevisionId = fid(editor.family, editor.version + 1);
+	const blueprintRevisionId = fid(editor.family, version + 1);
 	const existing = state.gadgets.find(
 		(gadget) =>
 			gadget.workspaceId === input.workspaceId &&
@@ -294,7 +292,7 @@ export function installLocalOutputEditor(input: {
 			...base,
 			id: blueprintRevisionId,
 			blueprintId,
-			revision: editor.version,
+			revision: version,
 			definition: localEditorDefinition(input.kind, input.kind),
 			publishedAt: createdAt,
 		});

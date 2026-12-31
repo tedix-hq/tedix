@@ -47,6 +47,7 @@ import {
 import launcherStyles from "./os-quick-chat.css?inline";
 
 declare const __LOCAL_DEMO_ENABLED__: boolean;
+declare const __OS_FIXTURE_API__: boolean;
 
 const WIDGET_ORIGIN = "https://widget.tedix.dev";
 // Pin the host contract so a five-minute CDN/browser cache cannot strand an OS
@@ -225,7 +226,7 @@ function applyLauncherSuppression(pathname: string): void {
  */
 export function OsQuickChat() {
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
-	return agent ? null : <OsQuickChatWidget />;
+	return agent || __OS_FIXTURE_API__ ? null : <OsQuickChatWidget />;
 }
 
 function OsQuickChatWidget() {

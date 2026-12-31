@@ -289,12 +289,12 @@ async function editor({
 const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	document.querySelector<T>(selector)!;
 const cell = (address: string) =>
-	q<HTMLTableCellElement>(`td[aria-label="${address}"]`);
+	q<HTMLTableCellElement>(`td[aria-label^="${address}:"]`);
 const click = (selector: string) => q<HTMLButtonElement>(selector).click();
 function key(
 	key: string,
 	options: KeyboardEventInit = {},
-	target: HTMLElement = q(".grid"),
+	target: HTMLElement = q('table[role="grid"]'),
 ) {
 	target.dispatchEvent(
 		new KeyboardEvent("keydown", {
@@ -358,7 +358,7 @@ it("picks allowed sheet values and keeps the list with the cells after a row ins
 	q<HTMLInputElement>("#command-value").value = "Open, Waiting, Done";
 	click("#command-apply");
 
-	click('td[aria-label="A2"] .choice-btn');
+	cell("A2").querySelector<HTMLButtonElement>(".choice-btn")!.click();
 	click('[data-action="choose-value"]:nth-child(2)');
 	expect(display("A2")).toBe("Waiting");
 
@@ -489,8 +489,8 @@ describe("Portable Sheet grid", () => {
 
 		await app.reopen();
 		expect(q("#sheet-locale").textContent).toBe("Formats: de-DE (personal)");
-		expect(q('td[aria-label="A2"] output').textContent).toBe("31.12.2026");
-		expect(q('td[aria-label="B2"] output').textContent).toBe("1.234,56");
+		expect(display("A2")).toBe("31.12.2026");
+		expect(display("B2")).toBe("1.234,56");
 	});
 
 	it("keeps a workbook's explicit locale ahead of the personal preference", async () => {
@@ -506,7 +506,7 @@ describe("Portable Sheet grid", () => {
 			"31.12.2026",
 		);
 		expect(q("#sheet-locale").textContent).toBe("Formats: en-US (workbook)");
-		expect(q('td[aria-label="B2"] output').textContent).toBe("1,234.56");
+		expect(display("B2")).toBe("1,234.56");
 	});
 
 	it("converts pasted ISO dates in the selected range when choosing Date", async () => {
