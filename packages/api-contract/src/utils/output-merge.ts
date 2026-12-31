@@ -19,7 +19,7 @@ import type {
 
 export type OutputMergeResult =
 	| { ok: true; content: OsOutputContent; conflicts: string[] }
-	| { ok: false; conflicts: string[] };
+	| { ok: false; conflicts: string[]; rowLayoutConflict?: true };
 
 /**
  * Who wins where both changed the same part. Without it a conflict fails the
@@ -70,6 +70,22 @@ export function mergeOutputContent(
 		base.kind === "video"
 	)
 		return { ok: false, conflicts: ["kind"] };
+	// A sort can move only part of a row. Neither a positional merge nor a
+	// preference for one cell can tell which record an older coordinate meant.
+	if (mine.kind === "sheet" && theirs.kind === "sheet") {
+		const incoming = new Map(
+			theirs.workbook?.sheets.map((sheet) => [sheet.id, sheet]),
+		);
+		for (const sheet of mine.workbook?.sheets ?? []) {
+			const other = incoming.get(sheet.id);
+			if (other && sheet.rowLayoutId !== other.rowLayoutId)
+				return {
+					ok: false,
+					conflicts: [`/workbook/sheets/${sheet.id}/rowLayoutId`],
+					rowLayoutConflict: true,
+				};
+		}
+	}
 	const derived = derivedKeys(options, base, mine, theirs);
 	const strip = (content: OsOutputContent) =>
 		Object.fromEntries(

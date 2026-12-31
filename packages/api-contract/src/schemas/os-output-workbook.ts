@@ -394,6 +394,8 @@ export const OsWorkbookSheetSchema = z.object({
 		.max(OS_SHEET_MAX_COLUMNS)
 		.optional(),
 	columns: z.array(OsWorkbookColumnSchema).min(1).max(OS_SHEET_MAX_COLUMNS),
+	// A different layout makes cell coordinates from an earlier revision unsafe.
+	rowLayoutId: z.uuid().optional(),
 	rows: z
 		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
 		.max(OS_SHEET_MAX_ROWS),

@@ -134,6 +134,9 @@ function structure(
 		axis === "row"
 			? {
 					...current,
+					...(at < current.rows.length
+						? { rowLayoutId: crypto.randomUUID() }
+						: {}),
 					rows: splice(current.rows, () => current.columns.map(emptyCell)),
 					...(current.rowHeights
 						? {

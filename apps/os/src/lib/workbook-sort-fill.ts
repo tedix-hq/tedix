@@ -158,6 +158,9 @@ export function sortRange(
 		);
 		return {
 			...sheet,
+			...(source.some(({ row }, index) => row !== start + index)
+				? { rowLayoutId: crypto.randomUUID() }
+				: {}),
 			...(sheet.choiceLists && source.length
 				? {
 						choiceLists: sortedChoiceLists(
@@ -288,6 +291,9 @@ export function sortFilter(
 		});
 		return {
 			...sheet,
+			...(entries.some(({ row }, index) => row !== filter.row + 1 + index)
+				? { rowLayoutId: crypto.randomUUID() }
+				: {}),
 			rows,
 			...(sheet.choiceLists && count
 				? {

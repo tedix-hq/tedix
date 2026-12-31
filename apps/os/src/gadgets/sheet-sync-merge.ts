@@ -1,4 +1,5 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import { germanCopy } from "@/shared/os-copy-de";
 import { cellLabel } from "../lib/sheet-grid";
 import {
 	mergeOutputContent,
@@ -6,7 +7,7 @@ import {
 } from "@tedix/api-contract/utils/output-merge";
 import { insertRows } from "../lib/workbook-rows-columns";
 import { savedByAgent } from "../lib/landed-changes";
-import type { Content } from "./sheet-state";
+import type { Content, Saved } from "./sheet-state";
 import type { SheetSync } from "./sheet-sync-types";
 
 /** How long this tab remembers cells it saved, to say when someone replaces them. */
@@ -88,6 +89,24 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		s.calcTimer = setTimeout(() => void calculate(), 10);
 	}
 
+	let layoutConflict: Saved | undefined;
+	function keepOriginalLayout() {
+		if (!layoutConflict || s.choice <= s.basis) return;
+		s.ctx.commitCell();
+		s.ctx.commitFormula();
+		// Save against exactly the revision shown by the choice. A newer
+		// competing save has to be checked again before we can replace it.
+		state.loaded = layoutConflict;
+		s.basis = layoutConflict.revision.revision;
+		s.choice = 0;
+		layoutConflict = undefined;
+		s.resetHistory();
+		s.historyButtons();
+		banner();
+		void s.retainDraft();
+		void s.save();
+	}
+
 	/** Decide what to do about a newer saved version, if there is one. */
 	function external() {
 		if (!state.loaded || state.busy || !state.available || state.destroyed)
@@ -113,13 +132,33 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			return;
 		}
 		if (state.dirty && s.choice > s.basis) {
-			banner(
-				"Someone else changed the same cells you just edited. Choose which version to keep there; all other changes from both of you are kept.",
-				[
-					["Keep mine", "mine", () => void mergeLatest("mine")],
-					["Use theirs", "theirs", () => void mergeLatest("theirs")],
-				],
-			);
+			if (layoutConflict)
+				banner(
+					germanCopy(
+						"The row layout changed before your edits could be saved. Your typing is still here. Keep your version to replace the other editor’s changes, or use theirs to discard your unsaved edits.",
+						"Die Zeilen wurden verschoben, bevor du speichern konntest. Deine Eingaben sind noch da. Behalte deine Version, um die Änderungen der anderen Person zu ersetzen, oder verwende die andere Version, um deine ungespeicherten Änderungen zu verwerfen.",
+					),
+					[
+						[
+							germanCopy("Keep my version", "Meine Version behalten"),
+							"mine",
+							keepOriginalLayout,
+						],
+						[
+							germanCopy("Use their version", "Andere Version verwenden"),
+							"theirs",
+							() => void s.load(true),
+						],
+					],
+				);
+			else
+				banner(
+					"Someone else changed the same cells you just edited. Choose which version to keep there; all other changes from both of you are kept.",
+					[
+						["Keep mine", "mine", () => void mergeLatest("mine")],
+						["Use theirs", "theirs", () => void mergeLatest("theirs")],
+					],
+				);
 			return;
 		}
 		if (state.offering && s.landed.undoable)
@@ -425,7 +464,8 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			]);
 			if (state.destroyed) return;
 			const stale = () => {
-				if (version === s.generation) return false;
+				if (version === s.generation && !state.editing && !state.formulaDirty)
+					return false;
 				s.pendingRevision = Math.max(
 					s.pendingRevision,
 					latest.revision.revision,
@@ -440,12 +480,14 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				prefer: prefer ?? "mine",
 			});
 			if (!result.ok) {
+				layoutConflict = result.rowLayoutConflict ? latest : undefined;
 				s.choice = latest.revision.revision;
 				return;
 			}
 			const merged = await s.evaluate(result.content as Content);
 			if (state.destroyed || stale()) return;
 			s.choice = 0;
+			layoutConflict = undefined;
 			const before = state.draft;
 			state.loaded = latest;
 			s.basis = latest.revision.revision;

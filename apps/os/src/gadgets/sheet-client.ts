@@ -149,7 +149,7 @@ const css = [
 		.formula,.strip{height:45px}
 		#range,#formula,td input.cell-edit{font-size:16px}
 		.menu[role=menu]{max-height:min(65vh,calc(100vh - 16px))}
-		.menu button{min-height:44px}
+		.menu button,#updates button{min-height:44px}
 		.format-options :is(input,select){min-height:44px;font-size:16px}
 		.sheet-chart button,.sheet-chart header strong,#chart-settings :is(input:not([type=checkbox]),select,button){min-height:44px}
 		.sheet-chart header strong{line-height:44px}

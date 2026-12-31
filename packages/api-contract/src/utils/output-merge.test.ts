@@ -115,6 +115,31 @@ function deck(slides: { id: string; title: string; body?: string }[]): Deck {
 }
 
 describe("mergeOutputContent: sheets", () => {
+	it("refuses to merge an edit into a different row layout, even when the old cell value matches", () => {
+		const base = sheet([
+			["Zebra", "10"],
+			["Apple", "10"],
+		]);
+		const edit = setCell(base, 0, 1, "17");
+		const sorted = structuredClone(base);
+		const tab = sorted.workbook!.sheets[0]!;
+		tab.rows.reverse();
+		tab.rowLayoutId = crypto.randomUUID();
+
+		// The old and new coordinates both held 10, so an ordinary cell merge
+		// would see no overlap and silently write 17 into Apple's row.
+		expect(mergeOutputContent(base, edit, sorted)).toMatchObject({
+			ok: false,
+			rowLayoutConflict: true,
+		});
+		expect(
+			mergeOutputContent(base, sorted, edit, { prefer: "mine" }),
+		).toMatchObject({
+			ok: false,
+			rowLayoutConflict: true,
+		});
+	});
+
 	it("reports two different values in the same cell", () => {
 		const base = grid();
 		const result = mergeOutputContent(

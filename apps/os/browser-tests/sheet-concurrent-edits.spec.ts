@@ -208,3 +208,122 @@ try {
 } finally {
 	await tabs.stop();
 }
+
+for (const phone of [undefined, { width: 375, height: 844 }]) {
+	const tabs = await startEditorTabs({
+		kind: "sheet",
+		phone,
+		ready: "#formula:enabled",
+		content: {
+			kind: "sheet",
+			columns: ["Name", "Amount"],
+			rows: [
+				["Name", "Amount"],
+				["Zebra", 10],
+				["Apple", 10],
+			],
+		},
+	});
+	try {
+		const a = await tabs.open();
+		const b = await tabs.open();
+		const cellAt = (tab: typeof a, row: number, column: number) =>
+			tab.frame.locator(`td[data-row="${row}"][data-column="${column}"]`);
+		const formula = a.frame.getByRole("textbox", { name: "Formula bar" });
+		const select = async (address: string) => {
+			const namebox = b.frame.getByRole("textbox", { name: "Cell or range" });
+			await namebox.fill(address);
+			await namebox.press("Enter");
+		};
+		const more = b.frame.getByRole("button", { name: "More actions" });
+		const keep = a.frame.getByRole("button", { name: "Keep my version" });
+		const useTheirs = a.frame.getByRole("button", {
+			name: "Use their version",
+		});
+
+		for (const operation of ["sort", "insert"] as const) {
+			const former = (await tabs.saved()).content.rows as (
+				| string
+				| number
+				| null
+			)[][];
+			const amount = operation === "sort" ? 17 : 19;
+			const target = cellAt(a, 1, 1);
+			if (phone) await target.tap();
+			else await target.dblclick();
+			const editor = phone ? formula : target.locator(".cell-edit");
+			await editor.fill(String(amount));
+
+			const remoteRows =
+				operation === "sort"
+					? [former[0], former[2], former[1]]
+					: [former[0], [null, null], former[1], former[2]];
+			const peerSaved = tabs.waitForSave(
+				b.page,
+				(content) =>
+					JSON.stringify((content as { rows: unknown }).rows) ===
+					JSON.stringify(remoteRows),
+			);
+			if (operation === "sort") {
+				await select("A1:B3");
+				const sort = b.frame.locator("#sort-asc");
+				if (await sort.isVisible()) await sort.click();
+				else {
+					await more.click();
+					await b.frame.getByRole("menuitem", { name: "Sort A to Z" }).click();
+				}
+				const dialog = b.frame.getByRole("dialog", { name: "Sort A to Z" });
+				await dialog
+					.getByRole("checkbox", { name: "First row contains headers" })
+					.check();
+				await dialog.getByRole("button", { name: "Sort", exact: true }).click();
+			} else {
+				await select("A2");
+				await more.click();
+				await b.frame
+					.getByRole("menuitem", { name: "Insert rows above" })
+					.click();
+			}
+			await peerSaved;
+			assert.equal(await editor.inputValue(), String(amount));
+			await editor.press("Enter");
+			await keep.waitFor({ timeout: 15_000 });
+			await useTheirs.waitFor();
+			await target.getByText(String(amount), { exact: true }).waitFor();
+			assert.deepEqual(
+				(await tabs.saved()).content.rows,
+				remoteRows,
+				"No positional write before the choice",
+			);
+			if (phone) {
+				for (const button of [keep, useTheirs]) {
+					const box = await button.boundingBox();
+					assert(
+						box && box.height >= 44 && box.x >= 0 && box.x + box.width <= 375,
+					);
+				}
+			}
+
+			const choiceSaved = tabs.waitForSave(
+				a.page,
+				(content) => (content as { rows: unknown[][] }).rows[1]?.[1] === amount,
+			);
+			if (phone) await keep.tap();
+			else await keep.click();
+			await choiceSaved;
+			assert.deepEqual((await tabs.saved()).content.rows, [
+				["Name", "Amount"],
+				["Zebra", amount],
+				["Apple", 10],
+			]);
+			await cellAt(b, 1, 1)
+				.getByText(String(amount), { exact: true })
+				.waitFor();
+			console.log(
+				`${phone?.width ?? 1280}px: peer ${operation}, kept Zebra=${amount}; saved Apple=10`,
+			);
+		}
+	} finally {
+		await tabs.stop();
+	}
+}
