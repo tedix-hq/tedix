@@ -37,13 +37,8 @@ const games =
 		" ",
 	);
 const [arena, output, model, port, ...subset] = process.argv.slice(2);
-const recall = port === "azure-desktop" || port === "azure-recall";
-const sequence = port === "azure-desktop";
-const azure = recall || port === "azure";
-const deployment =
-	azure && (model === "gpt-6.3-astra" || model === "gpt-6.1-terra")
-		? model
-		: undefined;
+const azure = port === "azure-desktop";
+let returnedModel: string | undefined;
 const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
 if (
@@ -51,7 +46,7 @@ if (
 	!output ||
 	!model ||
 	(azure
-		? !deployment || !/^[a-z0-9-]+$/i.test(resource)
+		? !model.trim() || !/^[a-z0-9-]+$/i.test(resource)
 		: !Number.isInteger(Number(port)) ||
 			Number(port) < 1 ||
 			Number(port) > 65535) ||
@@ -59,7 +54,7 @@ if (
 	new Set(tasks).size !== tasks.length
 )
 	throw Error(
-		"Expected Arena directory, new output directory, model, localhost port or azure/azure-recall/azure-desktop with AZURE_OPENAI_RESOURCE and optional task names",
+		"Expected Arena directory, new output directory, model, localhost port or azure-desktop with AZURE_OPENAI_RESOURCE and optional task names",
 	);
 const url = pathToFileURL(resolve(arena, "index.html")).href + "?lang=en";
 const speech = macSpeech(join(import.meta.dirname, ".."));
@@ -106,10 +101,10 @@ function bitmap(frame: string) {
 }
 const planner = (track: (stream: Promise<unknown>) => void) =>
 	screenPlanner(
-		deployment
+		azure
 			? {
 					async cloud(context, signal) {
-						const request = screenRequest(context, deployment, true);
+						const request = screenRequest(context, model, true);
 						const response = await fetch(
 							"https://" + resource + ".openai.azure.com/openai/v1/responses",
 							{
@@ -132,27 +127,21 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 						let status: string | undefined;
 						const observed = tapGatewayUsage(
 							response,
-							(_, end) => {
-								if (end === "eof") {
-									if (!usage)
-										throw Error("Missing usage or changed Azure model");
-									appendFileSync(
-										join(output!, "usage.jsonl"),
-										JSON.stringify({ model: actual, usage, status }) + "\n",
-									);
-								}
-							},
+							() => {},
 							(body) => {
 								const event = body as {
 									type?: string;
 									response?: { model?: string; usage?: unknown };
 								};
-								if (event.type === "response.created")
+								if (event.type === "response.created") {
 									actual = event.response?.model;
+									returnedModel ??= actual;
+								}
 								if (
 									(event.type === "response.completed" ||
 										event.type === "response.incomplete") &&
-									actual === model &&
+									actual &&
+									actual === returnedModel &&
 									actual === event.response?.model
 								) {
 									usage = event.response?.usage;
@@ -161,19 +150,36 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 								return null;
 							},
 						);
-						const records = macStepRecords(
-							observed,
-							Boolean(context.steps && !context.teach),
-							() => new SyntaxError("Incomplete Azure action stream"),
-						);
+						function saveUsage() {
+							if (!usage) throw Error("Missing usage or changed Azure model");
+							appendFileSync(
+								join(output!, "usage.jsonl"),
+								JSON.stringify({
+									deployment: model,
+									model: actual,
+									usage,
+									status,
+								}) + "\n",
+							);
+						}
+						const records = macStepRecords(observed, true, () => {
+							saveUsage();
+							return new SyntaxError("Incomplete Azure action stream");
+						});
 						const first = await records.next();
-						if (first.done || first.value.type !== "step" || actual !== model) {
+						if (
+							first.done ||
+							first.value.type !== "step" ||
+							!actual ||
+							actual !== returnedModel
+						) {
 							await records.return();
 							throw Error("Missing first action or unexpected Azure model");
 						}
 						const then = (async () => {
 							const steps: unknown[] = [];
 							for await (const record of records) steps.push(record.step);
+							saveUsage();
 							return steps;
 						})();
 						track(then);
@@ -340,7 +346,7 @@ async function play(page: Page, id: string) {
 		width,
 		height,
 	};
-	const remember = recall ? recentScreens() : undefined;
+	const remember = azure ? recentScreens() : undefined;
 	const cups = id === "cups";
 	page.setDefaultTimeout(8000);
 	let start = 0,
@@ -449,7 +455,7 @@ async function play(page: Page, id: string) {
 					false,
 					false,
 					remember,
-					sequence,
+					azure,
 				).catch((error: unknown) => {
 					// A malformed answer costs the time spent on it. Never replay a
 					// stale frame or infer an action from an incomplete response.
@@ -520,6 +526,8 @@ async function play(page: Page, id: string) {
 					report.valid !== report.rounds.length)
 		)
 			throw Error("Invalid or incomplete Arena export");
+		const sorted = times.toSorted((a, b) => a - b);
+		const middle = Math.floor(sorted.length / 2);
 		return {
 			id,
 			score,
@@ -531,6 +539,12 @@ async function play(page: Page, id: string) {
 			reused,
 			earlyDone,
 			times,
+			medianPlanMs: !sorted.length
+				? null
+				: sorted.length % 2
+					? sorted[middle]
+					: (sorted[middle - 1]! + sorted[middle]!) / 2,
+			worstPlanMs: sorted.at(-1) ?? null,
 		};
 	} finally {
 		listener.close();
@@ -546,7 +560,10 @@ try {
 		try {
 			const result = await play(page, id);
 			results.push(result);
-			console.log(id, result.score, result.times.length);
+			console.log(id, result.score, result.times.length, {
+				medianPlanMs: result.medianPlanMs,
+				worstPlanMs: result.worstPlanMs,
+			});
 		} catch (e) {
 			console.error(id, e);
 			process.exitCode = 1;
@@ -568,8 +585,9 @@ writeFileSync(
 			mode: "ladder",
 			model,
 			stream: azure,
-			sequence,
-			recall,
+			returnedModel,
+			sequence: azure,
+			recall: azure,
 			tasks,
 			results,
 			average,

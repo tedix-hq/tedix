@@ -74,7 +74,7 @@ async function all(
 }
 
 it("gives out the first action while the follow-ups still arrive, and reports the usage at the end", async () => {
-	const { response, send, end, report, cancelled } = model();
+	const { response, send, report, cancelled } = model();
 	const records = macStepRecords(response, true, incomplete);
 	const plan = JSON.stringify({ step: click, then: [key, key] });
 	const split = plan.indexOf(',"then"') + 12;
@@ -88,7 +88,7 @@ it("gives out the first action while the follow-ups still arrive, and reports th
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	expect(report).not.toHaveBeenCalled();
 	send(delta(plan.slice(split)) + completed);
-	end();
+	// The provider has finished but the connection stays open.
 	expect(await second).toEqual({
 		done: false,
 		value: { type: "then", step: key },
@@ -105,7 +105,7 @@ it("gives out the first action while the follow-ups still arrive, and reports th
 			outputTokens: 40,
 		}),
 	);
-	expect(cancelled).not.toHaveBeenCalled();
+	expect(cancelled).toHaveBeenCalledOnce();
 });
 
 it("only sends timed input to clients that can enforce its window", async () => {

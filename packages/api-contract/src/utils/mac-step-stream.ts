@@ -90,7 +90,7 @@ export function macStepRecords(
 		let completed = false;
 		let valid = true;
 		let followUps = 0;
-		for (;;) {
+		events: for (;;) {
 			const { done, value } = await reader.read();
 			if (done) break;
 			buffer += decoder.decode(value, { stream: true });
@@ -105,7 +105,16 @@ export function macStepRecords(
 				} catch {
 					continue;
 				}
-				if (event?.type === "response.completed") completed = true;
+				// The terminal event carries usage. The HTTP body can stay open.
+				if (event?.type === "response.completed") {
+					completed = true;
+					break events;
+				}
+				if (
+					event?.type === "response.incomplete" ||
+					event?.type === "response.failed"
+				)
+					break events;
 				if (
 					!valid ||
 					event?.type !== "response.output_text.delta" ||
@@ -155,7 +164,7 @@ export function macStepRecords(
 			}
 		} finally {
 			// A reply that is still arriving is no longer wanted.
-			await reader?.cancel().catch(() => {});
+			void reader?.cancel().catch(() => {});
 		}
 	})();
 }

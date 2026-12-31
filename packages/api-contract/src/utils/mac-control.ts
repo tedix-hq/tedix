@@ -163,7 +163,7 @@ export function screenInstructions(
 export type ScreenModel = "gpt-6.1-terra" | "gpt-6.3-astra";
 export function screenRequest(
 	context: ScreenContext,
-	model: ScreenModel = "gpt-6.3-astra",
+	model = "gpt-6.3-astra",
 	/** Ask for the reply in parts, with the first action closed on its own. */
 	stream = false,
 ) {

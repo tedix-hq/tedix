@@ -67,31 +67,31 @@ bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-before
 ```
 
 To test Azure instead, sign in with Azure CLI using an account that can
-invoke gpt-6.1-terra (the Cloud default) or gpt-6.3-astra (the comparison
-model). The runner pins the selected model even on rate limits, so the
+invoke your deployment. Supply its name in place of the model name.
+The runner checks that Azure returns the same model throughout the run, so the
 scores stay separate. This sends game images, transcripts
 and recent actions to Azure and incurs usage charges. Start with one task.
 The runner writes token counts and the returned model to usage.jsonl.
 It uses your Azure CLI session and does not require an API key.
 
 ```sh
-AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure stop
+AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure-desktop stop
 ```
 
 Use `azure-desktop` to run the Desktop planner with recent pictures and up
 to three follow-ups. Azure runs measure time to the first complete action,
-including the network round trip. The replay uses the Cloud stream parser
+including the network round trip. Each game reports median and worst planning
+time in milliseconds, excluding reused actions. The replay uses the Cloud stream parser
 and Desktop’s follow-up rules and click target checks. It drops the queue
 if the screenshot is unchanged. Each game has one fixed browser page.
 There is no Mac control identity or text-field evidence, so a queued type
 after a click requires another model call. The replay counts reused actions
 in results.json. Test permissions, interruptions and focus in the packaged app.
 
-Use `azure-recall` to exercise the Desktop planner with recent pictures
-and one action per request. Up to seven earlier pictures from the last
+Up to seven earlier pictures from the last
 minute go to the model at low detail. This costs more input tokens.
 History stays in memory and resets at the start of each game. Desktop
-also resets it on window or task changes and interruption. Neither run
+also resets it on window or task changes and interruption. The replay never
 tests the packaged app or gives the model access to the host.
 
 Omit the task names to run all 13. The runner selects English, Agent and
