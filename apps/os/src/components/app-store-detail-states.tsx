@@ -39,7 +39,7 @@ export function AppStoreDetailNotFound() {
 					<EmptyHeader>
 						<EmptyTitle>App not found</EmptyTitle>
 						<EmptyDescription>
-							This app is unavailable in the catalog.
+							It may have been removed. Open Browse apps to choose another app.
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>

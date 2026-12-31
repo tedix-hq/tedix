@@ -87,7 +87,7 @@ export function HomeExecutionDetailPage({
 					isPending={runQuery.isPending}
 					error={
 						<DetailUnavailable
-							resource="Home run"
+							resource="Run"
 							error={runQuery.error}
 							onRetry={() => runQuery.refetch()}
 							retrying={runQuery.isFetching}
@@ -165,7 +165,7 @@ export function HomeExecutionDetailPage({
 				) : null}
 				{runQuery.isError ? (
 					<DetailUnavailable
-						resource="Home run"
+						resource="Run"
 						error={runQuery.error}
 						onRetry={() => runQuery.refetch()}
 						retrying={runQuery.isFetching}

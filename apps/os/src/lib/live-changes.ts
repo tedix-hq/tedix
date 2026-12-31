@@ -21,6 +21,7 @@ import {
 import { osSupervisorStream } from "@/lib/api";
 import { readEventStream, waitToReconnect } from "@/lib/event-stream";
 import { POSTED_TASKS } from "@/lib/live-meta";
+import { isNoAnswerError, orpcErrorCode } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { isCoolingDown, rateLimitRetryDelay } from "@/lib/work-refresh";
 
@@ -350,7 +351,16 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 			.filter((topic) => notices.has(topic))
 			.flatMap((topic) => noticeKeys[topic]());
 		const shouldRefresh = (query: Query) => {
-			if (!live.has(query.queryHash) || isCoolingDown(query)) return false;
+			if (isCoolingDown(query)) return false;
+			// The server is back: a page it could not answer loads by itself.
+			const { error } = query.state;
+			if (
+				reconnect &&
+				(isNoAnswerError(error) ||
+					orpcErrorCode(error) === "SERVICE_UNAVAILABLE")
+			)
+				return true;
+			if (!live.has(query.queryHash)) return false;
 			const matches = (queryKey: typeof query.queryKey) =>
 				matchQuery({ queryKey }, query);
 			return (

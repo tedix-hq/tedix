@@ -6,7 +6,11 @@ import {
 	type ComponentProps,
 	type ReactNode,
 } from "react";
-import { errorMessage, orpcErrorCode } from "../../lib/orpc-error";
+import {
+	errorMessage,
+	isNoAnswerError,
+	orpcErrorCode,
+} from "../../lib/orpc-error";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
 import {
@@ -153,7 +157,8 @@ function AlertDescription({ className, ...props }: ComponentProps<"div">) {
 }
 
 const LOAD_ERROR_HELP: Record<string, string> = {
-	SERVICE_UNAVAILABLE: "Try again in a moment.",
+	SERVICE_UNAVAILABLE:
+		"Tedix is busy right now. Nothing you saved is lost. Try again in a moment.",
 	TIMEOUT: "This is taking longer than usual. Try again in a moment.",
 	GATEWAY_TIMEOUT: "This is taking longer than usual. Try again in a moment.",
 	TOO_MANY_REQUESTS:
@@ -164,6 +169,9 @@ const LOAD_ERROR_HELP: Record<string, string> = {
 	FORBIDDEN: "Ask an organization admin for access, then check again.",
 	NOT_FOUND: "This may have been removed, or the link may have changed.",
 };
+
+const NO_ANSWER_HELP =
+	"Tedix is not answering right now. Nothing you saved is lost. Try again in a moment.";
 
 type LoadErrorProps = Omit<ComponentProps<"div">, "title"> & {
 	title?: ReactNode;
@@ -225,7 +233,10 @@ function LoadError({
 		>
 			{help !== null && (
 				<AlertDescription data-slot="load-error-help">
-					{help || (code && LOAD_ERROR_HELP[code]) || "Try again in a moment."}
+					{help ||
+						(isNoAnswerError(error) && NO_ANSWER_HELP) ||
+						(code && LOAD_ERROR_HELP[code]) ||
+						"Try again in a moment."}
 				</AlertDescription>
 			)}
 			{(message || details || typeof trace === "string") && (

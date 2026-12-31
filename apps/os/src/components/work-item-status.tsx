@@ -197,7 +197,7 @@ export function WorkItemStatusSummary({
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<Text as="p" tone="secondary" aria-live="polite">
 						{latestRunOutcome === "cancelled"
-							? "The last run was stopped."
+							? "The last run was stopped. Work it saved is kept."
 							: "The last run did not finish."}
 					</Text>
 					{latestRunHref ? (

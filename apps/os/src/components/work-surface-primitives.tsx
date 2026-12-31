@@ -17,7 +17,7 @@ import {
 } from "@/components/kumo/tooltip";
 import { ListSkeleton } from "@/components/list-skeleton";
 
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isNoAnswerError } from "@/lib/orpc-error";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
 export function WorkSurface({
@@ -88,7 +88,9 @@ export function WorkReadFailure({
 		<LoadError
 			title={title}
 			error={error}
-			help={errorMessage(error, "") ? undefined : fallback}
+			help={
+				errorMessage(error, "") || isNoAnswerError(error) ? undefined : fallback
+			}
 			onRetry={onRetry}
 			retrying={retrying}
 		/>

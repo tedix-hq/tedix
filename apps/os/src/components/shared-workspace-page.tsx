@@ -19,7 +19,7 @@ import {
 } from "@/components/kumo/alert";
 import { AskForAccess } from "@/components/ask-for-access";
 import { Badge } from "@/components/kumo/badge";
-import { Button } from "@/components/kumo/button";
+import { Button, buttonVariants } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
@@ -43,7 +43,8 @@ type PageState =
 	| { status: "loading" }
 	| { status: "error"; error: unknown }
 	| { status: "ready"; opened: Opened }
-	| { status: "denied" }
+	/** `ended`: the person had it open when their access was taken away. */
+	| { status: "denied"; ended?: true }
 	| { status: "archived"; workspace: ArchivedWorkspace }
 	| { status: "missing" };
 
@@ -317,7 +318,14 @@ function ArchivedWorkspaceNotice({
  * share key from the URL fragment once), then shows only what your role
  * allows: a `use` collaborator sees the apps and nothing else.
  */
-export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
+export function SharedWorkspacePage({
+	workspaceId,
+	wasOpen = false,
+}: {
+	workspaceId: string;
+	/** The person was working in it until their access was refused. */
+	wasOpen?: boolean;
+}) {
 	const [state, setState] = useState<PageState>({ status: "loading" });
 	const [openingAttempt, setOpeningAttempt] = useState(0);
 	const queryClient = useQueryClient();
@@ -347,7 +355,7 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 	useEffect(() => {
 		if (state.status !== "ready") return;
 		if (isWorkspaceAccessDenied(access.error)) {
-			setState({ status: "denied" });
+			setState({ status: "denied", ended: true });
 		} else if (
 			!access.isError &&
 			access.data &&
@@ -452,24 +460,39 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 		);
 	}
 	if (state.status !== "ready") {
+		const ended = wasOpen || (state.status === "denied" && state.ended);
 		return (
 			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">
 				<Alert variant="destructive" data-access-denied>
 					<AlertTitle>
 						{state.status === "missing"
 							? "This workspace doesn't exist"
-							: "You don't have access"}
+							: ended
+								? "Your access to this workspace ended"
+								: "You don't have access"}
 					</AlertTitle>
 					<AlertDescription>
 						{state.status === "missing"
-							? "It may have been deleted."
-							: "Ask the owner to let you in."}
+							? "It may have been deleted, or the link may be wrong."
+							: ended
+								? "What you saved is still in the workspace. Ask the owner to let you in again."
+								: "Ask the owner to let you in."}
 					</AlertDescription>
 					{state.status === "denied" ? (
 						<div className="mt-3">
 							<AskForAccess target={{ workspaceId, role: "use" }} />
 						</div>
-					) : null}
+					) : (
+						<div className="mt-3">
+							<Link
+								variant="plain"
+								href="/workspaces"
+								className={buttonVariants({ variant: "outline", size: "sm" })}
+							>
+								Go to workspaces
+							</Link>
+						</div>
+					)}
 				</Alert>
 			</main>
 		);

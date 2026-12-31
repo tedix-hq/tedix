@@ -349,6 +349,12 @@ export function ConnectionRequestCard({
 			request.resourceName !== request.service ? (
 				<Text role="body">{request.reason}</Text>
 			) : null}
+			{!connected && request.reconnect && !request.reason ? (
+				<Text role="body">
+					{request.service} needs a new sign-in before it can be used here.
+					Nothing in this chat is lost.
+				</Text>
+			) : null}
 			{connected && resumed ? (
 				<Text role="caption" tone="secondary">
 					Requested the read again.

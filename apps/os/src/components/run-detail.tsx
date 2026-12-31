@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Link as TextLink } from "@/components/kumo/link";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
@@ -358,6 +359,19 @@ function RunDetail({ runId }: { runId: string }) {
 				) : (
 					<RunErrorAlert error={run.error} />
 				))}
+
+			{run.status === "canceled" && !run.error ? (
+				<Alert>
+					<AlertDescription>
+						This run was stopped before it finished. Changes it already made
+						stay. To run it again,{" "}
+						<TextLink href={`/skills/${encodeURIComponent(run.skillId)}`}>
+							open the skill
+						</TextLink>
+						.
+					</AlertDescription>
+				</Alert>
+			) : null}
 
 			{run.status === "completed" && <RunResultSection result={run.result} />}
 			{run.status !== "skipped" &&

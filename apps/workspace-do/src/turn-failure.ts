@@ -14,7 +14,8 @@ import type { TurnErrorKind } from "./wire-events";
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
 	step_ceiling: STEP_LIMIT_NOTICE,
-	interrupted: "The workspace restarted before this reply finished.",
+	interrupted:
+		"Tedix restarted before this reply finished. Your message and anything done so far are kept.",
 	no_answer:
 		"The model couldn't finish this reply after retrying. Try again. If it keeps happening, start a new chat and restate what you'd like to continue.",
 	service:

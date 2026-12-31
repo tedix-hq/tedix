@@ -140,13 +140,19 @@ export function WorkspaceAccessBoundary({
 	// recheck. The refused page stays up through those rechecks, or it would
 	// blink and reopen every few seconds; only a verified check replaces it.
 	const refusedWorkspace = useRef<string | null>(null);
+	// Refused after it was open here, so the page can say that access ended.
+	const endedWorkspace = useRef<string | null>(null);
 	useEffect(() => {
 		if (verified) {
 			retainedWorkspace.current = workspaceId;
 			refusedWorkspace.current = null;
+			endedWorkspace.current = null;
 		}
 		if (denied) {
-			if (retainedWorkspace.current === workspaceId) disposeOsCapabilities();
+			if (retainedWorkspace.current === workspaceId) {
+				disposeOsCapabilities();
+				endedWorkspace.current = workspaceId;
+			}
 			retainedWorkspace.current = null;
 			refusedWorkspace.current = workspaceId;
 		}
@@ -163,7 +169,13 @@ export function WorkspaceAccessBoundary({
 		return (
 			<Suspense fallback={<CanvasPending embedded />}>
 				<WorkspaceEventStreamProvider value={streamOpen}>
-					<SharedWorkspacePage workspaceId={workspaceId} />
+					<SharedWorkspacePage
+						workspaceId={workspaceId}
+						wasOpen={[
+							retainedWorkspace.current,
+							endedWorkspace.current,
+						].includes(workspaceId)}
+					/>
 				</WorkspaceEventStreamProvider>
 			</Suspense>
 		);
@@ -196,7 +208,7 @@ export function WorkspaceAccessBoundary({
 					variant="raised"
 					role="status"
 					data-workspace-access-unverified
-					className="fixed right-4 bottom-4 z-50 flex items-center gap-2 !rounded-full py-1 pr-1 pl-3"
+					className="fixed right-4 bottom-4 z-50 max-md:top-32 max-md:bottom-auto flex items-center gap-2 !rounded-full py-1 pr-1 pl-3"
 				>
 					<Text as="span" className="type-tedix-caption">
 						{access.isFetching ? "Reconnecting…" : "Connection lost"}

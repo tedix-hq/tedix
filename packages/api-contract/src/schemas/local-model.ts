@@ -74,7 +74,8 @@ export function localModelFailedText(failure: LocalModelFailure): string {
 			`did not start to answer within ${LOCAL_MODEL_WAIT_MINUTES} minutes. Choose a smaller model or start a new chat.`,
 		cut_off: () =>
 			"stopped in the middle of its answer. Check that the app that runs it is still open.",
-		refused: (reason: string) => `reported an error: “${reason}”`,
+		refused: (reason: string) =>
+			`reported an error, so this reply stopped. Try again, or choose another model. It said: “${reason}”`,
 		busy: (reason: string) =>
 			`is still loading or overloaded: “${reason}” Wait a moment, then try again.`,
 	}[failure.kind];

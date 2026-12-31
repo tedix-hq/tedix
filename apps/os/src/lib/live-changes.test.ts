@@ -233,6 +233,45 @@ it("reads again after a change announced while the first read is on its way", as
 	}
 });
 
+it("loads a page the server could not answer once it is back", async () => {
+	vi.useFakeTimers();
+	const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+	mockNotices();
+	const client = new QueryClient();
+	const proxyError = Object.assign(new Error("<html>503</html>"), {
+		name: "MalformedResponseError",
+	});
+	const refused = Object.assign(new Error("No"), { code: "FORBIDDEN" });
+	const away = vi.fn().mockRejectedValueOnce(proxyError).mockResolvedValue([]);
+	const denied = vi.fn().mockRejectedValue(refused);
+	// Neither read follows live changes by itself.
+	const observe = (queryKey: QueryKey, queryFn: typeof away) =>
+		new QueryObserver(client, { queryKey, queryFn, retry: false }).subscribe(
+			() => {},
+		);
+	const unsubscribe = [
+		observe(osQuery.skills.key(), away),
+		observe(osQuery.projects.list.key(), denied),
+		new QueryObserver(client, {
+			queryKey: osQuery.workspaceUnread.summary.key(),
+			queryFn: async () => ({}),
+			meta: LIVE_QUERY_META,
+		}).subscribe(() => {}),
+	];
+	const uninstall = installLiveQueryUpdates(client);
+	try {
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(away).toHaveBeenCalledTimes(2);
+		expect(denied).toHaveBeenCalledTimes(1);
+	} finally {
+		uninstall();
+		for (const stop of unsubscribe) stop();
+		client.clear();
+		hidden.mockRestore();
+		vi.useRealTimers();
+	}
+});
+
 it("waits a full rate limit window before retrying a refused read", () => {
 	expect(
 		workRetryDelay(0, { code: "TOO_MANY_REQUESTS" }),

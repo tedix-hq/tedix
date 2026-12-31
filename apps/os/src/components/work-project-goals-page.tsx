@@ -1,4 +1,5 @@
 import { OS_COPY } from "@/shared/os-copy";
+import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Badge } from "@/components/kumo/badge";
 import { DetailLayout, ListLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
@@ -59,8 +60,8 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 			<DetailLayout
 				back={<ProjectBack />}
 				error={
-					<WorkReadFailure
-						title="Project unavailable"
+					<DetailUnavailable
+						resource="Project"
 						error={project.error}
 						onRetry={project.refetch}
 						retrying={project.isFetching}

@@ -77,6 +77,14 @@ export function isConnectionError(error: unknown): boolean {
 	return error instanceof Error && NO_ANSWER_MESSAGES.includes(error.message);
 }
 
+/** Tedix gave no answer of its own: no connection, or a proxy's error page. */
+export function isNoAnswerError(error: unknown): boolean {
+	return (
+		isConnectionError(error) ||
+		(error as { name?: unknown } | null)?.name === "MalformedResponseError"
+	);
+}
+
 /**
  * Human-readable failure text. Prefers the server's message, falls back to the
  * caller's phrase — never renders "undefined" or "[object Object]".

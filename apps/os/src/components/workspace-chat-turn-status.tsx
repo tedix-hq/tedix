@@ -180,7 +180,15 @@ export function TurnFooter({
 					</Badge>
 				</footer>
 			) : running ? (
-				<Working label={openingLine(turn)} since={startedAt} />
+				<Working
+					label={openingLine(turn)}
+					since={startedAt}
+					slowHint={
+						turn.steps.length || turn.reply
+							? undefined
+							: "This is taking longer than usual. You can keep waiting, or stop and send it again. Your message is kept."
+					}
+				/>
 			) : (
 				<ReplyActions
 					replyId={turn.turnId}
@@ -281,8 +289,10 @@ function TurnStopped({
 				: "Ask an organization owner or admin to raise it.")
 		: !failed
 			? turn.errorKind === "step_ceiling"
-				? "Step limit reached."
-				: "Stopped."
+				? "This reply reached the most steps one reply can take. What it did so far is kept."
+				: partialReply(turn)
+					? "Stopped. What was done so far is kept."
+					: "Stopped."
 			: denial?.code === "monthly_credit_limit_reached"
 				? outOfCreditsText(denial.detail, canManage === true)
 				: denial && isPlanStop(denial.code)
@@ -392,10 +402,22 @@ function TurnStopped({
 	);
 }
 
+/** A first word or step normally comes well before this. */
+const SLOW_AFTER_MS = 60_000;
+
 /** The thread's one sign that something is under way, with how long. */
-export function Working({ label, since }: { label: string; since: number }) {
+export function Working({
+	label,
+	since,
+	slowHint,
+}: {
+	label: string;
+	since: number;
+	/** Shown when nothing has come back for a while. */
+	slowHint?: string;
+}) {
 	const now = useNow(true);
-	return (
+	const line = (
 		<div
 			className="workspace-chat-working"
 			data-testid="workspace-chat-working"
@@ -406,5 +428,15 @@ export function Working({ label, since }: { label: string; since: number }) {
 				{label} · {elapsedLabel(now - since)}
 			</Text>
 		</div>
+	);
+	return slowHint && now - since > SLOW_AFTER_MS ? (
+		<div className="grid gap-1">
+			{line}
+			<Text as="p" role="control" tone="secondary" className="m-0">
+				{slowHint}
+			</Text>
+		</div>
+	) : (
+		line
 	);
 }
