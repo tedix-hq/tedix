@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	type OsWorkspace,
+	OsWorkspaceVisibilitySchema,
+} from "@tedix/api-contract/schemas/os-workspaces";
 import { useEffect, useRef } from "react";
 import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
@@ -16,12 +19,12 @@ import {
 } from "@/components/kumo/dialog";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import { Radio } from "@/components/kumo/radio";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceIconField } from "@/components/workspace-icon-field";
 import { WorkspaceChatsField } from "@/components/workspace-chats-field";
 import { WorkspaceDefaultTediField } from "@/components/workspace-default-tedi-field";
 import { WorkspaceAgentAccessField } from "@/components/workspace-agent-access-field";
-import { EveryoneRow, SectionHeading } from "@/components/workspace-share-rows";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -32,7 +35,10 @@ const workspaceSaveFallback = "The workspace could not be saved.";
 const workspaceFormSchema = z.object({
 	name: z.string().trim().min(1, "Enter a workspace name.").max(120),
 	description: z.string().trim().max(2000),
+	visibility: OsWorkspaceVisibilitySchema,
 });
+
+const defaultVisibility = "org";
 
 /** Create a workspace, or change its name, description and icon. */
 export function WorkspaceFormDialog({
@@ -56,6 +62,7 @@ export function WorkspaceFormDialog({
 			return mode === "create"
 				? osApi.osWorkspaces.workspaces.create({
 						name: value.name,
+						visibility: value.visibility,
 						...(value.description ? { description: value.description } : {}),
 					})
 				: osApi.osWorkspaces.workspaces.update({
@@ -78,7 +85,7 @@ export function WorkspaceFormDialog({
 	});
 	const form = useZodForm({
 		schema: workspaceFormSchema,
-		defaultValues: { name: "", description: "" },
+		defaultValues: { name: "", description: "", visibility: defaultVisibility },
 		validateOn: "submit",
 		onSubmit: async ({ value }) => {
 			await mutation.mutateAsync(value);
@@ -99,6 +106,7 @@ export function WorkspaceFormDialog({
 			{
 				name: latestWorkspace.current?.name ?? "",
 				description: latestWorkspace.current?.description ?? "",
+				visibility: defaultVisibility,
 			},
 			{ keepDefaultValues: true },
 		);
@@ -145,16 +153,33 @@ export function WorkspaceFormDialog({
 						)}
 					</FormField>
 					{mode === "create" ? (
-						<section aria-label="People with access" className="grid gap-1">
-							<SectionHeading>People with access</SectionHeading>
-							<ul className="m-0 grid list-none p-0">
-								<EveryoneRow organization={organization} />
-							</ul>
-							<Text role="label" tone="secondary">
-								They can open this workspace, use its chats and change its
-								files.
-							</Text>
-						</section>
+						<form.Field name="visibility">
+							{(field) => (
+								<div className="grid gap-2">
+									<Radio.Group<OsWorkspace["visibility"]>
+										legend="Who can open this workspace?"
+										value={field.state.value}
+										onValueChange={field.handleChange}
+										disabled={mutation.isPending}
+									>
+										<Radio.Item
+											value="org"
+											label={
+												<span className="wrap-anywhere">
+													Everyone in {organization}
+												</span>
+											}
+										/>
+										<Radio.Item value="private" label="Only me" />
+									</Radio.Group>
+									<Text role="caption" tone="secondary" aria-live="polite">
+										{field.state.value === "private"
+											? "Only you can open this workspace until you share it."
+											: "People in your organization can open this workspace, use its chats, and change its files according to their role."}
+									</Text>
+								</div>
+							)}
+						</form.Field>
 					) : null}
 					{mode === "edit" && workspace ? (
 						<>
