@@ -501,7 +501,10 @@ export async function returnKeyboard(
 		aborted: () => boolean;
 		/** The helper compares the result with what was reviewed. */
 		checked: boolean;
-		/** Whether the reviewed app reports its focus inside the reviewed window. */
+		/**
+		 * Whether the reviewed app reports its focus inside the reviewed window.
+		 * It says the same while a panel elsewhere has the keyboard.
+		 */
 		focusInside: () => Promise<boolean>;
 	},
 ): Promise<"ready" | "changed" | "unconfirmed"> {
@@ -681,7 +684,7 @@ export function macInput(root: string) {
 		async keyboard(signal: AbortSignal) {
 			return Number(await run(helper, ["keyboard"], signal)) || undefined;
 		},
-		/** Whether the app's own focus is inside this window. */
+		/** Whether the app's own focus is inside this window. No proof that keys arrive there. */
 		async keyboardInside(window: number, signal: AbortSignal) {
 			const answer = await run(
 				helper,

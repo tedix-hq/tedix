@@ -483,8 +483,9 @@ if CommandLine.arguments.last == "keyboard" {
     print(keyboardOwner() ?? 0)
     exit(0)
 }
-/// Whether the app's own focus is inside this window. The app answers this
-/// even where macOS does not name the keyboard owner. Reads no content.
+/// Whether the app's own focus is inside this window. Reads no content.
+/// This is no proof that keys arrive there: the app reports the same focus
+/// while a Tedix panel or another app's floating panel has the keyboard.
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "keyboard-window" {
     guard let id = UInt32(CommandLine.arguments[2]),
           let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == id }),
