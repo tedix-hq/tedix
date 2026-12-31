@@ -2298,12 +2298,16 @@ export function createMacAssist(
 				resourceName = saved.resource;
 			hiding = savedHidden(saved?.hide);
 			const found = await findModels();
+			const recommended = found.models.find((name) => {
+				const local = models.get(name);
+				return local?.provider === "ollama" && local.model === SCREEN_MODEL.id;
+			});
 			const chosen =
 				typeof saved?.model === "string"
 					? saved.model
 					: resourceName
 						? ""
-						: ([...models.keys()][0] ?? "");
+						: (recommended ?? found.models[0] ?? "");
 			autoRoutine = saved?.routine === true;
 			acrossApps = saved?.acrossApps === true;
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();

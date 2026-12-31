@@ -384,12 +384,12 @@ function offerModel(offer?: ModelOffer) {
 	const { from, name, size } = offer;
 	offerText.textContent = {
 		ollama: wording(
-			`No model here can read your screen yet. ${name} can. The download is ${size}.`,
-			`Lade ${name} herunter, damit das Modell deinen Bildschirm lesen kann (${size}).`,
+			`Control Mac needs a local model that can read images. Download ${name} (${size}) in Ollama to continue.`,
+			`Control Mac braucht ein lokales Modell, das Bilder lesen kann. Lade dafür ${name} (${size}) in Ollama herunter.`,
 		),
 		lmstudio: wording(
-			`No model here can read your screen yet. In LM Studio, search for ${name} and download it, then come back.`,
-			`Suche in LM Studio nach ${name}. Lade das Modell herunter und komm dann zurück.`,
+			`Control Mac needs a local model that can read images. Download ${name} in LM Studio, then return to Control Mac.`,
+			`Control Mac braucht ein lokales Modell, das Bilder lesen kann. Lade ${name} in LM Studio herunter und kehre dann zu Control Mac zurück.`,
 		),
 		nobody: wording(
 			`To work without internet, Control Mac needs Ollama, a free app that runs models on your Mac. Install and open it, then come back to download ${name} (${size}).`,
