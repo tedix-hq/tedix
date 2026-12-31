@@ -27,7 +27,7 @@ body{margin:0;padding:8px}
 document.head.append(style);
 
 const root = document.getElementById("app");
-const STEPS = ["name", "model", "computer"];
+let STEPS = ["name", "model", "computer"];
 let config;
 let step = 0;
 let busy = false;
@@ -97,6 +97,7 @@ async function setUpComputer(chip) {
 }
 
 function dots() {
+	if (STEPS.length < 2) return null;
 	return ui.el(
 		"ol",
 		{
@@ -184,7 +185,7 @@ function render(animate = false) {
 		input.value = name;
 		screen({
 			title: "What should we call you?",
-			lead: `Teammates see this name. You are signed in as ${config.email}.`,
+			lead: `Your team sees this name, your email address and your role. You are signed in${config.organization ? ` to ${config.organization}` : ""} as ${config.email}.`,
 			body: ui.el(
 				"label",
 				{ class: "w-field", attrs: { for: "welcome-name" } },
@@ -305,17 +306,23 @@ function render(animate = false) {
 		});
 	} else {
 		screen({
-			title: "Start chatting",
-			lead: "Ask Tedix a question or give it a task.",
+			title: config.readOnly ? "Look around" : "Start chatting",
+			lead: config.readOnly
+				? "You can open what your team shares with you, but not change it or start chats."
+				: "Ask Tedix a question or give it a task.",
 			body: ui.el("p", {
 				class: "tx-muted",
-				text: "You can finish setup later from Get started in the sidebar.",
+				text: config.readOnly
+					? "If you need to do more, ask an owner or admin to change your role."
+					: "You can finish setup later from Get started in the sidebar.",
 			}),
 			primaryLabel: busy
 				? "Opening…"
 				: error
 					? "Retry"
-					: "Ask your first question",
+					: config.readOnly
+						? "Open Home"
+						: "Ask your first question",
 			onPrimary: async () => {
 				if (busy) return;
 				busy = true;
@@ -347,6 +354,8 @@ async function load() {
 	root.replaceChildren(ui.status("Preparing your welcome…"));
 	try {
 		config = await tedix.call("welcome.config");
+		if (config.readOnly) STEPS = ["name"];
+		else if (config.phone) STEPS = ["name", "model"];
 		name = config.name || "";
 		modelRef = config.modelRef || "";
 		render(true);

@@ -14,6 +14,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	computer,
 	DESKTOP_SETUP_LINK,
+	isPhoneOrTablet,
 	latestMacDownload,
 	MAC_FIRST_OPEN_NOTE,
 	MAC_SETUP_LINES,
@@ -39,6 +40,16 @@ const html = buildAppRuntimeDocument({ "client.js": `${kit}\n${client}` });
 export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	// A Viewer cannot chat, choose a model or set up a computer.
+	const isReadOnly = async () => {
+		const context = await queryClient
+			.fetchQuery(operationalContextQueryOptions())
+			.catch(() => null);
+		const permissions = context?.authority.permissions;
+		return Boolean(
+			permissions?.includes("os:read") && !permissions.includes("os:author"),
+		);
+	};
 	const complete = useMutation({
 		mutationFn: () => osApi.userProfile.completeWelcome({}),
 		onSuccess: async () => {
@@ -46,7 +57,11 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 				profile ? { ...profile, welcomeCompleted: true } : profile,
 			);
 			onDone();
-			await navigate({ to: "/chat", search: {}, replace: true });
+			await navigate({
+				to: (await isReadOnly()) ? "/" : "/chat",
+				search: {},
+				replace: true,
+			});
 		},
 	});
 
@@ -72,6 +87,8 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 						name: profile.name,
 						email: profile.email,
 						organization: context?.organization.name,
+						readOnly: await isReadOnly(),
+						phone: isPhoneOrTablet(),
 						models: modelsForNewSelection(
 							catalog?.models.filter((model) => model.allowed) ?? [],
 						).map((model) => ({ ref: model.ref, label: model.label })),
@@ -176,8 +193,8 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 				<DialogHeader>
 					<DialogTitle>Welcome to Tedix</DialogTitle>
 					<DialogDescription>
-						A platform for agents, apps, and work. A few short steps; skip any
-						and finish later from Get started.
+						A platform for agents, apps, and work. A few short steps; you can
+						skip any.
 					</DialogDescription>
 				</DialogHeader>
 				<AppRuntimeFrame html={html} title="Tedix welcome" onCall={onCall} />

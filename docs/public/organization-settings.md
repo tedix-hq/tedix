@@ -82,6 +82,12 @@ invitation and pass it on yourself. It only works for the invited address. To
 send the email again, open the **⋯** menu on that person's row and choose
 **Send invitation again**.
 
+The email names your organization, the sender and the person's role. Its link
+works once and for 7 days. The invitation itself stays open until the person
+joins or you withdraw it: after the link has expired, the same page asks them
+to sign in with the invited address. A withdrawn invitation, or a sign-in with
+another address, shows what went wrong and what to do.
+
 Personal organizations cannot invite other people.
 
 ### Change a role or remove someone

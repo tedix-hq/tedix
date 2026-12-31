@@ -1,6 +1,7 @@
 import { upsertUserForExternalIdentity } from "@tedix/db/queries/users";
 import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { assertDescopeOk } from "@tedix/auth/descope";
+import { ROLE_METADATA } from "@tedix/auth/rbac-definitions";
 import {
 	AlreadyActiveMemberError,
 	acceptInvite,
@@ -56,6 +57,7 @@ async function sendInvitationEmail(
 		to: string;
 		organizationName: string;
 		inviterName: string | null;
+		role: keyof typeof ROLE_METADATA;
 		url: string;
 	},
 ): Promise<void> {
@@ -64,6 +66,7 @@ async function sendInvitationEmail(
 	const invited = inviter
 		? `${inviter} invited you to join ${organization} on Tedix.`
 		: `You are invited to join ${organization} on Tedix.`;
+	const { label, description } = ROLE_METADATA[invitation.role];
 	await sendTransactionalEmail(
 		env,
 		{
@@ -72,7 +75,7 @@ async function sendInvitationEmail(
 			subject: inviter
 				? `${inviter} invited you to ${organization} on Tedix`
 				: `Your invitation to ${organization} on Tedix`,
-			text: `${invited}\n\nTedix gives teams and AI agents a shared place for projects, tasks, documents and apps.\n\nAccept the invitation:\n${invitation.url}\n\nThe link works once and for 7 days. If you did not expect this invitation, ignore this email.`,
+			text: `${invited}\n\nTedix gives teams and AI agents a shared place for projects, tasks, documents and apps.\n\nYour role: ${label}. ${description}\nYour team sees your name, email address, role and when you were last active.\n\nAccept the invitation:\n${invitation.url}\n\nThe link works once and for 7 days. After that, it asks you to sign in with this email address. If you did not expect this invitation, ignore this email.`,
 		},
 		{ throwOnFailure: true },
 	);
@@ -231,6 +234,7 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 				await sendInvitationEmail(context.env, {
 					to: email,
 					organizationName: organization.name,
+					role,
 					inviterName:
 						actor.actorType === "user" ||
 						actor.actorType === "tedi" ||

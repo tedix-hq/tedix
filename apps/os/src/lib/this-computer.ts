@@ -42,6 +42,14 @@ export function thisComputer(): ThisComputer {
 		: "other";
 }
 
+/** A phone or tablet has no coding tools to set up. */
+export function isPhoneOrTablet(): boolean {
+	return (
+		/iPhone|iPad|Android/.test(navigator.userAgent) ||
+		(/Mac/.test(navigator.platform) && navigator.maxTouchPoints >= 2)
+	);
+}
+
 export interface MacDownload {
 	version: string;
 	appleSilicon: string;

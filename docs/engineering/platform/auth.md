@@ -698,7 +698,10 @@ keeps its ordinary credential path. Aggregated tools carry
 An invitation is a pending `organization_members` row that only its email
 identifies. The `/invite` link accepts it through `members.acceptInvitation`.
 Tedix sends the invitation email itself from `SHARE_EMAIL_FROM`, naming the
-organization and the sender; Descope only issues the one-time link in it.
+organization, the sender and the role; Descope only issues the one-time link in
+it. After joining, the page opens that organization through the launcher's
+checked `returnTo`. A browser signed in to Tedix as someone else is asked to
+sign out first, because its session is never replaced by the emailed link.
 Someone who signs in at `/login` instead is matched by
 `organizations.getMyOrganization`: once Descope reports the address as verified,
 every pending invitation for it becomes that person's membership with the
