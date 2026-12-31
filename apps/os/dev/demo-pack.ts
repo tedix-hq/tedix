@@ -1031,6 +1031,20 @@ export function applyDemoPack(
 		if (!member) throw new Error("Member not found");
 		return { data: member };
 	};
+	h["members/removeMember"] = (input: { memberId: string }) => {
+		const index = members.findIndex((row) => row.id === input.memberId);
+		const member = members[index];
+		if (!member) throw new Error("Member not found");
+		if (member.role === "owner")
+			throw new Error(
+				"Cannot remove organization owner. Transfer ownership first.",
+			);
+		members.splice(index, 1);
+		return {
+			success: true,
+			message: `Member ${member.email} removed from organization`,
+		};
+	};
 	h["userProfile/getMine"] = () => ({
 		welcomeCompleted: true,
 		revision: 1,

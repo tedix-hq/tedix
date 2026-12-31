@@ -570,7 +570,7 @@ function TeamMembersPanelBody({
 				description={
 					withdrawingInvitation
 						? `The invitation for ${memberToRemove.email} will no longer work.`
-						: `${memberToRemove?.email ?? ""} will lose access as a member of this organization.`
+						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Nothing they own moves to anyone else: their tasks stay assigned to them, their tedis keep running, tasks they set to repeat stop, and links they shared keep working. Reassign their open tasks first.`
 				}
 				confirmLabel={
 					withdrawingInvitation ? "Withdraw invitation" : "Remove member"
