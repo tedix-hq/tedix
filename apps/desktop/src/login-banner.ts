@@ -6,21 +6,42 @@ const message = document.querySelector<HTMLElement>("#message")!;
 const button = document.querySelector<HTMLButtonElement>("#sign-in")!;
 const turnOn = document.querySelector<HTMLButtonElement>("#turn-on")!;
 const notNow = document.querySelector<HTMLButtonElement>("#not-now")!;
+const dismiss = document.querySelector<HTMLButtonElement>("#dismiss")!;
+const openChat = document.querySelector<HTMLButtonElement>("#open-chat")!;
 let hasState = false;
 
-function render({ setup, status, askingNotifications }: PanelState): void {
+function render({
+	setup,
+	status,
+	askingNotifications,
+	browserNotice,
+}: PanelState): void {
 	hasState = true;
 	const { loginRecovery, loginRecovered } = setup;
 	const step = setup.steps["sign-in"];
-	// A sign-in message comes first; the question about notifications waits.
+	// A sign-in message comes first, then a browser tab that did not open;
+	// the question about notifications waits for both.
+	const refused = loginRecovery ? undefined : browserNotice;
 	const asking =
 		askingNotifications &&
+		!refused &&
 		!loginRecovery &&
 		!(loginRecovered && Date.now() - loginRecovered.at < 120_000);
 	turnOn.hidden = notNow.hidden = !asking;
 	turnOn.disabled = notNow.disabled = false;
 	button.hidden = !loginRecovery;
 	button.disabled = Object.values(setup.steps).some((step) => step.working);
+	dismiss.hidden = !refused;
+	openChat.hidden = !refused?.canOpenChat;
+	dismiss.disabled = openChat.disabled = false;
+	message.title = "";
+	if (refused) {
+		message.textContent = refused.canOpenChat
+			? "A browser tab didn’t open because its chat wasn’t on screen. Go there and ask the agent again."
+			: "A browser tab didn’t open because its chat wasn’t on screen. Ask the agent again from an open chat.";
+		message.title = message.textContent;
+		return;
+	}
 	if (asking) {
 		message.textContent = `Get notified when a task on this ${computer} finishes or needs you?`;
 		return;
@@ -73,6 +94,16 @@ for (const [choice, on] of [
 		turnOn.disabled = notNow.disabled = true;
 		void tedixShell.macNotifications(on).catch(() => {
 			turnOn.disabled = notNow.disabled = false;
+		});
+	});
+for (const [choice, open] of [
+	[openChat, true],
+	[dismiss, false],
+] as const)
+	choice.addEventListener("click", () => {
+		dismiss.disabled = openChat.disabled = true;
+		void tedixShell.closeBrowserNotice(open).catch(() => {
+			dismiss.disabled = openChat.disabled = false;
 		});
 	});
 tedixShell.onState(render);

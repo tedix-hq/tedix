@@ -274,6 +274,10 @@ from the repository root with Tedix Local Build closed. They share a profile.
   this Mac; macOS asks for permission only after **Turn on**, there or in
   Settings. Any use of Electron's `Notification`, `isSupported()` included,
   makes macOS ask, so code goes through `src/mac-notifications.ts`.
+- **See why a browser tab did not open.** When a tedi asks for a tab while
+  its chat is not on screen, a line above the page says so, with **Go to chat**
+  when the app knows where that chat is. It shows with Mac notifications off
+  or not yet asked about, and names neither the site nor the chat.
 - **Change every setting in one place.** **Tedix → Settings…** (`Cmd+,`)
   shows the same Settings page as the web, inside the app window; Escape or
   a link to another page goes back to Tedix. Two sections exist only here,

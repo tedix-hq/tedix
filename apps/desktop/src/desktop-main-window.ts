@@ -19,6 +19,7 @@ import { emailSignIns } from "./desktop-sign-in-state";
 import type { createWindowNavigation } from "./desktop-window-navigation";
 import { osOrigin, windowState } from "./desktop-window-state";
 import { log } from "./log";
+import { browserNotice } from "./browser-notice";
 import { askingNotifications } from "./mac-notifications";
 import {
 	isOsHost,
@@ -144,7 +145,9 @@ export function createMainWindow({
 		const bannerHeight =
 			loginRecovery ||
 			(loginRecovered && Date.now() - loginRecovered.at < 120_000) ||
-			askingNotifications()
+			askingNotifications() ||
+			// Slides keep the whole screen; the notice follows them.
+			(browserNotice() && !overlay.presenting)
 				? 48
 				: 0;
 		banner.setVisible(bannerHeight > 0 && !restartOverlay.view?.getVisible());

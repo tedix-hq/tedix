@@ -296,6 +296,7 @@ else {
 			startDesktopBrowser(windowState, log, {
 				enableAgentSocket: app.isPackaged,
 				openOsPage,
+				onNotice: () => void panel.publish(),
 			});
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");

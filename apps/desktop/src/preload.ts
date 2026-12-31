@@ -15,6 +15,8 @@ const api: PanelApi = {
 	openAtLogin: (on) => ipcRenderer.invoke("open-at-login", on),
 	taskNotifications: (on) => ipcRenderer.invoke("task-notifications", on),
 	macNotifications: (on) => ipcRenderer.invoke("mac-notifications", on),
+	closeBrowserNotice: (openChat) =>
+		ipcRenderer.invoke("browser-notice-close", openChat),
 	browserPermissions: (id) => ipcRenderer.invoke("browser-permissions", id),
 	openSignInImport: () => ipcRenderer.invoke("sign-ins-open"),
 	pauseMachineTools: (paused) =>

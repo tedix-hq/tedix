@@ -34,7 +34,8 @@ import { openBrowserWindow } from "./browser-window";
 import { browserChatDestination, isOsPage } from "./navigation";
 import { sharedBrowserConnection } from "./shared-browser-connection";
 import { desktopChannel, desktopName } from "./channel";
-import { macNotifications } from "./mac-notifications";
+import { canNotify } from "./mac-notifications";
+import { browserNotice, setBrowserNotice } from "./browser-notice";
 import type { WorkspaceFiles } from "./workspace-files";
 
 const OPEN_CHAT = `No tab opened in ${desktopName}. Open the chat that requested the tab in Chat, then retry there. If that chat is missing, start a chat with the same agent in ${desktopName} and ask it to open the site.`;
@@ -51,10 +52,13 @@ export function startDesktopBrowser(
 		enableAgentSocket = true,
 		allowsPage = isOsPage,
 		openOsPage,
+		onNotice,
 	}: {
 		enableAgentSocket?: boolean;
 		allowsPage?: typeof isOsPage;
 		openOsPage?: (path: string) => Promise<void>;
+		/** The window's notice about a refused tab changed. */
+		onNotice?: () => void;
 	} = {},
 ) {
 	const path = join(homedir(), browserSocketNames[desktopChannel]);
@@ -76,6 +80,10 @@ export function startDesktopBrowser(
 	let nextKey = 0;
 	let uses = 0;
 	let pendingTabs = 0;
+	function showNotice(next: Parameters<typeof setBrowserNotice>[0]) {
+		setBrowserNotice(next);
+		onNotice?.();
+	}
 	/** The chat on screen, as the last look at the OS page found it. */
 	let openChat: string | null = null;
 	/** The tab a tedi opened that belongs on screen now. */
@@ -295,6 +303,7 @@ export function startDesktopBrowser(
 		osOrigin = origin;
 		workspaces.clear();
 		destinations.clear();
+		if (browserNotice()) showNotice(undefined);
 		for (const tab of personTabs.values()) tab.leaveChat();
 		for (const tab of tabs.values()) tab.browser.close();
 	}
@@ -603,37 +612,38 @@ export function startDesktopBrowser(
 		) {
 			// The socket carries an opaque key. Never navigate to an unverified
 			// chat or reveal its site, identity or contents on the lock screen.
-			if (
-				parent &&
-				!parent.isDestroyed() &&
-				macNotifications() === "on" &&
-				Notification.isSupported()
-			) {
-				const destination = destinations.get(chat);
+			const destination = destinations.get(chat);
+			const returnToChat = () => {
+				if (!parent || parent.isDestroyed()) return;
+				const contents = state.os?.webContents;
+				if (
+					destination &&
+					destinations.get(chat) === destination &&
+					openOsPage &&
+					contents &&
+					!contents.isDestroyed() &&
+					URL.parse(contents.getURL())?.origin === destination.origin &&
+					(openChat !== chat || state.settingsView?.getVisible())
+				) {
+					void openOsPage(destination.pathname + destination.search);
+					return;
+				}
+				if (parent.isMinimized()) parent.restore();
+				parent.show();
+			};
+			// The window says it whatever the notification choice is.
+			showNotice({
+				chat,
+				...(destination && openOsPage ? { openChat: returnToChat } : {}),
+			});
+			if (parent && !parent.isDestroyed() && canNotify()) {
 				const notice = new Notification({
 					title: `${desktopName} couldn’t open a browser tab`,
 					body: destination
 						? "Click to return to the requesting chat. Retry there to open the tab."
 						: "Click to show Desktop. Ask the agent to open the site from a visible chat.",
 				});
-				notice.once("click", () => {
-					if (parent.isDestroyed()) return;
-					const contents = state.os?.webContents;
-					if (
-						destination &&
-						destinations.get(chat) === destination &&
-						openOsPage &&
-						contents &&
-						!contents.isDestroyed() &&
-						URL.parse(contents.getURL())?.origin === destination.origin &&
-						openChat !== chat
-					) {
-						void openOsPage(destination.pathname + destination.search);
-						return;
-					}
-					if (parent.isMinimized()) parent.restore();
-					parent.show();
-				});
+				notice.once("click", returnToChat);
 				notice.show();
 			}
 			return { error: OPEN_CHAT };
@@ -670,6 +680,7 @@ export function startDesktopBrowser(
 				number: uses,
 				browser,
 			});
+			if (browserNotice()?.chat === chat) showNotice(undefined);
 		} catch {
 			return {
 				error:
