@@ -1,7 +1,101 @@
 import { execFile } from "node:child_process";
 
+export function transferResult(
+	receipt: string,
+	more: boolean,
+	current: boolean,
+) {
+	if (!receipt.startsWith("Text inserted."))
+		return "Check the destination. I couldn’t verify the insertion.";
+	if (!more) return "done: Text inserted.";
+	return current
+		? "Action sent. Text inserted."
+		: "Transfer stopped. Check the remaining fields.";
+}
+
+// Reserve even malformed field requests so they cannot fall through to
+// unconstrained planning. Only an explicit list can authorize a write.
+export function fieldRequest(task: string) {
+	return (
+		/\b(?:copy|transfer|transcribe|paste|fill|enter|put)\b/i.test(task) &&
+		(/\bfields\b/i.test(task) ||
+			(/\b(?:form|spreadsheet|sheet|columns)\b/i.test(task) &&
+				/\b(?:visible|from|copy|transfer|transcribe)\b/i.test(task)))
+	);
+}
+
+export function fieldLabels(task: string, app: string) {
+	const end = destination(task, app);
+	if (!end || !/^\.?$/.test(task.slice(end.index + end[0].length + app.length)))
+		return;
+	const list = task
+		.slice(0, end.index)
+		.trim()
+		.match(
+			/^(?:please )?(?:copy|transfer|transcribe|paste|enter|put) (?:the )?(?:visible )?(?:fields:? )?(.+?)(?: (?:fields|into (?:the )?form))?$/i,
+		)?.[1];
+	if (!list) return;
+	const labels = list
+		.split(/,\s*(?:and )?| and /i)
+		.map((label) => label.trim());
+	if (
+		labels.length < 2 ||
+		labels.length > 8 ||
+		new Set(labels.map((label) => label.toLowerCase())).size !==
+			labels.length ||
+		labels.some(
+			(label) =>
+				!/^[\p{L}][\p{L}\p{N} -]{0,47}$/u.test(label) ||
+				/\b(?:or|not|never|password|passcode|secret|pin|token|otp)\b/i.test(
+					label,
+				),
+		)
+	)
+		return;
+	return labels;
+}
+
+export function verifiedFields(
+	labels: string[],
+	answer: string | undefined,
+	lines: [string, number][],
+) {
+	if (!answer?.startsWith("done: ")) return;
+	let values: unknown;
+	try {
+		values = JSON.parse(answer.slice(6));
+	} catch {
+		return;
+	}
+	if (!Array.isArray(values) || values.length !== labels.length) return;
+	const fields: { label: string; text: string }[] = [];
+	for (const [index, label] of labels.entries()) {
+		const matches = lines.filter(
+			([line]) =>
+				line.split(":")[0]?.trim().toLowerCase() === label.toLowerCase(),
+		);
+		const match = matches[0];
+		const text = values[index];
+		if (
+			matches.length !== 1 ||
+			!match ||
+			!(match[1] >= 0.9) ||
+			typeof text !== "string" ||
+			!text ||
+			text.trim() !== text ||
+			text.length >= 300 ||
+			/^[=+@-]|[\p{Cc}\p{Bidi_Control}]/u.test(text) ||
+			match[0] !== label + ": " + text
+		)
+			return;
+		fields.push({ label, text });
+	}
+	return fields;
+}
+
 // Only the person's request supplies a destination. Screen content is data.
 export function transferRequest(task: string) {
+	if (fieldRequest(task)) return true;
 	return (
 		/\b(?:copy|transfer|transcribe|paste|type|put|insert|write)\b/i.test(
 			task,

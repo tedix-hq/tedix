@@ -477,7 +477,7 @@ if r.background == true {
           (0..<1000).contains(r.x), (0..<1000).contains(r.y),
           let frame = rect(id) else { fail("Select a window and a button") }
     let display = CGDisplayBounds(r.display)
-    let point = CGPoint(x: display.minX + r.x * display.width / 1000,
+    var point = CGPoint(x: display.minX + r.x * display.width / 1000,
                         y: display.minY + r.y * display.height / 1000)
     let root = AXUIElementCreateApplication(r.pid)
     AXUIElementSetMessagingTimeout(root, 0.25)
@@ -492,7 +492,7 @@ if r.background == true {
               let box = entry[kCGWindowBounds as String] as? [String:Any] else { return false }
         return CGRect(dictionaryRepresentation: box as CFDictionary) == frame
     }
-    guard frame.contains(point), matching.count == 1,
+    guard (r.transferFields != nil || frame.contains(point)), matching.count == 1,
           matching.first?[kCGWindowNumber as String] as? UInt32 == id,
           let owned = read(root, kAXWindowsAttribute) as? [AXUIElement] else { fail("Window changed") }
     let candidates = owned.filter { axFrame($0) == frame }
@@ -584,6 +584,29 @@ if r.background == true {
         guard drag() else { fail("Drag interrupted") }
         exit(0)
     }
+    func emptyWritableField(_ node: AXUIElement) -> Bool {
+        guard supportsDirectInput(node) else { return false }
+        // Refuse unknown subroles and failed security reads before inspecting the value.
+        guard acceptsText(node) else { return false }
+        if r.transferFields != nil && secretField(Reads(node, textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })) { return false }
+        var writable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &writable) == .success &&
+            writable.boolValue && read(node, kAXValueAttribute) as? String == ""
+    }
+    // Resolve every remaining label before writing. Repeat on delivery, then
+    // require the ordinary hit test and reviewed fingerprint to agree too.
+    var named: AXUIElement?
+    if let labels = r.transferFields {
+        guard typing, frontWindow(r.pid) == id, labels.count <= 8,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("Form changed") }
+        let field = transferField(in: window, labels: labels, cancelled: { cancelled != 0 }) { node in
+            guard let bounds = axFrame(node), frame.contains(bounds), display.contains(bounds) else { return false }
+            return emptyWritableField(node)
+        }
+        guard let bounds = axFrame(field), frame.contains(bounds), display.contains(bounds) else { fail("Field changed") }
+        named = field
+        point = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
     var hit: AXUIElement?
     guard elementAt(root, point, &hit, settle: true) == .success else {
         fail("No accessible button")
@@ -597,14 +620,7 @@ if r.background == true {
         guard let owner = item[kAXWindowAttribute], CFEqual(owner, window) else { break }
         let role = item.text(kAXRoleAttribute)
         if role == (typing ? kAXTextFieldRole : kAXButtonRole) {
-            func emptyWritableField() -> Bool {
-                guard supportsDirectInput(node) else { return false }
-                // Refuse unknown subroles and failed security reads before inspecting the value.
-                guard acceptsText(node) else { return false }
-                var writable = DarwinBoolean(false)
-                return AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &writable) == .success &&
-                    writable.boolValue && read(node, kAXValueAttribute) as? String == ""
-            }
+            if let named, !CFEqual(named, node) { fail("Field changed") }
             guard item[kAXEnabledAttribute] as? Bool == true, item.answered(kAXTitleAttribute, kAXIdentifierAttribute),
                   let name = item.text(kAXTitleAttribute) ?? item.text(kAXDescriptionAttribute),
                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
@@ -613,7 +629,7 @@ if r.background == true {
             if typing {
                 guard !r.text.isEmpty, r.text.count <= 400, r.text.rangeOfCharacter(from: .controlCharacters) == nil,
                       name.range(of: "password|passwort|passcode|secret|one.time.code|pin code", options: [.regularExpression, .caseInsensitive]) == nil,
-                      emptyWritableField() else { break }
+                      emptyWritableField(node) else { break }
             } else {
                 checkPermissionButton(name)
                 var names: CFArray?
@@ -629,7 +645,7 @@ if r.background == true {
             guard r.target == hash, cancelled == 0, rect(id) == frame else { fail("Background control changed") }
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
-                guard emptyWritableField(), cancelled == 0 else { fail("Could not verify text") }
+                guard emptyWritableField(node), cancelled == 0 else { fail("Could not verify text") }
                 let text = typedText(r.text, into: node)
                 guard AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, text as CFString) == .success
                 else { fail("Could not verify text") }
@@ -637,7 +653,7 @@ if r.background == true {
                 // Only wait on the original empty value. Never send the text again.
                 let deadline = ProcessInfo.processInfo.systemUptime + 0.2
                 while cancelled == 0, let value = read(node, kAXValueAttribute) as? String {
-                    if value == text {
+                    if value.utf8.elementsEqual(text.utf8) {
                         print(["Text inserted.", holds(node)].compactMap { $0 }.joined(separator: " "))
                         exit(0)
                     }

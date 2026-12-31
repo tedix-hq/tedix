@@ -3,6 +3,9 @@ import {
 	transferRequest,
 	transferTarget,
 	verifiedLine,
+	fieldLabels,
+	verifiedFields,
+	transferResult,
 } from "./mac-transfer";
 import { expect, test } from "bun:test";
 import { noteRequest, screenQuestion, suggestQuestion } from "./mac-suggest";
@@ -106,4 +109,54 @@ test("a transfer requires a unique source and an exact independent reading", () 
 	).toBeUndefined();
 	expect(transferRequest("Copy the visible sentence into Pages")).toBe(true);
 	expect(transferRequest('Type "a sentence in a document"')).toBe(false);
+});
+
+test("field transfers bind user labels to unique, independently read values", () => {
+	const task =
+		"Copy the visible fields Name, City and Postal code into Records.";
+	expect(transferRequest(task)).toBe(true);
+	const labels = ["Name", "City", "Postal code"];
+	expect(fieldLabels(task, "Records")).toEqual(labels);
+	expect(
+		fieldLabels("Copy fields Name, name into Records", "Records"),
+	).toBeUndefined();
+	expect(fieldLabels(task + " Then submit", "Records")).toBeUndefined();
+	const lines: [string, number][] = [
+		["City: York", 1],
+		["Name: Lee", 1],
+		["Postal code: 00321", 1],
+	];
+	const answer = 'done: ["Lee","York","00321"]';
+	expect(verifiedFields(labels, answer, lines)).toEqual([
+		{ label: "Name", text: "Lee" },
+		{ label: "City", text: "York" },
+		{ label: "Postal code", text: "00321" },
+	]);
+	expect(
+		verifiedFields(labels, answer, [...lines, ["CITY: York", 0.5]]),
+	).toBeUndefined();
+	expect(verifiedFields(labels, answer, lines.slice(1))).toBeUndefined();
+	expect(
+		verifiedFields(labels, answer.replace("00321", "321"), lines),
+	).toBeUndefined();
+	expect(
+		verifiedFields(labels, answer.replace("York", "=1+2"), [
+			["City: =1+2", 1],
+			...lines.slice(1),
+		]),
+	).toBeUndefined();
+});
+
+test("only verified writes in the current task advance to another field", () => {
+	expect(transferResult("Text inserted.", true, true)).toStartWith(
+		"Action sent.",
+	);
+	expect(transferResult("Text inserted.", false, true)).toStartWith("done:");
+	for (const receipt of ["", "Action sent.", "Could not verify text"])
+		expect(transferResult(receipt, true, true)).not.toMatch(
+			/^(Action sent|done:)/,
+		);
+	expect(transferResult("Text inserted.", true, false)).not.toMatch(
+		/^(Action sent|done:)/,
+	);
 });

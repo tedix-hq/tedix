@@ -71,8 +71,36 @@ struct Request: Decodable {
     let target: String?
     let background: Bool?
     let noteBody: Bool?
+    var transferFields: [String]? = nil
     var beats: [String]? = nil
     let timing: Timing?
+}
+
+func transferField(in window: AXUIElement, labels: [String], cancelled: () -> Bool,
+                   available: (AXUIElement) -> Bool) -> AXUIElement {
+    var pending = [window]
+    var found: [String: AXUIElement] = [:]
+    var budget = 512
+    while let node = pending.popLast() {
+        budget -= 1
+        guard budget >= 0, !cancelled() else { fail("Cannot verify all fields") }
+        let item = Reads(node, [kAXRoleAttribute, kAXChildrenAttribute])
+        guard let role = item.text(kAXRoleAttribute), item.answered(kAXChildrenAttribute) else { failUnreadable() }
+        if let children = item[kAXChildrenAttribute] {
+            guard let nodes = children as? [AXUIElement], nodes.count <= budget - pending.count else { failUnreadable() }
+            pending += nodes
+        }
+        guard role == kAXTextFieldRole else { continue }
+        let info = Reads(node, [kAXTitleAttribute, kAXDescriptionAttribute, kAXEnabledAttribute])
+        guard info.answered(kAXTitleAttribute, kAXDescriptionAttribute) else { failUnreadable() }
+        guard let name = info.text(kAXTitleAttribute) ?? info.text(kAXDescriptionAttribute),
+              let label = labels.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
+        guard label == name, found[label] == nil, info[kAXEnabledAttribute] as? Bool == true,
+              available(node) else { fail("Ambiguous or occupied field") }
+        found[label] = node
+    }
+    guard found.count == labels.count, let first = labels.first, let field = found[first] else { fail("Missing field") }
+    return field
 }
 
 func fail(_ reason: String) -> Never {

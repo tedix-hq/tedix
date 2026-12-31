@@ -33,6 +33,7 @@ export const controlTool = {
 	},
 };
 type Action = {
+	transferFields?: string[];
 	noteBody?: boolean;
 	action: (typeof actions)[number];
 	x: number;
