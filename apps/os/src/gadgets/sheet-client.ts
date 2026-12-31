@@ -16,7 +16,7 @@ import { createSheetFormulaEditor } from "./sheet-formula-editor";
 import { createSheetFilters } from "./sheet-filters";
 import { createSheetMenus } from "./sheet-menus";
 import { createSheetFind } from "./sheet-find";
-import { createSheetCharts } from "./sheet-charts";
+import { chartSettingsMarkup, createSheetCharts } from "./sheet-charts";
 import { createSheetComments, SHEET_COMMENTS_CSS } from "./sheet-comments";
 import { createSheetCommands } from "./sheet-commands";
 import { bindSheetGridEvents } from "./sheet-grid-events";
@@ -81,8 +81,8 @@ const css = [
 	`.grid{flex:1;min-width:0;overflow:auto;outline:none;position:relative;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 24%,transparent) transparent;overscroll-behavior:contain}`,
 	`.grid:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}`,
 	`.selection-handle{position:absolute;z-index:4;width:44px;height:44px;touch-action:none;user-select:none}.selection-handle::after{content:"";position:absolute;left:var(--dot-x);top:var(--dot-y);transform:translate(-50%,-50%);width:12px;height:12px;border:1px solid var(--bg);border-radius:50%;background:var(--primary);pointer-events:none}.grid:has(.cell-edit) .selection-handle,.touch-selection .fill-grip{display:none}`,
-	`.chart-layer{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}.sheet-chart{position:absolute;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,#000 18%,transparent);pointer-events:auto;overflow:hidden}.sheet-chart>div{flex:1;min-height:0}.sheet-chart header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:24px}.sheet-chart header strong{flex:1 1 96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.sheet-chart button,.sheet-chart select{height:24px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:11px}.sheet-chart button{padding:0 6px;cursor:pointer}.sheet-chart select{max-width:100px;padding:0 4px}.sheet-chart svg{display:block;width:100%;height:100%;overflow:visible}.sheet-chart .chart-empty{margin:auto;color:var(--muted-fg);text-align:center;font-size:12px}`,
-	`.sheet-chart header label{display:flex;align-items:center;gap:4px;font-size:11px}.sheet-chart header label input{margin:0}`,
+	`.chart-layer{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}.sheet-chart{position:absolute;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 8px 24px color-mix(in srgb,#000 18%,transparent);pointer-events:auto;overflow:hidden}.sheet-chart>div{flex:1;min-height:0}.sheet-chart header{display:flex;align-items:center;gap:6px;min-height:28px}.sheet-chart header strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:28px}.sheet-chart button{min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);cursor:pointer}.sheet-chart svg{display:block;width:100%;height:100%}.chart-move{cursor:grab;touch-action:none;user-select:none}.chart-move:active{cursor:grabbing}.chart-resize{position:absolute;right:0;bottom:0;width:28px;height:28px;cursor:nwse-resize;touch-action:none;background:var(--surface);border-start-start-radius:6px}.chart-resize::after{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;border:solid var(--muted-fg);border-width:0 2px 2px 0;border-end-end-radius:3px}`,
+	`#chart-settings{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#chart-settings::backdrop{background:rgb(0 0 0 / .3)}#chart-settings form{display:grid;gap:12px}#chart-settings h2{margin:0;font-size:16px}#chart-settings label{display:grid;gap:4px;min-width:0}.chart-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#chart-settings fieldset{margin:0;padding:0;border:0;min-width:0}#chart-settings legend{padding:0 0 4px;font-weight:600}#chart-settings :is(input:not([type=checkbox]),select,button){min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}#chart-settings .chart-checks label{display:flex;align-items:center;gap:6px}#chart-settings footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}#chart-settings button{cursor:pointer}#chart-settings button[type=submit]{background:var(--primary);color:var(--on-primary)}#chart-remove{margin-right:auto}#chart-range-error{margin:0;color:var(--danger)}`,
 	`table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:max-content}`,
 	`th,td{padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);height:${ROW}px;overflow:hidden;position:relative}`,
 	`th{font-size:11.5px;font-weight:500;color:var(--muted-fg);background:var(--muted);user-select:none;transition:background-color .1s var(--ease),color .1s var(--ease)}`,
@@ -141,8 +141,11 @@ const css = [
 		.menu[role=menu]{max-height:min(65vh,calc(100vh - 16px))}
 		.menu button{min-height:44px}
 		.format-options :is(input,select){min-height:44px;font-size:16px}
-		.sheet-chart{max-width:calc(100vw - 72px)}
-		.sheet-chart :is(button,select,label){min-width:44px;min-height:44px;font-size:13px}
+		.sheet-chart button,.sheet-chart header strong,#chart-settings :is(input:not([type=checkbox]),select,button){min-height:44px}
+		.sheet-chart header strong{line-height:44px}
+		.chart-resize{width:44px;height:44px}
+		#chart-settings :is(input:not([type=checkbox]),select){font-size:16px}
+		#chart-settings .chart-checks label{min-height:36px}
 	}`,
 	`.format-options{display:grid;gap:4px;padding:8px}.format-options label{display:flex;align-items:center;justify-content:space-between;gap:12px}.format-options input[type=number]{width:5em}`,
 	`@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}`,
@@ -206,6 +209,7 @@ export async function mountSheetClient(
 		<footer><button type="button" id="pivot-cancel">Cancel</button><button type="submit">Create pivot</button></footer>
 	</form>
 </dialog>
+${chartSettingsMarkup}
 <div class="stage"><div class="grid" tabindex="0" aria-label="Spreadsheet keyboard navigation" aria-describedby="grid-keyboard-help"><table role="grid" aria-label="Sheet cells" aria-multiselectable="true"><colgroup></colgroup><thead></thead><tbody></tbody></table><div class="chart-layer" aria-label="Charts"></div></div><div class="overlay">
 <div class="find" role="search" hidden>
 	<div class="find-row"><input id="find-value" type="search" placeholder="Find in sheet" aria-label="Find in sheet" autocomplete="off"><span id="find-count" role="status" aria-live="polite"></span><button type="button" id="find-previous" aria-label="Previous match" title="Previous match (⇧↵)">↑</button><button type="button" id="find-next" aria-label="Next match" title="Next match (↵)">↓</button><button type="button" id="find-options" aria-label="Search options" title="Search options" aria-haspopup="menu">…</button><button type="button" id="find-replace-toggle" aria-controls="find-replace" aria-expanded="false">Replace</button><button type="button" id="find-close" aria-label="Close" title="Close (Esc)">✕</button></div>

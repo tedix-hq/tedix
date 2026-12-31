@@ -869,15 +869,11 @@ describe("Portable Sheet grid", () => {
 		async (readOnly) => {
 			await editor({ readOnly, withChart: true });
 			expect(q(".sheet-chart svg")).not.toBeNull();
-			expect(q<HTMLSelectElement>('[aria-label="Chart type"]').disabled).toBe(
-				readOnly,
+			expect(document.querySelector(".chart-settings-button") !== null).toBe(
+				!readOnly,
 			);
-			expect(
-				q<HTMLInputElement>('.sheet-chart input[type="checkbox"]').disabled,
-			).toBe(readOnly);
-			expect(q<HTMLButtonElement>('[aria-label="Remove chart"]').disabled).toBe(
-				readOnly,
-			);
+			expect(document.querySelector(".chart-resize") !== null).toBe(!readOnly);
+			expect(q<HTMLButtonElement>(".chart-copy").disabled).toBe(false);
 		},
 	);
 
@@ -916,27 +912,32 @@ describe("Portable Sheet grid", () => {
 			],
 		});
 		const headerSetting = () =>
-			q<HTMLInputElement>('.sheet-chart input[type="checkbox"]');
+			q<HTMLInputElement>('#chart-settings [name="firstRowHeaders"]');
 		const svg = () => document.querySelector(".sheet-chart svg")!;
 		const points = () => [...svg().querySelectorAll("rect")];
 		range("A1:B6");
 		click("#add-chart");
-		// Text above numbers starts as headers, not as a first value.
+		// Text above numbers starts as headers.
+		click(".chart-settings-button");
 		expect(headerSetting().checked).toBe(true);
 		expect(points()).toHaveLength(5);
-		headerSetting().click();
+		const toggleHeaders = () => {
+			headerSetting().click();
+			click('#chart-settings button[type="submit"]');
+		};
+		toggleHeaders();
 		expect(svg().textContent).toContain("Category");
 		expect(points()).toHaveLength(6);
 
-		headerSetting().focus();
-		headerSetting().click();
-		expect(document.activeElement).toBe(headerSetting());
+		click(".chart-settings-button");
+		toggleHeaders();
 		await vi.waitFor(() =>
 			expect(
 				app.saved().workbook!.sheets[0]!.charts?.[0]?.firstRowHeaders,
 			).toBe(true),
 		);
 		await app.reopen();
+		click(".chart-settings-button");
 		expect(headerSetting().checked).toBe(true);
 		expect(svg().textContent).not.toContain("Category");
 		expect(svg().textContent).toContain("Total");
@@ -944,12 +945,14 @@ describe("Portable Sheet grid", () => {
 			expect(svg().textContent).toContain(category);
 		expect(points()).toHaveLength(5);
 
-		headerSetting().click();
+		toggleHeaders();
 		expect(points()).toHaveLength(6);
 
-		click('[aria-label="Remove chart"]');
+		click(".chart-settings-button");
+		click("#chart-remove");
 		range("A2:B6");
 		click("#add-chart");
+		click(".chart-settings-button");
 		expect(headerSetting().checked).toBe(false);
 		expect(svg().textContent).toContain("Travel");
 		expect(points()).toHaveLength(5);
