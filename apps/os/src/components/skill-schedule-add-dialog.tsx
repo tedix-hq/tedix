@@ -42,11 +42,6 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { isLocalSession } from "@/lib/local-inference";
 import { formatScheduleTimestamp } from "@/lib/time";
-import { formatCurrencyMinorUnits } from "@/lib/format";
-import { canManageCredits } from "@/lib/credit-stop-guidance";
-import { outOfCreditsLinks } from "@/lib/out-of-credits-links";
-import { myCreditsQueryOptions } from "@/lib/query-options/billing";
-import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
@@ -113,12 +108,6 @@ export function AddSkillScheduleDialog({
 	const [writtenDraftId, setWrittenDraftId] = useState<string | null>(null);
 	const queryClient = useQueryClient();
 	const local = isLocalSession();
-	const context = useOsOperationalContext();
-	const credits = useQuery({
-		...myCreditsQueryOptions(),
-		enabled: open && !local && context.data?.panelAccess?.myCredits === true,
-		retry: false,
-	});
 	const writing = !skill && mode === "write";
 	const workspaceId = delivery?.workspaceId ?? "";
 	const catalog = useInfiniteQuery({
@@ -179,7 +168,7 @@ export function AddSkillScheduleDialog({
 	const add = useUpdateSkillSchedule((result) => {
 		toast.success(result.scheduleEnabled ? "Schedule added" : "Saved paused", {
 			description: !result.scheduleEnabled
-				? "Nothing runs until you resume it. To try it once, choose Run now in Schedules."
+				? "Automatic runs are off. Choose Run now in Schedules to try it once without resuming."
 				: result.nextFireAt
 					? `Next run ${formatScheduleTimestamp(result.nextFireAt, result.runsAt?.timeZone)}${result.runsAt ? ` (${result.runsAt.timeZone})` : ""}.`
 					: undefined,
@@ -279,9 +268,6 @@ export function AddSkillScheduleDialog({
 						[writing && !projectId, "Choose a source project to continue."],
 					] as const
 				).find(([needed]) => needed)?.[1];
-	/** Written instructions always ask a model; a workflow may not. */
-	const usesModel =
-		writing || (!!selected && !selected.files?.[WORKFLOW_SOURCE_PATH]);
 	const reportLocked = saving || !!writtenDraftId;
 	const changeDelivery = (next: SkillReportDelivery | null) => {
 		if (next?.workspaceId !== workspaceId) setProjectId("");
@@ -532,31 +518,17 @@ export function AddSkillScheduleDialog({
 							) : null}
 						</>
 					) : null}
-					{credits.data?.organizationTooLow ? (
-						<Alert variant="warning" role="status">
-							<AlertTitle>Your credit balance is too low for a run</AlertTitle>
-							<AlertDescription>
-								A run needs about {NOMINAL_TURN_CREDITS} credits. You can save
-								it paused and resume it after credits are added.{" "}
-								<span className="inline-flex flex-wrap gap-x-3 gap-y-1">
-									{outOfCreditsLinks({
-										trial: credits.data.accountStatus === "trial",
-										canManage: canManageCredits(context.data?.authority),
-										forTask: true,
-									}).map(({ label, href }) => (
-										<Link key={href} href={href} variant="prose">
-											{label}
-										</Link>
-									))}
-								</span>
-							</AlertDescription>
-						</Alert>
+					{!local ? (
+						<Text role="label" tone="secondary">
+							If a run uses Tedix credits, budget about {NOMINAL_TURN_CREDITS}{" "}
+							credits per run. This is a planning estimate. You can turn on the
+							schedule below that estimate, and a one-off test may still fit. A
+							run can be blocked if it needs more credits than are available.
+						</Text>
 					) : null}
 					<Text role="label" tone="secondary">
-						{local
-							? null
-							: `${usesModel ? "Each run uses your credits" : "Runs that use AI use your credits"}: plan on about ${NOMINAL_TURN_CREDITS} credits (${formatCurrencyMinorUnits(NOMINAL_TURN_CREDITS, "eur")}) a run. The exact amount depends on the model and the length. `}
-						You can pause the schedule at any time.
+						To try it once without turning on automatic runs, choose Save
+						paused, then Run now in Schedules.
 					</Text>
 					{missing ? (
 						<Text role="label" aria-live="polite">

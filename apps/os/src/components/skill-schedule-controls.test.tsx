@@ -5,10 +5,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import {
 	SkillDetailSummary,
 	useSkillDetailHeader,
 } from "./skill-detail-header";
+import { AddSkillScheduleDialog } from "./skill-schedule-add-dialog";
 import { SkillScheduleDialog } from "./skill-schedule-controls";
 import { SkillSchedulePage } from "./skill-schedule-page";
 
@@ -36,12 +38,19 @@ vi.mock("@/lib/api", async (load) => {
 	return { ...original, osApi };
 });
 vi.mock("@/lib/use-tedi-names", () => ({ useTediNames: () => ({}) }));
+vi.mock("@/lib/local-inference", async (load) => ({
+	...(await load<typeof import("@/lib/local-inference")>()),
+	isLocalSession: () => false,
+}));
 vi.mock("@/lib/use-os-preferences", async (load) => {
 	const original = await load<typeof import("@/lib/use-os-preferences")>();
 	return {
 		...original,
 		useOsOperationalContext: () => ({
-			data: { authority: { role: "admin", permissions: ["tedis:update"] } },
+			data: {
+				authority: { role: "admin", permissions: ["tedis:update"] },
+				panelAccess: { myCredits: true },
+			},
 		}),
 	};
 });
@@ -51,6 +60,48 @@ afterEach(() => {
 	act(() => root?.unmount());
 	root = undefined;
 	document.body.replaceChildren();
+});
+
+it("offers both schedule choices when the organization is below the chat credit estimate", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	client.setQueryData(myCreditsQueryOptions().queryKey, {
+		accountStatus: "trial",
+		periodStart: "2026-12-01T00:00:00Z",
+		periodEnd: "2027-01-01T00:00:00Z",
+		capCredits: null,
+		remainingCredits: null,
+		usedCredits: 0,
+		organizationTooLow: true,
+	});
+	const skill = {
+		id: "skill",
+		title: "Daily digest",
+		content: "Write the digest.",
+		tediId: "tedi",
+		lifecycleState: "active",
+	} as SkillEntry;
+	const host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root?.render(
+			<QueryClientProvider client={client}>
+				<AddSkillScheduleDialog skill={skill} open close={() => undefined} />
+			</QueryClientProvider>,
+		),
+	);
+
+	const dialog = document.querySelector('[role="dialog"]')!;
+	expect(dialog.textContent).toContain("This is a planning estimate");
+	expect(dialog.textContent).toContain("a one-off test may still fit");
+	expect(dialog.textContent).toContain("Run now in Schedules");
+	expect(dialog.textContent).not.toContain("Your credit balance is too low");
+	const choices = [...dialog.querySelectorAll("button")].filter((button) =>
+		["Save paused", "Add schedule"].includes(button.textContent?.trim() ?? ""),
+	);
+	expect(choices.map((button) => button.disabled)).toEqual([false, false]);
 });
 
 it("saves the displayed time and local weekdays when converting a UTC schedule", async () => {
