@@ -4,6 +4,7 @@ import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-ite
 import { useContext } from "react";
 import type { z } from "zod";
 import { LoadError } from "@/components/kumo/alert";
+import { useHomeOutageCovers } from "@/lib/home-outage";
 import {
 	LayerCard,
 	LayerCardPrimary,
@@ -91,7 +92,9 @@ export function YourTasksCard() {
 		...mine.slice(0, SHOWN),
 		...((isMember && suggested.data?.data) || []),
 	];
-	if (!tasks.isError && open.length === 0) return null;
+	const covered = useHomeOutageCovers(tasks.error);
+	const showError = tasks.isError && !covered;
+	if (!showError && open.length === 0) return null;
 	return (
 		<LayerCard>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
@@ -106,7 +109,7 @@ export function YourTasksCard() {
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{tasks.isError ? (
+				{showError ? (
 					<LoadError
 						title="Your tasks could not be loaded"
 						error={tasks.error}

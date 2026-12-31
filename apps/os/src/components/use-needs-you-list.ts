@@ -145,7 +145,14 @@ export function useNeedsYouList(
 	search: WorkHomeSearch = {},
 	{ badge = false }: { badge?: boolean } = {},
 ) {
-	const { apps, pending, failed, truncated, retry: retryApps } = useWorkApps();
+	const {
+		apps,
+		pending,
+		failed,
+		error: appsError,
+		truncated,
+		retry: retryApps,
+	} = useWorkApps();
 	const installed = apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(
 		installed
@@ -499,7 +506,8 @@ export function useNeedsYouList(
 				: (chatApprovals.error ??
 					(administers ? ruleApprovals.error : null))) ??
 			(inGroupOrProject ? scope.error : null) ??
-			(mayDecideProposed ? proposalsQuery.error : null),
+			(mayDecideProposed ? proposalsQuery.error : null) ??
+			(!config.success ? appsError : null),
 		failed:
 			(!pending && !config.success) ||
 			queue.queueFailed ||

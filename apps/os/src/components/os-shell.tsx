@@ -2,6 +2,7 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
+import { HomeOutageContext, useHomeOutage } from "@/lib/home-outage";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { optionalLazy } from "@/lib/optional-lazy";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
@@ -249,6 +250,11 @@ export function OsShell({
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
+	const homeOutage = useHomeOutage(
+		pathname === "/" && !workspaceContent,
+		profile,
+		attentionQuery,
+	);
 	const settingsOpen = isOsSettingsPath(pathname);
 	const previousOsPage = useRef<string | undefined>(undefined);
 	const identity = useOsIdentity();
@@ -296,7 +302,7 @@ export function OsShell({
 		return () => window.removeEventListener("keydown", handleShortcut);
 	}, []);
 
-	return (
+	const shell = (
 		<OsCommandPaletteContext.Provider value={openPalette}>
 			<SharedDeckInboxProvider>
 				<Suspense fallback={null}>
@@ -405,6 +411,11 @@ export function OsShell({
 				</OsTopbarMenuContext.Provider>
 			</SharedDeckInboxProvider>
 		</OsCommandPaletteContext.Provider>
+	);
+	return (
+		<HomeOutageContext.Provider value={homeOutage}>
+			{shell}
+		</HomeOutageContext.Provider>
 	);
 }
 

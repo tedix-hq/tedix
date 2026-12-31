@@ -85,6 +85,14 @@ export function isNoAnswerError(error: unknown): boolean {
 	);
 }
 
+export function isUnavailableRead(error: unknown): boolean {
+	return (
+		orpcErrorCode(error) === "SERVICE_UNAVAILABLE" ||
+		(error as { status?: unknown } | null)?.status === 503 ||
+		isNoAnswerError(error)
+	);
+}
+
 /**
  * Human-readable failure text. Prefers the server's message, falls back to the
  * caller's phrase — never renders "undefined" or "[object Object]".

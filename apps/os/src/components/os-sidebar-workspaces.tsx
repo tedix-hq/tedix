@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { UnreadDot } from "@/components/unread-badge";
 import {
 	WorkspaceRowMenu,
@@ -39,6 +39,8 @@ import {
 	type WorkspaceLibraryEntry,
 } from "@/lib/workspace-library";
 import { useWorkspaceUnreadCount } from "@/lib/workspace-unread";
+import { HomeOutageContext } from "@/lib/home-outage";
+import { isUnavailableRead } from "@/lib/orpc-error";
 
 const SIDEBAR_LIST_LIMIT = 6;
 
@@ -212,6 +214,10 @@ export function OsSidebarWorkspaces() {
 	const collapsed = state === "collapsed";
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const preferences = useQuery(workspacePreferencesQueryOptions());
+	const outage = useContext(HomeOutageContext);
+	const failed = [workspaces, preferences].filter(
+		(query) => query.isError && (!outage || !isUnavailableRead(query.error)),
+	);
 	const favorite = useSetWorkspaceFavorite();
 	const pinFor = (entry: WorkspaceLibraryEntry): WorkspaceRowPin => ({
 		pinned: entry.preference?.favorite ?? false,
@@ -234,7 +240,7 @@ export function OsSidebarWorkspaces() {
 				<SidebarLoading label="Loading workspace shortcuts" />
 			</SidebarGroup>
 		);
-	if (workspaces.isError || preferences.isError)
+	if (failed.length > 0)
 		return (
 			<SidebarGroup>
 				{!collapsed && (
@@ -248,13 +254,9 @@ export function OsSidebarWorkspaces() {
 							aria-label="Retry workspace shortcuts"
 							icon={ArrowClockwise}
 							tooltip="Retry workspace shortcuts"
-							disabled={
-								(workspaces.isError && workspaces.isFetching) ||
-								(preferences.isError && preferences.isFetching)
-							}
+							disabled={failed.some((query) => query.isFetching)}
 							onClick={() => {
-								if (workspaces.isError) void workspaces.refetch();
-								if (preferences.isError) void preferences.refetch();
+								for (const query of failed) void query.refetch();
 							}}
 						>
 							Try again

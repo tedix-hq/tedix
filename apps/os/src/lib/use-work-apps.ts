@@ -102,6 +102,7 @@ export function useWorkApps(organizationOnly = true) {
 		apps,
 		pending: query.isPending,
 		failed: query.isError,
+		error: query.error,
 		truncated: Boolean(query.data?.truncated),
 		retry: () => {
 			void query.refetch();

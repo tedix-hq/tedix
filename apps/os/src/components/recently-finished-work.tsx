@@ -8,6 +8,7 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { useHomeOutageCovers } from "@/lib/home-outage";
 import { recentlyFinishedQueryOptions } from "@/lib/query-options/work-operations";
 import { relativeTime } from "@/lib/time";
 import { workHref, type WorkHomeSearch } from "@/lib/work-home-search";
@@ -20,6 +21,7 @@ export function RecentlyFinishedWork({
 	const completed = useQuery(
 		recentlyFinishedQueryOptions({ project, group, q }),
 	);
+	const covered = useHomeOutageCovers(completed.error);
 	return (
 		<LayerCard>
 			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
@@ -34,14 +36,14 @@ export function RecentlyFinishedWork({
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{completed.isError ? (
+				{completed.isError && !covered ? (
 					<LoadError
 						title="Finished work could not be loaded"
 						error={completed.error}
 						retrying={completed.isFetching}
 						onRetry={completed.refetch}
 					/>
-				) : completed.isPending ? (
+				) : !completed.data ? (
 					<div
 						aria-busy="true"
 						aria-label="Loading finished work"

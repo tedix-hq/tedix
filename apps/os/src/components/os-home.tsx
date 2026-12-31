@@ -9,7 +9,8 @@ import {
 	Tray,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { LoadError } from "@/components/kumo/alert";
+import { useContext } from "react";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -40,6 +41,8 @@ import {
 	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { HomeOutageContext } from "@/lib/home-outage";
+import { isUnavailableRead } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -73,6 +76,7 @@ function greeting(now: Date): string {
 
 /** Workspaces you opened, chats you took part in, and files and apps that changed, newest first. */
 function useRecentItems() {
+	const outage = useContext(HomeOutageContext);
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const preferences = useQuery(workspacePreferencesQueryOptions());
 	const chats = useQuery(
@@ -144,19 +148,24 @@ function useRecentItems() {
 		.slice(0, RECENT_LIMIT);
 	const sources = [workspaces, preferences, chats, files, apps];
 	const failed = sources.filter((query) => query.isError && !query.data);
+	const localFailures = outage
+		? failed.filter((query) => !isUnavailableRead(query.error))
+		: failed;
 	return {
 		items,
 		// Partial results re-sorted the list while people were reading it.
 		pending: sources.some((query) => query.isPending),
 		failed: failed.length > 0,
-		error: failed[0]?.error,
-		retrying: failed.some((query) => query.isFetching),
-		retry: () => Promise.all(failed.map((query) => query.refetch())),
+		error: localFailures[0]?.error,
+		showError: localFailures.length > 0,
+		retrying: localFailures.some((query) => query.isFetching),
+		retry: () => Promise.all(localFailures.map((query) => query.refetch())),
 	};
 }
 
 function RecentCard() {
-	const { items, pending, failed, error, retrying, retry } = useRecentItems();
+	const { items, pending, failed, error, showError, retrying, retry } =
+		useRecentItems();
 	return (
 		<LayerCard>
 			<LayerCardSecondary className="flex min-w-0 items-center justify-between gap-2">
@@ -168,7 +177,7 @@ function RecentCard() {
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{failed ? (
+				{showError ? (
 					<LoadError
 						title="Couldn't load all recent activity"
 						error={error}
@@ -284,6 +293,7 @@ function HomeSearch({ openPalette }: { openPalette: () => void }) {
 
 /** `/`: search, what is running, recent work and what needs you. */
 export function OsHome() {
+	const outage = useContext(HomeOutageContext);
 	const identity = useOsIdentity();
 	const firstName = identity.name.trim().split(/\s+/)[0];
 	const salutation = greeting(new Date());
@@ -315,6 +325,26 @@ export function OsHome() {
 				) : null
 			}
 		>
+			{outage && (
+				<Alert
+					variant="warning"
+					role="status"
+					title="Tedix is not answering right now"
+					description="Your saved work is safe. This page will load by itself when Tedix responds."
+					action={
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={outage.retrying}
+							aria-busy={outage.retrying}
+							onClick={() => void outage.retry()}
+						>
+							{outage.retrying ? "Trying again…" : "Try again"}
+						</Button>
+					}
+				/>
+			)}
 			<HomePlanEndedNotice />
 			<CreditsLowNotice />
 			<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

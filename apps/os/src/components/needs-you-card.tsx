@@ -18,6 +18,7 @@ import { workHref, type NeedsYouType } from "@/lib/work-home-search";
 import { formatCount } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
+import { useHomeOutageCovers } from "@/lib/home-outage";
 import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
 import { HandedInCards } from "./work-hand-in-approval-cards";
 import { PendingRuleActions } from "./memory-rule-editor";
@@ -109,6 +110,7 @@ export function NeedsYouCard({
 		return () => clearTimeout(timeout);
 	}, []);
 	const failed = list.failed || list.partial;
+	const covered = useHomeOutageCovers(list.error);
 	const { total, more } = list;
 	const firstProposed = shown.findIndex((row) => row.type === "proposed");
 	// One kind of request needs no pill on every row; the heading says it.
@@ -204,7 +206,7 @@ export function NeedsYouCard({
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{failed && (
+				{failed && !covered && (
 					<LoadError
 						title="Some requests could not be loaded"
 						error={list.error}
