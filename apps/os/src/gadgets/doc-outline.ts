@@ -22,24 +22,40 @@ export function createDocOutline(
 		const dom = getEditor()?.view.nodeDOM(pos);
 		return dom instanceof HTMLElement ? dom : undefined;
 	};
-	/** The last of these headings above the top of the page, or the first one. */
+	let destination: HTMLElement | undefined;
 	function currentHeading(positions: number[]) {
 		const threshold = toolbar.getBoundingClientRect().bottom + 40;
+		const scroller = document.scrollingElement;
+		const atEnd =
+			scroller &&
+			scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
 		let current = 0;
-		for (const [index, pos] of positions.entries())
+		for (const [index, pos] of positions.entries()) {
+			const heading = headingAt(pos);
+			if (!heading) continue;
+			const top = heading.getBoundingClientRect().top;
+			// Near the end, the chosen heading can run out of room to reach the toolbar.
 			if (
-				(headingAt(pos)?.getBoundingClientRect().top ?? Infinity) <= threshold
+				atEnd &&
+				heading === destination &&
+				top > threshold &&
+				top < innerHeight
 			)
-				current = index;
+				return index;
+			if (top <= threshold) current = index;
+		}
 		return current;
 	}
-	const goTo = (pos: number) =>
-		headingAt(pos)?.scrollIntoView({
+	const goTo = (pos: number) => {
+		destination = headingAt(pos);
+		destination?.scrollIntoView({
 			behavior: matchMedia("(prefers-reduced-motion:reduce)").matches
 				? "auto"
 				: "smooth",
 			block: "start",
 		});
+		updateOutlineCurrent();
+	};
 	let outlineTimer: ReturnType<typeof setTimeout> | undefined;
 	function updateOutlineCurrent() {
 		if (outline.hidden) return;
