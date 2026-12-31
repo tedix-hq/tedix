@@ -24,7 +24,10 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { createNamedProject } from "@/components/work-home-project-picker";
-import { OperationPicker } from "@/components/operation-picker";
+import {
+	OperationPicker,
+	type PickerStatus,
+} from "@/components/operation-picker";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { isLocalSession } from "@/lib/local-inference";
@@ -38,9 +41,19 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { TaskTediChoice } from "@/components/task-tedi-choice";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
-import { listLines } from "@tedix/api-contract/utils/task-import";
+import {
+	dateOrderOf,
+	listLines,
+	readImportDate,
+} from "@tedix/api-contract/utils/task-import";
+import type { DocTaskDraft, DocTaskRow } from "@/lib/doc-task-draft";
 import { toast } from "@/components/kumo/toast";
-import { importTasks, undoImport, undoneText } from "@/lib/task-import-run";
+import {
+	type ImportRow,
+	importTasks,
+	undoImport,
+	undoneText,
+} from "@/lib/task-import-run";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -51,6 +64,47 @@ const lastUsedKey = (workspaceId: string) =>
 	`tedix-workspace-task-project:${workspaceId}`;
 const TASK_LIST_MAX = 100;
 const tediAssignee = "executor:tedi";
+
+const ownerName = (value: string) =>
+	value.trim().replace(/\s+/gu, " ").toLowerCase();
+
+function clearOwner(
+	name: string,
+	members: readonly {
+		name?: string | null;
+		email?: string | null;
+		userId?: string | null;
+	}[],
+) {
+	const wanted = ownerName(name);
+	if (!wanted) return "";
+	const exact = members.filter((member) =>
+		[member.name, member.email].some(
+			(value) => value && ownerName(value) === wanted,
+		),
+	);
+	const matches =
+		exact.length || /[@ ,;/]/u.test(wanted)
+			? exact
+			: members.filter(
+					(member) => ownerName(member.name ?? "").split(" ")[0] === wanted,
+				);
+	return matches.length === 1 ? (matches[0]!.userId ?? "") : "";
+}
+
+function prepareDocRows(rows: readonly DocTaskRow[]) {
+	const order = dateOrderOf(rows.map(({ due }) => due ?? ""));
+	return rows.map((row) => {
+		const due = row.due ?? "";
+		const day = readImportDate(due, order ?? "day", true);
+		return {
+			...row,
+			dueDate:
+				day && (order || day === readImportDate(due, "month", true)) ? day : "",
+			ownerId: undefined as string | undefined,
+		};
+	});
+}
 
 /** The linked project this browser last added a task to, while still linked. */
 function lastUsedProject(workspace?: {
@@ -83,6 +137,7 @@ export function NewTaskDialog({
 	initialTitle = "",
 	initialDescription = "",
 	sourceDocumentId,
+	documentRows,
 	openTask = !workspace,
 	onClose,
 }: {
@@ -95,6 +150,7 @@ export function NewTaskDialog({
 	initialTitle?: string;
 	initialDescription?: string;
 	sourceDocumentId?: string;
+	documentRows?: DocTaskRow[];
 	onClose: () => void;
 }) {
 	const navigate = useNavigate();
@@ -113,15 +169,52 @@ export function NewTaskDialog({
 		...members,
 		hasNextPage: canAssign && members.hasNextPage,
 	});
-	const people = useMemo(
+	const activeMembers = useMemo(
 		() =>
-			activeMemberOptions(
-				members.data?.pages.flatMap((page) =>
-					page.data.filter((member) => !member.kind || member.kind === "human"),
-				) ?? [],
-			),
+			members.data?.pages.flatMap((page) =>
+				page.data.filter(
+					(member) =>
+						member.status === "active" &&
+						member.userId &&
+						(!member.kind || member.kind === "human"),
+				),
+			) ?? [],
 		[members.data],
 	);
+	const people = useMemo(
+		() => activeMemberOptions(activeMembers),
+		[activeMembers],
+	);
+	const peopleStatus: PickerStatus = members.isError
+		? "error"
+		: members.isPending || members.hasNextPage
+			? "loading"
+			: "ready";
+	const retryMembers = () =>
+		void (members.isFetchNextPageError
+			? members.fetchNextPage()
+			: members.refetch());
+	const [docRows, setDocRows] = useState(
+		() => documentRows && prepareDocRows(documentRows),
+	);
+	const [undoing, setUndoing] = useState(false);
+	const ownerOf = (row: NonNullable<typeof docRows>[number]) => {
+		if (!canAssign) return "";
+		if (row.ownerId !== undefined)
+			return people.some(({ value }) => value === row.ownerId)
+				? row.ownerId
+				: "";
+		return peopleStatus === "ready"
+			? clearOwner(row.owner ?? "", activeMembers)
+			: "";
+	};
+	const editRow = (
+		index: number,
+		patch: Partial<NonNullable<typeof docRows>[number]>,
+	) =>
+		setDocRows((rows) =>
+			rows?.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+		);
 	const [assignee, setAssignee] = useState("");
 	const assignedToTedi = assignee === tediAssignee;
 	/** The tedi the person chose; null leaves the task to the default one. */
@@ -135,11 +228,12 @@ export function NewTaskDialog({
 	const [list, setList] = useState<string>();
 	const [importId] = useState(() => crypto.randomUUID());
 	const lines = list === undefined ? [] : listLines(list);
+	const listCount = docRows?.length ?? lines.length;
+	const bulk = !!docRows || list !== undefined;
 	const [description, setDescription] = useState(initialDescription);
 	const [dueDate, setDueDate] = useState("");
 	const [repeat, setRepeat] = useState(NO_REPEAT);
-	const repeats =
-		assignedToTedi || list !== undefined ? null : chosenRepeat(repeat, dueDate);
+	const repeats = assignedToTedi || bulk ? null : chosenRepeat(repeat, dueDate);
 	const [projectName, setProjectName] = useState("");
 	// Fixed when the form opens: linking a first project must not change it.
 	const [inWorkspaceProjects] = useState(!!workspace?.projects.length);
@@ -165,16 +259,37 @@ export function NewTaskDialog({
 	const first = !workspace && projects.isSuccess && listed.length === 0;
 	const projectId = picked ?? (canFileInWorkspace ? undefined : listed[0]?.id);
 	const ready =
-		(list === undefined
-			? title.trim() !== ""
-			: lines.length > 0 && lines.length <= TASK_LIST_MAX && !assignedToTedi) &&
+		(docRows
+			? docRows.every((row) => row.title.trim() !== "") &&
+				(!canAssign ||
+					peopleStatus !== "loading" ||
+					!docRows.some((row) => row.owner))
+			: list === undefined
+				? title.trim() !== ""
+				: lines.length > 0 &&
+					lines.length <= TASK_LIST_MAX &&
+					!assignedToTedi) &&
 		!unavailable &&
 		repeats !== undefined &&
 		(first
 			? canCreateProject && projectName.trim() !== ""
 			: !!projectId || canFileInWorkspace);
+	const takeBack = async (after?: () => void) => {
+		setUndoing(true);
+		try {
+			toast.message(undoneText(await undoImport(importId)));
+			after?.();
+		} catch (error) {
+			toast.error("The tasks could not be taken back", {
+				description: errorMessage(error, "Try again."),
+			});
+		} finally {
+			setUndoing(false);
+			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
+		}
+	};
 	const create = useMutation({
-		mutationFn: async () => {
+		mutationFn: async (prepared: ImportRow[] | undefined) => {
 			let target = projectId;
 			if (first) {
 				const name = projectName.trim();
@@ -195,22 +310,26 @@ export function NewTaskDialog({
 					queryKey: osQuery.osWorkspaces.work.key(),
 				});
 			}
-			if (list !== undefined) {
+			if (bulk) {
 				const { accepted } = await importTasks(
 					{
 						importId,
-						name: "Pasted list",
+						name: prepared ? "Document tasks" : "Pasted list",
+						sourceDocumentId: prepared ? sourceDocumentId : undefined,
 						target: target
 							? { projectId: target }
 							: { workspaceId: workspace!.id },
 					},
-					lines.map((line, index) => ({
-						key: `list:${importId}:${index}`,
-						title: line.slice(0, 500),
-						...(description.trim() ? { description: description.trim() } : {}),
-						...(dueDate ? { dueDate } : {}),
-						...(assignee ? { ownerId: assignee } : {}),
-					})),
+					prepared ??
+						lines.map((line, index) => ({
+							key: `list:${importId}:${index}`,
+							title: line.slice(0, 500),
+							...(description.trim()
+								? { description: description.trim() }
+								: {}),
+							...(dueDate ? { dueDate } : {}),
+							...(assignee ? { ownerId: assignee } : {}),
+						})),
 				);
 				return { accepted };
 			}
@@ -266,270 +385,370 @@ export function NewTaskDialog({
 				return;
 			}
 			const id = `task-list:${importId}`;
-			toast.success(`${lines.length} tasks added`, {
-				id,
-				description: result.accepted
-					? "They are ready to start."
-					: "An owner or admin decides on them before work begins.",
-				actions: [
-					{
-						children: "Undo",
-						onClick: () => {
-							toast.dismiss(id);
-							void undoImport(importId)
-								.then(
-									(undone) => toast.message(undoneText(undone)),
-									(error) =>
-										toast.error("The tasks could not be taken back", {
-											description: errorMessage(error, "Try again."),
-										}),
-								)
-								.finally(() =>
-									queryClient.invalidateQueries({
-										queryKey: osQuery.workItems.key(),
-									}),
-								);
+			toast.success(
+				`${listCount} ${listCount === 1 ? "task" : "tasks"} added`,
+				{
+					id,
+					description: result.accepted
+						? "They are ready to start."
+						: "An owner or admin decides on them before work begins.",
+					actions: [
+						{
+							children: "Undo",
+							onClick: () => {
+								toast.dismiss(id);
+								void takeBack();
+							},
 						},
-					},
-				],
-			});
+					],
+				},
+			);
 		},
 	});
+	const retryDoc = !!docRows && create.isError;
+	const busy = create.isPending || undoing;
+	const locked = retryDoc || busy;
+	const submitDoc = () =>
+		docRows?.map((row, index) => ({
+			key: `list:${importId}:${index}`,
+			title: row.title.trim(),
+			dueDate: row.dueDate || undefined,
+			ownerId: ownerOf(row) || null,
+		}));
+
 	return (
 		<Dialog
 			open
 			onOpenChange={(open) => {
-				if (!open && !create.isPending) onClose();
+				if (!open && !locked) onClose();
 			}}
 		>
-			<DialogContent showCloseButton={!create.isPending}>
+			<DialogContent showCloseButton={!locked}>
 				<form
-					className="grid gap-4"
+					className="grid min-w-0 gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (ready && !create.isPending) create.mutate();
+						if (!busy && (retryDoc || ready))
+							create.mutate(retryDoc ? create.variables : submitDoc());
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>New task</DialogTitle>
+						<DialogTitle>
+							{docRows ? "Review document tasks" : "New task"}
+						</DialogTitle>
 						<DialogDescription>
-							{list !== undefined && canAssign
-								? "The tasks are accepted right away, so work can begin."
-								: canAssign
-									? !openTask
-										? "After creating the task, open it to accept it and start work."
-										: "You can accept this task on the next page so work can begin."
-									: "An owner or admin needs to accept this task before work can begin."}
+							{docRows
+								? "Check each task before creating it. You can decide on any open owner later."
+								: list !== undefined && canAssign
+									? "The tasks are accepted right away, so work can begin."
+									: canAssign
+										? !openTask
+											? "After creating the task, open it to accept it and start work."
+											: "You can accept this task on the next page so work can begin."
+										: "An owner or admin needs to accept this task before work can begin."}
 						</DialogDescription>
 					</DialogHeader>
-					{list === undefined ? (
-						<Input
-							autoFocus
-							label="What needs doing?"
-							maxLength={500}
-							onChange={(event) => setTitle(event.target.value)}
-							onPaste={(event) => {
-								const text = event.clipboardData.getData("text/plain");
-								if (sourceDocumentId || title || listLines(text).length < 2)
-									return;
-								event.preventDefault();
-								setList(text);
-								if (assignedToTedi) setAssignee("");
-							}}
-							value={title}
-						/>
-					) : (
-						<div className="grid gap-1">
-							<Textarea
-								autoFocus
-								label="One task per line"
-								className="max-h-60"
-								onChange={(event) => setList(event.target.value)}
-								value={list}
-							/>
-							<Text role="label" tone="secondary" aria-live="polite">
-								{lines.length > TASK_LIST_MAX
-									? `A list can hold ${TASK_LIST_MAX} tasks. Use Import tasks on the Work page for more.`
-									: `${lines.length === 1 ? "1 task" : `${lines.length} tasks`}. The details, person and date below go on each.`}
-							</Text>
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								className="justify-self-start"
-								onClick={() => {
-									const [first = "", ...rest] = lines;
-									setTitle(first.slice(0, 500));
-									setDescription((text) =>
-										[rest.map((line) => `- ${line}`).join("\n"), text]
-											.filter(Boolean)
-											.join("\n\n")
-											.slice(0, 10_000),
+					<fieldset disabled={locked} className="grid min-w-0 gap-4">
+						{docRows ? (
+							<div className="grid min-w-0 gap-3">
+								{canAssign && peopleStatus !== "ready" && (
+									<Text role="caption" tone="secondary">
+										{peopleStatus === "loading"
+											? "Checking member names…"
+											: "Member names could not be checked. Open owners can be assigned later."}
+									</Text>
+								)}
+								{docRows.map((row, index) => {
+									const ownerId = ownerOf(row);
+									const dueId = `document-task-due-${index}`;
+									return (
+										<div
+											key={index}
+											className="grid min-w-0 gap-2 rounded-lg border border-kumo-hairline p-3"
+										>
+											<Input
+												label={`Task ${index + 1}`}
+												value={row.title}
+												maxLength={500}
+												onChange={(event) =>
+													editRow(index, { title: event.target.value })
+												}
+											/>
+											<div className="grid min-w-0 gap-2 sm:grid-cols-2">
+												<div className="grid min-w-0 content-start gap-1">
+													{canAssign ? (
+														<OperationPicker
+															label={`Owner for task ${index + 1}`}
+															options={[
+																{ value: "", label: "Decide later" },
+																...people,
+															]}
+															status={peopleStatus}
+															onRetry={retryMembers}
+															value={ownerId}
+															onSelect={(value) =>
+																editRow(index, { ownerId: value })
+															}
+														/>
+													) : (
+														<Text role="label">Owner · Decide later</Text>
+													)}
+													{!ownerId && row.owner && (
+														<Text
+															role="caption"
+															tone="secondary"
+															className="break-words"
+														>
+															In the document: {row.owner}
+														</Text>
+													)}
+												</div>
+												<div className="grid min-w-0 content-start gap-1">
+													<Label htmlFor={dueId}>Due date</Label>
+													<DateOnlyPicker
+														id={dueId}
+														aria-label={`Due date for task ${index + 1}`}
+														value={row.dueDate}
+														onChange={(value) =>
+															editRow(index, { dueDate: value })
+														}
+														disabled={locked}
+													/>
+													{!row.dueDate && row.due && (
+														<Text
+															role="caption"
+															tone="secondary"
+															className="break-words"
+														>
+															In the document: {row.due}
+														</Text>
+													)}
+												</div>
+											</div>
+										</div>
 									);
-									setList(undefined);
-								}}
-							>
-								Make it one task
-							</Button>
-						</div>
-					)}
-					<Textarea
-						label="Details (optional)"
-						maxLength={10_000}
-						onChange={(event) => setDescription(event.target.value)}
-						placeholder="What the result should look like, and anything to know first."
-						value={description}
-					/>
-					{sourceDocumentId ? (
-						<Text role="caption" tone="secondary">
-							The task links back to this document.
-						</Text>
-					) : null}
-					{unavailable ? (
-						<div role="alert">
-							This assignment is no longer available.{" "}
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => setAssignee("")}
-							>
-								Clear assignment
-							</Button>
-						</div>
-					) : (
-						canAssign && (
-							<fieldset
-								disabled={create.isPending}
-								className="grid min-w-0 gap-1"
-							>
+								})}
+							</div>
+						) : (
+							<>
+								{list === undefined ? (
+									<Input
+										autoFocus
+										label="What needs doing?"
+										maxLength={500}
+										onChange={(event) => setTitle(event.target.value)}
+										onPaste={(event) => {
+											const text = event.clipboardData.getData("text/plain");
+											if (
+												sourceDocumentId ||
+												title ||
+												listLines(text).length < 2
+											)
+												return;
+											event.preventDefault();
+											setList(text);
+											if (assignedToTedi) setAssignee("");
+										}}
+										value={title}
+									/>
+								) : (
+									<div className="grid gap-1">
+										<Textarea
+											autoFocus
+											label="One task per line"
+											className="max-h-60"
+											onChange={(event) => setList(event.target.value)}
+											value={list}
+										/>
+										<Text role="label" tone="secondary" aria-live="polite">
+											{lines.length > TASK_LIST_MAX
+												? `A list can hold ${TASK_LIST_MAX} tasks. Use Import tasks on the Work page for more.`
+												: `${lines.length === 1 ? "1 task" : `${lines.length} tasks`}. The details, person and date below go on each.`}
+										</Text>
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											className="justify-self-start"
+											onClick={() => {
+												const [first = "", ...rest] = lines;
+												setTitle(first.slice(0, 500));
+												setDescription((text) =>
+													[rest.map((line) => `- ${line}`).join("\n"), text]
+														.filter(Boolean)
+														.join("\n\n")
+														.slice(0, 10_000),
+												);
+												setList(undefined);
+											}}
+										>
+											Make it one task
+										</Button>
+									</div>
+								)}
+								<Textarea
+									label="Details (optional)"
+									maxLength={10_000}
+									onChange={(event) => setDescription(event.target.value)}
+									placeholder="What the result should look like, and anything to know first."
+									value={description}
+								/>
+								{sourceDocumentId ? (
+									<Text role="caption" tone="secondary">
+										The task links back to this document.
+									</Text>
+								) : null}
+								{unavailable ? (
+									<div role="alert">
+										This assignment is no longer available.{" "}
+										<Button
+											type="button"
+											variant="outline"
+											onClick={() => setAssignee("")}
+										>
+											Clear assignment
+										</Button>
+									</div>
+								) : (
+									canAssign && (
+										<fieldset
+											disabled={create.isPending}
+											className="grid min-w-0 gap-1"
+										>
+											<Text as="span" role="body" weight="medium">
+												Assign to (optional)
+											</Text>
+											<OperationPicker
+												label="Choose a person or agent"
+												options={[
+													{ value: "", label: "Decide later" },
+													...(list === undefined && tediDoesTasks()
+														? [{ value: tediAssignee, label: "Tedi" }]
+														: []),
+													...people,
+												]}
+												status={
+													members.isError
+														? "error"
+														: members.isPending || members.hasNextPage
+															? "loading"
+															: "ready"
+												}
+												onRetry={() =>
+													void (members.isFetchNextPageError
+														? members.fetchNextPage()
+														: members.refetch())
+												}
+												value={assignee}
+												onSelect={setAssignee}
+											/>
+											<Text role="label" tone="secondary">
+												{assignedToTedi
+													? isLocalSession()
+														? (localTediGap() ??
+															"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
+														: "You’ll keep ownership. Once you accept the task, the tedi below does it in the cloud. It uses your credits."
+													: assignee
+														? "This person will own the task and can start once it’s accepted."
+														: isLocalSession()
+															? "You can also choose who does it after you create it."
+															: "Choose Tedi or a teammate to do the task, or decide after you create it."}
+											</Text>
+											{assignedToTedi && !isLocalSession() ? (
+												<TaskTediChoice tediId={tediId} onChange={setTediId} />
+											) : null}
+										</fieldset>
+									)
+								)}
+								<div className="grid gap-1">
+									<Label htmlFor="new-task-due-date">Due date (optional)</Label>
+									<DateOnlyPicker
+										id="new-task-due-date"
+										aria-label="Due date"
+										value={dueDate}
+										onChange={setDueDate}
+										disabled={create.isPending}
+									/>
+								</div>
+								{list !== undefined ? null : assignedToTedi ? (
+									<Text role="label" tone="secondary">
+										{isLocalSession()
+											? "Tedi does this task once."
+											: "Tedi does this task once. When it’s done, you can make it repeat from its page."}
+									</Text>
+								) : (
+									<TaskRepeatField
+										choice={repeat}
+										dueDate={dueDate}
+										disabled={create.isPending}
+										onChange={setRepeat}
+									/>
+								)}
+							</>
+						)}
+						{linked?.length === 1 ? (
+							<Text role="label" tone="secondary">
+								Project: {linked[0]!.name}
+							</Text>
+						) : !linked && projects.isPending ? (
+							<Skeleton
+								aria-label="Loading projects"
+								className="h-9"
+								role="status"
+							/>
+						) : !linked && projects.isError ? (
+							<LoadError
+								error={projects.error}
+								onRetry={() => void projects.refetch()}
+								retrying={projects.isFetching}
+								title="Projects could not be loaded"
+							/>
+						) : first && !canCreateProject ? (
+							<Text role="label" tone="secondary">
+								Your organization has no project yet, and a task needs one. Ask
+								an owner or admin to add the first.
+							</Text>
+						) : first ? (
+							<Input
+								description="A project keeps related tasks together. This is your first one."
+								label="Project name (required)"
+								required
+								maxLength={200}
+								onChange={(event) => setProjectName(event.target.value)}
+								value={projectName}
+							/>
+						) : (
+							<div className="grid gap-2">
 								<Text as="span" role="body" weight="medium">
-									Assign to (optional)
+									Project
 								</Text>
 								<OperationPicker
-									label="Choose a person or agent"
+									label="Project"
+									onSearch={
+										projects.data?.pagination.hasMore ? setSearch : undefined
+									}
+									onSelect={(id) => {
+										setPicked(id === "workspace" ? undefined : id);
+										setPickedLabel(shown.find((row) => row.id === id)?.name);
+									}}
 									options={[
-										{ value: "", label: "Decide later" },
-										...(list === undefined && tediDoesTasks()
-											? [{ value: tediAssignee, label: "Tedi" }]
+										...(canFileInWorkspace
+											? [{ value: "workspace", label: "This workspace" }]
 											: []),
-										...people,
+										...shown.map(({ id, name }) => ({
+											value: id,
+											label: name,
+										})),
 									]}
-									status={
-										members.isError
-											? "error"
-											: members.isPending || members.hasNextPage
-												? "loading"
-												: "ready"
+									selectedLabel={
+										pickedLabel ??
+										listed.find((project) => project.id === projectId)?.name
 									}
-									onRetry={() =>
-										void (members.isFetchNextPageError
-											? members.fetchNextPage()
-											: members.refetch())
-									}
-									value={assignee}
-									onSelect={setAssignee}
+									value={projectId ?? (canFileInWorkspace ? "workspace" : "")}
 								/>
-								<Text role="label" tone="secondary">
-									{assignedToTedi
-										? isLocalSession()
-											? (localTediGap() ??
-												"You’ll keep ownership. Tedi does it in a chat on this computer once you accept the task.")
-											: "You’ll keep ownership. Once you accept the task, the tedi below does it in the cloud. It uses your credits."
-										: assignee
-											? "This person will own the task and can start once it’s accepted."
-											: isLocalSession()
-												? "You can also choose who does it after you create it."
-												: "Choose Tedi or a teammate to do the task, or decide after you create it."}
-								</Text>
-								{assignedToTedi && !isLocalSession() ? (
-									<TaskTediChoice tediId={tediId} onChange={setTediId} />
-								) : null}
-							</fieldset>
-						)
-					)}
-					<div className="grid gap-1">
-						<Label htmlFor="new-task-due-date">Due date (optional)</Label>
-						<DateOnlyPicker
-							id="new-task-due-date"
-							aria-label="Due date"
-							value={dueDate}
-							onChange={setDueDate}
-							disabled={create.isPending}
-						/>
-					</div>
-					{list !== undefined ? null : assignedToTedi ? (
-						<Text role="label" tone="secondary">
-							{isLocalSession()
-								? "Tedi does this task once."
-								: "Tedi does this task once. When it’s done, you can make it repeat from its page."}
-						</Text>
-					) : (
-						<TaskRepeatField
-							choice={repeat}
-							dueDate={dueDate}
-							disabled={create.isPending}
-							onChange={setRepeat}
-						/>
-					)}
-					{linked?.length === 1 ? (
-						<Text role="label" tone="secondary">
-							Project: {linked[0]!.name}
-						</Text>
-					) : !linked && projects.isPending ? (
-						<Skeleton
-							aria-label="Loading projects"
-							className="h-9"
-							role="status"
-						/>
-					) : !linked && projects.isError ? (
-						<LoadError
-							error={projects.error}
-							onRetry={() => void projects.refetch()}
-							retrying={projects.isFetching}
-							title="Projects could not be loaded"
-						/>
-					) : first && !canCreateProject ? (
-						<Text role="label" tone="secondary">
-							Your organization has no project yet, and a task needs one. Ask an
-							owner or admin to add the first.
-						</Text>
-					) : first ? (
-						<Input
-							description="A project keeps related tasks together. This is your first one."
-							label="Project name (required)"
-							required
-							maxLength={200}
-							onChange={(event) => setProjectName(event.target.value)}
-							value={projectName}
-						/>
-					) : (
-						<div className="grid gap-2">
-							<Text as="span" role="body" weight="medium">
-								Project
-							</Text>
-							<OperationPicker
-								label="Project"
-								onSearch={
-									projects.data?.pagination.hasMore ? setSearch : undefined
-								}
-								onSelect={(id) => {
-									setPicked(id === "workspace" ? undefined : id);
-									setPickedLabel(shown.find((row) => row.id === id)?.name);
-								}}
-								options={[
-									...(canFileInWorkspace
-										? [{ value: "workspace", label: "This workspace" }]
-										: []),
-									...shown.map(({ id, name }) => ({ value: id, label: name })),
-								]}
-								selectedLabel={
-									pickedLabel ??
-									listed.find((project) => project.id === projectId)?.name
-								}
-								value={projectId ?? (canFileInWorkspace ? "workspace" : "")}
-							/>
-						</div>
-					)}
+							</div>
+						)}
+					</fieldset>
 					{create.isError ? (
 						<Text role="label" tone="error">
 							{errorMessage(
@@ -540,17 +759,23 @@ export function NewTaskDialog({
 					) : null}
 					<DialogFooter>
 						<Button
-							disabled={create.isPending}
-							onClick={onClose}
+							disabled={busy}
+							onClick={() => (retryDoc ? void takeBack(onClose) : onClose())}
 							type="button"
 							variant="outline"
 						>
-							Cancel
+							{retryDoc ? "Undo import" : "Cancel"}
 						</Button>
-						<Button disabled={!ready} loading={create.isPending} type="submit">
-							{list === undefined
-								? "Create task"
-								: `Create ${lines.length} ${lines.length === 1 ? "task" : "tasks"}`}
+						<Button
+							disabled={busy || (!ready && !retryDoc)}
+							loading={create.isPending}
+							type="submit"
+						>
+							{retryDoc
+								? "Retry import"
+								: bulk
+									? `Create ${listCount} ${listCount === 1 ? "task" : "tasks"}`
+									: "Create task"}
 						</Button>
 					</DialogFooter>
 				</form>
@@ -562,18 +787,20 @@ export function NewTaskDialog({
 export function DocTaskDialog({
 	workspaceId,
 	outputId,
-	title,
+	draft,
 	onClose,
 }: {
 	workspaceId: string;
 	outputId: string;
-	title: string;
+	draft: DocTaskDraft;
 	onClose: () => void;
 }) {
 	return (
 		<WorkspaceTaskDialog
 			workspaceId={workspaceId}
-			initialTitle={title}
+			{...("rows" in draft
+				? { documentRows: draft.rows }
+				: { initialTitle: draft.title })}
 			sourceDocumentId={outputId}
 			onClose={onClose}
 		/>
@@ -616,7 +843,8 @@ function WorkspaceTaskDialog({
 	...form
 }: {
 	workspaceId: string;
-	initialTitle: string;
+	initialTitle?: string;
+	documentRows?: DocTaskRow[];
 	initialDescription?: string;
 	sourceDocumentId?: string;
 	openTask?: boolean;

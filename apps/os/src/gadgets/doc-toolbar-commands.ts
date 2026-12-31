@@ -37,6 +37,7 @@ export type DocToolbarCommandsContext = {
 	docExport: ReturnType<typeof createDocExport>;
 	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
+	taskBatch?: { canOpen: () => boolean; open: () => void };
 };
 
 /** "1240 words", or "35 of 1240 words" while text is selected. */
@@ -79,6 +80,7 @@ export function buildDocToolbarCommands(
 		docExport: { exportAs, exports },
 		toggleHeadings,
 		taskDraft,
+		taskBatch,
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
 	let paintButton: HTMLButtonElement | undefined;
@@ -352,6 +354,15 @@ export function buildDocToolbarCommands(
 				taskDraft.open,
 				undefined,
 				taskDraft.canOpen,
+			);
+		if (taskBatch)
+			button(
+				menu,
+				"Create tasks from this table or list",
+				undefined,
+				taskBatch.open,
+				undefined,
+				taskBatch.canOpen,
 			);
 		button(menu, "Keyboard shortcuts" + keys("/"), undefined, showShortcuts);
 		divider(menu);

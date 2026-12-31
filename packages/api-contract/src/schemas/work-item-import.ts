@@ -34,6 +34,7 @@ export const ImportTasksInputSchema = z
 			.uuid()
 			.optional()
 			.describe("Add the tasks to this workspace without a project."),
+		sourceDocumentId: z.uuid().optional(),
 		tasks: z
 			.array(
 				z.strictObject({
@@ -47,9 +48,10 @@ export const ImportTasksInputSchema = z
 						.string()
 						.min(1)
 						.max(300)
+						.nullable()
 						.optional()
 						.describe(
-							"The member who does the task. Without one, it is the person who imports it.",
+							"The member who does the task. Omit to use the importing person, or pass null to leave a document task unassigned.",
 						),
 				}),
 			)

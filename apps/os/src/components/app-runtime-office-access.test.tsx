@@ -48,8 +48,16 @@ vi.mock("./app-runtime-frame", () => ({
 	},
 }));
 vi.mock("./new-task-dialog", () => ({
-	DocTaskDialog: ({ outputId, title }: { outputId: string; title: string }) => (
-		<div data-task-source={outputId}>{title}</div>
+	DocTaskDialog: ({
+		outputId,
+		draft,
+	}: {
+		outputId: string;
+		draft: { rows: { title: string }[] };
+	}) => (
+		<div data-task-source={outputId}>
+			{draft.rows.map(({ title }) => title).join(", ")}
+		</div>
 	),
 }));
 (
@@ -281,13 +289,19 @@ it("opens a task draft for the bound Doc and closes it when editing access is lo
 	await act(async () => {
 		expect(
 			await lifecycle.onCall!("doc.openTaskDraft", {
-				title: "Order packaging",
+				rows: [
+					{ title: "Order packaging", owner: "Sam", due: "2027-01-05" },
+					{ title: "Ask venue" },
+				],
 				outputId: OTHER_WORKSPACE,
 			}),
 		).toEqual({ ok: false, error: "bad_arguments" });
 		expect(
 			await lifecycle.onCall!("doc.openTaskDraft", {
-				title: "Order packaging",
+				rows: [
+					{ title: "Order packaging", owner: "Sam", due: "2027-01-05" },
+					{ title: "Ask venue" },
+				],
 			}),
 		).toEqual({ ok: true, value: null });
 	});
@@ -295,7 +309,7 @@ it("opens a task draft for the bound Doc and closes it when editing access is lo
 		expect(
 			view.host.querySelector(`[data-task-source="${view.detail.output.id}"]`)
 				?.textContent,
-		).toBe("Order packaging");
+		).toBe("Order packaging, Ask venue");
 	});
 	await settle(() =>
 		view.client.setQueryData(

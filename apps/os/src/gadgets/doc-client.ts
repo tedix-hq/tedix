@@ -1,3 +1,5 @@
+import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "../lib/doc-task-draft";
+import { selectedTaskRows } from "./doc-task-rows";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
@@ -397,6 +399,22 @@ export async function mountDocClient(
 			.trim();
 	}
 
+	function taskRows() {
+		const editor = session.editor;
+		return editor && !blockSelection(editor)
+			? selectedTaskRows(editor)
+			: undefined;
+	}
+
+	function openTaskDraft(draft: DocTaskDraft) {
+		closePop(menu, false);
+		void bridge
+			.call("doc.openTaskDraft", draft)
+			.catch((error) =>
+				say(reason(error, "The task form could not be opened."), true),
+			);
+	}
+
 	const { blockStyle, paintButton, sizeField, showShortcuts } = mountDocToolbar(
 		{
 			get editor() {
@@ -428,14 +446,25 @@ export async function mountDocClient(
 						open: () => {
 							const title = selectedTaskTitle();
 							if (!title) return;
-							void bridge
-								.call("doc.openTaskDraft", { title: title.slice(0, 500) })
-								.catch((error) =>
-									say(
-										reason(error, "The task form could not be opened."),
-										true,
-									),
+							openTaskDraft({ title: title.slice(0, 500) });
+						},
+					},
+			taskBatch: visitor
+				? undefined
+				: {
+						canOpen: () => !!taskRows()?.length,
+						open: () => {
+							const rows = taskRows();
+							if (!rows?.length) return;
+							if (rows.length > DOC_TASK_DRAFT_MAX) {
+								closePop(menu, false);
+								say(
+									`Choose a table or list with up to ${DOC_TASK_DRAFT_MAX} tasks.`,
+									true,
 								);
+								return;
+							}
+							openTaskDraft({ rows });
 						},
 					},
 		},

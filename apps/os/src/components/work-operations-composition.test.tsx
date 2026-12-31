@@ -959,7 +959,7 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 		<DocTaskDialog
 			workspaceId="workspace"
 			outputId="launch-plan"
-			title="Order packaging"
+			draft={{ title: "Order packaging" }}
 			onClose={() => {}}
 		/>,
 	);

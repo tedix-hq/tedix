@@ -13,7 +13,12 @@ export type ImportCounts = { added: number; known: number; accepted: boolean };
 
 /** Sends the tasks in parts. A part sent twice adds nothing twice. */
 export async function importTasks(
-	list: { importId: string; name: string; target: ImportTarget },
+	list: {
+		importId: string;
+		name: string;
+		target: ImportTarget;
+		sourceDocumentId?: string;
+	},
 	tasks: readonly ImportRow[],
 	onProgress?: (done: number) => void,
 ): Promise<ImportCounts> {
@@ -24,6 +29,7 @@ export async function importTasks(
 			importId: list.importId,
 			name: list.name.slice(0, 200),
 			...list.target,
+			sourceDocumentId: list.sourceDocumentId,
 			tasks: part,
 		});
 		const added = results.filter(({ status }) => status === "added").length;

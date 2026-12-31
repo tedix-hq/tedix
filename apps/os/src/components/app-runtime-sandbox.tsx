@@ -81,6 +81,24 @@ import {
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
 import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 
+import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "@/lib/doc-task-draft";
+
+const docTaskDraftInput = z.union([
+	z.strictObject({ title: z.string().trim().min(1).max(500) }),
+	z.strictObject({
+		rows: z
+			.array(
+				z.strictObject({
+					title: z.string().trim().max(500),
+					owner: z.string().max(500).optional(),
+					due: z.string().max(500).optional(),
+				}),
+			)
+			.min(1)
+			.max(DOC_TASK_DRAFT_MAX),
+	}),
+]);
+
 const docPrintContent = z.object({
 	richText: OsRichTextDocumentSchema,
 	appearance: OsDocumentAppearanceSchema.optional(),
@@ -90,9 +108,6 @@ const DocTaskDialog = lazy(() =>
 		default: DocTaskDialog,
 	})),
 );
-const docTaskDraftInput = z.strictObject({
-	title: z.string().trim().min(1).max(500),
-});
 
 /**
  * Runs one set of app files in the sandbox. The live app passes a server call
@@ -188,7 +203,7 @@ export function AppRuntimeSandbox({
 		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
 	const [taskDraft, setTaskDraft] = useState<{
-		title: string;
+		draft: DocTaskDraft;
 		outputId: string;
 	}>();
 	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
@@ -612,7 +627,7 @@ export function AppRuntimeSandbox({
 					const parsed = docTaskDraftInput.safeParse(args);
 					if (!parsed.success) return { ok: false, error: "bad_arguments" };
 					setTaskDraft({
-						title: parsed.data.title,
+						draft: parsed.data,
 						outputId: legacyResource.providerResourceId,
 					});
 					return { ok: true, value: null };

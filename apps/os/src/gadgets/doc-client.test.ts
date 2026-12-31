@@ -246,7 +246,7 @@ const saveStatus = (root: HTMLElement) =>
 	root.querySelector(".editor-save-status")!.textContent;
 
 describe("portable rich Doc client", () => {
-	it("offers a task draft only for one checklist line, and only on request", async () => {
+	it("prepares one to-do or its whole nested list only on request", async () => {
 		const checklistItem = (text: string, checked = false) => ({
 			type: "taskItem",
 			attrs: { checked },
@@ -278,6 +278,8 @@ describe("portable rich Doc client", () => {
 			);
 		const action = find(root, "Create task from to-do")!;
 		expect(action.disabled).toBe(true);
+		const batch = find(root, "Create tasks from this table or list")!;
+		expect(batch.disabled).toBe(true);
 		root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
 		expect(draftCalls()).toEqual([]);
 
@@ -299,6 +301,59 @@ describe("portable rich Doc client", () => {
 		expect(draftCalls()).toEqual([
 			["doc.openTaskDraft", { title: "Order packaging" }],
 		]);
+		await vi.waitFor(() => expect(batch.disabled).toBe(false));
+		find(root, "More")!.click();
+		batch.click();
+		expect(draftCalls().at(-1)).toEqual([
+			"doc.openTaskDraft",
+			{
+				rows: [
+					{ title: "Order packaging" },
+					{ title: "Check samples" },
+					{ title: "Book shipping" },
+				],
+			},
+		]);
+	});
+
+	it("prepares task rows by their document headers, keeping open owners", async () => {
+		const row = (cells: string[], type = "tableCell") => ({
+			type: "tableRow",
+			content: cells.map((text) => ({
+				type,
+				content: [text ? paragraph(text) : { type: "paragraph" }],
+			})),
+		});
+		const test = fixture({
+			role: "build",
+			nodes: [
+				{
+					type: "table",
+					content: [
+						row(["Due", "Task", "Owner"], "tableHeader"),
+						row(["2027-01-21", "Reserve hall", "Maya Chen"]),
+						row(["2027-01-22", "Invite artists", ""]),
+					],
+				},
+			],
+		});
+		const { root, editor } = await test.mount();
+		let reserve = 0;
+		editor.state.doc.descendants((node, position) => {
+			if (node.text === "Reserve hall") reserve = position;
+		});
+		expect(reserve).toBeGreaterThan(0);
+		editor.commands.setTextSelection(reserve);
+		const batch = find(root, "Create tasks from this table or list")!;
+		await vi.waitFor(() => expect(batch.disabled).toBe(false));
+		find(root, "More")!.click();
+		batch.click();
+		expect(test.calls).toHaveBeenCalledWith("doc.openTaskDraft", {
+			rows: [
+				{ title: "Reserve hall", owner: "Maya Chen", due: "2027-01-21" },
+				{ title: "Invite artists", owner: "", due: "2027-01-22" },
+			],
+		});
 	});
 
 	it("reveals a late block only in the saved revision the search matched", async () => {

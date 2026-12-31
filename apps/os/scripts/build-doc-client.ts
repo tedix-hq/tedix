@@ -34,7 +34,10 @@ const result = await build({
 	platform: "browser",
 	target: "es2022",
 	charset: "utf8",
-	minify: true,
+	minifyWhitespace: true,
+	minifySyntax: true,
+	// Keep names readable in the published bundle and its source audit.
+	minifyIdentifiers: false,
 	drop: ["console", "debugger"],
 	legalComments: "eof",
 	define: { "process.env.NODE_ENV": '"production"' },

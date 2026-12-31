@@ -1,3 +1,4 @@
+import { call } from "@orpc/server";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import {
@@ -73,7 +74,30 @@ async function importer(context: BaseContext) {
 export const importTasksProcedure = factoryOs.importTasks.handler(
 	async ({ input, context }) => {
 		const { orgId, actor, decides } = await importer(context);
-		const { importId, projectId, workspaceId } = input;
+		const { importId, projectId, workspaceId, sourceDocumentId } = input;
+		if (
+			input.tasks.some(({ ownerId }) => ownerId === null) &&
+			(!sourceDocumentId || actor.type !== "user")
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Only a person can leave a document task unassigned",
+			);
+		if (sourceDocumentId) {
+			const { outputsGet } = await import("../os-output-reads");
+			const { output } = await call(
+				outputsGet,
+				{ outputId: sourceDocumentId },
+				{ context },
+			);
+			if (output.kind !== "document")
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"The source must be a document",
+				);
+		}
+		// People review document tasks as proposals, including who will own them.
+		const accepted = decides && !sourceDocumentId;
 		if (workspaceId) await requireTaskWorkspace(context, orgId, workspaceId);
 		const db = context.db;
 		const answers = await defaultAccountableOwner(context, orgId, actor);
@@ -84,7 +108,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 		);
 		for (const id of owners)
 			await assertActiveWorkItemOwner(db, orgId, "user", id);
-		if (!owner && input.tasks.some(({ ownerId }) => !ownerId))
+		if (!owner && input.tasks.some(({ ownerId }) => ownerId === undefined))
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Name the member who does each task",
@@ -114,7 +138,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 				rows.map(({ key }) => key),
 			);
 			const accept = async (item: WorkItem) => {
-				if (!decides || item.disposition !== "proposed") return;
+				if (!accepted || item.disposition !== "proposed") return;
 				await acceptWorkItem(db, {
 					orgId,
 					workItemId: item.id,
@@ -134,7 +158,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 				if (before) {
 					// The same call sent again after it was cut off half way.
 					const resumed = before.importId === importId;
-					if (resumed && decides) {
+					if (resumed && accepted) {
 						const [item] = await getWorkItemsByIds(db, {
 							orgId,
 							ids: [before.id],
@@ -156,8 +180,10 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 						title: task.title,
 						description: task.description,
 						priority: task.priority,
-						accountableOwnerType: "user",
-						accountableOwnerId: task.ownerId ?? owner,
+						accountableOwnerType: task.ownerId === null ? undefined : "user",
+						accountableOwnerId:
+							task.ownerId === undefined ? owner : (task.ownerId ?? undefined),
+						sourceDocumentId,
 						objectiveId: purpose.objectiveId ?? undefined,
 						workClass: purpose.workClass,
 						purposeExceptionExpiresAt:
@@ -190,7 +216,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 					results.push({ status: "already_here", workItemId: winner.id });
 				}
 			}
-			return { results, accepted: decides };
+			return { results, accepted };
 		} catch (error) {
 			if (error instanceof WorkItemProjectError)
 				throw createError(ErrorCodes.NOT_FOUND, "Project not found");
