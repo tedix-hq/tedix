@@ -6,6 +6,8 @@ import type * as z from "zod";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
+import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	attentionFixture,
 	getAttentionFixtureLayout,
@@ -34,8 +36,10 @@ import { LOCAL_CASE_ITEMS, localCases } from "./policies";
 import {
 	MAP_WORK_ITEMS,
 	PROJECTS,
+	resetWorkItems,
 	WORK_ATTEMPTS,
 	WORK_ITEMS,
+	workItem,
 	workItemId,
 	workItemSummary,
 } from "./work";
@@ -85,6 +89,67 @@ const LOCAL_TRIAGE_EXITS = new Set<string>();
 const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 /** Tasks given a project in this local session, by Work Item id. */
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
+const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
+
+export function resetLocalWorkItems(): void {
+	resetWorkItems();
+	LOCAL_TASK_SENDS.clear();
+}
+
+export function createLocalTask(
+	task: CreateWorkItemInput,
+	viewerId: string,
+): WorkItem {
+	const title = typeof task?.title === "string" ? task.title.trim() : "";
+	if (!title || title.length > 500) {
+		throw new RpcError(
+			"BAD_REQUEST",
+			"Enter a task title of 1 to 500 characters",
+		);
+	}
+	const key = task.idempotencyKey
+		? JSON.stringify([viewerId, task.idempotencyKey])
+		: undefined;
+	const saved = key && LOCAL_TASK_SENDS.get(key);
+	if (saved) return saved;
+
+	const id = crypto.randomUUID();
+	const item: WorkItem = {
+		...workItem(
+			0,
+			title,
+			"candidate",
+			null,
+			task.priority ?? "normal",
+			new Date().toISOString(),
+		),
+		id,
+		admissionSpecRevision: id,
+		description: task.description ?? null,
+		workKind: task.workKind ?? "other",
+		riskLevel: task.riskLevel ?? "medium",
+		reviewPolicy: task.reviewPolicy ?? "none",
+		reviewerType: null,
+		reviewerId: null,
+		accountableOwnerType: task.accountableOwnerType ?? "user",
+		accountableOwnerId: task.accountableOwnerId ?? viewerId,
+		executorType: task.executorReference?.type ?? null,
+		executorId: task.executorReference?.id ?? null,
+		projectId: task.projectId ?? null,
+		objectiveId: task.objectiveId ?? null,
+		workClass: task.workClass ?? "maintenance",
+		dueDate: task.dueDate ?? null,
+		sourceIntentId: task.workspaceId
+			? `workspace:${task.workspaceId}:task:${id}`
+			: (task.sourceIntentId ?? null),
+		metadata: task.repeats
+			? { repeats: task.repeats, repeatsSetBy: viewerId }
+			: null,
+	};
+	WORK_ITEMS.unshift(item);
+	if (key) LOCAL_TASK_SENDS.set(key, item);
+	return item;
+}
 
 function localProposal(id: string) {
 	const item = WORK_ITEMS.find((row) => row.id === id);
@@ -714,6 +779,20 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		rules: [],
 	}),
 	"workItems/getReadiness": (input: { id: string }) => {
+		const proposed = WORK_ITEMS.find(
+			(row) => row.id === input.id && row.disposition === "proposed",
+		);
+		if (proposed)
+			return {
+				workItemId: proposed.id,
+				state: "not_accepted",
+				ready: false,
+				reasons: [
+					{ code: "not_accepted", detail: "Task has not been accepted" },
+				],
+				derivedAt: T5,
+				gates: [],
+			};
 		const item = MAP_WORK_ITEMS.find((row) => row.id === input.id);
 		const state =
 			item?.disposition === "completed"

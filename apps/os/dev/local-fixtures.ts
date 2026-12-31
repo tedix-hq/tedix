@@ -75,7 +75,11 @@ import {
 	localTediMemories,
 	tediMemoryHandlers,
 } from "./local-fixtures/tedi-memory";
-import { workHandlers } from "./local-fixtures/work-handlers";
+import {
+	createLocalTask,
+	resetLocalWorkItems,
+	workHandlers,
+} from "./local-fixtures/work-handlers";
 import {
 	localExternalAgentPrincipal,
 	sendLocalRunMessage,
@@ -96,6 +100,8 @@ const handlers: Record<string, (input: never, origin: string) => unknown> = {
 	...appHandlers,
 	...organizationHandlers,
 	...billingHandlers,
+	"workItems/create": (input: Parameters<typeof createLocalTask>[0]) =>
+		createLocalTask(input, localViewerId()),
 	// Sent by whoever `userProfile/getMine` says is signed in, which the
 	// sample company replaces, so the sender's own messages read as "You".
 	"workItems/sendAttemptMessage": (input: {
@@ -131,6 +137,7 @@ export function resetLocalFixtures(): void {
 	setLocalPolicyRows([]);
 	setLocalProfileRows([]);
 	resetAttentionFixtures();
+	resetLocalWorkItems();
 	setState(seedState());
 	setSeq(0);
 	localCollaborators.clear();

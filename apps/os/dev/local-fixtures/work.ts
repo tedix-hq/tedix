@@ -3,6 +3,7 @@
  * graph health and the owner brief.
  */
 
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { workMapFixture } from "../work-map-fixture";
 import {
 	fid,
@@ -145,7 +146,7 @@ export const MAP_WORK_ITEMS = workMapFixture().items.map((item, index) => ({
 	description: item.signals[0]?.reason ?? null,
 }));
 
-export const WORK_ITEMS = [
+const SEEDED_WORK_ITEMS = [
 	workItem(
 		1,
 		"Rebuild the churn cohort query with paging",
@@ -248,6 +249,12 @@ export const WORK_ITEMS = [
 		metadata: { needsProject: true },
 	},
 ];
+
+export const WORK_ITEMS: WorkItem[] = [...SEEDED_WORK_ITEMS];
+
+export function resetWorkItems(): void {
+	WORK_ITEMS.splice(0, WORK_ITEMS.length, ...SEEDED_WORK_ITEMS);
+}
 
 export const workItemId = (n: number) => fid("70", n);
 

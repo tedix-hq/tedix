@@ -184,6 +184,7 @@ it("adds the first task to the workspace with Inbox available in the picker", as
 		expect(createWork).toHaveBeenCalledExactlyOnceWith({
 			title: task.title,
 			workspaceId: "workspace-1",
+			idempotencyKey: expect.any(String),
 		});
 		expect(attachProject).not.toHaveBeenCalled();
 		expect(
