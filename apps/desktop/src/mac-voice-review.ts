@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { type BrowserWindow, globalShortcut, screen } from "electron";
+import { controlMacKeys } from "./channel";
 import { type MacVoiceAction, parseMacVoiceAction } from "./mac-voice-actions";
 
-const approvalShortcut = "Alt+Shift+Return";
+const approvalShortcut = controlMacKeys.approve;
 const interrupted = "Action interrupted.";
 type Target = { pid: number; window: number; name: string };
 
@@ -106,7 +107,7 @@ export function createMacVoiceReview(
 		const { target, display, expires } = sample;
 		sample = undefined;
 		if (!registered)
-			return "The Option–Shift–Return approval shortcut is unavailable.";
+			return `The ${controlMacKeys.words}–Return approval shortcut is unavailable.`;
 		if (!action || Date.now() >= expires)
 			return "That action is invalid or its display image expired.";
 		if ((action.name === "type_text" || action.name === "press_key") && !target)

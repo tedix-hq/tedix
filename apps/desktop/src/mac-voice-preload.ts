@@ -1,4 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { controlMacKeys } from "./channel";
+
+window.addEventListener("DOMContentLoaded", () => {
+	const keys = document.getElementById("approve-keys");
+	if (keys) keys.textContent = controlMacKeys.words;
+});
 
 contextBridge.exposeInMainWorld("macVoice", {
 	mode: () => ipcRenderer.invoke("mac-voice:mode"),

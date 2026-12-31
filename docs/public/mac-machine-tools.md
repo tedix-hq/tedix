@@ -98,8 +98,9 @@ it again from the Desktop app on that Mac.
 
 Control Mac is in testing. It is part of Tedix for Mac and of Tedix Nightly.
 macOS treats the two as separate apps: each asks for its own permissions and
-keeps its own settings. When both are open, only one of them gets the
-shortcut. The other says so in its Control Mac panel.
+keeps its own settings. Each has its own shortcut, so both can be open:
+**Option + Shift + Space** in Tedix and **Control + Option + Shift + Space**
+in Tedix Nightly. The Control Mac panel shows the keys of the copy you are in.
 
 Known limits: Control Mac asks before each step unless you turn on
 **Auto-approve routine actions**. It refuses a typed question about a shared
@@ -107,7 +108,8 @@ window while another window of the same app is in front. If the screen changes
 while it decides, a proposal can describe what was there before, so read each
 proposal before you allow it.
 
-Open **Control Mac** in the sidebar or press **Option + Shift + Space**.
+Open **Control Mac** in the sidebar or press **Option + Shift + Space**
+(in Tedix Nightly, add Control).
 Choose **Start voice** or type a task. **Settings** saves your model, Azure
 resource and teaching preference on this Mac. Stop ends sharing. Mute leaves
 video on.

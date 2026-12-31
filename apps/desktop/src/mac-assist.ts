@@ -1,5 +1,6 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { safeMacTurnTiming } from "./mac-turn-timing";
+import { controlMacKeys } from "./channel";
 import {
 	approvalExpired,
 	firstStepTimedOut,
@@ -120,7 +121,7 @@ import { findCommand, personEnv } from "./shell";
 import { log } from "./log";
 
 const exec = promisify(execFile);
-const shortcut = "Alt+Shift+Space";
+const shortcut = controlMacKeys.open;
 const finderTool = {
 	type: "function",
 	name: "use_finder",

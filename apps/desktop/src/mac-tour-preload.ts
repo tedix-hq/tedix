@@ -1,4 +1,7 @@
 import { ipcRenderer } from "electron";
+import { controlMacKeys } from "./channel";
+
+const keys = `${[...controlMacKeys.symbols].join(" ")} Space`;
 
 window.addEventListener("DOMContentLoaded", () => {
 	const send = (action: string) => ipcRenderer.send("tour", action);
@@ -80,9 +83,11 @@ window.addEventListener("DOMContentLoaded", () => {
 			if (index !== 1) return;
 			document.getElementById("name")!.textContent = state.name;
 			document.querySelector("#launch p")!.textContent = state.hasShortcut
-				? `In ${state.name}, choose Control Mac. From any app, press ⌥ ⇧ Space.`
-				: `Choose Control Mac in ${state.name}. ⌥ ⇧ Space is unavailable in this copy.`;
-			document.getElementById("stopShortcut")!.hidden = !state.hasShortcut;
+				? `In ${state.name}, choose Control Mac. From any app, press ${keys}.`
+				: `Choose Control Mac in ${state.name}. ${keys} is unavailable in this copy.`;
+			const stop = document.getElementById("stopShortcut")!;
+			stop.textContent = ` or press ${keys}`;
+			stop.hidden = !state.hasShortcut;
 			document.getElementById("access")!.textContent = state.device
 				? "Device Control and Data Access"
 				: "Accessibility";

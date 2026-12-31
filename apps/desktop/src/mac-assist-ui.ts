@@ -45,6 +45,8 @@ import {
 type JobNews = { text: string; job?: string };
 declare const macVoice: {
 	desktopName: string;
+	/** This copy's Control Mac modifier keys, as symbols. */
+	keys: string;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	tour: () => Promise<void>;
 	openTedix: () => Promise<void>;
@@ -2355,12 +2357,13 @@ window.addEventListener("focus", () => {
 });
 void macVoice.options().then((options) => {
 	if (options.hasShortcut) {
-		document.getElementById("stop")!.title = "Stop sharing (⌥⇧Space)";
+		document.getElementById("stop")!.title =
+			`Stop sharing (${macVoice.keys}Space)`;
 	} else {
 		const note = document.getElementById("shortcutNote")!;
 		note.textContent = wording(
-			`⌥⇧Space is unavailable in ${macVoice.desktopName}. Use the square here to stop.`,
-			`⌥⇧Leertaste ist in ${macVoice.desktopName} nicht verfügbar. Klicke zum Stoppen auf das Quadrat.`,
+			`${macVoice.keys}Space is unavailable in ${macVoice.desktopName}. Use the square here to stop.`,
+			`${macVoice.keys}Leertaste ist in ${macVoice.desktopName} nicht verfügbar. Klicke zum Stoppen auf das Quadrat.`,
 		);
 		note.hidden = false;
 	}
