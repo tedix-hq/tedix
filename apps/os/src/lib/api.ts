@@ -11,7 +11,6 @@ import {
 } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import { OS_WORKSPACE_INSPECTION_HEADER } from "@tedix/api-contract/schemas/os-workspace-inspections";
-import { isShareLinkId, readShareLinkSession } from "@/lib/share-link-session";
 import { SAMPLE_SHARE_SESSION_HEADER } from "@/shared/sample-share-session";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { withWebMcpInvocationHeader } from "@/lib/webmcp/attribution";
@@ -85,7 +84,10 @@ async function osHeaders() {
 	const headers = await osProductHeaders();
 	if (!useLocalFixtures) return headers;
 	const [, route, id] = window.location.pathname.split("/");
-	if (route !== "s" || !id || !isShareLinkId(id)) return headers;
+	if (route !== "s" || !id) return headers;
+	const { isShareLinkId, readShareLinkSession } =
+		await import("@/lib/share-link-session");
+	if (!isShareLinkId(id)) return headers;
 	// A standalone sample share must never inherit the fixture owner's access.
 	return {
 		...headers,
