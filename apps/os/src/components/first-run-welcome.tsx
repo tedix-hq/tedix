@@ -10,6 +10,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { osApi } from "@/lib/api";
+import { isLocalAiUnavailable } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsLocale } from "@/lib/use-os-locale";
 import { germanCopy } from "@/shared/os-copy-de";
@@ -43,6 +44,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 	useOsLocale();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const offline = isLocalAiUnavailable();
 	// A Viewer cannot chat, choose a model or set up a computer.
 	const isReadOnly = async () => {
 		const context = await queryClient
@@ -61,7 +63,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 			);
 			onDone();
 			await navigate({
-				to: (await isReadOnly()) ? "/" : "/chat",
+				to: (await isReadOnly()) ? "/" : offline ? "/workspaces" : "/chat",
 				search: {},
 				replace: true,
 			});
@@ -76,10 +78,16 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 			if (method === "welcome.config") {
 				const [profile, catalog, preferences, context] = await Promise.all([
 					queryClient.fetchQuery(userProfileQueryOptions()),
-					queryClient.fetchQuery(modelCatalogQueryOptions()).catch(() => null),
-					queryClient
-						.fetchQuery(userPreferencesQueryOptions())
-						.catch(() => null),
+					offline
+						? null
+						: queryClient
+								.fetchQuery(modelCatalogQueryOptions())
+								.catch(() => null),
+					offline
+						? null
+						: queryClient
+								.fetchQuery(userPreferencesQueryOptions())
+								.catch(() => null),
 					queryClient
 						.fetchQuery(operationalContextQueryOptions())
 						.catch(() => null),
@@ -90,6 +98,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 						name: profile.name,
 						email: profile.email,
 						organization: context?.organization.name,
+						offline,
 						readOnly: await isReadOnly(),
 						phone: isPhoneOrTablet(),
 						models: modelsForNewSelection(

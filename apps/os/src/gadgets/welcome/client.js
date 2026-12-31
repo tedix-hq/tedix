@@ -396,35 +396,47 @@ function render(animate = false) {
 		screen({
 			title: config.readOnly
 				? copy("Look around", "Umsehen")
-				: copy("Start chatting", "Chat starten"),
+				: config.offline
+					? copy("Start with a workspace", "Mit einem Arbeitsbereich beginnen")
+					: copy("Start chatting", "Chat starten"),
 			lead: config.readOnly
 				? copy(
 						"You can open what your team shares with you, but not change it or start chats.",
 						"Du kannst öffnen, was dein Team mit dir teilt. Änderungen und neue Chats sind mit deiner Rolle nicht möglich.",
 					)
-				: copy(
-						"Ask Tedix a question or give it a task.",
-						"Stell Tedix eine Frage oder gib ihm eine Aufgabe.",
-					),
-			body: ui.el("p", {
-				class: "tx-muted",
-				text: config.readOnly
+				: config.offline
 					? copy(
-							"If you need to do more, ask an owner or admin to change your role.",
-							"Wenn du mehr Rechte brauchst, bitte die Administration oder den Eigentümer der Organisation, deine Rolle zu ändern.",
+							"Create a workspace to organize your files and tasks.",
+							"Erstelle einen Arbeitsbereich, um deine Dateien und Aufgaben zu organisieren.",
 						)
 					: copy(
-							"You can finish setup later from Get started in the sidebar.",
-							"Du kannst die Einrichtung später unter „Loslegen“ in der Seitenleiste abschließen.",
+							"Ask Tedix a question or give it a task.",
+							"Stell Tedix eine Frage oder gib ihm eine Aufgabe.",
 						),
-			}),
+			body:
+				config.offline && !config.readOnly
+					? null
+					: ui.el("p", {
+							class: "tx-muted",
+							text: config.readOnly
+								? copy(
+										"If you need to do more, ask an owner or admin to change your role.",
+										"Wenn du mehr Rechte brauchst, bitte die Administration oder den Eigentümer der Organisation, deine Rolle zu ändern.",
+									)
+								: copy(
+										"You can finish setup later from Get started in the sidebar.",
+										"Du kannst die Einrichtung später unter „Loslegen“ in der Seitenleiste abschließen.",
+									),
+						}),
 			primaryLabel: busy
 				? copy("Opening…", "Wird geöffnet …")
 				: error
 					? copy("Retry", "Erneut versuchen")
 					: config.readOnly
 						? copy("Open Home", "Startseite öffnen")
-						: copy("Ask your first question", "Erste Frage stellen"),
+						: config.offline
+							? copy("Open Workspaces", "Arbeitsbereiche öffnen")
+							: copy("Ask your first question", "Erste Frage stellen"),
 			onPrimary: async () => {
 				if (busy) return;
 				busy = true;
@@ -463,7 +475,7 @@ async function load() {
 	);
 	try {
 		config = await tedix.call("welcome.config");
-		if (config.readOnly) STEPS = ["name"];
+		if (config.readOnly || config.offline) STEPS = ["name"];
 		else if (config.phone) STEPS = ["name", "model"];
 		name = config.name || "";
 		modelRef = config.modelRef || "";
