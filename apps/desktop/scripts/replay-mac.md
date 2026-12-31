@@ -78,21 +78,24 @@ It uses your Azure CLI session and does not require an API key.
 AZURE_OPENAI_RESOURCE=your-resource bun scripts/replay-arena.ts /path/to/MiniSkydive/skydive-arena /tmp/arena-astra gpt-6.3-astra azure-desktop stop
 ```
 
-Use `azure-desktop` to run the Desktop planner with recent pictures and up
-to three follow-ups. Azure runs measure time to the first complete action,
-including the network round trip. Each game reports median and worst planning
-time in milliseconds, excluding reused actions. The replay uses the Cloud stream parser
+Use `azure-desktop` to run the Desktop planner with up to three follow-ups.
+For a before/after comparison, run once with `ARENA_CONTEXT=baseline` and
+again without it, using the same model and a new output directory. For the
+memory comparison, pass `festival desk studio courier` to both runs.
+Each game reports plan time per turn, median and worst planning time,
+and total input tokens. Reused actions have no model call. `usage.jsonl`
+records input tokens for each call, including checking and recall.
+The replay uses the Cloud stream parser
 and Desktop’s follow-up rules and click target checks. It drops the queue
 if the screenshot is unchanged. Each game has one fixed browser page.
 There is no Mac control identity or text-field evidence, so a queued type
 after a click requires another model call. The replay counts reused actions
 in results.json. Test permissions, interruptions and focus in the packaged app.
 
-Up to seven earlier pictures from the last
-minute go to the model at low detail. This costs more input tokens.
-History stays in memory and resets at the start of each game. Desktop
-also resets it on window or task changes and interruption. The replay never
-tests the packaged app or gives the model access to the host.
+Continuous mode uses the bounded task context and clears its local archive
+after each game. Baseline mode uses the previous action list and, for Azure,
+up to seven earlier pictures. The replay never gives the model access
+to the host or tests capture privacy in the packaged app.
 
 Omit the task names to run all 13. The runner selects English, Agent and
 Continuous Ladder from level one, starts each game and uses its prompt and score

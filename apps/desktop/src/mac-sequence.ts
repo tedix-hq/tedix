@@ -128,8 +128,8 @@ export type Sequence = {
 	height: number;
 	/** Where the mouse pointer is drawn in it. */
 	pointer?: Area;
-	/** How many steps the page had listed when that step was planned. */
-	history: number;
+	/** The exact turn before these was planned. */
+	turn: number;
 	steps: SequenceStep[];
 	/**
 	 * The steps are still on their way from the model while the first action
@@ -191,7 +191,8 @@ export function nextInSequence(
 		pid: number;
 		window: number;
 		bounds?: string;
-		history: string[];
+		turn: number;
+		unchanged?: boolean;
 		width: number;
 		height: number;
 	},
@@ -219,9 +220,8 @@ export function nextInSequence(
 		sequence.width !== now.width ||
 		sequence.height !== now.height ||
 		// Exactly the delivered step was added, and it had an effect.
-		now.history.length !== sequence.history + 1 ||
-		(!typingAfterClick &&
-			now.history.at(-1)?.endsWith("Nothing changed in the picture."))
+		now.turn !== sequence.turn + 1 ||
+		(!typingAfterClick && now.unchanged)
 	)
 		return;
 	// Words go where a click put the cursor only if that was a text field.

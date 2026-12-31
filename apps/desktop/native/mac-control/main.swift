@@ -8,6 +8,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 
 /// Parsed representation of a wire GUI action sent over `/v1/session`.
 public enum WireGUIAction: Equatable, Sendable {
@@ -457,6 +458,71 @@ func planningFocus(_ pid: pid_t, _ window: UInt32) -> String {
         stamp += ":\(range.location):\(range.length)"
     } else if status != .attributeUnsupported && status != .noValue { return "-" }
     return Data(SHA256.hash(data: Data(stamp.utf8))).base64EncodedString()
+}
+// Walk roles and names, never field values. Unknown accessibility state fails closed.
+func checkMemoryWindow(_ id: UInt32, _ pid: pid_t, _ frame: CGRect) {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid, frontWindow(pid) == id,
+          rect(id) == frame, !IsSecureEventInputEnabled(), AXIsProcessTrusted() else { fail("Window is private") }
+    let root = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(root, 0.1)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { fail("Window is private") }
+    let matches = windows.filter { axFrame($0) == frame }
+    guard matches.count == 1 else { fail("Window is private") }
+    var nodes = matches
+    var visited = 0
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.15
+    while let node = nodes.popLast() {
+        visited += 1
+        guard visited < 1500, ProcessInfo.processInfo.systemUptime < deadline else { fail("Window is private") }
+        let item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+        guard let role = item.text(kAXRoleAttribute), role != "AXUnknown" else { fail("Window is private") }
+        if ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role), secretField(item) {
+            fail("Window is private")
+        }
+        if item.text(kAXSubroleAttribute) == "AXSecureTextField" || item["AXProtectedContent"] as? Bool == true {
+            fail("Window is private")
+        }
+        var children: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &children)
+        if status == .success, let children = children as? [AXUIElement] {
+            nodes.append(contentsOf: children)
+        } else if status != .attributeUnsupported && status != .noValue {
+            fail("Window is private")
+        }
+    }
+    guard visited > 1, !IsSecureEventInputEnabled(), frontWindow(pid) == id, rect(id) == frame else { fail("Window is private") }
+}
+// A separate capture avoids copying other visible apps from a shared display.
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "memory-window" {
+    guard #available(macOS 14, *), let id = UInt32(CommandLine.arguments[2]),
+          let pid = Int32(CommandLine.arguments[3]), let frame = rect(id),
+          frame.width > 0, frame.height > 0 else { fail("Window is private") }
+    Task {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: {
+                $0.windowID == id && $0.owningApplication?.processID == pid
+            }) else { fail("Window is private") }
+            checkMemoryWindow(id, pid, frame)
+            let settings = SCStreamConfiguration()
+            let scale = min(1, 640 / max(frame.width, frame.height))
+            settings.width = max(1, Int(frame.width * scale))
+            settings.height = max(1, Int(frame.height * scale))
+            settings.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: settings)
+            checkMemoryWindow(id, pid, frame)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.72]),
+                  jpeg.count <= 180_000 else { fail("Window picture unavailable") }
+            print(jpeg.base64EncodedString())
+            exit(0)
+        } catch { fail("Window picture unavailable") }
+    }
+    RunLoop.main.run()
+    exit(1)
 }
 if CommandLine.arguments.count == 3 && ["window", "plan-window", "activate"].contains(CommandLine.arguments[1]) {
     guard let id = UInt32(CommandLine.arguments[2]),

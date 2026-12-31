@@ -2,19 +2,14 @@ import { turnResult } from "./mac-assist-result";
 import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
 import { macCloud, type MacAccount } from "./mac-cloud";
-import {
-	usesKeys,
-	keyCycle,
-	macInput,
-	recentScreens,
-	screenPlanner,
-} from "./mac-control";
+import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
+import { macTaskContext } from "./mac-task-context";
 import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
@@ -848,27 +843,6 @@ test("local planning asks for a fresh frame after an unsupported completion", as
 	}
 });
 
-test("focusing a destination keeps the source visible to the next plan", () => {
-	const remember = recentScreens();
-	remember("source");
-	remember("empty form");
-	expect(remember("focused form").map((x) => x.frame)).toEqual([
-		"source",
-		"empty form",
-	]);
-});
-
-test("the last change before a stable screen survives history sampling", () => {
-	const remember = recentScreens();
-	for (let i = 0; i < 13; i++) remember(String(i));
-	remember("brief confirmation");
-	for (let i = 0; i < 2; i++) {
-		const recent = remember("editor");
-		expect(recent.length).toBeLessThanOrEqual(7);
-		expect(recent.at(-1)?.frame).toBe("brief confirmation");
-	}
-});
-
 test("a wait requires an ordered, in-frame rectangle from the action planner", async () => {
 	const context = {
 		task: "Wait for the export",
@@ -899,46 +873,58 @@ test("a wait requires an ordered, in-frame rectangle from the action planner", a
 	}
 });
 
-test("only the current picture can supply coordinates and a new task starts without images", async () => {
+test("the completion check shares the running task context and can recall an older frame", async () => {
 	const past = "data:image/jpeg;base64,/9j/AA==";
 	const current = "data:image/jpeg;base64,/9j/AQ==";
+	const directory = mkdtempSync(join(tmpdir(), "control-mac-context-"));
+	const memory = macTaskContext(directory);
 	const inputs: Parameters<typeof screenRequest>[0][] = [];
 	const plan = screenPlanner({
 		cloud: async (input) => {
 			inputs.push(ScreenContextSchema.parse(input));
 			return {
-				step: { action: "wait", text: "" },
+				step:
+					inputs.length === 2
+						? { action: "recall", x: 0, x2: 10_000 }
+						: { action: "done", text: "The export is visible." },
 				then: Promise.resolve([]),
 			};
 		},
 	});
-	const signal = new AbortController().signal;
-	const input = {
-		task: "Track this",
-		width: 240,
-		height: 160,
-		history: [],
-		frame: current,
-	};
-	const remember = recentScreens();
-	await plan({ ...input, frame: past }, signal, false, false, remember);
-	await plan(input, signal, false, false, remember);
-	await plan(input, signal, false, true, remember);
-	await plan(input, signal, false, false, recentScreens());
-	expect(inputs.map((i) => i.recent?.length ?? 0)).toEqual([0, 1, 0, 0]);
-	for (const model of ["gpt-6.1-terra", "gpt-6.3-astra"] as const) {
-		const content = screenRequest(inputs[1]!, model).input[0]!.content;
+	try {
+		memory.observe(past);
+		for (let i = 0; i < 20; i++) memory.record("result", `Opened panel ${i}.`);
+		const input = {
+			task: "Export this",
+			width: 240,
+			height: 160,
+			frame: current,
+		};
+		const signal = new AbortController().signal;
+		expect(await plan(input, signal, false, false, memory)).toEqual({
+			message: "done: The export is visible.",
+		});
+		expect(inputs).toHaveLength(3);
+		expect(inputs[1]?.timeline).toMatchObject({
+			checking: true,
+			entries: expect.arrayContaining([
+				expect.objectContaining({ kind: "result", text: "Opened panel 19." }),
+				expect.objectContaining({
+					kind: "plan",
+					text: expect.stringContaining("Proposed completion"),
+				}),
+			]),
+		});
+		const content = screenRequest(inputs[2]!).input[0]!.content;
 		expect(content.filter((c) => c.type === "input_image")).toEqual([
 			{ type: "input_image", image_url: past, detail: "low" },
 			{ type: "input_image", image_url: current, detail: "original" },
 		]);
+	} finally {
+		memory.clear();
 	}
-	expect(
-		ScreenContextSchema.safeParse({
-			...inputs[1],
-			recent: [{ frame: "https://example.test/", ageMs: 1 }],
-		}).success,
-	).toBe(false);
+	expect(existsSync(directory)).toBe(false);
+	expect(memory.recall(0, 10_000)).toEqual([]);
 });
 
 const azureInput = {

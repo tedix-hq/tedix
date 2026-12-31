@@ -62,6 +62,7 @@ export function createDesktopSignIn({
 	refreshSetupAndResume,
 	openSetup,
 	openSettings,
+	closeMacSharing,
 }: {
 	clearTrayCount: () => void;
 	setMenu: () => void;
@@ -71,6 +72,7 @@ export function createDesktopSignIn({
 	refreshSetupAndResume: () => Promise<void>;
 	openSetup: () => void;
 	openSettings: (section: "coding-tools") => void;
+	closeMacSharing: () => void;
 }) {
 	/** A `tedix://` link that arrived before the window existed. */
 	let startLink: string | undefined;
@@ -143,6 +145,11 @@ export function createDesktopSignIn({
 		const menuChanged =
 			next.state !== appSignIn.state || next.name !== appSignIn.name;
 		const signedIn = next.state === "in" && appSignIn.state !== "in";
+		if (
+			appSignIn.state === "in" &&
+			(next.state === "out" || next.email !== appSignIn.email)
+		)
+			closeMacSharing();
 		if (next.state !== appSignIn.state || next.email !== appSignIn.email)
 			clearTrayCount();
 		appSignIn = next;

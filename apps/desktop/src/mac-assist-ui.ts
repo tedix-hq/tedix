@@ -7,7 +7,7 @@ import {
 	turnResult,
 } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
-import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
+import { macTurn, stopsWatching } from "./mac-turns";
 import {
 	asksToBeShown,
 	waitForStep,
@@ -20,7 +20,7 @@ import {
 	noteRequest,
 	summaryPrompt,
 } from "./mac-suggest";
-import { earlyCommands, macCommand, pendingMacCommand } from "./mac-commands";
+import { earlyCommands, macCommand } from "./mac-commands";
 import { correctionWindow, listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
@@ -92,7 +92,6 @@ declare const macVoice: {
 	compact: (typed: boolean) => Promise<boolean | "wrongWindow">;
 	focusPrompt: () => Promise<void>;
 	height: (pixels: number) => void;
-	prepareStep: (input: object) => Promise<void>;
 	planStep: (
 		input: unknown,
 		revision: number,
@@ -107,8 +106,6 @@ declare const macVoice: {
 				/** The same as the step before. */
 				repeated: boolean;
 				cycleMs?: number;
-				/** It was planned from the picture taken while the person spoke. */
-				prepared?: boolean;
 				app?: string;
 				places?: Place[];
 				/** Where Control Mac itself is in the picture by now. */
@@ -124,7 +121,6 @@ declare const macVoice: {
 		| {
 				message: string;
 				wait?: { region: Area; deadline: number };
-				prepared?: boolean;
 				wrongTarget?: boolean;
 				/** The window is the same but no longer as planned. Plan again. */
 				stale?: boolean;
@@ -796,13 +792,12 @@ function finish(message?: string) {
 	} else macVoice.stop();
 }
 
-/** The task on the screen and what was done for it. */
-let running: { task: string; history: string[] } | undefined;
+/** The task on the screen, paused as soon as the person speaks. */
+let running: { task: string } | undefined;
 let tasksRun = 0;
 function interrupt(bySpeech = false) {
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) running = undefined;
-	heardSoFar = prepared = undefined;
 	hush();
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
@@ -923,24 +918,16 @@ async function receive(event: LiveEvent) {
 const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
-const conversation: string[] = [];
 /** Asks about the picture. The answer is text, never an action. */
-const lookAt = (
-	question: string,
-	canvas: HTMLCanvasElement,
-	history: string[] = [],
-) =>
+const lookAt = (question: string, canvas: HTMLCanvasElement) =>
 	macVoice.look({
 		task: question,
-		history,
 		width: canvas.width,
 		height: canvas.height,
 		frame: canvas.toDataURL("image/jpeg", 0.88),
 	});
 /** News that nobody asked for just now. */
-function tell(about: object, news: string) {
-	conversation.push(JSON.stringify({ ...about, whatHappened: news }));
-	if (conversation.length > 4) conversation.shift();
+function tell(news: string) {
 	// Stays until the next words: the person may be looking elsewhere.
 	delete caption.dataset.finished;
 	caption.textContent = news.replace(/^(done|blocked):\s*/, "");
@@ -948,7 +935,7 @@ function tell(about: object, news: string) {
 }
 macVoice.told((news) => {
 	if (stopped) return;
-	tell({ job: "handed over" }, news.text);
+	tell(news.text);
 	offerJob(news.job);
 });
 const watchLine = document.getElementById("watch")!;
@@ -1012,7 +999,7 @@ async function watchFor(
 	}
 	void ended.then((result) => {
 		if (stopped) return;
-		tell({ watchedFor: until }, result);
+		tell(result);
 	});
 	return "Watching. I'll tell you here.";
 }
@@ -1020,7 +1007,6 @@ async function drive(
 	task: string,
 	version: number,
 	conversing = false,
-	done?: string[],
 	timing = macTurnTiming(),
 	refuseAction?: () => never,
 ) {
@@ -1064,46 +1050,25 @@ async function drive(
 	const about =
 		teach.checked || asksToBeShown(task) ? undefined : screenQuestion(task);
 	if (about) {
-		const said = await lookAt(
-			about,
-			capturePicture(),
-			conversation.slice(),
-		).catch(() => undefined);
+		const said = await lookAt(about, capturePicture()).catch(() => undefined);
 		if (said?.startsWith("done:")) return said;
 	}
 	if (refuseAction) {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 		refuseAction();
 	}
-	return runTask(task, version, done, timing);
+	return runTask(task, version, timing);
 }
-/**
- * What a task that new words interrupted had already done, for the task that
- * replaces it. "No, the blue one" means little without it. Only steps that
- * were sent are in the history; the picture decides what still holds.
- */
-function interrupted(paused: { task: string; history: string[] }) {
-	return [
-		// The loop ends at 24 entries. Leave room for the new steps.
-		...paused.history.slice(-8),
-		`The person interrupted “${paused.task.slice(0, 300)}” with new words. The steps above were done for it. Check in the picture what is still true, and do not repeat what is done. Follow the new words where they differ.`,
-	];
-}
-function runTask(
-	task: string,
-	version: number,
-	done = conversation.slice(),
-	timing = macTurnTiming(),
-) {
+function runTask(task: string, version: number, timing = macTurnTiming()) {
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 		tasksRun++;
 		goal = task;
 		answer = "";
-		const own = { task, history: done };
+		const own = { task };
 		running = own;
-		const result = await execute(task, version, done, timing);
+		const result = await execute(task, version, timing);
 		void macVoice
 			.timing(timing.report(turnResult(result, stopped, revision !== version)))
 			.catch(() => {});
@@ -1179,74 +1144,14 @@ function capturePicture() {
 		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
 	return canvas;
 }
-/**
- * The recognizer confirms a sentence after half a second of quiet. Its last
- * words come up to 0.3 s after the voice, and planning sooner misses them.
- */
-const QUIET_MS = 300;
 let loudAt = -Infinity;
 const corrections = correctionWindow();
 let speechPending = () => true;
-let heardSoFar: { text: string; version: number } | undefined;
-let prepared:
-	| { id: string; words: string; history: string; canvas: HTMLCanvasElement }
-	| undefined;
 /** The microphone's level, many times a second. */
 function listenFor(level: number) {
 	corrections.observe(level);
 	document.body.style.setProperty("--level", String(level));
 	if (level > 0.15) loudAt = performance.now();
-	else if (heardSoFar && performance.now() - loudAt >= QUIET_MS) prepare();
-}
-/**
- * Plans the first step while the recognizer still waits for more words. It is
- * used only if the sentence, the window and the picture stay the same.
- */
-function prepare() {
-	const { text, version } = heardSoFar!;
-	heardSoFar = undefined;
-	const words = spokenWords(text);
-	if (
-		stopped ||
-		muted ||
-		teach.checked ||
-		revision !== version ||
-		// A correction is planned with what the task already did.
-		running ||
-		!words ||
-		pendingMacCommand(text) ||
-		prepared?.words === words ||
-		macTurn(text) !== "replace" ||
-		stopsWatching(text) ||
-		watchRequest(text) ||
-		/^(?:please )?(?:read |summari[sz]|(?:put|save|write|add) (?:that|this|the) summary)/i.test(
-			text,
-		) ||
-		noteRequest(text) ||
-		suggestQuestion(text) ||
-		asksToBeShown(text) ||
-		screenQuestion(text)
-	)
-		return;
-	const history = conversation.slice();
-	const { canvas, capturedAt } = captureTimedPicture();
-	prepared = {
-		id: crypto.randomUUID(),
-		words,
-		history: JSON.stringify(history),
-		canvas,
-	};
-	void macVoice
-		.prepareStep({
-			id: prepared.id,
-			task: text.trim(),
-			history,
-			capturedAt,
-			width: canvas.width,
-			height: canvas.height,
-			frame: canvas.toDataURL("image/jpeg", 0.88),
-		})
-		.catch(() => {});
 }
 /** From approving a click until it arrives. */
 const CLICK_MS = 180;
@@ -1308,7 +1213,6 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 async function execute(
 	task: string,
 	version: number,
-	history: string[],
 	timing: ReturnType<typeof macTurnTiming>,
 ) {
 	const current = () => !stopped && !muted && revision === version;
@@ -1338,7 +1242,8 @@ async function execute(
 		let wakeFrame: ReturnType<typeof captureTimedPicture> | undefined;
 		moving = motion(frames);
 		let staleProposals = 0;
-		for (let i = 0; i < 24 && current() && history.length < 24; i++) {
+		let result: string | undefined;
+		for (let i = 0; i < 24 && current(); i++) {
 			state("thinking");
 			label.textContent = "Working…";
 			const frameWait = timing.stage("frameWait");
@@ -1354,22 +1259,16 @@ async function execute(
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
 				useless = !verifiedChange && !!unchanged;
-				if (useless)
-					history.push(history.pop() + "\nNothing changed in the picture.");
+				if (useless && result) result += "\nNothing changed in the picture.";
 			}
 			acted = undefined;
 			if (!current()) break;
 			const captured = timing.stage("capture");
 			const picture = wakeFrame ?? captureTimedPicture();
 			captured();
-			let canvas = picture.canvas;
+			const canvas = picture.canvas;
 			wakeFrame = undefined;
 			const before = glance(monitor);
-			const ready = i ? undefined : prepared;
-			prepared = undefined;
-			const fits =
-				ready?.words === spokenWords(task) &&
-				ready.history === JSON.stringify(history);
 			moving.planned();
 			const now = kept?.follow.place();
 			const encoded = timing.stage("encode");
@@ -1379,20 +1278,18 @@ async function execute(
 			const request = await macVoice
 				.planStep(
 					{
-						prepared: fits ? ready.id : undefined,
+						turn: i,
+						result,
 						taskId,
 						task,
 						show,
 						capturedAt: picture.capturedAt,
 						by: version === liveRevision ? "live" : undefined,
-						history: kept
-							? [
-									...history,
-									now
-										? `Followed “${kept.what}”. It is now at ${followedPosition(now, !cloud && model.value ? undefined : canvas)}.`
-										: `Lost sight of “${kept.what}”.`,
-								]
-							: history,
+						tracking: kept
+							? now
+								? `Followed “${kept.what}”. It is now at ${followedPosition(now, !cloud && model.value ? undefined : canvas)}.`
+								: `Lost sight of “${kept.what}”.`
+							: undefined,
 						width: canvas.width,
 						height: canvas.height,
 						frame,
@@ -1400,6 +1297,7 @@ async function execute(
 					version,
 				)
 				.finally(planned);
+			result = undefined;
 			pointing?.abort();
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
@@ -1415,11 +1313,10 @@ async function execute(
 					shown = request.guide;
 					repeats = 0;
 					sayAloud(shown);
-					history.push(
+					result =
 						"Showed the person this step: " +
-							shown +
-							"\nCheck in the picture whether it is done. If not, return it again with the same text.",
-					);
+						shown +
+						"\nCheck in the picture whether it is done. If not, return it again with the same text.";
 				}
 				const atLeast = Math.min(1000 * 2 ** repeats, 30_000);
 				const began = performance.now();
@@ -1448,9 +1345,8 @@ async function execute(
 							// Only while this step is still waiting for the person.
 							if (!go || watch.signal.aborted) return;
 							label.textContent = "That moved out of view · Looking again";
-							history.push(
-								"What this step pointed at is no longer visible there. Check in the picture whether the step is done. If not, point at where it is now, or at what leads back to it.",
-							);
+							result =
+								"What this step pointed at is no longer visible there. Check in the picture whether the step is done. If not, point at where it is now, or at what leads back to it.";
 							setTimeout(
 								() => nextStep === go && go(),
 								Math.max(0, began + atLeast - performance.now()),
@@ -1490,7 +1386,7 @@ async function execute(
 						return request.wrongTarget
 							? "The pointer was on a different control. I stopped before clicking it."
 							: "The model could not say what to do next. Try other words.";
-					history.push("Not done, " + request.message.slice(9));
+					result = "Not done, " + request.message.slice(9);
 					continue;
 				}
 				if (request.stale) {
@@ -1499,13 +1395,12 @@ async function execute(
 					// A sheet or window that is opening needs a moment.
 					await new Promise((resolve) => setTimeout(resolve, 300));
 					if (!current()) break;
-					history.push("Not done, the screen changed first.");
+					result = "Not done, the screen changed first.";
 					continue;
 				}
 				if (!request.wait) return request.message;
 				const { region, deadline } = request.wait;
-				const planned = request.prepared && ready ? ready.canvas : canvas;
-				const baseline = glance(planned, 0, 480);
+				const baseline = glance(canvas, 0, 480);
 				if (!baseline) return "I couldn’t see the region to wait on.";
 				const one = moving.target({
 					x: region.x + Math.floor(region.width / 2),
@@ -1528,8 +1423,8 @@ async function execute(
 							return;
 						const frame = captureTimedPicture();
 						if (
-							frame.canvas.width !== planned.width ||
-							frame.canvas.height !== planned.height
+							frame.canvas.width !== canvas.width ||
+							frame.canvas.height !== canvas.height
 						)
 							return;
 						const seen = glance(frame.canvas, 0, 480);
@@ -1547,7 +1442,7 @@ async function execute(
 				if (end.type !== "changed")
 					return "I stopped waiting because the shared picture changed size or disappeared.";
 				wakeFrame = end.frame;
-				history.push("waited");
+				result = "waited";
 				continue;
 			}
 			// Again what had no effect, or what would only undo it. Say so once,
@@ -1557,12 +1452,9 @@ async function execute(
 				const what = request.description.replace(/^Repeat .*?\? /, "");
 				if (refused++)
 					return `I am stuck at this step: ${what}. What should I do instead?`;
-				history.push(
-					`Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`,
-				);
+				result = `Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`;
 				continue;
 			}
-			if (request.prepared && ready) canvas = ready.canvas;
 			// The picture was taken before the model answered. Review only a
 			// proposal whose window still shows what the model saw.
 			if (!background.checked) {
@@ -1647,18 +1539,14 @@ async function execute(
 						}
 						if (!current()) break;
 					}
-					history.push(
-						"Not done, the screen changed first: " + request.description,
-					);
+					result = "Not done, the screen changed first: " + request.description;
 					continue;
 				}
 				staleProposals = 0;
 			}
 			const [point, second] = request.places ?? [];
 			const target =
-				point && !second && !request.prepared
-					? moving.target(point, request.own)
-					: undefined;
+				point && !second ? moving.target(point, request.own) : undefined;
 			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
 				? request.description
@@ -1696,9 +1584,7 @@ async function execute(
 				if (place === "changed") {
 					moving.forget(target);
 					await macVoice.drop(request.ticket);
-					history.push(
-						"Not done, the screen changed first: " + request.description,
-					);
+					result = "Not done, the screen changed first: " + request.description;
 					continue;
 				}
 				// Like a video. The person decides whether the click still fits.
@@ -1721,10 +1607,9 @@ async function execute(
 						if (guard.check(now, reviewed, request.places ?? []) !== "same") {
 							moving.forget(target);
 							await macVoice.drop(request.ticket);
-							history.push(
+							result =
 								"Not done, the screen changed during review: " +
-									request.description,
-							);
+								request.description;
 							continue;
 						}
 					}
@@ -1763,9 +1648,7 @@ async function execute(
 			if (unwatch && !current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
-				history.push(
-					"Not done, the target moved first: " + request.description,
-				);
+				result = "Not done, the target moved first: " + request.description;
 				continue;
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
@@ -1776,7 +1659,7 @@ async function execute(
 					: "";
 			refused = 0;
 			invalid = 0;
-			history.push(request.description + (said && "\n" + said));
+			result = request.description + (said && "\n" + said);
 			acted = { own: request.own ?? [], before: seen };
 		}
 		return current()
@@ -2002,7 +1885,6 @@ async function share(task?: string) {
 				task,
 				revision,
 				false,
-				undefined,
 				typedTiming,
 				room === "wrongWindow"
 					? () => {
@@ -2169,12 +2051,9 @@ async function share(task?: string) {
 			};
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
-				paused.history.push(
-					"The person said something in between. Check in the picture what is already done.",
-				);
-				void runTask(paused.task, version, paused.history).then((result) => {
+				void runTask(paused.task, version).then((result) => {
 					if (stopped || muted || revision !== version) return;
-					tell({ priorQuestion: paused.task }, result);
+					tell(result);
 					state("listening");
 					label.textContent = remote
 						? "Listening · Live"
@@ -2236,10 +2115,9 @@ async function share(task?: string) {
 										3000,
 									),
 									v,
-									paused.history,
 									timing,
 								)
-							: drive(words, v, true, paused && interrupted(paused), timing));
+							: drive(words, v, true, timing));
 						if (sentenceDone) {
 							await sentenceDone;
 							if (!remote) return;
@@ -2249,10 +2127,6 @@ async function share(task?: string) {
 							if (tasksRun === before) running ??= paused;
 							return;
 						}
-						conversation.push(
-							JSON.stringify({ priorQuestion: words, priorAnswer: response }),
-						);
-						if (conversation.length > 4) conversation.shift();
 						const result = response.replace(/^(done|blocked):\s*/, "");
 						caption.textContent = result;
 						sayAloud(result);
@@ -2346,14 +2220,12 @@ async function share(task?: string) {
 								caption.textContent = event.text;
 								if (!teach.checked && early.starts(event.utterance, event.text))
 									void localTurn(event.text);
-								else heardSoFar = { text: event.text, version: revision };
 							} else if (
 								event.type === "final" &&
 								event.utterance === utterance
 							) {
 								utterance = undefined;
 								if (event.language) spokenLanguage = event.language;
-								heardSoFar = undefined;
 								const heard = early.whole(event.utterance, event.text);
 								if (heard === "done") continue;
 								// The sentence went on, so all of it is one new request.

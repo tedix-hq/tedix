@@ -499,13 +499,18 @@ async function replay(
 	]);
 	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
-		const [prompt, picture] = JSON.parse(String(init?.body)).messages[1]
-			.content;
-		expect(picture.image_url.url).toBe(frame);
-		const { request, previousSteps } = JSON.parse(prompt.text) as {
-			request: string;
-			previousSteps: unknown[];
-		};
+		const content = JSON.parse(String(init?.body)).messages[1].content;
+		expect(content.at(-1).image_url.url).toBe(frame);
+		const prompt = JSON.parse(content[0].text);
+		const request: string = prompt.spokenRequest ?? prompt.request;
+		const previousSteps: string[] = content.flatMap(
+			({ text }: { text?: string }) => {
+				const result = /^Running context result at \d+ ms: ([\s\S]*)$/.exec(
+					text ?? "",
+				);
+				return result ? [result[1]!] : [];
+			},
+		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
 		if (readOnly || mode === "questionAction") {
 			expect(request).toContain("Only look at this picture. Do not act.");
@@ -522,8 +527,7 @@ async function replay(
 			(entry) => typeof entry === "string" && entry.includes("\nSelected."),
 		).length;
 		if (request === fig && selected) await figNext.promise;
-		// The lime starts with the fig's step already in its history.
-		const step = (request === lime ? selected > 1 : selected)
+		const step = selected
 			? {
 					action: "done",
 					text: `The ${request === lime ? "lime" : "apple"} is selected.`,
@@ -808,17 +812,12 @@ async function replay(
 		expect(restored).toEqual([30]);
 		audio();
 
-		// The draft starts speculative planning; the first final enters planStep.
+		// Only confirmed speech starts a task.
 		await say(started(1), words("partial", 1, pear));
-		await Bun.sleep(310);
-		audio();
-		await until(
-			() => plans.some(({ task }) => task === pear),
-			"pear draft plan",
-		);
 		expect(calls("planStep")).toBe(0);
 		await say(words("final", 1, pear));
-		await until(() => calls("planStep") === 1, "pear final in controller");
+		await until(() => plans.some(({ task }) => task === pear), "pear plan");
+		expect(calls("planStep")).toBe(1);
 		expect(inputs).toEqual([]);
 
 		// A correction replaces the in-flight plan. Deliver the old final again
@@ -882,8 +881,7 @@ async function replay(
 		expect(inputs).toHaveLength(1);
 		activateFixture(42);
 
-		// A correction after a sent step stops the step being planned and keeps
-		// what was done, but its own input still waits for a new review.
+		// A correction cancels the in-flight plan and starts a fresh context.
 		await say(started(5));
 		await Bun.sleep(40);
 		await say(words("final", 5, fig));
@@ -908,10 +906,7 @@ async function replay(
 		);
 		const corrected = plans.at(-1)!;
 		expect(corrected.task).toBe(lime);
-		expect(corrected.steps.at(-1)).toContain(`interrupted “${fig}”`);
-		expect(
-			corrected.steps.filter((step) => String(step).includes("\nSelected.")),
-		).toHaveLength(1);
+		expect(corrected.steps).toEqual([]);
 		expect(inputs).toHaveLength(2);
 		expect(calls("approve")).toBe(approved);
 		element("allow").click();
@@ -922,20 +917,14 @@ async function replay(
 		expect(inputs).toHaveLength(3);
 		expect(inputs[2]).toMatchObject({ x: 300 });
 
-		// Stop after the draft, before the final is delivered. Both providers
-		// deliberately respond late, even though their session is over.
-		await say(started(4), words("partial", 4, peach));
-		await Bun.sleep(310);
-		audio();
-		await until(
-			() => plans.some(({ task }) => task === peach),
-			"peach draft plan",
-		);
+		// Stop while the planner is returning a proposal.
+		await say(started(4), words("final", 4, peach));
+		await until(() => plans.some(({ task }) => task === peach), "peach plan");
 		const beforeStop = calls("planStep");
 		element("stop").click();
 		await until(
 			() => plans.at(-1)?.signal?.aborted === true,
-			"stop cancelled draft",
+			"stop cancelled the plan",
 		);
 		await say(words("final", 4, peach));
 		stoppedPlan.resolve();

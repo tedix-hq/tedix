@@ -12,7 +12,11 @@ import {
 } from "../src/mac-sequence";
 import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
 import { tapGatewayUsage } from "../../../packages/workers-ai/src/customer-gateway";
-import { screenRequest } from "@tedix/api-contract/utils/mac-control";
+import {
+	screenRequest,
+	type ScreenContext,
+	type ScreenModel,
+} from "@tedix/api-contract/utils/mac-control";
 import { execFileSync } from "node:child_process";
 import {
 	appendFileSync,
@@ -24,13 +28,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright";
-import {
-	heldKeys,
-	recentScreens,
-	screenPlanner,
-	type parseAction,
-} from "../src/mac-control";
+import { heldKeys, screenPlanner, type parseAction } from "../src/mac-control";
 import { macSpeech } from "../src/mac-listener";
+import { macTaskContext } from "../src/mac-task-context";
 
 const games =
 	"cups penguin that chorus foley stop studio courier festival duet desk mask robot".split(
@@ -38,6 +38,7 @@ const games =
 	);
 const [arena, output, model, port, ...subset] = process.argv.slice(2);
 const azure = port === "azure-desktop";
+const baseline = process.env.ARENA_CONTEXT === "baseline";
 let returnedModel: string | undefined;
 const resource = process.env.AZURE_OPENAI_RESOURCE ?? "";
 const tasks = subset.length ? subset : games;
@@ -99,12 +100,22 @@ function bitmap(frame: string) {
 	}
 	return { pixels, width: image.width, height: image.height };
 }
-const planner = (track: (stream: Promise<unknown>) => void) =>
-	screenPlanner(
+const planner = (
+	track: (stream: Promise<unknown>) => void,
+	usageReceipt: (
+		actual: string,
+		tokens: number,
+		phase: string,
+		turn: number,
+	) => void,
+) => {
+	let turn = 0;
+	const plan = screenPlanner(
 		azure
 			? {
 					async cloud(context, signal) {
-						const request = screenRequest(context, model, true);
+						const plannedTurn = turn;
+						const request = screenRequest(context, model as ScreenModel, true);
 						const response = await fetch(
 							"https://" + resource + ".openai.azure.com/openai/v1/responses",
 							{
@@ -123,7 +134,7 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 								"Azure screen analysis failed (" + response.status + ")",
 							);
 						let actual: string | undefined;
-						let usage: unknown;
+						let usage: { input_tokens?: number } | undefined;
 						let status: string | undefined;
 						const observed = tapGatewayUsage(
 							response,
@@ -131,7 +142,10 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 							(body) => {
 								const event = body as {
 									type?: string;
-									response?: { model?: string; usage?: unknown };
+									response?: {
+										model?: string;
+										usage?: { input_tokens?: number };
+									};
 								};
 								if (event.type === "response.created") {
 									actual = event.response?.model;
@@ -151,21 +165,23 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 							},
 						);
 						function saveUsage() {
-							if (!usage) throw Error("Missing usage or changed Azure model");
-							appendFileSync(
-								join(output!, "usage.jsonl"),
-								JSON.stringify({
-									deployment: model,
-									model: actual,
-									usage,
-									status,
-								}) + "\n",
+							if (!actual || typeof usage?.input_tokens !== "number")
+								throw Error("Missing usage or changed Azure model");
+							usageReceipt(
+								actual,
+								usage.input_tokens,
+								status ?? "",
+								plannedTurn,
 							);
 						}
-						const records = macStepRecords(observed, true, () => {
-							saveUsage();
-							return new SyntaxError("Incomplete Azure action stream");
-						});
+						const records = macStepRecords(
+							observed,
+							Boolean(context.steps),
+							() => {
+								saveUsage();
+								return new SyntaxError("Incomplete Azure action stream");
+							},
+						);
 						const first = await records.next();
 						if (
 							first.done ||
@@ -188,8 +204,39 @@ const planner = (track: (stream: Promise<unknown>) => void) =>
 				}
 			: {
 					local: { provider: "compatible", port: Number(port), model },
+					usage: (actual, tokens) =>
+						usageReceipt(actual, tokens, "response.completed", turn),
 				},
 	);
+	return (step: number, ...args: Parameters<typeof plan>) => {
+		turn = step;
+		return plan(...args);
+	};
+};
+
+// The previous Azure planner's frame sampling, only for paired benchmarks.
+function legacyPictures() {
+	const frames: { frame: string; time: number }[] = [];
+	return (frame: string): ScreenContext["recent"] => {
+		const now = Date.now();
+		while (frames.length && now - frames[0]!.time > 60000) frames.shift();
+		const previous =
+			frames.at(-1)?.frame === frame ? frames.slice(0, -1) : frames;
+		const recent = previous
+			.filter(
+				(_, i) =>
+					previous.length <= 7 ||
+					i === previous.length - 1 ||
+					(i % 2 === 0 && i < 12),
+			)
+			.map((entry) => ({ frame: entry.frame, ageMs: now - entry.time }));
+		if (frame.length <= 250000 && frame !== frames.at(-1)?.frame) {
+			frames.push({ frame, time: now });
+			if (frames.length > 14) frames.shift();
+		}
+		return recent;
+	};
+}
 const width = 1366,
 	height = 768;
 const browser = await chromium.launch({
@@ -322,16 +369,36 @@ async function play(page: Page, id: string) {
 	let invalidResponses = 0;
 	const receipts: Promise<void>[] = [];
 	let failure: unknown;
-	const plan = planner((stream) =>
-		receipts.push(
-			stream.then(
-				() => {},
-				(error) => {
-					if (error instanceof SyntaxError) invalidResponses++;
-					else failure = error;
-				},
+	let inputTokens = 0;
+	let modelCalls = 0;
+	const plan = planner(
+		(stream) =>
+			receipts.push(
+				stream.then(
+					() => {},
+					(error) => {
+						if (error instanceof SyntaxError) invalidResponses++;
+						else failure = error;
+					},
+				),
 			),
-		),
+		(actual, tokens, status, turn) => {
+			returnedModel ??= actual;
+			if (returnedModel !== actual) failure = Error("Unexpected model change");
+			inputTokens += tokens;
+			modelCalls++;
+			appendFileSync(
+				join(output!, "usage.jsonl"),
+				JSON.stringify({
+					id,
+					turn,
+					deployment: model,
+					model: actual,
+					inputTokens: tokens,
+					status,
+				}) + "\n",
+			);
+		},
 	);
 	let pending: Sequence | undefined;
 	let previousFrame = "";
@@ -346,7 +413,10 @@ async function play(page: Page, id: string) {
 		width,
 		height,
 	};
-	const remember = azure ? recentScreens() : undefined;
+	const memory = baseline
+		? undefined
+		: macTaskContext(join(output!, ".context"));
+	const remember = baseline && azure ? legacyPictures() : undefined;
 	const cups = id === "cups";
 	page.setDefaultTimeout(8000);
 	let start = 0,
@@ -406,10 +476,13 @@ async function play(page: Page, id: string) {
 		start = Date.now();
 		const history = ["Clicked Start. The timed task is running."],
 			out = ui.locator(cups ? "#rDownload" : "#download");
-		const times: number[] = [];
+		memory?.record("result", history[0]!);
+		const planSteps: { turn: number; ms: number }[] = [];
 		let earlyDone = 0,
-			inputs = 0;
+			inputs = 0,
+			turn = 0;
 		while (!(await out.isVisible())) {
+			turn++;
 			if (closed || Date.now() - start > 15 * 60_000)
 				throw Error(
 					closed ? "Speech helper closed" : "No result within fifteen minutes",
@@ -425,7 +498,7 @@ async function play(page: Page, id: string) {
 
 			pending = undefined;
 			const candidate =
-				waiting && nextInSequence(waiting, { ...scope, time: t, history });
+				waiting && nextInSequence(waiting, { ...scope, time: t, turn });
 			const queued =
 				candidate &&
 				waiting &&
@@ -435,26 +508,30 @@ async function play(page: Page, id: string) {
 					? candidate
 					: undefined;
 
+			const audioNote =
+				"Screen at " +
+				(t - start) +
+				"ms." +
+				(heard ? " Recent game audio:" + heard.slice(-800) : "");
+			if (heard !== previousAudio && heard) memory?.record("result", audioNote);
 			const step =
 				queued ??
 				(await plan(
+					turn,
 					{
 						frame,
 						task: prompt,
-						history: [
-							...history.slice(-15),
-							"Screen at " +
-								(t - start) +
-								"ms." +
-								(heard ? " Recent game audio:" + heard.slice(-800) : ""),
-						],
+						...(baseline && {
+							history: [...history.slice(-15), audioNote],
+							recent: remember?.(frame),
+						}),
 						width,
 						height,
 					},
 					AbortSignal.timeout(30000),
 					false,
 					false,
-					remember,
+					memory,
 					azure,
 				).catch((error: unknown) => {
 					// A malformed answer costs the time spent on it. Never replay a
@@ -463,7 +540,8 @@ async function play(page: Page, id: string) {
 					invalidResponses++;
 					return { message: "invalid: incomplete JSON", action: undefined };
 				}));
-			if (!queued) times.push(Date.now() - t);
+			memory?.observe(frame);
+			if (!queued) planSteps.push({ turn, ms: Date.now() - t });
 			if (await out.isVisible()) break;
 			if (step.action) {
 				await apply(page, step.action);
@@ -481,7 +559,7 @@ async function play(page: Page, id: string) {
 					pending = {
 						...scope,
 						ticket: String(inputs),
-						history: history.length,
+						turn,
 						steps,
 						tail,
 						frame: queued && waiting ? waiting.frame : frame,
@@ -493,16 +571,22 @@ async function play(page: Page, id: string) {
 							said: "",
 						},
 					};
-				history.push(Date.now() - start + "ms: " + JSON.stringify(step.action));
+				const result =
+					Date.now() - start + "ms: Sent " + JSON.stringify(step.action);
+				if (baseline) history.push(result.replace("ms: Sent ", "ms: "));
+				memory?.record("result", result);
 			} else {
 				// Arena, not the planner, determines the end of a timed round.
 				if (step.message.startsWith("done:")) earlyDone++;
-				history.push(Date.now() - start + "ms: " + step.message);
+				if (baseline) history.push(Date.now() - start + "ms: " + step.message);
+				memory?.record("result", step.message);
 				await sleep(200);
 			}
 		}
 		await Promise.all(receipts);
 		if (failure) throw failure;
+		if (modelCalls < planSteps.length)
+			throw Error("Missing model input token usage");
 		const download = page.waitForEvent("download");
 		await out.click();
 		const path = join(output!, id + ".json");
@@ -526,7 +610,7 @@ async function play(page: Page, id: string) {
 					report.valid !== report.rounds.length)
 		)
 			throw Error("Invalid or incomplete Arena export");
-		const sorted = times.toSorted((a, b) => a - b);
+		const sorted = planSteps.map(({ ms }) => ms).sort((a, b) => a - b);
 		const middle = Math.floor(sorted.length / 2);
 		return {
 			id,
@@ -536,9 +620,11 @@ async function play(page: Page, id: string) {
 			sentences,
 			invalidResponses,
 			inputs,
+			inputTokens,
+			modelCalls,
 			reused,
 			earlyDone,
-			times,
+			planSteps,
 			medianPlanMs: !sorted.length
 				? null
 				: sorted.length % 2
@@ -548,6 +634,7 @@ async function play(page: Page, id: string) {
 		};
 	} finally {
 		listener.close();
+		memory?.clear();
 	}
 }
 const results = [];
@@ -560,9 +647,10 @@ try {
 		try {
 			const result = await play(page, id);
 			results.push(result);
-			console.log(id, result.score, result.times.length, {
+			console.log(id, result.score, result.planSteps.length, {
 				medianPlanMs: result.medianPlanMs,
 				worstPlanMs: result.worstPlanMs,
+				inputTokens: result.inputTokens,
 			});
 		} catch (e) {
 			console.error(id, e);
@@ -587,7 +675,7 @@ writeFileSync(
 			stream: azure,
 			returnedModel,
 			sequence: azure,
-			recall: azure,
+			context: baseline ? "baseline" : "continuous",
 			tasks,
 			results,
 			average,

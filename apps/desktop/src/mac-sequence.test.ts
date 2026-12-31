@@ -154,7 +154,7 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 		frame: "",
 		width: 240,
 		height: 160,
-		history: 1,
+		turn: 1,
 		steps: [step],
 		sent: {
 			pid: 7,
@@ -172,7 +172,7 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 		pid: 7,
 		window: 9,
 		bounds: "0,0,10,10",
-		history: ["Opened the form", "click at 1% across"],
+		turn: 2,
 		width: 240,
 		height: 160,
 	};
@@ -189,18 +189,15 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 		{ window: 10 },
 		{ bounds: "5,0,10,10" },
 		{ width: 250 },
-		{ history: ["Opened the form"] },
-		{ history: [...now.history, "Not done, the screen changed first"] },
+		{ turn: 1 },
+		{ turn: 3 },
 	])
 		expect(nextInSequence(waiting(), { ...now, ...change })).toBeUndefined();
 	// A step without an effect drops the rest, except the words for a text field
 	// that may have had the text cursor before its click.
 	const unchanged = {
 		...now,
-		history: [
-			"Opened the form",
-			"click at 1% across\nNothing changed in the picture.",
-		],
+		unchanged: true,
 	};
 	expect(nextInSequence(waiting(), unchanged)).toEqual(act("type", "Ada"));
 	expect(nextInSequence(waiting(""), unchanged)).toBeUndefined();
@@ -238,7 +235,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 		frame: "",
 		width: 240,
 		height: 160,
-		history: 1,
+		turn: 1,
 		steps: [],
 		tail: new Promise((resolve) => {
 			deliver = resolve;
@@ -251,7 +248,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 		pid: 7,
 		window: 9,
 		bounds: "0,0,10,10",
-		history: ["Opened the form", "click at 1% across"],
+		turn: 2,
 		width: 240,
 		height: 160,
 	});
@@ -270,7 +267,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 		{ pid: 8 },
 		{ window: 10 },
 		{ bounds: "5,0,10,10" },
-		{ history: ["Opened the form"] },
+		{ turn: 1 },
 	])
 		expect(nextInSequence(late, { ...now(), ...change })).toBeUndefined();
 	// Follow-ups that come too late to get their turn are not waited for.
@@ -299,7 +296,7 @@ test("capture-relative delivery tolerates planner jitter and drops stale actions
 		ticket: "t",
 		frame: "",
 		capturedAt,
-		history: 0,
+		turn: 0,
 		steps: [step],
 		sent: {
 			...scope,
@@ -308,7 +305,6 @@ test("capture-relative delivery tolerates planner jitter and drops stale actions
 			said: "",
 		},
 	};
-	const history = ["Clicked Name"];
 	for (const scenario of [
 		{ arrival: 1300, timerJitter: 4, deliveredAt: 1454 },
 		{ arrival: 1420, timerJitter: 9, deliveredAt: 1459 },
@@ -321,7 +317,7 @@ test("capture-relative delivery tolerates planner jitter and drops stale actions
 		let time = scenario.arrival;
 		let front = scope.window;
 		const stop = new AbortController();
-		const sample = () => ({ ...scope, history, time, window: front });
+		const sample = () => ({ ...scope, turn: 1, time, window: front });
 		const eligible = nextInSequence(waiting, sample());
 		const window =
 			eligible?.timing && deliveryWindow(capturedAt, eligible.timing, time);

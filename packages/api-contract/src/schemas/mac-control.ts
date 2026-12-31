@@ -23,6 +23,15 @@ const jpeg = z
 	.string()
 	.max(5000000)
 	.regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/);
+const at = z.int().min(0);
+const evidence = z.discriminatedUnion("kind", [
+	z.strictObject({ kind: z.literal("frame"), at, frame: jpeg.max(250000) }),
+	z.strictObject({
+		kind: z.enum(["plan", "result"]),
+		at,
+		text: z.string().max(1500),
+	}),
+]);
 export const ScreenContextSchema = z.strictObject({
 	task: z.string().trim().min(1).max(3000),
 	frame: jpeg,
@@ -37,7 +46,17 @@ export const ScreenContextSchema = z.strictObject({
 		.optional(),
 	width: z.int().min(1).max(1920),
 	height: z.int().min(1).max(1920),
-	history: z.array(z.string().max(5000)).max(24),
+	history: z.array(z.string().max(5000)).max(24).optional(),
+	timeline: z
+		.strictObject({
+			at,
+			compacted: z.int().min(0),
+			entries: z.array(evidence).max(18),
+			recalled: z.array(evidence).max(3).optional(),
+			recallRange: z.strictObject({ from: at, to: at }).optional(),
+			checking: z.boolean().optional(),
+		})
+		.optional(),
 	teach: z.boolean(),
 	steps: z.boolean().optional(),
 	timedSteps: z.boolean().optional(),
@@ -57,7 +76,7 @@ export const ScreenRecordSchema = z.discriminatedUnion("type", [
 		type: z.literal("step"),
 		step: z.strictObject({
 			...record,
-			action: z.enum([...actions, "done", "blocked", "wait"]),
+			action: z.enum([...actions, "done", "blocked", "wait", "recall"]),
 			x: z.int(),
 			y: z.int(),
 			x2: z.int(),

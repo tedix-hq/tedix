@@ -188,6 +188,7 @@ const desktopSignIn = createDesktopSignIn({
 	refreshSetupAndResume: (): Promise<void> => runners.refreshSetupAndResume(),
 	openSetup,
 	openSettings,
+	closeMacSharing: () => macAssist.close("signed out or switched account"),
 });
 const { openAppLink, readAppSignIn, signIn } = desktopSignIn;
 

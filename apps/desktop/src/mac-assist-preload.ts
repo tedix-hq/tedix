@@ -39,8 +39,6 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		waitFocus: (taskId: string) =>
 			ipcRenderer.invoke("mac-assist:waitFocus", taskId),
-		prepareStep: (input: unknown) =>
-			ipcRenderer.invoke("mac-assist:prepareStep", input),
 		approve: (
 			ticket: string,
 			decision: "automatic" | "once" | "task",

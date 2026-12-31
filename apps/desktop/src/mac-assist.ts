@@ -65,7 +65,6 @@ import {
 	windowAction,
 	controlTool,
 	type LocalScreenModel,
-	recentScreens,
 	screenPlanner,
 	parseAction,
 	repeatsInput,
@@ -73,6 +72,11 @@ import {
 	actionPlaces,
 	describeAction,
 } from "./mac-control";
+import {
+	clearMacTaskStore,
+	macTaskContext,
+	type MacTaskContext,
+} from "./mac-task-context";
 import {
 	acceptsControl,
 	arrived,
@@ -167,6 +171,7 @@ export function createMacAssist(
 	function install(guide?: typeof tour) {
 		tour = guide;
 		if (process.platform !== "darwin") return;
+		clearMacTaskStore(join(app.getPath("userData"), "mac-task-context"));
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close("stopped");
 		});
@@ -302,6 +307,7 @@ export function createMacAssist(
 			if (pid === process.pid || pid === externalPid) return;
 			externalPid = pid;
 			focusRevision++;
+			if (observations && observations.pid !== pid) clearContext();
 		});
 		window.once("ready-to-show", async () => {
 			// Typing in the panel can activate Tedix. Sample before it takes input.
@@ -911,8 +917,12 @@ export function createMacAssist(
 		let transfer: Transfer | undefined;
 		let writing: { id: string; text: string } | undefined;
 		let observations:
-			| { scope: string; remember: ReturnType<typeof recentScreens> }
+			| { scope: string; pid: number; memory: MacTaskContext }
 			| undefined;
+		const clearContext = () => {
+			observations?.memory.clear();
+			observations = undefined;
+		};
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
@@ -927,7 +937,7 @@ export function createMacAssist(
 		const cancel = () => {
 			sequence = undefined;
 			screenWait = undefined;
-			observations = undefined;
+			clearContext();
 			transfer = undefined;
 			writing = undefined;
 			clearInk();
@@ -946,7 +956,7 @@ export function createMacAssist(
 		handle("done", () => {
 			sequence = undefined;
 			screenWait = undefined;
-			observations = undefined;
+			clearContext();
 			transfer = undefined;
 			writing = undefined;
 			acting = guiding = false;
@@ -1144,82 +1154,15 @@ export function createMacAssist(
 		> & {
 			task: string;
 		};
-		let prepared:
-			| {
-					id: string;
-					replace: AbortController;
-					front: Promise<Front>;
-					preview: Preview;
-					step: ReturnType<NonNullable<typeof plan>>;
-			  }
-			| undefined;
-		// Only a proposal: planStep checks and offers it like any other.
-		handle("prepareStep", async (value) => {
-			const step = value as Preview & { id: string };
-			prepared?.replace.abort();
-			prepared = undefined;
-			const replace = new AbortController();
-			const signal = AbortSignal.any([actionController.signal, replace.signal]);
-			if (
-				job ||
-				background ||
-				teach ||
-				!plan ||
-				!connected ||
-				typeof step?.task !== "string" ||
-				transferRequest(step.task) ||
-				handoffRequest(step.task, JOB_AGENTS) ||
-				keyCommand(step.task) ||
-				requestedWindow(step.task, await apps, preferred) ||
-				macCommand(step.task, { apps: await apps, preferred }) ||
-				signal.aborted
-			)
-				return;
-			const front = input.snapshot(signal, selected, true, true);
-			// Speech can finish while the first plan is in flight. Ask for the
-			// same follow-ups as text, but keep the picture they were based on.
-			prepared = {
-				id: step.id,
-				replace,
-				front,
-				preview: step,
-				step: plan(step, signal, false, false, undefined, watching),
-			};
-			front.catch(() => {});
-			prepared.step.catch(() => {});
-		});
-		/** What was planned during the speech, if the same window is in front. */
-		async function usePrepared(
-			id: string | undefined,
-			now: Front,
-			size: Pick<Preview, "width" | "height">,
-		) {
-			const ready = prepared;
-			prepared = undefined;
-			const front = await ready?.front.catch(() => undefined);
-			if (
-				!ready ||
-				ready.id !== id ||
-				ready.preview.width !== size.width ||
-				ready.preview.height !== size.height ||
-				front?.pid !== now.pid ||
-				front.window !== now.window ||
-				front.bounds !== now.bounds ||
-				front.focus !== now.focus
-			) {
-				ready?.replace.abort();
-				return;
-			}
-			const step = await ready.step.catch(() => undefined);
-			return step && { step, preview: ready.preview };
-		}
 		handle("planStep", async (value) => {
 			const command = value as {
 				input: {
 					taskId: string;
 					task: string;
 					by?: HeardBy;
-					prepared?: string;
+					turn: number;
+					result?: string;
+					tracking?: string;
 					show?: boolean;
 				};
 				revision: number;
@@ -1291,17 +1234,31 @@ export function createMacAssist(
 					message:
 						"The window in front is hidden from me. Bring another one to the front.",
 				};
-			// Never carry pictures across tasks, windows, interruptions or teaching.
+			// Evidence from another task or window must not influence this plan.
 			if (signal.aborted || command.revision !== revision) return;
 			const scope = JSON.stringify([
 				command.input.taskId,
 				before.pid,
 				before.window,
 			]);
-			if (job || show || background || !before.window || !command.input.taskId)
-				observations = undefined;
-			else if (observations?.scope !== scope)
-				observations = { scope, remember: recentScreens() };
+			const sameScope = observations?.scope === scope;
+			if (!sameScope) {
+				clearContext();
+				observations = {
+					scope,
+					pid: before.pid,
+					memory: macTaskContext(
+						!job && !show && !background
+							? join(app.getPath("userData"), "mac-task-context")
+							: undefined,
+					),
+				};
+			}
+			const memory = observations!.memory;
+			if (sameScope && typeof command.input.result === "string")
+				memory.record("result", command.input.result);
+			if (typeof command.input.tracking === "string")
+				memory.record("result", command.input.tracking);
 			// Pin the first plan to the foreground window before model latency.
 			// Never renew an expired or interrupted grant on a later step.
 			const first = !job && !show && command.input.taskId !== startedTask;
@@ -1636,22 +1593,15 @@ export function createMacAssist(
 				}
 			}
 			const seen = command.input as unknown as {
-				history: unknown;
 				frame: unknown;
 				capturedAt?: number;
 				width: number;
 				height: number;
 			};
-			const listed =
-				Array.isArray(seen.history) &&
-				seen.history.every((entry) => typeof entry === "string")
-					? (seen.history as string[])
-					: undefined;
 			// Only where the person's own input is noticed between the steps, and
 			// not while the page follows something that moves.
 			const stepwise =
 				!transferStep &&
-				!!listed &&
 				typeof seen.frame === "string" &&
 				!job &&
 				!show &&
@@ -1662,7 +1612,7 @@ export function createMacAssist(
 				watching &&
 				before.window > 0 &&
 				!!eligible(before.bundle) &&
-				!/^(?:Followed “|Lost sight of “)/.test(listed.at(-1) ?? "");
+				!command.input.tracking;
 			// Read with the picture: the pointer is drawn into it.
 			const pointer = pointerArea(
 				screen.getCursorScreenPoint(),
@@ -1683,7 +1633,7 @@ export function createMacAssist(
 					: undefined;
 			if (signal.aborted || command.revision !== revision) return;
 			const turn =
-				due && listed
+				due && sameScope && typeof command.input.result === "string"
 					? nextInSequence(due, {
 							taskId: command.input.taskId,
 							revision,
@@ -1691,7 +1641,10 @@ export function createMacAssist(
 							pid: before.pid,
 							window: before.window,
 							bounds: before.bounds,
-							history: listed,
+							turn: command.input.turn,
+							unchanged: command.input.result.endsWith(
+								"Nothing changed in the picture.",
+							),
 							width: seen.width,
 							height: seen.height,
 						})
@@ -1731,10 +1684,23 @@ export function createMacAssist(
 						},
 					};
 			}
-			const ready =
-				transferStep || noteStep || local || namedWindow || queued
-					? undefined
-					: await usePrepared(command.input.prepared, before, seen);
+			// Sample only the scoped, visible window, alongside planning. Do not
+			// hold up the fast step for the optional archival capture.
+			if (
+				!job &&
+				!show &&
+				!background &&
+				before.window > 0 &&
+				eligible(before.bundle) &&
+				overlaps(before.rect, display.bounds)
+			)
+				void input
+					.rememberWindow(before.window, before.pid, signal)
+					.then((frame) => {
+						if (!signal.aborted && observations?.memory === memory)
+							memory.observe(frame);
+					})
+					.catch(() => {});
 			if (signal.aborted) return;
 			const remaining =
 				last?.taskId === command.input.taskId ? last.remaining : undefined;
@@ -1760,7 +1726,6 @@ export function createMacAssist(
 					: (transferStep ??
 						noteStep ??
 						queued?.step ??
-						ready?.step ??
 						(await plan(
 							background
 								? {
@@ -1775,7 +1740,7 @@ export function createMacAssist(
 							signal,
 							false,
 							show,
-							observations?.remember,
+							memory,
 							stepwise,
 						).catch((error: unknown) => ({
 							action: undefined,
@@ -1799,6 +1764,8 @@ export function createMacAssist(
 										: "The model could not read the screen or returned an invalid action.",
 						}))));
 			if (signal.aborted) return;
+			if (observations?.memory !== memory)
+				return { message: "The foreground app changed. Ask again." };
 			if (!next.action) {
 				if ("region" in next && next.region) {
 					// A wait never carries automatic control into a new plan.
@@ -1817,7 +1784,6 @@ export function createMacAssist(
 					return {
 						message: next.message,
 						wait: { region: next.region, deadline },
-						prepared: Boolean(ready),
 					};
 				}
 				return { message: next.message };
@@ -2090,11 +2056,7 @@ export function createMacAssist(
 				}
 				if (signal.aborted || !grant) return;
 			}
-			const capturedAt = queued
-				? queued.rest.capturedAt
-				: ready
-					? ready.preview.capturedAt
-					: seen.capturedAt;
+			const capturedAt = queued ? queued.rest.capturedAt : seen.capturedAt;
 			let delivery: DeliveryWindow | undefined;
 			if ("timing" in next && next.timing) {
 				if (
@@ -2162,11 +2124,7 @@ export function createMacAssist(
 			// this ticket, picture and task now, whenever they come.
 			const planned = next.action;
 			const tail =
-				!queued &&
-				stepwise &&
-				(!ready || ready.preview.task === command.input.task.trim()) &&
-				"then" in next &&
-				next.then instanceof Promise
+				!queued && stepwise && "then" in next && next.then instanceof Promise
 					? next.then.then((then) => followUps(planned, then))
 					: undefined;
 			if (
@@ -2182,14 +2140,14 @@ export function createMacAssist(
 					...(queued?.rest ?? {
 						taskId,
 						revision,
-						frame: ready?.preview.frame ?? (seen.frame as string),
+						frame: seen.frame as string,
 						pointer,
 						capturedAt,
 						width: seen.width,
 						height: seen.height,
 					}),
 					ticket,
-					history: listed!.length,
+					turn: command.input.turn,
 					steps: queued?.rest.steps ?? [],
 					tail,
 				};
@@ -2225,7 +2183,6 @@ export function createMacAssist(
 				// can be tried after the old tempo had no visible effect.
 				repeated: repeated && !(beats && last?.action.y2 !== action.y2),
 				cycleMs: beats && beats.length * action.y2,
-				prepared: Boolean(ready),
 				app: routine && !launch ? name : undefined,
 				places:
 					background && next.action.action === "type"
@@ -2938,5 +2895,5 @@ export function createMacAssist(
 		void window.loadFile(page).catch(() => close("panel failed to open"));
 	}
 
-	return { install, open };
+	return { install, open, close };
 }

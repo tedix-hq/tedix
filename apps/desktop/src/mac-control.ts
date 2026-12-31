@@ -3,6 +3,8 @@ import {
 	actions,
 	followUpActions,
 	stepSchema,
+	recallStepSchema,
+	screenEvidence,
 	screenInstructions,
 	screenRequest,
 	type ScreenContext,
@@ -19,6 +21,7 @@ import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import type { LocalModelProvider } from "./local-model-client";
 import type { Area } from "./mac-show";
+import type { MacTaskContext } from "./mac-task-context";
 
 export const controlTool = {
 	type: "function",
@@ -693,6 +696,16 @@ export function macInput(root: string) {
 			);
 			return answer.trim() === "1";
 		},
+		async rememberWindow(window: number, pid: number, signal: AbortSignal) {
+			const deadline = AbortSignal.any([signal, AbortSignal.timeout(750)]);
+			const picture = await run(
+				helper,
+				["memory-window", String(window), String(pid)],
+				deadline,
+			);
+			if (/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(picture))
+				return "data:image/jpeg;base64," + picture;
+		},
 		async snapshot(
 			signal: AbortSignal,
 			selected = 0,
@@ -777,34 +790,6 @@ const answerSchema = {
 	},
 };
 
-/** Owned by one task in one window. Discard old images instead of
- * retaining a recording. Keep the last distinct picture before this one. */
-export function recentScreens() {
-	const frames: { frame: string; time: number }[] = [];
-	return (frame: string) => {
-		const now = Date.now();
-		while (frames.length && now - frames[0]!.time > 60000) frames.shift();
-		// Keep short transitions intact: source, destination, then focus.
-		// Once over the seven-image limit, sample older frames in pairs
-		// and always include the last picture before the current one.
-		const previous =
-			frames.at(-1)?.frame === frame ? frames.slice(0, -1) : frames;
-		const recent = previous
-			.filter(
-				(_, i) =>
-					previous.length <= 7 ||
-					i === previous.length - 1 ||
-					(i % 2 === 0 && i < 12),
-			)
-			.map((f) => ({ frame: f.frame, ageMs: Math.max(0, now - f.time) }));
-		if (frame.length <= 250000 && frames.at(-1)?.frame !== frame) {
-			frames.push({ time: now, frame });
-			if (frames.length > 14) frames.shift();
-		}
-		return recent;
-	};
-}
-
 type PlannedInput = {
 	action: Action;
 	routineEdit: boolean;
@@ -830,7 +815,7 @@ function azureRetryAt(headers: Headers, now: number) {
 	if (Number.isSafeInteger(at)) return at;
 }
 
-function azureBusy(retryAt: number | undefined, now: number): ScreenPlan {
+function azureBusy(retryAt: number | undefined, now: number) {
 	const seconds =
 		retryAt === undefined ? undefined : Math.ceil((retryAt - now) / 1000);
 	return {
@@ -854,7 +839,10 @@ export function screenPlanner(
 				) => Promise<{ step: unknown; then: Promise<unknown[]> }>;
 		  }
 		| { resource: string; key: string }
-		| { local: LocalScreenModel },
+		| {
+				local: LocalScreenModel;
+				usage?: (model: string, inputTokens: number) => void;
+		  },
 	teach = false,
 ) {
 	let retryAt: number | undefined;
@@ -865,14 +853,23 @@ export function screenPlanner(
 		look = false,
 		/** Point at the step for the person, who does it. */
 		show = teach,
-		remember?: ReturnType<typeof recentScreens>,
+		memory?: MacTaskContext,
 		/** Also ask for the few steps that may follow without another look. */
 		sequence = false,
 	): Promise<ScreenPlan> => {
-		const { task, frame, history, width, height, capturedAt } = value as {
+		const {
+			task,
+			frame,
+			history: previous = [],
+			recent,
+			width,
+			height,
+			capturedAt,
+		} = value as {
 			task: string;
 			frame: string;
-			history: string[];
+			history?: string[];
+			recent?: ScreenContext["recent"];
 			width: number;
 			height: number;
 			capturedAt?: number;
@@ -881,8 +878,8 @@ export function screenPlanner(
 			typeof task !== "string" ||
 			!task.trim() ||
 			task.length > 3000 ||
-			!Array.isArray(history) ||
-			history.length > 24 ||
+			!Array.isArray(previous) ||
+			previous.length > 24 ||
 			typeof frame !== "string" ||
 			!frame.startsWith("data:image/jpeg;base64,") ||
 			frame.length > 5000000 ||
@@ -892,22 +889,22 @@ export function screenPlanner(
 		const context: ScreenContext = {
 			task,
 			frame,
-			history,
+			...(memory
+				? { timeline: memory.snapshot(frame) }
+				: { history: previous, ...(recent && { recent }) }),
 			width,
 			height,
 			teach: show,
 		};
-		if (remember && !show && !look && !("local" in backend)) {
-			const recent = remember(frame);
-			if (recent.length) context.recent = recent;
-		}
+		const history =
+			context.timeline?.entries.flatMap((entry) =>
+				entry.kind === "result" ? [entry.text] : [],
+			) ?? previous;
 		const local = "local" in backend ? backend.local : undefined;
 		if (sequence && !show && !look && !local) {
 			context.steps = true;
 			if (Number.isFinite(capturedAt)) context.timedSteps = true;
 		}
-		// LocalDive's latest-frame loop and MiniSkydive's whole-task check
-		// (agent/prompts.py in each, Apache-2.0), combined in one model call.
 		const acting = local && !show && !look;
 		// Make loops apparent without filling the prompt with copies of an action.
 		const steps: { step: string; count: number }[] = [];
@@ -918,184 +915,278 @@ export function screenPlanner(
 				else steps.push({ step, count: 1 });
 			}
 		}
-		let localStep;
-		let reply: { step: unknown; then: Promise<unknown[]> } | undefined;
-		if ("cloud" in backend) {
-			reply = await backend.cloud(context, signal);
-		} else if ("resource" in backend) {
-			const now = Date.now();
-			if (retryAt !== undefined && now < retryAt)
-				return azureBusy(retryAt, now);
-			const requestSignal = AbortSignal.any([
-				signal,
-				AbortSignal.timeout(25000),
-			]);
-			const response = await fetch(
-				`https://${backend.resource}.openai.azure.com/openai/v1/responses`,
-				{
-					method: "POST",
-					redirect: "error",
-					headers: {
-						"Content-Type": "application/json",
-						Authorization: "Bearer " + backend.key,
-					},
-					signal: requestSignal,
-					body: JSON.stringify(screenRequest(context, undefined, true)),
-				},
-			);
-			if (!response.ok) {
-				void response.body?.cancel().catch(() => {});
-				if (response.status !== 429)
-					throw Error("Screen analysis failed (" + response.status + ")");
-				const rejectedAt = Date.now();
-				retryAt = azureRetryAt(response.headers, rejectedAt);
-				return azureBusy(retryAt, rejectedAt);
-			}
-			const records = macStepRecords(
-				response,
-				!!context.steps,
-				() => Error("Incomplete Azure screen plan"),
-				!!context.timedSteps,
-			);
-			const first = await records.next().catch((error: unknown) => {
-				requestSignal.throwIfAborted();
-				throw error;
-			});
-			if (first.done || first.value.type !== "step") {
-				await records.return();
-				throw Error("No next action");
-			}
-			reply = {
-				step: first.value.step,
-				then: (async () => {
-					const steps: unknown[] = [];
-					try {
-						for await (const record of records) steps.push(record.step);
-						return steps;
-					} catch {
-						return [];
-					}
-				})(),
-			};
-		} else {
-			const { local } = backend;
-			const instructions = screenInstructions(context, true);
-			const ollama = local.provider === "ollama";
-			const schema = look ? answerSchema : stepSchema;
-			// Small local models sometimes report readiness as completion. Ask for
-			// the initial position while the object is still visible.
-			const locate =
-				!show &&
-				!look &&
-				!history.length &&
-				/\b(?:track|follow) (?:that|this|the|a|an) [^.!?\n]{0,80}\b(?:mov(?:es?|ing)|across|through|around|shuffle|disappears?)\b/i.test(
-					task,
-				);
-			const request = {
-				model: local.model,
-				temperature: 0,
-				max_tokens: 1000,
-				// Thinking first takes seconds a step and can use up the answer.
-				...(ollama ? { reasoning_effort: "none" } : {}),
-				stream: false,
-				messages: [
-					{
-						role: "system",
-						content:
-							instructions +
-							(acting
-								? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
-								: "") +
-							` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
-					},
-					{
-						role: "user",
-						content: [
-							{
-								type: "text",
-								text: JSON.stringify({
-									request: locate
-										? task +
-											"\nCurrent step: locate the object to track in this picture. Return wait with a tight rectangle around it and its name as text. No clicks. If hidden or missing, return blocked."
-										: task,
-									previousSteps: acting
-										? steps.map((entry) =>
-												entry.count === 1 ? entry.step : entry,
-											)
-										: history,
-								}),
-							},
-							{ type: "image_url", image_url: { url: frame } },
-						],
-					},
-				],
-				response_format: {
-					type: "json_schema",
-					json_schema: {
-						name: "step",
-						strict: true,
-						schema,
-					},
-				},
-			};
-			const deadline = AbortSignal.timeout(60_000);
-			const operation = AbortSignal.any([signal, deadline]);
-			let receivedHeaders = false;
-			try {
-				const answer = await fetch(
-					`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
+		type Reply = { step: unknown; then: Promise<unknown[]> };
+		type ModelStep = {
+			action: string;
+			text: string;
+			x: number;
+			y: number;
+			x2: number;
+			y2: number;
+			routineEdit?: boolean;
+			timing?: unknown;
+			then?: unknown[];
+		};
+		async function infer(
+			context: ScreenContext,
+		): Promise<Reply | { message: string }> {
+			if ("cloud" in backend) {
+				return backend.cloud(context, signal);
+			} else if ("resource" in backend) {
+				const now = Date.now();
+				if (retryAt !== undefined && now < retryAt)
+					return azureBusy(retryAt, now);
+				const requestSignal = AbortSignal.any([
+					signal,
+					AbortSignal.timeout(25000),
+				]);
+				const response = await fetch(
+					`https://${backend.resource}.openai.azure.com/openai/v1/responses`,
 					{
 						method: "POST",
 						redirect: "error",
-						headers: { "Content-Type": "application/json" },
-						signal: operation,
-						body: JSON.stringify(ollama ? ollamaChatRequest(request) : request),
+						headers: {
+							"Content-Type": "application/json",
+							Authorization: "Bearer " + backend.key,
+						},
+						signal: requestSignal,
+						body: JSON.stringify(screenRequest(context, undefined, true)),
 					},
 				);
-
-				receivedHeaders = true;
-				operation.throwIfAborted();
-				if (!answer.ok) {
-					void answer.body?.cancel().catch(() => {});
-					return { message: localPlanFailure.localHttpError };
+				if (!response.ok) {
+					void response.body?.cancel().catch(() => {});
+					if (response.status !== 429)
+						throw Error("Screen analysis failed (" + response.status + ")");
+					const rejectedAt = Date.now();
+					retryAt = azureRetryAt(response.headers, rejectedAt);
+					return azureBusy(retryAt, rejectedAt);
 				}
-				const response = ollama
-					? await ollamaChatResponse(answer, false)
-					: answer;
-				const result = (await response.json()) as {
-					choices?: { message?: { content?: unknown } }[];
-				};
-				operation.throwIfAborted();
-				const message = result?.choices?.[0]?.message;
-				const content = message?.content;
-				if (
-					message &&
-					(content == null || (typeof content === "string" && !content.trim()))
-				)
-					return { message: localPlanFailure.localEmpty };
-				if (typeof content !== "string")
-					return { message: localPlanFailure.localMalformed };
-				localStep = JSON.parse(content);
-				if (
-					!localStep ||
-					typeof localStep !== "object" ||
-					Array.isArray(localStep)
-				)
-					return { message: localPlanFailure.localMalformed };
-			} catch (error) {
-				signal.throwIfAborted();
-				if (deadline.aborted) return { message: localPlanFailure.localTimeout };
-				if (error instanceof SyntaxError)
-					return { message: localPlanFailure.localMalformed };
+				const records = macStepRecords(
+					response,
+					!!context.steps,
+					() => Error("Incomplete Azure screen plan"),
+					!!context.timedSteps,
+				);
+				const first = await records.next().catch((error: unknown) => {
+					requestSignal.throwIfAborted();
+					throw error;
+				});
+				if (first.done || first.value.type !== "step") {
+					await records.return();
+					throw Error("No next action");
+				}
 				return {
-					message: receivedHeaders
-						? localPlanFailure.localIncomplete
-						: localPlanFailure.localConnection,
+					step: first.value.step,
+					then: (async () => {
+						const steps: unknown[] = [];
+						try {
+							for await (const record of records) steps.push(record.step);
+							return steps;
+						} catch {
+							return [];
+						}
+					})(),
 				};
+			} else {
+				const { local } = backend;
+				const instructions = screenInstructions(context, true);
+				const ollama = local.provider === "ollama";
+				const schema = look
+					? answerSchema
+					: context.timeline?.recallRange
+						? recallStepSchema
+						: stepSchema;
+				// Small local models sometimes report readiness as completion. Ask for
+				// the initial position while the object is still visible.
+				const locate =
+					!show &&
+					!look &&
+					!history.length &&
+					/\b(?:track|follow) (?:that|this|the|a|an) [^.!?\n]{0,80}\b(?:mov(?:es?|ing)|across|through|around|shuffle|disappears?)\b/i.test(
+						task,
+					);
+				const requestText = locate
+					? task +
+						"\nCurrent step: locate the object to track in this picture. Return wait with a tight rectangle around it and its name as text. No clicks. If hidden or missing, return blocked."
+					: task;
+				const request = {
+					model: local.model,
+					temperature: 0,
+					max_tokens: 1000,
+					// Thinking first takes seconds a step and can use up the answer.
+					...(ollama ? { reasoning_effort: "none" } : {}),
+					stream: false,
+					messages: [
+						{
+							role: "system",
+							content:
+								instructions +
+								(acting
+									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
+									: "") +
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
+						},
+						{
+							role: "user",
+							content: [
+								...(context.timeline
+									? screenEvidence({ ...context, task: requestText }).map(
+											(entry) =>
+												"text" in entry
+													? { type: "text", text: entry.text }
+													: {
+															type: "image_url",
+															image_url: { url: entry.frame },
+														},
+										)
+									: [
+											{
+												type: "text",
+												text: JSON.stringify({
+													request: requestText,
+													previousSteps: acting
+														? steps.map((entry) =>
+																entry.count === 1 ? entry.step : entry,
+															)
+														: history,
+												}),
+											},
+										]),
+								{ type: "image_url", image_url: { url: frame } },
+							],
+						},
+					],
+					response_format: {
+						type: "json_schema",
+						json_schema: {
+							name: "step",
+							strict: true,
+							schema,
+						},
+					},
+				};
+				const deadline = AbortSignal.timeout(60_000);
+				const operation = AbortSignal.any([signal, deadline]);
+				let receivedHeaders = false;
+				try {
+					const answer = await fetch(
+						`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
+						{
+							method: "POST",
+							redirect: "error",
+							headers: { "Content-Type": "application/json" },
+							signal: operation,
+							body: JSON.stringify(
+								ollama ? ollamaChatRequest(request) : request,
+							),
+						},
+					);
+
+					receivedHeaders = true;
+					operation.throwIfAborted();
+					if (!answer.ok) {
+						void answer.body?.cancel().catch(() => {});
+						return { message: localPlanFailure.localHttpError };
+					}
+					const response = ollama
+						? await ollamaChatResponse(answer, false)
+						: answer;
+					const result = (await response.json()) as {
+						choices?: { message?: { content?: unknown } }[];
+						model?: string;
+						usage?: { prompt_tokens?: number };
+					};
+					operation.throwIfAborted();
+					if (
+						backend.usage &&
+						result.model &&
+						typeof result.usage?.prompt_tokens === "number"
+					)
+						backend.usage(result.model, result.usage.prompt_tokens);
+					const message = result?.choices?.[0]?.message;
+					const content = message?.content;
+					if (
+						message &&
+						(content == null ||
+							(typeof content === "string" && !content.trim()))
+					)
+						return { message: localPlanFailure.localEmpty };
+					if (typeof content !== "string")
+						return { message: localPlanFailure.localMalformed };
+					const localStep = JSON.parse(content) as ModelStep;
+					if (
+						!localStep ||
+						typeof localStep !== "object" ||
+						Array.isArray(localStep)
+					)
+						return { message: localPlanFailure.localMalformed };
+					return {
+						step: localStep,
+						then: Promise.resolve(localStep.then ?? []),
+					};
+				} catch (error) {
+					signal.throwIfAborted();
+					if (deadline.aborted)
+						return { message: localPlanFailure.localTimeout };
+					if (error instanceof SyntaxError)
+						return { message: localPlanFailure.localMalformed };
+					return {
+						message: receivedHeaders
+							? localPlanFailure.localIncomplete
+							: localPlanFailure.localConnection,
+					};
+				}
 			}
 		}
-		const step = reply ? reply.step : localStep;
-		if (!step || typeof step !== "object") throw Error("No next action");
+		let reply = await infer(context);
+		let recallUsed = false;
+		while (true) {
+			signal.throwIfAborted();
+			if ("message" in reply) return reply;
+			const proposed = reply.step as ModelStep | undefined;
+			if (!proposed || typeof proposed !== "object")
+				throw Error("No next action");
+			if (!memory || !context.timeline || show || look) break;
+			if (proposed.action === "recall") {
+				if (recallUsed || !context.timeline.recallRange)
+					return {
+						message: "invalid: continue using the evidence already available.",
+					};
+				recallUsed = true;
+				context.timeline = {
+					...context.timeline,
+					recallRange: undefined,
+					recalled: memory.recall(proposed.x, proposed.x2),
+				};
+				reply = await infer(context);
+				continue;
+			}
+			if (
+				!context.timeline.checking &&
+				proposed.action === "done" &&
+				history.length
+			) {
+				memory.record("plan", "Proposed completion: " + String(proposed.text));
+				const snapshot = memory.snapshot(frame);
+				context.timeline = {
+					...snapshot,
+					checking: true,
+					recallRange: recallUsed ? undefined : snapshot.recallRange,
+					recalled: context.timeline.recalled,
+				};
+				reply = await infer(context);
+				continue;
+			}
+			memory.record(
+				"plan",
+				String(proposed.action) +
+					(proposed.action === "type"
+						? " [text omitted]"
+						: ": " + String(proposed.text)),
+			);
+			break;
+		}
+		const step = reply.step as ModelStep;
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.
 		if (
@@ -1193,9 +1284,7 @@ export function screenPlanner(
 			...(timing.data ? { timing: timing.data } : {}),
 			// Tedix Cloud sends them after the action: it can be checked and
 			// reviewed meanwhile. Never rejects.
-			then: reply
-				? reply.then.then(followUps).catch(() => [])
-				: Promise.resolve(followUps(step.then)),
+			then: reply.then.then(followUps).catch(() => []),
 		};
 	};
 }
