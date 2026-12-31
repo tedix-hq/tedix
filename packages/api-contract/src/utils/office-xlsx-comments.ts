@@ -84,7 +84,9 @@ export async function readExcelComments(
 		const body = excelText(text).trim();
 		if (!body) return;
 		const name = author?.trim() || "Unknown Excel author";
-		const time = date && Date.parse(date);
+		// Excel writes comment times in UTC without saying so.
+		const time =
+			date && Date.parse(/(z|[+-]\d\d:\d\d)$/i.test(date) ? date : `${date}Z`);
 		detailsLost ||=
 			body.length > 10_000 || name.length > 200 || !author?.trim();
 		return {

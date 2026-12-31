@@ -134,12 +134,12 @@ describe("authenticated output exports", () => {
 		"checks access to a comment-bearing %s download",
 		async (extension) => {
 			const file = `rev-2-comments-10000000-0000-4000-8000-000000000001.${extension}`;
+			mocks.output.mockResolvedValue({
+				id: "output-1",
+				title: "Budget",
+				kind: extension === "xlsx" ? "sheet" : "document",
+			});
 			if (extension === "xlsx") {
-				mocks.output.mockResolvedValue({
-					id: "output-1",
-					title: "",
-					kind: "sheet",
-				});
 				mocks.object.mockResolvedValue({ body: "xlsx-bytes", size: 10 });
 			}
 			expect((await request({}, {}, file)).status).toBe(401);
@@ -151,9 +151,11 @@ describe("authenticated output exports", () => {
 				expect.objectContaining({ commentOutputId: "output-1" }),
 			);
 			expect(mocks.object).not.toHaveBeenCalled();
-			expect(await (await request({}, undefined, file)).text()).toBe(
-				`${extension}-bytes`,
+			const served = await request({}, undefined, file);
+			expect(served.headers.get("content-disposition")).toContain(
+				`with%20comments.${extension}`,
 			);
+			expect(await served.text()).toBe(`${extension}-bytes`);
 			expect(mocks.object).toHaveBeenCalledWith(
 				`os-exports/local-org/output-1/${file}`,
 			);

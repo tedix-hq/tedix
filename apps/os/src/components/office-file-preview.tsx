@@ -96,7 +96,7 @@ function copyNotice(
 			);
 		if (loss.comments)
 			changes.push(
-				`The copy leaves out ${formatCount(loss.comments)} ${loss.comments === 1 ? "Excel comment or note" : "Excel comments or notes"} that are resolved, unreadable, or beyond the copy limits.`,
+				`The copy leaves out ${formatCount(loss.comments)} ${loss.comments === 1 ? "Excel comment or note that is" : "Excel comments or notes that are"} resolved, unreadable, or beyond the copy limits.`,
 			);
 	}
 	if (loss.equations)

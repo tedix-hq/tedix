@@ -91,7 +91,7 @@ export function exportResponse(
 	const suggestedName =
 		outputKind === "presentation"
 			? `${title}.${extension}`
-			: `${title} (rev ${revision})${file.withComments ? " with comments.docx" : name.slice(`rev-${revision}`.length)}`;
+			: `${title} (rev ${revision})${file.withComments ? ` with comments.${file.extension}` : name.slice(`rev-${revision}`.length)}`;
 	const named = title
 		? `; filename*=UTF-8''${encodeURIComponent(suggestedName).replace(
 				/['()*]/g,
