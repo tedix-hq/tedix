@@ -1,4 +1,4 @@
-import { Plus } from "@phosphor-icons/react";
+import { Info, Plus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -53,7 +53,11 @@ export function SitesPage() {
 	return (
 		<PageShell
 			title={surface.label}
-			description={surface.description}
+			description={
+				__OS_FIXTURE_API__
+					? "You can’t create or publish a website in this sample."
+					: surface.description
+			}
 			actions={
 				canCreateCmsSite ? (
 					<>
@@ -62,8 +66,8 @@ export function SitesPage() {
 							aria-expanded={createOpen}
 							aria-controls="create-cms-site"
 						>
-							<Plus size={16} />
-							New site
+							{__OS_FIXTURE_API__ ? <Info size={16} /> : <Plus size={16} />}
+							{__OS_FIXTURE_API__ ? "Sample limits" : "New site"}
 						</Button>
 						<SiteHealthMenu />
 					</>
