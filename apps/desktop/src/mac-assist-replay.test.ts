@@ -90,6 +90,7 @@ mock.module("electron", () => ({
 	},
 	screen: Object.assign(new EventEmitter(), {
 		getPrimaryDisplay: () => display,
+		getCursorScreenPoint: () => ({ x: 20, y: 20 }),
 		getAllDisplays: () => [display],
 		getDisplayMatching: () => display,
 	}),
@@ -150,7 +151,7 @@ mock.module("node:child_process", () => ({
 			stdin: {
 				on: noop,
 				end(data: string) {
-					if (mode === "front")
+					if (mode === "front" || mode === "focus")
 						return reply(
 							null,
 							`42\nFixture\n${frontWindow}\ntest.fixture\n0,0,800,600`,
