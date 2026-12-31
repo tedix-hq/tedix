@@ -1004,6 +1004,7 @@ async function drive(
 	conversing = false,
 	done?: string[],
 	timing = macTurnTiming(),
+	refuseAction?: () => never,
 ) {
 	if (stopsWatching(task)) {
 		if (!watching) return "Nothing is being watched.";
@@ -1012,15 +1013,19 @@ async function drive(
 	}
 	const wait = teach.checked ? undefined : watchRequest(task);
 	if (wait) {
+		if (typeof wait.then === "object") refuseAction?.();
 		const answer = await watchFor(wait, conversing);
 		if (answer) return answer;
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 	}
-	const handed = await macVoice.handoff(task).catch(() => undefined);
+	const handed = refuseAction
+		? undefined
+		: await macVoice.handoff(task).catch(() => undefined);
 	if (version !== revision || stopped) return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
 	if (handed) return handed.text;
 	if (!teach.checked && noteRequest(task) === "visible") {
+		refuseAction?.();
 		const read = await lookAt(
 			summaryPrompt +
 				JSON.stringify("Summarize this document in one sentence."),
@@ -1047,6 +1052,10 @@ async function drive(
 			conversation.slice(),
 		).catch(() => undefined);
 		if (said?.startsWith("done:")) return said;
+	}
+	if (refuseAction) {
+		if (version !== revision || stopped || muted) return "Task cancelled.";
+		refuseAction();
 	}
 	return runTask(task, version, done, timing);
 }
@@ -1088,12 +1097,8 @@ function runTask(
 	});
 	return previous;
 }
-/** The shared picture as the model gets it. */
-/** Makes the panel small, and waits until the picture shows what was behind. */
-async function makeRoom(onWrongWindow?: () => void, draft?: string) {
-	const ready = await macVoice.compact(!!onWrongWindow);
-	if (ready === "wrongWindow") onWrongWindow?.();
-	if (ready !== true && draft && !agent && !stopped) {
+function refuseRoom(ready: false | "wrongWindow", draft?: string): never {
+	if (draft && !agent && !stopped) {
 		const resume = document.getElementById("resume")!;
 		resume.hidden = false;
 		resume.onclick = () => void macVoice.resume(draft).catch(() => {});
@@ -1112,10 +1117,18 @@ async function makeRoom(onWrongWindow?: () => void, draft?: string) {
 	if (ready === "wrongWindow") {
 		throw Error("Bring the shared window to the front before continuing.");
 	}
-	if (!ready)
-		throw Error(
-			"Bring the app you want to control to the front and reopen Control Mac.",
-		);
+	throw Error(
+		"Bring the app you want to control to the front and reopen Control Mac.",
+	);
+}
+
+/** Makes the panel small, and waits until the picture shows what was behind. */
+async function makeRoom(draft?: string) {
+	const ready = await macVoice.compact(!!draft);
+	// A selected window still has its own capture. Defer this refusal until
+	// the request needs more than the picture.
+	if (ready === "wrongWindow") return ready;
+	if (!ready) refuseRoom(false, draft);
 	if (sharedWindow()) return;
 	// The display shows the new size about 140 ms after it was set.
 	const since = performance.now() + 200;
@@ -1857,20 +1870,24 @@ async function share(task?: string) {
 			if (stopped) return;
 			setup.hidden = true;
 			revise.disabled = revise.hidden = false;
-			await makeRoom(() => {
-				screenReady?.();
-				if (typedTiming && !stopped)
-					void macVoice
-						.timing(typedTiming.report("wrongWindow"))
-						.catch(() => {});
-			}, task);
+			const room = await makeRoom(task);
 			screenReady?.();
+			if (stopped) return;
 			const outcome = await drive(
 				task,
 				revision,
 				false,
 				undefined,
 				typedTiming,
+				room === "wrongWindow"
+					? () => {
+							if (typedTiming)
+								void macVoice
+									.timing(typedTiming.report("wrongWindow"))
+									.catch(() => {});
+							refuseRoom(room, task);
+						}
+					: undefined,
 			);
 			if (!stopped) finish(outcome);
 			return;

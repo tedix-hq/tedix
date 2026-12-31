@@ -49,6 +49,7 @@ import { discoverLocalModels } from "./local-model-scan";
 import { downloadScreenModel, SCREEN_MODEL } from "./local-model-client";
 import { randomUUID } from "node:crypto";
 import {
+	macActivationWrongWindow,
 	macInput,
 	requestedDestination,
 	returnKeyboard,
@@ -650,13 +651,12 @@ export function createMacAssist(
 				try {
 					await input.activate(selected, signal);
 				} catch (error) {
-					// A selected document behind another one was explicitly refused.
-					// Never raise it or pay for a plan just to reject that action.
+					// A sibling has focus. The renderer can read the capture but
+					// must refuse a typed request that needs to act.
 					if (
 						typed === true &&
 						!signal.aborted &&
-						error instanceof Error &&
-						error.message === "Another window is focused in its app"
+						macActivationWrongWindow(error)
 					)
 						return "wrongWindow";
 				}

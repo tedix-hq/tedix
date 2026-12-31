@@ -16,6 +16,7 @@ const results = [
 	"wrongWindow",
 	"localTimeout",
 	"localConnection",
+	"localIncomplete",
 	"localHttpError",
 	"localEmpty",
 	"localMalformed",

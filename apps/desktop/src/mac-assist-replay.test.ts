@@ -19,6 +19,8 @@ const noop = () => {};
 const handlers = new Map<string, (event: object, value: unknown) => unknown>();
 const mainEvents = new EventEmitter();
 const rendererEvents = new EventEmitter();
+const appEvents = new EventEmitter();
+const powerEvents = new EventEmitter();
 let panel: FakeWindow;
 let shortcutAvailable = false;
 
@@ -70,7 +72,7 @@ const ipc = mock(async (channel: string, value?: unknown) => {
 });
 let profile: string;
 mock.module("electron", () => ({
-	app: Object.assign(new EventEmitter(), {
+	app: Object.assign(appEvents, {
 		getPath: () => profile,
 		getPreferredSystemLanguages: () => ["en-US"],
 	}),
@@ -82,7 +84,7 @@ mock.module("electron", () => ({
 		],
 	},
 	globalShortcut: { register: () => shortcutAvailable },
-	powerMonitor: new EventEmitter(),
+	powerMonitor: powerEvents,
 	ipcMain: Object.assign(mainEvents, {
 		handle: (name: string, fn: (event: object, value: unknown) => unknown) =>
 			handlers.set(name, fn),
@@ -198,10 +200,12 @@ mock.module("node:child_process", () => ({
 						}
 						const finish = () =>
 							reply(
-								Error("not front"),
+								Object.assign(Error("not front"), {
+									code: activation === "ambiguous" ? 1 : 3,
+								}),
 								activation === "ambiguous"
 									? "Select the window in its app"
-									: "Another window is focused in its app",
+									: "Find panel has focus",
 							);
 						if (activation === "stopActivation") {
 							heldActivation = { signal, finish };
@@ -259,17 +263,20 @@ async function replay(
 		| "timeout"
 		| "stop"
 		| "obscured"
+		| "readQuestion"
+		| "readWatch"
+		| "questionAction"
 		| "ambiguous"
 		| "panel"
 		| "stopActivation",
 ) {
+	const readOnly = mode === "readQuestion" || mode === "readWatch";
 	activation =
-		mode === "obscured" ||
-		mode === "ambiguous" ||
-		mode === "panel" ||
-		mode === "stopActivation"
+		mode === "ambiguous" || mode === "panel" || mode === "stopActivation"
 			? mode
 			: undefined;
+	if (readOnly || mode === "questionAction" || mode === "obscured")
+		activation = "obscured";
 	heldActivation = undefined;
 	ipc.mockClear();
 	log.mockClear();
@@ -424,6 +431,14 @@ async function replay(
 	): SpeechEvent => ({ type, utterance, text, language: "en-US" });
 	const pear = "Choose the pear";
 	const apple = "Choose the apple";
+	const readingTasks = {
+		readQuestion: "Which fruit is shown?",
+		readWatch: "Tell me when the apple appears",
+		questionAction: "Can you see the apple and select it?",
+	};
+	const typedTask =
+		readOnly || mode === "questionAction" ? readingTasks[mode] : apple;
+	const visibleAnswer = "The shared window shows an apple.";
 	const plum = "Choose the plum";
 	const orange = "Choose the orange";
 	const peach = "Choose the peach";
@@ -456,6 +471,15 @@ async function replay(
 			previousSteps: unknown[];
 		};
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+		if (readOnly || mode === "questionAction") {
+			expect(request).toContain("Only look at this picture. Do not act.");
+			const step = readOnly
+				? { action: "done", text: visibleAnswer }
+				: { action: "click", x: 750, y: 600, text: "apple" };
+			return Response.json({
+				choices: [{ message: { content: JSON.stringify(step) } }],
+			});
+		}
 		if (request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
 		const selected = previousSteps.filter(
@@ -548,7 +572,7 @@ async function replay(
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
-			Object.assign(prompt, { value: apple });
+			Object.assign(prompt, { value: typedTask });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
 			if (mode === "stopActivation") {
@@ -565,15 +589,37 @@ async function replay(
 				expect(panel.webContents.isDestroyed()).toBe(true);
 				return;
 			}
-			if (mode === "obscured" || mode === "ambiguous" || mode === "noTarget") {
+			if (readOnly) {
+				await until(() => calls("end") === 1, "read-only answer");
+				expect(element("status").textContent).toContain(visibleAnswer);
+				expect(ipc.mock.calls).toContainEqual([
+					"mac-assist:share",
+					expect.objectContaining({ windowId: "window:31:0" }),
+				]);
+				expect(frontWindow).toBe(30);
+				expect(calls("look")).toBe(1);
+				expect(calls("planStep")).toBe(0);
+				expect(calls("approve")).toBe(0);
+				expect(inputs).toHaveLength(0);
+				return;
+			}
+			if (
+				mode === "obscured" ||
+				mode === "questionAction" ||
+				mode === "ambiguous" ||
+				mode === "noTarget"
+			) {
 				await until(() => calls("end") === 1, "wrong window refusal");
-				expect(plans).toHaveLength(mode === "ambiguous" ? 1 : 0);
-				expect(calls("planStep")).toBe(plans.length);
+				expect(plans).toHaveLength(
+					mode === "ambiguous" || mode === "questionAction" ? 1 : 0,
+				);
+				expect(calls("look")).toBe(mode === "questionAction" ? 1 : 0);
+				expect(calls("planStep")).toBe(mode === "ambiguous" ? 1 : 0);
 				expect(
 					log.mock.calls
 						.flat()
 						.some((x) => x.includes('"result":"wrongWindow"')),
-				).toBe(mode === "obscured");
+				).toBe(activation === "obscured");
 				expect(calls("approve")).toBe(0);
 				expect(inputs).toHaveLength(0);
 				expect(element("status").textContent).toContain("front");
@@ -585,8 +631,8 @@ async function replay(
 					element("resume").click();
 					await until(() => panel !== original, "fresh request panel");
 					expect(await ipc("mac-assist:options")).toMatchObject({
-						retryText: apple,
-						pickWindow: mode === "obscured",
+						retryText: typedTask,
+						pickWindow: activation === "obscured",
 					});
 					expect(calls("share")).toBe(shares);
 					expect(calls("planStep")).toBe(0);
@@ -801,6 +847,8 @@ async function replay(
 		clearInterval(tick);
 		mainEvents.removeAllListeners();
 		rendererEvents.removeAllListeners();
+		appEvents.removeAllListeners();
+		powerEvents.removeAllListeners();
 		await browser.close();
 		await rm(profile, { recursive: true, force: true });
 		restoreVersion();
@@ -825,6 +873,12 @@ test("Stop cancels a typed task with an open approval immediately", () =>
 test("Tedix still in front offers the typed draft without resuming sharing", () =>
 	replay("noTarget"));
 test("obscured selected window stops before review", () => replay("obscured"));
+test("a typed question reads the selected window while a sibling has focus", () =>
+	replay("readQuestion"));
+test("a typed watch reads the selected window while a sibling has focus", () =>
+	replay("readWatch"));
+test("an action proposed while reading an obscured window cannot reach action planning", () =>
+	replay("questionAction"));
 test("unresolved activation still requires the post-plan target check", () =>
 	replay("ambiguous"));
 test("Stop aborts pending activation and ignores a late refusal", () =>

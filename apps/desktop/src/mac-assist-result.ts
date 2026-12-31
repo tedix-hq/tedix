@@ -14,6 +14,8 @@ export const localPlanFailure = {
 		"The local model didn’t finish screen analysis within 60 seconds. Check that the model is loaded and try again.",
 	localConnection:
 		"The connection to the local model failed. Check that the server is running.",
+	localIncomplete:
+		"The local model’s response was cut off. Check the server log and try again.",
 	localHttpError:
 		"The local server returned an error. Check the loaded model and server log.",
 	localEmpty:
@@ -33,6 +35,7 @@ export function turnResult(
 	if (interrupted) return "interrupted";
 	if (result === localPlanFailure.localTimeout) return "localTimeout";
 	if (result === localPlanFailure.localConnection) return "localConnection";
+	if (result === localPlanFailure.localIncomplete) return "localIncomplete";
 	if (result === localPlanFailure.localHttpError) return "localHttpError";
 	if (result === localPlanFailure.localEmpty) return "localEmpty";
 	if (result === localPlanFailure.localMalformed) return "localMalformed";

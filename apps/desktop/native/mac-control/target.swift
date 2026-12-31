@@ -103,9 +103,9 @@ func transferField(in window: AXUIElement, labels: [String], cancelled: () -> Bo
     return field
 }
 
-func fail(_ reason: String) -> Never {
+func fail(_ reason: String, status: Int32 = 1) -> Never {
     print(reason)
-    exit(1)
+    exit(status)
 }
 func controlFrame(_ item: Reads) -> CGRect? {
     var frame = CGRect.zero

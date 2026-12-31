@@ -506,6 +506,16 @@ export async function returnKeyboard(
 	return "changed";
 }
 
+/** Exit status of the native activate command when a sibling window is focused. */
+export function macActivationWrongWindow(error: unknown) {
+	return (
+		error instanceof Error &&
+		error.cause instanceof Error &&
+		"code" in error.cause &&
+		error.cause.code === 3
+	);
+}
+
 export function macInput(root: string) {
 	const helper = join(
 		root.replace(/\.asar$/, ".asar.unpacked"),
@@ -983,6 +993,7 @@ export function screenPlanner(
 			};
 			const deadline = AbortSignal.timeout(60_000);
 			const operation = AbortSignal.any([signal, deadline]);
+			let receivedHeaders = false;
 			try {
 				const answer = await fetch(
 					`http://127.0.0.1:${local.port}${ollama ? "/api/chat" : "/v1/chat/completions"}`,
@@ -995,6 +1006,7 @@ export function screenPlanner(
 					},
 				);
 
+				receivedHeaders = true;
 				operation.throwIfAborted();
 				if (!answer.ok) {
 					void answer.body?.cancel().catch(() => {});
@@ -1026,11 +1038,12 @@ export function screenPlanner(
 			} catch (error) {
 				signal.throwIfAborted();
 				if (deadline.aborted) return { message: localPlanFailure.localTimeout };
+				if (error instanceof SyntaxError)
+					return { message: localPlanFailure.localMalformed };
 				return {
-					message:
-						error instanceof SyntaxError
-							? localPlanFailure.localMalformed
-							: localPlanFailure.localConnection,
+					message: receivedHeaders
+						? localPlanFailure.localIncomplete
+						: localPlanFailure.localConnection,
 				};
 			}
 		}

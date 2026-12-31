@@ -443,7 +443,8 @@ if CommandLine.arguments.count == 3 && ["window", "activate"].contains(CommandLi
           let frame = rect(id) else { fail("Shared window unavailable") }
     if CommandLine.arguments[1] == "activate" {
         guard let activeWindow = frontWindow(pid) else { fail("Select the window in its app") }
-        guard activeWindow == id else { fail("Another window is focused in its app") }
+        // Exit status 3 tells the desktop controller the capture is still usable.
+        guard activeWindow == id else { fail("Another window is focused in its app", status: 3) }
         _ = owner.activate(options: [.activateIgnoringOtherApps])
         exit(0)
     }

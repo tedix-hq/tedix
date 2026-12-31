@@ -738,6 +738,15 @@ test("local vision distinguishes a stalled body, Stop and empty or broken replie
 			throw new TypeError("private network failure");
 		};
 		await check("localConnection");
+		respond = () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.error(new TypeError("private body interrupted"));
+					},
+				}),
+			);
+		await check("localIncomplete");
 		respond = () => {
 			const response = new Response();
 			response.json = async () => {
