@@ -153,6 +153,12 @@ export const patchDocumentInput = outputIdInput.extend({
 			"Saved look from list_os_outputs with savedAs=look in this workspace. Replaces letterhead, footer, fonts, colors, margins and page orientation; the text stays.",
 		),
 	orientation: OsDocumentLookSchema.shape.orientation,
+	suggestForThread: z
+		.uuid()
+		.optional()
+		.describe(
+			"For a tedi answering a comment: the comment's threadId. The ops are then not saved over the text; they appear in the document as suggestions under the tedi's name, which people accept or refuse. One call holds everything suggested for that thread: a later one replaces it. Only text can be suggested.",
+		),
 	...editOutputFields,
 });
 

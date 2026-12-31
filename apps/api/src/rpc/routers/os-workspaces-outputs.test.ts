@@ -49,6 +49,9 @@ import {
 	vi,
 } from "vite-plus/test";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
+import { withOpenSuggestions } from "@tedix/document-model/saved";
+import { documentSchema } from "@tedix/document-model/schema";
+import { suggestionsIn } from "@tedix/document-model/suggestions";
 import { fileMentionRequestId } from "../../jobs/tedi-context-wake";
 import { recordFileMentionOutcome } from "./os-output-mention-reply";
 import { osCollaboratorsContractRouter } from "./os-collaborators";
@@ -1936,6 +1939,54 @@ describe("outputs", () => {
 				),
 			),
 		);
+
+		// Asked for a change, a tedi suggests it; one that may only read cannot.
+		expect(requests[0].text).toContain("suggestForThread");
+		const change = (steps: number) => ({
+			outputId,
+			suggestForThread: asked.threadId,
+			ops: [
+				{
+					op: "replace" as const,
+					index: 0,
+					block: {
+						type: "paragraph" as const,
+						text: `The lighthouse has ${steps} steps.`,
+					},
+				},
+			],
+		});
+		await expect(nova.patchDocument(change(45))).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(c.org1.outputs.patchDocument(change(45))).rejects.toThrow(
+			"Only a tedi",
+		);
+		const writer = workspaceClient({
+			context: {
+				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+				authType: "tedi",
+				tediId,
+				tediScopes: ["apps:read", "apps:write"],
+			},
+		}).outputs;
+		await writer.patchDocument(change(45));
+		await writer.patchDocument(change(47));
+		const content = (await c.org1.outputs.get({ outputId })).currentRevision
+			?.content;
+		if (content?.kind !== "document" || !content.richText)
+			throw new Error("Expected a document");
+		expect(JSON.stringify(content.richText)).toContain("41 steps");
+		expect(JSON.stringify(content.suggested)).toContain("Nova");
+		const [suggestion, ...more] = suggestionsIn(
+			documentSchema().nodeFromJSON(withOpenSuggestions(content)),
+		);
+		expect(more).toEqual([]);
+		expect(suggestion).toMatchObject({
+			name: "Nova",
+			removed: "41",
+			added: "47",
+		});
 
 		await report(plain.commentId, "message.completed", reply);
 		await report(asked.commentId, "message.completed", reply, "other-file");

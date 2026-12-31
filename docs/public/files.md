@@ -265,8 +265,11 @@ they cannot, and the file is not shared with them to comment or edit, Tedix
 tells you so.
 
 A tedi you name answers under your comment. Until then the comment says it was
-asked, and if its run could not start, the answer says so. To have a change
-suggested in the text of a document, ask in the workspace's chat instead.
+asked, and if its run could not start, the answer says so. In a document you can
+ask it for a change. A tedi that may edit the file puts the change in the text
+as suggestions under its own name and says so in the thread; one that may only
+read says what it would change. Accept or refuse each suggestion as you would a
+teammate's.
 
 Commented text is marked, a commented cell has a corner, and a slide has a
 pin. Select **Comments** in the toolbar to read the comments beside the file.

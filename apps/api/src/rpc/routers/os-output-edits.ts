@@ -29,6 +29,7 @@ import {
 	announceSuggestions,
 	onlySuggests,
 	suggesterOf,
+	suggestForThread,
 } from "../../services/suggested-changes";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -278,7 +279,18 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 				"Document output carries a non-document current revision body",
 			);
 		}
-		const { ops, orientation } = input;
+		const { ops, orientation, suggestForThread: threadId } = input;
+		const { tediId } = context;
+		if (threadId && !tediId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a tedi suggests changes for a comment thread",
+			);
+		if (threadId && (input.lookOutputId || orientation || content.file))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Only changes to the text of a document can be suggested",
+			);
 		if (!ops.length && !input.lookOutputId && !orientation)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -292,6 +304,21 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 				ErrorCodes.BAD_REQUEST,
 				error instanceof Error ? error.message : "Invalid document patch",
 			);
+		}
+		if (threadId && tediId) {
+			const suggested = await suggestForThread(
+				context,
+				{ organizationId: output.organizationId, tediId },
+				threadId,
+				content,
+				next,
+			);
+			if (!suggested)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"This change can't be shown as a suggestion, such as one of formatting or one on text that already has a suggestion. Nothing was saved; say what you would change.",
+				);
+			next = suggested;
 		}
 		let lookAccess: string | null | undefined;
 		if (input.lookOutputId) {

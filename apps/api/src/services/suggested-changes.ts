@@ -1,6 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
-import { personKey } from "@tedix/api-contract/utils/person-key";
+import { opaqueKey, personKey } from "@tedix/api-contract/utils/person-key";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
@@ -11,6 +11,7 @@ import {
 	noteOutputSuggestionDecision,
 	noteOutputSuggestions,
 } from "@tedix/db/queries/output-comments";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -49,6 +50,33 @@ export async function suggesterOf(
 		suggestionAuthorName(context, organizationId),
 	]);
 	return name === undefined ? undefined : { by, name };
+}
+
+/**
+ * The document with what turns its text into that of `wanted` as suggestions by
+ * a tedi, in place of what it suggested for the same comment thread before.
+ * Null when suggestions cannot say the whole change.
+ */
+export async function suggestForThread(
+	context: BaseContext,
+	{ organizationId, tediId }: { organizationId: string; tediId: string },
+	threadId: string,
+	content: DocumentContent,
+	wanted: DocumentContent,
+): Promise<DocumentContent | null> {
+	const [by, [tedi], { withTextSuggested }] = await Promise.all([
+		opaqueKey(`comment-thread:${tediId}:${threadId}`),
+		listTediDisplayNamesByIds(context.db, {
+			organizationId,
+			ids: [tediId],
+		}),
+		import("@tedix/document-model/saved"),
+	]);
+	return withTextSuggested(content, wanted, {
+		by,
+		name: tedi?.displayName ?? tedi?.name ?? "Tedi",
+		at: new Date().toISOString(),
+	});
 }
 
 /** Everyone with an open suggestion in a document, and the names they carry. */
