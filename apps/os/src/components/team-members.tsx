@@ -786,21 +786,21 @@ function TeamMembersPanelBody({
 											<KumoSelect<string>
 												label="New owner"
 												placeholder="Choose an active member"
+												className="h-auto min-h-9 py-2"
 												value={newOwnerMemberId}
 												onValueChange={setNewOwnerMemberId}
 												disabled={removeMutation.isPending}
-											>
-												{inventory.recipients.map((recipient) => (
-													<KumoSelect.Option
-														key={recipient.memberId}
-														value={recipient.memberId}
-													>
-														{recipient.name === recipient.email
-															? recipient.email
-															: `${recipient.name} (${recipient.email})`}
-													</KumoSelect.Option>
-												))}
-											</KumoSelect>
+												items={inventory.recipients.map((recipient) => ({
+													value: recipient.memberId,
+													label: (
+														<span className="block wrap-anywhere whitespace-normal text-left">
+															{recipient.name === recipient.email
+																? recipient.email
+																: `${recipient.name} (${recipient.email})`}
+														</span>
+													),
+												}))}
+											/>
 										) : (
 											<Text role="body">
 												Add another active member before handing these things

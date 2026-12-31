@@ -255,6 +255,79 @@ it.each([
 	},
 );
 
+it("shows the selected new owner's name and email in the removal dialog", async () => {
+	listMembers.mockReset().mockResolvedValue({
+		data: [
+			{
+				id: "departing-member",
+				email: "departing@example.com",
+				role: "member",
+				status: "active",
+			},
+		],
+		pagination: { total: 1 },
+	});
+	removalPreview.mockResolvedValue({
+		counts: { openTasks: 1 },
+		recipients: [
+			{
+				memberId: "recipient-member",
+				name: "Jamie Rivera",
+				email: "jamie@example.com",
+			},
+		],
+		blockedByRepeatingTasks: false,
+		reviewedInventory: "handover-inventory",
+	});
+
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<TeamMembersPanel page={1} onPageChange={vi.fn()} />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+		});
+		const actions = await vi.waitFor(async () => {
+			await act(async () => {});
+			const button = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Actions for departing@example.com"]',
+			);
+			expect(button).not.toBeNull();
+			return button!;
+		});
+		await act(async () => actions.click());
+		const remove = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent?.trim() === "Remove member");
+		await act(async () => remove!.click());
+		const ownerField = await vi.waitFor(async () => {
+			await act(async () => {});
+			const field = document.querySelector<HTMLElement>(
+				'[role="alertdialog"] [role="combobox"]',
+			);
+			expect(field).not.toBeNull();
+			return field!;
+		});
+
+		await act(async () => ownerField.click());
+		const option = document.querySelector<HTMLElement>('[role="option"]');
+		await act(async () => option!.click());
+
+		expect(ownerField.textContent).toBe("Jamie Rivera (jamie@example.com)");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
 it("separates member read, management, and platform diagnostic access", async () => {
 	const client = new QueryClient();
 	const host = document.createElement("div");
