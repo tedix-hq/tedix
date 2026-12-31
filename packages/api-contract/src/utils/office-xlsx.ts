@@ -116,6 +116,31 @@ function percentFormat(
 		};
 }
 
+/** Thousands separators and decimals, such as #,##0.00; brackets become a minus. */
+function plainNumberFormat(
+	id: number,
+	code: string | undefined,
+): OsWorkbookCellFormat | undefined {
+	if (code === undefined) {
+		if (id === 1 || id === 2) return { decimals: id === 1 ? 0 : 2 };
+		// Grouped amounts, whole or with cents; 41 and 43 are the comma styles.
+		if ([3, 37, 38, 41].includes(id))
+			return { numberFormat: "number", decimals: 0 };
+		if ([4, 39, 40, 43].includes(id))
+			return { numberFormat: "number", decimals: 2 };
+		return id === 11 ? { numberFormat: "scientific", decimals: 2 } : undefined;
+	}
+	const positive = code.split(";", 1)[0]!.replace(/[_*]./g, "").trim();
+	const match = /^(#,##)?0(?:\.(0+))?(E\+00)?$/i.exec(positive);
+	if (!match || (match[1] && match[3])) return undefined;
+	return {
+		...(match[1] || match[3]
+			? { numberFormat: match[1] ? "number" : "scientific" }
+			: {}),
+		decimals: Math.min(15, match[2]?.length ?? 0),
+	};
+}
+
 function fontSize(font: XmlElement | undefined) {
 	const size = font && firstChild(font, "sz");
 	return size && Number(attr(size, "val"));
@@ -163,7 +188,12 @@ function fontStyle(
 async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 	const xml = await zip.text("xl/styles.xml");
 	const formats = new Map<number, OsWorkbookCellFormat>();
-	if (!xml) return { formats, looks: [] };
+	/** What a cell style has that Tedix does not copy, for the notice. */
+	const omitted = new Map<
+		number,
+		{ font?: string; border: boolean; number: boolean }
+	>();
+	if (!xml) return { formats, looks: [], omitted };
 	const root = parseXml(xml);
 	const themeXml = await zip.text(themePart ?? "xl/theme/theme1.xml");
 	const color = xlsxColor(root, themeXml ? parseXml(themeXml) : undefined);
@@ -197,12 +227,20 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 				return color(firstChild(pattern, "fgColor"));
 		});
 	const cellXfs = firstDescendant(root, "cellXfs");
-	if (!cellXfs) return { formats, looks };
+	if (!cellXfs) return { formats, looks, omitted };
+	const borderList = firstDescendant(root, "borders");
+	const borders = (borderList ? childElements(borderList, "border") : []).map(
+		(border) =>
+			childElements(border).some((side) => {
+				const style = attr(side, "style");
+				return !!style && style !== "none";
+			}),
+	);
 	childElements(cellXfs, "xf").forEach((xf, index) => {
 		const base = styleXfs[Number(attr(xf, "xfId") ?? 0)];
 		const styleId = (
-			id: "fontId" | "fillId",
-			apply: "applyFont" | "applyFill",
+			id: "fontId" | "fillId" | "borderId",
+			apply: "applyFont" | "applyFill" | "applyBorder",
 		) =>
 			Number(
 				(/^(0|false)$/i.test(attr(xf, apply) ?? "")
@@ -214,12 +252,23 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 		const id = Number(attr(xf, "numFmtId") ?? 0);
 		const code = custom.get(id);
 		const numberFormat = dateNumberFormat(id, code);
-		const format: OsWorkbookCellFormat = {
-			...styles[styleId("fontId", "applyFont")],
-			...(percentFormat(id, code) ??
-				currencyFormat(id, code) ??
-				(numberFormat ? { numberFormat } : undefined)),
-		};
+		const shown =
+			percentFormat(id, code) ??
+			currencyFormat(id, code) ??
+			(numberFormat ? { numberFormat } : plainNumberFormat(id, code));
+		const fontId = styleId("fontId", "applyFont");
+		const format: OsWorkbookCellFormat = { ...styles[fontId], ...shown };
+		const fontName = fonts[fontId] && firstChild(fonts[fontId], "name");
+		omitted.set(index, {
+			font: (fontName && attr(fontName, "val")?.trim()) || undefined,
+			border: borders[styleId("borderId", "applyBorder")] ?? false,
+			// 49 and @ are text, which needs no number format.
+			number:
+				!shown &&
+				(code === undefined
+					? id !== 0 && id !== 49
+					: !/^(?:general|@)?$/i.test(code)),
+		});
 		const fill = fills?.[styleId("fillId", "applyFill")];
 		if (fill) format.fillColor = fill;
 		const alignment = firstChild(xf, "alignment");
@@ -236,7 +285,7 @@ async function workbookStyles(zip: ZipReader, themePart: string | undefined) {
 		}
 		if (Object.keys(format).length) formats.set(index, format);
 	});
-	return { formats, looks };
+	return { formats, looks, omitted };
 }
 
 function columnIndex(reference: string) {
@@ -513,7 +562,12 @@ async function readSheetCharts(
 	rows: OfficeCell[][],
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 	warnings: Set<string>,
-	losses?: { charts: number; mergedRanges: number; pictures: number },
+	losses?: {
+		charts: number;
+		mergedRanges: number;
+		pictures: number;
+		comments: number;
+	},
 ): Promise<OfficeChart[]> {
 	const sheetRoot = parseXml(sheetXml);
 	if (losses)
@@ -522,6 +576,13 @@ async function readSheetCharts(
 		await zip.text(relsPath(sheetPart)),
 		sheetPart.slice(0, sheetPart.lastIndexOf("/") + 1),
 	);
+	if (losses)
+		for (const rel of sheetRels.values()) {
+			if (!rel.type.endsWith("/comments")) continue;
+			const xml = await zip.text(rel.target);
+			if (xml)
+				losses.comments += [...descendants(parseXml(xml), "comment")].length;
+		}
 	const charts: OfficeChart[] = [];
 	for (const drawing of descendants(sheetRoot, "drawing")) {
 		const drawingPart = sheetRels.get(relationshipId(drawing) ?? "")?.target;
@@ -719,12 +780,14 @@ export async function readXlsx(
 				charts: number;
 				mergedRanges: number;
 				pictures: number;
+				comments: number;
 		  })
 		| undefined = forEditableCopy
-		? { charts: 0, mergedRanges: 0, pictures: 0 }
+		? { charts: 0, mergedRanges: 0, pictures: 0, comments: 0 }
 		: undefined;
 	const chartWarnings = new Set<string>();
 	const unsupportedFilters = new Set<string>();
+	const replacedFonts = new Set<string>();
 	let unsupportedTextFormats = 0;
 	let truncated = false;
 	const declared = [...descendants(workbook, "sheet")];
@@ -759,6 +822,7 @@ export async function readXlsx(
 			limits,
 			losses,
 			unsupportedFilters,
+			replacedFonts,
 			await zip.text(relsPath(target!)),
 			rewriteNames && ((formula) => rewriteNames(index, formula)),
 		);
@@ -800,6 +864,9 @@ export async function readXlsx(
 		...(copyLosses ? { copyLosses } : {}),
 		...(unsupportedFilters.size
 			? { unsupportedFilters: [...unsupportedFilters] }
+			: {}),
+		...(losses && replacedFonts.size
+			? { replacedFonts: [...replacedFonts] }
 			: {}),
 		chartWarnings: [...chartWarnings],
 	};
@@ -919,6 +986,7 @@ function readWorksheet(
 	limits: Pick<typeof OFFICE_READ_LIMITS, "rows" | "columns">,
 	losses: OfficeFileContent["copyLosses"],
 	unsupportedFilters: Set<string>,
+	replacedFonts: Set<string>,
 	linkRelationships: string | null,
 	rewriteNames?: (formula: string) => string | null,
 ) {
@@ -1233,6 +1301,16 @@ function readWorksheet(
 				losses.namedFormulas = (losses.namedFormulas ?? 0) + 1;
 			let value = cellValue(current, strings);
 			const format = styles.formats.get(current.style);
+			const omitted = losses && styles.omitted.get(current.style);
+			if (omitted) {
+				if (omitted.border) losses.cellBorders = (losses.cellBorders ?? 0) + 1;
+				if (current.value || current.inline || current.formula) {
+					if (omitted.number)
+						losses.numberFormats = (losses.numberFormats ?? 0) + 1;
+					if (omitted.font && !/^calibri$/i.test(omitted.font))
+						replacedFonts.add(omitted.font);
+				}
+			}
 			if (value === null && !formula && !format) return;
 			// Sheets use Excel's 1900 system. Clock times are fractions of a day
 			// independent of the workbook epoch, so only shift calendar dates.

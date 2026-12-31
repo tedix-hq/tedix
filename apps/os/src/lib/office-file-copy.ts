@@ -34,6 +34,7 @@ import type {
 	OfficeWordMark,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
+import { lookFontCss } from "@tedix/api-contract/utils/os-document-look";
 import { writtenField } from "@tedix/api-contract/utils/os-document-template";
 import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content";
 import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
@@ -184,6 +185,8 @@ function wordMarks(marks: OfficeWordMark[] = []) {
 	const style: Record<string, string> = {};
 	for (const mark of marks) {
 		if (mark.startsWith("size:")) style.fontSize = `${mark.slice(5)}px`;
+		else if (mark.startsWith("font:"))
+			style.fontFamily = lookFontCss(mark.slice(5));
 		else if (mark.startsWith("color:")) style.color = mark.slice(6);
 		else if (mark.startsWith("highlight:"))
 			inline.push({ type: "highlight", attrs: { color: mark.slice(10) } });
@@ -257,10 +260,12 @@ function documentNodes(block: OfficeDocumentBlock): OsRichTextNode[] {
 	const nodes = blockNodes(block);
 	if (block.type === "heading" || block.type === "paragraph") {
 		const { align, caption } = block;
+		const title = block.type === "heading" && block.title;
 		for (const node of nodes)
-			if (node.type === block.type && (align || caption))
+			if (node.type === block.type && (align || caption || title))
 				node.attrs = {
 					...node.attrs,
+					...(title ? { variant: "title" } : {}),
 					...(align ? { textAlign: align } : {}),
 					...(caption && node.type === "paragraph" ? { caption } : {}),
 				};

@@ -154,9 +154,11 @@ function TextFileCopy({
 			workspaceId={workspaceId}
 			title={title || "Untitled"}
 			kind="document"
-			notice={
+			changes={
 				format === "markdown"
-					? "Picture references stay as text in the copy. Tedix doesn’t load pictures from other sites."
+					? [
+							"Picture references stay as text. Tedix doesn’t load pictures from other sites.",
+						]
 					: undefined
 			}
 			prepare={async () => {

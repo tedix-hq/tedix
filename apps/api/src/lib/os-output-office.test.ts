@@ -581,6 +581,47 @@ describe("xlsx export", () => {
 		});
 	});
 
+	it("names the Excel comments, fonts, borders and number formats a copy loses", async () => {
+		const source = zipSync({
+			"xl/workbook.xml": strToU8(
+				'<workbook xmlns:r="r"><sheets><sheet name="Budget" sheetId="1" r:id="s1"/></sheets></workbook>',
+			),
+			"xl/_rels/workbook.xml.rels": strToU8(
+				'<Relationships><Relationship Id="s1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+			),
+			"xl/styles.xml": strToU8(
+				`<styleSheet><numFmts><numFmt numFmtId="164" formatCode="#,##0.0"/><numFmt numFmtId="165" formatCode="0 &quot;pcs&quot;"/></numFmts>` +
+					'<fonts><font><name val="Calibri"/></font><font><name val="Georgia"/></font></fonts>' +
+					'<borders><border><left/></border><border><left style="thin"/></border></borders>' +
+					'<cellXfs><xf/><xf fontId="1" borderId="1" numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
+			),
+			"xl/worksheets/sheet1.xml": strToU8(
+				'<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>1234.5</v></c><c r="B1" s="2"><v>8</v></c></row></sheetData></worksheet>',
+			),
+			"xl/worksheets/_rels/sheet1.xml.rels": strToU8(
+				'<Relationships><Relationship Id="c" Type="x/comments" Target="../comments1.xml"/></Relationships>',
+			),
+			"xl/comments1.xml": strToU8(
+				'<comments><commentList><comment ref="A1"/></commentList></comments>',
+			),
+		});
+		const uploaded = await readOfficeFile(source, "xlsx", {
+			forEditableCopy: true,
+		});
+		expect(uploaded).toMatchObject({
+			copyLosses: { comments: 1, cellBorders: 1, numberFormats: 1 },
+			replacedFonts: ["Georgia"],
+		});
+		const exported = await buildOsOutputOfficeExport(
+			"xlsx",
+			editableCopyContent(uploaded),
+			"Budget",
+		);
+		expect(strFromU8(unzipSync(exported)["xl/styles.xml"]!)).toContain(
+			'formatCode="#,##0.0"',
+		);
+	});
+
 	it("recalculates copied Excel names and keeps saved values for unsupported names", async () => {
 		const source = await createZip([
 			xmlPart(
@@ -778,6 +819,7 @@ describe("xlsx export", () => {
 			});
 			expect(upload.copyLosses).toEqual({
 				charts: 0,
+				comments: 0,
 				pictures: 0,
 				mergedRanges: 1,
 			});
@@ -1957,6 +1999,61 @@ describe("document rich formatting and images", () => {
 		expect(roundTrip?.body.richText?.content).toEqual(
 			copy.body.richText?.content,
 		);
+	});
+
+	it("keeps an equation's numbers apart in Word and PowerPoint, and Word's fonts", async () => {
+		const equation =
+			"<m:oMath><m:r><m:t>2</m:t></m:r><m:f><m:num><m:r><m:t>4650</m:t></m:r></m:num><m:den><m:r><m:t>24</m:t></m:r></m:den></m:f></m:oMath>";
+		const word = zipSync({
+			"word/document.xml": strToU8(
+				`<w:document><w:body><w:p><w:r><w:t>Per seat: </w:t></w:r>${equation}</w:p>` +
+					'<w:p><w:r><w:rPr><w:rFonts w:ascii="Verdana"/></w:rPr><w:t>Other font</w:t></w:r></w:p>' +
+					'<w:p><w:fldSimple w:instr=" =SUM(ABOVE) "><w:r><w:t>9</w:t></w:r></w:fldSimple></w:p></w:body></w:document>',
+			),
+			"word/styles.xml": strToU8(
+				'<w:styles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:rPr><w:rFonts w:ascii="Georgia"/></w:rPr></w:style></w:styles>',
+			),
+		});
+		const uploaded = await readOfficeFile(word, "docx", {
+			forEditableCopy: true,
+		});
+		expect(uploaded.copyLosses).toMatchObject({ equations: 1, fields: 1 });
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport(
+				"docx",
+				normalizeOsOutputInput(editableCopyContent(uploaded)),
+				"Costs",
+			),
+		);
+		const body = strFromU8(parts["word/document.xml"]!);
+		expect(body).toContain("Per seat: 2 4650/24");
+		expect(body).toContain('<w:rFonts w:ascii="Verdana" w:hAnsi="Verdana"/>');
+		expect(strFromU8(parts["word/styles.xml"]!)).toContain(
+			'<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia"',
+		);
+
+		const box = (text: string) =>
+			`<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr><p:txBody><a:p>${text}</a:p></p:txBody></p:sp>`;
+		const deck = await readOfficeFile(
+			zipSync({
+				"ppt/presentation.xml": strToU8(
+					'<p:presentation xmlns:r="r"><p:sldIdLst><p:sldId r:id="s"/></p:sldIdLst><p:sldSz cx="1200" cy="675"/></p:presentation>',
+				),
+				"ppt/_rels/presentation.xml.rels": strToU8(
+					'<Relationships><Relationship Id="s" Type="x/slide" Target="slides/slide1.xml"/></Relationships>',
+				),
+				"ppt/slides/slide1.xml": strToU8(
+					`<p:sld><p:cSld><p:spTree><mc:AlternateContent><mc:Choice>${box(`<a:r><a:t>Per seat: </a:t></a:r><a14:m><m:oMathPara>${equation}</m:oMathPara></a14:m>`)}</mc:Choice>` +
+						`<mc:Fallback>${box("<a:r><a:t> </a:t></a:r>")}</mc:Fallback></mc:AlternateContent></p:spTree></p:cSld></p:sld>`,
+				),
+			}),
+			"pptx",
+			{ forEditableCopy: true },
+		);
+		expect(deck).toMatchObject({
+			copyLosses: { equations: 1 },
+			slides: [{ elements: [{ text: "Per seat: 2 4650/24" }] }],
+		});
 	});
 
 	it("imports real Word footnotes at their references and ignores separator notes", async () => {

@@ -34,7 +34,8 @@ function copyNotice(
 	suggestions: boolean,
 ) {
 	const loss = content.copyLosses ?? {};
-	const messages: string[] = [];
+	const changes: string[] = [];
+	const notes: string[] = [];
 	const count = (n: number | undefined, label: string) =>
 		n ? `${formatCount(n)} ${label}${n === 1 ? "" : "s"}` : "";
 	const list = (...items: string[]) => formatNameList(items.filter(Boolean));
@@ -43,11 +44,11 @@ function copyNotice(
 		count(loss.deletions, "deletion"),
 	);
 	if (suggestions)
-		messages.push(
+		notes.push(
 			`Tracked changes${edits ? ` (${edits})` : ""} stay open in the copy as suggested changes, under the names in the file. Accept or refuse them there.`,
 		);
 	if (loss.formatting)
-		messages.push(
+		changes.push(
 			`${suggestions ? "That includes formatting such as bold or a heading. " : ""}Tracked changes of fonts, spacing and layout are copied as they look now.`,
 		);
 	const omitted = list(
@@ -63,36 +64,53 @@ function copyNotice(
 		count(loss.videos, "video"),
 		count(loss.sounds, "sound"),
 	);
-	if (omitted) messages.push(`The copy leaves out ${omitted}.`);
+	if (omitted) changes.push(`The copy leaves out ${omitted}.`);
+	if (loss.equations)
+		changes.push(
+			`${count(loss.equations, "equation")} ${loss.equations === 1 ? "becomes" : "become"} plain text on one line, such as 3/4 for a fraction.`,
+		);
+	if (loss.fields)
+		changes.push(
+			`${count(loss.fields, "field")} that Word updates by itself, such as a table total or a date, ${loss.fields === 1 ? "keeps its" : "keep their"} last value.`,
+		);
+	if (content.kind === "sheet" && content.replacedFonts)
+		changes.push(
+			`The copy shows Tedix’s own font instead of ${list(...content.replacedFonts)}. An Excel download uses Calibri.`,
+		);
+	if (loss.cellBorders) changes.push("The copy leaves out cell borders.");
+	if (loss.numberFormats)
+		changes.push(
+			`${count(loss.numberFormats, "cell")} with a special number format ${loss.numberFormats === 1 ? "shows" : "show"} the plain number.`,
+		);
 	if (loss.hidden)
-		messages.push(
+		changes.push(
 			content.kind === "slides"
 				? `The copy leaves out ${count(loss.hidden, "hidden shape")}. The uploaded file still has ${loss.hidden === 1 ? "it" : "them"}.`
 				: `The copy leaves out hidden text in ${count(loss.hidden, "place")}. The uploaded file still has it.`,
 		);
 	if (loss.textBoxes)
-		messages.push(
+		changes.push(
 			`Text from ${loss.textBoxes === 1 ? "1 text box" : `${formatCount(loss.textBoxes)} text boxes`} follows the paragraph next to it.`,
 		);
 	if (loss.smartArtDrawings)
-		messages.push("Text from SmartArt is copied as slide text.");
+		changes.push("Text from SmartArt is copied as slide text.");
 	if (loss.headerLayout)
-		messages.push(
+		changes.push(
 			"The copy leaves out some content from the first page’s header.",
 		);
-	if (loss.watermarks) messages.push("The copy leaves out Word watermarks.");
+	if (loss.watermarks) changes.push("The copy leaves out Word watermarks.");
 	if (loss.pageTotals)
-		messages.push("The copy leaves out the total page count.");
+		changes.push("The copy leaves out the total page count.");
 	if (loss.firstPageFooter)
-		messages.push(
+		changes.push(
 			"The first page changes. Footer text starts on page two. Page numbers, when enabled, start on page one.",
 		);
 	if (loss.footerLayout)
-		messages.push(
+		changes.push(
 			"The copy uses one plain footer line for all sections. Extra content, layout and custom numbering may change.",
 		);
 	if (loss.mixedPageOrientation)
-		messages.push(
+		changes.push(
 			"The Word file mixes portrait and landscape pages. The copy uses portrait for every page.",
 		);
 	if (
@@ -102,29 +120,29 @@ function copyNotice(
 				sheet.hidden || sheet.hiddenRows?.length || sheet.hiddenColumns?.length,
 		)
 	)
-		messages.push(
+		notes.push(
 			"The copy keeps hidden rows, columns and sheets hidden. Editors can show them again, and Excel downloads still contain them.",
 		);
 	if (loss.filters)
-		messages.push(
+		changes.push(
 			content.kind === "sheet" && content.unsupportedFilters?.length
 				? `The copy leaves out these Excel filters: ${list(...content.unsupportedFilters)}.`
 				: "The copy leaves out unsupported Excel filters.",
 		);
 	if (loss.conditionalFormats)
-		messages.push(
+		changes.push(
 			"The copy leaves out some conditional formatting, such as color scales, data bars or rules with their own formulas.",
 		);
 	if (loss.validationRules)
-		messages.push(
+		changes.push(
 			"The copy leaves out unsupported cell rules, including lists that take their choices from other cells.",
 		);
 	if (loss.textFormats)
-		messages.push(
+		changes.push(
 			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,
 		);
 	if (loss.namedFormulas)
-		messages.push(
+		changes.push(
 			`The copy keeps any saved values for ${count(loss.namedFormulas, "formula")} using Excel names that can’t be copied, such as links to another file.`,
 		);
 	if (
@@ -136,7 +154,7 @@ function copyNotice(
 			),
 		)
 	)
-		messages.push(
+		changes.push(
 			"Dates stay usable in formulas, but their display format may change.",
 		);
 	if (
@@ -149,30 +167,34 @@ function copyNotice(
 				: block.parts?.some((part) => part.type === "footnote"),
 		)
 	)
-		messages.push(
+		notes.push(
 			"Footnotes appear inline in the copy and as footnotes in Word exports.",
 		);
 	if (loss.mergedRanges && content.format === "xlsx")
-		messages.push(
-			`Cells in ${count(loss.mergedRanges, "merged range")} appear separate in Tedix. Excel export restores merges that fit in the copy if the covered cells are still empty. Inserting or deleting rows or columns inside a merge removes it.`,
+		changes.push(
+			`${count(loss.mergedRanges, "merged cell")} ${loss.mergedRanges === 1 ? "appears" : "appear"} as separate cells in Tedix. An Excel download merges them again, unless you fill the covered cells or insert or delete rows or columns inside.`,
 		);
 	if (loss.mergedRanges && content.format === "docx")
-		messages.push(
-			`This file has ${count(loss.mergedRanges, "merged range")}. Horizontal table merges can carry over; vertical and other unsupported merges may separate.`,
+		changes.push(
+			`This file has ${count(loss.mergedRanges, "merged table cell")}. Cells merged across columns can stay merged. Cells merged down rows may separate.`,
 		);
 	if (loss.listItems)
-		messages.push(
+		changes.push(
 			`The copy keeps ${count(loss.listItems, "list item")} as text, including the original labels.`,
 		);
 	if (
 		content.kind === "slides" &&
 		content.slides.some((slide) => slide.tables?.length)
 	)
-		messages.push("Tables within Slides’ limits stay editable.");
+		changes.push(
+			"Tables stay editable, but take Tedix’s own font, colors and borders.",
+		);
 	if (loss.tables)
-		messages.push(`The copy turns ${count(loss.tables, "table")} into text.`);
+		changes.push(`The copy turns ${count(loss.tables, "table")} into text.`);
 	if (loss.animations)
-		messages.push(`Animations are lost on ${count(loss.animations, "slide")}.`);
+		changes.push(
+			`Animations and transitions are lost on ${count(loss.animations, "slide")}.`,
+		);
 	if (content.format === "docx") {
 		const links = list(
 			loss.bookmarkLinks
@@ -182,28 +204,37 @@ function copyNotice(
 				? `${count(loss.unsupportedLinks, "link")} with unsupported or missing addresses`
 				: "",
 		);
-		if (links)
-			messages.push(`The copy keeps the text but leaves out ${links}.`);
-		if (importedComments)
-			messages.push(
-				`The copy imports ${count(importedComments, "open comment")}.`,
+		if (links) changes.push(`The copy keeps the text but leaves out ${links}.`);
+		if (loss.tableStyles)
+			changes.push(
+				"Tables keep their text, but not their colors, borders and column widths.",
 			);
-		messages.push(
-			"Choose Word with comments to include open comments in a Word export. Layout, fonts and table styles may change.",
+		changes.push(
+			"Heading colors, text sizes and spacing follow Tedix’s own style.",
 		);
+		if (importedComments)
+			notes.push(
+				`The copy imports ${count(importedComments, "open comment")}. Choose Word with comments to include open comments in a Word export.`,
+			);
+		if (content.kind === "document" && content.wordAppearance?.look?.font)
+			notes.push(
+				`The copy keeps the font ${content.wordAppearance.look.font}. A device without it shows a similar one.`,
+			);
 	}
 	if (loss.slideLayouts)
-		messages.push(
+		changes.push(
 			`The copy uses a title and list for ${count(loss.slideLayouts, "slide")} whose layout couldn't be read.`,
 		);
 	if (loss.slideContent)
-		messages.push(
+		changes.push(
 			`Some content on ${count(loss.slideContent, "slide")} couldn't be placed or exceeded the copy limits. Text that fits is kept in the slide notes.`,
 		);
+	if (content.format === "pptx")
+		changes.push("Effects such as shadows and gradients may change.");
 	if (content.truncated)
-		messages.push("Only the start of this file can be copied.");
-	messages.push(...(content.chartWarnings ?? []));
-	return messages.join(" ");
+		changes.push("Only the start of this file can be copied.");
+	changes.push(...(content.chartWarnings ?? []));
+	return { changes, notes };
 }
 
 /**
@@ -384,7 +415,7 @@ function EditableCopy({
 			workspaceId={workspaceId}
 			title={editableCopyTitle(filename)}
 			kind={editableCopyKind(content)}
-			notice={notice}
+			{...notice}
 			prepare={() => ({
 				content: wordCopy?.body ?? editableCopyContent(content),
 				comments: wordCopy?.comments,

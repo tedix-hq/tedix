@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
 	officeSheetCellText,
 	spreadsheetColumnLabel,
 } from "@tedix/api-contract/utils/office-file-blocks";
 import type {
 	OfficeFileContent,
+	OfficePicture,
 	OfficeWordPart,
 } from "@tedix/api-contract/utils/office-file-read";
 import { slideChartMarkup } from "@tedix/api-contract/utils/os-workbook-charts";
@@ -35,7 +36,13 @@ export function SheetPreview({
 	const rows = sheet.rows.slice(0, PREVIEW_ROWS);
 	const widest = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
 	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest));
-	const cellText = officeSheetCellText(sheet);
+	const cellText = officeSheetCellText(sheet, { amounts: true });
+	// Some programs save formulas without their results.
+	const formulas = new Map(
+		sheet.formulas
+			.filter(({ row, column }) => row < rows.length && column < width)
+			.map(({ row, column, formula }) => [`${row}:${column}`, formula]),
+	);
 	const formats = new Map(
 		sheet.cellFormats
 			?.filter(({ row, column }) => row < rows.length && column < width)
@@ -112,10 +119,12 @@ export function SheetPreview({
 											className={
 												typeof cell === "number"
 													? "text-right tabular-nums whitespace-nowrap"
-													: "max-w-[24rem] whitespace-pre-wrap wrap-anywhere"
+													: `max-w-[24rem] whitespace-pre-wrap wrap-anywhere${cell === null ? "" : " min-w-24"}`
 											}
 										>
-											{cellText(rowIndex, column)}
+											{cell === null && formulas.has(`${rowIndex}:${column}`)
+												? `=${formulas.get(`${rowIndex}:${column}`)}`
+												: cellText(rowIndex, column)}
 										</TableCell>
 									);
 								})}
@@ -184,6 +193,26 @@ function wordText(text: string, parts?: OfficeWordPart[], label?: string) {
 	];
 }
 
+function PreviewPicture({ picture }: { picture: OfficePicture }) {
+	return (
+		<img
+			src={picture.src}
+			alt={picture.alt ?? "Picture"}
+			width={Math.round(picture.width)}
+			height={Math.round(picture.height)}
+			className="h-auto max-h-[60vh] w-auto max-w-full object-contain"
+		/>
+	);
+}
+
+const pictures = (parts?: OfficeWordPart[]) =>
+	parts?.map(
+		(part, index) =>
+			part.type === "picture" && (
+				<PreviewPicture key={index} picture={part.picture} />
+			),
+	);
+
 export function DocumentPreview({
 	blocks,
 }: {
@@ -218,9 +247,14 @@ export function DocumentPreview({
 						Table of contents
 					</Text>
 				) : block.type === "paragraph" ? (
-					<Text key={index} as="p" role="body" className="whitespace-pre-wrap">
-						{wordText(block.text, block.parts, block.list?.label)}
-					</Text>
+					<Fragment key={index}>
+						{block.text && (
+							<Text as="p" role="body" className="whitespace-pre-wrap">
+								{wordText(block.text, block.parts, block.list?.label)}
+							</Text>
+						)}
+						{pictures(block.parts)}
+					</Fragment>
 				) : (
 					<Table
 						key={index}
@@ -238,6 +272,7 @@ export function DocumentPreview({
 												cell,
 												cells.get(`${index}:${rowIndex}:${column}`),
 											)}
+											{pictures(cells.get(`${index}:${rowIndex}:${column}`))}
 										</TableCell>
 									))}
 								</TableRow>
@@ -325,6 +360,9 @@ export function SlidesPreview({
 								className="aspect-[960/500] w-full max-w-[46rem]"
 								dangerouslySetInnerHTML={{ __html: slideChartMarkup(chart) }}
 							/>
+						))}
+						{slide.pictures?.map((picture, pictureIndex) => (
+							<PreviewPicture key={pictureIndex} picture={picture} />
 						))}
 						{slide.notes && (
 							<Text as="p" role="caption" tone="secondary">

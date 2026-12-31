@@ -32,9 +32,9 @@ import { errorMessage } from "@/lib/orpc-error";
  * package and the router enforces it, so this is presentation, not the gate.
  */
 const FORMAT_LABELS: Partial<Record<OsOutputExportFormat, string>> = {
-	docx: "Document (.docx)",
-	xlsx: "Workbook (.xlsx)",
-	pptx: "Slides (.pptx)",
+	docx: "Word (.docx)",
+	xlsx: "Excel (.xlsx)",
+	pptx: "PowerPoint (.pptx)",
 	markdown: "Markdown (.md)",
 	html: "HTML (.html)",
 	csv: "CSV (all sheets)",

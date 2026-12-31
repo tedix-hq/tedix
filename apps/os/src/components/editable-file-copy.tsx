@@ -19,13 +19,17 @@ export function EditableFileCopy({
 	workspaceId,
 	title,
 	kind,
-	notice,
+	changes = [],
+	notes = [],
 	prepare,
 }: {
 	workspaceId: string;
 	title: string;
 	kind: keyof typeof KIND_LABEL;
-	notice?: string;
+	/** What the copy leaves out or changes, one sentence each. */
+	changes?: string[];
+	/** What else helps to know before making it. */
+	notes?: string[];
 	prepare: () =>
 		| { content: OsOutputContentInput; comments?: ImportedWordComment[] }
 		| Promise<{
@@ -36,6 +40,7 @@ export function EditableFileCopy({
 	const queryClient = useQueryClient();
 	const links = useContext(ChatOutputLinkContext);
 	const noticeId = useId();
+	const hasNotice = changes.length > 0 || notes.length > 0;
 	const create = useMutation(
 		osQuery.osWorkspaces.outputs.create.mutationOptions(),
 	);
@@ -80,22 +85,36 @@ export function EditableFileCopy({
 	});
 	return (
 		<div className="flex flex-wrap items-center gap-2">
-			{notice && (
-				<Text
-					as="p"
-					id={noticeId}
-					className="basis-full"
-					role="body"
-					tone="warning"
-				>
-					{notice}
-				</Text>
+			{hasNotice && (
+				<div id={noticeId} className="grid basis-full gap-2">
+					{changes.length > 0 && (
+						<div className="grid gap-1">
+							<Text as="p" role="label" weight="semibold" tone="warning">
+								What the copy leaves out or changes
+							</Text>
+							<ul className="m-0 grid list-disc gap-1 pl-5">
+								{changes.map((change) => (
+									<li key={change}>
+										<Text as="span" role="body" tone="warning">
+											{change}
+										</Text>
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+					{notes.map((note) => (
+						<Text key={note} as="p" role="body" tone="secondary">
+							{note}
+						</Text>
+					))}
+				</div>
 			)}
 			<Button
 				size="sm"
 				variant="secondary"
 				disabled={copy.isPending || copy.isSuccess}
-				aria-describedby={notice ? noticeId : undefined}
+				aria-describedby={hasNotice ? noticeId : undefined}
 				onClick={() => copy.mutate()}
 			>
 				{copy.isPending

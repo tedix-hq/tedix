@@ -31,24 +31,38 @@ export function officeCellText(cell: OfficeCell): string {
 	return String(cell);
 }
 
-/** Present dates and percentages as readable text without changing the underlying cell value. */
-export function officeSheetCellText(sheet: OfficeSheet) {
+/**
+ * Present dates and percentages as readable text without changing the underlying
+ * cell value. Amounts are only grouped for a person: search and agents read 3450.
+ */
+export function officeSheetCellText(
+	sheet: OfficeSheet,
+	{ amounts = false }: { amounts?: boolean } = {},
+) {
 	const dateFormats = new Map<string, "date" | "time" | "datetime">();
 	const percents = new Map<string, Intl.NumberFormat>();
-	const byPrecision = new Map<number, Intl.NumberFormat>();
+	const byPrecision = new Map<string, Intl.NumberFormat>();
 	for (const { row, column, format } of sheet.cellFormats ?? []) {
 		const type = format.numberFormat;
-		if (type === "percent") {
+		if (
+			type === "percent" ||
+			(amounts && (type === "currency" || type === "number"))
+		) {
 			const decimals = format.decimals ?? 2;
-			let formatter = byPrecision.get(decimals);
+			const currency = type === "currency" ? format.currency : undefined;
+			const look = `${type}:${currency}:${decimals}`;
+			let formatter = byPrecision.get(look);
 			if (!formatter) {
 				formatter = new Intl.NumberFormat("en-US", {
-					style: "percent",
-					useGrouping: false,
+					...(type === "percent"
+						? { style: "percent", useGrouping: false }
+						: currency
+							? { style: "currency", currency }
+							: {}),
 					minimumFractionDigits: decimals,
 					maximumFractionDigits: decimals,
 				});
-				byPrecision.set(decimals, formatter);
+				byPrecision.set(look, formatter);
 			}
 			percents.set(`${row}:${column}`, formatter);
 		}

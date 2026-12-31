@@ -157,9 +157,21 @@ Text hidden in Word and shapes hidden in PowerPoint stay out of the preview and
 the copy. The uploaded file still has them. Text from a Word text box follows
 the paragraph next to it.
 
-Before you make a copy, Tedix lists what it leaves out, such as some charts
-or Word table merges. Open comments from a Word review come along where
-Tedix can match them to the text.
+Before you make a copy, Tedix lists what it leaves out or changes in that
+file. The list is above **Make an editable copy**. For example:
+
+- **Word:** an equation becomes plain text on one line, such as `3/4`. A total
+  or date that Word updates by itself keeps its last value. Tables keep their
+  text, but not their colors, borders and column widths. Headings follow
+  Tedix's own colors, sizes and spacing.
+- **Excel:** comments, pictures and cell borders stay out of the copy. The
+  sheet uses Tedix's own font, and an Excel download uses Calibri.
+- **PowerPoint:** comments stay out of the copy, and an equation becomes plain
+  text. Tables take Tedix's own font, colors and borders.
+
+The copy of a Word file keeps its fonts, also in the next Word download. A
+device that doesn't have a font shows a similar one. Open comments from a Word
+review come along where Tedix can match them to the text.
 
 The first picture and visible text in the Word header on page one become the
 copy’s letterhead. The letterhead appears in the Tedix document, in PDF and

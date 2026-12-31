@@ -85,6 +85,8 @@ export type OfficeWordMark =
 	| "subscript"
 	| `color:#${string}`
 	| `highlight:#${string}`
+	/** A font other than the one the line has in the copy. */
+	| `font:${string}`
 	/** In pixels, where it differs from the size of the line's style. */
 	| `size:${number}`;
 
@@ -129,7 +131,13 @@ export type OfficeDocumentBlock = { change?: OfficeWordChange } & (
 			/** Word's "Caption" style. */
 			caption?: true;
 	  } & (
-			| { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
+			| {
+					type: "heading";
+					level: 1 | 2 | 3 | 4;
+					text: string;
+					/** Word's "Title" style. */
+					title?: true;
+			  }
 			| {
 					type: "paragraph";
 					text: string;
@@ -221,7 +229,15 @@ export type OfficeFileContent = {
 			| "sounds"
 			| "animations"
 			| "slideLayouts"
-			| "slideContent",
+			| "slideContent"
+			| "equations"
+			/** Word fields that no longer update, such as a table total. */
+			| "fields"
+			/** Word tables, whose colors and borders are not copied. */
+			| "tableStyles"
+			| "cellBorders"
+			/** Cells with a number format of their own, such as 0 "pcs". */
+			| "numberFormats",
 			number
 		>
 	>;
@@ -231,6 +247,8 @@ export type OfficeFileContent = {
 			format: "csv" | "xlsx";
 			sheets: OfficeSheet[];
 			unsupportedFilters?: string[];
+			/** Fonts in the file; a sheet and its Excel download have one font. */
+			replacedFonts?: string[];
 	  }
 	| {
 			kind: "document";

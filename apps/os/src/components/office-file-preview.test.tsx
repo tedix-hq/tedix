@@ -397,7 +397,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			);
 		});
 		const button = host.querySelector("button")!;
-		const notice = host.querySelector("p[id]");
+		const notice = host.querySelector("div[id]");
 		expect(button.getAttribute("aria-describedby")).toBe(notice?.id);
 		const emphasis = host.querySelector<HTMLElement>("article p span");
 		expect(emphasis?.style.fontStyle).toBe("italic");
@@ -418,7 +418,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 		expect(notice?.textContent).toContain(
 			"The copy uses portrait for every page.",
 		);
-		expect(notice?.textContent).toContain("fonts and table styles");
+		expect(notice?.textContent).toContain("text sizes and spacing follow");
 		expect(notice?.textContent).toContain(
 			"Choose Word with comments to include open comments in a Word export.",
 		);
@@ -426,7 +426,7 @@ it("copies a Word picture, bold text, a page break and a table into a separate e
 			"The copy keeps the text but leaves out 1 link within this file and 2 links with unsupported or missing addresses.",
 		);
 		expect(notice?.textContent).toContain(
-			"vertical and other unsupported merges",
+			"Cells merged down rows may separate.",
 		);
 		expect(notice?.textContent).not.toMatch(/pictures|page breaks|bold/i);
 		expect(createCopy).not.toHaveBeenCalled();

@@ -34,7 +34,9 @@ import {
 	supportsSlideLink,
 	type OsPresentationElement,
 } from "../schemas/os-output-presentation";
+import { plainEquations } from "./office-equations";
 import { emptyWordField } from "./office-word-field";
+import { isOfficeDefaultFont, wordFonts } from "./office-word-fonts";
 import { wordFooter } from "./office-word-footer";
 import { wordHeader, wordSections } from "./office-word-header";
 import { wordNumbering } from "./office-word-numbering";
@@ -158,13 +160,24 @@ function halfPoints(properties: XmlElement) {
 	return value && value > 0 && value <= 768 ? value : undefined;
 }
 
+/** How a line looks by its style, against which its words are compared. */
+interface WordLine {
+	size: number;
+	/** The font of the line, and the one its copy has without a mark. */
+	font?: string;
+	copyFont?: string;
+	fonts: ReturnType<typeof wordFonts>;
+}
+
 function wordMarks(
 	run: XmlElement,
-	lineSize: number,
+	line: WordLine,
 	colors: ReturnType<typeof wordColors>,
 ) {
 	const properties = firstChild(run, "rPr");
 	const marks: OfficeWordMark[] = [];
+	const font = (properties && line.fonts.run(properties)) ?? line.font;
+	if (font && font !== line.copyFont) marks.push(`font:${font}`);
 	if (!properties) return marks;
 	if (enabled(firstChild(properties, "b"))) marks.push("bold");
 	if (enabled(firstChild(properties, "i"))) marks.push("italic");
@@ -180,7 +193,7 @@ function wordMarks(
 	const at = raised && attr(raised, "val");
 	if (at === "superscript" || at === "subscript") marks.push(at);
 	const size = halfPoints(properties);
-	if (size && size !== lineSize)
+	if (size && size !== line.size)
 		marks.push(`size:${Math.round((size / 1.5) * 100) / 100}`);
 	const { color, highlight } = colors(properties);
 	if (color) marks.push(`color:#${color}`);
@@ -220,14 +233,14 @@ const wordChange = (
 function runChange(
 	run: XmlElement,
 	marks: OfficeWordMark[],
-	lineSize: number,
+	line: WordLine,
 	colors: ReturnType<typeof wordColors>,
 	around?: OfficeWordChange,
 ): OfficeWordChange | undefined {
 	const properties = firstChild(run, "rPr");
 	const change = properties && firstChild(properties, "rPrChange");
 	if (!change) return around;
-	const was = wordMarks(change, lineSize, colors);
+	const was = wordMarks(change, line, colors);
 	return was.join() === marks.join()
 		? around
 		: { ...around, format: { ...wordAuthor(change), marks: was } };
@@ -311,7 +324,7 @@ async function wordParts(
 	pictures: ReturnType<typeof officePictureReader> | undefined,
 	rels: ReturnType<typeof relationships>,
 	footnotes: ReadonlyMap<string, string>,
-	sizes: ReturnType<typeof styleSizes>,
+	line: WordLine,
 	colors: ReturnType<typeof wordColors>,
 	targets: ReadonlyMap<string, string>,
 	link: WordLink,
@@ -321,8 +334,6 @@ async function wordParts(
 	const properties = firstChild(paragraph, "pPr");
 	if (properties && enabled(firstChild(properties, "pageBreakBefore")))
 		parts.push({ type: "pageBreak" });
-	const style = properties && firstChild(properties, "pStyle");
-	const lineSize = sizes((style && attr(style, "val")) ?? undefined);
 	let field: ReturnType<typeof emptyWordField>;
 	const complexFields: { code?: string[]; href?: string | null }[] = [];
 	const walk = async (
@@ -389,11 +400,11 @@ async function wordParts(
 				case "sdtPr":
 					break;
 				case "r": {
-					const own = wordMarks(child, lineSize, colors);
+					const own = wordMarks(child, line, colors);
 					await walk(
 						child,
 						own,
-						runChange(child, own, lineSize, colors, change),
+						runChange(child, own, line, colors, change),
 						hyperlink,
 					);
 					break;
@@ -675,6 +686,30 @@ function wordLosses(body: XmlElement): OfficeFileContent["copyLosses"] {
 	};
 }
 
+/** Fields that Word works out again, such as a table total or today's date. */
+function updatingFields(body: XmlElement) {
+	const codes: string[] = [];
+	const open: string[] = [];
+	const walk = (element: XmlElement) => {
+		for (const child of childElements(element)) {
+			const name = localName(child.name);
+			if (name === "fldSimple") codes.push(attr(child, "instr") ?? "");
+			else if (name === "instrText" && open.length)
+				open[open.length - 1] += xmlText(child);
+			else if (name === "fldChar") {
+				const type = attr(child, "fldCharType");
+				if (type === "begin") open.push("");
+				else if (type === "end") codes.push(open.pop() ?? "");
+			}
+			walk(child);
+		}
+	};
+	walk(body);
+	return codes.filter((code) =>
+		/^\s*(?:=|(?:DATE|TIME|SAVEDATE|PRINTDATE|CREATEDATE|REF)\b)/i.test(code),
+	).length;
+}
+
 function landscapeSection(section: XmlElement) {
 	const size = firstChild(section, "pgSz");
 	if (!size) return false;
@@ -693,7 +728,8 @@ export async function readDocx(
 ): Promise<OfficeFileContent> {
 	const xml = await zip.text("word/document.xml");
 	if (!xml) throw new Error("This file is not a readable Word document.");
-	const source = firstDescendant(parseXml(xml), "body");
+	const { root, count: equations } = plainEquations(parseXml(xml));
+	const source = firstDescendant(root, "body");
 	const relationsXml = await zip.text("word/_rels/document.xml.rels");
 	const rels = relationships(relationsXml, "word/");
 	const targets = wordLinkTargets(includeFormatting ? relationsXml : null);
@@ -717,7 +753,8 @@ export async function readDocx(
 		parseXml(theme ?? ""),
 		parseXml(theme ? ((await zip.text(part("settings"))) ?? "") : ""),
 	);
-	const formatting = { headings, captions, quotes, sizes, colors };
+	const fonts = wordFonts(styles, parseXml(theme ?? ""));
+	const formatting = { headings, captions, quotes, sizes, fonts, colors };
 	const wordComments = forEditableCopy
 		? await readWordComments(zip, rels)
 		: undefined;
@@ -800,13 +837,20 @@ export async function readDocx(
 					targets,
 				)
 			: undefined;
+	const ownFonts = [fonts.text, fonts.heading].some(
+		(font) => font && !isOfficeDefaultFont(font),
+	);
 	const wordAppearance =
-		header?.look || landscape
+		header?.look || landscape || (forEditableCopy && ownFonts)
 			? {
 					...footer?.appearance,
 					look: {
 						...header?.look,
 						...(landscape ? { orientation: "landscape" as const } : {}),
+						...(ownFonts && fonts.text ? { font: fonts.text } : {}),
+						...(ownFonts && fonts.heading && fonts.heading !== fonts.text
+							? { headingFont: fonts.heading }
+							: {}),
 					},
 				}
 			: footer?.appearance;
@@ -820,6 +864,9 @@ export async function readDocx(
 					...(!landscape && landscapeSections
 						? { mixedPageOrientation: landscapeSections }
 						: {}),
+					equations,
+					fields: updatingFields(body),
+					tableStyles: [...descendants(body, "tbl")].length,
 					hidden: shown?.hidden ?? 0,
 					textBoxes: shown?.textBoxes ?? 0,
 					listItems: Math.max(listItems, previous?.listItems ?? 0),
@@ -863,12 +910,14 @@ async function wordBlocks(
 		captions,
 		quotes,
 		sizes,
+		fonts,
 		colors,
 	}: {
 		headings: ReturnType<typeof headingStyles>;
 		captions: ReadonlySet<string>;
 		quotes: ReadonlySet<string>;
 		sizes: ReturnType<typeof styleSizes>;
+		fonts: ReturnType<typeof wordFonts>;
 		colors: ReturnType<typeof wordColors>;
 	},
 	numbering: ReturnType<typeof wordNumbering>,
@@ -893,6 +942,19 @@ async function wordBlocks(
 		if (href) return href;
 		linkLosses.unsupportedLinks++;
 		return null;
+	};
+	const lineOf = (paragraph: XmlElement): WordLine => {
+		const properties = firstChild(paragraph, "pPr");
+		const style = properties && firstChild(properties, "pStyle");
+		const id = (style && attr(style, "val")) ?? undefined;
+		return {
+			size: sizes(id),
+			font: fonts.line(id),
+			copyFont:
+				(headingLevel(paragraph, headings) ? fonts.heading : undefined) ??
+				fonts.text,
+			fonts,
+		};
 	};
 	const blocks: OfficeDocumentBlock[] = [];
 	let truncated = false;
@@ -926,7 +988,7 @@ async function wordBlocks(
 							pictures,
 							rels,
 							footnotes,
-							sizes,
+							lineOf(child),
 							colors,
 							targets,
 							link,
@@ -978,6 +1040,9 @@ async function wordBlocks(
 								type: "heading" as const,
 								level: Math.min(4, Math.max(1, level)) as 1 | 2 | 3 | 4,
 								text,
+								...(level === 1 && /^title$/i.test(styleId)
+									? { title: true as const }
+									: {}),
 							}
 						: {
 								type: "paragraph" as const,
@@ -1062,7 +1127,7 @@ async function wordBlocks(
 										pictures,
 										rels,
 										footnotes,
-										sizes,
+										lineOf(paragraph),
 										colors,
 										targets,
 										link,
@@ -1349,6 +1414,7 @@ export async function readPptx(
 		smartArtDrawings: 0,
 		videos: 0,
 		sounds: 0,
+		equations: 0,
 	};
 	const chartWarnings = new Set<string>();
 	const pictures = forEditableCopy ? officePictureReader(zip) : undefined;
@@ -1381,7 +1447,9 @@ export async function readPptx(
 		let titleText: string | undefined;
 		const text: string[] = [];
 		const linkedText: NonNullable<OfficeSlide["linkedText"]> = [];
-		const { visible: tree, hidden } = visibleSlide(parseXml(xml));
+		const { root, count: equations } = plainEquations(parseXml(xml));
+		losses.equations += equations;
+		const { visible: tree, hidden } = visibleSlide(root);
 		losses.hidden += hidden;
 		const slideRelsXml = await zip.text(relsPath(part));
 		const slideRels = relationships(slideRelsXml, folder(part));
@@ -1452,7 +1520,8 @@ export async function readPptx(
 				firstDescendant(frame, "chart"),
 			).length;
 			if (layout?.unsupportedBackground) losses.backgrounds++;
-			if (firstDescendant(tree, "timing")) losses.animations++;
+			if (["timing", "transition"].some((tag) => firstDescendant(tree, tag)))
+				losses.animations++;
 			for (const tag of ["videoFile", "quickTimeFile"])
 				losses.videos += [...descendants(tree, tag)].length;
 			for (const tag of ["audioFile", "wavAudioFile", "snd"])
