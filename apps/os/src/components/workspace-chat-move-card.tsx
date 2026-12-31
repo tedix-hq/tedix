@@ -1,13 +1,14 @@
 import { ArrowsLeftRight } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { showChatMoveReceipt } from "@/components/chat-move-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import {
-	moveChat,
 	useAfterChatMove,
+	useMoveChat,
 	useRefreshMovedChat,
 } from "@/lib/chat-move";
 import { ChatCard } from "@/components/workspace-chat-card";
@@ -132,6 +133,7 @@ export function WorkspaceMoveProposalCard({
 		: undefined;
 	const queryClient = useQueryClient();
 	const afterMove = useAfterChatMove();
+	const moveChat = useMoveChat();
 	const refreshMoved = useRefreshMovedChat();
 	const [declined, setDeclined] = useState(() =>
 		wasDeclined(proposal.requestId),
@@ -152,17 +154,26 @@ export function WorkspaceMoveProposalCard({
 		({ id }) => id === proposal.targetWorkspaceId,
 	);
 	const move = useMutation({
-		mutationFn: () =>
+		mutationFn: (selected: NonNullable<typeof target>) =>
 			moveChat({
 				...chat,
-				targetWorkspaceId: proposal.targetWorkspaceId,
-				confirmVisibility: Boolean(target?.visibilityNotice),
+				targetWorkspaceId: selected.id,
+				confirmVisibility: Boolean(selected.visibilityNotice),
 				proposal: { reason: proposal.reason },
 			}),
-		onSuccess: ({ destination }) => {
-			if (!otherChat) return afterMove(destination);
-			queryClient.setQueryData(redirectOptions.queryKey, { destination });
-			refreshMoved();
+		onSuccess: ({ destination, sourceName }, selected) => {
+			if (otherChat) {
+				queryClient.setQueryData(redirectOptions.queryKey, { destination });
+				refreshMoved();
+			} else {
+				afterMove(destination);
+			}
+			showChatMoveReceipt({
+				source: { id: chat.workspaceId, name: sourceName },
+				destination,
+				destinationName: selected.name,
+				onReturned: otherChat ? refreshMoved : afterMove,
+			});
 		},
 	});
 	const decline = useMutation({
@@ -220,7 +231,7 @@ export function WorkspaceMoveProposalCard({
 			error={failure}
 			onMove={() => {
 				decline.reset();
-				move.mutate();
+				move.mutate(target);
 			}}
 			onDecline={() => {
 				move.reset();

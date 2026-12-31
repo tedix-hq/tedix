@@ -229,7 +229,10 @@ export function useWorkspaceConversation({
 	]);
 
 	return {
-		state,
+		state:
+			deleted && conversationId && chatIsMoving(workspaceId, conversationId)
+				? { ...state, lastError: null }
+				: state,
 		client,
 		connection,
 		catchingUp,

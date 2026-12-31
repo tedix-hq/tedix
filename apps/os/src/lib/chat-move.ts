@@ -3,6 +3,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { osApi } from "@/lib/api";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
+
+export type ChatAddress = { workspaceId: string; conversationId: string };
 
 const movingChats = new Set<string>();
 
@@ -19,17 +22,31 @@ export function chatIsMoving(
 }
 
 /** Moves a chat, marking it as moving until the navigation that follows has run. */
-export async function moveChat(
+async function moveChat(
 	input: Parameters<typeof osApi.osWorkspaces.conversations.move>[0],
 ) {
 	const key = `${input.workspaceId}:${input.conversationId}`;
 	movingChats.add(key);
 	try {
-		return await osApi.osWorkspaces.conversations.move(input);
-	} finally {
-		// Outlast the navigation, which runs in the caller's onSuccess.
+		const result = await osApi.osWorkspaces.conversations.move(input);
+		// The old thread can still receive the removal while navigation settles.
 		setTimeout(() => movingChats.delete(key), 5000);
+		return result;
+	} catch (error) {
+		movingChats.delete(key);
+		throw error;
 	}
+}
+
+export function useMoveChat() {
+	const queryClient = useQueryClient();
+	return async (input: Parameters<typeof moveChat>[0]) => {
+		const { workspace } = await queryClient.ensureQueryData(
+			workspaceDetailQueryOptions(input.workspaceId),
+		);
+		const result = await moveChat(input);
+		return { ...result, sourceName: workspace.name };
+	};
 }
 
 /** After a chat moved: refresh what lists it. */
@@ -40,6 +57,9 @@ export function useRefreshMovedChat() {
 		void queryClient.invalidateQueries({
 			queryKey: osQuery.workspaceUnread.recentChats.key(),
 		});
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.osWorkspaces.conversations.redirect.key(),
+		});
 	};
 }
 
@@ -47,8 +67,7 @@ export function useRefreshMovedChat() {
 export function useAfterChatMove() {
 	const navigate = useNavigate();
 	const refresh = useRefreshMovedChat();
-	return (destination: { workspaceId: string; conversationId: string }) => {
-		refresh();
+	return (destination: ChatAddress) => {
 		void navigate({
 			to: "/chat",
 			search: {
@@ -59,5 +78,6 @@ export function useAfterChatMove() {
 			},
 			replace: true,
 		});
+		refresh();
 	};
 }
