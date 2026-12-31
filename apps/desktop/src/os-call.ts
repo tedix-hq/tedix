@@ -9,14 +9,27 @@ export class OsCallError extends Error {
 	}
 }
 
+export type OsStreamPhase =
+	| "request"
+	| "response"
+	| "first-step"
+	| "follow-ups";
+
+export class OsStreamTimeout extends Error {
+	constructor(readonly phase: OsStreamPhase) {
+		super(`Tedix stream timed out: ${phase}`);
+	}
+}
+
 const unreadable = "Tedix sent a reply that couldn’t be read. Try again.";
+const requestTimeoutMs = 60_000;
 
 function post(
 	session: Session,
 	origin: string,
 	path: string,
 	input: object,
-	signal?: AbortSignal,
+	signal: AbortSignal,
 ) {
 	return session.fetch(`${origin}/api/rpc/${path}`, {
 		method: "POST",
@@ -25,9 +38,7 @@ function post(
 		credentials: "include",
 		cache: "no-store",
 		redirect: "error",
-		signal: signal
-			? AbortSignal.any([signal, AbortSignal.timeout(60_000)])
-			: AbortSignal.timeout(60_000),
+		signal,
 	});
 }
 
@@ -54,7 +65,14 @@ export async function osCall<T>(
 	input: object,
 	signal?: AbortSignal,
 ): Promise<T> {
-	const response = await post(session, origin, path, input, signal);
+	const timeout = AbortSignal.timeout(requestTimeoutMs);
+	const response = await post(
+		session,
+		origin,
+		path,
+		input,
+		signal ? AbortSignal.any([signal, timeout]) : timeout,
+	);
 	const body = (await response.json().catch(() => null)) as {
 		json?: unknown;
 	} | null;
@@ -75,29 +93,34 @@ export async function* osStream<T>(
 	origin: string,
 	path: string,
 	input: object,
-	signal?: AbortSignal,
+	signal: AbortSignal,
+	onTimeout?: (phase: OsStreamPhase) => void,
 ): AsyncGenerator<T, void, void> {
-	const response = await post(session, origin, path, input, signal);
-	if (!response.ok) {
-		const body = (await response.json().catch(() => null)) as {
-			json?: unknown;
-		} | null;
-		throw failure(body?.json, response.status);
-	}
-	const reader = response.headers
-		.get("content-type")
-		?.includes("text/event-stream")
-		? response.body?.getReader()
-		: undefined;
-	if (!reader) {
-		await response.body?.cancel().catch(() => {});
-		throw new OsCallError("BAD_RESPONSE", unreadable);
-	}
-	const decoder = new TextDecoder();
-	let buffer = "";
+	const stop = new AbortController();
+	const timeout = AbortSignal.timeout(requestTimeoutMs);
+	const request = AbortSignal.any([signal, stop.signal, timeout]);
+	let phase: OsStreamPhase = "request";
+	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	try {
+		request.throwIfAborted();
+		const response = await post(session, origin, path, input, request);
+		request.throwIfAborted();
+		phase = "response";
+		if (!response.ok) {
+			const body = (await response.json().catch(() => null)) as {
+				json?: unknown;
+			} | null;
+			throw failure(body?.json, response.status);
+		}
+		if (response.headers.get("content-type")?.includes("text/event-stream"))
+			reader = response.body?.getReader();
+		if (!reader) throw new OsCallError("BAD_RESPONSE", unreadable);
+		phase = "first-step";
+		const decoder = new TextDecoder();
+		let buffer = "";
 		for (;;) {
 			const { done, value } = await reader.read();
+			request.throwIfAborted();
 			if (done) throw new OsCallError("BAD_RESPONSE", unreadable);
 			buffer += decoder.decode(value, { stream: true });
 			for (let end; (end = buffer.indexOf("\n\n")) >= 0;) {
@@ -119,10 +142,23 @@ export async function* osStream<T>(
 				if (event === "error") throw failure(payload, 500);
 				if (event !== "message" || !isObject(payload))
 					throw new OsCallError("BAD_RESPONSE", unreadable);
+				request.throwIfAborted();
 				yield payload as T;
+				phase = "follow-ups";
+				request.throwIfAborted();
 			}
 		}
+	} catch (error) {
+		if (request.aborted && request.reason === timeout.reason) {
+			onTimeout?.(phase);
+			throw new OsStreamTimeout(phase);
+		}
+		throw error;
 	} finally {
-		await reader.cancel().catch(() => {});
+		// Electron's body reader can cancel without closing the HTTP request.
+		// Abort the transport as well so the next task can use its connection.
+		stop.abort();
+		void reader?.cancel().catch(() => {});
+		reader?.releaseLock();
 	}
 }

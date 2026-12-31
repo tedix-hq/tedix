@@ -4,14 +4,17 @@ import type {
 	ScreenRecord,
 } from "@tedix/api-contract/utils/mac-control";
 import { isOsPage } from "./navigation";
-import { OsCallError, osStream } from "./os-call";
+import { OsCallError, osStream, type OsStreamPhase } from "./os-call";
 
 export type MacAccount =
 	| { session: Session; page: string; email: string }
 	| "local"
 	| "signed-out";
 
-export function macCloud(account: () => MacAccount) {
+export function macCloud(
+	account: () => MacAccount,
+	onTimeout?: (phase: OsStreamPhase) => void,
+) {
 	const initial = account();
 	if (initial === "local") return;
 	function current() {
@@ -46,6 +49,7 @@ export function macCloud(account: () => MacAccount) {
 					"voice/streamMacStep",
 					request,
 					signal,
+					onTimeout,
 				);
 			let records = stream(input);
 			const first = await records.next().catch((error: unknown) => {

@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
 import {
 	describeAction,
 	requestedDestination,
@@ -338,8 +339,10 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 	function open(status = 200) {
 		let controller!: ReadableStreamDefaultController<Uint8Array>;
 		let ended = false;
+		let requestSignal: AbortSignal | null | undefined;
 		const session = {
 			fetch: async (_url: string, init: RequestInit) => {
+				requestSignal = init.signal;
 				// Follow-ups are asked for, and nothing but the screen context is sent.
 				expect(JSON.parse(String(init.body)).json.steps).toBe(true);
 				if (status !== 200)
@@ -374,6 +377,7 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 		return {
 			stop,
 			ended: () => ended,
+			requestAborted: () => requestSignal?.aborted,
 			plan: () => plan(input, stop.signal, false, false, undefined, true),
 			send: (text: string) =>
 				controller.enqueue(new TextEncoder().encode(text)),
@@ -433,6 +437,9 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 	expect(arrived).toBe(false);
 	cloud.send(part(then) + close);
 	expect(await later(reply)).toEqual(typed);
+	// Electron may leave the connection occupied after reader.cancel().
+	expect(cloud.requestAborted()).toBe(true);
+	expect(cloud.stop.signal.aborted).toBe(false);
 
 	for (const tail of [
 		// The connection ended without Tedix Cloud closing the reply.
@@ -481,6 +488,7 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 	await new Promise((resolve) => setTimeout(resolve, 5));
 	cloud.send(": \n\n" + part(then) + close);
 	await expect(waiting).rejects.toThrow("couldn’t be read");
+	expect(cloud.requestAborted()).toBe(true);
 	cloud = open();
 	waiting = cloud.plan();
 	await new Promise((resolve) => setTimeout(resolve, 5));
@@ -497,6 +505,81 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 	await expect(open(429).plan()).rejects.toMatchObject({
 		code: "TOO_MANY_REQUESTS",
 	});
+});
+
+test("Cloud distinguishes a request with no response from first-step and follow-up deadlines", async () => {
+	const deadline = spyOn(AbortSignal, "timeout");
+	try {
+		for (const expected of ["request", "first-step", "follow-ups"] as const) {
+			const timeout = new AbortController();
+			deadline.mockReturnValue(timeout.signal);
+			const waiting = Promise.withResolvers<void>();
+			const session = {
+				fetch: async (_url: string, { signal }: RequestInit) => {
+					if (expected === "request")
+						return new Promise<Response>((_, reject) => {
+							signal!.addEventListener("abort", () => reject(Error("aborted")));
+							waiting.resolve();
+						});
+					return new Response(
+						new ReadableStream<Uint8Array>(
+							{
+								start(controller) {
+									if (expected === "follow-ups")
+										controller.enqueue(
+											new TextEncoder().encode(
+												'data: {"json":{"type":"step","step":{}}}\n\n',
+											),
+										);
+									signal!.addEventListener("abort", () =>
+										controller.error(Error("aborted")),
+									);
+								},
+								pull: () => waiting.resolve(),
+							},
+							{ highWaterMark: 0 },
+						),
+						{ headers: { "content-type": "text/event-stream" } },
+					);
+				},
+			} as unknown as Session;
+			const phases: OsStreamPhase[] = [];
+			const cloud = macCloud(
+				() => ({
+					session,
+					page: "https://alpha.os.tedix.dev/chat",
+					email: "member@example.test",
+				}),
+				(phase) => phases.push(phase),
+			)!;
+			const plan = cloud.plan(
+				{
+					task: "private task",
+					frame: "private frame",
+					width: 200,
+					height: 100,
+					history: [],
+					teach: false,
+				},
+				new AbortController().signal,
+			);
+			const result =
+				expected === "follow-ups"
+					? (await plan).then
+					: plan.catch((error: unknown) => error);
+			await waiting.promise;
+			timeout.abort();
+			if (expected === "follow-ups") expect(await result).toEqual([]);
+			else {
+				const error = await result;
+				expect(error).toBeInstanceOf(OsStreamTimeout);
+				expect(error).toMatchObject({ phase: expected });
+			}
+			expect(phases).toEqual([expected]);
+		}
+	} finally {
+		deadline.mockRestore();
+	}
 });
 
 test("a click aimed at the other named checkbox is rejected before approval", () => {

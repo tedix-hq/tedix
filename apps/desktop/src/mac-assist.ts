@@ -35,7 +35,7 @@ import {
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
 import { macCloud, type MacAccount } from "./mac-cloud";
-import { OsCallError } from "./os-call";
+import { OsCallError, OsStreamTimeout } from "./os-call";
 import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
@@ -299,7 +299,9 @@ export function createMacAssist(
 			const focused = BrowserWindow.getFocusedWindow();
 			return !focused || focused === window;
 		};
-		const cloud = macCloud(account);
+		const cloud = macCloud(account, (phase) =>
+			log(`Control Mac timed out: cloud ${phase}`),
+		);
 		let source: Electron.DesktopCapturerSource | undefined;
 		let revision = 0;
 		/** Never in a picture of the display. The person picks these. */
@@ -1676,8 +1678,10 @@ export function createMacAssist(
 							action: undefined,
 							routineEdit: false,
 							message:
-								error instanceof Error && error.name === "TimeoutError"
-									? "Screen analysis timed out. Check the screen before retrying."
+								error instanceof OsStreamTimeout
+									? error.phase === "first-step"
+										? "Screen analysis timed out. Check the screen before retrying."
+										: "Tedix Cloud didn’t open the screen analysis stream in time. Check your connection and try again."
 									: cloud
 										? error instanceof OsCallError &&
 											error.code === "TOO_MANY_REQUESTS"
