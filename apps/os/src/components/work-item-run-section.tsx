@@ -73,6 +73,7 @@ function AccountWorkItemRunSection({
 		runError,
 		retry,
 		retrying,
+		canRestart,
 		viewerId,
 		ownMessageIds,
 		send,
@@ -201,6 +202,7 @@ function AccountWorkItemRunSection({
 				workItemId={itemId}
 				run={run}
 				attempt={attempt}
+				retryItemId={canRestart ? itemId : undefined}
 				readOnly={
 					Boolean(selected) ||
 					(exactAttempt !== undefined && !exactAttempt.canFollowUp)

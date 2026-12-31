@@ -988,7 +988,7 @@ it("prefills a Doc task and files it in the linked project only on confirmation"
 });
 
 it.each(["member", "admin"])(
-	"shows a legacy credit stop on Overview for a trial %s",
+	"shows a legacy credit stop on Overview and the run for a trial %s",
 	async (role) => {
 		const itemId = "44444444-4444-4444-8444-444444444444";
 		const admin = role === "admin";
@@ -1065,6 +1065,50 @@ it.each(["member", "admin"])(
 			admin ? "/admin/billing?tab=plan" : "/team?tab=members&role=owner",
 		]);
 		await ended.unmount();
+		api.reads["workItems.listAttempts"] = run;
+		api.reads["workItems.listAttempts"] = {
+			data: [
+				{ ...run.data[0], id: "newest", attemptNumber: 2 },
+				{ ...run.data[0], id: "earlier" },
+			],
+			nextCursor: null,
+		};
+		api.reads["workItems.listAttemptSteps"] = ({
+			attemptId = "newest",
+		}: {
+			attemptId?: string;
+		}) => ({ attemptId, live: false, steps: [], messages: [] });
+		const runs = await mount(<WorkItemPage itemId={itemId} tab="runs" />);
+		try {
+			const shown = () => runs.host.querySelector('[aria-label="Run"]')!;
+			const retry = () =>
+				[...shown().querySelectorAll("button")].filter(
+					(button) => button.textContent === "Try again",
+				);
+			expect(shown().textContent).toMatch(/trial credits do not renew/i);
+			expect(runs.host.textContent).not.toMatch(
+				/delegation_failed|monthly_credit_limit_reached/,
+			);
+			expect(retry()).toHaveLength(admin ? 1 : 0);
+			await act(async () =>
+				runs.host
+					.querySelector<HTMLElement>('[aria-label="Earlier runs"]')!
+					.click(),
+			);
+			await act(async () =>
+				[...document.querySelectorAll<HTMLElement>('[role="option"]')]
+					.find((option) => option.textContent?.startsWith("Run 1"))!
+					.click(),
+			);
+			await settle();
+			expect(mutations("workItems.listAttemptSteps")).toContainEqual(
+				expect.objectContaining({ attemptId: "earlier" }),
+			);
+			expect(shown().textContent).toMatch(/trial credits do not renew/i);
+			expect(retry()).toEqual([]);
+		} finally {
+			await runs.unmount();
+		}
 		api.reads["workItems.listAttempts"] = run;
 		const view = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
 		try {

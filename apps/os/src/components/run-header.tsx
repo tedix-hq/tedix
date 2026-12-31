@@ -25,10 +25,13 @@ export function RunHeader({
 	run,
 	attempt,
 	names,
+	retryItemId,
 }: {
 	run: ListWorkAttemptStepsResult;
 	attempt?: WorkRunAttempt;
 	names?: ReadonlyMap<string, string>;
+	/** The task, when this run is its newest and it can start again. */
+	retryItemId?: string;
 }) {
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
@@ -111,20 +114,23 @@ export function RunHeader({
 		["Expected cost before the run", telemetry.expectedCostLabel],
 		["Plan allowance", telemetry.planAllowanceLabel],
 	];
+	const creditStop = !run.live && isWorkCreditStop(attempt);
 	const planStop = workPlanStop(attempt);
-	const next = run.live
-		? null
-		: attempt?.outcome === "landed_unverified"
-			? "Next: check the result once the change is released. A saved change still needs that check."
-			: attempt?.outcome === "waiting_on_user"
-				? null
-				: attempt?.outcome === "succeeded"
-					? "Review the result and its supporting records below."
-					: run.steps.length || run.messages.length
-						? "Next: read the result and the steps below before starting another run."
-						: attempt?.summary
-							? "Next: read the result before starting another run."
-							: "Next: read the task's Activity before starting another run.";
+	// Try again is the next step after a credit stop.
+	const next =
+		run.live || (creditStop && retryItemId)
+			? null
+			: attempt?.outcome === "landed_unverified"
+				? "Next: check the result once the change is released. A saved change still needs that check."
+				: attempt?.outcome === "waiting_on_user"
+					? null
+					: attempt?.outcome === "succeeded"
+						? "Review the result and its supporting records below."
+						: run.steps.length || run.messages.length
+							? "Next: read the result and the steps below before starting another run."
+							: attempt?.summary
+								? "Next: read the result before starting another run."
+								: "Next: read the task's Activity before starting another run.";
 	return (
 		<>
 			{state ? (
@@ -180,8 +186,8 @@ export function RunHeader({
 					</div>
 				) : null}
 			</dl>
-			{!run.live && isWorkCreditStop(attempt) ? (
-				<WorkCreditStop />
+			{creditStop ? (
+				<WorkCreditStop retryItemId={retryItemId} />
 			) : !run.live && planStop ? (
 				<WorkPlanStop code={planStop} />
 			) : !run.live && attempt?.summary ? (

@@ -23,6 +23,7 @@ export function WorkItemRunView({
 	workItemId,
 	run,
 	attempt,
+	retryItemId,
 	reviewDraft,
 	onReviewDraftChange,
 	savedDraft,
@@ -45,6 +46,8 @@ export function WorkItemRunView({
 	workItemId?: string;
 	run: ListWorkAttemptStepsResult;
 	attempt?: WorkRunAttempt;
+	/** The task, when this run is its newest and it can start again. */
+	retryItemId?: string;
 	reviewDraft?: FeedbackDraft;
 	onReviewDraftChange?: (draft: FeedbackDraft | null) => void;
 	savedDraft?: WorkRunDraft;
@@ -111,7 +114,12 @@ export function WorkItemRunView({
 					or earlier runs below.
 				</p>
 			) : null}
-			<RunHeader run={run} attempt={attempt} names={names} />
+			<RunHeader
+				run={run}
+				attempt={attempt}
+				names={names}
+				retryItemId={retryItemId}
+			/>
 			{run.live && !readOnly && (followUp.showComposer || followUp.canStop) ? (
 				<RunControls
 					followUp={followUp}

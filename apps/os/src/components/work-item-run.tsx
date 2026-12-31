@@ -1,6 +1,7 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
 	CREDIT_STOP_MARKER,
+	isWorkCreditStop,
 	WORK_CREDIT_STOP_REASON,
 } from "@tedix/api-contract/utils/work-credit-stop";
 import type {
@@ -26,6 +27,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import {
 	workItemAttemptsQueryOptions,
+	workItemReadinessQueryOptions,
 	workItemRunStepsQueryOptions,
 } from "@/lib/query-options/work";
 import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
@@ -483,6 +485,14 @@ export function useWorkItemRun(itemId: string, attemptId?: string) {
 	const client = useQueryClient();
 	// Already loaded by the shell; this adds a reader, not a request.
 	const viewer = useQuery(userProfileQueryOptions());
+	const newestCreditStop =
+		read.attempt !== undefined &&
+		read.attempt.id === read.attempts[0]?.id &&
+		isWorkCreditStop(read.attempt);
+	const readiness = useQuery({
+		...workItemReadinessQueryOptions(itemId),
+		enabled: newestCreditStop,
+	});
 	const [ownMessageIds, setOwnMessageIds] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -532,6 +542,8 @@ export function useWorkItemRun(itemId: string, attemptId?: string) {
 	});
 	return {
 		...read,
+		/** The newest run stopped for lack of credits and the task can start. */
+		canRestart: newestCreditStop && readiness.data?.ready === true,
 		viewerId: viewer.data?.id,
 		ownMessageIds,
 		send,
