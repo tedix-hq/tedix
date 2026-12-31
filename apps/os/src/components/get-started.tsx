@@ -1,8 +1,9 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { ListChecks } from "@phosphor-icons/react";
 import { installedAppsQueryOptions } from "@/lib/query-options/apps";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { SidebarMenu, SidebarMenuButton } from "@/components/kumo/sidebar";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
@@ -29,11 +30,11 @@ interface GetStartedStep {
 }
 
 /**
- * The remaining first steps, read from what the organization already has
- * rather than from stored ticks. Null while the person has finished them all,
- * hidden the list, or not yet been through the welcome.
+ * The first steps, read from what the organization already has rather than
+ * from stored ticks. Null while the person has hidden the list or not yet
+ * been through the welcome.
  */
-export function useGetStartedSteps(): GetStartedStep[] | null {
+function useAllGetStartedSteps(): GetStartedStep[] | null {
 	const profile = useQuery(userProfileQueryOptions());
 	const enabled =
 		profile.data?.welcomeCompleted === true &&
@@ -153,7 +154,13 @@ export function useGetStartedSteps(): GetStartedStep[] | null {
 			skipped: computerSkipped,
 		},
 	];
-	return steps.every((step) => step.done) ? null : steps;
+	return steps;
+}
+
+/** The first steps while one is still open; null once all are done. */
+export function useGetStartedSteps(): GetStartedStep[] | null {
+	const steps = useAllGetStartedSteps();
+	return steps?.every((step) => step.done) ? null : steps;
 }
 
 export const OpenGetStartedContext = createContext<(() => void) | null>(null);
@@ -171,8 +178,17 @@ export function useFirstStep() {
 
 /** The sidebar entry that reopens the list until every step is done. */
 export function GetStartedEntry({ onOpen }: { onOpen: () => void }) {
-	const steps = useGetStartedSteps();
-	if (!steps) return null;
+	const steps = useAllGetStartedSteps();
+	const finished = steps?.every((step) => step.done);
+	// The entry leaves the sidebar with the last step, so say why. Only a step
+	// finished while the list was showing counts, not a list that loads done.
+	const wasOpen = useRef(false);
+	useEffect(() => {
+		if (finished && wasOpen.current)
+			toast.success("You're ready. Every step of Get started is done.");
+		wasOpen.current = finished === false;
+	}, [finished]);
+	if (!steps || finished) return null;
 	const done = steps.filter((step) => step.done).length;
 	const progress = `${done} of ${steps.length}`;
 	return (
