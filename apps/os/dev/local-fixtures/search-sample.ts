@@ -128,7 +128,12 @@ function buildSample(
 		title: conversation.title,
 		lastMessageAt: createdAt,
 	};
-	return { task, comment, conversation, events, recentChat };
+	const replacedBy = {
+		workItemId: fid("70", 0xc2),
+		title: "Request a new Cypress quote",
+		at: createdAt,
+	};
+	return { task, comment, conversation, events, recentChat, replacedBy };
 }
 
 export function installSearchSample(
@@ -141,6 +146,10 @@ export function installSearchSample(
 
 export function localSearchWorkItems() {
 	return sample ? [...WORK_ITEMS, sample.task] : WORK_ITEMS;
+}
+
+export function localSearchTaskReplacement(workItemId: string) {
+	return sample?.task.id === workItemId ? sample.replacedBy : null;
 }
 
 export function localSearchTaskCreator(workItemId: string) {

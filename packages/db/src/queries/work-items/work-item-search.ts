@@ -26,6 +26,7 @@ import {
 import {
 	workEvents,
 	workItemComments,
+	workItemRelations,
 	workItems,
 } from "../../schema-pg/tables/work";
 
@@ -124,6 +125,8 @@ export async function searchWorkItemContent(
 	const item = {
 		workItemId: sql<string>`${workItems.id}`.as("work_item_id"),
 		title: workItems.title,
+		disposition: workItems.disposition,
+		completedAt: workItems.completedAt,
 	};
 	const word = String.raw`[\p{L}\p{N}]`;
 	const pattern = words.length
@@ -167,7 +170,11 @@ export async function searchWorkItemContent(
 			.limit(1);
 		const idPrefix = /^[0-9a-f-]{6,36}$/.test(query) ? query : undefined;
 		const rows = await db
-			.select({ ...item, text: workItems.description })
+			.select({
+				...item,
+				text: workItems.description,
+				at: workItems.createdAt,
+			})
 			.from(workItems)
 			.where(
 				and(
@@ -195,7 +202,7 @@ export async function searchWorkItemContent(
 				workItems.id,
 			)
 			.limit(limit);
-		return rows.flatMap(({ text, ...hit }) => {
+		const hits = rows.flatMap(({ text, ...hit }) => {
 			const snippet = workSnippet(text, pattern, recovery)?.snippet;
 			if (
 				words.length &&
@@ -207,6 +214,7 @@ export async function searchWorkItemContent(
 				return [];
 			return [{ ...hit, commentId: null, snippet: snippet ?? "" }];
 		});
+		return withReplacement(db, orgId, visible, hits);
 	}
 	const descriptionMatch = matches(workItems.description);
 	const commentMatch = matches(workItemComments.body);
@@ -216,6 +224,7 @@ export async function searchWorkItemContent(
 				...item,
 				text: workItems.description,
 				commentId: sql<null>`null`,
+				at: workItems.createdAt,
 			})
 			.from(workItems)
 			.where(
@@ -239,6 +248,7 @@ export async function searchWorkItemContent(
 				...item,
 				text: workItemComments.body,
 				commentId: workItemComments.id,
+				at: workItemComments.createdAt,
 			})
 			.from(workItemComments)
 			.innerJoin(workItems, eq(workItems.id, workItemComments.workItemId))
@@ -258,7 +268,7 @@ export async function searchWorkItemContent(
 	]);
 	// Apply note visibility to the complete text before matching or cutting it:
 	// the label that withholds a figure may be on a different line.
-	return [...descriptions, ...comments]
+	const hits = [...descriptions, ...comments]
 		.flatMap(({ text, ...hit }) => {
 			const passage = workSnippet(text, pattern, recovery);
 			if (passage) return [{ ...hit, ...passage }];
@@ -268,6 +278,59 @@ export async function searchWorkItemContent(
 		})
 		.sort((left, right) => Number(right.exact) - Number(left.exact))
 		.map(({ exact: _, ...hit }) => hit);
+	return withReplacement(db, orgId, visible, hits);
+}
+
+/**
+ * Names the visible task that a match's task was recorded as replaced by.
+ * Only an explicit "supersedes" link counts; a later task or comment on the
+ * same subject does not.
+ */
+async function withReplacement<Hit extends { workItemId: string }>(
+	db: DbQueryClient,
+	orgId: string,
+	visible: ReturnType<typeof and>,
+	hits: Hit[],
+) {
+	const ids = [...new Set(hits.map((hit) => hit.workItemId))];
+	const links = ids.length
+		? await db
+				.select({
+					replacedId: workItemRelations.toWorkItemId,
+					newerId: workItems.id,
+					newerTitle: workItems.title,
+					recordedAt: workItemRelations.createdAt,
+				})
+				.from(workItemRelations)
+				.innerJoin(
+					workItems,
+					eq(workItems.id, workItemRelations.fromWorkItemId),
+				)
+				.where(
+					and(
+						visible,
+						eq(workItemRelations.orgId, orgId),
+						eq(workItemRelations.relationType, "supersedes"),
+						anyIds(workItemRelations.toWorkItemId, ids),
+					),
+				)
+				.orderBy(desc(workItemRelations.createdAt), workItems.id)
+		: [];
+	const replacedBy = new Map<
+		string,
+		{ workItemId: string; title: string; at: string }
+	>();
+	for (const link of links)
+		if (!replacedBy.has(link.replacedId))
+			replacedBy.set(link.replacedId, {
+				workItemId: link.newerId,
+				title: link.newerTitle,
+				at: link.recordedAt,
+			});
+	return hits.map((hit) => ({
+		...hit,
+		replacedBy: replacedBy.get(hit.workItemId) ?? null,
+	}));
 }
 
 function workSnippet(

@@ -40,6 +40,7 @@ import { LOCAL_CASE_ITEMS, localCases } from "./policies";
 import {
 	localSearchTaskComments as seedComments,
 	localSearchTaskCreator,
+	localSearchTaskReplacement,
 	localSearchWorkItems,
 } from "./search-sample";
 import {
@@ -115,6 +116,18 @@ function localSearchTaskComments(id: string) {
 	return [...(taskComments.get(id)?.values() ?? [])]
 		.reverse()
 		.concat(seedComments(id));
+}
+
+function localTaskFacts(
+	row: { id: string; disposition: string; completedAt: string | null },
+	at: string,
+) {
+	return {
+		at,
+		disposition: row.disposition,
+		completedAt: row.completedAt,
+		replacedBy: localSearchTaskReplacement(row.id),
+	};
 }
 
 function commentTaskId(id: string) {
@@ -644,6 +657,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					title: row.title,
 					commentId: null,
 					snippet: descriptionMatch,
+					...localTaskFacts(row, row.createdAt),
 				},
 			];
 		});
@@ -660,6 +674,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 								title: row.title,
 								commentId: comment.id,
 								snippet: comment.body,
+								...localTaskFacts(row, comment.createdAt),
 							})),
 					)
 				: [];

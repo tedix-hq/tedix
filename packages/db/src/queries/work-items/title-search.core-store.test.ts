@@ -113,6 +113,10 @@ describe("Work title search on Postgres", () => {
 				commentId: null,
 				title: "Task",
 				snippet: "… background background Amethyst: NARWHAL",
+				at: base.createdAt,
+				disposition: "proposed",
+				completedAt: null,
+				replacedBy: null,
 			},
 		]);
 		expect(await search("apricot lighthouse")).toEqual([
@@ -121,6 +125,10 @@ describe("Work title search on Postgres", () => {
 				commentId: "exact",
 				title: "Task",
 				snippet: comment.body,
+				at: base.createdAt,
+				disposition: "proposed",
+				completedAt: null,
+				replacedBy: null,
 			},
 		]);
 		expect(await search("98765")).toEqual([]);
@@ -135,6 +143,86 @@ describe("Work title search on Postgres", () => {
 				expected,
 			);
 		}
+	});
+
+	it("dates each match and names a recorded replacement the reader can see", async () => {
+		const { db } = fixture;
+		const base = {
+			orgId: "orchard",
+			admissionSpecRevision: "dated-spec",
+		};
+		await db.insert(workItems).values([
+			{
+				...base,
+				id: "old-quote",
+				title: "Quote",
+				description: "Zephyr quote of 49 euros",
+				disposition: "completed",
+				createdAt: "2026-09-01T00:00:00.000Z",
+				completedAt: "2026-09-05T00:00:00.000Z",
+			},
+			{
+				...base,
+				id: "new-quote",
+				title: "Request a fresh quote",
+				createdAt: "2026-12-01T00:00:00.000Z",
+			},
+			{
+				...base,
+				id: "hidden-quote",
+				title: "Hidden replacement",
+				projectId: "private",
+				createdAt: "2026-12-02T00:00:00.000Z",
+			},
+			{
+				...base,
+				id: "later-unlinked",
+				title: "Zephyr quote of 59 euros",
+				createdAt: "2026-12-03T00:00:00.000Z",
+			},
+		]);
+		await db.insert(workItemRelations).values([
+			{
+				id: "replaces",
+				orgId: "orchard",
+				fromWorkItemId: "new-quote",
+				toWorkItemId: "old-quote",
+				relationType: "supersedes",
+				createdAt: "2026-12-01T01:00:00.000Z",
+			},
+			{
+				id: "hidden-replaces",
+				orgId: "orchard",
+				fromWorkItemId: "hidden-quote",
+				toWorkItemId: "old-quote",
+				relationType: "supersedes",
+				createdAt: "2026-12-02T01:00:00.000Z",
+			},
+			{
+				id: "only-related",
+				orgId: "orchard",
+				fromWorkItemId: "later-unlinked",
+				toWorkItemId: "old-quote",
+				relationType: "references",
+				createdAt: "2026-12-03T01:00:00.000Z",
+			},
+		]);
+		const hits = await searchWorkItemContent(db, {
+			orgId: "orchard",
+			excludeProjectId: "private",
+			limit: 10,
+			query: "zephyr quote",
+		});
+		expect(hits.find((hit) => hit.workItemId === "old-quote")).toMatchObject({
+			at: "2026-09-01T00:00:00.000Z",
+			disposition: "completed",
+			completedAt: "2026-09-05T00:00:00.000Z",
+			replacedBy: {
+				workItemId: "new-quote",
+				title: "Request a fresh quote",
+				at: "2026-12-01T01:00:00.000Z",
+			},
+		});
 	});
 
 	it("matches literal substrings with exact ids and totals inside the organization", async () => {

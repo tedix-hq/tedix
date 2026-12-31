@@ -29,6 +29,10 @@ import {
 import { recentWorkspaceChatRows } from "@/lib/chat-tedi-conversations";
 import { memorySearchSchema, memoryText } from "@/lib/memory-browser";
 import { relativeTime } from "@/lib/time";
+import {
+	taskMatchFacts,
+	taskStateLabel,
+} from "@/components/palette-task-dates";
 import { useMemo } from "react";
 import {
 	createCommands,
@@ -441,7 +445,7 @@ export function useCommandPaletteGroups({
 				title: item.title,
 				target: taskWorkspaceLabel(item.id),
 				searchName: item.id,
-				description: `Task · ${item.id.slice(0, 8)}`,
+				description: `Task · ${item.id.slice(0, 8)} · ${taskStateLabel(item)}`,
 				icon: SURFACE_ICONS.work,
 				run: () =>
 					void navigate({
@@ -459,9 +463,9 @@ export function useCommandPaletteGroups({
 				title: match.title,
 				searchName: match.workItemId,
 				target: taskWorkspaceLabel(match.workItemId),
-				description: match.snippet
-					? `${match.commentId ? "Comment" : filtering ? "Task" : "Description"} · ${match.snippet}`
-					: "Task",
+				description: [taskMatchFacts(match), match.snippet]
+					.filter(Boolean)
+					.join(" · "),
 				icon: SURFACE_ICONS.work,
 				serverMatch: true,
 				run: () =>

@@ -139,7 +139,7 @@ interface Work {
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
   }>>;
   /** Find a phrase in readable task descriptions and comments. Link the matching excerpt with workItemUrl. */
-  searchContent(input: { query: string; limit?: number }): Promise<Array<{ workItemId: string; title: string; snippet: string; commentId: string | null; workItemUrl: string }>>;
+  searchContent(input: { query: string; limit?: number }): Promise<Array<{ workItemId: string; title: string; snippet: string; commentId: string | null; workItemUrl: string; at: string; disposition: string; completedAt: string | null; replacedBy: { workItemId: string; title: string; at: string } | null }>>;
   /**
    * The work board: open (proposed and accepted) items, most recently updated first, each with its project's key
    * and name, plus the open count of every project covered. Use this for "check the work board" or "what is open".

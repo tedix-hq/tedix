@@ -171,6 +171,10 @@ export async function searchWorkContent(host: WorkHost, input: unknown) {
 	return hits.map((hit) => ({
 		...hit,
 		title: wrapUntrustedInput(hit.title, "work_item"),
+		replacedBy: hit.replacedBy && {
+			...hit.replacedBy,
+			title: wrapUntrustedInput(hit.replacedBy.title, "work_item"),
+		},
 		snippet: wrapUntrustedInput(
 			hit.snippet,
 			hit.commentId ? "work_comment" : "work_item",

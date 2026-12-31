@@ -36,6 +36,21 @@ export const SearchWorkItemContentResultSchema = z.array(
 		title: z.string(),
 		snippet: z.string(),
 		commentId: z.string().nullable(),
+		at: z
+			.string()
+			.describe(
+				"When the matched comment was written, or when the matched task was created.",
+			),
+		disposition: WorkItemDispositionSchema.describe(
+			"The task's lifecycle state, so completed and cancelled tasks are told apart.",
+		),
+		completedAt: z.string().nullable(),
+		replacedBy: z
+			.object({ workItemId: z.string(), title: z.string(), at: z.string() })
+			.nullable()
+			.describe(
+				"A task that was explicitly recorded as replacing this one, and when. Null when nothing records a replacement; it does not say the match is current.",
+			),
 	}),
 );
 
