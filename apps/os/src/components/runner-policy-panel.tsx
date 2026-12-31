@@ -34,6 +34,11 @@ import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operation
 import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
+	pacingPolicyInput,
+	publishSavedRunnerPolicy,
+	runnerPolicyQueryOptions,
+} from "@/lib/runner-policy-cache";
+import {
 	TIER_LABELS,
 	updateOrganizationSupervisionSettings,
 } from "@/lib/runner-policy";
@@ -52,8 +57,6 @@ import {
 	useOsOperationalContext,
 } from "@/lib/use-os-preferences";
 
-const pacingPolicyInput = { includeTemporaryPaceLead: true };
-
 export function RunnerPolicyPanel({
 	canEdit,
 	section,
@@ -68,11 +71,7 @@ export function RunnerPolicyPanel({
 		(authority?.role === "admin" &&
 			authority.permissions.includes("settings:manage"));
 	const directory = useContext(WorkActorDirectoryContext);
-	const policyQuery = useQuery(
-		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions({
-			input: pacingPolicyInput,
-		}),
-	);
+	const policyQuery = useQuery(runnerPolicyQueryOptions(true));
 	const historyQuery = useQuery({
 		...osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryOptions({
 			input: pacingPolicyInput,
@@ -128,16 +127,8 @@ export function RunnerPolicyPanel({
 			});
 		},
 		onSuccess: async (saved) => {
-			queryClient.setQueryData(
-				osQuery.dispatcherHealth.getRunnerPolicy.queryKey({
-					input: pacingPolicyInput,
-				}),
-				{ current: saved },
-			);
 			await Promise.all([
-				queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
-				}),
+				publishSavedRunnerPolicy(queryClient, saved, true),
 				queryClient.invalidateQueries({
 					queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
 				}),

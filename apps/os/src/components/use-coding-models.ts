@@ -21,6 +21,10 @@ import {
 } from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
+import {
+	publishSavedRunnerPolicy,
+	runnerPolicyQueryOptions,
+} from "@/lib/runner-policy-cache";
 import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
 import { reportedLocalProvider } from "@/lib/runner-policy-provider-edits";
 import {
@@ -51,9 +55,8 @@ export function useCodingModels(onSaved: () => void) {
 		enabled: !local,
 		staleTime: 60_000,
 	});
-	const policyQuery = useQuery(
-		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
-	);
+	const policyOptions = runnerPolicyQueryOptions();
+	const policyQuery = useQuery(policyOptions);
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
 	const catalogQuery = useQuery(
 		osQuery.modelCatalog.listProviderModels.queryOptions({
@@ -110,16 +113,12 @@ export function useCodingModels(onSaved: () => void) {
 		if (!hasOwnProvider(policy) && hasOwnProvider(saved.policy))
 			setOfferChatDefault(true);
 		setMessage(null);
-		queryClient.setQueryData(
-			osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
-			{ current: saved },
-		);
-		await queryClient.invalidateQueries({
-			queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
-		});
-		void queryClient.invalidateQueries({
-			queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
-		});
+		await Promise.all([
+			publishSavedRunnerPolicy(queryClient, saved),
+			queryClient.invalidateQueries({
+				queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.key(),
+			}),
+		]);
 		void queryClient.invalidateQueries({
 			queryKey: osQuery.modelCatalog.list.key(),
 		});
@@ -192,7 +191,7 @@ export function useCodingModels(onSaved: () => void) {
 			if (isRevisionConflict(error)) {
 				setMessage(CONFLICT_MESSAGE);
 				void queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+					queryKey: policyOptions.queryKey,
 				});
 			} else {
 				setMessage(errorText(error));
@@ -332,7 +331,7 @@ export function useCodingModels(onSaved: () => void) {
 		} catch (error) {
 			if (isRevisionConflict(error)) {
 				void queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+					queryKey: policyOptions.queryKey,
 				});
 				throw new Error(CONFLICT_MESSAGE);
 			}

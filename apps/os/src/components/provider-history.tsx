@@ -35,6 +35,7 @@ import { osApi } from "@/lib/api";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import { publishSavedRunnerPolicy } from "@/lib/runner-policy-cache";
 import { diffRunnerProviders } from "@/lib/runner-policy-diff";
 import { absoluteTime } from "@/lib/time";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
@@ -106,17 +107,13 @@ export function ProviderHistory({
 		}),
 	);
 	const revisions = history.data?.pages.flatMap((page) => page.revisions) ?? [];
-	const currentKey = osQuery.dispatcherHealth.getRunnerPolicy.queryKey();
 	const restore = useMutation({
 		mutationFn: (input: RestoreTarget) =>
 			osApi.dispatcherHealth.restoreRunnerProviders(input),
 		onSuccess: async (saved) => {
-			queryClient.setQueryData(currentKey, { current: saved });
 			await Promise.all([
+				publishSavedRunnerPolicy(queryClient, saved),
 				queryClient.invalidateQueries({ queryKey: historyEndpoint.key() }),
-				queryClient.invalidateQueries({
-					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.key(),
-				}),
 				queryClient.invalidateQueries({
 					queryKey: osQuery.modelCatalog.list.key(),
 				}),
