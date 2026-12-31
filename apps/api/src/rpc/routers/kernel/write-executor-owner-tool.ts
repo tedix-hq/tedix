@@ -3,7 +3,10 @@ import {
 	type ApproverEditsRecord,
 	ApproverEditsRecordSchema,
 } from "@tedix/api-contract/schemas/approval-edits";
-import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
+import {
+	CMS_DRAFT_PREVIEW_SITE_META_KEY,
+	unwrapCallToolResult,
+} from "@tedix/mcp-shared/tool-result";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	isWorkCreateTool,
@@ -214,7 +217,7 @@ export async function executeApprovedOwnerToolCall(args: {
 	verifiedConnectionAdmin?: boolean;
 	verifiedHumanBearerToken?: string;
 	timings?: KernelWriteExecutorTimings;
-}): Promise<KernelWriteExecutionResult> {
+}): Promise<KernelWriteExecutionResult & { cmsDraftPreviewSite?: string }> {
 	const { env, payload } = args;
 	const timings = args.timings ?? {};
 	const since = (startedAt: number) => Date.now() - startedAt;
@@ -359,7 +362,12 @@ export async function executeApprovedOwnerToolCall(args: {
 		const data = unwrapCallToolResult(result, tool.name);
 		const failure = reportedWriteFailure(data);
 		if (failure !== null) return { ok: false, error: boundedError(failure) };
-		return { ok: true, data };
+		const site = result._meta?.[CMS_DRAFT_PREVIEW_SITE_META_KEY];
+		return {
+			ok: true,
+			data,
+			...(typeof site === "string" && { cmsDraftPreviewSite: site }),
+		};
 	} catch (error) {
 		return {
 			ok: false,

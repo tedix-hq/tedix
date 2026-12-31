@@ -658,13 +658,13 @@ describe("a guest tedi's own skills and tools", () => {
 		const approvalId = "11111111-2222-4333-8444-555555555555";
 		const send = `tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } })`;
 		/** The chat asked for `mail.send`; its request now waits in Tedix. */
-		const waitingChat = async () => {
+		const waitingChat = async (call = send) => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
 			const asked = await ask(
 				ws,
 				own,
-				`export default ({tedi}) => ${send}`,
+				`export default ({tedi}) => ${call}`,
 				"Waiting for approval.",
 				"Send Sam the notes, then tell me which mail tools you have.",
 				"tedi1",
@@ -809,6 +809,89 @@ describe("a guest tedi's own skills and tools", () => {
 			expect(await sends(conversationId)).toBe(1);
 			expect(await cards()).toBe(asked);
 			expect(await check()).toHaveLength(after.length);
+		});
+
+		test("an approved CMS draft goes to the private browser and never enters the continuation", async () => {
+			const tool = "cms_demo.content_preview_url";
+			const { own, ws, conversationId, answer, check, before } =
+				await waitingChat(
+					`tedi.call({ tool: "${tool}", args: { collection: "pages", id: "home" } })`,
+				);
+			const socket = await openWorkspaceSocket(
+				ws,
+				own,
+				"u1",
+				`https://workspace.test/subscribe?conversation=${conversationId}&after=0`,
+			);
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const delivered = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "browser.presentation",
+			);
+			const now = new Date().toISOString();
+			const token = "fixture-preview-secret";
+			const expiresAt = Math.floor(Date.now() / 1000) + 300;
+			await fixtureSql(
+				"INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url) VALUES ('site1', ?, 'demo', 'Demo', 'https://example.test')",
+				own.organizationId,
+			).run();
+			await answer(
+				"status = 'approved', resolved_by = 'user:owner', resolved_at = ?, payload = ?::jsonb",
+				now,
+				JSON.stringify({
+					initiatedByUserId: "u1",
+					requestingTedi: {
+						tediId: "tedi1",
+						workspaceId: own.workspaceId,
+						conversationId,
+					},
+					target: { mcpToolName: "content_preview_url" },
+					execution: { status: "executed", summary: token },
+				}),
+			);
+			expect(await check()).toHaveLength(before.length);
+			await fixtureSql(
+				"INSERT INTO tedi_approval_execution_receipts (id, organization_id, approval_request_id, idempotency_key, canonical_input_hash, record_hash, baseline_fence_outcome, outcome, observed_result, provider_receipt_refs, executed_at, created_at) VALUES ('receipt1', ?, ?, 'exec1', 'input1', 'hash1', 'not_checked', 'succeeded', ?::jsonb, '[]'::jsonb, ?, ?)",
+				own.organizationId,
+				approvalId,
+				JSON.stringify({
+					cmsDraftPreviewSite: "demo",
+					result: {
+						success: true,
+						data: { url: `/draft?_preview=${token}`, expiresAt },
+					},
+				}),
+				now,
+				now,
+			).run();
+			await ws.scriptModel(own, [
+				{ text: "The draft preview is in the Browser panel." },
+			]);
+			const after = await check();
+			expect(after).toHaveLength(before.length + 1);
+			expect(after.at(-1)?.text).toContain("sent to this chat’s Browser panel");
+			expect(
+				JSON.stringify(await ws.readEvents(own, { conversationId })),
+			).not.toContain(token);
+			const frames = await delivered;
+			expect(JSON.stringify(frames)).not.toContain(token);
+			expect(ofType(frames, "browser.presentation")).toHaveLength(1);
+			expect(await check()).toHaveLength(after.length);
+			expect(
+				(await guestCalls(conversationId)).filter(
+					({ method }) => method === "workspaceCloudBrowser",
+				),
+			).toMatchObject([
+				{
+					input: {
+						command: {
+							type: "approved_preview",
+							approvalId,
+							url: `https://example.test/draft?_preview=${token}`,
+						},
+					},
+				},
+			]);
 		});
 
 		test("an expired request says so, and a closed chat stays quiet", async () => {

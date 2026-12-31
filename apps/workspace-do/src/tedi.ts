@@ -1,5 +1,5 @@
 import type {
-	WorkspaceCloudBrowserAction,
+	WorkspaceCloudBrowserCommand,
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { CallNotApplied } from "./call-failure";
@@ -28,7 +28,7 @@ export const TEDI_UNAVAILABLE =
 export interface TediGuestService {
 	workspaceCloudBrowser?(
 		scope: GuestTurnScope,
-		command: WorkspaceCloudBrowserAction["command"],
+		command: WorkspaceCloudBrowserCommand,
 	): Promise<WorkspaceCloudBrowserStatus>;
 	guestToolCatalog(input: GuestToolCatalogInput): Promise<GuestToolCatalog>;
 	guestToolRun(

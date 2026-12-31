@@ -176,7 +176,7 @@ export async function runOwnerToolCall(
 			"startedAt" | "attempt" | "retriedBy"
 		>,
 		observed:
-			| { outcome: "succeeded"; data: unknown }
+			| { outcome: "succeeded"; data: unknown; cmsDraftPreviewSite?: string }
 			| {
 					outcome: "failed";
 					error: string;
@@ -265,6 +265,9 @@ export async function runOwnerToolCall(
 						observedResult: toJsonRecord({
 							summary: record.summary ?? null,
 							result: observed.data ?? null,
+							...(observed.cmsDraftPreviewSite && {
+								cmsDraftPreviewSite: observed.cmsDraftPreviewSite,
+							}),
 						}),
 					}
 				: {
@@ -540,9 +543,16 @@ export async function runOwnerToolCall(
 			return finish(
 				{
 					status: "executed",
-					summary: ownerToolExecutionSummary(payload.toolId, result.data),
+					summary: ownerToolExecutionSummary(
+						payload.toolId,
+						result.cmsDraftPreviewSite ? null : result.data,
+					),
 				},
-				{ outcome: "succeeded", data: result.data },
+				{
+					outcome: "succeeded",
+					data: result.data,
+					cmsDraftPreviewSite: result.cmsDraftPreviewSite,
+				},
 			);
 		// Only the gateway's pre-dispatch rate refusal is safe to redrive automatically.
 		const rateWait = result.rateLimitRetryAfterSeconds;

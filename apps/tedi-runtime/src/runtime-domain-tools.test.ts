@@ -675,6 +675,50 @@ const options = { toolCallId: "domain-test", messages: [] };
 		JSON.stringify({ result, storage: [...storage.data] }),
 		/fixture-connect/,
 	);
+
+	const previewChat = { ...scope, conversationId: "approved-preview" };
+	target.url = "https://example.com/draft?_preview=fixture-preview-secret";
+	const previewCommand = {
+		type: "approved_preview",
+		approvalId: crypto.randomUUID(),
+		url: target.url,
+		expiresAt: Date.now() + 60_000,
+	};
+	const preview = await agent.workspaceCloudBrowser(
+		previewChat,
+		previewCommand,
+	);
+	assert.equal(preview.state, "person");
+	assert.equal(preview.privatePreview, true);
+	assert.equal(preview.presentationRevision, preview.revision);
+	assert.deepEqual(
+		await agent.workspaceCloudBrowser(previewChat, previewCommand),
+		preview,
+	);
+	assert.equal(
+		launches,
+		3,
+		"Retrying presentation does not open a second browser",
+	);
+	assert.equal(
+		(
+			await agent.workspaceCloudBrowser(previewChat, {
+				type: "give",
+				revision: preview.revision,
+			})
+		).state,
+		"error",
+	);
+	const view = await agent.workspaceCloudBrowser(previewChat, {
+		type: "status",
+		connect: true,
+	});
+	assert.equal(view.view.url, target.devtoolsFrontendUrl);
+	assert.deepEqual(grants.at(-1)?.guardrails, { mode: "readonly" });
+	assert.doesNotMatch(
+		JSON.stringify({ preview, view, storage: [...storage.data] }),
+		/fixture-preview-secret/,
+	);
 }
 
 // A watched tedi's page takes the panel's size by resizing the window only.

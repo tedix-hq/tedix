@@ -21,7 +21,7 @@ import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import { type SurfaceTrust } from "./turn-trust";
-import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import type { WorkspaceCloudBrowserCommand } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { workspaceCloudBrowser } from "./runtime-workspace-cloud-browser";
 import {
 	cloudBrowserStateKey,
@@ -155,7 +155,7 @@ export async function catalogWorkspaceGuestTools(
 export function manageWorkspaceCloudBrowser(
 	parent: AgentTediDO,
 	scope: GuestTurnScope,
-	command: WorkspaceCloudBrowserAction["command"],
+	command: WorkspaceCloudBrowserCommand,
 ) {
 	return withCoreStore(
 		parent["env"],

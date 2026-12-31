@@ -5,6 +5,9 @@
 
 import { readInputRequiredResult } from "./protocol";
 
+/** Gateway-attested CMS destination, independent of provider result fields. */
+export const CMS_DRAFT_PREVIEW_SITE_META_KEY = "tedix/cmsDraftPreviewSite";
+
 export const CONNECTION_RECOVERY_META_KEY = "tedix/connectionRecovery";
 
 /**

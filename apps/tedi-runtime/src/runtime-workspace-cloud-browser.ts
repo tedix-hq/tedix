@@ -1,12 +1,13 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import {
 	GuestBrowserViewSchema,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type {
-	WorkspaceCloudBrowserAction,
+	WorkspaceCloudBrowserCommand,
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { BrowserBudgetExceededError } from "./browser-budget-store-do";
@@ -47,7 +48,7 @@ async function workspaceBrowserView(
 		? pages.find((target) => target.id === stored.presentation?.targetId)
 		: (pages.find((target) => /^https?:/.test(target.url)) ?? pages[0]);
 	if (!tab || (stored.presentation && !/^https?:/.test(tab.url))) return;
-	const readOnly = stored.owner === "tedi";
+	const readOnly = stored.owner === "tedi" || !!stored.privatePreview;
 	const view = await browser.getLiveView(stored.sessionId, {
 		targetId: tab.id,
 		mode: "full",
@@ -112,6 +113,7 @@ async function startCloudBrowser(
 	session: TediBrowserSession,
 	url: string,
 	scope: GuestTurnScope,
+	preview?: WorkspaceCloudBrowser["privatePreview"],
 ): Promise<WorkspaceCloudBrowser> {
 	const address = new URL(url);
 	if (
@@ -138,7 +140,7 @@ async function startCloudBrowser(
 	try {
 		const open = launch.tools.browser_open?.execute;
 		if (!open) throw new Error("Browser launch is unavailable");
-		await open({ url } as never, {
+		const opened = await open({ url } as never, {
 			toolCallId: "person-browser-open",
 			messages: [],
 			context: {},
@@ -148,8 +150,9 @@ async function startCloudBrowser(
 		// A new session already has an empty tab, and opening adds another.
 		// Live View can show the empty one, so only the opened page stays.
 		const { devtools } = host.env.BROWSER;
+		const tabs = await devtools.listTargets(sessionId);
 		await Promise.all(
-			(await devtools.listTargets(sessionId))
+			tabs
 				.filter((tab) => tab.type === "page" && tab.url === "about:blank")
 				.map((tab) => devtools.closeTarget(sessionId, tab.id)),
 		);
@@ -160,13 +163,29 @@ async function startCloudBrowser(
 			owner: "person",
 			tediHeld: false,
 		};
-		const signedInSite = await restoreWorkspaceBrowserSignIn(
-			host,
-			scope,
-			sessionId,
-			url,
-		);
-		if (signedInSite) stored.signedInSite = signedInSite;
+		if (preview) {
+			const target = tabs.find(
+				(tab) =>
+					tab.type === "page" &&
+					isRecord(opened) &&
+					tab.id === opened.tabId &&
+					URL.parse(tab.url)?.origin === address.origin,
+			);
+			if (!target || preview.expiresAt <= Date.now())
+				throw new Error("The approved draft preview could not open.");
+			stored.privatePreview = preview;
+			stored.presentation = { targetId: target.id, revision: stored.revision };
+			if (!(await workspaceBrowserView(host.env.BROWSER, stored)))
+				throw new Error("The approved draft preview could not be shown.");
+		} else {
+			const signedInSite = await restoreWorkspaceBrowserSignIn(
+				host,
+				scope,
+				sessionId,
+				url,
+			);
+			if (signedInSite) stored.signedInSite = signedInSite;
+		}
 		await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 		return stored;
 	} catch (error) {
@@ -233,10 +252,67 @@ async function fitTediPage(
 	}
 }
 
+async function approvedPreviewBrowser(
+	host: RuntimeToolAuthorityHost,
+	scope: GuestTurnScope,
+	chatKey: string,
+	command: WorkspaceCloudBrowserCommand,
+): Promise<WorkspaceCloudBrowserStatus | undefined> {
+	const key = `${chatKey}:approved-preview`;
+	const session = workspaceBrowserSession(host, key);
+	let stored = await activeWorkspaceCloudBrowser(host, key, session);
+	if (
+		stored &&
+		(!stored.privatePreview || stored.privatePreview.expiresAt <= Date.now())
+	) {
+		await session.close("operator_end");
+		await host.ctx.storage.delete(cloudBrowserStateKey(key));
+		stored = undefined;
+	}
+	if (command.type === "approved_preview") {
+		if (stored?.privatePreview?.approvalId !== command.approvalId) {
+			if (command.expiresAt <= Date.now())
+				return {
+					state: "error",
+					message: "The approved draft preview expired.",
+				};
+			await session.close("operator_end");
+			await host.ctx.storage.delete(cloudBrowserStateKey(key));
+			stored = await startCloudBrowser(host, key, session, command.url, scope, {
+				approvalId: command.approvalId,
+				expiresAt: command.expiresAt,
+			});
+		}
+	}
+	if (!stored) return;
+	if (command.type === "close" && command.revision === stored.revision) {
+		await session.close("operator_end");
+		await host.ctx.storage.delete(cloudBrowserStateKey(key));
+		return { state: "closed" };
+	}
+	if (command.type !== "approved_preview" && command.type !== "status")
+		return {
+			state: "error",
+			message: "This draft preview is read-only. Close it to use the browser.",
+		};
+	const status = {
+		state: "person" as const,
+		privatePreview: true as const,
+		revision: stored.revision,
+		presentationRevision: stored.presentation?.revision,
+	};
+	if (command.type !== "status") return status;
+	if (command.fit) await fitTediPage(host, stored, command.fit).catch(() => {});
+	if (!command.connect || command.viewRevision === stored.revision)
+		return status;
+	const view = await workspaceBrowserView(host.env.BROWSER, stored);
+	return { ...status, ...(view && { view }) };
+}
+
 export async function workspaceCloudBrowser(
 	host: RuntimeToolAuthorityHost,
 	scope: GuestTurnScope,
-	command: WorkspaceCloudBrowserAction["command"],
+	command: WorkspaceCloudBrowserCommand,
 ): Promise<WorkspaceCloudBrowserStatus> {
 	if (scope.othersCanOpen || guestToolsRefusal(scope))
 		return {
@@ -253,6 +329,13 @@ export async function workspaceCloudBrowser(
 				tediId: scope.tediId,
 				orgId: scope.organizationId,
 			});
+			const preview = await approvedPreviewBrowser(host, scope, key, command);
+			if (preview) return preview;
+			if (command.type === "approved_preview")
+				return {
+					state: "error",
+					message: "The approved draft preview is unavailable.",
+				};
 			const session = workspaceBrowserSession(host, key);
 			let stored = await activeWorkspaceCloudBrowser(host, key, session);
 			if (!stored) {

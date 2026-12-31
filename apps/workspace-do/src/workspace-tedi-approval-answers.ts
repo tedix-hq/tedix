@@ -1,4 +1,5 @@
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
@@ -13,6 +14,12 @@ import type { TurnRow } from "./workspace-chat-rows";
 import { quotedRequest } from "./workspace-command-summary";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 import { listKvKeys } from "./workspace-do-storage";
+import {
+	isApprovedPreviewCall,
+	openApprovedPreview,
+} from "./workspace-approved-preview";
+import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { TediGuestService } from "./tedi";
 
 const PREFIX = "tedi-approval:";
 const FIRST_CHECK_MS = 15_000;
@@ -52,6 +59,12 @@ interface DecidedCalls {
 }
 
 type ApprovalRow = Awaited<ReturnType<typeof getApprovalRequestsByIds>>[number];
+type AnsweredRequest = {
+	key: string;
+	waiting: WaitingApproval;
+	answer: Answer;
+	preview?: ApprovalRow;
+};
 
 type Answer = {
 	tool: string;
@@ -176,6 +189,12 @@ function readAnswer(
 				row.payload as { execution?: Partial<OwnerToolApprovalExecution> }
 			).execution;
 			const approved = { tool, decision: "approved" as const, ...why };
+			if (isApprovedPreviewCall(row)) {
+				if (execution?.status === "executed")
+					return { ...approved, run: "ran" };
+				if (execution?.status === "failed")
+					return { ...approved, run: "failed" };
+			}
 			if (execution?.status === "executed")
 				return { ...approved, run: "ran", detail: oneLine(execution.summary) };
 			if (execution?.status === "failed")
@@ -252,6 +271,17 @@ interface Host {
 		scope: WorkspaceScope,
 		userId: string,
 		tediId: string | null,
+	): Promise<boolean>;
+	guestTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+	): Promise<{ scope: GuestTurnScope; service: TediGuestService } | null>;
+	presentBrowser(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId: string,
+		revision: string,
+		isActive: () => boolean,
 	): Promise<boolean>;
 	scheduleAlarm(due: number): Promise<void>;
 	sendTurn: WorkspaceDoHost["sendTurn"];
@@ -340,10 +370,7 @@ export function createTediApprovalAnswers(host: Host) {
 			return next;
 		}
 		// Requests of one reply that are answered together get one reply.
-		const replies = new Map<
-			string,
-			{ key: string; waiting: WaitingApproval; answer: Answer }[]
-		>();
+		const replies = new Map<string, AnsweredRequest[]>();
 		for (const [key, waiting] of checks) {
 			const row = rows.get(waiting.approvalId);
 			const answer = row
@@ -366,7 +393,15 @@ export function createTediApprovalAnswers(host: Host) {
 			} else
 				replies.set(waiting.sourceTurnId, [
 					...(replies.get(waiting.sourceTurnId) ?? []),
-					{ key, waiting, answer },
+					{
+						key,
+						waiting,
+						answer,
+						...(row &&
+							answer.decision === "approved" &&
+							answer.run === "ran" &&
+							isApprovedPreviewCall(row) && { preview: row }),
+					},
 				]);
 		}
 		for (const items of replies.values()) {
@@ -401,7 +436,7 @@ export function createTediApprovalAnswers(host: Host) {
 	/** False when another turn took the chat meanwhile. */
 	async function reply(
 		scope: WorkspaceScope,
-		items: { key: string; waiting: WaitingApproval; answer: Answer }[],
+		items: AnsweredRequest[],
 		plainOnly: boolean,
 	): Promise<boolean> {
 		const { conversationId, sourceTurnId } = items[0]!.waiting;
@@ -415,7 +450,54 @@ export function createTediApprovalAnswers(host: Host) {
 		const source = openSource(scope, items[0]!.waiting);
 		if (!source) return true;
 		if (host.runningTurnIn(conversationId)) return false;
-		const answers = items.map(({ answer }) => answer);
+		const answers: Answer[] = [];
+		for (const { answer, preview } of items) {
+			if (!preview || answer.decision !== "approved" || answer.run !== "ran") {
+				answers.push(answer);
+				continue;
+			}
+			const guest = plainOnly
+				? null
+				: await host.guestTurn(scope, sourceTurnId);
+			const revision =
+				guest && !guest.scope.othersCanOpen
+					? await openApprovedPreview(coreDb(host.env), preview, guest)
+					: undefined;
+			// Execution status is recorded just before the restricted receipt.
+			const execution = isRecord(preview.payload.execution)
+				? preview.payload.execution
+				: undefined;
+			if (
+				revision === null &&
+				Date.now() -
+					Date.parse(
+						typeof execution?.finishedAt === "string"
+							? execution.finishedAt
+							: (preview.resolvedAt ?? preview.createdAt),
+					) <
+					RETRY_MS
+			)
+				return false;
+			if (revision) {
+				await host
+					.presentBrowser(
+						scope,
+						source.actor_id,
+						conversationId,
+						revision,
+						() => !!openSource(scope, items[0]!.waiting),
+					)
+					.catch(() => false);
+			}
+			answers.push({
+				...answer,
+				detail: revision
+					? "The draft preview was sent to this chat’s Browser panel. The signed link is private; do not ask for or repeat it."
+					: "The private draft preview could not open beside this chat. The signed link remains private.",
+			});
+		}
+		if (!openSource(scope, items[0]!.waiting)) return true;
+		if (host.runningTurnIn(conversationId)) return false;
 		const earlier = host.store.get<DecidedCalls>(decidedKey(sourceTurnId));
 		const requestTurnId = earlier?.requestTurnId ?? sourceTurnId;
 		const [asked] = host.events.ofTurn(sourceTurnId, "turn.started");

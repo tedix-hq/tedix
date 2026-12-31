@@ -14,7 +14,11 @@ import {
 	READ_COLLECTION_META_KEY,
 	READ_OBSERVATION_META_KEY,
 } from "@tedix/mcp-shared/read-observation-receipt";
-import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
+import {
+	CMS_DRAFT_PREVIEW_SITE_META_KEY,
+	CREDENTIAL_MISSING_META_KEY,
+} from "@tedix/mcp-shared/tool-result";
+import { cmsDraftPreviewSite } from "./cms-draft-preview";
 import { CONNECTED_CREDENTIAL_META_KEY } from "./codemode-results";
 import type { readResponseFields } from "./field-selection";
 import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
@@ -70,6 +74,7 @@ export function buildToolResultEnvelope(input: {
 		finishTiming,
 	} = input;
 	const { config: toolConfig } = ctx;
+	const cmsPreview = cmsDraftPreviewSite(agent.env, toolConfig);
 	const structuredMetadata = buildStructuredWidgetMetadata(
 		agent,
 		tediLayoutSpec,
@@ -102,6 +107,7 @@ export function buildToolResultEnvelope(input: {
 		structuredContent: selectedContent,
 		...(isErrorResult ? { isError: true as const } : {}),
 		_meta: {
+			...(cmsPreview && { [CMS_DRAFT_PREVIEW_SITE_META_KEY]: cmsPreview }),
 			...(fieldSelection ? { "tedix/fieldSelection": fieldSelection } : {}),
 			[TOOL_TRUST_META_KEY]: trustLabel,
 			...personalDataRedactionMeta(personalDataRedacted),

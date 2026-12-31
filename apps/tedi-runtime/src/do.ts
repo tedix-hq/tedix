@@ -43,7 +43,7 @@ import {
 	type GuestTurnLearnInput,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import type { WorkspaceCloudBrowserCommand } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { type RuntimeCronHost } from "./runtime-cron";
 import { type RuntimeFacetTurnsHost } from "./runtime-facet-turns";
@@ -683,7 +683,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	}
 	async workspaceCloudBrowser(
 		scope: GuestTurnScope,
-		command: WorkspaceCloudBrowserAction["command"],
+		command: WorkspaceCloudBrowserCommand,
 	) {
 		return manageWorkspaceCloudBrowser(this, scope, command);
 	}

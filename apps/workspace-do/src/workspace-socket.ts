@@ -491,6 +491,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 		forgetBrowserView: presence.forgetBrowserView,
 		browserSocketSession: presence.browserSocketSession,
 		browserViewer: presence.browserViewer,
+		presentBrowser: presence.presentBrowser,
 		push: presence.push,
 	};
 }

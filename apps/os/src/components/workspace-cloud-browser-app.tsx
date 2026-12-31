@@ -242,7 +242,9 @@ export function WorkspaceCloudBrowserApp({
 	};
 	const failed = Boolean(message) && !pending && !active?.view;
 	const controlledView =
-		!pending && active?.state === "person" ? active.view?.url : undefined;
+		!pending && active?.state === "person" && !active.privatePreview
+			? active.view?.url
+			: undefined;
 	const usesTouch = touch && Boolean(controlledView);
 	const viewArea = useRef<HTMLDivElement>(null);
 	const ask = useCloudBrowserAsk(pageInput, controlledView, onClose);
@@ -268,7 +270,10 @@ export function WorkspaceCloudBrowserApp({
 	}, [controlledView, pageInput]);
 	// A person in control sizes the page from here; a tedi's page is sized by
 	// Tedix, so watching it never needs a connection into the page.
-	const watching = !pending && active?.state === "tedi" && Boolean(active.view);
+	const watching =
+		!pending &&
+		(active?.state === "tedi" || active?.privatePreview) &&
+		Boolean(active.view);
 	useEffect(() => {
 		const area = viewArea.current;
 		if (!watching || !area) return;
@@ -343,9 +348,11 @@ export function WorkspaceCloudBrowserApp({
 							<Robot aria-hidden className="shrink-0 max-sm:hidden" />
 						)}
 						<Text role="caption" className="truncate">
-							{active.state === "person"
-								? "You have control"
-								: "The Tedi is working"}
+							{active.privatePreview
+								? "Private draft preview"
+								: active.state === "person"
+									? "You have control"
+									: "The Tedi is working"}
 						</Text>
 					</div>
 				) : (
@@ -371,7 +378,7 @@ export function WorkspaceCloudBrowserApp({
 				)}
 				{active ? (
 					<>
-						{active.signedInSite ? null : (
+						{active.signedInSite || active.privatePreview ? null : (
 							<Button
 								size="sm"
 								variant={active.state === "person" ? "secondary" : "default"}
@@ -391,7 +398,7 @@ export function WorkspaceCloudBrowserApp({
 									: "Take control"}
 							</Button>
 						)}
-						<CloudBrowserAskMenu ask={ask} />
+						{active.privatePreview ? null : <CloudBrowserAskMenu ask={ask} />}
 						<DropdownMenu>
 							<DropdownMenuTrigger
 								render={
@@ -428,7 +435,7 @@ export function WorkspaceCloudBrowserApp({
 					</>
 				) : null}
 			</div>
-			{active?.state === "person" && !pending ? (
+			{active?.state === "person" && !active.privatePreview && !pending ? (
 				<CloudBrowserSignIn
 					key={active.revision}
 					browser={active}

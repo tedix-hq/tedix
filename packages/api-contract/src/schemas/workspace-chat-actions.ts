@@ -50,6 +50,16 @@ export const WorkspaceCloudBrowserActionSchema = z.object({
 export type WorkspaceCloudBrowserAction = z.infer<
 	typeof WorkspaceCloudBrowserActionSchema
 >;
+/** Server-to-server only. The chat HTTP schema never accepts this command. */
+export type WorkspaceCloudBrowserCommand =
+	| WorkspaceCloudBrowserAction["command"]
+	| {
+			type: "approved_preview";
+			approvalId: string;
+			url: string;
+			expiresAt: number;
+	  };
+
 export type WorkspaceCloudBrowserStatus =
 	| { state: "closed" }
 	| { state: "busy" }
@@ -58,6 +68,7 @@ export type WorkspaceCloudBrowserStatus =
 			state: "person" | "tedi";
 			revision: string;
 			presentationRevision?: string;
+			privatePreview?: true;
 			approvalId?: string;
 			view?: GuestBrowserView;
 			/** This browser holds a kept sign-in, so no tedi may control it. */

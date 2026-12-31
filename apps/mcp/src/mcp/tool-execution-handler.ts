@@ -1,4 +1,5 @@
 import { readTurnContext, readWorkBoundary } from "./hook-context-projection";
+import { cmsDraftPreviewSite } from "./cms-draft-preview";
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import {
 	HookTurnContextInputSchema,
@@ -263,7 +264,8 @@ function prepareHandlerArguments(
 		| Record<string, unknown>
 		| undefined;
 	const tediPolicy =
-		toolConfig.transport === "catalog"
+		toolConfig.transport === "catalog" ||
+		cmsDraftPreviewSite(agent.env, toolConfig)
 			? undefined
 			: (mcpConfig?.tediPolicy as
 					| {

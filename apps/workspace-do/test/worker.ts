@@ -1207,7 +1207,8 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 			};
 		if (input.tool === "billing.get_agent_usage")
 			return { status: "ok", result: { summary: { estimatedUsd: 412.77 } } };
-		return input.tool === "mail.send"
+		return input.tool === "mail.send" ||
+			input.tool === "cms_demo.content_preview_url"
 			? {
 					status: "needsApproval",
 					approvalId: "11111111-2222-4333-8444-555555555555",
@@ -1216,6 +1217,21 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 					decidedIn: "tedix_approvals",
 				}
 			: { status: "ok", result: "done" };
+	}
+
+	async workspaceCloudBrowser(
+		scope: { conversationId: string },
+		command: { type: string },
+	) {
+		await this.#record("workspaceCloudBrowser", { ...scope, command });
+		if (command.type !== "approved_preview") return { state: "closed" };
+		const revision = "4dcbf1ab-62f4-4ac6-9a42-d4a86a4eb02b";
+		return {
+			state: "person",
+			privatePreview: true,
+			revision,
+			presentationRevision: revision,
+		};
 	}
 
 	/** Records the turn, then answers slowly, like a busy tedi. */

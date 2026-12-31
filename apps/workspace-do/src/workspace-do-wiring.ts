@@ -419,6 +419,8 @@ export function wireWorkspaceDo(
 		hasConversation: conversations.hasConversation,
 		conversationRow: conversations.conversationRow,
 		mayAnswerFor,
+		guestTurn,
+		presentBrowser: (...args) => socket.presentBrowser(...args),
 		scheduleAlarm,
 		sendTurn: host.sendTurn,
 	});
