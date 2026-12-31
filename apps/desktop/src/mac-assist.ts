@@ -726,6 +726,9 @@ export function createMacAssist(
 		// Acting: the request itself starts the task in the window in front, and
 		// only the task's own step can move it to another app.
 		const acts = approval === "log";
+		// Without cards: the app the running task works in. The task may act in
+		// any window of it, and moves on only through its own open-app step.
+		let taskApp: { taskId: string; pid: number } | undefined;
 		const autoRoutine = acts,
 			acrossApps = acts;
 		let startedTask: string | undefined;
@@ -1306,6 +1309,10 @@ export function createMacAssist(
 				transfer = undefined;
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
+				taskApp =
+					acts && command.input.taskId
+						? { taskId: command.input.taskId, pid: before.pid }
+						: undefined;
 			}
 			const { task, taskId: id } = command.input;
 			let transferStep;
@@ -2010,16 +2017,22 @@ export function createMacAssist(
 				};
 			const approvedWindow = grant ?? initial;
 			initial = undefined;
-			// Without cards a task follows its app from window to window, as
-			// when a save sheet opens. With cards it stays in the approved window.
+			// Without cards a task works in any window of its app, as when a
+			// save sheet or a new document opens, also after a wait or a new
+			// plan. With cards it stays in the approved window.
 			if (
 				acts &&
-				grant?.taskId === taskId &&
-				grant.pid === pid &&
-				grant.window !== target &&
-				target > 0
+				routine &&
+				taskApp?.taskId === taskId &&
+				taskApp.pid === pid
 			)
-				grant = { ...grant, window: target };
+				grant = {
+					pid,
+					window: target,
+					taskId,
+					display: displayScope,
+					expires: Date.now() + 120000,
+				};
 			if (
 				grant?.taskId !== taskId ||
 				grant.pid !== pid ||
@@ -2446,6 +2459,7 @@ export function createMacAssist(
 							window: front.window,
 							navigationTask: request.navigationTask,
 						};
+						if (taskApp?.taskId === request.taskId) taskApp.pid = front.pid;
 						last = undefined;
 						if (
 							request.destination &&
