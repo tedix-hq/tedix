@@ -15,6 +15,7 @@ import { TransportStatus } from "@/components/transport-status";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { optionalLazy } from "@/lib/optional-lazy";
 import { desktopShell } from "@/lib/desktop-shell";
+import { workspaceTemplateReturnHref } from "@/lib/os-layout-routing";
 import { OS_COPY } from "@/shared/os-copy";
 import {
 	ArrowLeft,
@@ -23,7 +24,7 @@ import {
 	List,
 	MagnifyingGlass,
 } from "@phosphor-icons/react";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type RefObject, Suspense } from "react";
 
 const ApprovalNotifications = optionalLazy(
@@ -151,6 +152,12 @@ export function OsShellHeader({
 	workspaceWorkbench: boolean;
 }) {
 	const chat = pathname === "/chat" && !settingsOpen;
+	const workspaceReturn = useRouterState({
+		select: ({ location }) => workspaceTemplateReturnHref(location),
+	});
+	// Normal phone Settings pages step back to the Settings menu first.
+	const backToSettings =
+		phone && pathname !== "/account/settings" && !workspaceReturn;
 	return (
 		<header
 			data-chat-header={chat || undefined}
@@ -160,14 +167,13 @@ export function OsShellHeader({
 		>
 			{settingsOpen ? (
 				<SettingsBack
-					// On a phone a settings page steps back to Settings itself first.
 					href={
-						phone && pathname !== "/account/settings"
+						backToSettings
 							? "/account/settings"
-							: previousPage
+							: (workspaceReturn ?? previousPage)
 					}
 					label={
-						phone && pathname !== "/account/settings"
+						backToSettings
 							? "Back to Settings"
 							: germanCopy("Back to Tedix", "Zurück zu Tedix")
 					}

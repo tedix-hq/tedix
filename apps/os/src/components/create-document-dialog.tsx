@@ -45,6 +45,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Radio } from "@/components/kumo/radio";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
@@ -155,7 +156,15 @@ export function NewResourceMenu(props: Props) {
 					<DropdownMenuItem onClick={() => setKind("document")}>
 						<FilePlus size={16} aria-hidden /> Document from a template
 					</DropdownMenuItem>
-					<DropdownMenuLinkItem href="/blueprints?view=explore">
+					<DropdownMenuLinkItem
+						render={
+							<OsRouterLink
+								to="/blueprints"
+								search={{ view: "explore" }}
+								state={{ templateReturnWorkspaceId: props.workspaceId }}
+							/>
+						}
+					>
 						<Layout size={16} aria-hidden />{" "}
 						{germanCopy("Browse templates", "Vorlagen durchsuchen")}
 					</DropdownMenuLinkItem>
