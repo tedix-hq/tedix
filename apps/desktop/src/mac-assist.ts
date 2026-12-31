@@ -2238,18 +2238,30 @@ export function createMacAssist(
 				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
 				: request.action;
 			if (!a) return "Moved. Check the latest screen.";
-			if (
-				!background &&
-				usesKeys(a) &&
-				(await returnKeyboard(reviewed, process.pid, {
+			if (!background && usesKeys(a)) {
+				const keyboard = await returnKeyboard(reviewed, process.pid, {
 					front: () => input.snapshot(operation, 0, false),
 					keyboard: () => input.keyboard(operation),
+					ownFocused: () => BrowserWindow.getFocusedWindow() !== null,
+					release: () => {
+						window.setFocusable(false);
+						window.blur();
+						BrowserWindow.getFocusedWindow()?.blur();
+					},
 					activate: () => input.activate(request.frontWindow, operation),
 					wait: () => new Promise((resolve) => setTimeout(resolve, 50)),
 					aborted: () => operation.aborted,
-				})) !== "ready"
-			)
-				return "Target changed. Check the window and ask again.";
+					checked: a.action === "type",
+					focusInside: () =>
+						input.keyboardInside(request.frontWindow, operation),
+				});
+				if (keyboard !== "ready" && !operation.aborted)
+					log(`Control Mac action refused: keyboard ${keyboard}`);
+				if (keyboard === "unconfirmed")
+					return "Could not confirm that the reviewed window has the keyboard. Click into it and ask again.";
+				if (keyboard !== "ready")
+					return "Target changed. Check the window and ask again.";
+			}
 			if (operation.aborted) return "Cancelled. Ask again.";
 			if (request.expires < Date.now()) return approvalExpired;
 			job?.progress("acting");

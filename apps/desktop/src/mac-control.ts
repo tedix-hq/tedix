@@ -475,6 +475,15 @@ export function sameMacWindow(reviewed: Front, now: Front | undefined) {
  * Clicking Allow can leave the Control Mac panel with the keyboard while the
  * reviewed app stays in front, so keys would reach Tedix. Give the keyboard
  * back to the same reviewed window only; anything else is a changed target.
+ *
+ * macOS does not always say who has the keyboard; some systems never do.
+ * Then Tedix lets go of it, brings the reviewed window forward again and asks
+ * a few more times. If the owner stays unknown, no Tedix window may have the
+ * keyboard and the same window must be in front. Typed text is compared with
+ * the reviewed field afterwards. A shortcut is not, so for it the app must
+ * also report its own focus inside the reviewed window.
+ * Not covered: another app's floating panel, such as Spotlight, that holds
+ * the keyboard while macOS names nobody.
  */
 export async function returnKeyboard(
 	reviewed: Front,
@@ -483,27 +492,44 @@ export async function returnKeyboard(
 		front: () => Promise<Front | undefined>;
 		/** The process that receives keys now, if macOS says. */
 		keyboard: () => Promise<number | undefined>;
+		/** Whether a Tedix window has the keyboard, as Tedix itself sees it. */
+		ownFocused: () => boolean;
+		/** Makes every Tedix window give up the keyboard. */
+		release: () => void;
 		activate: () => Promise<unknown>;
 		wait: () => Promise<unknown>;
 		aborted: () => boolean;
+		/** The helper compares the result with what was reviewed. */
+		checked: boolean;
+		/** Whether the reviewed app reports its focus inside the reviewed window. */
+		focusInside: () => Promise<boolean>;
 	},
-): Promise<"ready" | "changed"> {
-	const same = (now: Front | undefined) => sameMacWindow(reviewed, now);
-	if (!same(await io.front().catch(() => undefined))) return "changed";
-	let owner = await io.keyboard().catch(() => undefined);
-	if (!owner || owner === reviewed.pid) return "ready";
-	if (owner !== own) return "changed";
+): Promise<"ready" | "changed" | "unconfirmed"> {
+	const same = async () =>
+		sameMacWindow(reviewed, await io.front().catch(() => undefined));
+	const keyboard = () => io.keyboard().catch(() => undefined);
+	if (!(await same())) return "changed";
+	let owner = await keyboard();
+	if (owner === reviewed.pid) return "ready";
+	if (owner && owner !== own) return "changed";
+	if (!owner) io.release();
 	await io.activate().catch(() => undefined);
+	let unknown = 0;
 	for (let n = 0; n < 10 && !io.aborted(); n++) {
-		owner = await io.keyboard().catch(() => undefined);
-		if (owner === reviewed.pid)
-			return same(await io.front().catch(() => undefined))
-				? "ready"
-				: "changed";
+		owner = await keyboard();
+		if (owner === reviewed.pid) return (await same()) ? "ready" : "changed";
 		if (owner && owner !== own) return "changed";
+		if (!owner && !io.ownFocused() && ++unknown === 3)
+			return !(await same())
+				? "changed"
+				: io.checked || (await io.focusInside().catch(() => false))
+					? "ready"
+					: "unconfirmed";
 		await io.wait();
 	}
-	return "changed";
+	return io.aborted() || owner === own || io.ownFocused()
+		? "changed"
+		: "unconfirmed";
 }
 
 /** Exit status of the native activate command when a sibling window is focused. */
@@ -654,6 +680,15 @@ export function macInput(root: string) {
 		},
 		async keyboard(signal: AbortSignal) {
 			return Number(await run(helper, ["keyboard"], signal)) || undefined;
+		},
+		/** Whether the app's own focus is inside this window. */
+		async keyboardInside(window: number, signal: AbortSignal) {
+			const answer = await run(
+				helper,
+				["keyboard-window", String(window)],
+				signal,
+			);
+			return answer.trim() === "1";
 		},
 		async snapshot(signal: AbortSignal, selected = 0, wake = true) {
 			const [pid, name, window, bundle, bounds] = (

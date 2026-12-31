@@ -483,6 +483,27 @@ if CommandLine.arguments.last == "keyboard" {
     print(keyboardOwner() ?? 0)
     exit(0)
 }
+/// Whether the app's own focus is inside this window. The app answers this
+/// even where macOS does not name the keyboard owner. Reads no content.
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "keyboard-window" {
+    guard let id = UInt32(CommandLine.arguments[2]),
+          let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == id }),
+          let pid = entry[kCGWindowOwnerPID as String] as? Int32,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          frontWindow(pid) == id, let frame = rect(id) else { print(0); exit(0) }
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 0.4)
+    var focused: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+          let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { print(0); exit(0) }
+    let element = focused as! AXUIElement
+    var holder: CFTypeRef?
+    var window = element
+    if AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &holder) == .success,
+       let holder, CFGetTypeID(holder) == AXUIElementGetTypeID() { window = holder as! AXUIElement }
+    print(axFrame(window) == frame ? 1 : 0)
+    exit(0)
+}
 guard var r = try? JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile()),
       CGDisplayIsActive(r.display) != 0, AXIsProcessTrusted() else { fail("Check Accessibility and the shared display") }
 if let bundle = NSRunningApplication(processIdentifier: r.pid)?.bundleIdentifier?.lowercased(),

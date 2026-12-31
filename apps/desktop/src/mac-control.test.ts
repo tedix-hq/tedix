@@ -643,47 +643,84 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	).toBeUndefined();
 });
 
-test("Cmd+N after Allow once goes back to the reviewed Notes window, never to Tedix", async () => {
+test("keys after Allow once go to the reviewed Notes window, never to Tedix or on a guess", async () => {
 	const notes = { pid: 4, window: 7, bounds: "0,0,800,600" };
 	const tedix = 9;
 	const run = (
 		owners: (number | undefined)[],
-		fronts: (typeof notes)[] = [notes],
+		{
+			fronts = [notes],
+			panel = [] as boolean[],
+			checked = false,
+			inside = false,
+			stopAfter = Infinity,
+		} = {},
 	) => {
 		let activated = 0;
+		let released = 0;
+		let waited = 0;
 		const io = {
 			front: async () => fronts.shift() ?? notes,
 			keyboard: async () => owners.shift(),
+			ownFocused: () => panel.shift() ?? false,
+			release: () => void released++,
 			activate: async () => activated++,
-			wait: async () => {},
-			aborted: () => false,
+			wait: async () => void waited++,
+			aborted: () => waited >= stopAfter,
+			checked,
+			focusInside: async () => inside,
 		};
-		return returnKeyboard(notes, tedix, io).then((result) => ({
-			result,
-			activated,
-		}));
+		return returnKeyboard(notes, tedix, io).then((result) =>
+			[result, activated, released].join(" "),
+		);
 	};
 	// The review click left the panel with the keyboard; Notes stays in front.
-	expect(await run([tedix, tedix, notes.pid])).toEqual({
-		result: "ready",
-		activated: 1,
-	});
-	expect(await run([notes.pid])).toEqual({ result: "ready", activated: 0 });
+	expect(await run([tedix, tedix, notes.pid])).toBe("ready 1 0");
+	expect(await run([notes.pid])).toBe("ready 0 0");
 	// Another window or app in front, or with the keys, is a changed target.
-	expect(await run([notes.pid], [{ ...notes, window: 8 }])).toEqual({
-		result: "changed",
-		activated: 0,
-	});
-	expect(await run([5])).toEqual({ result: "changed", activated: 0 });
-	expect(await run([tedix, 5])).toEqual({ result: "changed", activated: 1 });
+	expect(await run([notes.pid], { fronts: [{ ...notes, window: 8 }] })).toBe(
+		"changed 0 0",
+	);
+	expect(await run([5])).toBe("changed 0 0");
+	expect(await run([tedix, 5])).toBe("changed 1 0");
+	expect(await run([undefined, 5])).toBe("changed 1 1");
 	expect(
-		await run([tedix, notes.pid], [notes, { ...notes, bounds: "1,0,800,600" }]),
-	).toEqual({ result: "changed", activated: 1 });
+		await run([tedix, notes.pid], {
+			fronts: [notes, { ...notes, bounds: "1,0,800,600" }],
+		}),
+	).toBe("changed 1 0");
 	// The panel keeps the keyboard: no keys go out.
-	expect(await run(Array(12).fill(tedix))).toEqual({
-		result: "changed",
-		activated: 1,
-	});
+	expect(await run(Array(12).fill(tedix))).toBe("changed 1 0");
+
+	// macOS does not say who has the keyboard. Tedix lets go of it first and
+	// never sends while its own panel still has it.
+	expect(await run([], { panel: Array(12).fill(true), checked: true })).toBe(
+		"changed 1 1",
+	);
+	// macOS names the reviewed app once the panel has let go.
+	expect(await run([undefined, undefined, notes.pid], { panel: [true] })).toBe(
+		"ready 1 1",
+	);
+	// Still unknown with the panel out of the way: typed text is compared
+	// with the field afterwards, a shortcut is not, so only typing goes on.
+	expect(await run([], { checked: true })).toBe("ready 1 1");
+	// A shortcut has no check afterwards. It goes on only when the app
+	// reports its own focus inside the reviewed window.
+	expect(await run([], { inside: true })).toBe("ready 1 1");
+	expect(await run([])).toBe("unconfirmed 1 1");
+	expect(await run([], { inside: true, panel: Array(12).fill(true) })).toBe(
+		"changed 1 1",
+	);
+	expect(
+		await run([], {
+			checked: true,
+			fronts: [notes, { ...notes, window: 8 }],
+		}),
+	).toBe("changed 1 1");
+	// Stop while waiting for the panel to let go.
+	expect(
+		await run([], { panel: Array(12).fill(true), checked: true, stopAfter: 2 }),
+	).toBe("changed 1 1");
 });
 
 test("local vision distinguishes a stalled body, Stop and empty or broken replies without leaking content", async () => {
