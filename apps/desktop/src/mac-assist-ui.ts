@@ -1459,6 +1459,7 @@ async function execute(
 			// proposal whose window still shows what the model saw.
 			if (!background.checked) {
 				let fresh = false;
+				const checked = timing.stage("freshness");
 				try {
 					await frames.after(performance.now());
 					if (!current()) break;
@@ -1514,6 +1515,7 @@ async function execute(
 						]);
 					}
 				} finally {
+					checked();
 					if (!fresh) await macVoice.drop(request.ticket);
 				}
 				if (!fresh) {
@@ -1645,7 +1647,7 @@ async function execute(
 					dispatched();
 					unwatch?.();
 				});
-			if (unwatch && !current()) break;
+			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
 				result = "Not done, the target moved first: " + request.description;

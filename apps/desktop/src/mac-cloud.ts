@@ -41,7 +41,7 @@ export function macCloud(
 		 */
 		async plan(input: ScreenContext, signal: AbortSignal) {
 			const { session, origin } = current();
-			const { timedSteps, ...untimed } = input;
+			const { timedSteps, verifiedCompletion, ...legacy } = input;
 			const stream = (request: ScreenContext) =>
 				osStream<ScreenRecord>(
 					session,
@@ -54,7 +54,7 @@ export function macCloud(
 			let records = stream(input);
 			const first = await records.next().catch((error: unknown) => {
 				if (
-					!timedSteps ||
+					!(timedSteps || verifiedCompletion) ||
 					signal.aborted ||
 					!(error instanceof OsCallError) ||
 					error.code !== "BAD_REQUEST"
@@ -62,7 +62,7 @@ export function macCloud(
 					throw error;
 				// Older servers reject the capability field before opening a stream.
 				current();
-				records = stream(untimed);
+				records = stream(legacy);
 				return records.next();
 			});
 			if (first.done || first.value.type !== "step") {

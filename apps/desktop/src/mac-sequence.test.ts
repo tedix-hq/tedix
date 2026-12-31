@@ -214,6 +214,13 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 	const key = act("press", "tab");
 	expect(acceptsControl(key, "dialog:permission", "name")).toBe(false);
 	expect(nextInSequence(waiting("", key), now)).toEqual(key);
+
+	const save = act("press", "cmd+s");
+	const afterType = waiting("Text inserted.", save);
+	afterType.sent!.action = type.action;
+	expect(nextInSequence(afterType, now)).toEqual(save);
+	afterType.sent!.said = "The field was editable.";
+	expect(nextInSequence(afterType, now)).toBeUndefined();
 });
 
 test("follow-ups that arrive after their first action was reviewed and sent get a turn only for that delivery, in time and in the unchanged window", async () => {

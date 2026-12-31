@@ -3,10 +3,11 @@ import {
 	actions,
 	followUpActions,
 	stepSchema,
-	recallStepSchema,
 	screenEvidence,
 	screenInstructions,
 	screenRequest,
+	screenSequenceFormat,
+	screenStepFormat,
 	type ScreenContext,
 	type StepTiming,
 } from "@tedix/api-contract/utils/mac-control";
@@ -492,6 +493,7 @@ export async function returnKeyboard(
 	reviewed: Front,
 	own: number,
 	io: {
+		observed: Front | undefined;
 		front: () => Promise<Front | undefined>;
 		/** The process that receives keys now, if macOS says. */
 		keyboard: () => Promise<number | undefined>;
@@ -514,7 +516,7 @@ export async function returnKeyboard(
 	const same = async () =>
 		sameMacWindow(reviewed, await io.front().catch(() => undefined));
 	const keyboard = () => io.keyboard().catch(() => undefined);
-	if (!(await same())) return "changed";
+	if (io.aborted() || !sameMacWindow(reviewed, io.observed)) return "changed";
 	let owner = await keyboard();
 	if (owner === reviewed.pid) return "ready";
 	if (owner && owner !== own) return "changed";
@@ -793,6 +795,7 @@ const answerSchema = {
 type PlannedInput = {
 	action: Action;
 	routineEdit: boolean;
+	completes?: boolean;
 	timing?: StepTiming;
 };
 type ScreenPlan =
@@ -844,6 +847,7 @@ export function screenPlanner(
 				usage?: (model: string, inputTokens: number) => void;
 		  },
 	teach = false,
+	verifiedCompletion = false,
 ) {
 	let retryAt: number | undefined;
 	return async (
@@ -901,10 +905,11 @@ export function screenPlanner(
 				entry.kind === "result" ? [entry.text] : [],
 			) ?? previous;
 		const local = "local" in backend ? backend.local : undefined;
-		if (sequence && !show && !look && !local) {
+		if (sequence && !show && !look && (!local || verifiedCompletion)) {
 			context.steps = true;
-			if (Number.isFinite(capturedAt)) context.timedSteps = true;
+			if (!local && Number.isFinite(capturedAt)) context.timedSteps = true;
 		}
+		if (verifiedCompletion && !show && !look) context.verifiedCompletion = true;
 		const acting = local && !show && !look;
 		// Make loops apparent without filling the prompt with copies of an action.
 		const steps: { step: string; count: number }[] = [];
@@ -924,6 +929,7 @@ export function screenPlanner(
 			x2: number;
 			y2: number;
 			routineEdit?: boolean;
+			completes?: boolean;
 			timing?: unknown;
 			then?: unknown[];
 		};
@@ -993,9 +999,9 @@ export function screenPlanner(
 				const ollama = local.provider === "ollama";
 				const schema = look
 					? answerSchema
-					: context.timeline?.recallRange
-						? recallStepSchema
-						: stepSchema;
+					: context.steps
+						? screenSequenceFormat(context).flat
+						: screenStepFormat(context);
 				// Small local models sometimes report readiness as completion. Ask for
 				// the initial position while the object is still visible.
 				const locate =
@@ -1024,7 +1030,7 @@ export function screenPlanner(
 								(acting
 									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
 									: "") +
-								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string.`,
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
 						},
 						{
 							role: "user",
@@ -1251,9 +1257,11 @@ export function screenPlanner(
 		// Only what was asked for. Ends at the first follow-up that is not valid.
 		const followUps = (items: unknown) => {
 			const then: PlannedInput[] = [];
-			for (const item of context.steps && Array.isArray(items)
-				? (items as Record<string, unknown>[])
-				: []) {
+			const offered =
+				context.steps && Array.isArray(items)
+					? (items as Record<string, unknown>[])
+					: [];
+			for (const [index, item] of offered.entries()) {
 				if (!item || typeof item !== "object") break;
 				const drag = item.action === "drag";
 				const placed = drag || item.action === "click";
@@ -1273,6 +1281,14 @@ export function screenPlanner(
 				then.push({
 					action: follow,
 					routineEdit: item.routineEdit === true,
+					...(context.verifiedCompletion &&
+					item.completes === true &&
+					item.routineEdit === true &&
+					follow.action === "type" &&
+					index === offered.length - 1 &&
+					!timing.data
+						? { completes: true }
+						: {}),
 					...(timing.data ? { timing: timing.data } : {}),
 				});
 			}
@@ -1281,6 +1297,12 @@ export function screenPlanner(
 		return {
 			action,
 			routineEdit: step.routineEdit === true,
+			completes:
+				!!context.verifiedCompletion &&
+				step.completes === true &&
+				step.routineEdit === true &&
+				action.action === "type" &&
+				!timing.data,
 			...(timing.data ? { timing: timing.data } : {}),
 			// Tedix Cloud sends them after the action: it can be checked and
 			// reviewed meanwhile. Never rejects.

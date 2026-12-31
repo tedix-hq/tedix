@@ -2,6 +2,7 @@ const stages = [
 	"screenSetup",
 	"transcription",
 	"frameWait",
+	"freshness",
 	"capture",
 	"encode",
 	"plan",

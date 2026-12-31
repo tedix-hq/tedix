@@ -151,7 +151,9 @@ function activateFixture(pid: number) {
 	frontMonitor.write(`${pid}\n`);
 }
 let recognizer: PassThrough;
+let inputMonitor: PassThrough;
 const inputs: { x: number; window?: number; at: number; text: string }[] = [];
+let noteInput: ((action: string, text: string) => string) | undefined;
 mock.module("node:child_process", () => ({
 	spawn(file: string, [mode]: string[]) {
 		const child = Object.assign(new EventEmitter(), {
@@ -168,6 +170,7 @@ mock.module("node:child_process", () => ({
 				});
 			else throw Error(`Unexpected speech helper mode: ${mode}`);
 		} else if (file.includes("/mac-control/") && mode === "monitor") {
+			inputMonitor = child.stdout;
 			queueMicrotask(() => child.stdout.write("ready\n"));
 		} else if (file.includes("/mac-control/") && mode === "front-monitor") {
 			frontMonitor = child.stdout;
@@ -241,14 +244,15 @@ mock.module("node:child_process", () => ({
 							: reply(null, "fixture-control");
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
 					// Record every dispatch attempt, even if its signal is already aborted.
-					const { x, window, text } = JSON.parse(data) as {
+					const { action, x, window, text } = JSON.parse(data) as {
+						action: string;
 						x: number;
 						window?: number;
 						text: string;
 					};
 					inputs.push({ x, window, text, at: performance.now() });
 					signal.throwIfAborted();
-					reply(null, "Selected.");
+					reply(null, noteInput?.(action, text) ?? "Selected.");
 				},
 			},
 		};
@@ -276,7 +280,8 @@ async function replay(
 		| "questionAction"
 		| "ambiguous"
 		| "panel"
-		| "stopActivation",
+		| "stopActivation"
+		| "note",
 	delayed?: {
 		step: "click" | "type" | "press";
 		change:
@@ -292,6 +297,7 @@ async function replay(
 	},
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
 	acts?: "runs" | "refused",
+	noteCase?: "unverified" | "takeover",
 ) {
 	protectedControl = acts === "refused";
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
@@ -363,7 +369,12 @@ async function replay(
 		getContext() {
 			return {
 				drawImage: noop,
-				getImageData: () => ({ data: pixels(this.width, this.height) }),
+				getImageData: () => ({
+					data:
+						noteCase === "unverified"
+							? pixels(this.width, this.height).fill(shade)
+							: pixels(this.width, this.height),
+				}),
 			};
 		}
 	}
@@ -473,7 +484,23 @@ async function replay(
 		questionAction: "Can you see the apple and select it?",
 	};
 	const typedTask =
-		readOnly || mode === "questionAction" ? readingTasks[mode] : apple;
+		mode === "note"
+			? "Update the title and body of the current note to Draft and Hello."
+			: readOnly || mode === "questionAction"
+				? readingTasks[mode]
+				: apple;
+	const noteEdits: string[] = [];
+	if (mode === "note")
+		noteInput = (action, text) => {
+			shade -= 30;
+			if (action === "click") {
+				if (noteCase === "takeover") inputMonitor.write("input\n");
+				return "It is empty now.";
+			}
+			noteEdits.push(text);
+			if (noteCase === "unverified" && text === "Hello") return "";
+			return "Text inserted.";
+		};
 	const visibleAnswer = "The shared window shows an apple.";
 	const plum = "Choose the plum";
 	const orange = "Choose the orange";
@@ -512,6 +539,50 @@ async function replay(
 			},
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+		if (mode === "note") {
+			const step = [
+				{
+					action: "click",
+					x: 200,
+					y: 400,
+					text: "",
+					then: [{ action: "type", text: "Draft", routineEdit: true }],
+				},
+				{ action: "type", text: "Draft" },
+				{
+					action: "click",
+					x: 200,
+					y: 600,
+					text: "",
+					then: [
+						{
+							action: "type",
+							text: "Hello",
+							routineEdit: true,
+							completes: true,
+						},
+					],
+				},
+				{ action: "type", text: "Hello", completes: true },
+				{ action: "done", text: "The note has a title and body." },
+			][previousSteps.length];
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								x: 0,
+								y: 0,
+								x2: 0,
+								y2: 0,
+								routineEdit: true,
+								...step,
+							}),
+						},
+					},
+				],
+			});
+		}
 		if (readOnly || mode === "questionAction") {
 			expect(request).toContain("Only look at this picture. Do not act.");
 			const step = readOnly
@@ -576,7 +647,8 @@ async function replay(
 		controller.open();
 		const run =
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
-			(acts ? `-${acts}` : "");
+			(acts ? `-${acts}` : "") +
+			(noteCase ? `-${noteCase}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
 		await import(`./mac-assist-ui.ts?${run}`);
 		if (activation) {
@@ -631,6 +703,31 @@ async function replay(
 			Object.assign(prompt, { value: typedTask });
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
+			if (mode === "note") {
+				await until(() => calls("timing") === 1, "four note steps");
+				if (noteCase === "takeover") {
+					expect(inputs).toHaveLength(1);
+					expect(plans).toHaveLength(1);
+					expect(element("status").textContent).toContain("mouse or keyboard");
+					return;
+				}
+				expect(inputs).toHaveLength(4);
+				expect(noteEdits).toEqual(["Draft", "Hello"]);
+				// Without the native receipt, the planner proposes completion
+				// and the running context checks that proposal in a second call.
+				expect(plans).toHaveLength(noteCase === "unverified" ? 4 : 2);
+				const report = log.mock.calls
+					.flat()
+					.find((line) => line.startsWith("Control Mac turn timing: "));
+				expect(report).toContain('"result":"reportedDone"');
+				if (process.env.TEDIX_NOTE_TIMINGS) {
+					console.log(report);
+					for (const line of log.mock.calls.flat())
+						if (line.startsWith("Control Mac dispatch timing: "))
+							console.log(line);
+				}
+				return;
+			}
 			if (delayed) {
 				await until(() => plans.length === 1, "inference in flight");
 				expect([frontPid, frontWindow]).toEqual([42, 31]);
@@ -1013,3 +1110,11 @@ test("without cards a protected control still ends the task", () =>
 	replay("panel", undefined, "refused"));
 test("without cards Stop still prevents the step", () =>
 	replay("panel", { step: "type", change: "stop" }, "runs"));
+for (const noteCase of [undefined, "unverified", "takeover"] as const)
+	test(`four note edits in the no-card window${noteCase ? ` · ${noteCase}` : ""}`, async () => {
+		try {
+			await replay("note", undefined, "runs", noteCase);
+		} finally {
+			noteInput = undefined;
+		}
+	});

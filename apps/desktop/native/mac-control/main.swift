@@ -952,8 +952,10 @@ if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: disp
     fail(error)
 }
 if let inserted {
-    for _ in 0..<8 {
-        usleep(30000)
+    for attempt in 0...8 {
+        guard cancelled == 0 else { fail("Interrupted") }
+        if attempt > 0 { usleep(30000) }
+        guard cancelled == 0 else { fail("Interrupted") }
         if inserted.done() {
             print(["Text inserted.", typingTarget.flatMap { holds($0, through: inserted.end) }].compactMap { $0 }.joined(separator: " "))
             exit(0)

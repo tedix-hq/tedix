@@ -21,8 +21,13 @@ type Action = NonNullable<ReturnType<typeof parseAction>>;
 export type SequenceStep = {
 	action: Action;
 	routineEdit: boolean;
+	completes?: boolean;
 	timing?: StepTiming;
 };
+export const savesAfterTyping = (action: Action, previous: Action) =>
+	action.action === "press" &&
+	/^(?:cmd|command)\+s$/.test(action.text) &&
+	previous.action === "type";
 
 /** The next step has to be asked for this soon after the one before it. */
 const NEXT_WITHIN_MS = 8000;
@@ -226,6 +231,11 @@ export function nextInSequence(
 		return;
 	// Words go where a click put the cursor only if that was a text field.
 	if (typingAfterClick && !/(?: is empty|”) now\.$/.test(sent.said)) return;
+	if (
+		savesAfterTyping(step.action, sent.action) &&
+		(!step.routineEdit || !sent.said.startsWith("Text inserted."))
+	)
+		return;
 	return step;
 }
 

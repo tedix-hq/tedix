@@ -86,6 +86,7 @@ import {
 	nextInSequence,
 	pointerArea,
 	sameTargets,
+	savesAfterTyping,
 	sequenceNow,
 	waitForDelivery,
 	type DeliveryWindow,
@@ -881,6 +882,7 @@ export function createMacAssist(
 					transferWrite?: boolean;
 					continuation?: Transfer;
 					typingTask?: string;
+					completion?: Promise<boolean>;
 					navigationTask?: string;
 					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
@@ -1672,8 +1674,18 @@ export function createMacAssist(
 								.catch(() => undefined)
 						: undefined;
 				if (signal.aborted) return;
-				const identity = inspected?.split("\n")[0];
-				if (inspected && acceptsControl(turn, identity, due.sent?.fingerprint))
+				const [identity, , role, flags] = inspected?.split("\n") ?? [];
+				const savedFromEditor =
+					!due.sent ||
+					!savesAfterTyping(turn.action, due.sent.action) ||
+					(identity === due.sent.fingerprint &&
+						role === "AXTextArea" &&
+						flags?.split(" ").includes("document"));
+				if (
+					inspected &&
+					savedFromEditor &&
+					acceptsControl(turn, identity, due.sent?.fingerprint)
+				)
 					queued = {
 						step: turn,
 						inspected,
@@ -2104,6 +2116,20 @@ export function createMacAssist(
 					action.action === "type"
 						? (remaining ?? command.input.task)
 						: undefined,
+				completion:
+					acts &&
+					watching &&
+					!background &&
+					!transferStep &&
+					!found &&
+					"completes" in next &&
+					next.completes
+						? queued
+							? Promise.resolve(queued.rest.steps.length === 0)
+							: "then" in next && next.then instanceof Promise
+								? next.then.then((steps) => steps.length === 0)
+								: undefined
+						: undefined,
 				navigationTask: pair && namedWindow ? command.input.task : undefined,
 				fingerprint,
 				frontWindow: target,
@@ -2254,6 +2280,7 @@ export function createMacAssist(
 				window: request.frontWindow,
 				bounds: request.bounds,
 			};
+			const dispatchStarted = performance.now();
 			let current = await input
 				// No wake: asking about the window would replace Chrome's last answer,
 				// which a scheduled action still has to rely on.
@@ -2278,6 +2305,7 @@ export function createMacAssist(
 				log("Control Mac action refused: foreground changed");
 				return "Target changed. Check the window and ask again.";
 			}
+			const targetChecked = performance.now();
 			if (manual) log(`Control Mac approved: ${decision}`);
 			const a = place
 				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
@@ -2285,6 +2313,7 @@ export function createMacAssist(
 			if (!a) return "Moved. Check the latest screen.";
 			if (!background && usesKeys(a)) {
 				const keyboard = await returnKeyboard(reviewed, process.pid, {
+					observed: current,
 					front: () => input.snapshot(operation, 0, false),
 					keyboard: () => input.keyboard(operation),
 					ownFocused: () => BrowserWindow.getFocusedWindow() !== null,
@@ -2432,18 +2461,29 @@ export function createMacAssist(
 					}
 					return "Could not confirm the requested window. Please bring it forward.";
 				}
-				const said = await input.perform(
-					a,
-					request.pid,
-					display.id,
-					operation,
-					request.fingerprint,
-					timing || a.transferFields || recoverForeground
-						? request.frontWindow
-						: selected || grant?.window,
-					background || !!a.transferFields,
-					timing,
-				);
+				const helperStarted = performance.now();
+				const said = await input
+					.perform(
+						a,
+						request.pid,
+						display.id,
+						operation,
+						request.fingerprint,
+						timing || a.transferFields || recoverForeground
+							? request.frontWindow
+							: selected || grant?.window,
+						background || !!a.transferFields,
+						timing,
+					)
+					.finally(() => {
+						log(
+							`Control Mac dispatch timing: ${JSON.stringify({
+								targetMs: Math.round(targetChecked - dispatchStarted),
+								beforeHelperMs: Math.round(helperStarted - targetChecked),
+								helperMs: Math.round(performance.now() - helperStarted),
+							})}`,
+						);
+					});
 				if (
 					request.resume &&
 					!operation.aborted &&
@@ -2472,6 +2512,13 @@ export function createMacAssist(
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (last.remaining === "") return "done: Text inserted.";
+					if (
+						said.startsWith("Text inserted.") &&
+						(await request.completion) &&
+						!operation.aborted &&
+						request.revision === revision
+					)
+						return "done: Text inserted.";
 				}
 				if (
 					following &&
@@ -2764,13 +2811,13 @@ export function createMacAssist(
 				} catch {
 					return { error: "Sign in to Tedix Cloud and reopen Control Mac." };
 				}
-				plan = screenPlanner({ cloud: cloud.plan }, teach);
+				plan = screenPlanner({ cloud: cloud.plan }, teach, acts);
 				return voiceReady(automatic);
 			}
 			if (text && model) {
 				const local = models.get(model);
 				if (!local) return { error: "Select a running local vision model." };
-				plan = screenPlanner({ local }, teach);
+				plan = screenPlanner({ local }, teach, acts);
 				return voiceReady(automatic);
 			}
 			const resource = resourceName;
@@ -2800,7 +2847,7 @@ export function createMacAssist(
 				return {
 					error: "Tedix could not use your Microsoft sign-in for Azure voice.",
 				};
-			plan = screenPlanner({ resource, key }, teach);
+			plan = screenPlanner({ resource, key }, teach, acts);
 			if (text) {
 				connected = true;
 				return { ready: true };

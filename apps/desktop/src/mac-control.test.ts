@@ -655,6 +655,7 @@ test("keys after Allow once go to the reviewed Notes window, never to Tedix or o
 		let released = 0;
 		let waited = 0;
 		const io = {
+			observed: fronts.shift(),
 			front: async () => fronts.shift() ?? notes,
 			keyboard: async () => owners.shift(),
 			ownFocused: () => panel.shift() ?? false,
@@ -1240,8 +1241,16 @@ test.skipIf(process.platform !== "darwin")(
 );
 
 test("only a build named nightly lets Control Mac act without asking", async () => {
-	const { controlMacApprovalFor, controlMacApproval } = await import("./channel");
-	for (const channel of ["stable", "local", undefined, "", "Nightly", "nightly "])
+	const { controlMacApprovalFor, controlMacApproval } =
+		await import("./channel");
+	for (const channel of [
+		"stable",
+		"local",
+		undefined,
+		"",
+		"Nightly",
+		"nightly ",
+	])
 		expect(controlMacApprovalFor(channel)).toBe("ask");
 	expect(controlMacApprovalFor("nightly")).toBe("log");
 	// Run from source there is no channel: that is Stable's value.

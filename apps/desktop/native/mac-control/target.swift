@@ -384,8 +384,10 @@ func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement)
     if element != nil {
         // Typing goes there.
     } else if keyboard {
-        // An Electron app needs about 2.5 seconds after it was asked, once.
-        let wakes = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
+        // Inspection may wake Electron's accessibility tree. Delivery has
+        // already inspected an exact control and must not wait for a new one.
+        let wakes = CommandLine.arguments.last == "inspect" &&
+            AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
         for attempt in 0..<(wakes ? 30 : 1) where element == nil {
             if attempt > 0 { usleep(100_000) }
             if let obj = read(root, kAXFocusedUIElementAttribute), CFGetTypeID(obj) == AXUIElementGetTypeID() { element = (obj as! AXUIElement) }
