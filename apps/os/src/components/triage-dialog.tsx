@@ -30,6 +30,7 @@ import {
 	type TriageItem,
 } from "@/components/triage-options";
 import { osApi } from "@/lib/api";
+import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { plainWorkText } from "@/lib/work-detail";
@@ -113,10 +114,13 @@ export function TriageDialog({
 			});
 		},
 		// A half-done accept (filed, not yet accepted) must show its new state.
-		onSettled: () =>
-			client.invalidateQueries({
+		onSettled: async (_result, error) => {
+			await client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
-			}),
+			});
+			// The row or buttons this was opened from leave with the proposal.
+			if (!error) focusWhenDropped();
+		},
 		onSuccess: onClose,
 	});
 	const title = plainWorkText(item.title);

@@ -11,6 +11,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { LIVE_QUERY_META, POSTED_TASKS } from "@/lib/live-meta";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
@@ -21,6 +22,10 @@ import { OS_COPY } from "@/shared/os-copy";
 import { CreditsLowNotice } from "./credits-low-notice";
 import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkExecutorSelect } from "./work-executor-select";
+
+/** The pressed button goes away with the old status; stay on its task. */
+const keepPlace = (id: string) =>
+	focusWhenDropped(() => document.getElementById(`posted-task-${id}`));
 
 /** Workspace app: task posting uses the same Work records and admission as every other surface. */
 export function WorkDispatchApp({
@@ -185,9 +190,12 @@ export function WorkDispatchApp({
 				return (
 					<section
 						key={item.id}
+						id={`posted-task-${item.id}`}
+						aria-labelledby={`posted-task-${item.id}-title`}
+						tabIndex={-1}
 						className="grid gap-3 border-t border-kumo-line pt-4"
 					>
-						<Text as="h3" weight="semibold">
+						<Text as="h3" id={`posted-task-${item.id}-title`} weight="semibold">
 							{item.title}
 						</Text>
 						<Text>{item.description}</Text>
@@ -198,7 +206,9 @@ export function WorkDispatchApp({
 						{item.disposition === "proposed" && owned ? (
 							<Button
 								disabled={accept.isPending}
-								onClick={() => accept.mutate(item)}
+								onClick={() =>
+									accept.mutate(item, { onSettled: () => keepPlace(item.id) })
+								}
 							>
 								{selfTask ? "Add to my list" : "Accept task"}
 							</Button>
@@ -206,7 +216,11 @@ export function WorkDispatchApp({
 						{selfTask && item.disposition === "accepted" ? (
 							<Button
 								disabled={complete.isPending}
-								onClick={() => complete.mutate(item)}
+								onClick={() =>
+									complete.mutate(item, {
+										onSettled: () => keepPlace(item.id),
+									})
+								}
 							>
 								Mark done
 							</Button>

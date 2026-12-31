@@ -30,6 +30,7 @@ import {
 } from "@/components/os-shell-navigation-rail";
 import { DropdownMenu } from "@/components/kumo/dropdown-menu";
 import { SidebarProvider } from "@/components/kumo/sidebar";
+import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
 	Outlet,
@@ -113,7 +114,7 @@ function RememberOsPage({
 function FocusNewPage({ main }: { main: RefObject<HTMLElement | null> }) {
 	const router = useRouter();
 	useEffect(() => {
-		let frame = 0;
+		let stopWatching: (() => void) | undefined;
 		// Read from the history index: the page can resolve before a history
 		// subscriber added here hears that it was a step back.
 		const returning = ({
@@ -127,7 +128,7 @@ function FocusNewPage({ main }: { main: RefObject<HTMLElement | null> }) {
 			(fromLocation?.state.__TSR_index ?? 0);
 		const stopBefore = router.subscribe("onBeforeNavigate", (event) => {
 			if (!event.pathChanged) return;
-			cancelAnimationFrame(frame);
+			stopWatching?.();
 			// Pages restore their place only while focus is on the body.
 			if (returning(event) && document.activeElement === main.current)
 				main.current?.blur();
@@ -135,26 +136,16 @@ function FocusNewPage({ main }: { main: RefObject<HTMLElement | null> }) {
 		const stopResolved = router.subscribe("onResolved", (event) => {
 			// A new filter or tab on the same page keeps the watch already running.
 			if (!event.pathChanged) return;
-			cancelAnimationFrame(frame);
+			stopWatching?.();
 			if (!event.fromLocation) return;
 			// Settings hide the menu they were opened from, so nothing there
 			// waits to take focus back.
 			if (returning(event) && !isOsSettingsPath(event.fromLocation.pathname))
 				return;
-			// A closing menu lets go of focus some frames after the page is ready.
-			const until = performance.now() + 1000;
-			let onBody = 0;
-			const watch = () => {
-				onBody = document.activeElement === document.body ? onBody + 1 : 0;
-				// Two frames, so a field that focuses itself goes first.
-				if (onBody > 1) main.current?.focus({ preventScroll: true });
-				else if (performance.now() < until)
-					frame = requestAnimationFrame(watch);
-			};
-			frame = requestAnimationFrame(watch);
+			stopWatching = focusWhenDropped(() => main.current);
 		});
 		return () => {
-			cancelAnimationFrame(frame);
+			stopWatching?.();
 			stopBefore();
 			stopResolved();
 		};

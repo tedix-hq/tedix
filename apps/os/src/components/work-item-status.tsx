@@ -15,6 +15,7 @@ import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { EXIT_LABELS } from "@/components/triage-options";
 import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
+import { focusWhenDropped } from "@/lib/focus-when-dropped";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { formatCardTextDates } from "@/lib/format";
 import { plainWorkText } from "@/lib/work-detail";
@@ -407,6 +408,8 @@ export function WorkItemAcceptance({
 				queryKey: osQuery.workItems.key(),
 			});
 		},
+		// The Accept button leaves with the proposal.
+		onSettled: () => void focusWhenDropped(),
 	});
 	const mayDecide = role === "owner" || role === "admin";
 	const tedis = useTaskTedis(mayDecide && item.executorType === "tedi").data;
@@ -718,6 +721,8 @@ export function WorkItemCompletion({
 						? { ...current, workItem, canComplete: false }
 						: current,
 			);
+			// The button that opened this dialog leaves with the open task.
+			focusWhenDropped();
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			});
