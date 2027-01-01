@@ -102,11 +102,18 @@ for (const width of [1280, 375]) {
 			const form = frame.getByRole("dialog", {
 				name: `Source for A${row + 1}`,
 			});
-			await form
-				.getByRole("textbox", { name: "File link" })
-				.fill(
-					`${workspace.origin}${sheetSourceHref({ outputId, revision: 1 })}`,
+			const fileLink = form.getByRole("textbox", { name: "File link" });
+			const version = form.getByRole("spinbutton", { name: "File version" });
+			const versionLink = `${workspace.origin}${sheetSourceHref({ outputId, revision: 1 })}`;
+			if (row === 0) {
+				await fileLink.fill(versionLink);
+				assert.equal(await version.inputValue(), "1");
+				await fileLink.fill(
+					`${workspace.origin}/outputs/00000040-0000-4000-8000-000000000001`,
 				);
+				assert.equal(await version.inputValue(), "");
+			}
+			await fileLink.fill(versionLink);
 			await form.getByRole("combobox", { name: "Format" }).selectOption(format);
 			await form.locator('[name="location"]').fill(location);
 			const formBox = await form.boundingBox();

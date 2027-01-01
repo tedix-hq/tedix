@@ -116,7 +116,7 @@ export function sheetSourceMenu(
 						panel.classList.add("cell-source-form");
 						const form = document.createElement("form");
 						form.innerHTML = `
-					<label>File link<input name="file" required maxlength="2048" placeholder="Paste the uploaded file’s link"></label>
+					<label>File link<input name="file" required maxlength="2048" placeholder="Paste the copied version link"></label>
 					<label>File version<input name="version" type="number" min="1" step="1" required></label>
 					<label>Format<select name="kind"><option value="pdf">PDF</option><option value="workbook">Excel workbook</option><option value="text">Text</option></select></label>
 					<label><span></span><input name="location" required maxlength="80"></label>
@@ -135,8 +135,10 @@ export function sheetSourceMenu(
 						file.addEventListener("input", () => {
 							const url = URL.parse(file.value.trim(), "https://os.invalid");
 							const pinned = Number(url?.searchParams.get("sourceVersion"));
-							if (Number.isSafeInteger(pinned) && pinned > 0)
-								version.value = String(pinned);
+							version.value =
+								Number.isSafeInteger(pinned) && pinned > 0
+									? String(pinned)
+									: "";
 						});
 						kind.value = locator?.kind ?? "pdf";
 						const options = {
