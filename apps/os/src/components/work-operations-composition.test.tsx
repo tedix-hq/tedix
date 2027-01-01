@@ -80,6 +80,7 @@ const { OfficeActivityTimeline } = await import("./office-activity-timeline");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
+const { DocumentSourceTasks } = await import("./document-source-tasks");
 const { DocTaskDialog, NewTaskDialog } = await import("./new-task-dialog");
 const { TaskImportDialog } = await import("./task-import-dialog");
 
@@ -1103,6 +1104,30 @@ it("keeps the document's owner name when a task is filed without an assignee", a
 					},
 				],
 			},
+		]);
+	} finally {
+		await view.unmount();
+	}
+});
+
+it("distinguishes proposed, accepted and completed follow-ups in a document", async () => {
+	api.reads["workItems.list"] = {
+		data: [
+			{ id: "draft", title: "Check courier quotes", disposition: "proposed" },
+			{ id: "open", title: "Book the room", disposition: "accepted" },
+			{ id: "done", title: "Send the agenda", disposition: "completed" },
+		].map((task) => ({ ...task, accountableOwnerId: null })),
+		pagination: { hasMore: false },
+	};
+	const view = await mount(
+		<DocumentSourceTasks outputId="meeting" open onClose={() => {}} />,
+	);
+	try {
+		const rows = [...document.querySelectorAll('[role="dialog"] li')];
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringMatching(/Check courier quotes.*Proposed/),
+			expect.stringMatching(/Book the room.*Accepted/),
+			expect.stringMatching(/Send the agenda.*Completed/),
 		]);
 	} finally {
 		await view.unmount();

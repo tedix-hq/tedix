@@ -13,6 +13,7 @@ import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { workOwnerName } from "@/lib/work-display";
 import { workRefreshOptions } from "@/lib/work-refresh";
+import { OS_COPY } from "@/shared/os-copy";
 import { germanCopy } from "@/shared/os-copy-de";
 import { WorkDueDate } from "./work-due-date";
 import { useWorkPrincipalNames } from "./work-operations-hooks";
@@ -130,11 +131,9 @@ function SourceTaskList({ outputId }: { outputId: string }) {
 									{germanCopy("No due date", "Kein Fälligkeitsdatum")}
 								</Text>
 							)}
-							{item.disposition === "completed" && (
-								<Text as="span" role="caption" tone="secondary">
-									{germanCopy("Completed", "Erledigt")}
-								</Text>
-							)}
+							<Text as="span" role="caption" tone="secondary">
+								{OS_COPY.work.dispositions[item.disposition]}
+							</Text>
 						</div>
 					</li>
 				))}
