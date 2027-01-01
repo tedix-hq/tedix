@@ -25,8 +25,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		access: (request: boolean) =>
 			ipcRenderer.invoke("mac-assist:access", request),
 		screenRefused: () => ipcRenderer.invoke("mac-assist:screenRefused"),
-		waitForScreenAlert: () =>
-			ipcRenderer.invoke("mac-assist:waitForScreenAlert"),
+		waitForScreenAlert: (alongside?: boolean) =>
+			ipcRenderer.invoke("mac-assist:waitForScreenAlert", alongside),
 		screenSettings: () => ipcRenderer.invoke("mac-assist:screenSettings"),
 		resume: (text: string) => ipcRenderer.invoke("mac-assist:resume", text),
 		compact: (typed = false) => ipcRenderer.invoke("mac-assist:compact", typed),

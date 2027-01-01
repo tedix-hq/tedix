@@ -698,11 +698,48 @@ export function createMacAssist(
 		const screenRefused = () =>
 			systemPreferences.getMediaAccessStatus("screen") !== "granted";
 		handle("screenRefused", screenRefused);
-		handle("waitForScreenAlert", async () => {
-			const dismissed = await input.waitForScreenAlert(controller.signal);
-			if (dismissed && screenRefused())
-				throw Error("Screen Recording is not allowed in System Settings.");
-			return dismissed;
+		// macOS can show its screen access alert after capture began. A task may
+		// take its first picture and plan meanwhile; nothing is sent before the
+		// watch answered, and nothing planned while an alert was up.
+		let alertWatch: Promise<boolean> | undefined;
+		let alertWatching = false;
+		let alertSeen = false;
+		/** Waits for the watch. A reason if it gave no answer. */
+		async function alertAnswer() {
+			const watch = alertWatch;
+			if (!watch) return;
+			const answered = await watch.then(
+				() => true,
+				() => false,
+			);
+			if (alertWatch === watch) alertWatch = undefined;
+			if (answered) return;
+			log("Control Mac ended: the screen alert watch gave no answer");
+			return "macOS may be asking for screen access. Answer it, then run the task again.";
+		}
+		handle("waitForScreenAlert", (alongside) => {
+			const watch = (async () => {
+				const dismissed = await input.waitForScreenAlert(controller.signal);
+				if (dismissed && screenRefused())
+					throw Error("Screen Recording is not allowed in System Settings.");
+				return dismissed;
+			})();
+			if (alongside === true) {
+				alertWatch = watch;
+				alertWatching = true;
+				alertSeen = false;
+				void watch
+					.then(
+						(dismissed) => dismissed,
+						() => true,
+					)
+					.then((seen) => {
+						if (alertWatch !== watch) return;
+						alertSeen = seen;
+						alertWatching = false;
+					});
+			}
+			return watch;
 		});
 		// Only shows the page. The person changes the permission there.
 		handle("screenSettings", () => {
@@ -1218,6 +1255,8 @@ export function createMacAssist(
 			| undefined;
 		let pending:
 			| {
+					/** Planned while macOS could still show its screen alert. */
+					alertPossible: boolean;
 					window: number;
 					taskId: string;
 					ticket: string;
@@ -1570,6 +1609,7 @@ export function createMacAssist(
 			return { request, timing };
 		});
 		async function planStep(value: unknown, timing: MacPlanTiming) {
+			const alertPossible = alertWatching;
 			const command = value as {
 				input: {
 					taskId: string;
@@ -2552,6 +2592,7 @@ export function createMacAssist(
 					return { message: "The action’s scheduled time passed." };
 			}
 			pending = {
+				alertPossible,
 				resume,
 				destination,
 				launch: grant?.display ? launch : undefined,
@@ -2774,6 +2815,14 @@ export function createMacAssist(
 				return "Waiting for the full request.";
 			if (!systemPreferences.isTrustedAccessibilityClient(false))
 				return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
+			const unanswered = await alertAnswer();
+			if (unanswered) return unanswered;
+			if (request.revision !== revision || !connected)
+				return "Cancelled. Ask again.";
+			if (request.alertPossible && alertSeen) {
+				log("Control Mac plan dropped: a macOS alert was showing");
+				return "Changed. A macOS alert was showing.";
+			}
 			acting = true;
 			reviewing = request;
 			const operation = actionController.signal;
@@ -3707,6 +3756,9 @@ export function createMacAssist(
 				!selected &&
 				!job &&
 				command?.revision === revision;
+			if (!current()) return "That request was interrupted.";
+			const unanswered = await alertAnswer();
+			if (unanswered) return unanswered;
 			if (!current()) return "That request was interrupted.";
 			const folder = app.getPath("downloads");
 			if (command?.action === "open_downloads") {

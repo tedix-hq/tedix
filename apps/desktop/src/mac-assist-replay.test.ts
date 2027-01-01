@@ -528,6 +528,7 @@ async function replay(
 		| "voice"
 		| "liveVoice"
 		| "screenAlert"
+		| "noScreenAlert"
 		| "noScreenRecording"
 		| "captureRetry"
 		| "voiceDraft"
@@ -574,7 +575,9 @@ async function replay(
 	protectedControl = acts === "refused";
 	const alert = Promise.withResolvers<string>();
 	screenAlert =
-		mode === "screenAlert" || mode === "captureRetry"
+		mode === "screenAlert" ||
+		mode === "noScreenAlert" ||
+		mode === "captureRetry"
 			? alert.promise
 			: undefined;
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
@@ -1492,17 +1495,35 @@ async function replay(
 				}
 				return;
 			}
-			if (mode === "screenAlert" || mode === "captureRetry") {
+			if (
+				mode === "screenAlert" ||
+				mode === "noScreenAlert" ||
+				mode === "captureRetry"
+			) {
 				await until(() => calls("waitForScreenAlert") === 1, "screen prompt");
-				expect(calls("connect")).toBe(0);
-				expect(calls("end")).toBe(0);
-				expect(inputs).toHaveLength(0);
-				alert.resolve("dismissed");
-				await until(
-					() => !element("review").hidden,
-					"same task ready for review",
-				);
+				if (mode === "captureRetry") {
+					// No capture yet: the task waits for the alert as before.
+					expect(calls("connect")).toBe(0);
+					alert.resolve("dismissed");
+				}
+				// The first picture and plan do not wait for the alert watch.
+				await until(() => !element("review").hidden, "ready for review");
 				element("allow").click();
+				if (mode !== "captureRetry") {
+					// No input goes out before the watch has answered.
+					await Bun.sleep(150);
+					expect(inputs).toHaveLength(0);
+					expect(calls("end")).toBe(0);
+					expect(plans).toHaveLength(1);
+					alert.resolve(mode === "screenAlert" ? "dismissed" : "none");
+				}
+				if (mode === "screenAlert") {
+					// Planned while the alert could be up: dropped, planned again.
+					await until(() => plans.length === 2, "planned again");
+					expect(inputs).toHaveLength(0);
+					await until(() => !element("review").hidden, "second review");
+					element("allow").click();
+				}
 				await until(() => calls("end") === 1, "same task finished");
 				expect(calls("share")).toBe(1);
 				expect(captureAttempts).toBe(mode === "captureRetry" ? 2 : 1);
@@ -2150,8 +2171,10 @@ test("Local Build and Nightly open a named app and save without a review", () =>
 	replay("directLaunch", undefined, "runs"));
 test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
-test("a typed task waits for the screen alert and continues without another Run", () =>
+test("a plan made while the screen alert was up is dropped and nothing is sent until it is gone", () =>
 	replay("screenAlert"));
+test("without a screen alert the first action goes out once the watch has answered", () =>
+	replay("noScreenAlert"));
 test("a typed task without Screen Recording does not start and keeps its text", async () => {
 	screenAccess = "not-determined";
 	try {

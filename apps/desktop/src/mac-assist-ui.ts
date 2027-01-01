@@ -84,7 +84,8 @@ declare const macVoice: {
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	screenRefused: () => Promise<boolean>;
-	waitForScreenAlert: () => Promise<boolean>;
+	/** Alongside: the task goes on, and no input is sent before the answer. */
+	waitForScreenAlert: (alongside?: boolean) => Promise<boolean>;
 	/** Opens the Screen Recording page. */
 	screenSettings: () => Promise<void>;
 	/** The names of hidden windows if the pictures come through `picture`. */
@@ -2385,6 +2386,11 @@ async function execute(
 				discardPlan();
 				continue;
 			}
+			if (outcome.startsWith("Changed.")) {
+				result = "Not done, the screen changed first: " + request.description;
+				discardPlan();
+				continue;
+			}
 			if (!outcome.startsWith("Action sent")) return outcome;
 			const said = outcome.slice("Action sent.".length).trim();
 			const adjustment = typingAdjustment(said);
@@ -2554,12 +2560,16 @@ async function pictureStream(names: string[]): Promise<MediaStream> {
 	line.hidden = false;
 	return canvas.captureStream(15);
 }
-async function displayStream() {
-	const captureDisplay = () =>
-		navigator.mediaDevices.getDisplayMedia({
-			video: { frameRate: { max: 30 } },
-			audio: false,
-		});
+const captureDisplay = () =>
+	navigator.mediaDevices.getDisplayMedia({
+		video: { frameRate: { max: 30 } },
+		audio: false,
+	});
+/**
+ * With a watch that is already running, a capture that started is used at
+ * once: Tedix sends no input before that watch has answered.
+ */
+async function displayStream(watch?: Promise<boolean>) {
 	let first: MediaStream | undefined;
 	let failure: unknown;
 	try {
@@ -2569,7 +2579,12 @@ async function displayStream() {
 	}
 	try {
 		if (stopped) return;
-		const dismissed = await macVoice.waitForScreenAlert();
+		if (watch && first && first.getVideoTracks()[0]?.readyState !== "ended") {
+			const live = first;
+			first = undefined;
+			return live;
+		}
+		const dismissed = await (watch ?? macVoice.waitForScreenAlert());
 		if (stopped) return;
 		if (first && first.getVideoTracks()[0]?.readyState !== "ended") {
 			const live = first;
@@ -2660,8 +2675,8 @@ async function share(task?: string) {
 					),
 			);
 		let screen: MediaStream | undefined;
-		// The stream waits over half a second for a possible macOS alert. The
-		// panel gets out of the way meanwhile; its answer is read further down.
+		// The panel gets out of the way while the stream starts; its answer is
+		// read further down.
 		const early =
 			task && cloud && !Array.isArray(shared)
 				? macVoice
@@ -2669,12 +2684,26 @@ async function share(task?: string) {
 						.then((ready) => ({ ready, at: performance.now() }))
 				: undefined;
 		early?.catch(() => {});
+		// A typed task does not wait for a possible macOS alert before its
+		// first picture. Tedix holds back every input until this has answered.
+		const alert =
+			task && !Array.isArray(shared)
+				? macVoice.waitForScreenAlert(true)
+				: undefined;
+		alert?.catch((error: unknown) => {
+			if (!stopped)
+				finish(
+					error instanceof Error && /Screen Recording/.test(error.message)
+						? "Screen Recording is not allowed in System Settings."
+						: "macOS may be asking for screen access. Answer it, then run the task again.",
+				);
+		});
 		const streamed = typedTiming?.stage("setupStream");
 		if (Array.isArray(shared)) {
 			await macVoice.waitForScreenAlert();
 			if (stopped) return;
 			screen = await pictureStream(shared);
-		} else screen = await displayStream();
+		} else screen = await displayStream(alert);
 		if (!screen) return;
 		if (stopped) {
 			for (const track of screen.getTracks()) track.stop();
@@ -2687,8 +2716,23 @@ async function share(task?: string) {
 		if (stopped) return finish();
 		if (task) {
 			typedSession = true;
-			screen.getVideoTracks()[0]!.onended = () =>
-				finish("Screen sharing ended.");
+			// Capture that ends while the alert is up starts again once, as it
+			// did when the task waited for the alert first.
+			screen.getVideoTracks()[0]!.onended = async () => {
+				const again =
+					(await alert?.catch(() => false)) && !stopped
+						? await captureDisplay().catch(() => undefined)
+						: undefined;
+				if (!again || stopped) {
+					for (const track of again?.getTracks() ?? []) track.stop();
+					return finish("Screen sharing ended.");
+				}
+				streams.push(again);
+				again.getVideoTracks()[0]!.onended = () =>
+					finish("Screen sharing ended.");
+				monitor.srcObject = again;
+				await monitor.play().catch(() => finish("Screen sharing ended."));
+			};
 			const result = await macVoice.connect(
 				null,
 				model.value,
