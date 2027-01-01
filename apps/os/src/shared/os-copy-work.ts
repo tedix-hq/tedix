@@ -163,6 +163,12 @@ export const WORK_COPY = {
 		get completing() {
 			return germanCopy("Marking complete…", "Wird abgeschlossen …");
 		},
+		get completeWaiting() {
+			return germanCopy(
+				"No connection. This task is still open. Keep Tedix open to finish it when you're back online.",
+				"Keine Verbindung. Diese Aufgabe ist noch offen. Lass Tedix geöffnet, damit sie abgeschlossen wird, sobald du wieder online bist.",
+			);
+		},
 		get completeSaved() {
 			return germanCopy("Task completed.", "Aufgabe abgeschlossen.");
 		},

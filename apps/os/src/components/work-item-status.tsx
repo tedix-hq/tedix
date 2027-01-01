@@ -830,6 +830,11 @@ export function WorkItemCompletion({
 				confirmDisabled={requiresNote && !note.trim()}
 				onConfirm={() => complete.mutate()}
 			>
+				{complete.isPaused ? (
+					<Text as="p" role="label" tone="secondary" aria-live="polite">
+						{OS_COPY.work.completeWaiting}
+					</Text>
+				) : null}
 				{requiresNote ? (
 					<Textarea
 						aria-label={germanCopy("Completion note", "Notiz zum Abschluss")}
