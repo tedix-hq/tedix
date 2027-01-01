@@ -71,7 +71,8 @@ Choosing Azure sends requests to that provider.
 
 Allow screen recording, microphone access for voice, and Accessibility for
 mouse and keyboard input when macOS asks. Review proposed actions in the
-floating panel. **Mute** pauses voice input. **Stop** ends sharing.
+floating panel. **Mute** pauses voice input. **Stop** ends sharing and goes back
+to the app you came from.
 
 For fewer prompts, choose **Settings → Auto-approve routine actions**.
 This stays on for voice and typed tasks until you turn it off. For each request,
@@ -242,6 +243,11 @@ from the repository root with Tedix Local Build closed. They share a profile.
   - If a download, a check you asked for or an update fails, the entry and
     the menus say "Update failed · Try again"; a click tries again, and
     Settings › This Mac says why.
+  - Before downloading, the app compares free space with what the download
+    and the unpacked app need, and says how much to free ("Disk full · Free
+    312 MB"; German in a German app). If unpacking runs out of space, the
+    checked download is kept, so the next try checks it again and only
+    unpacks. A lost connection and a damaged file have their own short text.
   - Without sign-in the app makes no update request by itself. Once the build
     date inside the app is more than 14 days old, the entry, the menus and the
     bar of Tedix on this Mac say "This version is from 27 December. Check for

@@ -4,6 +4,7 @@ import {
 	createReadStream,
 	createWriteStream,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	renameSync,
 	rmSync,
@@ -15,6 +16,14 @@ import { app } from "electron";
 import { desktopName } from "./channel";
 import { log } from "./log";
 import { fetchReleaseAsset, type FoundUpdate } from "./update-feed";
+import {
+	freeBytes,
+	isDiskFull,
+	problemOf,
+	type UpdateProblem,
+	unpackedBytes,
+	withProblem,
+} from "./update-problem";
 import { installedBundle } from "./update-install-location";
 
 /** How far the download is, for the downloading window. */
@@ -80,6 +89,48 @@ function runAppOnce(bundle: string, signal: AbortSignal): Promise<void> {
 	);
 }
 
+/**
+ * A checked download that could not be unpacked for lack of space waits
+ * here, so trying again does not download it again.
+ */
+function keptFolder(): string {
+	return join(app.getPath("temp"), `${desktopName}-kept-update`);
+}
+
+async function checksum(file: string, signal: AbortSignal): Promise<string> {
+	const hash = createHash("sha256");
+	for await (const chunk of createReadStream(file, { signal }))
+		hash.update(chunk);
+	return hash.digest("hex");
+}
+
+/** Moves the kept download of this release to `zip`, if it still checks out. */
+async function takeKept(
+	sha256: string,
+	zip: string,
+	signal: AbortSignal,
+): Promise<boolean> {
+	const kept = join(keptFolder(), `${sha256}.zip`);
+	const found = existsSync(kept);
+	if (found) renameSync(kept, zip);
+	// Anything else in there belongs to a release that is no longer wanted.
+	rmSync(keptFolder(), { recursive: true, force: true });
+	if (!found) return false;
+	if ((await checksum(zip, signal)) === sha256) return true;
+	rmSync(zip);
+	return false;
+}
+
+/** Refuses to start when the disk cannot hold `needed` more bytes. */
+function needSpace(needed: number): void {
+	const free = freeBytes(app.getPath("temp"));
+	if (free === undefined || free >= needed) return;
+	throw withProblem(
+		new Error(`Not enough disk space: ${needed} bytes needed, ${free} free`),
+		{ kind: "space", missing: needed - free },
+	);
+}
+
 async function fetchApp(
 	update: FoundUpdate,
 	progress: DownloadProgress,
@@ -90,60 +141,105 @@ async function fetchApp(
 	const { version, name, sha256, size } = update;
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-update-"));
 	const { signal } = stop;
+	const zip = join(folder, name);
+	const unpacked = unpackedBytes(installedBundle());
+	/** What a failure from here on means, unless the disk is full. */
+	let failing: UpdateProblem["kind"] = "other";
+	/** The download matches its checksum. */
+	let checked = false;
 	try {
-		const zip = join(folder, name);
-		const download = await fetchReleaseAsset(update, signal);
-		const length = Number(download.headers.get("content-length"));
-		if (size <= 0 && length > 0) progress.total = length;
-		let shown = 0;
-		const idle = setTimeout(() => {
-			stop.abort(new Error("No update data arrived for one minute."));
-		}, DOWNLOAD_IDLE_MS).unref();
-		try {
-			await pipeline(
-				Readable.fromWeb(download.body as never),
-				async function* (chunks: AsyncIterable<Buffer>) {
-					for await (const chunk of chunks) {
-						if (chunk.length > 0) idle.refresh();
-						progress.received += chunk.length;
-						if (size > 0 && progress.received > size)
-							throw new Error("The download exceeds its release manifest size");
-						// About ten times a second is enough for a progress bar.
-						if (Date.now() - shown > 100) {
-							shown = Date.now();
-							changed();
+		checked = await takeKept(sha256, zip, signal);
+		needSpace(unpacked + (checked ? 0 : size));
+		if (checked) progress.received = progress.total;
+		else {
+			failing = "connection";
+			const download = await fetchReleaseAsset(update, signal);
+			const length = Number(download.headers.get("content-length"));
+			if (size <= 0 && length > 0) progress.total = length;
+			let shown = 0;
+			const idle = setTimeout(() => {
+				stop.abort(new Error("No update data arrived for one minute."));
+			}, DOWNLOAD_IDLE_MS).unref();
+			try {
+				await pipeline(
+					Readable.fromWeb(download.body as never),
+					async function* (chunks: AsyncIterable<Buffer>) {
+						for await (const chunk of chunks) {
+							if (chunk.length > 0) idle.refresh();
+							progress.received += chunk.length;
+							if (size > 0 && progress.received > size)
+								throw withProblem(
+									new Error("The download exceeds its release manifest size"),
+									{ kind: "damaged" },
+								);
+							// About ten times a second is enough for a progress bar.
+							if (Date.now() - shown > 100) {
+								shown = Date.now();
+								changed();
+							}
+							yield chunk;
 						}
-						yield chunk;
-					}
-				},
-				createWriteStream(zip),
-				{ signal },
-			);
-		} finally {
-			clearTimeout(idle);
+					},
+					createWriteStream(zip),
+					{ signal },
+				);
+			} finally {
+				clearTimeout(idle);
+			}
+			failing = "damaged";
+			if (size > 0 && progress.received !== size)
+				throw new Error(
+					"The download is smaller than its release manifest size",
+				);
+			changed();
+			if ((await checksum(zip, signal)) !== sha256)
+				throw new Error("The download did not match its checksum");
+			checked = true;
 		}
-		if (size > 0 && progress.received !== size)
-			throw new Error("The download is smaller than its release manifest size");
-		changed();
-		const hash = createHash("sha256");
-		for await (const chunk of createReadStream(zip, { signal }))
-			hash.update(chunk);
-		if (hash.digest("hex") !== sha256)
-			throw new Error("The download did not match its checksum");
+		failing = "damaged";
 		await ditto(["-x", "-k", zip, folder], { signal });
 		rmSync(zip);
 		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
 			throw new Error(`The download holds no ${desktopName}.app`);
+		failing = "other";
 		progress.preparing = true;
 		changed();
 		await runAppOnce(bundle, signal);
 		await prepare?.(bundle, version, signal);
 		ready = { version, sha256, bundle };
 		log(`update: ${version} is downloaded, checked and ready`);
-	} catch (error) {
+	} catch (thrown) {
+		const error: unknown = signal.reason ?? thrown;
+		let problem = problemOf(error);
+		const full = problem?.kind === "space" || isDiskFull(error);
+		if (full && checked && existsSync(zip)) {
+			mkdirSync(keptFolder(), { recursive: true });
+			renameSync(zip, join(keptFolder(), `${sha256}.zip`));
+		}
+		// This also removes whatever a failed unpack left behind.
 		rmSync(folder, { recursive: true, force: true });
-		throw signal.reason ?? error;
+		if (!problem) {
+			// A server that answered, or a local file error, is not the connection.
+			const local =
+				failing === "connection" &&
+				(/ answered \d+$/.test((error as Error)?.message) ||
+					Boolean((error as NodeJS.ErrnoException)?.syscall));
+			// A hung ditto says nothing about the file.
+			const hung = Boolean((error as { killed?: boolean })?.killed);
+			problem = { kind: local || hung ? "other" : failing };
+			if (full) {
+				const free = freeBytes(app.getPath("temp"));
+				const needed = unpacked + (checked ? 0 : size);
+				problem = {
+					kind: "space",
+					...(free !== undefined && free < needed
+						? { missing: needed - free }
+						: {}),
+				};
+			}
+		}
+		throw withProblem(error, problem);
 	}
 }
 
@@ -247,7 +343,12 @@ export async function restartToUpdate(reopen = true): Promise<void> {
 		try {
 			renameSync(ready.bundle, next);
 		} catch {
-			await ditto([ready.bundle, next]);
+			try {
+				await ditto([ready.bundle, next]);
+			} catch (error) {
+				rmSync(next, { recursive: true, force: true });
+				throw isDiskFull(error) ? withProblem(error, { kind: "space" }) : error;
+			}
 		}
 		rmSync(dirname(ready.bundle), { recursive: true, force: true });
 		ready = { ...ready, bundle: next };

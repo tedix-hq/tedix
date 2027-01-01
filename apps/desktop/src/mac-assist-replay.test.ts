@@ -467,7 +467,7 @@ mock.module("node:child_process", () => ({
 							Number(own) !== frontPid ||
 							pid !== "42" ||
 							Number(window) !== frontWindow ||
-							bounds !== "0,0,800,600"
+							(bounds !== "0,0,800,600" && bounds !== "any")
 						)
 							return reply(Error("Window changed"), "Window changed");
 						signal.throwIfAborted();
@@ -570,6 +570,7 @@ async function replay(
 		| "typedCorrection"
 		| "noTarget"
 		| "timeout"
+		| "idleStop"
 		| "stop"
 		| "obscured"
 		| "readQuestion"
@@ -1351,6 +1352,14 @@ async function replay(
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		if (!sidebar && mode !== "noTarget") activateFixture(process.pid);
+		if (mode === "idleStop") {
+			// The click left Tedix in front and nothing runs.
+			element("stop").click();
+			await until(() => panel.webContents.isDestroyed(), "idle Stop closed");
+			expect(restored).toEqual([30]);
+			expect(calls("share")).toBe(0);
+			return;
+		}
 		if (
 			mode !== "voice" &&
 			mode !== "liveVoice" &&
@@ -2283,6 +2292,9 @@ test("in German a finished, a stopped and a refused task show German only", asyn
 		language = "en-US";
 	}
 }, 20000);
+test("Stop with no task running returns to the app the person came from", () =>
+	replay("idleStop"));
+
 test("Tedix still in front can retry the typed draft by choosing a window", () =>
 	replay("noTarget"));
 test("obscured selected window stops before review", () => replay("obscured"));

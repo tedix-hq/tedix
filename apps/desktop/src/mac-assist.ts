@@ -153,6 +153,8 @@ export function createMacAssist(
 	let panel: BrowserWindow | undefined;
 	let endSession: ((reason: string) => void) | undefined;
 	let stopFromShortcut: (() => void) | undefined;
+	/** Leaves Tedix for the app the person came from, if the panel pulled it forward. */
+	let returnToApp: (() => Promise<void>) | undefined;
 	const input = macInput(root);
 	/**
 	 * The window of another app that the last task worked in. Stop, or typing
@@ -227,7 +229,13 @@ export function createMacAssist(
 			activePid = lastOutsidePid = 0;
 		}
 		endSession?.(reason);
-		panel?.destroy();
+		const window = panel;
+		if (reason !== "stopped" || !window || !returnToApp)
+			return window?.destroy();
+		// Before the panel goes: macOS would give Tedix's next window the keyboard.
+		void returnToApp().finally(() => {
+			if (panel === window) window.destroy();
+		});
 	}
 
 	/** After the tour: with the task that waited for Screen Recording, if any. */
@@ -495,6 +503,23 @@ export function createMacAssist(
 		const noOtherTedixWindowFocused = () => {
 			const focused = BrowserWindow.getFocusedWindow();
 			return !focused || focused === window;
+		};
+		// A click or typing in the panel activates Tedix. Stop goes back to the
+		// app that was in front before that; a Tedix window in use stays.
+		returnToApp = async () => {
+			const signal = AbortSignal.timeout(2000);
+			const front = await input
+				.snapshot(signal, 0, false)
+				.catch(() => undefined);
+			if (front?.pid !== process.pid || !noOtherTedixWindowFocused()) return;
+			const prior = previousWindow;
+			const target = prior
+				? await input
+						.snapshot(signal, prior.window, false)
+						.catch(() => undefined)
+				: await opening;
+			if (!target || target.pid !== (prior?.pid ?? lastOutsidePid)) return;
+			await input.restore(target, signal, noOtherTedixWindowFocused, true);
 		};
 		const cloud = macCloud(account, (phase) =>
 			log(`Control Mac timed out: cloud ${phase}`),
@@ -3591,7 +3616,7 @@ export function createMacAssist(
 				...found,
 			};
 		});
-		handle("end", (value) => {
+		handle("end", async (value) => {
 			const ready =
 				value &&
 				typeof value === "object" &&
@@ -3607,7 +3632,10 @@ export function createMacAssist(
 						}
 					: undefined;
 			const message = ready?.result ?? value;
-			end(sessionEndReason(message));
+			const reason = sessionEndReason(message);
+			end(reason);
+			if (reason === "stopped" && !job) await returnToApp?.();
+			if (panel !== window) return;
 			if (job) {
 				job.finish(
 					typeof message === "string" ? message.slice(0, 400) : "Stopped.",

@@ -34,6 +34,7 @@ import {
 	restartToUpdate,
 } from "./update";
 import { type FoundUpdate, findUpdate } from "./update-feed";
+import { problemOf, problemText, type UpdateProblem } from "./update-problem";
 import { DOWNLOAD_PAGE, downloadsByHand } from "./update-install-location";
 import { isNewer, isNewerNightly, oldVersionReminder } from "./version";
 
@@ -125,6 +126,12 @@ export function createDesktopUpdates({
 	}
 	/** Why the last download or restart into the downloaded app failed. */
 	let fetchFailure: string | undefined;
+	/** The kind of the failure that reads `reason`, when it is known. */
+	let known: { reason: string; problem: UpdateProblem } | undefined;
+	function noteProblem(reason: string, error: unknown): void {
+		const problem = problemOf(error);
+		known = problem && { reason, problem };
+	}
 	/** A check failure is actionable only when no verified update is ready. */
 	let checkFailure: string | undefined;
 	/** A manual check can join a background check already in progress. */
@@ -200,13 +207,18 @@ export function createDesktopUpdates({
 				: applying;
 			return { ...view, kind: "working", text, label: text };
 		}
-		if (failure || fetchFailure)
+		if (failure || fetchFailure) {
+			const said =
+				known && (known.reason === failure || known.reason === fetchFailure)
+					? problemText(known.problem, app.getLocale())
+					: undefined;
 			return {
 				...view,
 				kind: "failed",
-				text: "Update failed · Try again",
-				label: "Update failed. Try again",
+				text: said?.text ?? "Update failed · Try again",
+				label: said?.label ?? "Update failed. Try again",
 			};
+		}
 		const percent = downloadPercent();
 		if (percent !== undefined && !readyVersion()) {
 			const text = preparingUpdate()
@@ -295,7 +307,14 @@ export function createDesktopUpdates({
 			await job();
 		} catch (error) {
 			failure = error instanceof Error ? error.message : String(error);
-			reportUpdateResult(`${failure} Use the Tedix menu to try again.`, true);
+			noteProblem(failure, error);
+			const problem = problemOf(error);
+			reportUpdateResult(
+				problem?.kind === "space"
+					? problemText(problem, app.getLocale())!.label
+					: `${failure} Use the Tedix menu to try again.`,
+				true,
+			);
 		}
 		applying = undefined;
 		await refresh();
@@ -388,7 +407,13 @@ export function createDesktopUpdates({
 		} catch (error) {
 			const reason = error instanceof Error ? error.message : String(error);
 			log(`update: download failed (${reason})`);
-			fetchFailure = `The update did not download: ${reason}`;
+			const problem = problemOf(error);
+			// A full disk is the person's to fix: say how much, not what threw.
+			fetchFailure =
+				problem?.kind === "space"
+					? problemText(problem, app.getLocale())!.label
+					: `The update did not download: ${reason}`;
+			noteProblem(fetchFailure, error);
 			publishUpdate();
 			return false;
 		}

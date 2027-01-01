@@ -93,6 +93,7 @@ mock.module("electron", () => ({
 	app: {
 		getPath: (key: string) => (key === "exe" ? join(installed, "Tedix") : temp),
 		getVersion: () => "1.0.0",
+		getLocale: () => "en-US",
 		isPackaged: true,
 		isReady: () => true,
 		on: () => {},
@@ -450,7 +451,10 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	release = "2.0.0";
 	brokenDownload = true;
 	await next.checkForUpdates(true, true);
-	expect(next.updateView().kind).toBe("failed");
+	expect(next.updateView()).toMatchObject({
+		kind: "failed",
+		text: "Damaged file · Try again",
+	});
 	expect(readyVersion()).toBeUndefined();
 	release = undefined;
 	await next.checkForUpdates(true, true);
