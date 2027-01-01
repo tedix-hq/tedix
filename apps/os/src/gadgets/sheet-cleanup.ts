@@ -501,7 +501,7 @@ export function openSheetCleanup(ctx: MenusContext) {
 			});
 		}
 		if (blankColumn !== undefined) {
-			section(
+			const block = section(
 				copy(
 					`${plan.blanks.size} blanks to mark`,
 					`${plan.blanks.size} leere Zellen werden markiert`,
@@ -511,6 +511,34 @@ export function openSheetCleanup(ctx: MenusContext) {
 					"Leere Werte oder Werte mit nur Leerzeichen werden in einer neuen Spalte markiert und nicht ausgefüllt.",
 				),
 			);
+			if (plan.blanks.size) {
+				const rows = [...plan.blanks];
+				const details = element("details");
+				const list = element("div");
+				const more = button(copy("Show more rows", "Mehr Zeilen anzeigen"));
+				details.append(
+					element(
+						"summary",
+						copy("See rows with blanks", "Zeilen mit leeren Zellen anzeigen"),
+					),
+					list,
+					more,
+				);
+				let shown = 0;
+				const showMore = () => {
+					for (const row of rows.slice(shown, shown + 50))
+						list.append(
+							element("p", copy(`Row ${row + 1}`, `Zeile ${row + 1}`)),
+						);
+					shown += 50;
+					more.hidden = shown >= rows.length;
+				};
+				details.ontoggle = () => {
+					if (details.open && !shown) showMore();
+				};
+				more.onclick = showMore;
+				block.append(details);
+			}
 			output.push({
 				label: copy("Blank check", "Prüfung auf leere Werte"),
 				values: new Map(

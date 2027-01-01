@@ -279,6 +279,17 @@ try {
 						.getByText("297 dates ready to format; 3 to review")
 						.waitFor();
 					await dialog.getByText("2 blanks to mark").waitFor();
+					const blankRows = dialog.locator("details").filter({
+						hasText: "See rows with blanks",
+					});
+					await blankRows
+						.getByText("See rows with blanks", { exact: true })
+						.click();
+					await blankRows.getByText("Row 2", { exact: true }).waitFor();
+					assert.deepEqual(await blankRows.locator("p").allTextContents(), [
+						"Row 2",
+						"Row 3",
+					]);
 					await dialog.getByText("2 duplicate groups across 4 rows").waitFor();
 				}
 				const box = await dialog.boundingBox();
