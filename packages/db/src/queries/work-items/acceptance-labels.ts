@@ -13,9 +13,17 @@ const financialChanges = [
 	/\b(?:billing|refunds?|payments?|payroll|invoices?|invoicing)\.[\w.-]+\b/i,
 ];
 
-const accessChanges = [
+const accessObjectChanges = [
 	/^(?:add|allow|block|change|configure|create|delete|disable|edit|enable|enforce|fix|grant|implement|modify|remove|replace|require|reset|restore|restrict|revoke|set|turn (?:on|off)|update)\s+(?:(?:a|an|the|this|that|our|their|existing|new|live|production|organi[sz]ation|workspace|project|user|member|admin|guest|viewer|editor|owner|role|read|write|read-only|single|[\w@.-]+['’]s)\s+){0,5}(?:sign[- ]?in|log[- ]?in|authentication|authori[sz]ation|permissions?|access|roles?|memberships?|SSO|MFA|passwords?)\b/i,
 	/^(?:assign|give|grant|remove|revoke)\s+(?:[\w@.'’-]+\s+){1,4}(?:access|permissions?|(?:admin|editor|viewer|owner)\s+roles?)\b/i,
+];
+// In "update the access guide", access describes the object being edited.
+const documentationSuffix =
+	/^[-\s]+(?:(?:controls?|settings?|polic(?:y|ies)|rules?|configuration)[-\s]+)?(?:docs?|documentation|guides?|handbooks?|instructions?|manuals?|runbooks?|tutorials?|articles?)\b/i;
+const requestPrefix =
+	/^(?:(?:[-*]\s+)|(?:please|(?:can|could|would|will) you|(?:we|I) (?:need to|have to|want to|would like to|should|must)|let['’]s)\s+)+/i;
+
+const accessChanges = [
 	/^(?:(?:add|invite|remove)\s+(?:[\w@.'’-]+\s+){1,4}(?:to|from)\s+(?:the\s+)?(?:organi[sz]ation|workspace|project)|(?:sign|log)[- ]in\s+(?:to|as|using|with))\b/i,
 	/^(?:(?:change|limit|restrict) who can (?:sign in|log in|access)|(?:make|promote)\s+[\w@.'’-]+\s+(?:to\s+)?(?:an?\s+)?(?:admin|editor|viewer|owner))\b/i,
 	/^(?:call|execute|run|use)\s+`?(?:(?:auth|access|permissions?|roles?)\.[\w.]+|[\w.]+\.(?:add|apply|assign|change|grant|invite|remove|revoke|update)_(?:[\w]+_)?(?:access|members?|permissions?|roles?|sign_in|login)(?:_\w+)?)\b/i,
@@ -33,10 +41,16 @@ function requestsAccessChange(scope: string) {
 				? [sentence]
 				: sentence.split(/\s+(?:and(?:\s+then)?|then)\s+/i);
 			return clauses.some((clause) => {
-				const action = clause
-					.trim()
-					.replace(/^(?:[-*]\s+)?(?:please\s+)?/i, "");
-				return accessChanges.some((signal) => signal.test(action));
+				const action = clause.trim().replace(requestPrefix, "");
+				return (
+					accessChanges.some((signal) => signal.test(action)) ||
+					accessObjectChanges.some((signal) => {
+						const match = signal.exec(action);
+						return (
+							match && !documentationSuffix.test(action.slice(match[0].length))
+						);
+					})
+				);
 			});
 		});
 }

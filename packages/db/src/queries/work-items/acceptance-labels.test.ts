@@ -17,6 +17,8 @@ describe("risk at Work acceptance", () => {
 		"Draft instructions for how to grant and revoke permissions.",
 		"Explain how a log-in page handles authentication and authorization.",
 		"Use permissions.list_grants to summarize who has access.",
+		"Could you please update the sign-in settings guide?",
+		"Remove the outdated permissions documentation.",
 	])("keeps a text-only or read-only request low risk: %s", (title) => {
 		const item = { ...task, title };
 		const done =
@@ -28,6 +30,8 @@ describe("risk at Work acceptance", () => {
 	it.each([
 		"Change the sign-in settings to require MFA.",
 		"Please revoke the guest's workspace access.",
+		"Could you please revoke the guest's workspace access?",
+		"Update the access guide and revoke the guest's workspace access.",
 		"Grant Riley editor access to the project.",
 		"Remove Riley from the workspace.",
 		"Change who can sign in to the trial workspace.",
