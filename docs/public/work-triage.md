@@ -264,6 +264,26 @@ the task can open its files; nobody else can, even with a copied link. You can
 delete files you added, and owners and admins can delete any. Deleting a
 comment also deletes the files you posted with it.
 
+### Turn a photo into a task
+
+Choose the camera button, **Photo task**, at the top of any page. On a phone,
+take a photo or pick one from your library. Then type one sentence, or tap the
+microphone and say it. Tedix proposes a title, a workspace and, for owners and
+admins, who owns the task: it uses a workspace or person your sentence names,
+and otherwise the workspace you are in or used last, and you as the owner.
+Change anything that is wrong, then choose **Create task**. The photo is on the
+task, and the task waits to be accepted like any other new task.
+
+Tedix removes location data from the photo before saving it, unless you select
+**Keep location data**.
+
+Without a connection, Tedix saves the capture on your device and shows a counter
+next to the camera button. It is sent once when you are online again, while
+Tedix is open, or the next time you open it. Open the counter to see what is
+waiting or to delete one. Opening Tedix itself still needs a connection, so keep
+it open if you expect to lose signal. Signing out deletes captures that were not
+sent.
+
 ### Ask someone about a task
 
 Open the task's **Activity** and choose **Ask someone**. Pick the person, say why

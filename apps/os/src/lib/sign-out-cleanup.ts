@@ -1,6 +1,7 @@
 import { toast } from "@/components/kumo/toast";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { clearAppRuntimeCodeStore } from "./app-runtime-code-store";
+import { clearCaptures } from "./capture-outbox";
 import { clearChatDrafts } from "./chat-draft-storage";
 import { saveOpenFiles } from "./open-frames";
 import { clearWorkCompletions } from "./work-completion-storage";
@@ -12,6 +13,7 @@ export function forgetSignedInDeviceData() {
 	clearChatDrafts();
 	clearWorkRunDrafts();
 	clearWorkCompletions();
+	void clearCaptures();
 }
 
 let warned = false;

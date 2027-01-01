@@ -134,7 +134,7 @@ async function confirmUpload<T>(confirm: () => Promise<T>): Promise<T> {
  * starting a second one. Once a save is answered it is forgotten, and the same
  * file can be uploaded again on purpose.
  */
-type SentUpload = {
+export type SentUpload = {
 	resourceId: string;
 	parts: { partNumber: number; etag: string }[];
 };
@@ -203,6 +203,8 @@ type UploadOptions = UploadConnection & {
 	onProgress?: (percent: number) => void;
 	/** All bytes arrived; the file is being saved. */
 	onSaving?: () => void;
+	/** The upload to confirm, for a caller that keeps it across reloads. */
+	onSent?: (sent: SentUpload) => Promise<void>;
 	chatOnly?: true;
 	versionOfOutputId?: string;
 };
@@ -266,6 +268,7 @@ async function sendFile<T>(
 		keep(key, sent);
 		saving.add(key);
 		try {
+			await options.onSent?.(sent);
 			const saved = await resumeOnReconnect(
 				() => confirmUpload(() => confirm(sent)),
 				connection,
@@ -422,7 +425,7 @@ export async function uploadTaskFile(
 	workItemId: string,
 	file: File,
 	onProgress?: (percent: number) => void,
-	options?: UploadConnection,
+	options?: UploadConnection & Pick<UploadOptions, "onSent">,
 ) {
 	return sendFile(
 		workItemId,

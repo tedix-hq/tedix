@@ -8,6 +8,7 @@ import {
 import { useSidebar } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { OsShellBreadcrumbs } from "@/components/os-shell-breadcrumbs";
+import { PhotoCapture } from "@/components/photo-capture";
 import { SearchShortcut } from "@/components/os-shell-search-shortcut";
 import { SampleDataBadge } from "@/components/sample-data-badge";
 import { SupportGetHelp } from "@/components/support-get-help";
@@ -217,6 +218,9 @@ export function OsShellHeader({
 			</div>
 			<div className="topbar-actions">
 				{languageSwitch}
+				{settingsOpen || isPoppedOutWindow() ? null : (
+					<PhotoCapture phone={phone} />
+				)}
 				{!phone || workspaceWorkbench ? (
 					<div
 						ref={actionsRef}
