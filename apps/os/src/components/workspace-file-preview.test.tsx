@@ -93,6 +93,38 @@ it("offers an uploaded HTML file as a download instead of rendering it", () => {
 	).toBe("/api/workspace-files/fictional/media?sig=1&download=1");
 });
 
+it("offers a visible control to zoom a receipt photo and returns to fit on Escape", async () => {
+	const original = { ...file };
+	Object.assign(file, { filename: "Receipt.jpg", mimeType: "image/jpeg" });
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<KumoLinkProvider>
+					<WorkspaceFilePreview workspaceId="test" resourceId="receipt" />
+				</KumoLinkProvider>,
+			);
+		});
+		const button = host.querySelector("button")!;
+		const photo = host.querySelector('[data-testid="zoomable-image"]')!;
+		expect(button.textContent).toBe("Zoom in");
+		await act(async () => button.click());
+		expect(button.textContent).toBe("Zoom out");
+		expect(photo.getAttribute("data-zoomed")).toBe("true");
+		await act(async () =>
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+		);
+		expect(button.textContent).toBe("Zoom in");
+		expect(photo.hasAttribute("data-zoomed")).toBe(false);
+	} finally {
+		await act(() => root.unmount());
+		Object.assign(file, original);
+		vi.unstubAllGlobals();
+	}
+});
+
 it("opens the cited PDF page without the native viewer and lets its text reflow", async () => {
 	const original = { ...file };
 	Object.assign(file, {

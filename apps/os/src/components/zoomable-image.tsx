@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Button } from "@/components/kumo/button";
+import { germanCopy } from "@/shared/os-copy-de";
 
 const ZOOM = 2.5;
 /** A press that moves less than this many pixels is a click, not a pan. */
@@ -112,41 +114,44 @@ export function ZoomableImage({
 	};
 
 	return (
-		<div
-			ref={frame}
-			role="button"
-			tabIndex={0}
-			aria-label={zoomed ? `Zoom out of ${alt}` : `Zoom in on ${alt}`}
-			data-testid="zoomable-image"
-			data-zoomed={zoomed || undefined}
-			className="w-full select-none overflow-hidden rounded-lg"
-			style={{
-				touchAction: "pinch-zoom",
-				cursor: zoomed ? (dragging ? "grabbing" : "zoom-out") : "zoom-in",
-			}}
-			onPointerDown={onPointerDown}
-			onPointerMove={onPointerMove}
-			onPointerUp={onPointerEnd}
-			onPointerCancel={onPointerEnd}
-			onKeyDown={(event) => {
-				if (event.key === "Enter" || event.key === " ") {
-					event.preventDefault();
-					toggle(null, null);
-				}
-			}}
-		>
-			<img
-				src={src}
-				srcSet={srcSet}
-				sizes={sizes}
-				alt={alt}
-				draggable={false}
-				className="mx-auto block max-h-[75vh] w-full object-contain"
+		<div className="grid min-w-0 gap-2">
+			<Button
+				className="justify-self-end"
+				size="sm"
+				variant="outline"
+				onClick={() => toggle(null, null)}
+			>
+				{zoomed
+					? germanCopy("Zoom out", "Verkleinern")
+					: germanCopy("Zoom in", "Vergrößern")}
+			</Button>
+			<div
+				ref={frame}
+				data-testid="zoomable-image"
+				data-zoomed={zoomed || undefined}
+				className="w-full select-none overflow-hidden rounded-lg"
 				style={{
-					transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-					transition: dragging ? "none" : "transform 150ms ease-out",
+					touchAction: "pinch-zoom",
+					cursor: zoomed ? (dragging ? "grabbing" : "zoom-out") : "zoom-in",
 				}}
-			/>
+				onPointerDown={onPointerDown}
+				onPointerMove={onPointerMove}
+				onPointerUp={onPointerEnd}
+				onPointerCancel={onPointerEnd}
+			>
+				<img
+					src={src}
+					srcSet={srcSet}
+					sizes={sizes}
+					alt={alt}
+					draggable={false}
+					className="mx-auto block max-h-[75vh] w-full object-contain"
+					style={{
+						transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+						transition: dragging ? "none" : "transform 150ms ease-out",
+					}}
+				/>
+			</div>
 		</div>
 	);
 }
