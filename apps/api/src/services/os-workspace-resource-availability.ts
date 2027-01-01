@@ -1,4 +1,6 @@
 import type { OsWorkspaceResourceAvailabilitySchema } from "@tedix/api-contract/schemas/os-workspace-resources";
+import { WORKSPACE_CONNECTION_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import type { z } from "zod";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -26,11 +28,29 @@ type ResourceConnectionReference = {
 	status: "active" | "removed";
 	personalOwnerUserId?: string | null;
 	connectionInstanceId?: string | null;
+	resourceType?: string | null;
+	providerResourceId?: string | null;
 };
 
 type AvailabilityDependencies = AvailabilityLookups & {
 	now?: () => Date;
+	/** The provider id of an organization app, looked up from its slug. */
+	resolveAppProviderId?: (
+		organizationId: string,
+		appSlug: string,
+	) => Promise<string | null | undefined>;
 };
+
+/**
+ * A skill-linked app row (`tedix`/`connection`, named by the app slug). It
+ * stands for the app's organization connection, so it is checked like one.
+ */
+function isAppConnectionLink(resource: ResourceConnectionReference): boolean {
+	return (
+		resource.providerId === WORKSPACE_CONNECTION_RESOURCE.providerId &&
+		resource.resourceType === WORKSPACE_CONNECTION_RESOURCE.resourceType
+	);
+}
 
 function unavailable(
 	status: Exclude<WorkspaceResourceAvailability["status"], "available">,
@@ -69,10 +89,13 @@ export async function resolveWorkspaceResourceAvailability(
 			checkedAt,
 		);
 	}
-	// Tedix resources and plain web links require no provider connection.
+	// Tedix resources and plain web links require no provider connection. An
+	// app-connection link does: it is checked against its app below.
+	const appLink = isAppConnectionLink(resource);
 	if (
 		resource.connectionScope === "tenant" &&
-		(resource.providerId === "tedix" || resource.providerId === "web")
+		((resource.providerId === "tedix" && !appLink) ||
+			resource.providerId === "web")
 	) {
 		return { status: "available", reason: null, checkedAt };
 	}
@@ -127,6 +150,29 @@ export async function resolveWorkspaceResourceAvailability(
 				);
 			return { status: "available", reason: null, checkedAt };
 		}
+		let providerId = resource.providerId;
+		if (appLink) {
+			const appProviderId = resource.providerResourceId
+				? dependencies.resolveAppProviderId
+					? await dependencies.resolveAppProviderId(
+							resource.organizationId,
+							resource.providerResourceId,
+						)
+					: await getAppBySlugForOrg(
+							context.db,
+							resource.providerResourceId,
+							resource.organizationId,
+						).then((app) => app?.slug ?? null)
+				: null;
+			if (!appProviderId) {
+				return unavailable(
+					"missing_connection",
+					"The app this skill uses is no longer in the organization.",
+					checkedAt,
+				);
+			}
+			providerId = appProviderId;
+		}
 		const descopeTenantId = dependencies.resolveTenantId
 			? await dependencies.resolveTenantId(resource.organizationId)
 			: await getOrganizationDescopeTenantId(
@@ -144,14 +190,14 @@ export async function resolveWorkspaceResourceAvailability(
 		const token = dependencies.resolveToken
 			? await dependencies.resolveToken({
 					descopeTenantId,
-					providerId: resource.providerId,
+					providerId,
 					connectionScope: resource.connectionScope,
 					requiredScopes: resource.requiredScopes,
 					userId,
 				})
 			: await resolveCanonicalToken(context, {
 					descopeTenantId,
-					providerId: resource.providerId,
+					providerId,
 					connectionScope: resource.connectionScope,
 					requiredScopes: resource.requiredScopes,
 					userId,

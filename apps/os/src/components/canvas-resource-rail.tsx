@@ -15,7 +15,11 @@ import type { CanvasDocSelection } from "@/lib/canvas-search";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import { WorkspaceRunners } from "@/components/workspace-runners";
 import { WorkspaceSchedules } from "@/components/workspace-schedules";
-import type { WorkspaceSource } from "@/lib/workspace-sources";
+import {
+	isAppConnectionSource,
+	type WorkspaceSource,
+	workspaceSourceRows,
+} from "@/lib/workspace-sources";
 import {
 	workspaceUploadedFiles,
 	workspaceOutputEditors,
@@ -95,9 +99,9 @@ export function CanvasResourceRail({
 		normalizedQuery.length === 0 ||
 		value.toLocaleLowerCase().includes(normalizedQuery);
 	const shownResources =
-		resources.data?.items.filter(
+		workspaceSourceRows(resources.data?.items ?? []).filter(
 			(item) =>
-				!isWorkspaceLinkResource(item) &&
+				(!isWorkspaceLinkResource(item) || isAppConnectionSource(item)) &&
 				!(
 					item.providerId === "tedix" &&
 					item.resourceType === "output" &&

@@ -37,7 +37,9 @@ export function WorkspacePersonalAccess({
 	resource,
 }: {
 	workspaceId: string;
-	resource: OsWorkspaceResource;
+	resource: Pick<OsWorkspaceResource, "id"> & {
+		personalOwnerUserId?: string | null;
+	};
 }) {
 	const queryClient = useQueryClient();
 	const grants = useQuery({

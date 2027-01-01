@@ -10,8 +10,10 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { WorkspacePersonalAccess } from "./workspace-personal-access";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import {
+	isAppConnectionSource,
 	sourceHealth,
 	sourceHost,
 	sourceLabel,
@@ -46,6 +48,9 @@ export function WorkspaceSourceCards({
 	const [removeOpen, setRemoveOpen] = useState(false);
 	const isWorkspaceFile = (source: WorkspaceSource) =>
 		source.providerId === "tedix" && source.resourceType === "file";
+	// Removing a file deletes it from the workspace; an app link only stops the skills using it.
+	const isRemovable = (source: WorkspaceSource) =>
+		isWorkspaceFile(source) || isAppConnectionSource(source);
 	async function openFile(source: WorkspaceSource) {
 		// Open during the click so Safari permits the tab even if the lookup is slow.
 		const opened = window.open("about:blank", "_blank");
@@ -101,12 +106,16 @@ export function WorkspaceSourceCards({
 				className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
 			>
 				{sources.map((source) => {
-					const provider = providerById.get(source.providerId);
+					// An app link names the app it stands for, not "Tedix".
+					const appId = isAppConnectionSource(source)
+						? source.providerResourceId
+						: source.providerId;
+					const provider = providerById.get(appId);
 					const providerName = provider
 						? friendlyProviderName(provider)
-						: sourceLabel(source.providerId);
+						: sourceLabel(appId);
 					const logo =
-						source.providerId === "tedix"
+						source.providerId === "tedix" && !isAppConnectionSource(source)
 							? TEDIX_LOGO
 							: usableLogoUrl(provider?.logoUrl ?? null);
 					const target = sourceTarget(source);
@@ -162,6 +171,13 @@ export function WorkspaceSourceCards({
 										>
 											{sourceOrigin(source, providerName)}
 										</Text>
+										{source.connectionScope === "user" &&
+										source.personalOwnerUserId ? (
+											<WorkspacePersonalAccess
+												workspaceId={workspaceId}
+												resource={source}
+											/>
+										) : null}
 										{health ? (
 											<Text
 												as="p"
@@ -231,7 +247,7 @@ export function WorkspaceSourceCards({
 											) : null}
 										</Button>
 									) : null}
-									{isWorkspaceFile(source) ? (
+									{isRemovable(source) ? (
 										<Button
 											size="sm"
 											variant="ghost"
@@ -264,7 +280,11 @@ export function WorkspaceSourceCards({
 					if (!open) setError(null);
 				}}
 				title={`Remove “${removing?.name ?? ""}”?`}
-				description="This removes the file from this workspace's connected sources."
+				description={
+					removing && isAppConnectionSource(removing)
+						? "This stops the workspace's skills from using this app. The app stays connected."
+						: "This removes the file from this workspace's connected sources."
+				}
 				confirmLabel="Remove"
 				pendingLabel="Removing…"
 				retryLabel="Try again"

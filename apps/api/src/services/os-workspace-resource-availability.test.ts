@@ -112,6 +112,41 @@ describe("resolveWorkspaceResourceAvailability", () => {
 		},
 	);
 
+	it("checks a skill-linked app row against its app, not as a platform reference", async () => {
+		const appLink = {
+			...resource,
+			providerId: "tedix",
+			resourceType: "connection",
+			providerResourceId: "github",
+			requiredScopes: [],
+		};
+		const seen: string[] = [];
+		const unbound = await resolveWorkspaceResourceAvailability(
+			context,
+			appLink,
+			{
+				...baseDependencies,
+				resolveAppProviderId: async () => "github",
+				resolveToken: async (input) => {
+					seen.push(input.providerId);
+					return null;
+				},
+			},
+		);
+		expect(unbound.status).toBe("missing_connection");
+		expect(seen).toEqual(["github"]);
+
+		const missingApp = await resolveWorkspaceResourceAvailability(
+			context,
+			appLink,
+			{ ...baseDependencies, resolveAppProviderId: async () => null },
+		);
+		expect(missingApp.status).toBe("missing_connection");
+		expect(missingApp.reason).toBe(
+			"The app this skill uses is no longer in the organization.",
+		);
+	});
+
 	it("never resolves a removed resource", async () => {
 		let checked = false;
 		const result = await resolveWorkspaceResourceAvailability(

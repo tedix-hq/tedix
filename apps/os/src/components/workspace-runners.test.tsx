@@ -37,8 +37,7 @@ it("shows a resources load error and retries the read", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
-	const section = () =>
-		host.querySelector('section[aria-label="Tedis and connections"]');
+	const section = () => host.querySelector('section[aria-label="Tedis"]');
 
 	try {
 		await act(async () => {
@@ -50,7 +49,7 @@ it("shows a resources load error and retries the read", async () => {
 		});
 		await vi.waitFor(() =>
 			expect(section()?.querySelector('[role="alert"]')?.textContent).toContain(
-				"Tedis and connections could not be loaded",
+				"Tedis could not be loaded",
 			),
 		);
 

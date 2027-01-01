@@ -12,7 +12,32 @@ export type WorkspaceSource = Pick<
 	| "availability"
 	| "metadata"
 	| "updatedAt"
->;
+> &
+	Partial<Pick<OsWorkspaceResource, "personalOwnerUserId">>;
+
+/** A skill-linked app row (`tedix`/`connection`), named after its app. */
+export function isAppConnectionSource(
+	source: Pick<WorkspaceSource, "providerId" | "resourceType">,
+) {
+	return source.providerId === "tedix" && source.resourceType === "connection";
+}
+
+/**
+ * One row per app and account. A skill-linked app row is dropped when a
+ * linked account of that same app is listed: the account row shows the
+ * app's real status.
+ */
+export function workspaceSourceRows(items: readonly WorkspaceSource[]) {
+	const accountApps = new Set(
+		items
+			.filter((item) => item.resourceType === "account")
+			.map((item) => item.providerId),
+	);
+	return items.filter(
+		(item) =>
+			!isAppConnectionSource(item) || !accountApps.has(item.providerResourceId),
+	);
+}
 
 /** Where a source's Open goes: a Tedix file, an outside page, or nowhere. */
 export type SourceTarget =
@@ -39,9 +64,14 @@ export function sourceTypeLabel(resourceType: string) {
 
 /** The muted line: whose account it is, or where it comes from. */
 export function sourceOrigin(
-	source: Pick<WorkspaceSource, "providerId" | "connectionScope">,
+	source: Pick<
+		WorkspaceSource,
+		"providerId" | "connectionScope" | "resourceType"
+	>,
 	providerName: string,
 ) {
+	if (isAppConnectionSource(source))
+		return `${providerName} · linked by a skill`;
 	if (source.providerId === "tedix") return "Tedix · made in this organization";
 	return source.connectionScope === "user"
 		? `${providerName} · your own account`
