@@ -451,8 +451,8 @@ const MESSAGES: Record<string, string> = {
 		"Das Fenster deiner letzten Anfrage ist geschlossen. Hole das gewünschte Fenster nach vorne und frag noch einmal.",
 	"Bring the shared window to the front, then review your request and select the window again.":
 		"Hole das geteilte Fenster nach vorne. Prüfe deine Anfrage und wähle das Fenster erneut aus.",
-	"Select Review request. In Settings, use Choose a window… to select the app’s window. Select Done, then Run text.":
-		"Wähle „Anfrage prüfen“. Wähle in den Einstellungen unter „Fenster auswählen…“ das Fenster der App. Wähle „Fertig“ und dann „Ausführen“.",
+	"Bring the window you mean to the front. Select Review request, then Run text.":
+		"Hole das gemeinte Fenster nach vorne. Wähle „Anfrage prüfen“ und dann „Ausführen“.",
 	"Could not fill chat. Copy this draft into a new conversation.":
 		"Der Chat konnte nicht ausgefüllt werden. Kopiere den Entwurf in eine neue Unterhaltung.",
 	"I can't tell from this picture. Try asking in other words.":

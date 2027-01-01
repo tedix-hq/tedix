@@ -1420,7 +1420,7 @@ function refuseRoom(
 		throw Error(
 			ready === "wrongWindow"
 				? "Bring the shared window to the front, then review your request and select the window again."
-				: "Select Review request. In Settings, use Choose a window… to select the app’s window. Select Done, then Run text.",
+				: "Bring the window you mean to the front. Select Review request, then Run text.",
 		);
 	}
 	if (ready === "wrongWindow") {

@@ -1055,13 +1055,54 @@ export function createMacAssist(
 				.catch(() => undefined);
 			if (!current || signal.aborted) return false;
 			const target = await opening;
+			// Acting without cards: the request means the window in front now,
+			// not the one remembered when the panel opened. A window chosen in
+			// Settings returned above; cards and teaching keep the exact window.
+			const inFront = acts && !teach;
+			const usable = (front: { bundle?: string; window: number }) =>
+				!!eligible(front.bundle) &&
+				!hiding.has(`app:${front.bundle}`) &&
+				!hiding.has(`window:${front.window}`);
 			if (current.pid !== process.pid)
 				return (
 					!sidebarTarget ||
-					(!!visibleTarget() && sameMacWindow(sidebarTarget, current))
+					(!!visibleTarget() && sameMacWindow(sidebarTarget, current)) ||
+					(inFront && usable(current))
 				);
 			const focus = focusRevision;
-			if (!target || observedPid !== process.pid) return false;
+			if (observedPid !== process.pid) return false;
+			const prior = previousWindow;
+			if (
+				inFront &&
+				prior &&
+				(prior.pid !== target?.pid || prior.window !== target.window)
+			) {
+				// What Tedix came in front of, when that is another window.
+				const latest = await input
+					.snapshot(signal, prior.window, false)
+					.catch(() => undefined);
+				if (
+					latest &&
+					previousWindow === prior &&
+					latest.pid === prior.pid &&
+					latest.window === prior.window &&
+					usable(latest) &&
+					(await input.restore(
+						latest,
+						signal,
+						() =>
+							latest.pid === externalPid &&
+							focusRevision === focus &&
+							noOtherTedixWindowFocused(),
+						true,
+					))
+				) {
+					log("Control Mac started in the window in front now");
+					return true;
+				}
+				if (signal.aborted) return false;
+			}
+			if (!target) return false;
 			if (
 				sidebarTarget &&
 				(!visibleTarget() ||

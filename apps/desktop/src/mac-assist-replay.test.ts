@@ -1710,7 +1710,7 @@ async function replay(
 				expect(calls("approve")).toBe(0);
 				expect(inputs).toHaveLength(0);
 				expect(element("status").textContent).toContain(
-					mode === "noTarget" ? "Choose a window" : "front",
+					mode === "noTarget" ? "Review request" : "front",
 				);
 				expect(element("resume").hidden).toBe(mode === "ambiguous");
 				if (mode !== "ambiguous") {
