@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work-detail";
 import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
 
 const { updateSpecification } = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ const { updateSpecification } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		workItems: { updateSpecification, list: vi.fn() },
+		workItems: { updateSpecification, getById: vi.fn(), list: vi.fn() },
 		osWorkspaces: { workspaces: { list: vi.fn(), get: vi.fn() } },
 	},
 }));
@@ -216,24 +217,21 @@ it("follows a change made elsewhere while nothing has been typed", async () => {
 	});
 });
 
-it("keeps the loaded version when another edit refetches the Work, then loads the latest on request", async () => {
-	updateSpecification.mockRejectedValueOnce(
-		new Error("Conflict: Work Item version changed"),
-	);
+it("refreshes the task after a rejected stale save without replacing the draft until asked", async () => {
+	updateSpecification.mockRejectedValueOnce({ code: "CONFLICT" });
 	const view = await mount();
 	await edit(view.title, "My stale title");
-	const newer = { ...item, title: "Their title", version: 38 };
-	await view.rerender(newer);
-	expect(view.title.value).toBe("My stale title");
-	expect(view.host.querySelector('[data-variant="warning"]')).not.toBeNull();
+	const taskKey = workItemDetailQueryOptions(item.id).queryKey;
+	view.client.setQueryData(taskKey, { workItem: item });
 	await submit(view.host);
 	expect(updateSpecification.mock.calls[0]![0].expectedWorkItemVersion).toBe(
 		37,
 	);
+	expect(view.client.getQueryState(taskKey)?.isInvalidated).toBe(true);
+	const newer = { ...item, title: "Their title", version: 38 };
+	await view.rerender(newer);
 	expect(view.title.value).toBe("My stale title");
-	expect(view.host.textContent).toContain(
-		"Conflict: Work Item version changed",
-	);
+	expect(view.host.textContent).toContain("Copy any edits you want to keep");
 	const loadLatest = view.host.querySelector<HTMLButtonElement>(
 		'[data-variant="warning"] button',
 	)!;

@@ -24,9 +24,10 @@ import { Textarea } from "@/components/kumo/textarea";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { TaskWorkspaceField } from "@/components/task-workspace-field";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work-detail";
 import {
 	chosenRepeat,
 	type RepeatChoice,
@@ -135,6 +136,13 @@ export function WorkItemSpecificationEditor({
 					updated.acceptanceContract?.doneLooksLike !==
 						item.acceptanceContract?.doneLooksLike);
 			return { updated, agentUsesEarlierText };
+		},
+		onError: (error) => {
+			if (isConflictError(error))
+				return client.invalidateQueries({
+					queryKey: workItemDetailQueryOptions(item.id).queryKey,
+					exact: true,
+				});
 		},
 		onSuccess: ({ updated }) => {
 			setBaseVersion(updated.version);
@@ -313,15 +321,16 @@ export function WorkItemSpecificationEditor({
 					{changedElsewhere ? (
 						<Alert variant="warning">
 							<AlertDescription>
-								Someone changed this task after you opened the form. Load the
-								latest details before saving; saving now will be rejected.
+								Someone else saved changes to this task. Copy any edits you want
+								to keep before loading the latest details; loading replaces
+								what's in this form.
 							</AlertDescription>
 							<Button type="button" variant="secondary" onClick={loadLatest}>
 								Load latest details
 							</Button>
 						</Alert>
 					) : null}
-					{save.error ? (
+					{save.error && !(changedElsewhere && isConflictError(save.error)) ? (
 						<Alert variant="destructive">
 							<AlertDescription>
 								{errorMessage(
