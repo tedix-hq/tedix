@@ -1,7 +1,7 @@
 import { TaskDatesMovedSchema } from "@tedix/api-contract/schemas/workspace-unread";
 import { repeatText, taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { SectionCollection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { WorkActorAvatar } from "@/components/work-actor-avatar";
@@ -11,7 +11,7 @@ import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
 import { workDatesMoved } from "@/lib/work-detail";
-import { workOwnerName, workPrincipalTooltip } from "@/lib/work-display";
+import { workOwnerLabel, workPrincipalTooltip } from "@/lib/work-display";
 import type { PrincipalNames } from "./work-item-status";
 
 type WorkEventRow = {
@@ -67,24 +67,24 @@ function repeatChange(payload: WorkEventRow["payload"]): string | null {
 	return repeat ? `Repeats: ${repeatText(repeat)}` : "Stopped repeating";
 }
 
-function changedOwner(
+function ownerChangeLabel(
 	payload: WorkEventRow["payload"],
 	names: PrincipalNames | undefined,
-): ReactNode {
+): string | null {
 	const change = payload?.ownerChange;
 	if (!isRecord(change) || !isRecord(change.from) || !isRecord(change.to))
 		return null;
 	const label = ({ id, type }: Record<string, unknown>) =>
-		workOwnerName(
+		workOwnerLabel(
 			typeof type === "string" ? type : null,
 			typeof id === "string" ? id : null,
 			names,
 		);
-	return (
-		<Text>
-			Accountable owner changed from {label(change.from)} to {label(change.to)}
-		</Text>
-	);
+	const from = label(change.from);
+	const to = label(change.to);
+	return from && to
+		? `Accountable owner changed from ${from} to ${to}`
+		: "Accountable owner changed";
 }
 
 /** An event in the words the task page uses; unknown ones keep their name. */
@@ -109,8 +109,6 @@ export function WorkHistory({
 	principalNames?: PrincipalNames;
 }) {
 	useOsFormattingPreferences();
-	const eventActorName = (type: string, id: string) =>
-		workPrincipalTooltip(type, id, principalNames);
 	// Only the newest project move can be undone, and only while the item still
 	// sits where that move put it; events arrive newest first.
 	const newestMove = events.find(
@@ -132,49 +130,60 @@ export function WorkHistory({
 			empty="Nothing has changed yet."
 		>
 			{events.length
-				? events.map((event) => (
-						<li className="flex min-w-0 items-start gap-3" key={event.id}>
-							<WorkActorAvatar
-								actor={workActorReference(event.actorType, event.actorId)}
-								name={eventActorName(event.actorType, event.actorId)}
-							/>
-							<div className="grid min-w-0 flex-1 gap-0.5">
-								<Text>{workEventLabel(event.eventType)}</Text>
-								<WorkProposalVerdictEventDetails payload={event.payload} />
-								{filingUndoItem && move && event.id === undoEventId ? (
-									<WorkItemFilingUndo
-										item={filingUndoItem}
-										restoreProjectId={move.from}
-									/>
-								) : null}
-								{changedOwner(event.payload, principalNames)}
-								{movedDates(event.payload).map((line) => (
-									<Text key={line}>{line}</Text>
-								))}
-								{repeatChange(event.payload) ? (
-									<Text>{repeatChange(event.payload)}</Text>
-								) : null}
-								{event.payload &&
-								isRecord(event.payload.priority) &&
-								typeof event.payload.priority.from === "string" &&
-								typeof event.payload.priority.to === "string" ? (
-									<Text>
-										Priority changed from {event.payload.priority.from} to{" "}
-										{event.payload.priority.to}
+				? events.map((event) => {
+						const ownerChange = ownerChangeLabel(event.payload, principalNames);
+						const actorName =
+							ownerChange && event.actorType === "user"
+								? (principalNames?.get(`user:${event.actorId}`) ?? "Editor")
+								: workPrincipalTooltip(
+										event.actorType,
+										event.actorId,
+										principalNames,
+									);
+						return (
+							<li className="flex min-w-0 items-start gap-3" key={event.id}>
+								<WorkActorAvatar
+									actor={workActorReference(event.actorType, event.actorId)}
+									name={actorName}
+								/>
+								<div className="grid min-w-0 flex-1 gap-0.5">
+									<Text>{workEventLabel(event.eventType)}</Text>
+									<WorkProposalVerdictEventDetails payload={event.payload} />
+									{filingUndoItem && move && event.id === undoEventId ? (
+										<WorkItemFilingUndo
+											item={filingUndoItem}
+											restoreProjectId={move.from}
+										/>
+									) : null}
+									{ownerChange && <Text>{ownerChange}</Text>}
+									{movedDates(event.payload).map((line) => (
+										<Text key={line}>{line}</Text>
+									))}
+									{repeatChange(event.payload) ? (
+										<Text>{repeatChange(event.payload)}</Text>
+									) : null}
+									{event.payload &&
+									isRecord(event.payload.priority) &&
+									typeof event.payload.priority.from === "string" &&
+									typeof event.payload.priority.to === "string" ? (
+										<Text>
+											Priority changed from {event.payload.priority.from} to{" "}
+											{event.payload.priority.to}
+										</Text>
+									) : null}
+									<Text role="label" tone="secondary">
+										{actorName} ·{" "}
+										<time
+											dateTime={event.occurredAt}
+											title={absoluteTime(event.occurredAt)}
+										>
+											{absoluteTime(event.occurredAt)}
+										</time>
 									</Text>
-								) : null}
-								<Text role="label" tone="secondary">
-									{eventActorName(event.actorType, event.actorId)} ·{" "}
-									<time
-										dateTime={event.occurredAt}
-										title={absoluteTime(event.occurredAt)}
-									>
-										{absoluteTime(event.occurredAt)}
-									</time>
-								</Text>
-							</div>
-						</li>
-					))
+								</div>
+							</li>
+						);
+					})
 				: undefined}
 		</SectionCollection>
 	);

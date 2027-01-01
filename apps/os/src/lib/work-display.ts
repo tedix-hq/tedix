@@ -15,15 +15,23 @@ export type PrincipalNames = ReadonlyMap<string, string>;
 export function workOwnerName(
 	type: string | null | undefined,
 	id: string | null,
-	names: PrincipalNames = new Map(),
+	names?: PrincipalNames,
 ): string {
+	return workOwnerLabel(type, id, names) ?? OS_COPY.work.ownerUnavailable;
+}
+
+/** The owner label when it can be shown without a fallback. */
+export function workOwnerLabel(
+	type: string | null | undefined,
+	id: string | null,
+	names?: PrincipalNames,
+): string | undefined {
 	if (!id) return OS_COPY.work.unassigned;
-	const named = type
-		? names.get(`${type}:${id}`)
-		: (names.get(`user:${id}`) ??
-			names.get(`tedi:${id}`) ??
-			names.get(`external_agent:${id}`));
-	return named ?? OS_COPY.work.ownerUnavailable;
+	return type
+		? names?.get(`${type}:${id}`)
+		: (names?.get(`user:${id}`) ??
+				names?.get(`tedi:${id}`) ??
+				names?.get(`external_agent:${id}`));
 }
 
 const workStatusWords: Record<string, string> = {
