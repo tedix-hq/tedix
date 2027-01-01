@@ -13,6 +13,7 @@ import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-p
 import type { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { output } from "zod";
+import type { LinkedTaskEdit } from "./app-runtime-document-tasks";
 
 export interface AppRuntimeContext {
 	workspaceId: string;
@@ -137,6 +138,18 @@ export interface AppRuntimeHostDeps {
 		create: (
 			input: Partial<CreateWorkItemInput> & { title: string },
 		) => Promise<{ id: string }>;
+		readLinked: (
+			sourceDocumentId: string,
+			id?: string,
+		) => Promise<
+			{
+				id: string;
+				version: number;
+				title: string;
+				description: string | null;
+			}[]
+		>;
+		updateLinked: (input: LinkedTaskEdit) => Promise<void>;
 	};
 	readReplyLink?: () => Promise<string | null>;
 	coverageHandoff?: {

@@ -1,0 +1,53 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Preview and confirm a name correction in saved call summaries and tasks linked to the original note.",
+	"capabilities": ["work.documentTasks.editLinked"],
+	"resourceGrants": [
+		{ "slot": "call_note", "operations": ["outputs.read"] },
+		{
+			"slot": "call_summaries",
+			"operations": ["outputs.read", "outputs.write"]
+		}
+	],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"locale": "en",
+			"summarySlots": ["call_summaries"],
+			"copy": {
+				"title": "Call follow-ups",
+				"intro": "Correct a name in saved summaries and tasks created from the original note. The original, its history and chat stay as they are. Nothing is sent.",
+				"original": "Open original note and its history",
+				"sourceVersion": "Original note · saved version",
+				"beforeName": "Name as written",
+				"afterName": "Correct name",
+				"preview": "Preview correction",
+				"review": "Review changes",
+				"confirm": "Confirm selected changes",
+				"before": "Before",
+				"after": "After",
+				"summary": "Saved summary",
+				"task": "Linked task",
+				"taskTitle": "Title",
+				"taskDescription": "Description",
+				"openSummary": "Open saved summary",
+				"openTask": "Open linked task",
+				"include": "Include in correction",
+				"readOnly": "You can preview changes. Saving requires edit access.",
+				"suggestions": "Resolve open suggestions in this Doc before correcting it here.",
+				"loading": "Finding affected summaries and tasks…",
+				"saving": "Saving selected changes…",
+				"empty": "No matching text in saved summaries or linked tasks.",
+				"invalid": "Enter two different names, each on one line.",
+				"loadFailed": "Could not read the note, its linked tasks, or the configured summaries. Check access and bindings, then preview again.",
+				"saved": "Saved. Nothing was sent.",
+				"partial": "Some changes could not be confirmed. Preview again to see what still needs attention.",
+				"rowSaved": "Saved",
+				"rowFailed": "Save not confirmed",
+				"rowStale": "Changed since preview",
+				"rowDenied": "Edit access required"
+			}
+		}
+	}
+}

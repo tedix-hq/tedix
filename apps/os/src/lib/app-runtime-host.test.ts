@@ -506,6 +506,67 @@ describe("app runtime host", () => {
 		}
 	});
 
+	it("updates only the reviewed version of a task linked to the granted source Doc", async () => {
+		const activation = { isActive: true };
+		vi.stubGlobal("window", { navigator: { userActivation: activation } });
+		try {
+			const host = deps("owner");
+			host.context.capabilities = ["work.documentTasks.editLinked"];
+			const task = {
+				id: crypto.randomUUID(),
+				version: 4,
+				title: "Old name",
+				description: null,
+			};
+			const readLinked = vi.fn(async (_source: string, id?: string) =>
+				!id || id === task.id ? [task] : [],
+			);
+			const updateLinked = vi.fn(async () => {});
+			const linkedHost = {
+				...host,
+				documentTasks: {
+					list: vi.fn(),
+					create: vi.fn(),
+					readLinked,
+					updateLinked,
+				},
+			};
+			const source = { slot: resource.slot, sourceDocumentId: outputId };
+			const input = {
+				id: task.id,
+				expectedWorkItemVersion: 4,
+				title: "Correct name",
+			};
+			const update = (taskEdit = input, from = source) =>
+				handleAppRuntimeCall(linkedHost, "work.documentTasks.updateLinked", {
+					...from,
+					task: taskEdit,
+				});
+			expect(
+				await update(input, {
+					...source,
+					sourceDocumentId: crypto.randomUUID(),
+				}),
+			).toEqual({ ok: false, error: "not_permitted" });
+			expect(await update({ ...input, id: crypto.randomUUID() })).toEqual({
+				ok: false,
+				error: "not_permitted",
+			});
+			expect(await update({ ...input, expectedWorkItemVersion: 3 })).toEqual({
+				ok: false,
+				error: "revision_conflict",
+			});
+			activation.isActive = false;
+			expect(await update()).toEqual({ ok: false, error: "not_permitted" });
+			expect(updateLinked).not.toHaveBeenCalled();
+			activation.isActive = true;
+			expect(await update()).toEqual({ ok: true, value: null });
+			expect(updateLinked).toHaveBeenCalledExactlyOnceWith(input);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	describe("app.openLink", () => {
 		const assign = vi.fn();
 		const open = vi.fn();

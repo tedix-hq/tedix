@@ -34,6 +34,27 @@ import {
  */
 const LIST_REFRESH_AFTER_SAVE_MS = 5_000;
 
+async function readDocumentTasks(
+	workspaceId: string,
+	sourceDocumentId: string,
+	id?: string,
+) {
+	const tasks = [];
+	let offset = 0;
+	while (true) {
+		const { data, pagination } = await osApi.workItems.list({
+			workspaceId,
+			sourceDocumentId,
+			offset,
+			limit: id ? 1 : 100,
+			...(id && { idPrefix: id }),
+		});
+		tasks.push(...data);
+		if (id || !pagination.hasMore || !data.length) return tasks;
+		offset += data.length;
+	}
+}
+
 type AppRuntimeBridgeOptions = Pick<
 	AppRuntimeHostDeps,
 	| "context"
@@ -188,30 +209,25 @@ export function useAppRuntimeBridge({
 							? undefined
 							: {
 									list: async (sourceDocumentId) => {
-										const tasks = [];
-										let offset = 0;
-										while (true) {
-											const { data, pagination } = await osApi.workItems.list({
-												workspaceId,
-												sourceDocumentId,
-												offset,
-												limit: 100,
-											});
-											for (const { id, title, metadata } of data) {
-												const key = metadata?.sourceDocumentTaskKey;
-												if (typeof key === "string")
-													tasks.push({
-														key,
-														title,
-														url: new URL(
-															`/work/items/${id}`,
-															window.location.origin,
-														).href,
-													});
-											}
-											if (!pagination.hasMore) break;
-											offset += data.length;
-										}
+										const rows = await readDocumentTasks(
+											workspaceId,
+											sourceDocumentId,
+										);
+										const tasks = rows.flatMap(({ id, title, metadata }) => {
+											const key = metadata?.sourceDocumentTaskKey;
+											return typeof key !== "string"
+												? []
+												: [
+														{
+															key,
+															title,
+															url: new URL(
+																`/work/items/${id}`,
+																window.location.origin,
+															).href,
+														},
+													];
+										});
 										return {
 											sourceUrl: new URL(
 												`/outputs/${sourceDocumentId}`,
@@ -226,6 +242,21 @@ export function useAppRuntimeBridge({
 											queryKey: osQuery.workItems.list.key(),
 										});
 										return { id: item.id };
+									},
+									readLinked: async (sourceDocumentId, id) =>
+										(
+											await readDocumentTasks(workspaceId, sourceDocumentId, id)
+										).map(({ id, version, title, description }) => ({
+											id,
+											version,
+											title,
+											description,
+										})),
+									updateLinked: async (input) => {
+										await osApi.workItems.updateSpecification(input);
+										void queryClient.invalidateQueries({
+											queryKey: osQuery.workItems.key(),
+										});
 									},
 								},
 					coverageHandoff:

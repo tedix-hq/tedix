@@ -854,6 +854,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	"workItems/updateSpecification": (
 		input: {
 			id: string;
+			title?: string;
+			description?: string;
 			projectId?: string;
 			workspaceId?: string | null;
 			executorReference?: { type: string; id: string };
@@ -868,7 +870,12 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
 		if (input.projectId && !PROJECTS.some((row) => row.id === input.projectId))
 			throw new RpcError("NOT_FOUND", "Project not found");
-		if (input.dueDate !== undefined || input.workspaceId !== undefined) {
+		if (
+			input.title !== undefined ||
+			input.description !== undefined ||
+			input.dueDate !== undefined ||
+			input.workspaceId !== undefined
+		) {
 			if (
 				input.expectedWorkItemVersion !== undefined &&
 				input.expectedWorkItemVersion !== item.version
@@ -879,6 +886,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 				);
 			if (input.dueDate !== undefined) item.dueDate = input.dueDate;
 			if (input.workspaceId !== undefined) item.workspaceId = input.workspaceId;
+			if (input.title !== undefined) item.title = input.title;
+			if (input.description !== undefined) item.description = input.description;
 			item.version += 1;
 		}
 		if (input.executorReference)
