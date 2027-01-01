@@ -36,7 +36,7 @@ describe("authorized bounded writes", () => {
 		{ actor: { kind: "user", id: "sender" }, identity: { userId: "sender" } },
 		{
 			actor: { kind: "tedi", tediId: "named-tedi" },
-			identity: { tediId: "named-tedi" },
+			identity: { tediId: "named-tedi", userId: "named-tedi" },
 		},
 		{ actor: { kind: "schedule", personId: "scheduler" }, identity: {} },
 	])(
@@ -95,6 +95,19 @@ describe("authorized bounded writes", () => {
 				await requireDestructiveToolApproval(agent, tool, annotations, {
 					args: options.args,
 				}),
+			).toMatchObject({ isError: true });
+			expect(resolver).toHaveBeenCalledTimes(2);
+			const mismatchedAgent = {
+				...agent,
+				callerIdentity: { ...agent.callerIdentity!, userId: "another-user" },
+			};
+			expect(
+				await requireDestructiveToolApproval(
+					mismatchedAgent,
+					tool,
+					annotations,
+					options,
+				),
 			).toMatchObject({ isError: true });
 			expect(resolver).toHaveBeenCalledTimes(2);
 		},

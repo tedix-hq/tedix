@@ -280,7 +280,8 @@ async function decideDestructiveToolApproval(
 			(actor.kind === "schedule" && (identity.userId || identity.tediId)) ||
 			(actor.kind === "user" && actor.id !== identity.userId) ||
 			(actor.kind === "tedi" &&
-				(identity.userId || actor.tediId !== identity.tediId))
+				(actor.tediId !== identity.tediId ||
+					(identity.userId !== undefined && identity.userId !== actor.tediId)))
 		)
 			return approvalFailure("The workspace actor could not be verified.");
 		try {
