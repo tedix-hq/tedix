@@ -115,7 +115,7 @@ export async function verifyLocalMemberHandover(
 		{ ...stored },
 		{
 			status: "left",
-			workspace_owner: maya.id,
+			workspace_owner: maya.subject,
 			connection_owner: maya.id,
 			link_owners: [maya.id, maya.id],
 		},

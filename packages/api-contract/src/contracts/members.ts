@@ -21,6 +21,8 @@ import {
 	MemberRemovalPreviewSchema,
 	MemberRemovalRecordSchema,
 	MemberRemovalSummarySchema,
+	RemovalCheckInputSchema,
+	RemovalCheckSchema,
 	RemovalScheduleChangeSchema,
 	RemovalScheduleSchema,
 } from "../schemas/member-removal";
@@ -352,6 +354,25 @@ export const membersContract = oc
 				}).strict(),
 			)
 			.output(MemberRemovalRecordSchema),
+		recordRemovalCheck: oc
+			.route({
+				method: "POST",
+				path: "/{organizationId}/member-removals/{removalId}/checks",
+				summary: "Record a sourced result for a member removal check",
+				description:
+					"Record an observed result with its source. For files and access, name the test identity and what it could open. For schedules, cite the first due run and its execution authority. For links, cite the audience and role before and after or the deliberate revocation. For connections, cite a read-only test under the replacement account. Leave anything without evidence unchecked.",
+				mcp: {
+					tool: "record_member_removal_check",
+					scope: "mcp:settings.admin",
+				},
+			})
+			.input(
+				OrgIdParamSchema.extend({
+					removalId: z.string().min(1).max(128),
+					result: RemovalCheckInputSchema,
+				}).strict(),
+			)
+			.output(RemovalCheckSchema),
 		removalPreview: oc
 			.route({
 				method: "GET",

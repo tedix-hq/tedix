@@ -241,12 +241,20 @@ async function read(
 				},
 				rpc,
 			);
-		case "memberHandover":
-			return call(
+		case "memberHandover": {
+			const record = await call(
 				(await routers.members()).getRemoval,
 				{ organizationId, removalId: input.removalId },
 				rpc,
 			);
+			return {
+				...record,
+				checks: record.checks?.map((check) => ({
+					...check,
+					source: wrapUntrustedInput(check.source, "removal_check_source"),
+				})),
+			};
+		}
 		case "tedis": {
 			const { data, pagination } = await call(
 				(await routers.tedis()).list,
@@ -486,6 +494,17 @@ async function change(
 ): Promise<unknown> {
 	const rpc = { context };
 	switch (input.action) {
+		case "recordRemovalCheck": {
+			const check = await call(
+				(await routers.members()).recordRemovalCheck,
+				{ organizationId, removalId: input.removalId, result: input.result },
+				rpc,
+			);
+			return {
+				...check,
+				source: wrapUntrustedInput(check.source, "removal_check_source"),
+			};
+		}
 		case "createTediSchedule": {
 			const { action: _, ...schedule } = input;
 			return call((await routers.schedules()).createTedi, schedule, rpc);

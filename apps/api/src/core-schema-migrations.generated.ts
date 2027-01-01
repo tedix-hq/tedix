@@ -265,4 +265,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20270101002012_app_output_pins",
 	"20270101024702_work-item-workspace",
 	"20270101054104_completed_work_archive",
+	"20270101060323_repair_handed_over_workspace_owners",
 ];

@@ -1429,6 +1429,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "read_member_removal",
 		scope: "mcp:settings.read",
 	},
+	"members/recordRemovalCheck": {
+		tool: "record_member_removal_check",
+		scope: "mcp:settings.admin",
+	},
 	"members/removalPreview": {
 		tool: "preview_member_removal",
 		scope: "mcp:settings.admin",

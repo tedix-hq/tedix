@@ -19,6 +19,9 @@ for (const width of [1440, 375]) {
 			const removal = page.getByRole("alertdialog", {
 				name: "Remove from the organization?",
 			});
+			for (const title of ["Weekly stock review", "Supplier digest"]) {
+				await removal.getByRole("button", { name: `Pause ${title}` }).click();
+			}
 			await removal.getByLabel("New owner", { exact: true }).click();
 			await page.getByRole("option", { name: /Maya Lindqvist/ }).click();
 			await removal
@@ -49,6 +52,40 @@ for (const width of [1440, 375]) {
 				.filter({ hasText: reviewTitle })
 				.getByText("Maya Lindqvist", { exact: true })
 				.waitFor();
+			const checks = receipt.getByRole("list", { name: "Follow-up checks" });
+			await checks
+				.getByText("New owner can open the files", { exact: true })
+				.waitFor();
+			assert.equal(
+				await checks.getByText("Not checked", { exact: true }).count(),
+				5,
+			);
+			const connection = checks
+				.getByRole("listitem")
+				.filter({ hasText: "Replacement connections" });
+			await connection
+				.getByRole("button", {
+					name: "Record check for Replacement connections",
+				})
+				.click();
+			await connection.getByLabel("Result", { exact: true }).click();
+			await page.getByRole("option", { name: "Replacement needed" }).click();
+			const source =
+				"Sample connection inventory: the personal warehouse account needs replacing.";
+			await connection.getByLabel("Source and observation").fill(source);
+			await connection.getByRole("button", { name: "Save check" }).click();
+			await connection.getByText(source, { exact: true }).waitFor();
+			await receipt.getByRole("button", { name: "Close" }).click();
+			await page.getByRole("button", { name: "View handover" }).click();
+			await connection
+				.getByText("Replacement needed", { exact: true })
+				.waitFor();
+			await connection.getByText(source, { exact: true }).waitFor();
+			assert.equal(
+				await checks.getByText("Not checked", { exact: true }).count(),
+				4,
+			);
+
 			const link = review.getByRole("link", { name: reviewTitle });
 			const taskPath = await link.getAttribute("href");
 			assert.match(taskPath ?? "", /^\/work\/items\/[\da-f-]+$/);

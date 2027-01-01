@@ -423,10 +423,51 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		status: "ok",
 		result: { success: true },
 	});
+	const removals = await ask("admin", "ws-admin", {
+		kind: "read",
+		input: { what: "memberRemovals" },
+	});
+	if (removals.status !== "ok") throw new Error("Removal records were refused");
+	const { data } = removals.result as { data: { id: string }[] };
+	const removalId = data[0]!.id;
+	const recordCheck: Request = {
+		kind: "change",
+		input: {
+			action: "recordRemovalCheck",
+			removalId,
+			result: {
+				check: "departedAccess",
+				status: "passed",
+				source:
+					"Local workspace chat returned a refusal for Robin after removal.",
+			},
+		},
+	};
+	expect(await ask("robin", "ws-robin", recordCheck)).toMatchObject({
+		status: "refused",
+	});
+	expect(await ask("admin", "ws-admin", recordCheck)).toMatchObject({
+		status: "ok",
+	});
+	expect(
+		await ask("admin", "ws-admin", {
+			kind: "read",
+			input: { what: "memberHandover", removalId },
+		}),
+	).toMatchObject({
+		status: "ok",
+		result: {
+			checks: [
+				{
+					check: "departedAccess",
+					status: "passed",
+					source: expect.stringContaining("Local workspace chat"),
+				},
+			],
+		},
+	});
 	const { rows } = await engine.query(
 		"SELECT owner_user_id, visibility FROM os_workspaces WHERE id = 'ws-robin'",
 	);
-	expect(rows).toEqual([
-		{ owner_user_id: "canonical-owner", visibility: "private" },
-	]);
+	expect(rows).toEqual([{ owner_user_id: "owner", visibility: "private" }]);
 }, 60_000);

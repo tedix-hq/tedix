@@ -3,6 +3,7 @@ import type {
 	HandoverItem,
 	MemberRemovalSummary,
 } from "@tedix/api-contract/schemas/member-removal";
+import { REMOVAL_CHECKS_ENTRY } from "@tedix/api-contract/schemas/member-removal";
 import { useRef, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -32,6 +33,7 @@ import { absoluteTime, formatScheduleTimestamp } from "@/lib/time";
 import { workOwnerName } from "@/lib/work-display";
 import { workItemHref } from "./work-items-row-facts";
 import { useWorkPrincipalNames } from "./work-operations-hooks";
+import { WorkspaceAppRenderer } from "./workspace-app-renderer";
 
 const itemLabels: Record<HandoverItem["kind"], string> = {
 	task: "Task",
@@ -341,6 +343,15 @@ export function TeamMemberRemovalList({
 									</ul>
 								</section>
 							)}
+						{detail.data && !detail.isError && selected && (
+							<WorkspaceAppRenderer
+								manifest={{
+									entry: REMOVAL_CHECKS_ENTRY,
+									capabilities: [],
+									config: { organizationId, removalId: selected.id },
+								}}
+							/>
+						)}
 					</DialogBody>
 				</DialogContent>
 			</Dialog>

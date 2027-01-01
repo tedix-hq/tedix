@@ -99,10 +99,51 @@ export const MemberRemovalSummarySchema = z.object({
 	removedBy: z.string(),
 });
 
+export const REMOVAL_CHECKS_ENTRY = "tedix:app/removal-checks";
+
+export const RemovalCheckKindSchema = z.enum([
+	"files",
+	"schedule",
+	"links",
+	"connection",
+	"departedAccess",
+]);
+
+export const RemovalCheckStatusSchema = z.enum([
+	"passed",
+	"failed",
+	"intentionallyStopped",
+	"replacementNeeded",
+	"unchecked",
+]);
+
+export const RemovalCheckInputSchema = z
+	.strictObject({
+		check: RemovalCheckKindSchema,
+		status: RemovalCheckStatusSchema,
+		source: z.string().trim().min(1).max(1500),
+	})
+	.refine(
+		({ check, status }) =>
+			status === "intentionallyStopped"
+				? check === "schedule" || check === "links" || check === "connection"
+				: status !== "replacementNeeded" || check === "connection",
+		{ path: ["status"], message: "This result does not apply to this check." },
+	);
+
+export const RemovalCheckSchema = RemovalCheckInputSchema.safeExtend({
+	recordedAt: z.string(),
+	recordedBy: z.string(),
+});
+
+export type RemovalCheckInput = z.infer<typeof RemovalCheckInputSchema>;
+export type RemovalCheck = z.infer<typeof RemovalCheckSchema>;
+
 export const MemberRemovalRecordSchema = MemberRemovalSummarySchema.extend({
 	// Older removals can have an audit entry without a recorded handover.
 	items: z.array(HandoverItemSchema).nullable(),
 	scheduleChanges: z.array(RemovalScheduleSchema).optional(),
+	checks: z.array(RemovalCheckSchema).optional(),
 });
 
 export type MemberRemovalSummary = z.infer<typeof MemberRemovalSummarySchema>;

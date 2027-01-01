@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { RemovalScheduleRefSchema } from "./member-removal";
+import {
+	RemovalCheckInputSchema,
+	RemovalScheduleRefSchema,
+} from "./member-removal";
 import { MemberRoleSchema } from "./organization";
 import {
 	CancelOsTediScheduleInputSchema,
@@ -113,6 +116,13 @@ const goalText = {
 };
 
 export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: action("recordRemovalCheck"),
+		removalId: z.string().min(1).max(128),
+		result: RemovalCheckInputSchema.describe(
+			"Record the observed outcome and cite the source. Leave unverified results unchecked.",
+		),
+	}),
 	CreateOsTediScheduleInputSchema.extend({
 		action: action("createTediSchedule"),
 	}),

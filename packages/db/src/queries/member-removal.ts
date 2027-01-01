@@ -15,6 +15,7 @@ import {
 import { tedis } from "../schema-pg/tables/tedis";
 import type { MemberRole, MemberStatus } from "../schema/organization-members";
 import { buildMemberDepartureEffects } from "./member-departure";
+import { memberSubject } from "./member-subject";
 import { announceOsWorkspaceChange } from "./os-workspace-events";
 
 type RemovalScope = {
@@ -366,7 +367,8 @@ export async function commitMemberRemoval(
 		}>(sql`
 			WITH ${ownershipInventory(scope, true)},
 			recipient AS (
-				SELECT user_id, coalesce(nullif(trim(name), ''), email) AS display_name FROM ${organizationMembers}
+				SELECT user_id, ${memberSubject(organizationMembers.userId)} AS workspace_owner_id,
+					coalesce(nullif(trim(name), ''), email) AS display_name FROM ${organizationMembers}
 				WHERE organization_id = ${organizationId} AND id = ${newOwnerMemberId ?? null}
 					AND id <> ${memberId} AND user_id IS NOT NULL AND user_id IS DISTINCT FROM ${userId}
 					AND kind = 'human' AND status = 'active'
@@ -391,7 +393,7 @@ export async function commitMemberRemoval(
 				RETURNING id, kind, name, email, role
 			),
 			handoff AS (
-				SELECT user_id, display_name FROM recipient CROSS JOIN departure
+				SELECT user_id, workspace_owner_id, display_name FROM recipient CROSS JOIN departure
 			),
 			moved_tasks AS (
 				UPDATE work_items
@@ -413,7 +415,7 @@ export async function commitMemberRemoval(
 				RETURNING id
 			),
 			moved_workspaces AS (
-				UPDATE os_workspaces SET owner_user_id = handoff.user_id, updated_at = ${now}
+				UPDATE os_workspaces SET owner_user_id = handoff.workspace_owner_id, updated_at = ${now}
 				FROM handoff WHERE id IN (SELECT id FROM owned_workspaces) RETURNING id
 			),
 			moved_tedis AS (

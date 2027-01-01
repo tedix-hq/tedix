@@ -39,6 +39,8 @@ import opportunityCardsManifest from "./demo-pack/opportunity-cards-manifest.jso
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
 import type {
 	HandoverItem,
+	RemovalCheck,
+	RemovalCheckInput,
 	RemovalSchedule,
 	RemovalScheduleChange,
 } from "@tedix/api-contract/schemas/member-removal";
@@ -1346,6 +1348,7 @@ export function applyDemoPack(
 	const removals: (Row & {
 		items: HandoverItem[];
 		scheduleChanges?: RemovalSchedule[];
+		checks?: RemovalCheck[];
 	})[] = [];
 	h["members/listRemovals"] = ({
 		limit,
@@ -1382,6 +1385,26 @@ export function applyDemoPack(
 		const record = removals.find((row) => row.id === removalId);
 		if (!record) throw new Error("Removal record not found");
 		return record;
+	};
+	h["members/recordRemovalCheck"] = ({
+		removalId,
+		result,
+	}: {
+		removalId: string;
+		result: RemovalCheckInput;
+	}) => {
+		const record = removals.find((row) => row.id === removalId);
+		if (!record) throw new Error("Removal record not found");
+		const saved = {
+			...result,
+			recordedAt: stamp(),
+			recordedBy: String(owner.name ?? owner.email),
+		};
+		record.checks = [
+			...(record.checks ?? []).filter((row) => row.check !== result.check),
+			saved,
+		];
+		return saved;
 	};
 	const demoOwnership = new Map([
 		[

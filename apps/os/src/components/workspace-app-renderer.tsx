@@ -35,6 +35,7 @@ import {
 	AgentScorecardConfigSchema,
 	ComputersConfigSchema,
 } from "@tedix/api-contract/schemas/os-session-apps";
+import { REMOVAL_CHECKS_ENTRY } from "@tedix/api-contract/schemas/member-removal";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	SCHEDULES_APP_ENTRY,
@@ -94,6 +95,12 @@ import {
 	SKILL_LOW_QUALITY_ENTRY,
 	SKILL_WORKSHOP_ENTRY,
 } from "@/components/skill-diagnostic-app-entries";
+
+const MemberRemovalChecksApp = lazy(() =>
+	import("./member-removal-checks-app").then((m) => ({
+		default: m.MemberRemovalChecksApp,
+	})),
+);
 
 const WorkspaceCloudBrowserApp = lazy(() =>
 	import("./workspace-cloud-browser-app").then((m) => ({
@@ -453,6 +460,18 @@ function InstalledApp({
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
+	if (
+		entry === REMOVAL_CHECKS_ENTRY &&
+		typeof manifest.config?.organizationId === "string" &&
+		typeof manifest.config.removalId === "string"
+	)
+		return (
+			<MemberRemovalChecksApp
+				key={`${manifest.config.organizationId}:${manifest.config.removalId}`}
+				organizationId={manifest.config.organizationId}
+				removalId={manifest.config.removalId}
+			/>
+		);
 	if (
 		entry === SKILL_WORKSHOP_ENTRY &&
 		typeof manifest.config?.organizationId === "string" &&

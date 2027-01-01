@@ -12,7 +12,11 @@ import type {
 	HandoverItem,
 	MemberRemovalPreviewItem,
 } from "@tedix/api-contract/schemas/member-removal";
-import { RemovalScheduleSchema } from "@tedix/api-contract/schemas/member-removal";
+import {
+	RemovalCheckKindSchema,
+	RemovalCheckSchema,
+	RemovalScheduleSchema,
+} from "@tedix/api-contract/schemas/member-removal";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import {
 	commitMemberRemoval,
@@ -304,7 +308,63 @@ export const getRemovalContract = authedMembersOs.getRemoval
 			const receipt = RemovalScheduleSchema.safeParse(event.metadata?.schedule);
 			if (receipt.success) scheduleChanges.push(receipt.data);
 		}
-		return { ...record, scheduleChanges };
+		const checks = await Promise.all(
+			RemovalCheckKindSchema.options.map(async (check) => {
+				const [event] = await getAuditEventsByResource(
+					context.db,
+					input.organizationId,
+					`member_removal_check:${check}`,
+					record.id,
+					1,
+					["member.removal_check_recorded"],
+				);
+				return RemovalCheckSchema.safeParse(event?.metadata?.result).data;
+			}),
+		);
+		return {
+			...record,
+			scheduleChanges,
+			checks: checks.flatMap((check) => (check ? [check] : [])),
+		};
+	});
+
+export const recordRemovalCheckContract = authedMembersOs.recordRemovalCheck
+	.use(withAuthorization("team:manage", "team:write"))
+	.handler(async ({ input, context }) => {
+		await requireOrganizationAccess(context, input.organizationId);
+		requireAdminOrOwner(context);
+		const record = await getMemberRemovalRecord(context.db, input);
+		if (!record)
+			throw createError(ErrorCodes.NOT_FOUND, "Removal record not found");
+
+		const actor = auditActor(context);
+		const recorder =
+			actor.actorType === "user"
+				? await getMemberByCanonicalUserId(
+						context.db,
+						input.organizationId,
+						actor.actorId,
+					)
+				: null;
+		const result = {
+			...input.result,
+			recordedAt: new Date().toISOString(),
+			recordedBy:
+				recorder?.name?.trim() ||
+				recorder?.email ||
+				(actor.actorType === "user" ? context.user?.email : undefined) ||
+				actor.actorId,
+		};
+		await emitAuditEvent(context.db, {
+			organizationId: input.organizationId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action: "member.removal_check_recorded",
+			resourceType: `member_removal_check:${result.check}`,
+			resourceId: record.id,
+			metadata: { ...actor.actorMetadata, result },
+		});
+		return result;
 	});
 
 async function repeatingTaskFingerprint(

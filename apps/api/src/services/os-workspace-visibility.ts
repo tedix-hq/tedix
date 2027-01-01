@@ -78,8 +78,8 @@ async function computeViewer(context: BaseContext): Promise<OsWorkspaceViewer> {
 	if (context.tediId && !principal)
 		return { userIds: [], onlyWorkspaceIds: [] };
 	const userIds = principal ? [principal.actorId] : [];
-	// Handover writes the recipient's Tedix user ID. Older private workspaces
-	// may still name the same person by their sign-in subject.
+	// A private workspace can name its owner by their sign-in subject or the
+	// canonical user ID from their verified organization membership.
 	const memberUserId =
 		context.authType === "user" ? context.organizationMembership?.userId : null;
 	if (memberUserId && memberUserId !== principal?.actorId)

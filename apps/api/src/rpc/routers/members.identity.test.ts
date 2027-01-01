@@ -22,6 +22,11 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { membersContractRouter } from "./members";
+import { osWorkspacesContractRouter } from "./os-workspaces";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
+import { handleOsShareOpen } from "../../lib/os-share-redemption";
+import { getOsShareMemberEmail } from "@tedix/db/queries/os-share-guests";
 
 const provider = vi.hoisted(() => ({ logout: vi.fn(), management: vi.fn() }));
 const schedules = vi.hoisted(() => ({
@@ -61,7 +66,7 @@ const tediId = "00000000-0000-4000-8000-000000000006";
 const TEDI_AVATAR = "https://images.fictional.example/cmo.png";
 
 async function fixture(role = "owner") {
-	const { db, engine } = await migratedCoreFixture();
+	const { db, engine, url } = await migratedCoreFixture();
 	await db.insert(organizations).values([
 		{ id: org, name: "Fictional team", slug: "fictional-team" },
 		{ id: otherOrg, name: "Other team", slug: "other-team" },
@@ -139,6 +144,8 @@ async function fixture(role = "owner") {
 	return {
 		db,
 		engine,
+		context,
+		url,
 		client: createRouterClient(membersContractRouter, { context }),
 		updateMember: (
 			id: string,
@@ -220,6 +227,148 @@ describe("member avatars resolve from identity data", () => {
 });
 
 describe("member removal handover", () => {
+	it("records a sourced result after the recipient opens a file and the departed identity loses access", async () => {
+		const { db, client, context, url } = await fixture();
+		workspaceOutputFixture(db);
+		const people = {
+			river: { sub: "river-provider", role: "owner" },
+			juniper: { sub: "juniper-provider", role: "member" },
+		};
+		const osAs = (userId: keyof typeof people) => {
+			const { sub, role } = people[userId];
+			return createRouterClient(osWorkspacesContractRouter, {
+				interceptors: [workspaceTestRequest],
+				context: {
+					...context,
+					userId,
+					userRole: role,
+					user: {
+						...context.user!,
+						sub,
+						roles: [role],
+						permissions: ["os:read", "os:author"],
+					},
+					env: {
+						...context.env,
+						CORE_STORE: "postgres",
+						CORE_DATABASE_URL: url,
+						ENVIRONMENT: "test",
+					},
+				},
+			});
+		};
+		const departing = osAs("juniper");
+		const recipient = osAs("river");
+		const { workspace } = await departing.workspaces.create({
+			name: "Handover files",
+			visibility: "private",
+		});
+		const { workspace: studio } = await departing.workspaces.create({
+			name: "Studio",
+			visibility: "org",
+		});
+		const content = {
+			kind: "document" as const,
+			blocks: [{ type: "paragraph" as const, text: "The local handover file" }],
+		};
+		const { output } = await departing.outputs.create({
+			kind: "document",
+			title: "Handover note",
+			workspaceId: workspace.id,
+			content,
+		});
+		const outputRef = { outputId: output.id, workspaceId: workspace.id };
+		await expect(departing.outputs.get(outputRef)).resolves.toMatchObject({
+			currentRevision: { content },
+		});
+		await expect(recipient.outputs.get(outputRef)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+
+		const publicId = "LocalStudioViewerLink1";
+		await db.insert(osShareLinks).values({
+			id: crypto.randomUUID(),
+			organizationId: org,
+			resourceType: "workspace",
+			resourceId: studio.id,
+			publicId,
+			tokenHash: "local-studio-token",
+			access: "organization",
+			role: "viewer",
+			createdByKind: "user",
+			createdById: "juniper",
+		});
+		const openLink = (userId: keyof typeof people) =>
+			handleOsShareOpen(
+				db,
+				publicId,
+				org,
+				async (link) =>
+					Boolean(
+						await getOsShareMemberEmail(db, link.organizationId, {
+							userId: people[userId].sub,
+						}),
+					),
+				async () => ({ userId: people[userId].sub, email: null }),
+			);
+		for (const userId of ["river", "juniper"] as const) {
+			const response = await openLink(userId);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({
+				access: "organization",
+				share: { role: "viewer" },
+			});
+		}
+
+		const target = { organizationId: org, memberId: agent };
+		const preview = await client.removalPreview(target);
+		await client.removeMember({
+			...target,
+			newOwnerMemberId: person,
+			reviewedInventory: preview.reviewedInventory,
+		});
+		await expect(recipient.outputs.get(outputRef)).resolves.toMatchObject({
+			currentRevision: { content },
+		});
+		await expect(departing.outputs.get(outputRef)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect((await openLink("juniper")).status).toBe(404);
+		const after = await openLink("river");
+		expect(after.status).toBe(200);
+		expect(await after.json()).toMatchObject({
+			access: "organization",
+			share: { role: "viewer" },
+		});
+
+		const history = await client.listRemovals({ organizationId: org });
+		const record = { organizationId: org, removalId: history.data[0]!.id };
+		await expect(client.getRemoval(record)).resolves.toMatchObject({
+			checks: [],
+		});
+		const result = {
+			check: "files" as const,
+			status: "passed" as const,
+			source: "Local output read: River opened Handover note after removal.",
+		};
+		await expect(
+			client.recordRemovalCheck({
+				...record,
+				result,
+				organizationId: otherOrg,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const saved = await client.recordRemovalCheck({ ...record, result });
+		expect(saved).toMatchObject({
+			...result,
+			recordedBy: "River",
+			recordedAt: expect.any(String),
+		});
+		await expect(client.getRemoval(record)).resolves.toMatchObject({
+			checks: [saved],
+		});
+	});
+
 	it("names only readable items, refuses stale or foreign handovers, and keeps private files with the workspace", async () => {
 		const { db, client, agentRow } = await fixture();
 		const target = { organizationId: org, memberId: agent };
@@ -430,11 +579,13 @@ describe("member removal handover", () => {
 			.from(osWorkspaces)
 			.where(eq(osWorkspaces.id, workspaceId));
 		expect(after).toMatchObject({
-			ownerUserId: "river",
+			ownerUserId: "river-provider",
 			visibility: "private",
 			createdById: "juniper",
 		});
-		expect(isOsWorkspaceVisibleTo(after!, { userIds: ["river"] })).toBe(true);
+		expect(
+			isOsWorkspaceVisibleTo(after!, { userIds: ["river-provider"] }),
+		).toBe(true);
 		expect(
 			isOsWorkspaceVisibleTo(after!, { userIds: ["another-member"] }),
 		).toBe(false);

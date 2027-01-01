@@ -239,6 +239,8 @@ interface Settings {
  * uncheckedScheduleHosts, show their slugs and reasons and explain that their repeating tasks may need
  * follow-up. Include uncheckedScheduleReview with that reviewedInventory when asking to approve partial removal.
  * For removal history, read memberRemovals and open a result with memberHandover. Both require admin access.
+ * Record an observed follow-up with recordRemovalCheck. Include the source, such as a run receipt or the
+ * identity and result of an access check. A transfer or authorization alone does not prove continuity.
  * proposeSkill saves a draft; the person turns it on from the Skills page. runSkill refuses skills that delete or
  * overwrite; the person starts those from the skill's page. reasons are decisions a tedi recorded with why; decisions
  * are the ones agents made on their own; decisionHistory takes a Decisions card's ID. setSkillSchedule takes a UTC
@@ -282,6 +284,7 @@ interface Team {
     | { action: "cancelSkillRun"; runId: string; reason: string }
     | { action: "createGoal"; title: string; tediId?: string; description?: string; successCriteria?: string }
     | { action: "updateGoal"; goalId: string; title?: string; status?: "active" | "paused" | "completed" | "failed"; description?: string; successCriteria?: string }
+    | { action: "recordRemovalCheck"; removalId: string; result: { check: "files" | "schedule" | "links" | "connection" | "departedAccess"; status: "passed" | "failed" | "intentionallyStopped" | "replacementNeeded" | "unchecked"; source: string } }
     | { action: "giveFeedback"; verdict: "accepted" | "edited" | "rejected"; targetType: "tedi" | "skill" | "skill_run" | "work_item"; targetId: string; tediId?: string; note: string }): Promise<any>;
   changeAccess(input: { action: "inviteMember"; email: string; role: "owner" | "admin" | "member" | "viewer" }
     | { action: "changeMemberRole"; memberId: string; memberEmail: string; role: "owner" | "admin" | "member" | "viewer" }

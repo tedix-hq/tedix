@@ -56,6 +56,7 @@ export function workspaceTeam(deps: {
 }
 
 const ACTION_LABELS: Record<string, string> = {
+	recordRemovalCheck: "Recording a removal follow-up check",
 	updateTedi: "Changing a tedi's setup",
 	createTediSchedule: "Scheduling a repeating job for a tedi",
 	renewTediSchedule: "Keeping a tedi's repeating job going",
