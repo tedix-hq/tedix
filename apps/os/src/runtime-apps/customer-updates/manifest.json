@@ -1,0 +1,97 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review selected project milestone dates and publish customer updates to a dedicated document.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"privateDocumentSlots": ["customer_updates"],
+		"settings": {
+			"locale": "en",
+			"projectSlot": "milestone_project",
+			"outputSlot": "customer_updates",
+			"copy": {
+				"title": "Customer updates",
+				"description": "Choose dated tasks and give each milestone a customer-facing name. Dates come from Work.",
+				"dateLabel": "Week of",
+				"select": "Milestones",
+				"label": "Customer-facing name",
+				"labelHelp": "Use letters, numbers, spaces, apostrophes and hyphens.",
+				"more": "More tasks",
+				"reload": "Reload tasks",
+				"loading": "Reading project tasks…",
+				"empty": "No dated tasks on this page.",
+				"review": "Review update",
+				"reviewTitle": "Customer preview",
+				"reviewHelp": "Approving makes this update visible to anyone who already has access to the customer document.",
+				"publish": "Approve and publish",
+				"edit": "Back to milestones",
+				"open": "Open customer document",
+				"published": "Update published. Share the customer document to give a customer access.",
+				"private": "Open the customer document using your own share link.",
+				"access": "You need edit access to prepare and publish updates.",
+				"invalid": "Choose up to 20 milestones, enter a customer-facing name for each, and choose the week.",
+				"unavailable": "Could not read the project or customer document. Check their connections and try again.",
+				"changed": "A milestone or the customer document changed. Review the update again.",
+				"publishFailed": "Could not confirm publication. Open the customer document before trying again.",
+				"documentHeading": "Week of {week}"
+			}
+		}
+	},
+	"resourceGrants": [
+		{ "slot": "milestone_project", "operations": ["work.read"] },
+		{
+			"slot": "customer_updates",
+			"operations": ["outputs.read", "outputs.write"]
+		}
+	],
+	"operations": [
+		{
+			"name": "milestones",
+			"description": "List dated tasks in this app's linked project. Returns internal titles for selection only.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": { "offset": { "type": "integer", "minimum": 0 } },
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "review",
+			"description": "Preview an update for the given week using selected Work ID and customer label pairs. Return this review for explicit approval before calling publish.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"week": { "type": "string", "format": "date" },
+					"selection": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 20,
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": { "type": "string", "format": "uuid" },
+								"label": { "type": "string", "maxLength": 100 }
+							},
+							"required": ["id", "label"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["week", "selection"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "publish",
+			"description": "After approval, publish the exact review returned by review. Rejects a changed milestone or document revision.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": { "review": { "type": "object" } },
+				"required": ["review"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

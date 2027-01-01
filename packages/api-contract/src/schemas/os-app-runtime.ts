@@ -365,6 +365,13 @@ export const AppRuntimeConfigSchema = z.strictObject({
 		.max(50)
 		.optional()
 		.describe("Output slots reserved for members and authorized app triggers"),
+	privateDocumentSlots: z
+		.array(z.string().min(1).max(160))
+		.max(50)
+		.optional()
+		.describe(
+			"Member-only app slots that receive blank documents on installation",
+		),
 	compatibilityDate: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -495,6 +502,10 @@ const AppRuntimeWorkPageSchema = z.strictObject({
 
 export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
+	AppRuntimeWorkPageSchema.extend({
+		view: z.literal("milestoneDates"),
+		ids: z.array(z.uuid()).min(1).max(20).optional(),
+	}),
 	AppRuntimeWorkPageSchema.extend({
 		view: z.literal("dueTasks"),
 		dueDays: WorkDueDaysSchema,

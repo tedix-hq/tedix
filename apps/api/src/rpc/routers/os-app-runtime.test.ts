@@ -2492,6 +2492,33 @@ describe("workspace app live Work board reads", () => {
 		);
 	}
 
+	it("projects only dated milestones from the linked project, even for explicit IDs", async () => {
+		const f = await boardFixture(undefined, crypto.randomUUID());
+		await f.db.update(workItems).set({
+			dueDate: at,
+			description: "Private staffing note",
+		});
+		const { rows } = (await f.readBoard({ view: "milestoneDates" })) as {
+			rows: unknown[];
+		};
+		expect(rows).toEqual([
+			{ id: boardItem, title: "Board task", day: "2026-10-01" },
+		]);
+		expect(
+			await f.readBoard({
+				view: "milestoneDates",
+				ids: [otherItem, boardItem],
+			}),
+		).toMatchObject({ rows });
+		await f.db
+			.update(workItems)
+			.set({ disposition: "proposed" })
+			.where(eq(workItems.id, boardItem));
+		expect(
+			await f.readBoard({ view: "milestoneDates", ids: [boardItem] }),
+		).toMatchObject({ rows: [] });
+	});
+
 	it("allows scoped machine Work reads only through a grant for this call and bound project", async () => {
 		const f = await boardFixture([
 			{ slot: "board", operations: ["work.read", "outputs.read"] },

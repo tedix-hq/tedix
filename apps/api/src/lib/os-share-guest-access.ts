@@ -249,11 +249,14 @@ export type WorkspaceScope = { organizationId: string; workspaceId: string };
 export function guestAppGrants<
 	T extends { slot: string; operations: readonly string[] },
 >(grants: readonly T[], config: unknown): T[] {
-	const privateOutputSlots =
-		AppRuntimeConfigSchema.safeParse(config).data?.privateOutputSlots;
+	const parsed = AppRuntimeConfigSchema.safeParse(config).data;
+	const privateOutputSlots = new Set([
+		...(parsed?.privateOutputSlots ?? []),
+		...(parsed?.privateDocumentSlots ?? []),
+	]);
 	return grants.filter(
 		({ slot, operations }) =>
-			!privateOutputSlots?.includes(slot) ||
+			!privateOutputSlots.has(slot) ||
 			!operations.every((operation) => operation.startsWith("outputs.")),
 	);
 }

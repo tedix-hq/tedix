@@ -4,6 +4,7 @@ import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import { workItemsContractRouter } from "./work-items";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { osGadgetCode } from "@tedix/db/schema-pg/tables/os-apps";
+import { projects } from "@tedix/db/schema-pg/tables/work";
 import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
 import {
 	osShareLinks,
@@ -21,6 +22,9 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import customerUpdatesClient from "../../../../os/src/runtime-apps/customer-updates/client.js?raw";
+import customerUpdatesManifest from "../../../../os/src/runtime-apps/customer-updates/manifest.json";
+import customerUpdatesServer from "../../../../os/src/runtime-apps/customer-updates/server.js?raw";
 import replyCollectionClient from "../../../../os/src/runtime-apps/reply-collection/client.js?raw";
 import replyCollectionManifest from "../../../../os/src/runtime-apps/reply-collection/manifest.json";
 import replyCollectionServer from "../../../../os/src/runtime-apps/reply-collection/server.js?raw";
@@ -1315,6 +1319,85 @@ describe("blueprint gallery", () => {
 			value: { enabled: true },
 		});
 		expect(await enabled()).toEqual([true]);
+	});
+
+	it("adds Customer updates with a linked project and a dedicated blank document", async () => {
+		c.env.OS_URL = "https://os.example.test";
+		const projectId = crypto.randomUUID();
+		await c.env.db.insert(projects).values({
+			id: projectId,
+			orgId: "org-1",
+			name: "Sample launch",
+			key: "sample-launch",
+			createdAt: new Date().toISOString(),
+		});
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Sample launch",
+		});
+		const { resource } = await c.org1.resources.create({
+			workspaceId: workspace.id,
+			slot: "launch",
+			selection: {
+				providerId: "tedix",
+				resourceType: "project",
+				connectionScope: "tenant",
+				providerResourceId: projectId,
+				name: "Sample launch",
+				requiredScopes: [],
+				metadata: {},
+			},
+		});
+		const { blueprint } = await publishBlueprint(
+			c.org1.blueprints,
+			"Customer updates",
+			{
+				gadgets: [
+					{
+						name: "Customer updates",
+						manifest: OsGadgetManifestWriteSchema.parse(
+							customerUpdatesManifest,
+						),
+						files: {
+							"client.js": customerUpdatesClient,
+							"server.js": customerUpdatesServer,
+						},
+					},
+				],
+				requirements: {
+					version: 1,
+					skills: [],
+					connections: [],
+					policies: [],
+					runtime: null,
+					layout: null,
+					outputs: [],
+					resources: [
+						{
+							slot: "milestone_project",
+							label: "Project",
+							providerId: "tedix",
+							tokenScope: "tenant",
+							resourceType: "project",
+							scopes: [],
+						},
+					],
+				},
+			},
+		);
+		const { revision, openSlots } = await c.org1.gadgets.addTemplate({
+			workspaceId: workspace.id,
+			blueprintId: blueprint.id,
+			from: "organization",
+			areaResourceId: resource.id,
+		});
+		expect(openSlots).toEqual([]);
+		expect(revision.manifest.config?.settings).toMatchObject({
+			projectId,
+			projectSlot: "launch",
+		});
+		expect(
+			(await c.org1.outputs.list({ workspaceId: workspace.id })).items,
+		).toMatchObject([{ kind: "document", title: "Customer updates" }]);
 	});
 
 	it("adds Collect replies from the shared gallery with a fresh, guest-hidden sheet", async () => {

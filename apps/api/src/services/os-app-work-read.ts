@@ -61,6 +61,7 @@ export async function readWorkspaceAppWork(
 					"group",
 					"groupChanges",
 					"dueTasks",
+					"milestoneDates",
 				].includes(args.view)) ||
 			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
 				resource.providerResourceId
@@ -144,6 +145,23 @@ async function readWorkData(
 	);
 	if (!project) throw workReadForbidden();
 	const projectSummary = { id: project.id, name: project.name };
+	if ("view" in args && args.view === "milestoneDates") {
+		if (
+			resource.connectionScope !== "tenant" ||
+			(await excludedAgentReviewProjectId(context, resource.organizationId)) ===
+				project.id
+		)
+			throw workReadForbidden();
+		const { readAppMilestoneDates } = await import("./os-app-milestone-dates");
+		const page = await readAppMilestoneDates(context, project.id, args);
+		return {
+			data: { project: projectSummary, ...page },
+			receipt: {
+				toolId: args.ids ? "get_work_items" : "list_work_items",
+				output: { rows: page.rows.length },
+			},
+		};
+	}
 	if ("view" in args && args.view === "dueTasks") {
 		if (
 			resource.connectionScope !== "tenant" ||

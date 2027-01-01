@@ -11,6 +11,7 @@ import {
 	isLinkedArea,
 	isSheetLink,
 	remapManifestSlots,
+	starterPrivateOutputKind,
 	starterPrivateOutputSlots,
 	withProjectSlot,
 } from "@tedix/api-contract/utils/os-app-starter-slots";
@@ -102,7 +103,7 @@ export async function addAppTemplate(
 	if (Object.keys(input.sheets).some((slot) => privateSlots.has(slot)))
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"This template creates its own response sheet. Do not choose an existing sheet for it.",
+			"This template creates its own file for that slot.",
 		);
 	const unknownSlot = Object.keys(input.sheets).find(
 		(slot) =>
@@ -260,7 +261,7 @@ export async function addAppTemplate(
 					outputsCreate,
 					{
 						workspaceId,
-						kind: "sheet",
+						kind: starterPrivateOutputKind(starter.app.manifest, slot),
 						title: label,
 						idempotencyKey: `app-template:${app.id}:${slot}`,
 					},
@@ -276,7 +277,7 @@ export async function addAppTemplate(
 				providerResourceId: output.id,
 			});
 			if (link?.status !== "active")
-				throw new Error("Could not find the new sheet in the workspace");
+				throw new Error("Could not find the new file in the workspace");
 			assign(slot, await bind(link, slot));
 		}
 		const open = starter.slots.filter(({ slot }) => !slotMap.has(slot));

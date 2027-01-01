@@ -1,6 +1,7 @@
 import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { describe, expect, it } from "vite-plus/test";
 import contractReminders from "./contract-reminders/manifest.json";
+import customerUpdates from "./customer-updates/manifest.json";
 import holidayHandoff from "./holiday-handoff/manifest.json";
 import monthClose from "./month-close/manifest.json";
 import receiptReconciliation from "./receipt-reconciliation/manifest.json";
@@ -14,6 +15,7 @@ import workProgress from "./work-progress/manifest.json";
 describe("bundled runtime app manifests", () => {
 	it.each([
 		["contract-reminders", contractReminders],
+		["customer-updates", customerUpdates],
 		["holiday-handoff", holidayHandoff],
 		["month-close", monthClose],
 		["receipt-reconciliation", receiptReconciliation],

@@ -5,12 +5,27 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { OsAppStarterApp } from "@tedix/api-contract/utils/os-app-starter";
 
-/** App-owned sheets are created empty, never bound to an existing file. */
+/** App-owned files start empty and are never linked to an existing file. */
 export function starterPrivateOutputSlots(manifest: OsGadgetManifest) {
-	const slots = manifest.config?.privateOutputSlots;
-	return manifest.entry === "tedix:runtime/v1" && Array.isArray(slots)
-		? slots.filter((slot): slot is string => typeof slot === "string")
-		: [];
+	if (manifest.entry !== "tedix:runtime/v1") return [];
+	return [
+		manifest.config?.privateOutputSlots,
+		manifest.config?.privateDocumentSlots,
+	].flatMap((slots) =>
+		Array.isArray(slots)
+			? slots.filter((slot): slot is string => typeof slot === "string")
+			: [],
+	);
+}
+
+export function starterPrivateOutputKind(
+	manifest: OsGadgetManifest,
+	slot: string,
+) {
+	const documents = manifest.config?.privateDocumentSlots;
+	return Array.isArray(documents) && documents.includes(slot)
+		? "document"
+		: "sheet";
 }
 
 export const isSheetResource = (resource: {
@@ -77,7 +92,8 @@ export function remapManifestSlots(
 				typeof entry === "string" &&
 				slots.has(entry)
 					? slots.get(entry)
-					: key === "privateOutputSlots" && Array.isArray(entry)
+					: (key === "privateOutputSlots" || key === "privateDocumentSlots") &&
+						  Array.isArray(entry)
 						? entry.map((slot) => slots.get(slot) ?? slot)
 						: rename(entry),
 			]),
