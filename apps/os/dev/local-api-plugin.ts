@@ -383,6 +383,15 @@ export function localApiPlugin(): Plugin {
 					);
 					return;
 				}
+				if (
+					req.method === "GET" &&
+					workspaceId &&
+					location.searchParams.has("beforeId")
+				) {
+					// The sample socket sends all conversations in its hello.
+					sendJson(res, 200, { conversations: [], more: false });
+					return;
+				}
 				if (url.split("?")[0] === "/health") {
 					res.setHeader("cache-control", "no-store");
 					sendJson(res, 200, {

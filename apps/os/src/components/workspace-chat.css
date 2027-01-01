@@ -1178,6 +1178,11 @@ pre.workspace-chat-approval-preview {
 	overscroll-behavior: contain;
 }
 
+/* The list scrolls when its rows fill the pane; keep its controls usable. */
+.workspace-chat-list > * {
+	flex-shrink: 0;
+}
+
 /* An empty list is a quiet note in the open space above the composer, not a box. */
 .workspace-chat-list [data-slot="empty"][data-appearance="quiet"] {
 	flex: 1 1 auto;

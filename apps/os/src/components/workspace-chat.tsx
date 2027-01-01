@@ -47,7 +47,7 @@ import {
 	Suspense,
 } from "react";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { useChatHistoryActions } from "./use-chat-history-actions";
@@ -694,6 +694,23 @@ export function WorkspaceChat({
 					workspaceId={workspaceId}
 					conversations={state.conversations}
 					loading={loadingConversations}
+					loadError={
+						!state.conversationsLoaded &&
+						(connection.phase === "reconnecting" ||
+							connection.phase === "unavailable") ? (
+							<LoadError
+								title={germanCopy(
+									"Chats could not be loaded",
+									"Chats konnten nicht geladen werden",
+								)}
+								help={germanCopy(
+									"The connection to the workspace chat failed.",
+									"Die Verbindung zum Workspace-Chat ist fehlgeschlagen.",
+								)}
+								onRetry={() => client?.retry()}
+							/>
+						) : undefined
+					}
 					onOpenAgents={onOpenAgents}
 					activeId={conversationId}
 					activeRunning={running !== null}

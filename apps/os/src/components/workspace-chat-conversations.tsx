@@ -67,6 +67,7 @@ export function ConversationList({
 	workspaceId,
 	conversations: newest,
 	loading = false,
+	loadError,
 	onOpenAgents,
 	activeId,
 	activeRunning,
@@ -84,6 +85,7 @@ export function ConversationList({
 	conversations: ConversationSummary[];
 	/** True until the workspace has reported its initial conversation list. */
 	loading?: boolean;
+	loadError?: ReactNode;
 	/**
 	 * Set where an Agents view lists the conversations an agent started; they
 	 * are then left out here. The list has no link to it: the Files rail
@@ -483,13 +485,14 @@ export function ConversationList({
 				)
 			}
 			placeholder={
-				loading || searching ? (
+				loadError ??
+				(loading || searching ? (
 					<div aria-busy="true" aria-label="Loading chats" role="status">
 						<ListSkeleton rows={5} rowClassName="h-10" />
 					</div>
 				) : (
 					searchError
-				)
+				))
 			}
 			query={query}
 			rows={rows}
