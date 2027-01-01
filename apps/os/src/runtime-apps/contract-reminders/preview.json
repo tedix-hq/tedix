@@ -1,0 +1,31 @@
+{
+	"firstStep": "Link the contract register sheet with its Reminders tab and contract column headings.",
+	"people": [{ "value": "sample-avery", "label": "Avery Example" }],
+	"sheets": {
+		"register": {
+			"name": "Reminders",
+			"columns": [
+				"Contract",
+				"Notice date",
+				"Recipient ID",
+				"Muted",
+				"Start date",
+				"Term (months)",
+				"Notice period (days)",
+				"Contract document"
+			],
+			"rows": [
+				[
+					"Sample equipment lease",
+					"",
+					"sample-avery",
+					"No",
+					"2027-02-01",
+					"12",
+					"30",
+					""
+				]
+			]
+		}
+	}
+}

@@ -9,6 +9,7 @@
 		"version": 1,
 		"settings": {
 			"locale": "en",
+			"slot": "register",
 			"sheetName": "Reminders",
 			"columns": {
 				"contract": "Contract",
@@ -75,7 +76,8 @@
 				"invalidSheet": "The linked sheet needs the configured reminder tab and column headings.",
 				"reload": "Reload",
 				"loading": "Checking reminders…",
-				"empty": "No contracts are listed."
+				"setup": "Link the contract register sheet in app settings, then reload.",
+				"empty": "No contracts are listed. Add the first contract to the register sheet, then reload."
 			}
 		}
 	}

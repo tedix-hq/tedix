@@ -1,0 +1,30 @@
+{
+	"firstStep": "Send a receipt photo with its date, amount and currency so it can be reviewed.",
+	"reads": {
+		"list": {
+			"canReview": true,
+			"counted": 1,
+			"pending": 0,
+			"totals": [{ "currency": "EUR", "amount": "18.40" }],
+			"nextOffset": null,
+			"rows": [
+				{
+					"id": "sample-receipt",
+					"version": 1,
+					"status": "reviewed",
+					"contributor": "Robin Example",
+					"photos": [{ "title": "Station café receipt" }],
+					"details": {
+						"merchant": "Station café",
+						"date": "2027-01-06",
+						"amount": "18.40",
+						"currency": "EUR"
+					},
+					"copies": [],
+					"pendingCopyIds": [],
+					"corrections": []
+				}
+			]
+		}
+	}
+}

@@ -395,7 +395,9 @@ function renderPreview() {
 				: textPreview(editable, setSelection)),
 		);
 	} else {
-		preview.append(meta(copy.noSource));
+		preview.append(
+			meta(packet.designer ? copy.addFirstVersion : copy.noSource),
+		);
 	}
 	if (editable) {
 		preview.append(selection);
@@ -500,4 +502,5 @@ app.append(
 		el("div", { class: "layout" }, preview, queue),
 	),
 );
-await run(refresh);
+if (settings.designerId && settings.people.length) await run(refresh);
+else status.textContent = copy.setup;

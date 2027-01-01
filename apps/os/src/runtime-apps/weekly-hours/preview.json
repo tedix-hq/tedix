@@ -1,0 +1,23 @@
+{
+	"firstStep": "Start by choosing five submitters and naming the projects they can log time against.",
+	"reads": {
+		"readWeek": {
+			"lead": false,
+			"projects": ["Trail signage"],
+			"rows": [
+				{
+					"id": "sample-robin",
+					"name": "Robin Example",
+					"own": false,
+					"revision": 1,
+					"missing": [],
+					"corrections": [],
+					"approvals": [{ "revision": 1 }]
+				}
+			]
+		},
+		"readMonth": [
+			{ "person": "Robin Example", "project": "Trail signage", "minutes": 450 }
+		]
+	}
+}

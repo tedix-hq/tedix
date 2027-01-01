@@ -28,6 +28,9 @@ export async function buildReceiptReconciliationStarter() {
 					"reconcile.js": await module.text(),
 					"server.js": await Bun.file(new URL("server.js", source)).text(),
 					"README.md": await Bun.file(new URL("README.md", source)).text(),
+					"preview.json": await Bun.file(
+						new URL("preview.json", source),
+					).text(),
 				},
 			},
 		],

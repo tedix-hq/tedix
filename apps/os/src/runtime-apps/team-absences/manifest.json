@@ -119,6 +119,7 @@
 			"minimumPresent": 2,
 			"copy": {
 				"title": "Team absences",
+				"setup": "Ask the app owner to add the team roster and choose who reviews requests in app settings.",
 				"request": "Request time off",
 				"mine": "My requests",
 				"review": "Review requests",
@@ -144,7 +145,7 @@
 				"saved": "Saved.",
 				"loadError": "Could not load team absences. Reload to try again.",
 				"writeError": "Could not save. Reload to check whether the change went through.",
-				"noRequests": "You have no requests yet.",
+				"noRequests": "No requests yet. Choose the dates above to request time off.",
 				"noPending": "No requests to review.",
 				"noPlan": "No approved absences or closures.",
 				"planHint": "Approved absences and closures.",

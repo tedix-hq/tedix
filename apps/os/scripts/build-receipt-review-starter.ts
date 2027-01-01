@@ -20,7 +20,12 @@ export async function buildReceiptReviewStarter(trip?: {
 			{
 				name: manifest.config.settings.title,
 				manifest,
-				files: Object.fromEntries(files),
+				files: {
+					...Object.fromEntries(files),
+					"preview.json": await Bun.file(
+						new URL(trip ? "trip-preview.json" : "preview.json", source),
+					).text(),
+				},
 			},
 		],
 	});

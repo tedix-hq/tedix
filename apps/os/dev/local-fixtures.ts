@@ -87,6 +87,7 @@ import { outputHandlers } from "./local-fixtures/outputs-handlers";
 import { resetLocalOutputDownloads } from "./local-fixtures/output-downloads";
 import { runtimeHandlers } from "./local-fixtures/runtime-handlers";
 import { sharingHandlers } from "./local-fixtures/sharing-handlers";
+import { installLocalStarterApps } from "./local-fixtures/starter-apps";
 import { skillHandlers } from "./local-fixtures/skills-handlers";
 import {
 	localTediMemories,
@@ -281,6 +282,7 @@ function installDemoPack(): number {
 		memoryHealth: MEMORY_HEALTH,
 	} as unknown as Parameters<typeof applyDemoPack>[0]);
 	installSearchSample(state.workspaces[0]!, PROJECTS[0]!.id, builtAt);
+	installLocalStarterApps();
 	state.homeRuns.push(...delegationRuns());
 	state.conversations.push(delegationConversation());
 	const agentRun = agentRunChat();

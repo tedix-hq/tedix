@@ -1053,6 +1053,7 @@ export const seedState = (): LocalState => ({
 	pushMutedWorkspaceUntil: {},
 	userPreferences: null,
 	gadgetCode: {},
+	starterReads: {},
 });
 
 /** The canonical conversation row shared by the seeded delegation runs. */

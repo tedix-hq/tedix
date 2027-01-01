@@ -6,6 +6,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { workspaceFileInlineMime } from "../../api/src/lib/workspace-file-validation";
 import {
@@ -32,6 +34,7 @@ import {
 	LOCAL_WIDGET_RESOURCE_URI,
 } from "./local-fixtures/core";
 import { followLocalFileSaves, localFileCursor } from "./local-fixtures/state";
+import { configureLocalStarterApps } from "./local-fixtures/starter-apps";
 import { taskPresenceFixtureUpgrade } from "./task-presence-fixture";
 
 const SSE_STREAM_PATH =
@@ -362,7 +365,15 @@ export function localApiPlugin(): Plugin {
 						)
 					).outputDownloadRenderers,
 			);
-			if (fixturePackEnabled()) enableDemoPack();
+			if (fixturePackEnabled()) {
+				const script = fileURLToPath(
+					new URL("../scripts/build-local-starter-apps.ts", import.meta.url),
+				);
+				configureLocalStarterApps(
+					JSON.parse(execFileSync("bun", [script], { encoding: "utf8" })),
+				);
+				enableDemoPack();
+			}
 			// Browsers reuse keep-alive sockets well past Node's five-second
 			// idle close; a request landing on a just-closed socket fails as
 			// `requestfailed`, not an HTTP error. This lane only serves local

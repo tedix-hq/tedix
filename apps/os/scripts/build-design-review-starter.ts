@@ -4,10 +4,9 @@ import manifest from "../src/runtime-apps/design-review/manifest.json";
 export async function buildDesignReviewStarter() {
 	const source = new URL("../src/runtime-apps/design-review/", import.meta.url);
 	const files = await Promise.all(
-		["client.js", "server.js", "README.md"].map(async (name) => [
-			name,
-			await Bun.file(new URL(name, source)).text(),
-		]),
+		["client.js", "server.js", "README.md", "preview.json"].map(
+			async (name) => [name, await Bun.file(new URL(name, source)).text()],
+		),
 	);
 	return OsBlueprintDefinitionSchema.parse({
 		gadgets: [

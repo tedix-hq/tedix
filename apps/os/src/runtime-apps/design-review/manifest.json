@@ -17,6 +17,7 @@
 			"copy": {
 				"title": "Design review",
 				"intro": "Review the pictures and copy together. Every comment keeps its original location.",
+				"setup": "Ask the app owner to choose the designer and reviewers in app settings.",
 				"files": "Packet files",
 				"preview": "File preview",
 				"feedback": "Review points",
@@ -46,7 +47,8 @@
 				},
 				"selected": "Location selected.",
 				"clearSelection": "Select a different passage",
-				"noSource": "This file has no version yet.",
+				"noSource": "This file has no version yet. Ask the designer to add one.",
+				"addFirstVersion": "Add the first version below so reviewers can leave feedback.",
 				"comment": "Comment",
 				"post": "Post comment",
 				"openPoints": "Open",

@@ -7,6 +7,10 @@ import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { CatalogSurfaceApp } from "@/components/catalog-surface-app";
 import { Text } from "@/components/kumo/text";
 import { appRuntimeContextFromManifest } from "@/lib/app-runtime-context";
+import {
+	appStarterSample,
+	appStarterSampleSheet,
+} from "@/lib/app-starter-sample";
 import { buildAppRuntimeDocument } from "@/lib/build-app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import {
@@ -26,26 +30,22 @@ const PREVIEW_WIDTH = 960;
  * never the workspace's sheets: a shared starter's code runs here before
  * anyone has chosen to add it.
  */
-export function AppStarterPreview({
-	app,
-	workspaceId,
-}: {
-	app: OsAppStarterApp;
-	workspaceId: string;
-}) {
+export function AppStarterPreview({ app }: { app: OsAppStarterApp }) {
 	const box = useRef<HTMLDivElement>(null);
 	const [scale, setScale] = useState(0);
+	const sample = useMemo(() => appStarterSample(app.files), [app.files]);
+	const width = sample ? 640 : PREVIEW_WIDTH;
 	// Starters further down the gallery start only when scrolled near.
 	const seen = useSeen(box, "200px");
 	useEffect(() => {
 		const node = box.current;
 		if (!node || typeof ResizeObserver === "undefined") return;
 		const sizes = new ResizeObserver(([entry]) => {
-			if (entry) setScale(entry.contentRect.width / PREVIEW_WIDTH);
+			if (entry) setScale(entry.contentRect.width / width);
 		});
 		sizes.observe(node);
 		return () => sizes.disconnect();
-	}, []);
+	}, [width]);
 	const mode = useOsTheme().mode;
 	const surface = useMemo(() => starterCatalogSurface(app.manifest), [app]);
 	const columns = useMemo(() => starterSlotColumns(app.manifest), [app]);
@@ -64,7 +64,7 @@ export function AppStarterPreview({
 			const html = buildAppRuntimeDocument(app.files);
 			// View only: the app has no server and no storage until it is added.
 			const context = appRuntimeContextFromManifest(app.manifest, {
-				workspaceId,
+				workspaceId: "preview",
 				gadget: { id: "preview", name: app.name, revision: 1 },
 				role: "viewer",
 			});
@@ -75,28 +75,67 @@ export function AppStarterPreview({
 					method: unknown,
 					args: unknown,
 				): Promise<AppRuntimeHostResult> => {
-					if (method === "context") return { ok: true, value: context };
-					const slot =
-						method === "outputs.read" && isRecord(args) ? args.slot : null;
-					return context.grants.some(
-						(grant) =>
-							grant.slot === slot && grant.operations.includes("outputs.read"),
+					if (method === "context")
+						return {
+							ok: true,
+							value: {
+								...context,
+								settings: { ...context.settings, ...sample?.settings },
+							},
+						};
+					if (
+						method === "members.activePeople" &&
+						sample?.people &&
+						app.manifest.capabilities.includes("members.activePeople")
 					)
-						? {
-								ok: true,
-								value: starterSampleSheet(
-									columns.get(String(slot)) ?? [],
-									today,
-								),
-							}
-						: { ok: false, error: "not_permitted" };
+						return { ok: true, value: sample.people };
+					if (
+						method === "app.call" &&
+						isRecord(args) &&
+						typeof args.method === "string" &&
+						sample?.reads &&
+						Object.hasOwn(sample.reads, args.method) &&
+						app.manifest.operations?.some(
+							(operation) =>
+								operation.name === args.method && operation.effect === "read",
+						)
+					)
+						return { ok: true, value: sample.reads[args.method] };
+					if (
+						(method === "outputs.read" || method === "outputs.readRevision") &&
+						isRecord(args) &&
+						typeof args.slot === "string" &&
+						context.grants.some(
+							(grant) =>
+								grant.slot === args.slot &&
+								grant.operations.includes("outputs.read"),
+						)
+					) {
+						const sheet =
+							sample?.sheets && Object.hasOwn(sample.sheets, args.slot)
+								? sample.sheets[args.slot]
+								: undefined;
+						const content = sheet
+							? appStarterSampleSheet(sheet)
+							: starterSampleSheet(columns.get(args.slot) ?? [], today);
+						return {
+							ok: true,
+							value:
+								method === "outputs.read"
+									? content
+									: {
+											revision: { id: "preview", revision: 1, content },
+										},
+						};
+					}
+					return { ok: false, error: "not_permitted" };
 				},
 			};
 		} catch {
 			// Source that does not build has no preview; adding it reports why.
 			return null;
 		}
-	}, [app, columns, workspaceId]);
+	}, [app, columns, sample]);
 
 	const drawn = surface ? (
 		<CatalogSurfaceApp
@@ -123,7 +162,7 @@ export function AppStarterPreview({
 				{drawn && seen && scale > 0 ? (
 					<div
 						style={{
-							width: PREVIEW_WIDTH,
+							width,
 							transform: `scale(${scale})`,
 							transformOrigin: "top left",
 						}}
@@ -133,8 +172,15 @@ export function AppStarterPreview({
 				) : null}
 			</div>
 			<Text as="p" role="caption" tone="secondary" className="m-0">
-				{drawn ? "Preview with sample data" : "No preview for this app"}
+				{drawn
+					? "Read-only preview with sample data"
+					: "No preview for this app"}
 			</Text>
+			{sample && (
+				<Text as="p" role="body" className="m-0">
+					{sample.firstStep}
+				</Text>
+			)}
 		</div>
 	);
 }

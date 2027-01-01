@@ -187,6 +187,8 @@ export const blueprintHandlers: Record<
 			files: starter.app.files,
 			expectedRevision: 0,
 		} as never) as { gadget: OsGadget; revision: OsGadgetRevision };
+		const reads = state.starterReads[blueprint.id];
+		if (reads) state.starterReads[revised.revision.id] = reads;
 		return { ...revised, openSlots };
 	},
 	"osWorkspaces/blueprints/list": (

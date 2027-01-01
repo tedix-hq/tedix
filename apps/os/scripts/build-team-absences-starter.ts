@@ -4,10 +4,9 @@ import manifest from "../src/runtime-apps/team-absences/manifest.json";
 export async function buildTeamAbsencesStarter() {
 	const source = new URL("../src/runtime-apps/team-absences/", import.meta.url);
 	const files = await Promise.all(
-		["client.js", "server.js", "README.md"].map(async (name) => [
-			name,
-			await Bun.file(new URL(name, source)).text(),
-		]),
+		["client.js", "server.js", "README.md", "preview.json"].map(
+			async (name) => [name, await Bun.file(new URL(name, source)).text()],
+		),
 	);
 	return OsBlueprintDefinitionSchema.parse({
 		gadgets: [

@@ -1,0 +1,15 @@
+{
+	"firstStep": "Start by setting the team roster and who can review requests.",
+	"settings": {
+		"roster": [
+			{ "id": "sample-robin", "name": "Robin Example", "manager": true },
+			{ "id": "sample-avery", "name": "Avery Example" }
+		]
+	},
+	"reads": {
+		"read": { "error": "denied" },
+		"teamPlan": {
+			"days": [{ "day": "2027-01-06", "name": "Avery Example", "period": "pm" }]
+		}
+	}
+}

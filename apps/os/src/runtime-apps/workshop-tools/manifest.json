@@ -14,6 +14,7 @@
 			"copy": {
 				"title": "Workshop tools",
 				"intro": "Track where tools are, who has them and when they need checking.",
+				"setup": "Ask the app owner to add the workshop roster in app settings.",
 				"tools": "Tool list",
 				"register": "Register a tool",
 				"checks": "Checks due",
@@ -31,7 +32,7 @@
 				"saveAction": "Save change",
 				"chooseOwner": "Choose a teammate",
 				"showChecks": "Show checks",
-				"noTools": "No tools registered yet.",
+				"noTools": "No tools registered yet. Start by registering a tool below.",
 				"noChecks": "No tool checks due in this month.",
 				"loading": "Loading…",
 				"saving": "Saving…",

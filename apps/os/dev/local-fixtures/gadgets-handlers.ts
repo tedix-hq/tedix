@@ -503,7 +503,7 @@ export const gadgetHandlers = {
 		return {
 			session: `fixture-only:${gadget.id}:${gadget.currentRevisionId}`,
 			expiresAt: Math.floor(Date.now() / 1000) + 300,
-			role: "build",
+			role: state.starterReads[gadget.currentRevisionId] ? "owner" : "build",
 			revisionId: gadget.currentRevisionId,
 		};
 	},
@@ -514,6 +514,14 @@ export const gadgetHandlers = {
 		method: string;
 	}) => {
 		const gadget = findGadget(input.workspaceId, input.gadgetId);
+		if (
+			gadget.currentRevisionId &&
+			input.session === `fixture-only:${gadget.id}:${gadget.currentRevisionId}`
+		) {
+			const reads = state.starterReads[gadget.currentRevisionId];
+			if (reads && Object.hasOwn(reads, input.method))
+				return { result: reads[input.method] };
+		}
 		if (
 			gadget.id !== demoWorkOutcomesId ||
 			input.session !==

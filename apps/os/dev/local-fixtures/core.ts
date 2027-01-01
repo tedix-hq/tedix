@@ -258,6 +258,8 @@ export type LocalState = {
 	gadgetRevisions: OsGadgetRevision[];
 	/** Runtime app files by revision id (`os_gadget_code`). */
 	gadgetCode: Record<string, AppRuntimeFiles>;
+	/** Local-only read responses, keyed by seeded blueprint or installed revision ID. */
+	starterReads: Record<string, Record<string, unknown>>;
 	executions: OsGadgetExecution[];
 	formerSheetTitles: Map<string, string[]>;
 	outputs: OsOutput[];

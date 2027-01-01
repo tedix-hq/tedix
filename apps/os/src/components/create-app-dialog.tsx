@@ -45,6 +45,10 @@ import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { sendKeys } from "@/lib/send-key";
+import {
+	appStarterSample,
+	appStarterSampleSheet,
+} from "@/lib/app-starter-sample";
 import { osApi } from "@/lib/api";
 import {
 	starterSampleSheet,
@@ -74,7 +78,7 @@ import {
 const STARTER_DISPLAY_PAGE_SIZE = 6;
 /** The slot choice that makes a sheet with the app's columns and sample rows. */
 const SAMPLE_SHEET = "sample";
-/** The slot choice for an app that does not say which columns it reads. */
+/** The slot choice that leaves the app's sheet unbound. */
 const CONNECT_LATER = "later";
 /** Workspace sheets whose column headers are read to suggest a sheet per slot. */
 const SHEET_MATCH_LIMIT = 12;
@@ -171,10 +175,18 @@ export function CreateAppDialog({
 			),
 		]),
 	);
+	const previewSheets = new Map(
+		starters.map(({ id, app }) => [id, appStarterSample(app.files)?.sheets]),
+	);
+	const previewSheet = (starter: AppStarter, slot: string) => {
+		const sheets = previewSheets.get(starter.id);
+		return sheets && Object.hasOwn(sheets, slot) ? sheets[slot] : undefined;
+	};
 	const sheetFor = (starter: AppStarter, slot: string) =>
 		bindings[`${starter.id}:${slot}`] ??
 		suggestions.get(starter.id)?.get(slot) ??
-		(starterSlotColumns(starter.app.manifest).has(slot)
+		(!previewSheet(starter, slot) &&
+		starterSlotColumns(starter.app.manifest).has(slot)
 			? SAMPLE_SHEET
 			: CONNECT_LATER);
 	const areaFor = (starter: AppStarter, slot: string) => {
@@ -196,6 +208,7 @@ export function CreateAppDialog({
 		label: string,
 	) => {
 		const key = `${starter.id}:${slot}`;
+		const sample = previewSheet(starter, slot);
 		let sends = sampleSends.current.get(key);
 		if (!sends) sampleSends.current.set(key, (sends = sendKeys()));
 		const made =
@@ -206,10 +219,12 @@ export function CreateAppDialog({
 						workspaceId,
 						kind: "sheet" as const,
 						title: `${label} (sample)`,
-						content: starterSampleSheet(
-							starterSlotColumns(starter.app.manifest).get(slot) ?? [],
-							new Date(),
-						),
+						content: sample
+							? appStarterSampleSheet(sample)
+							: starterSampleSheet(
+									starterSlotColumns(starter.app.manifest).get(slot) ?? [],
+									new Date(),
+								),
 					}),
 				)
 			).output;
@@ -460,10 +475,7 @@ export function CreateAppDialog({
 													</Text>
 												</div>
 											) : (
-												<AppStarterPreview
-													app={starter.app}
-													workspaceId={workspaceId}
-												/>
+												<AppStarterPreview app={starter.app} />
 											)}
 										</CardContent>
 										<CardHeader>
@@ -500,15 +512,20 @@ export function CreateAppDialog({
 																			label: area.name,
 																		}))
 																	: [
-																			columns.has(slot)
-																				? {
-																						value: SAMPLE_SHEET,
-																						label: "New sheet with sample rows",
-																					}
-																				: {
-																						value: CONNECT_LATER,
-																						label: "Connect later",
-																					},
+																			...(columns.has(slot) ||
+																			previewSheet(starter, slot)
+																				? [
+																						{
+																							value: SAMPLE_SHEET,
+																							label:
+																								"New sheet with sample rows",
+																						},
+																					]
+																				: []),
+																			{
+																				value: CONNECT_LATER,
+																				label: "Connect later",
+																			},
 																			...sheets.map((sheet) => ({
 																				value: sheet.id,
 																				label: sheet.title,

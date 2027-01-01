@@ -12,7 +12,7 @@ import {
 const { el } = ui;
 const { role, settings } = await tedix.call("context");
 const { copy } = settings;
-const slot = "register";
+const slot = settings.slot ?? "register";
 const canEdit = role === "owner" || role === "build";
 const status = ui.status("");
 const rows = el("section", {
@@ -445,8 +445,9 @@ async function load(message) {
 					: data.rows.length
 						? ""
 						: copy.empty;
-	} catch {
-		status.textContent = copy.loadError;
+	} catch (error) {
+		status.textContent =
+			error.code === "slot_unbound" ? copy.setup : copy.loadError;
 	} finally {
 		reload.disabled = false;
 	}

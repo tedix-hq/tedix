@@ -1,0 +1,17 @@
+{
+	"firstStep": "Set the workshop roster, then register a tool with its location and check interval.",
+	"settings": {
+		"roster": [{ "id": "sample-avery", "name": "Avery Example" }]
+	},
+	"reads": {
+		"list": {
+			"tools": [
+				{
+					"name": "Cordless drill",
+					"location": "Shelf B",
+					"status": "available"
+				}
+			]
+		}
+	}
+}

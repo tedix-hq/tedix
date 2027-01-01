@@ -1,0 +1,25 @@
+{
+	"firstStep": "Choose the designer and reviewers, then have the designer add the first picture or passage.",
+	"settings": {
+		"designerId": "sample-robin",
+		"people": [{ "id": "sample-robin", "name": "Robin Example" }]
+	},
+	"reads": {
+		"list": {
+			"designer": false,
+			"files": [
+				{
+					"slot": 0,
+					"name": "Trail guide intro",
+					"kind": "text",
+					"revision": 1
+				}
+			],
+			"points": []
+		},
+		"read": {
+			"kind": "text",
+			"body": "Follow the blue markers from the old water tower to the lookout."
+		}
+	}
+}

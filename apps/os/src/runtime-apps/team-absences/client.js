@@ -338,6 +338,10 @@ function render(privateView, plan) {
 }
 
 async function refresh(clearStatus = false) {
+	if (!roster.length) {
+		status.textContent = c.setup;
+		return false;
+	}
 	const version = ++refreshVersion;
 	if (clearStatus) status.textContent = c.loading;
 	try {

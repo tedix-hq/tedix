@@ -371,19 +371,23 @@ root.replaceChildren(
 			"header",
 			{},
 			el("div", {}, label("h1", c.title), label("p", c.intro)),
-			quiet(c.reload, () => void run(refreshLists)),
+			roster.length ? quiet(c.reload, () => void run(refreshLists)) : null,
 		),
-		status,
-		error,
-		el(
-			"div",
-			{ class: "grid" },
-			panel("inventory-title", c.tools, inventory),
-			panel("checks-title", c.checks, checkForm, checkList),
-			panel("lookup-title", c.lookup, lookup),
-		),
-		detail,
-		panel("register-title", c.register, registration),
+		...(roster.length
+			? [
+					status,
+					error,
+					el(
+						"div",
+						{ class: "grid" },
+						panel("inventory-title", c.tools, inventory),
+						panel("checks-title", c.checks, checkForm, checkList),
+						panel("lookup-title", c.lookup, lookup),
+					),
+					detail,
+					panel("register-title", c.register, registration),
+				]
+			: [label("p", c.setup)]),
 	),
 );
-void run(refreshLists);
+if (roster.length) void run(refreshLists);

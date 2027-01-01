@@ -1,0 +1,47 @@
+{
+	"firstStep": "Set the trip roster and currency, then add a receipt and choose who paid and who shares it.",
+	"settings": {
+		"trip": {
+			"people": ["Robin Example", "Avery Example"],
+			"currency": "EUR",
+			"minorDigits": 2
+		}
+	},
+	"reads": {
+		"list": {
+			"canReview": false,
+			"nextOffset": null,
+			"trip": {
+				"currency": "EUR",
+				"total": "24.00",
+				"expenses": [{ "id": "sample-trip-receipt", "version": 1 }],
+				"transfers": [
+					{ "from": "Avery Example", "to": "Robin Example", "amount": "12.00" }
+				]
+			},
+			"rows": [
+				{
+					"id": "sample-trip-receipt",
+					"version": 1,
+					"status": "reviewed",
+					"contributor": "Robin Example",
+					"photos": [{ "title": "Station shuttle receipt" }],
+					"details": {
+						"merchant": "Station shuttle",
+						"date": "2027-01-06",
+						"amount": "24.00",
+						"currency": "EUR"
+					},
+					"split": {
+						"payer": "Robin Example",
+						"shares": ["Robin Example", "Avery Example"],
+						"rate": "1"
+					},
+					"copies": [],
+					"pendingCopyIds": [],
+					"corrections": []
+				}
+			]
+		}
+	}
+}

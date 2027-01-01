@@ -9,10 +9,9 @@ export async function buildWeeklyHoursStarter() {
 	});
 	if (!bundle.success) throw new Error(bundle.logs.join("\n"));
 	const files = await Promise.all(
-		["client.js", "server.ts", "README.md"].map(async (name) => [
-			name,
-			await Bun.file(`${source}/${name}`).text(),
-		]),
+		["client.js", "server.ts", "README.md", "preview.json"].map(
+			async (name) => [name, await Bun.file(`${source}/${name}`).text()],
+		),
 	);
 	return OsBlueprintDefinitionSchema.parse({
 		gadgets: [
