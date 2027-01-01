@@ -10,7 +10,6 @@ export interface StepTarget {
 	role?: string;
 	/** The control sits in the app's own save panel. */
 	savePanel?: boolean;
-	reviewSaves?: boolean;
 	/** The window shows a saved document. */
 	document?: boolean;
 	bundle?: string;
@@ -202,15 +201,6 @@ export function stepRisk(
 ): StepRisk | undefined {
 	if (action.action === "open_app")
 		return risk("open-app", "Opening another app needs approval.");
-	if (
-		target.reviewSaves &&
-		(saves.has(shortcutName(action)) ||
-			(target.savePanel &&
-				["return", "enter", "space"].includes(shortcutName(action))) ||
-			(target.label &&
-				/^(?:save|speichern)\b/i.test(target.label.trim().normalize("NFKC"))))
-	)
-		return risk("save", "Saving needs approval.");
 	if (target.fingerprint.startsWith("dialog:") && !target.savePanel)
 		return risk("dialog", "This is a dialog.");
 	if (target.fingerprint === "unknown" || !target.fingerprint)

@@ -102,8 +102,12 @@ keeps its own settings. Each has its own shortcut, so both can be open:
 **Option + Shift + Space** in Tedix and **Control + Option + Shift + Space**
 in Tedix Nightly. The Control Mac panel shows the keys of the copy you are in.
 
-Known limits: Control Mac asks before each step unless you turn on
-**Auto-approve routine actions**. It refuses a typed question about a shared
+**Tedix Nightly and Tedix Local Build act without asking for confirmation.**
+This includes sending messages, saving files and deleting items. Watch the
+screen and use **Stop** to interrupt a task. On the stable release, you can
+review tasks and sensitive steps even with **Auto-approve routine actions** on.
+
+Control Mac refuses a typed question about a shared
 window while another window of the same app is in front. If the screen changes
 while it decides, a proposal can describe what was there before, so read each
 proposal before you allow it.

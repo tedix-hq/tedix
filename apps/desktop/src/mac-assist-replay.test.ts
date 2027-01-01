@@ -532,8 +532,6 @@ async function replay(
 		| "captureRetry"
 		| "voiceDraft"
 		| "directLaunch"
-		| "namedLaunch"
-		| "suggestedLaunch"
 		| "crossAppCopy"
 		| "typedCorrection"
 		| "noTarget"
@@ -850,25 +848,20 @@ async function replay(
 		readWatch: "Tell me when the apple appears",
 		questionAction: "Can you see the apple and select it?",
 	};
-	const launchTest =
-		mode === "directLaunch" ||
-		mode === "namedLaunch" ||
-		mode === "suggestedLaunch";
+	const launchTest = mode === "directLaunch";
 	const typedTask = two
 		? two.task
 		: mode === "directLaunch"
 			? "Open Sketch Pad and save the document."
-			: mode === "namedLaunch"
-				? "Show the document in TextEdit and save it."
-				: mode === "wordEffect"
-					? 'Type "hi".'
-					: mode === "note"
-						? "Update the title and body of the current note to Draft and Hello."
-						: mode === "crossAppCopy"
-							? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
-							: readOnly || mode === "questionAction"
-								? readingTasks[mode]
-								: apple;
+			: mode === "wordEffect"
+				? 'Type "hi".'
+				: mode === "note"
+					? "Update the title and body of the current note to Draft and Hello."
+					: mode === "crossAppCopy"
+						? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
+						: readOnly || mode === "questionAction"
+							? readingTasks[mode]
+							: apple;
 	const noteEdits: string[] = [];
 	let copied = "";
 	let destination = "";
@@ -987,9 +980,9 @@ async function replay(
 		}
 		if (mode === "crossAppCopy" || launchTest) {
 			const [action, text] = launchTest
-				? inputs.length
-					? ["press", "cmd+s"]
-					: ["open_app", "TextEdit"]
+				? inputs.some((input) => input.text === "cmd+s")
+					? ["done", "Saved"]
+					: ["press", "cmd+s"]
 				: ([
 						["press", "cmd+c"],
 						["open_app", "TextEdit"],
@@ -1206,7 +1199,6 @@ async function replay(
 			undefined,
 			undefined,
 			acts ? "log" : "ask",
-			launchTest,
 		);
 		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
 		controller.install();
@@ -1371,17 +1363,10 @@ async function replay(
 				return;
 			}
 			if (launchTest) {
-				await until(
-					() => !element("review").hidden,
-					"save or unrequested launch asks",
-				);
-				if (mode === "directLaunch")
-					expect(plans.map((p) => p.task)).toEqual([typedTask]);
-				expect(inputs.map((i) => i.text)).toEqual(
-					mode === "suggestedLaunch"
-						? []
-						: [mode === "directLaunch" ? "Sketch Pad" : "TextEdit"],
-				);
+				await until(() => calls("timing") === 1, "named launch and save");
+				expect(plans[0]?.task).toBe(typedTask);
+				expect(inputs.map((i) => i.text)).toEqual(["Sketch Pad", "cmd+s"]);
+				expect(element("review").hidden).toBe(true);
 				return;
 			}
 			if (two) {
@@ -2161,11 +2146,8 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
-test("Local Build follows a named app but reviews Save and unsolicited launches", async () => {
-	await replay("directLaunch", undefined, undefined, undefined, "editor");
-	await replay("namedLaunch", undefined, undefined, undefined, "editor");
-	await replay("suggestedLaunch", undefined, undefined, undefined, "editor");
-});
+test("Local Build and Nightly open a named app and save without a review", () =>
+	replay("directLaunch", undefined, "runs"));
 test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>

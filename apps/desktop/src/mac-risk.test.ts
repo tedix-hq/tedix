@@ -31,11 +31,6 @@ test("inside an approved task only steps that cannot send, remove, replace or le
 		stepRisk(step("click"), { ...panel, role: "AXButton", label: "Save" }),
 	).toBeUndefined();
 
-	const guarded = { ...panel, reviewSaves: true };
-	expect(stepRisk(step("press", "return"), guarded)?.kind).toBe("save");
-	expect(stepRisk(step("click"), { ...guarded, label: "Save" })?.kind).toBe(
-		"save",
-	);
 	// A message field is a text area too: Return there sends.
 	expect(
 		stepRisk(step("press", "return"), target({ role: "AXTextArea" })),

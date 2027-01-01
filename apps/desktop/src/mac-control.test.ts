@@ -1691,12 +1691,13 @@ test.skipIf(process.platform !== "darwin")(
 	120_000,
 );
 
-test("only a build named nightly lets Control Mac act without asking", async () => {
+test("only Nightly and Local Build act without asking", async () => {
 	const { controlMacApprovalFor, controlMacApproval } =
 		await import("./channel");
 	for (const channel of [
 		"stable",
-		"local",
+		"Local",
+		"local ",
 		undefined,
 		"",
 		"Nightly",
@@ -1704,6 +1705,7 @@ test("only a build named nightly lets Control Mac act without asking", async () 
 	])
 		expect(controlMacApprovalFor(channel)).toBe("ask");
 	expect(controlMacApprovalFor("nightly")).toBe("log");
+	expect(controlMacApprovalFor("local")).toBe("log");
 	// Run from source there is no channel: that is Stable's value.
 	expect(controlMacApproval).toBe("ask");
 });
