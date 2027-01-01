@@ -72,7 +72,9 @@ try {
 	);
 	await more.tap();
 	const menu = frame.getByRole("menu", { name: "More actions" });
-	const createFilter = menu.getByRole("menuitem", { name: "Create a filter" });
+	const createFilter = menu.getByRole("menuitem", {
+		name: "Create a shared filter",
+	});
 	await assertTarget(createFilter);
 	assert.equal(
 		await menu.getByRole("menuitem", { name: "Filter", exact: true }).count(),
@@ -81,7 +83,7 @@ try {
 	await createFilter.tap();
 	await frame.getByRole("button", { name: "Filter column A" }).waitFor();
 	await more.tap();
-	await menu.getByRole("menuitem", { name: "Remove filter" }).tap();
+	await menu.getByRole("menuitem", { name: "Remove shared filter" }).tap();
 	await frame
 		.getByRole("button", { name: "Filter column A" })
 		.waitFor({ state: "hidden" });
@@ -276,7 +278,9 @@ for (const phone of [undefined, { width: 375, height: 844 }]) {
 		await openCsv();
 		assert.equal(await readCsv("All rows (300)"), expectedCsv(customers));
 		await activate(frame.getByRole("button", { name: "More actions" }));
-		await activate(frame.getByRole("menuitem", { name: "Remove filter" }));
+		await activate(
+			frame.getByRole("menuitem", { name: "Remove shared filter" }),
+		);
 		await openCsv();
 		assert.equal(await readCsv("Visible rows (300)"), expectedCsv(customers));
 		console.log(

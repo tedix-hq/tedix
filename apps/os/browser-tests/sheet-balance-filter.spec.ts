@@ -28,7 +28,9 @@ for (const width of [1280, 375]) {
 		const activate = (target: Locator) =>
 			width === 375 ? target.tap() : target.click();
 		await activate(frame.getByRole("button", { name: "More actions" }));
-		await activate(frame.getByRole("menuitem", { name: "Create a filter" }));
+		await activate(
+			frame.getByRole("menuitem", { name: "Create a shared filter" }),
+		);
 		const mode = frame.getByLabel("Filter by", { exact: true });
 		const apply = frame.getByRole("button", { name: "Apply", exact: true });
 		await activate(frame.getByRole("button", { name: "Filter column A" }));

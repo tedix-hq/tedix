@@ -5,6 +5,7 @@ import {
 	workbookLinkLocation,
 } from "@tedix/api-contract/utils/workbook-links";
 import { columnLabel } from "../lib/sheet-grid";
+import { myFilterRows } from "../lib/sheet-my-filter";
 import { iconButton } from "./editor-icons";
 import { editorChrome } from "./editor-locale";
 import {
@@ -124,9 +125,9 @@ const css = [
 	`#tab-buttons{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}#tab-buttons::-webkit-scrollbar{display:none}`,
 	`#tab-buttons button{flex:none;height:22px;max-width:180px;padding:0 10px;border:0;border-radius:5px;background:transparent;color:var(--muted-fg);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .12s var(--ease),color .12s var(--ease)}#tab-buttons button:hover{background:var(--hover);color:var(--fg)}#tab-buttons button[aria-selected=true]{background:var(--bg);color:var(--fg);font-weight:600;box-shadow:inset 0 0 0 1px var(--line),inset 0 -2px 0 var(--primary)}`,
 	`.stats.problem{color:var(--danger);max-width:72%;white-space:normal;line-height:1.25}.stats{margin-left:auto;flex:none;max-width:55%;padding-left:8px;font-size:11.5px;color:var(--muted-fg);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
-	`#sheet-locale{flex:none;padding-inline:4px;font-size:11.5px;color:var(--muted-fg);white-space:nowrap}.stats:empty,#sheet-locale:empty{display:none}`,
-	`#filter-state{flex:none;min-height:22px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:11.5px;white-space:nowrap;cursor:pointer}#filter-state[hidden]{display:none}#filter-state:hover:not(:disabled){background:var(--hover)}#filter-state:disabled{cursor:default}`,
-	`@media(max-width:480px){.strip:has(.stats:not(:empty)){flex-wrap:wrap;height:auto}.strip:has(.stats:not(:empty)) #tab-buttons{flex:1 1 0;min-width:0}.stats:not(:empty){order:1;flex:1 0 100%;max-width:none;margin:0;padding:2px 8px 6px}#filter-state:not([hidden])~#sheet-locale{display:none}}`,
+	`#sheet-locale{flex:none;padding-inline:4px;font-size:11.5px;color:var(--muted-fg);white-space:nowrap}.stats:empty,#sheet-locale:empty{display:none}:is(#filter-state,#my-filter-state):not([hidden])~#sheet-locale{display:none}`,
+	`#filter-state,#my-filter-state{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;min-height:22px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:11.5px;white-space:nowrap;cursor:pointer}#my-filter-state{border-style:dashed;border-color:var(--primary)}#filter-state[hidden],#my-filter-state[hidden]{display:none}#filter-state:hover:not(:disabled),#my-filter-state:hover{background:var(--hover)}#filter-state:disabled{cursor:default}.my-filter{display:grid;gap:8px;width:min(300px,calc(100vw - 16px));padding:12px}.my-filter label{display:grid;gap:4px}.my-filter input{min-width:0;height:32px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.my-filter small{color:var(--muted-fg)}.my-filter .filter-actions{justify-content:flex-end;padding:0}`,
+	`@media(max-width:480px){.strip:has(.stats:not(:empty),#filter-state:not([hidden]),#my-filter-state:not([hidden])){flex-wrap:wrap;height:auto}.strip:has(.stats:not(:empty),#filter-state:not([hidden]),#my-filter-state:not([hidden])) #tab-buttons{flex:1 1 0;min-width:0}.stats:not(:empty){order:1;flex:1 0 100%;max-width:none;margin:0;padding:2px 8px 6px}#filter-state:not([hidden]),#my-filter-state:not([hidden]){order:2;flex:1 0 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px}}`,
 	// Menus and the shortcuts card.
 	`.menu{position:fixed;z-index:40;min-width:176px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 32px color-mix(in srgb,#000 20%,transparent);transform-origin:top left;animation:menu .12s var(--ease);scrollbar-width:thin}`,
 	`@keyframes menu{from{opacity:0;transform:scale(.96)}}.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .1s var(--ease)}`,
@@ -148,7 +149,8 @@ const css = [
 		.toolbar .group:not([data-priority="1"]),.bar [data-secondary]{display:none}
 		.bar button.icon,.strip button.icon,#tab-buttons button{min-width:44px;height:44px}
 		.formula,.strip{height:45px}
-		#filter-state{min-height:44px}
+		#filter-state,#my-filter-state{min-height:44px}
+		.my-filter input{min-height:44px;font-size:16px}
 		.filter-btn::after,.choice-btn::after{content:"";position:absolute;inset:-4px -3px -4px -23px}
 		.filter-values label{min-height:44px}.filter-menu select,.filter-menu input[type=date]{min-height:44px;font-size:16px}
 		.find button{min-width:44px;min-height:44px}.find input{min-height:44px;font-size:16px}
@@ -309,7 +311,7 @@ export async function mountSheetClient(
 		`<label class="icon" title="${label}">${glyph(name)}<i class="swatch" aria-hidden="true"></i><input id="${id}" aria-label="${label}" type="color" value="${value}"></label>`;
 	root.innerHTML = editorChrome(
 		`<h1 class="sr">Sheet</h1>
-<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Filter" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
+<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Shared filter (everyone sees it)" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
@@ -361,7 +363,7 @@ ${chartSettingsMarkup}
 		<div class="find-row"><button type="button" id="find-replace-one">Replace current</button><button type="button" id="find-replace-all">Replace all</button><span id="find-replace-status" role="status" aria-live="polite"></span></div>
 	</div>
 </div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
-<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><button type="button" id="filter-state" hidden></button><span id="sheet-locale"></span></div>`,
+<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><button type="button" id="filter-state" hidden></button><button type="button" id="my-filter-state" hidden></button><span id="sheet-locale"></span></div>`,
 		SHEET_CHROME_DE,
 	);
 	const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -641,7 +643,14 @@ ${chartSettingsMarkup}
 	function syncGrid() {
 		if (!state.draft) return;
 		const s = sheet();
-		state.hiddenRows = invisibleRows(s);
+		const shared = invisibleRows(s);
+		state.myRows = myFilterRows(
+			s,
+			state.myQueries.get(s.id) ?? "",
+			state.numberContext,
+			shared,
+		);
+		state.hiddenRows = new Set([...shared, ...state.myRows.hidden]);
 		clampSelection();
 		renderTabs();
 		syncHeader();
@@ -756,6 +765,9 @@ ${chartSettingsMarkup}
 		get toggleFilter(): ReturnType<typeof createSheetFilters>["toggleFilter"] {
 			return toggleFilter;
 		},
+		get openMyFilter(): ReturnType<typeof createSheetFilters>["openMyFilter"] {
+			return openMyFilter;
+		},
 		get download(): ReturnType<typeof createSheetSync>["download"] {
 			return download;
 		},
@@ -860,7 +872,8 @@ ${chartSettingsMarkup}
 	});
 	const { command, structure, popover, openMenu, act, gridMenu, pasteTable } =
 		createSheetMenus(context);
-	const { toggleFilter, openFilter, showAllRows } = createSheetFilters(context);
+	const { toggleFilter, openFilter, showAllRows, openMyFilter, setMine } =
+		createSheetFilters(context);
 
 	const tabId = (event: Event) =>
 		(event.target as Element).closest<HTMLElement>("[data-sheet]")?.dataset
@@ -906,6 +919,7 @@ ${chartSettingsMarkup}
 	sheetEditor.bindFormulaBar();
 	q("#filter-toggle").onclick = () => toggleFilter();
 	q("#filter-state").onclick = showAllRows;
+	q("#my-filter-state").onclick = () => setMine("");
 	bindNamebox();
 	function openLink(url: string) {
 		const location = workbookLinkLocation(url);

@@ -1,5 +1,6 @@
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
+import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { germanCopy } from "@/shared/os-copy-de";
 import { openSheetCleanup } from "./sheet-cleanup";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
@@ -338,9 +339,23 @@ export function createSheetMenuDefinitions(
 					},
 				]
 			: []),
+		{
+			label: germanCopy(
+				"Filter rows just for me…",
+				"Zeilen nur für mich filtern …",
+			),
+			action: "my-filter",
+			run: () => ctx.openMyFilter(),
+		},
 		sheet().filter
-			? act(germanCopy("Remove filter", "Filter entfernen"), "filter-remove")
-			: act(germanCopy("Create a filter", "Filter erstellen"), "filter-create"),
+			? act(
+					germanCopy("Remove shared filter", "Gemeinsamen Filter entfernen"),
+					"filter-remove",
+				)
+			: act(
+					germanCopy("Create a shared filter", "Gemeinsamen Filter erstellen"),
+					"filter-create",
+				),
 		...overflowItems(),
 		...resolveDateItems(),
 		...dateColumnItems(),
@@ -383,6 +398,14 @@ export function createSheetMenuDefinitions(
 				]
 			: []),
 	];
+	/** Excel and PDF come from the saved file: the shared filter, never a personal one. */
+	const exportFilter = () => {
+		if (filteredRows(sheet()).size)
+			return germanCopy(" · shared filter", " · gemeinsamer Filter");
+		return state.myRows.hidden.size
+			? germanCopy(" · not your filter", " · ohne Ihren Filter")
+			: "";
+	};
 	const download = (): MenuItem[] => [
 		{
 			label: germanCopy("CSV file", "CSV-Datei"),
@@ -393,25 +416,28 @@ export function createSheetMenuDefinitions(
 			? []
 			: [
 					{
-						label: germanCopy("Excel file", "Excel-Datei"),
+						label: germanCopy("Excel file", "Excel-Datei") + exportFilter(),
 						action: "xlsx",
 						run: () => void ctx.download("xlsx"),
 					},
 					{
-						label: germanCopy("Excel with comments", "Excel mit Kommentaren"),
+						label:
+							germanCopy("Excel with comments", "Excel mit Kommentaren") +
+							exportFilter(),
 						action: "xlsx-comments",
 						run: () => void ctx.download("xlsx", { includeComments: true }),
 					},
 					{
-						label: "PDF",
+						label: "PDF" + exportFilter(),
 						action: "pdf",
 						run: () => void ctx.download("pdf"),
 					},
 					{
-						label: germanCopy(
-							"PDF with title and revision",
-							"PDF mit Titel und Revision",
-						),
+						label:
+							germanCopy(
+								"PDF with title and revision",
+								"PDF mit Titel und Revision",
+							) + exportFilter(),
 						action: "pdf-revision",
 						run: () => void ctx.download("pdf", { revisionHeader: true }),
 					},

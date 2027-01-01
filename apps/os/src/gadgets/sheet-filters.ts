@@ -7,6 +7,7 @@ import {
 	filterColumns,
 } from "../lib/sheet-grid";
 import { sortFilter } from "../lib/workbook-sort-fill";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { Bounds } from "../lib/sheet-grid";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { SheetState } from "./sheet-state";
@@ -15,7 +16,12 @@ import type { SheetState } from "./sheet-state";
 const MAX_FILTER_CHOICES = 500;
 
 interface FiltersContext {
-	state: Pick<SheetState, "draft" | "numberContext" | "selection">;
+	state: Pick<
+		SheetState,
+		"draft" | "numberContext" | "selection" | "myQueries"
+	>;
+	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
+	syncGrid: () => void;
 	sheet: () => OsWorkbookSheet;
 	bounds: () => Bounds;
 	editable: () => boolean;
@@ -60,6 +66,76 @@ export function createSheetFilters(ctx: FiltersContext) {
 		if (!filter || !ctx.editable()) return;
 		const { conditions: _rules, ...rest } = filter;
 		setFilter({ ...rest, criteria: {} });
+	}
+	/** Narrow the open sheet to rows with this text, for this person only. */
+	function setMine(query: string) {
+		const id = sheet().id;
+		if (query.trim()) state.myQueries.set(id, query);
+		else state.myQueries.delete(id);
+		ctx.syncGrid();
+	}
+	/** The person's own filter: typed here, seen here, never saved. */
+	function openMyFilter(anchor: HTMLElement = ctx.q("#more")) {
+		const id = sheet().id;
+		ctx.popover(
+			anchor,
+			germanCopy("Filter rows just for me", "Zeilen nur für mich filtern"),
+			"dialog",
+			(panel, close) => {
+				panel.classList.add("my-filter");
+				const label = document.createElement("label");
+				const input = document.createElement("input");
+				input.type = "search";
+				input.value = state.myQueries.get(id) ?? "";
+				input.placeholder = germanCopy("Filter rows…", "Zeilen filtern …");
+				input.setAttribute(
+					"aria-label",
+					germanCopy("Filter rows just for me", "Zeilen nur für mich filtern"),
+				);
+				input.autocomplete = "off";
+				label.append(
+					germanCopy("Show only rows containing", "Nur Zeilen anzeigen mit"),
+					input,
+				);
+				const hint = document.createElement("small");
+				hint.textContent = germanCopy(
+					"Only you see this, and only in this window. Everyone else keeps their own view of the sheet.",
+					"Nur Sie sehen das, und nur in diesem Fenster. Alle anderen behalten ihre eigene Ansicht.",
+				);
+				const actions = document.createElement("div");
+				actions.className = "filter-actions";
+				const clear = document.createElement("button");
+				clear.type = "button";
+				clear.textContent = germanCopy("Clear", "Zurücksetzen");
+				clear.disabled = !input.value;
+				const done = document.createElement("button");
+				done.type = "button";
+				done.className = "primary";
+				done.textContent = germanCopy("Done", "Fertig");
+				input.oninput = () => {
+					clear.disabled = !input.value;
+					setMine(input.value);
+				};
+				input.onkeydown = (event) => {
+					event.stopPropagation();
+					if (event.key === "Enter") {
+						event.preventDefault();
+						done.click();
+					}
+				};
+				clear.onclick = () => {
+					input.value = "";
+					clear.disabled = true;
+					setMine("");
+					input.focus();
+				};
+				done.onclick = () => close();
+				actions.append(clear, done);
+				panel.append(label, hint, actions);
+				requestAnimationFrame(() => input.focus());
+			},
+			{ form: true },
+		);
 	}
 	/** One column's filter: sort, and choose which values show. */
 	function openFilter(anchor: HTMLElement, column: number) {
@@ -287,5 +363,5 @@ export function createSheetFilters(ctx: FiltersContext) {
 		);
 	}
 
-	return { toggleFilter, openFilter, showAllRows };
+	return { toggleFilter, openFilter, showAllRows, openMyFilter, setMine };
 }

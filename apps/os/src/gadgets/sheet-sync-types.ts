@@ -35,6 +35,8 @@ export interface SyncContext {
 		| "offering"
 		| "tabsShown"
 		| "closeMenu"
+		| "numberContext"
+		| "myQueries"
 	>;
 	bridge: SheetClientBridge;
 	style: HTMLStyleElement;

@@ -12,7 +12,12 @@ import {
 	evaluateLiteralWorkbook,
 	projectWorkbook,
 } from "@tedix/api-contract/utils/workbook-literals";
-import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	filteredRows,
+	invisibleRows,
+} from "@tedix/api-contract/utils/workbook-filter";
+import { germanCopy } from "@/shared/os-copy-de";
+import { myFilterRows } from "../lib/sheet-my-filter";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import {
 	sheetCsvCellValue,
@@ -505,7 +510,16 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		const columns = sheet.columns.flatMap((_, index) =>
 			hiddenColumns.has(index) ? [] : [index],
 		);
-		const hiddenRows = invisibleRows(sheet);
+		const sharedRows = invisibleRows(sheet);
+		// The file saved on the server has the shared filter; this window's own
+		// text filter is added only for "Visible rows", and the dialog says so.
+		const mine = myFilterRows(
+			sheet,
+			state.myQueries.get(sheet.id) ?? "",
+			state.numberContext,
+			sharedRows,
+		).hidden;
+		const hiddenRows = new Set([...sharedRows, ...mine]);
 		const labels = workbookColumnHeaders(sheet.columns);
 		const headers = columns.map((index) => labels[index] ?? null);
 		const hasLabels = headers.some((value) => value !== null);
@@ -537,6 +551,24 @@ export function createSheetSave(s: SheetSync): SheetSave {
 				? "Uses the first row as CSV headers."
 				: "Keeps cell values as they appear, without adding column letters.";
 		q("#csv-visible").textContent = `Visible rows (${visibleCount})`;
+		const leaves = [
+			...(filteredRows(sheet).size
+				? [germanCopy("by the shared filter", "durch den gemeinsamen Filter")]
+				: []),
+			...(mine.size
+				? [germanCopy("by your own filter", "durch Ihren eigenen Filter")]
+				: []),
+			...(sheet.hiddenRows?.length ? [germanCopy("by hand", "von Hand")] : []),
+		];
+		q("#csv-visible-detail").textContent = leaves.length
+			? germanCopy(
+					`Leaves out rows hidden ${leaves.join(" and ")}.`,
+					`Lässt Zeilen aus, die ${leaves.join(" und ")} ausgeblendet sind.`,
+				)
+			: germanCopy(
+					"No row is filtered or hidden.",
+					"Keine Zeile ist gefiltert oder ausgeblendet.",
+				);
 		q("#csv-all").textContent = `All rows (${allCount})`;
 		dialog.returnValue = "";
 		dialog.showModal();

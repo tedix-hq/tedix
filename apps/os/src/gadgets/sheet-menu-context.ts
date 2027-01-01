@@ -20,6 +20,8 @@ export interface MenusContext {
 		| "editing"
 		| "copied"
 		| "hiddenRows"
+		| "myQueries"
+		| "myRows"
 		| "headCells"
 		| "closeMenu"
 	>;
@@ -60,6 +62,7 @@ export interface MenusContext {
 		here: () => (() => void) | undefined | "";
 	};
 	toggleFilter: () => void;
+	openMyFilter: () => void;
 	download: (
 		kind: "csv" | "xlsx" | "pdf",
 		options?: { revisionHeader?: boolean; includeComments?: boolean },

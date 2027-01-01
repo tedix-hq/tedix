@@ -22,6 +22,8 @@ interface SheetChromeContext {
 		| "editing"
 		| "destroyed"
 		| "hiddenRows"
+		| "myQueries"
+		| "myRows"
 	>;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	sheet: () => OsWorkbookSheet;
@@ -232,26 +234,43 @@ export function createSheetChrome({
 		});
 	}
 
-	/** Say that a filter leaves rows out: everyone who opens the sheet has it. */
+	/**
+	 * Say which filters leave rows out. The shared one is saved in the sheet and
+	 * everyone has it; the personal one is this person's own and nobody else's.
+	 */
 	function syncFilterState() {
 		const s = sheet(),
 			{ filter } = s,
-			button = q<HTMLButtonElement>("#filter-state");
+			button = q<HTMLButtonElement>("#filter-state"),
+			mine = q<HTMLButtonElement>("#my-filter-state");
 		const left = filter ? filteredRows(s).size : 0;
 		button.hidden = !left;
-		if (!filter || !left) return;
-		const all = filterEnd(s.rows.length, filter) - filter.row,
-			rows = germanCopy(
-				`${display.count(all - left)} of ${display.count(all)} rows`,
-				`${display.count(all - left)} von ${display.count(all)} Zeilen`,
+		if (filter && left) {
+			const all = filterEnd(s.rows.length, filter) - filter.row,
+				rows = germanCopy(
+					`${display.count(all - left)} of ${display.count(all)} rows`,
+					`${display.count(all - left)} von ${display.count(all)} Zeilen`,
+				),
+				name = germanCopy("Shared filter", "Gemeinsamer Filter");
+			button.disabled = !editable();
+			button.textContent = button.disabled
+				? `${name}: ${rows}`
+				: `${name}: ${rows} · ${germanCopy("Show all", "Alle anzeigen")}`;
+			button.title = germanCopy(
+				"A shared filter hides rows for everyone in this sheet",
+				"Ein gemeinsamer Filter blendet für alle Zeilen in dieser Tabelle aus",
 			);
-		button.disabled = !editable();
-		button.textContent = button.disabled
-			? rows
-			: `${rows} · ${germanCopy("Show all", "Alle anzeigen")}`;
-		button.title = germanCopy(
-			"A filter hides rows for everyone in this sheet",
-			"Ein Filter blendet für alle Zeilen in dieser Tabelle aus",
+		}
+		const { hidden, total } = state.myRows;
+		mine.hidden = !hidden.size;
+		if (!hidden.size) return;
+		mine.textContent = `${germanCopy("My filter", "Mein Filter")}: ${germanCopy(
+			`${display.count(total - hidden.size)} of ${display.count(total)} rows`,
+			`${display.count(total - hidden.size)} von ${display.count(total)} Zeilen`,
+		)} · ${germanCopy("Clear", "Zurücksetzen")}`;
+		mine.title = germanCopy(
+			`Only you see this: rows containing “${state.myQueries.get(s.id)?.trim() ?? ""}”. Others are not affected.`,
+			`Nur Sie sehen das: Zeilen mit „${state.myQueries.get(s.id)?.trim() ?? ""}“. Andere sind nicht betroffen.`,
 		);
 	}
 

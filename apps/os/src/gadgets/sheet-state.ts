@@ -1,6 +1,7 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { WorkbookNumberContext } from "@tedix/api-contract/utils/workbook-number-format";
 import type { Bounds, CopiedCells, Selection } from "../lib/sheet-grid";
+import type { MyFilterRows } from "../lib/sheet-my-filter";
 
 export type Content = Extract<OsOutputContent, { kind: "sheet" }>;
 export type Saved = {
@@ -29,6 +30,10 @@ export interface SheetState {
 	headCells: HTMLTableCellElement[];
 	slots: Map<number, number>;
 	hiddenRows: Set<number>;
+	/** Text each sheet is narrowed to in this window; never saved or shared. */
+	myQueries: Map<string, string>;
+	/** What that text hides on the open sheet. */
+	myRows: MyFilterRows;
 	picking:
 		| {
 				input: HTMLInputElement;
@@ -78,6 +83,8 @@ export function createSheetState(
 		headCells: [],
 		slots: new Map(),
 		hiddenRows: new Set(),
+		myQueries: new Map(),
+		myRows: { hidden: new Set(), total: 0 },
 		picking: undefined,
 		closeMenu: undefined,
 		// Cells on the sheet in view that match, and the current one, for their tint.

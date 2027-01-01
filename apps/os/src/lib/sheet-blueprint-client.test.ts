@@ -984,6 +984,35 @@ describe("Portable Sheet grid", () => {
 		},
 	);
 
+	it("lets someone who can only view narrow the rows for themselves, and saves nothing", async () => {
+		const app = await editor({
+			readOnly: true,
+			rows: [
+				["Ana", "Mon"],
+				["Ben", "Tue"],
+				["Ana", "Wed"],
+			],
+		});
+		click("#more");
+		const item = [
+			...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+		].find((entry) => entry.textContent === "Filter rows just for me…")!;
+		expect(item.disabled).toBe(false);
+		item.click();
+		const box = q<HTMLInputElement>('.my-filter input[type="search"]');
+		box.value = "ana";
+		box.dispatchEvent(new Event("input"));
+		const mine = q<HTMLButtonElement>("#my-filter-state");
+		expect(mine.hidden).toBe(false);
+		expect(mine.textContent).toBe("My filter: 2 of 3 rows · Clear");
+		expect(q("#filter-state").hidden).toBe(true);
+		mine.click();
+		expect(mine.hidden).toBe(true);
+		await app.settle();
+		expect(app.outputsWrite).not.toHaveBeenCalled();
+		expect(app.saved().workbook!.sheets[0]!.filter).toBeUndefined();
+	});
+
 	it("updates the read-only status when the host reports comment access", async () => {
 		await editor({ readOnly: true });
 		const status = q(".status span");
