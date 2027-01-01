@@ -63,6 +63,17 @@ export const voiceContract = oc
 			})
 			.input(ScreenContextSchema)
 			.output(eventIterator(ScreenRecordSchema)),
+		prepareMacStep: oc
+			.route({
+				method: "POST",
+				path: "/mac-step-ready",
+				mcp: { hidden: true },
+				summary: "Check that this session may ask for Mac actions",
+				description:
+					"Desktop asks this before the first suggestion of a task, so that the sign-in and access checks of that request are already answered. It reads no screen, asks no model and holds no credits.",
+			})
+			.input(z.strictObject({}))
+			.output(z.object({ ready: z.literal(true) })),
 		synthesizeSpokenReply: oc
 			.route({
 				method: "POST",

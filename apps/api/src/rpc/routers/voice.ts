@@ -141,6 +141,18 @@ export const voiceContractRouter = voiceOs.router({
 				Boolean(input.timeline?.recallRange),
 			),
 		),
+	prepareMacStep: authed.prepareMacStep
+		.use(AUTHZ.homeUse)
+		.use(withOrg)
+		.handler(async ({ context }) => {
+			await requireUnrestrictedModelEgress(
+				context.db,
+				context.organizationId,
+				"Control Mac",
+				{ admitted: true },
+			);
+			return { ready: true as const };
+		}),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply
 		.use(AUTHZ.tedisRead)
 		.handler(async ({ context, input }) => {

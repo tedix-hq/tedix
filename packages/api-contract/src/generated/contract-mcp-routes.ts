@@ -4392,6 +4392,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"voice/planMacStep": { hidden: true },
 	"voice/streamMacStep": { hidden: true },
+	"voice/prepareMacStep": { hidden: true },
 	"workItems/recordDelegationAutonomyFeedback": { scope: "mcp:work.write" },
 	"workItems/fileAgentReview": { endpointScope: "mcp:work.write" },
 	"workItems/listCliProjection": {

@@ -3627,6 +3627,8 @@ export function createMacAssist(
 				} catch {
 					return { error: "Sign in to Tedix Cloud and reopen Control Mac." };
 				}
+				// Answered while the screen is set up, before the first plan.
+				cloud.warm();
 				plan = screenPlanner({ cloud: cloud.plan }, teach, acts);
 				return voiceReady(automatic);
 			}

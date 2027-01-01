@@ -15,6 +15,7 @@ import {
 import { isOrganizationsHost, isOsPage } from "./navigation";
 import {
 	OsCallError,
+	osCall,
 	osStream,
 	type OsStreamPhase,
 	OsStreamTimeout,
@@ -89,18 +90,36 @@ export function macCloud(
 		return { session: next.session, origin: new URL(next.page).origin };
 	}
 	const ready = typeof initial !== "string" && isOsPage(initial.page);
-	if (ready) {
+	let warmed = -Infinity;
+	/**
+	 * Has Tedix Cloud answer the sign-in and access checks of a plan request
+	 * ahead of the first one, which otherwise waits up to half a second for
+	 * them. Tedix keeps those answers for five minutes. Sends no picture, asks
+	 * no model and is never waited for.
+	 */
+	function warm() {
+		if (!ready || performance.now() - warmed < 240_000) return;
+		warmed = performance.now();
 		try {
 			const { session, origin } = current();
-			// Warm DNS/TLS while the panel is open, before sending any request or picture.
+			// Also opens the connection before any request or picture is sent.
 			session.preconnect({ url: origin, numSockets: 1 });
+			void osCall(
+				session,
+				origin,
+				"voice/prepareMacStep",
+				{},
+				AbortSignal.timeout(5000),
+			).catch(() => {});
 		} catch {
 			// Plan requests still check sign-in and can open their own connection.
 		}
 	}
+	warm();
 	return {
 		ready,
 		current,
+		warm,
 		/**
 		 * The first action as soon as Tedix Cloud has all of it, and the
 		 * follow-ups once the whole reply arrived for the same sign-in. A reply
