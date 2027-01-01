@@ -6,12 +6,7 @@ import { osApi } from "@/lib/api";
 import { useLocalTaskChat } from "@/components/local-task-chat";
 import { isLocalSession } from "@/lib/local-inference";
 import { osQuery } from "@/lib/os-query-options";
-import {
-	awaitsHumanTaskOperator,
-	humanHandInStep,
-	workCompletionNeedsCheckNote,
-} from "@tedix/api-contract/schemas/work-item-detail";
-import { WorkHumanHandIn } from "./work-human-hand-in";
+import { humanHandInStep } from "@tedix/api-contract/schemas/work-item-detail";
 import { WorkActorOwnerContext } from "./work-actor-avatar";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Badge } from "@/components/kumo/badge";
@@ -53,14 +48,9 @@ import { WorkItemOverview } from "./work-item-overview";
 import { WorkItemBack, WorkItemPending } from "./work-item-pending";
 import { WorkItemRelations } from "./work-item-relations";
 import { WorkItemRuns } from "./work-item-runs";
-import {
-	dispositionVariant,
-	WorkItemAcceptance,
-	WorkItemCompletion,
-} from "./work-item-status";
+import { dispositionVariant, WorkItemAcceptance } from "./work-item-status";
 import { useCancelTask } from "./use-cancel-task";
-import { StartReopenedTask } from "./work-start-reopened";
-import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
+import { workItemPrimaryAction } from "./work-item-primary-action";
 import { useWorkItemWebMcpTools } from "./work-item-webmcp-tools";
 import {
 	PageControls,
@@ -213,22 +203,14 @@ export function WorkItemPage({
 			/>
 		);
 
-	const canComplete =
-		item.disposition === "accepted" && workDetail.canComplete === true;
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
-	const earlierAnswer =
-		item.disposition === "accepted" &&
-		!item.handedInAt &&
-		latestAttempt?.executorType === "tedi" &&
-		(latestAttempt.metadata?.answerForEarlierTaskText === true ||
-			workDetail.comments.some(
-				(comment) =>
-					comment.authorType === "tedi" &&
-					comment.authorId === latestAttempt.executorId &&
-					comment.metadata?.childRunId === latestAttempt.runId &&
-					comment.metadata?.answerForEarlierTaskText === true,
-			));
 	const mayDecide = operatorRole === "owner" || operatorRole === "admin";
+	const { primaryAction, earlierAnswer } = workItemPrimaryAction(
+		workDetail,
+		latestAttempt,
+		latestAttempts.isSuccess,
+		mayDecide,
+	);
 	const canCancel =
 		mayDecide &&
 		item.disposition === "accepted" &&
@@ -240,18 +222,6 @@ export function WorkItemPage({
 		item.disposition !== "cancelled" &&
 		!hasActiveAttempt &&
 		!(attempts.data?.data ?? []).some((attempt) => isLiveAttempt(attempt));
-	const isCheckItem = item.metadata?.reviewStep === "check";
-	const awaitsApproval =
-		(Boolean(item.handedInAt) && item.reviewPolicy === "approval") ||
-		awaitsHumanTaskOperator(item);
-	// Agents complete landed Work through its Check; a person completes a Check
-	// only when no run is live. Work handed in for a person's approval always
-	// offers that person the approval.
-	const agentsComplete =
-		!isCheckItem &&
-		!awaitsApproval &&
-		(latestAttempt?.outcome === "landed_unverified" ||
-			workCompletionNeedsCheckNote(item));
 	// A link to one run opens Runs; otherwise the page opens on Overview.
 	const tab: WorkItemTab =
 		requestedTab ??
@@ -344,28 +314,6 @@ export function WorkItemPage({
 		verdict.reason !== "There is no active project."
 			? verdict.recommendation
 			: undefined;
-	const primaryAction =
-		mayDecide && item.disposition === "accepted" && isReopenedHold(item) ? (
-			<StartReopenedTask key={`${item.id}:${item.version}`} item={item} />
-		) : workDetail.canHandIn &&
-		  latestAttempts.isSuccess &&
-		  !hasActiveAttempt ? (
-			<WorkHumanHandIn
-				key={`${item.id}:${item.version}`}
-				id={item.id}
-				version={item.version}
-			/>
-		) : canComplete &&
-		  !hasActiveAttempt &&
-		  (!agentsComplete || earlierAnswer) ? (
-			<WorkItemCompletion
-				key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
-				itemId={item.id}
-				requiresNote={workCompletionNeedsCheckNote(item)}
-				handInVersion={awaitsApproval ? item.version : undefined}
-				earlierAnswer={earlierAnswer}
-			/>
-		) : null;
 	const updated = item.updatedAt ?? item.createdAt;
 	const counts: Partial<Record<WorkItemTab, number>> = {
 		runs: attempts.data?.data.length,

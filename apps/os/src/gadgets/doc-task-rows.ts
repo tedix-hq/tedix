@@ -24,9 +24,8 @@ export function selectedTaskRows(editor: Editor): DocTaskRow[] | undefined {
 	if (source.type.name === "taskList") {
 		const rows: DocTaskRow[] = [];
 		source.descendants((node) => {
-			if (node.type.name !== "taskItem" || !node.firstChild) return;
-			const title = text(node.firstChild);
-			if (title) rows.push({ title: title.slice(0, 500) });
+			const title = checklistTaskTitle(node);
+			if (title) rows.push({ title });
 		});
 		return rows;
 	}
@@ -93,4 +92,10 @@ export function selectedTaskRows(editor: Editor): DocTaskRow[] | undefined {
 		const due = row[dueIndex]!.slice(0, 500);
 		return title || owner || due ? [{ title, owner, due }] : [];
 	});
+}
+
+export function checklistTaskTitle(node: DocNode): string {
+	return node.type.name === "taskItem" && node.firstChild
+		? text(node.firstChild).slice(0, 500).trimEnd()
+		: "";
 }

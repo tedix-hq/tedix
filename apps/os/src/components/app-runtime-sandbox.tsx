@@ -45,7 +45,11 @@ import {
 import { cn } from "@/components/kumo/cn";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
-import { DocumentSourceTasks } from "@/components/document-source-tasks";
+import {
+	DocumentRowTask,
+	DocumentSourceTasks,
+	useDocumentRowTasks,
+} from "@/components/document-source-tasks";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { PresentationPrint } from "@/components/presentation-print";
 import { SheetPrint, sheetPrintContent } from "@/components/sheet-print";
@@ -242,6 +246,12 @@ export function AppRuntimeSandbox({
 		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
 	const [sourceTasksOutputId, setSourceTasksOutputId] = useState<string>();
+	const [watchedTaskOutput, setWatchedTaskOutput] = useState<string>();
+	const [rowTask, setRowTask] = useState<{
+		outputId: string;
+		taskId: string;
+		open: boolean;
+	}>();
 	const [taskDraft, setTaskDraft] = useState<{
 		draft: DocTaskDraft;
 		outputId: string;
@@ -420,6 +430,19 @@ export function AppRuntimeSandbox({
 		linkedCommentId: parseCommentPassage(passage),
 		alone: sharedFile !== undefined,
 	});
+	const sourceTasksOutput =
+		portableDoc &&
+		commentedContent?.kind === "document" &&
+		!commentedContent.file &&
+		!sourceDenied &&
+		!draftScopeId &&
+		!sharedFile &&
+		role !== "viewer"
+			? commentedFile?.providerResourceId
+			: undefined;
+	const rowTasks = useDocumentRowTasks(
+		watchedTaskOutput === sourceTasksOutput ? sourceTasksOutput : undefined,
+	);
 	const waitsForEditor = context.settings.readySignal === true;
 	if (
 		html === null ||
@@ -470,15 +493,6 @@ export function AppRuntimeSandbox({
 	const attachedFile =
 		portableDoc && boundContent?.kind === "document"
 			? boundContent.file
-			: undefined;
-	const sourceTasksOutput =
-		portableDoc &&
-		boundContent?.kind === "document" &&
-		!attachedFile &&
-		!sourceDenied &&
-		!draftScopeId &&
-		!sharedFile
-			? legacyResource?.providerResourceId
 			: undefined;
 	const canCompareFigures =
 		!!sourceTasksOutput && (role === "build" || role === "owner");
@@ -579,6 +593,7 @@ export function AppRuntimeSandbox({
 					? passage
 					: undefined
 			}
+			docSourceTasks={sourceTasksOutput ? rowTasks : undefined}
 			onFocusChange={
 				!draftScopeId && revisionId && revisionId === liveRevisionId
 					? reportChatFocus
@@ -609,6 +624,22 @@ export function AppRuntimeSandbox({
 				}
 				if (method === "context" && canCompareSlideFigures)
 					return { ok: true, value: { ...context, canCompareFigures: true } };
+				if (method === "doc.watchSourceTasks") {
+					if (!sourceTasksOutput) return { ok: false, error: "not_permitted" };
+					setWatchedTaskOutput(sourceTasksOutput);
+					return { ok: true, value: null };
+				}
+				if (method === "doc.openRowTask") {
+					if (
+						!sourceTasksOutput ||
+						navigator.userActivation?.isActive === false ||
+						typeof args !== "string" ||
+						!rowTasks.some((task) => task.id === args)
+					)
+						return { ok: false, error: "not_permitted" };
+					setRowTask({ outputId: sourceTasksOutput, taskId: args, open: true });
+					return { ok: true, value: null };
+				}
 				if (method === "doc.openSourceTasks") {
 					if (
 						!sourceTasksOutput ||
@@ -946,6 +977,14 @@ export function AppRuntimeSandbox({
 						/>
 					)}
 				</Suspense>
+			)}
+			{rowTask && rowTask.outputId === sourceTasksOutput && (
+				<DocumentRowTask
+					key={rowTask.taskId}
+					taskId={rowTask.taskId}
+					open={rowTask.open}
+					onClose={() => setRowTask({ ...rowTask, open: false })}
+				/>
 			)}
 			{sourceTasksOutput && (
 				<DocumentSourceTasks

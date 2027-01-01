@@ -1,3 +1,7 @@
+import {
+	DOC_SOURCE_TASKS_METHOD,
+	type DocSourceTask,
+} from "@/lib/doc-task-draft";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
 	APP_RUNTIME_FORMATTING_METHOD,
@@ -63,6 +67,7 @@ export interface AppRuntimeBridgeOptions {
 	speaker?: { slot: string; appearance?: PresentationAppearance };
 	/** A location to reveal when the running client is ready. */
 	navigationAnchor?: string;
+	docSourceTasks?: readonly DocSourceTask[];
 	/** Fill the pane; otherwise follow the app's reported content height. */
 	layout?: "content" | "fill";
 	/** A proposed app can draw inside the card without taking over the screen. */
@@ -144,6 +149,7 @@ export function useAppRuntimeFrameBridge({
 	onCall,
 	speaker,
 	navigationAnchor,
+	docSourceTasks,
 	layout = "content",
 	preview = false,
 	translation,
@@ -659,6 +665,15 @@ export function useAppRuntimeFrameBridge({
 			postToAppRuntimeProxy(iframe, data),
 		);
 	}, [html, state, presenting]);
+
+	useEffect(() => {
+		if (state !== "ready" || docSourceTasks === undefined) return;
+		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+			jsonrpc: "2.0",
+			method: DOC_SOURCE_TASKS_METHOD,
+			params: docSourceTasks,
+		});
+	}, [state, docSourceTasks, html]);
 
 	useEffect(() => {
 		if (state !== "ready" || !contentReady || !navigationAnchor) return;

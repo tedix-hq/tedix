@@ -1,10 +1,11 @@
 import {
 	useInfiniteQuery,
 	useMutation,
+	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -18,6 +19,13 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import type { DocSourceTask } from "@/lib/doc-task-draft";
+import {
+	workItemAttemptsQueryOptions,
+	workItemDetailQueryOptions,
+} from "@/lib/query-options/work-detail";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { workItemPrimaryAction } from "./work-item-primary-action";
 import { sendKeys } from "@/lib/send-key";
 import { workOwnerName } from "@/lib/work-display";
 import { workRefreshOptions } from "@/lib/work-refresh";
@@ -130,22 +138,54 @@ function DraftNextAgenda({
 	);
 }
 
-function SourceTaskList({ outputId }: { outputId: string }) {
-	const tasks = useInfiniteQuery(
+function useSourceTasks(
+	outputId: string | undefined,
+	includeCancelled = false,
+) {
+	return useInfiniteQuery(
 		osQuery.workItems.list.infiniteOptions({
 			...workRefreshOptions,
 			input: (offset: number) => ({
 				sourceDocumentId: outputId,
-				excludeDisposition: "cancelled",
+				...(includeCancelled
+					? {}
+					: { excludeDisposition: "cancelled" as const }),
 				limit: 25,
 				offset,
 			}),
+			enabled: !!outputId,
 			initialPageParam: 0,
 			getNextPageParam: ({ data, pagination }) =>
 				pagination.hasMore ? pagination.offset + data.length : undefined,
 			refetchOnMount: "always",
 		}),
 	);
+}
+
+const noTasks: readonly DocSourceTask[] = [];
+
+export function useDocumentRowTasks(outputId: string | undefined) {
+	const { data, hasNextPage, isFetching, isError, fetchNextPage } =
+		useSourceTasks(outputId, true);
+	useEffect(() => {
+		if (outputId && hasNextPage && !isFetching && !isError)
+			void fetchNextPage();
+	}, [outputId, hasNextPage, isFetching, isError, fetchNextPage]);
+	// Wait until all pages are available before assuming a title is unique.
+	return useMemo(() => {
+		if (!outputId || !data || hasNextPage || isError) return noTasks;
+		return data.pages.flatMap((page) =>
+			page.data.map(({ id, title, disposition }) => ({
+				id,
+				title,
+				status: OS_COPY.work.dispositions[disposition],
+			})),
+		);
+	}, [outputId, data, hasNextPage, isError]);
+}
+
+function SourceTaskList({ outputId }: { outputId: string }) {
+	const tasks = useSourceTasks(outputId);
 	const items = tasks.data?.pages.flatMap((page) => page.data) ?? [];
 	const names = useWorkPrincipalNames(items[0]?.orgId);
 	if (tasks.isPending)
@@ -227,5 +267,65 @@ function SourceTaskList({ outputId }: { outputId: string }) {
 				</Button>
 			)}
 		</>
+	);
+}
+
+/** Open the same Work actions from a source row, under the caller's Work access. */
+export function DocumentRowTask({
+	taskId,
+	open,
+	onClose,
+}: {
+	taskId: string;
+	open: boolean;
+	onClose: () => void;
+}) {
+	const detail = useQuery({
+		...workItemDetailQueryOptions(taskId),
+		enabled: open,
+	});
+	const attempts = useQuery({
+		...workItemAttemptsQueryOptions(taskId),
+		enabled: open,
+	});
+	const role = useOsOperationalContext().data?.authority?.role;
+	const task = detail.isSuccess ? detail.data.workItem : undefined;
+	const primaryAction =
+		detail.isSuccess && attempts.isSuccess
+			? workItemPrimaryAction(
+					detail.data,
+					attempts.data.data[0],
+					true,
+					role === "owner" || role === "admin",
+				).primaryAction
+			: null;
+	return (
+		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>
+						{task?.title ?? germanCopy("Task", "Aufgabe")}
+					</DialogTitle>
+					<DialogDescription>
+						{task
+							? OS_COPY.work.dispositions[task.disposition]
+							: detail.isError
+								? germanCopy(
+										"This task could not be opened.",
+										"Diese Aufgabe konnte nicht geöffnet werden.",
+									)
+								: germanCopy("Loading task…", "Aufgabe wird geladen…")}
+					</DialogDescription>
+				</DialogHeader>
+				{task && (
+					<DialogFooter>
+						<Link href={`/work/items/${task.id}`} variant="record">
+							{germanCopy("Open in Work", "In Arbeit öffnen")}
+						</Link>
+						{primaryAction}
+					</DialogFooter>
+				)}
+			</DialogContent>
+		</Dialog>
 	);
 }

@@ -6,6 +6,7 @@ import { DocContents } from "./doc-contents";
 import { DocCopy } from "./doc-copy";
 import { DocSuggesting } from "./doc-suggest";
 import { DocPictures } from "./doc-pictures";
+import { DocTaskProgress } from "./doc-task-progress";
 import { DocFind } from "./doc-find";
 import { cleanPastedHtml, markdownSlice } from "./doc-paste";
 import { documentExtensions } from "@tedix/document-model/schema";
@@ -49,6 +50,7 @@ export function createDocEngine(options: {
 			Landed,
 			DocFind,
 			DocCopy,
+			DocTaskProgress,
 			DocContents,
 			DocPictures,
 			DocSuggesting,

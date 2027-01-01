@@ -172,13 +172,13 @@ export async function startEditorTabs(options: {
 				return result;
 			},
 			/** Another tab on the file, with its editor ready. */
-			async open(observePage?: (page: Page) => void): Promise<{
+			async open(observePage?: (page: Page) => void | Promise<void>): Promise<{
 				page: Page;
 				frame: ReturnType<Page["frameLocator"]>;
 				editor: ReturnType<Page["locator"]>;
 			}> {
 				const page = await context.newPage();
-				observePage?.(page);
+				await observePage?.(page);
 				page.setDefaultNavigationTimeout(120_000);
 				await page.goto(
 					`${server.origin}/workspace/${workspaceId}?workpiece=output%3A${outputId}&pane=workpiece`,

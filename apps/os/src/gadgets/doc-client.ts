@@ -1,5 +1,11 @@
-import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "../lib/doc-task-draft";
-import { selectedTaskRows } from "./doc-task-rows";
+import {
+	DOC_SOURCE_TASKS_METHOD,
+	DOC_TASK_DRAFT_MAX,
+	type DocSourceTask,
+	type DocTaskDraft,
+} from "../lib/doc-task-draft";
+import { showTaskProgress } from "./doc-task-progress";
+import { checklistTaskTitle, selectedTaskRows } from "./doc-task-rows";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
@@ -150,7 +156,7 @@ export async function mountDocClient(
 		undoLanded,
 		beforeUnload,
 		flush,
-		onMessage,
+		onMessage: onSessionMessage,
 		onOnline,
 	} = session;
 	const popovers = createDocPopovers();
@@ -168,6 +174,31 @@ export async function mountDocClient(
 	let commentedEditor: Editor | undefined;
 	let suggestions: ReturnType<typeof mountDocSuggestions> | undefined;
 	let suggestedEditor: Editor | undefined;
+	let watchedTasks = false;
+	let sourceTasks: readonly DocSourceTask[] | undefined;
+	let appliedTasks: typeof sourceTasks;
+	let taskProgressEditor: Editor | undefined;
+	const openTask = (taskId: string) => {
+		void bridge
+			.call("doc.openRowTask", taskId)
+			.catch((error) =>
+				say(reason(error, "The task could not be opened."), true),
+			);
+	};
+	function onMessage(event: MessageEvent) {
+		if (
+			context.canReadSourceTasks &&
+			event.source === window.parent &&
+			event.data?.jsonrpc === "2.0" &&
+			event.data.method === DOC_SOURCE_TASKS_METHOD &&
+			Array.isArray(event.data.params)
+		) {
+			sourceTasks = event.data.params;
+			controls();
+			return;
+		}
+		onSessionMessage(event);
+	}
 	let printedDoc: Editor["state"]["doc"] | undefined;
 	let printedAppearance: string | undefined;
 	// Coalesce document and toolbar updates to once per frame.
@@ -208,6 +239,24 @@ export async function mountDocClient(
 		// Native browser print cannot paginate the sandboxed editor iframe.
 		// Keep the host ready to print, including changes still awaiting a save.
 		const doc = available ? editor?.state.doc : undefined;
+		if (context.canReadSourceTasks && doc && editor) {
+			if (!watchedTasks && doc !== printedDoc) {
+				doc.descendants((node) => {
+					if (node.type.name === "taskList") watchedTasks = true;
+					return !watchedTasks;
+				});
+				if (watchedTasks)
+					void bridge.call("doc.watchSourceTasks").catch(() => undefined);
+			}
+			if (
+				sourceTasks &&
+				(appliedTasks !== sourceTasks || taskProgressEditor !== editor)
+			) {
+				appliedTasks = sourceTasks;
+				taskProgressEditor = editor;
+				showTaskProgress(editor, { tasks: sourceTasks, openTask });
+			}
+		}
 		const appearance = doc ? session.draft?.appearance : undefined;
 		const printed = JSON.stringify(appearance);
 		if (doc !== printedDoc || printed !== printedAppearance) {
@@ -414,11 +463,7 @@ export async function mountDocClient(
 			unitAt(editor, to)?.pos !== item.pos
 		)
 			return;
-		const line = item.node.firstChild;
-		return line
-			?.textBetween(0, line.content.size, " ", " ")
-			.replace(/\s+/g, " ")
-			.trim();
+		return checklistTaskTitle(item.node);
 	}
 
 	function taskRows() {
