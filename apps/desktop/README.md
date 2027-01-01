@@ -406,6 +406,12 @@ bun apps/desktop/scripts/test-mac.ts key <name> enter
 bun apps/desktop/scripts/test-mac.ts delete <name>
 ```
 
+`create` prints the Mac's name when Tart's VNC address is ready. Take
+screenshots until the desktop shows. VNC works even if the guest has no
+network address. Before installing, run the internet check printed by
+`create` in the guest's Terminal. If the guest cannot reach Tedix downloads,
+see [Use a host proxy](#use-a-host-proxy).
+
 The script cannot drag, so install the app from the Terminal window that is
 open when the virtual Mac starts. Type these lines one at a time, each followed
 by `key <name> enter`:
@@ -434,9 +440,42 @@ For steps without an account, choose **Try on this Mac**.
 - You may sign in there as one of the two test accounts, within the
   [limits for test sign-ins](../../docs/public/live-checks.md#limits-for-test-sign-ins),
   and answer what macOS asks about the Tedix app. Never sign in as a real
-  person or to an Apple Account.
+  person or to an Apple Account. If a test requires reading Safari history
+  from Terminal during sign-in, Terminal needs **Full Disk Access** in the
+  guest's **System Settings → Privacy & Security**. Remove that access when
+  the test is done.
 - The image has its own security settings, so it does not show how macOS
   treats a downloaded app on a normal Mac.
+
+### Use a host proxy
+
+If the guest has no usable address (for example, it has a `169.254.x.x`
+address), set an unused IPv4 address on the guest's Ethernet interface in
+**System Settings → Network → Ethernet → Details → TCP/IP**. On the Tart
+network with host address `192.168.64.1`, use an unused address on
+`192.168.64.0/24` and subnet mask `255.255.255.0`. Check from the guest
+that it can reach `192.168.64.1`.
+
+If the host already provides an HTTP CONNECT proxy, use it only if its
+listener is restricted to the test Mac network at `192.168.64.1`. In the
+guest's Terminal, replace `PORT` with the configured port:
+
+```sh
+export HTTPS_PROXY=http://192.168.64.1:PORT
+curl --noproxy '' --proxy "$HTTPS_PROXY" -fsS -o /dev/null --max-time 15 https://downloads.tedix.dev/desktop/nightly/latest.json
+```
+
+If that check succeeds, use the same Terminal for the download. To run
+Tedix through the proxy, quit the app if it is open and launch its
+executable from that Terminal so it gets the proxy settings:
+
+```sh
+NODE_USE_ENV_PROXY=1 /Applications/Tedix.app/Contents/MacOS/Tedix
+```
+
+Use the installed bundle and executable names for a Nightly or Local Build.
+This option only sets up the guest; it requires no changes to host services,
+VPN or routes.
 
 ### Swap test builds without granting permissions again
 

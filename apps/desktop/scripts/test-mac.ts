@@ -24,6 +24,7 @@ const STATE = join(homedir(), "Library/Caches/tedix-test-mac");
 const WIDTH = 1024;
 const HOURS = 2;
 const MIN_FREE_GB = 100;
+const VNC_URL = /vnc:\/\/:([^@\s]+)@(127\.0\.0\.1):(\d+)/;
 const HELP = `Usage: bun apps/desktop/scripts/test-mac.ts <command>
   create                 start a new throwaway Mac and print its name
   shot <name> <file.png> save its screen, ${WIDTH} pixels wide
@@ -66,7 +67,7 @@ const label = (name: string) => `dev.tedix.${name}`;
 function vnc(dir: string, actions: string[]): void {
 	const log = readFileSync(join(dir, "vm.log"), "utf8");
 	const [, password, host, port] =
-		/vnc:\/\/:([^@\s]+)@(127\.0\.0\.1):(\d+)/.exec(log) ??
+		VNC_URL.exec(log) ??
 		fail("This Mac has no screen yet. Try again in a few seconds.");
 	must(
 		program("uvx"),
@@ -123,21 +124,26 @@ wait $mac; kill $timer; "$1" delete "$2"; launchctl remove "$3"`;
 	for (let i = 0; i < 60; i++) {
 		await Bun.sleep(1000);
 		const text = existsSync(log) ? readFileSync(log, "utf8") : "";
-		const started = text.includes("vnc://");
-		if (!started && /error|exceeds/i.test(text)) {
+		// Tart's loopback VNC server can be used even when the guest has no IP.
+		if (VNC_URL.test(text)) {
+			console.log(name);
+			console.error(
+				"VNC is ready. Take screenshots until the desktop shows.\n" +
+					"Guest internet access is unknown. Check from the guest's Terminal:\n" +
+					"curl --noproxy '*' -fsS -o /dev/null --max-time 15 https://downloads.tedix.dev/desktop/nightly/latest.json && echo 'Guest can reach Tedix downloads directly.' || echo 'Guest has no confirmed direct internet access: Tedix downloads could not be reached.'\n" +
+					"If the check fails, see apps/desktop/README.md for the optional host proxy at 192.168.64.1.",
+			);
+			return;
+		}
+		if (/error|exceeds/i.test(text)) {
 			deleteMac(name);
 			fail(
 				`The Mac did not start. macOS runs two virtual Macs at a time; if both are taken, wait. Never stop one you did not create.\n${text.trim()}`,
 			);
 		}
-		if (started && run(tart, ["ip", name]).ok) {
-			console.log(name);
-			console.error("Started. Take screenshots until the desktop shows.");
-			return;
-		}
 	}
 	deleteMac(name);
-	fail("The Mac did not start within a minute and was deleted.");
+	fail("The Mac did not show a VNC address within a minute and was deleted.");
 }
 
 const pixels = (file: string) =>
