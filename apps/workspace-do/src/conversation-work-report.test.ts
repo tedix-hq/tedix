@@ -50,6 +50,8 @@ it.each([
 	["get_org_usage returned EUR 77.", "EUR 77"],
 	["OpenAI plan usage: 27%", "27%"],
 	["Tedix balance: 77 credits", "77 credits"],
+	["The Tedix plan will cost EUR 77 per month", "EUR 77"],
+	["OpenAI billed this run EUR 77 for output tokens.", "EUR 77"],
 ])("withholds the billing quote in a task result: %s", (summary, amount) => {
 	const shown = visibleWorkReport(report(`${picnic}\n\n${summary}`));
 	expect(JSON.parse(shown.split("\n").at(-2)!).attemptSummary).toContain(

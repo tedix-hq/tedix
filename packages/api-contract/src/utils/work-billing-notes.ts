@@ -7,7 +7,7 @@ import {
 	type FigureContext,
 	billingEvidence,
 	hasOwnSubject,
-	hasOwner,
+	isAgentCharge,
 	isBillingShare,
 	isCustomers,
 	isOwnedLabel,
@@ -46,11 +46,6 @@ const MONEY = new RegExp(
 	String.raw`[$€£]\s?${NUMBER}|\b(?:usd|eur)\s?${NUMBER}|${NUMBER}\s?(?:usd|eur|dollars?|euros?)\b`,
 	"gi",
 );
-/** Billing subjects in historical notes that did not name their source read. */
-const BILLING_AMOUNT =
-	/\b(?:allowances?|credits?|prepaid balance|(?:plan|subscription) (?:usage|limits?|balance|costs?)|run costs?|costs? of (?:this|the) (?:run|attempt)|(?:provider|model|runner|lane|attempt) costs?|settled (?:charge|spend))\b/i;
-const BILLING_OWNER =
-	/\b([a-z][\w-]*) (?:costs?|spend|spent|billed|charged|balance|runway|used|(?:has|had|with|at)\s+(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d))/gi;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
@@ -137,15 +132,6 @@ function isUseKey(key: string): boolean {
 	);
 }
 
-/** Whether a sentence or its nearest label is about paying for agents. */
-function isBillingMoney(said: string, labels: readonly string[]): boolean {
-	return [said, ...labels].some(
-		(text) =>
-			BILLING_AMOUNT.test(text) ||
-			[...text.matchAll(BILLING_OWNER)].some(([, owner]) => hasOwner(owner!)),
-	);
-}
-
 /** Whether a number without a unit is the value of a label that names a reading. */
 function isLabelledNumber(said: string, labels: readonly string[]): boolean {
 	if (COUNTED.test(said) || namesOtherSubject(said)) return false;
@@ -195,8 +181,7 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 			isFigureKey(key) || isUseKey(key) ? `"${key}":"${WITHHELD}"` : match,
 		)
 		.replace(UNITS, WITHHELD);
-	const billingMoney = isBillingMoney(said, labels);
-	if (billingMoney)
+	if ([said, ...labels].some(isAgentCharge))
 		text = text
 			.replace(MONEY, WITHHELD)
 			.replace(LABELLED_COST, `$1$2${WITHHELD}`);

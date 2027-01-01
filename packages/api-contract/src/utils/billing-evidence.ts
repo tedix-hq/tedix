@@ -100,7 +100,12 @@ const EVERYDAY =
 /** A label in plain words: "planUsage" and "_Plan usage_" are "plan usage". */
 export const plainLabel = (text: string) =>
 	text
-		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		// "OpenAI" is one name, not "Open AI".
+		.replace(/[A-Za-z]+/g, (word) =>
+			OWNER.has(word.toLowerCase())
+				? word
+				: word.replace(/([a-z])([A-Z])/g, "$1 $2"),
+		)
 		.replace(/[\s_*`~-]+/g, " ")
 		.trim();
 
@@ -178,6 +183,102 @@ function everydayWords(text: string): string[] {
 /** Whether a text names a provider, a model or a runner. */
 export const hasOwner = (text: string) =>
 	(text.match(/[\w']+/g) ?? []).some(isOwner);
+
+/** Words that say an amount was charged, or what is left of one. */
+const CHARGE = String.raw`(?:costs?|costing|spen[dt]s?|spending|bill(?:s|ed|ing)?|charg(?:es?|ed|ing)|invoiced|balance|runway|usage|used)`;
+const CHARGES = new RegExp(String.raw`\b${CHARGE}\b`, "i");
+/** What people pay Tedix for, but not a page such as tedix.example. */
+const TEDIX = /\btedix\b(?!\.\w)/i;
+const TEDIX_CHARGE = new RegExp(
+	String.raw`\b(?:${CHARGE}|paid|pays?|plans?|subscriptions?|invoices?|fees?|prices?|owed?s?|due|left|remaining|renew(?:s|ed|al)?)\b`,
+	"i",
+);
+const AMOUNT = String.raw`(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d)`;
+/** Words that can stand between a name and what it charged. */
+const FILLER = String.raw`(?:(?:has|have|had|is|was|were|will|would|be|been|already|now|then|also|so far|only|just|total|own)\s+){0,3}`;
+/** "OpenAI billed", "the lane has spent", "Codex has $12", "model usage". */
+const OWNER_CHARGED = new RegExp(
+	String.raw`\b([a-z][\w-]*)(?:'s)?\s+(?:${FILLER}(?:(?:output|input|calls?|inference|requests?|api) )?${CHARGE}\b|(?:has|had|with|at)\s+${AMOUNT})`,
+	"gi",
+);
+/** "billed by OpenAI", "paid to Anthropic", "the cost of running the agent". */
+const CHARGED_BY = new RegExp(
+	String.raw`\b(?:${CHARGE}|paid|pays?)\s+(?:(?:by|to|from|of|for|on|with|running|using|the|this|that|our|your|its|an?)\s+){0,4}([a-z][\w-]*)`,
+	"gi",
+);
+/** "this run", "run costs": not "we run a shop" or "the print run". */
+const AGENT_RUN =
+	/\b(?:(?:this|that|the|these|each|every|per|an?|one|last|previous|agent|task|\d+) (?:runs?|attempts?)|(?:runs?|attempts?) (?:costs?|spend|spent|billed|charged|usage)|running (?:this|the) task)\b/gi;
+const TOKENS = /\btokens?\b/gi;
+/** "output tokens" are a model's; "drink tokens" are not. */
+const MODEL_TOKENS =
+	/^(?:input|output|cached?|uncached|reasoning|prompt|completion|context|llm|million|thousand|billion|[kmb])$/i;
+/** Readings that only a paid plan has: not a "travel allowance" or a credit card. */
+const PLAN_READING =
+	/\b(?:allowances?|credits|credit (?:balance|pool|limit|hold|usage|left)|(?:prepaid|account) balance|settled (?:charge|spend)|(?:plan|subscription) (?:usage|limits?|balance|costs?)|(?:workspace|organi[sz]ation) (?:plan|subscription))\b/gi;
+
+/** Verbs in front of a charge do not own it: "includes run costs". */
+const COUNTS_IN =
+	/^(?:include[sd]?|including|exclud(?:es|ing)|covers?|adds?|plus|minus|equals?|exceeds?|average[sd]?|reports?|estimates?|approximately|approx|combined|actual|provider|net|gross)$/;
+/** "travel agents", "print run", "gym subscription": the first word owns it. */
+function ownerBefore(text: string, at: number): boolean {
+	const before = wordBefore(text, at)?.toLowerCase();
+	return before !== undefined && !COUNTS_IN.test(before) && isOther(before);
+}
+
+/** Whether a match stands alone, without a word in front that owns it. */
+const unowned = (text: string, pattern: RegExp) =>
+	[...text.matchAll(pattern)].some(({ index }) => !ownerBefore(text, index));
+
+/** Everyday words among the owners: another word in front can own them. */
+const OWNED_KIND = /^(?:runner|lane|provider|model|agent)s?$/i;
+/** What a provider bills for. */
+const MODEL_WORK =
+	/^(?:runs?|attempts?|tokens?|calls?|inference|requests?|api|input|output)$/i;
+
+/** Whether this word is a provider, a model or a runner of ours here. */
+function paysForAgents(text: string, word: string, at: number): boolean {
+	// "Q4 spend" and "paid on account" name no runner.
+	if (!OWNER.has(word.toLowerCase()) || /^(?:seat|account)s?$/i.test(word))
+		return false;
+	// "the model railway" and "Google Ads", but "the model calls"
+	const next = /^ ([\w']+)/.exec(text.slice(at + word.length))?.[1];
+	return (
+		!(OWNED_KIND.test(word) && ownerBefore(text, at)) &&
+		(!next ||
+			!isOther(next.toLowerCase()) ||
+			MODEL_WORK.test(next) ||
+			CHARGES.test(next))
+	);
+}
+
+/**
+ * Whether money in a text is what Tedix, a model provider or a run costs. The
+ * one who charges or what was paid for decides. "Spent", "left" or "balance"
+ * alone never do: those amounts are the customer's own.
+ */
+export function isAgentCharge(label: string): boolean {
+	const text = plainLabel(label);
+	if (unowned(text, PLAN_READING)) return true;
+	if (TEDIX.test(text) && TEDIX_CHARGE.test(text)) return true;
+	if (
+		[...text.matchAll(OWNER_CHARGED)].some(({ 1: word, index }) =>
+			paysForAgents(text, word!, index),
+		) ||
+		[...text.matchAll(CHARGED_BY)].some(({ 0: all, 1: word, index }) =>
+			paysForAgents(text, word!, index + all.length - word!.length),
+		)
+	)
+		return true;
+	if (
+		[...text.matchAll(TOKENS)].some(({ index }) => {
+			const before = wordBefore(text, index);
+			return !ownerBefore(text, index) || MODEL_TOKENS.test(before ?? "");
+		})
+	)
+		return true;
+	return CHARGES.test(text) && unowned(text, AGENT_RUN);
+}
 
 /** What the words of a label or a sentence say about a figure beside them. */
 export function billingEvidence(label: string, unit: Unit): Evidence {

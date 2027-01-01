@@ -83,6 +83,12 @@ describe("billing figures in Work notes", () => {
 		"Total: €85. You have €35 left of your €120 budget.",
 		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
 		"Total spent: 85 euros.\nBalance: 35 euros.",
+		"The gym subscription costs €30 per month.",
+		"Travel agents charged EUR 85 for the trip.",
+		"The cost of the model railway is €85.",
+		"Q4 spend: €85. Travel allowance: €35.",
+		"Drink tokens cost €5 and the print run cost €85.",
+		"We run a shop and spent €85 on Google Ads.",
 	])(
 		"keeps customer amounts in Work responses and saved reports: %s",
 		(summary) => {
@@ -101,6 +107,38 @@ describe("billing figures in Work notes", () => {
 				"Total spent: EUR 85.\nget_org_usage returned [see /usage].";
 			expect(publicWorkText(summary)).toBe(expected);
 			expect(withoutWorkFigures(summary)).toBe(expected);
+		},
+	);
+
+	// None of these names the read, so only who charged or for what can tell.
+	it.each([
+		"The Tedix plan will cost EUR 98765 per month",
+		"## Tedix plan\n\nEUR 98765 per month",
+		"The bill from Tedix is 98765 euros.",
+		"Your organization has $98765 left on its Tedix plan.",
+		"The workspace plan renews at EUR 98765.",
+		"OpenAI billed this run EUR 98765 for output tokens.",
+		"EUR 98765 was billed by OpenAI.",
+		"We paid Anthropic 98765 dollars for the tokens.",
+		"This run was billed EUR 98765.",
+		"The cost of running the agent was $98765.",
+		"Model calls cost $98765.",
+		"Output tokens: €98765",
+	])(
+		"withholds a paraphrased billing amount beside a result: %s",
+		(billing) => {
+			const answer = "Total spent: EUR 85.\nMoney left: EUR 35.";
+			const summary = `${answer}\n\n${billing}`;
+			for (const shown of [
+				publicWorkText(summary),
+				workResponseWithFigures({ summary }).summary,
+				withoutWorkFigures(summary),
+				JSON.parse(withoutWorkFigures(JSON.stringify({ summary }))).summary,
+			]) {
+				expect(shown).toContain(answer);
+				expect(shown).toContain("[see /usage]");
+				expect(shown).not.toMatch(FIGURE);
+			}
 		},
 	);
 
