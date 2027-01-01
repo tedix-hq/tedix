@@ -13,6 +13,7 @@ import memberData from "../demo-pack/members.json";
 import { localSharePeople } from "./sharing";
 import { SAMPLE_FILE_CREATOR } from "./search-sample";
 import type { SheetHistoryCell } from "@tedix/api-contract/schemas/os-output-workbook";
+import { nameOutputRevisionInput } from "@tedix/api-contract/schemas/os-output-version-name";
 import { sheetCellHistoryValue } from "@tedix/api-contract/utils/sheet-changes";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
@@ -515,6 +516,7 @@ export const outputHandlers = {
 		input: {
 			outputId: string;
 			beforeRevision?: number;
+			namedOnly?: boolean;
 			cell?: SheetHistoryCell;
 			revision?: number;
 			revisionId?: string;
@@ -528,6 +530,7 @@ export const outputHandlers = {
 			.filter(
 				(row) =>
 					row.outputId === output.id &&
+					(!input.namedOnly || !!row.versionName) &&
 					(input.revision === undefined || row.revision === input.revision) &&
 					(input.revisionId === undefined || row.id === input.revisionId) &&
 					(input.beforeRevision === undefined ||
@@ -575,7 +578,29 @@ export const outputHandlers = {
 					? rows.at(-1)!.revision
 					: null,
 			pending: [],
+			...(output.kind === "sheet" && {
+				canNameVersions: output.status === "active",
+			}),
 		};
+	},
+	"osWorkspaces/outputs/nameRevision": (input: unknown) => {
+		const { outputId, revision, name } = nameOutputRevisionInput.parse(input);
+		const output = findOutput(outputId);
+		if (output.kind !== "sheet" || output.status !== "active")
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Open an active Sheet to name a version.",
+			);
+		const row = state.outputRevisions.find(
+			(row) => row.outputId === outputId && row.revision === revision,
+		);
+		if (!row)
+			throw new RpcError(
+				"NOT_FOUND",
+				"That Sheet version is no longer available.",
+			);
+		row.versionName = name;
+		return { revision, name };
 	},
 	"osWorkspaces/outputs/revise": (input: {
 		outputId: string;

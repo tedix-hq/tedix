@@ -188,7 +188,7 @@ export async function listOsOutputRevisions(
 	...args: [
 		db: DbQueryClient,
 		params: OutputScope,
-		options?: { limit?: number; beforeRevision?: number },
+		options?: { limit?: number; beforeRevision?: number; namedOnly?: boolean },
 	]
 ) {
 	const store = getWorkspaceOutputRuntime();

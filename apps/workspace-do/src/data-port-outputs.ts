@@ -312,13 +312,14 @@ export async function listOutputVersions(
 	host: OutputHost,
 	outputId: string,
 	beforeRevision?: number,
+	namedOnly?: boolean,
 ): Promise<OutputVersion[] | null> {
 	const located = await locateOutput(host, outputId);
 	if (!located || !canReadOutput(located.revision)) return null;
 	const rows = await listOsOutputRevisions(
 		host.deps.tenant,
 		{ organizationId: host.deps.organizationId, outputId },
-		{ beforeRevision },
+		{ beforeRevision, namedOnly },
 	);
 	// A version built from other sources needs the API's source checks.
 	return rows
@@ -329,6 +330,7 @@ export async function listOutputVersions(
 			savedAt: row.createdAt,
 			savedBy: row.createdByKind,
 			note: row.note ?? null,
+			...(row.versionName && { versionName: row.versionName }),
 			current: row.id === located.row.currentRevisionId,
 		}));
 }

@@ -204,6 +204,15 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 		resourceId: outputRecordId,
 		metadata: ({ output }) => ({ title: fields(output.output).title }),
 	},
+	"outputs.nameRevision": {
+		action: "os.output.version_named",
+		resourceType: "os_output",
+		resourceId: ({ input }) => optionalString(input.outputId),
+		metadata: ({ output }) => ({
+			revision: output.revision,
+			name: output.name,
+		}),
+	},
 	"outputs.move": {
 		action: "os.output.moved",
 		resourceType: "os_output",

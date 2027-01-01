@@ -332,6 +332,7 @@ export async function mergeOsCollaborationProposalUnannounced(
 			revision: proposal.baseRevision + 1,
 			content: "",
 			note: params.rationale,
+			versionName: null,
 			createdByKind: params.mergedByKind,
 			createdById: params.mergedById,
 			createdAt: now,

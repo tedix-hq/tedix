@@ -150,6 +150,7 @@ describe("workspace feed", () => {
 			revision: 1,
 			createdAt,
 			note: null,
+			versionName: null,
 			skillRunId: null,
 			skillId: null,
 			agentTurnId: null,

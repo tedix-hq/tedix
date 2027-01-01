@@ -672,6 +672,7 @@
 		"./schemas/os-gadgets": "./src/schemas/os-gadgets.ts",
 		"./schemas/os-output-bulk": "./src/schemas/os-output-bulk.ts",
 		"./schemas/os-output-content": "./src/schemas/os-output-content.ts",
+		"./schemas/os-output-version-name": "./src/schemas/os-output-version-name.ts",
 		"./schemas/os-output-comments": "./src/schemas/os-output-comments.ts",
 		"./utils/text-passage": "./src/utils/text-passage.ts",
 		"./utils/cell-place": "./src/utils/cell-place.ts",

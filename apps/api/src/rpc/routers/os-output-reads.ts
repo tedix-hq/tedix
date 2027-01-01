@@ -23,6 +23,7 @@ import { requireOrgId } from "../org-scope";
 import {
 	assertOsAuthorAuthorization,
 	AUTHZ,
+	hasOsAuthorAuthorization,
 	hasTedisReadAuthorization,
 } from "../orpc-authorization";
 import {
@@ -211,6 +212,14 @@ export const outputsHistory = readOs.outputs.history.handler(
 			outputId: output.id,
 		};
 		const cell = input.cell;
+		if (
+			input.namedOnly &&
+			(output.kind !== "sheet" || cell || input.revision || input.revisionId)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Named versions can only filter the version list for a Sheet.",
+			);
 		if (cell && (output.kind !== "sheet" || input.revision || input.revisionId))
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -242,6 +251,7 @@ export const outputsHistory = readOs.outputs.history.handler(
 			: await listOsOutputRevisions(queryDb(context), scope, {
 					limit,
 					beforeRevision: input.beforeRevision,
+					namedOnly: input.namedOnly,
 				});
 		await requireDerivedRevisionsAccess(context, rows);
 		const { factoryCardRevisionRequests } =
@@ -250,6 +260,7 @@ export const outputsHistory = readOs.outputs.history.handler(
 			output.kind === "sheet" &&
 			!cell &&
 			!pinned &&
+			!input.namedOnly &&
 			!input.beforeRevision &&
 			rows[0]
 				? await readFullOutputRevision(queryDb(context), {
@@ -348,6 +359,10 @@ export const outputsHistory = readOs.outputs.history.handler(
 			nextBeforeRevision:
 				!pinned && rows.length === limit ? rows.at(-1)!.revision : null,
 			pending,
+			...(output.kind === "sheet" && {
+				canNameVersions:
+					output.status === "active" && hasOsAuthorAuthorization(context),
+			}),
 		};
 	},
 );

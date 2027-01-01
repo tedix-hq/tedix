@@ -25,6 +25,8 @@ interface Documents {
 interface Outputs {
   /** Rename a file. Its contents and revision history stay intact. */
   rename(input: { outputId: string; title: string }): Promise<WorkspaceFileActionResult>;
+  /** Name a saved Sheet version. Use history to choose the revision number. This updates only its name. */
+  nameRevision(input: { outputId: string; revision: number; name: string }): Promise<WorkspaceFileActionResult & { namedVersion?: { revision: number; name: string } }>;
    /** Archive files and their editors. For a folder, use list({status:"active"}) to count readable files at the exact path and under path + "/". The approval names that count. Report any refusals; restore only applied IDs to return the files to their folders. */
    archive(input: OutputSelection | { folder: { path: string; expectedCount: number } }): Promise<WorkspaceFileActionResult>;
   /** Restore archived files and their editors. List with status "archived" to find them. */
@@ -62,8 +64,8 @@ interface Outputs {
   export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx"; includeComments?: boolean; includeSuggestions?: boolean }): Promise<WorkspaceFileActionResult & { download?: string; commentCounts?: { included: number; skipped: number } }>;
   /** Give the person the returned ZIP download link. Use outputIds or folderPath within this workspace. The ZIP includes child folders and lists any files it could not include. */
   downloadZip(input: { outputIds: string[] } | { folderPath: string }): Promise<WorkspaceFileActionResult>;
-  /** Saved versions of one file, newest first, up to 50 a call; pass beforeRevision for older ones. Read-only. */
-  history(input: { outputId: string; beforeRevision?: number }): Promise<Array<{ revision: number; revisionId: string; savedAt: string; savedBy: string; note: string | null; current: boolean }>>;
+  /** Saved versions of one file, newest first, up to 50 a call. Pass namedOnly to find named Sheet versions, or beforeRevision for older ones. Read-only. */
+  history(input: { outputId: string; beforeRevision?: number; namedOnly?: boolean }): Promise<Array<{ revision: number; revisionId: string; savedAt: string; savedBy: string; note: string | null; versionName?: string; current: boolean }>>;
   /** The content of one saved version. To restore it, revise the file with that content and the current expectedRevision. Read-only. */
   readRevision(input: { outputId: string; revision: number }): Promise<{ outputId: string; revision: number; content: OutputContent }>;
   /** Every output, newest first. Read-only. */

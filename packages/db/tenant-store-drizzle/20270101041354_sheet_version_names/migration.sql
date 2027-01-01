@@ -1,0 +1,1 @@
+ALTER TABLE `os_output_revisions` ADD `version_name` text;

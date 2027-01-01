@@ -162,6 +162,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 	};
 	const outputs = {
 		rename: fileAction("outputs", "rename"),
+		nameRevision: fileAction("outputs", "nameRevision"),
 		archive: fileAction("outputs", "archive"),
 		restore: fileAction("outputs", "restore"),
 		move: fileAction("outputs", "move"),
@@ -173,10 +174,15 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		delete: fileAction("outputs", "delete"),
 		export: fileAction("outputs", "export"),
 		downloadZip: fileAction("outputs", "downloadZip"),
-		history: async (input: { outputId: string; beforeRevision?: number }) => {
+		history: async (input: {
+			outputId: string;
+			beforeRevision?: number;
+			namedOnly?: boolean;
+		}) => {
 			const versions = await data.listOutputVersions(
 				input.outputId,
 				input.beforeRevision,
+				input.namedOnly === true,
 			);
 			if (!versions)
 				throw new CallNotApplied("Output not found or unavailable");
@@ -462,6 +468,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			resource: "output",
 			methods: {
 				rename: fileActionWrite,
+				nameRevision: fileActionWrite,
 				archive: fileActionWrite,
 				restore: fileActionWrite,
 				move: fileActionWrite,

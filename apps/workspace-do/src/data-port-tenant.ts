@@ -228,8 +228,12 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		return listOutputs(this.host, options);
 	}
 
-	async listOutputVersions(outputId: string, beforeRevision?: number) {
-		return listOutputVersions(this.host, outputId, beforeRevision);
+	async listOutputVersions(
+		outputId: string,
+		beforeRevision?: number,
+		namedOnly?: boolean,
+	) {
+		return listOutputVersions(this.host, outputId, beforeRevision, namedOnly);
 	}
 
 	async getOutput(

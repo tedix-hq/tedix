@@ -83,8 +83,9 @@ export interface OutputQueryInputs {
 	revisionByNumber: { outputId: string; revision: number };
 	history: {
 		outputId: string;
-		options?: { limit?: number; beforeRevision?: number };
+		options?: { limit?: number; beforeRevision?: number; namedOnly?: boolean };
 	};
+	nameRevision: { outputId: string; revisionId: string; name: string };
 	/** `excerpt` is the searchable text of the body, published with the save. */
 	create: {
 		output: NewOsOutputRow;
@@ -140,6 +141,7 @@ export interface OutputQueryResults {
 		ReturnType<typeof revisions.getOsOutputRevisionByNumber>
 	>;
 	history: Awaited<ReturnType<typeof revisions.listOsOutputRevisions>>;
+	nameRevision: boolean;
 	create: Awaited<ReturnType<typeof outputs.createOsOutput>>;
 	revise: revisions.CreateOsOutputRevisionResult;
 	mergeProposal: Awaited<ReturnType<typeof commitAcceptedOutputProposal>>;
@@ -283,6 +285,15 @@ async function execute(
 				params(query.outputId),
 				query.options,
 			);
+		case "nameRevision": {
+			const output = await owned(query.outputId);
+			if (output?.kind !== "sheet" || output.status !== "active") return false;
+			return revisions.nameOsOutputRevision(db, {
+				...params(query.outputId),
+				revisionId: query.revisionId,
+				name: query.name,
+			});
+		}
 		case "create":
 			if (
 				query.output.organizationId !== scope.organizationId ||

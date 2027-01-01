@@ -14,6 +14,7 @@ const fileBindings = {
 		id: "outputId",
 		methods: [
 			"rename",
+			"nameRevision",
 			"archive",
 			"restore",
 			"move",
@@ -145,6 +146,7 @@ export function parseWorkspaceFileAction(
 		id: fields[id],
 		title,
 		name,
+		revision: fields.revision,
 		workspaceId,
 		folderPath,
 		pinned,

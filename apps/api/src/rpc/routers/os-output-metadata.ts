@@ -7,6 +7,7 @@ import {
 	updateOsOutput,
 } from "../../services/workspace-output-storage-writes";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage-reads";
+import { getWorkspaceOutputRuntime } from "../../services/workspace-output-storage-runtime";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { mapOsOutputRow } from "../../services/os-output-library";
 import {
@@ -31,6 +32,7 @@ import {
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { applyOutputBatch } from "./os-output-batch";
 import { listFolderArchiveFiles } from "./os-output-folders";
+import { requireDerivedRevisionAccess } from "./os-output-access";
 import type { ExpectedActiveOutput } from "@tedix/db/queries/durable-sqlite/os-outputs";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
@@ -73,6 +75,48 @@ export const outputsRename = authorOs.outputs.rename.handler(
 		return { output: mapOsOutputRow(row) };
 	},
 );
+
+export const outputsNameRevision = authorOs
+	.use(AUTHZ.osRead)
+	.outputs.nameRevision.handler(async ({ input, context }) => {
+		requireSavableText(input);
+		const { outputId, revision, name } = input;
+		const output = await requireOutput(context, outputId);
+		if (
+			output.kind !== "sheet" ||
+			output.status !== "active" ||
+			!output.workspaceId
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Open an active Sheet to name a version.",
+			);
+		const scope = {
+			organizationId: output.organizationId,
+			workspaceId: output.workspaceId,
+		};
+		const store = getWorkspaceOutputRuntime();
+		const row = await store.outputQuery(scope, {
+			op: "revisionByNumber",
+			outputId,
+			revision,
+		});
+		const unavailable = () =>
+			createError(
+				ErrorCodes.NOT_FOUND,
+				"That Sheet version is no longer available.",
+			);
+		if (!row) throw unavailable();
+		await requireDerivedRevisionAccess(context, row);
+		const saved = await store.outputQuery(scope, {
+			op: "nameRevision",
+			outputId,
+			revisionId: row.id,
+			name,
+		});
+		if (!saved) throw unavailable();
+		return { revision, name };
+	});
 
 /** Each reason a file was not moved, in words the caller can act on. */
 function moveRefusal(

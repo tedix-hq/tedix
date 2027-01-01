@@ -12,6 +12,7 @@ import {
 import {
 	outputsArchive,
 	outputsMove,
+	outputsNameRevision,
 	outputsRename,
 	outputsRestore,
 } from "./os-output-metadata";
@@ -48,6 +49,7 @@ export const osOutputProcedures = {
 	image: outputsImage,
 	uploadImage: outputsUploadImage,
 	rename: outputsRename,
+	nameRevision: outputsNameRevision,
 	move: outputsMove,
 	pin: outputsPin,
 	setFolder: outputsSetFolder,

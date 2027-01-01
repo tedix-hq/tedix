@@ -1,4 +1,4 @@
-import { and, desc, eq, getColumns, ne, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNotNull, ne, sql } from "drizzle-orm";
 import {
 	type OsOutputRevisionRow,
 	type OsOutputRow,
@@ -165,10 +165,32 @@ export async function replaceInlineOsOutputRevisionBody(
 
 export type OsOutputRevisionMetadataRow = Omit<OsOutputRevisionRow, "content">;
 
+export async function nameOsOutputRevision(
+	db: TenantStoreDb,
+	params: OsOutputScopeParams & { revisionId: string; name: string },
+): Promise<boolean> {
+	const changed = await db
+		.update(osOutputRevisions)
+		.set({ versionName: params.name })
+		.where(
+			and(
+				eq(osOutputRevisions.organizationId, params.organizationId),
+				eq(osOutputRevisions.outputId, params.outputId),
+				eq(osOutputRevisions.id, params.revisionId),
+			),
+		)
+		.returning({ id: osOutputRevisions.id });
+	return changed.length === 1;
+}
+
 export async function listOsOutputRevisions(
 	db: TenantStoreDb,
 	params: OsOutputScopeParams,
-	options: { limit?: number; beforeRevision?: number } = {},
+	options: {
+		limit?: number;
+		beforeRevision?: number;
+		namedOnly?: boolean;
+	} = {},
 ): Promise<OsOutputRevisionMetadataRow[]> {
 	const { content: _content, ...metadata } = getColumns(osOutputRevisions);
 	return db
@@ -178,6 +200,9 @@ export async function listOsOutputRevisions(
 			and(
 				eq(osOutputRevisions.organizationId, params.organizationId),
 				eq(osOutputRevisions.outputId, params.outputId),
+				options.namedOnly
+					? isNotNull(osOutputRevisions.versionName)
+					: undefined,
 				options.beforeRevision
 					? sql`${osOutputRevisions.revision}<${options.beforeRevision}`
 					: undefined,

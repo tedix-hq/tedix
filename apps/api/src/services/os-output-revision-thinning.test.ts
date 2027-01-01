@@ -196,6 +196,11 @@ describe("thinning auto-save revisions", () => {
 	it("preserves history until armed, then thins only older auto-saves", async () => {
 		const f = await createFixture();
 		await morning(f);
+		f.revisionSqlite
+			.prepare(
+				"UPDATE os_output_revisions SET version_name = ? WHERE id = 'a2'",
+			)
+			.run("Budget baseline");
 		const before = f.kept();
 		await f.tick();
 		expect(f.kept()).toEqual(before);
@@ -205,6 +210,7 @@ describe("thinning auto-save revisions", () => {
 		await f.tick();
 		const retained = [
 			"first", // the file's first revision
+			"a2", // a named auto-save that is no longer the last in its window
 			"a4", // the last auto-save of 12:00 to 12:10
 			"asked", // a save someone asked for
 			"c2", // the second person's last auto-save of that window
@@ -224,7 +230,7 @@ describe("thinning auto-save revisions", () => {
 			)
 			.all()
 			.map((row) => (row as { revision: number }).revision);
-		expect(numbers).toEqual([1, 5, 8, 10, 11, 12, 13, 14, 15, 16]);
+		expect(numbers).toEqual([1, 3, 5, 8, 10, 11, 12, 13, 14, 15, 16]);
 		// The next pass also thins the young saves once they age.
 		await f.tick(new Date("2026-11-13T14:00:00.000Z"));
 		const aged = retained.filter((id) => id !== "young1" && id !== "young2");

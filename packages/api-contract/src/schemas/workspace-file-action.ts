@@ -10,6 +10,7 @@ import {
 import { OsOutputFolderPathSchema } from "./os-output-folder";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { duplicateDocumentInput } from "./os-output-revision-procedures";
+import { nameOutputRevisionResult } from "./os-output-version-name";
 import {
 	FolderArchiveSelectionSchema,
 	OsOutputIdsSchema,
@@ -54,6 +55,11 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("rename"),
 		id,
 		title: name,
+	}),
+	nameOutputRevisionResult.extend({
+		kind: z.literal("output"),
+		method: z.literal("nameRevision"),
+		id,
 	}),
 	z.object({
 		kind: z.literal("output"),
@@ -168,6 +174,7 @@ export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
 export interface WorkspaceFileActionResult {
 	destinationName?: string;
 	item: WorkspaceFileState;
+	namedVersion?: z.infer<typeof nameOutputRevisionResult>;
 	taskResultWarning?: string;
 	batch?: {
 		applied: WorkspaceFileState[];

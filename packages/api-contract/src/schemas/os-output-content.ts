@@ -433,6 +433,10 @@ export const OsOutputRevisionSchema = z.object({
 	outputId: z.string().uuid(),
 	revision: z.number().int().positive(),
 	content: OsOutputContentSchema,
+	versionName: z
+		.string()
+		.optional()
+		.describe("Name given to a saved Sheet version"),
 	note: z
 		.string()
 		.nullable()

@@ -53,6 +53,10 @@ import {
 	reviseOutputResult,
 } from "../schemas/os-output-revision-procedures";
 import {
+	nameOutputRevisionInput,
+	nameOutputRevisionResult,
+} from "../schemas/os-output-version-name";
+import {
 	OsOutputLibraryItemSchema,
 	OsOutputMakerFilterSchema,
 	OsOutputMakerSchema,
@@ -345,6 +349,21 @@ export const outputsContract = oc.router({
 		})
 		.input(outputHistoryInput)
 		.output(outputHistoryResult),
+	nameRevision: oc
+		.route({
+			mcp: {
+				tool: "name_os_output_revision",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
+			method: "PATCH",
+			path: "/outputs/{outputId}/versions/{revision}/name",
+			summary: "Name a saved Sheet version",
+			description:
+				"Set the name of an existing saved Sheet version. Its cells and revision number stay the same. Use get_os_output_history with namedOnly to find it later.",
+		})
+		.input(nameOutputRevisionInput)
+		.output(nameOutputRevisionResult),
 	get: oc
 		.route({
 			mcp: {

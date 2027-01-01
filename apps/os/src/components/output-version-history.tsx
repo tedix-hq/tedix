@@ -23,6 +23,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { OutputVersionName } from "@/components/output-version-name";
 import {
 	type RestoreRequest,
 	VersionView,
@@ -36,6 +37,7 @@ import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 interface VersionRow {
 	revision: number;
 	note: string | null;
+	versionName?: string;
 	createdAt: string;
 	createdById: string;
 	createdByKind: "user" | "tedi" | "external_agent" | "service";
@@ -70,7 +72,9 @@ function groupVersions<T extends VersionRow>(versions: T[]) {
 	let previousTime = NaN;
 	for (const version of versions) {
 		const saver =
-			version.note === "Uploaded workspace file" ? null : saverKey(version);
+			version.versionName || version.note === "Uploaded workspace file"
+				? null
+				: saverKey(version);
 		const time = Date.parse(normalizeD1Timestamp(version.createdAt));
 		const gap = previousTime - time;
 		if (saver && saver === previousSaver && gap >= 0 && gap <= 5 * 60_000)
@@ -130,10 +134,11 @@ export function OutputVersionHistoryDialog({
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(true);
 	const [viewing, setViewing] = useState<number | null>(null);
+	const [namedOnly, setNamedOnly] = useState(false);
 	// Keep the previewed revision fixed while confirming, even if queries refresh.
 	const [asked, setAsked] = useState<RestoreRequest | null>(null);
 	const [confirming, setConfirming] = useState(false);
-	const history = useInfiniteQuery(
+	const allHistory = useInfiniteQuery(
 		osQuery.osWorkspaces.outputs.history.infiniteOptions({
 			input: (beforeRevision: number | undefined) => ({
 				outputId,
@@ -143,16 +148,35 @@ export function OutputVersionHistoryDialog({
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
 		}),
 	);
+	const namedHistory = useInfiniteQuery(
+		osQuery.osWorkspaces.outputs.history.infiniteOptions({
+			input: (beforeRevision: number | undefined) => ({
+				outputId,
+				beforeRevision,
+				namedOnly: true,
+			}),
+			initialPageParam: undefined,
+			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
+			enabled: namedOnly,
+		}),
+	);
+	const history = namedOnly ? namedHistory : allHistory;
 	const versions = history.data?.pages.flatMap((page) => page.revisions) ?? [];
-	const currentRevision = versions[0];
-	const viewedAt = versions.findIndex(
+	const allVersions = namedOnly
+		? (allHistory.data?.pages.flatMap((page) => page.revisions) ?? [])
+		: versions;
+	const currentRevision = allVersions[0];
+	const canNameVersions = allHistory.data?.pages[0]?.canNameVersions;
+	const viewedAt = allVersions.findIndex(
 		(version) => version.revision === viewing,
 	);
-	const viewed = versions[viewedAt];
+	const viewed =
+		allVersions[viewedAt] ??
+		versions.find((version) => version.revision === viewing);
 	const openVersion = (revision: number) => {
 		// The next older version says what this one changed.
-		if (revision === versions.at(-1)?.revision && history.hasNextPage)
-			void history.fetchNextPage();
+		if (revision === allVersions.at(-1)?.revision && allHistory.hasNextPage)
+			void allHistory.fetchNextPage();
 		setViewing(revision);
 	};
 	const restore = useMutation({
@@ -200,13 +224,44 @@ export function OutputVersionHistoryDialog({
 		>
 			<DialogContent size={viewing === null ? "base" : "xl"}>
 				<DialogHeader>
-					<DialogTitle>
-						{viewing === null ? "Version history" : `Version ${viewing}`}
+					<DialogTitle className="wrap-anywhere">
+						{viewing === null
+							? "Version history"
+							: (viewed?.versionName ?? `Version ${viewing}`)}
 					</DialogTitle>
 					<DialogDescription className="wrap-anywhere">
 						{title}
+						{viewed?.versionName && ` · Version ${viewing}`}
 					</DialogDescription>
 				</DialogHeader>
+				{viewing === null && canNameVersions !== undefined && (
+					<div className="flex flex-wrap gap-2">
+						<Button
+							variant="outline"
+							size="sm"
+							aria-pressed={!namedOnly}
+							onClick={() => setNamedOnly(false)}
+						>
+							All versions
+						</Button>
+						<Button
+							variant="outline"
+							size="sm"
+							aria-pressed={namedOnly}
+							onClick={() => setNamedOnly(true)}
+						>
+							Named versions
+						</Button>
+					</div>
+				)}
+				{viewed && canNameVersions && (
+					<OutputVersionName
+						key={viewed.revision}
+						outputId={outputId}
+						revision={viewed.revision}
+						name={viewed.versionName}
+					/>
+				)}
 				{viewing !== null ? (
 					<VersionView
 						outputId={outputId}
@@ -219,10 +274,13 @@ export function OutputVersionHistoryDialog({
 								at: viewed.createdAt,
 							}
 						}
-						older={versions[viewedAt + 1]?.revision}
-						newer={versions[viewedAt - 1]?.revision}
+						older={
+							viewedAt >= 0 ? allVersions[viewedAt + 1]?.revision : undefined
+						}
+						newer={allVersions[viewedAt - 1]?.revision}
 						onView={openVersion}
 						onBack={() => setViewing(null)}
+						backLabel={namedOnly ? "Named versions" : undefined}
 						onRestore={askRestore}
 					/>
 				) : history.isPending ? (
@@ -236,7 +294,9 @@ export function OutputVersionHistoryDialog({
 					/>
 				) : !versions.length ? (
 					<Text as="p" role="body" tone="secondary">
-						No versions yet. Saved changes will appear here.
+						{namedOnly
+							? "There are no named versions yet."
+							: "No versions yet. Saved changes will appear here."}
 					</Text>
 				) : (
 					<>
@@ -253,8 +313,12 @@ export function OutputVersionHistoryDialog({
 									>
 										<div className="grid min-w-0 gap-0.5">
 											<span className="flex flex-wrap items-center gap-2">
-												<Text as="span" role="body" className="font-medium">
-													Version {version.revision}
+												<Text
+													as="span"
+													role="body"
+													className="font-medium wrap-anywhere"
+												>
+													{version.versionName ?? `Version ${version.revision}`}
 												</Text>
 												{version.revision === currentRevision?.revision && (
 													<Badge variant="secondary">Current</Badge>
@@ -266,6 +330,8 @@ export function OutputVersionHistoryDialog({
 												tone="secondary"
 												className="wrap-anywhere"
 											>
+												{version.versionName &&
+													`Version ${version.revision} · `}
 												{versionSavedBy(version)} ·{" "}
 												<time
 													dateTime={version.createdAt}
@@ -279,7 +345,11 @@ export function OutputVersionHistoryDialog({
 											<Button
 												variant="outline"
 												size="sm"
-												aria-label={`View version ${version.revision}`}
+												aria-label={
+													version.versionName
+														? `View ${version.versionName}`
+														: `View version ${version.revision}`
+												}
 												onClick={() => openVersion(version.revision)}
 											>
 												View

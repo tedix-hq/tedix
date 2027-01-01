@@ -360,6 +360,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("rename", args);
 	}
 
+	nameRevision(...args: unknown[]) {
+		return this.#call("nameRevision", args);
+	}
+
 	archive(...args: unknown[]) {
 		return this.#call("archive", args);
 	}

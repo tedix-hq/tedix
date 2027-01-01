@@ -2567,6 +2567,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		endpointScope: "mcp:apps.read",
 	},
+	"osWorkspaces/outputs/nameRevision": {
+		tool: "name_os_output_revision",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
 	"osWorkspaces/outputs/get": {
 		tool: "get_os_output",
 		kind: "read",

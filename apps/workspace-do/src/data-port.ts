@@ -47,6 +47,7 @@ export interface OutputVersion {
 	savedAt: string;
 	savedBy: string;
 	note: string | null;
+	versionName?: string;
 	current: boolean;
 }
 
@@ -478,6 +479,7 @@ export interface WorkspaceDataPort {
 	listOutputVersions(
 		outputId: string,
 		beforeRevision?: number,
+		namedOnly?: boolean,
 	): Promise<OutputVersion[] | null>;
 	/** A readable file's title, without loading its content. */
 	outputTitle(outputId: string): Promise<string | null>;

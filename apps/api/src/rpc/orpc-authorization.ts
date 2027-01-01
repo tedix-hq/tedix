@@ -550,6 +550,15 @@ export function assertOsAuthorAuthorization(context: BaseContext): void {
 	} else assertMachineScope(context, "apps:write");
 }
 
+export function hasOsAuthorAuthorization(context: BaseContext): boolean {
+	try {
+		assertOsAuthorAuthorization(context);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** Handler-level parity with AUTHZ.osApprove for conversational approval entry points. */
 export function assertOsApprovalAuthorization(context: BaseContext): void {
 	if (context.authType === "user") {

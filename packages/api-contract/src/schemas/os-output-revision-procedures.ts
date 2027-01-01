@@ -37,6 +37,12 @@ export const outputHistoryInput = z.strictObject({
 		"Project this sheet tab and cell address in each saved version, with its value, formula, author and time.",
 	),
 	beforeRevision: z.coerce.number().int().positive().optional(),
+	namedOnly: z
+		.union([z.boolean(), z.stringbool()])
+		.optional()
+		.describe(
+			"List only named Sheet versions, including versions beyond the first page of autosaves.",
+		),
 	revision: z.coerce.number().int().positive().optional(),
 	revisionId: z
 		.uuid()
@@ -93,6 +99,7 @@ export const outputHistoryResult = z.strictObject({
 	),
 	nextBeforeRevision: z.number().int().positive().nullable(),
 	pending: z.array(FactoryCardPendingRevisionSchema),
+	canNameVersions: z.boolean().optional().describe("Present for Sheets"),
 });
 
 export const reviseOutputInput = outputIdInput.extend({

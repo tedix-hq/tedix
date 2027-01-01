@@ -123,6 +123,7 @@ export const osOutputRevisions = sqliteTable(
 		/** Always the empty string on this plane; the body lives at `bodyR2Key`. */
 		content: text("content").notNull(),
 		note: text("note"),
+		versionName: text("version_name"),
 		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),
 		createdById: text("created_by_id").notNull(),
 		createdAt: text("created_at")

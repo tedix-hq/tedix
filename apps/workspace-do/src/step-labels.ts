@@ -206,6 +206,7 @@ export function stepLabel(
 	const table: Record<string, Record<string, string>> = {
 		outputs: {
 			rename: "Renaming a file",
+			nameRevision: "Naming a Sheet version",
 			archive: "Archiving a file",
 			restore: "Restoring a file",
 			move: "Moving a file",

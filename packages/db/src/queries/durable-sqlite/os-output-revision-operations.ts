@@ -142,6 +142,7 @@ export async function thinOsOutputRevisions(
 		sql`EXISTS (SELECT 1 FROM ${osOutputs} WHERE ${osOutputs.id} = ${r.outputId} AND ${osOutputs.organizationId} = ${scope.organizationId}
  AND ${osOutputs.workspaceId} = ${scope.workspaceId} AND ${osOutputs.currentRevisionId} <> ${r.id})
  AND ${r.createdByKind} = 'user' AND ${r.skillRunId} IS NULL
+ AND ${r.versionName} IS NULL
  AND substr(${r.note}, 1, ${params.autosaveNote.length}) = ${params.autosaveNote}
  AND unixepoch(${r.createdAt}) < ${Math.floor(Date.parse(params.olderThan) / 1000)}
  AND ${r.revision} > (SELECT min(first.revision) FROM ${r} AS first WHERE first.output_id = ${r.outputId})

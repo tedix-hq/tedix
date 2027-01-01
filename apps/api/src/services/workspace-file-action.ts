@@ -33,6 +33,7 @@ import {
 import {
 	outputsArchive,
 	outputsMove,
+	outputsNameRevision,
 	outputsRename,
 	outputsRestore,
 } from "../rpc/routers/os-output-metadata";
@@ -469,6 +470,15 @@ export async function workspaceFileAction(
 		case "output": {
 			const args = { outputId: id };
 			switch (action.method) {
+				case "nameRevision": {
+					const { revision, name } = action;
+					const namedVersion = await call(
+						outputsNameRevision,
+						{ ...args, revision, name },
+						rpc,
+					);
+					return { item: before, namedVersion };
+				}
 				case "rename":
 					item = outputState(
 						(await call(outputsRename, { ...args, title: action.title }, rpc))

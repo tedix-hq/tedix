@@ -65,4 +65,6 @@ export const tenantStoreMigrations: Record<string, string> = {
 		"ALTER TABLE `os_outputs` ADD `saved_as` text;",
 	"20261230064759_output_suggestions_only":
 		"ALTER TABLE `os_output_revisions` ADD `suggestions_only` integer;",
+	"20270101041354_sheet_version_names":
+		"ALTER TABLE `os_output_revisions` ADD `version_name` text;",
 };

@@ -66,6 +66,7 @@ export function agrees(
 				current.status === expected.status
 			);
 		case "archive":
+		case "nameRevision":
 		case "restore":
 		case "remove":
 			return current.status === expected.status;

@@ -159,6 +159,7 @@ export function createWorkspaceOutputQuery(host: Host) {
 							? operation.params.outputId
 							: operation.op === "update" ||
 								  operation.op === "delete" ||
+								  operation.op === "nameRevision" ||
 								  operation.op === "thin"
 								? operation.outputId
 								: null;

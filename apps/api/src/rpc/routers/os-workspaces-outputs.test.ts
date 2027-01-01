@@ -1740,6 +1740,90 @@ describe("outputs", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
+	it("names an existing Sheet version through the existing author and history permissions", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const baseline = await c.org1.outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Budget",
+			note: "Initial budget",
+			content: {
+				kind: "sheet",
+				columns: ["Month", "Planned"],
+				rows: [["May", 110]],
+			},
+		});
+		const outputId = baseline.output.id;
+		const revised = await c.org1.outputs.setSheetRange({
+			outputId,
+			startRow: 0,
+			startColumn: 1,
+			cells: [[210]],
+			expectedRevision: 1,
+		});
+		const action = { outputId, revision: 1, name: "Budget baseline" };
+		const { workspaceFileAction } =
+			await import("../../services/workspace-file-action");
+		await expect(
+			withCoreStore(c.env, () =>
+				workspaceFileAction(c.env, {
+					organizationId: "org-1",
+					workspaceId,
+					userId: "user-1",
+					phase: "apply",
+					turnId: "fixture-turn",
+					action: {
+						kind: "output",
+						method: "nameRevision",
+						id: outputId,
+						revision: 1,
+						name: action.name,
+					},
+				}),
+			),
+		).resolves.toMatchObject({
+			namedVersion: { revision: 1, name: action.name },
+		});
+		const renamed = { ...action, name: "Budget before May replan" };
+		await expect(c.machine.outputs.nameRevision(renamed)).resolves.toEqual({
+			revision: 1,
+			name: renamed.name,
+		});
+		expect(await current(c.org1, outputId)).toEqual(revised.revision);
+		const base = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "reader-1",
+		});
+		const reader = workspaceClient({
+			context: { ...base, user: { ...base.user!, permissions: ["os:read"] } },
+		});
+		await expect(reader.outputs.nameRevision(action)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(c.org2.outputs.nameRevision(action)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(
+			await reader.outputs.history({ outputId, namedOnly: true }),
+		).toMatchObject({
+			canNameVersions: false,
+			revisions: [
+				{ id: baseline.revision.id, revision: 1, versionName: renamed.name },
+			],
+		});
+		const first = await reader.outputs.history({ outputId, revision: 1 });
+		expect(first.revisions).toMatchObject([
+			{ ...baseline.revision, versionName: renamed.name },
+		]);
+		mocks.authorizeDerivedOutputSources.mockResolvedValue(false);
+		await expect(c.org1.outputs.nameRevision(action)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			reader.outputs.history({ outputId, namedOnly: true }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 	it("keeps a comment on its passage through edits and restores, tells the people it names, and refuses readers", async () => {
 		const { db, engine } = c.env;
 		await engine.exec(signInIdentities({ "user-1": "user-1" }));
