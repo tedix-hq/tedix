@@ -65,6 +65,7 @@ async function startMacPlan(
 	context: BaseContext & { organizationId: string },
 	screen: ScreenContext,
 	options: { stream?: boolean; signal?: AbortSignal } = {},
+	onAdmittedEgress?: () => void,
 ): Promise<Response> {
 	if (context.authType !== "user" || !context.user?.sub)
 		throw createError(ErrorCodes.FORBIDDEN, "Sign in to Tedix on this Mac.");
@@ -75,6 +76,7 @@ async function startMacPlan(
 		"Control Mac",
 		{ admitted: true },
 	);
+	onAdmittedEgress?.();
 	const plan = (screenModel: ScreenModel) =>
 		fetchLedgerGatewayCompletion(context.env, {
 			screenModel,
@@ -111,6 +113,40 @@ async function startMacPlan(
 const noAction = () =>
 	createError(ErrorCodes.SERVICE_UNAVAILABLE, "No screen action returned.");
 
+/**
+ * Splits one streamed plan into Tedix's part and the model's, in one log line
+ * of durations only. `modelHeadersMs` includes admission, which logs its own
+ * `inference_admission_phases` line on the same trace. Read both with
+ * `bun run logs -- --service tedix-api --needle mac_plan_timing`.
+ */
+function macPlanTiming() {
+	const startedAt = performance.now();
+	const since = () => Math.round(performance.now() - startedAt);
+	const marks: Record<string, number> = {};
+	return {
+		mark(name: "egressMs" | "modelHeadersMs") {
+			marks[name] = since();
+		},
+		/** Logs once the records end, fail or are no longer read. */
+		async *records<T>(records: AsyncGenerator<T, void, void>) {
+			try {
+				for await (const record of records) {
+					marks.firstStepMs ??= since();
+					yield record;
+				}
+			} finally {
+				console.log(
+					JSON.stringify({
+						_tr: "mac_plan_timing",
+						...marks,
+						totalMs: since(),
+					}),
+				);
+			}
+		},
+	};
+}
+
 export const voiceContractRouter = voiceOs.router({
 	// Desktop apps from before streamMacStep ask here.
 	planMacStep: authed.planMacStep
@@ -131,17 +167,27 @@ export const voiceContractRouter = voiceOs.router({
 		.use(AUTHZ.homeUse)
 		.use(withOrg)
 		// Refusals and a busy model are answered before the stream opens.
-		.handler(async ({ context, input, signal }) =>
-			macStepRecords(
-				await startMacPlan(context, input, { stream: true, signal }),
-				Boolean(input.steps && !input.teach),
-				noAction,
-				Boolean(input.steps && input.timedSteps && !input.teach),
-				trackCoreStoreWork,
-				Boolean(input.timeline?.recallRange),
-				Boolean(input.steps && !input.teach && input.shortReplies),
-			),
-		),
+		.handler(async ({ context, input, signal }) => {
+			const timing = macPlanTiming();
+			const response = await startMacPlan(
+				context,
+				input,
+				{ stream: true, signal },
+				() => timing.mark("egressMs"),
+			);
+			timing.mark("modelHeadersMs");
+			return timing.records(
+				macStepRecords(
+					response,
+					Boolean(input.steps && !input.teach),
+					noAction,
+					Boolean(input.steps && input.timedSteps && !input.teach),
+					trackCoreStoreWork,
+					Boolean(input.timeline?.recallRange),
+					Boolean(input.steps && !input.teach && input.shortReplies),
+				),
+			);
+		}),
 	prepareMacStep: authed.prepareMacStep
 		.use(AUTHZ.homeUse)
 		.use(withOrg)

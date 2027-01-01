@@ -185,6 +185,7 @@ it("streams a screen plan for the signed-in member only, answers a busy model be
 		.mockResolvedValueOnce(new Response(null, { status: 429 }))
 		.mockResolvedValue(reply());
 	const stop = new AbortController();
+	const logged = vi.spyOn(console, "log");
 	const { response } = await call(context, stop.signal);
 	expect(response?.headers.get("content-type")).toBe("text/event-stream");
 	// What an installed Desktop app reads: `os-call.test.ts` parses this text.
@@ -199,6 +200,20 @@ it("streams a screen plan for the signed-in member only, answers a busy model be
 	).toEqual([
 		["gpt-6.1-terra", true],
 		["gpt-6.3-astra", true],
+	]);
+	// One line of durations: nothing from the request or the reply.
+	const timing = logged.mock.calls
+		.map(([line]) => String(line))
+		.filter((line) => line.includes("mac_plan_timing"));
+	logged.mockRestore();
+	expect(timing.map((line) => JSON.parse(line))).toEqual([
+		{
+			_tr: "mac_plan_timing",
+			egressMs: expect.any(Number),
+			modelHeadersMs: expect.any(Number),
+			firstStepMs: expect.any(Number),
+			totalMs: expect.any(Number),
+		},
 	]);
 	const sent = completion.mock.calls[1]![1] as { signal: AbortSignal };
 	expect(sent.signal.aborted).toBe(false);
