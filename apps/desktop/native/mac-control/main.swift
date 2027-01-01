@@ -122,6 +122,9 @@ public final class QuartzActionExecutor: @unchecked Sendable {
         return nil
     }
 
+    /// Outside a text field an app reads each key by itself, like a calculator
+    /// or a game: it would take only the first character of a longer event.
+    var eachKey = false
     /// Clicks and drags with only these keys as their text keep them down.
     func perform(_ action: WireGUIAction, text: String, bounds: CGRect, pid: Int32, timed: Bool) -> String? {
         let keys = text.lowercased().components(separatedBy: "+")
@@ -235,16 +238,23 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             var offset = 0
             while offset < utf16.count {
                 if cancelled != 0 || NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { return "Interrupted" }
-                var end = min(utf16.count, offset + 16)
-                if (0xD800...0xDBFF).contains(utf16[end - 1]) { end -= 1 }
+                var end = min(utf16.count, offset + (eachKey ? 1 : 16))
+                // Keep the two halves of one character together.
+                if (0xD800...0xDBFF).contains(utf16[end - 1]) { end += eachKey && end < utf16.count ? 1 : -1 }
+                if end <= offset { end = offset + 1 }
                 var chunk = Array(utf16[offset..<end])
-                if let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
-                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
+                // An app that reads keys may go by the key and not by its character.
+                // The number pad has * and + as keys of their own, without Shift.
+                let name = eachKey ? String(utf16CodeUnits: chunk, count: chunk.count).lowercased() : ""
+                let pad: CGKeyCode? = name == "*" ? 67 : name == "+" ? 69 : nil
+                let key = pad ?? (name.count == 1 ? Self.keycodeMap[name] : nil) ?? 0
+                if let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+                   let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) {
                     down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                     up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                     // Whatever was down before, this is plain text.
-                    down.flags = []
-                    up.flags = []
+                    down.flags = pad == nil ? [] : .maskNumericPad
+                    up.flags = down.flags
                     down.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                     up.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                     guard cancelled == 0 else { return "Interrupted" }
@@ -1091,7 +1101,10 @@ if r.action == "type", r.exactText == true {
     if let changed = stillInFront(r) { fail(changed) }
     if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed: keys go to another app at send") }
     checkDeadline()
-    if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
+    let executor = QuartzActionExecutor()
+    executor.eachKey = r.action == "type" && r.text.count <= 40 &&
+        ![kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXWebArea"].contains(targetRole ?? "")
+    if let error = executor.perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
         fail(error)
     }
 }
