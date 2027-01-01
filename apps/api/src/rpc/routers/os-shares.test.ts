@@ -1783,8 +1783,12 @@ describe("shares.invitees", () => {
 
 	it("lets the named client comment on and approve only the shared version, until access is revoked", async () => {
 		const h = await harness();
-		const { resourceId: outputId } = await seedOutput(h, "Willow proposal");
-		const { output } = await h.outputs.outputs.get({ outputId });
+		const {
+			input,
+			output,
+			allow: grantFileAccess,
+		} = await seedPrivateFileShare(h);
+		const outputId = input.resourceId;
 		const workspaceId = output.workspaceId!;
 		await h.outputs.outputs.revise({
 			outputId,
@@ -1829,16 +1833,22 @@ describe("shares.invitees", () => {
 		const { share, sessionToken, revisionId } = await grant();
 		const { handleClientShareRespond, handleClientShareResponses } =
 			await import("../../lib/os-client-share-review");
+		const announce = vi.fn();
 		const respond = (patch: Record<string, unknown> = {}, host = "tenant-1") =>
-			handleClientShareRespond(h.db, host, {
-				sessionToken,
-				outputId,
-				revisionId,
-				expectedRevision: 0,
-				approved: false,
-				comment: "Please move the launch to April.",
-				...patch,
-			});
+			handleClientShareRespond(
+				h.db,
+				host,
+				{
+					sessionToken,
+					outputId,
+					revisionId,
+					expectedRevision: 0,
+					approved: false,
+					comment: "Please move the launch to April.",
+					...patch,
+				},
+				announce,
+			);
 		expect((await respond({}, "tenant-2")).status).toBe(404);
 		expect((await respond({ outputId: crypto.randomUUID() })).status).toBe(404);
 		expect((await respond({ revisionId: crypto.randomUUID() })).status).toBe(
@@ -1851,6 +1861,7 @@ describe("shares.invitees", () => {
 		expect(
 			await (await respond({ approved: true, expectedRevision: 1 })).json(),
 		).toMatchObject({ response: { approved: true, revisionId, revision: 2 } });
+		expect(announce).toHaveBeenCalledTimes(2);
 
 		const own = await handleClientShareResponses(h.db, "tenant-1", {
 			sessionToken,
@@ -1863,15 +1874,33 @@ describe("shares.invitees", () => {
 			(await client.list({ workspaceId })).shares.find(
 				(row) => row.share.id === share.id,
 			);
-		expect((await listed())?.responses).toMatchObject([
+		const approved = [
 			{
 				outputId,
 				revisionId,
 				email: draft.recipientEmail,
 				approved: true,
 				comment: "Please move the launch to April.",
+				updatedAt: expect.any(String),
 			},
-		]);
+		];
+		expect((await listed())?.responses).toMatchObject(approved);
+		const comments = () => h.outputs.outputs.listComments({ outputId });
+		expect((await comments()).clientAnswers).toMatchObject(approved);
+		await grantFileAccess("comment");
+		const fileOnly = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({
+				...h,
+				organizationId: "org-1",
+				sub: "kai-user",
+				userId: "kai-user",
+				permissions: ["os:read", "os:author"],
+			}),
+		});
+		const fileOnlyComments = await fileOnly.outputs.listComments({ outputId });
+		expect(fileOnlyComments.threads).toHaveLength(1);
+		expect(fileOnlyComments.clientAnswers).toBeUndefined();
 
 		// A later edit is a new version: it cannot be approved through this share,
 		// and the approval on record still names the version it was given for.
@@ -1890,6 +1919,16 @@ describe("shares.invitees", () => {
 			edited.id,
 		);
 		expect((await listed())?.responses[0]?.revisionId).toBe(revisionId);
+		await h.org1.shares.revoke({ shareId: share.id });
+		expect(await listed()).toMatchObject({
+			share: { revokedAt: expect.any(String) },
+			responses: approved,
+		});
+		expect((await comments()).clientAnswers).toMatchObject(approved);
+		expect(
+			(await handleClientShareResponses(h.db, "tenant-1", { sessionToken }))
+				.status,
+		).toBe(404);
 
 		const second = await grant();
 		await h.org1.shares.revoke({ shareId: second.share.id });

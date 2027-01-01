@@ -342,12 +342,20 @@ async function outputCommentAction(
 	if (name === "outputs.comment") return run(outputs.addComment, input);
 	if (name === "outputs.resolveComment")
 		return run(outputs.resolveComment, input);
-	const { threads, canComment }: OsOutputCommentList = await run(
+	const { threads, canComment, clientAnswers }: OsOutputCommentList = await run(
 		outputs.listComments,
 		input,
 	);
 	return {
 		canComment,
+		...(clientAnswers?.length
+			? {
+					clientAnswers: clientAnswers.map(({ comment, ...answer }) => ({
+						...answer,
+						comment: wrapUntrustedInput(comment, "client_answer"),
+					})),
+				}
+			: {}),
 		threads: threads.map((thread) => ({
 			threadId: thread.id,
 			place: commentPlaceLabel(thread.anchor) ?? null,
@@ -500,7 +508,9 @@ async function clientShareInChat({ input, run, workspaceId }: ActionCall) {
 			plan: { title: string; recipientEmail: string };
 		}>;
 	};
-	const row = shares.find(({ share }) => share.id === shareId);
+	const row = shares.find(
+		({ share }) => share.id === shareId && !share.revokedAt,
+	);
 	if (!row)
 		throw createError(
 			ErrorCodes.NOT_FOUND,

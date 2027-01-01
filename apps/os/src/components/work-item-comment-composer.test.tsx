@@ -231,6 +231,8 @@ it("orders file mentions by access and offers a file invitation only to a writer
 					<OutputCommentsPanel
 						outputId="the-file"
 						threads={[]}
+						clientAnswers={undefined}
+						currentRevisionId={undefined}
 						canComment
 						kind="document"
 						places={null}
@@ -322,6 +324,8 @@ it("shows blocked tedis by the posted comment and adds only the selected tedi on
 				<OutputCommentsPanel
 					outputId="the-file"
 					threads={threads}
+					clientAnswers={undefined}
+					currentRevisionId={undefined}
 					canComment
 					kind="document"
 					places={null}

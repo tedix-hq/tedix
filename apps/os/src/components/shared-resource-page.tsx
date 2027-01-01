@@ -472,7 +472,9 @@ function StandardSharedResourceView({
 													? "share_you_can_use"
 													: "share_you_can_read",
 							)}
-							{payload.share.revisionMode === "pinned" ? (
+							{payload.share.resourceType === "selection" ? (
+								` · ${t("share_saved_versions")}`
+							) : payload.share.revisionMode === "pinned" ? (
 								` · ${t("share_saved_version")}`
 							) : (
 								<span className="max-sm:hidden">

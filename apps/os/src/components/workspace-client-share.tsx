@@ -7,8 +7,8 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { absoluteTime } from "@/lib/time";
 import { osQuery } from "@/lib/os-query-options";
+import { ClientShareAnswer } from "./client-share-answer";
 import { PermanentUrl } from "./share-link-form";
 import { sharedOutputContent } from "./share-payload-checks";
 import { SharedWorkspaceContents } from "./shared-workspace-contents";
@@ -104,6 +104,7 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 						>
 							<Text role="label" className="wrap-anywhere">
 								{saved.title} · {saved.recipientEmail}
+								{share.revokedAt ? " · Access revoked" : ""}
 							</Text>
 							{success === share.id ? (
 								<Text role="body" aria-live="polite">
@@ -124,46 +125,51 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 									const current = shares.data.files.find(
 										({ id }) => id === file.id,
 									);
+									const sameVersion = current?.revisionId === file.revisionId;
 									return (
 										<li key={file.id} className="grid min-w-0">
-											<Text role="body" className="wrap-anywhere">
-												{file.title}:{" "}
-												{answer
-													? `${answer.approved ? "Approved" : "Feedback, not approved"} by ${answer.email} on ${absoluteTime(answer.updatedAt)}`
-													: "No answer yet"}
-												{current?.revisionId === file.revisionId
-													? ""
-													: ". The file changed since it was shared, so the current version is not approved. Share it again to ask for approval."}
+											<Text role="label" className="wrap-anywhere">
+												{file.title}
 											</Text>
-											{answer?.comment ? (
-												<Text
-													role="body"
-													tone="secondary"
-													className="whitespace-pre-wrap wrap-anywhere"
-												>
-													{answer.comment}
+											{answer ? (
+												<ClientShareAnswer
+													answer={answer}
+													current={sameVersion}
+												/>
+											) : (
+												<Text role="body" tone="secondary">
+													No answer yet
+												</Text>
+											)}
+											{current && !sameVersion ? (
+												<Text role="caption" tone="secondary">
+													The current version is not approved by this share.
 												</Text>
 											) : null}
 										</li>
 									);
 								})}
 							</ul>
-							<PermanentUrl
-								url={share.url}
-								off={Boolean(
-									share.disabledAt || share.stoppedByPrivateWorkspace,
-								)}
-							/>
-							<div>
-								<Button
-									size="sm"
-									variant="ghost"
-									disabled={busy}
-									onClick={() => revoke.mutate({ shareId: share.id })}
-								>
-									Revoke client access
-								</Button>
-							</div>
+							{!share.revokedAt ? (
+								<>
+									<PermanentUrl
+										url={share.url}
+										off={Boolean(
+											share.disabledAt || share.stoppedByPrivateWorkspace,
+										)}
+									/>
+									<div>
+										<Button
+											size="sm"
+											variant="ghost"
+											disabled={busy}
+											onClick={() => revoke.mutate({ shareId: share.id })}
+										>
+											Revoke client access
+										</Button>
+									</div>
+								</>
+							) : null}
 						</div>
 					))}
 					{review ? (

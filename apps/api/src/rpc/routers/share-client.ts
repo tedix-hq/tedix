@@ -96,20 +96,21 @@ export const clientShareList = readOs.shares.client.list.handler(
 			}),
 			shareUrlFor(context),
 		]);
-		const shared = links.filter((link) => !link.revokedAt);
 		const responses = await listOsClientShareResponses(db, {
 			organizationId: scope.organizationId,
-			shareLinkIds: shared.map(({ id }) => id),
+			shareLinkIds: links.map(({ id }) => id),
 		});
+		const byShare = Map.groupBy(responses, ({ shareLinkId }) => shareLinkId);
 		return {
 			files,
-			shares: shared.flatMap((link) => {
+			shares: links.flatMap((link) => {
+				if (link.revokedAt && !byShare.has(link.id)) return [];
 				const plan = clientSharePlan(link);
 				return plan
 					? [
 							{
-								responses: responses.flatMap(({ shareLinkId, ...response }) =>
-									shareLinkId === link.id ? [response] : [],
+								responses: (byShare.get(link.id) ?? []).map(
+									({ shareLinkId: _shareLinkId, ...response }) => response,
 								),
 								share: mapShareLink(
 									link,

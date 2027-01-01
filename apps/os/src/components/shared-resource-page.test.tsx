@@ -234,6 +234,39 @@ describe("SharedResourcePage", () => {
 		},
 	);
 
+	it("labels a client share as saved versions without promising updates", async () => {
+		const original = payload();
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(
+				Response.json({
+					...original,
+					share: {
+						...original.share,
+						resourceType: "selection",
+						access: "invited",
+						role: "viewer",
+						effectiveRole: "viewer",
+						revisionMode: "pinned",
+					},
+					resource: {
+						type: "workspace",
+						workspace: { id: "selection-1", name: "Willow plan" },
+						files: [],
+						gadgets: [],
+						hiddenFileCount: 0,
+					},
+				}),
+			)
+			.mockResolvedValue(Response.json({ responses: [], preview: false }));
+		const page = await renderPage();
+		expect(page.querySelector("header")?.textContent).toContain(
+			"Saved versions",
+		);
+		expect(page.querySelector("header")?.textContent).not.toContain(
+			"Updates appear here",
+		);
+	});
+
 	it("redeems the fragment without retaining the token and removes the widget on revocation", async () => {
 		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 		vi.mocked(fetch)

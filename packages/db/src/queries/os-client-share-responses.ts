@@ -168,12 +168,35 @@ export async function saveOsClientShareResponse(
 	return row;
 }
 
-/** Client answers on these links, each with the file version it is about. */
+/** Client answers on named links or on one file shared from its workspace. */
 export async function listOsClientShareResponses(
 	db: DbQueryClient,
-	p: { organizationId: string; shareLinkIds: string[]; email?: string },
+	p: { organizationId: string } & (
+		| { shareLinkIds: string[]; email?: string }
+		| { workspaceId: string; outputId: string }
+	),
 ) {
-	if (p.shareLinkIds.length === 0) return [];
+	if ("shareLinkIds" in p && p.shareLinkIds.length === 0) return [];
+	const email = "email" in p ? p.email : undefined;
+	const selection =
+		"shareLinkIds" in p
+			? anyIds(osReviewBatches.shareLinkId, p.shareLinkIds)
+			: and(
+					eq(osReviewBatches.sourceOutputId, p.outputId),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(osShareLinks)
+							.where(
+								and(
+									eq(osShareLinks.id, osReviewBatches.shareLinkId),
+									eq(osShareLinks.organizationId, p.organizationId),
+									eq(osShareLinks.resourceType, "selection"),
+									eq(osShareLinks.resourceId, p.workspaceId),
+								),
+							),
+					),
+				);
 	const rows = await db
 		.select({
 			shareLinkId: osReviewBatches.shareLinkId,
@@ -194,15 +217,14 @@ export async function listOsClientShareResponses(
 			and(
 				eq(osReviewFeedback.organizationId, p.organizationId),
 				eq(osReviewBatches.organizationId, p.organizationId),
-				anyIds(osReviewBatches.shareLinkId, p.shareLinkIds),
+				selection,
 				eq(osReviewFeedback.cardId, CLIENT_POINT),
-				p.email
-					? eq(osReviewFeedback.reviewerId, `client:${p.email}`)
+				email
+					? eq(osReviewFeedback.reviewerId, `client:${email}`)
 					: sql`${osReviewFeedback.reviewerId} like 'client:%'`,
 			),
 		)
-		.orderBy(asc(osReviewFeedback.updatedAt), asc(osReviewFeedback.id))
-		.limit(2000);
+		.orderBy(asc(osReviewFeedback.updatedAt), asc(osReviewFeedback.id));
 	return rows.map(({ reviewerId, decision, ...row }) => ({
 		...row,
 		email: reviewerId.slice("client:".length),

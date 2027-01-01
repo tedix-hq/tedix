@@ -233,6 +233,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			coreQueryDb(c.env),
 			c.req.header("X-Tedix-Tenant-Id") ?? null,
 			body,
+			(work) => c.executionCtx.waitUntil(work),
 		);
 	});
 

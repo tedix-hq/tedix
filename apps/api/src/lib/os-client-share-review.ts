@@ -13,6 +13,7 @@ import {
 } from "@tedix/db/queries/os-client-share-responses";
 import { touchOsShareSession } from "@tedix/db/queries/os-share-guests";
 import { getOsShareLinkById } from "@tedix/db/queries/os-shares";
+import { announceOutputComments } from "../services/os-output-comments";
 import { clientSharePlan, readGrantedClientShareFile } from "./os-client-share";
 import { isActive, recipientMayOpen } from "./os-share-guest-access";
 import { hashOsShareToken } from "./os-share-redemption";
@@ -82,6 +83,7 @@ export async function handleClientShareRespond(
 	db: DbQueryClient,
 	hostTenantId: string | null,
 	body: unknown,
+	waitUntil?: (work: Promise<unknown>) => void,
 ) {
 	const input = OsClientShareRespondSchema.safeParse(body);
 	if (!input.success) return new Response(null, { status: 400, headers });
@@ -107,6 +109,7 @@ export async function handleClientShareRespond(
 		now: state.now,
 	});
 	if (!saved) return conflict("Your answer changed or sharing ended.");
+	announceOutputComments(db, shared.output, waitUntil);
 	return Response.json(
 		{
 			response: OsClientShareResponseSchema.parse({

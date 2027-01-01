@@ -20,6 +20,7 @@ import {
 	passageTextOf,
 } from "@tedix/api-contract/utils/text-passage";
 import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
+import { listOsClientShareResponses } from "@tedix/db/queries/os-client-share-responses";
 import {
 	addOutputComment,
 	countOutputCommentThreads,
@@ -144,6 +145,24 @@ function shownAnchor(
 	return { kind: "cells", cells };
 }
 
+async function readClientAnswers(context: BaseContext, output: OsOutputRow) {
+	const { organizationId, workspaceId, id: outputId } = output;
+	if (!workspaceId) return [];
+	const tediId = context.workspaceAgentTediId ?? context.tediId;
+	const principal = tediId
+		? { actorId: tediId, actorKind: "tedi" }
+		: context.authType === "user" && context.user?.sub
+			? { actorId: context.user.sub, actorKind: "user" }
+			: null;
+	// A grant to this one file does not reveal what other guests shared with
+	// the workspace team. The caller must also be able to open the workspace.
+	const db = queryDb(context);
+	const scope = { organizationId, workspaceId };
+	if (!principal || !(await readWorkspaceRuntimeRole(db, scope, principal)))
+		return [];
+	return listOsClientShareResponses(db, { ...scope, outputId });
+}
+
 export const outputsListComments = readOs.outputs.listComments.handler(
 	async ({ input, context }) => {
 		const { output, revision } = await requireReadableOutput(
@@ -165,29 +184,35 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 			!context.externalAgentPrincipalId
 				? context.userId
 				: undefined;
-		const [listed, you, me, suggestionNotices, mentionUserIdsWithAccess] =
-			await Promise.all([
-				listOutputComments(db, scope),
-				canComment && output.kind === "document"
-					? suggesterOf(context, scope.organizationId)
-					: undefined,
-				canComment
-					? author(context, output.organizationId).catch(() => null)
-					: null,
-				person
-					? unreadSuggestionNotices(
-							db,
-							{ organizationId: output.organizationId, userId: person },
-							output.id,
-						)
-					: [],
-				canComment && input.mentionUserIds
-					? mentionAccess(context, output, input.mentionUserIds).then(
-							(people) =>
-								people.filter(({ mayOpen }) => mayOpen).map(({ id }) => id),
-						)
-					: undefined,
-			]);
+		const [
+			listed,
+			you,
+			me,
+			suggestionNotices,
+			mentionUserIdsWithAccess,
+			clientAnswers,
+		] = await Promise.all([
+			listOutputComments(db, scope),
+			canComment && output.kind === "document"
+				? suggesterOf(context, scope.organizationId)
+				: undefined,
+			canComment
+				? author(context, output.organizationId).catch(() => null)
+				: null,
+			person
+				? unreadSuggestionNotices(
+						db,
+						{ organizationId: output.organizationId, userId: person },
+						output.id,
+					)
+				: [],
+			canComment && input.mentionUserIds
+				? mentionAccess(context, output, input.mentionUserIds).then((people) =>
+						people.filter(({ mayOpen }) => mayOpen).map(({ id }) => id),
+					)
+				: undefined,
+			input.mentionUserIds ? [] : readClientAnswers(context, output),
+		]);
 		let rows = listed;
 		// Cells are told apart by comparing the sheet with the one before, so
 		// their places are only right for the revision they were matched with.
@@ -253,6 +278,7 @@ export const outputsListComments = readOs.outputs.listComments.handler(
 		}
 		return {
 			threads: [...threads.values()],
+			...(clientAnswers.length ? { clientAnswers } : {}),
 			canComment,
 			...(mentionUserIdsWithAccess ? { mentionUserIdsWithAccess } : {}),
 			...(you ? { you } : {}),

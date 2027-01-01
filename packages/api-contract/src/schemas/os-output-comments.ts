@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { OsClientShareResponseSchema } from "./os-share-reviews";
 import {
 	WorkItemCommentAuthorTypeSchema,
 	WorkItemCommentMentionSchema,
@@ -148,6 +149,12 @@ export const ListOsOutputCommentsInputSchema = z.strictObject({
 });
 export const ListOsOutputCommentsResultSchema = z.object({
 	threads: z.array(OsOutputCommentThreadSchema),
+	clientAnswers: z
+		.array(OsClientShareResponseSchema.extend({ shareLinkId: z.uuid() }))
+		.optional()
+		.describe(
+			"Client answers on shared versions of this file, visible to the workspace team.",
+		),
 	/** Whether the caller may comment, answer and resolve. */
 	canComment: z.boolean(),
 	/** Requested mention candidates who can open the file. */

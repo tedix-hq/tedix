@@ -16,6 +16,7 @@ import {
 	CommentComposer,
 	type PostedComment,
 } from "@/components/comment-composer";
+import { ClientShareAnswer } from "@/components/client-share-answer";
 import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
@@ -83,6 +84,7 @@ const NO_THREADS: OsOutputCommentThread[] = [];
 export function useOutputComments({
 	workspaceId,
 	outputId,
+	currentRevisionId,
 	kind,
 	linkedCommentId,
 	alone = false,
@@ -90,6 +92,7 @@ export function useOutputComments({
 	workspaceId: string;
 	/** Undefined while this view shows no file that can have comments. */
 	outputId: string | undefined;
+	currentRevisionId?: string;
 	kind: CommentedKind;
 	/** A comment the page was opened for, such as from a notice. */
 	linkedCommentId?: string;
@@ -143,6 +146,8 @@ export function useOutputComments({
 	}, [client, key, outputId, ready, workspaceId]);
 
 	const threads = list.data?.threads ?? NO_THREADS;
+	const clientAnswers =
+		alone || list.isError ? undefined : list.data?.clientAnswers;
 	const canComment = list.data?.canComment === true;
 	const focus = (threadId: string) => {
 		setWriting(null);
@@ -266,11 +271,15 @@ export function useOutputComments({
 		/** Passed to the editor whenever it changes. */
 		message,
 		onCall,
+		clientAnswerCount: clientAnswers?.length ?? 0,
+		openPanel: () => setOpen(true),
 		panel:
 			outputId && open && list.data
 				? {
 						outputId,
 						threads,
+						clientAnswers,
+						currentRevisionId,
 						canComment,
 						kind,
 						places,
@@ -465,6 +474,26 @@ export function OutputCommentsPanel(props: PanelProps) {
 				</div>
 			</header>
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
+				{props.clientAnswers?.length ? (
+					<section className="grid gap-2 border-kumo-hairline border-b p-3">
+						<Text as="h3" role="label" weight="semibold">
+							Client answers
+						</Text>
+						<ul className="m-0 grid list-none gap-2 p-0">
+							{props.clientAnswers.toReversed().map((answer) => (
+								<li
+									key={`${answer.shareLinkId}:${answer.email}:${answer.revisionId}`}
+									className="grid min-w-0"
+								>
+									<ClientShareAnswer
+										answer={answer}
+										current={answer.revisionId === props.currentRevisionId}
+									/>
+								</li>
+							))}
+						</ul>
+					</section>
+				) : null}
 				{writing ? (
 					<div className="grid gap-2 border-kumo-hairline border-b p-3">
 						<Place label={writing.label} />

@@ -42,6 +42,7 @@ import {
 	Suspense,
 	type ReactNode,
 } from "react";
+import { Button } from "@/components/kumo/button";
 import { cn } from "@/components/kumo/cn";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { DocumentPrint } from "@/components/document-print";
@@ -411,16 +412,17 @@ export function AppRuntimeSandbox({
 	const commentedFile = boundOutputs.find(
 		(row) => row.slot === context.settings.slot,
 	);
-	const commentedContent =
+	const commentedRevision =
 		commentedFile &&
-		outputReads[boundOutputs.indexOf(commentedFile)]?.data?.currentRevision
-			.content;
+		outputReads[boundOutputs.indexOf(commentedFile)]?.data?.currentRevision;
+	const commentedContent = commentedRevision?.content;
 	const commentedKind =
 		commentedContent && commentedContent.kind !== "video"
 			? commentedContent.kind
 			: undefined;
 	const comments = useOutputComments({
 		workspaceId,
+		currentRevisionId: commentedRevision?.id,
 		outputId:
 			officeEditor &&
 			!draftScopeId &&
@@ -1168,8 +1170,19 @@ export function AppRuntimeSandbox({
 								(portableDoc || comments.panel) && "[&_iframe]:min-h-0!",
 							)}
 						>
-							{(agendaSource || fileParticipants.length > 0) && (
+							{(agendaSource ||
+								fileParticipants.length > 0 ||
+								comments.clientAnswerCount > 0) && (
 								<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-1">
+									{comments.clientAnswerCount > 0 ? (
+										<Button
+											size="sm"
+											variant="secondary"
+											onClick={comments.openPanel}
+										>
+											Client answers ({comments.clientAnswerCount})
+										</Button>
+									) : null}
 									{agendaSource && (
 										<DraftNextAgenda
 											key={agendaSource}
