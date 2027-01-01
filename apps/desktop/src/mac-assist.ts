@@ -167,6 +167,14 @@ export function createMacAssist(
 	let endSession: ((reason: string) => void) | undefined;
 	let stopFromShortcut: (() => void) | undefined;
 	const input = macInput(root);
+	/**
+	 * The window of another app that the last task worked in. Stop, or typing
+	 * the next request, leaves Tedix in front; the next request still means
+	 * that window.
+	 */
+	let lastOutside: Awaited<ReturnType<typeof input.snapshot>> | undefined;
+	/** The other app that was in front last, whether a task ran in it or not. */
+	let lastOutsidePid = 0;
 	// The jobs outlive this panel, so "What is Codex doing?" works after reopening.
 	const handoff = macHandoff(
 		(request) =>
@@ -368,14 +376,29 @@ export function createMacAssist(
 		};
 		const contents = window.webContents;
 		const controller = new AbortController();
+		let externalPid = 0;
 		const opening = targetApp
 			? Promise.resolve(targetApp)
-			: input.snapshot(controller.signal, 0, false).catch(() => undefined);
-		let externalPid = 0;
+			: input
+					.snapshot(controller.signal, 0, false)
+					.catch(() => undefined)
+					.then((front) => {
+						// Ready again after a task: Tedix itself may be in front.
+						// Go back only to the app the person was in last.
+						if (
+							!next ||
+							front?.pid !== process.pid ||
+							lastOutside?.pid !== lastOutsidePid
+						)
+							return front;
+						externalPid ||= lastOutside.pid;
+						return lastOutside;
+					});
 		let observedPid = 0;
 		let focusRevision = 0;
 		input.watchFront(controller.signal, (pid) => {
 			observedPid = pid;
+			if (pid && pid !== process.pid) lastOutsidePid = pid;
 			if (pid === process.pid || pid === externalPid) return;
 			externalPid = pid;
 			focusRevision++;
@@ -1391,6 +1414,7 @@ export function createMacAssist(
 						.snapshot(signal, selected, true, checkFocus)
 						.catch(() => undefined);
 			if (signal.aborted) return;
+			if (before?.window && before.pid !== process.pid) lastOutside = before;
 			if (resumedWindow) {
 				const expected = resumedWindow;
 				resumedWindow = undefined;
