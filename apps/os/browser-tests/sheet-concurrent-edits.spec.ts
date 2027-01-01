@@ -5,9 +5,8 @@ import { startEditorTabs } from "./doc-editor-tabs";
 // Journey: two people edit the same Sheet in two tabs at once. Different
 // cells, or new rows and columns past the stored edge, are all kept where they
 // were typed, whether the server merges (A's save is held) or A's editor does
-// (A's save fails for a moment); on the same cell A's unsaved value wins
-// quietly. Nobody is asked anything. The Sheet editor has no unit merge tests,
-// so this is the merge proof for Sheets.
+// (A's save fails for a moment); on an existing row A's unsaved value wins
+// quietly on the same cell. New entries in the same blank row get a choice.
 const cell = (value: string | number) => ({ input: String(value), value });
 const rows = Array.from({ length: 6 }, (_, row) => [
 	cell(`Item ${row + 1}`),
@@ -207,6 +206,123 @@ try {
 	);
 } finally {
 	await tabs.stop();
+}
+
+for (const width of [1440, 375]) {
+	const phone = width === 375 ? { width, height: 844 } : undefined;
+	const tabs = await startEditorTabs({
+		kind: "sheet",
+		phone,
+		ready: "#formula:enabled",
+		content: {
+			kind: "sheet",
+			columns: ["Item", "Quantity", "Total"],
+			rows: [
+				["Bookings", null, "=SUM(B2:B20)"],
+				...(phone
+					? [
+							[null, null, null],
+							["Existing", 3, null],
+						]
+					: []),
+			],
+		},
+	});
+	try {
+		const a = await tabs.open();
+		const b = await tabs.open();
+		if (!phone)
+			await Promise.all(
+				[a, b].map(({ page }) => page.setViewportSize({ width, height: 900 })),
+			);
+		const at = (tab: typeof a, row: number, column: number) =>
+			tab.frame.locator(`td[data-row="${row}"][data-column="${column}"]`);
+		const paste = async (tab: typeof a, text: string) => {
+			const target = at(tab, 1, 0);
+			if (phone) await target.tap();
+			else await target.click();
+			await target.evaluate((cell, value) => {
+				const clipboardData = new DataTransfer();
+				clipboardData.setData("text/plain", value);
+				cell.dispatchEvent(
+					new ClipboardEvent("paste", { bubbles: true, clipboardData }),
+				);
+			}, text);
+		};
+		const patch = "**/api/rpc/osWorkspaces/outputs/patch";
+		const { promise, resolve } = Promise.withResolvers<void>();
+		await a.page.route(patch, async (route) => {
+			await promise;
+			await route.fallback();
+		});
+		const pending = a.page.waitForRequest(patch);
+		await paste(a, "Bolts\t7");
+		await pending;
+		const firstSaved = tabs.waitForSave(
+			b.page,
+			(content) => (content as { rows: unknown[][] }).rows[1]?.[0] === "Nuts",
+		);
+		await paste(b, "Nuts\t5");
+		await firstSaved;
+		const stale = a.page.waitForResponse(
+			(response) =>
+				response.url().endsWith("/osWorkspaces/outputs/patch") &&
+				response.status() === 409,
+		);
+		resolve();
+		await stale;
+
+		const add = a.frame.getByRole("button", { name: "Add mine below" });
+		await add.waitFor();
+		assert.deepEqual((await tabs.saved()).content.rows[1].slice(0, 2), [
+			"Nuts",
+			5,
+		]);
+		if (phone) {
+			const box = await add.boundingBox();
+			assert(
+				box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width,
+			);
+		}
+		const bothSaved = tabs.waitForSave(
+			a.page,
+			(content) => (content as { rows: unknown[][] }).rows[2]?.[0] === "Bolts",
+		);
+		if (phone) await add.tap();
+		else await add.click();
+		await bothSaved;
+		const total = phone ? 15 : 12;
+		for (const tab of [a, b]) {
+			await at(tab, 1, 0).getByText("Nuts", { exact: true }).waitFor();
+			await at(tab, 2, 0).getByText("Bolts", { exact: true }).waitFor();
+			await at(tab, 0, 2)
+				.getByText(String(total), { exact: true })
+				.waitFor({ state: "attached" });
+		}
+		const saved = (await tabs.saved()).content.rows;
+		assert.equal(saved[0][2], total);
+		assert.deepEqual(
+			saved.slice(1, 3).map((row: unknown[]) => row.slice(0, 2)),
+			[
+				["Nuts", 5],
+				["Bolts", 7],
+			],
+		);
+		if (phone) assert.deepEqual(saved[3].slice(0, 2), ["Existing", 3]);
+		else {
+			const undone = tabs.waitForSave(a.page, (content) => {
+				const { rows } = content as { rows: unknown[][] };
+				return rows[1]?.[0] === "Nuts" && !rows[2]?.[0] && rows[0]?.[2] === 5;
+			});
+			await a.frame.locator("#undo").click();
+			await undone;
+		}
+		console.log(
+			`${width}px: both windows kept Nuts=5 and Bolts=7; saved sum=${total}`,
+		);
+	} finally {
+		await tabs.stop();
+	}
 }
 
 for (const phone of [undefined, { width: 375, height: 844 }]) {

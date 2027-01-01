@@ -51,6 +51,7 @@ export interface SheetLand {
 	rangeWorkbook(change: (workbook: OsWorkbook) => OsWorkbook): void;
 	workbook(change: (workbook: OsWorkbook) => OsWorkbook): void;
 	arrive(before: Content, after: Content): void;
+	rebaseHistory(before: Content, after: Content): void;
 	history(from: Step[], to: Step[]): void;
 	land(before: Content, agent: boolean): void;
 	undoLanded(): void;
@@ -91,6 +92,17 @@ export function createSheetLand(s: SheetSync): SheetLand {
 	function resetHistory() {
 		undo.length = redo.length = 0;
 		arrived = [];
+	}
+	/** Old undo coordinates now belong to someone else's entry. */
+	function rebaseHistory(before: Content, after: Content) {
+		resetHistory();
+		const cells = changedCells(before, after);
+		if (cells?.length === 0) return;
+		undo.push(
+			cells
+				? { seen: arrivedFrom, cells }
+				: { seen: arrivedFrom, content: before },
+		);
 	}
 
 	function mark() {
@@ -399,6 +411,7 @@ export function createSheetLand(s: SheetSync): SheetLand {
 		rangeWorkbook,
 		workbook,
 		arrive,
+		rebaseHistory,
 		history,
 		land,
 		undoLanded,

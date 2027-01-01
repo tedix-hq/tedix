@@ -5,6 +5,51 @@ import { same } from "@tedix/api-contract/utils/output-merge-diff";
 type Row = OsWorkbook["sheets"][number]["rows"][number];
 type Grid = OsWorkbook["sheets"][number];
 
+/** Two edits started filling the same row while it still had no inputs. */
+export function concurrentRowEntries(
+	base: OsOutputContent,
+	mine: OsOutputContent,
+	theirs: OsOutputContent,
+): { sheetId: string; row: number; cells: Row }[] {
+	if (base.kind !== "sheet" || mine.kind !== "sheet" || theirs.kind !== "sheet")
+		return [];
+	const entries = [];
+	for (const sheet of base.workbook?.sheets ?? []) {
+		const left = mine.workbook?.sheets.find(({ id }) => id === sheet.id);
+		const right = theirs.workbook?.sheets.find(({ id }) => id === sheet.id);
+		const sameLayout = (side: Grid) =>
+			!side.pivot &&
+			side.rowLayoutId === sheet.rowLayoutId &&
+			side.rows.length >= sheet.rows.length &&
+			side.columns.length === sheet.columns.length &&
+			side.columns.every(
+				(column, index) => column.id === sheet.columns[index]?.id,
+			);
+		if (
+			sheet.pivot ||
+			!left ||
+			!right ||
+			!sameLayout(left) ||
+			!sameLayout(right)
+		)
+			continue;
+		for (
+			let row = 0;
+			row < Math.min(left.rows.length, right.rows.length);
+			row++
+		) {
+			const cells = left.rows[row]!;
+			if (
+				!sheet.rows[row]?.some((cell) => cell?.input) &&
+				cells.some((cell) => cell?.input) &&
+				right.rows[row]!.some((cell) => cell?.input)
+			)
+				entries.push({ sheetId: sheet.id, row, cells });
+		}
+	}
+	return entries;
+}
+
 /**
  * Line up sheets that grew at their edges. A sheet has no fixed size: typing
  * below the last row or right of the last column adds rows and columns to

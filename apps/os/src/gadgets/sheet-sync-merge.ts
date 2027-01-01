@@ -5,6 +5,10 @@ import {
 	mergeOutputContent,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
+import { concurrentRowEntries } from "@tedix/api-contract/utils/output-merge-grid";
+import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
+import { offsetFormula } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { allowsSheetInput } from "@tedix/api-contract/utils/sheet-choice-lists";
 import { insertRows } from "../lib/workbook-rows-columns";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content, Saved } from "./sheet-state";
@@ -18,6 +22,56 @@ const REPLACED_MS = 20_000;
 const RACE_NOTICE_CELLS = 100;
 /** Most replaced cells the notice names one by one. */
 const MAX_NAMED = 5;
+
+type RowEntries = ReturnType<typeof concurrentRowEntries>;
+
+function addEntriesBelow(
+	merged: Content,
+	entries: RowEntries,
+): Content | undefined {
+	let workbook = structuredClone(merged.workbook!);
+	for (const { sheetId, row, cells } of [...entries].reverse()) {
+		const at = row + 1;
+		let target = workbook.sheets.find(({ id }) => id === sheetId)!;
+		if (
+			at >= OS_SHEET_MAX_ROWS ||
+			target.rows
+				.slice(0, at)
+				.some((line, index) =>
+					line.some((cell) => index + (cell?.exportRowSpan ?? 1) > at),
+				)
+		)
+			return undefined;
+		if (
+			target.rows[at]?.some(
+				(cell) => cell?.input || cell?.exportColumnSpan || cell?.exportRowSpan,
+			) ||
+			target.pictures?.some((picture) => picture.row === at) ||
+			target.hiddenRows?.includes(at)
+		) {
+			const expanded = insertRows(workbook, sheetId, at);
+			if (expanded === workbook) return undefined;
+			workbook = expanded;
+			target = workbook.sheets.find(({ id }) => id === sheetId)!;
+		}
+		const destination = [...(target.rows[at] ?? [])];
+		for (const [column, cell] of cells.entries()) {
+			if (!cell?.input) continue;
+			const input = offsetFormula(cell.input, 1, 0);
+			if (!allowsSheetInput(target, at, column, input)) return undefined;
+			while (destination.length <= column) destination.push(null);
+			const { exportRowSpan, exportColumnSpan, ...entry } = cell;
+			destination[column] = {
+				...destination[column],
+				...entry,
+				input,
+				value: null,
+			};
+		}
+		target.rows[at] = destination;
+	}
+	return { ...merged, workbook };
+}
 
 export interface SheetMerge {
 	banner(value?: string, actions?: [string, string, () => void][]): void;
@@ -92,6 +146,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	}
 
 	let layoutConflict: Saved | undefined;
+	let rowConflict = false;
 	function keepOriginalLayout() {
 		if (!layoutConflict || s.choice <= s.basis) return;
 		s.ctx.commitCell();
@@ -150,6 +205,25 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 							germanCopy("Use their version", "Andere Version verwenden"),
 							"theirs",
 							() => void s.load(true),
+						],
+					],
+				);
+			else if (rowConflict)
+				banner(
+					germanCopy(
+						"You both started filling the same empty row. Add your entry below theirs, or use their entry.",
+						"Ihr habt beide dieselbe leere Zeile ausgefüllt. Füge deinen Eintrag darunter ein oder verwende den anderen Eintrag.",
+					),
+					[
+						[
+							germanCopy("Add mine below", "Meinen Eintrag darunter einfügen"),
+							"add-below",
+							() => chooseRow("below"),
+						],
+						[
+							germanCopy("Use theirs", "Anderen Eintrag verwenden"),
+							"theirs",
+							() => chooseRow("theirs"),
 						],
 					],
 				);
@@ -435,7 +509,13 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	 * the grid. Only changes made on top of the version this editor loaded can
 	 * merge here.
 	 */
-	async function mergeLatest(prefer?: OutputMergePreference) {
+	function chooseRow(prefer: "below" | "theirs") {
+		s.ctx.commitCell();
+		s.ctx.commitFormula();
+		void mergeLatest(prefer);
+	}
+
+	async function mergeLatest(prefer?: OutputMergePreference | "below") {
 		if (
 			!state.loaded ||
 			!state.draft ||
@@ -480,30 +560,82 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				return true;
 			};
 			if (stale()) return;
-			// Where both changed one cell, this unsaved edit is the later one and
-			// wins, without a question.
-			const result = mergeOutputContent(base, state.draft, theirs, {
-				prefer: prefer ?? "mine",
-			});
-			if (!result.ok) {
-				layoutConflict = result.rowLayoutConflict ? latest : undefined;
+			const entries = concurrentRowEntries(base, state.draft, theirs);
+			if (entries.length && !prefer) {
+				layoutConflict = undefined;
+				rowConflict = true;
 				s.choice = latest.revision.revision;
 				return;
 			}
-			const merged = await s.evaluate(result.content as Content);
+			let mine = state.draft;
+			if (entries.length) {
+				// The saved entries own these coordinates. Merge other local edits
+				// normally, then apply the row choice to that merged sheet.
+				mine = structuredClone(mine);
+				for (const { sheetId, row } of entries) {
+					const target = mine.workbook!.sheets.find(
+						({ id }) => id === sheetId,
+					)!;
+					target.rows[row] =
+						base.workbook!.sheets.find(({ id }) => id === sheetId)?.rows[row] ??
+						[];
+				}
+			}
+			const result = mergeOutputContent(base, mine, theirs, {
+				prefer:
+					prefer === "below" || entries.length ? "mine" : (prefer ?? "mine"),
+			});
+			if (!result.ok) {
+				layoutConflict = result.rowLayoutConflict ? latest : undefined;
+				rowConflict = false;
+				s.choice = latest.revision.revision;
+				return;
+			}
+			const content = result.content as Content;
+			const resolved =
+				prefer === "below" && entries.length
+					? addEntriesBelow(content, entries)
+					: content;
+			if (!resolved) {
+				s.note(
+					germanCopy(
+						"Your entry can’t fit below this row. Your edits are still here.",
+						"Dein Eintrag passt nicht unter diese Zeile. Deine Änderungen sind noch da.",
+					),
+					true,
+				);
+				return;
+			}
+			const merged = await s.evaluate(resolved);
 			if (state.destroyed || stale()) return;
 			s.choice = 0;
 			layoutConflict = undefined;
+			rowConflict = false;
 			const before = state.draft;
 			state.loaded = latest;
 			s.basis = latest.revision.revision;
 			adopt(merged);
 			s.generation++;
-			s.arrive(before!, state.draft!);
+			if (entries.length) {
+				s.rebaseHistory(theirs, merged);
+				s.historyButtons();
+			} else s.arrive(before, merged);
 			noticeReplaced(base, theirs, savedByAgent(latest.revision));
 			s.land(before, savedByAgent(latest.revision));
 			syncGrid();
 			s.showLanded();
+			if (prefer === "below") {
+				const entry = entries.find(({ sheetId }) => sheetId === sheet().id);
+				if (entry) {
+					const point = {
+						row: entry.row + 1,
+						column: entry.cells.findIndex((cell) => !!cell?.input),
+					};
+					state.selection = { anchor: point, focus: point };
+					s.ctx.reveal(point);
+					syncChrome();
+				}
+			}
 			void s.retainDraft();
 			s.scheduleSave(0);
 		} catch (error) {

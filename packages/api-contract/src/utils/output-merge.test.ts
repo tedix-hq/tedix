@@ -132,16 +132,14 @@ describe("mergeOutputContent: sheets", () => {
 			ok: false,
 			rowLayoutConflict: true,
 		});
-		expect(
-			mergeOutputContent(base, sorted, edit, { prefer: "mine" }),
-		).toMatchObject({
+		expect(mergeOutputContent(base, sorted, edit, "mine")).toMatchObject({
 			ok: false,
 			rowLayoutConflict: true,
 		});
 	});
 
 	it("reports two different values in the same cell", () => {
-		const base = grid();
+		const base = setCell(grid(), 2, 0, "Existing entry");
 		const result = mergeOutputContent(
 			base,
 			setCell(base, 2, 1, "x"),
@@ -149,6 +147,22 @@ describe("mergeOutputContent: sheets", () => {
 		);
 		expect(result.ok).toBe(false);
 	});
+
+	it.each([
+		["", "3"],
+		["Bolts", ""],
+	])(
+		"does not combine two entries in a previously empty row (%s, %s)",
+		(name, amount) => {
+			const base = grid();
+			const mine = setCell(base, 2, 0, "Bolts");
+			const theirs = setCell(setCell(base, 2, 0, name), 2, 1, amount);
+			expect(mergeOutputContent(base, mine, theirs)).toEqual({
+				ok: false,
+				conflicts: ["/workbook/sheets/s1/rows/2"],
+			});
+		},
+	);
 });
 
 describe("mergeOutputContent: presentations", () => {

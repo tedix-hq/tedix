@@ -10,7 +10,10 @@ import type {
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 import type { Json } from "@tedix/api-contract/utils/output-merge-diff";
-import { alignGrids } from "@tedix/api-contract/utils/output-merge-grid";
+import {
+	alignGrids,
+	concurrentRowEntries,
+} from "@tedix/api-contract/utils/output-merge-grid";
 import { mergeJson } from "@tedix/api-contract/utils/output-merge-json";
 import type {
 	Conflicts,
@@ -85,6 +88,18 @@ export function mergeOutputContent(
 					rowLayoutConflict: true,
 				};
 		}
+	}
+	// Even disjoint edits can conflate two bookings in a previously empty row.
+	// The editor can ask whether these are separate entries before saving again.
+	if (!prefer) {
+		const entries = concurrentRowEntries(base, mine, theirs);
+		if (entries.length)
+			return {
+				ok: false,
+				conflicts: entries.map(
+					({ sheetId, row }) => `/workbook/sheets/${sheetId}/rows/${row}`,
+				),
+			};
 	}
 	const derived = derivedKeys(options, base, mine, theirs);
 	const strip = (content: OsOutputContent) =>
