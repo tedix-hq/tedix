@@ -49,8 +49,9 @@ function projectKey(name: string) {
 export async function createNamedProject(
 	name: string,
 	sends: ReturnType<typeof sendKeys>,
+	taskImportId?: string,
 ) {
-	const input = sends.keyed({ name, key: projectKey(name) });
+	const input = sends.keyed({ name, key: projectKey(name), taskImportId });
 	const create = async () => {
 		try {
 			return await osApi.projects.create(input);

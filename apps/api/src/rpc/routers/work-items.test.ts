@@ -30,6 +30,7 @@ import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
 import { startRepeatingTediTasks } from "../../jobs/repeating-tedi-tasks";
 import { isStartedByPerson } from "./kernel/conversation-origin";
 import { workItemsContractRouter } from "./work-items";
+import { projectsContractRouter } from "./projects";
 import { proposalStartTestHooks } from "./work-items/proposal-start";
 import { workspaceUnreadRouter } from "./workspace-unread";
 import { workspaceTestRequest } from "../../../test/workspace-test-core";
@@ -1795,6 +1796,62 @@ describe("Work Item router collaboration ledgers", () => {
 			kept: 0,
 		});
 	});
+
+	it.each(["new", "existing", "with other work"] as const)(
+		"undo archives an empty project created by the import only (%s)",
+		async (kind) => {
+			const ownerContext = context("owner");
+			const owner = clientFor(ownerContext);
+			const projects = createRouterClient(projectsContractRouter, {
+				context: ownerContext,
+			});
+			const importId = crypto.randomUUID();
+			const importProject = await projects.create({
+				key: "BOARD",
+				name: "Team board",
+				objectiveId: OBJECTIVE_ID,
+				taskImportId: kind === "existing" ? undefined : importId,
+			});
+			const tasks = Array.from({ length: 21 }, (_, index) => ({
+				key: `board:${index}`,
+				title: `Task ${index}`,
+			}));
+			const batch = {
+				importId,
+				name: "board.csv",
+				projectId: importProject.id,
+			};
+			await owner.importTasks({ ...batch, tasks: tasks.slice(0, 20) });
+			await owner.importTasks({ ...batch, tasks: tasks.slice(20) });
+			if (kind === "with other work")
+				await seed({
+					id: ITEM,
+					projectId: importProject.id,
+					disposition: "completed",
+				});
+
+			expect(await owner.listTaskImports()).toMatchObject({
+				imports: [{ importId, open: 21 }],
+			});
+			expect(await owner.undoTaskImport({ importId })).toEqual({
+				undone: 20,
+				remaining: 1,
+				kept: 0,
+			});
+			expect(await projects.get({ id: importProject.id })).toMatchObject({
+				status: "active",
+			});
+			expect(await owner.undoTaskImport({ importId })).toEqual({
+				undone: 1,
+				remaining: 0,
+				kept: 0,
+				...(kind === "new" ? { archivedProjectName: importProject.name } : {}),
+			});
+			expect(await projects.get({ id: importProject.id })).toMatchObject({
+				status: kind === "new" ? "archived" : "active",
+			});
+		},
+	);
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";

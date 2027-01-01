@@ -57,7 +57,7 @@ export const workItemImportProcedures = {
 			path: "/imports/undo",
 			summary: "Undo a task import",
 			description:
-				"Cancel the tasks one import brought in. Tasks somebody has commented on, started, handed in or finished stay. Takes back up to 20 tasks a call; repeat until remaining is 0. The same list can be brought in again afterwards.",
+				"Cancel the tasks one import brought in. Tasks somebody has commented on, started, handed in or finished stay. Takes back up to 20 tasks a call; repeat until remaining is 0. The empty project this import created is also archived if it has no other work or uses. The same list can be brought in again afterwards.",
 			mcp: {
 				tool: "undo_task_import",
 				kind: "destructive",

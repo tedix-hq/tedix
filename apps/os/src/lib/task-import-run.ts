@@ -6,6 +6,11 @@ import {
 import type { z } from "zod";
 import { osApi } from "@/lib/api";
 
+type UndoSummary = {
+	undone: number;
+	kept: number;
+	archivedProjectName?: string;
+};
 type ImportInput = z.input<typeof ImportTasksInputSchema>;
 export type ImportRow = ImportInput["tasks"][number];
 export type ImportTarget = { projectId: string } | { workspaceId: string };
@@ -41,15 +46,13 @@ export async function importTasks(
 	return counts;
 }
 
-export async function undoImport(
-	importId: string,
-): Promise<{ undone: number; kept: number }> {
+export async function undoImport(importId: string): Promise<UndoSummary> {
 	let undone = 0;
 	// Every call takes some back or reports none left.
 	for (let calls = 0; calls <= TASK_IMPORT_MAX / 10; calls += 1) {
 		const result = await osApi.workItems.undoTaskImport({ importId });
 		undone += result.undone;
-		if (result.remaining === 0) return { undone, kept: result.kept };
+		if (result.remaining === 0) return { ...result, undone };
 	}
 	throw new Error("Some tasks could not be taken back. Try again.");
 }
@@ -58,10 +61,13 @@ const tasksText = (count: number) =>
 	count === 1 ? "1 task" : `${count} tasks`;
 
 /** "12 tasks taken back. 1 task stays because somebody worked on it." */
-export function undoneText({ undone, kept }: { undone: number; kept: number }) {
+export function undoneText({ undone, kept, archivedProjectName }: UndoSummary) {
 	const back = undone
 		? `${tasksText(undone)} taken back.`
 		: "No task was taken back.";
-	if (!kept) return back;
-	return `${back} ${tasksText(kept)} ${kept === 1 ? "stays" : "stay"}, because somebody has already accepted or worked on ${kept === 1 ? "it" : "them"}.`;
+	const summary = archivedProjectName
+		? `${back} Project “${archivedProjectName}” was archived.`
+		: back;
+	if (!kept) return summary;
+	return `${summary} ${tasksText(kept)} ${kept === 1 ? "stays" : "stay"}, because somebody has already accepted or worked on ${kept === 1 ? "it" : "them"}.`;
 }

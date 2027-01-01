@@ -4,14 +4,30 @@
  * same row from being added a second time.
  */
 import { TASK_IMPORT_UNDO_BATCH } from "@tedix/api-contract/schemas/work-item-import";
-import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	exists,
+	gt,
+	isNotNull,
+	isNull,
+	ne,
+	notExists,
+	sql,
+} from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
+	projects,
 	workAttempts,
 	workItemComments,
 	workItems,
 } from "../../schema-pg/tables/work";
+
+import { archiveProject } from "../projects/crud";
+import { listProjectDependents } from "../project-dependents";
 
 const importId = sql<string>`(${workItems.provenance} ->> 'importId')`;
 const RECENT_DAYS = 30;
@@ -133,6 +149,48 @@ export async function readTaskImport(
 		open: Number(counts?.open ?? 0),
 		kept: Number(counts?.kept ?? 0),
 	};
+}
+
+/** Keep any other project work, including completed or cancelled work. */
+export async function archiveEmptyTaskImportProject(
+	db: DbQueryClient,
+	params: { orgId: string; projectId: string; importId: string },
+) {
+	const { orgId, projectId } = params;
+	const scope = eq(workItems.orgId, orgId);
+	const takenBack = sql`(${workItems.provenance} ->> 'source' = 'task-import'
+		AND ${importId} = ${params.importId}
+		AND ${workItems.disposition} = 'cancelled'
+		AND ${workItems.sourceIntentId} IS NULL)`;
+	const dependents = await listProjectDependents(db, orgId, projectId);
+	if (dependents.length) return undefined;
+
+	return archiveProject(
+		db,
+		{ orgId, id: projectId },
+		new Date().toISOString(),
+		and(
+			ne(projects.status, "archived"),
+			exists(
+				db
+					.select({ id: workItems.id })
+					.from(workItems)
+					.where(and(scope, takenBack)),
+			),
+			notExists(
+				db
+					.select({ id: workItems.id })
+					.from(workItems)
+					.where(
+						and(
+							scope,
+							eq(workItems.projectId, projectId),
+							sql`${takenBack} IS NOT TRUE`,
+						),
+					),
+			),
+		),
+	);
 }
 
 /** After an undo the same list can be brought in again. */

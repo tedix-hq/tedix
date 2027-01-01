@@ -240,6 +240,12 @@ export const projectsContract = oc
 						.regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/),
 					name: z.string().min(1).max(200),
 					idempotencyKey: idempotencyKeySchema("project"),
+					taskImportId: z
+						.uuid()
+						.optional()
+						.describe(
+							"Set only when creating a new project for this task import.",
+						),
 					description: z.string().max(5000).optional(),
 					status: ProjectStatusSchema.optional(),
 					leadTediId: z.uuid().optional(),

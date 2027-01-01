@@ -103,6 +103,12 @@ export const UndoTaskImportInputSchema = z.strictObject({
 	importId: z.uuid(),
 });
 export const UndoTaskImportResultSchema = z.object({
+	archivedProjectName: z
+		.string()
+		.optional()
+		.describe(
+			"The name of the empty project this call archived, if the import created it.",
+		),
 	undone: z.number().int().describe("Tasks this call took back."),
 	remaining: z
 		.number()

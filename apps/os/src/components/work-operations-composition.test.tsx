@@ -81,6 +81,7 @@ const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
 const { DocTaskDialog, NewTaskDialog } = await import("./new-task-dialog");
+const { TaskImportDialog } = await import("./task-import-dialog");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -990,6 +991,42 @@ it.each([false, true])(
 		}
 	},
 );
+
+it("reports the archived project when undoing from Earlier imports", async () => {
+	const importId = "older-import";
+	api.reads["workItems.listTaskImports"] = {
+		imports: [
+			{
+				importId,
+				name: "Board.csv",
+				total: 2,
+				open: 2,
+				createdAt: "2026-12-27T00:00:00Z",
+			},
+		],
+	};
+	api.reads["workItems.undoTaskImport"] = () => {
+		api.reads["workItems.listTaskImports"] = { imports: [] };
+		return { undone: 2, remaining: 0, kept: 0, archivedProjectName: "Board" };
+	};
+	const view = await mount(<TaskImportDialog onClose={() => {}} />);
+	try {
+		const earlier = document.querySelector('[aria-label="Earlier imports"]')!;
+		await act(async () =>
+			earlier
+				.querySelector<HTMLButtonElement>('[aria-label="Undo Board"]')!
+				.click(),
+		);
+		await act(async () => earlier.querySelector("button")!.click());
+		await settle();
+		expect(mutations("workItems.undoTaskImport")).toEqual([{ importId }]);
+		expect(earlier.textContent).toContain(
+			"2 tasks taken back. Project “Board” was archived.",
+		);
+	} finally {
+		await view.unmount();
+	}
+});
 
 it("prefills a Doc task and files it in the linked project only on confirmation", async () => {
 	api.reads["userSettings.getContext"] = {

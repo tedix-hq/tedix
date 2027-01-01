@@ -46,7 +46,7 @@ import {
 	inspectFactoryHealthProcedure,
 } from "./project-factories";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { keyedRowId } from "../keyed-create";
+import { keyedRowId, taskImportProjectId } from "../keyed-create";
 import { requireOrgIdOrInput } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { AUTHZ, withQuotedReadsWithheld } from "../orpc-authorization";
@@ -133,9 +133,11 @@ const createProcedure = authOs.create
 		if (input.metadata?.workProposalTriage !== undefined)
 			await requireProposalTriageOwner(context, orgId);
 		// A keyed create names its row, so a repeated send finds the first one.
-		const keyedId = input.idempotencyKey
-			? await keyedRowId(context, "project", orgId, input.idempotencyKey)
-			: undefined;
+		const keyedId = input.taskImportId
+			? await taskImportProjectId(orgId, input.taskImportId)
+			: input.idempotencyKey
+				? await keyedRowId(context, "project", orgId, input.idempotencyKey)
+				: undefined;
 		const savedForKey = async () => {
 			if (!keyedId) return undefined;
 			const saved = await getProjectById(context.db, keyedId);

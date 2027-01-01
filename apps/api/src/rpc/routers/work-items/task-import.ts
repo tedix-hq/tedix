@@ -12,6 +12,7 @@ import {
 	WorkItemProjectError,
 } from "@tedix/db/queries/work-items/purpose";
 import {
+	archiveEmptyTaskImportProject,
 	findTasksBySourceKeys,
 	listTaskImports,
 	readTaskImport,
@@ -20,6 +21,7 @@ import {
 import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { taskImportProjectId } from "../../keyed-create";
 import { requireOrgId } from "../../org-scope";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { verifiedActiveWorkActor } from "../work-items-principal";
@@ -289,7 +291,16 @@ export const undoTaskImportProcedure = factoryOs.undoTaskImport.handler(
 		const after = await readTaskImport(context.db, scope);
 		// Nothing more to do for this caller: what is left stays.
 		const stuck = undone.length === 0;
+		const archived =
+			decides && after.open === 0 && after.kept === 0
+				? await archiveEmptyTaskImportProject(context.db, {
+						orgId,
+						importId: input.importId,
+						projectId: await taskImportProjectId(orgId, input.importId),
+					})
+				: undefined;
 		return {
+			...(archived ? { archivedProjectName: archived.name } : {}),
 			undone: undone.length,
 			remaining: stuck ? 0 : after.open,
 			kept: after.kept + (stuck ? after.open : 0),

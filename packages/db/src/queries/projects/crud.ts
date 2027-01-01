@@ -6,6 +6,7 @@ import {
 	exists,
 	inArray,
 	isNull,
+	type SQL,
 	ne,
 	or,
 	sql,
@@ -254,6 +255,7 @@ export async function archiveProject(
 	db: DbQueryClient,
 	{ orgId, id }: Pick<Project, "orgId" | "id">,
 	archivedAt: string,
+	condition?: SQL,
 ): Promise<Project | undefined> {
 	const rows = await db
 		.update(projects)
@@ -263,7 +265,7 @@ export async function archiveProject(
 			updatedAt: archivedAt,
 			archivedFromStatus: sql`case when ${projects.status} <> 'archived' then ${projects.status} else ${projects.archivedFromStatus} end`,
 		})
-		.where(and(eq(projects.orgId, orgId), eq(projects.id, id)))
+		.where(and(eq(projects.orgId, orgId), eq(projects.id, id), condition))
 		.returning();
 	return rows[0];
 }

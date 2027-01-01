@@ -229,6 +229,7 @@ function useUndoImport(onBusy: (busy: boolean) => void) {
 		onMutate: () => onBusy(true),
 		onSettled: () => {
 			onBusy(false);
+			void client.invalidateQueries({ queryKey: osQueryKeys.projects() });
 			return client.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		},
 	});
@@ -427,7 +428,7 @@ function CheckStep({
 			let target = project!;
 			if (target === NEW_PROJECT) {
 				const name = projectName.trim();
-				target = (await createNamedProject(name, projectSends)).id;
+				target = (await createNamedProject(name, projectSends, importId)).id;
 				// A second try after a failure uses the project that now exists.
 				setPicked({ id: target, name });
 			}

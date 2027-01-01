@@ -312,6 +312,7 @@ export function NewTaskDialog({
 			);
 		} finally {
 			setUndoing(false);
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.projects() });
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
 		}
 	};
@@ -322,7 +323,13 @@ export function NewTaskDialog({
 			let target = projectId;
 			if (first) {
 				const name = projectName.trim();
-				target = (await createNamedProject(name, projectSends)).id;
+				target = (
+					await createNamedProject(
+						name,
+						projectSends,
+						bulk ? importId : undefined,
+					)
+				).id;
 				// A second try after a failed task files it here.
 				setPicked(target);
 				await queryClient.invalidateQueries({
