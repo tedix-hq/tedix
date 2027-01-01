@@ -93,6 +93,10 @@ export function ownTemplateIds(blueprints: OsBlueprintWithVisibility[]) {
 	return ids;
 }
 
+export function starterDescription(starter: AppStarter) {
+	return starter.app.manifest.description ?? starter.description;
+}
+
 /** Built-in apps open instantly; runtime apps build their code first. */
 export function starterOrder(left: AppStarter, right: AppStarter) {
 	const rank = (starter: AppStarter) =>

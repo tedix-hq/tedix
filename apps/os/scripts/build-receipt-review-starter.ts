@@ -18,7 +18,7 @@ export async function buildReceiptReviewStarter(trip?: {
 		? {
 				...manifest,
 				description:
-					"Split receipt-backed trip expenses and send exact saved figures for review.",
+					"Split trip costs using receipts and send the saved totals for review.",
 				config: {
 					...manifest.config,
 					settings: { title: "Trip expenses", trip },

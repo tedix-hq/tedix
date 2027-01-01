@@ -40,6 +40,7 @@ import {
 import { CreateOpenApiAppView } from "@/components/create-openapi-app-view";
 import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
+import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { sendKeys } from "@/lib/send-key";
@@ -63,6 +64,7 @@ import {
 	galleryAppStarter,
 	hostAgentStarter,
 	ownTemplateIds,
+	starterDescription,
 	starterOrder,
 	type AppStarter,
 } from "./create-app-starters";
@@ -302,6 +304,13 @@ export function CreateAppDialog({
 	const loadFailed = published.isError || gallery.isError;
 	const pending = create.isPending;
 	const [fromOpenApi, setFromOpenApi] = useState(false);
+	const [search, setSearch] = useState("");
+	const query = search.trim().toLocaleLowerCase();
+	const visibleStarters = starters.filter((starter) =>
+		[starter.name, starter.app.name, starterDescription(starter)].some(
+			(value) => value?.toLocaleLowerCase().includes(query),
+		),
+	);
 	return (
 		<Dialog
 			open
@@ -313,10 +322,18 @@ export function CreateAppDialog({
 				<DialogHeader>
 					<DialogTitle>App gallery</DialogTitle>
 					<DialogDescription>
-						Add a starter app to this workspace. Choose the sheets or linked
-						Work area it should read.
+						Find an app and add it to this workspace. Some apps ask you to
+						choose a sheet or a linked Work area first.
 					</DialogDescription>
 				</DialogHeader>
+				{starters.length > 0 && (
+					<SearchInput
+						aria-label="Search workspace apps"
+						placeholder="Search workspace apps…"
+						value={search}
+						onChange={(event) => setSearch(event.target.value)}
+					/>
+				)}
 				<Button
 					variant="outline"
 					className="w-fit"
@@ -353,6 +370,21 @@ export function CreateAppDialog({
 						<Link href="/blueprints">Open Templates</Link> to publish one.
 					</Text>
 				)}
+				{!loading &&
+					!loadFailed &&
+					starters.length > 0 &&
+					visibleStarters.length === 0 && (
+						<Text
+							as="p"
+							role="body"
+							tone="secondary"
+							className="m-0"
+							aria-live="polite"
+						>
+							No workspace apps match. Try a shorter search or clear it to see
+							all apps.
+						</Text>
+					)}
 				{create.isError && (
 					<Alert variant="destructive">
 						<AlertTitle>App not added</AlertTitle>
@@ -377,12 +409,12 @@ export function CreateAppDialog({
 						retrying={resources.isFetching}
 					/>
 				)}
-				{starters.length > 0 && (
+				{visibleStarters.length > 0 && (
 					<ul
 						aria-label="Starter apps"
 						className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
 					>
-						{starters.map((starter) => {
+						{visibleStarters.map((starter) => {
 							const project = starter.slots.find(
 								({ resourceType }) => resourceType === "project",
 							);
@@ -423,8 +455,7 @@ export function CreateAppDialog({
 										<CardHeader>
 											<CardTitle>{starter.name}</CardTitle>
 											<CardDescription>
-												{starter.app.manifest.description ??
-													starter.description}
+												{starterDescription(starter)}
 											</CardDescription>
 										</CardHeader>
 										{starter.slots.length > 0 && (

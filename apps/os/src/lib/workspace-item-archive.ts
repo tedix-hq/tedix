@@ -184,12 +184,16 @@ function showArchiveToast(
 			);
 	};
 	const kept = local ? "" : "Everything written in it is kept. ";
+	const appRestore =
+		single?.gadgetId && single.outputId === undefined
+			? "The app’s saved data is kept. Restore it from Workspaces → Archived."
+			: undefined;
 	const options = canRestore
 		? {
 				duration: 10_000,
 				description: single?.outputId
 					? `${kept}You can also restore ${local ? "this file" : "it"} from Files → Archived until it’s permanently deleted.`
-					: undefined,
+					: appRestore,
 				actions: [{ children: "Undo", onClick: () => void undo() }],
 			}
 		: kept && single?.outputId

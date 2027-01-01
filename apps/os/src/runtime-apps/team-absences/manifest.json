@@ -1,6 +1,6 @@
 {
 	"entry": "tedix:runtime/v1",
-	"description": "Request time off, review staffing, and see the approved team plan.",
+	"description": "See who is off next week, request time off, and review staffing.",
 	"capabilities": [],
 	"operations": [
 		{
