@@ -5,7 +5,7 @@ import {
 } from "./mac-assist-result";
 import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
-import { macCloud, type MacAccount } from "./mac-cloud";
+import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
 import { openMacLive } from "./mac-live";
 import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
 import { macTaskContext } from "./mac-task-context";
@@ -629,6 +629,61 @@ test("a refusal with no organization open names that, and only there", async () 
 		typed: { code: "FORBIDDEN" },
 		spoken: { error: "Sign in to Tedix again to use live voice." },
 	});
+});
+
+test("a refused Cloud screen plan distinguishes credit limits from workspace permission", async () => {
+	const refusal = async (message: string) => {
+		const session = {
+			fetch: async () =>
+				Response.json(
+					{ json: { code: "FORBIDDEN", message } },
+					{ status: 403 },
+				),
+		} as unknown as Session;
+		const cloud = macCloud(() => ({
+			session,
+			page: "https://alpha.os.tedix.dev/chat",
+			email: "member@example.test",
+		}))!;
+		return cloud
+			.plan(
+				{
+					task: "point",
+					frame: "b",
+					width: 2,
+					height: 1,
+					history: [],
+					teach: false,
+				},
+				new AbortController().signal,
+			)
+			.catch((error: unknown) => error);
+	};
+	const creditLimit = await refusal(
+		"Inference blocked by billing policy: monthly_credit_limit_reached — The monthly pay-as-you-go limit of €10 is reached. An organization owner can raise the limit or buy a credit pack in Billing.",
+	);
+	expect(screenPlanError(creditLimit, true, "en-US")).toBe(
+		"The Tedix credit limit has been reached. An organization owner can raise the limit or add credits in Billing.",
+	);
+	expect(screenPlanError(creditLimit, true, "de-DE")).toBe(
+		"Das Tedix-Kreditlimit ist erreicht. Ein Inhaber der Organisation kann unter „Abrechnung“ das Limit erhöhen oder Guthaben hinzufügen.",
+	);
+	const workspace = await refusal(
+		"Insufficient permissions. Required: home.use",
+	);
+	expect(screenPlanError(workspace, true, "en-US")).toBe(
+		"Your workspace did not allow screen analysis.",
+	);
+	const signIn = await refusal("Sign in to Tedix on this Mac.");
+	expect(screenPlanError(signIn, true, "en-US")).toBe(
+		"Sign in to Tedix and reopen Control Mac.",
+	);
+	const setAside = await refusal(
+		"Inference blocked by billing policy: credits_set_aside",
+	);
+	expect(screenPlanError(setAside, true, "en-US")).toContain(
+		"set aside for replies in progress",
+	);
 });
 
 test("a click aimed at the other named checkbox is rejected before approval", () => {

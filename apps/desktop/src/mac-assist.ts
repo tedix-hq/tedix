@@ -9,8 +9,6 @@ import { repeatNeedsLook, shortcutName, stepRisk } from "./mac-risk";
 import { controlMacApproval, controlMacKeys } from "./channel";
 import {
 	approvalExpired,
-	firstStepTimedOut,
-	screenRequestTimedOut,
 	sessionEndReason,
 	typingAdjustment,
 } from "./mac-assist-result";
@@ -49,8 +47,7 @@ import {
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
-import { macCloud, type MacAccount } from "./mac-cloud";
-import { OsCallError, OsStreamTimeout } from "./os-call";
+import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
 import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
 import { localModelAbilities } from "@tedix/api-contract/schemas/local-model";
@@ -2028,26 +2025,7 @@ export function createMacAssist(
 							).catch((error: unknown) => ({
 								action: undefined,
 								routineEdit: false,
-								message:
-									error instanceof OsStreamTimeout
-										? error.phase === "first-step"
-											? firstStepTimedOut
-											: screenRequestTimedOut
-										: cloud
-											? error instanceof OsCallError &&
-												error.code === "TOO_MANY_REQUESTS"
-												? "Screen analysis is busy. Try again shortly."
-												: error instanceof OsCallError &&
-													  error.code === "UNAUTHORIZED"
-													? "Sign in to Tedix and reopen Control Mac."
-													: error instanceof OsCallError &&
-														  error.code === "NO_ORGANIZATION"
-														? error.message
-														: error instanceof OsCallError &&
-															  error.code === "FORBIDDEN"
-															? "Your workspace did not allow screen analysis."
-															: "Tedix Cloud couldn’t read the screen. Try again."
-											: "The model could not read the screen or returned an invalid action.",
+								message: screenPlanError(error, !!cloud, app.getLocale()),
 							}))));
 			timing.readyAt = sequenceNow();
 			if (signal.aborted) return;

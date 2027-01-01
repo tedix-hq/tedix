@@ -1,16 +1,72 @@
 import type { Session } from "electron";
+import {
+	RuntimeEntitlementDenialCodeSchema,
+	runtimeInferenceDenialReason,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import type {
 	ScreenContext,
 	ScreenRecord,
 } from "@tedix/api-contract/utils/mac-control";
-import { noOrganizationOpen } from "./mac-assist-result";
+import {
+	firstStepTimedOut,
+	noOrganizationOpen,
+	screenRequestTimedOut,
+} from "./mac-assist-result";
 import { isOrganizationsHost, isOsPage } from "./navigation";
-import { OsCallError, osStream, type OsStreamPhase } from "./os-call";
+import {
+	OsCallError,
+	osStream,
+	type OsStreamPhase,
+	OsStreamTimeout,
+} from "./os-call";
 
 export type MacAccount =
 	| { session: Session; page: string; email: string }
 	| "local"
 	| "signed-out";
+
+export function screenPlanError(
+	error: unknown,
+	cloud: boolean,
+	locale: string,
+) {
+	if (error instanceof OsStreamTimeout)
+		return error.phase === "first-step"
+			? firstStepTimedOut
+			: screenRequestTimedOut;
+	if (!cloud)
+		return "The model could not read the screen or returned an invalid action.";
+	const fallback = "Tedix Cloud couldn’t read the screen. Try again.";
+	const signIn = "Sign in to Tedix and reopen Control Mac.";
+	if (!(error instanceof OsCallError)) return fallback;
+	switch (error.code) {
+		case "TOO_MANY_REQUESTS":
+			return "Screen analysis is busy. Try again shortly.";
+		case "UNAUTHORIZED":
+			return signIn;
+		case "NO_ORGANIZATION":
+			return error.message;
+		case "FORBIDDEN": {
+			if (error.message === "Sign in to Tedix on this Mac.") return signIn;
+			// Use the API's reason code. The detail may contain private billing
+			// figures and chat-only advice; this result can be shared with a job.
+			const denial = RuntimeEntitlementDenialCodeSchema.safeParse(
+				/^Inference blocked by billing policy: ([a-z_]+)(?: — |$)/.exec(
+					error.message,
+				)?.[1],
+			);
+			if (!denial.success)
+				return "Your workspace did not allow screen analysis.";
+			if (denial.data === "monthly_credit_limit_reached")
+				return locale.split("-")[0] === "de"
+					? "Das Tedix-Kreditlimit ist erreicht. Ein Inhaber der Organisation kann unter „Abrechnung“ das Limit erhöhen oder Guthaben hinzufügen."
+					: "The Tedix credit limit has been reached. An organization owner can raise the limit or add credits in Billing.";
+			return runtimeInferenceDenialReason(denial.data);
+		}
+		default:
+			return fallback;
+	}
+}
 
 export function macCloud(
 	account: () => MacAccount,
