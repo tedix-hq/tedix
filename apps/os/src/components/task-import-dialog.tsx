@@ -35,7 +35,6 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
-import { Progress } from "@/components/kumo/progress";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -45,15 +44,10 @@ import { createNamedProject } from "@/components/work-home-project-picker";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { sendKeys } from "@/lib/send-key";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
-import {
-	type ImportCounts,
-	importTasks,
-	undoImport,
-	undoneText,
-} from "@/lib/task-import-run";
+import { undoImport, undoneText } from "@/lib/task-import-run";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { absoluteDate } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -376,7 +370,7 @@ function CheckStep({
 
 	const known = useQuery({
 		...osQuery.workItems.findImportedTasks.queryOptions({
-			input: { keys: open.map((task) => task.key) },
+			input: { importId, keys: open.map((task) => task.key) },
 		}),
 		enabled: open.length > 0,
 		staleTime: 0,
@@ -420,10 +414,9 @@ function CheckStep({
 	const project =
 		picked?.id ?? (wantsNew ? NEW_PROJECT : (sameName ?? listed[0])?.id);
 
-	const [done, setDone] = useState(0);
 	const [showAll, setShowAll] = useState(false);
 	const add = useMutation({
-		mutationFn: async (): Promise<ImportCounts & { projectId: string }> => {
+		mutationFn: async () => {
 			onBusy(true);
 			let target = project!;
 			if (target === NEW_PROJECT) {
@@ -432,9 +425,12 @@ function CheckStep({
 				// A second try after a failure uses the project that now exists.
 				setPicked({ id: target, name });
 			}
-			const counts = await importTasks(
-				{ importId, name: source.name, target: { projectId: target } },
-				adding.map((task) => ({
+			const { results, accepted } = await osApi.workItems.importTasks({
+				importId,
+				name: source.name.slice(0, 200),
+				projectId: target,
+				matchPreview: true,
+				tasks: adding.map((task) => ({
 					key: again ? `${task.key}@${importId}` : task.key,
 					title: task.title,
 					...(task.description ? { description: task.description } : {}),
@@ -443,9 +439,9 @@ function CheckStep({
 					...(task.priority ? { priority: task.priority } : {}),
 					...(ownerOf(task.person) ? { ownerId: ownerOf(task.person) } : {}),
 				})),
-				setDone,
-			);
-			return { ...counts, projectId: target };
+			});
+			const added = results.filter(({ status }) => status === "added").length;
+			return { added, accepted, projectId: target };
 		},
 		onSuccess: onAdded,
 		onSettled: () => {
@@ -463,7 +459,7 @@ function CheckStep({
 					<Text as="p" role="body" className="m-0">
 						{undo.data
 							? undoneText(undo.data)
-							: `${count(add.data.added, "task")} added${add.data.known ? `, ${add.data.known} already here` : ""}.`}
+							: `${count(add.data.added, "task")} added.`}
 					</Text>
 					{undo.data ? null : (
 						<Text as="p" role="label" tone="secondary" className="m-0">
@@ -760,22 +756,13 @@ function CheckStep({
 					) : null}
 				</section>
 			) : null}
-			{add.isPending ? (
-				<div className="grid gap-1" role="status">
-					<Progress
-						aria-label="Tasks added"
-						value={Math.round((done / Math.max(1, adding.length)) * 100)}
-					/>
-					<Text role="label" tone="secondary">
-						{done} of {adding.length} added
-					</Text>
-				</div>
-			) : null}
 			{add.isError ? (
 				<Alert variant="destructive">
 					<AlertDescription>
-						{errorMessage(add.error, "The tasks could not be added.")} Try
-						again: tasks that are already in are not added twice.
+						{errorMessage(add.error, "The tasks could not be added.")}
+						{isConflictError(add.error)
+							? null
+							: " Try again to finish this import without adding tasks twice."}
 					</AlertDescription>
 				</Alert>
 			) : null}

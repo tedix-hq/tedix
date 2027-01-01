@@ -2,7 +2,7 @@
 import * as z from "zod";
 import { WorkItemPrioritySchema } from "./work-item-record";
 
-/** Tasks in one call; the app sends a long list in several calls. */
+/** Tasks per call for callers that do not submit a whole preview. */
 export const TASK_IMPORT_BATCH = 20;
 /** Tasks one import can hold. */
 export const TASK_IMPORT_MAX = 1_000;
@@ -35,6 +35,12 @@ export const ImportTasksInputSchema = z
 			.optional()
 			.describe("Add the tasks to this workspace without a project."),
 		sourceDocumentId: z.uuid().optional(),
+		matchPreview: z
+			.boolean()
+			.optional()
+			.describe(
+				"Save the whole preview together. If a previewed task was added by another import, save no tasks and ask the caller to check again.",
+			),
 		tasks: z
 			.array(
 				z.strictObject({
@@ -56,11 +62,28 @@ export const ImportTasksInputSchema = z
 				}),
 			)
 			.min(1)
-			.max(TASK_IMPORT_BATCH),
+			.max(TASK_IMPORT_MAX),
 	})
 	.refine((input) => !input.projectId !== !input.workspaceId, {
 		message: "Choose one project or one workspace for the tasks",
-	});
+	})
+	.refine(
+		({ matchPreview, tasks }) =>
+			matchPreview || tasks.length <= TASK_IMPORT_BATCH,
+		{
+			path: ["tasks"],
+			message: `Send up to ${TASK_IMPORT_BATCH} tasks per call unless saving a preview`,
+		},
+	)
+	.refine(
+		({ matchPreview, tasks }) =>
+			!matchPreview ||
+			new Set(tasks.map(({ key }) => key)).size === tasks.length,
+		{
+			path: ["tasks"],
+			message: "Each previewed task needs its own key",
+		},
+	);
 
 export const ImportTasksResultSchema = z.object({
 	results: z
@@ -80,6 +103,10 @@ export const ImportTasksResultSchema = z.object({
 
 export const FindImportedTasksInputSchema = z.strictObject({
 	keys: z.array(TaskImportKeySchema).min(1).max(TASK_IMPORT_MAX),
+	importId: z
+		.uuid()
+		.optional()
+		.describe("Ignore tasks saved by this import when retrying its preview."),
 });
 export const FindImportedTasksResultSchema = z.object({
 	known: z.array(z.string()).describe("The keys that were brought in before."),

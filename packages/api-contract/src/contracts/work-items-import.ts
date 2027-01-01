@@ -18,7 +18,7 @@ export const workItemImportProcedures = {
 			path: "/imports/tasks",
 			summary: "Bring in a list of tasks",
 			description:
-				"Add up to 20 tasks for people from a document, spreadsheet, list or another tool. Send a longer list in several calls with the same importId. A task whose key was brought in before is left as it is. Document tasks wait for a decision. For other imports, tasks an owner or admin brings in are accepted right away. Undo all of them with undo_task_import.",
+				"Add up to 20 tasks for people from a document, spreadsheet, list or another tool. Send a longer list in several calls with the same importId. A task whose key was brought in before is left as it is. To save a whole preview of up to 1,000 tasks, set matchPreview. This returns a conflict if another import added any previewed task. Document tasks wait for a decision. For other imports, tasks an owner or admin brings in are accepted right away. Undo all of them with undo_task_import.",
 			mcp: { tool: "import_tasks", kind: "write", scope: "mcp:work.write" },
 		})
 		.input(ImportTasksInputSchema)

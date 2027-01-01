@@ -1823,6 +1823,61 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 	});
 
+	it("saves a whole preview or refuses it when another import takes a row", async () => {
+		const { projectId } = await fileable();
+		const otherProjectId = crypto.randomUUID();
+		await seedProject({ id: otherProjectId, key: "OTHER" });
+		const owner = clientFor(context("owner"));
+		const shared = Array.from({ length: 21 }, (_, index) => ({
+			key: `shared:${index}`,
+			title: `Shared task ${index + 1}`,
+		}));
+		const books = [projectId, otherProjectId].map((destination, index) => ({
+			importId: crypto.randomUUID(),
+			name: "Tasks",
+			projectId: destination,
+			matchPreview: true,
+			tasks: [
+				{ key: `unique:${index}`, title: "Project-specific task" },
+				...shared,
+			],
+		}));
+		const keys = books.flatMap(({ tasks }) => tasks.map(({ key }) => key));
+		expect(await owner.findImportedTasks({ keys })).toEqual({ known: [] });
+
+		const results = await Promise.allSettled(
+			books.map((book) => owner.importTasks(book)),
+		);
+		const winnerIndex = results.findIndex(
+			({ status }) => status === "fulfilled",
+		);
+		const winner = results[winnerIndex];
+		if (winner?.status !== "fulfilled")
+			throw new Error("Neither preview was saved");
+		const winnerBook = books[winnerIndex]!;
+		expect(winner.value.results).toHaveLength(22);
+		expect(results[1 - winnerIndex]).toMatchObject({
+			status: "rejected",
+			reason: {
+				code: "CONFLICT",
+				message: expect.stringContaining("Check the updated list"),
+			},
+		});
+		expect(
+			await sql(
+				"SELECT project_id, disposition, count(*)::int AS tasks FROM work_items GROUP BY 1, 2",
+			),
+		).toEqual([
+			{ project_id: winnerBook.projectId, disposition: "accepted", tasks: 22 },
+		]);
+		expect(await owner.importTasks(winnerBook)).toEqual(winner.value);
+		expect(
+			await owner.findImportedTasks({ keys: shared.map(({ key }) => key) }),
+		).toEqual({
+			known: shared.map(({ key }) => key),
+		});
+	});
+
 	it.each(["new", "existing", "with other work"] as const)(
 		"undo archives an empty project created by the import only (%s)",
 		async (kind) => {

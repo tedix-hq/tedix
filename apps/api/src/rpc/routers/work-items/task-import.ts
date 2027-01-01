@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import {
+	createImportedWorkItems,
 	createWorkItem,
 	WorkItemSourceIntentConflictError,
 } from "@tedix/db/queries/work-items/work-item-create";
@@ -76,7 +77,8 @@ async function importer(context: BaseContext) {
 export const importTasksProcedure = factoryOs.importTasks.handler(
 	async ({ input, context }) => {
 		const { orgId, actor, decides } = await importer(context);
-		const { importId, projectId, workspaceId, sourceDocumentId } = input;
+		const { importId, projectId, workspaceId, sourceDocumentId, matchPreview } =
+			input;
 		if (
 			input.tasks.some(({ ownerId }) => ownerId === null) &&
 			(!sourceDocumentId || actor.type !== "user")
@@ -134,11 +136,13 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 						: sourceKey(task.key)),
 				})),
 			);
-			const known = await findTasksBySourceKeys(
-				db,
-				orgId,
-				rows.map(({ key }) => key),
-			);
+			const readKnown = () =>
+				findTasksBySourceKeys(
+					db,
+					orgId,
+					rows.map(({ key }) => key),
+				);
+			let known = await readKnown();
 			const accept = async (item: WorkItem) => {
 				if (!accepted || item.disposition !== "proposed") return;
 				await acceptWorkItem(db, {
@@ -151,6 +155,85 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 					imported: true,
 				});
 			};
+			const taskToCreate = (
+				{ task, key }: (typeof rows)[number],
+				id: string = crypto.randomUUID(),
+			) => ({
+				id,
+				orgId,
+				createdBy: actor,
+				title: task.title,
+				description: task.description,
+				priority: task.priority,
+				accountableOwnerType:
+					task.ownerId === null ? undefined : ("user" as const),
+				accountableOwnerId:
+					task.ownerId === undefined ? owner : (task.ownerId ?? undefined),
+				sourceDocumentId,
+				objectiveId: purpose.objectiveId ?? undefined,
+				workClass: purpose.workClass,
+				purposeExceptionExpiresAt:
+					purpose.purposeExceptionExpiresAt ?? undefined,
+				projectId,
+				workspaceId,
+				executorType: "human" as const,
+				executorId: "human",
+				sourceIntentId: key,
+				dueDate: task.dueDate,
+				startAt: task.startDate && `${task.startDate}T00:00:00.000Z`,
+				provenance: {
+					source: "task-import",
+					importId,
+					importName: input.name,
+					importedBy: actor.id,
+				},
+				createdAt: new Date().toISOString(),
+			});
+			if (matchPreview) {
+				const conflict = () =>
+					createError(
+						ErrorCodes.CONFLICT,
+						"Another import added tasks from this preview. Check the updated list before adding tasks.",
+					);
+				const belongsHere = (row: {
+					importId: string | null;
+					projectId: string | null;
+				}) =>
+					row.importId === importId && row.projectId === (projectId ?? null);
+				if ([...known.values()].some((row) => !belongsHere(row)))
+					throw conflict();
+				const missing = rows
+					.filter(({ key }) => !known.has(key))
+					.map((row) => taskToCreate(row));
+				try {
+					await createImportedWorkItems(db, missing);
+					for (const { sourceIntentId, id } of missing) {
+						known.set(sourceIntentId, {
+							id,
+							importId,
+							projectId: projectId ?? null,
+						});
+					}
+				} catch (error) {
+					if (!(error instanceof WorkItemSourceIntentConflictError))
+						throw error;
+					// The same submission may have committed on another connection.
+					known = await readKnown();
+				}
+				const results = rows.map(({ key }) => {
+					const row = known.get(key);
+					if (!row || !belongsHere(row)) throw conflict();
+					return { status: "added" as const, workItemId: row.id };
+				});
+				if (accepted) {
+					const items = await getWorkItemsByIds(db, {
+						orgId,
+						ids: results.map(({ workItemId }) => workItemId),
+					});
+					for (const item of items) await accept(item);
+				}
+				return { results, accepted };
+			}
 			const results: {
 				status: "added" | "already_here";
 				workItemId: string;
@@ -175,37 +258,11 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 				}
 				const id = crypto.randomUUID();
 				try {
-					const item = await createWorkItem(db, {
-						id,
-						orgId,
-						createdBy: actor,
-						title: task.title,
-						description: task.description,
-						priority: task.priority,
-						accountableOwnerType: task.ownerId === null ? undefined : "user",
-						accountableOwnerId:
-							task.ownerId === undefined ? owner : (task.ownerId ?? undefined),
-						sourceDocumentId,
-						objectiveId: purpose.objectiveId ?? undefined,
-						workClass: purpose.workClass,
-						purposeExceptionExpiresAt:
-							purpose.purposeExceptionExpiresAt ?? undefined,
-						projectId,
-						workspaceId,
-						executorType: "human",
-						executorId: "human",
-						sourceIntentId: key,
-						dueDate: task.dueDate,
-						startAt: task.startDate && `${task.startDate}T00:00:00.000Z`,
-						provenance: {
-							source: "task-import",
-							importId,
-							importName: input.name,
-							importedBy: actor.id,
-						},
-						createdAt: new Date().toISOString(),
-					});
-					known.set(key, { id, importId });
+					const item = await createWorkItem(
+						db,
+						taskToCreate({ task, key }, id),
+					);
+					known.set(key, { id, importId, projectId: projectId ?? null });
 					await accept(item);
 					results.push({ status: "added", workItemId: id });
 				} catch (error) {
@@ -241,7 +298,10 @@ export const findImportedTasksProcedure = cliLedgerOs.findImportedTasks.handler(
 			keys.map(([, source]) => source),
 		);
 		return {
-			known: keys.flatMap(([key, source]) => (known.has(source) ? [key] : [])),
+			known: keys.flatMap(([key, source]) => {
+				const row = known.get(source);
+				return row && row.importId !== input.importId ? [key] : [];
+			}),
 		};
 	},
 );

@@ -48,11 +48,14 @@ export async function findTasksBySourceKeys(
 	db: DbQueryClient,
 	orgId: string,
 	sourceKeys: readonly string[],
-): Promise<Map<string, { id: string; importId: string | null }>> {
+): Promise<
+	Map<string, { id: string; importId: string | null; projectId: string | null }>
+> {
 	const rows = await db
 		.select({
 			id: workItems.id,
 			sourceKey: workItems.sourceIntentId,
+			projectId: workItems.projectId,
 			importId: sql<string | null>`${importId}`.as("import_id"),
 		})
 		.from(workItems)

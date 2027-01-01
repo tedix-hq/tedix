@@ -1,3 +1,4 @@
+import { isPostgresUniqueViolation } from "../../utils/unique-constraint";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import {
 	workEvents,
@@ -30,7 +31,10 @@ import {
 	shipStepScope,
 } from "./ship-alerts";
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
-import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import {
+	announceCommittedWorkItemChange,
+	noteWorkItemChange,
+} from "../../core-store/work-change";
 import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 
 export interface CreateWorkItemParams {
@@ -97,7 +101,6 @@ export async function createWorkItem(
 	db: DbQueryClient,
 	params: CreateWorkItemParams,
 ): Promise<WorkItem> {
-	const storeWorkEvents = workEvents;
 	const storeWorkItems = workItems;
 	const stewardship = await resolveWorkItemSteward(db, params);
 	const metadata = params.metadata;
@@ -138,6 +141,32 @@ export async function createWorkItem(
 			if (observed) return normalizeWorkItemRow(observed);
 		}
 	}
+
+	const { insert, related } = buildWorkItemCreation(db, params, stewardship);
+	// A reused source intent is an expected outcome for a single task.
+	const [rows] = await db.batch([
+		insert
+			.onConflictDoNothing({
+				target: [workItems.orgId, workItems.sourceIntentId],
+			})
+			.returning(selectedStoredColumns(workItems, workItemStoredColumns)),
+		...related,
+	]);
+	if (!rows[0] && params.sourceIntentId)
+		throw new WorkItemSourceIntentConflictError();
+	const row = rows[0];
+	if (!row) throw new Error("Work Item insert returned no row");
+	if (params.createdBy) announceCommittedWorkItemChange(row.orgId, row.id);
+	return normalizeWorkItemRow(row);
+}
+
+function buildWorkItemCreation(
+	db: DbQueryClient,
+	params: CreateWorkItemParams,
+	stewardship: Awaited<ReturnType<typeof resolveWorkItemSteward>>,
+) {
+	const storeWorkItems = workItems;
+	const storeWorkEvents = workEvents;
 	const { createdBy, approvalReviewerId, sourceDocumentId, ...values } = params;
 	// Unspecified review keeps the normal escalation rules; only a human can opt out.
 	const storedMetadata = { ...params.metadata };
@@ -154,31 +183,24 @@ export async function createWorkItem(
 		eq(storeWorkItems.id, params.id),
 		eq(storeWorkItems.admissionSpecRevision, admissionSpecRevision),
 	);
-	const insert = db
-		.insert(storeWorkItems)
-		.values({
-			...values,
-			...stewardship,
-			disposition: "proposed",
-			workKind: params.workKind ?? "other",
-			riskLevel: params.riskLevel ?? "medium",
-			reviewPolicy:
-				normalizeWorkReviewPolicy(params.reviewPolicy) ??
-				defaultWorkReviewPolicy(params.riskLevel),
-			reviewerId: approvalReviewerId,
-			reviewerType: approvalReviewerId ? "user" : undefined,
-			requiredCapabilities: params.requiredCapabilities ?? [],
-			requiredAuthorities: params.requiredAuthorities ?? [],
-			admissionSpecRevision,
-			priority: params.priority ?? "normal",
-			provenance: params.provenance ?? {},
-			metadata: storedMetadata,
-		})
-		// A reused source intent is an expected outcome, not a failed query.
-		.onConflictDoNothing({
-			target: [storeWorkItems.orgId, storeWorkItems.sourceIntentId],
-		})
-		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
+	const insert = db.insert(storeWorkItems).values({
+		...values,
+		...stewardship,
+		disposition: "proposed",
+		workKind: params.workKind ?? "other",
+		riskLevel: params.riskLevel ?? "medium",
+		reviewPolicy:
+			normalizeWorkReviewPolicy(params.reviewPolicy) ??
+			defaultWorkReviewPolicy(params.riskLevel),
+		reviewerId: approvalReviewerId,
+		reviewerType: approvalReviewerId ? "user" : undefined,
+		requiredCapabilities: params.requiredCapabilities ?? [],
+		requiredAuthorities: params.requiredAuthorities ?? [],
+		admissionSpecRevision,
+		priority: params.priority ?? "normal",
+		provenance: params.provenance ?? {},
+		metadata: storedMetadata,
+	});
 	const originals = keepTaskText(db, params, params.createdAt);
 	const sources = sourceDocumentId
 		? [
@@ -201,50 +223,75 @@ export async function createWorkItem(
 				),
 			]
 		: [];
-	const rows = createdBy
-		? (
-				await db.batch([
-					insert,
-					// Written only when the insert above added the row.
-					db.insert(storeWorkEvents).select(
-						db
-							.select({
-								id: sql<string>`${crypto.randomUUID()}`.as("id"),
-								orgId: storeWorkItems.orgId,
-								workItemId: storeWorkItems.id,
-								eventType: sql<string>`${"work.created"}`.as("event_type"),
-								actorType: sql<string>`${createdBy.type}`.as("actor_type"),
-								actorId: sql<string>`${createdBy.id}`.as("actor_id"),
-								actorSessionId: sql<string | null>`${
-									createdBy.sessionId ?? null
-								}`.as("actor_session_id"),
-								payload: sql<Record<string, JsonValue>>`${jsonParameter({
-									workItemVersion: 1,
-									priority: { from: null, to: params.priority ?? "normal" },
-									// Work created with an executor is also `work.item.assigned`.
-									...(params.executorType && params.executorId
-										? workAssignmentPayload({
-												type: params.executorType,
-												id: params.executorId,
-											})
-										: {}),
-								})}`.as("payload"),
-								occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
-							})
-							.from(storeWorkItems)
-							.where(inserted),
-					),
-					...originals,
-					...sources,
-				])
-			)[0]
-		: (await db.batch([insert, ...originals, ...sources]))[0];
-	if (!rows[0] && params.sourceIntentId)
-		throw new WorkItemSourceIntentConflictError();
-	const row = rows[0];
-	if (!row) throw new Error("Work Item insert returned no row");
-	if (createdBy) announceCommittedWorkItemChange(row.orgId, row.id);
-	return normalizeWorkItemRow(row);
+	const events = createdBy
+		? [
+				db.insert(storeWorkEvents).select(
+					db
+						.select({
+							id: sql<string>`${crypto.randomUUID()}`.as("id"),
+							orgId: storeWorkItems.orgId,
+							workItemId: storeWorkItems.id,
+							eventType: sql<string>`${"work.created"}`.as("event_type"),
+							actorType: sql<string>`${createdBy.type}`.as("actor_type"),
+							actorId: sql<string>`${createdBy.id}`.as("actor_id"),
+							actorSessionId: sql<string | null>`${
+								createdBy.sessionId ?? null
+							}`.as("actor_session_id"),
+							payload: sql<Record<string, JsonValue>>`${jsonParameter({
+								workItemVersion: 1,
+								priority: { from: null, to: params.priority ?? "normal" },
+								// Work created with an executor is also `work.item.assigned`.
+								...(params.executorType && params.executorId
+									? workAssignmentPayload({
+											type: params.executorType,
+											id: params.executorId,
+										})
+									: {}),
+							})}`.as("payload"),
+							occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
+						})
+						.from(storeWorkItems)
+						.where(inserted),
+				),
+			]
+		: [];
+	return { insert, related: [...events, ...originals, ...sources] };
+}
+
+/** Create all rows of a confirmed import or roll back if a source key was taken. */
+export async function createImportedWorkItems(
+	db: DbQueryClient,
+	params: readonly (CreateWorkItemParams & {
+		sourceIntentId: string;
+		executorType: "human";
+	})[],
+): Promise<void> {
+	// Every importer takes overlapping source keys in the same order.
+	const ordered = [...params].sort((a, b) =>
+		a.sourceIntentId.localeCompare(b.sourceIntentId),
+	);
+	const [first, ...rest] = ordered.map((item) =>
+		buildWorkItemCreation(db, item, {}),
+	);
+	if (!first) return;
+	try {
+		await db.batch([
+			first.insert,
+			...rest.map(({ insert }) => insert),
+			...first.related,
+			...rest.flatMap(({ related }) => related),
+		]);
+	} catch (error) {
+		if (
+			isPostgresUniqueViolation(error) &&
+			(error as { constraint?: unknown }).constraint ===
+				"uniq_work_items_org_source_intent"
+		)
+			throw new WorkItemSourceIntentConflictError();
+		throw error;
+	}
+	for (const item of ordered)
+		if (item.createdBy) noteWorkItemChange(item.orgId, item.id);
 }
 
 /** Uncapped goal-loop counts with a bounded operator-facing outstanding preview. */
