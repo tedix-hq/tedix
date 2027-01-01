@@ -24,7 +24,7 @@
  *   healthy socket), the manager says so out loud instead of
  *   demoting to a second pipeline: `RealtimeStatusSnapshot.degraded`
  *   (`realtime-status.ts`) flips true, the shell chip renders it, and
- *   ChatThread arms its run-set / transcript polling off it.
+ *   the chat arms its run-set / transcript polling off it.
  *   Established-conversation mutations remain on their Cap'n capability and
  *   surface unavailable until it reconnects.
  * - IT DOES NOT own retry. Backoff, resume cursors and capability

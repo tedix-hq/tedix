@@ -136,8 +136,8 @@ Other properties worth preserving:
   dev origin with no `/capn` — the connection manager flips
   `RealtimeStatusSnapshot.degraded` after `REALTIME_DEGRADED_AFTER_FAILURES`
   consecutive failures: the shell chip reads "Live updates paused" and
-  ChatThread accelerates its run-set polling and arms transcript polling off
-  that flag. A slower server run-set reconciliation remains active while a
+  a chat on this stream accelerates its run-set polling and arms transcript
+  polling off that flag. A slower server run-set reconciliation remains active while a
   run is live because child settlement can change delegation state without a
   parent-run frame. The machine keeps retrying on its 30s-ceiling ladder and
   the next successful open clears the signal. Established-conversation

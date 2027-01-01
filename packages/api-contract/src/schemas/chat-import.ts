@@ -13,6 +13,8 @@ export const CHAT_IMPORT_MAX_EXPORT_BYTES = 32 * 1024 * 1024;
 
 /** The provider of conversations saved from a T3 thread. */
 export const T3_CHAT_PROVIDER = "t3-code" as const;
+/** The provider of chats copied from the older Home into a workspace. */
+export const HOME_CHAT_PROVIDER = "tedix-home" as const;
 
 export const ChatImportProviderSchema = z.enum([
 	"chatgpt",
@@ -20,6 +22,7 @@ export const ChatImportProviderSchema = z.enum([
 	"claude-code",
 	"codex",
 	T3_CHAT_PROVIDER,
+	HOME_CHAT_PROVIDER,
 ]);
 export type ChatImportProvider = z.infer<typeof ChatImportProviderSchema>;
 
@@ -30,6 +33,7 @@ export function chatImportProviderName(provider: ChatImportProvider) {
 		"claude-code": "Claude Code",
 		codex: "Codex",
 		[T3_CHAT_PROVIDER]: T3_CHAT_NAME,
+		[HOME_CHAT_PROVIDER]: "Tedix",
 	}[provider];
 }
 
@@ -147,7 +151,9 @@ export const ChatImportTranscriptSchema = z
 	// A part of a long conversation can open in the middle of a reply.
 	.refine(
 		({ provider, messages }) =>
-			provider === T3_CHAT_PROVIDER || messages[0]?.role === "user",
+			provider === T3_CHAT_PROVIDER ||
+			provider === HOME_CHAT_PROVIDER ||
+			messages[0]?.role === "user",
 	);
 export type ChatImportTranscript = z.infer<typeof ChatImportTranscriptSchema>;
 

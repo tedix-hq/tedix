@@ -14,7 +14,7 @@ import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { useChatPanelConnections } from "@/components/chat-panel-connections";
-import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
+import { HomeChatMove } from "@/components/home-chat-move";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
 import {
 	ChatCorrectionDraft,
@@ -59,9 +59,6 @@ const ChatSideChat = lazy(async () => ({
 }));
 const SideChatBody = lazy(async () => ({
 	default: (await import("@/components/chat-side-chat")).SideChatBody,
-}));
-const ChatThread = lazy(async () => ({
-	default: (await import("@/components/chat-thread")).ChatThread,
 }));
 
 const ignoreConversations = () => {};
@@ -608,32 +605,25 @@ export function ChatConversations() {
 								onRetry={() => conversationLookup.refetch()}
 								retrying={conversationLookup.isFetching}
 							/>
-						) : (
-							<Suspense
-								fallback={
-									<LoadingArea
-										className="flex-1"
-										label={germanCopy("Loading chat", "Chat wird geladen")}
-									/>
-								}
-							>
-								<ChatThread
-									key={newConversationKey}
-									detailsActions={
-										activeConversationId ? (
-											<SaveAsWorkspaceButton
-												conversationId={activeConversationId}
-											/>
-										) : null
-									}
-									conversationId={activeConversationId}
-									searchMessageId={search.message}
-									onStartSideChat={startSideChat}
-									onCarryAnswer={carryAnswer}
-									workspaceId={activeConversation?.workspaceId ?? undefined}
-								/>
-							</Suspense>
-						)}
+						) : activeConversation ? (
+							<HomeChatMove
+								key={activeConversation.id}
+								conversation={activeConversation}
+								onMoved={({ workspaceId, conversationId }) => {
+									void navigate({
+										to: "/chat",
+										search: {
+											conversation: tediChatConversationId(
+												workspaceId,
+												conversationId,
+											),
+											workspace: workspaceId,
+										},
+										replace: true,
+									});
+								}}
+							/>
+						) : null}
 					</ChatReadingLayout>
 					{sideChat && !wideChat ? (
 						<Suspense fallback={null}>

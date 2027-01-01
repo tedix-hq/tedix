@@ -3,7 +3,7 @@
  *
  * The OS chrome carried exactly one piece of live-system signal — a decorative
  * constant reading "Governed" — while the only real connection state in the app
- * was buried inside ChatThread. This renders what the global connection manager
+ * was buried inside the chat screen. This renders what the global connection manager
  * actually knows, and nothing more:
  *
  * - IDLE is not a failure. Nothing is subscribed, so the surface has no live
@@ -14,7 +14,7 @@
  *   ladder. Collapsing them would hide an outage behind a first-load spinner.
  * - DEGRADED is the loudest state: the Cap'n Web stream (the ONLY event
  *   transport — the SSE fallback lane was retired) cannot establish, live
- *   updates are paused, and ChatThread is polling instead. The machine keeps
+ *   updates are paused, and the chat is polling instead. The machine keeps
  *   retrying; the chip clears itself on the next successful open.
  * - COUNTS ARE ABSENT UNTIL THEY EXIST. The tooltip names the multiplexing
  *   (subscribers over subscriptions) only when there is a live subscription to

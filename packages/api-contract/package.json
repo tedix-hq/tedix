@@ -73,6 +73,7 @@
 		"./utils/chat-import": "./src/utils/chat-import.ts",
 		"./utils/local-chat-import": "./src/utils/local-chat-import.ts",
 		"./utils/chat-import-file": "./src/utils/chat-import-file.ts",
+		"./utils/home-chat-import": "./src/utils/home-chat-import.ts",
 		"./utils/chat-import-refresh": "./src/utils/chat-import-refresh.ts",
 		"./utils/local-session-delivery": "./src/utils/local-session-delivery.ts",
 		"./schemas/workspace-diagnostics": "./src/schemas/workspace-diagnostics.ts",
