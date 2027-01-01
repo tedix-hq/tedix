@@ -132,11 +132,6 @@ let mode = CommandLine.arguments[1]
 let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
                       window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
 switch mode {
-case "form":
-    let field = transferField(in: control(3), labels: ["Name", "City"], cancelled: { false }) {
-        Reads($0, [kAXValueAttribute]).text(kAXValueAttribute) == ""
-    }
-    print(id(field))
 case "typed": print("[" + typedText(" Lane", into: control(1)) + "]")
 case "field": print(acceptsText(control(1)))
 case "said": print(outcome(request) ?? "nothing")

@@ -102,17 +102,6 @@ import {
 	type DeliveryWindow,
 	type Sequence,
 } from "./mac-sequence";
-import {
-	readLines,
-	sourceQuestion,
-	transferRequest,
-	transferTarget,
-	fieldRequest,
-	fieldLabels,
-	verifiedFields,
-	transferResult,
-	verifiedLine,
-} from "./mac-transfer";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -1133,8 +1122,6 @@ export function createMacAssist(
 						y: number;
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
-					transferWrite?: boolean;
-					continuation?: Transfer;
 					typingTask?: string;
 					completion?: Promise<boolean>;
 					navigationTask?: string;
@@ -1161,17 +1148,6 @@ export function createMacAssist(
 			  }
 			| undefined;
 		let summary: { text: string; expires: number } | undefined;
-		type Transfer = {
-			id: string;
-			task: string;
-			app: string;
-			file?: string;
-			text: string;
-			fields?: { label: string; text: string }[];
-			window?: number;
-			expires: number;
-		};
-		let transfer: Transfer | undefined;
 		let writing: { id: string; text: string } | undefined;
 		let observations:
 			| { scope: string; pid: number; memory: MacTaskContext }
@@ -1264,7 +1240,6 @@ export function createMacAssist(
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
-			transfer = undefined;
 			writing = undefined;
 			clearInk();
 			acting = guiding = false;
@@ -1289,7 +1264,6 @@ export function createMacAssist(
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
-			transfer = undefined;
 			writing = undefined;
 			acting = guiding = false;
 			grant = undefined;
@@ -1520,7 +1494,6 @@ export function createMacAssist(
 					background ||
 					!watching ||
 					typeof task !== "string" ||
-					transferRequest(task) ||
 					noteRequest(task) ||
 					handoffRequest(task, JOB_AGENTS) ||
 					(!acts && grant?.taskId !== id))
@@ -1689,7 +1662,6 @@ export function createMacAssist(
 			const first = !job && !show && command.input.taskId !== startedTask;
 			if (first) {
 				if (!continuingPause) startWindow = before;
-				transfer = undefined;
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
 				taskApp =
@@ -1703,160 +1675,6 @@ export function createMacAssist(
 			}
 			stepWindow = before;
 			stepFocusRevision = focusRevision;
-			let transferStep;
-			let continuation: Transfer | undefined;
-			if (!show && typeof task === "string" && transferRequest(task)) {
-				const missing = {
-					message: fieldRequest(task)
-						? "I couldn’t verify the fields. Show one Label: value per line and ask to copy the fields by name into one app."
-						: "I couldn’t verify one exact line. Show the source and name the text and destination app.",
-				};
-				if (
-					job ||
-					selected ||
-					background ||
-					!id ||
-					!before.window ||
-					!eligible(before.bundle)
-				)
-					return missing;
-				if (first) {
-					const target = transferTarget(task, await apps);
-					const { frame } = command.input as { frame?: unknown };
-					if (
-						!target ||
-						target.app === before.name ||
-						typeof frame !== "string" ||
-						!frame.startsWith("data:image/jpeg;base64,") ||
-						frame.length > 5000000
-					)
-						return missing;
-					const image = nativeImage.createFromDataURL(frame);
-					const { width, height } = image.getSize();
-					const bounds = display.bounds;
-					const rect = before.rect;
-					const x = Math.max(
-						0,
-						Math.ceil(((rect.x - bounds.x) * width) / bounds.width),
-					);
-					const y = Math.max(
-						0,
-						Math.ceil(((rect.y - bounds.y) * height) / bounds.height),
-					);
-					const w =
-						Math.min(
-							width,
-							Math.floor(
-								((rect.x + rect.width - bounds.x) * width) / bounds.width,
-							),
-						) - x;
-					const h =
-						Math.min(
-							height,
-							Math.floor(
-								((rect.y + rect.height - bounds.y) * height) / bounds.height,
-							),
-						) - y;
-					if (w <= 0 || h <= 0 || width > 1920 || height > 1920) return missing;
-					const labels = fieldLabels(task, target.app);
-					if (fieldRequest(task) && !labels) return missing;
-					const question = labels
-						? `Read the visible values for these labels in order: ${JSON.stringify(labels)}. Return only a JSON array of exact strings. If missing or ambiguous return []. Do not act.`
-						: sourceQuestion(task, target.app);
-					if (!question) return missing;
-					const jpeg = image.crop({ x, y, width: w, height: h }).toJPEG(95);
-					const [lines, answer] = await Promise.all([
-						readLines(jpeg, signal),
-						plan(
-							{
-								frame: "data:image/jpeg;base64," + jpeg.toString("base64"),
-								width: w,
-								height: h,
-								history: [],
-								task: question,
-							},
-							signal,
-							true,
-						).catch(() => undefined),
-					]);
-					if (
-						signal.aborted ||
-						startedTask !== id ||
-						command.revision !== revision
-					)
-						return;
-					if (!answer || answer.action) return missing;
-					const fields = labels
-						? verifiedFields(labels, answer.message, lines)
-						: undefined;
-					const text = labels
-						? fields?.[0]?.text
-						: verifiedLine(task, answer.message, lines);
-					if (!text) return missing;
-					transfer = {
-						id,
-						task,
-						...target,
-						fields,
-						text,
-						expires: Date.now() + 120000,
-					};
-				}
-				const source = transfer;
-				if (
-					!source ||
-					source.id !== id ||
-					source.task !== task ||
-					source.expires < Date.now()
-				)
-					return missing;
-				let frontTitle: string | undefined;
-				if (!first) {
-					transfer = undefined;
-					const windows = await pictures.visibleWindows(signal).catch(() => []);
-					const front = windows.find((win) => win.window === before.window);
-					frontTitle = front?.title;
-					if (
-						last?.taskId !== id ||
-						last.action.action !== "open_app" ||
-						last.action.text !== source.app ||
-						before.name !== source.app ||
-						!front ||
-						(source.fields &&
-							(!front.title ||
-								windows.filter((win) => win.app === source.app).length !== 1 ||
-								front.app !== source.app ||
-								(source.window && source.window !== before.window))) ||
-						(source.file && front.title !== source.file)
-					)
-						return {
-							message:
-								"I couldn’t confirm the requested destination. Check the destination before continuing.",
-						};
-				}
-				const action = parseAction({
-					action: first ? "open_app" : "type",
-					text: first ? source.app : source.text,
-					x: 0,
-					y: 0,
-					x2: 0,
-					y2: 0,
-				});
-				if (!action || (!first && action.text !== source.text)) return missing;
-				if (!first && source.fields) {
-					action.transferFields = source.fields.map((field) => field.label);
-					const rest = source.fields.slice(1);
-					if (rest[0])
-						continuation = {
-							...source,
-							fields: rest,
-							text: rest[0].text,
-							window: before.window,
-							file: frontTitle,
-						};
-				}
-				transferStep = { action, routineEdit: false };
-			}
 			const note =
 				!job &&
 				!show &&
@@ -1931,7 +1749,6 @@ export function createMacAssist(
 			if (signal.aborted) return;
 			const heard =
 				!partial &&
-				!transferStep &&
 				(first || resumeNavigation) &&
 				!note &&
 				!command.input.progress &&
@@ -1949,14 +1766,10 @@ export function createMacAssist(
 			// A known key command names no window: "switch to the next tab".
 			const localKeys = local?.action.action === "press";
 			const pair =
-				!transferStep &&
-				first &&
-				!localKeys &&
-				typeof command.input.task === "string"
+				first && !localKeys && typeof command.input.task === "string"
 					? browserFocus(command.input.task, preferred)
 					: undefined;
 			const named =
-				!transferStep &&
 				!localKeys &&
 				first &&
 				!selected &&
@@ -2036,7 +1849,6 @@ export function createMacAssist(
 			// Only where the person's own input is noticed between the steps, and
 			// not while the page follows something that moves.
 			const stepwise =
-				!transferStep &&
 				typeof seen.frame === "string" &&
 				!job &&
 				!show &&
@@ -2180,8 +1992,7 @@ export function createMacAssist(
 								routineEdit: local.routine,
 								message: "Unsupported command.",
 							}
-						: (transferStep ??
-							noteStep ??
+						: (noteStep ??
 							queued?.step ??
 							(await plan(
 								background
@@ -2379,20 +2190,12 @@ export function createMacAssist(
 								pid,
 								display.id,
 								signal,
-								action.transferFields ? target : selected || undefined,
-								background || !!action.transferFields,
+								selected || undefined,
+								background,
 							)
 							.catch(() => undefined);
 			const [fingerprint, button, role, places = ""] =
 				inspected?.split("\n") ?? [];
-			if (
-				action.transferFields &&
-				(!button || button !== action.transferFields[0])
-			)
-				return {
-					message:
-						"I couldn’t verify unique empty fields. Check the form before continuing.",
-				};
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
 				return {
 					message:
@@ -2478,7 +2281,7 @@ export function createMacAssist(
 				!risk &&
 				target > 0 &&
 				!!eligible(bundle) &&
-				(acts || (!transferStep && watching)) &&
+				(acts || watching) &&
 				(!navigation ||
 					!!namedWindow ||
 					(!!launch && !hiding.has(`app:${launch.bundle}`)));
@@ -2623,8 +2426,6 @@ export function createMacAssist(
 						"press " + action.text
 						? "press " + action.text
 						: undefined),
-				continuation,
-				transferWrite: !!transferStep && action.action === "type",
 				typingTask:
 					action.action === "type"
 						? (remaining ?? command.input.task)
@@ -2633,7 +2434,6 @@ export function createMacAssist(
 					acts &&
 					watching &&
 					!background &&
-					!transferStep &&
 					!found &&
 					"completes" in next &&
 					next.completes
@@ -2699,21 +2499,19 @@ export function createMacAssist(
 			const beats = keyCycle(action);
 			return {
 				ticket,
-				description: action.transferFields
-					? `Fill “${button}” in ${name} with ${JSON.stringify(action.text)}?`
-					: destination
-						? "Bring " + destination.name + " forward"
-						: background
-							? action.action === "drag"
-								? describeAction(next.action, name) +
-									" in the shared " +
-									name +
-									" window?"
-								: action.action === "type"
-									? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
-									: `Press “${button}” in the shared ${name} window?`
-							: (repeated ? "Repeat this action? " : "") +
-								describeAction(action, name),
+				description: destination
+					? "Bring " + destination.name + " forward"
+					: background
+						? action.action === "drag"
+							? describeAction(next.action, name) +
+								" in the shared " +
+								name +
+								" window?"
+							: action.action === "type"
+								? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
+								: `Press “${button}” in the shared ${name} window?`
+						: (repeated ? "Repeat this action? " : "") +
+							describeAction(action, name),
 				automatic: Boolean(grant),
 				reviewReason: grant ? undefined : reviewReason(),
 				// A step that belongs to the task can open it for the window.
@@ -3092,7 +2890,6 @@ export function createMacAssist(
 					a.action === "move" || a.action === "scroll" ? [a] : actionPlaces(a);
 				if (
 					!background &&
-					!a.transferFields &&
 					sharedRect?.width &&
 					sharedRect.height &&
 					places.length
@@ -3126,10 +2923,10 @@ export function createMacAssist(
 						display.id,
 						operation,
 						request.fingerprint,
-						timing || a.transferFields || recoverForeground
+						timing || recoverForeground
 							? request.frontWindow
 							: selected || grant?.window,
-						background || !!a.transferFields,
+						background,
 						timing,
 					)
 					.finally(() => {
@@ -3165,19 +2962,6 @@ export function createMacAssist(
 					!grant
 				)
 					grant = request.resume;
-				if (request.transferWrite) {
-					const result = transferResult(
-						said,
-						!!request.continuation,
-						!operation.aborted &&
-							watching &&
-							request.revision === revision &&
-							request.taskId === startedTask,
-					);
-					if (result.startsWith("Action sent."))
-						transfer = request.continuation;
-					return result;
-				}
 				last = { taskId: request.taskId, action: a };
 				if (
 					taskApp?.taskId === request.taskId &&

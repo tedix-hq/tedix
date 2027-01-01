@@ -1386,25 +1386,6 @@ test.skipIf(process.platform !== "darwin")(
 			}
 			const unreadable = "Control changed: it could not be read";
 			const field = "1.AXRole=AXTextField";
-			const form = [
-				"form",
-				field,
-				"1.AXTitle=Name",
-				"1.AXEnabled=true",
-				"1.AXValue=!empty",
-				"6.AXRole=AXTextField",
-				"6.AXTitle=City",
-				"6.AXEnabled=true",
-				"6.AXValue=!empty",
-			];
-			expect(check(...form)[0]).toBe("1");
-			expect(check(...form, "6.AXTitle=Name")[0]).toBe(
-				"Ambiguous or occupied field",
-			);
-			expect(check(...form, "6.AXValue=York")[0]).toBe(
-				"Ambiguous or occupied field",
-			);
-			expect(check(...form, "2.AXChildren=!failed")[0]).toBe(unreadable);
 
 			// One message for each of the five elements, one for the window's
 			// dialog state. Read one by one, these were 52.

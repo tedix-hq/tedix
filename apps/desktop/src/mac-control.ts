@@ -39,7 +39,6 @@ export const controlTool = {
 	},
 };
 export type Action = {
-	transferFields?: string[];
 	noteBody?: boolean;
 	exactText?: true;
 	action: (typeof actions)[number] | "open_page";
