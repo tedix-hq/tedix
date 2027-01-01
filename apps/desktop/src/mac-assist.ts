@@ -89,11 +89,10 @@ import {
 } from "./mac-task-context";
 import {
 	acceptsControl,
-	arrived,
+	arrivedForTurn,
 	canTime,
 	deliveryWindow,
 	followUps,
-	nextInSequence,
 	pointerArea,
 	sameTargets,
 	savesAfterTyping,
@@ -101,6 +100,7 @@ import {
 	waitForDelivery,
 	type DeliveryWindow,
 	type Sequence,
+	type SequenceStep,
 } from "./mac-sequence";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { execFile } from "node:child_process";
@@ -1876,36 +1876,41 @@ export function createMacAssist(
 			);
 			let queued:
 				| {
-						step: NonNullable<ReturnType<typeof nextInSequence>>;
+						step: SequenceStep;
 						rest: Sequence;
 						inspected: string;
 				  }
 				| undefined;
 			// Follow-ups can arrive from Tedix Cloud after the step before them
 			// was reviewed and sent. They still belong to that ticket only.
-			const due =
-				waiting && stepwise && !first
-					? await arrived(waiting, signal)
+			const followUp =
+				waiting &&
+				stepwise &&
+				!first &&
+				sameScope &&
+				typeof command.input.result === "string"
+					? await arrivedForTurn(
+							waiting,
+							{
+								taskId: command.input.taskId,
+								revision,
+								time: sequenceNow(),
+								pid: before.pid,
+								window: before.window,
+								bounds: before.bounds,
+								turn: command.input.turn,
+								unchanged: command.input.result.endsWith(
+									"Nothing changed in the picture.",
+								),
+								width: seen.width,
+								height: seen.height,
+							},
+							signal,
+						)
 					: undefined;
 			if (signal.aborted || command.revision !== revision) return;
-			const turn =
-				due && sameScope && typeof command.input.result === "string"
-					? nextInSequence(due, {
-							taskId: command.input.taskId,
-							revision,
-							time: sequenceNow(),
-							pid: before.pid,
-							window: before.window,
-							bounds: before.bounds,
-							turn: command.input.turn,
-							unchanged: command.input.result.endsWith(
-								"Nothing changed in the picture.",
-							),
-							width: seen.width,
-							height: seen.height,
-						})
-					: undefined;
-			if (due && turn) {
+			if (followUp) {
+				const { due, step: turn } = followUp;
 				// Require unchanged targets in the new picture and a
 				// control the helper can name that is not part of a dialog.
 				const placed = selected

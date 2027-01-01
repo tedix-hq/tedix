@@ -5,6 +5,7 @@ import { parseAction, screenPlanner } from "./mac-control";
 import {
 	acceptsControl,
 	arrived,
+	arrivedForTurn,
 	deliveryWindow,
 	followUps,
 	nextInSequence,
@@ -261,9 +262,27 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 	});
 	// Not delivered: there is nothing to wait for and nothing to run.
 	expect((await arrived(bound)).steps).toEqual([]);
-	const waiting = arrived({ ...bound, sent });
+	const delivered = { ...bound, sent };
+	const signal = new AbortController().signal;
+	for (const [sequence, turn] of [
+		[delivered, { ...now(), bounds: "5,0,10,10" }],
+		[
+			{ ...delivered, sent: { ...sent, said: "Clicked." } },
+			{ ...now(), unchanged: true },
+		],
+	] as const)
+		// The stream is still pending, so rejecting an impossible turn must
+		// resolve before the tail is released below.
+		expect(await arrivedForTurn(sequence, turn, signal)).toBeUndefined();
+	const waiting = arrivedForTurn(
+		delivered,
+		{ ...now(), unchanged: true },
+		signal,
+	);
 	setTimeout(deliver, 30, [type]);
-	const late = await waiting;
+	const next = await waiting;
+	expect(next?.step).toEqual(type);
+	const late = next!.due;
 	expect(late).toMatchObject({ ticket: "reviewed", steps: [type] });
 	expect(late.tail).toBeUndefined();
 	expect(nextInSequence(late, now())).toEqual(type);

@@ -183,54 +183,79 @@ export async function arrived(
 	}
 }
 
+type SequenceTurn = {
+	taskId: string;
+	revision: number;
+	time: number;
+	pid: number;
+	window: number;
+	bounds?: string;
+	turn: number;
+	unchanged?: boolean;
+	width: number;
+	height: number;
+};
+
+function matchesTurn(sequence: Sequence, now: SequenceTurn) {
+	const { sent } = sequence;
+	return (
+		sent &&
+		sequence.taskId === now.taskId &&
+		sequence.revision === now.revision &&
+		now.time >= sent.at &&
+		now.time - sent.at <= NEXT_WITHIN_MS &&
+		Boolean(now.window) &&
+		sent.pid === now.pid &&
+		sent.window === now.window &&
+		sent.bounds === now.bounds &&
+		sequence.width === now.width &&
+		sequence.height === now.height &&
+		now.turn === sequence.turn + 1
+	);
+}
+
+const clickedTextField = (sent: NonNullable<Sequence["sent"]>) =>
+	sent.action.action === "click" && /(?: is empty|”) now\.$/.test(sent.said);
+
+/** Don't wait on the model stream if none of its steps could be used here. */
+export async function arrivedForTurn(
+	sequence: Sequence,
+	now: SequenceTurn,
+	signal: AbortSignal,
+) {
+	const { sent } = sequence;
+	if (!sent || !matchesTurn(sequence, now)) return;
+	if (now.unchanged && !clickedTextField(sent)) return;
+	const due = await arrived(sequence, signal);
+	if (signal.aborted) return;
+	const step = nextInSequence(due, { ...now, time: sequenceNow() });
+	if (step) return { due, step };
+}
+
 /**
  * The step whose turn it is, or nothing when the rest has to be dropped. The
  * caller still checks its target on the screen and offers it like any other.
  */
 export function nextInSequence(
 	sequence: Sequence,
-	now: {
-		taskId: string;
-		revision: number;
-		time: number;
-		pid: number;
-		window: number;
-		bounds?: string;
-		turn: number;
-		unchanged?: boolean;
-		width: number;
-		height: number;
-	},
+	now: SequenceTurn,
 ): SequenceStep | undefined {
 	const { sent } = sequence;
 	const step = sequence.steps[0];
+	if (!sent || !step || !matchesTurn(sequence, now)) return;
+	if (
+		step.timing &&
+		!deliveryWindow(sequence.capturedAt, step.timing, now.time)
+	)
+		return;
 	// A click into a field that already had the text cursor draws nothing new.
 	// For the words that follow it, the helper's answer and `acceptsControl`
 	// stand for the picture.
 	const typingAfterClick =
-		step?.action.action === "type" && sent?.action.action === "click";
-	if (
-		!step ||
-		!sent ||
-		sequence.taskId !== now.taskId ||
-		sequence.revision !== now.revision ||
-		now.time - sent.at > NEXT_WITHIN_MS ||
-		now.time < sent.at ||
-		(step.timing &&
-			!deliveryWindow(sequence.capturedAt, step.timing, now.time)) ||
-		!now.window ||
-		sent.pid !== now.pid ||
-		sent.window !== now.window ||
-		sent.bounds !== now.bounds ||
-		sequence.width !== now.width ||
-		sequence.height !== now.height ||
-		// Exactly the delivered step was added, and it had an effect.
-		now.turn !== sequence.turn + 1 ||
-		(!typingAfterClick && now.unchanged)
-	)
-		return;
+		step.action.action === "type" && sent.action.action === "click";
+	if (!typingAfterClick && now.unchanged) return;
 	// Words go where a click put the cursor only if that was a text field.
-	if (typingAfterClick && !/(?: is empty|”) now\.$/.test(sent.said)) return;
+	if (typingAfterClick && !clickedTextField(sent)) return;
 	if (
 		savesAfterTyping(step.action, sent.action) &&
 		(!step.routineEdit || !sent.said.startsWith("Text inserted."))
