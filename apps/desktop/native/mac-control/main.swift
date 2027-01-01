@@ -834,7 +834,7 @@ if r.background == true {
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
                 guard emptyWritableField(node), cancelled == 0 else { fail("Could not verify text") }
-                let text = typedText(r.text, into: node)
+                let text = r.exactText == true ? r.text : typedText(r.text, into: node)
                 guard AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, text as CFString) == .success
                 else { fail("Could not verify text") }
                 // Chromium can acknowledge the write before its accessibility tree updates.
@@ -928,9 +928,25 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> String?)? {
           let edit = TextInsertion(before, replacing: selected, with: r.text) else { return nil }
     let canQuote = !secretField(item)
     guard focused() else { fail("Focus changed") }
+    if r.exactText == true {
+        // Replace the current selection once, without sending a word boundary
+        // as a key event or changing the app's spelling settings.
+        let attribute = kAXSelectedTextAttribute as CFString
+        var writable = DarwinBoolean(false)
+        guard canQuote, AXUIElementIsAttributeSettable(field, attribute, &writable) == .success,
+              writable.boolValue else { fail("Exact text is not supported in this field") }
+        guard selection() == selected,
+              let current = read(field, kAXValueAttribute) as? String,
+              current.utf8.elementsEqual(before.utf8), focused() else { fail("Control changed") }
+        if let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
+        checkDeadline()
+        guard cancelled == 0 else { fail("Interrupted") }
+        guard AXUIElementSetAttributeValue(field, attribute, r.text as CFString) == .success
+        else { fail("Could not verify text") }
+    }
     return {
         guard focused(), let after = read(field, kAXValueAttribute) as? String,
-              let match = edit.verify(after, caret: {
+              let match = edit.verify(after, exact: r.exactText == true, caret: {
                   guard let caret = selection(), caret.length == 0 else { return nil }
                   return caret.location
               }, correction: { range in
@@ -969,7 +985,7 @@ guard let target = r.target, target == fingerprint else { fail("Control changed"
 if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
 if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
-if r.action == "type", noteEditor == nil, let field = typingTarget {
+if r.action == "type", r.exactText != true, noteEditor == nil, let field = typingTarget {
     r.text = typedText(r.text, into: field)
     action = .typeText(r.text)
 }
@@ -999,7 +1015,6 @@ if let editor = noteEditor {
     }
     fail("Could not verify the note")
 }
-let inserted = typingTarget.flatMap { insertionCheck($0, r) }
 let displayBounds = CGDisplayBounds(r.display)
 if let timing = r.timing {
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid,
@@ -1017,10 +1032,16 @@ if let beats = r.beats {
     if let error = QuartzActionExecutor().cycle(beats, r, original) { fail(error) }
     exit(0)
 }
-if let changed = stillInFront(r) { fail(changed) }
-if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
-if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
-    fail(error)
+let inserted = typingTarget.flatMap { insertionCheck($0, r) }
+if r.action == "type", r.exactText == true {
+    guard inserted != nil else { fail("Exact text is not supported in this field") }
+} else {
+    if let changed = stillInFront(r) { fail(changed) }
+    if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
+    checkDeadline()
+    if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
+        fail(error)
+    }
 }
 if let inserted {
     for attempt in 0...8 {

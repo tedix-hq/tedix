@@ -71,6 +71,7 @@ struct Request: Decodable {
     let target: String?
     let background: Bool?
     let noteBody: Bool?
+    var exactText: Bool? = nil
     var transferFields: [String]? = nil
     var beats: [String]? = nil
     let timing: Timing?

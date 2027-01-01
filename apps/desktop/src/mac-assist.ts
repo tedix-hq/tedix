@@ -2949,6 +2949,8 @@ export function createMacAssist(
 					return "Moved. Check the latest screen.";
 				if (String(error).includes("Could not verify text"))
 					return "Could not verify the edit. Check the field before trying again.";
+				if (String(error).includes("Exact text is not supported in this field"))
+					return "This field doesn’t support inserting exact text.";
 				// Another app or window came to the front before the helper sent
 				// the step, or covers the point. Nothing was sent.
 				if (

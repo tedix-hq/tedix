@@ -40,6 +40,7 @@ export const controlTool = {
 export type Action = {
 	transferFields?: string[];
 	noteBody?: boolean;
+	exactText?: true;
 	action: (typeof actions)[number] | "open_page";
 	x: number;
 	y: number;
@@ -92,7 +93,7 @@ export function keyCycle(a: Action) {
 
 export function parseAction(value: unknown): Action | undefined {
 	if (!value || typeof value !== "object") return;
-	const { action, x, y, x2, y2, text } = value as Action;
+	const { action, x, y, x2, y2, text, exactText } = value as Action;
 	if (
 		action === "open_page" ||
 		!actions.includes(action) ||
@@ -148,7 +149,15 @@ export function parseAction(value: unknown): Action | undefined {
 		return { action, x, y, x2, y2, text: key };
 	}
 	if (action === "type" && !text) return;
-	return { action, x, y, x2, y2, text };
+	return {
+		action,
+		x,
+		y,
+		x2,
+		y2,
+		text,
+		...(action === "type" && exactText === true ? { exactText } : {}),
+	};
 }
 
 /** Only compare distinct names supplied by the person. A click may also carry a modifier or a description. */
@@ -967,6 +976,7 @@ export function screenPlanner(
 			x2: number;
 			y2: number;
 			routineEdit?: boolean;
+			exactText?: boolean;
 			completes?: boolean;
 			timing?: unknown;
 			then?: unknown[];
@@ -1068,7 +1078,7 @@ export function screenPlanner(
 								(acting
 									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
 									: "") +
-								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
 						},
 						{
 							role: "user",
@@ -1329,6 +1339,7 @@ export function screenPlanner(
 						x2: drag ? scale(item.x2 as number, width) : 0,
 						y2: drag ? scale(item.y2 as number, height) : 0,
 						text: item.text,
+						exactText: item.exactText,
 					});
 				const timing = StepTimingSchema.nullish().safeParse(item.timing);
 				if (!follow || !timing.success || (timing.data && !context.timedSteps))

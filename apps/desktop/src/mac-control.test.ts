@@ -14,7 +14,7 @@ import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
@@ -1265,6 +1265,28 @@ test.skipIf(process.platform !== "darwin")(
 			);
 			expect(insertion(`a"`, 1, 0, "b", "ab”", 2)).toBe("unverified");
 			expect(insertion("the", 0, 3, "teh", "the", 3)).toBe("unverified");
+			const savedNote = join(dir, "note.txt");
+			const exactAction = {
+				action: "type",
+				x: 0,
+				y: 0,
+				x2: 0,
+				y2: 0,
+				text: "teh ",
+				exactText: true,
+			} as const;
+			expect(parseAction(exactAction)).toEqual(exactAction);
+			for (const autocorrect of ["on", "on", "on", "off"]) {
+				const result = spawnSync(
+					bin,
+					["exact-insertion", autocorrect, savedNote],
+					{
+						encoding: "utf8",
+					},
+				);
+				expect(result.status, result.stdout + result.stderr).toBe(0);
+				expect(readFileSync(savedNote, "utf8")).toBe("I saw teh ");
+			}
 			const unreadable = "Control changed: it could not be read";
 			const field = "1.AXRole=AXTextField";
 			const form = [

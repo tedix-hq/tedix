@@ -91,6 +91,27 @@ if CommandLine.arguments[1] == "insertion" {
     exit(0)
 }
 
+if CommandLine.arguments[1] == "exact-insertion" {
+    let editor = NSTextView()
+    editor.isAutomaticSpellingCorrectionEnabled = CommandLine.arguments[2] == "on"
+    editor.string = "I saw "
+    let selection = NSRange(location: 6, length: 0)
+    editor.setSelectedRange(selection)
+    guard let edit = TextInsertion(editor.string, replacing: selection, with: "teh ") else {
+        fail("Invalid test edit")
+    }
+    editor.setAccessibilitySelectedText("teh ")
+    let caret = editor.selectedRange()
+    guard edit.verify(editor.string, exact: true, caret: { caret.length == 0 ? caret.location : nil },
+                      correction: { _ in nil }) != nil,
+          edit.verify("I saw the ", exact: true, caret: { 10 }, correction: { _ in "the" }) == nil,
+          edit.verify("I saw teh  ", exact: true, caret: { 11 }, correction: { _ in nil }) == nil,
+          editor.isAutomaticSpellingCorrectionEnabled == (CommandLine.arguments[2] == "on")
+    else { fail("Exact edit was not verified") }
+    try editor.string.write(toFile: CommandLine.arguments[3], atomically: true, encoding: .utf8)
+    exit(0)
+}
+
 for argument in CommandLine.arguments.dropFirst(2) {
     let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
     if pair[0] == "batch" { batch = pair[1]; continue }

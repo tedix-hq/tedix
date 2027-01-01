@@ -25,13 +25,13 @@ struct TextInsertion {
 
     /// Walk both complete values in order. A substitution can change a word
     /// or punctuation, but can't shift the surrounding text to another spot.
-    func verify(_ actual: String, caret: () -> Int?, correction: (NSRange) -> String?) -> Match? {
+    func verify(_ actual: String, exact: Bool = false, caret: () -> Int?, correction: (NSRange) -> String?) -> Match? {
         guard let position = caret() else { return nil }
         if actual.utf8.elementsEqual(expected.utf8) {
             // Repeated text can yield the same value at several positions.
             return position == end ? Match(end: end) : nil
         }
-        guard !actual.utf8.elementsEqual(before.utf8),
+        guard !exact, !actual.utf8.elementsEqual(before.utf8),
               let insertion = Range(NSRange(location: start, length: end - start), in: expected)
         else { return nil }
 
