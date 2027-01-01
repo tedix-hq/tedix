@@ -96,6 +96,18 @@ test("Stop ends a pause at once and nothing is current again", async () => {
 	expect(session.stop()).toBe(false);
 });
 
+test("Stop from the main process counts while this page's interrupts are still on the way", () => {
+	const { session } = controller();
+	// The page counts each interrupt at once; the main process counts it on arrival.
+	session.interrupt("speech-onset");
+	session.interrupt("draft-revision");
+	expect(session.takeover(1, "stop")).toEqual({ type: "stop" });
+	// Other late news about replaced work still changes nothing.
+	expect(session.takeover(1, "manual")).toEqual({ type: "ignore" });
+	expect(session.takeover(1, "quiet")).toEqual({ type: "ignore" });
+	expect(session.pause).toBeUndefined();
+});
+
 test("Continue does not resume a pause that a newer takeover replaced", async () => {
 	const { session } = controller();
 	session.takeover(1, "manual");

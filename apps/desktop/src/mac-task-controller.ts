@@ -181,9 +181,12 @@ export function macTaskController({
 		},
 
 		takeover(version: number, reason?: string): MacTakeover {
-			if (stopped || version < revision) return { type: "ignore" };
+			if (stopped) return { type: "ignore" };
+			// Stop is never out of date. This page counts its own interrupts before
+			// the main process hears of them, so a Stop can carry a lower number.
+			if (reason === "stop") return { type: "stop" };
+			if (version < revision) return { type: "ignore" };
 			if (
-				reason === "stop" ||
 				reason === "unavailable" ||
 				reason === "expired" ||
 				reason === "quiet"
