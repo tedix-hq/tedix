@@ -348,6 +348,17 @@ export function createMacAssist(
 						p.y < bar.y + bar.height,
 				);
 			const bar = window.getBounds();
+			// The panel's window is larger than what it draws: the page keeps a
+			// clear edge of 10 points at the sides and 8 above and below. A
+			// target under that edge was in the picture the step was planned on.
+			const seenThrough =
+				reserveHeight === 0 &&
+				!coversTarget({
+					x: bar.x + 10,
+					y: bar.y + 8,
+					width: bar.width - 20,
+					height: bar.height - 16,
+				});
 			const room = screen.getDisplayMatching(bar).workArea;
 			const footprint = Math.max(bar.height, reserveHeight);
 			const bottom = room.y + room.height - footprint;
@@ -371,7 +382,11 @@ export function createMacAssist(
 					const next = { ...bar, x: left, y: top };
 					if (!fitsTarget(next)) continue;
 					window.setBounds(next);
-					return fitsTarget(window.getBounds()) ? "moved" : "blocked";
+					return !fitsTarget(window.getBounds())
+						? "blocked"
+						: seenThrough
+							? "cleared"
+							: "moved";
 				}
 			}
 			return "blocked";
@@ -2320,8 +2335,10 @@ export function createMacAssist(
 			// the toolbar; plan from a fresh frame after uncovering its target.
 			const room = makePointerRoom(action, acts ? 0 : REVIEW_HEIGHT);
 			if (room === "blocked") return { message: toolbarBlocked };
-			if (room === "moved" && !selected)
+			if (room === "moved" && !selected) {
+				log("Control Mac proposal planned again: bar covered the target");
 				return { message: "Control Mac moved.", stale: true };
+			}
 			const inspected = navigation
 				? "launch"
 				: queued
@@ -2903,7 +2920,7 @@ export function createMacAssist(
 				}
 				const room = makePointerRoom(a);
 				if (room === "blocked") return toolbarBlocked;
-				const preparedAt = room === "moved" ? sequenceNow() : panelCompactedAt;
+				const preparedAt = room === "clear" ? panelCompactedAt : sequenceNow();
 				const own = selected ? [] : ownAreas().slice(1);
 				if (watching && decision === "task" && request.window)
 					grant = {
