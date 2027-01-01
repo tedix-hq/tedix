@@ -75,7 +75,12 @@ import {
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { detachedGitEnv } from "../oss/git-env";
 import { fetchPushMain } from "./push-fetch";
-import { EDITOR_BUILDS, rebaseOntoMain } from "./push-rebase";
+import {
+	EDITOR_BUILDS,
+	isOfficeEditorInput,
+	OFFICE_EDITORS,
+	rebaseOntoMain,
+} from "./push-rebase";
 import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
@@ -255,18 +260,20 @@ function rebuildMcpToolLists(timeoutMs: number): string | undefined {
 	return amendRebuilt(MCP_TOOL_LISTS, "MCP tool lists");
 }
 
-/** After a rebase kept main's editor builds: rebuilds the ones now stale. */
 function rebuildEditorClients(deadline: number): string | undefined {
+	const before = git(["status", "--porcelain", "--", ...EDITOR_BUILDS]);
+	if (!before.ok || before.out)
+		return "Push refused: commit or stash edits to the office editor builds before rebuilding them.";
 	const run = (script: string, stdio: "pipe" | "inherit") =>
 		runBounded(
 			[process.execPath, "run", "--cwd", "apps/os", script],
 			Math.max(1, deadline - Date.now()),
 			{ encoding: "utf8", stdio },
 		).status;
-	for (const editor of ["doc", "sheet", "slides"]) {
+	for (const editor of OFFICE_EDITORS) {
 		if (run(`${editor}:check`, "pipe") === 0) continue;
 		if (run(`${editor}:generate`, "inherit") !== 0)
-			return `Push refused: the ${editor} editor could not be rebuilt on main; run bun run --cwd apps/os ${editor}:generate, fix the error, amend and run bun run push again.`;
+			return `Push refused: the ${editor} editor could not be rebuilt; fix the build error above before running bun run push again.`;
 	}
 	return amendRebuilt(EDITOR_BUILDS, "editor builds");
 }
@@ -902,10 +909,23 @@ async function main() {
 				await requeue("queue hold expired");
 				continue queue;
 			}
-			if (staleEditors || rebuildMcp) {
+			const changed = git([
+				"diff",
+				"--name-only",
+				"--no-renames",
+				"-z",
+				"origin/main",
+				rebased.out,
+			]);
+			if (!changed.ok) throw new Error(changed.err);
+			const rebuildEditors =
+				staleEditors || changed.out.split("\0").some(isOfficeEditorInput);
+			if (rebuildEditors || rebuildMcp) {
 				refusal =
-					(staleEditors ? rebuildEditorClients(deadline) : undefined) ??
-					(rebuildMcp ? rebuildMcpToolLists(deadline - Date.now()) : undefined);
+					(rebuildMcp
+						? rebuildMcpToolLists(deadline - Date.now())
+						: undefined) ??
+					(rebuildEditors ? rebuildEditorClients(deadline) : undefined);
 				if (refusal) {
 					console.error(refusal);
 					process.exit(1);

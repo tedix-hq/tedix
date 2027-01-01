@@ -13,7 +13,11 @@ import { basename, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
-import { conflictingEditorBuilds } from "./push-rebase";
+import {
+	conflictingEditorBuilds,
+	OFFICE_EDITORS,
+	officeEditorGateName,
+} from "./push-rebase";
 import {
 	CANDIDATE_TIMEOUT_MS,
 	GIT_TIMEOUT_MS,
@@ -268,6 +272,11 @@ type Attempt = {
 const UNJUDGED: GateVerdict = { kind: "change", gate: "pre-push gates" };
 const UNREACHABLE = refusalSentence({ reason: "fetch" });
 const INITIAL_RESET_TIMEOUT_MS = 60_000;
+const editorCheckFailed = (verdict: GateVerdict | null | undefined) =>
+	verdict?.kind === "change" &&
+	OFFICE_EDITORS.some(
+		(editor) => verdict.gate === officeEditorGateName(editor),
+	);
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
 	conflict: refusalSentence({ reason: "conflict" }),
 	rebuild: refusalSentence({ reason: "conflict" }),
@@ -448,8 +457,12 @@ export async function runTrain(
 		// An empty ticket keeps its place but joins no train: its own process
 		// rebases its checkout, where the editors can be rebuilt.
 		const handBack = (ticket: TrainTicket) => {
-			if (existsSync(ticket.file))
+			if (existsSync(ticket.file)) {
 				writeFileSync(ticket.file, "", { mode: 0o600 });
+				console.log(
+					`push: ${basename(ticket.file)} keeps its place and will rebuild editor clients in its own checkout.`,
+				);
+			}
 		};
 		/** Applies one lane on HEAD; on failure HEAD is back where it started. */
 		const apply = (
@@ -598,7 +611,7 @@ export async function runTrain(
 					});
 					if (reason) {
 						console.log(
-							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : reason === "rebuild" ? "it rebuilds its editors in its own checkout" : reason === "timeout" ? "it keeps its queue place" : "it is refused without another run"}.`,
+							`push: left ${basename(ticket.file)} out of this candidate (${reason}); ${reason === "conflict" ? "it is retried alone afterwards" : reason === "rebuild" || reason === "timeout" ? "it keeps its queue place" : "it is refused without another run"}.`,
 						);
 						const skip = { ticket, reason };
 						skipped.push(skip);
@@ -801,6 +814,10 @@ export async function runTrain(
 			}
 			if (rejected.length === 1) {
 				const lane = rejected[0]!;
+				if (editorCheckFailed(verdict)) {
+					handBack(lane);
+					return;
+				}
 				complete(lane, {
 					code: 1,
 					message:
@@ -871,7 +888,10 @@ export async function runTrain(
 			)
 				continue;
 			// Main may now hold the change this lane's editors have to be rebuilt on.
-			if (solo.skipped[0]?.reason === "rebuild") {
+			if (
+				solo.skipped[0]?.reason === "rebuild" ||
+				editorCheckFailed(solo.verdict)
+			) {
 				handBack(ticket);
 				continue;
 			}

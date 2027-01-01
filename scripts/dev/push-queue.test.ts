@@ -72,6 +72,16 @@ test.each([
 			"package.json",
 			JSON.stringify({ scripts: { "mcp:generate": "bun generate.ts" } }),
 		);
+		write(
+			"apps/os/package.json",
+			JSON.stringify({
+				scripts: {
+					"doc:check": "true",
+					"sheet:check": "true",
+					"slides:check": "true",
+				},
+			}),
+		);
 		git("add", ".");
 		git("commit", "-m", "Base");
 		const main = git("rev-parse", "HEAD");

@@ -1,6 +1,21 @@
 import { existsSync, lstatSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { GIT_TIMEOUT_MS, runBounded, TIMED_OUT } from "./push-timeout";
+import { GIT_TIMEOUT_MS, runBounded, TIMED_OUT } from "./push-timeout.ts";
+
+export const OFFICE_EDITORS = ["doc", "sheet", "slides"] as const;
+
+export function officeEditorGateName(editor: (typeof OFFICE_EDITORS)[number]) {
+	return `office editor client matches its sources (${editor})`;
+}
+
+// The committed clients bundle OS gadget code and shared packages.
+export function isOfficeEditorInput(file: string) {
+	return (
+		file === "bun.lock" ||
+		file.startsWith("apps/os/") ||
+		/^packages\/[^/]+\/src\//.test(file)
+	);
+}
 
 /** Written by `apps/os` `<editor>:generate`; never edited by hand. */
 export const EDITOR_BUILDS = [

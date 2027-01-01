@@ -27,7 +27,7 @@ import {
 	recoverTrainResults,
 	runTrain,
 } from "./push-train";
-import { EDITOR_BUILDS } from "./push-rebase";
+import { EDITOR_BUILDS, officeEditorGateName } from "./push-rebase";
 import type { TrainTicket } from "./push-train-types";
 import { selectPushRangeFiles } from "../ci/push-range-selection.mjs";
 
@@ -180,6 +180,26 @@ describe("push train with real repositories and hooks", () => {
 		expect(readResult(f.tickets[0]!.result)?.code).toBe(0);
 		expect(readResult(f.tickets[1]!.result)).toBeNull();
 		expect(readFileSync(f.tickets[1]!.file, "utf8")).toBe("");
+	}, 30_000);
+	test("a stale editor gate hands only the affected lane back to its checkout", async () => {
+		const f = fixture(2);
+		const [stale, fresh] = f.tickets;
+		const gate = officeEditorGateName("slides");
+		writeFileSync(
+			join(f.common, "hooks/pre-push"),
+			`#!/bin/sh
+if test -f file-0; then
+  echo 'pre-push-verdict: {"kind":"change","gate":"${gate}"}' >&2
+  exit 1
+fi
+`,
+			{ mode: 0o755 },
+		);
+		await runTrain(f.repo, f.common, f.tickets);
+		expect(readResult(fresh!.result)?.code).toBe(0);
+		expect(readResult(stale!.result)).toBeNull();
+		expect(readFileSync(stale!.file, "utf8")).toBe("");
+		expect(git(stale!.lane.cwd, "rev-parse", "HEAD")).toBe(stale!.lane.head);
 	}, 30_000);
 	test("an initial reset deadline keeps the lanes queued and discards the partial worktree", async () => {
 		const f = fixture(2, (repo) => {

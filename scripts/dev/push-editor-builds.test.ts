@@ -15,6 +15,7 @@ import { detachedGitEnv } from "../oss/git-env";
 import { EDITOR_BUILDS } from "./push-rebase";
 
 const SHAS = EDITOR_BUILDS[0]!;
+const SHARED = "packages/document-model/src/shared.ts";
 /** The real record and version code; only the bundling is faked. */
 const REAL = [
 	"apps/os/dev/office-editor-build.ts",
@@ -30,7 +31,9 @@ const [editor, generated] = {
 	sheet: ["sheet", "../../${EDITOR_BUILDS[2]}"],
 	slides: ["presentation", "../../${EDITOR_BUILDS[3]}"],
 }[name];
-const source = await readFile("src/" + name + ".ts", "utf8");
+const source = (await readFile("src/" + name + ".ts", "utf8")) +
+	(name === "sheet" ? "" : await readFile("../../${SHARED}", "utf8"));
+if (source.includes("broken")) throw new Error("invalid editor source");
 const sha256 = createHash("sha256").update(source).digest("hex");
 const bundle = JSON.stringify({ sha256, source }) + "\\n";
 if (check) {
@@ -120,6 +123,7 @@ test("editor changes land without a version conflict, a code conflict does not",
 				presentation: { 1: "0" },
 			}),
 		);
+		write(SHARED, "shared source\n");
 		for (const [index, editor] of ["doc", "sheet", "slides"].entries()) {
 			write(EDITOR_BUILDS[index + 1]!, "");
 			write(`apps/os/src/${editor}.ts`, source("first", "last"));
@@ -169,6 +173,47 @@ test("editor changes land without a version conflict, a code conflict does not",
 		expect(readFileSync(join(cwd, "apps/os/src/doc.ts"), "utf8")).toBe(
 			source("OTHER", "last"),
 		);
+
+		// Main and the lane agree on the old Slides build, so rebase has
+		// nothing to resolve even though the new shared source makes it stale.
+		git("switch", "--quiet", "--detach", main);
+		write(SHARED, "edited shared source\n");
+		expect(generate("doc").status).toBe(0);
+		git("add", ".");
+		git(
+			"commit",
+			"-m",
+			"Edit shared source\n\nWork-Item: example\nAgent-Session: example",
+		);
+		const sharedEdit = git("rev-parse", "HEAD");
+		expect(generate("slides", "check").status).not.toBe(0);
+		writeFileSync(
+			join(cwd, ".git/hooks/pre-push"),
+			`#!/bin/sh\nfor editor in doc sheet slides; do bun run --cwd apps/os "$editor:check" || exit 1; done\n`,
+			{ mode: 0o755 },
+		);
+		const repaired = push(sharedEdit);
+		expect(repaired.status, repaired.stdout + repaired.stderr).toBe(0);
+		const repairedHead = git("--git-dir", remote, "rev-parse", "main");
+		expect(git("rev-parse", `${repairedHead}^`)).toBe(main);
+		expect(git("log", "-1", "--format=%B", repairedHead)).toBe(
+			git("log", "-1", "--format=%B", sharedEdit),
+		);
+		expect(
+			git("diff", "--name-only", sharedEdit, repairedHead).split("\n"),
+		).toEqual([SHAS, EDITOR_BUILDS[3]!]);
+		expect(git("status", "--porcelain")).toBe("");
+
+		write("apps/os/src/slides.ts", "broken\n");
+		git("commit", "-am", "Break the Slides build");
+		const broken = git("rev-parse", "HEAD");
+		const failedBuild = push(broken);
+		expect(failedBuild.status).toBe(1);
+		expect(failedBuild.stderr).toContain(
+			"the slides editor could not be rebuilt",
+		);
+		expect(git("rev-parse", "HEAD")).toBe(broken);
+		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(repairedHead);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

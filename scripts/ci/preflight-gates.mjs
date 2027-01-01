@@ -101,6 +101,11 @@ import { workerConfigShapeWarning } from "./worker-config-shape.mjs";
 import { baseCheckout, markBaseFailures } from "./preflight-baseline.mjs";
 import { gateReportedTimeout } from "../dev/push-gate-detectors.ts";
 import {
+	isOfficeEditorInput,
+	OFFICE_EDITORS,
+	officeEditorGateName,
+} from "../dev/push-rebase.ts";
+import {
 	formatVerdict,
 	gateFailureKind,
 	overallVerdict,
@@ -308,6 +313,7 @@ const dbTouched = touched((f) =>
 	}),
 );
 const scriptsTouched = touched((f) => f.startsWith("scripts/"));
+const officeEditorInputsTouched = touched(isOfficeEditorInput);
 
 // Starter templates install from their own lockfiles. Their production builds
 // belong to changes in those templates, not every run of the script test suite.
@@ -327,16 +333,6 @@ const widgetBundleTouched = touched(
 		f.startsWith("packages/webmcp-core/src/") ||
 		f.startsWith("packages/mcp-shared/src/") ||
 		f.startsWith("packages/design-tokens/src/"),
-);
-
-// The Doc, Sheet and Slides clients are committed bundles of OS gadget code and
-// shared packages. A change to code they share has to regenerate each client
-// that bundles it; CI's push gate reads them only after the commit is on main.
-const officeEditorInputsTouched = touched(
-	(f) =>
-		f === "bun.lock" ||
-		f.startsWith("apps/os/") ||
-		/^packages\/[^/]+\/src\//.test(f),
 );
 
 // cms-runtime bundles Emdash outside Astro and stubs its Astro-only imports, so
@@ -616,8 +612,8 @@ const gates = [
 		cmd: ["bun", "run", "--cwd", "apps/cms-runtime", "build"],
 		fix: "alias the new Astro-only import in apps/cms-runtime/vite.config.ts to src/emdash-virtual-stubs.ts, or stop importing the Emdash entry that pulls it in",
 	},
-	...["doc", "sheet", "slides"].map((editor) => ({
-		name: `office editor client matches its sources (${editor})`,
+	...OFFICE_EDITORS.map((editor) => ({
+		name: officeEditorGateName(editor),
 		when: officeEditorInputsTouched,
 		cmd: ["bun", "run", "--cwd", "apps/os", `${editor}:check`],
 		fix: `bun run --cwd apps/os ${editor}:generate, then commit the generated client and office-editor-client-shas.json`,
