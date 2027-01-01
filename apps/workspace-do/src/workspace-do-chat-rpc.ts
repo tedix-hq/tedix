@@ -17,6 +17,8 @@ import type {
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
 import type {
+	AskedChatMessage,
+	AskedChatMessageResult,
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
@@ -112,6 +114,14 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult> {
 		return this.svc.personChatTurns.runPersonChatTurn(scope, input);
+	}
+
+	/** The API shows what a person asked outside their chats, and the replies. */
+	recordAskedMessage(
+		scope: WorkspaceScope,
+		input: AskedChatMessage,
+	): Promise<AskedChatMessageResult> {
+		return this.svc.personChatTurns.recordAskedMessage(scope, input);
 	}
 
 	/** The Mac app starts a task in a chat of the person who gave it. */
@@ -414,6 +424,10 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		change: OrganizeChat,
 	): Promise<OrganizeChatResult> {
 		return this.svc.chatManagement.organizePersonChat(scope, userId, change);
+	}
+
+	deletePersonChat(scope: WorkspaceScope, userId: string, chatId: string) {
+		return this.svc.chatManagement.deletePersonChat(scope, userId, chatId);
 	}
 
 	renameConversation(

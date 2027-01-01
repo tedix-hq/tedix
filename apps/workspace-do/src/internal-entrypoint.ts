@@ -46,6 +46,7 @@ import type {
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
 import type {
+	AskedChatMessage,
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonTaskTurn,
@@ -261,6 +262,27 @@ export class InternalEntrypoint
 	}
 	runPersonChatTurn(scope: WorkspaceScope, input: PersonChatTurn) {
 		return workspaceStub(this.env, scope).runPersonChatTurn(scope, input);
+	}
+	organizePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		change: Parameters<WorkspaceRpc["organizePersonChat"]>[2],
+	) {
+		return workspaceStub(this.env, scope).organizePersonChat(
+			scope,
+			userId,
+			change,
+		);
+	}
+	deletePersonChat(scope: WorkspaceScope, userId: string, chatId: string) {
+		return workspaceStub(this.env, scope).deletePersonChat(
+			scope,
+			userId,
+			chatId,
+		);
+	}
+	recordAskedMessage(scope: WorkspaceScope, input: AskedChatMessage) {
+		return workspaceStub(this.env, scope).recordAskedMessage(scope, input);
 	}
 	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn) {
 		return workspaceStub(this.env, scope).startPersonTask(scope, input);

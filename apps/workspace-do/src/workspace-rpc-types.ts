@@ -73,6 +73,8 @@ import type {
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
 import type {
+	AskedChatMessage,
+	AskedChatMessageResult,
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
@@ -170,6 +172,10 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult>;
+	recordAskedMessage(
+		scope: WorkspaceScope,
+		input: AskedChatMessage,
+	): Promise<AskedChatMessageResult>;
 	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn): Promise<void>;
 	transferOutput(
 		scope: WorkspaceScope,
@@ -280,6 +286,11 @@ export interface WorkspaceRpc
 		userId: string,
 		change: OrganizeChat,
 	): Promise<OrganizeChatResult>;
+	deletePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		chatId: string,
+	): Promise<{ id: string } | { refused: string }>;
 	conversationTitles(
 		scope: WorkspaceScope,
 		conversationIds: readonly string[],

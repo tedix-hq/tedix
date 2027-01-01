@@ -74,6 +74,8 @@ export function createWorkspaceChatManagement(host: {
 		| "archiveConversation"
 		| "pinConversation"
 		| "conversationTitles"
+		| "deleteConversation"
+		| "hasConversation"
 	>;
 	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	activity: Pick<
@@ -215,12 +217,41 @@ export function createWorkspaceChatManagement(host: {
 		}
 	}
 
+	/** Deletes a chat for good. One that is already gone counts as deleted. */
+	async function deletePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		chatId: string,
+	): Promise<{ id: string } | { refused: string }> {
+		if (!(await mayManage(scope, userId))) return { refused: NO_ACCESS };
+		if (!host.conversations.hasConversation(scope, chatId))
+			return { id: chatId };
+		if (!canReadPrivateMemoryChat(host.store, chatId, userId))
+			return { refused: NO_ACCESS };
+		try {
+			host.conversations.deleteConversation(scope, chatId);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : "";
+			if (
+				message === "This conversation is being moved" ||
+				message === "Stop the reply before you delete this conversation"
+			)
+				return { refused: message };
+			throw error;
+		}
+		await host.activity.serializeActivity(() =>
+			host.personChats.flushPersonChats(),
+		);
+		return { id: chatId };
+	}
+
 	return {
 		listChats,
 		organizeChat,
 		listPersonManagedChats,
 		personManagedChatIds,
 		organizePersonChat,
+		deletePersonChat,
 	};
 }
 

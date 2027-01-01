@@ -46,6 +46,34 @@ export type PersonChatTurnResult =
 	/** The person moved the chat; send the turn there. */
 	| { status: "moved"; workspaceId: string; chatId: string };
 
+/**
+ * What a person asked outside their chats, with `tedix ask`, the MCP ask tool
+ * or the command line, and the replies of the run that answers it.
+ */
+export type AskedChatMessage = {
+	/** Chosen by the caller, so the same conversation finds the same chat. */
+	chatId: string;
+	personId: string;
+	/** The run that answers. It names the turn, so a repeat writes nothing twice. */
+	runId: string;
+} & (
+	| {
+			text: string;
+			/** A coding agent signed in by the person wrote it, not the person. */
+			byAgent?: true;
+	  }
+	| { reply: { messageId: string; text: string } }
+);
+
+export type AskedChatMessageResult =
+	| { status: "saved" }
+	/** The person deleted the chat or the message, or cannot chat there. */
+	| { status: "gone" }
+	/** The chat is being moved; send it again. */
+	| { status: "busy" }
+	/** The person moved the chat; send it there. */
+	| { status: "moved"; workspaceId: string; chatId: string };
+
 /** A new message in a chat, sent by the app for the person it belongs to. */
 export type PersonTaskTurn = {
 	chatId: string;

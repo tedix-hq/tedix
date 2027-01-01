@@ -930,6 +930,61 @@ test("a turn the API runs in a person's chat answers there once, and stops when 
 	).toEqual({ status: "gone" });
 });
 
+test("a message asked outside the chat is listed once, continues there and stays deleted", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	const chatId = crypto.randomUUID();
+	const asked = { chatId, personId: "u1", runId: "ask-one" };
+	const question = { ...asked, text: "How many boxes are left?" };
+	const reply = {
+		...asked,
+		reply: { messageId: "ask-one:assistant", text: "Seven boxes are left." },
+	};
+	expect(
+		await ws.recordAskedMessage(own, { ...question, personId: "u2" }),
+	).toEqual({ status: "gone" });
+	expect(await ws.recordAskedMessage(own, reply)).toEqual({ status: "gone" });
+	expect(await ws.listConversations(own)).toEqual([]);
+
+	for (const message of [question, question, reply, reply])
+		expect(await ws.recordAskedMessage(own, message)).toEqual({
+			status: "saved",
+		});
+	expect(await ws.listConversations(own)).toMatchObject([
+		{ id: chatId, title: question.text },
+	]);
+	const events = await ws.readEvents(own, { conversationId: chatId });
+	expect(ofType(events, "turn.started")).toMatchObject([
+		{ text: question.text, authorId: "u1", asked: "person" },
+	]);
+	expect(ofType(events, "assistant.done")).toHaveLength(1);
+
+	await ws.scriptModel(own, [{ text: "Seven, as I said." }]);
+	const next = await ws.sendTurn(own, {
+		conversationId: chatId,
+		actorId: "u1",
+		actorKind: "user",
+		text: "Are you sure?",
+	});
+	await expectFinished(ws, own, next.turnId, "Seven, as I said.");
+	expect(JSON.stringify(await ws.readMessages(own, chatId))).toMatch(
+		/How many boxes are left\?.*Seven boxes are left\..*Are you sure\?/,
+	);
+
+	expect(await ws.deletePersonChat(own, "u2", chatId)).toMatchObject({
+		refused: expect.any(String),
+	});
+	expect(await ws.deletePersonChat(own, "u1", chatId)).toEqual({ id: chatId });
+	expect(
+		await ws.recordAskedMessage(own, {
+			...asked,
+			reply: { messageId: "ask-one:async-completion:assistant", text: "Late." },
+		}),
+	).toEqual({ status: "gone" });
+	expect(await ws.listConversations(own)).toEqual([]);
+});
+
 test("a private schedule notice posts once on retry", async () => {
 	const own = await newWorkspaceScope();
 	await privateTo(own, "u1");

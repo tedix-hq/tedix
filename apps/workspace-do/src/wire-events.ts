@@ -111,6 +111,12 @@ export type WireEventBody =
 			ownModel?: true;
 			reasoningEffort?: ModelReasoningEffort;
 			backgroundTask?: true;
+			/**
+			 * Sent with `tedix ask`, the MCP ask tool or the command line, by the
+			 * person or by a coding agent they signed in. A run outside this
+			 * workspace answers it.
+			 */
+			asked?: "person" | "agent";
 	  }
 	| ({
 			/**

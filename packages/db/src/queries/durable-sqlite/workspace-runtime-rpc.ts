@@ -41,6 +41,8 @@ import type {
 	GuestChatRequest,
 } from "@tedix/api-contract/schemas/os-guest-chat";
 import type {
+	AskedChatMessage,
+	AskedChatMessageResult,
 	OpenPersonChat,
 	PersonChatTurn,
 	PersonChatTurnResult,
@@ -254,6 +256,26 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		input?: { conversationId?: string | null; after?: number; limit?: number },
 	): Promise<unknown[]>;
+	/** The newest stored events of one chat, oldest first. */
+	readLedger(
+		scope: WorkspaceScope,
+		conversationId: string,
+		input?: { before?: number | null; limit?: number },
+	): Promise<unknown[]>;
+	/** Changes a chat with the person's own access; `refused` says why not. */
+	organizePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		change:
+			| { id: string; action: "rename"; title: string }
+			| { id: string; action: "pin" | "unpin" | "archive" | "restore" },
+	): Promise<{ id: string } | { refused: string }>;
+	/** Deletes a chat for good; one that is already gone counts as deleted. */
+	deletePersonChat(
+		scope: WorkspaceScope,
+		userId: string,
+		chatId: string,
+	): Promise<{ id: string } | { refused: string }>;
 	personChatApprovals(
 		scope: WorkspaceScope,
 		userId: string,
@@ -301,6 +323,10 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		input: PersonChatTurn,
 	): Promise<PersonChatTurnResult>;
+	recordAskedMessage(
+		scope: WorkspaceScope,
+		input: AskedChatMessage,
+	): Promise<AskedChatMessageResult>;
 	startPersonTask(scope: WorkspaceScope, input: PersonTaskTurn): Promise<void>;
 	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	deliverConversationWorkChanges(
