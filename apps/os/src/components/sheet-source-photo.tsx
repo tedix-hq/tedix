@@ -115,8 +115,8 @@ export function SheetSourcePhoto({
 						{corner
 							? "Choose the opposite corner."
 							: selection
-								? "Copy the link, then paste it into Attach source in the Sheet."
-								: "Click or tap two opposite corners around the number."}
+								? "Copy the link to share this area or attach it as a source in a Sheet."
+								: "Click or tap two opposite corners of the area you want to share."}
 					</Text>
 					<Button
 						type="button"

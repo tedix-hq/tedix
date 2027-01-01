@@ -41,10 +41,11 @@ export function WorkspaceShareDialog(props: {
 		...outputDetailQueryOptions(item?.id ?? ""),
 		enabled: props.open && item?.type === "output",
 	});
+	const content = output.data?.currentRevision.content;
 	const itemNoun =
 		item?.type === "gadget"
 			? "app"
-			: output.data?.output.kind === "document"
+			: content?.kind === "document" && !content.file
 				? "doc"
 				: "file";
 	const itemName =
