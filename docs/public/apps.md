@@ -84,12 +84,13 @@ workspace, choose **New → App**, then **Add** next to **Bookings**.
 1. Choose **Manage things**, type a name such as **Van** and choose **Add a
    thing**. To limit who may book it, tick those people first, or later and
    choose **Save**. With nobody ticked, everyone who can open the app can book
-   it. The workspace owner and builders manage the list and can always book.
+   it. Workspace admins (organization owners and admins, or the owner of a
+   private workspace) manage the list and can always book.
 2. Pick the thing, then choose the day and the times under **Book**. Tick
    **Repeat weekly** to book the same time for up to 26 weeks.
 3. To give a time back, choose **Cancel booking** on your own booking. For a
-   weekly booking you can cancel one week, or that week and the later ones. The
-   owner and builders can cancel anyone's booking.
+   weekly booking you can cancel one week, or that week and the later ones. Only
+   a workspace admin can cancel someone else's booking.
 
 Two bookings of one thing can't overlap, even when two people choose **Book**
 at the same moment: one gets the time and the other is told who has it. A

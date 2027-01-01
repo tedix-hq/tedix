@@ -31,18 +31,23 @@ export class App {
 
 	/** Who is calling. A booking always belongs to a signed-in person. */
 	#access() {
-		const { principal, actorUserId, role, preview } = this.caller;
+		const { principal, actorUserId, role, preview, workspaceAdmin } =
+			this.caller;
 		if (preview || !["owner", "build", "use"].includes(role)) return null;
 		if (!["user", "tedi", "external_agent"].includes(principal.kind))
 			return null;
 		return {
 			userId: actorUserId ?? null,
-			// Only a person acting as themself sets up what can be booked.
-			manager:
-				principal.kind === "user" &&
-				principal.id === actorUserId &&
-				role !== "use",
+			// The workspace's admins manage Bookings; being able to build isn't enough.
+			manager: Boolean(actorUserId && workspaceAdmin),
+			// What can be booked is set up by a person acting as themself.
+			person: principal.kind === "user" && principal.id === actorUserId,
 		};
+	}
+
+	#maySetUp() {
+		const actor = this.#access();
+		return Boolean(actor?.manager && actor.person);
 	}
 
 	#rows(sql, ...params) {
@@ -126,7 +131,7 @@ export class App {
 	}
 
 	saveThing({ id, name, people = [] } = {}) {
-		if (!this.#access()?.manager) return fail("denied");
+		if (!this.#maySetUp()) return fail("notManager");
 		const title = text(name, 80);
 		if (!title) return fail("name");
 		const allowed = Array.isArray(people)
@@ -165,7 +170,7 @@ export class App {
 
 	/** Takes the thing off the list together with its bookings. */
 	removeThing({ id } = {}) {
-		if (!this.#access()?.manager) return fail("denied");
+		if (!this.#maySetUp()) return fail("notManager");
 		this.#init();
 		this.storage.transactionSync(() => {
 			this.#rows("DELETE FROM bookings WHERE thing = ?", id);
@@ -244,7 +249,8 @@ export class App {
 		return this.storage.transactionSync(() => {
 			const [row] = this.#rows("SELECT * FROM bookings WHERE id = ?", id);
 			if (!row) return fail("missing");
-			if (!actor.manager && row.person !== actor.userId) return fail("denied");
+			if (!actor.manager && row.person !== actor.userId)
+				return fail("notYours");
 			if (following === true && row.series)
 				this.#rows(
 					"DELETE FROM bookings WHERE series = ? AND day >= ?",

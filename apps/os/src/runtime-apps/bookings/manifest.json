@@ -11,7 +11,7 @@
 				"intro": "Book a shared room or piece of equipment.",
 				"thing": "What to book",
 				"noThings": "Nothing to book yet. Add the first room or piece of equipment below.",
-				"noThingsMember": "Nothing to book yet. Ask a workspace owner to add something.",
+				"noThingsMember": "Nothing to book yet. Ask a workspace admin to add something.",
 				"manage": "Manage things",
 				"done": "Done",
 				"addThing": "Add a thing",
@@ -51,6 +51,8 @@
 				"loading": "Loading…",
 				"errors": {
 					"denied": "You can't do that here.",
+					"notYours": "Only the person who booked or a workspace admin can cancel this booking.",
+					"notManager": "Only a workspace admin can add, change or remove what can be booked.",
 					"notAllowed": "You aren't on the list of people who may book this.",
 					"day": "Choose today or a later day.",
 					"time": "Choose an end time after the start time.",
@@ -70,7 +72,7 @@
 					"intro": "Buche einen gemeinsamen Raum oder ein Gerät.",
 					"thing": "Was buchen",
 					"noThings": "Noch nichts zu buchen. Füge unten den ersten Raum oder das erste Gerät hinzu.",
-					"noThingsMember": "Noch nichts zu buchen. Bitte eine Inhaberin oder einen Inhaber des Arbeitsbereichs, etwas hinzuzufügen.",
+					"noThingsMember": "Noch nichts zu buchen. Bitte jemanden aus der Administration des Arbeitsbereichs, etwas hinzuzufügen.",
 					"manage": "Dinge verwalten",
 					"done": "Fertig",
 					"addThing": "Hinzufügen",
@@ -110,6 +112,8 @@
 					"loading": "Wird geladen …",
 					"errors": {
 						"denied": "Das darfst du hier nicht.",
+						"notYours": "Nur wer gebucht hat oder die Administration des Arbeitsbereichs kann diese Buchung absagen.",
+						"notManager": "Nur die Administration des Arbeitsbereichs kann Buchbares hinzufügen, ändern oder entfernen.",
 						"notAllowed": "Du darfst das nicht buchen.",
 						"day": "Wähle heute oder einen späteren Tag.",
 						"time": "Die Endzeit muss nach der Startzeit liegen.",
@@ -185,7 +189,7 @@
 		},
 		{
 			"name": "cancel",
-			"description": "Cancel the signed-in person's own booking, or with following also its later weeks.",
+			"description": "Cancel a booking, or with following also its later weeks. The signed-in person may cancel their own; a workspace admin may cancel anyone's.",
 			"effect": "write",
 			"input": {
 				"type": "object",

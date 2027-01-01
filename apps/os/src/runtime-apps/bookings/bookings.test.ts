@@ -14,12 +14,19 @@ function app() {
 		},
 		transactionSync: <T>(run: () => T) => run(),
 	};
-	return (role: string, id: string, kind = "user", actorUserId?: string) =>
+	return (
+		role: string,
+		id: string,
+		kind = "user",
+		actorUserId?: string,
+		workspaceAdmin?: true,
+	) =>
 		new App(
 			{ storage },
 			{
 				CALLER: {
 					role,
+					workspaceAdmin,
 					principal: { kind, id },
 					actorUserId: kind === "user" ? id : actorUserId,
 				},
@@ -32,11 +39,12 @@ describe("bookings app", () => {
 		vi.useFakeTimers({ now: new Date("2027-01-01T10:00:00Z") });
 		try {
 			const as = app();
-			const owner = as("owner", "boss");
+			const owner = as("owner", "boss", "user", undefined, true);
+			const builder = as("build", "bea");
 			const [alex, maya, robin] = ["alex", "maya", "robin"].map((id) =>
 				as("use", id),
 			);
-			expect(alex.saveThing({ name: "Van" })).toEqual({ error: "denied" });
+			expect(alex.saveThing({ name: "Van" })).toEqual({ error: "notManager" });
 			const { id: thingId } = owner.saveThing({
 				name: "Van",
 				people: [
@@ -44,6 +52,7 @@ describe("bookings app", () => {
 					{ id: "maya", name: "Maya Example" },
 				],
 			});
+			const { id: open } = owner.saveThing({ name: "Room" });
 			const slot = { thingId, day: "2027-01-18", start: "09:00", end: "10:00" };
 
 			const both = await Promise.all(
@@ -71,7 +80,23 @@ describe("bookings app", () => {
 			expect(owner.list({ from: "2027-01-04" }).bookings).toEqual([]);
 
 			const { ids } = alex.book({ ...series, start: "14:00", end: "15:00" });
-			expect(maya.cancel({ id: ids[1] })).toEqual({ error: "denied" });
+			// Building apps doesn't make someone a manager of Bookings.
+			expect(maya.cancel({ id: ids[1] })).toEqual({ error: "notYours" });
+			expect(builder.cancel({ id: ids[1] })).toEqual({ error: "notYours" });
+			expect(builder.removeThing({ id: thingId })).toEqual({
+				error: "notManager",
+			});
+			const own20 = { ...slot, day: "2027-01-20" };
+			const [mayas] = maya.book(own20).ids;
+			const [beas] = builder.book({ ...own20, thingId: open }).ids;
+			expect(builder.cancel({ id: beas })).toEqual({});
+			expect(builder.cancel({ id: mayas })).toEqual({ error: "notYours" });
+			// An admin cancels anyone's, also through an agent acting for them.
+			expect(
+				as("owner", "helper", "external_agent", "boss", true).cancel({
+					id: mayas,
+				}),
+			).toEqual({});
 			expect(alex.cancel({ id: ids[1], following: true })).toEqual({});
 			expect(
 				owner
@@ -87,6 +112,7 @@ describe("bookings app", () => {
 			expect(
 				as("use", "helper", "external_agent", "alex").book(own).ids,
 			).toHaveLength(1);
+			expect(owner.removeThing({ id: thingId })).toEqual({});
 		} finally {
 			vi.useRealTimers();
 		}
