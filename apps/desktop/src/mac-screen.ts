@@ -3,6 +3,10 @@ import { join } from "node:path";
 
 /** Pictures of the display without some windows: native/mac-screen. */
 
+/** For debugging: the pictures also show Tedix's panel, markers and drawing. */
+export const showOwnWindows = () =>
+	process.env.TEDIX_CONTROL_MAC_SHOW_OWN === "1";
+
 /** `app:com.apple.mail` stays the same, `window:123` lasts for this session. */
 export type HiddenKey = `app:${string}` | `window:${number}`;
 export type Hidden = Map<HiddenKey, string>;
@@ -106,7 +110,14 @@ export function macScreen(root: string) {
 			receive: (picture: Uint8Array) => void,
 			ended: () => void,
 			signal: AbortSignal,
-		) => run(["stream", String(display)], left(hidden), receive, ended, signal),
+		) =>
+			run(
+				["stream", String(display)],
+				{ ...left(hidden), ...(showOwnWindows() ? {} : { own: process.pid }) },
+				receive,
+				ended,
+				signal,
+			),
 		/** What the Mac plays, or one app: 16-bit mono at 24 kHz. Not Tedix. */
 		sound: (
 			hidden: Hidden,

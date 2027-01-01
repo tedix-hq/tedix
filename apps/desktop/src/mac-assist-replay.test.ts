@@ -67,6 +67,7 @@ class FakeWindow extends EventEmitter {
 	setAlwaysOnTop = noop;
 	show = mock(noop);
 	showInactive = mock(noop);
+	setContentProtection = mock(noop);
 	isDestroyed = () => this.destroyed;
 	focus = () => {
 		this.focused = true;

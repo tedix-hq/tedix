@@ -10,8 +10,10 @@
 //
 // `stream` and `sound` read {"apps":[bundle ids],"windows":[window numbers]} as
 // their first line and end when their input closes. Hidden apps, and apps with
-// a hidden window, are not heard either. "own" is the process to leave out, and
-// "only" the window whose app is the only one to hear.
+// a hidden window, are not heard either. "own" is the process that started this:
+// it is not heard, and of its windows only those at the normal level are in the
+// pictures, not its panel, markers or drawing. "only" is the window whose app is
+// the only one to hear.
 import AppKit
 import ScreenCaptureKit
 
@@ -83,6 +85,8 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
     var shown = Set<UInt32>()
     /// Apps that macOS leaves out now.
     var left = Set<Int32>()
+    /// Normal windows of "own" that the filter was made with.
+    var known = Set<UInt32>()
     var updating = false
     var latest: CVPixelBuffer?
     var changed = false
@@ -99,17 +103,31 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
         return hidden.apps.contains(bundles[window.pid]!)
     }
 
+    func ownNormal(_ windows: [Window]) -> [UInt32] {
+        windows.filter { $0.pid == hidden.own && $0.layer == 0 }.map(\.id)
+    }
+
+    /// "own" is left out as an app, so that a marker it opens later is never in
+    /// a picture. Its normal windows are put back, unless the person hid them.
     func filter(_ content: SCShareableContent) -> SCContentFilter {
         let apps = content.applications.filter {
             hidden.apps.contains($0.bundleIdentifier) || partly.contains($0.processID)
+                || $0.processID == hidden.own
         }
         left = Set(apps.map(\.processID))
         return SCContentFilter(
             display: display, excludingApplications: apps,
-            exceptingWindows: content.windows.filter { shown.contains($0.windowID) })
+            exceptingWindows: content.windows.filter { window in
+                guard let app = window.owningApplication, app.processID == hidden.own else {
+                    return shown.contains(window.windowID)
+                }
+                return window.windowLayer == 0 && !hidden.apps.contains(app.bundleIdentifier)
+                    && (!partly.contains(app.processID) || shown.contains(window.windowID))
+            })
     }
 
     func start(_ id: CGDirectDisplayID) async throws {
+        known = Set(ownNormal(openWindows()))
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let found = content.displays.first(where: { $0.displayID == id }) else { fail("display") }
         display = found
@@ -155,6 +173,7 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
         let windows = openWindows()
         let secret = windows.filter(isHidden)
         if !secret.allSatisfy({ left.contains($0.pid) }) { return update() }
+        if !ownNormal(windows).allSatisfy(known.contains) { return update() }
         var areas: [CGRect] = []
         for (index, window) in windows.enumerated() where isHidden(window) && window.alpha > 0 {
             var rest = [window.frame.intersection(display.frame)].filter { !$0.isNull && !$0.isEmpty }
@@ -173,6 +192,7 @@ final class Pictures: NSObject, SCStreamOutput, SCStreamDelegate {
     func update() {
         updating = true
         latest = nil
+        known = Set(ownNormal(openWindows()))
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { [self] content, _ in
             guard let content else { fail("content") }
             queue.async { [self] in

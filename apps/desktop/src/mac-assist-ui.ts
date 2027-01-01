@@ -1521,11 +1521,12 @@ async function makeRoom(
 	if (sharedWindow()) return;
 	// The display shows the new size about 140 ms after it was set. The picture
 	// must also be newer than the answer, which came after the window checks.
+	// The panel is not in the picture, so a still screen may give no new one.
 	const since = Math.max(made.at - made.stillMs + 200, made.at);
 	await new Promise<void>((resolve) => {
 		const late = setTimeout(
 			resolve,
-			Math.max(0, made.at + 600 - performance.now()),
+			Math.max(0, made.at + 250 - performance.now()),
 		);
 		const next = (_: number, { captureTime }: VideoFrameCallbackMetadata) => {
 			if (captureTime && captureTime < since)

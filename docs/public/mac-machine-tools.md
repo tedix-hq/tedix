@@ -130,6 +130,9 @@ is on, and **Settings** lets you choose another, which it remembers. It moves to
 the display it shares. To share less, choose a window from the same list for this
 session and select **Done**. Keep that window visible, on any display.
 
+Pictures of a display leave out the Control Mac panel, its markers and your
+drawing. Other apps' screenshots and screen sharing can leave them out too.
+
 To share the display but not everything on it, open **Settings** and choose an
 app or a window under **Keep out of the picture**. Its place is black in every
 picture, also when you move it, and Control Mac shows what is hidden. Hidden

@@ -22,6 +22,7 @@ import {
 	type HiddenKey,
 	macScreen,
 	savedHidden,
+	showOwnWindows,
 } from "./mac-screen";
 import type { Area } from "./mac-show";
 import { headingTo, type Heading } from "./mac-picture";
@@ -782,6 +783,8 @@ export function createMacAssist(
 			isolation.setPermissionRequestHandler(null);
 			isolation.setDisplayMediaRequestHandler(null);
 		}
+		// Out of the pictures the model sees, also those Electron takes itself.
+		window.setContentProtection(!showOwnWindows());
 		const closed = () => {
 			releasePanel();
 			panel = undefined;
@@ -1044,7 +1047,7 @@ export function createMacAssist(
 					nodeIntegration: false,
 				},
 			}));
-			layer.setContentProtection(true);
+			layer.setContentProtection(!showOwnWindows());
 			layer.setAlwaysOnTop(true, "floating");
 			layer.setVisibleOnAllWorkspaces(true, {
 				visibleOnFullScreen: true,
@@ -1382,6 +1385,7 @@ export function createMacAssist(
 				},
 			});
 			markers.push(marker);
+			marker.setContentProtection(!showOwnWindows());
 			marker.setIgnoreMouseEvents(true);
 			marker.setVisibleOnAllWorkspaces(true, {
 				visibleOnFullScreen: true,

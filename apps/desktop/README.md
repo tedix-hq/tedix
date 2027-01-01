@@ -60,6 +60,9 @@ Tedix Local Build, so that two open copies never share a shortcut). Select
 instead of the main display, choose it in **Settings** before starting.
 Use **Teach me** to get pointers without allowing clicks.
 
+The panel, markers and drawing are kept out of the pictures the model sees. To
+include them while debugging, start Tedix with `TEDIX_CONTROL_MAC_SHOW_OWN=1`.
+
 The shortcut opens a small field under the menu bar with the keyboard in it, so
 you can type at once and press Return. The button in the field starts voice, and
 sends your text once you typed some. The line under it says what is shared and
