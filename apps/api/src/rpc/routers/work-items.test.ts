@@ -210,6 +210,10 @@ describe("Work Item router canonical specification reads and writes", () => {
 				title: "August lighthouse",
 				snippet: "",
 				commentId: null,
+				at: AT,
+				disposition: "proposed",
+				completedAt: null,
+				replacedBy: null,
 			},
 		]);
 		await expect(
@@ -226,6 +230,10 @@ describe("Work Item router canonical specification reads and writes", () => {
 				title: "September lighthouse",
 				snippet: "",
 				commentId: null,
+				at: newer,
+				disposition: "proposed",
+				completedAt: null,
+				replacedBy: null,
 			},
 		]);
 	});
@@ -1095,6 +1103,10 @@ describe("Work Item router collaboration ledgers", () => {
 				title: "Test task",
 				commentId: comment.id,
 				snippet: post.body,
+				at: comment.createdAt,
+				disposition: "proposed",
+				completedAt: null,
+				replacedBy: null,
 			},
 		]);
 		const page = await readAsRecipient.listComments({
