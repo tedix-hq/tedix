@@ -223,6 +223,13 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 	expect(nextInSequence(afterType, now)).toEqual(save);
 	afterType.sent!.said = "The field was editable.";
 	expect(nextInSequence(afterType, now)).toBeUndefined();
+	// Return after text that may not have arrived repeats a calculator's sum.
+	const enter = act("press", "return");
+	const sum = waiting("", enter);
+	sum.sent!.action = act("type", "+21").action;
+	expect(nextInSequence(sum, now)).toBeUndefined();
+	sum.sent!.said = "Text inserted.";
+	expect(nextInSequence(sum, now)).toEqual(enter);
 });
 
 test("follow-ups that arrive after their first action was reviewed and sent get a turn only for that delivery, in time and in the unchanged window", async () => {
