@@ -1146,6 +1146,14 @@ test("a note of text read on screen reaches later plans and no Mac input", async
 			y2: 0,
 		},
 	];
+	const answer = () => ({
+		action: "wait",
+		text: "note: Drew Bell; Paris",
+		x: 0,
+		y: 0,
+		x2: 0,
+		y2: 0,
+	});
 	const plan = screenPlanner({
 		cloud: async (input) => {
 			expect(input.notes).toBe(true);
@@ -1184,6 +1192,28 @@ test("a note of text read on screen reaches later plans and no Mac input", async
 	expect(
 		macTaskContext(undefined, notes).snapshot(frame).entries.at(-1)!.text,
 	).toContain("Drew Bell; Paris");
+	// A reply that takes a note and names what follows needs no second call.
+	let calls = 0;
+	const together = macTaskContext();
+	expect(
+		await screenPlanner({
+			cloud: async () => ({
+				step: calls++ ? { action: "done", text: "asked twice" } : answer(),
+				then: Promise.resolve([
+					{ action: "open_app", text: "TextEdit", routineEdit: true },
+					{ action: "type", text: "dropped", routineEdit: true },
+				]),
+			}),
+		})(
+			{ task: "Copy the name and city", width: 240, height: 160, frame },
+			new AbortController().signal,
+			false,
+			false,
+			together,
+		),
+	).toMatchObject({ action: { action: "open_app", text: "TextEdit" } });
+	expect(calls).toBe(1);
+	expect(together.snapshot(frame).entries.at(-1)!.text).toContain("Drew Bell");
 });
 
 test("after a step the Mac confirmed, the completion check runs beside the plan", async () => {

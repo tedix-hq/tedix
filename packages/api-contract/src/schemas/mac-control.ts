@@ -92,7 +92,8 @@ export const ScreenRecordSchema = z.discriminatedUnion("type", [
 		type: z.literal("then"),
 		step: z.strictObject({
 			...record,
-			action: z.enum(followUpActions),
+			// open_app only follows a note, as the action planned after it.
+			action: z.enum([...followUpActions, "open_app"]),
 			x: z.int().optional(),
 			y: z.int().optional(),
 			x2: z.int().optional(),

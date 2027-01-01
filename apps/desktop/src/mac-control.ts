@@ -1346,6 +1346,16 @@ export function screenPlanner(
 								"invalid: no note taken. Continue with what is visible, or use select, cmd+c and cmd+v.",
 						};
 					noted = true;
+					// The reply may already say what follows the note. That is the
+					// planned action for this picture, checked like any first one.
+					const [next, ...rest] = await reply.then.catch(() => []);
+					if (next && typeof next === "object" && !Array.isArray(next)) {
+						reply = {
+							step: { x: 0, y: 0, x2: 0, y2: 0, ...next },
+							then: Promise.resolve(rest),
+						};
+						continue;
+					}
 					context.timeline = {
 						...context.timeline,
 						entries: memory.snapshot(frame).entries,
