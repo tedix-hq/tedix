@@ -2,6 +2,7 @@ import type { AppRuntimeRole } from "@tedix/api-contract/schemas/os-app-runtime"
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type {
 	OsOutputContent,
+	OsOutputContentInput,
 	OsOutputExportFormat,
 } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
@@ -134,6 +135,16 @@ export interface AppRuntimeHostDeps {
 			input: output<typeof CreateWorkInteractionInputSchema>,
 		) => Promise<{ id: string }>;
 	};
+	saveReviewFile?: (input: {
+		title: string;
+		content: Extract<OsOutputContentInput, { kind: "document" | "sheet" }>;
+		idempotencyKey: string;
+	}) => Promise<{ id: string; revisionId: string }>;
+	findReviewRequest?: (input: {
+		projectId: string;
+		recipientId: string;
+		sources: { id: string; revisionId: string }[];
+	}) => Promise<string | undefined>;
 	operations?: OsGadgetManifest["operations"];
 	/** Something was written; `patchedOutputId` names a file saved by patch. */
 	onWrite?: (patchedOutputId?: string) => void;

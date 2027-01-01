@@ -10,6 +10,7 @@ import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";
 import { readOutputPlace } from "@/lib/output-places";
+import { SavedOutputDecisionSourceSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import { activeMemberOptions } from "@/components/work-form-pickers";
 import {
 	membersListQueryOptions,
@@ -222,6 +223,55 @@ export function useAppRuntimeBridge({
 										});
 										return request;
 									},
+								},
+					saveReviewFile:
+						fileOnly || appRevisionId
+							? undefined
+							: async ({ title, content, idempotencyKey }) => {
+									const { output, revision } =
+										await osApi.osWorkspaces.outputs.create({
+											workspaceId,
+											title,
+											content,
+											kind: content.kind,
+											idempotencyKey,
+										});
+									void queryClient.invalidateQueries({
+										queryKey: osQueryKeys.outputs(),
+									});
+									return { id: output.id, revisionId: revision.id };
+								},
+					findReviewRequest:
+						fileOnly || appRevisionId
+							? undefined
+							: async ({ projectId, recipientId, sources }) => {
+									const { data } = await osApi.workInteractions.listOutbox({
+										projectId,
+										kinds: ["question"],
+										limit: 50,
+									});
+									return data.find(({ request, effectiveState }) => {
+										const cited = request.metadata.decisionSources;
+										return (
+											effectiveState !== "cancelled" &&
+											request.requestedFromType === "user" &&
+											request.requestedFromId === recipientId &&
+											request.metadata.recommendationWorkspaceId ===
+												workspaceId &&
+											Array.isArray(cited) &&
+											cited.length === sources.length &&
+											cited.every((source, index) => {
+												const ref =
+													SavedOutputDecisionSourceSchema.safeParse(
+														source,
+													).data;
+												return (
+													ref?.id === sources[index]?.id &&
+													ref?.revisionId === sources[index]?.revisionId
+												);
+											})
+										);
+									})?.request.id;
 								},
 					askAgent: (input) =>
 						askWorkspaceChat(workspaceId, { ...input, fromAppId: gadgetId }),
