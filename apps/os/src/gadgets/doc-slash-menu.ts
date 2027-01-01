@@ -179,9 +179,10 @@ export function createDocSlashMenu(context: {
 		slashPick = 0,
 		slashQuery = "",
 		slashFound: typeof inserts = [];
+	let insertButton: HTMLElement | undefined;
 	/** Open, filter or close the insert list to match the text before the caret. */
 	function slashSync() {
-		if (!context.editor) return;
+		if (!context.editor || insertButton) return;
 		const { $from, empty } = context.editor.state.selection,
 			line = $from.parent;
 		const inTable = (() => {
@@ -216,35 +217,7 @@ export function createDocSlashMenu(context: {
 		slashQuery = query;
 		slashFound = found;
 		slashPick = Math.min(slashPick, Math.max(0, found.length - 1));
-		slash.replaceChildren(
-			...(found.length
-				? found.map((item, index) => {
-						const node = document.createElement("button");
-						node.type = "button";
-						node.setAttribute("role", "option");
-						node.setAttribute("aria-selected", String(index === slashPick));
-						node.innerHTML =
-							'<span class="doc-tile"></span><span class="doc-mi"></span><span class="doc-md"></span>';
-						node.children[0]!.textContent = item.tile;
-						node.children[1]!.textContent = item.label;
-						node.children[2]!.textContent = item.hint ?? "";
-						node.onmousedown = (event) => event.preventDefault();
-						node.onmousemove = () => {
-							if (slashPick === index) return;
-							slashPick = index;
-							for (const [at, option] of [...slash.children].entries())
-								option.setAttribute("aria-selected", String(at === index));
-						};
-						node.onclick = () => chooseSlash(item);
-						return node;
-					})
-				: [
-						Object.assign(document.createElement("div"), {
-							className: "doc-mempty",
-							textContent: "No blocks found",
-						}),
-					]),
-		);
+		renderOptions();
 		let left = 16,
 			top = 52;
 		try {
@@ -267,26 +240,102 @@ export function createDocSlashMenu(context: {
 		);
 		slash.children[slashPick]?.scrollIntoView?.({ block: "nearest" });
 	}
-	/** The typed "/" and filter make way for what was chosen. */
-	function chooseSlash(item: (typeof inserts)[number]) {
-		if (!context.editor || slashLine < 0) return;
-		const from = slashLine,
-			to = context.editor.state.selection.from;
-		slashLine = -1;
+	function renderOptions() {
+		slash.replaceChildren(
+			...(slashFound.length
+				? slashFound.map((item, index) => {
+						const node = document.createElement("button");
+						node.type = "button";
+						node.id = `doc-insert-option-${index}`;
+						node.tabIndex = -1;
+						node.setAttribute("role", "option");
+						node.innerHTML =
+							'<span class="doc-tile"></span><span class="doc-mi"></span><span class="doc-md"></span>';
+						node.children[0]!.textContent = item.tile;
+						node.children[1]!.textContent = item.label;
+						node.children[2]!.textContent = item.hint ?? "";
+						node.onmousedown = (event) => event.preventDefault();
+						node.onmousemove = () => {
+							if (slashPick === index) return;
+							selectOption(index);
+						};
+						node.onclick = () => chooseSlash(item);
+						return node;
+					})
+				: [
+						Object.assign(document.createElement("div"), {
+							className: "doc-mempty",
+							textContent: "No blocks found",
+						}),
+					]),
+		);
+		selectOption(slashPick);
+	}
+
+	function selectOption(index: number) {
+		slashPick = index;
+		for (const [at, option] of [...slash.children].entries())
+			if (option.getAttribute("role") === "option")
+				option.setAttribute("aria-selected", String(at === index));
+		const option = slash.children[index];
+		if (slashFound.length && option)
+			slash.setAttribute("aria-activedescendant", option.id);
+		else slash.removeAttribute("aria-activedescendant");
+	}
+
+	function openInsert(owner: HTMLElement) {
+		if (!context.editor?.isEditable) return;
+		if (insertButton) return closePop(slash, true);
 		closePop(slash);
-		run().deleteRange({ from, to }).run();
+		insertButton = owner;
+		slashFound = inserts;
+		slashPick = 0;
+		renderOptions();
+		owner.setAttribute("aria-expanded", "true");
+		const { left, bottom } = owner.getBoundingClientRect();
+		showPop(
+			{
+				pop: slash,
+				owner,
+				kind: "slash",
+				onClose: (restoreFocus) => {
+					insertButton = undefined;
+					owner.setAttribute("aria-expanded", "false");
+					if (restoreFocus) owner.focus({ preventScroll: true });
+				},
+			},
+			{ left, top: bottom + 4 },
+		);
+		slash.scrollTop = 0;
+		slash.focus({ preventScroll: true });
+	}
+
+	function chooseSlash(item: (typeof inserts)[number]) {
+		if (!context.editor?.isEditable) return closePop(slash);
+		const from = insertButton ? -1 : slashLine;
+		const to = context.editor.state.selection.from;
+		slashLine = -1;
+		closePop(slash, from < 0);
+		// Only the typed trigger has text to remove.
+		if (from >= 0) run().deleteRange({ from, to }).run();
 		item.add();
 	}
 
 	function handleSlashKey(key: string) {
 		const choices = slashFound.length;
+		if (key === "tab" && insertButton) {
+			closePop(slash, true);
+			return false;
+		}
 		if (key === "escape") {
-			closePop(slash);
+			closePop(slash, true);
 		} else if (key.startsWith("arrow")) {
-			if (choices)
-				slashPick =
-					(slashPick + (key === "arrowdown" ? 1 : choices - 1)) % choices;
-			slashSync();
+			if (choices) {
+				selectOption(
+					(slashPick + (key === "arrowdown" ? 1 : choices - 1)) % choices,
+				);
+				slash.children[slashPick]?.scrollIntoView?.({ block: "nearest" });
+			}
 		} else if (slashFound[slashPick]) chooseSlash(slashFound[slashPick]!);
 		else {
 			// Nothing to choose: the list closes and the key does its usual job.
@@ -296,5 +345,5 @@ export function createDocSlashMenu(context: {
 		return true;
 	}
 
-	return { slashSync, handleSlashKey };
+	return { slashSync, handleSlashKey, openInsert };
 }

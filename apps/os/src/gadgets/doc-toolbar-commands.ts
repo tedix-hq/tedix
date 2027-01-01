@@ -33,6 +33,7 @@ export type DocToolbarCommandsContext = {
 		can?: () => boolean;
 	}[];
 	openLink: (owner: HTMLElement) => void;
+	openInsert: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
 	openFind: (replace: boolean) => void;
 	openReportFigures?: () => void;
@@ -82,6 +83,7 @@ export function buildDocToolbarCommands(
 		controls,
 		buttons,
 		openLink,
+		openInsert,
 		openTablePicker,
 		openFind,
 		openReportFigures,
@@ -408,6 +410,17 @@ export function buildDocToolbarCommands(
 			() => openTablePicker(tableButton),
 		);
 		tableButton.dataset.phoneFirst = "";
+		const insertButton = button(
+			toolbar,
+			germanCopy("Insert", "Einfügen"),
+			undefined,
+			() => openInsert(insertButton),
+		);
+		insertButton.className = "doc-insert-button";
+		insertButton.dataset.phoneFirst = "";
+		insertButton.setAttribute("aria-haspopup", "listbox");
+		insertButton.setAttribute("aria-expanded", "false");
+		insertButton.setAttribute("aria-controls", "doc-insert-list");
 		const format = group(germanCopy("Formatting", "Formatierung"));
 		const row = document.createElement("div");
 		format.append(row);

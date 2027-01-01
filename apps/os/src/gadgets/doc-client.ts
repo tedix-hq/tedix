@@ -416,7 +416,7 @@ export async function mountDocClient(
 		},
 	});
 	const { chooseWorkspaceFile, reportFileSlots } = workspaceFiles;
-	const { slashSync, handleSlashKey } = createDocSlashMenu({
+	const { slashSync, handleSlashKey, openInsert } = createDocSlashMenu({
 		get editor() {
 			return session.editor;
 		},
@@ -502,6 +502,7 @@ export async function mountDocClient(
 			controls,
 			buttons,
 			openLink,
+			openInsert,
 			openTablePicker: (anchor) => openTablePicker(anchor),
 			openFind: find.show,
 			openReportFigures: context.canCompareFigures

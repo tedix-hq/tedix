@@ -596,6 +596,36 @@ describe("portable rich Doc client", () => {
 		expect(root.querySelectorAll("tr")).toHaveLength(2);
 	});
 
+	it("opens Insert from the toolbar without editing until a block is chosen", async () => {
+		const { root, editor } = await fixture().mount();
+		const trigger = find(root, "Insert")!;
+		const slash = root.querySelector<HTMLElement>(".doc-slash")!;
+		const original = editor.getJSON();
+		const originalText = editor.state.doc.textContent;
+		await vi.waitFor(() => expect(trigger.disabled).toBe(false));
+
+		trigger.click();
+		expect(trigger.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement).toBe(slash);
+		expect(slash.lastElementChild?.querySelector(".doc-mi")?.textContent).toBe(
+			"Workspace file",
+		);
+		editor.view.dispatch(editor.state.tr);
+		expect(slash.hidden).toBe(false);
+		press(slash, { key: "Escape" });
+		expect(document.activeElement).toBe(trigger);
+		expect(slash.hidden).toBe(true);
+		expect(trigger.getAttribute("aria-expanded")).toBe("false");
+		expect(editor.getJSON()).toEqual(original);
+
+		trigger.click();
+		press(slash, { key: "ArrowDown" });
+		press(slash, { key: "Enter" });
+		expect(editor.isActive("taskList")).toBe(true);
+		expect(editor.state.doc.textContent).toBe(originalText);
+		expect(slash.hidden).toBe(true);
+	});
+
 	it("keeps a dismissed slash menu closed on transactions at the same slash", async () => {
 		const { root, editor } = await fixture().mount();
 		const slash = root.querySelector<HTMLElement>(".doc-slash")!;
