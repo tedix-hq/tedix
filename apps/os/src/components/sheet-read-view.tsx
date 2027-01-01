@@ -87,10 +87,12 @@ export function WorkbookView({
 	content,
 	changedCells,
 	cellLocation,
+	openingPreview = false,
 }: {
 	content: Extract<OsOutputContent, { kind: "sheet" }>;
 	changedCells?: ReadonlyMap<string, ReadonlySet<string>>;
 	cellLocation?: string;
+	openingPreview?: boolean;
 }) {
 	const { t, shared } = useShareCopy();
 	// Evaluate formulas once per content, not on every tab click.
@@ -155,8 +157,10 @@ export function WorkbookView({
 	const visibleColumns = sheet.columns
 		.map((column, index) => ({ column, index }))
 		.filter(({ index }) => !hiddenColumns.has(index));
-	const rowLimit = changedCells ? PREVIEW_ROWS : READ_VIEW_ROWS;
-	const columnLimit = changedCells ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
+	// The inert copy only needs a few screens of cells while the editor starts.
+	const preview = openingPreview || Boolean(changedCells);
+	const rowLimit = preview ? PREVIEW_ROWS : READ_VIEW_ROWS;
+	const columnLimit = preview ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
 	const rowStart = Math.min(
 		rowPage * rowLimit,
 		Math.max(0, Math.ceil(order.length / rowLimit) - 1) * rowLimit,
@@ -179,7 +183,7 @@ export function WorkbookView({
 	// and formatting, so fitting cells keep their ordinary table semantics.
 	useEffect(() => {
 		const region = grid.current;
-		if (!region) return;
+		if (!region || openingPreview) return;
 		const measure = () => {
 			const next = new Set<string>();
 			for (const cell of region.querySelectorAll<HTMLElement>(
@@ -207,7 +211,16 @@ export function WorkbookView({
 			observer?.disconnect();
 			document.fonts?.removeEventListener("loadingdone", measure);
 		};
-	}, [activeSheet, sort, query, rowStart, columnStart, rowLimit, columnLimit]);
+	}, [
+		activeSheet,
+		sort,
+		query,
+		rowStart,
+		columnStart,
+		rowLimit,
+		columnLimit,
+		openingPreview,
+	]);
 	const filterable = sheet.rows.length > FILTER_FROM_ROWS;
 	const filtered = query.trim() !== "";
 	const bodyRows =

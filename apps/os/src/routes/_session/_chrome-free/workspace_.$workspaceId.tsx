@@ -72,7 +72,7 @@ export const Route = createFileRoute(
 		if (!isUuidRouteParam(workspaceId)) return;
 		// The chat connects when the link is pointed at, or else at the click. The
 		// server checks access before it sends anything, and an unused one closes.
-		if (cause !== "stay") {
+		if (cause !== "stay" && !search.workpiece) {
 			void import("@/lib/workspace-chat-early")
 				.then((chat) =>
 					chat.openWorkspaceChatEarly(workspaceId, search.conversation ?? null),

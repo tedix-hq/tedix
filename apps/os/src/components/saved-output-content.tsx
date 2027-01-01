@@ -11,6 +11,7 @@ export function SavedOutputContentView({
 	cellLocation,
 	heading,
 	page,
+	openingPreview,
 }: {
 	outputId: string;
 	content: OsOutputContent;
@@ -18,6 +19,7 @@ export function SavedOutputContentView({
 	cellLocation?: string;
 	heading?: string;
 	page?: number;
+	openingPreview?: boolean;
 }) {
 	const body = useRef<HTMLDivElement>(null);
 	const [missing, setMissing] = useState(false);
@@ -40,6 +42,7 @@ export function SavedOutputContentView({
 			passageIndex={passageIndex}
 			cellLocation={cellLocation}
 			page={page}
+			openingPreview={openingPreview}
 		/>
 	);
 	if (!heading || content.kind !== "document") return view;

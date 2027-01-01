@@ -120,14 +120,17 @@ export function AppRuntimePreview({
 			? callServer
 			: null;
 	useEffect(() => callsServer?.prime(), [callsServer]);
+	const waitsForEditor =
+		appRuntimeSettings(revision.manifest).readySignal === true;
 	useEffect(() => {
-		if (!code.isPending) reportFileArrived();
-	}, [code.isPending]);
+		// Ready-signaling editors release secondary loading from the frame.
+		if (!code.isPending && !waitsForEditor) reportFileArrived();
+	}, [code.isPending, waitsForEditor]);
 	useGadgetResult(
 		!code.isPending && !code.data?.code && !renderWork ? "load" : null,
 	);
 	if (code.isPending)
-		return appRuntimeSettings(revision.manifest).readySignal === true ? (
+		return waitsForEditor ? (
 			<EditorOpening workspaceId={workspaceId} colorMode={colorMode} />
 		) : (
 			<AppLoading />

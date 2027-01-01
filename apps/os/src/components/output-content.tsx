@@ -46,6 +46,7 @@ export function OutputContentView({
 	passageIndex,
 	cellLocation,
 	page,
+	openingPreview,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -62,6 +63,7 @@ export function OutputContentView({
 	cellLocation?: string;
 	/** The page a PDF opens at. */
 	page?: number;
+	openingPreview?: boolean;
 }) {
 	const { t } = useShareCopy();
 	switch (content.kind) {
@@ -93,6 +95,7 @@ export function OutputContentView({
 					content={content}
 					changedCells={stagedMarks?.cells}
 					cellLocation={cellLocation}
+					openingPreview={openingPreview}
 				/>
 			);
 		case "presentation":

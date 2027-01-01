@@ -14,7 +14,6 @@ import { CanvasStagePending } from "@/routes/-pending";
 import { germanCopy } from "@/shared/os-copy-de";
 import { AppLoading, EditorOpening } from "@/components/app-loading";
 import { WORKSPACE_CLOUD_BROWSER_ENTRY } from "@tedix/api-contract/schemas/app-entries";
-import { CanvasResourceRail } from "@/components/canvas-resource-rail";
 import {
 	CANVAS_WORKPIECE_PANEL_ID,
 	CanvasWorkpieceTabs,
@@ -61,6 +60,9 @@ import type {
 } from "./canvas-layout-state";
 import type { WorkspaceMenuItem } from "@/components/workspace-item-menu";
 
+const CanvasResourceRail = lazy(async () => ({
+	default: (await import("./canvas-resource-rail")).CanvasResourceRail,
+}));
 const SideChatBody = lazy(async () => ({
 	default: (await import("./chat-side-chat")).SideChatBody,
 }));
@@ -407,26 +409,28 @@ export function CanvasStagePane({
 					</div>
 				) : null}
 				{canvasView === "library" ? (
-					<CanvasResourceRail
-						canAuthorWorkspace={canAuthorWorkspace}
-						workspaceDetail={workspaceDetail}
-						workspaceId={workspaceId}
-						gadgets={gadgets}
-						outputs={outputLibrary}
-						resources={resources}
-						selectedDoc={
-							selectedDoc?.type === "repository" ? null : selectedDoc
-						}
-						onSelectGadget={(gadgetId) => void selectGadget(gadgetId)}
-						onOfficeEditorCreated={openNewOfficeEditor}
-						onSelectOutput={selectOutput}
-						onAddSource={() => setAddSourceOpen(true)}
-						onFileGone={(ids) => {
-							removeUnavailableDocs(
-								(doc) => doc.type !== "repository" && ids.includes(doc.id),
-							);
-						}}
-					/>
+					<Suspense fallback={<CanvasStagePending />}>
+						<CanvasResourceRail
+							canAuthorWorkspace={canAuthorWorkspace}
+							workspaceDetail={workspaceDetail}
+							workspaceId={workspaceId}
+							gadgets={gadgets}
+							outputs={outputLibrary}
+							resources={resources}
+							selectedDoc={
+								selectedDoc?.type === "repository" ? null : selectedDoc
+							}
+							onSelectGadget={(gadgetId) => void selectGadget(gadgetId)}
+							onOfficeEditorCreated={openNewOfficeEditor}
+							onSelectOutput={selectOutput}
+							onAddSource={() => setAddSourceOpen(true)}
+							onFileGone={(ids) => {
+								removeUnavailableDocs(
+									(doc) => doc.type !== "repository" && ids.includes(doc.id),
+								);
+							}}
+						/>
+					</Suspense>
 				) : canvasView === "work" && workspaceId ? (
 					<section
 						aria-label="Workspace work"

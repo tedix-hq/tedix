@@ -54,7 +54,11 @@ export function SavedFileOpening({
 				inert
 				className={content.kind === "presentation" ? "p-4" : undefined}
 			>
-				<SavedOutputContentView outputId={outputId} content={content} />
+				<SavedOutputContentView
+					outputId={outputId}
+					content={content}
+					openingPreview
+				/>
 			</div>
 		</div>
 	);
