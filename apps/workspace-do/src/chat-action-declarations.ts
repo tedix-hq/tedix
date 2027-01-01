@@ -74,10 +74,14 @@ interface Blueprints {
  * Calls run as the person who sent this message, with their access. Only when the person asks for it.
  * Give exactly one of outputId, appId and folderPath. person is a name or an email address.
  * "which_person" means nothing changed: more than one person fits, or only nearly. Ask which one is meant, then call again with that email.
- * Nobody outside the organization, public links and whole workspaces: a person does these with Share in the workspace.
+ * Use client shares for a named client outside the organization. They receive exact, read-only file versions. Public links and whole workspaces are managed in Share.
  */
 type SharedThing = { outputId: string } | { appId: string } | { folderPath: string };
 type WhichPerson = { status: "which_person"; people: Array<{ name: string | null; email: string }> };
+type ClientShareFile = { id: string; revisionId: string; title: string; kind: "document" | "sheet" | "presentation" };
+type ClientSharePlan = { title: string; recipientEmail: string; files: ClientShareFile[] };
+type ClientShareReview = { id: string; proof: string; plan: ClientSharePlan };
+type ClientShareLink = { id: string; url: string };
 interface Sharing {
   /** Who can open it by name, and its links. An empty people list does not mean nobody else can: members of the workspace can too. Read-only. */
   people(input: SharedThing): Promise<{ people: Array<{ name: string | null; email: string | null; level: "view" | "comment" | "edit" }>; links: Array<{ url: string; access: "anyone_with_link" | "organization" | "invited" }> }>;
@@ -85,6 +89,16 @@ interface Sharing {
   addPerson(input: SharedThing & { person: string; level?: "view" | "comment" | "edit"; note?: string }): Promise<{ status: "added"; name: string | null; email: string | null; level: "view" | "comment" | "edit"; url: string } | WhichPerson>;
   /** Take one person's access away. Always waits for the person on a card. If stillOpensThrough is not empty, say how they can still open it. */
   removePerson(input: SharedThing & { person: string }): Promise<{ status: "removed"; name: string | null; email: string | null; stillOpensThrough: Array<"workspace" | "folder" | "link"> } | WhichPerson>;
+  /** List eligible files and existing client links in this workspace. Read-only. */
+  clientShares(): Promise<{ files: ClientShareFile[]; shares: Array<{ share: ClientShareLink; plan: ClientSharePlan }> }>;
+  /** Preview exactly what the named client would see. Show the person the recipient and the full file list before asking to grant access. */
+  previewClientShare(input: { title: string; recipientEmail: string; outputIds: string[] }): Promise<ClientShareReview>;
+  /** Inspect one reviewed file using the client-facing read-only projection. */
+  previewClientFile(input: { outputId: string; revisionId: string }): Promise<{ content: unknown }>;
+  /** Grant only this reviewed selection. Requires a person's approval. Give them the URL to send to the client. */
+  grantClientShare(input: { review: ClientShareReview }): Promise<{ share: ClientShareLink }>;
+  /** Revoke an entire client share in this workspace. Requires a person's approval. */
+  revokeClientShare(input: { shareId: string }): Promise<{ share: ClientShareLink }>;
 }`.trim(),
 	sites: `
 /**

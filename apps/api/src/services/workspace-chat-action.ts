@@ -19,6 +19,7 @@ import {
 	ErrorCodes,
 } from "../rpc/orpc";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { OsClientShareReviewSchema } from "@tedix/api-contract/schemas/os-share-links";
 import type {
 	OsShareInvitee,
 	OsShareLink,
@@ -399,10 +400,24 @@ async function sharedThing({ context, workspaceId, input }: ActionCall) {
 }
 
 async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
-	const { input, run } = call;
-	const { target } = await sharedThing(call);
+	const { input, run, workspaceId } = call;
 	const { osSharesContractRouter } = await import("../rpc/routers/os-shares");
 	const { shares } = osSharesContractRouter;
+	switch (name) {
+		case "sharing.clientShares":
+			return run(shares.client.list, { workspaceId });
+		case "sharing.previewClientShare":
+			return run(shares.client.preview, { ...input, workspaceId });
+		case "sharing.previewClientFile":
+			return run(shares.client.previewFile, { ...input, workspaceId });
+		case "sharing.grantClientShare":
+			return run(shares.client.create, { ...input, workspaceId });
+		case "sharing.revokeClientShare": {
+			const { share } = await clientShareInChat(call);
+			return run(shares.revoke, { shareId: share.id });
+		}
+	}
+	const { target } = await sharedThing(call);
 	const person = input.person;
 	if (name === "sharing.removePerson")
 		return run(shares.people.remove, { ...target, person });
@@ -474,6 +489,26 @@ async function sharingAction(name: WorkspaceChatActionName, call: ActionCall) {
 	};
 }
 
+async function clientShareInChat({ input, run, workspaceId }: ActionCall) {
+	const shareId = z.uuid().parse(input.shareId);
+	const { osSharesContractRouter } = await import("../rpc/routers/os-shares");
+	const { shares } = (await run(osSharesContractRouter.shares.client.list, {
+		workspaceId,
+	})) as {
+		shares: Array<{
+			share: OsShareLink;
+			plan: { title: string; recipientEmail: string };
+		}>;
+	};
+	const row = shares.find(({ share }) => share.id === shareId);
+	if (!row)
+		throw createError(
+			ErrorCodes.NOT_FOUND,
+			"Client share not found in this workspace",
+		);
+	return row;
+}
+
 function runAction(name: WorkspaceChatActionName, request: ActionCall) {
 	if (name.startsWith("apps.")) return appAction(name, request);
 	if (name.startsWith("blueprints.")) return blueprintAction(name, request);
@@ -502,6 +537,14 @@ async function describeAction(
 		);
 	}
 	if (name.startsWith("sharing.")) {
+		if (name === "sharing.grantClientShare") {
+			const { plan } = OsClientShareReviewSchema.parse(input.review);
+			return `Share ${plan.title} with ${plan.recipientEmail}: ${plan.files.map(({ title }) => title).join(", ")}`;
+		}
+		if (name === "sharing.revokeClientShare") {
+			const { plan } = await clientShareInChat(request);
+			return `Revoke ${plan.recipientEmail}’s access to ${plan.title}`;
+		}
 		const { title, isPrivate } = await sharedThing(request);
 		if (name === "sharing.addPerson") {
 			const person = z.string().trim().min(1).max(320).parse(input.person);

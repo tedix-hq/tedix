@@ -52,6 +52,11 @@ const CHAT_ACTIONS: Record<
 	// The Share dialog adds at once and asks before it removes.
 	"sharing.addPerson": { gate: "change" },
 	"sharing.removePerson": { gate: "ask" },
+	"sharing.clientShares": { gate: "read" },
+	"sharing.previewClientShare": { gate: "read" },
+	"sharing.previewClientFile": { gate: "read" },
+	"sharing.grantClientShare": { gate: "ask" },
+	"sharing.revokeClientShare": { gate: "ask" },
 	"sites.list": { gate: "read", privateOnly: true },
 	"sites.createWebsite": { gate: "ask", privateOnly: true },
 	"sites.pages": { gate: "read", privateOnly: true },

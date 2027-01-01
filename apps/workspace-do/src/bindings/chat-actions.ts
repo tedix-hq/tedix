@@ -36,6 +36,7 @@ function targetId(input: Record<string, unknown>): string | undefined {
 		input.changeId,
 		input.siteId,
 		input.outputId,
+		input.shareId,
 	].find((id): id is string => typeof id === "string");
 }
 

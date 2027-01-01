@@ -1,6 +1,12 @@
 import { chatsCreate, chatsDecide, chatsGet, chatsStop } from "./share-chat";
 import { osShareReviewsRouter } from "./os-share-reviews";
 import { sharedFileOpen } from "./shared-file-editor";
+import {
+	clientShareCreate,
+	clientShareList,
+	clientSharePreview,
+	clientSharePreviewFile,
+} from "./share-client";
 import { inviteesAdd, inviteesList, inviteesRemove } from "./share-invitees";
 import { sharePeopleAdd, sharePeopleRemove } from "./share-people";
 import {
@@ -22,6 +28,12 @@ import {
 export const osSharesContractRouter = osSharesOs.router({
 	reviews: osShareReviewsRouter,
 	shares: {
+		client: {
+			list: clientShareList,
+			preview: clientSharePreview,
+			previewFile: clientSharePreviewFile,
+			create: clientShareCreate,
+		},
 		chats: {
 			get: chatsGet,
 			create: chatsCreate,

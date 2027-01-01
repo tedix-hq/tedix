@@ -29,7 +29,8 @@ export async function shareAccessDecider(
 	db: DbQueryClient,
 	link: OsShareLinkRow,
 ): Promise<string | null> {
-	if (link.access !== "invited") return null;
+	if (link.access !== "invited" || link.resourceType === "selection")
+		return null;
 	const { organizationId } = link;
 	const workspaceId = await linkWorkspaceId(db, link);
 	const workspace = workspaceId

@@ -18,6 +18,7 @@ import { isActive, recipientMayOpen } from "./os-share-guest-access";
 import { openOsShareSession } from "./os-share-redemption";
 import { safeExceptionTopology } from "./safe-log-metadata";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
+import { clientSharePlan } from "./os-client-share";
 
 type EmailEnv = Pick<
 	CloudflareEnv,
@@ -119,21 +120,24 @@ export async function requestOsShareEmailCode(
 			}
 			if (reserved && (await isOsShareEmailInvited(db, link.id, email))) {
 				const workspaceId =
-					link.resourceType === "workspace" || link.resourceType === "folder"
-						? link.resourceId
-						: link.resourceType === "gadget"
-							? (
-									await getOsGadget(db, {
-										organizationId: link.organizationId,
-										gadgetId: link.resourceId,
-									})
-								)?.workspaceId
-							: (
-									await getOsOutput(db, {
-										organizationId: link.organizationId,
-										outputId: link.resourceId,
-									})
-								)?.workspaceId;
+					link.resourceType === "selection"
+						? null
+						: link.resourceType === "workspace" ||
+							  link.resourceType === "folder"
+							? link.resourceId
+							: link.resourceType === "gadget"
+								? (
+										await getOsGadget(db, {
+											organizationId: link.organizationId,
+											gadgetId: link.resourceId,
+										})
+									)?.workspaceId
+								: (
+										await getOsOutput(db, {
+											organizationId: link.organizationId,
+											outputId: link.resourceId,
+										})
+									)?.workspaceId;
 				const workspace = workspaceId
 					? await getOsWorkspace(db, {
 							organizationId: link.organizationId,
@@ -143,13 +147,14 @@ export async function requestOsShareEmailCode(
 				const sharer =
 					(await getOsShareCreatorName(db, link, { personOnly: true })) ??
 					link.organizationName;
+				const title = clientSharePlan(link)?.title ?? workspace?.name;
 				await sendTransactionalEmail(
 					env,
 					{
 						from: { email: sender.data, name: "Tedix" },
 						to: [{ email }],
-						subject: `Your code for ${workspace?.name ?? "a shared document"}`,
-						text: `${sharer} shared ${workspace?.name ?? "a document"} with you.\n\nYour code is ${code}.\n\nIt expires in 10 minutes. You do not need a Tedix account. If you did not request this code, ignore this email.`,
+						subject: `Your code for ${title ?? "a shared document"}`,
+						text: `${sharer} shared ${title ?? "a document"} with you.\n\nYour code is ${code}.\n\nIt expires in 10 minutes. You do not need a Tedix account. If you did not request this code, ignore this email.`,
 					},
 					{ throwOnFailure: true },
 				);

@@ -8,6 +8,7 @@ import { getOrganizationProfile } from "@tedix/db/queries/organizations/records"
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
+import { clientSharePlan } from "../../lib/os-client-share";
 import { osShareUrl } from "../../lib/os-share-redemption";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { requireOrgId } from "../org-scope";
@@ -63,13 +64,12 @@ export async function shareUrlFor(
 /** The title a link's readable address suffix is made from, or null when the resource is gone. */
 export async function shareLinkTitle(
 	context: BaseContext,
-	link: Pick<
-		OsShareLinkRow,
-		"organizationId" | "resourceType" | "resourceId" | "folderPath"
-	>,
+	link: OsShareLinkRow,
 ): Promise<string | null> {
 	const db = queryDb(context);
 	const organizationId = link.organizationId;
+	if (link.resourceType === "selection")
+		return clientSharePlan(link)?.title ?? null;
 	if (link.resourceType === "folder") return outputFolderName(link.folderPath);
 	if (link.resourceType === "output") {
 		const output = await getOsOutput(db, {

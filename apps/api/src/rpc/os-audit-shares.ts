@@ -85,6 +85,15 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 			expiresAt: fields(output.share).expiresAt ?? null,
 		}),
 	},
+	"shares.client.create": {
+		action: "os.share_link.created",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => nestedId(output, "share"),
+		metadata: ({ input }) => ({
+			sharedResourceType: "selection",
+			sharedResourceId: input.workspaceId,
+		}),
+	},
 	"shares.revoke": {
 		action: "os.share_link.revoked",
 		resourceType: "os_share_link",

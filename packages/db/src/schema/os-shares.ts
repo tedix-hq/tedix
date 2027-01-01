@@ -28,7 +28,7 @@ export const osShareLinks = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		resourceType: text("resource_type", {
-			enum: ["output", "gadget", "workspace", "folder", "chat"],
+			enum: ["output", "gadget", "workspace", "folder", "chat", "selection"],
 		}).notNull(),
 		/** The file, app or workspace; for a folder link, the folder's workspace. */
 		resourceId: text("resource_id").notNull(),
@@ -58,7 +58,7 @@ export const osShareLinks = sqliteTable(
 			.notNull()
 			.default("living"),
 		pinnedRevisionId: text("pinned_revision_id"),
-		/** JSON safe snapshot used only by pinned workspace links. */
+		/** JSON snapshot for pinned links, including a client share's exact file revisions. */
 		pinnedSnapshot: text("pinned_snapshot"),
 		note: text("note"),
 		/** Monotonic policy ceiling: once set, it can stay or tighten, never clear/widen. */

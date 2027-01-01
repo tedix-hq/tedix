@@ -212,6 +212,11 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 		const organizationId = requireOrgId(context);
 		const db = queryDb(context);
 		const { link: current } = await requireAudienceLink(context, input.shareId);
+		if (current.resourceType === "selection")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Make a new client share to change who or what it reaches",
+			);
 		if (current.revokedAt && input.guestSkillReadSlots === undefined)
 			throw createError(
 				ErrorCodes.CONFLICT,

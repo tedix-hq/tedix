@@ -3,6 +3,7 @@ import { OsOutputStatusSchema } from "@tedix/api-contract/schemas/os-output-cont
 import {
 	OsShareAccessSchema,
 	OsShareFileRoleSchema,
+	OsShareLinkResourceTypeSchema,
 	OsShareResourceTypeSchema,
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
@@ -53,7 +54,7 @@ export const OsShareOpenResultSchema = z.object({
 			id: z.string().uuid(),
 			publicId: z.string(),
 			access: OsShareAccessSchema,
-			resourceType: OsShareResourceTypeSchema,
+			resourceType: OsShareLinkResourceTypeSchema,
 			role: OsShareRoleSchema,
 			effectiveRole: OsShareRoleSchema,
 			revisionMode: OsShareRevisionModeSchema,

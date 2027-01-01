@@ -9,6 +9,10 @@ import {
 	GuestChatStateSchema,
 } from "@tedix/api-contract/schemas/os-guest-chat";
 import {
+	OsClientShareDraftSchema,
+	OsClientShareFileSchema,
+	OsClientSharePlanSchema,
+	OsClientShareReviewSchema,
 	OsShareAccessSchema,
 	OsShareAudienceSchema,
 	OsShareFileRoleSchema,
@@ -368,6 +372,76 @@ export const osSharesContract = oc
 				.output(z.object({ feedback: OsReviewFeedbackSchema })),
 		}),
 		shares: oc.router({
+			client: oc.router({
+				list: oc
+					.route({
+						method: "GET",
+						path: "/client",
+						summary:
+							"List files available for a client share and existing client shares",
+						mcp: { tool: "list_os_client_shares", scope: "mcp:apps.read" },
+					})
+					.input(z.strictObject({ workspaceId: z.uuid() }))
+					.output(
+						z.object({
+							files: z.array(OsClientShareFileSchema),
+							shares: z.array(
+								z.object({
+									share: OsShareLinkSchema,
+									plan: OsClientSharePlanSchema,
+								}),
+							),
+						}),
+					),
+				preview: oc
+					.route({
+						method: "POST",
+						path: "/client/preview",
+						summary:
+							"Preview a named client's exact read-only file selection without granting access",
+						mcp: { tool: "preview_os_client_share", scope: "mcp:apps.read" },
+					})
+					.input(OsClientShareDraftSchema)
+					.output(OsClientShareReviewSchema),
+				previewFile: oc
+					.route({
+						method: "POST",
+						path: "/client/preview-file",
+						summary:
+							"Read one file using the same projection as a client share",
+						mcp: {
+							tool: "preview_os_client_share_file",
+							scope: "mcp:apps.read",
+						},
+					})
+					.input(
+						z.strictObject({
+							workspaceId: z.uuid(),
+							outputId: z.uuid(),
+							revisionId: z.uuid(),
+						}),
+					)
+					.output(z.object({ content: z.unknown() })),
+				create: oc
+					.route({
+						method: "POST",
+						path: "/client",
+						summary:
+							"Grant one named client read-only access to only the reviewed file versions",
+						mcp: {
+							tool: "create_os_client_share",
+							kind: "write",
+							scope: "mcp:apps.write",
+						},
+					})
+					.input(
+						z.strictObject({
+							workspaceId: z.uuid(),
+							review: OsClientShareReviewSchema,
+						}),
+					)
+					.output(z.object({ share: OsShareLinkSchema })),
+			}),
 			chats: oc.router({
 				get: oc
 					.route({

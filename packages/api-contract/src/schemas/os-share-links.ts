@@ -18,6 +18,37 @@ export const OsShareResourceTypeSchema = z.enum([
 	"workspace",
 	"folder",
 ]);
+export const OsShareLinkResourceTypeSchema = z.enum([
+	...OsShareResourceTypeSchema.options,
+	"selection",
+]);
+
+export const OsClientShareDraftSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	title: z.string().trim().min(1).max(120),
+	recipientEmail: z.email().max(254).trim().toLowerCase(),
+	outputIds: z.array(z.uuid()).min(1).max(50),
+});
+
+export const OsClientShareFileSchema = z.object({
+	id: z.uuid(),
+	revisionId: z.uuid(),
+	title: z.string(),
+	kind: OsOutputKindSchema,
+});
+
+export const OsClientSharePlanSchema = OsClientShareDraftSchema.omit({
+	workspaceId: true,
+	outputIds: true,
+}).extend({
+	files: z.array(OsClientShareFileSchema).min(1).max(50),
+});
+
+export const OsClientShareReviewSchema = z.strictObject({
+	id: z.uuid(),
+	proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+	plan: OsClientSharePlanSchema,
+});
 
 /**
  * Why a link to a folder may not be made this way, or null when it may. A
@@ -94,7 +125,7 @@ export const OsShareLinkSchema = z.object({
 			"The bookmarkable link on the organization's own OS host: https://<org>.os.tedix.dev/s/<publicId>/<title-slug>; only the id resolves",
 		),
 	organizationId: z.string(),
-	resourceType: OsShareResourceTypeSchema,
+	resourceType: OsShareLinkResourceTypeSchema,
 	resourceId: z.string().uuid(),
 	folderPath: z
 		.string()

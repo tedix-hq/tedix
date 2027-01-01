@@ -168,6 +168,8 @@ export async function requireLink(context: BaseContext, shareId: string) {
 		await linkWorkspaceId(db, link),
 		"OS share link not found",
 	);
+	if (link.resourceType === "selection")
+		await requireAudience(context, isPrivate, async () => link.resourceId);
 	return {
 		link,
 		isPrivate,

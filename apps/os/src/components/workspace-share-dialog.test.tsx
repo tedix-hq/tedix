@@ -30,6 +30,8 @@ vi.mock("@/lib/api", () => ({
 			shares: {
 				list: async () => ({ items: [] }),
 				invitees: { list: vi.fn() },
+				client: { list: vi.fn(), preview: vi.fn(), create: vi.fn() },
+				revoke: vi.fn(),
 			},
 		},
 		userSettings: { getContext: async () => null },

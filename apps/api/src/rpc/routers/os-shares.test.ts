@@ -62,6 +62,7 @@ async function harness() {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
 		OS_URL: "https://os.tedix.test",
+		SECRETS_MASTER_KEY: "fixture-client-share-master-key",
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
 	} as CloudflareEnv;
@@ -1571,6 +1572,213 @@ describe("shares.invitees", () => {
 		await add("New plan", "Archive 2026/Pilot");
 		expect(await read(plan)).toBe(404);
 		expect((await open("guest@elsewhere.test")).resource).toBeUndefined();
+	});
+
+	it("grants only the versions previewed for a named client and revokes their open session", async () => {
+		const h = await harness();
+		const { resourceId: outputId } = await seedOutput(
+			h,
+			"Internal client work",
+		);
+		const { output } = await h.outputs.outputs.get({ outputId });
+		const workspaceId = output.workspaceId!;
+		await h.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" })
+			.where(eq(osWorkspaces.id, workspaceId));
+		await h.outputs.outputs.revise({
+			outputId,
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Launch in March." }],
+			},
+		});
+		await h.outputs.outputs.addComment({
+			outputId,
+			passage: "Launch",
+			body: "Internal negotiation floor",
+		});
+		const add = async (title: string, spaceId = workspaceId) =>
+			(
+				await h.outputs.outputs.create({
+					workspaceId: spaceId,
+					title,
+					kind: "document",
+					content: { kind: "document", blocks: [] },
+				})
+			).output.id;
+		const prices = await add("Private prices");
+		const { workspace: other } = await h.outputs.workspaces.create({
+			name: "Other client",
+		});
+		const otherOutput = await add("Other client's plan", other.id);
+		const draft = {
+			workspaceId,
+			title: "Willow project plan",
+			recipientEmail: "client@willow.example",
+			outputIds: [outputId],
+		};
+		const { client } = h.org1.shares;
+		await rejects(h.org2.shares.client.preview(draft), "NOT_FOUND");
+		await rejects(
+			client.preview({ ...draft, outputIds: [otherOutput] }),
+			"NOT_FOUND",
+		);
+		const review = await client.preview(draft);
+		const { plan } = review;
+		expect((await client.list({ workspaceId })).shares).toEqual([]);
+		expect(plan.files.map(({ id }) => id)).toEqual([outputId]);
+		const projected = await client.previewFile({
+			workspaceId,
+			outputId,
+			revisionId: plan.files[0]!.revisionId,
+		});
+		expect(JSON.stringify(projected)).not.toContain(
+			"Internal negotiation floor",
+		);
+		await rejects(
+			client.create({
+				workspaceId,
+				review: {
+					...review,
+					plan: { ...plan, recipientEmail: "other@elsewhere.example" },
+				},
+			}),
+			"CONFLICT",
+		);
+
+		const { share } = await client.create({ workspaceId, review });
+		expect((await client.create({ workspaceId, review })).share.id).toBe(
+			share.id,
+		);
+		const open = (email: string, tenant = "tenant-1") =>
+			handleOsShareOpen(h.db, share.publicId, tenant, allow, async () => ({
+				userId: email,
+				email,
+			}));
+		expect(await (await open("other@elsewhere.example")).json()).toMatchObject({
+			needsEmailCode: true,
+		});
+		expect((await open(draft.recipientEmail, "tenant-2")).status).toBe(404);
+		const later = await add("Unreviewed follow-up");
+		const opened = (await (await open(draft.recipientEmail)).json()) as {
+			sessionToken: string;
+			resource: {
+				workspace: { name: string };
+				files: { id: string }[];
+				gadgets: unknown[];
+			};
+		};
+		expect(opened.resource).toMatchObject({
+			workspace: { name: draft.title },
+			files: [{ id: outputId }],
+			gadgets: [],
+		});
+		expect(opened.resource.files).toHaveLength(1);
+		const read = (id: string) =>
+			handleOsShareSessionOutput(h.db, opened.sessionToken, id);
+		const response = await read(outputId);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ revision: projected });
+		for (const id of [prices, otherOutput, later])
+			expect((await read(id)).status).toBe(404);
+
+		const guest = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
+			context: userContext({
+				env: h.env,
+				db: h.db,
+				organizationId: "org-1",
+				userId: "willow-client",
+				sub: "willow-client",
+				permissions: ["os:read"],
+			}),
+		});
+		await rejects(guest.outputs.listComments({ outputId }), "NOT_FOUND");
+		await rejects(guest.outputs.get({ outputId }), "NOT_FOUND");
+		await rejects(
+			h.org1.shares.invitees.add({
+				shareId: share.id,
+				email: "other@elsewhere.example",
+			}),
+			"BAD_REQUEST",
+		);
+		await rejects(
+			h.org1.shares.update({ shareId: share.id, access: "anyone_with_link" }),
+			"BAD_REQUEST",
+		);
+		await h.org1.shares.revoke({ shareId: share.id });
+		expect((await read(outputId)).status).toBe(404);
+		expect((await open(draft.recipientEmail)).status).toBe(404);
+
+		const { workspaceChatAction } =
+			await import("../../services/workspace-chat-action");
+		for (const tediId of [undefined, "named-tedi"]) {
+			const chat = (
+				action: string,
+				input: Record<string, unknown>,
+				phase: "describe" | "run" = "run",
+			) =>
+				withCoreStore(h.env, () =>
+					workspaceChatAction(h.env, {
+						organizationId: "org-1",
+						workspaceId,
+						turnId: crypto.randomUUID(),
+						userId: "user-1",
+						tediId,
+						phase,
+						action,
+						input,
+					}),
+				);
+			const preview = await chat("sharing.previewClientShare", draft);
+			expect(preview).toMatchObject({
+				status: "ok",
+				value: { plan: { files: [{ id: outputId }] } },
+			});
+			if (preview.status !== "ok") throw new Error(preview.message);
+			const grantInput = { review: preview.value };
+			expect(
+				await chat("sharing.grantClientShare", grantInput, "describe"),
+			).toMatchObject({
+				status: "ok",
+				value: expect.stringContaining(draft.recipientEmail),
+			});
+			expect(await client.list({ workspaceId })).toMatchObject({ shares: [] });
+			const grant = await chat("sharing.grantClientShare", grantInput);
+			expect(grant).toMatchObject({
+				status: "ok",
+				value: { share: { id: expect.any(String) } },
+			});
+			const active = (await client.list({ workspaceId })).shares.find(
+				({ share }) => !share.revokedAt,
+			);
+			expect(active).toBeDefined();
+			const revokeInput = { shareId: active!.share.id };
+			expect(
+				await chat("sharing.revokeClientShare", revokeInput, "describe"),
+			).toMatchObject({
+				status: "ok",
+				value: expect.stringContaining(draft.recipientEmail),
+			});
+			expect(
+				await chat("sharing.revokeClientShare", revokeInput),
+			).toMatchObject({ status: "ok" });
+			expect(await client.list({ workspaceId })).toMatchObject({ shares: [] });
+		}
+
+		const beforeEdit = await client.preview(draft);
+		await h.outputs.outputs.revise({
+			outputId,
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Internal update." }],
+			},
+		});
+		await rejects(
+			client.create({ workspaceId, review: beforeEdit }),
+			"CONFLICT",
+		);
 	});
 
 	it("shows a named person what is shared with them only while it opens", async () => {

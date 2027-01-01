@@ -1,4 +1,4 @@
-import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
+import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	CATALOG_SURFACE_ENTRY,
 	CatalogSheetSnapshotSchema,
@@ -28,6 +28,7 @@ import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
+import { clientSharePlan, listClientShareFiles } from "./os-client-share";
 import {
 	appRunsForGuests,
 	effectiveRole,
@@ -47,7 +48,7 @@ export function shareEnvelope(link: OsShareLinkRow) {
 		publicId: link.publicId ?? "",
 		access: link.access,
 		// Callers pass links `isActive` admitted, so never a chat link.
-		resourceType: link.resourceType as OsShareResourceType,
+		resourceType: link.resourceType as OsShareLink["resourceType"],
 		role: link.role,
 		effectiveRole: effectiveRole(link),
 		revisionMode: link.revisionMode,
@@ -286,6 +287,38 @@ async function readFolder(db: DbQueryClient, link: OsShareLinkRow) {
 	};
 }
 
+async function readSelection(db: DbQueryClient, link: OsShareLinkRow) {
+	const plan = clientSharePlan(link);
+	if (!plan) return null;
+	const workspace = await getOsWorkspace(db, {
+		organizationId: link.organizationId,
+		workspaceId: link.resourceId,
+	});
+	if (workspace?.status !== "active") return null;
+	const available = new Map(
+		(
+			await listClientShareFiles(
+				db,
+				{
+					organizationId: link.organizationId,
+					workspaceId: link.resourceId,
+				},
+				plan.files.map(({ id }) => id),
+			)
+		).map(({ id, revisionId }) => [id, revisionId]),
+	);
+	return {
+		type: "workspace" as const,
+		workspace: { id: link.id, name: plan.title, description: null },
+		gadgets: [],
+		files: plan.files
+			.filter(({ id, revisionId }) => available.get(id) === revisionId)
+			.map(({ revisionId: _revision, ...file }) => file),
+		hiddenFileCount: 0,
+		openPath: null,
+	};
+}
+
 /**
  * Project freshly parsed content for a link without changing storage. A link
  * shows a document's text, not what people suggested to change in it, and a
@@ -394,6 +427,7 @@ export async function readOsSharedResource(
 	}
 	if (link.resourceType === "gadget") return readGadget(db, link, role);
 	if (link.resourceType === "folder") return readFolder(db, link);
+	if (link.resourceType === "selection") return readSelection(db, link);
 	return readWorkspace(db, link, role);
 }
 

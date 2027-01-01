@@ -128,6 +128,7 @@ export type ListWorkspaceOutputSummariesOptions = Pick<
 	inFolders?: boolean;
 	outputIds?: readonly string[];
 	folderArchiveId?: string;
+	nativeOnly?: boolean;
 };
 
 export type ExpectedActiveOutput = { folderPath: string; revisionId: string };
@@ -389,6 +390,15 @@ export function listWorkspaceOutputSummaries(
 					: undefined,
 				options.folderArchiveId
 					? sql`json_extract(${osOutputs.folderArchive}, '$.id') = ${options.folderArchiveId}`
+					: undefined,
+				options.nativeOnly
+					? sql`${osOutputs.kind} in ('document', 'sheet', 'presentation') and not exists (
+						select 1 from ${tenantOsWorkspaceResources} as upload
+						where upload.id = ${osOutputs.id}
+						and upload.organization_id = ${osOutputs.organizationId}
+						and upload.workspace_id = ${osOutputs.workspaceId}
+						and upload.provider_id = 'tedix' and upload.resource_type = 'file'
+					)`
 					: undefined,
 				outputFileNotRemoved(),
 			),

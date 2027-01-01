@@ -168,7 +168,11 @@ export async function linkWorkspaceId(
 	db: DbQueryClient,
 	link: OsShareLinkRow,
 ): Promise<string | null> {
-	if (link.resourceType === "workspace" || link.resourceType === "folder")
+	if (
+		link.resourceType === "workspace" ||
+		link.resourceType === "folder" ||
+		link.resourceType === "selection"
+	)
 		return link.resourceId;
 	if (link.resourceType === "output") {
 		const output = await getOsOutput(db, {
@@ -604,7 +608,11 @@ async function linkAdmitsPerson(
 			workspaceId,
 		});
 		if (stoppedByPrivateWorkspace(link, workspace)) return false;
+		if (link.resourceType === "selection" && workspace?.status !== "active")
+			return false;
 	}
+	if (link.resourceType === "selection" && link.access !== "invited")
+		return false;
 	if (
 		link.access === "organization" &&
 		!(

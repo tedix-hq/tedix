@@ -5,12 +5,14 @@ import { activeHumanMembership, memberWithSubject } from "./member-subject";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
 import {
+	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
 	osShareSkillReadGrants,
 } from "../schema-pg/tables/workspaces";
 import type {
 	NewOsShareLinkRow,
+	NewOsShareLinkInviteeRow,
 	OsShareLinkRow,
 	OsShareSessionRow,
 	NewOsShareSkillReadGrantRow,
@@ -213,6 +215,23 @@ export async function createOsShareLink(
 	if (!row) {
 		throw new Error("OS share link insert returned no row");
 	}
+	return row;
+}
+
+export async function createOsShareLinkWithInvitee(
+	db: DbQueryClient,
+	link: NewOsShareLinkRow,
+	invitee: Omit<NewOsShareLinkInviteeRow, "organizationId" | "shareLinkId">,
+): Promise<OsShareLinkRow> {
+	const [[row]] = await db.batch([
+		db.insert(osShareLinks).values(link).returning(),
+		db.insert(osShareLinkInvitees).values({
+			...invitee,
+			organizationId: link.organizationId,
+			shareLinkId: link.id,
+		}),
+	]);
+	if (!row) throw new Error("OS share link insert returned no row");
 	return row;
 }
 

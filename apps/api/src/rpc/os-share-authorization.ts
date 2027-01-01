@@ -147,6 +147,7 @@ export async function osShareCallerMayManage(
 	)
 		return false;
 	if (link.resourceType === "chat") return true;
+	if (link.resourceType === "selection") return false;
 	// A recipient outside the item's private workspace would only see the
 	// dialog fail.
 	const { requireResource } = await import("./routers/share-link-guards");

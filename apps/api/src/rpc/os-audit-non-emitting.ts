@@ -21,6 +21,9 @@ export const OS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 		"read-only cleanup preview; dryRun is forced and nothing is deleted",
 	"osShares.shares.previewChange":
 		"read-only preview of who a share change would affect; changes nothing",
+	"osShares.shares.client.preview": "read-only preview of a file selection",
+	"osShares.shares.client.previewFile":
+		"read-only preview of one selected file",
 	"osShares.shares.people.add":
 		"runs shares.create and shares.invitees.add, which write the audit rows",
 	"osShares.shares.people.remove":

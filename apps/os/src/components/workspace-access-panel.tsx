@@ -3,6 +3,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { ConnectedData } from "./workspace-access-connected-data";
+import { WorkspaceClientShare } from "./workspace-client-share";
 import { InviteSection } from "./workspace-access-invite-section";
 import { LinkSection } from "./workspace-access-link-section";
 import { PeopleSection } from "./workspace-access-people-section";
@@ -28,6 +29,12 @@ export function WorkspaceAccess(props: WorkspaceAccessProps) {
 				Workspace access can include files and apps you add later. To share just
 				one file, open it and use that file’s Share button.
 			</Text>
+			{linkSection.canManage ? (
+				<WorkspaceClientShare
+					key={props.workspaceId}
+					workspaceId={props.workspaceId}
+				/>
+			) : null}
 			{sharing.isError ? (
 				<LoadError
 					title="Can't load sharing"

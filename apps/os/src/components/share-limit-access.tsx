@@ -150,13 +150,15 @@ export function LimitAccessForm(props: {
 			toast.success(notice.title, { description: notice.description });
 			props.onDone();
 		},
-		onSettled: () =>
+		onSettled: () => {
+			if (share.resourceType === "selection") return;
 			void queryClient.invalidateQueries({
 				queryKey: osSharesQueryOptions({
 					resourceType: share.resourceType,
 					resourceId: share.resourceId,
 				}).queryKey,
-			}),
+			});
+		},
 	});
 	const submit = () => {
 		const refused = limitAccessProblem(share, maxRole, reason);

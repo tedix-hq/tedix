@@ -32,6 +32,7 @@ import { markShareLinkOpened } from "@tedix/db/queries/shares-received";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
+import { readGrantedClientShareFile } from "./os-client-share";
 import {
 	type AuthorizeOsShareRecipient,
 	type CanReadOsShareFile,
@@ -173,7 +174,9 @@ export async function handleOsShareSessionOutput(
 	if (
 		!link ||
 		!isActive(link, now) ||
-		(link.resourceType !== "workspace" && link.resourceType !== "folder")
+		(link.resourceType !== "workspace" &&
+			link.resourceType !== "folder" &&
+			link.resourceType !== "selection")
 	)
 		return notFound();
 	if (
@@ -191,6 +194,25 @@ export async function handleOsShareSessionOutput(
 		workspaceId: link.resourceId,
 	});
 	if (!workspace || workspace.status !== "active") return notFound();
+	if (link.resourceType === "selection") {
+		const shared = await readGrantedClientShareFile(db, link, outputId);
+		if (!shared) return notFound();
+		return noStoreJson({
+			output: {
+				id: shared.output.id,
+				title: shared.title,
+				kind: shared.output.kind,
+			},
+			revision: {
+				id: shared.revision.id,
+				revision: shared.revision.revision,
+				content: await readSharedOutputContent(
+					shared.revision,
+					"anyone_with_link",
+				),
+			},
+		});
+	}
 	const shared = await shareableOutputRevision(
 		db,
 		{ organizationId: link.organizationId, workspaceId: workspace.id },

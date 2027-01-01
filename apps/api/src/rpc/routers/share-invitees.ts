@@ -119,6 +119,11 @@ export async function inviteToShareLink(
 	},
 ) {
 	const link = await requireActiveShareLink(context, input.shareId);
+	if (link.resourceType === "selection")
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Client shares are for one recipient. Make a new share to invite someone else.",
+		);
 	const db = queryDb(context);
 	const person = await findTedixPersonByEmail(db, input.email);
 	if (input.fileRole && input.fileRole !== "view")
@@ -170,6 +175,11 @@ export const inviteesAdd = audienceOs.shares.invitees.add.handler(
 export const inviteesRemove = audienceOs.shares.invitees.remove.handler(
 	async ({ input, context }) => {
 		const link = await requireActiveShareLink(context, input.shareId);
+		if (link.resourceType === "selection")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Revoke the client share to end access.",
+			);
 		const removed = await removeOsShareLinkInvitee(queryDb(context), {
 			organizationId: link.organizationId,
 			shareLinkId: link.id,

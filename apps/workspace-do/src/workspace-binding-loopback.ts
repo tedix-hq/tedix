@@ -920,6 +920,21 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	removePerson(...args: unknown[]) {
 		return this.#call("removePerson", args);
 	}
+	clientShares(...args: unknown[]) {
+		return this.#call("clientShares", args);
+	}
+	previewClientShare(...args: unknown[]) {
+		return this.#call("previewClientShare", args);
+	}
+	previewClientFile(...args: unknown[]) {
+		return this.#call("previewClientFile", args);
+	}
+	grantClientShare(...args: unknown[]) {
+		return this.#call("grantClientShare", args);
+	}
+	revokeClientShare(...args: unknown[]) {
+		return this.#call("revokeClientShare", args);
+	}
 	contentSources(...args: unknown[]) {
 		return this.#call("contentSources", args);
 	}

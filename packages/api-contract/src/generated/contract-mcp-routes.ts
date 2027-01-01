@@ -1925,6 +1925,23 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "reviews_save_gadget_feedback",
 		scope: "mcp:apps.write",
 	},
+	"osShares/shares/client/list": {
+		tool: "list_os_client_shares",
+		scope: "mcp:apps.read",
+	},
+	"osShares/shares/client/preview": {
+		tool: "preview_os_client_share",
+		scope: "mcp:apps.read",
+	},
+	"osShares/shares/client/previewFile": {
+		tool: "preview_os_client_share_file",
+		scope: "mcp:apps.read",
+	},
+	"osShares/shares/client/create": {
+		tool: "create_os_client_share",
+		kind: "write",
+		scope: "mcp:apps.write",
+	},
 	"osShares/shares/chats/get": { hidden: true },
 	"osShares/shares/chats/create": { hidden: true },
 	"osShares/shares/chats/stop": { hidden: true },

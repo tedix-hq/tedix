@@ -73,13 +73,19 @@ export function SharedWorkspaceContents(props: {
 	apps: SharedWorkspaceApp[];
 	hiddenFileCount: number;
 	noun?: "workspace" | "folder";
-	sessionToken: string;
+	sessionToken?: string;
+	loadPreview?: (outputId: string) => Promise<OsOutputContent>;
 	onOpenApp?: (appId: string) => void;
 	appView?: ReactNode;
 }) {
 	const { t } = useShareCopy();
 	const noun = props.noun ?? "workspace";
-	const [opened, setOpened] = useState<OpenedFile | null>(null);
+	const [openedFile, setOpened] = useState<OpenedFile | null>(null);
+	const opened = props.files.some(({ id }) => id === openedFile?.file.id)
+		? openedFile
+		: null;
+	const navigationWidth = props.loadPreview ? "lg:w-44" : "lg:w-80";
+	const sessionToken = props.sessionToken;
 	const openedId = opened?.file.id ?? null;
 	const hasDocumentTitle =
 		opened?.status === "ready" &&
@@ -91,37 +97,38 @@ export function SharedWorkspaceContents(props: {
 	useEffect(() => {
 		if (!opened || opened.status !== "loading") return;
 		let alive = true;
-		fetch("/api/os-shared/output", {
-			method: "POST",
-			credentials: "include",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				sessionToken: props.sessionToken,
-				outputId: opened.file.id,
-			}),
-		})
-			.then((response) =>
-				response.ok
-					? response.json().then(sharedOutputContent)
-					: Promise.reject(new Error("unavailable")),
-			)
-			.then(
-				(content) => {
-					if (alive)
-						setOpened({
-							status: "ready",
-							file: opened.file,
-							content,
-						});
-				},
-				() => {
-					if (alive) setOpened({ status: "unavailable", file: opened.file });
-				},
-			);
+		const load = props.loadPreview
+			? props.loadPreview(opened.file.id)
+			: fetch("/api/os-shared/output", {
+					method: "POST",
+					credentials: "include",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						sessionToken: props.sessionToken,
+						outputId: opened.file.id,
+					}),
+				}).then((response) =>
+					response.ok
+						? response.json().then(sharedOutputContent)
+						: Promise.reject(new Error("unavailable")),
+				);
+		load.then(
+			(content) => {
+				if (alive)
+					setOpened({
+						status: "ready",
+						file: opened.file,
+						content,
+					});
+			},
+			() => {
+				if (alive) setOpened({ status: "unavailable", file: opened.file });
+			},
+		);
 		return () => {
 			alive = false;
 		};
-	}, [opened, props.sessionToken]);
+	}, [opened, props.sessionToken, props.loadPreview]);
 
 	const appsNeedingSignIn = props.apps.filter(
 		(app) => !app.opensWithoutSignIn,
@@ -147,7 +154,7 @@ export function SharedWorkspaceContents(props: {
 						)}
 					/>
 				}
-				className={`grid content-start gap-6 p-3 lg:w-80 lg:shrink-0 lg:overflow-y-auto${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
+				className={`grid content-start gap-6 p-3 lg:shrink-0 lg:overflow-y-auto ${navigationWidth}${!showNavigation && (opened || props.appView) ? " max-lg:hidden" : ""}`}
 			>
 				{leftOut ? (
 					<Text
@@ -287,12 +294,16 @@ export function SharedWorkspaceContents(props: {
 								<OutputContentView
 									content={opened.content}
 									hideSpeakerNotes
-									renderFile={() => (
-										<SharedFileView
-											sessionToken={props.sessionToken}
-											outputId={opened.file.id}
-										/>
-									)}
+									renderFile={
+										sessionToken
+											? () => (
+													<SharedFileView
+														sessionToken={sessionToken}
+														outputId={opened.file.id}
+													/>
+												)
+											: undefined
+									}
 								/>
 							</div>
 						)}
