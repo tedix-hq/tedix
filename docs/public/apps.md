@@ -147,14 +147,16 @@ workspace, choose **New → App**, then **Add team vote**.
 1. Choose **Ask a question**. Write the question and 2 to 6 options.
 2. Check who may vote. The list shows people in your organization; each of them
    also needs access to the workspace app.
-3. Set when the vote closes, and choose whether names are shown. A vote with
-   hidden names needs at least 3 voters.
+3. Set when the vote closes, and choose whether names are shown. With hidden
+   names and fewer than 3 voters, the counts can show who chose what; the app
+   says so before you start.
 4. Choose **Start vote**. The question, voters and names setting are now fixed.
 
 Each voter chooses one option and can change it until the vote closes. The vote
-closes at the time you set. The person who asked, or a workspace owner or
-builder, can also choose **Close vote now**; with hidden names, only after
-everyone has voted. The result moves to **Decisions** with the winning option or
+closes at the time you set. The person who asked, or a workspace admin, can
+also choose **Close vote now**; with hidden names, only after everyone has
+voted. A hidden vote that closes with fewer than 3 ballots says that the counts
+can show who chose what. The result moves to **Decisions** with the winning option or
 tie, the count for each option and how many people voted.
 
 You can ask the workspace agent or a tedi with access to the app to prepare a

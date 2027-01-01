@@ -974,7 +974,9 @@ preview storage is separate. `env.CONFIG` is the full manifest config.
 `env.CALLER` is an immutable context for this invocation, derived by the host
 from the verified session. It contains `principal: {kind, id}`, `actorUserId`
 when an acting user is present, `role`, `organizationId`, `workspaceId`,
-`gadgetId` and `preview`. For a share-link guest it also contains
+`gadgetId` and `preview`. `workspaceAdmin: true` is present when the person
+administers the workspace: an organization owner or admin, or the owner of a
+private workspace. `role` alone does not say so. For a share-link guest it also contains
 `guest: {name, selfReported: true}`; that name is attribution supplied by the
 guest, or `Guest` when no name was supplied, never a verified user identity.
 It contains no session tokens.

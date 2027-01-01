@@ -45,6 +45,8 @@ export interface AppRuntimeCallerContext {
 	readonly principal: { readonly kind: string; readonly id: string };
 	readonly actorUserId?: string;
 	readonly role: AppRuntimeRole;
+	/** The caller is a person who administers this workspace; `role` does not say so. */
+	readonly workspaceAdmin?: true;
 	readonly organizationId: string;
 	readonly workspaceId: string;
 	readonly gadgetId: string;

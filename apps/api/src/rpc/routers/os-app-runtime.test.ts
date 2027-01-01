@@ -277,6 +277,26 @@ function viewerClient(f: Fixture) {
 	return appUser(f, { sub: "user-2" });
 }
 
+it("tells an app who administers the workspace, and stops a session that outlives it", async () => {
+	const { client, db } = await fixture();
+	const admin = async () =>
+		(await verifyWorkspaceAppSession(key, (await client.open(scope)).session))
+			.workspaceAdmin;
+	const setRole = (role: string) =>
+		db
+			.update(organizationMembers)
+			.set({ role })
+			.where(eq(organizationMembers.userId, "user-1"));
+	expect(await admin()).toBe(false);
+	await setRole("admin");
+	expect(await admin()).toBe(true);
+	const { session } = await client.open(scope);
+	await setRole("member");
+	await expect(client.call(countCall(session))).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+});
+
 it("limits quarter goal reads to authorized callers and the selected quarter", async () => {
 	const slot = "organization_goals";
 	const f = await fixture({

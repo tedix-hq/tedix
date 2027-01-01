@@ -1,7 +1,9 @@
 import { ui } from "tedix:ui";
 
 const { settings } = await tedix.call("context");
-const { copy } = settings;
+// The viewer's own language where the settings carry it, else `copy`.
+const language = tedix.format.locale?.()?.split("-")[0];
+const copy = settings.translations?.[language] ?? settings.copy;
 const el = ui.el;
 const call = (method, input) =>
 	tedix.call("app.call", { method, args: input ? [input] : [] });
@@ -127,6 +129,12 @@ function showForm(draft) {
 		check(shown ? copy.show : copy.hide, { type: "radio", name: "names" }),
 	);
 	names[draft && !draft.showNames ? 1 : 0].control.checked = true;
+	const warning = el("p", { attrs: { role: "status" } });
+	const warn = () => {
+		const count = voters.filter(({ control }) => control.checked).length;
+		warning.textContent =
+			names[1].control.checked && count > 0 && count < 3 ? copy.fewVoters : "";
+	};
 	const submit = el("button", {
 		class: "tx-button tx-primary",
 		text: copy.start,
@@ -154,6 +162,7 @@ function showForm(draft) {
 			el("p", { class: "tv-muted", text: copy.hideHelp }),
 		),
 		el("p", { class: "tv-muted", text: copy.fixed }),
+		warning,
 		el(
 			"div",
 			{ class: "tv-actions" },
@@ -161,6 +170,8 @@ function showForm(draft) {
 			button(copy.cancel, () => form.replaceChildren()),
 		),
 	);
+	node.addEventListener("change", warn);
+	warn();
 	node.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		submit.disabled = true;
@@ -338,6 +349,9 @@ async function refresh() {
 						vote,
 						el("p", {}, el("strong", { text: outcome(vote) })),
 						tally(vote),
+						!vote.showNames && vote.voted < 3
+							? el("p", { text: copy.fewBallots })
+							: null,
 						facts(
 							vote,
 							fill(copy.closedAt, { date: date(vote.closedAt) }),

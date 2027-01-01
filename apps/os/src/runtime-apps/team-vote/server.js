@@ -44,7 +44,7 @@ export class App {
 			userId: person ? actorUserId : null,
 			id: principal.id,
 			kind: principal.kind,
-			manager: role === "owner" || role === "build",
+			admin: Boolean(this.caller.workspaceAdmin),
 		};
 	}
 
@@ -139,6 +139,13 @@ export class App {
 			});
 	}
 
+	/** Only the person who asked, or a workspace admin, may close a vote early. */
+	#mayClose(vote, actor) {
+		return (
+			Boolean(actor.userId) && (actor.admin || vote.askedBy.id === actor.userId)
+		);
+	}
+
 	#view(vote, actor) {
 		const {
 			id,
@@ -171,9 +178,7 @@ export class App {
 				yourChoice: own ? own.choice : null,
 				// Closing early with ballots missing could show how one person voted.
 				canClose:
-					Boolean(actor.userId) &&
-					(actor.manager || askedBy.id === actor.userId) &&
-					(showNames || voted === voters.length),
+					this.#mayClose(vote, actor) && (showNames || voted === voters.length),
 				// Running counts of a hidden vote would show each choice as it lands.
 				...(showNames && this.#tally(vote, ballots)),
 			}),
@@ -228,8 +233,6 @@ export class App {
 			new Set(people.map((person) => person.id)).size !== people.length
 		)
 			return fail("voters");
-		// With two voters, each would learn the other's hidden choice.
-		if (!fields.showNames && people.length < 3) return fail("hiddenVoters");
 		this.#init();
 		return this.storage.transactionSync(() => {
 			const existing = this.#get(id);
@@ -277,13 +280,14 @@ export class App {
 
 	close({ id } = {}) {
 		const actor = this.#access();
-		if (!actor?.userId) return fail("denied");
+		if (!actor) return fail("denied");
 		this.#init();
 		this.#closeDue();
 		return this.storage.transactionSync(() => {
 			const vote = this.#get(id);
 			if (!vote) return fail("missing");
 			if (vote.status !== "open") return fail("closed");
+			if (!this.#mayClose(vote, actor)) return fail("closeDenied");
 			if (!this.#view(vote, actor).canClose) return fail("denied");
 			this.#close(vote, new Date().toISOString());
 			return {};

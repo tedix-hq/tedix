@@ -100,6 +100,8 @@ export async function resolve(
 		revisionId: gadget.currentRevisionId,
 		principal,
 		role,
+		// Organization owners and admins, or a private workspace's owner.
+		workspaceAdmin: access?.canAdminister ?? false,
 		actorUserId: context.user?.sub,
 		actorPermissions: context.user?.permissions,
 	};
@@ -159,6 +161,7 @@ export async function verifiedSession(
 		session.principal.id !== scope.principal.id ||
 		session.actorUserId !== scope.actorUserId ||
 		session.role !== scope.role ||
+		(session.workspaceAdmin && !scope.workspaceAdmin) ||
 		(!session.previewId && session.revisionId !== scope.revisionId)
 	)
 		throw createError(

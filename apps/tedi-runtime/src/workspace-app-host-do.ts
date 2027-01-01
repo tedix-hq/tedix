@@ -607,6 +607,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			principal: { kind: session.principal.kind, id: session.principal.id },
 			...(session.actorUserId ? { actorUserId: session.actorUserId } : {}),
 			role: session.role,
+			...(session.workspaceAdmin ? { workspaceAdmin: true as const } : {}),
 			organizationId: session.organizationId,
 			workspaceId: session.workspaceId,
 			gadgetId: session.gadgetId,

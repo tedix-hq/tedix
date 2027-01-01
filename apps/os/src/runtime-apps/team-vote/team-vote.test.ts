@@ -19,12 +19,13 @@ function app() {
 		},
 		transactionSync: <T>(run: () => T) => run(),
 	};
-	const as = (role: string, id: string, kind = "user") =>
+	const as = (role: string, id: string, kind = "user", workspaceAdmin?: true) =>
 		new App(
 			{ storage },
 			{
 				CALLER: {
 					role,
+					workspaceAdmin,
 					principal: { kind, id },
 					actorUserId: kind === "user" ? id : undefined,
 				},
@@ -43,7 +44,7 @@ describe("team vote app", () => {
 		vi.useFakeTimers({ now: new Date("2027-01-01T10:00:00Z") });
 		try {
 			const { db, as } = app();
-			const owner = as("owner", "boss");
+			const owner = as("build", "boss", "user", true);
 			const agent = as("use", "helper", "tedi");
 			const { id } = agent.prepare({ ...question, showNames: false });
 			const start = {
@@ -54,9 +55,6 @@ describe("team vote app", () => {
 				closesAt: "2027-01-02T10:00:00Z",
 			};
 			expect(agent.start(start)).toEqual({ error: "denied" });
-			expect(owner.start({ ...start, voters: voters.slice(1) })).toEqual({
-				error: "hiddenVoters",
-			});
 			owner.start(start);
 			expect(owner.start({ ...start, showNames: true })).toEqual({
 				error: "started",
@@ -91,6 +89,30 @@ describe("team vote app", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it("lets only the asker or a workspace admin close early", () => {
+		const { as } = app();
+		const alex = as("use", "alex");
+		const start = () =>
+			alex.start({
+				...question,
+				showNames: true,
+				voters: voters.slice(0, 2),
+				closesAt: new Date(Date.now() + 60_000).toISOString(),
+			}).id;
+		const id = start();
+		for (const other of [
+			as("build", "maya"),
+			as("owner", "robin"),
+			as("build", "helper", "tedi"),
+		]) {
+			expect(other.list().votes[0].canClose).toBe(false);
+			expect(other.close({ id })).toEqual({ error: "closeDenied" });
+		}
+		expect(alex.close({ id })).toEqual({});
+		const admin = as("build", "boss", "user", true);
+		expect(admin.close({ id: start() })).toEqual({});
 	});
 
 	it("names each choice when names are shown", () => {
