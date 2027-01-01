@@ -118,7 +118,7 @@ function resourceNews(target: ResourceNewsTarget) {
 	};
 }
 
-export const workspaceHandlers: Record<string, (input: never) => unknown> = {
+export const workspaceHandlers = {
 	// Sample data has one signed-in person, so nothing is ever unread.
 	"workspaceUnread/summary": () => ({ total: 0, workspaces: [] }),
 	"workspaceUnread/list": () => ({ total: 0, groups: [] }),
@@ -620,6 +620,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 				(input.status === undefined || resource.status === input.status),
 		),
 		truncated: false,
+		nextOffset: null,
 	}),
 	"osWorkspaces/resources/create": (input: {
 		workspaceId: string;
@@ -1052,4 +1053,4 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		link.updatedAt = now();
 		return { link };
 	},
-};
+} satisfies Record<string, (input: never) => unknown>;

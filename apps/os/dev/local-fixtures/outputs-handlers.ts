@@ -88,10 +88,7 @@ function inLook(content: OsOutputContent, lookOutputId?: string) {
 	return withDocumentLook(content, look);
 }
 
-export const outputHandlers: Record<
-	string,
-	(input: never, origin?: string, userId?: string) => unknown
-> = {
+export const outputHandlers = {
 	"osWorkspaces/outputs/listFolders": (input: {
 		workspaceId: string;
 		path?: string;
@@ -802,10 +799,14 @@ export const outputHandlers: Record<
 		noteLocalFileSave(output.workspaceId);
 		return { output, revision };
 	},
-	"osWorkspaces/outputs/export": (input, origin = "http://localhost") =>
-		exportLocalOutput(input, origin),
-	"osWorkspaces/outputs/downloadZip": (input, origin = "http://localhost") =>
-		downloadLocalOutputZip(input, origin),
+	"osWorkspaces/outputs/export": (
+		input: Parameters<typeof exportLocalOutput>[0],
+		origin = "http://localhost",
+	) => exportLocalOutput(input, origin),
+	"osWorkspaces/outputs/downloadZip": (
+		input: unknown,
+		origin = "http://localhost",
+	) => downloadLocalOutputZip(input, origin),
 	"osWorkspaces/outputs/archive": (input: { outputId: string }) => {
 		const output = findOutput(input.outputId);
 		output.status = "archived";
@@ -1062,4 +1063,7 @@ export const outputHandlers: Record<
 		proposal.updatedAt = createdAt;
 		return { proposal, revision };
 	},
-};
+} satisfies Record<
+	string,
+	(input: never, origin?: string, userId?: string) => unknown
+>;

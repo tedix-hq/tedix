@@ -34,7 +34,7 @@ import {
 } from "./lookups";
 import { localAppVersionNotes, localFilesHash, state } from "./state";
 
-export const gadgetHandlers: Record<string, (input: never) => unknown> = {
+export const gadgetHandlers = {
 	"osWorkspaces/gadgets/installDocument": (input: {
 		workspaceId: string;
 		outputId: string;
@@ -838,4 +838,4 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		state.executions.unshift(execution);
 		return { execution };
 	},
-};
+} satisfies Record<string, (input: never) => unknown>;

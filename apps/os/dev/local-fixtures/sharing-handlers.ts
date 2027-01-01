@@ -24,7 +24,7 @@ import { state } from "./state";
 export const sharingHandlers = {
 	"osCollaborators/access": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
-		return { role: "build", leave: "owner" };
+		return { role: "build", leave: "owner" } as const;
 	},
 	"osCollaborators/presence": (input: { workspaceId: string }) => ({
 		workspaceId: findWorkspace(input.workspaceId).id,
@@ -178,16 +178,17 @@ export const sharingHandlers = {
 		const workspace = findWorkspace(input.workspaceId);
 		return {
 			workspace: { id: workspace.id, title: workspace.name, ownerName: "You" },
-			role: "build",
+			role: "build" as const,
 			isOwner: true,
 			capability: {
 				workspaceId: workspace.id,
 				appId: input.appId ?? null,
-				role: "build",
+				role: "build" as const,
 				operations: [],
 				actingUserId: "local-you",
 				openedAt: now(),
 			},
+			mayAskForMore: false,
 			apps: [],
 		};
 	},

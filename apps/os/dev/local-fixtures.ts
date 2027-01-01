@@ -18,6 +18,8 @@ import {
 	resetMemoryPageFixtures,
 } from "./memory-page-fixtures";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
+import type { RouterContractClient } from "@tedix/api-client/client";
+import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import { applyDemoPack, demoPackIsStale } from "./demo-pack";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
 import {
@@ -102,6 +104,77 @@ import {
 } from "./local-fixtures/work-run-fixtures";
 import { workspaceHandlers } from "./local-fixtures/workspaces-handlers";
 
+type OpenItem =
+	RouterContractClient<ApiContract>["osWorkspaces"]["workspaces"]["openItem"];
+
+function optionalItemPart<T>(read: () => T): T | null {
+	try {
+		return read();
+	} catch (error) {
+		if (error instanceof RpcError) return null;
+		throw error;
+	}
+}
+
+function openLocalWorkspaceItem(
+	input: Omit<Parameters<OpenItem>[0], "limit"> & { limit?: number },
+): Awaited<ReturnType<OpenItem>> {
+	const { workspaceId, itemType, itemId, limit, knownFilesSha256 } = input;
+	const access = sharingHandlers["osCollaborators/access"]({ workspaceId });
+	const workspace = workspaceHandlers["osWorkspaces/workspaces/get"]({
+		workspaceId,
+	});
+	const activeList = { workspaceId, status: "active" as const, limit };
+	const resources =
+		workspaceHandlers["osWorkspaces/resources/list"](activeList);
+	const link = resources.items.find(
+		(row) =>
+			row.providerId === "tedix" &&
+			row.resourceType === "output" &&
+			(itemType === "output"
+				? row.providerResourceId
+				: row.metadata.gadgetId) === itemId,
+	);
+	const outputId = itemType === "output" ? itemId : link?.providerResourceId;
+	const gadgetId = itemType === "gadget" ? itemId : link?.metadata.gadgetId;
+	const output = outputId
+		? optionalItemPart(() =>
+				outputHandlers["osWorkspaces/outputs/get"]({ outputId }),
+			)
+		: null;
+	const app = typeof gadgetId === "string" ? { workspaceId, gadgetId } : null;
+	const gadget = app
+		? optionalItemPart(() => gadgetHandlers["osWorkspaces/gadgets/get"](app))
+		: null;
+	return {
+		access,
+		workspace,
+		gadgets: gadgetHandlers["osWorkspaces/gadgets/list"](activeList),
+		outputs: outputHandlers["osWorkspaces/outputs/list"]({
+			workspaceId,
+			limit,
+		}),
+		resources,
+		output: output?.output.workspaceId === workspaceId ? output : null,
+		gadget,
+		opened: gadget
+			? sharingHandlers["osCollaborators/open"]({
+					workspaceId,
+					appId: gadget.gadget.id,
+				})
+			: null,
+		code:
+			app && gadget
+				? optionalItemPart(() =>
+						gadgetHandlers["osWorkspaces/gadgets/getCode"]({
+							...app,
+							knownFilesSha256,
+						}),
+					)
+				: null,
+	};
+}
+
 /** Every procedure the lane serves, assembled from the per-domain handler modules. */
 const handlers: Record<
 	string,
@@ -118,6 +191,7 @@ const handlers: Record<
 	...gadgetHandlers,
 	...workspaceHandlers,
 	...sharingHandlers,
+	"osWorkspaces/workspaces/openItem": openLocalWorkspaceItem,
 	...workHandlers,
 	...skillHandlers,
 	...memoryPageHandlers,
