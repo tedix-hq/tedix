@@ -133,7 +133,7 @@ interface Work {
   }>;
   /** Propose an exact answer for the sender to review and approve. Only use a listed request with canAnswer=true. */
   respondInteraction(answer: { requestId: string; expectedRequestVersion: number; body: string }): Promise<{ requestId: string; responseId: string }>;
-  /** At the sender's request, ask named teammates one plain question on a reachable task. Reuse questionGroup.id (a UUID) only for a retry. Each person answers independently. */
+  /** At the sender's request, ask named teammates one plain question on a reachable task. It needs at least two different people (firstUserId plus additionalUserIds). Reuse questionGroup.id (a UUID) only for a retry. Each person answers independently. */
   askTeammates(input: { workItemId: string; firstUserId: string; questionGroup: { id: string; additionalUserIds: string[] }; subject: string; prompt: string; reason: string }): Promise<{ requestId: string; url: string }>;
   /** Read who replied to a shared question the sender sent. One reply is never group agreement. Open the request link to read the reply. */
   readTeammateReplies(input: { workItemId: string; requestId: string }): Promise<{ id: string; decisionRecorded: boolean; recipients: Array<{ requestId: string; userId: string; hasReplied: boolean; state: "open" | "resolved" | "cancelled" | "expired" }> }>;

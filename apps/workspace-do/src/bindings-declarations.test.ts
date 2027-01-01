@@ -785,6 +785,36 @@ test("only a reachable goal measurement can be updated through workspace chat", 
 	});
 });
 
+test("a teammate question without a second person is refused before approval", async () => {
+	const workAction = mock(unexpectedCall);
+	const { env, accountability } = setup({ workAction }, "work");
+	const work = env.work as ReturnType<typeof buildWorkAndRunsBindings>["work"];
+	const question = {
+		workItemId: "11111111-1111-4111-8111-111111111111",
+		firstUserId: "me",
+		subject: "Which hall?",
+		prompt: "Pick one.",
+		reason: "The booking is due.",
+	};
+	const group = (additionalUserIds: string[]) => ({
+		...question,
+		questionGroup: {
+			id: "22222222-2222-4222-8222-222222222222",
+			additionalUserIds,
+		},
+	});
+
+	for (const input of [question, group([]), group(["me"])])
+		await expect(work.askTeammates(input)).rejects.toThrow(
+			"Add another teammate",
+		);
+	expect(await accountability.list({ resource: "work" })).toEqual([]);
+	await expect(work.askTeammates(group(["them"]))).rejects.toThrow(
+		"Approval required",
+	);
+	expect(workAction).not.toHaveBeenCalled();
+});
+
 test("invalid app files fail before the binding can ask for approval", async () => {
 	const createApp = mock(unexpectedCall);
 	const data = fakeData({

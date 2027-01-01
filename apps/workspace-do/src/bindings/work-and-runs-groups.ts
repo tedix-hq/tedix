@@ -62,6 +62,29 @@ import type { bindingCommon } from "./common";
 
 type BindingCommon = ReturnType<typeof bindingCommon>;
 
+/** Refuses a shared question the product would refuse, before anyone is asked. */
+function checkSharedQuestion(input: unknown) {
+	const { firstUserId, questionGroup } = (input ?? {}) as {
+		firstUserId?: unknown;
+		questionGroup?: { additionalUserIds?: unknown };
+	};
+	const others = questionGroup?.additionalUserIds;
+	const named = [firstUserId, ...(Array.isArray(others) ? others : [])]
+		.filter((id): id is string => typeof id === "string")
+		.map((id) => id.trim())
+		.filter(Boolean);
+	if (new Set(named).size < 2)
+		throw new CallNotApplied(
+			"Add another teammate. A question for teammates needs at least two different people: one in firstUserId and at least one other in questionGroup.additionalUserIds.",
+		);
+	if (new Set(named).size < named.length)
+		throw new CallNotApplied("Name each person only once.");
+	parseInput(WorkspaceWorkActionSchema, {
+		...(input as object),
+		type: "question.askTeammates",
+	});
+}
+
 export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 	const data = deps.data;
 
@@ -295,7 +318,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			runPort().stopRun(input),
 	};
 
-	return wrapBinding(work, {
+	const gated = wrapBinding(work, {
 		...common,
 		resource: "work",
 		methods: {
@@ -440,6 +463,13 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			create: { riskTier: "bounded_write", blastRadius: "single_resource" },
 		},
 	});
+	return {
+		...gated,
+		askTeammates: async (input: unknown) => {
+			checkSharedQuestion(input);
+			return gated.askTeammates(input);
+		},
+	};
 }
 
 export function buildWebBinding(deps: BindingDeps, common: BindingCommon) {
