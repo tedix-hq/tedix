@@ -37,6 +37,25 @@ export function workbookDateInputSerial(
 	return spreadsheetSerial(date);
 }
 
+/** Bare hours and minutes in Automatic or Duration format are elapsed time. */
+export function workbookDurationInputSerial(
+	input: string,
+	format?: OsWorkbookCellFormat,
+): number | undefined {
+	const kind = format?.numberFormat ?? "automatic";
+	if (kind !== "automatic" && kind !== "duration") return undefined;
+	const match = /^(\d{1,9}):([0-5]\d)$/.exec(input.trim());
+	if (!match) return undefined;
+	return (Number(match[1]) * 60 + Number(match[2])) / 1440;
+}
+
+export function formatWorkbookDuration(value: number): string {
+	const minutes = Math.round(Math.abs(value) * 1440);
+	if (!Number.isSafeInteger(minutes)) return "#NUM!";
+	const sign = value < 0 && minutes > 0 ? "-" : "";
+	return `${sign}${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
 export function workbookCurrency(context: WorkbookNumberContext): string {
 	if (context.currency) return context.currency;
 	const locale = new Intl.Locale(
@@ -146,10 +165,14 @@ export function formatComputedWorkbookNumber(value: number): string {
  */
 export function shownNumberFormat(
 	cell: OsWorkbookCell | null | undefined,
+	durationInput = workbookDurationInputSerial,
 ): NonNullable<OsWorkbookCellFormat["numberFormat"]> {
 	const format = cell?.format?.numberFormat ?? "automatic";
-	return format === "automatic" && cell?.input.startsWith("=")
-		? (cell.valueFormat ?? format)
+	if (format !== "automatic" || !cell) return format;
+	if (cell.input.startsWith("=")) return cell.valueFormat ?? format;
+	return typeof cell.value === "number" &&
+		durationInput(cell.input, cell.format) !== undefined
+		? "duration"
 		: format;
 }
 
@@ -166,6 +189,7 @@ export function formatWorkbookNumber(
 			? String(value)
 			: (cell?.input ?? String(value));
 	if (typeof value !== "number") return String(value);
+	if (format === "duration") return formatWorkbookDuration(value);
 	const decimals =
 		cell?.format?.decimals ??
 		(format === "number" || format === "percent" ? 2 : undefined);
@@ -263,6 +287,8 @@ export function workbookExcelNumberFormat(
 		}
 		case "time":
 			return timeFormat;
+		case "duration":
+			return "[h]:mm";
 		case "datetime":
 			return `${workbookExcelNumberFormat({ numberFormat: "date" }, context)} ${timeFormat}`;
 		case "currency": {

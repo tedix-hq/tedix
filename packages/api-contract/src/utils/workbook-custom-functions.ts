@@ -96,6 +96,14 @@ function sumifs([sumRange, ...pairs]: unknown[]): number | Error {
 	return sumMatchingCells(amounts, amounts, conditions);
 }
 
+/** Text adds nothing unless all of it is one number or amount. */
+export function workbookSumNumber(value: unknown): number | undefined {
+	if (typeof value === "number") return value;
+	if (typeof value !== "string" || !value.trim()) return undefined;
+	const plain = Number(value);
+	return Number.isFinite(plain) ? plain : typedAmount(value)?.value;
+}
+
 export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	HYPERLINK: ([address, label = address]) => label,
 	VLOOKUP: (args) => lookup(args, false),
@@ -192,17 +200,11 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	},
 	COUNTIF: ([raw, criterion]) =>
 		flat(raw).filter((value) => criteriaMatches(value, criterion)).length,
-	// Text in a range adds nothing, unless all of it is one number or amount.
 	SUM: (args) =>
-		flat(args).reduce<number>((total, value) => {
-			if (typeof value === "number") return total + value;
-			if (typeof value !== "string" || !value.trim()) return total;
-			const plain = Number(value);
-			return (
-				total +
-				(Number.isFinite(plain) ? plain : (typedAmount(value)?.value ?? 0))
-			);
-		}, 0),
+		flat(args).reduce<number>(
+			(total, value) => total + (workbookSumNumber(value) ?? 0),
+			0,
+		),
 	SUMIF: sumif,
 	SUMIFS: sumifs,
 	VALUE: ([value]) => {

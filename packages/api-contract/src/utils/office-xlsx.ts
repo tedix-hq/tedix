@@ -55,20 +55,21 @@ const BUILT_IN_DATE_FORMATS = new Set([
 	14, 15, 16, 17, 27, 28, 29, 30, 31, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56,
 	57, 58,
 ]);
-const BUILT_IN_TIME_FORMATS = new Set([18, 19, 20, 21, 32, 33, 45, 46, 47]);
+const BUILT_IN_TIME_FORMATS = new Set([18, 19, 20, 21, 32, 33, 45, 47]);
 
 function dateNumberFormat(id: number, code: string | undefined) {
 	if (code === undefined) {
 		if (id === 22) return "datetime";
+		if (id === 46) return "duration";
 		if (BUILT_IN_DATE_FORMATS.has(id)) return "date";
 		if (BUILT_IN_TIME_FORMATS.has(id)) return "time";
 		return undefined;
 	}
-	const tokens = code
-		.replace(/"[^"]*"|[\\_*]./g, "")
+	const format = code.replace(/"[^"]*"|[\\_*]./g, "").split(";", 1)[0]!;
+	if (/\[hh?\]/i.test(format)) return "duration";
+	const tokens = format
 		.replace(/\[([hms]+)\]/gi, "$1")
-		.replace(/\[[^\]]*\]/g, "")
-		.split(";", 1)[0]!;
+		.replace(/\[[^\]]*\]/g, "");
 	const time = /[hs]|AM\/PM|A\/P/i.test(tokens);
 	if (time) return /[dy]/i.test(tokens) ? "datetime" : "time";
 	if (/[dmy]/i.test(tokens)) return "date";

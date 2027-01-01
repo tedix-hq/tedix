@@ -5,7 +5,10 @@ import type {
 	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	workbookDateInputSerial,
+	workbookDurationInputSerial,
+} from "@tedix/api-contract/utils/workbook-number-format";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 
 export function isFormulaCell(cell: OsWorkbookCell): boolean {
@@ -19,7 +22,9 @@ export function literalCellValue({
 	format,
 }: OsWorkbookCell): OsSheetCell {
 	if (format?.numberFormat === "text") return input;
-	const serial = workbookDateInputSerial(input, format);
+	const serial =
+		workbookDateInputSerial(input, format) ??
+		workbookDurationInputSerial(input, format);
 	if (serial !== undefined) return serial;
 	// A matching saved string is already typed. Infer the type for new input.
 	if (value === input) return value;

@@ -1072,7 +1072,7 @@ describe("xlsx export", () => {
 					null,
 					categories[index % categories.length]!,
 					null,
-					String((index + 1) / 4),
+					(index + 1) / 4,
 				]),
 				...formulas,
 			],

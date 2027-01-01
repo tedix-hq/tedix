@@ -10,7 +10,16 @@ import {
 	OsOutputPatchSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { sheetCsvRows, sheetCsvText } from "../../utils/sheet-csv";
+import {
+	sheetCsvCellValue,
+	sheetCsvRows,
+	sheetCsvText,
+} from "../../utils/sheet-csv";
+import {
+	formatWorkbookDuration,
+	shownNumberFormat,
+	workbookDurationInputSerial,
+} from "../../utils/workbook-number-format";
 import { decodeClientSource } from "../decode-client-source";
 
 export const SHEET_CLIENT_SOURCE = decodeClientSource(
@@ -19,6 +28,10 @@ export const SHEET_CLIENT_SOURCE = decodeClientSource(
 
 export const SHEET_SERVER_SOURCE =
 	`const sheetCsvText = (${sheetCsvText.toString()});\n` +
+	`const workbookDurationInputSerial = (${workbookDurationInputSerial.toString()});\n` +
+	`const shownNumberFormat = (${shownNumberFormat.toString()});\n` +
+	`const formatWorkbookDuration = (${formatWorkbookDuration.toString()});\n` +
+	`const sheetCsvCellValue = (${sheetCsvCellValue.toString()});\n` +
 	`const sheetCsvRows = (${sheetCsvRows.toString()});\n` +
 	String.raw`
 export class App {
@@ -41,7 +54,8 @@ export class App {
     const {output,revision}=await this.readSheet();const content=revision.content;
     const sheets=content.workbook?.sheets;
     const sheet=sheets?.find(sheet=>!sheet.hidden&&sheet.id===content.workbook.activeSheetId)??sheets?.find(sheet=>!sheet.hidden);
-    const rows=sheet ? sheetCsvRows(sheet,new Set(sheet.hiddenRows)) : sheets ? [] : [content.columns,...content.rows];
+    const csvValue=cell=>sheetCsvCellValue(cell,c=>shownNumberFormat(c,workbookDurationInputSerial),formatWorkbookDuration);
+    const rows=sheet ? sheetCsvRows(sheet,new Set(sheet.hiddenRows),csvValue) : sheets ? [] : [content.columns,...content.rows];
     return {title:output.title,revision:revision.revision,sheetName:sheet?.name??"Sheet1",mimeType:"text/csv;charset=utf-8",text:sheetCsvText(rows)};
   }
 }
@@ -59,7 +73,12 @@ keeps multiline TSV, relative formulas, and cell formats. Undo and redo apply
 to your workbook draft.
 
 The toolbar controls number and text formats, colors, alignment, sorting, and
-fill. Drag the small square on a selection in any direction to fill nearby
+fill. In Automatic format, bare hours and minutes like 8:30 are durations.
+SUM of durations shows elapsed hours, even past 24:00. A sum that includes
+ordinary numbers uses day units (24:00 = 1). Choose Time before typing a
+clock entry like 8:30 to keep that entry out of totals.
+
+Drag the small square on a selection in any direction to fill nearby
 cells. Number patterns continue, and labels such as "Item 1" count forward.
 As you write a formula, Sheet suggests matching functions and shows the
 current arguments. A bare = shows common functions, while ƒx shows the full

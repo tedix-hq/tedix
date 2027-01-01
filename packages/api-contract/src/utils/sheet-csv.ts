@@ -1,10 +1,28 @@
 import type {
 	OsSheetCell,
+	OsWorkbookCell,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	formatWorkbookDuration,
+	shownNumberFormat,
+} from "./workbook-number-format";
+
+export function sheetCsvCellValue(
+	cell: OsWorkbookCell | null | undefined,
+	numberFormat = shownNumberFormat,
+	formatDuration = formatWorkbookDuration,
+): OsSheetCell {
+	const value = cell?.value ?? null;
+	return typeof value === "number" && numberFormat(cell) === "duration"
+		? formatDuration(value)
+		: value;
+}
+
 export function sheetCsvRows(
 	sheet: OsWorkbookSheet,
 	hiddenRows?: ReadonlySet<number>,
+	cellValue = sheetCsvCellValue,
 ): OsSheetCell[][] {
 	const columns = sheet.columns
 		.map((column, index) => ({ column, index }))
@@ -16,7 +34,7 @@ export function sheetCsvRows(
 		...sheet.rows.flatMap((row, rowIndex) =>
 			hiddenRows?.has(rowIndex)
 				? []
-				: [columns.map(({ index }) => row[index]?.value ?? null)],
+				: [columns.map(({ index }) => cellValue(row[index]))],
 		),
 	];
 }

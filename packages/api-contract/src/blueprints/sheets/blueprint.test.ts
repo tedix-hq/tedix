@@ -111,5 +111,17 @@ describe("Sheet blueprint", () => {
 		expect(sheetCsvText([["a,b", 'a"b', "\nnext", -3, null, " @cmd"]])).toBe(
 			'"a,b","a""b","\'\nnext",-3,,\' @cmd\r\n',
 		);
+		const workbook = content();
+		workbook.workbook.sheets[1]!.rows = [
+			[
+				{ input: "8:30", value: 510 / 1440 },
+				{ input: "=SUM(A1:A2)", value: 2415 / 1440, valueFormat: "duration" },
+			],
+			[{ input: "31:45", value: 1905 / 1440 }],
+		];
+		await app.replaceSheet({ content: workbook, expectedRevision: 2 });
+		expect((await app.exportCsv()).text).toBe(
+			"Amount,Double\r\n8:30,40:15\r\n31:45,\r\n",
+		);
 	});
 });

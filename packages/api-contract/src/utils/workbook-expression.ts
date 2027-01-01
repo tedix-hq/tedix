@@ -1,5 +1,8 @@
 import type { Parser } from "hot-formula-parser";
-import { type DateFormat, resolvedDateFormat } from "./workbook-date-formulas";
+import {
+	type FormulaValueFormat,
+	resolvedFormulaFormat,
+} from "./workbook-date-formulas";
 import { same } from "./workbook-function-matching";
 
 // The underlying grammar eagerly throws on errors. Resolve only these calls
@@ -26,18 +29,21 @@ const errorNames = [
 	"#CYCLE!",
 ];
 /**
- * The value of an expression, and the date format of the branch it came from.
- * `referenceFormat` gives the date format of a cell the expression names.
+ * The value of an expression, and the format of the branch it came from.
  */
 export function parseWorkbookExpression(
 	parser: Parser,
 	expression: string,
-	referenceFormat: (name: string) => DateFormat | undefined,
-): { value: unknown; dateFormat: DateFormat | undefined } {
+	referenceFormat: (name: string) => FormulaValueFormat | undefined,
+	isDurationSum: (
+		args: string[],
+		branchFormats: ReadonlyMap<string, FormulaValueFormat | undefined>,
+	) => boolean,
+): { value: unknown; valueFormat: FormulaValueFormat | undefined } {
 	let variable = 0;
 	// The format of the expression evaluated last.
-	let dateFormat: DateFormat | undefined;
-	const branchFormats = new Map<string, DateFormat | undefined>();
+	let valueFormat: FormulaValueFormat | undefined;
+	const branchFormats = new Map<string, FormulaValueFormat | undefined>();
 	const evaluate = (source: string): unknown => {
 		let rewritten = "";
 		for (let i = 0; i < source.length;) {
@@ -161,17 +167,22 @@ export function parseWorkbookExpression(
 			// A call that returns one of its arguments evaluates that one last.
 			branchFormats.set(
 				key,
-				name === "ERRORTYPE" || name.startsWith("IS") ? undefined : dateFormat,
+				name === "ERRORTYPE" || name.startsWith("IS") ? undefined : valueFormat,
 			);
 			rewritten += key;
 			i = end;
 		}
 		const result = parser.parse(rewritten);
-		dateFormat = resolvedDateFormat(rewritten, (name) =>
-			branchFormats.has(name) ? branchFormats.get(name) : referenceFormat(name),
+		valueFormat = resolvedFormulaFormat(
+			rewritten,
+			(name) =>
+				branchFormats.has(name)
+					? branchFormats.get(name)
+					: referenceFormat(name),
+			(args) => isDurationSum(args, branchFormats),
 		);
 		return result.error ? new Error(result.error) : result.result;
 	};
 	const value = evaluate(expression);
-	return { value, dateFormat };
+	return { value, valueFormat };
 }

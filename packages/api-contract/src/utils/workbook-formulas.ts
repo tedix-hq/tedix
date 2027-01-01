@@ -9,15 +9,23 @@ import type {
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
 import {
-	type DateFormat,
+	type FormulaValueFormat,
 	hasConditionalDateFormat,
 } from "./workbook-date-formulas";
 import {
 	spreadsheetSerial,
 	workbookDateInputSerial,
+	workbookDurationInputSerial,
 } from "./workbook-number-format";
-import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
-import { registerWorkbookFunctions } from "./workbook-custom-functions";
+import {
+	type OsWorkbookCellRange,
+	parseWorkbookRange,
+	refreshOsWorkbookPivots,
+} from "./os-workbook-pivot";
+import {
+	registerWorkbookFunctions,
+	workbookSumNumber,
+} from "./workbook-custom-functions";
 import { isWorkbookLinkFormula, validWorkbookLink } from "./workbook-links";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
@@ -128,26 +136,28 @@ function columnIndex(label: string): number {
  */
 function evaluateWorkbookPass(
 	workbook: OsWorkbook,
-	refreshTextCaches = false,
+	refreshSavedCaches = false,
 ): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
 	const destinations = new Map<string, string>();
-	const dateFormats = new Map<string, DateFormat | undefined>();
+	const inferredFormats = new Map<string, FormulaValueFormat>();
 	const evaluating = new Set<string>();
 	// The parser knows no circular error and turns it into a general one.
 	let circular = 0;
 
-	const dateFormatAt = (
+	const formatAt = (
 		sheet: OsWorkbookSheet,
 		rowIndex: number,
 		columnIndex_: number,
-	): DateFormat | undefined => {
+	): FormulaValueFormat | undefined => {
 		const format =
 			cellAt(sheet, rowIndex, columnIndex_)?.format?.numberFormat ??
 			"automatic";
 		if (format === "automatic")
-			return dateFormats.get(`${sheet.id}:${rowIndex}:${columnIndex_}`);
-		return format === "date" || format === "datetime" ? format : undefined;
+			return inferredFormats.get(`${sheet.id}:${rowIndex}:${columnIndex_}`);
+		return format === "date" || format === "datetime" || format === "duration"
+			? format
+			: undefined;
 	};
 
 	const evaluateCell = (
@@ -169,12 +179,18 @@ function evaluateWorkbookPass(
 		const cell = cellAt(sheet, rowIndex, columnIndex_);
 		const input = cell?.input ?? "";
 		if (!input.startsWith("=") || cell?.format?.numberFormat === "text") {
-			const value =
+			const isText =
 				cell?.format?.numberFormat === "text" ||
-				choicesAt(sheet, rowIndex, columnIndex_)?.includes(input)
-					? input
-					: (workbookDateInputSerial(input, cell?.format) ??
-						formulaLiteralValue(input));
+				choicesAt(sheet, rowIndex, columnIndex_)?.includes(input);
+			const duration = isText
+				? undefined
+				: workbookDurationInputSerial(input, cell?.format);
+			if (duration !== undefined) inferredFormats.set(key, "duration");
+			const value = isText
+				? input
+				: (duration ??
+					workbookDateInputSerial(input, cell?.format) ??
+					formulaLiteralValue(input));
 			memo.set(key, value);
 			evaluating.delete(key);
 			return value;
@@ -210,7 +226,10 @@ function evaluateWorkbookPass(
 			);
 		});
 
-		const referenceFormats = new Map<string, DateFormat | undefined>();
+		const crossSheetReferences = new Map<
+			string,
+			{ sheet: OsWorkbookSheet; range: OsWorkbookCellRange }
+		>();
 		let variableIndex = 0;
 		const expression = input
 			.slice(1)
@@ -231,39 +250,40 @@ function evaluateWorkbookPass(
 						workbook,
 						quotedName?.replaceAll("''", "'") ?? plainName ?? "",
 					);
-					if (endColumn === undefined || endRow === undefined) {
-						const variable = `TEDIX_CELL_${variableIndex++}`;
+					const firstRow = Number(startRow) - 1;
+					const firstColumn = columnIndex(startColumn);
+					const isRange = endColumn !== undefined && endRow !== undefined;
+					const lastRow = isRange ? Number(endRow) - 1 : firstRow;
+					const lastColumn = isRange ? columnIndex(endColumn) : firstColumn;
+					const variable = `TEDIX_REFERENCE_${variableIndex++}`;
+					if (target)
+						crossSheetReferences.set(variable, {
+							sheet: target,
+							range: {
+								rowStart: firstRow,
+								columnStart: firstColumn,
+								rowEnd: lastRow,
+								columnEnd: lastColumn,
+							},
+						});
+					if (!isRange) {
 						parser.setVariable(
 							variable,
 							target
-								? evaluateCell(
-										target,
-										Number(startRow) - 1,
-										columnIndex(startColumn),
-									)
+								? evaluateCell(target, firstRow, firstColumn)
 								: new Error("#REF!"),
 						);
-						if (target)
-							referenceFormats.set(
-								variable,
-								dateFormatAt(
-									target,
-									Number(startRow) - 1,
-									columnIndex(startColumn),
-								),
-							);
 						return variable;
 					}
-					const variable = `TEDIX_RANGE_${variableIndex++}`;
 					parser.setVariable(
 						variable,
 						target
 							? rangeValue(
 									target,
-									Number(startRow) - 1,
-									columnIndex(startColumn),
-									Number(endRow) - 1,
-									columnIndex(endColumn),
+									firstRow,
+									firstColumn,
+									lastRow,
+									lastColumn,
 									evaluateCell,
 								)
 							: [],
@@ -271,15 +291,55 @@ function evaluateWorkbookPass(
 					return variable;
 				},
 			);
+		const reference = (name: string) => {
+			const crossSheet = crossSheetReferences.get(name);
+			if (crossSheet) return crossSheet;
+			const range = parseWorkbookRange(name);
+			return range ? { sheet, range } : undefined;
+		};
 		const before = circular;
-		const { value: result, dateFormat } = parseWorkbookExpression(
+		const { value: result, valueFormat } = parseWorkbookExpression(
 			parser,
 			expression,
 			(name) => {
-				const label = /^\$?([A-Z]+)\$?(\d+)$/.exec(name);
-				return label
-					? dateFormatAt(sheet, Number(label[2]) - 1, columnIndex(label[1]!))
-					: referenceFormats.get(name);
+				const source = reference(name);
+				if (source)
+					return formatAt(
+						source.sheet,
+						source.range.rowStart,
+						source.range.columnStart,
+					);
+			},
+			(args, branchFormats) => {
+				let hasDuration = false;
+				for (const arg of args) {
+					const name = arg.trim().toUpperCase();
+					if (branchFormats.get(name) === "duration") {
+						hasDuration = true;
+						continue;
+					}
+					const source = reference(name);
+					// Other expressions may produce a plain number. Keep their sum numeric.
+					if (!source) return false;
+					const { sheet: target, range } = source;
+					for (
+						let row = range.rowStart;
+						row <= range.rowEnd && row < target.rows.length;
+						row++
+					) {
+						for (
+							let column = range.columnStart;
+							column <= range.columnEnd && column < target.columns.length;
+							column++
+						) {
+							const value = memo.get(`${target.id}:${row}:${column}`);
+							if (workbookSumNumber(value) === undefined) continue;
+							if (formatAt(target, row, column) !== "duration") return false;
+							hasDuration = true;
+						}
+					}
+				}
+				return hasDuration;
 			},
 		);
 		const parsed =
@@ -290,16 +350,34 @@ function evaluateWorkbookPass(
 				: result;
 		const value = parsed instanceof Error ? parsed : scalarResult(parsed);
 		// A part of a day added to a date gives it a time.
-		dateFormats.set(
-			key,
-			dateFormat && typeof value === "number" && !Number.isInteger(value)
-				? "datetime"
-				: dateFormat,
-		);
+		if (valueFormat)
+			inferredFormats.set(
+				key,
+				valueFormat === "date" &&
+					typeof value === "number" &&
+					!Number.isInteger(value)
+					? "datetime"
+					: valueFormat,
+			);
 		memo.set(key, value);
 		evaluating.delete(key);
 		return value;
 	};
+
+	const hasStaleDuration =
+		refreshSavedCaches &&
+		workbook.sheets.some((sheet) =>
+			sheet.rows.some((row, rowIndex) =>
+				row.some(
+					(cell, columnIndex_) =>
+						cell &&
+						typeof cell.value !== "number" &&
+						workbookDurationInputSerial(cell.input, cell.format) !==
+							undefined &&
+						!choicesAt(sheet, rowIndex, columnIndex_)?.includes(cell.input),
+				),
+			),
+		);
 
 	return {
 		...workbook,
@@ -320,10 +398,12 @@ function evaluateWorkbookPass(
 							linkFormula && !(value instanceof Error)
 								? destinations.get(`${sheet.id}:${rowIndex}:${columnIndex_}`)
 								: undefined;
+						const inferred = formatAt(sheet, rowIndex, columnIndex_);
 						const valueFormat =
 							typeof value === "number" &&
+							isFormulaCell(cell) &&
 							(cell.format?.numberFormat ?? "automatic") === "automatic"
-								? dateFormatAt(sheet, rowIndex, columnIndex_)
+								? inferred
 								: undefined;
 						return {
 							...cell,
@@ -332,12 +412,26 @@ function evaluateWorkbookPass(
 							...(target ? { formulaLink: target } : {}),
 						};
 					};
-					if (refreshTextCaches) {
+					if (refreshSavedCaches) {
+						if (hasStaleDuration && !isFormulaCell(current)) {
+							const duration = workbookDurationInputSerial(
+								current.input,
+								current.format,
+							);
+							if (
+								duration !== undefined &&
+								!choicesAt(sheet, rowIndex, columnIndex_)?.includes(
+									current.input,
+								)
+							)
+								return withValue(duration);
+						}
 						if (
 							current.format?.numberFormat === "text" ||
 							!current.input.startsWith("=") ||
 							!(
 								linkFormula ||
+								hasStaleDuration ||
 								TEXT_FORMULA.test(current.input.slice(1)) ||
 								hasConditionalDateFormat(current.input)
 							)
@@ -361,10 +455,10 @@ function evaluateWorkbookPass(
 }
 
 /**
- * Refresh TEXT strings even when an older revision saved an incorrect cache,
- * and formulas whose result is a date only under some conditions.
+ * Refresh caches saved before typed durations, TEXT, and conditional date formats
+ * were calculated as they are today.
  */
-export function refreshWorkbookTextCaches(workbook: OsWorkbook): OsWorkbook {
+export function refreshWorkbookDisplayCaches(workbook: OsWorkbook): OsWorkbook {
 	return evaluateWorkbookPass(workbook, true);
 }
 

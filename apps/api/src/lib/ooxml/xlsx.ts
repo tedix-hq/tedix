@@ -7,7 +7,7 @@
  * that, which is why the export cannot go through Browser Rendering.
  */
 
-import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
+import { refreshWorkbookDisplayCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { decodeOsExportImage } from "../os-export-images";
 import type { OsOutputCommentThread } from "@tedix/api-contract/schemas/os-output-comments";
 import { xlsxCommentParts } from "./xlsx-comments";
@@ -29,7 +29,7 @@ export async function buildXlsxWithComments(
 ) {
 	const sheets = normalizeSheets(
 		content.workbook
-			? { ...content, workbook: refreshWorkbookTextCaches(content.workbook) }
+			? { ...content, workbook: refreshWorkbookDisplayCaches(content.workbook) }
 			: content,
 	);
 	const styles = new StyleTable(content.workbook ?? {});

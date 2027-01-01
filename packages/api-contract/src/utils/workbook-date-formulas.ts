@@ -11,6 +11,7 @@ const DATE_FUNCTIONS = new Set([
 ]);
 
 export type DateFormat = "date" | "datetime";
+export type FormulaValueFormat = DateFormat | "duration";
 
 interface Term {
 	sign: 1 | -1;
@@ -165,20 +166,24 @@ export function hasConditionalDateFormat(input: string): boolean {
 }
 
 /**
- * The date format of an expression whose conditions are already resolved.
- * `formatOf` gives the format behind a name such as B2.
+ * The format of an expression whose conditions are already resolved.
  */
-export function resolvedDateFormat(
+export function resolvedFormulaFormat(
 	expression: string,
-	formatOf: (name: string) => DateFormat | undefined,
-): DateFormat | undefined {
+	formatOf: (name: string) => FormulaValueFormat | undefined,
+	isDurationSum: (args: string[]) => boolean,
+): FormulaValueFormat | undefined {
 	const terms = sumTerms(expression);
 	if (!terms) return undefined;
 	// A date plus or minus numbers is a date; one date minus another is not.
 	let dates = 0;
 	let format: DateFormat | undefined;
 	for (const { sign, source } of terms) {
-		const termFormat = resolvedTermFormat(source, formatOf);
+		const termFormat = resolvedTermFormat(source, formatOf, isDurationSum);
+		if (termFormat === "duration") {
+			if (terms.length === 1 && sign === 1) return termFormat;
+			continue;
+		}
 		if (!termFormat) continue;
 		dates += sign;
 		if (format !== "datetime") format = termFormat;
@@ -188,15 +193,17 @@ export function resolvedDateFormat(
 
 function resolvedTermFormat(
 	term: string,
-	formatOf: (name: string) => DateFormat | undefined,
-): DateFormat | undefined {
+	formatOf: (name: string) => FormulaValueFormat | undefined,
+	isDurationSum: (args: string[]) => boolean,
+): FormulaValueFormat | undefined {
 	const named = /^\s*([A-Z_$][\w$]*)\s*$/i.exec(term);
 	if (named) return formatOf(named[1]!.toUpperCase());
 	const call = leadingCall(term);
 	if (!call || call.rest.trim()) return undefined;
-	return call.name === "" && call.args.length === 1
-		? resolvedDateFormat(call.args[0]!, formatOf)
-		: functionFormat(call.name);
+	if (call.name === "" && call.args.length === 1)
+		return resolvedFormulaFormat(call.args[0]!, formatOf, isDurationSum);
+	if (call.name === "SUM" && isDurationSum(call.args)) return "duration";
+	return functionFormat(call.name);
 }
 
 /**

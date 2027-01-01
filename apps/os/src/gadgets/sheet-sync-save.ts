@@ -14,7 +14,10 @@ import {
 } from "@tedix/api-contract/utils/workbook-literals";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
-import { sheetCsvText } from "@tedix/api-contract/utils/sheet-csv";
+import {
+	sheetCsvCellValue,
+	sheetCsvText,
+} from "@tedix/api-contract/utils/sheet-csv";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content, Saved } from "./sheet-state";
@@ -547,7 +550,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		const rows: OsSheetCell[][] = hasLabels ? [headers] : [];
 		for (const [index, row] of sheet.rows.entries()) {
 			if (scope === "visible" && hiddenRows.has(index)) continue;
-			rows.push(columns.map((column) => row[column]?.value ?? null));
+			rows.push(columns.map((column) => sheetCsvCellValue(row[column])));
 		}
 		return sheetCsvText(rows);
 	}
@@ -569,12 +572,10 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			}
 			if (kind === "csv") {
 				const { output, revision } = state.loaded;
-				const workbook = revision.content.workbook;
-				const current = state.draft?.workbook.activeSheetId;
-				const sheet =
-					workbook.sheets.find((item) => item.id === current && !item.hidden) ??
-					activeWorkbookSheet(workbook);
-				const text = await chooseCsv(sheet);
+				// A saved revision can still have older calculated values. Use the
+				// evaluated sheet already shown by the editor.
+				const workbook = state.draft?.workbook ?? revision.content.workbook;
+				const text = await chooseCsv(activeWorkbookSheet(workbook));
 				if (text === undefined || state.destroyed || !state.available) return;
 				await bridge.call("app.download", {
 					filename:

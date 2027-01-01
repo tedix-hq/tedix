@@ -378,11 +378,12 @@ export function worksheetXml(
 						hyperlinks.push(`<hyperlink ref="${ref}" r:id="${id}"/>`);
 					}
 				}
+				const numberFormat = shownNumberFormat(cell);
 				return cellXml(
 					ref,
 					styles.indexFor(
-						cell?.valueFormat
-							? { ...cell.format, numberFormat: shownNumberFormat(cell) }
+						cell && (cell.valueFormat || numberFormat === "duration")
+							? { ...cell.format, numberFormat }
 							: cell?.format,
 					),
 					cell ?? null,

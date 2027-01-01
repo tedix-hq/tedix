@@ -27,7 +27,7 @@ import {
 	workbookCellLink,
 	workbookLinkLocation,
 } from "@tedix/api-contract/utils/workbook-links";
-import { refreshWorkbookTextCaches } from "@tedix/api-contract/utils/workbook-formulas";
+import { refreshWorkbookDisplayCaches } from "@tedix/api-contract/utils/workbook-formulas";
 import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { workbookPicturesByCell } from "@tedix/api-contract/utils/workbook-pictures";
@@ -63,7 +63,7 @@ function renderWorkbook(
 			.join("");
 		return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 	}
-	const workbook = refreshWorkbookTextCaches(content.workbook);
+	const workbook = refreshWorkbookDisplayCaches(content.workbook);
 	const sheetIndices = new Map(
 		workbook.sheets.map((sheet, index) => [sheet.name.toLowerCase(), index]),
 	);

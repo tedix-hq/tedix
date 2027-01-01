@@ -102,6 +102,7 @@ export const OsWorkbookCellFormatSchema = z.object({
 			"scientific",
 			"date",
 			"time",
+			"duration",
 		])
 		.optional()
 		.describe("Number presentation override; omitted for automatic formatting"),
@@ -134,10 +135,10 @@ export const OsWorkbookCellSchema = z.object({
 		.optional()
 		.describe("Cached destination of a HYPERLINK formula."),
 	valueFormat: z
-		.enum(["date", "datetime"])
+		.enum(["date", "datetime", "duration"])
 		.optional()
 		.describe(
-			"Cached date format of a formula whose conditions or cells decide whether it results in a date; recalculated with the value",
+			"Cached format inferred from a formula's result; recalculated with the value",
 		),
 	format: OsWorkbookCellFormatSchema.optional().describe(
 		"Cell-local visual formatting; omitted when the workbook defaults apply",
