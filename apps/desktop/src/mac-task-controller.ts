@@ -319,17 +319,20 @@ export function commitStep(
 		description,
 		outcome,
 		delivered,
+		unconfirmed,
 		partial,
 	}: {
 		description: string;
 		outcome: string;
 		/** Input was sent, even if the outcome could not be confirmed. */
 		delivered: boolean;
+		/** Input may have been sent: the helper did not say either way. */
+		unconfirmed?: boolean;
 		partial?: string[];
 	},
 ) {
 	const confirmed = /^Action sent\b/.test(outcome);
-	if (!confirmed && !delivered) return false;
+	if (!confirmed && !delivered && !unconfirmed) return false;
 	const said = confirmed
 		? outcome.slice("Action sent.".length).trim()
 		: outcome;

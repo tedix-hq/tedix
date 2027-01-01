@@ -132,3 +132,15 @@ test("a step whose input went out is kept, a step that did not is not", () => {
 	);
 	expect(progress.sent).toHaveLength(1);
 });
+
+test("input that may have gone out is not planned again", () => {
+	const progress = { lastDelivery: "", sent: [] as string[] };
+	const step = {
+		description: "Click Send",
+		outcome: "Could not confirm the action.",
+		delivered: false,
+	};
+	expect(commitStep(progress, step)).toBe(false);
+	expect(commitStep(progress, { ...step, unconfirmed: true })).toBe(true);
+	expect(progress.sent).toEqual(["Click Send\nCould not confirm the action."]);
+});

@@ -477,7 +477,7 @@ export function requestedDestination(
 			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
 				// Only a leading "open …" takes the app's other names.
 				`(?:${[app, ...spoken.map(pattern)].join("|")})` +
-				"(?:[.!?,]?$|,? (?:and|then|und|dann)\\b)",
+				"(?:[.!?,]?$|[.!?] |,? (?:and|then|und|dann)\\b)",
 			"u",
 		).test(words);
 		const named =

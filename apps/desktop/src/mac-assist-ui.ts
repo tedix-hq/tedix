@@ -2,6 +2,7 @@ import { macTurnTiming, type MacPlanTiming } from "./mac-turn-timing";
 import {
 	clickedWords,
 	macReport,
+	noVisibleChange,
 	type MacReport,
 	type MacRun,
 	reportText,
@@ -12,6 +13,7 @@ import {
 	firstVisibleChange,
 	latestPictures,
 	screenFrames,
+	type FrameTarget,
 	type MacDelivery,
 	type Reaction,
 } from "./mac-frames";
@@ -24,6 +26,7 @@ import {
 } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
 import {
+	macHeard,
 	macTurn,
 	spokenRedirect,
 	refersToPriorTurn,
@@ -149,6 +152,8 @@ declare const macVoice: {
 					fixedAppLaunch?: boolean;
 					/** Whether the card can approve the whole task or this step only. */
 					offer?: "task" | "once";
+					/** The window this ticket is bound to. */
+					aim?: FrameTarget;
 					/** The same as the step before. */
 					repeated: boolean;
 					cycleMs?: number;
@@ -181,7 +186,11 @@ declare const macVoice: {
 		ticket: string,
 		decision: "automatic" | "once" | "task",
 		place?: Heading,
-	) => Promise<{ outcome: string; delivery?: MacDelivery }>;
+	) => Promise<{
+		outcome: string;
+		delivery?: MacDelivery;
+		unconfirmed?: boolean;
+	}>;
 	drop: (ticket: string, expired?: boolean) => Promise<void>;
 	handoff: (text: string) => Promise<JobNews | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
@@ -1172,6 +1181,17 @@ async function watchFor(
 	});
 	return "Watching. I'll tell you here.";
 }
+/** A turn that never reaches the task runner still says how it ended. */
+function answered<T extends string | undefined>(
+	timing: ReturnType<typeof macTurnTiming>,
+	result: T,
+) {
+	traceEvent("answeredWithoutAction");
+	void macVoice
+		.timing(timing.report(turnResult(result ?? "", session.stopped, false)))
+		.catch(() => {});
+	return result;
+}
 async function drive(
 	task: string,
 	version: number,
@@ -1182,15 +1202,17 @@ async function drive(
 	paused?: typeof running,
 ) {
 	if (stopsWatching(task)) {
-		if (!watching) return "Nothing is being watched.";
+		if (!watching) return answered(timing, "Nothing is being watched.");
 		watching.stop();
-		return "Stopped watching.";
+		return answered(timing, "Stopped watching.");
 	}
 	const wait = teach.checked ? undefined : watchRequest(task);
 	if (wait) {
 		if (typeof wait.then === "object") refuseAction?.();
+		const ran = tasksRun;
 		const answer = await watchFor(wait, conversing);
-		if (answer) return answer;
+		// What was watched for may have started a task, which logged itself.
+		if (answer) return tasksRun === ran ? answered(timing, answer) : answer;
 		if (version !== session.revision || session.stopped || session.muted)
 			return "Task cancelled.";
 	}
@@ -1200,7 +1222,7 @@ async function drive(
 	if (version !== session.revision || session.stopped)
 		return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
-	if (handed) return handed.text;
+	if (handed) return answered(timing, handed.text);
 	if (!teach.checked && noteRequest(task) === "visible") {
 		refuseAction?.();
 		const read = await lookAt(
@@ -1213,22 +1235,23 @@ async function drive(
 			version !== session.revision ||
 			session.stopped
 		)
-			return "Could not read the document.";
+			return answered(timing, "Could not read the document.");
 	}
 	const question = suggestQuestion(task);
 	if (question) {
 		const said = await lookAt(question, capturePicture()).catch(() => "");
 		// Undefined: this session only carries out its own task.
 		if (said !== undefined)
-			return (
-				said || "I can't tell from this picture. Try asking in other words."
+			return answered(
+				timing,
+				said || "I can't tell from this picture. Try asking in other words.",
 			);
 	}
 	const about =
 		teach.checked || asksToBeShown(task) ? undefined : screenQuestion(task);
 	if (about) {
 		const said = await lookAt(about, capturePicture()).catch(() => undefined);
-		if (said?.startsWith("done:")) return said;
+		if (said?.startsWith("done:")) return answered(timing, said);
 	}
 	if (refuseAction) {
 		if (version !== session.revision || session.stopped || session.muted)
@@ -1487,10 +1510,11 @@ function takeDraft() {
 	return draft;
 }
 /** The microphone's level, many times a second. */
-function listenFor(level: number) {
+function listenFor(level: number, voiced = true) {
 	corrections.observe(level);
 	document.body.style.setProperty("--level", String(level));
-	if (level > 0.15) {
+	// Steady room noise can be loud without standing out of the room.
+	if (voiced && level > 0.15) {
 		const now = performance.now();
 		if (now - loudAt >= QUIET_MS) pauseDraft();
 		loudAt = now;
@@ -1741,7 +1765,10 @@ async function execute(
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
 				useless = !verifiedChange && !!unchanged;
-				if (useless && result) result += "\nNothing changed in the picture.";
+				if (useless && result) {
+					result += "\nNothing changed in the picture.";
+					noVisibleChange(progress.run?.steps ?? earlySteps);
+				}
 			}
 			acted = undefined;
 			if (!current()) break;
@@ -1752,6 +1779,7 @@ async function execute(
 			wakeFrame = undefined;
 			const before = glance(monitor);
 			moving.planned();
+			const frame0 = frames.planned({ revision: version });
 			const now = kept?.follow.place();
 			const encoded = timing.stage("encode");
 			const frame = canvas.toDataURL("image/jpeg", 0.88);
@@ -1887,8 +1915,10 @@ async function execute(
 					continue;
 				}
 				if (request.stale) {
-					if (staleProposals++ >= 4)
+					if (staleProposals++ >= 4) {
+						traceEvent("screenKeptChanging");
 						return "The screen keeps changing. Ask again when it is still.";
+					}
 					// A sheet or window that is opening needs a moment.
 					await new Promise((resolve) => setTimeout(resolve, 300)).finally(
 						timing.stage("freshness"),
@@ -1938,13 +1968,17 @@ async function execute(
 				}).finally(timing.stage("frameWait"));
 				stopScreenWait = undefined;
 				if (!current() || end.type === "stopped") break;
+				if (end.type !== "changed" && end.type !== "focus")
+					traceEvent("screenWaitEnded");
 				if (end.type === "time")
 					return "I stopped waiting after 30 seconds without a change.";
 				if (end.type === "focus") {
 					// Without cards the task belongs to its app: look again. The
 					// next plan ends the task if another app is in front.
-					if (!macVoice.acts || staleProposals++ >= 4)
+					if (!macVoice.acts || staleProposals++ >= 4) {
+						traceEvent("screenWaitEnded");
 						return "I stopped waiting because the active window changed.";
+					}
 					result = "Not done, the window changed while waiting.";
 					continue;
 				}
@@ -1959,8 +1993,10 @@ async function execute(
 			if (request.repeated && (useless || verifiedChange)) {
 				await macVoice.drop(request.ticket);
 				const what = request.description.replace(/^Repeat .*?\? /, "");
-				if (refused++)
+				if (refused++) {
+					traceEvent("stuckRepeating");
 					return `I am stuck at this step: ${what}. What should I do instead?`;
+				}
 				result = `Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`;
 				discardPlan();
 				continue;
@@ -2039,8 +2075,10 @@ async function execute(
 					// Never act on a plan from a picture that is gone: plan again
 					// from a new one. The first time at once. After that the view
 					// is still loading or moving, so wait until it holds still.
-					if (staleProposals >= 4)
+					if (staleProposals >= 4) {
+						traceEvent("screenKeptChanging");
 						return "The screen keeps changing. Ask again when it is still.";
+					}
 					if (staleProposals++) {
 						const settled = timing.stage("freshness");
 						const width = picturePixels(canvas, request.scope).width;
@@ -2180,6 +2218,28 @@ async function execute(
 			}
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
+			// Another stream or picture size, or newer input, since the plan
+			// started. The main process still checks the window itself, and the
+			// picture checks above decide about what changed on it.
+			const aim0 = request.aim;
+			const replaced =
+				frame0 &&
+				aim0 &&
+				frames.stale(
+					{ ...frame0, target: aim0 },
+					{ revision: session.revision, target: aim0 },
+					[],
+				);
+			if (
+				!request.fixedAppLaunch &&
+				(replaced === "otherDisplay" || replaced === "newInput")
+			) {
+				moving.forget(target);
+				await macVoice.drop(request.ticket);
+				result = "Not done, the screen changed first: " + request.description;
+				discardPlan();
+				continue;
+			}
 			const seen = glance(monitor, 0, 480);
 			const restless = frames.restless();
 			const observeDispatch = moving.beforeDispatch(request.own, timing);
@@ -2198,7 +2258,7 @@ async function execute(
 					)
 				: undefined;
 			const dispatched = timing.stage("dispatch");
-			const { outcome, delivery } = await macVoice
+			const { outcome, delivery, unconfirmed } = await macVoice
 				.approve(request.ticket, decision, moved)
 				.finally(() => {
 					dispatched();
@@ -2214,6 +2274,7 @@ async function execute(
 				description: request.description,
 				outcome,
 				delivered: !!delivery,
+				unconfirmed,
 				partial,
 			});
 			// Before the check below: a step that went out counts after a pause too.
@@ -2252,6 +2313,7 @@ async function execute(
 				restless,
 			};
 		}
+		if (current()) traceEvent("stepLimit");
 		return current()
 			? "Step limit reached. Ask to continue."
 			: session.tookOver === session.revision
@@ -2262,6 +2324,7 @@ async function execute(
 			return session.tookOver === session.revision
 				? "You used the mouse or keyboard, so I stopped. Ask again to go on."
 				: "Task cancelled.";
+		traceEvent("screenCheckFailed");
 		return error instanceof Error && error.message === "No fresh frame"
 			? frameTimedOut
 			: "Could not check the screen. Try again.";
@@ -2800,13 +2863,14 @@ async function share(task?: string) {
 					clearCaption();
 					const paused = running;
 					running = undefined;
-					if (words && macTurn(words) === "stop") {
+					const meant = macHeard(words);
+					if (meant === "cancel") {
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
 						watching?.stop();
 						return;
 					}
-					if (words && macCommand(words, { apps: [] })?.type === "stop") {
+					if (meant === "stop") {
 						stopRequest();
 						return;
 					}
@@ -2820,7 +2884,7 @@ async function share(task?: string) {
 						goOn(paused, v);
 						return;
 					}
-					if (words) {
+					if (words && meant !== "noise") {
 						if (direct && !teach.checked && !sharedWindow()) {
 							const request = spokenWords(words);
 							const action =
@@ -2898,6 +2962,8 @@ async function share(task?: string) {
 					label.textContent = onScreen(
 						cloud ? "Listening" : "Listening locally",
 					);
+					// A sound that was written down is not a request to repeat.
+					if (words) return;
 					caption.textContent = onScreen(
 						"I couldn't make out the request. Please say it again.",
 					);

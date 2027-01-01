@@ -1544,12 +1544,16 @@ async function replay(
 				expect(inputs).toHaveLength(4);
 				expect(noteEdits).toEqual(["Draft", "Hello"]);
 				await until(() => calls("end") === 1, "step list shown");
+				// A click that changed nothing in the picture says so.
+				const clicked = expect.stringMatching(
+					/^Clicked in Fixture( \(no visible change\))?$/,
+				);
 				expect(listed()).toEqual([
 					"What Control Mac did",
 					"Update the title and body of the current note to Draft and [private].",
-					"Clicked in Fixture",
+					clicked,
 					"Typed “Draft” in Fixture",
-					"Clicked in Fixture",
+					clicked,
 					"Typed private text in Fixture",
 					expect.stringMatching(/^Time: /),
 					expect.stringMatching(/^Result: /),
@@ -1868,12 +1872,26 @@ async function replay(
 			if (mode === "panel") {
 				expect(inputs).toHaveLength(0);
 				activateFixture(process.pid);
+				// The page cannot send a step that is waiting for its card.
+				const planned = ipc.mock.calls.findLastIndex(
+					([channel]) => channel === "mac-assist:planStep",
+				);
+				const { request } = (await ipc.mock.results[planned]!.value) as {
+					request: { ticket: string };
+				};
+				expect(
+					await ipc("mac-assist:approve", {
+						ticket: request.ticket,
+						decision: "automatic",
+					}),
+				).toMatchObject({ outcome: "No matching request." });
+				expect(inputs).toHaveLength(0);
 				element("allow").click();
 				await until(() => calls("end") === 1, "approved selected window");
 				await until(() => calls("timing") === 1, "approved timing");
 				expect(restored).toEqual([31]);
 				expect(inputs).toMatchObject([{ window: 31 }]);
-				expect(calls("approve")).toBe(1);
+				expect(calls("approve")).toBe(2);
 				return;
 			}
 			await ipc("mac-assist:focus-prompt");

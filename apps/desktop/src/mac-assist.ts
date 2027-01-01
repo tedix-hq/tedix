@@ -1,5 +1,6 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import {
+	macPageEndings,
 	macTurnLedger,
 	macTurnTimingPrefix,
 	safeMacTurnTiming,
@@ -639,6 +640,8 @@ export function createMacAssist(
 			});
 		}
 		handle("timing", (value) => {
+			const ending = macPageEndings.find((step) => step === value);
+			if (ending) return ledger.step(ending);
 			// Keep the renderer from putting arbitrary transcript text in the log.
 			if (
 				typeof value === "string" &&
@@ -1363,6 +1366,8 @@ export function createMacAssist(
 			| {
 					/** Planned while macOS could still show its screen alert. */
 					alertPossible: boolean;
+					/** Issued without a card. Only then may "automatic" send it. */
+					automatic: boolean;
 					window: number;
 					taskId: string;
 					ticket: string;
@@ -2739,9 +2744,12 @@ export function createMacAssist(
 			// in an app Tedix keeps out of, the task ends with a plain message.
 			if (acts && !grant)
 				return ends("appNotControlled", {
-					message: eligible(bundle)
-						? "The window changed. Ask again in the window you mean."
-						: "Tedix does not act in this app. Do this step yourself.",
+					message: !eligible(bundle)
+						? "Tedix does not act in this app. Do this step yourself."
+						: // Nothing changed on screen: the request did not name it.
+							navigation && !namedWindow && !launch
+							? "I only open an app your request names. Say “open” and its name."
+							: "The window changed. Ask again in the window you mean.",
 				});
 			if (namedWindow && !grant?.display)
 				return ends("manualSwitchNeeded", {
@@ -2873,6 +2881,7 @@ export function createMacAssist(
 				bounds,
 				focusRevision,
 				ticket,
+				automatic: Boolean(grant),
 				action,
 				pid,
 				revision,
@@ -2923,6 +2932,7 @@ export function createMacAssist(
 			const beats = keyCycle(action);
 			return {
 				ticket,
+				aim: { display: display.id, pid, window: target, bounds },
 				// For the list shown after the task.
 				did: destination
 					? "Brought " + destination.name + " forward"
@@ -3004,7 +3014,12 @@ export function createMacAssist(
 			}
 			ledger.approve((value as { decision?: unknown }).decision);
 			let delivery: MacDelivery | undefined;
-			const operation = approve(value, (sent) => (delivery = sent));
+			let unsure = false;
+			const operation = approve(
+				value,
+				(sent) => (delivery = sent),
+				(sending) => (unsure = sending),
+			);
 			approvalInFlight = operation;
 			try {
 				const outcome = await operation;
@@ -3012,7 +3027,7 @@ export function createMacAssist(
 				if (step === "targetMoved" || step === "screenChanged")
 					ledger.discard(step);
 				else ledger.step(step);
-				return { outcome, delivery };
+				return { outcome, delivery, unconfirmed: unsure && !delivery };
 			} finally {
 				if (approvalInFlight === operation) approvalInFlight = undefined;
 			}
@@ -3020,6 +3035,8 @@ export function createMacAssist(
 		async function approve(
 			value: unknown,
 			sent: (delivery: MacDelivery) => void,
+			/** True from handing input to the helper, false once it refused. */
+			sending: (unsure: boolean) => void,
 		) {
 			const { ticket, decision, place } = value as {
 				ticket: string;
@@ -3035,7 +3052,11 @@ export function createMacAssist(
 				teach ||
 				!request ||
 				request.ticket !== ticket ||
-				(decision !== "automatic" && decision !== "once" && decision !== "task")
+				(decision !== "automatic" &&
+					decision !== "once" &&
+					decision !== "task") ||
+				// A card that was never answered must not be skipped.
+				(decision === "automatic" && !request.automatic)
 			)
 				return "No matching request.";
 			pending = undefined;
@@ -3233,6 +3254,7 @@ export function createMacAssist(
 					if (!scope?.display || !watching || place || operation.aborted)
 						return "Moved. Check the latest screen.";
 					delivering = true;
+					sending(true);
 					const delivery: MacDelivery = {
 						sentAt: sequenceNow(),
 						sendingMs: 0,
@@ -3396,6 +3418,7 @@ export function createMacAssist(
 							display.bounds.height;
 				const helperStarted = performance.now();
 				const sentAt = performance.timeOrigin + helperStarted;
+				sending(true);
 				const said = await input
 					.perform(
 						a,
@@ -3516,6 +3539,7 @@ export function createMacAssist(
 					return "The action’s scheduled time passed.";
 				// The helper refuses another control than the one that was checked.
 				if (String(error).includes("Control changed")) {
+					sending(false);
 					log(
 						`Control Mac action refused: control changed at dispatch (${a.action}${request.destination ? " to another window" : ""})`,
 					);
@@ -3525,8 +3549,12 @@ export function createMacAssist(
 				}
 				if (String(error).includes("Could not verify text"))
 					return "Could not verify the edit. Check the field before trying again.";
-				if (String(error).includes("Exact text is not supported in this field"))
+				if (
+					String(error).includes("Exact text is not supported in this field")
+				) {
+					sending(false);
 					return "This field doesn’t support inserting exact text.";
+				}
 				// Another app or window came to the front before the helper sent
 				// the step, or covers the point. Nothing was sent.
 				if (
@@ -3534,6 +3562,7 @@ export function createMacAssist(
 						String(error),
 					)
 				) {
+					sending(false);
 					log("Control Mac action refused: front changed at dispatch");
 					// The helper says this when the other window stays behind.
 					if (
@@ -3550,6 +3579,7 @@ export function createMacAssist(
 				}
 				if (String(error).includes("Focus changed")) {
 					// A fixed reason from the helper: no name, title or text.
+					sending(false);
 					const why = /Focus changed: ([a-z ]+)/.exec(String(error))?.[1];
 					log(
 						`Control Mac action refused: focus changed at dispatch (${a.action}${request.destination ? " to another window" : ""}: ${why ?? "unknown"})`,

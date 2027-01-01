@@ -221,6 +221,8 @@ const MESSAGES: Record<string, string> = {
 	"Control Mac moved.": "Control Mac wurde verschoben.",
 	"There’s no room to move the Control Mac toolbar away from the target.":
 		"Die Leiste von Control Mac lässt sich nicht vom Ziel wegschieben.",
+	"I only open an app your request names. Say “open” and its name.":
+		"Ich öffne nur eine App, die deine Anfrage nennt. Sag „öffne“ und ihren Namen.",
 	"The target changed or is protected.":
 		"Das Ziel hat sich geändert oder ist geschützt.",
 	"This would repeat the last step.":

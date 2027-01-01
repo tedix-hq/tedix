@@ -52,7 +52,17 @@ const missingEffects: readonly MissingEffect[] = [
 	"noVisibleChange",
 ];
 
-/** Where a turn got to, as fixed codes from the main process. */
+/** Endings that only the page decides. It may report these and no other step. */
+export const macPageEndings = [
+	"screenKeptChanging",
+	"screenCheckFailed",
+	"screenWaitEnded",
+	"stuckRepeating",
+	"stepLimit",
+	"answeredWithoutAction",
+] as const;
+
+/** Where a turn got to, as fixed codes. */
 const steps = [
 	// No plan to act on.
 	"notAdmitted",
@@ -111,6 +121,7 @@ const steps = [
 	"unconfirmed",
 	"completedLocally",
 	"sent",
+	...macPageEndings,
 ] as const;
 export type MacTurnStep = (typeof steps)[number];
 

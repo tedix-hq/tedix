@@ -804,6 +804,16 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 		canFollowWindow(scope, "a", 9, launch, { ...target, bundle: app.bundle }),
 	).toBe(true);
 	expect(requestedDestination(undefined, task, true)).toBeUndefined();
+	// A later sentence with "not" must not hide the app the first one names.
+	expect(
+		requestedDestination(
+			app,
+			"Open Studio (Beta). Leave its window open and do not edit anything.",
+			false,
+			false,
+			true,
+		)?.path,
+	).toBe(app.path);
 });
 
 test("keys after Allow once go to the reviewed Notes window, never to Tedix or on a guess", async () => {
