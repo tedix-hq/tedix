@@ -335,14 +335,15 @@ func frontWindow(_ pid: Int32) -> UInt32? {
     return matches.count == 1 ? matches[0][kCGWindowNumber as String] as? UInt32 : nil
 }
 // Listen-only takeover adapted from Freefall. Never transmit key values.
+// Globals: the event tap callback is a C function and cannot capture locals.
+let modifiers: [String: CGEventFlags] = [
+    "Control": .maskControl, "Alt": .maskAlternate,
+    "Shift": .maskShift, "Command": .maskCommand,
+]
+let modifierMask = modifiers.values.reduce(CGEventFlags()) { $0.union($1) }
+let revise = (CommandLine.arguments.dropFirst(2).first ?? "").split(separator: "+")
+    .compactMap { modifiers[String($0)] }.reduce(CGEventFlags()) { $0.union($1) }
 if CommandLine.arguments.dropFirst().first == "monitor" {
-    let modifiers: [String: CGEventFlags] = [
-        "Control": .maskControl, "Alt": .maskAlternate,
-        "Shift": .maskShift, "Command": .maskCommand,
-    ]
-    let modifierMask = modifiers.values.reduce(CGEventFlags()) { $0.union($1) }
-    let revise = (CommandLine.arguments.dropFirst(2).first ?? "").split(separator: "+")
-        .compactMap { modifiers[String($0)] }.reduce(CGEventFlags()) { $0.union($1) }
     let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged]
     let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
     guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, kind, event, _ in
