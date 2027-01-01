@@ -31,6 +31,7 @@ import { mountPeoplePlaces } from "./people-places";
 import { createSheetSync } from "./sheet-sync";
 import type { SheetClientBridge } from "./sheet-sync-types";
 import { bindTouchPresses } from "./sheet-touch-press";
+import { SHEET_MONTHLY_CSS } from "./sheet-monthly";
 
 /** Icons only the Sheet toolbar uses, drawn like the shared editor icons. */
 const ICONS = {
@@ -51,6 +52,7 @@ const sheetButton = (attrs: string, label: string, name: keyof typeof ICONS) =>
 	`<button type="button" ${attrs} class="icon" title="${label}" aria-label="${label}">${glyph(name)}</button>`;
 
 const css = [
+	SHEET_MONTHLY_CSS,
 	`:root{--bg:var(--tedix-bg,Canvas);--fg:var(--tedix-fg,CanvasText);--line:var(--tedix-border,color-mix(in srgb,var(--fg) 14%,transparent));--surface:var(--tedix-surface,color-mix(in srgb,var(--fg) 3%,var(--bg)));--muted:var(--tedix-muted,color-mix(in srgb,var(--fg) 6%,var(--bg)));--muted-fg:var(--tedix-muted-fg,color-mix(in srgb,var(--fg) 62%,var(--bg)));--primary:var(--tedix-primary,Highlight);--on-primary:var(--tedix-on-primary,HighlightText);--danger:var(--tedix-danger,#d92d20);--success:var(--tedix-success,#16a34a);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--ease:cubic-bezier(.23,1,.32,1);font:13px var(--tedix-font,system-ui,sans-serif);color:var(--fg);background:var(--bg)}`,
 	`*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:0!important;overflow:hidden}[hidden]{display:none!important}`,
 	`button,input,select{font:inherit;color:inherit}`,

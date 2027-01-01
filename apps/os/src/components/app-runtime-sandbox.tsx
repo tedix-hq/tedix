@@ -66,6 +66,7 @@ import {
 } from "@/components/use-app-runtime-host";
 import { osApi } from "@/lib/api";
 import { appClientErrorStatusQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
@@ -686,6 +687,30 @@ export function AppRuntimeSandbox({
 						method,
 						args,
 					);
+				}
+				if (typeof method === "string" && method.startsWith("sheet.monthly.")) {
+					const client = files["client.js"];
+					if (
+						!historySlot ||
+						boundContent?.kind !== "sheet" ||
+						!appRuntimePermission({
+							role,
+							grants: context.grants,
+							slot: historySlot,
+							operation: "outputs.patch",
+						}).allowed ||
+						!client ||
+						!isKnownOfficeEditorClient("sheet", await sha256Hex(client))
+					)
+						return { ok: false, error: "not_permitted" };
+					const { callMonthlySheets } =
+						await import("@/lib/app-runtime-monthly-sheets");
+					const result = await callMonthlySheets(workspaceId, method, args);
+					if (method === "sheet.monthly.save" && result.ok)
+						void queryClient.invalidateQueries({
+							queryKey: osQueryKeys.outputs(),
+						});
+					return result;
 				}
 				if (method === "sheet.openCellHistory") {
 					const cell = SheetHistoryCellSchema.safeParse(args);

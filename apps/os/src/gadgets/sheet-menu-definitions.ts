@@ -3,6 +3,7 @@ import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { openSheetCleanup } from "./sheet-cleanup";
+import { openMonthlySheets } from "./sheet-monthly";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
 import type { MenuItem } from "./sheet-menu-popover";
@@ -350,6 +351,12 @@ export function createSheetMenuDefinitions(
 			label: germanCopy("Clean up columns…", "Spalten bereinigen …"),
 			action: "clean-up-columns",
 			run: () => openSheetCleanup(ctx),
+			disabled: !ctx.editable(),
+		},
+		{
+			label: "Gather monthly sheets…",
+			action: "gather-monthly-sheets",
+			run: () => openMonthlySheets(ctx),
 			disabled: !ctx.editable(),
 		},
 		...(ctx.q("#font-size").getClientRects().length === 0
