@@ -1,4 +1,5 @@
 import { LoadError } from "@/components/kumo/alert";
+import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { ConnectedData } from "./workspace-access-connected-data";
@@ -23,6 +24,10 @@ export function WorkspaceAccess(props: WorkspaceAccessProps) {
 
 	return (
 		<>
+			<Text role="body" tone="secondary" className="m-0">
+				Workspace access can include files and apps you add later. To share just
+				one file, open it and use that file’s Share button.
+			</Text>
 			{sharing.isError ? (
 				<LoadError
 					title="Can't load sharing"
