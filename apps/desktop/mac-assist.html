@@ -391,9 +391,10 @@
 				font-size: 13px;
 			}
 			#last-result {
-				overflow: hidden;
-				text-overflow: ellipsis;
-				white-space: nowrap;
+				overflow-wrap: anywhere;
+				max-height: 7lh;
+				overflow: auto;
+				user-select: text;
 			}
 			#customize {
 				width: auto;
