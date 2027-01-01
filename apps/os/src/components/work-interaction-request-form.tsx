@@ -29,26 +29,36 @@ import {
 	useProjectOptions,
 	useWorkItemOptions,
 } from "@/components/work-form-pickers";
-import { interactionRequestSchema } from "@/components/request-rows";
-import { MutationError } from "./work-operations-shared";
+import {
+	interactionRequestSchema,
+	requestCitesTask,
+	requestNeedsReason,
+} from "@/components/request-rows";
+import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { OperationPicker } from "./operation-picker";
 import { germanCopy } from "@/shared/os-copy-de";
 
 /** The "Ask for input" form. Stays mounted while closed so a draft survives. */
 export function InteractionRequestForm({
 	open,
+	taskId,
 	onCreated,
 }: {
 	open: boolean;
+	/** The task it is asked from; the form then leaves out the choice. */
+	taskId?: string;
 	onCreated: () => void;
 }) {
 	const client = useQueryClient();
 	const attempt = useRef({ payload: "", id: "" });
 	const create = useMutation({
-		mutationFn: (value: z.output<typeof interactionRequestSchema>) => {
+		mutationFn: async (value: z.output<typeof interactionRequestSchema>) => {
 			const payload = JSON.stringify(value);
 			if (attempt.current.payload !== payload)
 				attempt.current = { payload, id: crypto.randomUUID() };
+			const cited = requestCitesTask(value)
+				? await osApi.workItems.getById({ id: value.contextId })
+				: undefined;
 			return osApi.workInteractions.create({
 				...(value.contextType === "work_item"
 					? { workItemId: value.contextId }
@@ -68,7 +78,18 @@ export function InteractionRequestForm({
 							},
 						}
 					: {}),
-				metadata: {},
+				metadata: cited
+					? {
+							decisionSources: [
+								{
+									kind: "work",
+									id: value.contextId,
+									version: cited.workItem.version,
+									commentCount: cited.commentCount ?? cited.comments.length,
+								},
+							],
+						}
+					: {},
 			});
 		},
 		onSuccess: async (_result, value) => {
@@ -98,7 +119,7 @@ export function InteractionRequestForm({
 		schema: interactionRequestSchema,
 		defaultValues: {
 			contextType: "work_item",
-			contextId: "",
+			contextId: taskId ?? "",
 			kind: "question",
 			subject: "",
 			reason: "",
@@ -122,8 +143,8 @@ export function InteractionRequestForm({
 		kind === "question" && contextType === "work_item" && targetType === "user";
 	// A chosen id belongs to one kind; clear it when the kind changes.
 	useEffect(() => {
-		form.setFieldValue("contextId", "");
-	}, [contextType, form]);
+		form.setFieldValue("contextId", taskId ?? "");
+	}, [contextType, form, taskId]);
 	useEffect(() => {
 		form.setFieldValue("targetId", "");
 	}, [targetType, form]);
@@ -165,10 +186,15 @@ export function InteractionRequestForm({
 						{germanCopy("Ask for input", "Rückfrage stellen")}
 					</SectionTitle>
 					<SectionDescription>
-						{germanCopy(
-							"Each person replies separately. Find answers under Requested by me.",
-							"Jede Person antwortet einzeln. Antworten findest du unter „Von mir“.",
-						)}
+						{taskId
+							? germanCopy(
+									"Each person replies separately.",
+									"Jede Person antwortet einzeln.",
+								)
+							: germanCopy(
+									"Each person replies separately. Find answers under Requested by me.",
+									"Jede Person antwortet einzeln. Antworten findest du unter „Von mir“.",
+								)}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -181,21 +207,23 @@ export function InteractionRequestForm({
 						void form.handleSubmit();
 					}}
 				>
-					<FormField
-						form={form}
-						name="contextType"
-						label={germanCopy("What is it about?", "Worum geht es?")}
-					>
-						{(field, meta) => (
-							<FormSelect field={field} {...meta}>
-								{Object.entries(contexts).map(([value, label]) => (
-									<SelectItem key={value} value={value}>
-										{label}
-									</SelectItem>
-								))}
-							</FormSelect>
-						)}
-					</FormField>
+					{taskId ? null : (
+						<FormField
+							form={form}
+							name="contextType"
+							label={germanCopy("What is it about?", "Worum geht es?")}
+						>
+							{(field, meta) => (
+								<FormSelect field={field} {...meta}>
+									{Object.entries(contexts).map(([value, label]) => (
+										<SelectItem key={value} value={value}>
+											{label}
+										</SelectItem>
+									))}
+								</FormSelect>
+							)}
+						</FormField>
+					)}
 					<FormField
 						form={form}
 						name="kind"
@@ -229,26 +257,32 @@ export function InteractionRequestForm({
 							</FormSelect>
 						)}
 					</FormField>
-					<FormField form={form} name="contextId" label={contexts[contextType]}>
-						{(field) => (
-							<FormPicker
-								key={contextType}
-								field={field}
-								label={germanCopy(
-									`Choose ${contextType === "work_item" ? "a task" : contextType === "case" ? "a work group" : "a project"}`,
-									`${contexts[contextType]} auswählen`,
-								)}
-								options={contextPicker.options}
-								status={contextPicker.status}
-								onRetry={contextPicker.retry}
-								onSearch={
-									contextType === "work_item"
-										? workItemPicker.onSearch
-										: undefined
-								}
-							/>
-						)}
-					</FormField>
+					{taskId ? null : (
+						<FormField
+							form={form}
+							name="contextId"
+							label={contexts[contextType]}
+						>
+							{(field) => (
+								<FormPicker
+									key={contextType}
+									field={field}
+									label={germanCopy(
+										`Choose ${contextType === "work_item" ? "a task" : contextType === "case" ? "a work group" : "a project"}`,
+										`${contexts[contextType]} auswählen`,
+									)}
+									options={contextPicker.options}
+									status={contextPicker.status}
+									onRetry={contextPicker.retry}
+									onSearch={
+										contextType === "work_item"
+											? workItemPicker.onSearch
+											: undefined
+									}
+								/>
+							)}
+						</FormField>
+					)}
 					<FormField form={form} name="targetId" label={recipients[targetType]}>
 						{(field) => (
 							<FormPicker
@@ -318,7 +352,15 @@ export function InteractionRequestForm({
 					{(
 						[
 							["subject", germanCopy("Subject", "Betreff")],
-							["reason", germanCopy("Reason (optional)", "Grund (optional)")],
+							[
+								"reason",
+								requestNeedsReason({ kind, targetType })
+									? germanCopy(
+											"Why are you asking them?",
+											"Warum fragst du diese Person?",
+										)
+									: germanCopy("Reason (optional)", "Grund (optional)"),
+							],
 						] as const
 					).map(([name, label]) => (
 						<FormField key={name} form={form} name={name} label={label}>
@@ -338,7 +380,15 @@ export function InteractionRequestForm({
 					<Button disabled={create.isPending} type="submit">
 						{germanCopy("Send request", "Anfrage senden")}
 					</Button>
-					<MutationError error={create.error} />
+					{create.error ? (
+						<WorkReadFailure
+							title={germanCopy(
+								"Your request was not sent",
+								"Deine Anfrage wurde nicht gesendet",
+							)}
+							error={create.error}
+						/>
+					) : null}
 				</form>
 			</Surface>
 		</PageSection>

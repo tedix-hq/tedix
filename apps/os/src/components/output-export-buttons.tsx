@@ -260,6 +260,13 @@ export function OutputExportButtons({
 						: wordExportCommentNotice(exportOutput.data.commentCounts)}
 				</span>
 			)}
+			{content?.kind === "document" &&
+			content.suggested &&
+			(saveToDrive.isSuccess || exportOutput.data?.format === "docx") ? (
+				<span role="status">
+					Open suggestions are in it as tracked changes.
+				</span>
+			) : null}
 			{exportOutput.isError ? (
 				<span
 					className={

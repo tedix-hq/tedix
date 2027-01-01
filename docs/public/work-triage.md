@@ -220,6 +220,15 @@ page tells you so when you save. When its answer arrives, the task stays open
 and says **This answer is for the earlier task text.** Choose **Start again**
 to have the new text done.
 
+### Ask someone about a task
+
+Open the task's **Activity** and choose **Ask someone**. Pick the person, say why
+you are asking them, and write the question, for example whether a refund is
+fine. It waits in their **Needs you**, and their answer appears on the task under
+**Updates** with their name. If a question is about money, messages, publishing
+or deleting and someone edits the task before it is answered, Tedix withdraws
+the question and says so on the task. Ask again if you still need the answer.
+
 ### Make a task repeat
 
 A task that a person does can come back by itself. Choose **Repeat** when you
@@ -275,7 +284,7 @@ If a run stopped early, the page says **The last run did not finish.** Choose
 Open the task from **Done** and read **Result**. Under **Is something missing
 or wrong?**, choose **Make a follow-up task**. A new task form opens with a
 title and a link back to the first task. Say what is still needed. The finished
-task stays as it is.
+task stays as it is and lists the new one under **Related tasks**.
 
 Triage is meant to end up empty. For the commands and terms behind it, see
 [How work is organized](./how-work-is-organized.md#triage-sort-new-work-before-accepting-it).

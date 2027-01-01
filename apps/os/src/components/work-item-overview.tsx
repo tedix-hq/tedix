@@ -113,6 +113,7 @@ function FollowUpTask({ item }: { item: GetWorkItemResult["workItem"] }) {
 						projectId={item.projectId ?? undefined}
 						initialTitle={`Follow-up: ${title}`.slice(0, 500)}
 						initialDescription={`\n\nThis follows [an earlier task](/work/items/${item.id}), which is finished.`}
+						followsTaskId={item.id}
 						onClose={() => setOpen(false)}
 					/>
 				</Suspense>

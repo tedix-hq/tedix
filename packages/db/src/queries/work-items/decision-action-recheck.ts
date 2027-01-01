@@ -169,6 +169,11 @@ export async function decisionActionChangeDetail(
 		sameWork !== undefined &&
 		request.creatorType === "system" &&
 		request.metadata.source === "work-run-block";
+	// A plain question from a person carries no action, so another question about
+	// the same task leaves it answerable; only asking it again replaces it.
+	const isPersonsQuestion =
+		request.creatorType === "user" &&
+		request.metadata.decisionDeck === undefined;
 	const runBlockCard = sql`(${workInteractions.creatorType} = 'system' AND coalesce(${workInteractions.source}, '') = 'work-run-block')`;
 	const capability = jsonRead(workInteractions.metadata, ["capability"]);
 	const [newer] = await db
@@ -199,7 +204,7 @@ export async function decisionActionChangeDetail(
 					: and(
 							not(runBlockCard),
 							or(
-								sameWork,
+								isPersonsQuestion ? undefined : sameWork,
 								eq(workInteractions.subject, request.subject),
 								subjectName
 									? sql`${jsonRead(workInteractions.metadata, ["cardSubject", "name"])}=${subjectName}`

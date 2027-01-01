@@ -224,7 +224,7 @@ it("blocks superseded Work without relying on a version bump", async () => {
 });
 
 it("blocks a newer card for the same subject, with a tenant fence", async () => {
-	const { engine, check } = await fixture();
+	const { engine, request, check } = await fixture();
 	await engine.exec(`
 		INSERT INTO organization_members(id,organization_id,user_id,email,role,status)
 		VALUES ('foreign-member','other-org','person','person@example.test','member','active');
@@ -245,9 +245,15 @@ it("blocks a newer card for the same subject, with a tenant fence", async () => 
 	expect(await check()).toBeNull();
 	await insert("newer", orgId, workId, "Keep the production database?");
 	expect(await check()).toContain("newer");
+	// A person may ask the same manager two things about one task.
+	request.creatorType = "user";
+	expect(await check()).toBeNull();
+	await insert("again", orgId, workId, request.subject);
+	expect(await check()).toContain("again");
+	request.creatorType = "external_agent";
 	// A closed card asks nothing, so it cannot hold the older one.
 	await engine.exec(
-		"UPDATE work_interactions SET status='cancelled',cancelled_at=created_at,resolution_fence='closed',version=2 WHERE id='newer'",
+		"UPDATE work_interactions SET status='cancelled',cancelled_at=created_at,resolution_fence='closed',version=2 WHERE id IN ('newer','again')",
 	);
 	expect(await check()).toBeNull();
 });

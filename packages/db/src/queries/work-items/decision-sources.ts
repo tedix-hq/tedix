@@ -17,7 +17,7 @@ import {
 	type DecisionSource,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { outlivesClosedWork } from "@tedix/api-contract/utils/request-outlives-work";
-import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { needsDecisionSources } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import type { DbQueryClient } from "../../query-client";
 
 import { creditBudgetCardCurrent } from "./budgets";
@@ -181,17 +181,7 @@ export async function decisionSourcesReview(
 		)
 			return current;
 		// Never grandfather irreversible approvals whose evidence was not recorded.
-		if (
-			humanReservedActionClasses(`${request.subject}\n${request.prompt}`).some(
-				(kind) =>
-					[
-						"delete_data",
-						"money",
-						"external_message",
-						"public_publish",
-					].includes(kind),
-			)
-		)
+		if (needsDecisionSources(`${request.subject}\n${request.prompt}`))
 			return withdraw("missing_sources");
 		return !envelope.success ||
 			!(

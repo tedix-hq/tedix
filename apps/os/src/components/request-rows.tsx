@@ -1,5 +1,6 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { decisionOutcome } from "@/lib/decision-outcome";
+import { needsDecisionSources } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { interactionSubject } from "@/lib/work-interaction-display";
@@ -22,7 +23,7 @@ import {
 	groupSessionQuestions,
 } from "./work-operations-shared";
 
-export const interactionRequestSchema = z.object({
+const interactionRequestFields = z.object({
 	contextType: z.enum(["work_item", "case", "project"]),
 	contextId: z.string().trim().min(1, "Choose what this request is about."),
 	kind: z.enum(["question", "input", "handoff", "coordination"]),
@@ -33,6 +34,65 @@ export const interactionRequestSchema = z.object({
 	targetId: z.string().trim().min(1, "Choose who should answer."),
 	additionalUserIds: z.array(z.string()).max(WORK_QUESTION_RECIPIENT_LIMIT - 1),
 });
+
+type InteractionRequestFields = z.infer<typeof interactionRequestFields>;
+
+/** The server asks for a reason when a person has to answer. */
+export const requestNeedsReason = ({
+	kind,
+	targetType,
+}: Pick<InteractionRequestFields, "kind" | "targetType">) =>
+	targetType === "user" && (kind === "question" || kind === "input");
+
+/**
+ * A question to a person about money, messages, publishing or deleting is
+ * tied to one task, so the answer belongs to that task as it stands now.
+ */
+export const requestCitesTask = ({
+	kind,
+	targetType,
+	subject,
+	prompt,
+}: Pick<
+	InteractionRequestFields,
+	"kind" | "targetType" | "subject" | "prompt"
+>) =>
+	targetType === "user" &&
+	kind !== "coordination" &&
+	needsDecisionSources(`${subject}\n${prompt}`);
+
+export const interactionRequestSchema = interactionRequestFields.superRefine(
+	(value, context) => {
+		if (requestNeedsReason(value) && !value.reason)
+			context.addIssue({
+				code: "custom",
+				message: germanCopy(
+					"Say in one line why you are asking them.",
+					"Schreibe in einer Zeile, warum du diese Person fragst.",
+				),
+				path: ["reason"],
+			});
+		if (!requestCitesTask(value)) return;
+		if (value.contextType !== "work_item")
+			context.addIssue({
+				code: "custom",
+				message: germanCopy(
+					"Choose a task for a decision about money, messages, publishing or deleting.",
+					"Wähle eine Aufgabe, wenn es um Geld, Nachrichten, Veröffentlichen oder Löschen geht.",
+				),
+				path: ["contextType"],
+			});
+		if (value.additionalUserIds.length)
+			context.addIssue({
+				code: "custom",
+				message: germanCopy(
+					"Ask one person for a decision about money, messages, publishing or deleting.",
+					"Frage eine einzelne Person, wenn es um Geld, Nachrichten, Veröffentlichen oder Löschen geht.",
+				),
+				path: ["additionalUserIds"],
+			});
+	},
+);
 
 /** The quiet toggle under a session's newest question. */
 export function EarlierTurnsToggle({

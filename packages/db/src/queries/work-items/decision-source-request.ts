@@ -35,12 +35,22 @@ const RECORD_SOURCES =
 export const refusedQuestionMessage = (cause: WithdrawalCause) =>
 	`Question not created, because Tedix would withdraw it before the person could answer. ${WITHDRAWAL_REASONS[cause]} ${RECORD_SOURCES}`;
 
+/** Both people and agents read this note, so the recipe for agents comes last. */
 export const withdrawnQuestionNote = (
 	/** Null for a captured session question, whose words stay off the Work. */
 	subject: string | null,
 	cause: WithdrawalCause,
-) =>
-	`${subject === null ? "A question from an agent session was withdrawn." : `Question withdrawn: ${subject}.`} ${WITHDRAWAL_REASONS[cause]} Nobody answered it, and no answer will come.${cause === "work_closed" ? "" : ` If the decision is still needed: ${RECORD_SOURCES}`}`;
+) => {
+	const reason =
+		cause === "changed_sources"
+			? "What it was about changed after it was asked."
+			: WITHDRAWAL_REASONS[cause];
+	const next =
+		cause === "work_closed"
+			? ""
+			: ` If you still need an answer, ask again. For agents: ${RECORD_SOURCES}`;
+	return `${subject === null ? "A question from an agent session was withdrawn." : `Question withdrawn: “${subject}”.`} ${reason} Nobody answered it, and no answer will come.${next}`;
+};
 
 /** The Work version a lane permission card asks about, when the card is one. */
 export function laneBlockerAsk(request: DecisionSourceRequest) {

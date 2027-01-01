@@ -337,6 +337,19 @@ function withoutKnowledgeQuestions(content: string): string {
 		);
 }
 
+/**
+ * A question to a person about data, money, messages or publishing must cite
+ * what it is based on. The server refuses it otherwise, so a form can cite the
+ * task before it sends.
+ */
+export function needsDecisionSources(content: string): boolean {
+	return humanReservedActionClasses(content).some((kind) =>
+		["delete_data", "money", "external_message", "public_publish"].includes(
+			kind,
+		),
+	);
+}
+
 /** Shared by Home, the runtime, and local lanes; tool names use the same vocabulary. */
 export function humanReservedActionClasses(content: string): string[] {
 	// A read-only comparison can describe a paid option without authorizing it.

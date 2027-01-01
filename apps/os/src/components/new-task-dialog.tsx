@@ -142,6 +142,7 @@ export function NewTaskDialog({
 	workspace,
 	initialTitle = "",
 	initialDescription = "",
+	followsTaskId,
 	sourceDocumentId,
 	documentRows,
 	openTask = !workspace,
@@ -157,6 +158,8 @@ export function NewTaskDialog({
 	workspace?: { id: string; projects: { id: string; name: string }[] };
 	initialTitle?: string;
 	initialDescription?: string;
+	/** The finished task this one follows; it then lists the new one as related. */
+	followsTaskId?: string;
 	sourceDocumentId?: string;
 	documentRows?: DocTaskRow[];
 	onClose: () => void;
@@ -365,7 +368,7 @@ export function NewTaskDialog({
 			]
 				.filter(Boolean)
 				.join("\n\n");
-			return osApi.workItems.create(
+			const created = await osApi.workItems.create(
 				sends.keyed({
 					title: title.trim(),
 					...(details ? { description: details } : {}),
@@ -386,6 +389,16 @@ export function NewTaskDialog({
 						: { projectId: target }),
 				}),
 			);
+			// The task is saved, and its text names the earlier one either way.
+			if (followsTaskId)
+				await osApi.workItems
+					.addRelation({
+						id: followsTaskId,
+						toWorkItemId: created.id,
+						relationType: "references",
+					})
+					.catch(() => undefined);
+			return created;
 		},
 		onSuccess: (result) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });

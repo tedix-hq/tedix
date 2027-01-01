@@ -34,6 +34,7 @@ import { commentEditedAt, WorkItemCommentBody } from "./work-item-comment-body";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { WorkItemDescription } from "./work-item-description";
 import { WorkHistory } from "./work-item-history";
+import { WorkItemQuestions } from "./work-item-questions";
 import type { PrincipalNames } from "./work-item-status";
 import { PageControls, type useCursorPaging } from "./work-operations-shared";
 
@@ -125,6 +126,14 @@ export function WorkItemActivity({
 	}, [target]);
 	return (
 		<>
+			<WorkItemQuestions
+				key={item.id}
+				itemId={item.id}
+				canAsk={
+					item.disposition === "accepted" || item.disposition === "proposed"
+				}
+				principalNames={principalNames}
+			/>
 			<PageSection aria-label={OS_COPY.work.activity}>
 				<SectionHeader>
 					<SectionHeading>
