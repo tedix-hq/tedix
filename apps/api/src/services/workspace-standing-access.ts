@@ -33,10 +33,12 @@ export function resolveStandingAccount(
 }
 
 /** Whether a person's standing permission is in force on this resource's
- * current account. A run nobody is present for may use the account only then. */
+ * current account, for one action or any. A run nobody is present for may use the
+ * account only then. */
 export async function hasWorkspaceStandingAccess(
 	context: BaseContext,
 	resource: OsWorkspaceResourceRow,
+	toolName?: string,
 ) {
 	if (
 		resource.status !== "active" ||
@@ -52,11 +54,14 @@ export async function hasWorkspaceStandingAccess(
 			await resolveStandingAccount(context, resource),
 		),
 	};
-	for (const name of await listWorkspaceStandingToolNames(context.db, {
-		organizationId: resource.organizationId,
-		providerId: resource.providerId,
-		connectionInstanceId: resource.connectionInstanceId,
-	})) {
+	const names = toolName
+		? [toolName]
+		: await listWorkspaceStandingToolNames(context.db, {
+				organizationId: resource.organizationId,
+				providerId: resource.providerId,
+				connectionInstanceId: resource.connectionInstanceId,
+			});
+	for (const name of names) {
 		const action = await readWorkspaceStandingAction(context, resource, name);
 		if (
 			action &&

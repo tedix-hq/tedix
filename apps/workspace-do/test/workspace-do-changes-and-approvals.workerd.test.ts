@@ -1322,7 +1322,8 @@ test("linked account reads use the person who started the turn and replay a held
 	const initial = {
 		...own,
 		conversationId,
-		actor: { kind: "user", id: "u1" },
+		actor: { kind: "tedi", tediId: "tedi1" },
+		sender: "u1",
 		resourceId: resource.id,
 		toolName: "read_folder",
 		args: { folderKey: "provider-folder-42" },
@@ -1442,9 +1443,7 @@ test.each([
 		const { turnId } = await ws.sendTurn(own, {
 			actorKind,
 			actorId: actorKind === "tedi" ? "tedi1" : "workspace_object",
-			...(actorKind === "service"
-				? { scheduledTask: { personId: "u1" } }
-				: {}),
+			...(actorKind === "service" ? { scheduledTask: { personId: "u1" } } : {}),
 			text: "Read a linked account.",
 		});
 		await expectFinished(ws, own, turnId);

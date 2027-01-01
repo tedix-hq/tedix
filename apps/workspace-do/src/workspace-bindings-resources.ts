@@ -193,6 +193,7 @@ export function workspaceResourceBindingDeps(
 				allowStanding: unattended
 					? policy.mode !== "read_only"
 					: policy.mode === "auto",
+				sender: tediId && policy.personSent ? accountActor?.id : undefined,
 			}),
 		...(accountActor && policy.personSent && !policy.shared
 			? {

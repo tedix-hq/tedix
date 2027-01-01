@@ -798,6 +798,12 @@ describe("workspace agent linked account reads", () => {
 			status: "refused",
 		});
 		expect(providerWrites).toBe(2);
+		// A person is present, so the uncovered change is asked of them.
+		await read({ ...write, actor: tedi, sender: "user-2" });
+		const asked = mocks.gateway.mock.lastCall![0].headers;
+		expect(asked["X-Tedix-Acting-User"]).toBe("user-2");
+		expect(asked["X-Tedix-Tedi-Id"]).toBeUndefined();
+		expect(providerWrites).toBe(2);
 
 		// Nobody present: the permission is what lets the run reach the account.
 		const reading = surface({ slot, accountTarget: true });
@@ -888,6 +894,13 @@ describe("workspace agent linked account reads", () => {
 		expect(wire._meta["tedix/expectedConnection"].connectionInstanceId).toBe(
 			ownAccount.id,
 		);
+		// A tedi answering that person reads their account as them.
+		expect(await read({ actor: tedi, sender: "user-2" })).toMatchObject({
+			status: "ok",
+		});
+		expect(mocks.gateway.mock.lastCall![0].headers["X-Tedix-Acting-User"]).toBe(
+			"user-2",
+		);
 		const { row, input: seen } = observation();
 		expect(row).toMatchObject({
 			gadgetId: "conversation:conversation-1",
@@ -902,7 +915,7 @@ describe("workspace agent linked account reads", () => {
 		expect(await read()).toMatchObject({ status: "refused" });
 		mocks.membership.mockResolvedValue({ status: "suspended" });
 		expect(await read()).toMatchObject({ status: "refused" });
-		expect(mocks.gateway).toHaveBeenCalledTimes(1);
+		expect(mocks.gateway).toHaveBeenCalledTimes(2);
 	});
 	it("discards an agent result if the organization grant changed during the read", async () => {
 		tenant();

@@ -73,7 +73,8 @@ export async function readLinkedWorkspaceAccount(
 	if (
 		request.operation === "write" &&
 		request.actor.kind !== "user" &&
-		!request.allowStanding
+		!request.allowStanding &&
+		!request.sender
 	)
 		return {
 			status: "refused",
@@ -93,27 +94,6 @@ export async function readLinkedWorkspaceAccount(
 		const workspace = await getOsWorkspace(context.db, scope);
 		if (!workspace || workspace.status !== "active")
 			return { status: "refused", message: "This workspace is unavailable." };
-		if (request.actor.kind === "user" || request.actor.kind === "schedule") {
-			// A schedule keeps only the access of the person who set it up.
-			await requireWorkspaceConnectionReader(
-				context.db,
-				scope,
-				request.actor.kind === "user"
-					? request.actor.id
-					: request.actor.personId,
-			);
-		} else if (request.actor.kind === "tedi") {
-			const role = await readWorkspaceRuntimeRole(context.db, scope, {
-				actorKind: "tedi",
-				actorId: request.actor.tediId,
-			});
-			if (role !== "build")
-				return {
-					status: "refused",
-					message:
-						"This tedi needs build access to read connected accounts in this workspace.",
-				};
-		}
 		const resource = await workspaceDocumentRuntime().outputQuery(scope, {
 			op: "resources",
 			query: {
@@ -126,7 +106,44 @@ export async function readLinkedWorkspaceAccount(
 				status: "refused",
 				message: "The linked resource was not found in this workspace.",
 			};
-		if (request.actor.kind !== "user" && resource.connectionScope !== "tenant")
+		// A tedi answering a person acts for them on their own account, and asks
+		// them for a change no standing permission covers.
+		const actor =
+			request.actor.kind === "tedi" &&
+			request.sender &&
+			(resource.connectionScope !== "tenant" ||
+				(request.operation === "write" &&
+					!(
+						request.allowStanding &&
+						!request.approvalRequestId &&
+						(await hasWorkspaceStandingAccess(
+							context,
+							resource,
+							request.toolName,
+						))
+					)))
+				? { kind: "user" as const, id: request.sender }
+				: request.actor;
+		if (actor.kind === "user" || actor.kind === "schedule") {
+			// A schedule keeps only the access of the person who set it up.
+			await requireWorkspaceConnectionReader(
+				context.db,
+				scope,
+				actor.kind === "user" ? actor.id : actor.personId,
+			);
+		} else if (actor.kind === "tedi") {
+			const role = await readWorkspaceRuntimeRole(context.db, scope, {
+				actorKind: "tedi",
+				actorId: actor.tediId,
+			});
+			if (role !== "build")
+				return {
+					status: "refused",
+					message:
+						"This tedi needs build access to read connected accounts in this workspace.",
+				};
+		}
+		if (actor.kind !== "user" && resource.connectionScope !== "tenant")
 			return {
 				status: "refused",
 				message: "Only a signed-in person can read a personal account.",
@@ -165,7 +182,7 @@ export async function readLinkedWorkspaceAccount(
 					kind: "agent",
 					workspaceId: request.workspaceId,
 					conversationId: request.conversationId,
-					actor: request.actor,
+					actor,
 					operation: request.operation,
 				},
 				resource,

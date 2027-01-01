@@ -24,6 +24,9 @@ export const WorkspaceConnectionReadInputSchema = z.strictObject({
 	/** No signed-in person sent this turn: a schedule or a tedi started it. The
 	 * account may then be used only inside a standing permission. */
 	unattended: z.literal(true).optional(),
+	/** The person who sent the chat turn a tedi is answering. The call is theirs
+	 * for a personal account, or a change no standing permission covers. */
+	sender: z.string().min(1).optional(),
 });
 
 export const WorkspaceConnectionReadResultSchema = z.discriminatedUnion(

@@ -66,6 +66,7 @@ export function workspaceAccounts(deps: {
 	approvalRequestId?: string;
 	allowStanding?: boolean;
 	unattended?: boolean;
+	sender?: string;
 }) {
 	return {
 		list: () => listLinkedAccounts(deps.data, deps.unattended),
@@ -95,6 +96,7 @@ export function workspaceAccounts(deps: {
 				? { allowStanding: true }
 				: {}),
 			...(deps.unattended ? { unattended: true } : {}),
+			...(deps.sender ? { sender: deps.sender } : {}),
 			resourceId,
 			toolName,
 			args,
