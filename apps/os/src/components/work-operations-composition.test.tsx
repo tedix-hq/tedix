@@ -1474,6 +1474,27 @@ it("shows a saved set-aside credit stop and starts the same task again", async (
 	} finally {
 		await runs.unmount();
 	}
+	api.reads["workItems.getReadiness"] = {
+		ready: false,
+		state: "dependencies_blocked",
+		reasons: [
+			{ code: "dependencies_blocked", detail: "Waiting for its children" },
+		],
+	};
+	const waiting = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
+	try {
+		const status = waiting.host.querySelector('[aria-label="Task status"]')!;
+		expect(status.textContent).toContain(
+			"credits were set aside for other runs",
+		);
+		expect(status.textContent).toContain(
+			"Waiting for its smaller tasks to finish.",
+		);
+		expect(status.querySelector("button")).toBeNull();
+	} finally {
+		await waiting.unmount();
+	}
+	api.reads["workItems.getReadiness"] = { ready: true, reasons: [] };
 	api.reads["kernelRuntime.retryDelegation"] = {
 		run: {
 			status: "queued",

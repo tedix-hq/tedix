@@ -359,13 +359,15 @@ async function retryDelegationWorkItem(
 		"progress",
 	])
 		delete recoveryMetadata[key];
-	// A run a person started with a tedi they picked is retried inside that
-	// conversation's tedi session, with the person's message as written.
+	// Keep the person's message and chat binding, but start the task with a
+	// fresh attempt transcript when the operator explicitly restarts it.
 	const personMessage =
 		homeRunMetadata.pickedByPerson === true ? originalRequest : null;
 	const pickedByPerson = personMessage !== null;
+	const restartTask = trigger === "operator-recovery";
 	const recoveryConversationId = await delegationSessionKeyForDispatch({
 		childRunId: childClientRequestId,
+		restartTask,
 		pickedByPerson,
 		homeConversationId: homeRun.conversationId,
 	});
@@ -426,6 +428,7 @@ async function retryDelegationWorkItem(
 		kernelDelegateRunner({
 			context: internalContext,
 			childRunId: childClientRequestId,
+			restartTask,
 			content:
 				personMessage ??
 				renderDelegationWorkOrderMessage({

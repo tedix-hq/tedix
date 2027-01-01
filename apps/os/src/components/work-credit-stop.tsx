@@ -27,11 +27,13 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 /** Read the refused run's own credit evidence through existing chat access. */
 export function WorkCreditStop({
 	retryItemId,
+	restartWait,
 	code = "monthly_credit_limit_reached",
 	tediId,
 	childRunId,
 }: {
 	retryItemId?: string;
+	restartWait?: string;
 	code?: RuntimeEntitlementDenialCode;
 	tediId?: string | null;
 	childRunId?: unknown;
@@ -39,6 +41,11 @@ export function WorkCreditStop({
 	const { data: context } = useOsOperationalContext();
 	const canManage = canManageCredits(context?.authority);
 	const setAside = code === "credits_set_aside";
+	const needsPermission =
+		setAside &&
+		retryItemId &&
+		context?.authority &&
+		!context.authority.permissions?.includes("tedis:update");
 	const cap = monthlyCreditCapPath(code);
 	const childId = typeof childRunId === "string" ? childRunId : "";
 	const evidence = useQuery({
@@ -91,20 +98,26 @@ export function WorkCreditStop({
 				]
 			: outOfCreditsLinks({ canManage, trial, forTask: true });
 	return (
-		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-			<Text as="span">
+		<span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+			<Text as="span" className="wrap-anywhere">
 				{setAside
 					? taskCreditStopGuidance(code)
 					: cap
 						? [capQuote, taskCreditStopGuidance(code)].filter(Boolean).join(" ")
 						: outOfCreditsText(detail, canManage, "task")}
 			</Text>
+			{restartWait || needsPermission ? (
+				<Text as="span" tone="secondary" className="basis-full wrap-anywhere">
+					{restartWait ??
+						"Ask an organization owner or admin to start this task again when credits are available."}
+				</Text>
+			) : null}
 			{links.map(({ label, href }) => (
 				<Link key={href} href={href}>
 					{label}
 				</Link>
 			))}
-			{retryItemId && (
+			{retryItemId && !needsPermission && (
 				<WorkDispatchRetry
 					retryItemId={retryItemId}
 					retryLabel={setAside ? "Start again" : "Try again"}

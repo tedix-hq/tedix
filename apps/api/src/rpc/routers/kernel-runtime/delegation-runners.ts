@@ -41,6 +41,7 @@ export const MAX_DELEGATION_RETRIES = 3;
 export type KernelDelegateRunnerInput = {
 	context: BaseContext;
 	childRunId: string;
+	restartTask?: boolean;
 	content: string;
 	priorContext?: string;
 	delegateToTediId: string;
@@ -91,12 +92,12 @@ export function delegationMetadataForPick(
  * replies and its tool results. The session lives inside that tedi, so two
  * tedis picked in one chat never share it. The conversation id is hashed
  * because it is free text and the runtime folds unusual characters together.
- * A retry, a resume after an approval and a notice about a run the tedi
- * started there continue that same session. Every other delegation gets a
- * session of its own.
+ * Chat retries, approval resumes and run notices continue that same session.
+ * A task restart gets its own session so it does not replay the old attempt.
  */
 export async function delegationSessionKeyForDispatch(input: {
 	childRunId: string;
+	restartTask?: boolean;
 	pickedByPerson: boolean | undefined;
 	conversationNotice?: boolean;
 	homeConversationId: unknown;
@@ -104,7 +105,8 @@ export async function delegationSessionKeyForDispatch(input: {
 	const chat = optionalString(input.homeConversationId);
 	const inConversation =
 		input.pickedByPerson === true || input.conversationNotice === true;
-	if (!inConversation || !chat) return delegationSessionKey(input.childRunId);
+	if (input.restartTask || !inConversation || !chat)
+		return delegationSessionKey(input.childRunId);
 	return `agent:main:chat-${(await sha256Hex(chat)).slice(0, 32)}`;
 }
 
@@ -214,6 +216,7 @@ export async function prepareDelegatedHomeAttachmentHandoff(input: {
 const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	context,
 	childRunId,
+	restartTask,
 	content,
 	delegateToTediId,
 	attachments,
@@ -313,6 +316,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 			: attachmentHandoff.content,
 		conversationId: await delegationSessionKeyForDispatch({
 			childRunId,
+			restartTask,
 			pickedByPerson,
 			conversationNotice,
 			homeConversationId: metadata.homeConversationId,

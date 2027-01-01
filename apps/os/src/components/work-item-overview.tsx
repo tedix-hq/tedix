@@ -68,6 +68,7 @@ import {
 import { WorkRequestCheck } from "./work-request-check";
 import { RepeatRuns } from "./repeat-runs";
 import { RepeatTaskDialog } from "./repeat-task-dialog";
+import { notReadyReason } from "./work-wait-reasons";
 
 const NewTaskDialog = lazy(() =>
 	import("./new-task-dialog").then((module) => ({
@@ -172,6 +173,10 @@ export function WorkItemOverview({
 	const localChat = useLocalTaskChat(latestAttempt);
 	const planStop = workPlanStop(latestAttempt);
 	const creditStop = workCreditStop(latestAttempt);
+	const setAsideWait =
+		creditStop === "credits_set_aside" && readiness && !readiness.ready
+			? notReadyReason(readiness, undefined)
+			: undefined;
 	const tediName =
 		item.executorType === "tedi"
 			? (workDoerName(item, principalNames, latestAttempt) ?? "Tedi")
@@ -352,6 +357,7 @@ export function WorkItemOverview({
 							<WorkCreditStop
 								key={latestAttempt?.id}
 								retryItemId={readiness?.ready ? item.id : undefined}
+								restartWait={setAsideWait}
 								code={creditStop}
 								tediId={latestAttempt?.executorId}
 								childRunId={latestAttempt?.metadata?.childRunId}

@@ -256,7 +256,11 @@ describe("kernel runtime router: delegation", () => {
 		const key = (
 			childRunId: string,
 			pickedByPerson: boolean,
-			extra: { homeConversationId?: string; conversationNotice?: boolean } = {},
+			extra: {
+				homeConversationId?: string;
+				conversationNotice?: boolean;
+				restartTask?: boolean;
+			} = {},
 		) =>
 			delegationSessionKeyForDispatch({
 				childRunId,
@@ -266,6 +270,9 @@ describe("kernel runtime router: delegation", () => {
 			});
 		const first = await key("run-1:delegate:tedi-cpo", true);
 		expect(await key("run-2:delegate:tedi-cpo", true)).toBe(first);
+		const restart = await key("task:retry:1", true, { restartTask: true });
+		expect(restart).not.toBe(first);
+		expect(restart).toBe(await key("task:retry:1", false));
 		expect(
 			await key("run-3:delegate:tedi-cpo", true, {
 				homeConversationId: "home:os:chat-8",
@@ -1135,6 +1142,8 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		expect(f.runner).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				content: "Recover existing Work",
+				pickedByPerson: true,
+				restartTask: true,
 				context: expect.objectContaining({
 					authType: "service-binding",
 					descopeUserId: "operator-1",
