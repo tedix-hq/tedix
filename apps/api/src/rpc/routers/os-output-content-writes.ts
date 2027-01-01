@@ -1,6 +1,7 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
+import { yearlyBudgetSheet } from "@tedix/api-contract/utils/yearly-budget-sheet";
 import { cellPlaceAt } from "@tedix/api-contract/utils/cell-place";
 import { requireSavableText } from "../../lib/savable-text";
 import {
@@ -243,8 +244,18 @@ export async function createWorkspaceOutput(
 		mark = now;
 	};
 	const organizationId = requireOrgId(context);
+	if (
+		input.sheetTemplate &&
+		(input.kind !== "sheet" || input.content !== undefined)
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Choose a sheet template with kind sheet and omit content.",
+		);
 	let content = normalizeOutputBody(
-		input.content ?? emptyOutputContent(input.kind),
+		input.sheetTemplate
+			? yearlyBudgetSheet()
+			: (input.content ?? emptyOutputContent(input.kind)),
 	);
 	if (content.kind !== input.kind) {
 		throw createError(

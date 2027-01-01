@@ -297,6 +297,12 @@ export const outputsContract = oc.router({
 					.describe(
 						"Required for video. Otherwise omit for an empty body. For a simple sheet, set columns to the labels above the grid and rows to the cells starting at row 1.",
 					),
+				sheetTemplate: z
+					.literal("yearly-budget")
+					.optional()
+					.describe(
+						"For kind sheet, omit content and choose yearly-budget for six cost groups, twelve months of plan and actual spending, and a summary.",
+					),
 				lookOutputId: z
 					.uuid()
 					.optional()

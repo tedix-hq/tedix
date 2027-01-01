@@ -1,5 +1,6 @@
 /** Local fixture handlers: Output and collaboration-proposal procedures. */
 
+import { yearlyBudgetSheet } from "@tedix/api-contract/utils/yearly-budget-sheet";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
 	hasWords,
@@ -310,11 +311,21 @@ export const outputHandlers = {
 		kind: OsOutput["kind"];
 		title: string;
 		workspaceId?: string;
-		content: OsOutputContentDraft;
+		content?: OsOutputContentDraft;
+		sheetTemplate?: "yearly-budget";
 		note?: string;
 		lookOutputId?: string;
 	}) => {
-		if (input.content.kind !== input.kind) {
+		if (
+			input.sheetTemplate &&
+			(input.kind !== "sheet" || input.content !== undefined)
+		)
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Choose a sheet template with kind sheet and omit content.",
+			);
+		const content = input.sheetTemplate ? yearlyBudgetSheet() : input.content;
+		if (content?.kind !== input.kind) {
 			throw new RpcError(
 				"BAD_REQUEST",
 				"Content kind must match the output kind",
@@ -326,10 +337,7 @@ export const outputHandlers = {
 			organizationId: ORG_ID,
 			outputId: nextId(),
 			revision: 1,
-			content: inLook(
-				canonicalizeOutputContent(input.content),
-				input.lookOutputId,
-			),
+			content: inLook(canonicalizeOutputContent(content), input.lookOutputId),
 			note: input.note ?? null,
 			producedBy: null,
 			accessEnvelope: { version: 1, sources: [] },

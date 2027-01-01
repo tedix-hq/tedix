@@ -806,6 +806,7 @@
 		"./utils/excel-function-names": "./src/utils/excel-function-names.ts",
 		"./utils/workbook-borders": "./src/utils/workbook-borders.ts",
 		"./utils/workbook-links": "./src/utils/workbook-links.ts",
+		"./utils/yearly-budget-sheet": "./src/utils/yearly-budget-sheet.ts",
 		"./utils/workbook-literals": "./src/utils/workbook-literals.ts",
 		"./utils/workbook-filter": "./src/utils/workbook-filter.ts",
 		"./utils/workbook-visibility": "./src/utils/workbook-visibility.ts",

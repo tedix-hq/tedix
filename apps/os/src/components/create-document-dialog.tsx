@@ -91,7 +91,9 @@ type CreationKind = "document" | "sheet" | "presentation";
 
 export function NewResourceMenu(props: Props) {
 	const [kind, setKind] = useState<CreationKind | null>(null);
-	const [appKind, setAppKind] = useState<CreationKind | null>(null);
+	const [appKind, setAppKind] = useState<CreationKind | "yearly-budget" | null>(
+		null,
+	);
 	const [starting, setStarting] = useState(false);
 	const openApp = (gadget: OsGadget) => {
 		if (props.onAppCreated) props.onAppCreated(gadget);
@@ -156,6 +158,10 @@ export function NewResourceMenu(props: Props) {
 					<DropdownMenuItem onClick={() => setKind("document")}>
 						<FilePlus size={16} aria-hidden /> Document from a template
 					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => setAppKind("yearly-budget")}>
+						<Table size={16} aria-hidden />{" "}
+						{germanCopy("Yearly budget", "Jahresbudget")}
+					</DropdownMenuItem>
 					<DropdownMenuLinkItem
 						render={
 							<OsRouterLink
@@ -172,9 +178,11 @@ export function NewResourceMenu(props: Props) {
 			</DropdownMenu>
 			{appKind && (
 				<CreateOutputAppDialog
-					createImmediately
+					createImmediately={appKind !== "yearly-budget"}
 					workspaceId={props.workspaceId}
-					kind={appKind}
+					{...(appKind === "yearly-budget"
+						? { kind: "sheet", sheetTemplate: appKind }
+						: { kind: appKind })}
 					onCreated={openApp}
 					onOpenOutput={props.onCreated}
 					onClose={() => setAppKind(null)}

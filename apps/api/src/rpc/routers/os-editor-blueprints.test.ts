@@ -227,6 +227,7 @@ describe("workspace editor blueprints", () => {
 			workspaceId: workspace.id,
 			kind: "sheet",
 			title: "Budget",
+			sheetTemplate: "yearly-budget",
 		});
 		const { gadget } = await c.org1.gadgets.installOutputEditor({
 			workspaceId: workspace.id,
@@ -244,6 +245,11 @@ describe("workspace editor blueprints", () => {
 			gadget: await c.org1.gadgets.get(app),
 			code: await c.org1.gadgets.getCode(app),
 		};
+		expect(separate.output.currentRevision?.content).toMatchObject({
+			kind: "sheet",
+			workbook: { activeSheetId: "summary" },
+			rows: expect.arrayContaining([["Jan", 0, "No entry", ""]]),
+		});
 		for (const [itemType, itemId] of [
 			["output", output.id],
 			["gadget", gadget.id],

@@ -37,6 +37,7 @@ export function CreateOutputAppDialog({
 	createImmediately = false,
 	workspaceId,
 	kind = "document",
+	sheetTemplate,
 	onCreated,
 	onOpenOutput,
 	onClose,
@@ -44,6 +45,7 @@ export function CreateOutputAppDialog({
 	createImmediately?: boolean;
 	workspaceId?: string;
 	kind?: "document" | "sheet" | "presentation";
+	sheetTemplate?: "yearly-budget";
 	onCreated: (gadget: OsGadget) => void;
 	onOpenOutput: (output: OsOutput) => void;
 	onClose: () => void;
@@ -71,7 +73,7 @@ export function CreateOutputAppDialog({
 				)?.id ?? ""));
 	const label =
 		kind === "document" ? "Doc" : kind === "sheet" ? "Sheet" : "Slides";
-	const placeholder = `Untitled ${kind}`;
+	const placeholder = sheetTemplate ? "Yearly budget" : `Untitled ${kind}`;
 	const [title, setTitle] = useState("");
 	const content: OsOutputContentInput =
 		kind === "document"
@@ -123,7 +125,7 @@ export function CreateOutputAppDialog({
 							title:
 								title.trim() || (createImmediately ? "Untitled" : placeholder),
 							kind,
-							content,
+							...(sheetTemplate ? { sheetTemplate } : { content }),
 						}),
 					)
 				).output;
@@ -184,19 +186,24 @@ export function CreateOutputAppDialog({
 		>
 			<DialogContent showCloseButton={!pending}>
 				<DialogHeader>
-					<DialogTitle>New {label}</DialogTitle>
+					<DialogTitle>
+						{sheetTemplate ? "New yearly budget" : `New ${label}`}
+					</DialogTitle>
 					<DialogDescription>
-						{!createImmediately
-							? "Create a file you can edit in this workspace."
-							: workspaceId
-								? "Try creating or opening the file again."
-								: "Name the file and choose the workspace that keeps it."}
+						{sheetTemplate
+							? "Name your cost groups and set monthly amounts on Plan. Record spending on Actual. Enter 0 for no spending. Summary shows what is left, with negative amounts for overspending."
+							: !createImmediately
+								? "Create a file you can edit in this workspace."
+								: workspaceId
+									? "Try creating or opening the file again."
+									: "Name the file and choose the workspace that keeps it."}
 					</DialogDescription>
 				</DialogHeader>
 				{(!createImmediately || !workspaceId) && (
 					<Label className="grid gap-1">
 						Title
 						<Input
+							aria-label="Title"
 							value={title}
 							onChange={(event) => setTitle(event.target.value)}
 							placeholder={createImmediately ? "Untitled" : placeholder}

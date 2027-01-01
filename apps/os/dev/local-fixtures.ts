@@ -127,8 +127,10 @@ function openLocalWorkspaceItem(
 	const activeList = { workspaceId, status: "active" as const, limit };
 	const resources =
 		workspaceHandlers["osWorkspaces/resources/list"](activeList);
-	const link = resources.items.find(
+	const link = state.workspaceResources.find(
 		(row) =>
+			row.workspaceId === workspaceId &&
+			row.status === "active" &&
 			row.providerId === "tedix" &&
 			row.resourceType === "output" &&
 			(itemType === "output"
