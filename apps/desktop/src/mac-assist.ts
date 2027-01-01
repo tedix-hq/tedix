@@ -6,7 +6,7 @@ import {
 } from "./mac-turn-timing";
 import type { MacDelivery } from "./mac-frames";
 import { repeatNeedsLook, shortcutName, stepRisk } from "./mac-risk";
-import { controlMacApproval, controlMacKeys } from "./channel";
+import { controlMacApproval, controlMacKeys, desktopChannel } from "./channel";
 import {
 	approvalExpired,
 	sessionEndReason,
@@ -155,6 +155,7 @@ export function createMacAssist(
 	openOsPage?: (path: string) => unknown,
 	/** Set by the release channel. Only a test passes another value. */
 	approval: "ask" | "log" = controlMacApproval,
+	namedApps = desktopChannel === "local",
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: ((reason: string) => void) | undefined;
@@ -2320,9 +2321,24 @@ export function createMacAssist(
 				last?.taskId === taskId && repeatsInput(last.action, action);
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
+			// Use only the person's complete request and a known app path.
+			// Permission to follow the launch expires at the destination window.
+			const routineLaunch =
+				namedApps &&
+				routineWindow &&
+				watching &&
+				!job &&
+				!selected &&
+				!background &&
+				!partial &&
+				!show &&
+				!repeated &&
+				action.action === "open_app"
+					? requestedDestination(action.text, task, false, false, true)
+					: undefined;
 			const launch =
 				!displayScope || namedWindow
-					? undefined
+					? routineLaunch
 					: page && bundle
 						? { bundle, path: page.text }
 						: action.action === "open_app"
@@ -2345,6 +2361,7 @@ export function createMacAssist(
 					document: places.split(" ").includes("document"),
 					bundle,
 					routine: next.routineEdit,
+					reviewSaves: namedApps,
 				}) ??
 				(repeated
 					? { kind: "repeat", reason: "This repeats the last action." }
@@ -2368,7 +2385,10 @@ export function createMacAssist(
 					};
 				}
 			}
-			const risk = acts ? undefined : found?.reason;
+			const risk =
+				acts || (routineLaunch && found?.kind === "open-app")
+					? undefined
+					: found?.reason;
 			if (
 				partial &&
 				(navigation
@@ -2430,6 +2450,8 @@ export function createMacAssist(
 				!routine && grant && watching && action.action !== "open_app"
 					? grant
 					: undefined;
+			if (routine && routineLaunch && grant)
+				grant = { ...grant, display: true };
 			if (!routine || (launch && !grant?.display)) grant = undefined;
 			if (partial && !grant)
 				return { message: "Waiting for the full request." };
@@ -2946,6 +2968,7 @@ export function createMacAssist(
 							break;
 						grant = {
 							...scope,
+							display: acts,
 							pid: front.pid,
 							window: front.window,
 							navigationTask: request.navigationTask,

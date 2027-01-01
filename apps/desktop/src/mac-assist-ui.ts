@@ -67,6 +67,7 @@ declare const macVoice: {
 	keys: string;
 	/** This copy acts without asking first. */
 	acts: boolean;
+	namedApps: boolean;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	tour: (task?: string) => Promise<void>;
 	openTedix: () => Promise<void>;
@@ -3105,10 +3106,15 @@ async function access(request: boolean) {
 								"Handelt ohne Rückfrage. Stopp beendet es jederzeit.",
 							)
 						: routineWindow.checked && !agent
-							? wording(
-									"Routine actions can run in the active window. Stop ends sharing.",
-									"Routineaktionen sind im aktiven Fenster erlaubt. Stopp beendet die Freigabe.",
-								)
+							? macVoice.namedApps
+								? wording(
+										"Routine actions can run here and in apps you name. Sensitive actions still ask.",
+										"Routineaktionen sind hier und in genannten Apps erlaubt. Bei sensiblen Aktionen fragt Tedix nach.",
+									)
+								: wording(
+										"Routine actions can run in the active window. Stop ends sharing.",
+										"Routineaktionen sind im aktiven Fenster erlaubt. Stopp beendet die Freigabe.",
+									)
 							: wording(
 									"You allow each task once for its window. Stop ends it and the sharing.",
 									"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
@@ -3168,6 +3174,11 @@ void macVoice.options().then((options) => {
 	document.getElementById("actionSettings")!.hidden = !!options.task;
 	document.getElementById("routineChoice")!.hidden =
 		!!options.task || macVoice.acts;
+	if (macVoice.namedApps && routineWindow.nextElementSibling)
+		routineWindow.nextElementSibling.textContent = wording(
+			"Auto-approve routine actions in the active window and apps you name. Mistakes are possible.",
+			"Routineaktionen im aktiven Fenster und in genannten Apps automatisch erlauben. Fehler sind möglich.",
+		);
 	routineWindow.checked = options.routineWindow;
 	slower.checked = options.slower;
 	for (const name of options.choices.browser)

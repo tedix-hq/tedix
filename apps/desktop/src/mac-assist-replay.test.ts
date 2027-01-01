@@ -417,6 +417,8 @@ async function replay(
 		| "noScreenRecording"
 		| "captureRetry"
 		| "voiceDraft"
+		| "namedLaunch"
+		| "suggestedLaunch"
 		| "crossAppCopy"
 		| "typedCorrection"
 		| "noTarget"
@@ -716,16 +718,19 @@ async function replay(
 		readWatch: "Tell me when the apple appears",
 		questionAction: "Can you see the apple and select it?",
 	};
+	const launchTest = mode === "namedLaunch" || mode === "suggestedLaunch";
 	const typedTask =
-		mode === "wordEffect"
-			? 'Type "hi".'
-			: mode === "note"
-				? "Update the title and body of the current note to Draft and Hello."
-				: mode === "crossAppCopy"
-					? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
-					: readOnly || mode === "questionAction"
-						? readingTasks[mode]
-						: apple;
+		mode === "namedLaunch"
+			? "Show the document in TextEdit and save it."
+			: mode === "wordEffect"
+				? 'Type "hi".'
+				: mode === "note"
+					? "Update the title and body of the current note to Draft and Hello."
+					: mode === "crossAppCopy"
+						? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
+						: readOnly || mode === "questionAction"
+							? readingTasks[mode]
+							: apple;
 	const noteEdits: string[] = [];
 	let copied = "";
 	let destination = "";
@@ -806,18 +811,22 @@ async function replay(
 			},
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
-		if (mode === "crossAppCopy") {
-			const [action, text] = [
-				["press", "cmd+c"],
-				["open_app", "TextEdit"],
-				["press", "cmd+down"],
-				["press", "cmd+v"],
-				["open_app", "Safari"],
-				["press", "cmd+c"],
-				["open_app", "TextEdit"],
-				["type", " "],
-				["press", "cmd+v"],
-			][inputs.length] ?? ["done", "Both values were appended."];
+		if (mode === "crossAppCopy" || launchTest) {
+			const [action, text] = launchTest
+				? inputs.length
+					? ["press", "cmd+s"]
+					: ["open_app", "TextEdit"]
+				: ([
+						["press", "cmd+c"],
+						["open_app", "TextEdit"],
+						["press", "cmd+down"],
+						["press", "cmd+v"],
+						["open_app", "Safari"],
+						["press", "cmd+c"],
+						["open_app", "TextEdit"],
+						["type", " "],
+						["press", "cmd+v"],
+					][inputs.length] ?? ["done", "Both values were appended."]);
 			// Back in the first app, the task knows it has written already.
 			// After a second copy a second insertion is meant: no new note.
 			if (inputs.length === 5)
@@ -1019,6 +1028,7 @@ async function replay(
 			undefined,
 			undefined,
 			acts ? "log" : "ask",
+			launchTest,
 		);
 		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
 		controller.install();
@@ -1179,6 +1189,16 @@ async function replay(
 				element("screen-setup").click();
 				await until(() => calls("tour") === 1, "tour asked for");
 				expect(ipc).toHaveBeenCalledWith("mac-assist:tour", typedTask);
+				return;
+			}
+			if (launchTest) {
+				await until(
+					() => !element("review").hidden,
+					"save or unrequested launch asks",
+				);
+				expect(inputs.map((i) => i.text)).toEqual(
+					mode === "namedLaunch" ? ["TextEdit"] : [],
+				);
 				return;
 			}
 			if (mode === "crossAppCopy") {
@@ -1895,6 +1915,10 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
+test("Local Build follows a named app but reviews Save and unsolicited launches", async () => {
+	await replay("namedLaunch", undefined, undefined, undefined, "editor");
+	await replay("suggestedLaunch", undefined, undefined, undefined, "editor");
+});
 test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>

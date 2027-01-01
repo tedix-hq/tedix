@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { controlMacApproval, controlMacKeys, desktopName } from "./channel";
+import {
+	controlMacApproval,
+	controlMacKeys,
+	desktopChannel,
+	desktopName,
+} from "./channel";
 
 if (location.pathname.endsWith("/mac-launch.html")) {
 	window.addEventListener("DOMContentLoaded", () => {
@@ -18,6 +23,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		keys: controlMacKeys.symbols,
 		/** This copy acts without asking first. */
 		acts: controlMacApproval === "log",
+		namedApps: desktopChannel === "local",
 		pcm: (data: Uint8Array | null) =>
 			ipcRenderer.invoke("mac-assist:pcm", data),
 		tour: (task?: string) => ipcRenderer.invoke("mac-assist:tour", task),
