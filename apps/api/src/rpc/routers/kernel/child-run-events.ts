@@ -167,7 +167,11 @@ export function summarizeChildRuntimeEvents(
 					? workstationOutcome.preview
 					: stop?.outcome === "failed" && !stop.output
 						? `No output was produced. ${stop.detail}`
-						: childRunPreviewFromEvents(rows, rawPreview)),
+						: childRunPreviewFromEvents(
+								rows,
+								rawPreview,
+								latestMessage ?? latest,
+							)),
 		childRunStatus: status,
 		childTaskOutcome: declaredDelegationOutcome(
 			latestFinalAssistantContent(rows),

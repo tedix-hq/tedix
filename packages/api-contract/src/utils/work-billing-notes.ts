@@ -1,7 +1,13 @@
+import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
 import {
-	BILLING_FIGURE_TOOLS,
-	BILLING_FIGURES_PATH,
-} from "./billing-figure-tools";
+	MONEY,
+	NUMBER,
+	READ_FIGURE,
+	comparableFigure,
+	mapBillingAmountClauses,
+	unassignedAmount,
+	withoutQuotedBillingText,
+} from "./billing-result-text";
 import type { JsonValue } from "../schemas/common";
 import {
 	type FigureContext,
@@ -39,23 +45,8 @@ import {
 const WITHHELD = `[see ${BILLING_FIGURES_PATH}]`;
 const RECEIPT = "Runner choice: ";
 
-const NUMBER = String.raw`\d[\d.,]*(?<![.,])(?:\s?[kmb]\b)?`;
 /** A count of credits is a billing figure wherever it appears. Tokens are not. */
 const UNITS = new RegExp(String.raw`(?:[$€£]\s?)?${NUMBER}\s?credits?\b`, "gi");
-const MONEY = new RegExp(
-	String.raw`[$€£]\s?${NUMBER}|\b(?:usd|eur)\s?${NUMBER}|${NUMBER}\s?(?:usd|eur|dollars?|euros?)\b`,
-	"gi",
-);
-const READ_FIGURE = new RegExp(
-	String.raw`${MONEY.source}|${NUMBER}\s?(?:%|credits?\b|tokens?\b)`,
-	"gi",
-);
-const FIGURE_OR_WITHHELD = new RegExp(
-	String.raw`${READ_FIGURE.source}|\[see /usage\]`,
-	"gi",
-);
-const AMOUNT_BOUNDARY =
-	/[,.!?;]\s+|\s+\((?=[a-z])|\s+(?:and|but|while|whereas|so|plus|versus|including|excluding)\s+/i;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
@@ -163,60 +154,32 @@ function isLabelledNumber(said: string, labels: readonly string[]): boolean {
 const blank = (text: string) =>
 	text.replaceAll(WITHHELD, "~".repeat(WITHHELD.length));
 
-/** Two clauses can report separate costs. Keep each figure with its own subject. */
-function mapAmountClauses(
-	text: string,
-	map: (clause: string, start: number, end: number) => string,
-): string {
-	let start = 0;
-	return amountClauses(text)
-		.map((part, index) => {
-			const end = start + part.length;
-			const kept = index % 2 === 0 ? map(part, start, end) : part;
-			start = end;
-			return kept;
-		})
-		.join("");
-}
-
-/** Clause text at even positions, original separators at odd positions. */
-export function amountClauses(text: string): string[] {
-	const amounts = [...text.matchAll(FIGURE_OR_WITHHELD)];
-	let start = 0;
-	const parts: string[] = [];
-	for (const [index, amount] of amounts.slice(0, -1).entries()) {
-		const after = amount.index + amount[0].length;
-		const boundary = AMOUNT_BOUNDARY.exec(
-			text.slice(after, amounts[index + 1]!.index),
-		);
-		if (!boundary) continue;
-		const end = after + boundary.index;
-		parts.push(text.slice(start, end), boundary[0]);
-		start = end + boundary[0].length;
-	}
-	return [...parts, text.slice(start)];
-}
-
 function withoutMoneyFigures(
 	text: string,
 	labels: readonly string[],
 	before: string,
 	behind: string,
 ): string {
+	if (text.search(MONEY) < 0 && text.search(LABELLED_COST) < 0) return text;
 	const labelledCharge = labels.some(isAgentCharge);
-	return mapAmountClauses(text, (clause, start, end) => {
-		const subject =
-			(start === 0 ? before : "") +
-			blank(clause) +
-			(end === text.length ? behind : "");
-		const billing =
-			isAgentCharge(subject) || (labelledCharge && !namesOtherSubject(subject));
-		return billing
-			? clause
-					.replace(LABELLED_COST, `$1$2${WITHHELD}`)
-					.replace(MONEY, WITHHELD)
-			: clause;
-	});
+	return mapBillingAmountClauses(
+		text,
+		(clause, start, end) => {
+			const subject =
+				(start === 0 ? before : "") +
+				clause +
+				(end === text.length ? behind : "");
+			return (
+				isAgentCharge(subject) || (labelledCharge && unassignedAmount(subject))
+			);
+		},
+		(clause, billed) =>
+			billed
+				? clause
+						.replace(LABELLED_COST, `$1$2${WITHHELD}`)
+						.replace(MONEY, WITHHELD)
+				: clause,
+	);
 }
 
 /** One sentence without billing figures, read with the labels it belongs to. */
@@ -347,39 +310,66 @@ export function publicRoutingNote(text: string): string | null {
 const IDS_AND_TIMES =
 	/^(?:(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?:\n(?!$)|$))+$/;
 
-const READ = new RegExp(`(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`);
-
-/**
- * What a listed billing read returned, on the line that names the read. Its
- * figures need no other sign: a token count or an invoice line is one here.
- */
-const withoutReadFigures = (text: string): string =>
-	READ.test(text)
-		? text
-				.split("\n")
-				.map((line) =>
-					READ.test(line)
-						? mapAmountClauses(line, (clause) =>
-								READ.test(clause)
-									? clause.replace(READ_FIGURE, WITHHELD)
-									: clause,
-							)
-						: line,
-				)
-				.join("\n")
-		: text;
-
 /** A note as anyone may read it: billing figures replaced, the words kept. */
 export function publicWorkText(text: string): string {
 	if (!/\d/.test(text) || IDS_AND_TIMES.test(text)) return text;
 	const routing = publicRoutingNote(text);
 	if (routing !== null) return routing;
 	const result = withoutRunnerNoteFigures(
-		withoutSplitReadings(withoutReadFigures(text), withoutFigures, (line) =>
-			isSpecialLine(line) ? withoutLineFigures(line) : undefined,
+		withoutSplitReadings(
+			withoutQuotedBillingText(text),
+			withoutFigures,
+			(line) => (isSpecialLine(line) ? withoutLineFigures(line) : undefined),
 		),
 	);
 	return result === text ? text : withinLimit(result, text.length);
+}
+
+/** Project a captured answer alongside the results of its actual billing reads.
+ * An unlabelled repetition can be identified even when it omits the tool name.
+ */
+export function publicCapturedWorkResult(
+	text: string,
+	billingReadResults: readonly unknown[],
+): string {
+	if (!billingReadResults.length) return publicWorkText(text);
+	const figures = new Set<string>();
+	const collect = (value: unknown) => {
+		if (value && typeof value === "object") {
+			Object.values(value).forEach(collect);
+			return;
+		}
+		if (
+			typeof value === "number" ||
+			(typeof value === "string" && /^\s*-?[\d,.]+\s*$/.test(value))
+		) {
+			const figure = comparableFigure(String(value));
+			if (figure !== undefined) figures.add(figure);
+		} else if (typeof value === "string") {
+			for (const match of value.matchAll(READ_FIGURE)) {
+				const figure = comparableFigure(match[0]);
+				if (figure !== undefined) figures.add(figure);
+			}
+		}
+	};
+	billingReadResults.forEach(collect);
+	return publicWorkText(
+		text
+			.split("\n")
+			.map((line) =>
+				mapBillingAmountClauses(
+					line,
+					() => false,
+					(clause, _billed, unassigned) =>
+						unassigned
+							? clause.replace(READ_FIGURE, (match) =>
+									figures.has(comparableFigure(match) ?? "") ? WITHHELD : match,
+								)
+							: clause,
+				),
+			)
+			.join("\n"),
+	);
 }
 
 /**
@@ -568,13 +558,9 @@ function savedSpecialLine(line: string, next?: string): string | undefined {
 const savedLines = (text: string, after?: string) =>
 	withoutRunnerNoteFigures(
 		withoutSplitReadings(
-			text,
+			withoutQuotedBillingText(text),
 			withoutFigures,
-			(line, next) =>
-				savedSpecialLine(line, next || after) ??
-				(READ.test(line)
-					? withoutLineFigures(withoutReadFigures(line))
-					: undefined),
+			(line, next) => savedSpecialLine(line, next || after),
 		),
 	);
 

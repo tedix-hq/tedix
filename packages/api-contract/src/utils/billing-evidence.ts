@@ -185,12 +185,12 @@ export const hasOwner = (text: string) =>
 	(text.match(/[\w']+/g) ?? []).some(isOwner);
 
 /** Words that say an amount was charged, or what is left of one. */
-const CHARGE = String.raw`(?:costs?|costing|spen[dt]s?|spending|bill(?:s|ed|ing)?|charg(?:es?|ed|ing)|invoiced|balance|runway|usage|used)`;
+const CHARGE = String.raw`(?:costs?|costing|spen[dt]s?|spending|bill(?:s|ed|ing)?|charg(?:es?|ed|ing)|invoiced|balance|runway|usage)`;
 const CHARGES = new RegExp(String.raw`\b${CHARGE}\b`, "i");
 /** Tedix as the subject of a bill, plan or balance. */
 const TEDIX_BILLING =
 	/\b(?:tedix(?:'s)? (?:plans?|subscriptions?|invoices?|fees?|prices?|renewals?)|invoices? from tedix)\b/i;
-const AMOUNT = String.raw`(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d)`;
+const AMOUNT = String.raw`(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d|\[see /usage\])`;
 /** Words that can stand between a name and what it charged. */
 const FILLER = String.raw`(?:(?:has|have|had|is|was|were|will|would|be|been|already|now|then|also|so far|only|just|total|own)\s+){0,3}`;
 /** "OpenAI billed", "the lane has spent", "Codex has $12", "model usage". */
@@ -200,7 +200,7 @@ const OWNER_CHARGED = new RegExp(
 );
 /** "billed by OpenAI", "paid to Anthropic", "the cost of running the agent". */
 const CHARGED_BY = new RegExp(
-	String.raw`\b(?!(?:usage|used)\b)(?:${CHARGE}|paid|pays?)\s+(?:(?:by|to|from|of|for|on|with|running|the|this|that|our|your|its|an?)\s+){0,4}([a-z][\w-]*)`,
+	String.raw`\b(?!usage\b)(?:${CHARGE}|paid|pays?)\s+(?:(?:by|to|from|of|for|on|with|running|the|this|that|our|your|its|an?)\s+){0,4}([a-z][\w-]*)`,
 	"gi",
 );
 /** "this run", "run costs": not "we run a shop" or "the print run". */

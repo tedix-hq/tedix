@@ -1,7 +1,73 @@
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { readCreditStop } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	BILLING_FIGURES_PATH,
+	toolReturnsBillingFigures,
+} from "@tedix/api-contract/utils/billing-figure-tools";
+import { publicCapturedWorkResult } from "@tedix/api-contract/utils/work-billing-notes";
 import { nonNullRecord } from "./runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
+
+type BillingRead = { name: string; result: unknown };
+
+function billingRead(call: Record<string, unknown> | undefined): BillingRead[] {
+	const name =
+		typeof call?.name === "string"
+			? call.name
+			: typeof call?.connector === "string" && typeof call.method === "string"
+				? `${call.connector}.${call.method}`
+				: "";
+	return toolReturnsBillingFigures(name)
+		? [{ name, result: call?.data ?? call?.result ?? call?.resultProjection }]
+		: [];
+}
+
+/** The ledger supplies the source, including calls nested under a Code Mode result. */
+export function childBillingReads(row: TediRuntimeEventRow): BillingRead[] {
+	if (row.kind !== "tool.completed") return [];
+	const payload = nonNullRecord(row.payload);
+	if (payload?.surface !== "durable_codemode") return billingRead(payload);
+	const calls = nonNullRecord(payload.result)?.calls;
+	return Array.isArray(calls)
+		? calls.flatMap((entry) => {
+				const call = nonNullRecord(entry);
+				return call?.state === "completed" ? billingRead(call) : [];
+			})
+		: [];
+}
+
+export type ProjectAssistantText = (
+	row: TediRuntimeEventRow,
+	content: string,
+) => string;
+
+export function childAssistantTextProjection(
+	rows: TediRuntimeEventRow[],
+): ProjectAssistantText {
+	const sources = rows.flatMap((row) =>
+		childBillingReads(row).flatMap(({ result }) =>
+			row.runId && result !== undefined && result !== null
+				? [
+						{
+							runId: row.runId,
+							createdAt: row.createdAt,
+							value: structuredResultValue(result) ?? result,
+						},
+					]
+				: [],
+		),
+	);
+	return (row, content) =>
+		publicCapturedWorkResult(
+			content,
+			sources
+				.filter(
+					(source) =>
+						source.runId === row.runId && source.createdAt <= row.createdAt,
+				)
+				.map((source) => source.value),
+		);
+}
 
 /**
  * Accept a JSON object or array, either directly or as a whole string with
@@ -186,15 +252,24 @@ export function workflowInspectionFromEvents(
 export function childRunPreviewFromEvents(
 	rows: TediRuntimeEventRow[],
 	rawPreview: string | null,
+	previewEvent?: TediRuntimeEventRow,
 ): string | null {
 	const prosePreview =
 		rawPreview !== null && rawPreview.trim().length > 0 ? rawPreview : null;
 	if (prosePreview !== null) {
-		return rawResultEnvelope(prosePreview) ?? prosePreview;
+		const preview = previewEvent
+			? childAssistantTextProjection(rows)(previewEvent, prosePreview)
+			: prosePreview;
+		return rawResultEnvelope(preview) ?? preview;
 	}
 	let firstToolError: string | null = null;
+	let hadBillingRead = false;
 	for (const row of rows) {
 		if (row.kind !== "tool.completed") continue;
+		if (childBillingReads(row).length) {
+			hadBillingRead = true;
+			continue;
+		}
 		const payload = nonNullRecord(row.payload);
 		const candidate = payload?.data ?? payload?.result;
 		if (isToolErrorString(candidate)) {
@@ -206,6 +281,7 @@ export function childRunPreviewFromEvents(
 		const envelope = rawResultEnvelope(candidate);
 		if (envelope) return envelope;
 	}
+	if (hadBillingRead) return `[see ${BILLING_FIGURES_PATH}]`;
 	if (firstToolError !== null) {
 		return humanizeToolError(firstToolError);
 	}

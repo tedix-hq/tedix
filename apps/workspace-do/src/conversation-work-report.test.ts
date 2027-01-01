@@ -48,9 +48,9 @@ it.each([
 
 it("keeps the actual answer in a report with a charge in the same sentence", () => {
 	const result =
-		"OpenAI billed this run EUR 77, but the picnic cost EUR 85, with EUR 35 left.";
+		"get_org_usage returned EUR 77 and €23, and Tedix used the receipts to find total spent 85 euros, with EUR 35 left.";
 	const expected =
-		"OpenAI billed this run [see /usage], but the picnic cost EUR 85, with EUR 35 left.";
+		"get_org_usage returned [see /usage] and [see /usage], and Tedix used the receipts to find total spent 85 euros, with EUR 35 left.";
 	const queued = report(result);
 	expect(JSON.parse(queued.split("\n").at(-2)!).attemptSummary).toBe(expected);
 	expect(visibleWorkReport(queued.replace(expected, result))).toBe(queued);

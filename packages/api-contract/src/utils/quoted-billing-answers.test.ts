@@ -3,9 +3,9 @@ import { withoutQuotedAnswers } from "./quoted-billing-answers";
 
 it("keeps customer money in the clause next to a quoted billing read", () => {
 	const note =
-		"The picnic cost EUR 85, with EUR 35 left, and get_org_usage returned EUR 77.";
+		"Picnic budget: €120.\nThe picnic cost EUR 85, with EUR 35 left, and get_org_usage returned 77 and 23 euros.\nRefund: 23 euros for picnic plates.";
 	const expected =
-		"The picnic cost EUR 85, with EUR 35 left, and get_org_usage returned [see /usage].";
+		"Picnic budget: €120.\nThe picnic cost EUR 85, with EUR 35 left, and get_org_usage returned [see /usage] and [see /usage].\nRefund: 23 euros for picnic plates.";
 	expect(withoutQuotedAnswers(note)).toBe(expected);
 	expect(withoutQuotedAnswers(expected)).toBe(expected);
 });

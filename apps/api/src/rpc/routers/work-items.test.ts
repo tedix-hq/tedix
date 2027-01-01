@@ -3593,7 +3593,7 @@ it("shows task amounts and withholds provider cost in the attempt page used by O
 				ORG_ID,
 				index + 1,
 				inDays(-index),
-				`${summary}\nProvider cost: $98765.`,
+				`${summary}\nget_org_usage returned $98765 and 23 euros.\nProvider cost: $91.`,
 			],
 		);
 	}
@@ -3603,7 +3603,10 @@ it("shows task amounts and withholds provider cost in the attempt page used by O
 			limit: attempts.length,
 		});
 		expect(data.map((row) => row.summary)).toEqual(
-			attempts.map((summary) => `${summary}\nProvider cost: [see /usage].`),
+			attempts.map(
+				(summary) =>
+					`${summary}\nget_org_usage returned [see /usage] and [see /usage].\nProvider cost: [see /usage].`,
+			),
 		);
 	}
 });

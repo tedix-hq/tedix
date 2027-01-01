@@ -117,6 +117,22 @@ describe("billing figures in Work notes", () => {
 			"get_org_usage returned EUR 77 but the picnic cost EUR 85, with EUR 35 left.",
 			"get_org_usage returned [see /usage] but the picnic cost EUR 85, with EUR 35 left.",
 		],
+		[
+			"get_org_usage returned EUR 77, €23 and 9 euros, and the picnic cost 9 euros, with €35 left.",
+			"get_org_usage returned [see /usage], [see /usage] and [see /usage], and the picnic cost 9 euros, with €35 left.",
+		],
+		[
+			"Tedix used the receipt figures: spent €85, with 35 euros left, and OpenAI billed the run EUR 77.",
+			"Tedix used the receipt figures: spent €85, with 35 euros left, and OpenAI billed the run [see /usage].",
+		],
+		[
+			"OpenAI billed this run EUR 77 and 23 euros in fees; the picnic cost €85.",
+			"OpenAI billed this run [see /usage] and [see /usage] in fees; the picnic cost €85.",
+		],
+		[
+			"get_org_usage returned:\n- Fees: EUR 77\n- Invoice: 23 euros\n- Picnic cost: €85\n- Remaining: €35",
+			"get_org_usage returned:\n- Fees: [see /usage]\n- Invoice: [see /usage]\n- Picnic cost: €85\n- Remaining: €35",
+		],
 	])(
 		"withholds just the billing clause in a mixed result: %s",
 		(summary, expected) => {

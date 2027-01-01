@@ -2,8 +2,12 @@ import {
 	type OwnKeyFallback,
 	ownKeyFallbackOfRetry,
 } from "@tedix/api-contract/schemas/model-fallback";
-import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import {
+	childAssistantTextProjection,
+	childBillingReads,
+	type ProjectAssistantText,
+} from "./child-run-event-result";
 import {
 	type DelegatedWidgetProjection,
 	delegatedWidgetProjectionFromEvents,
@@ -35,6 +39,7 @@ export function ownKeyFallbackFromEvents(
 /** Event rows are newest-first. Never borrow an older answer when the final is empty. */
 export function latestFinalAssistantContent(
 	rows: TediRuntimeEventRow[],
+	project?: ProjectAssistantText,
 ): string | null {
 	const final = rows.find(
 		(row) =>
@@ -43,14 +48,18 @@ export function latestFinalAssistantContent(
 				nonNullRecord(row.payload)?.role === "assistant"),
 	);
 	const content = nonNullRecord(final?.payload)?.content;
-	return typeof content === "string" ? content.trim() : null;
+	if (!final || typeof content !== "string") return null;
+	return project ? project(final, content.trim()) : content.trim();
 }
 
 /** Promote the newest non-empty completed assistant message and the bounded MCP UI projection. */
 export function childRunFinalAssistantResultFromEvents(
 	rows: TediRuntimeEventRow[],
 ): ChildRunFinalAssistantResult {
-	const widgets = delegatedWidgetProjectionFromEvents(rows);
+	const widgets = delegatedWidgetProjectionFromEvents(
+		rows.filter((row) => !childBillingReads(row).length),
+	);
+	const project = childAssistantTextProjection(rows);
 	// Rows are newest-first. An empty completion is not a displayable answer.
 	for (const row of rows) {
 		if (row.kind !== "message.completed") continue;
@@ -60,7 +69,7 @@ export function childRunFinalAssistantResultFromEvents(
 			typeof payload?.content === "string" ? payload.content.trim() : "";
 		if (content) {
 			return {
-				content: publicWorkText(content).slice(
+				content: project(row, content).slice(
 					0,
 					FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
 				),

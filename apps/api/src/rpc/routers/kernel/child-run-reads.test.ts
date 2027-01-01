@@ -989,11 +989,12 @@ describe("delegated child ledger reads", () => {
 	});
 
 	it("captures the customer answer and withholds billing tool evidence by source", async () => {
-		const { context } = await ledger([
-			finalAnswer(
-				"OpenAI billed this run EUR 77 for output tokens, but the picnic cost EUR 85.",
-				30,
-			),
+		const text =
+			"The total was EUR 923 and 77 euros. The picnic cost 77 euros.";
+		const answer =
+			"The total was [see /usage] and [see /usage]. The picnic cost 77 euros.";
+		const events = [
+			finalAnswer(text, 30),
 			ledgerEvent("tool.completed", 20, {
 				payload: {
 					name: "billing__get_org_usage",
@@ -1003,11 +1004,14 @@ describe("delegated child ledger reads", () => {
 			ledgerEvent("tool.completed", 10, {
 				payload: { name: "receipts__add_up", result: { values: [45, 40, 85] } },
 			}),
-		]);
+		];
+		const { context } = await ledger(events);
 		const result = await readChildRunResultAndLiveness(context, ref);
-		const answer =
-			"OpenAI billed this run [see /usage] for output tokens, but the picnic cost EUR 85.";
 		expect(result.answer).toBe(answer);
+		expect(await readChildRunFinalAssistantResult(context, ref)).toMatchObject({
+			content: answer,
+		});
+		expect(summarizeChildRuntimeEvents(events)?.childRunPreview).toBe(answer);
 		expect(result.transcript).toContain(answer);
 		expect(result.transcript).toContain(
 			"[tool:billing__get_org_usage]\n[see /usage]",

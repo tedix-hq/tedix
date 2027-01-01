@@ -1,9 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import {
-	BILLING_FIGURES_PATH,
-	toolReturnsBillingFigures,
-} from "@tedix/api-contract/utils/billing-figure-tools";
-import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
+import { BILLING_FIGURES_PATH } from "@tedix/api-contract/utils/billing-figure-tools";
 import { requireOrgId } from "../../org-scope";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
@@ -22,7 +18,11 @@ import {
 	type DeclaredDelegationOutcome,
 } from "./delegation-outcome";
 import { nonNullRecord } from "./runtime-shared";
-import { isToolErrorString } from "./child-run-event-result";
+import {
+	childAssistantTextProjection,
+	childBillingReads,
+	isToolErrorString,
+} from "./child-run-event-result";
 import {
 	type ChildRunLiveness,
 	computeChildRunLiveness,
@@ -154,13 +154,14 @@ export async function readChildRunResultAndLiveness(
 
 		const assistantParts: string[] = [];
 		const finalAssistantContent = latestFinalAssistantContent(eventRows);
+		const project = childAssistantTextProjection(eventRows);
 		for (const row of eventRows) {
 			if (row.kind !== "message.completed") continue;
 			const payload = nonNullRecord(row.payload);
 			if (payload?.role !== undefined && payload.role !== "assistant") continue;
 			const content =
 				typeof payload?.content === "string"
-					? publicWorkText(payload.content.trim())
+					? project(row, payload.content.trim())
 					: "";
 			if (content) {
 				const bounded =
@@ -189,16 +190,16 @@ export async function readChildRunResultAndLiveness(
 		// one discovery catalog cannot consume the entire synthesis transcript.
 		for (const row of eventRows) {
 			if (row.kind === "tool.completed") {
+				const billingReads = childBillingReads(row);
+				if (billingReads.length) {
+					for (const { name } of billingReads)
+						toolParts.push(`[tool:${name}]\n[see ${BILLING_FIGURES_PATH}]`);
+					continue;
+				}
 				const payload = nonNullRecord(row.payload);
 				const name = typeof payload?.name === "string" ? payload.name : "tool";
 				const data = payload?.data ?? payload?.result;
 				if (data !== undefined && data !== null) {
-					// A stored billing tool result has its source on the event,
-					// even if the payload only holds unlabelled numbers.
-					if (toolReturnsBillingFigures(name)) {
-						toolParts.push(`[tool:${name}]\n[see ${BILLING_FIGURES_PATH}]`);
-						continue;
-					}
 					const dataStr =
 						typeof data === "string" ? data : JSON.stringify(data);
 					if (dataStr && !isToolErrorString(dataStr)) {
@@ -226,7 +227,7 @@ export async function readChildRunResultAndLiveness(
 		}
 		return {
 			transcript: selected.length > 0 ? selected.join("\n\n") : null,
-			answer: finalAssistantContent && publicWorkText(finalAssistantContent),
+			answer: latestFinalAssistantContent(eventRows, project),
 			liveness,
 			stopReason,
 			stop,
