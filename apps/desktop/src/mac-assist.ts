@@ -1170,6 +1170,9 @@ export function createMacAssist(
 				if (signal.aborted) return false;
 			}
 			if (!target) return false;
+			// With no ordinary window in front there is none to go back to. The
+			// plan still refuses everything but opening an app the request names.
+			if (inFront && !current.window && !target.window) return true;
 			if (
 				sidebarTarget &&
 				(!visibleTarget() ||
@@ -1886,10 +1889,17 @@ export function createMacAssist(
 				return ends("windowNotVisible", {
 					message: "Keep the shared window visible and try again.",
 				});
-			if (!selected && before.pid === process.pid)
-				return ends("tedixInFront", {
+			const tedixInFront = () =>
+				ends("tedixInFront", {
 					message: "Bring the app you want to control to the front.",
 				});
+			// With no window there, opening a named app can still go on.
+			if (
+				!selected &&
+				before.pid === process.pid &&
+				(before.window || !acts || background)
+			)
+				return tedixInFront();
 			// The window can be on any display, and be moved between them.
 			if (selected) {
 				const { x, y, width, height } = before.rect;
@@ -2636,6 +2646,14 @@ export function createMacAssist(
 						: await (await catalog).resolve(action.text, task)
 					: undefined;
 			if (signal.aborted) return;
+			// Opening an app the request plainly names depends on no window.
+			const fromNoWindow =
+				target === 0 &&
+				action.action === "open_app" &&
+				(next === openingStep ||
+					!!requestedDestination(installed, task, !!local));
+			if (!selected && pid === process.pid && !target && !fromNoWindow)
+				return tedixInFront();
 			const launch =
 				!displayScope || namedWindow
 					? undefined
@@ -2702,7 +2720,7 @@ export function createMacAssist(
 				mark(action.x2, action.y2, "#e6487e");
 			const routine =
 				!risk &&
-				target > 0 &&
+				(target > 0 || fromNoWindow) &&
 				!!eligible(bundle) &&
 				(acts || watching) &&
 				(!navigation ||

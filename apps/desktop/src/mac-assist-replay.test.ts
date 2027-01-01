@@ -428,11 +428,16 @@ mock.module("node:child_process", () => ({
 						mode === "focus" ||
 						mode === "plan-front" ||
 						mode === "plan-focus"
-					)
+					) {
+						const app = `${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle.replace(/^com\.apple\./, "").replace("test.fixture", "Fixture")}\n${frontWindow}\n${frontBundle}`;
+						// With no window the helper prints no frame.
 						return reply(
 							null,
-							`${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle.replace(/^com\.apple\./, "").replace("test.fixture", "Fixture")}\n${frontWindow}\n${frontBundle}\n0,0,800,600\n${fixtureFocus}`,
+							frontWindow
+								? `${app}\n0,0,800,600\n${fixtureFocus}`
+								: app + (mode.startsWith("plan-") ? "\n-" : ""),
 						);
+					}
 					if (mode === "activate") {
 						if (args.length === 3) {
 							keyboardHandoffs.push(args);
@@ -598,6 +603,11 @@ function visibleText(root: {
 		.filter(Boolean);
 }
 
+let desktopCase: {
+	task: string;
+	step: [action: string, text: string];
+	sent: string[];
+};
 async function replay(
 	mode:
 		| "voice"
@@ -625,7 +635,8 @@ async function replay(
 		| "stopActivation"
 		| "wordEffect"
 		| "twoWindows"
-		| "note",
+		| "note"
+		| "desktop",
 	delayed?: {
 		step: "click" | "type" | "press";
 		change:
@@ -676,8 +687,10 @@ async function replay(
 	heldActivation = undefined;
 	ipc.mockClear();
 	log.mockClear();
-	frontPid = mode === "noTarget" ? process.pid : 42;
-	frontWindow = 30;
+	// Nothing but the desktop: the panel is in front and no window is.
+	const empty = mode === "desktop";
+	frontPid = mode === "noTarget" || empty ? process.pid : 42;
+	frontWindow = empty ? 0 : 30;
 	frontBundle =
 		routineWindow === "terminal"
 			? "com.apple.Terminal"
@@ -944,19 +957,21 @@ async function replay(
 		questionAction: "Can you see the apple and select it?",
 	};
 	const launchTest = mode === "directLaunch";
-	const typedTask = two
-		? two.task
-		: mode === "directLaunch"
-			? "Open Sketch Pad and save the document."
-			: mode === "wordEffect"
-				? 'Type "hi".'
-				: mode === "note"
-					? "Update the title and body of the current note to Draft and Hello."
-					: mode === "crossAppCopy"
-						? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
-						: readOnly || mode === "questionAction"
-							? readingTasks[mode]
-							: apple;
+	const typedTask = empty
+		? desktopCase.task
+		: two
+			? two.task
+			: mode === "directLaunch"
+				? "Open Sketch Pad and save the document."
+				: mode === "wordEffect"
+					? 'Type "hi".'
+					: mode === "note"
+						? "Update the title and body of the current note to Draft and Hello."
+						: mode === "crossAppCopy"
+							? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
+							: readOnly || mode === "questionAction"
+								? readingTasks[mode]
+								: apple;
 	const noteEdits: string[] = [];
 	let copied = "";
 	let destination = "";
@@ -1057,6 +1072,21 @@ async function replay(
 			},
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+		if (empty) {
+			const [action, text] = inputs.length
+				? ["done", "Opened."]
+				: desktopCase.step;
+			const step = { action, text, x: 500, y: 600, x2: 0, y2: 0 };
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({ ...step, routineEdit: true }),
+						},
+					},
+				],
+			});
+		}
 		if (two) {
 			// A last step stays the answer, as when a proposed end is checked.
 			const { app, ...step } =
@@ -1351,6 +1381,7 @@ async function replay(
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two ? `-${++twoRuns}` : "") +
+			(empty ? `-${desktopCase.step[0]}-${desktopCase.sent.length}` : "") +
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`);
 		await import(`./mac-assist-preload.ts?${run}`);
@@ -1512,6 +1543,13 @@ async function replay(
 				element("screen-setup").click();
 				await until(() => calls("tour") === 1, "tour asked for");
 				expect(ipc).toHaveBeenCalledWith("mac-assist:tour", typedTask);
+				return;
+			}
+			if (empty) {
+				await until(() => calls("timing") === 1, "task from the desktop");
+				expect(inputs.map((i) => i.text)).toEqual(desktopCase.sent);
+				expect(element("review").hidden).toBe(true);
+				expect(element("resume").hidden).toBe(true);
 				return;
 			}
 			if (launchTest) {
@@ -2445,6 +2483,25 @@ test("an unanswered typed task explains the timeout and cannot send the action",
 	replay("timeout"));
 test("Local Build and Nightly open a named app and save without a review", () =>
 	replay("directLaunch", undefined, "runs"));
+for (const [name, task, step, sent] of [
+	[
+		"opens the app the request names",
+		"Open Sketch Pad, but do not change anything.",
+		["open_app", "Sketch Pad"],
+		["Sketch Pad"],
+	],
+	[
+		"does not open an app the request does not plainly name",
+		"Open Sketch, but do not change anything.",
+		["open_app", "Sketch Pad"],
+		[],
+	],
+	["does not click", "Choose the apple", ["click", ""], []],
+] as const)
+	test(`with no window in front a typed request ${name}`, () => {
+		desktopCase = { task, step: [...step], sent: [...sent] };
+		return replay("desktop", undefined, "runs");
+	});
 test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
 test("a plan made while the screen alert was up is dropped and nothing is sent until it is gone", () =>

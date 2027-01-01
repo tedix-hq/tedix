@@ -880,7 +880,10 @@ export function macInput(root: string) {
 			).split("\n");
 			if (!Number.isInteger(Number(pid)) || !name)
 				throw Error("No active application");
-			const [x = 0, y = 0, width = 0, height = 0] = (bounds ?? "")
+			// With no window the helper prints no frame, and a planning read's
+			// focus line takes its place.
+			const frame = Number(window) ? bounds : undefined;
+			const [x = 0, y = 0, width = 0, height = 0] = (frame ?? "")
 				.split(",")
 				.map(Number);
 			return {
@@ -888,7 +891,7 @@ export function macInput(root: string) {
 				name,
 				window: Number(window),
 				bundle,
-				bounds,
+				bounds: frame,
 				focus: focus === "-" ? undefined : focus,
 				rect: { x, y, width, height },
 			};
