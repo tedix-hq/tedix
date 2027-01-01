@@ -541,8 +541,12 @@ export function buildDocToolbarCommands(
 	if (innerWidth < PHONE_WIDTH) toolbar.insertBefore(headings, pinned);
 	const more = button(pinned, germanCopy("More", "Mehr"), "more", () => {
 		if (isPopOpen(menu)) return closePop(menu);
-		const box = more.getBoundingClientRect();
 		words.textContent = wordCount(context.editor);
+		positionMoreMenu();
+		menu.scrollTop = 0;
+	});
+	function positionMoreMenu() {
+		const box = more.getBoundingClientRect();
 		const top = Math.ceil(box.bottom) + 4;
 		menu.style.setProperty("--doc-more-top", `${top}px`);
 		showPop(
@@ -550,14 +554,14 @@ export function buildDocToolbarCommands(
 				pop: menu,
 				owner: more,
 				kind: "menu",
+				reposition: positionMoreMenu,
 				onClose: (restoreFocus) => {
 					if (restoreFocus) more.focus();
 				},
 			},
 			{ left: box.right, top, alignRight: true },
 		);
-		menu.scrollTop = 0;
-	});
+	}
 	buttons.pop();
 	more.className = "doc-more";
 	more.setAttribute("aria-haspopup", "menu");

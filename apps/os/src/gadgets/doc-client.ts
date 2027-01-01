@@ -989,6 +989,7 @@ export async function mountDocClient(
 	const onResize = () => {
 		scheduleOutline();
 		reportFileSlots();
+		popovers.openPop?.reposition?.();
 		const height = window.innerHeight;
 		const shrinking = height < previousHeight;
 		previousHeight = height;

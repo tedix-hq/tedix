@@ -540,6 +540,14 @@ describe("portable rich Doc client", () => {
 		)!;
 		firstItem.focus();
 		expect(document.activeElement).toBe(firstItem);
+		const initialLeft = menu.style.left;
+		vi.spyOn(more, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(100, 0, 30, 30),
+		);
+		window.dispatchEvent(new Event("resize"));
+		expect(menu.hidden).toBe(false);
+		expect(menu.style.left).not.toBe(initialLeft);
+		expect(document.activeElement).toBe(firstItem);
 		press(firstItem, { key: "Escape" });
 		expect(menu.hidden).toBe(true);
 		expect(document.activeElement).toBe(more);

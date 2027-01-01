@@ -4,6 +4,7 @@ type DocPopover = {
 	kind: "menu" | "dialog" | "slash";
 	content?: HTMLElement;
 	onClose?: (restoreFocus: boolean) => void;
+	reposition?: () => void;
 };
 export type DocPopovers = {
 	showPop: (
