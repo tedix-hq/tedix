@@ -553,6 +553,7 @@ export function wireWorkspaceDo(
 		createWorkspaceToolServices({
 			...workspace,
 			deciding,
+			learnDecidedTurn: (...args) => turnPlanning.learnDecidedTurn(...args),
 			staged,
 			queue,
 			runningTurnIn,

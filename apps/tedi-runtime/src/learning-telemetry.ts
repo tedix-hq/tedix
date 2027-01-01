@@ -18,6 +18,7 @@ export type LearningSkipReason =
 	| "blind_verification"
 	| "lean_context_session"
 	| "learning_disabled"
+	| "approval_refused"
 	| "no_platform_client"
 	| "no_model_gateway";
 

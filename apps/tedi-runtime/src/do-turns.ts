@@ -1,4 +1,5 @@
 import { AgentTediDOHostMethods } from "./do-host-methods";
+import { refusedApprovalKey } from "./runtime-memory-effect-plan";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import {
@@ -182,6 +183,10 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 				runtimeFacetTurns.executeFacetTool.call(this.facetTurnsHost(), input),
 			(promise) => this.ctx.waitUntil(promise),
 		);
+	}
+
+	async noteRefusedApproval(runId: string): Promise<void> {
+		await this.ctx.storage.put(refusedApprovalKey(runId), true);
 	}
 
 	async facetToolApprovalDecision(

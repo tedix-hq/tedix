@@ -1,3 +1,9 @@
+import {
+	decisionNoteKey,
+	learnAfterApprovalKey,
+	turnApprovals,
+} from "./workspace-turn-learning";
+import { answeredRequest } from "./workspace-tedi-approval-answers";
 import { readSavedFiles } from "./saved-files";
 import { chatWithoutMemory } from "./chat-without-memory";
 import {
@@ -99,11 +105,14 @@ interface WorkspacePlanHost {
 		scope: WorkspaceScope,
 		turnId: string,
 	) => Promise<{ scope: GuestTurnScope; service: TediGuestService } | null>;
-	readonly events: Pick<SqlEventLedger, "ofTurn">;
+	readonly events: Pick<SqlEventLedger, "ofTurn" | "tediApprovalIds">;
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
-	readonly store: Pick<WorkspaceStorage, "exec" | "get" | "put" | "run">;
+	readonly store: Pick<
+		WorkspaceStorage,
+		"exec" | "get" | "put" | "run" | "delete"
+	>;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 	readonly dataPort: (
 		scope: WorkspaceScope,
@@ -149,6 +158,15 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		createWorkspaceTurnHistory(host);
 	let pendingWorkspaceRead: Promise<WorkspaceSnapshot> | null = null;
 
+	/** A card was decided: learn the turn that waited for it, if one did. */
+	async function learnDecidedTurn(scope: WorkspaceScope, turnId: string) {
+		const key = learnAfterApprovalKey(turnId);
+		const reply = host.store.get<{ text: string; model?: string }>(key);
+		if (!reply) return;
+		host.store.delete(key);
+		await learnFromTurn(scope, turnId, reply);
+	}
+
 	/**
 	 * Hand a finished guest-tedi turn to the tedi so it learns from it. Runs
 	 * after the reply was sent; the tedi's object decides whether it learns.
@@ -164,7 +182,13 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				if (host.memory.memoryMode() === "off") return;
 				const guest = await host.guestTurn(scope, turnId);
 				if (!guest?.scope.senderUserId) return;
-				const [started] = host.events.ofTurn(turnId, "turn.started");
+				if (host.store.get(decisionNoteKey(turnId))) return;
+				// An answered request is learned in the person's own words, not in
+				// the words Tedix wrote to report the answer.
+				const answered = answeredRequest(host.store, turnId);
+				if (answered?.refused) return;
+				const askedTurnId = answered?.requestTurnId ?? turnId;
+				const [started] = host.events.ofTurn(askedTurnId, "turn.started");
 				if (started?.type !== "turn.started") return;
 				// Later replies can repeat what was read, so one personal read keeps
 				// the whole conversation out of what the tedi learns.
@@ -242,6 +266,16 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						];
 					})
 					.slice(-GUEST_TURN_MAX_STEPS);
+				// Read last, so no decision can land between this and the hand-over.
+				const asked = turnApprovals(host.store, askedTurnId);
+				const own = turnApprovals(host.store, turnId);
+				if (asked === "refused" || own === "refused") return;
+				if (own === "waiting") {
+					host.store.put(learnAfterApprovalKey(turnId), reply);
+					return;
+				}
+				// The tedi's own requests are answered in a later turn, which learns.
+				if (host.events.tediApprovalIds(conversationId, turnId).length) return;
 				const result = await guest.service.guestTurnLearn({
 					...guest.scope,
 					turnId,
@@ -657,6 +691,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 
 	return {
 		learnFromTurn,
+		learnDecidedTurn,
 		waitingApprovals,
 		personChatApprovals,
 		plan,

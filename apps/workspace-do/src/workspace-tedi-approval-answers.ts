@@ -18,6 +18,10 @@ import {
 	isApprovedPreviewCall,
 	openApprovedPreview,
 } from "./workspace-approved-preview";
+import {
+	decisionNoteKey,
+	learnAfterApprovalKey,
+} from "./workspace-turn-learning";
 import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import {
 	DRAFT_PREVIEW_NOT_SHOWN,
@@ -105,6 +109,22 @@ export function forgetDecidedCalls(
 	turnId: string,
 ) {
 	store.delete(decidedKey(turnId));
+	store.delete(learnAfterApprovalKey(turnId));
+	store.delete(decisionNoteKey(turnId));
+}
+
+/** For a turn an approval answer started: whose request, and was any refused. */
+export function answeredRequest(
+	store: Pick<WorkspaceStorage, "get">,
+	turnId: string,
+): { requestTurnId: string; refused: boolean } | undefined {
+	const decided = store.get<DecidedCalls>(decidedKey(turnId));
+	return (
+		decided && {
+			requestTurnId: decided.requestTurnId,
+			refused: decided.refusedTools.length > 0,
+		}
+	);
 }
 
 /** A goal's next turn also starts by itself, so the same limits hold there. */

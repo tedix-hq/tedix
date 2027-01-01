@@ -1,3 +1,4 @@
+import { decisionNoteKey } from "./workspace-turn-learning";
 import type { TurnRow, QueuedMessageRow } from "./workspace-chat-rows";
 import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type {
@@ -511,6 +512,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 			formatDecisionNotes(notes);
 		const turnId = crypto.randomUUID();
 		host.store.put(`create-origins:${turnId}`, originTurnIds);
+		host.store.put(decisionNoteKey(turnId), true);
 		return host.sendTurn(
 			scope,
 			{

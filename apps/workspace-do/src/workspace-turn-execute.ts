@@ -1,3 +1,4 @@
+import { turnApprovals } from "./workspace-turn-learning";
 import { CHAT_WITHOUT_MEMORY, chatWithoutMemory } from "./chat-without-memory";
 import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -91,7 +92,10 @@ interface WorkspaceTurnExecutionHost {
 		WorkspaceStorage,
 		"get" | "delete" | "exec" | "put" | "run"
 	>;
-	readonly events: Pick<SqlEventLedger, "ofTurn" | "append" | "latestSeq">;
+	readonly events: Pick<
+		SqlEventLedger,
+		"ofTurn" | "append" | "latestSeq" | "tediApprovalIds"
+	>;
 	readonly chatSchedules: Pick<
 		ReturnType<typeof createWorkspaceChatSchedules>,
 		"pauseAfterFailure"
@@ -813,6 +817,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						lesson &&
 						input.runReport &&
 						!unsavableTextError([lesson]) &&
+						turnApprovals(host.store, turnId) === "clear" &&
+						!host.events.tediApprovalIds(conversationId, turnId).length &&
 						!chatWithoutMemory(host.store, conversationId)
 					) {
 						await host.memoryCuration

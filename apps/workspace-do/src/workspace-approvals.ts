@@ -11,7 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { folderChangeOf } from "./bindings/folder";
 import { isWorkspaceFileAction } from "./file-actions";
-import { withWorkspaceCoreStore } from "./core-store";
+import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { SqlComplianceAdapter } from "./adapters";
 import { isChatSchedulerChange } from "./approval-modes";
@@ -117,6 +117,7 @@ interface Host {
 	readonly compliance: SqlComplianceAdapter;
 	readonly events: SqlEventLedger;
 	expireStaged(conversationId: string): void;
+	learnDecidedTurn(scope: WorkspaceScope, turnId: string): Promise<void>;
 	stagedReady(
 		scope: WorkspaceScope,
 		approval: ApprovalRow,
@@ -875,6 +876,10 @@ export function createWorkspaceApprovals(host: Host) {
 			state === "approved" ? "sending" : "denied",
 			input.by,
 			now,
+		);
+		trackWorkspaceWaitUntil(
+			host.ctx,
+			host.learnDecidedTurn(scope, approval.turn_id),
 		);
 		host.events.append(approval.conversation_id, {
 			type: "approval.decided",

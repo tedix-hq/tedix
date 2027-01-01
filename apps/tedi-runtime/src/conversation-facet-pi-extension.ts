@@ -265,10 +265,14 @@ export const conversationPiExtension = {
 							if (
 								settled.state.outcome.status !== "completed" ||
 								!settled.state.outcome.result
-							)
+							) {
+								await (
+									await this["parent"]()
+								).noteRefusedApproval(this["requireRunId"]());
 								return {
 									block: "Tool approval rejected, expired, or cancelled",
 								};
+							}
 						}
 						await this["accounting"].beforeToolCall(call.id, call.name);
 					},

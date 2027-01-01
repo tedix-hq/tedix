@@ -7,6 +7,10 @@ import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { isEphemeralSession } from "./ledger-turn-identity";
 import type { ObserverToolExecutionEvidence } from "./observer-execution-evidence";
 
+/** A run in which a person refused an approval card, or it expired. */
+export const refusedApprovalKey = (runId: string) =>
+	`refused-approval:${runId}`;
+
 export interface TurnMemoryEffectsInput {
 	user: RecentTurn;
 	assistant: RecentTurn;

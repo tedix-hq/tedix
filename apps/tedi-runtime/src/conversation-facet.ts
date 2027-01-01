@@ -76,6 +76,7 @@ export type ConversationParentPort = Pick<
 	| "recordFacetModelStep"
 	| "executeFacetTool"
 	| "facetToolApprovalDecision"
+	| "noteRefusedApproval"
 >;
 
 export class ConversationFacet extends PiAgent<

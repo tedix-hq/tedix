@@ -3,6 +3,7 @@ import { logTediSourceFailure } from "./context-failure-log";
 import { createTurnLearningTelemetry } from "./learning-telemetry";
 import {
 	planTurnMemoryEffects,
+	refusedApprovalKey,
 	type TurnMemoryEffectsInput,
 } from "./runtime-memory-effect-plan";
 import type { RuntimeMemoryHost } from "./runtime-memory";
@@ -17,6 +18,11 @@ export async function dispatchTurnMemoryEffects(
 	this: RuntimeMemoryHost,
 	input: TurnMemoryEffectsInput,
 ): Promise<void> {
+	// A refused request is not a wish to remember.
+	if (await this.ctx.storage.get(refusedApprovalKey(input.runId))) {
+		createTurnLearningTelemetry(input).finish("skipped", "approval_refused");
+		return;
+	}
 	const plan = planTurnMemoryEffects(this, input);
 	if ("skipReason" in plan) {
 		createTurnLearningTelemetry(input).finish("skipped", plan.skipReason);

@@ -11,6 +11,7 @@ type ToolDependencies = Omit<
 		Parameters<typeof createWorkspaceApprovals>[0],
 		| "bindScope"
 		| "deciding"
+		| "learnDecidedTurn"
 		| "queue"
 		| "runningTurnIn"
 		| "staged"

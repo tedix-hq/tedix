@@ -529,6 +529,87 @@ describe("a guest tedi's own skills and tools", () => {
 		},
 	);
 
+	test("a refused or unanswered request teaches the tedi nothing, an approved one does", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		const mute = `export default ({chat}) => chat.setResourceNews({ target: { type: "inbox_kind", kind: "task_comment" }, choice: "mute" }).catch(() => "Not muted.")`;
+		const request = "Mute routine comments.";
+		const learned = async (conversationId: string) =>
+			(await guestCalls(conversationId)).filter(
+				(call) => call.method === "guestTurnLearn",
+			);
+		// The card stays open in a finished reply: the person wrote something else.
+		const leftOpen = async () => {
+			const asked = await ask(ws, own, mute, "Waiting.", request, "tedi1");
+			await sendUserTurn(ws, own, "Is it done?", {
+				conversationId: asked.conversationId,
+				tediId: "tedi1",
+			});
+			await expectFinished(ws, own, asked.turnId, "Waiting.");
+			const card = firstOfType(
+				await conversationEvents(ws, own, asked.conversationId),
+				"approval.requested",
+			)!;
+			return { ...asked, approvalId: card.approvalId };
+		};
+		const turns = async (conversationId: string) =>
+			(await learned(conversationId)).map((call) => call.input.turnId);
+
+		const denied = await leftOpen();
+		expect(await turns(denied.conversationId)).not.toContain(denied.turnId);
+		await decideAsSender(ws, own, denied.approvalId, "deny");
+
+		const approved = await leftOpen();
+		expect(await turns(approved.conversationId)).not.toContain(approved.turnId);
+		await ws.scriptModel(own, [{ text: "Muted." }]);
+		await decideAsSender(ws, own, approved.approvalId);
+		await vi.waitFor(async () =>
+			expect(await turns(approved.conversationId)).toContain(approved.turnId),
+		);
+		expect(await turns(denied.conversationId)).not.toContain(denied.turnId);
+
+		// Decided while the reply still waits at its card.
+		const atCard = async (decision: "approve" | "deny") => {
+			await scriptTool(ws, own, mute, "Done.");
+			const sent = await ws.sendTurn(own, {
+				actorKind: "user",
+				actorId: "u1",
+				text: request,
+				tediId: "tedi1",
+			});
+			const card = await vi.waitFor(async () => {
+				const found = firstOfType(
+					await conversationEvents(ws, own, sent.conversationId),
+					"approval.requested",
+				);
+				expect(found).toBeDefined();
+				return found!;
+			});
+			await decideAsSender(ws, own, card.approvalId, decision);
+			await expectSettled(ws, own, sent.turnId);
+			return sent;
+		};
+		const refused = await atCard("deny");
+		const allowed = await atCard("approve");
+		await vi.waitFor(async () =>
+			expect(await turns(allowed.conversationId)).toContain(allowed.turnId),
+		);
+		expect(await turns(refused.conversationId)).toEqual([]);
+		// A plain statement with no card is learned as before.
+		const plain = await ask(
+			ws,
+			own,
+			"export default async () => 1",
+			"Noted.",
+			"I prefer short answers.",
+			"tedi1",
+		);
+		await vi.waitFor(async () =>
+			expect(await turns(plain.conversationId)).toContain(plain.turnId),
+		);
+	});
+
 	test("a terminal denial finishes without a model or machine call while an earlier card waits", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");
@@ -809,6 +890,16 @@ describe("a guest tedi's own skills and tools", () => {
 			expect(await sends(conversationId)).toBe(1);
 			expect(await cards()).toBe(asked);
 			expect(await check()).toHaveLength(after.length);
+			// Learned once, in the person's words, not in Tedix's report of the answer.
+			await vi.waitFor(async () =>
+				expect(
+					(await guestCalls(conversationId))
+						.filter((call) => call.method === "guestTurnLearn")
+						.map((call) => call.input.userText),
+				).toEqual([
+					"Send Sam the notes, then tell me which mail tools you have.",
+				]),
+			);
 		});
 
 		test("an approved CMS draft goes to the private browser and never enters the continuation", async () => {
@@ -905,6 +996,11 @@ describe("a guest tedi's own skills and tools", () => {
 				(await lastReply(expired.ws, expired.own, expired.conversationId))
 					?.text,
 			).toContain("expired");
+			expect(
+				(await guestCalls(expired.conversationId)).filter(
+					(call) => call.method === "guestTurnLearn",
+				),
+			).toEqual([]);
 
 			await fixtureSql("DELETE FROM tedi_approval_requests").run();
 			const closed = await waitingChat();
