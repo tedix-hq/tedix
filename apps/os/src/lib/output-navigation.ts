@@ -113,7 +113,11 @@ export function outputOpenAffordance(
 ): OutputOpenAffordance {
 	const target = primaryOutputNavigationTarget(
 		item.output,
-		new Set(item.workspace?.status === "active" ? [item.workspace.id] : []),
+		new Set(
+			item.output.status !== "archived" && item.workspace?.status === "active"
+				? [item.workspace.id]
+				: [],
+		),
 	);
 	const { title } = item.output;
 	const slides = item.output.kind === "presentation";

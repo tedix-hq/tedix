@@ -68,8 +68,14 @@ vi.mock("@tanstack/react-router", () => ({
 	useLocation: () => undefined,
 	useNavigate: vi.fn(),
 	useRouter: () => ({
-		buildLocation: ({ params }: { params: { outputId: string } }) => ({
-			href: `/outputs/${params.outputId}`,
+		buildLocation: ({
+			params,
+		}: {
+			params: { outputId?: string; workspaceId?: string };
+		}) => ({
+			href: params.workspaceId
+				? `/workspace/${params.workspaceId}`
+				: `/outputs/${params.outputId}`,
 		}),
 	}),
 }));
@@ -735,7 +741,16 @@ it("shows archive attribution instead of edit time and orders dated archives fir
 						},
 						{
 							...attributed,
-							output: { ...attributed.output, status },
+							output: {
+								...attributed.output,
+								status,
+								workspaceId: "active-space",
+							},
+							workspace: {
+								id: "active-space",
+								name: "Active workspace",
+								status: "active",
+							},
 							archivedAt,
 							archivedByName: "Alex Reader",
 						},
@@ -767,6 +782,7 @@ it("shows archive attribution instead of edit time and orders dated archives fir
 			"Shared archive",
 			"Legacy archive",
 		]);
+		expect(links[0]?.getAttribute("href")).toBe("/outputs/attributed");
 		expect(
 			[...host.querySelectorAll("time")].map((time) => time.dateTime),
 		).toEqual([archivedAt]);
