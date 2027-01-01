@@ -235,11 +235,24 @@ export function createSheetFilters(ctx: FiltersContext) {
 				day.required = true;
 				day.value = condition?.kind === "dateBefore" ? condition.day : "";
 				const dateField = document.createElement("label");
-				dateField.append("Before day ", day);
+				const dateLabel = document.createElement("span");
+				dateLabel.id = "filter-date-before-label";
+				dateLabel.textContent = germanCopy("Cutoff date", "Stichtag");
 				const hint = document.createElement("small");
-				hint.textContent =
-					"Missing or unrecognized dates stay visible for review.";
-				dateField.append(document.createElement("br"), hint);
+				hint.id = "filter-date-before-hint";
+				hint.textContent = germanCopy(
+					"Only earlier dates match. Missing or unrecognized dates stay visible for review.",
+					"Nur frühere Daten werden angezeigt. Fehlende oder unbekannte Daten bleiben zur Prüfung sichtbar.",
+				);
+				day.setAttribute("aria-labelledby", dateLabel.id);
+				day.setAttribute("aria-describedby", hint.id);
+				dateField.append(
+					dateLabel,
+					" ",
+					day,
+					document.createElement("br"),
+					hint,
+				);
 				const paid = document.createElement("select");
 				paid.add(new Option("0", ""));
 				for (const index of filterColumns(s, filter)) {

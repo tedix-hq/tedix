@@ -27,6 +27,9 @@ for (const width of [1280, 375]) {
 		const { frame, page } = await tabs.open();
 		const activate = (target: Locator) =>
 			width === 375 ? target.tap() : target.click();
+		const range = frame.getByRole("textbox", { name: "Cell or range" });
+		await range.fill("A1:C61");
+		await range.press("Enter");
 		await activate(frame.getByRole("button", { name: "More actions" }));
 		await activate(
 			frame.getByRole("menuitem", { name: "Create a shared filter" }),
@@ -35,11 +38,11 @@ for (const width of [1280, 375]) {
 		const apply = frame.getByRole("button", { name: "Apply", exact: true });
 		await activate(frame.getByRole("button", { name: "Filter column A" }));
 		await mode.selectOption("dateBefore");
-		await frame.getByLabel(/^Before day/).fill("2026-12-31");
+		await frame.getByLabel("Cutoff date", { exact: true }).fill("2026-12-31");
 		await activate(apply);
 		await activate(frame.getByRole("button", { name: "Filter column B" }));
 		await mode.selectOption("openBalance");
-		await frame.getByLabel(/^More than/).selectOption({ label: "C: Paid" });
+		await frame.getByLabel(/^More than/).selectOption("2", { timeout: 3000 });
 		const box = await apply.boundingBox();
 		assert(box && box.x >= 0 && box.x + box.width <= width);
 		await activate(apply);
@@ -90,7 +93,6 @@ for (const width of [1280, 375]) {
 		await cell(2, 0).waitFor();
 		assert(!(await cell(3, 0).isVisible()));
 		// Clearing what is in view must not clear what the filter hides.
-		const range = frame.getByRole("textbox", { name: "Cell or range" });
 		await range.fill("B3:B5");
 		await range.press("Enter");
 		assert.equal(await range.inputValue(), "B3");
