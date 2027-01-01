@@ -43,6 +43,8 @@ Stop each stack with Ctrl+C in its terminal.
 For local AI, set TEDIX_LOCAL_MODEL_BASE_URL (for example, http://127.0.0.1:11434/v1)
 and TEDIX_LOCAL_MODEL_IDS (comma-separated, first is the default), then run
 bun run-local --inference=local. Set TEDIX_LOCAL_MODEL_API_KEY only if needed.
+To enable pictures in workspace chat, list the model IDs that support pictures
+in TEDIX_LOCAL_MODEL_VISION_IDS (comma-separated).
 For Workers AI: bunx wrangler login, then bunx wrangler whoami to find your account ID.
 Example: bun run-local --inference --workers-ai-account=<account-id>
 Only model calls are remote and billable; application data stays local.

@@ -146,6 +146,11 @@ Use commas to list several model IDs for the same server. The first is the
 default. Set `TEDIX_LOCAL_MODEL_API_KEY` in your environment if the server
 requires a bearer key. This mode needs no Tedix or Cloudflare account.
 
+To send photos in workspace chat, set `TEDIX_LOCAL_MODEL_VISION_IDS` to the
+comma-separated IDs of the models in `TEDIX_LOCAL_MODEL_IDS` that support
+images. Restart Tedix and choose one of these models in the chat. Tedix also
+recognizes image support Ollama and LM Studio report for a model.
+
 Tedis use the default model too, unless you choose another one for a tedi.
 Mention a tedi in a comment on a file or a task, and it answers there.
 It can open that file or task, and suggest changes to a document. The access

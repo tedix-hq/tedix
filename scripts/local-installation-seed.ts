@@ -25,7 +25,10 @@ export const LOCAL_WORKERS_AI_MODEL_REF = `workers-ai/${LOCAL_WORKERS_AI_MODEL}`
  * A small catalog, so local chat can route and answer through Workers AI and
  * workspace chat can compare a second model.
  */
-export function localModelCatalog(ids: readonly string[] = []) {
+export function localModelCatalog(
+	ids: readonly string[] = [],
+	visionIds: readonly string[] = [],
+) {
 	if (ids.length) {
 		const defaultRef = localModelRef(ids[0]!);
 		return ModelCatalogConfigSchema.parse({
@@ -37,7 +40,7 @@ export function localModelCatalog(ids: readonly string[] = []) {
 				label: id.slice(0, 200),
 				reasoning: false,
 				tier: "balanced",
-				imageInput: "unsupported",
+				imageInput: visionIds.includes(id) ? "supported" : "unsupported",
 				governance: {
 					weightAccess: "mixed",
 					residencyControl: "customer-provider",
@@ -118,7 +121,11 @@ function systemPack(slug: string, name: string, definition: unknown) {
  * work without making any models available.
  */
 export function localInstallationSeedSql(
-	options: { workersAi?: boolean; localModelIds?: readonly string[] } = {},
+	options: {
+		workersAi?: boolean;
+		localModelIds?: readonly string[];
+		localVisionModelIds?: readonly string[];
+	} = {},
 ) {
 	const workOnboarding = WorkOnboardingSchema.parse({
 		version: 1,
@@ -126,7 +133,7 @@ export function localInstallationSeedSql(
 	});
 	const modelCatalog =
 		options.workersAi || options.localModelIds?.length
-			? localModelCatalog(options.localModelIds)
+			? localModelCatalog(options.localModelIds, options.localVisionModelIds)
 			: ModelCatalogConfigSchema.parse({
 					version: 1,
 					entries: [],
@@ -147,6 +154,9 @@ export function localInstallationSeedSql(
 if (import.meta.main) {
 	const seedOptions = {
 		workersAi: process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "workers-ai",
+		localVisionModelIds: process.env.TEDIX_LOCAL_MODEL_VISION_IDS?.split(
+			",",
+		).map((id) => id.trim()),
 		localModelIds:
 			process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "local"
 				? localModelConfig({

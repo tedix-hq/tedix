@@ -126,7 +126,7 @@ const TEDI =
  */
 export const CHAT_ONLY_RULES = `You are a helpful assistant in a chat. Answer every question as well as you can, in the person's language.
 
-You see only the text in this chat. If someone asks you to open a file or page, to change something or to remind them, say: “I can only chat. Paste the text here, or choose another model, such as ${SUGGESTED_LOCAL_MODEL} in Ollama.”`;
+Use only the inputs Tedix includes in this chat. If someone asks you to open a file or page yourself, to change something or to remind them, say: “I can only chat. Paste the text here, or choose another model, such as ${SUGGESTED_LOCAL_MODEL} in Ollama.”`;
 
 export function smallModelRules(tedi: boolean): string {
 	return `${tedi ? TEDI : WORKSPACE_AGENT}\n\n${HOW_TO_ACT}\n\n${COMMON_CALLS}`;

@@ -764,7 +764,7 @@ test("local direct workspace chat admits once and preserves native tool calls", 
 	expect(admitted.authorized).toHaveLength(2);
 });
 
-test("a local catalog model streams through admission to its loopback server", async () => {
+test("a local vision model streams an attached image through admission to loopback", async () => {
 	const env = {
 		ENVIRONMENT: "development",
 		TEDIX_LOCAL_DEMO_ENABLED: "true",
@@ -785,8 +785,29 @@ test("a local catalog model streams through admission to its loopback server", a
 		allowed({ settlementMode: "disabled", reservationId: null }),
 	);
 	const requests = captureRequests(completion);
-	const model = createWorkspaceModel(env, attribution, admitted.port, ref);
-	const reply = await model.stream(context).result();
+	const model = createWorkspaceModel(
+		env,
+		attribution,
+		admitted.port,
+		ref,
+		true,
+	);
+	const data = "/9j/2Q==";
+	const reply = await model
+		.stream({
+			...context,
+			messages: [
+				{
+					role: "user",
+					content: [
+						{ type: "text", text: "Read this photo." },
+						{ type: "image", mimeType: "image/jpeg", data },
+					],
+					timestamp: 0,
+				},
+			],
+		})
+		.result();
 	expect(reply.content).toContainEqual({ type: "text", text: "42" });
 	expect(admitted.authorized[0]?.execution).toMatchObject({
 		provider: "local-openai",
@@ -805,6 +826,18 @@ test("a local catalog model streams through admission to its loopback server", a
 	expect(await sent?.json()).toMatchObject({
 		model: "test-org/test-model",
 		stream: true,
+		messages: expect.arrayContaining([
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "Read this photo." },
+					{
+						type: "image_url",
+						image_url: { url: `data:image/jpeg;base64,${data}` },
+					},
+				],
+			},
+		]),
 	});
 });
 

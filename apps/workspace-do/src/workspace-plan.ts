@@ -399,6 +399,20 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					localModel.config.apiKey,
 				)
 			: null;
+		const supportsImages = abilities
+			? abilities.pictures || entry?.imageInput === "supported"
+			: !!input.modelId &&
+				resolveModelImageInput(input.modelId, entries) === "supported";
+		if (
+			localModel &&
+			!supportsImages &&
+			input.imageAttachments?.some(({ mimeType }) =>
+				mimeType.startsWith("image/"),
+			)
+		)
+			throw new Error(
+				"This model can’t see pictures. Choose a model that can see pictures, or send the contents as text.",
+			);
 		const chatOnly = abilities?.tools === false;
 		const folderConfig = localFolderConfig(host.env);
 		const started = input.defaultTedi
@@ -622,11 +636,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						},
 					}
 				: {}),
-			supportsImages: abilities
-				? abilities.pictures
-				: !!input.modelId &&
-					resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===
-						"supported",
+			supportsImages,
 			systemPrompt: goal
 				? `${systemPrompt}\n\n${goalPrompt(goal.criterion)}`
 				: systemPrompt,
