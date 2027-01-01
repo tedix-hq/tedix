@@ -513,7 +513,8 @@ export function AddSkillScheduleDialog({
 							) : null}
 							{links.isSuccess && !projectIds.length ? (
 								<Text role="label" tone="secondary">
-									This workspace has no linked Work projects.
+									This workspace has no linked Work projects. Open it, choose
+									Work, then Link a project.
 								</Text>
 							) : null}
 						</>
