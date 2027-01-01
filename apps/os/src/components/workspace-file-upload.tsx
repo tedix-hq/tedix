@@ -63,6 +63,8 @@ export async function refreshWorkspaceFileLists(
 
 type FileUpload = UploadChoice & {
 	id: number;
+	/** Missing while its name is still being looked up. */
+	selection?: Selection;
 	workspaceId: string;
 	status:
 		| "Queued"
@@ -82,6 +84,18 @@ const uploadPath = ({ file, folderPath }: FolderFile) =>
 
 /** A finished upload; a new version has no Undo, its file was there before. */
 type Uploaded = { name: string; outputId?: string; newVersion: boolean };
+
+/**
+ * Files chosen together. Another choice can upload at the same time, so each
+ * has its own message, and its Undo reaches only its own files.
+ */
+type Selection = {
+	/** The top folder all its files go to. */
+	folder?: string;
+	open: number;
+	uploaded: Uploaded[];
+	failed: { name: string; reason: string }[];
+};
 
 /** As long as an archive can be undone. */
 const UNDO_MS = 10_000;
@@ -185,10 +199,6 @@ export function useWorkspaceFileUploads(
 	const nextId = useRef(0);
 	const queue = useRef<(() => Promise<void>)[]>([]);
 	const running = useRef(0);
-	const finished = useRef({
-		uploaded: [] as Uploaded[],
-		failed: [] as { name: string; reason: string }[],
-	});
 	const takeBack = useArchiveWorkspaceItems(() => {});
 	const [uploads, setUploads] = useState<FileUpload[]>([]);
 	const [batches, setBatches] = useState<
@@ -205,10 +215,8 @@ export function useWorkspaceFileUploads(
 	};
 	const remove = (id: number) =>
 		setUploads((items) => items.filter((item) => item.id !== id));
-	/** One message for everything that was uploading together. */
-	const report = () => {
-		const { uploaded, failed } = finished.current;
-		finished.current = { uploaded: [], failed: [] };
+	/** One message for everything that was chosen together. */
+	const report = ({ folder, uploaded, failed }: Selection) => {
 		const added = uploaded.flatMap(({ name, outputId, newVersion }) =>
 			outputId && workspaceId && !newVersion
 				? [{ title: name, outputId, workspaceId }]
@@ -231,7 +239,7 @@ export function useWorkspaceFileUploads(
 			const id = toast.success(
 				uploaded.length === 1
 					? `Uploaded ${uploaded[0]!.name}`
-					: `Uploaded ${uploaded.length} files`,
+					: `Uploaded ${uploaded.length} files${folder ? ` to ${folder}` : ""}`,
 				added.length
 					? {
 							duration: UNDO_MS,
@@ -261,13 +269,22 @@ export function useWorkspaceFileUploads(
 			void next().finally(() => {
 				running.current -= 1;
 				startNext();
-				if (running.current === 0) report();
 			});
 		}
 	};
 	const addFiles = (files: UploadChoice[]) => {
 		if (!workspaceId || files.length === 0) return;
 		options?.onStarted?.();
+		const topFolder = (item: UploadChoice) => item.folderPath?.split("/")[0];
+		const folder = topFolder(files[0]!);
+		const selection: Selection = {
+			folder: files.every((item) => topFolder(item) === folder)
+				? folder
+				: undefined,
+			open: files.length,
+			uploaded: [],
+			failed: [],
+		};
 		for (const { file, folderPath, versionOfOutputId } of files) {
 			const id = ++nextId.current;
 			const controller = new AbortController();
@@ -282,6 +299,7 @@ export function useWorkspaceFileUploads(
 				...items,
 				{
 					id,
+					selection,
 					workspaceId,
 					file,
 					folderPath,
@@ -294,7 +312,7 @@ export function useWorkspaceFileUploads(
 				setUploads((items) =>
 					items.map((item) => (item.id === id ? { ...item, ...change } : item)),
 				);
-			queue.current.push(async () => {
+			const upload = async () => {
 				if (signal.aborted) return;
 				// What the row goes back to when a lost connection returns.
 				let status: FileUpload["status"] = `Uploading ${formatPercentPoints(0)}`;
@@ -326,7 +344,7 @@ export function useWorkspaceFileUploads(
 								}),
 						},
 					);
-					finished.current.uploaded.push({
+					selection.uploaded.push({
 						name: result.resource.name,
 						outputId: result.outputId,
 						newVersion: Boolean(versionOfOutputId),
@@ -350,10 +368,16 @@ export function useWorkspaceFileUploads(
 				} catch (error) {
 					if (signal.aborted) return;
 					const reason = errorMessage(error, "File upload failed.");
-					finished.current.failed.push({ name: file.name, reason });
+					selection.failed.push({ name: file.name, reason });
 					update({ failure: reason, saving: false });
 				}
-			});
+			};
+			queue.current.push(() =>
+				upload().finally(() => {
+					selection.open -= 1;
+					if (selection.open === 0) report(selection);
+				}),
+			);
 		}
 		startNext();
 	};
@@ -423,7 +447,9 @@ export function useWorkspaceFileUploads(
 	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
-		addFiles(items);
+		// Files chosen apart stay apart, so each Undo keeps its own files.
+		for (const selection of new Set(items.map((item) => item.selection)))
+			addFiles(items.filter((item) => item.selection === selection));
 	};
 	const accepts = (event: DragEvent) =>
 		workspaceId && event.dataTransfer.types.includes("Files");

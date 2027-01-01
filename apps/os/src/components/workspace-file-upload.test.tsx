@@ -342,6 +342,87 @@ describe("WorkspaceFileUpload", () => {
 		await flush();
 	});
 
+	it("keeps Undo to one folder when two upload at the same time", async () => {
+		resources.requestFileUpload.mockImplementation(async ({ filename }) => ({
+			resourceId: filename,
+			partSize: 4,
+			parts: [{ partNumber: 1, size: 4, url: "/upload" }],
+		}));
+		const saved = (name: string) => ({
+			outputId: `output-${name}`,
+			resource: { name },
+		});
+		const slow = Promise.withResolvers<ReturnType<typeof saved>>();
+		let refuse = true;
+		resources.confirmFileUpload.mockImplementation(async ({ resourceId }) => {
+			if (resourceId === "keep-1.txt") return slow.promise;
+			if (refuse && resourceId.endsWith("-bad.txt")) throw new Error("No.");
+			return saved(resourceId);
+		});
+		function Files() {
+			const upload = useWorkspaceFileUploads(WORKSPACE_ID);
+			return (
+				<>
+					{upload.picker}
+					{upload.progress}
+				</>
+			);
+		}
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<Files />
+				</QueryClientProvider>,
+			),
+		);
+		const picker = container.querySelector<HTMLInputElement>(
+			'[aria-label="Upload a folder of files"]',
+		)!;
+		const choose = async (folder: string, names: string[]) => {
+			Object.defineProperty(picker, "files", {
+				configurable: true,
+				value: names.map((name) =>
+					Object.defineProperty(
+						new File(["demo"], name),
+						"webkitRelativePath",
+						{
+							value: `${folder}/${name}`,
+						},
+					),
+				),
+			});
+			act(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
+			await flush();
+		};
+		const messages = () => toasts.success.mock.calls.map(([title]) => title);
+		await choose("Keep", ["keep-1.txt", "keep-2.txt", "keep-bad.txt"]);
+		await choose("Wrong", ["wrong-1.txt", "wrong-2.txt", "wrong-bad.txt"]);
+		// The second folder is done while the first still uploads.
+		expect(messages()).toEqual(["Uploaded 2 files to Wrong"]);
+		slow.resolve(saved("keep-1.txt"));
+		await flush();
+		expect(messages()[1]).toBe("Uploaded 2 files to Keep");
+
+		outputs.archive.mockResolvedValue({ results: [] });
+		act(() => toasts.success.mock.calls[0]![1].actions[0].onClick());
+		await flush();
+		expect(JSON.stringify(outputs.archive.mock.calls)).toContain("wrong-1");
+		expect(JSON.stringify(outputs.archive.mock.calls)).not.toContain("keep-");
+
+		// Trying both folders' failures again must not join them either.
+		refuse = false;
+		act(() =>
+			[...container.querySelectorAll("button")]
+				.find((button) => button.textContent === "Try failed uploads again")!
+				.click(),
+		);
+		await flush();
+		expect(messages().slice(2).sort()).toEqual([
+			"Uploaded keep-bad.txt",
+			"Uploaded wrong-bad.txt",
+		]);
+	});
+
 	it("saves the same upload again when the connection returns", async () => {
 		resources.requestFileUpload.mockResolvedValue({
 			resourceId: "resource-1",
