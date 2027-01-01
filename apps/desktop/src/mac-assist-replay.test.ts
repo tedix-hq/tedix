@@ -2298,6 +2298,32 @@ async function replay(
 			};
 			const approved = calls("approve");
 			const cancelled = calls("cancel-actions");
+			const hasDraft = () => element("revise").hasAttribute("data-draft");
+			// Switching apps: the window loses the keyboard with text unsent.
+			const switchApps = async (text: string) => {
+				await open();
+				field.value = text;
+				panel.blur();
+				browser.dispatchEvent(new browser.Event("blur"));
+				await until(() => field.hidden, "switching apps closes the field");
+				await Bun.sleep(0);
+			};
+			const planned = plans.length;
+			await switchApps("Choose the ki wi");
+			expect(hasDraft()).toBe(true);
+			expect(element("revise").getAttribute("aria-label")).toBe(
+				"Open unsent correction",
+			);
+			expect(panel.isFocused()).toBe(false);
+			expect(calls("cancel-actions")).toBe(cancelled);
+			expect(plans).toHaveLength(planned);
+			expect(element("review").hidden).toBe(false);
+			await open();
+			expect(field.value).toBe("Choose the ki wi");
+			key("keydown", "Escape");
+			key("keyup", "Escape");
+			await until(() => !panel.isFocused(), "Escape discards the kept text");
+			expect(hasDraft()).toBe(false);
 			await open();
 			field.value = "Draft to discard";
 			inputMonitor.write("escape\n");
@@ -2330,6 +2356,14 @@ async function replay(
 			);
 			expect(inputs).toMatchObject([{ x: 750 }, { x: 300 }]);
 			expect(microphone.enabled).toBe(true);
+			await switchApps("Text for the finished request");
+			expect(hasDraft()).toBe(true);
+			// The correction reset the recognizer; a quiet frame starts its successor.
+			const old = recognizer;
+			audio();
+			await until(() => recognizer !== old, "speech starts again");
+			await say(started(2), words("final", 2, apple));
+			await until(() => !hasDraft(), "a new request drops the kept text");
 			element("mute").click();
 			await open();
 			field.value = plum;
@@ -2339,6 +2373,11 @@ async function replay(
 			expect(microphone.enabled).toBe(false);
 			expect(track.stop).not.toHaveBeenCalled();
 			expect(microphone.stop).not.toHaveBeenCalled();
+			await switchApps("Text before Stop");
+			expect(hasDraft()).toBe(true);
+			element("stop").click();
+			expect(hasDraft()).toBe(false);
+			expect(field.value).toBe("");
 			return;
 		}
 

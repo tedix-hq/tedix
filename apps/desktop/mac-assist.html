@@ -520,6 +520,19 @@
 				width: 9px;
 				height: 9px;
 			}
+			#revise[data-draft] {
+				position: relative;
+			}
+			#revise[data-draft]::after {
+				content: "";
+				position: absolute;
+				top: 2px;
+				right: 2px;
+				width: 6px;
+				height: 6px;
+				border-radius: 50%;
+				background: currentColor;
+			}
 			body[data-state] #mute svg,
 			body[data-state] #revise svg {
 				width: 16px;

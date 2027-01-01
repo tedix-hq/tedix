@@ -979,6 +979,24 @@ correction.placeholder = wording(
 );
 let correctionEdit: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let correctionReleaseKey: string | undefined;
+// A correction left unsent when the window lost the keyboard. It belongs to the
+// request it was typed for: whatever replaces or ends that request drops it.
+let unsentCorrection = "";
+let requestAge = 0;
+let correctionAge = 0;
+function keepCorrection(text: string) {
+	unsentCorrection = text.trim() ? text : "";
+	const name = unsentCorrection
+		? wording("Open unsent correction", "Nicht gesendete Korrektur öffnen")
+		: correctionLabel;
+	revise.title = name;
+	revise.setAttribute("aria-label", name);
+	revise.toggleAttribute("data-draft", !!unsentCorrection);
+}
+function forgetCorrection() {
+	requestAge++;
+	keepCorrection("");
+}
 let typedSession = false;
 const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
 
@@ -1000,6 +1018,7 @@ function send(event: object) {
 
 function finish(message?: string, ready = false) {
 	if (!session.stop()) return;
+	forgetCorrection();
 	correction.hidden = true;
 	correction.value = "";
 	correctionEdit?.resolve();
@@ -1092,7 +1111,10 @@ function interrupt(source: string, bySpeech = false) {
 	session.interrupt(source);
 	continueButton.hidden = true;
 	// Speech may be about something else, and then the task goes on.
-	if (!bySpeech || stopScreenWait) running = undefined;
+	if (!bySpeech || stopScreenWait) {
+		running = undefined;
+		forgetCorrection();
+	}
 	if (!bySpeech) speechDraft = undefined;
 	hush();
 	activeFrames?.stop();
@@ -1322,6 +1344,7 @@ function runTask(
 		)
 			return "Task cancelled.";
 		tasksRun++;
+		if (paused?.task !== task) forgetCorrection();
 		goal = task;
 		answer = "";
 		// Read only after the previous dispatch has settled. Carry actions, never grants.
@@ -1420,6 +1443,7 @@ function runTask(
 			)
 			.catch(() => {});
 		if (version === session.revision) {
+			forgetCorrection();
 			answer = result;
 			if (running === own) running = undefined;
 			if (
@@ -2898,6 +2922,7 @@ async function share(task?: string) {
 					running = undefined;
 					const meant = macHeard(words);
 					if (meant === "cancel") {
+						forgetCorrection();
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
 						watching?.stop();
@@ -2918,6 +2943,7 @@ async function share(task?: string) {
 						return;
 					}
 					if (words && meant !== "noise") {
+						forgetCorrection();
 						if (direct && !teach.checked && !sharedWindow()) {
 							const request = spokenWords(words);
 							const action =
@@ -3172,6 +3198,8 @@ async function openCorrection() {
 	const focused = await macVoice.focusCorrection(true).catch(() => false);
 	if (session.stopped) return;
 	if (!focused) return closeCorrection();
+	correction.value = unsentCorrection;
+	correctionAge = requestAge;
 	correction.hidden = false;
 	revise.setAttribute("aria-expanded", "true");
 	correction.focus();
@@ -3180,7 +3208,11 @@ async function openCorrection() {
 revise.onclick = () => void openCorrection();
 macVoice.revise(() => void openCorrection());
 window.addEventListener("blur", () => {
-	if (!correction.hidden) void closeCorrection();
+	if (correction.hidden) return;
+	// Not after Return or Escape, and not once the request was replaced.
+	if (!correctionReleaseKey && correctionAge === requestAge)
+		keepCorrection(correction.value);
+	void closeCorrection();
 });
 document.addEventListener("keyup", (event) => {
 	if (event.key === correctionReleaseKey) void closeCorrection();
@@ -3202,7 +3234,7 @@ correction.addEventListener("keydown", (event) => {
 	// Keep the keyboard until release so a held Return or Escape cannot repeat in the target app.
 	correctionReleaseKey = event.key;
 	correction.readOnly = true;
-	if (event.key === "Escape") return;
+	if (event.key === "Escape") return forgetCorrection();
 	const prior = lastTask;
 	const draft = speechDraft;
 	const cancelled = interrupt("typed-correction");
