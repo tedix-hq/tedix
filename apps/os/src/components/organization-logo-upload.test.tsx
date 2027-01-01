@@ -51,16 +51,22 @@ it("only removes the logo after confirmation and lets the user retry a failed re
 		expect(deleteImage).not.toHaveBeenCalled();
 
 		await act(async () => button("Remove").click());
-		await act(async () => button("Remove logo").click());
+		const confirmButton = button("Remove logo");
+		await act(async () => {
+			confirmButton.focus();
+			confirmButton.click();
+		});
 		await vi.waitFor(async () => {
 			await act(async () => {});
 			const pendingButton = document.querySelector<HTMLButtonElement>(
 				'[role="alertdialog"] button[aria-busy="true"]',
 			);
 			expect(pendingButton?.textContent).toContain("Removing…");
-			expect(pendingButton?.disabled).toBe(true);
+			expect(pendingButton?.getAttribute("aria-disabled")).toBe("true");
+			expect(document.activeElement).toBe(confirmButton);
 			expect(button("Cancel").disabled).toBe(true);
 		});
+		await act(async () => confirmButton.click());
 		expect(deleteImage).toHaveBeenCalledExactlyOnceWith({
 			entityType: "organization",
 			entityId: "org-example",

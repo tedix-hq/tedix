@@ -1622,7 +1622,20 @@ test.each(["sheets", "presentations"] as const)(
 		const staged = firstOfType(await events(), "approval.requested");
 		expect(staged?.staged).toMatchObject({
 			kind: "output",
-			diff: { added: ["Staged gadget edit"] },
+			...(binding === "sheets"
+				? {
+						sheet: {
+							changes: [
+								{
+									kind: "cell",
+									cell: "A1",
+									before: "Applied gadget edit",
+									after: "Staged gadget edit",
+								},
+							],
+						},
+					}
+				: { diff: { added: ["Staged gadget edit"] } }),
 		});
 		expect(await toolResults(ws, own, person.conversationId)).toContain(
 			"Staged gadget edit",
