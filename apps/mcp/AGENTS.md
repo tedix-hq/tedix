@@ -362,13 +362,20 @@ less 250 ms for the refusal. It never extends the deadline. A slow check
 returns a retryable 503 `grant_check_timeout` without starting the tool.
 A second request after three seconds needs at least two seconds left,
 so it can run on longer checks such as `tools/list`, not on this path.
-Don't lower that three-second wait to fit this path: a second request sent while a
-new checker instance starts usually queues behind that start (51 of 64 logged
-pairs, 26 to 28 Dec 2026). Instead, the first signed-in `/mcp`
-POST of an isolate, or the first after 30 s without one, sends `gateway-auth` a
-`/wake` request on arrival (`src/gateway-checks-wake.ts`). It carries no
-identity and its answer is ignored; it only lets the checker start while this
-gateway reads the body, resolves the app and verifies the token.
+Both checks run away from the gateway's own instance (`src/gateway-checks.ts`).
+Cloudflare runs a service binding on its caller's thread, and a named entrypoint
+ignores Placement. A `gateway-auth` instance starting for a call therefore
+stopped the gateway serving it: on 1 Jan 2027 a warm gateway that used 0.5 s of
+CPU ran its timers 3.9 s late while the checker used 9.7 s (trace
+`e22e3e12f354243839f37ad39f7dec70`). Starting the checker earlier only moved that
+wait. Four Durable Objects named `gateway-checks:N`, in the `MCP_SUBSCRIPTIONS`
+namespace, make the binding call instead. All gateway instances share them, so
+they stay warm. A check still unanswered after one second also goes to another
+object, and a failed one moves on at once; both log
+`gateway_check.second_checker`. If no object can be reached, the gateway calls the
+binding itself. Use `gatewayChecks(env)` for a sign-in check, never
+`env.GATEWAY_AUTH`, and don't start other Workers early through a binding while a
+call is waiting.
 A grant check with no kept snapshot starts its provider reads alongside the
 ledger read.
 

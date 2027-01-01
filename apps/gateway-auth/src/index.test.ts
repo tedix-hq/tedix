@@ -91,14 +91,3 @@ it("connects during a cold schema lookup but withholds the grant until it passes
 	expect(preconnect).toHaveBeenCalledOnce();
 	expect(grant).toHaveBeenCalledTimes(2);
 });
-
-it("wakes for the gateway without running a check, and only on the bound entrypoint", async () => {
-	const response = await ask(request("/wake"));
-	expect(response.status).toBe(204);
-	expect(schemaIssue).toHaveBeenCalledOnce();
-	expect(grant).not.toHaveBeenCalled();
-	expect(session).not.toHaveBeenCalled();
-
-	expect((await ask(request("/wake", "GET"))).status).toBe(404);
-	expect(publicWorker.fetch(request("/wake"), env).status).toBe(404);
-});

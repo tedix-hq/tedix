@@ -73,8 +73,8 @@ async function cachedSchemaOk(
 	}
 }
 
-// Reuse the request's connection when present. A standalone wake only
-// needs a query builder on a cache miss, never the relational schema.
+// Reuse the request's connection when present. A cache miss only needs a
+// query builder, never the relational schema.
 async function checkSchema(
 	env: CoreStoreEnv,
 	ctx: Pick<ExecutionContext, "waitUntil">,

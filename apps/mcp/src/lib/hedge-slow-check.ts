@@ -17,6 +17,7 @@ export function hedgeSlowCheck<T>(
 	deadline: number,
 	startSecond: () => Promise<T>,
 	isConclusive: (result: T) => boolean = () => true,
+	afterMs = HEDGE_AFTER_MS,
 ): Promise<T> {
 	return new Promise<T>((resolve, reject) => {
 		let outstanding = 1;
@@ -40,7 +41,7 @@ export function hedgeSlowCheck<T>(
 			if (deadline - Date.now() < HEDGE_MIN_REMAINING_MS) return;
 			outstanding += 1;
 			startSecond().then(answer, fail);
-		}, HEDGE_AFTER_MS);
+		}, afterMs);
 		first.then(answer, fail);
 	});
 }

@@ -1,6 +1,7 @@
 import { BillingWallet } from "./billing-wallet";
 import { EventSubscriptionStreams } from "./event-subscription-streams";
 import { InteractionEventSubscriptions } from "./interaction-event-subscriptions";
+import { isGatewayCheck } from "./gateway-checks";
 import { eventErrorPayload } from "./mcp-events-errors";
 import type {
 	EventStreamRequest,
@@ -32,6 +33,9 @@ export class McpSubscriptionDurableObject {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		// Objects named `gateway-checks:N` run sign-in checks for every gateway instance.
+		if (isGatewayCheck(new URL(request.url).pathname))
+			return this.env.GATEWAY_AUTH.fetch(request);
 		// App notifications fan out to live streams without querying the core store.
 		if (
 			request.method === "POST" &&

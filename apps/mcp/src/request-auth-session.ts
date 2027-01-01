@@ -5,6 +5,7 @@ import {
 	externalAgentValidationFailureResponse,
 	recordExternalAgentValidation,
 } from "./external-agent-validation";
+import { gatewayChecks } from "./gateway-checks";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant-cache";
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
 import { hedgeSlowCheck } from "./lib/hedge-slow-check";
@@ -85,9 +86,10 @@ export async function authenticateExternalAgentSession({
 	try {
 		externalAgent = await phaseTimings.step("external_agent_session", () => {
 			let budgetMs = EXTERNAL_AGENT_SESSION_BUDGET_MS;
+			const checks = gatewayChecks(env);
 			const resolve = (authService: Fetcher) =>
 				resolveExternalAgentSessionAuth(
-					{ ...env, GATEWAY_AUTH: authService },
+					{ GATEWAY_AUTH: authService },
 					externalAgentIdentity,
 					clientRecordId,
 					scopes,
@@ -122,11 +124,11 @@ export async function authenticateExternalAgentSession({
 					return hedgeSlowCheck(
 						resolve(
 							clientRecordId.startsWith("session:")
-								? env.GATEWAY_AUTH
-								: (gatewayReadBinding(env.GATEWAY_AUTH) as Fetcher),
+								? checks
+								: (gatewayReadBinding(checks) as Fetcher),
 						),
 						Date.now() + Math.min(budgetMs, remaining ?? budgetMs),
-						() => resolve(env.GATEWAY_AUTH),
+						() => resolve(checks),
 					);
 				},
 				(promise) => ctx.waitUntil(promise),

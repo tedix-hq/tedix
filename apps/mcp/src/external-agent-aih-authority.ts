@@ -10,6 +10,7 @@ import {
 	searchAihMcpServerClientsViaApi,
 	type AihM2mClientScopeContext,
 } from "./aih-m2m-client-registration";
+import { gatewayChecks } from "./gateway-checks";
 
 export interface ResolvedExternalAgentSessionAuth {
 	credentialScopes?: string[] | null;
@@ -45,7 +46,7 @@ const RESOLVE_SESSION_AUTH_RPC = "externalAgentIdentity/resolveSessionAuth";
 class ExternalAgentSessionMismatchError extends Error {}
 
 export async function resolveExternalAgentSessionAuth(
-	env: CloudflareEnv,
+	env: Pick<CloudflareEnv, "GATEWAY_AUTH">,
 	identity: NonNullable<AihM2mClientScopeContext["externalAgent"]>,
 	clientRecordId: string,
 	registeredScopes?: string[],
@@ -146,7 +147,7 @@ export async function resolveFreshExternalAgentAihAuthority(
 			if (identity.clientId !== `external-agent:${identity.principalId}`)
 				return null;
 			const session = await resolveExternalAgentSessionAuth(
-				env,
+				{ GATEWAY_AUTH: gatewayChecks(env) },
 				identity,
 				identity.clientRecordId,
 				undefined,
@@ -174,7 +175,7 @@ export async function resolveFreshExternalAgentAihAuthority(
 		)
 			return null;
 		const session = await resolveExternalAgentSessionAuth(
-			env,
+			{ GATEWAY_AUTH: gatewayChecks(env) },
 			client.externalAgent,
 			identity.clientRecordId,
 			client.scopes,

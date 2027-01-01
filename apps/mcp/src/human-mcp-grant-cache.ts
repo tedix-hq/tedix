@@ -1,4 +1,5 @@
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
+import { gatewayChecks } from "./gateway-checks";
 import { type ApiClient, getApiClient } from "./lib/api-client";
 import { HEDGE_MIN_REMAINING_MS, hedgeSlowCheck } from "./lib/hedge-slow-check";
 import { StepBudgetExceededError, withStepBudget } from "./lib/step-budget";
@@ -218,7 +219,7 @@ export async function checkHumanMcpGrant(
 		let decision: HumanMcpGrantDecision;
 		try {
 			decision = await getApiClient({
-				serviceFetch: env.GATEWAY_AUTH,
+				serviceFetch: gatewayChecks(env),
 				bypassReadCache: fresh || claims.inherit,
 			}).organizations.verifyMultiOrgMcpGrant(input);
 		} catch (error) {

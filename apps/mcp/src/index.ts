@@ -61,7 +61,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
-import { wakeGatewayChecks } from "./gateway-checks-wake";
 import { stripRedundantApiKeyHeader } from "./auth-token";
 import { resolveRequestHostname } from "./hostname";
 import {
@@ -310,8 +309,6 @@ async function fetchWithCorrelation(
 	const traffic: { door?: PoppyDoorTraffic } = {};
 	const method = request.method;
 	const path = new URL(request.url).pathname;
-	// Let a cold checker start while this gateway opens its core store.
-	if (path === "/mcp") wakeGatewayChecks(request, env, ctx);
 	const routeLabel = mcpRouteLabel(path);
 	const route = `${method} ${path}`;
 	// Routing can consume the body. Keep a copy to inspect only on failure.
