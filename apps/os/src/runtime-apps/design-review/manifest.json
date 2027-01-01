@@ -1,0 +1,130 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review exact picture regions and passages together, and retain the context for each decision.",
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"locale": "en",
+			"designerId": "",
+			"people": [],
+			"reviewAgents": [],
+			"files": [
+				{ "name": "Cover image", "kind": "image" },
+				{ "name": "Detail image", "kind": "image" },
+				{ "name": "Intro copy", "kind": "text" }
+			],
+			"copy": {
+				"title": "Design review",
+				"intro": "Review the pictures and copy together. Every comment keeps its original location.",
+				"files": "Packet files",
+				"preview": "File preview",
+				"feedback": "Review points",
+				"loading": "Loading…",
+				"reload": "Reload packet",
+				"version": "Version",
+				"original": "Original",
+				"current": "Back to current version",
+				"replace": "Replace this version",
+				"firstVersion": "Add first version",
+				"saveVersion": "Save version",
+				"pictureFile": "Picture file",
+				"textFile": "Or upload a plain text file",
+				"copyText": "Copy text",
+				"passage": "Copy preview",
+				"selectPassage": "Use selected passage",
+				"textHint": "Select the words you are commenting on, then choose Use selected passage.",
+				"imageHint": "Tap or click opposite corners of the area you are commenting on.",
+				"secondCorner": "Choose the opposite corner.",
+				"enterCoordinates": "Enter region coordinates",
+				"selectRegion": "Use this region",
+				"coordinates": {
+					"x": "From left (%)",
+					"y": "From top (%)",
+					"width": "Width (%)",
+					"height": "Height (%)"
+				},
+				"selected": "Location selected.",
+				"clearSelection": "Select a different passage",
+				"noSource": "This file has no version yet.",
+				"comment": "Comment",
+				"post": "Post comment",
+				"openPoints": "Open",
+				"noPoints": "No open points.",
+				"history": "Decided",
+				"region": "Picture region",
+				"openOriginal": "Open original location",
+				"openMapped": "Open current location",
+				"mapped": "Mapped to current version",
+				"unmapped": "Could not map to current version",
+				"decisions": { "accepted": "Accept", "declined": "Decline" },
+				"decided": { "accepted": "Accepted", "declined": "Declined" },
+				"errors": {
+					"denied": "Open this review as an authorized teammate.",
+					"invalid": "Check the selection and required fields.",
+					"selection": "Select between 1 and 500 characters.",
+					"missing": "This version or review point is unavailable. Reload the packet.",
+					"changed": "The packet changed. Reload it to check the current version or decision before retrying.",
+					"limit": "This packet has reached its limit. Keep it for reference and start a new packet.",
+					"image": "Choose a readable PNG, JPEG or WebP up to 1.08 MB.",
+					"textFile": "Choose a UTF-8 plain text file with up to 12,000 characters.",
+					"failed": "That didn’t work. Try again."
+				}
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "list",
+			"description": "List every packet file, latest revision, and review point with its immutable source anchor, current mapping, and decision.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "read",
+			"description": "Open an exact packet file revision. Returns plain text or a base64 image.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"slot": { "type": "integer", "minimum": 0 },
+					"revision": { "type": "integer", "minimum": 1 }
+				},
+				"required": ["slot", "revision"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "comment",
+			"description": "Leave a review point on the current version. Use UTF-16 start/end offsets for text or x/y/width/height in ten-thousandths of the image.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": { "type": "string", "format": "uuid" },
+					"slot": { "type": "integer", "minimum": 0 },
+					"revision": { "type": "integer", "minimum": 1 },
+					"anchor": {
+						"type": "object",
+						"properties": {
+							"start": { "type": "integer", "minimum": 0 },
+							"end": { "type": "integer", "minimum": 1 },
+							"x": { "type": "integer", "minimum": 0 },
+							"y": { "type": "integer", "minimum": 0 },
+							"width": { "type": "integer", "minimum": 1 },
+							"height": { "type": "integer", "minimum": 1 }
+						},
+						"additionalProperties": false
+					},
+					"text": { "type": "string", "maxLength": 1000 }
+				},
+				"required": ["id", "slot", "revision", "anchor", "text"],
+				"additionalProperties": false
+			}
+		}
+	]
+}
