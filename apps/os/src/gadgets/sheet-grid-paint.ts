@@ -191,24 +191,32 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		rowEls,
 	});
 
+	/** The whole-column selection containing this handle, or just its column. */
+	function resizeRange(col: number): [number, number] {
+		const b = bounds();
+		if (
+			b.rowStart === 0 &&
+			b.rowEnd >= dimensions().rows - 1 &&
+			col >= b.columnStart &&
+			col <= b.columnEnd
+		)
+			return [b.columnStart, b.columnEnd];
+		return [col, col];
+	}
+
 	/**
-	 * Fit columns to what their cells show, each in its own font: the column
-	 * double-clicked, or every selected whole column when it is one of them.
+	 * Fit columns to what their cells show, each in its own font.
 	 * The heading and rows a filter hides do not count; a filter heading
 	 * leaves room for its button.
 	 */
 	function fitColumn(col: number) {
 		if (!editable() || !state.draft) return;
-		const s = sheet(),
-			b = bounds(),
-			whole = b.rowStart === 0 && b.rowEnd >= dimensions().rows - 1;
-		const columns =
-			whole && col >= b.columnStart && col <= b.columnEnd
-				? Array.from(
-						{ length: b.columnEnd - b.columnStart + 1 },
-						(_, i) => b.columnStart + i,
-					)
-				: [col];
+		const s = sheet();
+		const [start, end] = resizeRange(col);
+		const columns = Array.from(
+			{ length: end - start + 1 },
+			(_, i) => start + i,
+		);
 		let probe: CanvasRenderingContext2D | null = null;
 		try {
 			probe = document.createElement("canvas").getContext("2d");
@@ -434,15 +442,25 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				if (!editable()) return;
 				event.stopPropagation();
 				event.preventDefault();
-				const x = event.clientX,
-					width = columnWidth(s, col),
-					size = (to: PointerEvent) =>
-						Math.round(Math.max(36, Math.min(640, width + to.clientX - x)));
+				const [start, end] = resizeRange(col);
+				const preview: { item: HTMLTableColElement; width: number }[] = [];
+				for (const [column, slot] of state.slots) {
+					if (column >= start && column <= end)
+						preview.push({
+							item: colgroup.children[slot] as HTMLTableColElement,
+							width: columnWidth(s, column),
+						});
+				}
+				const x = event.clientX;
+				const width = columnWidth(s, col);
+				const size = (to: PointerEvent) =>
+					Math.round(Math.max(36, Math.min(640, width + to.clientX - x)));
 				handle.setPointerCapture?.(event.pointerId);
 				handle.classList.add("on");
-				// The column follows the pointer; the sheet changes once, on release.
+				// Preview the visible columns and save the full range once on release.
 				handle.onpointermove = (move) => {
-					item.style.width = size(move) + "px";
+					const next = size(move);
+					for (const column of preview) column.item.style.width = next + "px";
 				};
 				handle.onpointerup = handle.onpointercancel = (finish) => {
 					handle.onpointermove =
@@ -450,13 +468,16 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 						handle.onpointercancel =
 							null;
 					handle.classList.remove("on");
-					const next = finish.type === "pointerup" ? size(finish) : width;
-					if (next === width) item.style.width = width + "px";
-					else
-						workbook((w) => {
-							ensure(0, col);
-							return resizeColumn(w, sheet().id, col, next);
-						});
+					const next = size(finish);
+					if (finish.type === "pointercancel" || next === width) {
+						for (const column of preview)
+							column.item.style.width = column.width + "px";
+						return;
+					}
+					workbook((w) => {
+						ensure(0, end);
+						return resizeColumn(w, s.id, start, next, end);
+					});
 				};
 			};
 			th.append(handle);
