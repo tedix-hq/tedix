@@ -8,8 +8,10 @@ import { TASK_IMPORT_MAX } from "@tedix/api-contract/schemas/work-item-import";
 import {
 	type DateOrder,
 	dateOrderOf,
+	groupImportedTasks,
 	type ImportColumn,
 	importedTasks,
+	type ImportedTask,
 	importToolName,
 	type ImportTable,
 	matchMember,
@@ -35,6 +37,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
+import { Radio } from "@/components/kumo/radio";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
@@ -337,11 +340,40 @@ function CheckStep({
 		() => importedTasks(table, dates ?? chosenOrder ?? "day"),
 		[table, dates, chosenOrder],
 	);
-	const open = useMemo(
-		() => read.tasks.filter((task) => !task.finished),
-		[read],
+	const groups = useMemo(
+		() => groupImportedTasks(table, read.tasks),
+		[table, read],
 	);
-	const finished = read.tasks.length - open.length;
+	const repeats = groups.filter(({ rows }) => rows.length > 1);
+	const repeatedRows = repeats.reduce(
+		(total, { rows, versions }) => total + rows.length - versions.length,
+		0,
+	);
+	const keys = groups
+		.filter(({ versions }) => versions.some((task) => !task.finished))
+		.map(({ key }) => key);
+	const known = useQuery({
+		...osQuery.workItems.findImportedTasks.queryOptions({
+			input: { importId, keys },
+		}),
+		enabled: keys.length > 0,
+		staleTime: 0,
+	});
+	const knownKeys = useMemo(() => new Set(known.data?.known), [known.data]);
+	const [again, setAgain] = useState(false);
+	const [choices, setChoices] = useState<Record<string, string>>({});
+	const incoming = groups.filter(({ key }) => again || !knownKeys.has(key));
+	const conflicts = incoming.filter(({ versions }) => versions.length > 1);
+	const unresolved = conflicts.some(({ key }) => choices[key] === undefined);
+	const selected = incoming.flatMap(({ key, versions }) => {
+		const task =
+			versions.length === 1
+				? versions[0]
+				: versions.find(({ row }) => String(row) === choices[key]);
+		return task ? [{ ...task, key }] : [];
+	});
+	const adding = selected.filter((task) => !task.finished);
+	const finished = selected.length - adding.length;
 
 	const memberPages = useInfiniteQuery({
 		...memberDirectoryQueryOptions(organization?.id ?? "", "active"),
@@ -359,25 +391,11 @@ function CheckStep({
 		[memberPages.data],
 	);
 	const [people, setPeople] = useState<Record<string, string>>({});
-	const names = useMemo(
-		() => [...new Set(open.map((task) => task.person).filter(Boolean))],
-		[open],
-	);
+	const names = [...new Set(adding.map((task) => task.person).filter(Boolean))];
 	const ownerOf = (person: string) =>
 		person && decides
 			? (people[person] ?? matchMember(person, members)?.userId ?? "")
 			: "";
-
-	const known = useQuery({
-		...osQuery.workItems.findImportedTasks.queryOptions({
-			input: { importId, keys: open.map((task) => task.key) },
-		}),
-		enabled: open.length > 0,
-		staleTime: 0,
-	});
-	const knownKeys = useMemo(() => new Set(known.data?.known), [known.data]);
-	const [again, setAgain] = useState(false);
-	const adding = again ? open : open.filter((task) => !knownKeys.has(task.key));
 
 	const projects = useQuery(
 		osQuery.projects.list.queryOptions({
@@ -502,6 +520,7 @@ function CheckStep({
 	const hasTitle = columns.includes("title");
 	const ready =
 		hasTitle &&
+		!unresolved &&
 		adding.length > 0 &&
 		(!known.isFetching || again) &&
 		!known.isError &&
@@ -553,6 +572,54 @@ function CheckStep({
 				/>
 			) : null}
 			<fieldset disabled={add.isPending} className="grid min-w-0 gap-4">
+				{repeats.length ? (
+					<Collapsible>
+						<CollapsibleDefaultTrigger>
+							{repeatedRows
+								? `${count(repeatedRows, "repeated row")} left out`
+								: "Rows with the same task ID"}
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<ul className="m-0 grid gap-1 ps-5 type-tedix-label">
+								{repeats.map(({ key, rows, versions }) => (
+									<li key={key} className="wrap-anywhere">
+										{versions[0]!.title}: task rows{" "}
+										{rows.map((row) => row + 1).join(", ")}
+										{versions.length > 1 ? " · different versions" : null}
+									</li>
+								))}
+							</ul>
+						</CollapsibleDefaultContent>
+					</Collapsible>
+				) : null}
+				{conflicts.length ? (
+					<section aria-label="Conflicting rows" className="grid min-w-0 gap-3">
+						<Text as="p" role="body" className="m-0">
+							Rows with the same task ID disagree. Choose a version or leave the
+							task out.
+						</Text>
+						{conflicts.map(({ key, versions }) => (
+							<Radio.Group<string>
+								key={key}
+								legend={`Which version of “${versions[0]!.title}” should come in?`}
+								value={choices[key] ?? ""}
+								disabled={add.isPending}
+								onValueChange={(value) =>
+									setChoices((current) => ({ ...current, [key]: value }))
+								}
+							>
+								{versions.map((task) => (
+									<Radio.Item
+										key={task.row}
+										value={String(task.row)}
+										label={<ConflictVersion task={task} />}
+									/>
+								))}
+								<Radio.Item value="skip" label="Leave this task out" />
+							</Radio.Group>
+						))}
+					</section>
+				) : null}
 				<div className="grid gap-2">
 					<Text as="span" role="body" weight="medium">
 						Project
@@ -617,7 +684,11 @@ function CheckStep({
 							{ value: "day", label: "Day first: 03/04 is 3 April" },
 							{ value: "month", label: "Month first: 03/04 is 4 March" },
 						]}
-						onValueChange={(order) => order && setChosenOrder(order)}
+						onValueChange={(order) => {
+							if (!order) return;
+							setChoices({});
+							setChosenOrder(order);
+						}}
 					/>
 				) : null}
 				{names.length > 0 ? (
@@ -680,8 +751,9 @@ function CheckStep({
 										description={example(index).slice(0, 80) || "Empty"}
 										value={columns[index]!}
 										items={COLUMN_LABELS}
-										onValueChange={(column) =>
-											column &&
+										onValueChange={(column) => {
+											if (!column) return;
+											setChoices({});
 											setColumns((current) =>
 												current.map((other, position) =>
 													position === index
@@ -691,8 +763,8 @@ function CheckStep({
 															? "note"
 															: other,
 												),
-											)
-										}
+											);
+										}}
 									/>
 								</li>
 							))}
@@ -796,5 +868,32 @@ function CheckStep({
 				</Button>
 			</DialogFooter>
 		</>
+	);
+}
+
+function ConflictVersion({ task }: { task: ImportedTask }) {
+	const details = [
+		task.finished && "Finished · will be left out",
+		task.person && `Person: ${task.person}`,
+		task.startDate && `Starts ${workDate(task.startDate)}`,
+		task.dueDate && `Due ${workDate(task.dueDate)}`,
+		task.priority && `Priority: ${task.priority}`,
+	].filter(Boolean);
+	return (
+		<span className="grid min-w-0 gap-1 wrap-anywhere">
+			<span>
+				Task row {task.row + 1}: {task.title}
+			</span>
+			{details.length ? (
+				<span className="type-tedix-label text-kumo-subtle">
+					{details.join(" · ")}
+				</span>
+			) : null}
+			{task.description ? (
+				<span className="whitespace-pre-wrap type-tedix-label text-kumo-subtle">
+					{task.description}
+				</span>
+			) : null}
+		</span>
 	);
 }

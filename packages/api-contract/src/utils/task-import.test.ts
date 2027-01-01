@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	dateOrderOf,
+	groupImportedTasks,
 	importedTasks,
 	matchMember,
 	readImportDate,
@@ -122,6 +123,31 @@ Old card;;;erledigt`,
 				key: "title:call#2",
 				description: expect.stringContaining("ID: OLD-02"),
 			},
+		]);
+	});
+
+	it("groups repeated source rows without renumbering saved same-title keys", () => {
+		const table = readPastedTasks(
+			"Task,Details\nCall,Harbour office\nCall,Harbour office\nCall,Ticket office\nCall,\nCall,\n",
+		);
+		const { tasks } = importedTasks(table, "day");
+		expect(groupImportedTasks(table, tasks)).toEqual([
+			{ key: "title:call", rows: [0, 1], versions: [tasks[0]] },
+			{ key: "title:call#3", rows: [2], versions: [tasks[2]] },
+			{ key: "title:call#4", rows: [3], versions: [tasks[3]] },
+			{ key: "title:call#5", rows: [4], versions: [tasks[4]] },
+		]);
+	});
+
+	it("keeps distinct versions of a source ID and reuses the first open row's key", () => {
+		const table = readPastedTasks(
+			"Card ID,Card Name,List Name,Due Date\nc1,Call,Done,\nc1,Call,Doing,2027-01-03\nc1,Call,Doing,2027-01-04\nc1,Call,Doing,2027-01-04\nc2,Call,Doing,2027-01-04\n",
+		);
+		const { tasks } = importedTasks(table, "day");
+		expect(tasks[0]?.finished).toBe(true);
+		expect(groupImportedTasks(table, tasks)).toEqual([
+			{ key: "trello:c1#2", rows: [0, 1, 2, 3], versions: tasks.slice(0, 3) },
+			{ key: "trello:c2", rows: [4], versions: [tasks[4]] },
 		]);
 	});
 

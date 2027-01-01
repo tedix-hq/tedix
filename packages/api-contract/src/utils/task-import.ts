@@ -50,6 +50,13 @@ export interface ImportedTask {
 	finished: boolean;
 }
 
+export interface ImportedTaskGroup {
+	/** The first importable row's existing key, whichever version is chosen. */
+	key: string;
+	rows: number[];
+	versions: ImportedTask[];
+}
+
 const TOOL_NAMES: Record<ImportTool, string> = {
 	trello: "Trello",
 	asana: "Asana",
@@ -502,6 +509,43 @@ export function importedTasks(
 		});
 	});
 	return { tasks, unreadableDates, untitled };
+}
+
+/** Find repeats within this source, without changing its saved import keys. */
+export function groupImportedTasks(
+	table: ImportTable,
+	tasks: readonly ImportedTask[],
+): ImportedTaskGroup[] {
+	const idColumn = table.columns.indexOf("id");
+	const titleColumn = table.columns.indexOf("title");
+	const groups = new Map<
+		string,
+		{ tasks: ImportedTask[]; versions: Map<string, ImportedTask> }
+	>();
+	for (const task of tasks) {
+		const cells = table.rows[task.row]!.map((cell) => cell.trim());
+		while (cells.at(-1) === "") cells.pop();
+		const sourceId = cells[idColumn];
+		const identity = sourceId
+			? `id:${sourceId}`
+			: cells.some((value, column) => value && column !== titleColumn)
+				? `row:${JSON.stringify(cells)}`
+				: `line:${task.row}`;
+		const { row, key, ...values } = task;
+		const version = JSON.stringify(values);
+		let group = groups.get(identity);
+		if (!group) {
+			group = { tasks: [], versions: new Map() };
+			groups.set(identity, group);
+		}
+		group.tasks.push(task);
+		if (!group.versions.has(version)) group.versions.set(version, task);
+	}
+	return [...groups.values()].map(({ tasks, versions }) => ({
+		key: (tasks.find((task) => !task.finished) ?? tasks[0]!).key,
+		rows: tasks.map(({ row }) => row),
+		versions: [...versions.values()],
+	}));
 }
 
 /** The member a name or email address from the other tool stands for. */
