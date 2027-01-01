@@ -1,12 +1,12 @@
-import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import {
 	useInfiniteQuery,
 	useMutation,
+	useQueries,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import type { z } from "zod";
 import { Button } from "@/components/kumo/button";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import {
 	Dialog,
 	DialogContent,
@@ -17,89 +17,72 @@ import {
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { projectListPagesQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import {
+	applyBulkChange,
+	type Batch,
+	type BulkAction,
+	type BulkDestination,
+	type BulkFailure,
+	type BulkTask,
+	bulkSkipReason,
+	bulkUnchanged,
+	taskSize,
+	undoBulkChange,
+} from "@/lib/work-bulk-change";
+import { workCalendarDay } from "@/lib/work-detail";
+import { workOwnerName } from "@/lib/work-display";
 import { usePrincipalOptions } from "./work-form-pickers";
+import { useWorkPrincipalNames } from "./work-operations-hooks";
 import { Picker } from "./workspace-work-pickers";
+import { dateLabel, label } from "./workspace-work-timeline";
 
-type Task = z.infer<typeof WorkItemListRowSchema>;
-const ACTIONS = [
-	{ value: "project", label: "Move to project" },
-	{ value: "group", label: "Move to work group" },
-	{ value: "owner", label: "Assign human owner" },
-] as const;
-type Action = (typeof ACTIONS)[number]["value"];
+const ACTIONS: {
+	value: BulkAction;
+	label: string;
+	name: string;
+	everyone?: boolean;
+}[] = [
+	{ value: "owner", label: "Assign human owner", name: "Owner" },
+	{ value: "due", label: "Set due date", name: "Due date", everyone: true },
+	{
+		value: "priority",
+		label: "Set priority",
+		name: "Priority",
+		everyone: true,
+	},
+	{ value: "size", label: "Set size label", name: "Size label" },
+	{ value: "project", label: "Move to project", name: "Project" },
+	{ value: "group", label: "Move to work group", name: "Work group" },
+];
+const PRIORITIES = ["urgent", "high", "normal", "low"].map((value) => ({
+	value,
+	label: label(value),
+}));
+const NO_SIZE = "none";
+const SIZES = [
+	...["small", "medium", "large"].map((value) => ({
+		value,
+		label: label(value),
+	})),
+	{ value: NO_SIZE, label: "No size label" },
+];
 
-type Batch = {
-	action: Action;
-	destination: { value: string; label: string };
-	source: string;
-	items: Task[];
-};
+const tasks = (count: number) => `${count} ${count === 1 ? "task" : "tasks"}`;
 
-async function applyBatch({ action, destination, source, items }: Batch) {
-	const failures: { id: string; title: string; message: string }[] = [];
-	for (const item of items) {
-		let failure = "The change could not be confirmed.";
-		try {
-			const version = { id: item.id, expectedWorkItemVersion: item.version };
-			if (action === "owner") {
-				if (
-					item.accountableOwnerType === "user" &&
-					item.accountableOwnerId === destination.value
-				)
-					continue;
-				await osApi.workItems.updateSpecification({
-					...version,
-					accountableOwnerType: "user",
-					accountableOwnerId: destination.value,
-				});
-			} else if (action === "project") {
-				if (item.projectId === destination.value) continue;
-				await osApi.workItems.updateSpecification({
-					...version,
-					projectId: destination.value,
-				});
-			} else {
-				const previous = source === "current" ? item.epics?.[0]?.id : source;
-				const { workItem, epics } = await osApi.workItems.getById({
-					id: item.id,
-				});
-				const memberships = new Set(epics.map((group) => group.id));
-				if (
-					workItem.version !== item.version ||
-					memberships.size !== (item.epics?.length ?? 0) ||
-					item.epics?.some((group) => !memberships.has(group.id))
-				) {
-					throw new Error(
-						"The task or its groups changed. Select it again to review the latest details.",
-					);
-				}
-				if (!memberships.has(destination.value)) {
-					await osApi.workItems.attachCaseWorkItem({
-						caseId: destination.value,
-						workItemId: item.id,
-					});
-				}
-				if (previous && previous !== destination.value) {
-					failure = `Task is in ${destination.label}. Removing it from the previous group could not be confirmed.`;
-					await osApi.workItems.detachCaseWorkItem({
-						caseId: previous,
-						workItemId: item.id,
-					});
-				}
-			}
-		} catch (error) {
-			failures.push({
-				id: item.id,
-				title: item.title,
-				message: [failure, errorMessage(error, "")].filter(Boolean).join(" "),
-			});
-		}
-	}
-	return failures;
+function Failures({ name, list }: { name: string; list: BulkFailure[] }) {
+	if (!list.length) return null;
+	return (
+		<ul aria-label={name} className="max-h-40 list-disc overflow-y-auto ps-5">
+			{list.map(({ id, title, message }) => (
+				<li key={id} className="[overflow-wrap:anywhere]">
+					<strong>{title}</strong> · {message}
+				</li>
+			))}
+		</ul>
+	);
 }
 
 function HumanOwnerPicker({
@@ -126,8 +109,8 @@ function HumanOwnerPicker({
 type BatchPickerProps = {
 	name: string;
 	value: string;
-	options: Batch["destination"][];
-	onChange: (option: Batch["destination"] | undefined) => void;
+	options: BulkDestination[];
+	onChange: (option: BulkDestination | undefined) => void;
 	loading: boolean;
 	failed: boolean;
 	retry: () => void;
@@ -184,11 +167,13 @@ function BatchPicker({
 }
 
 export function WorkspaceWorkBulkDialog({
+	open = true,
 	items: visibleSelection,
 	projectName,
 	onClose,
 }: {
-	items: Task[];
+	open?: boolean;
+	items: BulkTask[];
 	projectName: (id: string | null) => string;
 	onClose: (submitted: boolean) => void;
 }) {
@@ -199,13 +184,35 @@ export function WorkspaceWorkBulkDialog({
 	const context = useOsOperationalContext();
 	const role = context.data?.authority?.role;
 	const canEdit = role === "owner" || role === "admin";
-	const [action, setAction] = useState<Action>("project");
-	const [destination, setDestination] = useState<Batch["destination"]>();
+	const [chosenAction, setAction] = useState<BulkAction>();
+	const action = chosenAction ?? (canEdit ? "project" : "priority");
+	const [destination, setDestination] = useState<BulkDestination>();
 	const [source, setSource] = useState("");
-	const commonGroups = (items[0]?.epics ?? []).filter(({ id }) =>
-		items.every((item) => item.epics?.some((group) => group.id === id)),
+	// The server answers, task by task, what a member may edit.
+	const needsAccess = !canEdit && !context.isPending;
+	const access = useQueries({
+		queries: items.map((item) => ({
+			...osQuery.workItems.getById.queryOptions({ input: { id: item.id } }),
+			enabled: needsAccess,
+		})),
+	});
+	const checkingAccess = needsAccess && access.some((query) => query.isPending);
+	const accessFailed = needsAccess && access.some((query) => query.isError);
+	const skipped: BulkFailure[] = [];
+	const eligible = items.filter((item, index) => {
+		const message = bulkSkipReason(item, action, canEdit, access[index]?.data);
+		if (message) skipped.push({ id: item.id, title: item.title, message });
+		return !message;
+	});
+	const changing = destination
+		? eligible.filter((item) => !bulkUnchanged(item, action, destination.value))
+		: eligible;
+	const unchanged = eligible.length - changing.length;
+
+	const commonGroups = (eligible[0]?.epics ?? []).filter(({ id }) =>
+		eligible.every((item) => item.epics?.some((group) => group.id === id)),
 	);
-	const simpleMembership = items.every(
+	const simpleMembership = eligible.every(
 		(item) => (item.epics?.length ?? 0) <= 1,
 	);
 	const sourceOptions = [
@@ -220,11 +227,11 @@ export function WorkspaceWorkBulkDialog({
 			? "current"
 			: "";
 	const client = useQueryClient();
-	const save = useMutation({
-		mutationFn: applyBatch,
-		onSuccess: () =>
-			client.invalidateQueries({ queryKey: osQuery.workItems.key() }),
-	});
+	const refresh = () =>
+		client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+	const save = useMutation({ mutationFn: applyBulkChange, onSuccess: refresh });
+	const undo = useMutation({ mutationFn: undoBulkChange, onSuccess: refresh });
+	const principalNames = useWorkPrincipalNames(items[0]?.orgId);
 	const projects = useInfiniteQuery({
 		...projectListPagesQueryOptions(100, { status: "active" }),
 		enabled: canEdit && action === "project" && !save.variables,
@@ -249,188 +256,302 @@ export function WorkspaceWorkBulkDialog({
 		}),
 		enabled: canEdit && action === "group" && !save.variables,
 	});
-	const finished = items.some(
-		(item) =>
-			item.disposition === "completed" || item.disposition === "cancelled",
-	);
+
+	const batch = save.variables;
+	const result = save.data;
+	const fieldName = (value: BulkAction) =>
+		ACTIONS.find((entry) => entry.value === value)!.name;
+	const current = (item: BulkTask) => {
+		if (action === "owner")
+			return workOwnerName(
+				item.accountableOwnerType,
+				item.accountableOwnerId,
+				principalNames,
+			);
+		if (action === "due") {
+			const day = workCalendarDay(item.dueDate);
+			return day ? `due ${dateLabel(day)}` : "no due date";
+		}
+		if (action === "priority") return label(item.priority);
+		if (action === "size")
+			return taskSize(item) ? label(taskSize(item)) : "no size label";
+		if (action === "group")
+			return item.epics?.map((group) => group.title).join(", ") ?? "";
+		return "";
+	};
+
+	const undoable = result?.changed.length ?? 0;
+	const undoButton =
+		undoable && !undo.data ? (
+			<Button
+				variant="outline"
+				disabled={undo.isPending}
+				onClick={() => undo.mutate(result!.changed)}
+			>
+				{undo.isPending ? "Undoing…" : `Undo ${tasks(undoable)}`}
+			</Button>
+		) : null;
+	const undoStatus = undo.data ? (
+		<>
+			<p role="status">
+				Earlier values restored on {tasks(undo.data.restored)}.
+			</p>
+			<Failures name="Tasks Undo left alone" list={undo.data.failures} />
+		</>
+	) : null;
+
+	// Closing the window keeps the one chance to undo on the task list.
+	if (!open) {
+		if (!batch || !result || !undoable) return null;
+		return (
+			<div className="grid gap-2 rounded-lg border border-kumo-line p-3">
+				<div className="flex flex-wrap items-center gap-2">
+					<Text>
+						{fieldName(batch.action)} changed on {tasks(undoable)}.
+					</Text>
+					{undoButton}
+				</div>
+				{undoStatus}
+			</div>
+		);
+	}
+
 	const unavailable = context.isPending
 		? "Checking permissions…"
-		: !canEdit
-			? "Moving tasks or assigning an owner requires an organization owner or admin."
-			: selectionChanged
-				? "The selection changed. Close this window and review the tasks still in this view."
-				: finished
-					? "Deselect completed or cancelled tasks to continue."
-					: action === "group" && sourceOptions.length === 0
-						? "Select tasks that share a source group, or tasks in at most one group each."
-						: "";
-	const count = save.variables?.items.length ?? items.length;
-	const taskCount = `${count} ${count === 1 ? "task" : "tasks"}`;
-	const currentAction = ACTIONS.find(({ value }) => value === action)?.label;
-	const applied = save.data ? count - save.data.length : 0;
+		: checkingAccess
+			? "Checking which tasks you can edit…"
+			: accessFailed
+				? "Your access to these tasks could not be checked. Close this window and try again."
+				: selectionChanged
+					? "The selection changed. Close this window and review the tasks still in this view."
+					: !eligible.length
+						? "None of the selected tasks can be changed this way."
+						: action === "group" && sourceOptions.length === 0
+							? "Select tasks that share a source group, or tasks in at most one group each."
+							: destination && !changing.length
+								? "Every task you can change already has this value."
+								: "";
+	const count = batch?.items.length ?? items.length;
+	const ready =
+		!unavailable && !!destination && (action !== "group" || !!groupSource);
+	const choose = (value: string, options: BulkDestination[]) =>
+		setDestination(options.find((option) => option.value === value));
 	return (
 		<Dialog
 			open
-			onOpenChange={(open) => {
-				if (!open && !save.isPending) onClose(!!save.variables);
+			onOpenChange={(next) => {
+				if (!next && !save.isPending && !undo.isPending) onClose(!!batch);
 			}}
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Move or assign {taskCount}</DialogTitle>
+					<DialogTitle>Change {tasks(count)}</DialogTitle>
 					<DialogDescription>
-						{save.variables
-							? `${currentAction} · ${save.variables.destination.label}`
-							: "Review the selected tasks and choose a destination."}
+						{batch
+							? `${fieldName(batch.action)} · ${batch.destination.label}`
+							: "Change one field on all the selected tasks."}
 					</DialogDescription>
 				</DialogHeader>
-				{save.variables ? (
+				{batch ? (
 					<>
 						<p role="status">
 							{save.isPending
-								? `Updating ${taskCount}…`
-								: `${applied} of ${taskCount} updated or already at the destination.`}
+								? `Updating ${tasks(count)}…`
+								: `${tasks(result?.applied ?? 0)} changed.`}
 						</p>
-						{save.data?.length ? (
-							<ul
-								aria-label="Task updates that did not finish"
-								className="max-h-48 list-disc overflow-y-auto ps-5"
-							>
-								{save.data.map(({ id, title, message }) => (
-									<li key={id}>
-										<strong>{title}</strong> · {message}
-									</li>
-								))}
-							</ul>
-						) : null}
+						<Failures
+							name="Task updates that did not finish"
+							list={result?.failures ?? []}
+						/>
+						{skipped.length ? <Text>Skipped:</Text> : null}
+						<Failures name="Skipped tasks" list={skipped} />
+						{undoStatus}
 						<DialogFooter>
-							<Button disabled={save.isPending} onClick={() => onClose(true)}>
+							{undoButton}
+							<Button
+								disabled={save.isPending || undo.isPending}
+								onClick={() => onClose(true)}
+							>
 								Done
 							</Button>
 						</DialogFooter>
 					</>
 				) : (
 					<form
-						className="grid gap-3"
+						className="grid min-w-0 gap-3"
 						onSubmit={(event) => {
 							event.preventDefault();
-							if (
-								unavailable ||
-								!destination ||
-								(action === "group" && !groupSource) ||
-								save.isPending
-							)
-								return;
-							save.mutate({ action, destination, source: groupSource, items });
+							if (!ready || save.isPending) return;
+							const value = destination!.value;
+							save.mutate({
+								action,
+								destination: {
+									...destination!,
+									value: value === NO_SIZE ? "" : value,
+								},
+								source: groupSource,
+								items: changing,
+							} satisfies Batch);
 						}}
 					>
+						<Picker
+							name="Task action"
+							value={action}
+							options={ACTIONS.filter((entry) => canEdit || entry.everyone)}
+							onChange={(value) => {
+								setAction(value as BulkAction);
+								setDestination(undefined);
+							}}
+						/>
+						{action === "project" ? (
+							<BatchPicker
+								name="Destination project"
+								options={(projects.data?.pages ?? [])
+									.flatMap((page) => page.data)
+									.filter((project) =>
+										eligible.some((item) => item.projectId !== project.id),
+									)
+									.map((project) => ({
+										value: project.id,
+										label: project.name,
+									}))}
+								value={destination?.value ?? ""}
+								onChange={setDestination}
+								loading={projects.isFetching}
+								failed={projects.isError}
+								retry={() =>
+									void (projects.isFetchNextPageError
+										? projects.fetchNextPage()
+										: projects.refetch())
+								}
+								more={
+									projects.hasNextPage
+										? () => void projects.fetchNextPage()
+										: undefined
+								}
+							/>
+						) : action === "owner" ? (
+							<HumanOwnerPicker
+								value={destination?.value ?? ""}
+								onChange={setDestination}
+							/>
+						) : action === "due" ? (
+							<div className="flex flex-wrap items-center gap-2">
+								<DateOnlyPicker
+									aria-label="New due date"
+									value={destination?.value ?? ""}
+									onChange={(value) =>
+										setDestination(
+											value ? { value, label: dateLabel(value) } : undefined,
+										)
+									}
+								/>
+								<Button
+									type="button"
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										setDestination({ value: "", label: "No due date" })
+									}
+								>
+									Remove due date
+								</Button>
+							</div>
+						) : action === "priority" ? (
+							<Picker
+								name="New priority"
+								value={destination?.value ?? ""}
+								options={[
+									{ value: "", label: "Choose priority" },
+									...PRIORITIES,
+								]}
+								onChange={(value) => choose(value, PRIORITIES)}
+							/>
+						) : action === "size" ? (
+							<Picker
+								name="New size label"
+								value={destination?.value ?? ""}
+								options={[{ value: "", label: "Choose size" }, ...SIZES]}
+								onChange={(value) => choose(value, SIZES)}
+							/>
+						) : sourceOptions.length ? (
+							<>
+								<Picker
+									name="Source work group"
+									value={groupSource}
+									options={[
+										{ value: "", label: "Choose source work group" },
+										...sourceOptions,
+									]}
+									onChange={(value) => {
+										setSource(value);
+										setDestination(undefined);
+									}}
+								/>
+								<BatchPicker
+									name="Destination work group"
+									options={(groups.data?.pages ?? [])
+										.flatMap((page) => page.data)
+										.filter(
+											(group) =>
+												group.id !== groupSource &&
+												eligible.some(
+													(item) =>
+														item.epics?.[0]?.id !== group.id ||
+														groupSource !== "current",
+												),
+										)
+										.map((group) => ({
+											value: group.id,
+											label: group.title,
+										}))}
+									value={destination?.value ?? ""}
+									onChange={setDestination}
+									loading={groups.isFetching}
+									failed={groups.isError}
+									retry={() =>
+										void (groups.isFetchNextPageError
+											? groups.fetchNextPage()
+											: groups.refetch())
+									}
+									more={
+										groups.hasNextPage
+											? () => void groups.fetchNextPage()
+											: undefined
+									}
+								/>
+							</>
+						) : null}
+						{!canEdit ? (
+							<Text role="caption" tone="secondary">
+								Owners and admins can also change the owner, size label, project
+								or work group.
+							</Text>
+						) : null}
+						<Text role="label" aria-live="polite">
+							{changing.length} of {tasks(items.length)} will change
+							{unchanged ? ` · ${unchanged} already set` : ""}
+							{skipped.length ? ` · ${skipped.length} skipped` : ""}
+						</Text>
 						<ul
 							aria-label="Selected tasks"
 							className="max-h-40 list-disc overflow-y-auto ps-5"
 						>
-							{items.map((item) => (
-								<li key={item.id}>
-									{item.title} · {projectName(item.projectId)}
-									{item.disposition === "proposed" ? " · Proposed" : ""}
-									{action === "group" && item.epics?.length
-										? ` · ${item.epics.map((group) => group.title).join(", ")}`
-										: ""}
+							{changing.map((item) => (
+								<li key={item.id} className="[overflow-wrap:anywhere]">
+									{[
+										item.title,
+										projectName(item.projectId),
+										item.disposition === "proposed" ? "Proposed" : "",
+										current(item),
+									]
+										.filter(Boolean)
+										.join(" · ")}
 								</li>
 							))}
 						</ul>
-						{canEdit && !finished && items.length ? (
-							<>
-								<Picker
-									name="Task action"
-									value={action}
-									options={[...ACTIONS]}
-									onChange={(value) => {
-										setAction(value as Action);
-										setDestination(undefined);
-									}}
-								/>
-								{action === "project" ? (
-									<BatchPicker
-										name="Destination project"
-										options={(projects.data?.pages ?? [])
-											.flatMap((page) => page.data)
-											.filter((project) =>
-												items.some((item) => item.projectId !== project.id),
-											)
-											.map((project) => ({
-												value: project.id,
-												label: project.name,
-											}))}
-										value={destination?.value ?? ""}
-										onChange={setDestination}
-										loading={projects.isFetching}
-										failed={projects.isError}
-										retry={() =>
-											void (projects.isFetchNextPageError
-												? projects.fetchNextPage()
-												: projects.refetch())
-										}
-										more={
-											projects.hasNextPage
-												? () => void projects.fetchNextPage()
-												: undefined
-										}
-									/>
-								) : action === "owner" ? (
-									<HumanOwnerPicker
-										value={destination?.value ?? ""}
-										onChange={setDestination}
-									/>
-								) : sourceOptions.length ? (
-									<>
-										<Picker
-											name="Source work group"
-											value={groupSource}
-											options={[
-												{ value: "", label: "Choose source work group" },
-												...sourceOptions,
-											]}
-											onChange={(value) => {
-												setSource(value);
-												setDestination(undefined);
-											}}
-										/>
-										<BatchPicker
-											name="Destination work group"
-											options={(groups.data?.pages ?? [])
-												.flatMap((page) => page.data)
-												.filter(
-													(group) =>
-														group.id !== groupSource &&
-														items.some(
-															(item) =>
-																item.epics?.[0]?.id !== group.id ||
-																groupSource !== "current",
-														),
-												)
-												.map((group) => ({
-													value: group.id,
-													label: group.title,
-												}))}
-											value={destination?.value ?? ""}
-											onChange={setDestination}
-											loading={groups.isFetching}
-											failed={groups.isError}
-											retry={() =>
-												void (groups.isFetchNextPageError
-													? groups.fetchNextPage()
-													: groups.refetch())
-											}
-											more={
-												groups.hasNextPage
-													? () => void groups.fetchNextPage()
-													: undefined
-											}
-										/>
-									</>
-								) : null}
-							</>
-						) : null}
+						{skipped.length ? <Text>Skipped:</Text> : null}
+						<Failures name="Skipped tasks" list={skipped} />
 						{unavailable ? (
 							<Text role="caption" tone="secondary">
 								{unavailable}
@@ -444,17 +565,8 @@ export function WorkspaceWorkBulkDialog({
 							>
 								Cancel
 							</Button>
-							<Button
-								type="submit"
-								disabled={
-									!!unavailable ||
-									!destination ||
-									(action === "group" && !groupSource)
-								}
-							>
-								{destination
-									? `${action === "owner" ? "Assign" : "Move"} ${taskCount} to ${destination.label}`
-									: currentAction}
+							<Button type="submit" disabled={!ready}>
+								Change {tasks(changing.length)}
 							</Button>
 						</DialogFooter>
 					</form>

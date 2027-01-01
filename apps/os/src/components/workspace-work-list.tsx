@@ -12,6 +12,7 @@ import { Empty } from "@/components/kumo/empty";
 import { Collection, SectionTitle } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { taskSize } from "@/lib/work-bulk-change";
 import { workCalendarDay } from "@/lib/work-detail";
 import { workOwnerName } from "@/lib/work-display";
 import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
@@ -260,13 +261,15 @@ export function WorkspaceWorkList({
 			{label(workProgress(item, attempts))}
 		</Text>
 	);
+	const priorityAndSize = (item: WorkItemListRow) =>
+		[item.priority, taskSize(item)].filter(Boolean).map(label).join(" · ");
 	const row = (item: WorkItemListRow) => (
 		<WorkspaceListRow key={item.id} className="flex-wrap gap-y-1">
 			{selectTask(item)}
 			<div className="min-w-0 flex-1 basis-48">{rowDetails(item)}</div>
 			{sort !== "default" && statusLabel(item)}
-			<Text role="label" tone="secondary" className="w-16">
-				{label(item.priority)}
+			<Text role="label" tone="secondary" className="min-w-16">
+				{priorityAndSize(item)}
 			</Text>
 			<WorkDueDate item={item} />
 			{canSchedule(item) ? (
@@ -336,7 +339,7 @@ export function WorkspaceWorkList({
 										<WorkDueDate item={item} />
 										<div className="flex items-center justify-between gap-2">
 											<Text role="label" tone="secondary">
-												{label(item.priority)}
+												{priorityAndSize(item)}
 											</Text>
 											{canSchedule(item) ? (
 												<Button

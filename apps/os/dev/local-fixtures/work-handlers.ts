@@ -849,6 +849,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			workspaceId?: string | null;
 			executorReference?: { type: string; id: string };
 			expectedWorkItemVersion?: number;
+			priority?: WorkItem["priority"];
+			startAt?: string | null;
+			planning?: { size?: string | null };
 		} & Parameters<typeof changeLocalRepeat>[0],
 		_origin?: string,
 		_guest?: string,
@@ -862,10 +865,16 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
 		if (input.projectId && !PROJECTS.some((row) => row.id === input.projectId))
 			throw new RpcError("NOT_FOUND", "Project not found");
+		const size = input.planning?.size;
+		const ownerChanges = input.accountableOwnerType !== undefined;
 		if (
 			input.title !== undefined ||
 			input.description !== undefined ||
 			input.dueDate !== undefined ||
+			input.startAt !== undefined ||
+			input.priority !== undefined ||
+			size !== undefined ||
+			ownerChanges ||
 			input.workspaceId !== undefined
 		) {
 			if (
@@ -889,7 +898,19 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					},
 				);
 			}
+			if (item.disposition === "completed" || item.disposition === "cancelled")
+				throw new RpcError(
+					"CONFLICT",
+					"Terminal work specifications are immutable",
+				);
 			if (input.dueDate !== undefined) item.dueDate = input.dueDate;
+			if (input.startAt !== undefined) item.startAt = input.startAt;
+			if (input.priority !== undefined) item.priority = input.priority;
+			if (size !== undefined) item.metadata = { ...item.metadata, size };
+			if (ownerChanges) {
+				item.accountableOwnerType = input.accountableOwnerType ?? null;
+				item.accountableOwnerId = input.accountableOwnerId ?? null;
+			}
 			if (input.workspaceId !== undefined) item.workspaceId = input.workspaceId;
 			if (input.title !== undefined) item.title = input.title;
 			if (input.description !== undefined) item.description = input.description;
@@ -904,11 +925,6 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		}
 		if (input.executorReference)
 			LOCAL_EXECUTORS.set(item.id, input.executorReference);
-		if (input.accountableOwnerType && input.accountableOwnerId) {
-			item.accountableOwnerType = input.accountableOwnerType;
-			item.accountableOwnerId = input.accountableOwnerId;
-			item.version += 1;
-		}
 		// A moved task only leaves "Needs a project" on the sample board.
 		if (!input.projectId) return item;
 		LOCAL_PROJECT_MOVES.set(item.id, input.projectId);
@@ -980,7 +996,12 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			},
 		};
 	},
-	"workItems/getById": (input: { id: string }) => {
+	"workItems/getById": (
+		input: { id: string },
+		_origin?: string,
+		_guest?: string,
+		samplePerson?: string,
+	) => {
 		const repeating = repeatingWorkItem(input.id);
 		const workItem =
 			repeating?.workItem ??
@@ -992,7 +1013,14 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			workMapFixture().projects.find((row) => row.id === workItem.projectId);
 		const executor = LOCAL_EXECUTORS.get(workItem.id);
 		const comments = localSearchTaskComments(workItem.id);
+		// As on the API: a member edits the open tasks they own.
+		const mayEdit =
+			(workItem.disposition === "proposed" ||
+				workItem.disposition === "accepted") &&
+			(!samplePerson || workItem.accountableOwnerId === samplePerson);
 		return {
+			canEditDetails: mayEdit,
+			canMoveDates: mayEdit,
 			...repeating,
 			workItem: {
 				...workItem,

@@ -55,6 +55,25 @@ which takes an owner or admin.
 Changed your mind about a task you proposed? Open it and choose **Withdraw
 proposal** under **⋯**. This works until someone starts to act on it.
 
+## Change several tasks at once
+
+In a workspace's **Work** tab, on a computer or a phone, tick the box on each
+task in **List** or **Board**, then choose **Change tasks**. Pick one thing to
+change for all of them: owner, due date, priority, size label, project or work
+group.
+
+Before anything is saved, Tedix shows how many tasks will change, which already
+have that value, and which it will skip and why. Finished tasks are skipped.
+Owners and admins can change all six. Members can change the priority of tasks
+they may edit, and the due date of those they also do themselves.
+
+After a change to the owner, due date, priority or size label, **Undo** puts the
+earlier values back. It stays above the list after you close the window, until
+you leave the page or start another change. A task that someone edited in the
+meantime is never overwritten: Tedix leaves it as it is and names it, both when
+you make the change and when you undo it. A project or work group move has no
+**Undo**; select the tasks and move them back.
+
 ## Bring your tasks from another tool
 
 You can move a whole task list to Tedix without connecting the other tool.

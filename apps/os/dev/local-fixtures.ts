@@ -207,8 +207,12 @@ const handlers: Record<
 	...appHandlers,
 	...organizationHandlers,
 	...billingHandlers,
-	"workItems/create": (input: Parameters<typeof createLocalTask>[0]) =>
-		createLocalTask(input, localViewerId()),
+	"workItems/create": (
+		input: Parameters<typeof createLocalTask>[0],
+		_origin?: string,
+		_guest?: string,
+		samplePerson?: string,
+	) => createLocalTask(input, samplePerson ?? localViewerId()),
 	"workItems/addComment": (input: Parameters<typeof addLocalTaskComment>[0]) =>
 		addLocalTaskComment(input, localViewerId()),
 	// Sent by whoever `userProfile/getMine` says is signed in, which the

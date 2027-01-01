@@ -820,7 +820,7 @@ it("moves only the selected List and Board tasks, and names a refused task", asy
 	listAttemptProjection.mockResolvedValue({ data: [], hasMore: false });
 	updateSpecification
 		.mockClear()
-		.mockResolvedValueOnce({})
+		.mockResolvedValueOnce({ version: 2 })
 		.mockRejectedValueOnce({ code: "CONFLICT", message: "Work changed" });
 
 	const client = new QueryClient();
@@ -857,8 +857,8 @@ it("moves only the selected List and Board tasks, and names a refused task", asy
 			"true",
 		);
 		await click(() => control("Select Review plan"));
-		await click(() => button("Move or assign"));
-		expect(dialog()?.textContent).toContain("Move or assign 2 tasks");
+		await click(() => button("Change tasks"));
+		expect(dialog()?.textContent).toContain("Change 2 tasks");
 		expect(dialog()?.textContent).toContain(
 			"Draft plan · First project · Proposed",
 		);
@@ -869,11 +869,9 @@ it("moves only the selected List and Board tasks, and names a refused task", asy
 				(node) => node.textContent === "Second project",
 			),
 		);
-		await click(() => button("Move 2 tasks to Second project"));
+		await click(() => button("Change 2 tasks"));
 		await vi.waitFor(() => {
-			expect(dialog()?.textContent).toContain(
-				"1 of 2 tasks updated or already at the destination.",
-			);
+			expect(dialog()?.textContent).toContain("1 task changed.");
 			expect(dialog()?.textContent).toContain(
 				"Review plan · The change could not be confirmed. Work changed",
 			);
@@ -890,6 +888,82 @@ it("moves only the selected List and Board tasks, and names a refused task", asy
 	}
 });
 
+it("undoes a bulk change once and leaves a task edited since", async () => {
+	const items = [
+		{ title: "Keep", priority: "low", disposition: "accepted" },
+		{ title: "Edited since", priority: "normal", disposition: "accepted" },
+		{ title: "Done", priority: "normal", disposition: "completed" },
+	].map((row) => ({
+		...row,
+		id: row.title,
+		version: 4,
+	})) as React.ComponentProps<typeof WorkspaceWorkBulkDialog>["items"];
+	updateSpecification
+		.mockReset()
+		.mockResolvedValueOnce({ version: 5 })
+		.mockResolvedValueOnce({ version: 5 })
+		.mockResolvedValueOnce({ version: 6 })
+		.mockRejectedValueOnce({
+			code: "CONFLICT",
+			data: { currentWorkItemVersion: 6 },
+		});
+	const client = new QueryClient();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const click = async (find: () => HTMLElement | null | undefined) => {
+		const node = await vi.waitFor(() => {
+			const result = find();
+			expect(result).toBeTruthy();
+			return result;
+		});
+		await act(async () => node!.click());
+	};
+	const named = (selector: string, label: string) => () =>
+		[...document.querySelectorAll<HTMLElement>(selector)].find(
+			(node) => node.textContent === label,
+		);
+	const dialog = () => document.querySelector('[role="dialog"]')?.textContent;
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkBulkDialog
+						items={items}
+						projectName={() => "Project"}
+						onClose={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await click(() =>
+			document.querySelector<HTMLElement>('[aria-label="Task action"]'),
+		);
+		await click(named('[role="option"]', "Set priority"));
+		await click(() =>
+			document.querySelector<HTMLElement>('[aria-label="New priority"]'),
+		);
+		await click(named('[role="option"]', "High"));
+		expect(dialog()).toContain("2 of 3 tasks will change · 1 skipped");
+		expect(dialog()).toContain("Done · Finished tasks can’t be changed");
+		await click(named("button", "Change 2 tasks"));
+		await click(named("button", "Undo 2 tasks"));
+		await vi.waitFor(() =>
+			expect(dialog()).toContain(
+				"Edited since · It was edited after your change, so it was left as it is.",
+			),
+		);
+		expect(dialog()).toContain("Earlier values restored on 1 task.");
+		expect(updateSpecification.mock.calls.slice(2)).toEqual([
+			[{ id: "Keep", expectedWorkItemVersion: 5, priority: "low" }],
+			[{ id: "Edited since", expectedWorkItemVersion: 5, priority: "normal" }],
+		]);
+		expect(named("button", "Undo 2 tasks")()).toBeUndefined();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
 it("reports an incomplete group move and removes only the chosen membership", async () => {
 	const source = { id: "source", title: "Current group" };
 	const other = { id: "other", title: "Other group" };

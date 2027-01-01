@@ -233,6 +233,8 @@ export function WorkspaceWorkPanel({
 	const completedSelection =
 		selected.length > 0 &&
 		selected.every((item) => item.disposition === "completed");
+	// Each opening is a new change; a closed one stays mounted to offer Undo.
+	const [bulk, setBulk] = useState({ workspaceId, opened: 0 });
 	const [archiveDialog, setArchiveDialog] = useState({
 		open: false,
 		items: [] as WorkItem[],
@@ -337,11 +339,15 @@ export function WorkspaceWorkPanel({
 						{!archived && !completedSelection ? (
 							<Button
 								size="sm"
-								onClick={() =>
-									setSelection((current) => ({ ...current, open: true }))
-								}
+								onClick={() => {
+									setBulk(({ opened }) => ({
+										workspaceId,
+										opened: opened + 1,
+									}));
+									setSelection((current) => ({ ...current, open: true }));
+								}}
 							>
-								{germanCopy("Move or assign", "Verschieben oder zuweisen")}
+								{germanCopy("Change tasks", "Aufgaben ändern")}
 							</Button>
 						) : null}
 						<Button
@@ -354,6 +360,22 @@ export function WorkspaceWorkPanel({
 							{germanCopy("Clear selection", "Auswahl aufheben")}
 						</Button>
 					</div>
+				) : null}
+				{bulk.opened && bulk.workspaceId === workspaceId ? (
+					<WorkspaceWorkBulkDialog
+						key={bulk.opened}
+						open={selection.open}
+						items={selected}
+						projectName={projectName}
+						onClose={(submitted) => {
+							if (!submitted) setBulk({ workspaceId, opened: 0 });
+							setSelection((current) => ({
+								...current,
+								open: false,
+								ids: submitted ? new Set() : current.ids,
+							}));
+						}}
+					/>
 				) : null}
 				{hasFailedAttempts ||
 				attemptQueries.some((query) => query.data?.hasMore) ? (
@@ -546,19 +568,6 @@ export function WorkspaceWorkPanel({
 						setSelection((current) => ({ ...current, ids: new Set() }));
 				}}
 			/>
-			{selection.open ? (
-				<WorkspaceWorkBulkDialog
-					items={selected}
-					projectName={projectName}
-					onClose={(submitted) =>
-						setSelection((current) => ({
-							...current,
-							open: false,
-							ids: submitted ? new Set() : current.ids,
-						}))
-					}
-				/>
-			) : null}
 			{scheduledItem ? (
 				<ScheduleDialog
 					key={scheduledItem.id}
