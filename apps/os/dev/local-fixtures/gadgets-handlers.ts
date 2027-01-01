@@ -758,6 +758,17 @@ export const gadgetHandlers = {
 		gadget.updatedAt = now();
 		return { gadget };
 	},
+	"osWorkspaces/gadgets/restore": (input: {
+		workspaceId: string;
+		gadgetId: string;
+	}) => {
+		const gadget = findGadget(input.workspaceId, input.gadgetId);
+		if (gadget.status === "archived") {
+			gadget.status = "active";
+			gadget.updatedAt = now();
+		}
+		return { gadget };
+	},
 	"osWorkspaces/gadgets/rename": (input: {
 		workspaceId: string;
 		gadgetId: string;
