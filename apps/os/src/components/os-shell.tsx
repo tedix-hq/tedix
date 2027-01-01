@@ -329,6 +329,13 @@ export function OsShell({
 	const languageSwitch = (
 		<OsLanguageSwitch ready={canSetLocale} onChange={setLocale} />
 	);
+	const headerLanguageSwitch = (
+		<OsLanguageSwitch
+			ready={canSetLocale}
+			onChange={setLocale}
+			inMenu={phone}
+		/>
+	);
 	const shell = (
 		<OsCommandPaletteContext.Provider value={openPalette}>
 			<SharedDeckInboxProvider>
@@ -393,7 +400,9 @@ export function OsShell({
 								<OsShellHeader
 									actionsRef={setTopbarActions}
 									breadcrumbsRef={setTopbarBreadcrumbs}
-									languageSwitch={pathname === "/" ? languageSwitch : null}
+									languageSwitch={
+										pathname === "/" ? headerLanguageSwitch : null
+									}
 									menuActionsRef={setMenuActions}
 									onOpenPalette={() => openPalette()}
 									overflowTriggerRef={overflowTrigger}

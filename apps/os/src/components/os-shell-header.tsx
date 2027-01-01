@@ -217,7 +217,7 @@ export function OsShellHeader({
 				)}
 			</div>
 			<div className="topbar-actions">
-				{languageSwitch}
+				{phone ? null : languageSwitch}
 				{settingsOpen || isPoppedOutWindow() ? null : (
 					<PhotoCapture phone={phone} />
 				)}
@@ -272,6 +272,7 @@ export function OsShellHeader({
 							}
 						/>
 						<DropdownMenuContent align="end">
+							{languageSwitch}
 							{chat && !isPoppedOutWindow() && (
 								<DropdownMenuItem onClick={onOpenPalette}>
 									<MagnifyingGlass aria-hidden />
