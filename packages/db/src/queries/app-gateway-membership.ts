@@ -7,7 +7,7 @@ import { apps } from "../schema-pg/tables/access";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
 
 export function aggregateArrayRead(
-	key: "aggregateApps" | "inactiveAggregateApps",
+	key: "aggregateApps" | "inactiveAggregateApps" | "aggregateTedis",
 ) {
 	return sql`coalesce(nullif(${apps.metadata} -> 'mcpConfig' -> ${key}::text, 'null'::jsonb), '[]'::jsonb)`;
 }
@@ -22,6 +22,41 @@ export function aggregateArrayCollect(
 	value = sql`value`,
 ) {
 	return sql`(select coalesce(jsonb_agg(${value} ORDER BY position), '[]'::jsonb) from ${aggregateArrayRows(array)} where ${where})`;
+}
+
+export function sharedGatewayPredicate(
+	organizationId: string,
+	gatewayId: string,
+) {
+	return and(
+		eq(apps.id, gatewayId),
+		eq(apps.organizationId, organizationId),
+		sql`${apps.metadata} -> 'mcpConfig' @> '{"authMode":"authenticated","codeMode":true}'::jsonb`,
+	);
+}
+
+/** Add a newly created tedi against the current row, retaining any existing surface. */
+export function buildAddGatewayTediStatement(
+	db: DbQueryClient,
+	organizationId: string,
+	gatewayId: string,
+	slug: string,
+) {
+	const members = aggregateArrayRead("aggregateTedis");
+	const entry = sql`jsonb_build_object('slug', ${slug}::text, 'surface', 'full')`;
+	const next = sql`case
+		when exists (select 1 from ${aggregateArrayRows(members)} where value ->> 'slug' = ${slug})
+			then ${members}
+		when jsonb_typeof(${members}) = 'array' then ${members} || jsonb_build_array(${entry})
+		else jsonb_build_array(${entry})
+	end`;
+	return db
+		.update(apps)
+		.set({
+			metadata: sql`jsonb_set(${apps.metadata}, '{mcpConfig,aggregateTedis}', ${next})`,
+			updatedAt: new Date().toISOString(),
+		})
+		.where(sharedGatewayPredicate(organizationId, gatewayId));
 }
 
 /** Replace stale CMS links for the same slug while retaining a configured prefix and restrictions. */

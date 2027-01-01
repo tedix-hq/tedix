@@ -1,4 +1,3 @@
-import { addTediToOrganizationGateway } from "../../../lib/organization-mcp-gateway-tedis";
 import { isCredentialFreeLocalDemo } from "../../../lib/organization-mcp-gateway-local-demo";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { CreateTediInput } from "@tedix/api-contract/schemas/tedi";
@@ -17,15 +16,18 @@ import {
 	listPolicyPacks,
 } from "@tedix/db/queries/control-plane/definitions";
 import { listPolicyPackRevisions } from "@tedix/db/queries/control-plane/revisions";
+import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { bindPrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import { createTedi, updateTedi } from "@tedix/db/queries/tedis";
 import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
+import type { AppResolutionIdentity } from "../../../lib/app-resolution-cache-keys";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
 import type { McpCapabilityProfile } from "@tedix/db/schema/tedi-status";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { pickUnifiedGateway } from "@tedix/db/utils/unified-gateway";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { purgeMcpDiscoveryCache } from "../app-discovery-cache";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
@@ -175,14 +177,24 @@ export function createTediForPortableImport(
 export async function createTediOrSlugConflict(
 	db: Parameters<typeof createTedi>[0],
 	data: Parameters<typeof createTedi>[1],
+	gatewayId?: string,
 ) {
 	try {
-		return await createTedi(db, data);
+		return await createTedi(db, data, gatewayId);
 	} catch (error) {
 		if (isUniqueConstraintError(error)) {
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"A tedi with this slug already exists. Choose a different slug.",
+			);
+		}
+		if (gatewayId) {
+			console.warn("[Tedis] Agent and gateway setup failed", {
+				exception: safeExceptionTopology(error),
+			});
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Could not set up the agent and its gateway entry. Ask an organization admin to check the shared gateway, then try again.",
 			);
 		}
 		throw error;
@@ -322,58 +334,76 @@ async function createTediResources(
 			"A personal tedi needs a signed-in person to own it",
 		);
 	}
-	const tedi = await createTediOrSlugConflict(context.db, {
-		id: crypto.randomUUID(),
-		organizationId: orgId,
-		name: input.name,
-		slug,
-		mcpCapabilityProfile,
-		displayName: input.displayName ?? null,
-		externalRef: input.externalRef ?? null,
-		tags: input.tags ?? null,
-		personality: input.personality ?? null,
-		timezone: input.timezone ?? null,
-		language: input.language ?? null,
-		status: portableImport ? "paused" : "active",
-		scope: input.scope ?? "organization",
-		ownerUserId,
-		ownerTeam: null,
-		justification: null,
-		dataSensitivity: null,
-		r2BucketName: input.r2BucketName ?? null,
-		workerName: input.workerName ?? null,
-		runtimeOverrides:
-			input.runtimeOverrides == null
-				? null
-				: toJsonRecord(input.runtimeOverrides),
-		runtimeProfileId: defaultRuntimeProfile.id,
-		policyPackId: defaultPolicyPack.id,
-		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
-		runtimeKind: input.runtimeKind ?? "agent",
-		budgets,
-	});
+	const scope = input.scope ?? "organization";
+	let gateway: (AppResolutionIdentity & { id: string }) | null = null;
+	if (scope === "organization") {
+		gateway = pickUnifiedGateway(
+			await getAppsByOrganization(context.db, orgId),
+		);
+		if (
+			!gateway &&
+			org.metadata?.providerCustomerKey &&
+			!existingOrgTedis.length
+		) {
+			const { ensureOrganizationUnifiedGateway } =
+				await import("../../../lib/organization-mcp-gateway");
+			const provisioned = await ensureOrganizationUnifiedGateway(
+				context.db,
+				context.env,
+				{
+					organizationId: orgId,
+					organizationSlug: org.slug,
+					organizationName: org.name,
+				},
+			);
+			gateway = { id: provisioned.appId, slug: provisioned.gatewaySlug };
+		}
+		if (!gateway)
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"The agent was not created. Ask an organization admin to set up the shared gateway, then try again.",
+			);
+	}
+	const tedi = await createTediOrSlugConflict(
+		context.db,
+		{
+			id: crypto.randomUUID(),
+			organizationId: orgId,
+			name: input.name,
+			slug,
+			mcpCapabilityProfile,
+			displayName: input.displayName ?? null,
+			externalRef: input.externalRef ?? null,
+			tags: input.tags ?? null,
+			personality: input.personality ?? null,
+			timezone: input.timezone ?? null,
+			language: input.language ?? null,
+			status: portableImport ? "paused" : "active",
+			scope,
+			ownerUserId,
+			ownerTeam: null,
+			justification: null,
+			dataSensitivity: null,
+			r2BucketName: input.r2BucketName ?? null,
+			workerName: input.workerName ?? null,
+			runtimeOverrides:
+				input.runtimeOverrides == null
+					? null
+					: toJsonRecord(input.runtimeOverrides),
+			runtimeProfileId: defaultRuntimeProfile.id,
+			policyPackId: defaultPolicyPack.id,
+			workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
+			runtimeKind: input.runtimeKind ?? "agent",
+			budgets,
+		},
+		gateway?.id,
+	);
 
 	console.log(
 		`[Tedis] Created tedi: ${tedi.name} (${tedi.id}) for org ${orgId}`,
 	);
 
-	// A skill owned by this tedi reaches `env.MCP.tedi.*` only through its
-	// gateway entry. Personal tedis stay off the shared organization gateway.
-	if (tedi.scope === "organization") {
-		try {
-			const gateway = await addTediToOrganizationGateway(context.db, {
-				organizationId: orgId,
-				tediSlug: tedi.slug,
-			});
-			if (gateway)
-				await purgeMcpDiscoveryCache(context.env, gateway.id, [gateway]);
-		} catch (error) {
-			console.warn(
-				`[Tedis] Failed to add ${tedi.slug} to the organization gateway; its skills cannot call the tedi namespace until it is added`,
-				{ exception: safeExceptionTopology(error) },
-			);
-		}
-	}
+	if (gateway) await purgeMcpDiscoveryCache(context.env, gateway.id, [gateway]);
 
 	const masterKey = context.env.SECRETS_MASTER_KEY;
 

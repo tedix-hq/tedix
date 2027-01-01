@@ -15,7 +15,12 @@ import type {
 } from "../schema/tedi-custom-domains";
 import { canonicalTediOwner, getTediById } from "./tedi-reads";
 import { unixTime } from "../core-store/pg-sql";
+import { apps } from "../schema-pg/tables/access";
 import { tediCustomDomains, tedis } from "../schema-pg/tables/tedis";
+import {
+	buildAddGatewayTediStatement,
+	sharedGatewayPredicate,
+} from "./app-gateway-membership";
 
 // ============================================================================
 // Write Operations
@@ -28,16 +33,43 @@ import { tediCustomDomains, tedis } from "../schema-pg/tables/tedis";
 export async function createTedi(
 	db: DbClient,
 	data: Omit<NewTedi, "isolateAgentId">,
+	gatewayId?: string,
 ): Promise<Tedi> {
 	const id = data.id ?? crypto.randomUUID();
 	const ownerUserId =
 		data.ownerUserId == null
 			? null
 			: await canonicalTediOwner(db, data.organizationId, data.ownerUserId);
-	const results = await db
+	// If the gateway was removed or disabled after discovery, the subquery
+	// yields NULL. The organization NOT NULL constraint rolls back the batch.
+	const organizationId = gatewayId
+		? sql`(${db
+				.select({ organizationId: apps.organizationId })
+				.from(apps)
+				.where(
+					and(
+						sharedGatewayPredicate(data.organizationId, gatewayId),
+						sql`${apps.metadata} #> '{mcpConfig,aggregateTedis}' @> jsonb_build_array(jsonb_build_object('slug', ${data.slug}::text))`,
+					),
+				)})`
+		: data.organizationId;
+	const insert = db
 		.insert(tedis)
-		.values({ ...data, id, isolateAgentId: id, ownerUserId })
+		.values({ ...data, organizationId, id, isolateAgentId: id, ownerUserId })
 		.returning();
+	const results = gatewayId
+		? (
+				await db.batch([
+					buildAddGatewayTediStatement(
+						db,
+						data.organizationId,
+						gatewayId,
+						data.slug,
+					),
+					insert,
+				])
+			)[1]
+		: await insert;
 	return results[0]!;
 }
 

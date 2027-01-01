@@ -1,6 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { setAppGatewayMembership } from "./app-gateway-membership";
+import {
+	buildAddGatewayTediStatement,
+	setAppGatewayMembership,
+} from "./app-gateway-membership";
 
 const EXISTING = {
 	appId: "00000000-0000-4000-8000-000000000001",
@@ -20,6 +23,8 @@ async function fixture(
 		custom: { untouched: true },
 		mcpConfig: {
 			authMode: "authenticated",
+			codeMode: true,
+			aggregateTedis: [{ slug: "restricted", surface: "collaboration" }],
 			inactiveAggregateApps: [],
 			toolScopes: { read: ["apps:read"] },
 			aggregateApps,
@@ -43,6 +48,28 @@ async function fixture(
 	return { db, read, metadata };
 }
 describe("atomic gateway membership", () => {
+	it("adds concurrent tedis without duplicating or widening configured entries", async () => {
+		const { db, read, metadata } = await fixture();
+		await Promise.all([
+			buildAddGatewayTediStatement(db, "org", "gateway", "writer"),
+			buildAddGatewayTediStatement(db, "org", "gateway", "editor"),
+			buildAddGatewayTediStatement(db, "org", "gateway", "writer"),
+			buildAddGatewayTediStatement(db, "org", "gateway", "restricted"),
+		]);
+		const current = await read();
+		expect(current).toEqual({
+			...metadata,
+			mcpConfig: {
+				...metadata.mcpConfig,
+				aggregateTedis: expect.arrayContaining([
+					{ slug: "restricted", surface: "collaboration" },
+					{ slug: "writer", surface: "full" },
+					{ slug: "editor", surface: "full" },
+				]),
+			},
+		});
+		expect(current.mcpConfig.aggregateTedis).toHaveLength(3);
+	});
 	it("adds concurrently without losing other members or settings", async () => {
 		const { db, read, metadata } = await fixture();
 		await Promise.all([

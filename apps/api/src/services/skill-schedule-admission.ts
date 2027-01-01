@@ -22,6 +22,8 @@ import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { z } from "zod";
 import { recordTediSubmissionStarted } from "../kernel/runtime-submission-bridge";
 import { scheduledPersonalResourceEnvelope } from "./personal-resource-delegation-source";
+import { skillGatewayIssue } from "./skill-owner-tedi-check";
+import { skillGatewayNamespaces } from "./skill-tedi-move";
 import {
 	type makeTediBudgetProbe,
 	type ScheduledBudgetClass,
@@ -237,6 +239,13 @@ export async function admitScheduledRun(
 			runsAt,
 		);
 	}
+	const gatewayIssue = await skillGatewayIssue(db, {
+		organizationId: schedule.organizationId,
+		tediId: schedule.tediId,
+		namespaces: skillGatewayNamespaces(manifest),
+	});
+	if (gatewayIssue)
+		throw new PermanentScheduleAdmissionError(gatewayIssue, runsAt);
 	// Owner consent covers this worker skill until revoked or expired; the
 	// credential path re-validates every use, so the scheduler only carries it forward.
 	const resourceAccessEnvelope = scheduledPersonalResourceEnvelope(

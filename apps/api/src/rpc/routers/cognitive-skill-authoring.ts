@@ -1,6 +1,7 @@
 /** Create and edit skill handlers: `skills.record` and `skills.improve`. */
 
 import { createRouterClient } from "@orpc/server";
+import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getSavedSkillVersion } from "@tedix/db/queries/cognitive/skill-saved-versions";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
@@ -10,6 +11,8 @@ import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
+import { skillGatewayIssue } from "../../services/skill-owner-tedi-check";
+import { skillManifestNamespaces } from "../../services/skill-tedi-move";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
@@ -294,6 +297,36 @@ export const skillsImprove = authedSkills.improve
 				"paceLayer is auto-derived from lifecycle; a manual override requires force: true (human/operator authority)",
 				{ code: "SKILL_PACE_LAYER_OVERRIDE_BLOCKED" },
 			);
+		}
+		const tediId = input.tediId ?? existing.tediId;
+		const turningOn =
+			input.lifecycleState !== undefined &&
+			["active", "proven", "crystallized"].includes(input.lifecycleState) &&
+			!["active", "proven", "crystallized"].includes(
+				existing.lifecycleState ?? "",
+			);
+		const editingSchedule =
+			schedule &&
+			(!priorSchedule ||
+				(schedule.enabled &&
+					skillSchedulePolicyChanged(
+						existing.content ?? "",
+						effectiveContent,
+					)));
+		if (tediId && (turningOn || editingSchedule)) {
+			const files = input.files === undefined ? existing.files : input.files;
+			const writtenSkill =
+				turningOn &&
+				files?.["scripts/workflow.ts"] === undefined &&
+				skillInstructionBody(effectiveContent);
+			const gatewayIssue = await skillGatewayIssue(context.db, {
+				organizationId: orgId,
+				tediId,
+				namespaces: writtenSkill
+					? ["tedi"]
+					: skillManifestNamespaces(effectiveContent),
+			});
+			if (gatewayIssue) throw createError(ErrorCodes.BAD_REQUEST, gatewayIssue);
 		}
 		await updateSkillEntryGated(
 			context,

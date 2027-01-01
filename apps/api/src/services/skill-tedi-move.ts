@@ -11,7 +11,10 @@
 
 import type { SkillMoveCheck } from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import {
+	parseCapabilityManifest,
+	type CapabilityManifest,
+} from "@tedix/api-contract/utils/skill-manifest";
 import type { App } from "@tedix/db/schema/apps";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import type { Tedi } from "@tedix/db/schema/tedis";
@@ -57,14 +60,22 @@ function gatewayTediBridge(
 }
 
 export function skillManifestNamespaces(content: string): string[] {
-	return Object.keys(parseCapabilityManifest(content).mcp ?? {}).sort();
+	return skillGatewayNamespaces(parseCapabilityManifest(content));
+}
+
+export function skillGatewayNamespaces(manifest: CapabilityManifest): string[] {
+	const namespaces = new Set(Object.keys(manifest.mcp));
+	// The runtime's reasoner calls run_tedi_turn via the same gateway entry.
+	if (manifest.reason.enabled && manifest.reason.maxCalls !== 0)
+		namespaces.add("tedi");
+	return [...namespaces].sort();
 }
 
 /** The `tedi` namespace resolves to the runner's gateway bridge or fails. */
 export function tediNamespaceCheck(input: {
 	namespaces: readonly string[];
 	gateway: Pick<App, "slug" | "metadata"> | null;
-	target: Pick<Tedi, "slug">;
+	target: Pick<Tedi, "slug"> & Partial<Pick<Tedi, "scope">>;
 }): SkillMoveCheck {
 	if (!input.namespaces.includes("tedi"))
 		return {
@@ -77,7 +88,7 @@ export function tediNamespaceCheck(input: {
 			id: "tedi_namespace",
 			status: "fail",
 			detail:
-				"The skill calls the `tedi` namespace, but the organization has no Code Mode gateway to route it.",
+				"This skill needs the organization's shared gateway to use its agent. Ask an organization admin to set up the gateway, then try again.",
 		};
 	const bridge = gatewayTediBridge(input.gateway, input.target.slug);
 	return bridge
@@ -89,7 +100,10 @@ export function tediNamespaceCheck(input: {
 		: {
 				id: "tedi_namespace",
 				status: "fail",
-				detail: `The skill calls the \`tedi\` namespace, and ${input.gateway.slug} has no full aggregateTedis entry for ${input.target.slug}, so every \`tedi\` call would fail with MCP_TARGET_UNRESOLVED. Add {slug: "${input.target.slug}", surface: "full"} to its aggregateTedis first.`,
+				detail:
+					input.target.scope === "personal"
+						? "This skill needs a shared agent with gateway access. Personal agents stay off the shared gateway. Choose a shared agent in the skill’s settings, then try again."
+						: `The agent "${input.target.slug}" does not have full access on "${input.gateway.slug}". Ask an organization admin to open that app’s “Tedis on this gateway” settings, add the agent (or edit its entry), and select “Full tools”.`,
 			};
 }
 

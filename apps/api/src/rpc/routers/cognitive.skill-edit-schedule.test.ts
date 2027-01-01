@@ -180,8 +180,9 @@ async function humanContext(role: string, status = "active") {
 			env: { ENVIRONMENT: "test" } as never,
 			db: core.db,
 			sub: "subject-1",
+			userId: "human-1",
 			permissions: ["tedis:update"],
-			roles: ["owner"],
+			roles: [role],
 		}),
 	};
 }
@@ -508,6 +509,8 @@ async function useStoredSkill(scheduleEnabled = true) {
 		VALUES ('policy-1', 'org-1', 'Policy', 'policy', 'organization', 'shared', 'active', 1, '2026-01-01T00:00:00Z', 'operator', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
 		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug, status, scope)
 		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner', 'active', 'organization');
+		INSERT INTO apps (id, organization_id, name, slug, metadata)
+		VALUES ('gateway', 'org-1', 'Gateway', 'example-unified', '{"mcpConfig":{"authMode":"authenticated","codeMode":true,"aggregateTedis":[{"slug":"owner","surface":"full"}]}}');
 	`);
 	await h.core.pg
 		.insert(skillEntries)
@@ -661,6 +664,108 @@ it("schedules a newly activated instructions skill on Mondays and returns its te
 		[expect.objectContaining({ prompt: edited })],
 		[expect.objectContaining({ prompt: edited })],
 	]);
+});
+
+it("blocks turning on, scheduling, and running written instructions without a shared gateway entry", async () => {
+	const { h, client, entry } = await useStoredSkill();
+	const instructions = "Return the words 'proof complete'.";
+	const { entry: draft } = await client.record({
+		tediId: OWNER,
+		title: "Written proof",
+		content: instructions,
+	});
+	await h.core.engine.exec(`
+		UPDATE apps SET metadata = metadata #- '{mcpConfig,aggregateTedis}' WHERE id = 'gateway';
+	`);
+	const repair = {
+		code: "BAD_REQUEST",
+		message: expect.stringContaining("select “Full tools”"),
+	};
+	await expect(
+		client.improve({ id: draft.id, lifecycleState: "active", force: true }),
+	).rejects.toMatchObject(repair);
+	expect(await entry(draft.id)).toMatchObject({ lifecycleState: "draft" });
+	const writtenSchedule = `---
+capabilities:
+  schedule:
+    cron: "0 8 * * 1"
+    executionKind: inference
+    followInstructions: true
+---
+${instructions}`;
+	// An older active skill remains editable, but its new schedule cannot be saved.
+	await h.core.pg.insert(skillEntries).values(
+		skillFixture({
+			id: "old-written",
+			slug: "old-written",
+			lifecycleState: "active",
+			files: null,
+			content: instructions,
+		}),
+	);
+	await expect(
+		client.updateSchedule({ id: "old-written", cron: "0 8 * * 1" }),
+	).rejects.toMatchObject(repair);
+	await h.core.pg.insert(skillEntries).values(
+		skillFixture({
+			id: "scheduled-written",
+			slug: "scheduled-written",
+			lifecycleState: "active",
+			files: null,
+			content: writtenSchedule,
+		}),
+	);
+	const fetch = vi.fn();
+	const env = {
+		...h.context.env,
+		SKILL_RUNTIME: { fetch } as unknown as Fetcher,
+	};
+	await expect(
+		skillsClient({ ...h.context, env }).runWorkflow({
+			skillId: "scheduled-written",
+			tediId: OWNER,
+		}),
+	).rejects.toMatchObject(repair);
+	await expect(
+		admitScheduledRun(
+			env,
+			h.context.db,
+			{
+				...STORED_SCHEDULE,
+				skillId: "scheduled-written",
+				cron: "0 8 * * 1",
+			},
+			{
+				observedAt: STORED_SCHEDULE.nextFireAt,
+				scheduledTime: Date.parse(STORED_SCHEDULE.nextFireAt),
+				idempotencyKey: "missing-gateway",
+				budgetProbe: async () => ({ exhausted: false }),
+			},
+		),
+	).rejects.toThrow("select “Full tools”");
+
+	await h.core.engine.exec(`
+		UPDATE organization_members SET role = 'member' WHERE id = 'membership-1';
+		UPDATE tedis SET scope = 'personal', owner_user_id = 'human-1' WHERE id = 'tedi-owner';
+	`);
+	const member = userContext({
+		db: h.context.db,
+		env,
+		sub: "subject-1",
+		userId: "human-1",
+		permissions: ["tedis:update"],
+		roles: ["member"],
+	});
+	await expect(
+		skillsClient(member).runWorkflow({
+			skillId: "scheduled-written",
+			tediId: OWNER,
+		}),
+	).rejects.toMatchObject({
+		code: "BAD_REQUEST",
+		message: expect.stringContaining("Choose a shared agent"),
+	});
+	expect(fetch).not.toHaveBeenCalled();
 });
 
 it("edits instructions and offers a changed scheduled bundle as another version of the same skill", async () => {

@@ -1,4 +1,6 @@
 import { resolveSkillWorkflowExecution } from "../../../services/skill-workflow-execution";
+import { skillGatewayIssue } from "../../../services/skill-owner-tedi-check";
+import { skillGatewayNamespaces } from "../../../services/skill-tedi-move";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
@@ -83,6 +85,13 @@ export async function resolveSkillWorkflowInput(
 			"SKILL_NOT_EXECUTABLE: skill has no files['scripts/workflow.ts']",
 		);
 	}
+
+	const gatewayIssue = await skillGatewayIssue(context.db, {
+		organizationId: orgId,
+		tediId: input.tediId,
+		namespaces: skillGatewayNamespaces(execution.capabilityManifest),
+	});
+	if (gatewayIssue) throw createError(ErrorCodes.BAD_REQUEST, gatewayIssue);
 
 	return { skill, ...execution, workflowSource: execution.workflowSource };
 }
