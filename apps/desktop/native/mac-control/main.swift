@@ -42,6 +42,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
 
     /// Down for as long as this action runs. Every mouse event carries them.
     private var held: CGEventFlags = []
+    private var pressed: Set<CGKeyCode> = []
     private static let modifiers: [String: (CGKeyCode, CGEventFlags)] = {
         let command = (CGKeyCode(55), CGEventFlags.maskCommand), shift = (CGKeyCode(56), CGEventFlags.maskShift)
         let option = (CGKeyCode(58), CGEventFlags.maskAlternate), control = (CGKeyCode(59), CGEventFlags.maskControl)
@@ -50,6 +51,10 @@ public final class QuartzActionExecutor: @unchecked Sendable {
     }()
     private func postKey(_ code: CGKeyCode, down: Bool, again: Bool = false) {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return }
+        if down {
+            guard cancelled == 0 else { return }
+            pressed.insert(code)
+        } else if pressed.remove(code) == nil { return }
         event.flags = held
         event.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
         if again { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
@@ -217,6 +222,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
             postMouse(.mouseMoved, at: pt, button: .left)
             usleep(10_000)
             let wheel = Self.quartzWheelDeltas(dx: dx, dy: dy)
+            guard cancelled == 0 else { return "Interrupted" }
             if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: wheel.wheel1, wheel2: wheel.wheel2, wheel3: 0) {
                 ev.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                 ev.post(tap: .cghidEventTap)
@@ -241,6 +247,7 @@ public final class QuartzActionExecutor: @unchecked Sendable {
                     up.flags = []
                     down.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
                     up.setIntegerValueField(.eventSourceUserData, value: 0x5445444958)
+                    guard cancelled == 0 else { return "Interrupted" }
                     down.post(tap: .cghidEventTap)
                     usleep(6_000)
                     up.post(tap: .cghidEventTap)
@@ -334,7 +341,8 @@ if CommandLine.arguments.last == "monitor" {
     guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, kind, event, _ in
         if kind == .tapDisabledByTimeout || kind == .tapDisabledByUserInput { exit(2) }
         if event.getIntegerValueField(.eventSourceUserData) != 0x5445444958 {
-            print(kind == .mouseMoved ? "move" : "input")
+            let stop = kind == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 53
+            print(stop ? "escape" : kind == .mouseMoved ? "move" : "input")
             fflush(stdout)
         }
         return Unmanaged.passUnretained(event)

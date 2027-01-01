@@ -245,7 +245,12 @@ mock.module("node:child_process", () => ({
 						);
 						return;
 					}
-					if (mode === "front" || mode === "focus" || mode === "plan-front")
+					if (
+						mode === "front" ||
+						mode === "focus" ||
+						mode === "plan-front" ||
+						mode === "plan-focus"
+					)
 						return reply(
 							null,
 							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600\n${fixtureFocus}`,
@@ -357,6 +362,10 @@ async function replay(
 			| "noFocus"
 			| "noFrame"
 			| "stopFrame"
+			| "move"
+			| "takeover"
+			| "changedTarget"
+			| "pauseTimeout"
 			| "neverFocus";
 	},
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
@@ -390,9 +399,11 @@ async function replay(
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
 	});
-	browser.document.write(
-		await readFile(new URL("../mac-assist.html", import.meta.url), "utf8"),
+	const page = await readFile(
+		new URL("../mac-assist.html", import.meta.url),
+		"utf8",
 	);
+	browser.document.write(page);
 	const globals = new Map<PropertyKey, PropertyDescriptor | undefined>();
 	function replace(target: object, key: string, value: unknown) {
 		const previous = Object.getOwnPropertyDescriptor(target, key);
@@ -497,8 +508,9 @@ async function replay(
 				presentationTime: now,
 			} as VideoFrameCallbackMetadata);
 	}, 16);
-	const track = Object.assign(new EventTarget(), { stop: noop });
 	let captureAttempts = 0;
+	const track = Object.assign(new EventTarget(), { stop: mock(noop) });
+	const microphone = Object.assign(new EventTarget(), { stop: mock(noop) });
 	Object.defineProperty(browser.navigator, "mediaDevices", {
 		value: {
 			getDisplayMedia: async () => {
@@ -512,8 +524,8 @@ async function replay(
 			},
 			getUserMedia: async () =>
 				Object.assign(new browser.MediaStream(), {
-					getTracks: () => [track],
-					getAudioTracks: () => [track],
+					getTracks: () => [microphone],
+					getAudioTracks: () => [microphone],
 				}),
 		},
 	});
@@ -727,6 +739,33 @@ async function replay(
 			(noteCase ? `-${noteCase}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
 		await import(`./mac-assist-ui.ts?${run}`);
+		const firstPanel = panel;
+		async function runAgain() {
+			const before = inputs.length;
+			expect(panel).toBe(firstPanel);
+			expect(panel.webContents.isDestroyed()).toBe(false);
+			// FakeWindow.loadFile records navigation; start the new document as
+			// Electron would, keeping the actual main-process handlers and panel.
+			rendererEvents.removeAllListeners();
+			browser.document.open();
+			browser.document.write(page);
+			browser.document.close();
+			await import(`./mac-assist-ui.ts?second-${run}`);
+			await until(
+				() => !element("start").hasAttribute("disabled"),
+				"same panel ready",
+			);
+			expect(element("home").hidden).toBe(false);
+			expect(element("transfer").hasAttribute("open")).toBe(false);
+			expect(inputs.length).toBe(before);
+			activateFixture(process.pid);
+			Object.assign(element("prompt"), { value: apple });
+			element("prompt").dispatchEvent(new browser.Event("input"));
+			element("run").click();
+			await until(() => calls("end") === 2, "second task finished");
+			expect(panel).toBe(firstPanel);
+			expect(inputs.length).toBe(before + 1);
+		}
 		if (activation) {
 			const capture =
 				browser.document.querySelector<
@@ -761,8 +800,10 @@ async function replay(
 		if (mode !== "voice") {
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
+			let expirePause: (() => void) | undefined;
 			replace(globalThis, "setTimeout", (callback: () => void, ms: number) => {
 				if (freeze && ms === 8000) frameTimer = callback;
+				if (ms === 60_000) expirePause = callback;
 				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
 				return schedule(callback, ms);
 			});
@@ -780,13 +821,19 @@ async function replay(
 			prompt.dispatchEvent(new browser.Event("input"));
 			element("run").click();
 			if (mode === "note") {
-				await until(() => calls("timing") === 1, "four note steps");
 				if (noteCase === "takeover") {
+					await until(
+						() => !element("continue").hidden,
+						"note paused for input",
+					);
+					expect(element("label").textContent).toContain("Paused");
+					element("stop").click();
+					await until(() => calls("timing") === 1, "paused note cancelled");
 					expect(inputs).toHaveLength(1);
 					expect(plans).toHaveLength(1);
-					expect(element("status").textContent).toContain("mouse or keyboard");
 					return;
 				}
+				await until(() => calls("timing") === 1, "four note steps");
 				expect(inputs).toHaveLength(4);
 				expect(noteEdits).toEqual(["Draft", "Hello"]);
 				// Without the native receipt, the planner proposes completion
@@ -831,6 +878,38 @@ async function replay(
 				if (delayed.change === "content") shade = 32;
 				if (delayed.change === "noise") shade = 161;
 				if (delayed.change === "stop") element("stop").click();
+				if (delayed.change === "pauseTimeout") {
+					inputMonitor.write("input\n");
+					await until(
+						() => !element("continue").hidden,
+						"paused before expiry",
+					);
+					expirePause!();
+					oldPlan.resolve();
+					await until(() => calls("end") === 1, "long pause ended task");
+					expect(inputs).toHaveLength(0);
+					expect(element("status").textContent).toContain("Pause timed out");
+					return;
+				}
+				if (["move", "takeover", "changedTarget"].includes(delayed.change)) {
+					inputMonitor.write("move\n");
+					expect(plans[0]?.signal?.aborted).toBe(true);
+					oldPlan.resolve();
+					if (delayed.change === "takeover")
+						inputMonitor.write("input\nmove\n");
+					if (delayed.change === "changedTarget") fixtureFocus = "field-b";
+					if (delayed.change !== "move") {
+						await until(() => !element("continue").hidden, "manual Continue");
+						await Bun.sleep(700);
+						expect(plans).toHaveLength(1);
+						expect(inputs).toHaveLength(0);
+						element("continue").click();
+					}
+					await until(() => calls("end") === 1, "resumed task finished");
+					expect(plans.length).toBeGreaterThan(1);
+					expect(inputs).toHaveLength(1);
+					return;
+				}
 				oldPlan.resolve();
 				if (freeze) {
 					await until(() => !!frameTimer, "post-plan frame wait");
@@ -839,7 +918,7 @@ async function replay(
 					await until(() => calls("drop") === 1, "pending ticket dropped");
 					if (delayed.change === "stopFrame") {
 						await until(() => calls("end") === 1, "Stop ended sharing");
-						expect(element("status").textContent).toContain("Stop button");
+						expect(element("status").textContent).toContain("Microphone off");
 					}
 				}
 				if (delayed.change === "stopFrame") await Bun.sleep(20);
@@ -864,6 +943,7 @@ async function replay(
 					delayed.change === "content" || delayed.change === "focus" ? 2 : 1,
 				);
 				if (delayed.change === "content") expect(calls("drop")).toBe(1);
+				if (delayed.change === "stop" && acts) await runAgain();
 				return;
 			}
 			if (mode === "stopActivation") {
@@ -875,9 +955,9 @@ async function replay(
 				await Bun.sleep(0);
 				expect(calls("planStep")).toBe(0);
 				expect(calls("approve")).toBe(0);
-				expect(calls("end")).toBe(0);
+				expect(calls("end")).toBe(1);
 				expect(inputs).toHaveLength(0);
-				expect(panel.webContents.isDestroyed()).toBe(true);
+				expect(panel.webContents.isDestroyed()).toBe(false);
 				return;
 			}
 			if (readOnly) {
@@ -948,6 +1028,7 @@ async function replay(
 						"Control Mac step would ask: click unnamed-control",
 					);
 				else expect(element("status").textContent).toContain("protected");
+				if (acts === "runs") await runAgain();
 				return;
 			}
 			await until(() => !!expireReview, "typed action awaiting review");
@@ -993,11 +1074,10 @@ async function replay(
 			expect(timing).not.toContain(apple);
 			expect(element("status").textContent).toContain(
 				mode === "stop"
-					? "Stop button"
-					: "within 30 seconds. Reopen Control Mac and run the task again",
+					? "Microphone off"
+					: "within 30 seconds. Run the task again",
 			);
 			element("allow").click();
-			element("stop").click();
 			expect(calls("approve")).toBe(0);
 			expect(inputs).toHaveLength(0);
 			expect(
@@ -1139,6 +1219,7 @@ async function replay(
 		stoppedPlan.resolve();
 		await Bun.sleep(0);
 		expect(calls("planStep")).toBe(beforeStop);
+		expect(microphone.stop).toHaveBeenCalledTimes(1);
 		expect(inputs).toHaveLength(3);
 		expect(
 			log.mock.calls
@@ -1152,6 +1233,7 @@ async function replay(
 		alert.resolve("none");
 		screenAlert = undefined;
 		element("stop").click();
+		if (!panel.webContents.isDestroyed()) panel.destroy();
 		oldPlan.resolve();
 		stoppedPlan.resolve();
 		figNext.resolve();
@@ -1240,3 +1322,8 @@ for (const noteCase of [undefined, "unverified", "takeover"] as const)
 			noteInput = undefined;
 		}
 	});
+for (const change of ["move", "takeover", "changedTarget"] as const)
+	test(`Nightly replans after ${change} only when permitted`, () =>
+		replay("panel", { step: "click", change }, "runs"));
+test("a long takeover ends the task without input", () =>
+	replay("panel", { step: "click", change: "pauseTimeout" }, "runs"));

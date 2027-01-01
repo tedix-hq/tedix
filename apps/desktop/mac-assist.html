@@ -388,6 +388,11 @@
 				color: var(--subtle);
 				font-size: 13px;
 			}
+			#last-result {
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
 			#customize {
 				width: auto;
 				padding-inline: 10px;
@@ -657,6 +662,7 @@
 				</svg>
 			</button>
 			<button id="customize" data-de="Einstellungen" disabled>Settings</button>
+			<button id="minimize" title="Minimize" aria-label="Minimize">−</button>
 			<button id="stop" title="Stop sharing" aria-label="Stop sharing"></button>
 		</header>
 		<div id="watch" hidden>
@@ -664,6 +670,7 @@
 			<button>Stop watching</button>
 		</div>
 		<div id="hiddenLine" hidden></div>
+		<button id="continue" data-de="Fortsetzen" hidden>Continue</button>
 		<div id="caption" role="status" dir="auto"></div>
 		<button id="open-job" hidden>Open in Tedix</button>
 		<section id="setup">
@@ -680,6 +687,7 @@
 					placeholder="Or type a task, like “Open Calculator”"
 				></textarea>
 				<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
+				<p id="last-result" role="status" hidden></p>
 			</div>
 			<div id="settings" hidden>
 				<div class="line">
@@ -815,15 +823,20 @@
 					</div>
 				</div>
 			</div>
-			<div hidden id="transfer">
+			<details hidden id="transfer">
+				<summary data-de="Ergebnis und Chatentwurf anzeigen">
+					Show recap and chat draft
+				</summary>
 				<textarea
 					rows="7"
 					maxlength="4000"
 					aria-label="Handoff draft"
 					id="handoff"
 				></textarea
-				><button id="draft">Open draft in Tedi chat</button>
-			</div>
+				><button id="draft" data-de="Entwurf im Tedi-Chat öffnen">
+					Open draft in Tedi chat
+				</button>
+			</details>
 			<label id="scopeChoice" hidden
 				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
 			></label>

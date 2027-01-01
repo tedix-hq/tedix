@@ -1,5 +1,5 @@
 export const reviewTimedOut =
-	"No one answered the approval within 30 seconds. Reopen Control Mac and run the task again.";
+	"No one answered the approval within 30 seconds. Run the task again.";
 export const approvalExpired =
 	"The approval expired before the action could run. Run the task again.";
 export const approvalDeclined = "Cancelled. You declined the approval.";
@@ -54,7 +54,7 @@ export function sessionEndReason(result: unknown) {
 	if (result === reviewTimedOut) return "approval timed out";
 	if (result === approvalExpired) return "approval expired";
 	if (result === approvalDeclined) return "approval declined";
-	if (result.startsWith("Sharing stopped")) return "stopped";
+	if (/^(Sharing stopped|Stopped ·|Gestoppt ·)/.test(result)) return "stopped";
 	if (/^(Cancelled|Task cancelled|The request was interrupted)/.test(result))
 		return "task cancelled";
 	if (/^(Target changed|The foreground app changed)/.test(result))

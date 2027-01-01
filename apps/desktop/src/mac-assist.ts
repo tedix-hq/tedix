@@ -9,6 +9,7 @@ import {
 	sessionEndReason,
 } from "./mac-assist-result";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
+import { macTakeover } from "./mac-takeover";
 import {
 	type Hidden,
 	type HiddenKey,
@@ -162,6 +163,7 @@ export function createMacAssist(
 ) {
 	let panel: BrowserWindow | undefined;
 	let endSession: ((reason: string) => void) | undefined;
+	let stopFromShortcut: (() => void) | undefined;
 	const input = macInput(root);
 	// The jobs outlive this panel, so "What is Codex doing?" works after reopening.
 	const handoff = macHandoff(
@@ -180,7 +182,10 @@ export function createMacAssist(
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close("stopped");
 		});
-		hasShortcut = globalShortcut.register(shortcut, () => open());
+		hasShortcut = globalShortcut.register(shortcut, () => {
+			if (stopFromShortcut) stopFromShortcut();
+			else open();
+		});
 		listenForMacTasks(async (job) => {
 			if (panel || powerMonitor.getSystemIdleState(300) === "locked")
 				return job.finish("Mac busy or locked.");
@@ -207,14 +212,20 @@ export function createMacAssist(
 		job?: MacJob,
 		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
 		retryText?: string,
+		next?: {
+			window: BrowserWindow;
+			result: string;
+			recap: string;
+			selection?: { id: string; title: string };
+		},
 	) {
 		if (process.platform !== "darwin") return;
-		if (panel) return close("stopped");
+		if (panel && !next) return close("stopped");
 		if (tour?.visible()) {
 			if (job) return job.finish("Mac busy or locked.");
 			return tour.focus();
 		}
-		if (!job && tour?.first() && account() !== "signed-out")
+		if (!next && !job && tour?.first() && account() !== "signed-out")
 			return tour.show(open, hasShortcut);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
@@ -222,30 +233,32 @@ export function createMacAssist(
 		/** The one that is shared, or that the shared window is on. */
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
-		const window = new BrowserWindow({
-			// Only a panel shows over a full-screen app while Tedix keeps its Dock
-			// icon and menu bar.
-			type: "panel",
-			frame: false,
-			transparent: true,
-			hasShadow: false,
-			show: false,
-			fullscreenable: false,
-			acceptFirstMouse: true,
-			x: area.x + Math.round((area.width - 400) / 2),
-			y: area.y + 16,
-			width: 400,
-			height: Math.min(448, area.height - 16),
-			resizable: false,
-			alwaysOnTop: true,
-			webPreferences: {
-				session: isolation,
-				preload: join(root, "out", "mac-assist-preload.cjs"),
-				sandbox: true,
-				contextIsolation: true,
-				nodeIntegration: false,
-			},
-		});
+		const window =
+			next?.window ??
+			new BrowserWindow({
+				// Only a panel shows over a full-screen app while Tedix keeps its Dock
+				// icon and menu bar.
+				type: "panel",
+				frame: false,
+				transparent: true,
+				hasShadow: false,
+				show: false,
+				fullscreenable: false,
+				acceptFirstMouse: true,
+				x: area.x + Math.round((area.width - 400) / 2),
+				y: area.y + 16,
+				width: 400,
+				height: Math.min(448, area.height - 16),
+				resizable: false,
+				alwaysOnTop: true,
+				webPreferences: {
+					session: isolation,
+					preload: join(root, "out", "mac-assist-preload.cjs"),
+					sandbox: true,
+					contextIsolation: true,
+					nodeIntegration: false,
+				},
+			});
 		panel = window;
 		job?.signal.addEventListener(
 			"abort",
@@ -256,7 +269,7 @@ export function createMacAssist(
 			},
 			{ once: true },
 		);
-		window.once("closed", () => job?.finish("Cancelled at the Mac."));
+		if (job) window.once("closed", () => job.finish("Cancelled at the Mac."));
 		window.setVisibleOnAllWorkspaces(true, {
 			visibleOnFullScreen: true,
 			skipTransformProcessType: true,
@@ -274,10 +287,10 @@ export function createMacAssist(
 		};
 		screen.on("display-metrics-changed", changed);
 		screen.on("display-removed", changed);
-		window.once("closed", () => {
+		const forgetDisplay = () => {
 			screen.off("display-metrics-changed", changed);
 			screen.off("display-removed", changed);
-		});
+		};
 		const resize = (height: number) => {
 			const { x, y } = window.getBounds();
 			// Control Mac can be on another display than the shared window.
@@ -361,11 +374,12 @@ export function createMacAssist(
 			focusRevision++;
 			if (observations && observations.pid !== pid) clearContext();
 		});
-		window.once("ready-to-show", async () => {
-			// Typing in the panel can activate Tedix. Sample before it takes input.
-			await opening;
-			if (!window.isDestroyed()) window.showInactive();
-		});
+		if (!next)
+			window.once("ready-to-show", async () => {
+				// Typing in the panel can activate Tedix. Sample before it takes input.
+				await opening;
+				if (!window.isDestroyed()) window.showInactive();
+			});
 		const noOtherTedixWindowFocused = () => {
 			const focused = BrowserWindow.getFocusedWindow();
 			return !focused || focused === window;
@@ -431,6 +445,7 @@ export function createMacAssist(
 			const timing = safeMacTurnTiming(value);
 			if (timing) log(`Control Mac turn timing: ${JSON.stringify(timing)}`);
 		});
+		handle("minimize", () => window.minimize());
 		// Where the picture differed, as numbers only: step, compared size and its
 		// left top, the changed area (left, top, width, height, pixels), then the same for
 		// what was still moving a moment later.
@@ -456,7 +471,7 @@ export function createMacAssist(
 			close("sign-in required");
 			openTedix();
 		});
-		contents.on("will-navigate", (event) => event.preventDefault());
+		if (!next) contents.on("will-navigate", (event) => event.preventDefault());
 		contents.setWindowOpenHandler(() => ({ action: "deny" }));
 		const allowed = (permission: string) =>
 			permission === "display-capture" || permission === "media";
@@ -492,16 +507,23 @@ export function createMacAssist(
 					: {},
 			),
 		);
-		window.once("closed", () => {
+		function releasePanel() {
 			end("window closed");
-			panel = undefined;
-			endSession = undefined;
+			stopFromShortcut = undefined;
+			forgetDisplay();
 			for (const channel of channels) ipcMain.removeHandler(channel);
 			isolation.setPermissionCheckHandler(null);
 			isolation.setPermissionRequestHandler(null);
 			isolation.setDisplayMediaRequestHandler(null);
-		});
-		contents.once("render-process-gone", () => close("renderer exited"));
+		}
+		const closed = () => {
+			releasePanel();
+			panel = undefined;
+			endSession = undefined;
+		};
+		window.once("closed", closed);
+		if (!next)
+			contents.once("render-process-gone", () => close("renderer exited"));
 
 		/** Lets a question of macOS come in front, until the person is back here. */
 		const stepBehind = () => {
@@ -532,7 +554,7 @@ export function createMacAssist(
 		});
 		handle("draft", async (value) => {
 			if (
-				!controller.signal.aborted ||
+				(!controller.signal.aborted && (!next?.recap || source)) ||
 				job ||
 				!draft ||
 				typeof value !== "string" ||
@@ -568,7 +590,11 @@ export function createMacAssist(
 			// Keep the original title for the identity check at capture time.
 			return [...availableWindows].map(([id, title]) => {
 				const owner = owners.get(Number(id.split(":")[1]));
-				return [id, owner && owner !== title ? owner + " · " + title : title];
+				return [
+					id,
+					owner && owner !== title ? owner + " · " + title : title,
+					id === next?.selection?.id && title === next.selection.title,
+				];
 			});
 		});
 		handle("share", async (value) => {
@@ -587,6 +613,10 @@ export function createMacAssist(
 			)
 				return false;
 			if (connecting || source) return false;
+			stopFromShortcut = () => {
+				cancel();
+				contents.send("mac-assist:takeover", revision, "stop");
+			};
 			const wanted = config.display
 				? screen.getAllDisplays().find((one) => one.id === config.display)
 				: screen.getPrimaryDisplay();
@@ -623,18 +653,35 @@ export function createMacAssist(
 					}
 					if (event === "unavailable") {
 						watching = false;
+						if (acts && !job && (acting || pause.active())) {
+							cancel();
+							contents.send("mac-assist:takeover", revision, "unavailable");
+							return;
+						}
 						grant = undefined;
 						initial = undefined;
 						contents.send(
 							"mac-assist:notice",
 							"Manual review · Input Monitoring unavailable",
 						);
-						if (!acting) return;
+					}
+					if (event === "escape") {
+						cancel();
+						contents.send("mac-assist:takeover", revision, "stop");
+						return;
 					}
 					if (guiding && event === "input") contents.send("mac-assist:acted");
+					if (pause.active()) {
+						pause.input(event === "move");
+						return;
+					}
 					if (!acting) return;
-					const rev = cancel();
-					contents.send("mac-assist:takeover", rev);
+					const target = pending ?? reviewing;
+					cancel();
+					if (acts && !job && !background && watching) {
+						pausedTarget = target;
+						pause.input(event === "move" && !delivering);
+					} else contents.send("mac-assist:takeover", revision);
 				});
 			if (!source || selected || !hiding.size) return Boolean(source);
 			pictures.stream(
@@ -992,7 +1039,64 @@ export function createMacAssist(
 			return { pixels: image.toBitmap(), ...image.getSize() };
 		};
 		let actionController = new AbortController();
+		let startWindow: Front | undefined;
+		let stepWindow: Front | undefined;
+		let pausedTarget: typeof pending;
+		let reviewing: typeof pending;
+		let resumedWindow: Front | undefined;
+		let delivering = false;
+		const pause = macTakeover((reason) => {
+			if (reason === "expired") cancel();
+			contents.send("mac-assist:takeover", revision, reason);
+		});
+		handle("continue", async (value) => {
+			const request = value as { revision: number; manual: boolean };
+			if (!watching || request.revision !== revision) return false;
+			let front: Front | undefined;
+			const resumed = await pause.resume(request.manual === true, async () => {
+				const signal = actionController.signal;
+				front = await input
+					.snapshot(signal, 0, false, true)
+					.catch(() => undefined);
+				if (
+					!front?.window ||
+					!eligible(front.bundle) ||
+					front.pid === process.pid ||
+					(selected && front.window !== selected)
+				)
+					return false;
+				if (request.manual === true) return true;
+				if (
+					!startWindow ||
+					!sameMacWindow(startWindow, front) ||
+					!stepWindow?.focus ||
+					!sameMacWindow(stepWindow, front) ||
+					stepWindow.focus !== front.focus ||
+					stepFocusRevision !== focusRevision
+				)
+					return false;
+				const target = pausedTarget;
+				if (!target) return true;
+				if (
+					target.fingerprint === "unknown" ||
+					target.fingerprint.startsWith("dialog:")
+				)
+					return false;
+				const inspected = await input
+					.inspect(target.action, front.pid, display.id, signal, front.window)
+					.catch(() => "");
+				return inspected.split("\n")[0] === target.fingerprint;
+			});
+			if (resumed) {
+				resumedWindow = front;
+				acting = true;
+			}
+			return resumed;
+		});
+		let stepFocusRevision = 0;
 		const cancel = () => {
+			pause.clear();
+			resumedWindow = undefined;
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
@@ -1012,6 +1116,7 @@ export function createMacAssist(
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		handle("cancel-actions", cancel);
 		handle("done", () => {
+			if (resumedWindow) return;
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
@@ -1231,11 +1336,21 @@ export function createMacAssist(
 				!plan ||
 				!connected ||
 				command.revision !== revision ||
-				pending
+				pending ||
+				pause.active()
 			)
 				return;
 			const signal = actionController.signal;
 			// Whatever happens below, the waiting steps run from here or not at all.
+			if (acts && !job && !show && !background && !watching)
+				return {
+					message:
+						"Input Monitoring is unavailable. Control Mac cannot pause for your input.",
+				};
+			const continuingPause = !!resumedWindow;
+			reviewing = undefined;
+			if (!continuingPause && command.input.taskId !== startedTask)
+				startWindow = stepWindow = undefined;
 			const waiting = sequence;
 			sequence = undefined;
 			acting = !show;
@@ -1253,6 +1368,18 @@ export function createMacAssist(
 						.snapshot(signal, selected, true, checkFocus)
 						.catch(() => undefined);
 			if (signal.aborted) return;
+			if (resumedWindow) {
+				const expected = resumedWindow;
+				resumedWindow = undefined;
+				if (
+					!sameMacWindow(expected, before) ||
+					expected.focus !== before?.focus
+				) {
+					cancel();
+					pause.input(false);
+					return;
+				}
+			}
 			if (continuingWait) {
 				if (!before)
 					return {
@@ -1313,7 +1440,13 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
-			if (sameScope && typeof command.input.result === "string")
+			if (
+				(sameScope ||
+					(continuingPause &&
+						stepWindow &&
+						sameMacWindow(stepWindow, before))) &&
+				typeof command.input.result === "string"
+			)
 				memory.record("result", command.input.result);
 			if (typeof command.input.tracking === "string")
 				memory.record("result", command.input.tracking);
@@ -1321,6 +1454,7 @@ export function createMacAssist(
 			// Never renew an expired or interrupted grant on a later step.
 			const first = !job && !show && command.input.taskId !== startedTask;
 			if (first) {
+				if (!continuingPause) startWindow = before;
 				transfer = undefined;
 				startedTask = command.input.taskId;
 				if (autoRoutine) initial = before;
@@ -1329,6 +1463,8 @@ export function createMacAssist(
 						? { taskId: command.input.taskId, pid: before.pid }
 						: undefined;
 			}
+			stepWindow = before;
+			stepFocusRevision = focusRevision;
 			const { task, taskId: id } = command.input;
 			let transferStep;
 			let continuation: Transfer | undefined;
@@ -1847,7 +1983,7 @@ export function createMacAssist(
 				if ("region" in next && next.region) {
 					// A wait never carries automatic control into a new plan.
 					grant = initial = undefined;
-					acting = false;
+					acting = acts && !job && !show;
 					// A sheet or window that is still opening has no frame yet.
 					// Without cards, look again instead of ending the task.
 					if (acts && !background && (!before.window || !before.bounds))
@@ -2344,6 +2480,7 @@ export function createMacAssist(
 			if (!systemPreferences.isTrustedAccessibilityClient(false))
 				return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
 			acting = true;
+			reviewing = request;
 			const operation = actionController.signal;
 			const reviewed = {
 				pid: request.pid,
@@ -2449,6 +2586,7 @@ export function createMacAssist(
 					const scope = grant;
 					if (!scope?.display || !watching || place || operation.aborted)
 						return "Moved. Check the latest screen.";
+					delivering = true;
 					if (request.destination && a.action === "open_app") {
 						await input.activate(request.destination.window, operation);
 					} else if (request.destination) {
@@ -2514,6 +2652,8 @@ export function createMacAssist(
 					}
 					return "Could not confirm the requested window. Please bring it forward.";
 				}
+				delivering = true;
+				log("Control Mac dispatch: " + a.action);
 				const helperStarted = performance.now();
 				const said = await input
 					.perform(
@@ -2624,6 +2764,9 @@ export function createMacAssist(
 					return "Target changed. Check the window and ask again.";
 				commands.failed();
 				return "Action failed. Check the active app and what Tedix may do in Privacy & Security.";
+			} finally {
+				delivering = false;
+				reviewing = undefined;
 			}
 		});
 		const models = new Map<string, LocalScreenModel>();
@@ -2812,6 +2955,9 @@ export function createMacAssist(
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				task: job?.task,
 				retryText,
+				result: next?.result,
+				recap: next?.recap,
+				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
 				hasShortcut,
 				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
@@ -2835,7 +2981,20 @@ export function createMacAssist(
 				...found,
 			};
 		});
-		handle("end", (message) => {
+		handle("end", (value) => {
+			const ready =
+				value &&
+				typeof value === "object" &&
+				"result" in value &&
+				typeof value.result === "string" &&
+				"recap" in value &&
+				typeof value.recap === "string"
+					? {
+							result: value.result.slice(0, 1000),
+							recap: value.recap.slice(0, 4000),
+						}
+					: undefined;
+			const message = ready?.result ?? value;
 			end(sessionEndReason(message));
 			if (job) {
 				job.finish(
@@ -2847,7 +3006,20 @@ export function createMacAssist(
 				}
 			}
 			compacted = false;
-			window.setFocusable(!retryable);
+			stopFromShortcut = undefined;
+			window.setFocusable(!!ready || !retryable);
+			if (ready && !job) {
+				window.off("closed", closed);
+				releasePanel();
+				open(undefined, undefined, undefined, {
+					window,
+					...ready,
+					selection:
+						selected && source
+							? { id: source.id, title: source.name }
+							: undefined,
+				});
+			}
 		});
 		handle("connect", async (value) => {
 			const { sdp, model, automatic } = value as {

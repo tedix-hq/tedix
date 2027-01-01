@@ -64,10 +64,13 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		listen: (wav: Uint8Array) => ipcRenderer.invoke("mac-assist:listen", wav),
 
 		draft: (text: string) => ipcRenderer.invoke("mac-assist:draft", text),
-		takeover: (callback: (revision: number) => void) =>
-			ipcRenderer.on("mac-assist:takeover", (_, revision) =>
-				callback(revision),
+		takeover: (callback: (revision: number, reason?: string) => void) =>
+			ipcRenderer.on("mac-assist:takeover", (_, revision, reason) =>
+				callback(revision, reason),
 			),
+		continueTask: (revision: number, manual: boolean) =>
+			ipcRenderer.invoke("mac-assist:continue", { revision, manual }),
+		minimize: () => ipcRenderer.invoke("mac-assist:minimize"),
 		acted: (callback: () => void) =>
 			ipcRenderer.on("mac-assist:acted", () => callback()),
 		hideable: () => ipcRenderer.invoke("mac-assist:hideable"),
@@ -94,6 +97,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		cancelActions: () => ipcRenderer.invoke("mac-assist:cancel-actions"),
 		finder: (action: string, revision: number) =>
 			ipcRenderer.invoke("mac-assist:finder", { action, revision }),
-		end: (message: string) => ipcRenderer.invoke("mac-assist:end", message),
+		end: (message: string, recap?: string) =>
+			ipcRenderer.invoke(
+				"mac-assist:end",
+				recap === undefined ? message : { result: message, recap },
+			),
 		stop: () => ipcRenderer.send("mac-assist:stop"),
 	});

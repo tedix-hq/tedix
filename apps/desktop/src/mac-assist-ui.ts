@@ -63,7 +63,7 @@ declare const macVoice: {
 	/** The names of hidden windows if the pictures come through `picture`. */
 	share: (config: object) => Promise<boolean | string[]>;
 	save: (config: object) => Promise<boolean>;
-	windows: () => Promise<[string, string][]>;
+	windows: () => Promise<[string, string, boolean][]>;
 	ink: (enabled: boolean) => Promise<void>;
 	/**
 	 * Moves the callout of the shown step, or removes it without a place.
@@ -74,7 +74,9 @@ declare const macVoice: {
 	timing: (report: unknown) => Promise<void>;
 	stale: (numbers: number[]) => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
-	takeover: (cb: (revision: number) => void) => void;
+	takeover: (cb: (revision: number, reason?: string) => void) => void;
+	continueTask: (revision: number, manual: boolean) => Promise<boolean>;
+	minimize: () => Promise<void>;
 	hideable: () => Promise<[string, string][]>;
 	/** Empty if nothing changed, missing if the pictures ended. */
 	picture: (cb: (picture?: Uint8Array) => void) => void;
@@ -144,6 +146,9 @@ declare const macVoice: {
 		hasShortcut: boolean;
 		task?: string;
 		retryText?: string;
+		result?: string;
+		recap?: string;
+		previousWindow?: string;
 		cloud: boolean;
 		needsSignIn: boolean;
 		models: string[];
@@ -188,7 +193,7 @@ declare const macVoice: {
 	sound: (cb: (part?: Uint8Array) => void) => void;
 	cancelActions: () => Promise<number>;
 	finder: (action: string, revision: number) => Promise<string>;
-	end: (message: string) => Promise<void>;
+	end: (message: string, recap?: string) => Promise<void>;
 	stop: () => void;
 };
 
@@ -222,6 +227,21 @@ if (german) {
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
 }
 const label = document.getElementById("label")!;
+const minimize = document.querySelector<HTMLButtonElement>("#minimize")!;
+minimize.title = wording("Minimize", "Minimieren");
+minimize.setAttribute("aria-label", minimize.title);
+minimize.onclick = () => {
+	const name = wording("Minimized", "Minimiert");
+	document.title = name + " · Control Mac";
+	void macVoice.minimize();
+	window.addEventListener(
+		"focus",
+		() => {
+			document.title = "Control Mac";
+		},
+		{ once: true },
+	);
+};
 const build = document.getElementById("build")!;
 build.textContent = macVoice.desktopName.replace(/^Tedix /, "");
 build.title = macVoice.desktopName;
@@ -265,6 +285,10 @@ for (const part of [document.body, ...setup.children]) sizes.observe(part);
 const mute = document.querySelector<HTMLButtonElement>("#mute")!;
 const review = document.getElementById("review")!;
 let muted = false;
+const mutedStatus = wording(
+	"Muted · Screen shared",
+	"Stummgeschaltet · Bildschirm geteilt",
+);
 // null means the review expired; false is an explicit denial or interruption.
 type ReviewAnswer = "once" | "task" | false | null;
 let decide: ((allow: ReviewAnswer) => void) | undefined;
@@ -311,11 +335,11 @@ mute.onclick = () => {
 	for (const stream of streams)
 		for (const track of stream.getAudioTracks()) track.enabled = !muted;
 	mute.setAttribute("aria-pressed", String(muted));
-	mute.title = muted ? "Unmute microphone" : "Mute microphone";
+	mute.title = muted
+		? wording("Unmute microphone", "Mikrofon einschalten")
+		: wording("Mute microphone", "Mikrofon stummschalten");
 	mute.setAttribute("aria-label", mute.title);
-	label.textContent = muted
-		? "Muted · Screen shared"
-		: "Listening · Screen shared";
+	label.textContent = muted ? mutedStatus : "Listening · Screen shared";
 	state(muted ? "needs-you" : "listening");
 	hearMac(!muted);
 	if (muted) {
@@ -656,7 +680,7 @@ capture.onchange = () => {
 	if (capture.value === "refresh") capture.value = "pick";
 	void chooseCapture();
 };
-async function chooseCapture() {
+async function chooseCapture(previousWindow?: string) {
 	background.checked = false;
 	screenSettings.hidden = true;
 	updateBackground();
@@ -683,6 +707,15 @@ async function chooseCapture() {
 			),
 		);
 		for (const [id, title] of options) capture.add(new Option(title, id));
+		if (
+			previousWindow &&
+			options.some(([id, , same]) => same && id === previousWindow)
+		) {
+			capture.value = previousWindow;
+			capture.disabled = false;
+			updateBackground();
+			return access(false);
+		}
 		capture.value = "pick";
 		hint.textContent = options.length
 			? wording("Choose a window to share.", "Wähle ein Fenster zum Teilen.")
@@ -703,16 +736,65 @@ let activeFrames: ReturnType<typeof screenFrames> | undefined;
 let stopScreenWait: (() => void) | undefined;
 /** The revision at which the person's own mouse or keyboard took over. */
 let tookOver = -1;
-macVoice.takeover((v) => {
+const continueButton = document.querySelector<HTMLButtonElement>("#continue")!;
+let pauseWait: ReturnType<typeof Promise.withResolvers<boolean>> | undefined;
+function dismissPause() {
+	pauseWait?.resolve(false);
+	pauseWait = undefined;
+	continueButton.hidden = true;
+}
+async function continuePaused(manual: boolean) {
+	const wait = pauseWait;
+	if (!wait) return;
+	const rev = revision;
+	if (
+		(await macVoice.continueTask(rev, manual)) &&
+		rev === revision &&
+		wait === pauseWait
+	) {
+		continueButton.hidden = true;
+		wait.resolve(true);
+	}
+}
+continueButton.onclick = () => void continuePaused(true);
+macVoice.takeover((v, reason) => {
+	if (stopped || v < revision) return;
+	if (reason === "stop") return stopRequest();
+	if (reason === "unavailable")
+		return finish(
+			wording(
+				"Stopped · Input Monitoring unavailable",
+				"Gestoppt · Eingabeüberwachung nicht verfügbar",
+			),
+			true,
+		);
+	if (reason === "expired")
+		return finish(
+			wording("Stopped · Pause timed out", "Gestoppt · Pause abgelaufen"),
+			true,
+		);
+	if (reason === "quiet") return void continuePaused(false);
+	if (v !== tookOver) dismissPause();
 	revision = Math.max(v, revision);
 	tookOver = revision;
+	if (reason) pauseWait ??= Promise.withResolvers<boolean>();
+	continueButton.hidden = reason !== "manual";
 	activeFrames?.stop();
 	stopScreenWait?.();
 	nextStep?.();
 	heardRequest = false;
 	decide?.(false);
 	state("needs-you");
-	label.textContent = "You took control · Paused";
+	label.textContent =
+		reason === "manual"
+			? wording(
+					"Paused · Input or target changed. Select Continue.",
+					"Pausiert · Eingabe oder Ziel geändert. Wähle „Fortsetzen“.",
+				)
+			: wording(
+					"Paused · You moved the pointer",
+					"Pausiert · Du bewegst den Mauszeiger",
+				);
 });
 let actedAt: number | undefined;
 macVoice.acted(() => {
@@ -730,6 +812,7 @@ let liveRevision: number | undefined;
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
 let stopped = false;
+let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
 let revision = 0;
@@ -743,12 +826,10 @@ function send(event: object) {
 	if (events?.readyState === "open") events.send(JSON.stringify(event));
 }
 
-function finish(message?: string) {
-	if (stopped) {
-		macVoice.stop();
-		return;
-	}
+function finish(message?: string, ready = false) {
+	if (stopped) return;
 	stopped = true;
+	dismissPause();
 	activeFrames?.stop();
 	stopPictures?.();
 	early = undefined;
@@ -766,9 +847,9 @@ function finish(message?: string) {
 	if (!agent && goal) {
 		message ??= "Session stopped.";
 		handoff.value = (
-			"Task: " +
+			wording("Task: ", "Aufgabe: ") +
 			goal +
-			"\nResult: " +
+			wording("\nResult: ", "\nErgebnis: ") +
 			(answer || message)
 		).slice(0, 4000);
 		document.getElementById("transfer")!.hidden = false;
@@ -789,7 +870,9 @@ function finish(message?: string) {
 	document.getElementById("scopeChoice")!.hidden = true;
 	if (message) {
 		statusMessage.textContent = message;
-		void macVoice.end(message).then(fit, () => {});
+		void macVoice
+			.end(message, ready && !agent ? handoff.value : undefined)
+			.then(fit, () => {});
 	} else macVoice.stop();
 }
 
@@ -797,6 +880,7 @@ function finish(message?: string) {
 let running: { task: string } | undefined;
 let tasksRun = 0;
 function interrupt(bySpeech = false) {
+	dismissPause();
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) running = undefined;
 	hush();
@@ -1069,13 +1153,33 @@ function runTask(task: string, version: number, timing = macTurnTiming()) {
 		answer = "";
 		const own = { task };
 		running = own;
-		const result = await execute(task, version, timing);
+		const progress = {
+			taskId: crypto.randomUUID(),
+			turns: 0,
+			lastDelivery: "",
+		};
+		const firstVersion = version;
+		let result = await execute(task, version, timing, progress);
+		while (!stopped && !muted && running === own && pauseWait) {
+			const wait = pauseWait;
+			const proceed = await wait.promise;
+			if (wait !== pauseWait) continue;
+			dismissPause();
+			if (!proceed) break;
+			version = revision;
+			result = await execute(task, version, timing, progress, true);
+		}
 		void macVoice
 			.timing(timing.report(turnResult(result, stopped, revision !== version)))
 			.catch(() => {});
 		if (version === revision) {
 			answer = result;
 			if (running === own) running = undefined;
+			if (version !== firstVersion && !mute.hidden && !muted && !stopped) {
+				caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+				state("listening");
+				label.textContent = wording("Listening", "Hört zu");
+			}
 		}
 		return result;
 	});
@@ -1215,6 +1319,8 @@ async function execute(
 	task: string,
 	version: number,
 	timing: ReturnType<typeof macTurnTiming>,
+	progress: { taskId: string; turns: number; lastDelivery: string },
+	resuming = false,
 ) {
 	const current = () => !stopped && !muted && revision === version;
 	let moving: ReturnType<typeof motion> | undefined;
@@ -1223,7 +1329,7 @@ async function execute(
 	// Include setup so a failed screen observation cannot reject the task
 	// queue and end an otherwise healthy voice session.
 	try {
-		const taskId = crypto.randomUUID();
+		const { taskId } = progress;
 		const guard = macGuard();
 		// A program that asks cannot be shown anything.
 		const show = teach.checked || (!agent && asksToBeShown(task));
@@ -1242,9 +1348,12 @@ async function execute(
 		let acted: Reaction | undefined;
 		let wakeFrame: ReturnType<typeof captureTimedPicture> | undefined;
 		moving = motion(frames);
+		if (resuming) await frames.after(performance.now());
 		let staleProposals = 0;
-		let result: string | undefined;
-		for (let i = 0; i < 24 && current(); i++) {
+		let result: string | undefined = resuming
+			? progress.lastDelivery
+			: undefined;
+		for (let i = 0; progress.turns < 24 && current(); i++) {
 			state("thinking");
 			label.textContent = "Working…";
 			const frameWait = timing.stage("frameWait");
@@ -1279,7 +1388,7 @@ async function execute(
 			const request = await macVoice
 				.planStep(
 					{
-						turn: i,
+						turn: progress.turns++,
 						result,
 						taskId,
 						task,
@@ -1663,6 +1772,7 @@ async function execute(
 			refused = 0;
 			invalid = 0;
 			result = request.description + (said && "\n" + said);
+			progress.lastDelivery = result;
 			acted = { own: request.own ?? [], before: seen };
 		}
 		return current()
@@ -1855,7 +1965,12 @@ async function share(task?: string) {
 		(offerBox.hidden ? hint : offerBox).scrollIntoView({ block: "nearest" });
 		return;
 	}
+	sharing = true;
+	goal = task ?? "";
 	customize.disabled = true;
+	handoff.value = "";
+	document.getElementById("transfer")!.hidden = true;
+	document.querySelector<HTMLDetailsElement>("#transfer")!.open = false;
 	capture.disabled =
 		teach.disabled =
 		resource.disabled =
@@ -1938,7 +2053,7 @@ async function share(task?: string) {
 						}
 					: undefined,
 			);
-			if (!stopped) finish(outcome);
+			if (!stopped) finish(outcome, true);
 			return;
 		}
 		const microphone = await navigator.mediaDevices.getUserMedia({
@@ -1946,7 +2061,10 @@ async function share(task?: string) {
 			video: false,
 		});
 		streams.push(microphone);
-		if (stopped) return finish();
+		if (stopped) {
+			for (const track of microphone.getTracks()) track.stop();
+			return;
+		}
 		for (const stream of streams)
 			for (const track of stream.getTracks())
 				track.addEventListener("ended", () =>
@@ -2135,7 +2253,7 @@ async function share(task?: string) {
 						return;
 					}
 					if (words && macCommand(words, { apps: [] })?.type === "stop") {
-						finish(goal ? "Sharing stopped by voice command." : undefined);
+						stopRequest();
 						return;
 					}
 					// "Done" says that the step was done, and is no new task.
@@ -2216,9 +2334,7 @@ async function share(task?: string) {
 					if (reason !== "idle") return finish(message);
 					resetSpeech?.();
 					wake = true;
-					label.textContent = muted
-						? "Muted · Screen shared"
-						: "Listening · Live paused";
+					label.textContent = muted ? mutedStatus : "Listening · Live paused";
 				});
 				await startLive();
 				if (stopped) return;
@@ -2300,20 +2416,17 @@ async function share(task?: string) {
 	}
 }
 
-document
-	.querySelector("#stop")!
-	.addEventListener("click", () =>
-		finish(goal ? "Sharing stopped with the Stop button." : undefined),
-	);
+function stopRequest() {
+	if (stopped || !sharing) return macVoice.stop();
+	finish(wording("Stopped · Microphone off", "Gestoppt · Mikrofon aus"), true);
+}
+document.querySelector("#stop")!.addEventListener("click", stopRequest);
 document.addEventListener("keydown", (event) => {
-	if (event.key === "Escape")
-		finish(goal ? "Sharing stopped with Escape." : undefined);
+	if (event.key === "Escape") stopRequest();
 });
 revise.onclick = () => {
 	void interrupt();
-	label.textContent = muted
-		? "Muted · Screen shared"
-		: "Interrupted · Screen shared";
+	label.textContent = muted ? mutedStatus : "Interrupted · Screen shared";
 };
 async function access(request: boolean) {
 	const allowed = teach.checked || (await macVoice.access(request));
@@ -2393,6 +2506,17 @@ window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	if (options.result) {
+		const result = document.getElementById("last-result")!;
+		result.hidden = false;
+		result.textContent =
+			options.result.replace(/^(done|blocked):\s*/, "").split("\n")[0] ?? "";
+		result.title = options.result;
+		if (options.recap) {
+			handoff.value = options.recap;
+			document.getElementById("transfer")!.hidden = false;
+		}
+	}
 	if (options.hasShortcut) {
 		document.getElementById("stop")!.title =
 			`Stop sharing (${macVoice.keys}Space)`;
@@ -2479,8 +2603,10 @@ void macVoice.options().then((options) => {
 	}
 	if (options.pickWindow) {
 		capture.value = "pick";
-		configure();
-		return chooseCapture();
+		if (!options.previousWindow) configure();
+		return chooseCapture(options.previousWindow).then(() => {
+			if (capture.value === "pick") configure();
+		});
 	}
 	if (options.model && !options.models.includes(options.model)) {
 		configure();
