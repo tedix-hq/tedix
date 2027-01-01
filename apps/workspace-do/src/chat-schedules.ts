@@ -31,6 +31,7 @@ export const scheduleInput = z
 		at: clock.optional(),
 		repeatMinutes: minutes.optional(),
 		calendarRepeat: ChatCalendarRepeatSchema.optional(),
+		paused: z.boolean().optional(),
 	})
 	.refine(
 		(input) =>
@@ -247,7 +248,7 @@ export function chatSchedules(
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
 		checkTask(kind);
 		const request = parseInput(scheduleInput, input);
-		const { text, calendarRepeat } = request;
+		const { text, calendarRepeat, paused = false } = request;
 		const zone = timeZone() ?? (calendarRepeat ? "UTC" : null);
 		const dueAt = firstRun(request, zone, Date.now());
 		// A calendar retry uses the rule itself; the next date can move while it waits.
@@ -282,15 +283,17 @@ export function chatSchedules(
 		}
 
 		checkCapacity();
-		await armAlarm(dueAt);
-		// Another call can insert while the alarm is being armed.
-		checkCapacity();
-		const [row] = storage.exec<{ id: string; due_at: number }>(
+		if (!paused) {
+			await armAlarm(dueAt);
+			// Another call can insert while the alarm is being armed.
+			checkCapacity();
+		}
+		const [row] = storage.exec<{ id: string; due_at: number; paused: number }>(
 			`INSERT INTO chat_schedules
-			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat, created_by)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat, created_by, paused)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (source_turn_id, kind, text, delay_ms, repeat_ms)
-			 DO UPDATE SET id = id RETURNING id, due_at`,
+			 DO UPDATE SET id = id RETURNING id, due_at, paused`,
 			crypto.randomUUID(),
 			turn.conversationId,
 			turn.turnId,
@@ -304,8 +307,12 @@ export function chatSchedules(
 			zone,
 			calendarRepeat ? JSON.stringify(calendarRepeat) : null,
 			turn.createdBy ?? null,
+			Number(paused),
 		);
-		return { id: row!.id, nextAt: new Date(row!.due_at).toISOString() };
+		return {
+			id: row!.id,
+			nextAt: row!.paused ? null : new Date(row!.due_at).toISOString(),
+		};
 	}
 
 	/** A schedule the answering tedi may change: any reminder, or its own task. */

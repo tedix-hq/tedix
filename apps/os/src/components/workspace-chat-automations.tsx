@@ -9,7 +9,7 @@ import {
 	calendarRepeatPhrase,
 	repeatPhrase,
 } from "@tedix/api-contract/utils/chat-schedule-time";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ChatDetailsSection } from "@/components/chat-details";
 import {
 	ChatScheduleDetails,
@@ -164,6 +164,7 @@ function Automation({
 	useOsFormattingPreferences();
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
+	const trialNoticeId = useId();
 	if (editing)
 		return (
 			<li>
@@ -254,11 +255,18 @@ function Automation({
 				<div className="grid gap-1">
 					<Text role="caption" tone="secondary">
 						No automatic runs while paused. A run already in progress can still
-						finish.
+						finish. Use the switch to turn on automatic runs.
+					</Text>
+					<Text id={trialNoticeId} role="caption" tone="secondary">
+						{item.kind === "reminder"
+							? "Try once posts the saved reminder in this chat."
+							: "Try once runs the saved task and posts the answer in this chat."}{" "}
+						The schedule stays paused and its timing stays the same.
 					</Text>
 					<Button
 						className="justify-self-start"
 						aria-label={`Try once: ${item.text}`}
+						aria-describedby={trialNoticeId}
 						disabled={busy}
 						icon={<Play aria-hidden />}
 						onClick={() =>
@@ -272,12 +280,6 @@ function Automation({
 					>
 						Try once
 					</Button>
-					<Text role="caption" tone="secondary">
-						{item.kind === "reminder"
-							? "Posts the saved reminder in this chat."
-							: "Runs the saved task and posts the answer in this chat."}{" "}
-						The schedule stays paused and its timing stays the same.
-					</Text>
 				</div>
 			)}
 			<WorkspaceChatAutomationRuns

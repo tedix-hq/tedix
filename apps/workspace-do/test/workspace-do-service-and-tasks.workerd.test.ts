@@ -343,7 +343,7 @@ test.each([
 	{ agent: "workspace agent", tediId: undefined },
 	{ agent: "named tedi", tediId: "tedi1" },
 ])(
-	"a person schedules without a turn in a chat with the $agent",
+	"a person can save a task paused, try it, and turn it on in a chat with the $agent",
 	async ({ tediId }) => {
 		const { ws, privateScope } = await sharedPrivateWorkspace();
 		if (tediId)
@@ -380,6 +380,7 @@ test.each([
 			text: "Check the build.",
 			timeZone: reminder.timeZone,
 			calendarRepeat: { frequency: "weekly", days: [1, 3], time: "10:00" },
+			paused: true,
 			requestId: crypto.randomUUID(),
 		};
 
@@ -397,18 +398,28 @@ test.each([
 		const nextTaskRun = new Date(
 			nextCalendarRun(task.calendarRepeat!, task.timeZone, Date.now()),
 		).toISOString();
-		expect(
-			await ws.createPersonSchedule(privateScope, "u1", task),
-		).toMatchObject({
+		const readAlarm = () =>
+			runInDurableObject(ws, (_, state) => state.storage.getAlarm());
+		const alarmBeforeSave = await readAlarm();
+		const savedTask = await ws.createPersonSchedule(privateScope, "u1", task);
+		expect(savedTask).toMatchObject({
 			status: "created",
-			schedule: { nextAt: nextTaskRun },
+			schedule: { nextAt: null },
 		});
+		expect(await ws.createPersonSchedule(privateScope, "u1", task)).toEqual(
+			savedTask,
+		);
+		expect(await readAlarm()).toBe(alarmBeforeSave);
+		if (savedTask.status !== "created") throw new Error(savedTask.message);
+		const { id } = savedTask.schedule;
 		expect(await ws.listPersonSchedules(privateScope, "u1")).toMatchObject([
 			{
+				id,
 				kind: "task",
 				text: task.text,
 				creator: { kind: "person" },
 				conversationTitle: "Build notes",
+				paused: true,
 				nextRunAt: nextTaskRun,
 				calendarRepeat: task.calendarRepeat,
 			},
@@ -427,6 +438,44 @@ test.each([
 		const events = await ws.readEvents(privateScope, { conversationId });
 		expect(ofType(events, "turn.started")).toHaveLength(1);
 		expect(ofType(events, "reminder.posted")).toEqual([]);
+
+		await ws.scriptModel(privateScope, [{ text: "The build passed." }]);
+		expect(
+			await ws.changePersonSchedule(privateScope, "u1", id, {
+				action: "try_once",
+				requestId: crypto.randomUUID(),
+			}),
+		).toEqual({ updated: true });
+		const readTask = async () =>
+			(await ws.listPersonSchedules(privateScope, "u1", conversationId)).find(
+				(row) => row.id === id,
+			);
+		const trial = (await readTask())?.pastRuns?.[0];
+		expect(trial).toMatchObject({ trial: true });
+		await expectFinished(ws, privateScope, trial!.turnId, "The build passed.");
+		expect(
+			ofType(
+				await ws.readEvents(privateScope, { conversationId }),
+				"turn.started",
+			),
+		).toMatchObject([
+			{ text: "Hello" },
+			{ turnId: trial!.turnId, text: task.text },
+		]);
+		expect(await readTask()).toMatchObject({
+			paused: true,
+			nextRunAt: nextTaskRun,
+			calendarRepeat: task.calendarRepeat,
+		});
+		expect(
+			await ws.changePersonSchedule(privateScope, "u1", id, {
+				action: "resume",
+			}),
+		).toEqual({ updated: true });
+		expect(await readTask()).toMatchObject({
+			paused: false,
+			nextRunAt: nextTaskRun,
+		});
 
 		await runInDurableObject(ws, async (_instance, state) => {
 			expect(await state.storage.getAlarm()).toBeLessThanOrEqual(
@@ -451,7 +500,7 @@ test.each([
 		expect(ofType(posted, "reminder.posted")).toMatchObject([
 			{ text: reminder.text },
 		]);
-		expect(ofType(posted, "turn.started")).toHaveLength(1);
+		expect(ofType(posted, "turn.started")).toHaveLength(2);
 		expect(await ws.listPersonSchedules(privateScope, "u1")).toMatchObject([
 			{ kind: "task", creator: null },
 		]);

@@ -260,6 +260,7 @@ export const CreateOsChatScheduleInputSchema =
 		timeZone: OsTimeZoneSchema,
 		repeatMinutes: chatScheduleEditFields.repeatMinutes,
 		calendarRepeat: chatScheduleEditFields.calendarRepeat,
+		paused: z.boolean().optional(),
 		requestId: z
 			.uuid()
 			.describe("Use the same ID when retrying the same submission."),
@@ -280,7 +281,7 @@ export type NewChatSchedule = Omit<
 >;
 export const CreatedChatScheduleSchema = z.strictObject({
 	id: z.uuid(),
-	nextAt: z.iso.datetime(),
+	nextAt: z.iso.datetime().nullable(),
 });
 export type CreatePersonScheduleResult =
 	| { status: "created"; schedule: z.infer<typeof CreatedChatScheduleSchema> }

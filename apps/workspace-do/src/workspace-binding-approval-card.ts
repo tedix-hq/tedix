@@ -42,7 +42,7 @@ function scheduleSentence(
 	if (method !== "scheduleTask" && method !== "remind") return "";
 	const parsed = scheduleInput.safeParse(request);
 	if (!parsed.success) return "";
-	const { text: task, ...timing } = parsed.data;
+	const { text: task, paused, ...timing } = parsed.data;
 	const now = Date.now();
 	let when: string;
 	try {
@@ -58,7 +58,7 @@ function scheduleSentence(
 		// The call itself says what is wrong with its time.
 		return "";
 	}
-	return `${when}: “${task}”${/[.!?]$/.test(task) ? "" : "."} `;
+	return `${paused ? "Save paused — " : ""}${when}: “${task}”${/[.!?]$/.test(task) ? "" : "."} `;
 }
 
 export function bindingApprovalCard(

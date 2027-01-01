@@ -57,8 +57,8 @@ export function NewChatAutomationDialog({
 			}),
 		onSuccess: () => {
 			setOpen(false);
-			toast.success("Automation scheduled", {
-				description: "Manage it here in Chat details or in Skills > Schedules.",
+			toast.success("Automation saved paused", {
+				description: "Use Try once here in Chat details before turning it on.",
 			});
 			void queryClient.invalidateQueries({
 				queryKey: osQuery.osWorkspaces.schedules.key(),
@@ -145,6 +145,7 @@ function NewAutomationForm({
 					kind,
 					text,
 					timeZone,
+					paused: true,
 					...(needsDate ? { at } : {}),
 					...timing,
 				});
@@ -154,7 +155,8 @@ function NewAutomationForm({
 				<DialogTitle>New automation</DialogTitle>
 				<DialogDescription>
 					A reminder posts a message here. A task asks this chat’s agent to do
-					something at the scheduled time.
+					something at the scheduled time. It won’t run automatically until you
+					turn it on.
 				</DialogDescription>
 			</DialogHeader>
 			<ChatScheduleAudience />
@@ -204,7 +206,8 @@ function NewAutomationForm({
 			)}
 			{calendar ? (
 				<Text role="label" tone="secondary" aria-live="polite">
-					{calendarRepeatPhrase(calendar, formatWallClockTime)}. Next run:{" "}
+					{calendarRepeatPhrase(calendar, formatWallClockTime)}. First run if
+					turned on now:{" "}
 					{formatScheduleTimestamp(
 						new Date(
 							nextCalendarRun(calendar, timeZone, Date.now()),
@@ -217,8 +220,8 @@ function NewAutomationForm({
 			{kind === "task" ? (
 				<div className="grid gap-1">
 					<Text role="caption" tone="secondary">
-						To see an example first, ask the agent in this chat before
-						scheduling the task.
+						After saving, you can try the saved task once. Its answer will
+						appear in this chat.
 					</Text>
 					<Text role="caption" tone="secondary">
 						{isLocalWorkersAi()
@@ -228,11 +231,6 @@ function NewAutomationForm({
 								: "Model costs vary by run. Runs can use Tedix credits."}
 					</Text>
 				</div>
-			) : null}
-			{frequency === "repeat" ? (
-				<Text role="label" tone="secondary">
-					You can pause it at any time in Skills &gt; Schedules.
-				</Text>
 			) : null}
 			{error || saveError ? (
 				<div role="alert">
@@ -251,7 +249,7 @@ function NewAutomationForm({
 					Cancel
 				</Button>
 				<Button type="submit" disabled={saving}>
-					{saving ? "Scheduling…" : "Schedule"}
+					{saving ? "Saving…" : "Save paused"}
 				</Button>
 			</DialogFooter>
 		</form>

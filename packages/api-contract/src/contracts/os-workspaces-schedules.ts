@@ -123,7 +123,7 @@ export const schedulesContract = oc.router({
 			path: "/schedules/workspaces/{workspaceId}",
 			summary: "Create a reminder or task in a workspace chat",
 			description:
-				"Requires a signed-in person who can write in the chat. Use at on the local clock for a one-time run or the first run of an interval, or calendarRepeat for a weekly or monthly schedule.",
+				"Requires a signed-in person who can write in the chat. Use at on the local clock for a one-time run or the first run of an interval, or calendarRepeat for a weekly or monthly schedule. Set paused to true to save without an automatic run (nextAt is null).",
 			mcp: {
 				tool: "create_workspace_chat_schedule",
 				scope: "mcp:apps.write",
