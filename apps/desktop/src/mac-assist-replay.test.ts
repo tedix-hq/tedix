@@ -138,7 +138,7 @@ mock.module("electron", () => ({
 	}),
 	systemPreferences: {
 		isTrustedAccessibilityClient: () => true,
-		getMediaAccessStatus: () => "granted",
+		getMediaAccessStatus: () => screenAccess,
 	},
 	session: {
 		fromPartition: () => ({
@@ -150,6 +150,7 @@ mock.module("electron", () => ({
 }));
 mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
 
+let screenAccess = "granted";
 test("a new tour restores the permissions page after System Settings quits the app", async () => {
 	profile = await mkdtemp(join(tmpdir(), "mac-tour-reopen-"));
 	const { macTour } = await import("./mac-tour");
@@ -176,6 +177,18 @@ test("a new tour restores the permissions page after System Settings quits the a
 		const finished = macTour(root);
 		expect(finished.pending()).toBe(false);
 		expect(finished.first()).toBe(false);
+
+		// A task that waited for Screen Recording comes back after the tour.
+		const returned: (string | undefined)[] = [];
+		finished.show((task) => returned.push(task), true, "Rename the note");
+		expect(new URL(panel.webContents.getURL()).searchParams.get("page")).toBe(
+			"permissions",
+		);
+		act("screen");
+		panel.destroy();
+		macTour(root).show((task) => returned.push(task), true);
+		act("finish");
+		expect(returned).toEqual(["Rename the note"]);
 	} finally {
 		await rm(profile, { recursive: true, force: true });
 	}
@@ -382,11 +395,7 @@ mock.module("node:child_process", () => ({
 	},
 }));
 
-async function until(
-	check: () => boolean,
-	description: string,
-	limit = 2500,
-) {
+async function until(check: () => boolean, description: string, limit = 2500) {
 	const deadline = performance.now() + limit;
 	while (!check()) {
 		if (performance.now() >= deadline)
@@ -399,6 +408,7 @@ async function replay(
 	mode:
 		| "voice"
 		| "screenAlert"
+		| "noScreenRecording"
 		| "captureRetry"
 		| "voiceDraft"
 		| "crossAppCopy"
@@ -1073,8 +1083,21 @@ async function replay(
 				expect(calls("share")).toBe(0);
 				expect(pressReturn()).toBe(false);
 				pressReturn(); // The task runs by now.
-				expect(calls("share")).toBe(1);
+				await until(() => calls("share") === 1, "task started once");
 			} else element("run").click();
+			if (mode === "noScreenRecording") {
+				await until(
+					() => !element("screen-setup").hidden,
+					"the way to the permission step",
+				);
+				expect(calls("share")).toBe(0);
+				expect(prompt).toMatchObject({ value: typedTask, disabled: false });
+				expect(element("status").textContent).toContain("Screen Recording");
+				element("screen-setup").click();
+				await until(() => calls("tour") === 1, "tour asked for");
+				expect(ipc).toHaveBeenCalledWith("mac-assist:tour", typedTask);
+				return;
+			}
 			if (mode === "crossAppCopy") {
 				// Seven steps across two apps take longer than the other cases.
 				await until(
@@ -1680,6 +1703,14 @@ test("Nightly carries the copy receipt into the named destination and replans af
 	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>
 	replay("screenAlert"));
+test("a typed task without Screen Recording does not start and keeps its text", async () => {
+	screenAccess = "not-determined";
+	try {
+		await replay("noScreenRecording");
+	} finally {
+		screenAccess = "granted";
+	}
+});
 test("capture that failed during the alert is retried after dismissal", () =>
 	replay("captureRetry"));
 test("Return sends a typed task once and Stop cancels its open approval", () =>

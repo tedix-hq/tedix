@@ -61,7 +61,7 @@ declare const macVoice: {
 	/** This copy acts without asking first. */
 	acts: boolean;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
-	tour: () => Promise<void>;
+	tour: (task?: string) => Promise<void>;
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	screenRefused: () => Promise<boolean>;
@@ -493,6 +493,7 @@ document.getElementById("draft")!.onclick = async () => {
 const settings = document.getElementById("settings")!;
 const tour = document.querySelector<HTMLButtonElement>("#tour")!;
 tour.onclick = () => void macVoice.tour();
+let checkingScreen = false;
 const home = document.getElementById("home")!;
 const hint = document.getElementById("hint")!;
 const customize = document.querySelector<HTMLButtonElement>("#customize")!;
@@ -696,6 +697,7 @@ function updateBackground() {
 const screenSettings =
 	document.querySelector<HTMLButtonElement>("#screen-settings")!;
 screenSettings.onclick = () => void macVoice.screenSettings().catch(() => {});
+const screenSetup = document.querySelector<HTMLButtonElement>("#screen-setup")!;
 /** What to do after macOS refused, with the button for it below `place`. */
 async function screenRefusal(place: HTMLElement) {
 	if (!(await macVoice.screenRefused())) return;
@@ -714,7 +716,7 @@ capture.onchange = () => {
 };
 async function chooseCapture(previousWindow?: string) {
 	background.checked = false;
-	screenSettings.hidden = true;
+	screenSettings.hidden = screenSetup.hidden = true;
 	updateBackground();
 	if (capture.value !== "pick") {
 		void access(false);
@@ -2349,6 +2351,26 @@ async function share(task?: string) {
 		(offerBox.hidden ? hint : offerBox).scrollIntoView({ block: "nearest" });
 		return;
 	}
+	// macOS offers no Allow for Screen Recording itself: nothing starts without it.
+	if (checkingScreen) return;
+	checkingScreen = true;
+	const refused = await macVoice.screenRefused().finally(() => {
+		checkingScreen = false;
+	});
+	if (refused) {
+		const name = macVoice.desktopName;
+		statusMessage.textContent = wording(
+			`macOS needs Screen Recording for ${name} once. Nothing was started${task ? " and your text is kept" : ""}.`,
+			`macOS braucht einmal die Bildschirmaufnahme für ${name}. Es wurde nichts gestartet${task ? " und dein Text bleibt erhalten" : ""}.`,
+		);
+		// A program's request has no tour: it waits here with its text.
+		const next = agent ? screenSettings : screenSetup;
+		statusMessage.after(next);
+		next.hidden = false;
+		if (!agent) screenSetup.onclick = () => void macVoice.tour(task ?? "");
+		return;
+	}
+	screenSettings.hidden = screenSetup.hidden = true;
 	sharing = true;
 	goal = task ?? "";
 	customize.disabled = true;

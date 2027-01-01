@@ -219,6 +219,11 @@ export function createMacAssist(
 		panel?.destroy();
 	}
 
+	/** After the tour: with the task that waited for Screen Recording, if any. */
+	function reopen(task?: string) {
+		open(undefined, undefined, task);
+	}
+
 	function open(
 		job?: MacJob,
 		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
@@ -237,7 +242,7 @@ export function createMacAssist(
 			return tour.focus();
 		}
 		if (!next && !job && tour?.first() && account() !== "signed-out")
-			return tour.show(open, hasShortcut);
+			return tour.show(reopen, hasShortcut);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
 		const url = pathToFileURL(page).href;
@@ -528,10 +533,14 @@ export function createMacAssist(
 			hideableNow = await pictures.windows(controller.signal);
 			return [...hideableNow];
 		});
-		handle("tour", () => {
+		handle("tour", (task) => {
 			if (!tour || job || connected || connecting) return;
 			close("opened guide");
-			tour.show(open, hasShortcut);
+			tour.show(
+				reopen,
+				hasShortcut,
+				typeof task === "string" ? task.slice(0, 2000) : undefined,
+			);
 		});
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
@@ -3493,7 +3502,7 @@ export function createMacAssist(
 	function resumeTour() {
 		if (process.platform !== "darwin" || !tour?.pending()) return false;
 		if (tour.visible()) tour.focus();
-		else tour.show(open, hasShortcut);
+		else tour.show(reopen, hasShortcut);
 		return true;
 	}
 

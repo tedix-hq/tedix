@@ -1,4 +1,4 @@
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
 	app,
@@ -11,6 +11,8 @@ import {
 import { desktopName } from "./channel";
 import { log } from "./log";
 
+const TASK = "task:";
+
 export function macTour(root: string) {
 	const completed = join(app.getPath("userData"), "control-mac-tour");
 	const checkpoint = `${completed}-permissions`;
@@ -22,9 +24,31 @@ export function macTour(root: string) {
 			log("Could not clear the Control Mac permissions checkpoint.");
 		}
 	}
+	/** The task that was typed when Screen Recording turned out to be missing. */
+	function keptTask() {
+		try {
+			const saved = readFileSync(checkpoint, "utf8");
+			return saved.startsWith(TASK) ? saved.slice(TASK.length) : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	function remember(content: string) {
+		try {
+			writeFileSync(checkpoint, content, { mode: 0o600 });
+		} catch {
+			log("Could not remember the Control Mac permissions page.");
+		}
+	}
 	let finished = false;
 	let current: BrowserWindow | undefined;
-	function show(open: () => void, hasShortcut: boolean) {
+	/** With `task`, opens on the permissions page and hands the task back after it. */
+	function show(
+		open: (task?: string) => void,
+		hasShortcut: boolean,
+		task?: string,
+	) {
+		if (task !== undefined) remember(TASK + task);
 		const area = screen.getPrimaryDisplay().workArea;
 		const size = Math.min(600, area.width - 16, area.height - 16);
 		const win = (current = new BrowserWindow({
@@ -82,11 +106,7 @@ export function macTour(root: string) {
 				case "control":
 				case "screen": {
 					// System Settings can quit the app before another renderer event.
-					try {
-						writeFileSync(checkpoint, "permissions", { mode: 0o600 });
-					} catch {
-						log("Could not remember the Control Mac permissions page.");
-					}
+					if (keptTask() === undefined) remember("permissions");
 					layout(action);
 					const page = action === "control" ? "Accessibility" : "ScreenCapture";
 					void shell
@@ -118,7 +138,8 @@ export function macTour(root: string) {
 					clearCheckpoint();
 					win.close();
 					break;
-				case "finish":
+				case "finish": {
+					const task = keptTask();
 					clearCheckpoint();
 					finished = true;
 					try {
@@ -127,7 +148,8 @@ export function macTour(root: string) {
 						log("Could not remember Control Mac tour completion.");
 					}
 					win.destroy();
-					open();
+					open(task);
+				}
 			}
 		});
 		win.once("closed", () => {
