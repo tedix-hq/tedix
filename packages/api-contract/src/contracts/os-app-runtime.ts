@@ -74,6 +74,7 @@ export const osAppRuntimeContract = oc
 					revision: z.number().int().positive(),
 					settings: z.record(z.string(), JsonValueSchema),
 					grants: z.array(OsGadgetResourceGrantSchema),
+					capabilities: z.array(z.string()).optional(),
 				}),
 			),
 		readOutput: oc

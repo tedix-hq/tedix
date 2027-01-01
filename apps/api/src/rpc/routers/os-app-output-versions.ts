@@ -1,3 +1,6 @@
+import { ORPCError } from "@orpc/server";
+import { readWorkspaceFileManifest } from "../../lib/workspace-file-manifest";
+import { requireOrgId } from "../org-scope";
 import { AppRuntimeOutputVersionsSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { pinOsGadgetOutputRevisions } from "@tedix/db/queries/os-workspaces/gadget-output-pins";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
@@ -17,15 +20,32 @@ const pageSize = 50;
 /** A manifest grant can list version metadata, but only inside this app's workspace. */
 export async function readWorkspaceAppOutputVersions(
 	context: BaseContext,
-	app: { workspaceId: string; gadgetId: string; mayPin: boolean },
+	app: {
+		workspaceId: string;
+		gadgetId: string;
+		mayPin: boolean;
+		/** Passed only after checking the current published app grant and membership. */
+		ownPhotoUploaderId?: string;
+	},
 	input: unknown,
 ) {
 	const args = AppRuntimeOutputVersionsSchema.parse(input);
 	if (args.view === "pin" && !app.mayPin)
 		throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
 	const { workspaceId } = app;
-	const workspace = await requireWorkspace(context, workspaceId);
-	const scope = { organizationId: workspace.organizationId, workspaceId };
+	const workspace = await requireWorkspace(context, workspaceId).catch(
+		(error: unknown) => {
+			if (
+				args.view === "resolve" &&
+				app.ownPhotoUploaderId &&
+				error instanceof ORPCError &&
+				error.code === ErrorCodes.NOT_FOUND
+			)
+				return undefined;
+			throw error;
+		},
+	);
+	const scope = { organizationId: requireOrgId(context), workspaceId };
 	const db = queryDb(context);
 	const list =
 		args.view === "list"
@@ -50,7 +70,14 @@ export async function readWorkspaceAppOutputVersions(
 				);
 	const ids = candidates.flatMap(({ file }) => (file ? [file.id] : []));
 	const uploads = new Set(
-		(ids.length ? await listOsWorkspaceResources(db, { ...scope, ids }) : [])
+		(ids.length
+			? await listOsWorkspaceResources(db, {
+					...scope,
+					ids,
+					...(workspace ? {} : { status: "active" }),
+				})
+			: []
+		)
 			.filter(
 				(resource) =>
 					resource.providerId === "tedix" && resource.resourceType === "file",
@@ -60,6 +87,28 @@ export async function readWorkspaceAppOutputVersions(
 	const found = await Promise.all(
 		candidates.map(async ({ file, revisionId }) => {
 			if (!file || !revisionId || file.workspaceId !== workspaceId) return null;
+			if (!workspace) {
+				// Only the original revision of a new photo uploaded by this
+				// person through this app can bypass the workspace Files view.
+				if (
+					file.status !== "active" ||
+					revisionId !== file.id ||
+					!uploads.has(file.id)
+				)
+					return null;
+				const photo = await readWorkspaceFileManifest(
+					context.env,
+					scope.organizationId,
+					workspaceId,
+					file.id,
+				);
+				if (
+					photo?.appPhoto?.gadgetId !== app.gadgetId ||
+					photo.createdByKind !== "user" ||
+					photo.createdById !== app.ownPhotoUploaderId
+				)
+					return null;
+			}
 			const revision = await readOutputRevisionRow(db, {
 				...scope,
 				revisionId,

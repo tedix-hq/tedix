@@ -1,6 +1,8 @@
 import * as z from "zod";
 
 export const WORKSPACE_FILE_MAX_BYTES = 200 * 1024 * 1024;
+export const WORKSPACE_PHOTO_MAX_BYTES = 20 * 1024 * 1024;
+export const WORKSPACE_PHOTO_UPLOAD_CAPABILITY = "workspaceFiles.uploadPhoto";
 export const WORKSPACE_FILE_PART_BYTES = 8 * 1024 * 1024;
 export const WORKSPACE_FILE_IMAGE_TYPES: readonly string[] = [
 	"image/png",
@@ -164,6 +166,13 @@ export const WorkspaceFileMetadataSchema = z.object({
 		.regex(/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/),
 	size: z.number().int().min(1).max(WORKSPACE_FILE_MAX_BYTES),
 });
+export const WorkspacePhotoMetadataSchema = WorkspaceFileMetadataSchema.extend({
+	mimeType: z
+		.string()
+		.refine((type) => WORKSPACE_FILE_IMAGE_TYPES.includes(type)),
+	size: z.number().int().min(1).max(WORKSPACE_PHOTO_MAX_BYTES),
+});
+
 /** Where a file downloaded in a browser tab came from. */
 export const WorkspaceFileSourceSchema = z.object({
 	url: z
@@ -202,6 +211,8 @@ export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({
 	resourceId: z.uuid(),
 	/** Held by a task, so access to the task decides who can open it. */
 	taskFile: z.literal(true).optional(),
+	/** Only this published app and uploader can confirm the photo. */
+	appPhoto: z.object({ gadgetId: z.uuid(), revisionId: z.uuid() }).optional(),
 	uploadId: z.string().min(1).optional(),
 	uploadedEtag: z.string().min(1).optional(),
 	createdByKind: z.enum(["user", "tedi", "external_agent", "service"]),

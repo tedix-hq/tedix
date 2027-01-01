@@ -108,6 +108,7 @@ function SharedRuntimeApp({
 						role: data.role,
 						settings: data.settings,
 						grants: data.grants,
+						capabilities: data.capabilities,
 					},
 					resources: [],
 					readOutput: async () => {
@@ -126,6 +127,25 @@ function SharedRuntimeApp({
 							session: (current ?? data).session,
 							slot,
 						});
+					},
+					uploadWorkspacePhoto: async (file) => {
+						const { uploadWorkspaceAppPhoto } =
+							await import("@/lib/workspace-file-upload");
+						let current = data;
+						const { outputId } = await uploadWorkspaceAppPhoto(
+							{ ...scope, revisionId: data.revisionId },
+							file,
+							async () => {
+								if (current.expiresAt * 1000 > Date.now() + SESSION_MARGIN_MS)
+									return current.session;
+								const refreshed = (await refetch({ throwOnError: true })).data;
+								if (!refreshed || refreshed.revisionId !== data.revisionId)
+									throw new Error("The app changed. Reload it and try again.");
+								current = refreshed;
+								return current.session;
+							},
+						);
+						return outputId;
 					},
 					callServer,
 				},

@@ -272,6 +272,24 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace_resource",
 		resourceId: outputResourceRecordId,
 	},
+	"resources.requestAppPhotoUpload": {
+		action: "os.workspace_file.upload_requested",
+		resourceType: "os_workspace_resource",
+		resourceId: outputResourceId,
+		metadata: ({ input }) => ({
+			workspaceId: input.workspaceId,
+			gadgetId: input.gadgetId,
+		}),
+	},
+	"resources.confirmAppPhotoUpload": {
+		action: "os.workspace_file.upload_confirmed",
+		resourceType: "os_workspace_resource",
+		resourceId: ({ output }) => optionalString(output.outputId),
+		metadata: ({ input }) => ({
+			workspaceId: input.workspaceId,
+			gadgetId: input.gadgetId,
+		}),
+	},
 	"resources.confirmChatFileUpload": {
 		action: "os.workspace_chat_file.upload_confirmed",
 		resourceType: "os_workspace_chat_file",

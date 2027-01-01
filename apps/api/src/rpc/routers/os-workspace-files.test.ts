@@ -1,3 +1,5 @@
+import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
+import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { OS_OUTPUT_ZIP_MIB_LIMIT } from "@tedix/api-contract/schemas/os-output-bulk";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
@@ -329,6 +331,175 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("lets a private app contributor publish and resolve their own photos without Files or build access", async () => {
+		const f = await fixture();
+		const organizationId = "fictional-a";
+		const gadgetId = "20000000-0000-4000-8000-000000000001";
+		const revisionId = "30000000-0000-4000-8000-000000000001";
+		const scope = { workspaceId: W, gadgetId };
+		const grants = [
+			{ slot: "workspace_files", operations: ["outputs.versions"] },
+		];
+		const appManifest = {
+			entry: "tedix:runtime/v1",
+			capabilities: ["workspaceFiles.uploadPhoto"],
+			resourceGrants: grants,
+		};
+		await f.engine.exec(`
+			UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'robin' WHERE id = '${W}';
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+			VALUES ('robin-member', 'fictional-a', 'robin', 'robin@example.test', 'owner', 'active'),
+				('lee-member', 'fictional-a', 'lee', 'lee@example.test', 'member', 'active');
+			INSERT INTO os_workspace_collaborators (id, organization_id, workspace_id, user_id)
+			VALUES ('lee-collaborator', 'fictional-a', '${W}', 'lee');
+			INSERT INTO os_workspace_access_edges
+				(id, organization_id, workspace_id, target_user_id, kind, edge_key, sharer_user_id, role)
+			VALUES ('lee-grant', 'fictional-a', '${W}', 'lee', 'user', 'user:robin', 'robin', 'use');
+			INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id)
+			VALUES ('${gadgetId}', 'fictional-a', '${W}', 'Receipt Review', '${revisionId}', 'user', 'robin');
+		`);
+		await f.engine.query(
+			"INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id) VALUES ($1, $2, $3, 1, $4, 'user', 'robin')",
+			[revisionId, organizationId, gadgetId, JSON.stringify(appManifest)],
+		);
+		const actor = (sub: string) => ({
+			...f.context(),
+			authType: "user" as const,
+			apiKey: undefined,
+			user: { sub, permissions: ["os:read", "os:author"] },
+			userRole: sub === "robin" ? ("owner" as const) : ("member" as const),
+		});
+		const resources = (sub: string) =>
+			createRouterClient(osWorkspacesContractRouter, {
+				context: actor(sub),
+				interceptors: [workspaceTestRequest],
+			}).resources;
+		const grant = async (sub: string, role: "use" | "build") =>
+			(
+				await mintWorkspaceAppSession(f.env.SECRETS_MASTER_KEY, {
+					...scope,
+					organizationId,
+					revisionId,
+					revision: 1,
+					grants,
+					actorUserId: sub,
+					principal: { kind: "user", id: sub },
+					role,
+				})
+			).token;
+		const contributor = resources("lee");
+		const reviewer = resources("robin");
+		const session = await grant("lee", "use");
+		const png = signatures.find(([mime]) => mime === "image/png")![1];
+		const metadata = {
+			filename: "receipt.png",
+			mimeType: "image/png",
+			size: png.length,
+		};
+		const request = { ...scope, session, ...metadata };
+		await expect(
+			contributor.requestAppPhotoUpload({ ...request, session: "invalid" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			contributor.requestFileUpload({ workspaceId: W, ...metadata }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		const ticket = await contributor.requestAppPhotoUpload(request);
+		const upload = await readWorkspaceFileManifest(
+			f.env,
+			organizationId,
+			W,
+			ticket.resourceId,
+		);
+		const part = await storeWorkspaceFilePart(f.env, upload!, 1, png);
+		expect(part).toBeTruthy();
+		const confirmation = {
+			...scope,
+			session,
+			resourceId: ticket.resourceId,
+			parts: [part!],
+		};
+		const reviewerSession = await grant("robin", "build");
+		await expect(
+			reviewer.confirmAppPhotoUpload({
+				...confirmation,
+				session: reviewerSession,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			reviewer.confirmFileUpload({
+				workspaceId: W,
+				resourceId: ticket.resourceId,
+				parts: [part!],
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const saved = { outputId: ticket.resourceId };
+		await expect(
+			contributor.confirmAppPhotoUpload(confirmation),
+		).resolves.toEqual(saved);
+		await expect(
+			contributor.confirmAppPhotoUpload(confirmation),
+		).resolves.toEqual(saved);
+
+		const app = createRouterClient(createOsAppRuntimeRouter(), {
+			context: {
+				...f.context(),
+				headers: new Headers({ "X-Service-Binding": "true" }),
+			},
+			interceptors: [workspaceTestRequest],
+		});
+		const contributorApp = createRouterClient(createOsAppRuntimeRouter(), {
+			context: actor("lee"),
+			interceptors: [workspaceTestRequest],
+		});
+		await expect(
+			contributorApp.proposeEdit({
+				...scope,
+				expectedRevisionId: revisionId,
+				edits: [{ path: "client.js", before: "Old text", after: "New text" }],
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		const file = { ...saved, revisionId: saved.outputId };
+		const lookup = {
+			session,
+			operation: "outputs.versions" as const,
+			slot: "workspace_files",
+		};
+		await expect(
+			app.capability({ ...lookup, args: { view: "resolve", files: [file] } }),
+		).resolves.toMatchObject({ files: [{ ...file, kind: "upload" }] });
+		await expect(
+			app.capability({ ...lookup, args: { view: "pin", files: [file] } }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			contributor.getFile({ workspaceId: W, resourceId: ticket.resourceId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		const { rows } = await f.engine.query<{ action: string; actor_id: string }>(
+			"SELECT action, actor_id FROM audit_delivery_outbox WHERE resource_id = $1",
+			[ticket.resourceId],
+		);
+		expect(rows).toEqual(
+			expect.arrayContaining([
+				{ action: "os.workspace_file.upload_requested", actor_id: "lee" },
+				{ action: "os.workspace_file.upload_confirmed", actor_id: "lee" },
+			]),
+		);
+		await f.engine.query(
+			"UPDATE os_gadget_revisions SET manifest = $1 WHERE id = $2",
+			[JSON.stringify({ ...appManifest, capabilities: [] }), revisionId],
+		);
+		await expect(
+			contributor.requestAppPhotoUpload(request),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await f.engine.exec(
+			"DELETE FROM os_workspace_access_edges WHERE id = 'lee-grant'",
+		);
+		await expect(
+			contributor.confirmAppPhotoUpload(confirmation),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 	it("copies a reviewed folder in place, continues after a stale upload, and only undoes its own copies", async () => {
 		const f = await fixture();
 		const { outputs } = createRouterClient(osWorkspacesContractRouter, {

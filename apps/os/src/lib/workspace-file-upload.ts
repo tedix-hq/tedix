@@ -368,6 +368,36 @@ export async function uploadWorkspaceFile(
 	);
 }
 
+export async function uploadWorkspaceAppPhoto(
+	scope: {
+		workspaceId: string;
+		gadgetId: string;
+		revisionId: string;
+	},
+	file: File,
+	readSession: () => Promise<string>,
+) {
+	const { revisionId, ...opened } = scope;
+	return sendFile(
+		opened.workspaceId,
+		file,
+		{ failWhenOffline: true },
+		["app-photo", opened.gadgetId, revisionId],
+		async (sent) =>
+			osApi.osWorkspaces.resources.confirmAppPhotoUpload({
+				...opened,
+				session: await readSession(),
+				...sent,
+			}),
+		async (metadata) =>
+			osApi.osWorkspaces.resources.requestAppPhotoUpload({
+				...opened,
+				session: await readSession(),
+				...metadata,
+			}),
+	);
+}
+
 export async function uploadWorkspaceChatFile(
 	workspaceId: string,
 	file: File,

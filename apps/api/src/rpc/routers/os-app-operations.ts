@@ -240,6 +240,13 @@ export const capability = internal.capability.handler(
 				{
 					workspaceId: scope.workspaceId,
 					gadgetId: scope.gadgetId,
+					ownPhotoUploaderId:
+						!session.previewId &&
+						session.principal.kind === "user" &&
+						session.role === "use" &&
+						scope.role === "use"
+							? actorUserId
+							: undefined,
 					mayPin:
 						!session.previewId &&
 						[session.role, scope.role].every(

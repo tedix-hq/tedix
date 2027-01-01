@@ -29,7 +29,11 @@ import {
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
 import { SheetCellSourceSchema } from "@tedix/api-contract/schemas/os-sheet-source";
 import { sheetSourceHref } from "./sheet-source-link";
-import { WORKSPACE_FILE_IMAGE_TYPES } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	WORKSPACE_FILE_IMAGE_TYPES,
+	WORKSPACE_PHOTO_MAX_BYTES,
+	WORKSPACE_PHOTO_UPLOAD_CAPABILITY,
+} from "@tedix/api-contract/schemas/workspace-files";
 
 /**
  * The browser half of the workspace app host. `client.js` runs in the OS
@@ -52,11 +56,11 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["billing.platformCosts", readPlatformCosts],
 	["app.openLink", openAppLink],
 	[
-		"workspaceFiles.uploadPhoto",
+		WORKSPACE_PHOTO_UPLOAD_CAPABILITY,
 		async ({ context, uploadWorkspacePhoto, onWrite }, file) => {
 			if (
 				!uploadWorkspacePhoto ||
-				!context.capabilities?.includes("workspaceFiles.uploadPhoto") ||
+				!context.capabilities?.includes(WORKSPACE_PHOTO_UPLOAD_CAPABILITY) ||
 				!["owner", "build", "use"].includes(context.role) ||
 				!window.navigator.userActivation?.isActive
 			)
@@ -67,7 +71,7 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 				!WORKSPACE_FILE_IMAGE_TYPES.includes(file.type)
 			)
 				return { ok: false, error: "bad_arguments" };
-			if (file.size > 20 * 1024 * 1024)
+			if (file.size > WORKSPACE_PHOTO_MAX_BYTES)
 				return { ok: false, error: "too_large" };
 			const digest = await crypto.subtle.digest(
 				"SHA-256",

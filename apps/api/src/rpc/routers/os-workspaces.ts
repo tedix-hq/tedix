@@ -374,6 +374,14 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		confirmFileUpload: deferred(
 			async () => (await import("./os-workspace-files")).confirmFileUpload,
 		),
+		requestAppPhotoUpload: deferred(
+			async () =>
+				(await import("./os-workspace-app-photos")).requestAppPhotoUpload,
+		),
+		confirmAppPhotoUpload: deferred(
+			async () =>
+				(await import("./os-workspace-app-photos")).confirmAppPhotoUpload,
+		),
 		confirmChatFileUpload: deferred(
 			async () => (await import("./os-workspace-files")).confirmChatFileUpload,
 		),

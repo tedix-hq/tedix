@@ -1,5 +1,6 @@
 import {
 	WORKSPACE_FILE_PART_BYTES,
+	WORKSPACE_FILE_IMAGE_TYPES,
 	workspaceFileKey,
 	type WorkspaceFileManifest,
 	type WorkspaceFilePart,
@@ -64,6 +65,7 @@ export async function createWorkspaceFileUpload(
 		| "source"
 		| "versionOfOutputId"
 		| "taskFile"
+		| "appPhoto"
 	>,
 ) {
 	if (input.versionOfOutputId) {
@@ -204,6 +206,14 @@ export async function validateUploadedFile(
 		manifest,
 		new Uint8Array(await prefix.arrayBuffer()),
 	);
+	if (
+		manifest.appPhoto &&
+		!WORKSPACE_FILE_IMAGE_TYPES.includes(manifest.mimeType)
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"The upload does not match a supported photo type",
+		);
 	manifest.mimeValidated = true;
 	await context.env.SKILL_ARTIFACTS.put(
 		`${key}.json`,

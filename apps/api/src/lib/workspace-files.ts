@@ -1,4 +1,5 @@
 import {
+	WORKSPACE_FILE_IMAGE_TYPES,
 	workspaceFileKey,
 	type WorkspaceFileManifest,
 } from "@tedix/api-contract/schemas/workspace-files";
@@ -91,6 +92,8 @@ export async function storeWorkspaceFilePart(
 	if (partNumber !== 1 || bytes.length !== manifest.size) return null;
 	const digest = await sha256Hex(bytes);
 	const mimeType = validatedWorkspaceFileMime(manifest, bytes.subarray(0, 512));
+	if (manifest.appPhoto && !WORKSPACE_FILE_IMAGE_TYPES.includes(mimeType))
+		return null;
 	const object =
 		(await bucket.put(key, bytes, {
 			onlyIf: { etagDoesNotMatch: "*" },

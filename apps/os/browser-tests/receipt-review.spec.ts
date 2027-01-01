@@ -170,6 +170,81 @@ try {
 					},
 				);
 			let actor = "Reviewer";
+			let sharedSession = "";
+			const sharedUploads: string[] = [];
+			await page.route("**/api/rpc/osCollaborators/access", async (route) => {
+				const response = await route.fetch();
+				const { json } = await response.json();
+				await route.fulfill({
+					json: {
+						json: {
+							...json,
+							role: actor === "Reviewer" ? "build" : "use",
+						},
+					},
+				});
+			});
+			await page.route("**/api/rpc/osCollaborators/open", async (route) => {
+				const response = await route.fetch();
+				const { json } = await response.json();
+				const role = actor === "Reviewer" ? "build" : "use";
+				await route.fulfill({
+					json: {
+						json: {
+							...json,
+							role,
+							isOwner: role === "build",
+							capability: { ...json.capability, role },
+							apps: [
+								{
+									id: gadget.id,
+									name: starter.name,
+									entry: starter.manifest.entry,
+								},
+							],
+						},
+					},
+				});
+			});
+			await page.route("**/api/rpc/osAppRuntime/client", async (route) => {
+				const response = await route.fetch();
+				const { json } = await response.json();
+				sharedSession = json.session;
+				await route.fulfill({
+					json: {
+						json: {
+							...json,
+							role: actor === "Reviewer" ? "build" : "use",
+							capabilities: starter.manifest.capabilities,
+						},
+					},
+				});
+			});
+			// The browser uses the real shared app bridge and sends bytes to the
+			// local Files fixture. The API test exercises server-side authorization.
+			await page.route(
+				"**/api/rpc/osWorkspaces/resources/*AppPhotoUpload",
+				async (route) => {
+					const {
+						json: { gadgetId, workspaceId, session, ...input },
+					} = route.request().postDataJSON();
+					assert.equal(gadgetId, gadget.id);
+					assert.equal(workspaceId, workspace.id);
+					assert.equal(session, sharedSession);
+					const confirming = route
+						.request()
+						.url()
+						.endsWith("/confirmAppPhotoUpload");
+					const json = await rpc(
+						confirming
+							? "resources/confirmFileUpload"
+							: "resources/requestFileUpload",
+						{ workspaceId, ...input, ...(confirming && { document: true }) },
+					);
+					if (confirming) sharedUploads.push(actor);
+					await route.fulfill({ json: { json } });
+				},
+			);
 			// The no-account OS fixture serves real Files and the app sandbox.
 			// Its Dynamic Worker stand-in invokes the shipped App with scoped fixture callers.
 			await page.route("**/api/rpc/osAppRuntime/call", async (route) => {
@@ -190,13 +265,7 @@ try {
 				}
 			});
 
-			const url =
-				server.origin +
-				"/workspace/" +
-				workspace.id +
-				"?workpiece=gadget%3A" +
-				gadget.id +
-				"&pane=workpiece";
+			const url = server.origin + "/shared/workspace/" + workspace.id;
 			const frame = page
 				.frameLocator('iframe[title="Receipt review"]')
 				.frameLocator("iframe");
@@ -206,6 +275,13 @@ try {
 			const openAs = async (who: string) => {
 				actor = who;
 				await page.goto(url);
+				if (who !== "Reviewer") {
+					await page.getByText("Can use", { exact: true }).waitFor();
+					assert.equal(
+						await page.getByRole("button", { name: "Open workspace" }).count(),
+						0,
+					);
+				}
 				await frame
 					.getByRole("heading", {
 						name: who === "Reviewer" ? "Review queue" : "Your receipts",
@@ -500,6 +576,11 @@ try {
 				await frame
 					.locator("main")
 					.evaluate((node) => node.scrollWidth <= node.clientWidth),
+			);
+			assert.equal(
+				sharedUploads.filter((who) => who === "Ada").length,
+				2,
+				"Ada's original and retake used the shared upload API",
 			);
 			assert.deepEqual(
 				[...remote],

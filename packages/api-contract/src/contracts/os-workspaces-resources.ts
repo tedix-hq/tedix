@@ -16,6 +16,7 @@ import {
 	WorkspaceFileReferenceSchema,
 	WorkspaceFilePartSchema,
 	WorkspaceFileSourceSchema,
+	WorkspacePhotoMetadataSchema,
 } from "../schemas/workspace-files";
 import {
 	OsWorkspacePdfReadSchema,
@@ -33,6 +34,24 @@ import {
 	workspaceIdInput,
 	nameSchema,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
+
+const appPhotoScope = z.object({
+	workspaceId: z.uuid(),
+	gadgetId: z.uuid(),
+	session: z.string().min(1).max(16000),
+});
+const fileUploadTicket = z.object({
+	resourceId: z.uuid(),
+	expiresAt: z.iso.datetime(),
+	partSize: z.number(),
+	parts: z.array(
+		z.object({
+			partNumber: z.number(),
+			url: z.url(),
+			size: z.number(),
+		}),
+	),
+});
 
 export const resourcesContract = oc.router({
 	availableConnections: oc
@@ -93,20 +112,32 @@ export const resourcesContract = oc.router({
 				source: WorkspaceFileSourceSchema.optional(),
 			}),
 		)
-		.output(
-			z.object({
-				resourceId: z.uuid(),
-				expiresAt: z.iso.datetime(),
-				partSize: z.number(),
-				parts: z.array(
-					z.object({
-						partNumber: z.number(),
-						url: z.url(),
-						size: z.number(),
-					}),
-				),
-			}),
-		),
+		.output(fileUploadTicket),
+	requestAppPhotoUpload: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/app-photos/upload",
+			summary: "Request an image upload for an opened workspace app",
+			mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
+		})
+		.input(appPhotoScope.extend(WorkspacePhotoMetadataSchema.shape).strict())
+		.output(fileUploadTicket),
+	confirmAppPhotoUpload: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/app-photos/confirm",
+			summary: "Save a photo uploaded for an opened workspace app",
+			mcp: { hidden: true, retired: true, scope: "mcp:apps.write" },
+		})
+		.input(
+			appPhotoScope
+				.extend({
+					resourceId: z.uuid(),
+					parts: z.array(WorkspaceFilePartSchema).min(1).max(3),
+				})
+				.strict(),
+		)
+		.output(z.object({ outputId: z.uuid() })),
 	confirmFileUpload: oc
 		.route({
 			method: "POST",

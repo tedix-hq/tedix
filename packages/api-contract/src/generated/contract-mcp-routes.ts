@@ -2222,6 +2222,16 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osWorkspaces/resources/requestAppPhotoUpload": {
+		hidden: true,
+		retired: true,
+		scope: "mcp:apps.write",
+	},
+	"osWorkspaces/resources/confirmAppPhotoUpload": {
+		hidden: true,
+		retired: true,
+		scope: "mcp:apps.write",
+	},
 	"osWorkspaces/resources/confirmFileUpload": {
 		tool: "confirm_os_workspace_file_upload",
 		kind: "write",

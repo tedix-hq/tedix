@@ -95,6 +95,7 @@ const client = read.client.handler(async ({ context, input }) => {
 		revision: code.revision,
 		settings: code.config.settings ?? {},
 		grants: code.grants,
+		capabilities: code.manifest.capabilities,
 	};
 });
 

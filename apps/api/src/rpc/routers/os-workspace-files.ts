@@ -62,7 +62,8 @@ export const confirmFileUpload = author.resources.confirmFileUpload.handler(
 			),
 		]);
 		context.serverTiming?.push(`file-lookup;dur=${Date.now() - started}`);
-		if (!manifest || manifest.chatOnly) missingWorkspaceFile();
+		if (!manifest || manifest.chatOnly || manifest.appPhoto)
+			missingWorkspaceFile();
 		return publishWorkspaceFile(
 			context,
 			manifest,
