@@ -34,6 +34,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { SharedGadgetCard, type SharedGadget } from "./shared-gadget-card";
 import { SharedReviewBatch } from "./shared-review-batch";
+import { GuestReview } from "./guest-review";
 import {
 	SharedWorkspaceContents,
 	type SharedWorkspaceFile,
@@ -94,6 +95,7 @@ export type SharePayload = {
 	/** True when the visitor may manage this link, so the page offers Share. */
 	canManage?: boolean;
 	resource:
+		| { type: "review"; title: string; batchId: string }
 		| {
 				type: "gadget";
 				gadget: Omit<SharedGadget, "revision"> & { workspaceId: string };
@@ -247,14 +249,7 @@ export function SharedResourcePage() {
 }
 
 /** What an open share shows: an app, a workspace's contents, or a file. */
-export function SharedResourceView({
-	payload,
-	sessionToken,
-	onOpenApp,
-	appView,
-	back,
-	embedded = false,
-}: {
+type SharedResourceViewProps = {
 	payload: SharePayload;
 	sessionToken: string;
 	appView?: ReactNode;
@@ -264,6 +259,40 @@ export function SharedResourceView({
 	embedded?: boolean;
 	/** Opens one of a shared workspace's apps in the guest sandbox. */
 	onOpenApp?: (appId: string) => void;
+};
+
+export function SharedResourceView(props: SharedResourceViewProps) {
+	const { payload, sessionToken, embedded } = props;
+	if (payload.resource.type === "review")
+		return (
+			<GuestReview
+				key={`${sessionToken}:${payload.resource.batchId}`}
+				batchId={payload.resource.batchId}
+				sessionToken={sessionToken}
+				sharedBy={payload.share.sharedByName}
+				organization={payload.organization?.name}
+				embedded={embedded}
+			/>
+		);
+	return (
+		<StandardSharedResourceView
+			{...props}
+			payload={{ ...payload, resource: payload.resource }}
+		/>
+	);
+}
+
+function StandardSharedResourceView({
+	payload,
+	sessionToken,
+	onOpenApp,
+	appView,
+	back,
+	embedded = false,
+}: Omit<SharedResourceViewProps, "payload"> & {
+	payload: SharePayload & {
+		resource: Exclude<SharePayload["resource"], { type: "review" }>;
+	};
 }) {
 	const copy = useMemo(
 		() => guestCopy(payload.organization),

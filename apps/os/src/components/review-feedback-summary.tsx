@@ -132,15 +132,20 @@ function ReviewFeedbackForShare({ shareId }: { shareId: string }) {
 						className="type-tedix-body"
 					>
 						<CollapsibleDefaultTrigger>
-							{titles[row.cardId]} · {DECISION_LABEL[row.decision]} ·{" "}
-							{absoluteTime(row.updatedAt)}
+							{titles[row.cardId]} ·{" "}
+							{row.reviewerId.startsWith("guest:")
+								? "Guest comment"
+								: DECISION_LABEL[row.decision]}{" "}
+							· {absoluteTime(row.updatedAt)}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent keepMounted>
 							<p className="whitespace-pre-wrap">{row.reason}</p>
 							<p className="whitespace-pre-wrap">{row.editedReply}</p>
-							<small className="text-kumo-subtle">
-								Reviewer ID: {row.reviewerId}
-							</small>
+							{!row.reviewerId.startsWith("guest:") && (
+								<small className="text-kumo-subtle">
+									Reviewer ID: {row.reviewerId}
+								</small>
+							)}
 						</CollapsibleDefaultContent>
 					</Collapsible>
 				))

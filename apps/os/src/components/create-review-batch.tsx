@@ -5,8 +5,10 @@ import {
 	type OsReviewCard,
 } from "@tedix/api-contract/schemas/os-share-reviews";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
 import { errorMessage } from "@/lib/orpc-error";
@@ -29,21 +31,31 @@ const blank = (): OsReviewCard => ({
 export function CreateReviewBatch({
 	shareId,
 	gadgetId,
+	onPublished,
 }: {
-	shareId: string;
+	/** No existing app link: create a separate account-free link for this packet. */
+	shareId?: string;
 	gadgetId: string;
+	onPublished?: () => void;
 }) {
+	const guest = shareId === undefined;
 	const [sources, setSources] = useState<Array<{ id: string; title: string }>>(
 		[],
 	);
 	const [sourceId, setSourceId] = useState("");
-	const [title, setTitle] = useState("Items to review");
+	const [title, setTitle] = useState(
+		guest ? "Design review" : "Items to review",
+	);
 	const [cards, setCards] = useState<OsReviewCard[]>(() => [blank()]);
 	const [rawChecks, setRawChecks] = useState<Record<string, string>>({});
 	const [rawEvidence, setRawEvidence] = useState<Record<string, string>>({});
 	const [status, setStatus] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [done, setDone] = useState(false);
+	const [guestLink, setGuestLink] = useState<{
+		id: string;
+		url: string;
+	} | null>(null);
 	useEffect(() => {
 		let alive = true;
 		import("@/lib/api")
@@ -112,17 +124,37 @@ export function CreateReviewBatch({
 			const source = await osApi.osWorkspaces.outputs.get({
 				outputId: sourceId,
 			});
+			let link = guestLink;
+			if (guest && !link) {
+				const result = await osApi.osShares.shares.create({
+					resourceType: "gadget",
+					resourceId: gadgetId,
+					role: "viewer",
+					guestReview: true,
+					access: "anyone_with_link",
+					note: title,
+					expiresAt: new Date(
+						Date.now() + 7 * 24 * 60 * 60 * 1000,
+					).toISOString(),
+				});
+				link = { id: result.share.id, url: result.share.url };
+				setGuestLink(link);
+			}
 			await osApi.osShares.reviews.create({
-				shareId,
+				shareId: shareId ?? link!.id,
 				sourceOutputId: sourceId,
 				sourceRevisionId: source.currentRevision.id,
 				title,
 				cards: parsed,
+				...(guest ? { guestComments: true } : {}),
 			});
 			setDone(true);
 			setStatus(
-				"Sent. People who open the link now see these items. Earlier answers are kept, and later edits to your document do not change what they see.",
+				guest
+					? "Review link ready. It expires in 7 days; you can turn it off sooner in Share."
+					: "Sent. People who open the link now see these items. Earlier answers are kept, and later edits to your document do not change what they see.",
 			);
+			onPublished?.();
 		} catch (error) {
 			setStatus(
 				errorMessage(error, "Could not send the items for review. Try again."),
@@ -180,24 +212,30 @@ export function CreateReviewBatch({
 								value={card.relevance}
 								onChange={(e) => change(index, { relevance: e.target.value })}
 							/>
-							<Textarea
-								aria-label={`Item ${index + 1} suggested reply`}
-								placeholder="Suggested reply (optional)"
-								value={card.draft}
-								onChange={(e) => change(index, { draft: e.target.value })}
-							/>
-							<Label className="grid gap-1.5 type-tedix-label">
-								How much work
-								<KumoSelect
-									aria-label={`Item ${index + 1} how much work`}
-									value={card.effort}
-									items={{ low: "Low", medium: "Medium", high: "High" }}
-									onValueChange={(value) =>
-										value &&
-										change(index, { effort: value as OsReviewCard["effort"] })
-									}
-								/>
-							</Label>
+							{!guest && (
+								<>
+									<Textarea
+										aria-label={`Item ${index + 1} suggested reply`}
+										placeholder="Suggested reply (optional)"
+										value={card.draft}
+										onChange={(e) => change(index, { draft: e.target.value })}
+									/>
+									<Label className="grid gap-1.5 type-tedix-label">
+										How much work
+										<KumoSelect
+											aria-label={`Item ${index + 1} how much work`}
+											value={card.effort}
+											items={{ low: "Low", medium: "Medium", high: "High" }}
+											onValueChange={(value) =>
+												value &&
+												change(index, {
+													effort: value as OsReviewCard["effort"],
+												})
+											}
+										/>
+									</Label>
+								</>
+							)}
 							<Textarea
 								aria-label={`Item ${index + 1} still to check`}
 								placeholder="Still to check (optional, one per line)"
@@ -243,7 +281,11 @@ export function CreateReviewBatch({
 						disabled={busy || !sourceId || !title.trim()}
 						onClick={() => void approve()}
 					>
-						{busy ? "Sending…" : "Send for review"}
+						{busy
+							? "Sending…"
+							: guest
+								? "Create guest review link"
+								: "Send for review"}
 					</Button>
 				</div>
 			)}
@@ -253,6 +295,14 @@ export function CreateReviewBatch({
 			>
 				{status}
 			</p>
+			{done && guestLink && (
+				<>
+					<ClipboardText text={guestLink.url} aria-label="Guest review link" />
+					<Link href={guestLink.url} target="_blank" rel="noopener noreferrer">
+						Open review link
+					</Link>
+				</>
+			)}
 		</div>
 	);
 }

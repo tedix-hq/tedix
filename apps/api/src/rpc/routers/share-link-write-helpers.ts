@@ -25,6 +25,14 @@ export function validateShareLinkRole(
 ) {
 	const folderRefusal = osShareFolderRefusal({ resourceType, access, role });
 	if (folderRefusal) throw createError(ErrorCodes.BAD_REQUEST, folderRefusal);
+	if (resourceType === "gadget" && role === "viewer") {
+		if (access !== "anyone_with_link")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"App review links require Anyone with the link",
+			);
+		return;
+	}
 	if (
 		resourceType !== "folder" &&
 		(resourceType === "output") !== (role === "viewer")

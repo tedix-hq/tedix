@@ -192,7 +192,7 @@ export function CurrentShareLink({
 }
 
 export function OtherShareLinks({
-	listedLinks,
+	links,
 	previewRevoke,
 	busy,
 	confirmOff,
@@ -200,7 +200,7 @@ export function OtherShareLinks({
 	setConfirmOff,
 	canLimitAccess,
 }: {
-	listedLinks: OsShareLink[];
+	links: OsShareLink[];
 	busy: boolean;
 	canLimitAccess: boolean;
 } & Pick<
@@ -220,13 +220,13 @@ export function OtherShareLinks({
 		onCancelRevoke: () => setConfirmOff(null),
 		canLimitAccess,
 	});
-	return listedLinks.length > 1 ? (
+	return links.length > 0 ? (
 		<section className="grid gap-1" aria-label="Other links">
 			<Text as="h3" role="label" tone="strong" className="m-0">
 				Other links
 			</Text>
 			<ul className="m-0 grid list-none divide-y divide-kumo-line p-0">
-				{listedLinks.slice(1).map((share) => (
+				{links.map((share) => (
 					<ShareRow key={share.id} {...rowProps(share)} />
 				))}
 			</ul>

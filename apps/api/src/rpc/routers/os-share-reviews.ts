@@ -26,6 +26,11 @@ import type {
 } from "@tedix/db/schema/os-shares";
 import { hashOsShareToken } from "../../lib/os-share-redemption";
 import {
+	isActive,
+	isGuestReviewLink,
+	readOutputSources,
+} from "../../lib/os-share-guest-access";
+import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
 } from "../../services/os-derived-resource-access";
@@ -84,7 +89,11 @@ async function sourceAllowed(
 			"Review source access is unavailable",
 		);
 }
-async function activeShare(context: BaseContext, shareId: string) {
+async function activeShare(
+	context: BaseContext,
+	shareId: string,
+	guestComments = false,
+) {
 	const organizationId = requireOrgId(context);
 	const db = coreQueryDb(context.env);
 	const link = await getScopedOsShareLink(db, {
@@ -95,10 +104,11 @@ async function activeShare(context: BaseContext, shareId: string) {
 	if (
 		!link ||
 		link.resourceType !== "gadget" ||
-		link.role !== "use" ||
-		(link.policyMaxRole !== null && link.policyMaxRole !== "use") ||
-		link.revokedAt ||
-		(link.expiresAt && link.expiresAt <= now)
+		!isActive(link, now) ||
+		(guestComments
+			? !isGuestReviewLink(link)
+			: link.role !== "use" ||
+				(link.policyMaxRole !== null && link.policyMaxRole !== "use"))
 	)
 		unavailable();
 	// Exact tenant and active gadget; generic links never imply owner credentials.
@@ -136,7 +146,7 @@ const create = author.reviews.create.handler(async ({ context, input }) => {
 			ErrorCodes.FORBIDDEN,
 			"Only the current organization owner can approve a review batch",
 		);
-	const state = await activeShare(context, input.shareId);
+	const state = await activeShare(context, input.shareId, input.guestComments);
 	if (state.link.createdByKind !== "user" || state.link.createdById !== ownerId)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
@@ -150,6 +160,14 @@ const create = author.reviews.create.handler(async ({ context, input }) => {
 	});
 	if (!revision || revision.outputId !== output.id) unavailable();
 	await sourceAllowed(context, state.organizationId, revision.accessEnvelope);
+	if (
+		input.guestComments &&
+		readOutputSources(revision.accessEnvelope)?.length !== 0
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Guest reviews cannot share material from connected accounts",
+		);
 	const batch = await createOsReviewBatch(
 		state.db,
 		{
@@ -165,6 +183,7 @@ const create = author.reviews.create.handler(async ({ context, input }) => {
 			createdAt: new Date().toISOString(),
 		},
 		new Date().toISOString(),
+		input.guestComments,
 	);
 	// The link's newest batch becomes its current round; earlier rounds and
 	// their feedback stay stored and readable to the owner.
@@ -211,6 +230,14 @@ const listFeedback = author.reviews.listFeedback.handler(
 			input.batchId,
 		);
 		if (!batch) unavailable();
+		if (
+			link.role === "viewer" &&
+			(context.authType !== "user" || context.user?.sub !== batch.createdById)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the person who shared this review can read guest comments",
+			);
 		await sourceAllowed(context, organizationId, batch.accessEnvelope);
 		return {
 			batch: batchWire(batch),

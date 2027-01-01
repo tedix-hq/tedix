@@ -137,6 +137,7 @@ export const sharesList = readOs.shares.list.handler(
 		const now = new Date().toISOString();
 		const primaryLink = rows.find(
 			(row) =>
+				(row.resourceType !== "gadget" || row.role !== "viewer") &&
 				!row.revokedAt &&
 				(row.disabledAt || stopped(row) || isActive(row, now)),
 		);

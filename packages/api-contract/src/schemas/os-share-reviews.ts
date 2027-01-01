@@ -49,6 +49,35 @@ export const OsReviewBatchSchema = z.object({
 	createdAt: z.string(),
 	cards: z.array(OsReviewCardSchema),
 });
+const OsGuestReviewPointSchema = OsReviewCardSchema.pick({
+	id: true,
+	title: true,
+	url: true,
+	relevance: true,
+	evidence: true,
+	checks: true,
+});
+export const OsGuestReviewBatchSchema = OsReviewBatchSchema.pick({
+	id: true,
+	title: true,
+}).extend({
+	cards: z.array(OsGuestReviewPointSchema),
+});
+export const OsGuestReviewSessionSchema = z.object({
+	sessionToken: z.string().regex(/^[A-Za-z0-9_-]{20,128}$/),
+});
+export const OsGuestReviewCommentSchema = OsGuestReviewSessionSchema.extend({
+	batchId: z.string().uuid(),
+	cardId: z.string().min(1).max(100),
+	expectedRevision: z.number().int().nonnegative(),
+	comment: z.string().trim().min(1).max(4000),
+}).strict();
+export const OsGuestReviewDataSchema = z.object({
+	batch: OsGuestReviewBatchSchema,
+	feedback: z.array(OsReviewFeedbackSchema),
+	preview: z.boolean(),
+});
+export type OsGuestReviewBatch = z.infer<typeof OsGuestReviewBatchSchema>;
 export type OsReviewCard = z.infer<typeof OsReviewCardSchema>;
 export type OsReviewBatch = z.infer<typeof OsReviewBatchSchema>;
 export type OsReviewFeedback = z.infer<typeof OsReviewFeedbackSchema>;

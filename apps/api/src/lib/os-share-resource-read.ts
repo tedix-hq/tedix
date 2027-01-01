@@ -28,7 +28,11 @@ import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
-import { appRunsForGuests, effectiveRole } from "./os-share-guest-access";
+import {
+	appRunsForGuests,
+	effectiveRole,
+	guestReviewBatch,
+} from "./os-share-guest-access";
 import { sharedSheetContent } from "./os-share-sheet";
 import {
 	parseJson,
@@ -382,6 +386,12 @@ export async function readOsSharedResource(
 	const role = effectiveRole(link);
 	if (link.resourceType === "output")
 		return readOutput(db, link, knownRevisionId);
+	if (link.resourceType === "gadget" && link.role === "viewer") {
+		const batch = await guestReviewBatch(db, link);
+		return batch
+			? { type: "review" as const, title: batch.title, batchId: batch.id }
+			: null;
+	}
 	if (link.resourceType === "gadget") return readGadget(db, link, role);
 	if (link.resourceType === "folder") return readFolder(db, link);
 	return readWorkspace(db, link, role);

@@ -128,7 +128,10 @@ export function ShareRow(props: {
 					>
 						{hasPerPersonFileRoles(props.share)
 							? "Only people you invite · "
-							: `${ROLE_LABEL[effectiveShareRole(props.share)]} · `}
+							: props.share.resourceType === "gadget" &&
+								  props.share.role === "viewer"
+								? "Can comment on review points · "
+								: `${ROLE_LABEL[effectiveShareRole(props.share)]} · `}
 						{revisionModeLabel(props.share.revisionMode).toLowerCase()} ·{" "}
 						{shareExpiryLabel(props.share)} · created{" "}
 						{relativeTime(props.share.createdAt)}

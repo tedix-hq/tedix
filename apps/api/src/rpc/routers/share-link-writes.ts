@@ -218,6 +218,15 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 				"This link was deleted. Make a new link instead.",
 			);
 		const role = input.role ?? current.role;
+		if (
+			current.resourceType === "gadget" &&
+			role !== current.role &&
+			(role === "viewer" || current.role === "viewer")
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Make a new link to change between app access and review access",
+			);
 		const guestGrants =
 			input.guestSkillReadSlots === undefined
 				? undefined

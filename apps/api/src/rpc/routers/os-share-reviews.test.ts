@@ -1,10 +1,14 @@
 import { createRouterClient } from "@orpc/server";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { eq } from "drizzle-orm";
 import {
 	osGadgetRevisions,
 	osGadgets,
 } from "@tedix/db/schema-pg/tables/os-apps";
-import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
+import {
+	osShareLinks,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
@@ -12,7 +16,15 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
-import { handleOsShareRedemption } from "../../lib/os-share-redemption";
+import {
+	handleOsShareOpen,
+	handleOsShareRedemption,
+	handleOsShareSessionRead,
+} from "../../lib/os-share-redemption";
+import {
+	handleGuestReviewComment,
+	handleGuestReviewRead,
+} from "../../lib/os-share-review-guest";
 import {
 	saveNewOutput,
 	readFullOutputRevision,
@@ -159,6 +171,136 @@ const feedback = {
 };
 
 describe("bounded share reviews", () => {
+	it("lets only live guest review sessions comment on the approved points, without editing the source", async () => {
+		const h = await fixture();
+		const source = await h.readSource();
+		const newReviewLink = async () =>
+			(
+				await h.owner.shares.create({
+					resourceType: "gadget",
+					resourceId: h.gadget.gadgetId,
+					role: "viewer",
+					guestReview: true,
+				})
+			).share;
+		const link = await newReviewLink();
+		const open = (publicId: string) =>
+			handleOsShareOpen(h.db, publicId, "org-1");
+		expect((await open(link.publicId)).status).toBe(404);
+		await expect(
+			h.owner.reviews.create({ ...h.input, guestComments: true }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const { batch } = await h.owner.reviews.create({
+			...h.input,
+			shareId: link.id,
+			guestComments: true,
+		});
+		const opened = await open(link.publicId);
+		expect(opened.status).toBe(200);
+		const payload = await opened.json<{
+			resource: unknown;
+			sessionToken: string;
+		}>();
+		expect(payload.resource).toEqual({
+			type: "review",
+			batchId: batch.id,
+			title: batch.title,
+		});
+		const read = (sessionToken: string, host = "org-1") =>
+			handleGuestReviewRead(h.db, host, { sessionToken });
+		const readBack = await read(payload.sessionToken);
+		expect(readBack.status).toBe(200);
+		const packet = await readBack.json<{
+			batch: { cards: Array<Record<string, unknown>> };
+			feedback: unknown[];
+		}>();
+		expect(packet.batch.cards[0]).toMatchObject({
+			id: "card",
+			title: "Price question",
+		});
+		expect(packet.batch.cards[0]).not.toHaveProperty("draft");
+		expect(packet.batch).not.toHaveProperty("sourceOutputId");
+		const fields = {
+			sessionToken: payload.sessionToken,
+			batchId: batch.id,
+			cardId: "card",
+			expectedRevision: 0,
+			comment: "Make the price clearer.",
+		};
+		const save = (patch = {}, host = "org-1") =>
+			handleGuestReviewComment(h.db, host, { ...fields, ...patch });
+		expect((await save({ cardId: "not-shared" })).status).toBe(404);
+		expect((await save({}, "org-2")).status).toBe(404);
+		expect((await read(payload.sessionToken, "org-2")).status).toBe(404);
+		expect((await save()).status).toBe(200);
+		expect((await save()).status).toBe(409);
+		expect(await (await read(payload.sessionToken)).json()).toMatchObject({
+			feedback: [{ cardId: "card", reason: fields.comment }],
+		});
+		const secondGuest = await (
+			await open(link.publicId)
+		).json<{ sessionToken: string }>();
+		expect(await (await read(secondGuest.sessionToken)).json()).toMatchObject({
+			feedback: [],
+		});
+		expect(
+			await h.owner.reviews.listFeedback({ shareId: link.id }),
+		).toMatchObject({
+			feedback: [{ cardId: "card", reason: fields.comment }],
+		});
+		expect(await h.reader.reviews.getForGadget(h.gadget)).toMatchObject({
+			batch: { id: batch.id },
+			feedback: [],
+		});
+		const file = (
+			await h.owner.shares.create({
+				resourceType: "output",
+				resourceId: h.input.sourceOutputId,
+				role: "viewer",
+			})
+		).share;
+		const viewer = await (
+			await open(file.publicId)
+		).json<{ sessionToken: string }>();
+		expect((await read(viewer.sessionToken)).status).toBe(404);
+		expect((await save({ sessionToken: viewer.sessionToken })).status).toBe(
+			404,
+		);
+		expect((await save({ sessionToken: h.session.sessionToken })).status).toBe(
+			404,
+		);
+		expect((await h.readSource())?.content).toBe(source?.content);
+		await h.owner.shares.revoke({ shareId: link.id });
+		expect((await read(payload.sessionToken)).status).toBe(404);
+		expect((await save({ expectedRevision: 1 })).status).toBe(404);
+		expect((await open(link.publicId)).status).toBe(404);
+		const expiring = await newReviewLink();
+		const expiringBatch = await h.owner.reviews.create({
+			...h.input,
+			shareId: expiring.id,
+			guestComments: true,
+		});
+		const expiryGuest = await (
+			await open(expiring.publicId)
+		).json<{ sessionToken: string }>();
+		await h.db
+			.update(osShareLinks)
+			.set({ expiresAt: "2020-01-01T00:00:00.000Z" })
+			.where(eq(osShareLinks.id, expiring.id));
+		expect(
+			(await handleOsShareSessionRead(h.db, expiryGuest.sessionToken)).status,
+		).toBe(404);
+		expect((await read(expiryGuest.sessionToken)).status).toBe(404);
+		expect(
+			(
+				await save({
+					sessionToken: expiryGuest.sessionToken,
+					batchId: expiringBatch.batch.id,
+				})
+			).status,
+		).toBe(404);
+	});
+
 	it("pins the approved source and shares one attributed, revision-checked feedback record across entry points", async () => {
 		const h = await fixture();
 		const source = await h.readSource();

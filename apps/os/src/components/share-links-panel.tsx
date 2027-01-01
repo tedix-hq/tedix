@@ -102,7 +102,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			share.folderPath === folderPath &&
 			["active", "off"].includes(shareStatus(share)),
 	);
-	const link = listedLinks[0] ?? null;
+	const link =
+		listedLinks.find(
+			(share) => share.resourceType !== "gadget" || share.role !== "viewer",
+		) ?? null;
 	const linkIsOff = link && shareStatus(link) === "off";
 	const perPersonFileRoles = link !== null && hasPerPersonFileRoles(link);
 	const recipientAccounts = shares.data?.recipientAccounts;
@@ -372,7 +375,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			) : null}
 
 			<OtherShareLinks
-				listedLinks={listedLinks}
+				links={listedLinks.filter((share) => share.id !== link?.id)}
 				busy={busy}
 				canLimitAccess={canLimitAccess}
 				previewRevoke={previewRevoke}

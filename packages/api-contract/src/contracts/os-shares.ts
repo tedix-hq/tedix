@@ -66,6 +66,12 @@ const createShareInput = z
 			"Folder to share; required for a folder and only for a folder",
 		),
 		role: OsShareRoleSchema.default("viewer"),
+		guestReview: z
+			.literal(true)
+			.optional()
+			.describe(
+				"Create a review-only app link. It opens only after the owner approves its review points.",
+			),
 		access: OsShareAccessSchema.default("anyone_with_link"),
 		revisionMode: OsShareRevisionModeSchema.default("living"),
 		pinnedRevisionId: z
@@ -115,14 +121,21 @@ const createShareInput = z
 				path: ["resourceType"],
 				message: folderRefusal,
 			});
+		const reviewLink = resourceType === "gadget" && input.role === "viewer";
 		if (
-			(resourceType === "gadget" || resourceType === "workspace") &&
-			input.role === "viewer"
+			input.guestReview
+				? !reviewLink ||
+					input.access !== "anyone_with_link" ||
+					input.revisionMode !== "living"
+				: reviewLink ||
+					(resourceType === "workspace" && input.role === "viewer")
 		) {
 			context.addIssue({
 				code: "custom",
 				path: ["role"],
-				message: "App and workspace shares use the use, edit or build role",
+				message: input.guestReview
+					? "A guest review requires a review-only app link open to anyone with the link"
+					: "App and workspace shares use the use, edit or build role",
 			});
 		}
 		const editRefusal = osShareEditRefusal(input);
@@ -228,6 +241,12 @@ export const osSharesContract = oc
 							sourceRevisionId: z.string().uuid(),
 							title: z.string().trim().min(1).max(240),
 							cards: z.array(OsReviewCardSchema).min(1).max(50),
+							guestComments: z
+								.boolean()
+								.optional()
+								.describe(
+									"Publish only these review points to anyone with this app link and allow them to leave comments without signing in",
+								),
 						})
 						.superRefine((v, c) => {
 							if (

@@ -23,6 +23,7 @@ import {
 	isOsShareEmailInvited,
 } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsReviewBatch } from "@tedix/db/queries/os-review-batches";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	getOsOutput,
@@ -70,6 +71,41 @@ export function isActive(link: OsShareLinkRow, now: string): boolean {
 		link.disabledAt === null &&
 		(link.expiresAt === null || link.expiresAt > now)
 	);
+}
+
+export function isGuestReviewLink(link: OsShareLinkRow): boolean {
+	return (
+		link.resourceType === "gadget" &&
+		link.role === "viewer" &&
+		link.access === "anyone_with_link" &&
+		link.policyMaxRole === null
+	);
+}
+
+/** A review link publishes only the latest explicitly approved packet. */
+export async function guestReviewBatch(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+) {
+	if (!isGuestReviewLink(link)) return null;
+	const batch = await getOsReviewBatch(db, link.organizationId, link.id);
+	if (!batch || readOutputSources(batch.accessEnvelope)?.length !== 0)
+		return null;
+	const gadget = await getOsGadget(db, {
+		organizationId: link.organizationId,
+		gadgetId: link.resourceId,
+	});
+	if (gadget?.status !== "active") return null;
+	const workspace = await getOsWorkspace(db, {
+		organizationId: link.organizationId,
+		workspaceId: gadget.workspaceId,
+	});
+	if (
+		workspace?.status !== "active" ||
+		stoppedByPrivateWorkspace(link, workspace)
+	)
+		return null;
+	return batch;
 }
 
 export function effectiveRole(link: OsShareLinkRow): OsShareRole {
@@ -506,6 +542,8 @@ export async function recipientMayOpen(
 	)
 		return false;
 	if (link.resourceType !== "output") {
+		if (link.resourceType === "gadget" && link.role === "viewer")
+			return Boolean(await guestReviewBatch(db, link));
 		// The invite list is the boundary for an invited app or workspace link;
 		// its people need no membership in the organization.
 		if (link.access === "invited") return true;

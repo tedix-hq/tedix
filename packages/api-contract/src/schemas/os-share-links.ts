@@ -35,9 +35,9 @@ export function osShareFolderRefusal(link: {
 }
 
 /**
- * What a link lets its people do. `viewer` reads a file; `use` opens an app,
- * read-only on its files; `edit` also lets people invited by email change the
- * app's files; `build` opens the workspace for a signed-in member.
+ * `viewer` reads files, or opens the approved review points on a dedicated
+ * app review link. `use` opens an app, read-only on its files; `edit` also lets
+ * people invited by email change those files; `build` opens the workspace.
  */
 export const OsShareRoleSchema = z.enum(["viewer", "use", "edit", "build"]);
 

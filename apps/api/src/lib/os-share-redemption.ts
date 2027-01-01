@@ -226,6 +226,7 @@ async function guestOrganization(db: DbQueryClient, organizationId: string) {
 
 /** The title the readable address suffix and the page header are made from. */
 function resourceTitle(resource: NonNullable<ShareResourceResult>): string {
+	if (resource.type === "review") return resource.title;
 	if (resource.type === "output") return resource.output.title;
 	if (resource.type === "gadget") return resource.gadget.name;
 	return (resource.workspace as { name: string }).name;
@@ -542,14 +543,16 @@ export async function handleOsSharePreview(
 	const resource = await readOsSharedResource(db, link);
 	if (!resource) return noStoreJson(GENERIC_PREVIEW);
 	const named =
-		resource.type === "output"
-			? { title: resource.output.title, description: null }
-			: resource.type === "gadget"
-				? {
-						title: resource.gadget.name,
-						description: resource.gadget.description,
-					}
-				: workspaceNaming(resource.workspace);
+		resource.type === "review"
+			? { title: resource.title, description: null }
+			: resource.type === "output"
+				? { title: resource.output.title, description: null }
+				: resource.type === "gadget"
+					? {
+							title: resource.gadget.name,
+							description: resource.gadget.description,
+						}
+					: workspaceNaming(resource.workspace);
 	if (!named.title.trim()) return noStoreJson(GENERIC_PREVIEW);
 	const preview: OsSharePreview = {
 		kind: "content",

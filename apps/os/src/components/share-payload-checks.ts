@@ -19,6 +19,11 @@ export function isSharePayload(
 	if (!isGuestShare(value)) return false;
 	const resource = "resource" in value ? asRecord(value.resource) : null;
 	switch (resource?.type) {
+		case "review":
+			return (
+				typeof resource.title === "string" &&
+				typeof resource.batchId === "string"
+			);
 		case "gadget":
 			return isRecord(resource.gadget) && isRecord(resource.revision);
 		case "workspace":

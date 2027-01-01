@@ -7,6 +7,7 @@ import {
 	osReviewFeedback,
 	osShareLinks,
 	osShareSessions,
+	osWorkspaces,
 } from "../schema-pg/tables/workspaces";
 import type {
 	OsReviewBatchRow,
@@ -21,12 +22,21 @@ function reviewLinkTables() {
 		eq(g.organizationId, l.organizationId),
 	);
 	/** A live `use` link to a gadget whose role policy still allows use. */
-	const usableGadgetLink = (now: string) =>
+	const usableGadgetLink = (now: string, guestComments: boolean) =>
 		and(
-			sql`${l.resourceType}='gadget'`,
-			sql`${l.role}='use'`,
-			or(isNull(l.policyMaxRole), sql`${l.policyMaxRole}='use'`),
+			eq(l.resourceType, "gadget"),
+			guestComments
+				? and(
+						eq(l.role, "viewer"),
+						eq(l.access, "anyone_with_link"),
+						isNull(l.policyMaxRole),
+					)
+				: and(
+						eq(l.role, "use"),
+						or(isNull(l.policyMaxRole), eq(l.policyMaxRole, "use")),
+					),
 			isNull(l.revokedAt),
+			isNull(l.disabledAt),
 			or(isNull(l.expiresAt), gt(l.expiresAt, now)),
 		);
 	return { l, g, linkedGadget, usableGadgetLink };
@@ -36,6 +46,7 @@ export async function createOsReviewBatch(
 	db: DbQueryClient,
 	row: typeof osReviewBatches.$inferInsert,
 	now: string,
+	guestComments = false,
 ) {
 	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables();
 	// l.id and g.id are primary keys: the join yields at most the one row the
@@ -72,7 +83,7 @@ export async function createOsReviewBatch(
 						eq(l.organizationId, row.organizationId),
 						sql`${l.createdByKind}='user'`,
 						eq(l.createdById, row.createdById),
-						usableGadgetLink(now),
+						usableGadgetLink(now, guestComments),
 						sql`${g.status}='active'`,
 					),
 				),
@@ -140,7 +151,9 @@ export async function getActiveOsReviewBatchForGadget(
 		.where(
 			and(
 				eq(osReviewBatches.organizationId, p.organizationId),
-				sql`exists(select 1 from ${osShareLinks} l where l.id=${osReviewBatches.shareLinkId} and l.organization_id=${p.organizationId} and l.resource_id=${p.gadgetId} and ${usableGadgetLink(p.now)})`,
+				sql`exists(select 1 from ${osShareLinks} l where l.id=${osReviewBatches.shareLinkId} and l.organization_id=${p.organizationId} and l.resource_id=${p.gadgetId} and (
+					${usableGadgetLink(p.now, true)} or ${usableGadgetLink(p.now, false)}
+				))`,
 			),
 		)
 		.orderBy(desc(osReviewBatches.createdAt), desc(osReviewBatches.id))
@@ -172,6 +185,7 @@ export async function listOsReviewFeedback(
  */
 export type OsReviewFeedbackAccess =
 	| { kind: "share"; shareId: string; sessionHash: string }
+	| { kind: "guest"; shareId: string; sessionHash: string; sessionId: string }
 	| { kind: "workspace"; gadgetId: string };
 /** Session or gadget, link, tenant, card and gadget liveness are fenced in the write itself. */
 export async function saveOsReviewFeedback(
@@ -190,11 +204,17 @@ export async function saveOsReviewFeedback(
 	},
 ) {
 	const b = alias(osReviewBatches, "b");
+	const latest = alias(osReviewBatches, "latest");
 	const { l, g, linkedGadget, usableGadgetLink } = reviewLinkTables();
+	const access = p.access;
 	const caller =
-		p.access.kind === "share"
-			? sql`${l.id}=${p.access.shareId} and exists(select 1 from ${osShareSessions} s where s.share_link_id=${l.id} and s.session_token_hash=${p.access.sessionHash} and s.revoked_at is null and s.expires_at>${p.now})`
-			: sql`${l.resourceId}=${p.access.gadgetId}`;
+		access.kind === "workspace"
+			? eq(l.resourceId, access.gadgetId)
+			: sql`${l.id}=${access.shareId} and exists(select 1 from ${osShareSessions} s where s.share_link_id=${l.id} and s.session_token_hash=${access.sessionHash} and s.revoked_at is null and s.expires_at>${p.now}
+				${access.kind === "guest" ? sql`and s.id=${access.sessionId} and not s.preview` : sql``})`;
+	const guestLink = usableGadgetLink(p.now, true);
+	const memberLink = usableGadgetLink(p.now, false);
+	const workspace = alias(osWorkspaces, "w");
 	// b.id, l.id and g.id are primary keys, so the join yields at most one row.
 	const batchLink = eq(l.id, b.shareLinkId);
 	const activeBatch = and(
@@ -202,8 +222,31 @@ export async function saveOsReviewFeedback(
 		eq(b.organizationId, p.organizationId),
 		eq(l.organizationId, p.organizationId),
 		caller,
-		usableGadgetLink(p.now),
+		access.kind === "guest"
+			? guestLink
+			: access.kind === "share"
+				? memberLink
+				: or(guestLink, memberLink),
 		sql`${g.status}='active'`,
+		sql`${b.id}=(select latest.id from ${osReviewBatches} latest where latest.share_link_id=${l.id} and latest.organization_id=${p.organizationId} order by ${latest.createdAt} desc, ${latest.id} desc limit 1)`,
+		access.kind === "guest"
+			? exists(
+					db
+						.select({ one: sql`1` })
+						.from(workspace)
+						.where(
+							and(
+								eq(workspace.id, g.workspaceId),
+								eq(workspace.organizationId, l.organizationId),
+								eq(workspace.status, "active"),
+								or(
+									sql`${workspace.visibility} <> 'private'`,
+									eq(l.standalone, true),
+								),
+							),
+						),
+				)
+			: undefined,
 		// Table-valued JSON expansion has no builder form; the element shape is
 		// a cards array in both stores.
 		sql`exists(select 1 from jsonb_array_elements(case when jsonb_typeof(${b.cards}::jsonb)='array' then ${b.cards}::jsonb else '[]'::jsonb end) c where c.value->>'id'=${p.cardId})`,
