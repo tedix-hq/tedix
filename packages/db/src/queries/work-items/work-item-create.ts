@@ -1,11 +1,14 @@
 import { isPostgresUniqueViolation } from "../../utils/unique-constraint";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import {
+	workCaseItems,
 	workEvents,
+	workItemComments,
 	workItems,
 	workItemSources,
 } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { ImportedTaskComment } from "@tedix/api-contract/schemas/work-item-import";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -78,6 +81,10 @@ export interface CreateWorkItemParams {
 	durationDays?: number;
 	provenance?: Record<string, JsonValue>;
 	metadata?: Record<string, JsonValue>;
+	importHistory?: {
+		groupId?: string;
+		comments?: ImportedTaskComment[];
+	};
 	createdAt: string;
 }
 
@@ -167,7 +174,13 @@ function buildWorkItemCreation(
 ) {
 	const storeWorkItems = workItems;
 	const storeWorkEvents = workEvents;
-	const { createdBy, approvalReviewerId, sourceDocumentId, ...values } = params;
+	const {
+		createdBy,
+		approvalReviewerId,
+		sourceDocumentId,
+		importHistory,
+		...values
+	} = params;
 	// Unspecified review keeps the normal escalation rules; only a human can opt out.
 	const storedMetadata = { ...params.metadata };
 	delete storedMetadata.reviewSkippedByUser;
@@ -255,7 +268,75 @@ function buildWorkItemCreation(
 				),
 			]
 		: [];
-	return { insert, related: [...events, ...originals, ...sources] };
+	const importedGroup = importHistory?.groupId
+		? [
+				db.insert(workCaseItems).select(
+					db
+						.select({
+							id: sql<string>`${crypto.randomUUID()}`.as("id"),
+							orgId: storeWorkItems.orgId,
+							caseId: sql<string>`${importHistory.groupId}`.as("case_id"),
+							workItemId: storeWorkItems.id,
+							discoveredAt: storeWorkItems.createdAt,
+						})
+						.from(storeWorkItems)
+						.where(inserted),
+				),
+			]
+		: [];
+	const importedComments = importHistory?.comments?.length
+		? [
+				db.insert(workItemComments).select(
+					db
+						.select({
+							id: sql<string>`entry.value ->> 'id'`.as("id"),
+							workItemId: storeWorkItems.id,
+							orgId: storeWorkItems.orgId,
+							authorType: sql<"imported">`'imported'`.as("author_type"),
+							body: sql<string>`entry.value ->> 'body'`.as("body"),
+							metadata: sql<
+								Record<string, JsonValue>
+							>`entry.value -> 'metadata'`.as("metadata"),
+							createdAt: sql<string>`entry.value ->> 'createdAt'`.as(
+								"created_at",
+							),
+						})
+						.from(storeWorkItems)
+						.crossJoin(
+							sql`jsonb_array_elements(${jsonParameter(
+								importHistory.comments.map(({ body, author, date }, index) => ({
+									id: `imported-${params.id}-${String(index).padStart(3, "0")}`,
+									body,
+									metadata: {
+										sourceAuthor: author ?? null,
+										sourceDate: date ?? null,
+									},
+									createdAt: importedCommentTime(date) ?? params.createdAt,
+								})),
+							)}) AS entry(value)`,
+						)
+						.where(inserted),
+				),
+			]
+		: [];
+	return {
+		insert,
+		related: [
+			...events,
+			...originals,
+			...sources,
+			...importedGroup,
+			...importedComments,
+		],
+	};
+}
+
+/** Only a date with an unambiguous interpretation controls chronological order. */
+function importedCommentTime(date: string | undefined) {
+	if (!date || !/^\d{4}-\d{2}-\d{2}(?:T.+(?:Z|[+-]\d{2}:\d{2}))?$/.test(date))
+		return undefined;
+	const time = new Date(date);
+	return Number.isNaN(time.getTime()) ? undefined : time.toISOString();
 }
 
 /** Create all rows of a confirmed import or roll back if a source key was taken. */

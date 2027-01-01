@@ -28,7 +28,7 @@ export const WorkItemCommentSchema = z.object({
 	id: WorkItemCommentIdSchema,
 	workItemId: z.uuid(),
 	orgId: z.uuid(),
-	authorType: WorkItemCommentAuthorTypeSchema,
+	authorType: WorkItemCommentAuthorTypeSchema.or(z.literal("imported")),
 	authorId: z.string().nullable(),
 	body: z.string(),
 	metadata: JsonRecordSchema.nullable(),

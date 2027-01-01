@@ -178,6 +178,10 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"import_tasks": {
+			"riskTier": "high_impact_write",
+			"blastRadius": "tenant"
+		},
 		"accept_work_item": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"

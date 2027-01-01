@@ -21,7 +21,17 @@ import {
 	type WorkUsageHold,
 } from "@tedix/api-contract/utils/work-usage-hold";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, asc, count, desc, eq, exists, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	exists,
+	isNull,
+	ne,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema-pg/tables/access";
 import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
@@ -501,6 +511,7 @@ export async function listRecentWorkItemComments(
 			authorId: workItemComments.authorId,
 			body: workItemComments.body,
 			createdAt: workItemComments.createdAt,
+			metadata: workItemComments.metadata,
 		})
 		.from(workItemComments)
 		.where(
@@ -550,6 +561,7 @@ export async function getWorkUsageHold(
 			and(
 				eq(workItemComments.orgId, item.orgId),
 				eq(workItemComments.workItemId, item.id),
+				ne(workItemComments.authorType, "imported"),
 				sql`starts_with(${workItemComments.body}, ${routingHoldPrefix(item.version)})`,
 			),
 		)
@@ -587,8 +599,8 @@ export async function getLatestWorkItemCommentByAuthor(
 /** Identifier-only projection for the MCP comment event feed. */
 export type WorkCommentEventRow = Pick<
 	WorkItemComment,
-	"id" | "workItemId" | "authorType" | "authorId" | "createdAt"
->;
+	"id" | "workItemId" | "authorId" | "createdAt"
+> & { authorType: WorkItemCommentAuthorType };
 
 /** Org-scoped ascending keyset read; private content is never selected. */
 export async function listWorkCommentEvents(
@@ -606,7 +618,10 @@ export async function listWorkCommentEvents(
 		.select({
 			id: workItemComments.id,
 			workItemId: workItemComments.workItemId,
-			authorType: workItemComments.authorType,
+			authorType:
+				sql<WorkItemCommentAuthorType>`${workItemComments.authorType}`.as(
+					"author_type",
+				),
 			authorId: workItemComments.authorId,
 			createdAt: workItemComments.createdAt,
 		})
@@ -614,6 +629,7 @@ export async function listWorkCommentEvents(
 		.where(
 			and(
 				eq(workItemComments.orgId, p.orgId),
+				ne(workItemComments.authorType, "imported"),
 				excludeWorkItemProject(
 					db,
 					workItemComments.workItemId,
@@ -647,6 +663,7 @@ export async function getLatestWorkCommentPosition(
 		.where(
 			and(
 				eq(workItemComments.orgId, orgId),
+				ne(workItemComments.authorType, "imported"),
 				excludeWorkItemProject(
 					db,
 					workItemComments.workItemId,

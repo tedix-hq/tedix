@@ -593,8 +593,29 @@ export async function getWork(
 		taskFilesNextOffset: files.taskFilesNextOffset,
 		comments: comments.map((comment) => ({
 			id: comment.id,
-			author: `${comment.authorType}:${comment.authorId}`,
+			author:
+				comment.authorType === "imported"
+					? "imported"
+					: `${comment.authorType}:${comment.authorId}`,
 			createdAt: comment.createdAt,
+			...(comment.authorType === "imported"
+				? {
+						sourceAuthor:
+							typeof comment.metadata?.sourceAuthor === "string"
+								? wrapUntrustedInput(
+										comment.metadata.sourceAuthor,
+										"comment_author",
+									)
+								: null,
+						sourceDate:
+							typeof comment.metadata?.sourceDate === "string"
+								? wrapUntrustedInput(
+										comment.metadata.sourceDate,
+										"comment_date",
+									)
+								: null,
+					}
+				: {}),
 			body: wrapUntrustedInput(comment.body.slice(0, 2000), "work_comment"),
 			fileIds: commentTaskFiles(comment.metadata).map(({ fileId }) => fileId),
 		})),

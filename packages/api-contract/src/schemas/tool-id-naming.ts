@@ -67,6 +67,7 @@ export const TOOL_ID_LEADING_VERBS: ReadonlySet<string> = new Set([
 	"heartbeat",
 	"improve",
 	"initiate",
+	"import",
 	"inspect",
 	"install",
 	"instantiate",

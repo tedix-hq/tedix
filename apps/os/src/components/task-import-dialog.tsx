@@ -4,14 +4,18 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { TASK_IMPORT_MAX } from "@tedix/api-contract/schemas/work-item-import";
+import {
+	ImportedTaskCommentSchema,
+	TASK_IMPORT_COMMENTS_MAX,
+	TASK_IMPORT_MAX,
+} from "@tedix/api-contract/schemas/work-item-import";
 import {
 	type DateOrder,
 	dateOrderOf,
 	groupImportedTasks,
 	type ImportColumn,
-	importedTasks,
 	type ImportedTask,
+	importedTasks,
 	importToolName,
 	type ImportTable,
 	matchMember,
@@ -20,6 +24,7 @@ import {
 } from "@tedix/api-contract/utils/task-import";
 import { useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
+import { ImportedTaskComment } from "@/components/imported-task-comment";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import {
@@ -69,11 +74,23 @@ const COLUMN_LABELS: Record<ImportColumn, string> = {
 	person: "Person",
 	email: "Person’s email",
 	priority: "Priority",
-	status: "Status",
+	status: "Source list or status",
+	labels: "Source labels",
+	comments: "Comment history",
+	commentAuthor: "Comment author",
+	commentDate: "Comment date",
 	finished: "Finished when filled or “true”",
 	id: "ID in the other tool",
 	note: "Add to the details",
 	skip: "Leave out",
+};
+type Priority = NonNullable<ImportedTask["priority"]>;
+const LABEL_DESTINATIONS: Record<Priority | "details", string> = {
+	details: "Keep in Details",
+	urgent: "Urgent priority",
+	high: "High priority",
+	normal: "Normal priority",
+	low: "Low priority",
 };
 /** Several columns can go to the details, say "finished" or be left out. */
 const SHARED_COLUMNS: readonly ImportColumn[] = ["note", "skip", "finished"];
@@ -372,8 +389,8 @@ function CheckStep({
 				: versions.find(({ row }) => String(row) === choices[key]);
 		return task ? [{ ...task, key }] : [];
 	});
-	const adding = selected.filter((task) => !task.finished);
-	const finished = selected.length - adding.length;
+	const selectedOpen = selected.filter((task) => !task.finished);
+	const finished = selected.length - selectedOpen.length;
 
 	const memberPages = useInfiniteQuery({
 		...memberDirectoryQueryOptions(organization?.id ?? "", "active"),
@@ -391,7 +408,9 @@ function CheckStep({
 		[memberPages.data],
 	);
 	const [people, setPeople] = useState<Record<string, string>>({});
-	const names = [...new Set(adding.map((task) => task.person).filter(Boolean))];
+	const names = [
+		...new Set(selectedOpen.map((task) => task.person).filter(Boolean)),
+	];
 	const ownerOf = (person: string) =>
 		person && decides
 			? (people[person] ?? matchMember(person, members)?.userId ?? "")
@@ -432,6 +451,65 @@ function CheckStep({
 	const project =
 		picked?.id ?? (wantsNew ? NEW_PROJECT : (sameName ?? listed[0])?.id);
 
+	const lists = [
+		...new Set(selectedOpen.map(({ list }) => list).filter(Boolean)),
+	];
+	const labels = [...new Set(selectedOpen.flatMap(({ labels }) => labels))];
+	const groupsQuery = useInfiniteQuery({
+		...osQuery.workItems.listCases.infiniteOptions({
+			input: (cursor: { at: string; id: string } | undefined) => ({
+				projectId: project,
+				stages: ["investigating", "planning", "executing", "monitoring"],
+				limit: 100,
+				cursor,
+			}),
+			initialPageParam: undefined,
+			getNextPageParam: (page) => page.nextCursor ?? undefined,
+		}),
+		enabled:
+			decides && !!project && project !== NEW_PROJECT && lists.length > 0,
+	});
+	useLoadRemainingPages(groupsQuery);
+	const groupNames = new Map(
+		groupsQuery.data?.pages.flatMap(({ data }) =>
+			data.map(({ id, title }) => [id, title] as const),
+		),
+	);
+	const [groupChoices, setGroupChoices] = useState(new Map<string, string>());
+	const [priorityChoices, setPriorityChoices] = useState(
+		new Map<string, Priority>(),
+	);
+	const groupKey = (list: string) => JSON.stringify([project, list]);
+	const listMappings = new Map<string, string>();
+	for (const list of lists) {
+		const chosen = groupChoices.get(groupKey(list));
+		if (chosen && groupNames.has(chosen)) listMappings.set(list, chosen);
+	}
+	const mappedByRow = new Map(
+		importedTasks(table, dates ?? chosenOrder ?? "day", {
+			groups: listMappings,
+			priorities: priorityChoices,
+		}).tasks.map((task) => [task.row, task]),
+	);
+	const adding = selectedOpen.map(({ row, key }) => ({
+		...mappedByRow.get(row)!,
+		key,
+	}));
+	const fieldsInDetails = [
+		...new Set(adding.flatMap(({ detailFields }) => detailFields)),
+	];
+	const commentCount = adding.reduce(
+		(total, { comments }) => total + comments.length,
+		0,
+	);
+	const invalidComments = adding.find(
+		({ comments }) =>
+			comments.length > TASK_IMPORT_COMMENTS_MAX ||
+			comments.some(
+				(comment) => !ImportedTaskCommentSchema.safeParse(comment).success,
+			),
+	);
+
 	const [showAll, setShowAll] = useState(false);
 	const add = useMutation({
 		mutationFn: async () => {
@@ -455,6 +533,8 @@ function CheckStep({
 					...(task.dueDate ? { dueDate: task.dueDate } : {}),
 					...(task.startDate ? { startDate: task.startDate } : {}),
 					...(task.priority ? { priority: task.priority } : {}),
+					...(task.groupId ? { groupId: task.groupId } : {}),
+					...(task.comments.length ? { comments: task.comments } : {}),
 					...(ownerOf(task.person) ? { ownerId: ownerOf(task.person) } : {}),
 				})),
 			});
@@ -524,6 +604,7 @@ function CheckStep({
 		adding.length > 0 &&
 		(!known.isFetching || again) &&
 		!known.isError &&
+		!invalidComments &&
 		(dates !== null || chosenOrder !== undefined) &&
 		(!decides ||
 			!names.length ||
@@ -674,6 +755,85 @@ function CheckStep({
 						</Text>
 					) : null}
 				</div>
+				{lists.length > 0 ? (
+					<section aria-label="Source lists" className="grid min-w-0 gap-2">
+						<Text as="h3" role="body" weight="medium" className="m-0">
+							Source lists
+						</Text>
+						<Text role="label" tone="secondary">
+							Map lists to existing Work groups in this project. This won’t
+							start tasks or send them for review.
+						</Text>
+						{groupsQuery.isError ? (
+							<LoadError
+								error={groupsQuery.error}
+								title="Work groups could not be loaded"
+								onRetry={() => void groupsQuery.refetch()}
+								retrying={groupsQuery.isFetching}
+							/>
+						) : null}
+						{groupNames.size ? (
+							lists.map((list) => (
+								<KumoSelect<string>
+									key={list}
+									label={`List: ${list}`}
+									items={[
+										{ value: "details", label: "Keep in Details" },
+										...[...groupNames].map(([value, label]) => ({
+											value,
+											label,
+										})),
+									]}
+									value={listMappings.get(list) ?? "details"}
+									onValueChange={(value) =>
+										setGroupChoices((current) =>
+											new Map(current).set(groupKey(list), value ?? "details"),
+										)
+									}
+								/>
+							))
+						) : (
+							<Text role="label" tone="secondary">
+								{groupsQuery.isFetching
+									? "Loading Work groups…"
+									: "These lists stay in Details unless you choose a project with open Work groups you can use."}
+							</Text>
+						)}
+					</section>
+				) : null}
+				{labels.length > 0 ? (
+					<Collapsible defaultOpen>
+						<CollapsibleDefaultTrigger>
+							Source labels ({labels.length})
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<div className="grid min-w-0 gap-3">
+								<Text role="label" tone="secondary">
+									Map labels to Priority or keep them in Details. A Priority
+									column takes precedence; otherwise the highest mapped priority
+									wins.
+								</Text>
+								{labels.map((label) => (
+									<KumoSelect<Priority | "details">
+										key={label}
+										label={`Label: ${label}`}
+										items={LABEL_DESTINATIONS}
+										value={priorityChoices.get(label) ?? "details"}
+										onValueChange={(value) =>
+											setPriorityChoices((current) => {
+												const next = new Map(current);
+												if (value && value !== "details")
+													next.set(label, value);
+												else next.delete(label);
+												return next;
+											})
+										}
+									/>
+								))}
+							</div>
+						</CollapsibleDefaultContent>
+					</Collapsible>
+				) : null}
 				{dates === null ? (
 					<KumoSelect<DateOrder>
 						label="How are the dates written?"
@@ -785,6 +945,31 @@ function CheckStep({
 					stays in the task’s details.
 				</Text>
 			) : null}
+			{fieldsInDetails.length > 0 ? (
+				<Text
+					as="p"
+					role="label"
+					tone="secondary"
+					className="m-0 wrap-anywhere"
+				>
+					Kept as text in Details: {fieldsInDetails.join(", ")}.
+				</Text>
+			) : null}
+			{commentCount > 0 ? (
+				<Text role="label" tone="secondary">
+					{count(commentCount, "comment")} will go into task activity with the
+					exported author and date when available. No one is notified.
+				</Text>
+			) : null}
+			{invalidComments ? (
+				<Alert variant="destructive">
+					<AlertDescription>
+						The comment history for “{invalidComments.title}” exceeds the import
+						limits. Shorten the export or map that column to Details before
+						saving.
+					</AlertDescription>
+				</Alert>
+			) : null}
 			{shown.length ? (
 				<section aria-label="Preview" className="grid gap-1">
 					<Text as="h3" role="body" weight="medium" className="m-0">
@@ -805,13 +990,29 @@ function CheckStep({
 														?.label
 												: "You",
 											task.dueDate && `Due ${workDate(task.dueDate)}`,
-											task.priority &&
-												task.priority !== "normal" &&
-												`${task.priority[0]!.toUpperCase()}${task.priority.slice(1)} priority`,
+											task.priority && LABEL_DESTINATIONS[task.priority],
+											task.groupId &&
+												`Work group: ${groupNames.get(task.groupId)}`,
 										]
 											.filter(Boolean)
 											.join(" · ")}
 									</Text>
+									{task.comments.length > 0 ? (
+										<Collapsible>
+											<CollapsibleDefaultTrigger>
+												{count(task.comments.length, "imported comment")}
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<ol className="m-0 grid list-none gap-3 p-0">
+													{task.comments.map((comment, index) => (
+														<li key={index}>
+															<ImportedTaskComment {...comment} />
+														</li>
+													))}
+												</ol>
+											</CollapsibleDefaultContent>
+										</Collapsible>
+									) : null}
 									{task.description ? (
 										<Collapsible>
 											<CollapsibleDefaultTrigger>
@@ -894,6 +1095,15 @@ function ConflictVersion({ task }: { task: ImportedTask }) {
 					{task.description}
 				</span>
 			) : null}
+			{task.comments.map(({ body, author, date }, index) => (
+				<span
+					key={index}
+					className="whitespace-pre-wrap type-tedix-label text-kumo-subtle"
+				>
+					{["Imported comment", author, date].filter(Boolean).join(" · ")}:{" "}
+					{body}
+				</span>
+			))}
 		</span>
 	);
 }

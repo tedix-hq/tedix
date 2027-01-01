@@ -30,6 +30,7 @@ import { workActorReference } from "@/lib/work-actor";
 import { lookingAtTab } from "@/lib/workspace-unread";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
+import { ImportedTaskComment } from "./imported-task-comment";
 import { TaskFileList } from "./task-files";
 import { WorkActorAvatar } from "./work-actor-avatar";
 import { commentEditedAt, WorkItemCommentBody } from "./work-item-comment-body";
@@ -96,7 +97,10 @@ export function WorkItemActivity({
 	const lastMarked = useRef<string | null>(null);
 	useEffect(() => {
 		if (!comments?.length) return;
-		const commentIds = comments.map(({ id }) => id);
+		const commentIds = comments.flatMap(({ id, authorType }) =>
+			authorType === "imported" ? [] : [id],
+		);
+		if (!commentIds.length) return;
 		const key = JSON.stringify([item.id, commentIds]);
 		const markSeen = () => {
 			if (!lookingAtTab() || lastMarked.current === key) return;
@@ -173,6 +177,28 @@ export function WorkItemActivity({
 							.slice()
 							.reverse()
 							.map((comment) => {
+								if (comment.authorType === "imported")
+									return (
+										<li
+											key={comment.id}
+											ref={comment.id === target ? targetRow : undefined}
+											tabIndex={comment.id === target ? -1 : undefined}
+										>
+											<ImportedTaskComment
+												body={comment.body}
+												author={
+													typeof comment.metadata?.sourceAuthor === "string"
+														? comment.metadata.sourceAuthor
+														: undefined
+												}
+												date={
+													typeof comment.metadata?.sourceDate === "string"
+														? comment.metadata.sourceDate
+														: undefined
+												}
+											/>
+										</li>
+									);
 								const authorName =
 									principalNames.get(
 										`${comment.authorType}:${comment.authorId}`,

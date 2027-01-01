@@ -351,6 +351,8 @@ export interface WorkItemDetail extends WorkItemSummary {
 		fileIds: string[];
 		author: string;
 		createdAt: string;
+		sourceAuthor?: string | null;
+		sourceDate?: string | null;
 		body: string;
 	}>;
 	url: string;

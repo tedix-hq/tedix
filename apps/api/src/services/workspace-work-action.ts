@@ -1,4 +1,5 @@
 import { call, ORPCError } from "@orpc/server";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	type WorkspaceWorkActionRequest,
 	WorkspaceWorkActionRequestSchema,
@@ -48,6 +49,33 @@ async function run(
 	rpc: { context: Awaited<ReturnType<typeof workspaceSenderContext>> },
 ) {
 	switch (action.type) {
+		case "taskImport.groups": {
+			const { listCasesProcedure } =
+				await import("../rpc/routers/work-items/cases");
+			const { data, nextCursor } = await call(
+				listCasesProcedure,
+				{
+					projectId: action.projectId,
+					cursor: action.cursor,
+					stages: ["investigating", "planning", "executing", "monitoring"],
+					limit: 50,
+				},
+				rpc,
+			);
+			return {
+				groups: data.map(({ id, title }) => ({
+					id,
+					title: wrapUntrustedInput(title, "work_group"),
+				})),
+				nextCursor,
+			};
+		}
+		case "taskImport.save": {
+			const { importTasksProcedure } =
+				await import("../rpc/routers/work-items/task-import");
+			const { type: _type, ...input } = action;
+			return call(importTasksProcedure, input, rpc);
+		}
 		case "question.askTeammates": {
 			const { workInteractionsContractRouter: interactions } =
 				await import("../rpc/routers/work-interactions");

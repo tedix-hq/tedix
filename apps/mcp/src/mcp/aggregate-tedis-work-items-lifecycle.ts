@@ -68,6 +68,31 @@ const WORK_ITEM_RELATION_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 
 export const WORK_ITEM_LIFECYCLE_TOOLS: TediToolSpec[] = [
 	{
+		name: "list_work_cases",
+		remoteName: "list_work_cases",
+		description:
+			"List Work groups (epics) in the destination project before mapping source lists. Filter to open stages.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(workItemsContract.listCases),
+		),
+		annotations: READ_ONLY,
+		rpcEndpoint: "workItems/listCases",
+		includeTediIdParam: false,
+	},
+	{
+		name: "import_tasks",
+		remoteName: "import_tasks",
+		description:
+			"Save reviewed task mappings as Work groups, Priority, and exported comment history. Name each task's human owner. Imported comments preserve source attribution and do not send notices.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(workItemsContract.importTasks),
+		),
+		annotations: MUTATING,
+		rpcEndpoint: "workItems/importTasks",
+		includeTediIdParam: false,
+		credentialDerivedTediActor: true,
+	},
+	{
 		name: "create_org_work_item",
 		remoteName: "create_org_work_item",
 		description:

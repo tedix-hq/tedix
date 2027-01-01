@@ -6,6 +6,8 @@ import {
 } from "./calendar-coordinator";
 import { CreateFactoryInputSchema } from "./factories";
 import { WorkItemRelationTypeSchema } from "./work-item-record";
+import { ImportTasksInputSchema, TASK_IMPORT_BATCH } from "./work-item-import";
+import { WorkFactoryProjectionCursorSchema } from "./work-factory-projections";
 import {
 	WorkInteractionRequestSchema,
 	WorkQuestionGroupInputSchema,
@@ -23,6 +25,18 @@ const time = z.iso.datetime({ offset: true });
  * procedure, which applies the same access and approval rules as the screen.
  */
 export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
+	z.strictObject({
+		type: z.literal("taskImport.groups"),
+		projectId: id,
+		cursor: WorkFactoryProjectionCursorSchema.optional(),
+	}),
+	z.strictObject({
+		type: z.literal("taskImport.save"),
+		projectId: id,
+		importId: ImportTasksInputSchema.shape.importId,
+		name: ImportTasksInputSchema.shape.name,
+		tasks: ImportTasksInputSchema.shape.tasks.max(TASK_IMPORT_BATCH),
+	}),
 	z.strictObject({
 		type: z.literal("comment.edit"),
 		workItemId: id,

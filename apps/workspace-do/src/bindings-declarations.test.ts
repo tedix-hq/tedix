@@ -643,6 +643,50 @@ test("filing Work waits for approval before passing the person to the data port"
 	expect(createWork).toHaveBeenCalledWith({ ...input, actorId: "person" });
 });
 
+test("workspace chat checks import reach and approval before passing a batch to the API", async () => {
+	const projectId = "11111111-1111-4111-8111-111111111111";
+	const importId = "22222222-2222-4222-8222-222222222222";
+	const checkWorkAction = mock<WorkspaceRunPort["checkWorkAction"]>(
+		async (action) => {
+			if ("projectId" in action && action.projectId !== projectId)
+				throw new Error("That project is not linked to this workspace");
+		},
+	);
+	const workAction = mock(async () => ({ accepted: true }));
+	const deps = { runs: { checkWorkAction } as WorkspaceRunPort, workAction };
+	type Work = ReturnType<typeof buildWorkAndRunsBindings>["work"];
+	const held = setup(deps, "work").env.work as Work;
+	const work = setup(deps).env.work as Work;
+	const input = {
+		projectId,
+		importId,
+		name: "Export",
+		tasks: [
+			{
+				title: "Book hall",
+				key: "source:hall",
+				comments: [{ body: "Booked" }],
+			},
+		],
+	};
+	await work.listImportGroups({ projectId });
+	expect(workAction).toHaveBeenCalledWith({
+		type: "taskImport.groups",
+		projectId,
+	});
+	workAction.mockClear();
+	await expect(held.importTasks(input)).rejects.toThrow("Approval required");
+	await expect(
+		work.importTasks({ ...input, projectId: importId }),
+	).rejects.toThrow("not linked");
+	expect(workAction).not.toHaveBeenCalled();
+	await expect(work.importTasks(input)).resolves.toEqual({ accepted: true });
+	expect(workAction).toHaveBeenCalledWith({
+		...input,
+		type: "taskImport.save",
+	});
+});
+
 test("invalid app files fail before the binding can ask for approval", async () => {
 	const createApp = mock(unexpectedCall);
 	const data = fakeData({

@@ -170,6 +170,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	stopRun(...args: unknown[]) {
 		return this.#call("stopRun", args);
 	}
+	listImportGroups(...args: unknown[]) {
+		return this.#call("listImportGroups", args);
+	}
+	importTasks(...args: unknown[]) {
+		return this.#call("importTasks", args);
+	}
 	editComment(...args: unknown[]) {
 		return this.#call("editComment", args);
 	}

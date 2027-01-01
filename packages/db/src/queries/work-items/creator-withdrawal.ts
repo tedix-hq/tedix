@@ -30,7 +30,7 @@ export function creatorWithdrawalGuard(
 		sql`EXISTS (SELECT 1 FROM ${workEvents} creator WHERE creator.org_id = ${orgId} AND creator.work_item_id = ${workItemId} AND creator.event_type = 'work.created' AND creator.actor_type = ${actor.type} AND creator.actor_id = ${actor.id})`,
 		sql`NOT EXISTS (SELECT 1 FROM ${workEvents} history WHERE history.org_id = ${orgId} AND history.work_item_id = ${workItemId} AND history.event_type IN ('work.accepted', 'attempt.started'))`,
 		sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} attempt WHERE attempt.org_id = ${orgId} AND attempt.work_item_id = ${workItemId})`,
-		sql`NOT EXISTS (SELECT 1 FROM ${workItemComments} comment WHERE comment.org_id = ${orgId} AND comment.work_item_id = ${workItemId} AND comment.author_type <> 'system' AND (comment.author_type <> ${actor.type} OR comment.author_id IS DISTINCT FROM ${actor.id}))`,
+		sql`NOT EXISTS (SELECT 1 FROM ${workItemComments} comment WHERE comment.org_id = ${orgId} AND comment.work_item_id = ${workItemId} AND comment.author_type NOT IN ('system', 'imported') AND (comment.author_type <> ${actor.type} OR comment.author_id IS DISTINCT FROM ${actor.id}))`,
 		sql`NOT EXISTS (SELECT 1 FROM ${workItems} dependent WHERE dependent.org_id = ${orgId} AND dependent.disposition = 'accepted' AND (dependent.parent_work_item_id = ${workItemId} OR EXISTS (SELECT 1 FROM ${workItemRelations} relation WHERE relation.org_id = ${orgId} AND relation.relation_type = 'blocks' AND relation.from_work_item_id = ${workItemId} AND relation.to_work_item_id = dependent.id)))`,
 	);
 }

@@ -537,6 +537,8 @@ export function stepLabel(
 			configureCalendars: "Configuring calendar coordination",
 			previewCalendars: "Previewing calendar changes",
 			previewCalendarCorrections: "Previewing calendar corrections",
+			listImportGroups: "Reading Work groups",
+			importTasks: "Importing tasks",
 			editComment: "Editing a comment",
 			deleteComment: "Deleting a comment",
 			relations: "Reading Work dependencies",

@@ -4,6 +4,7 @@
  * It only reads and proposes; the person decides what each column means.
  */
 import { isRecord } from "./is-record";
+import type { ImportedTaskComment } from "../schemas/work-item-import";
 import { readCsv } from "./office-csv";
 import {
 	OFFICE_READ_LIMITS,
@@ -21,6 +22,10 @@ export type ImportColumn =
 	| "email"
 	| "priority"
 	| "status"
+	| "labels"
+	| "comments"
+	| "commentAuthor"
+	| "commentDate"
 	| "finished"
 	| "id"
 	/** Kept as a line in the details. */
@@ -47,6 +52,11 @@ export interface ImportedTask {
 	dueDate?: string;
 	startDate?: string;
 	priority?: "urgent" | "high" | "normal" | "low";
+	list: string;
+	labels: string[];
+	groupId?: string;
+	comments: ImportedTaskComment[];
+	detailFields: string[];
 	finished: boolean;
 }
 
@@ -56,6 +66,11 @@ export interface ImportedTaskGroup {
 	rows: number[];
 	versions: ImportedTask[];
 }
+
+type ImportMappings = {
+	groups?: ReadonlyMap<string, string>;
+	priorities?: ReadonlyMap<string, NonNullable<ImportedTask["priority"]>>;
+};
 
 const TOOL_NAMES: Record<ImportTool, string> = {
 	trello: "Trello",
@@ -109,6 +124,10 @@ const KNOWN: Partial<Record<ImportColumn, readonly string[]>> = {
 	],
 	priority: ["priority", "prio", "priorität"],
 	status: ["list name", "section/column", "status", "section", "state", "list"],
+	labels: ["labels", "tags"],
+	comments: ["comments", "comment history", "comment"],
+	commentAuthor: ["comment author", "comment by"],
+	commentDate: ["comment date", "comment created at"],
 	finished: [
 		"due complete",
 		"archived",
@@ -124,9 +143,6 @@ const KNOWN: Partial<Record<ImportColumn, readonly string[]>> = {
 		"card url",
 		"url",
 		"link",
-		"labels",
-		"tags",
-		"comments",
 		"projects",
 		"project",
 		"parent task",
@@ -227,6 +243,31 @@ function readTrelloJson(text: string): string[][] | null {
 	const closedLists = names(board.lists, "closed");
 	const members = names(board.members, "fullName");
 	const string = (value: unknown) => (typeof value === "string" ? value : "");
+	const commentsByCard = new Map<string, ImportedTaskComment[]>();
+	for (const action of Array.isArray(board.actions) ? board.actions : []) {
+		if (
+			!isRecord(action) ||
+			action.type !== "commentCard" ||
+			!isRecord(action.data)
+		)
+			continue;
+		const { card, text } = action.data;
+		const id = isRecord(card) ? string(card.id) : "";
+		const body = string(text);
+		if (!id || !body.trim()) continue;
+		const creator = action.memberCreator;
+		const author = isRecord(creator)
+			? string(creator.fullName) || string(creator.username)
+			: "";
+		const authorId = string(action.idMemberCreator);
+		const history = commentsByCard.get(id) ?? [];
+		history.push({
+			body,
+			author: author || string(members.get(authorId)) || authorId || undefined,
+			date: string(action.date) || undefined,
+		});
+		commentsByCard.set(id, history);
+	}
 	return [
 		[
 			"Card ID",
@@ -239,6 +280,7 @@ function readTrelloJson(text: string): string[][] | null {
 			"Due Complete",
 			"Archived",
 			"Labels",
+			"Comments",
 			"Card URL",
 		],
 		...board.cards.filter(isRecord).map((card) => [
@@ -256,11 +298,13 @@ function readTrelloJson(text: string): string[][] | null {
 			String(
 				card.closed === true || closedLists.get(String(card.idList)) === true,
 			),
-			(Array.isArray(card.labels) ? card.labels : [])
-				.filter(isRecord)
-				.map((label) => string(label.name) || string(label.color))
-				.filter(Boolean)
-				.join(", "),
+			JSON.stringify(
+				(Array.isArray(card.labels) ? card.labels : [])
+					.filter(isRecord)
+					.map((label) => string(label.name) || string(label.color))
+					.filter(Boolean),
+			),
+			JSON.stringify(commentsByCard.get(string(card.id)) ?? []),
 			string(card.shortUrl) || string(card.url),
 		]),
 	];
@@ -426,10 +470,60 @@ const people = (value: string) =>
 
 const DESCRIPTION_MAX = 10_000;
 
+function arrayCell(value: string): unknown[] | undefined {
+	if (!value.startsWith("[")) return undefined;
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function labelsIn(value: string): string[] {
+	const array = arrayCell(value);
+	const labels = array?.every(
+		(label): label is string => typeof label === "string",
+	)
+		? array
+		: value.split(/[,;\n]/);
+	return [...new Set(labels.map((label) => label.trim()).filter(Boolean))];
+}
+
+function commentsIn(
+	body: string,
+	author: string,
+	date: string,
+): ImportedTaskComment[] {
+	if (!body) return [];
+	const array = arrayCell(body);
+	if (
+		!author &&
+		!date &&
+		array?.every(
+			(comment): comment is ImportedTaskComment =>
+				isRecord(comment) &&
+				typeof comment.body === "string" &&
+				!!comment.body.trim() &&
+				(comment.author === undefined || typeof comment.author === "string") &&
+				(comment.date === undefined || typeof comment.date === "string"),
+		)
+	)
+		return array.map(({ body, author, date }) => ({
+			body,
+			author: author?.trim() || undefined,
+			date: date?.trim() || undefined,
+		}));
+	return [{ body, author: author || undefined, date: date || undefined }];
+}
+
+const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+
 /** The tasks a table holds, once each column has a meaning. */
 export function importedTasks(
 	table: ImportTable,
 	order: DateOrder,
+	mappings: ImportMappings = {},
 ): { tasks: ImportedTask[]; unreadableDates: number; untitled: number } {
 	const { headers, rows, columns, tool } = table;
 	const at = (column: ImportColumn) => columns.indexOf(column);
@@ -446,8 +540,11 @@ export function importedTasks(
 			return;
 		}
 		const notes: string[] = [];
+		const detailFields: string[] = [];
 		const note = (label: string, value: string) => {
-			if (value) notes.push(`- ${label}: ${value.replace(/\s*\n\s*/g, " ")}`);
+			if (!value) return;
+			detailFields.push(label);
+			notes.push(`- ${label}: ${value.replace(/\s*\n\s*/g, " ")}`);
 		};
 		const day = (column: "due" | "start") => {
 			const value = cell(row, column);
@@ -460,10 +557,38 @@ export function importedTasks(
 		};
 		const dueDate = day("due");
 		const startDate = day("start");
+		if (startDate && dueDate && startDate > dueDate)
+			note(headers[at("start")]!, cell(row, "start"));
 		const everyone = people(cell(row, "person"));
 		const status = cell(row, "status");
-		if (at("status") >= 0) note(headers[at("status")]!, status);
-		if (everyone.length) note("Assigned to", everyone.join(", "));
+		const groupId = mappings.groups?.get(status);
+		if (!groupId && at("status") >= 0) note(headers[at("status")]!, status);
+		if (everyone.length) note(headers[at("person")]!, everyone.join(", "));
+		const labels = labelsIn(cell(row, "labels"));
+		const priorityText = cell(row, "priority");
+		const explicitPriority = priorityOf(priorityText);
+		const mappedPriority = PRIORITIES.find((priority) =>
+			labels.some((label) => mappings.priorities?.get(label) === priority),
+		);
+		const priority = explicitPriority ?? mappedPriority;
+		note(
+			headers[at("labels")]!,
+			labels
+				.filter(
+					(label) => !priority || mappings.priorities?.get(label) !== priority,
+				)
+				.join(", "),
+		);
+		if (!explicitPriority) note(headers[at("priority")]!, priorityText);
+		const comments = commentsIn(
+			cell(row, "comments"),
+			cell(row, "commentAuthor"),
+			cell(row, "commentDate"),
+		);
+		if (!comments.length) {
+			note(headers[at("commentAuthor")]!, cell(row, "commentAuthor"));
+			note(headers[at("commentDate")]!, cell(row, "commentDate"));
+		}
 		const id = cell(row, "id");
 		if (at("id") >= 0) note(headers[at("id")]!, id);
 		columns.forEach((column, position) => {
@@ -498,7 +623,12 @@ export function importedTasks(
 			dueDate,
 			startDate:
 				startDate && dueDate && startDate > dueDate ? undefined : startDate,
-			priority: priorityOf(cell(row, "priority")),
+			priority,
+			list: status,
+			labels,
+			groupId,
+			comments,
+			detailFields,
 			finished:
 				FINISHED_STATUS.test(clean(status)) ||
 				columns.some(

@@ -18,6 +18,14 @@ const TaskImportKeySchema = z
 		"What makes this task the same one on a second try, such as its ID in the other tool. A task whose key was brought in before is not added again.",
 	);
 
+export const ImportedTaskCommentSchema = z.strictObject({
+	body: z.string().trim().min(1).max(10_000),
+	author: z.string().trim().min(1).max(500).optional(),
+	date: z.string().trim().min(1).max(200).optional(),
+});
+export type ImportedTaskComment = z.infer<typeof ImportedTaskCommentSchema>;
+export const TASK_IMPORT_COMMENTS_MAX = 500;
+
 export const ImportTasksInputSchema = z
 	.strictObject({
 		importId: z
@@ -50,6 +58,19 @@ export const ImportTasksInputSchema = z
 					dueDate: z.iso.date().optional(),
 					startDate: z.iso.date().optional(),
 					priority: WorkItemPrioritySchema.optional(),
+					groupId: z
+						.uuid()
+						.optional()
+						.describe(
+							"An existing open Work group (epic) in the destination project. People must be organization owners or admins to map tasks to a group.",
+						),
+					comments: z
+						.array(ImportedTaskCommentSchema)
+						.max(TASK_IMPORT_COMMENTS_MAX)
+						.optional()
+						.describe(
+							"Exported discussion history, shown with source author and date when supplied. These are not posts by a Tedix identity and do not notify anyone.",
+						),
 					ownerId: z
 						.string()
 						.min(1)

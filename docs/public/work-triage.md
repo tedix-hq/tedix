@@ -77,9 +77,21 @@ see how many tasks come in and can check:
 - **Dates:** if a date such as 03/04 can be read both ways, you say which it is.
 - **Columns:** what each column holds. Change any that was read wrongly.
 
-Tasks that are finished or archived in the other tool are left out. Status,
-labels and links are kept in the details. Comments, attachments and subtasks
-stay in the other tool.
+- **Source lists:** owners and admins can map each list to an existing open
+  Work group in the chosen project. Moving a list this way doesn't start the
+  tasks or send them for review.
+- **Source labels:** map labels that express urgency to Priority. An explicit
+  Priority column wins; otherwise the highest mapped priority wins. Values
+  without a destination stay as text. The preview names those fields under
+  **Kept as text in Details**.
+- **Comment history:** Trello JSON includes comments when the export contains
+  them. A table can include **Comments**, **Comment Author**, and **Comment
+  Date**. Plain text in a comments cell becomes one history entry. Imported
+  comments appear in task activity with the exported author and date when
+  available. They're labeled as imported and don't notify anyone.
+
+Tasks that are finished or archived in the other tool are left out. Files and
+subtasks stay in the other tool.
 
 When an owner or admin imports, the tasks are accepted right away. Anyone else's
 wait as proposed work. People don't get a message for each task; they find

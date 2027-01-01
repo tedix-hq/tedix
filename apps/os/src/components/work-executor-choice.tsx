@@ -242,7 +242,11 @@ export function WorkExecutorChoice({
 		(item.metadata?.onlyExecutor === true || required);
 	const prefix = `${routingHoldPrefix(item.version)} `;
 	const hold =
-		queued && comments?.findLast((comment) => comment.body.startsWith(prefix));
+		queued &&
+		comments?.findLast(
+			(comment) =>
+				comment.authorType !== "imported" && comment.body.startsWith(prefix),
+		);
 	const otherTools =
 		locked && queued && health.data
 			? [

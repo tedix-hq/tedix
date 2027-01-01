@@ -22,6 +22,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	projects,
 	workAttempts,
+	workCases,
 	workItemComments,
 	workItems,
 } from "../../schema-pg/tables/work";
@@ -32,6 +33,24 @@ import { listProjectDependents } from "../project-dependents";
 const importId = sql<string>`(${workItems.provenance} ->> 'importId')`;
 const RECENT_DAYS = 30;
 
+export async function hasOpenImportGroups(
+	db: DbQueryClient,
+	p: { orgId: string; projectId: string; groupIds: ReadonlySet<string> },
+) {
+	const groups = await db
+		.select({ id: workCases.id })
+		.from(workCases)
+		.where(
+			and(
+				eq(workCases.orgId, p.orgId),
+				eq(workCases.projectId, p.projectId),
+				ne(workCases.stage, "closed"),
+				anyIds(workCases.id, [...p.groupIds]),
+			),
+		);
+	return groups.length === p.groupIds.size;
+}
+
 /** Nobody has worked on it: an undo loses nothing but the task itself. */
 const untouched = sql<boolean>`(
 	${workItems.disposition} IN ('proposed', 'accepted')
@@ -40,7 +59,7 @@ const untouched = sql<boolean>`(
 		WHERE attempt.org_id = ${workItems.orgId} AND attempt.work_item_id = ${workItems.id})
 	AND NOT EXISTS (SELECT 1 FROM ${workItemComments} remark
 		WHERE remark.org_id = ${workItems.orgId} AND remark.work_item_id = ${workItems.id}
-			AND remark.author_type <> 'system')
+			AND remark.author_type NOT IN ('system', 'imported'))
 )`;
 
 /** Which source keys the organization already holds, with their task. */

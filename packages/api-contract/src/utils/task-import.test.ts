@@ -79,6 +79,25 @@ Old card;;;erledigt`,
 					{ id: "l2", name: "Later", closed: true },
 				],
 				members: [{ id: "m1", fullName: "Anna Berg" }],
+				actions: [
+					{
+						type: "commentCard",
+						idMemberCreator: "m1",
+						date: "2026-12-18T13:45:00Z",
+						data: {
+							card: { id: "c1" },
+							text: "The quote is ready.\nPlease review.",
+						},
+					},
+					{
+						type: "updateCard",
+						data: { card: { id: "c1" }, text: "Not a comment" },
+					},
+					{
+						type: "commentCard",
+						data: { card: { id: "other" }, text: "Wrong card" },
+					},
+				],
 				cards: [
 					{
 						id: "c1",
@@ -86,6 +105,7 @@ Old card;;;erledigt`,
 						desc: "",
 						idList: "l1",
 						idMembers: ["m1"],
+						labels: [{ name: "Sound, lighting" }, { name: "Rush" }],
 						due: null,
 					},
 					{
@@ -98,21 +118,43 @@ Old card;;;erledigt`,
 				],
 			}),
 		);
-		expect(importedTasks(table, "day").tasks).toMatchObject([
-			{ key: "trello:c1", person: "Anna Berg", finished: false },
+		const { tasks } = importedTasks(table, "day", {
+			groups: new Map([["Doing", "group-1"]]),
+			priorities: new Map([["Rush", "high"]]),
+		});
+		expect(tasks).toMatchObject([
+			{
+				key: "trello:c1",
+				person: "Anna Berg",
+				finished: false,
+				groupId: "group-1",
+				priority: "high",
+				detailFields: ["Members", "Labels", "Card ID"],
+				comments: [
+					{
+						author: "Anna Berg",
+						date: "2026-12-18T13:45:00Z",
+						body: "The quote is ready.\nPlease review.",
+					},
+				],
+			},
 			{ key: "trello:c2", finished: true },
 		]);
+		expect(tasks[0]?.description).toContain("Labels: Sound, lighting");
+		expect(tasks[0]?.description).not.toMatch(/Doing|Rush|quote/);
 	});
 
 	it("keeps long IDs apart and gives equal titles a key each", async () => {
 		const asana = await file(
 			"a.csv",
-			"Task ID,Name,Completed At,Comments\n12098765432109871,A,,Check the quote\n12098765432109872,B,,",
+			"Task ID,Name,Completed At,Comments,Comment Author,Comment Date\n12098765432109871,A,,Check the quote,Sam River,18 Dec 2026\n12098765432109872,B,,",
 		);
 		expect(importedTasks(asana, "day").tasks).toMatchObject([
 			{
 				key: "asana:12098765432109871",
-				description: expect.stringContaining("Comments: Check the quote"),
+				comments: [
+					{ body: "Check the quote", author: "Sam River", date: "18 Dec 2026" },
+				],
 			},
 			{ key: "asana:12098765432109872" },
 		]);

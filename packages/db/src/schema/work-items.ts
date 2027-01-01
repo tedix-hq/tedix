@@ -393,7 +393,7 @@ export const workItemComments = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		authorType: text("author_type", {
-			enum: WORK_ITEM_COMMENT_AUTHOR_TYPE_VALUES,
+			enum: [...WORK_ITEM_COMMENT_AUTHOR_TYPE_VALUES, "imported"],
 		}).notNull(),
 		authorId: text("author_id"),
 		body: text("body").notNull(),

@@ -1870,7 +1870,19 @@ describe("Work Item router collaboration ledgers", () => {
 			key: `trello:${title}`,
 			title,
 			dueDate: "2027-01-15",
-			...(title === "one" ? { ownerId: "recipient" } : {}),
+			...(title !== "three" ? { ownerId: "recipient" } : {}),
+			...(title === "two"
+				? {
+						comments: [
+							{
+								body: "Earlier @recipient",
+								author: "Sam River",
+								date: "2026-12-12T13:45:00Z",
+							},
+							{ body: "Undated follow-up" },
+						],
+					}
+				: {}),
 		}));
 		const first = { importId: crypto.randomUUID(), name: "board.csv" };
 		const added = await owner.importTasks({ ...first, projectId, tasks });
@@ -1896,7 +1908,7 @@ describe("Work Item router collaboration ledgers", () => {
 			[
 				["one", "recipient"],
 				["three", "owner-1"],
-				["two", "owner-1"],
+				["two", "recipient"],
 			].map(([title, accountable_owner_id]) => ({
 				title,
 				disposition: "accepted",
@@ -1905,6 +1917,26 @@ describe("Work Item router collaboration ledgers", () => {
 			})),
 		);
 		expect((await inbox("recipient").list({})).taskNews ?? []).toEqual([]);
+		const history = await owner.listComments({
+			id: added.results[1]!.workItemId,
+			order: "oldest",
+		});
+		expect(
+			history.comments.filter(({ authorType }) => authorType === "imported"),
+		).toMatchObject([
+			{
+				body: "Earlier @recipient",
+				authorType: "imported",
+				authorId: null,
+				metadata: {
+					sourceAuthor: "Sam River",
+					sourceDate: "2026-12-12T13:45:00Z",
+				},
+				createdAt: "2026-12-12T13:45:00.000Z",
+			},
+			{ authorType: "imported", body: "Undated follow-up" },
+		]);
+		expect(history.ownCommentIds ?? []).toEqual([]);
 
 		await member.addComment({ id: added.results[0]!.workItemId, body: "Mine" });
 		// A member cannot take back tasks an owner brought in.
@@ -1987,6 +2019,83 @@ describe("Work Item router collaboration ledgers", () => {
 			await owner.findImportedTasks({ keys: shared.map(({ key }) => key) }),
 		).toEqual({
 			known: shared.map(({ key }) => key),
+		});
+	});
+
+	it("maps a preview to an open group only in the destination project", async () => {
+		const { projectId } = await fileable();
+		const owner = clientFor(context("owner"));
+		const { id: groupId } = await owner.createCase({
+			projectId,
+			title: "In review",
+			kind: "delivery",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner-1",
+		});
+		const request = {
+			importId: crypto.randomUUID(),
+			name: "Board",
+			projectId,
+			matchPreview: true,
+			tasks: [
+				{
+					key: "board:1",
+					title: "Check the quote",
+					priority: "high" as const,
+					groupId,
+					comments: [{ body: "Imported once" }],
+				},
+			],
+		};
+		await expect(
+			owner.importTasks({ ...request, projectId: crypto.randomUUID() }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		const result = await owner.importTasks(request);
+		expect(await owner.importTasks(request)).toEqual(result);
+		expect(
+			await sql("SELECT case_id, work_item_id FROM work_case_items"),
+		).toEqual([
+			{ case_id: groupId, work_item_id: result.results[0]!.workItemId },
+		]);
+		expect(
+			await owner.getById({ id: result.results[0]!.workItemId }),
+		).toMatchObject({
+			workItem: { priority: "high", disposition: "accepted", handedInAt: null },
+			epics: [{ id: groupId }],
+		});
+		expect(
+			(
+				await owner.listComments({ id: result.results[0]!.workItemId })
+			).comments.filter(({ authorType }) => authorType === "imported"),
+		).toHaveLength(1);
+
+		const tediContext = context("tedi");
+		tediContext.tediScopes = [
+			"mcp:messaging.read",
+			"mcp:messaging.write",
+			"mcp:work.read",
+			"mcp:work.write",
+		];
+		const tedi = clientFor(tediContext);
+		expect((await tedi.listCases({ projectId })).data).toMatchObject([
+			{ id: groupId },
+		]);
+		const named = await tedi.importTasks({
+			...request,
+			importId: crypto.randomUUID(),
+			tasks: [{ ...request.tasks[0]!, key: "board:2", ownerId: "owner-1" }],
+		});
+		expect(named.accepted).toBe(false);
+		expect(
+			await owner.getById({ id: named.results[0]!.workItemId }),
+		).toMatchObject({
+			workItem: { priority: "high", disposition: "proposed" },
+			epics: [{ id: groupId }],
+			comments: expect.arrayContaining([
+				expect.objectContaining({ authorType: "imported", authorId: null }),
+			]),
 		});
 	});
 

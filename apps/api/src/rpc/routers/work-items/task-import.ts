@@ -1,4 +1,8 @@
 import { call } from "@orpc/server";
+import {
+	CARD_SECRET_MESSAGE,
+	containsCardSecret,
+} from "@tedix/api-contract/utils/card-secrets";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import {
@@ -15,6 +19,7 @@ import {
 import {
 	archiveEmptyTaskImportProject,
 	findTasksBySourceKeys,
+	hasOpenImportGroups,
 	listTaskImports,
 	readTaskImport,
 	releaseImportedTaskKeys,
@@ -80,6 +85,12 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 		const { importId, projectId, workspaceId, sourceDocumentId, matchPreview } =
 			input;
 		if (
+			input.tasks.some(
+				({ comments }) => comments && containsCardSecret(comments),
+			)
+		)
+			throw createError(ErrorCodes.BAD_REQUEST, CARD_SECRET_MESSAGE);
+		if (
 			input.tasks.some(({ ownerId }) => ownerId === null) &&
 			(!sourceDocumentId || actor.type !== "user")
 		)
@@ -104,6 +115,26 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 		const accepted = decides && !sourceDocumentId;
 		if (workspaceId) await requireTaskWorkspace(context, orgId, workspaceId);
 		const db = context.db;
+		const groupIds = new Set(
+			input.tasks.flatMap(({ groupId }) => (groupId ? [groupId] : [])),
+		);
+		if (groupIds.size) {
+			if (actor.type === "user" && !decides)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only an owner or admin can map imported tasks to Work groups",
+				);
+			if (!projectId)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose a project to map tasks to a Work group",
+				);
+			if (!(await hasOpenImportGroups(db, { orgId, projectId, groupIds })))
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an open Work group in the destination project",
+				);
+		}
 		const answers = await defaultAccountableOwner(context, orgId, actor);
 		// These are tasks for people, so an agent has to name them.
 		const owner = answers?.type === "user" ? answers.id : undefined;
@@ -181,6 +212,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 				sourceIntentId: key,
 				dueDate: task.dueDate,
 				startAt: task.startDate && `${task.startDate}T00:00:00.000Z`,
+				importHistory: { groupId: task.groupId, comments: task.comments },
 				provenance: {
 					source: "task-import",
 					importId,

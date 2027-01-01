@@ -102,7 +102,11 @@ export class RoutingHolds {
 					// The server keeps one comment per key, so dispatchers that race
 					// past this read still leave a single note for the revision.
 					if (
-						!detail.comments?.some((comment) => comment.body.startsWith(prefix))
+						!detail.comments?.some(
+							(comment) =>
+								comment.authorType !== "imported" &&
+								comment.body.startsWith(prefix),
+						)
 					)
 						await this.host.call([
 							"work",

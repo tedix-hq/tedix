@@ -126,6 +126,9 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			workAction("question.replies", input),
 		recordTeammateDecision: (input: unknown) =>
 			workAction("question.recordChoice", input),
+		listImportGroups: (input: unknown) =>
+			workAction("taskImport.groups", input),
+		importTasks: (input: unknown) => workAction("taskImport.save", input),
 		editComment: (input: unknown) => workAction("comment.edit", input),
 		deleteComment: (input: unknown) => workAction("comment.delete", input),
 		relations: (workItemId: string) =>
@@ -311,6 +314,11 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			openFile: { riskTier: "read", blastRadius: "none" },
 			insights: { riskTier: "read", blastRadius: "none" },
 			searchContent: { riskTier: "read", blastRadius: "none" },
+			listImportGroups: { riskTier: "read", blastRadius: "none" },
+			importTasks: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
 			link: { riskTier: "read", blastRadius: "none" },
 			// Like a link, a follow only posts in this chat about Work it can open.
 			follow: { riskTier: "read", blastRadius: "none" },

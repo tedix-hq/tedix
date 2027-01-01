@@ -38,6 +38,26 @@ describe("aggregate tool access", () => {
 		expect(visible(id, "mcp:work.read")).toBe(true);
 	});
 
+	it("discovers import group reads and fences import writes to the named tedi credential", () => {
+		expect(byId.get("cto__list_work_cases")?.config).toMatchObject({
+			endpoint: "workItems/listCases",
+		});
+		expect(visible("cto__list_work_cases", "mcp:work.read")).toBe(true);
+		expect(byId.get("cto__import_tasks")?.config).toMatchObject({
+			endpoint: "workItems/importTasks",
+			_credentialDerivedTediActor: true,
+			staticParams: { __tedixOmitAggregateTediId: true },
+		});
+		expect(byId.get("cto__import_tasks")?.meta).toMatchObject({
+			"com.tedix/policy": {
+				riskTier: "high_impact_write",
+				blastRadius: "tenant",
+			},
+		});
+		expect(visible("cto__import_tasks", "mcp:work.read")).toBe(false);
+		expect(visible("cto__import_tasks", "mcp:work.write")).toBe(true);
+	});
+
 	it.each([
 		"cto__create_work_item",
 		"cto__update_work_item",
