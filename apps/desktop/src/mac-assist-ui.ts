@@ -2360,8 +2360,8 @@ async function share(task?: string) {
 	if (refused) {
 		const name = macVoice.desktopName;
 		statusMessage.textContent = wording(
-			`macOS needs Screen Recording for ${name} once. Nothing was started${task ? " and your text is kept" : ""}.`,
-			`macOS braucht einmal die Bildschirmaufnahme für ${name}. Es wurde nichts gestartet${task ? " und dein Text bleibt erhalten" : ""}.`,
+			`Turn on Screen Recording for ${name} once. ${task ? "Your request is saved and hasn’t started" : "Nothing has started"}.`,
+			`Schalte die Bildschirmaufnahme für ${name} einmal ein. ${task ? "Deine Anfrage ist gesichert und wurde noch nicht gestartet" : "Es wurde nichts gestartet"}.`,
 		);
 		// A program's request has no tour: it waits here with its text.
 		const next = agent ? screenSettings : screenSetup;
