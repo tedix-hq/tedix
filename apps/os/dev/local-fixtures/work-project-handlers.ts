@@ -4,6 +4,7 @@
 
 import type * as z from "zod";
 import type { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
+import type { ContinuityPageSchema } from "@tedix/api-contract/schemas/work-attention";
 import { RpcError, SKILL_REVENUE, TEDI_MILES } from "./core";
 import { paginate, type Pagination } from "./lookups";
 import { TEDIS } from "./tedis";
@@ -27,6 +28,11 @@ const LOCAL_HEALTH_JUDGMENTS: Array<
 > = [];
 
 export const projectHandlers: Record<string, (input: never) => unknown> = {
+	"projects/getContinuity": (): z.infer<typeof ContinuityPageSchema> => ({
+		stalls: [],
+		promises: [],
+		next: null,
+	}),
 	"projects/list": (input: (Pagination & { ids?: string[] }) | undefined) =>
 		paginate(
 			PROJECTS.filter((project) => input?.ids?.includes(project.id) ?? true),
